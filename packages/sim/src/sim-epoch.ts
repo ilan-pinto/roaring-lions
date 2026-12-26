@@ -257,6 +257,12 @@
 // export moved: the epoch stays 11 and the fingerprint follows the file (2771666666 -> 327607096; on dev a7046a608 alone the same move read
 // 2748736289 -> 1873924556).
 // Epoch 11, fingerprint 327607096: GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), joined to the closed epoch-11 tree on 26 Dec 2026. A unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and holds there, where it used to drive at the target and grind on the wall with its leg live. No golden pin, tuning.ts export or content file moved, so the fingerprint stays; a shipped mission plays differently (bir_tarsha_4_clearance: every seed still won, with the same stars, and its times move by seconds) and four scratch snapshot rows move the schema digest, so a save made before it is refused either way and the change belongs inside epoch 11.
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 327607096 } as const;
+// Epoch 11, fingerprint 2449376548: the player's breach, slices 1 to 4 (GH-3031), joined to the epoch-11 tree with GH-2978 in it. One content line moves the
+// fingerprint: the demo squad's breach clock is 7 seconds (the lead's ruling of 23 Dec 2026), authored as `breach_time_s` in
+// `data/units/kdf/demo_squad.json`; the Breach Team authors none and keeps `BREACH_SECONDS`, 5. No golden pin, snapshot row or `tuning.ts` export moved
+// (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
+// shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (327607096 -> 2449376548;
+// 2823845051 on the breach's own branch, before the epoch-11 joins).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2449376548 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

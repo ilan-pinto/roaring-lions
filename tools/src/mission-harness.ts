@@ -38,6 +38,7 @@
 import { applyTerrain, assemblyLayout, deviceTypes, parseMap, roadMaskOf, structures as structureCatalogue, units } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import type { ParsedMap } from '@lions/data';
+import { breachOpenIn } from '../../packages/app/src/net/versus-breach';
 import {
   compileFormation,
   MissionRuntime,
@@ -117,7 +118,8 @@ export function missionStage(
   if (mapJson === undefined) throw new Error(`mission ${missionId} names unknown map ${mission.map.file}`);
   const map = parseMap(mapJson as Parameters<typeof parseMap>[0]);
 
-  const sim = new Sim({ seed, width: map.width, height: map.height, capacity });
+  // GH-3031 slice 2: a mission's world takes the player's breach, as the app's does (`breachOpenIn` of a world with no room).
+  const sim = new Sim({ seed, width: map.width, height: map.height, capacity, breach: breachOpenIn(undefined) });
   applyTerrain(map, sim);
   const structIdx = new Map<string, number>();
   for (const [id, spec] of Object.entries(structureCatalogue)) {

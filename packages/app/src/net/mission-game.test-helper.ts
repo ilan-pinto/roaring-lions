@@ -30,6 +30,7 @@ import { MissionRecording } from './mission-recording';
 import { SCRIPT_BUILD } from './replay-game.test-helper';
 import { inputsOf, type MissionReplayInputs } from './mission-replay';
 import { tunnelRouteOf } from './tunnel-route';
+import { breachOpenIn } from './versus-breach';
 import { denseFrames, isMissionReplay, type MissionReplayFile, type ReplayDigest } from './replay-file';
 import { ReplayTransport, type ReplaySpeed } from './replay-transport';
 import { heldReplay } from './replay-store';
@@ -68,7 +69,8 @@ export function buildMissionWorld(o: { missionId: string; seed: number; inputs: 
   if (run.ids.length > 0) mission = amended(mission, run.ids);
 
   const map = parseMap((maps as Record<string, unknown>)[mission.map.file] as Parameters<typeof parseMap>[0]);
-  const sim = new Sim({ seed: o.seed, width: map.width, height: map.height, capacity: 256, humanHeld: seatRules(null).humanHeld });
+  // GH-3031 slice 2: this stands in for main.ts's mission world, so it takes the player's breach as that world does.
+  const sim = new Sim({ seed: o.seed, width: map.width, height: map.height, capacity: 256, humanHeld: seatRules(null).humanHeld, breach: breachOpenIn(undefined) });
   applyTerrain(map, sim);
   standMapStructures(sim, map);
   const tunnelRoutes: TunnelRouteJson[] = map.tunnels.map(tunnelRouteOf);
