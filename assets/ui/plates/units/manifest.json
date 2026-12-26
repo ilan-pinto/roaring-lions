@@ -146,7 +146,7 @@
         150
       ],
       "glb_sha256": "d779df3fa532c24aa3b183eb0ceb4f638513abf626eff0bce24ec1723783f9a2",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "recon_drone": {
       "file": "recon_drone.jpg",
@@ -178,8 +178,8 @@
         215,
         187
       ],
-      "glb_sha256": "4a3fcac5a9fe954c0de3c7328304ce1275dd3e9b62af9cdd5906fb14049dcd9c",
-      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro, Unspecified Version)"
+      "glb_sha256": "87dfd12626ba1196c179409f91a7d492a0efdb8c2f8e92d620fae432e42a623b",
+      "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M5 Pro, Unspecified Version)"
     },
     "yahalom_squad": {
       "file": "yahalom_squad.jpg",
