@@ -2,27 +2,32 @@
  * MOCK (GH-3187): the land mock's before-and-after sheet, its brightness steps and its cost table, in ONE Metal browser.
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-mock-captures.ts -- --port=5191 --out=<dir>
- *       [--presets=high,medium,low] [--rounds=8] [--frames=30] [--ticks=4000] [--no-time] [--no-dusk] [--no-dark] [--no-sheet]
+ *       [--presets=high,medium,low] [--rounds=8] [--frames=30] [--ticks=4000] [--no-time] [--no-dusk] [--no-sheet]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur` under the capture freeze (`__lionsFreezeLoop`, so every page holds tick 0 until this
  * tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter):
  *   high    today, the mock (`&cliffs&calmground&clumps`), and each switch alone;
  *   high    `&tod=dusk`, today and the mock, at play zoom only (one small picture and its steps; `--no-dusk` skips it);
- *   high    the mock on the darker ground (`&calmground=dark`), the one alternative the lead compares (`--no-dark` skips it);
  *   medium, low    today and the mock (the cost table; `--presets=high` skips them).
  * `--no-sheet` takes no picture and measures no brightness step (the cost table alone: two boots a preset); `--no-time` skips
  * the frame-time rounds (the sheet alone).
  *
  * THE SCENE. A calm frame: a Lavi, a KDF rifle squad, a Sarim rifle squad and a Sarim pickup standing at the foot of the big
  * south cliff, nobody firing and nobody hurt. It is staged with the sim's own means and nothing else: `Command`s through
- * `sim.queueCommand` (`move`, and `setStance` ambush, which holds a unit's weapons cold where it stands), `debugKill` for the
- * rest of the other side at tick 0, and `debugDisableFirepower` for the two infantry squads only (a disabled vehicle draws a
- * drooped gun and smoke; a squad draws nothing). A tank on the move has live weapons, so the order of arrival is what keeps
- * the peace: the pickup and the Sarim squad first leave north behind the ridge, the Lavi drives to its mark with nothing in
- * sight and is set cold, the pickup drives back and is set cold, and the two squads walk in last. Rehearsed without a browser
- * on the same spawner: about 1,700 ticks, the only shots the pickup's at the Lavi's armour on its way in, no damage. A page
- * whose four units are not on their marks unhurt, or that still holds another living enemy, is refused. The frame is drawn at
- * three views: play zoom (1) on the cliff foot, closer (2.2) on the units, and play zoom on the pass.
+ * `sim.queueCommand` (`move`, and `setStance` ambush, which holds a unit's weapons cold where it stands) and two debug hooks,
+ * `debugDisableFirepower` and `debugKill`. Nothing dies in view (the second run removed the other side where it stood, and
+ * its wrecks, its dead and their blast lights were all in the picture): the rest of the other side has its firepower
+ * disabled and walks, each unit to its own tile, to the far north-east corner, which no view shows; the two units that
+ * dive on a target whatever their firepower (the charge squad, the loitering drone) are removed there, once they stand in
+ * that corner. Of the four in the picture only the two rifle squads are disabled (a disabled vehicle draws a drooped gun
+ * and smoke; a squad draws nothing). A tank on the move has live weapons, so the order of arrival keeps the peace: the
+ * pickup and the Sarim squad first leave north behind the ridge, the Lavi drives to its mark with nothing in sight and is
+ * set cold, the pickup drives back and is set cold, and the two squads walk in last. Rehearsed without a browser on the same
+ * spawner: about 2,700 ticks, the only shots 25 from the pickup at the Lavi's armour on its way in, no damage. Then fifteen
+ * seconds of frames are painted and thrown away, because effects run on the frame clock and a page stepped without painting
+ * would otherwise open every one of them on its first picture. A page whose four units are not on their marks unhurt, whose
+ * staging did not settle, or that shows any other unit of the other side in a view, is refused. The frame is drawn at three
+ * views: play zoom (1) on the cliff foot, closer (2.2) on the units, and play zoom on the pass.
  *
  * THE BRIGHTNESS STEP (the issue's bar: a unit must stand out from the ground at least as well as today). Per unit, at both
  * zooms: its silhouette is the pixels that change when the `units` layer is hidden WITH the sun's shadows off (so a shadow is
@@ -63,11 +68,20 @@ const MAP = 'tel_marum';
 /** `&sur` on every page: it is what places a Sarim rifle squad on the map. */
 const BASE = '&sur';
 const MOCK = '&cliffs&calmground&clumps';
-const MOCK_DARK = '&cliffs&calmground=dark&clumps';
 /** Where the four units stand: open ground two to five tiles south of the big ridge's south face (its foot is row 18). */
 const MARKS = { tank: [33.5, 21], squad: [36, 20.5], sarim: [35, 23], pickup: [37.5, 23.5] } as const;
 /** Where the two Sarim units wait, north of the ridge and out of every line of sight from the south, while the Lavi drives in. */
 const HIDES = { sarim: [30.5, 9.5], pickup: [36.5, 8.5] } as const;
+/** Where the rest of the other side stands, a tile each: the far north-east corner, right of every view's right edge. */
+const AWAY: [number, number][] = [];
+for (let x = 41.5; x >= 36.5; x--) for (let y = 0.5; y <= 3.5; y++) if (x - y >= 36) AWAY.push([x, y]);
+/** The types that dive on a target whatever their firepower: removed once they stand in the corner. */
+const DIVERS = ['charge_squad', 'loiter_drone'];
+/** Frames painted and discarded after the staging, and their length: the frame clock runs every effect out. */
+const SETTLE_FRAMES = 300;
+const SETTLE_FRAME_MS = 50;
+/** How far outside the canvas, CSS px, every other unit of the other side must be in every view. */
+const AWAY_MARGIN_PX = 40;
 const WHO = ['tank', 'squad', 'sarim', 'pickup'] as const;
 type Who = (typeof WHO)[number];
 const NAMES: Record<Who, string> = { tank: 'Lavi', squad: 'KDF squad', sarim: 'Sarim squad', pickup: 'Sarim pickup' };
@@ -142,8 +156,10 @@ interface Staged {
   tick: number;
   startTick: number;
   units: Record<Who, UnitAt | null>;
-  /** Living units of the other side besides the two staged ones, anywhere on the map. */
-  otherEnemies: number;
+  /** The living units of the other side besides the two staged ones, where they stand. */
+  away: { id: number; type: string; x: number; y: number }[];
+  /** Units of the other side with no corner tile to stand on, or not on it when the staging went on. */
+  astray: number;
   removed: number;
   phases: string[];
   canvas: [number, number];
@@ -152,7 +168,7 @@ interface Staged {
 /** Installs the page helpers, stages the calm frame (see THE SCENE) and reports where the four units ended. */
 async function stage(page: Page): Promise<Staged> {
   return page.evaluate(
-    ([marks, hides, maxTicks]) => {
+    ([marks, hides, maxTicks, away, divers, settleFrames, settleMs]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const L = (window as any).__lions;
       const r = L.renderer;
@@ -187,6 +203,8 @@ async function stage(page: Page): Promise<Staged> {
       const ids = { tank, squad, sarim, pickup };
       const phases: string[] = [];
       let removed = 0;
+      let astray = 0;
+      const others: number[] = [];
       const hp0: Record<string, number> = {};
       if (tank >= 0 && squad >= 0 && sarim >= 0 && pickup >= 0) {
         for (const [k, i] of Object.entries(ids)) hp0[k] = st.hp[i];
@@ -199,10 +217,15 @@ async function stage(page: Page): Promise<Staged> {
           if (st.side[i] === ownSide) {
             if (i !== squad) parked.push(i);
           } else if (i !== sarim && i !== pickup) {
-            sim.debugKill(i);
-            removed++;
+            others.push(i);
           }
         }
+        others.forEach((i, n) => {
+          sim.debugDisableFirepower(i);
+          const slot = away[n];
+          if (slot === undefined) astray++;
+          else move(i, slot);
+        });
         sim.debugDisableFirepower(squad);
         sim.debugDisableFirepower(sarim);
         cold(parked); // the whole KDF force but the squad, the Lavi included: weapons cold where it stands
@@ -212,12 +235,26 @@ async function stage(page: Page): Promise<Staged> {
         let settle = -1;
         const order = [tank, squad, sarim, pickup];
         let last = order.map(pos);
+        let lastOthers = others.map(pos);
         while ((sim.tickCount as number) - startTick < maxTicks) {
           L.step(10, { paint: false });
           const tick = (sim.tickCount as number) - startTick;
           const now = order.map(pos);
           const still = (n: number): boolean => Math.hypot((now[n] as number[])[0]! - (last[n] as number[])[0]!, (now[n] as number[])[1]! - (last[n] as number[])[1]!) < 1e-6;
-          if (phase === 1 && far(pickup, hides.pickup) < 1.5 && far(sarim, hides.sarim) < 1.5 && still(3) && still(2)) {
+          const nowOthers = others.map(pos);
+          const othersIn = others.every((i, n) => {
+            const slot = away[n];
+            const was = lastOthers[n] as number[];
+            const is = nowOthers[n] as number[];
+            return slot !== undefined && far(i, slot) < 1.5 && Math.hypot((is[0] as number) - (was[0] as number), (is[1] as number) - (was[1] as number)) < 1e-6;
+          });
+          lastOthers = nowOthers;
+          if (phase === 1 && othersIn && far(pickup, hides.pickup) < 1.5 && far(sarim, hides.sarim) < 1.5 && still(3) && still(2)) {
+            for (const i of others) {
+              if (!divers.includes(typeOf(i))) continue;
+              sim.debugKill(i);
+              removed++;
+            }
             move(tank, marks.tank);
             phase = 2;
             phases.push(`lavi-drives@${tick}`);
@@ -246,8 +283,12 @@ async function stage(page: Page): Promise<Staged> {
       const at = (k: string, i: number): { id: number; type: string; x: number; y: number; hp: number; hp0: number } | null =>
         i >= 0 && st.alive[i] === 1 ? { id: i, type: typeOf(i), x: pos(i)[0], y: pos(i)[1], hp: st.hp[i], hp0: hp0[k] ?? -1 } : null;
       const units = { tank: at('tank', tank), squad: at('squad', squad), sarim: at('sarim', sarim), pickup: at('pickup', pickup) };
-      let otherEnemies = 0;
-      for (let i = 0; i < sim.entityCount; i++) if (st.alive[i] === 1 && st.side[i] !== ownSide && i !== sarim && i !== pickup) otherEnemies++;
+      const awayNow: { id: number; type: string; x: number; y: number }[] = [];
+      for (let i = 0; i < sim.entityCount; i++) {
+        if (st.alive[i] === 1 && st.side[i] !== ownSide && i !== sarim && i !== pickup) awayNow.push({ id: i, type: typeOf(i), x: pos(i)[0], y: pos(i)[1] });
+      }
+      // Effects run on the frame clock, and nothing has been painted since tick 0: run them out before the first picture.
+      for (let f = 0; f < settleFrames; f++) L.paint(1, settleMs);
 
       const canvas: HTMLCanvasElement = r.canvas;
       const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
@@ -351,9 +392,9 @@ async function stage(page: Page): Promise<Staged> {
       };
       (window as unknown as { __lm: unknown }).__lm = helpers;
       helpers.hideHud();
-      return { tick: sim.tickCount as number, startTick, units, otherEnemies, removed, phases, canvas: [canvas.width, canvas.height] as [number, number] };
+      return { tick: sim.tickCount as number, startTick, units, away: awayNow, astray, removed, phases, canvas: [canvas.width, canvas.height] as [number, number] };
     },
-    [MARKS, HIDES, TICKS] as const
+    [MARKS, HIDES, TICKS, AWAY, DIVERS, SETTLE_FRAMES, SETTLE_FRAME_MS] as const
   );
 }
 
@@ -460,6 +501,17 @@ async function photograph(tag: string, b: Booted, staged: Staged, measure: boole
       a.draw();
     }, [v.zoom, v.at[0], v.at[1]]);
     (sheetShots[tag] as Record<string, string>)[v.id] = await shot(b.page, path.join(out, `${tag}-${v.id}.png`));
+    // Nobody else of the other side may stand in this picture: each must be outside the canvas by a margin.
+    const seen = await lm(b.page, (a, x) => {
+      const [list, margin] = x as [{ id: number; type: string; x: number; y: number }[], number];
+      const out: string[] = [];
+      for (const u of list) {
+        const p = a.screen(u.x, u.y);
+        if (p.x > -margin && p.x < window.innerWidth + margin && p.y > -margin && p.y < window.innerHeight + margin) out.push(`${u.type} at ${u.x.toFixed(1)},${u.y.toFixed(1)}`);
+      }
+      return out;
+    }, [staged.away, AWAY_MARGIN_PX]);
+    if (seen.length > 0) await fail(`${tag} ${v.id}: other units of the other side are in the picture: ${seen.join('; ')}`, 1);
     if (!measure || v.id === 'pass') continue;
     // The four measurement frames: overlays off throughout, so a health bar is not read as the unit.
     const files = { withUnits: '', without: '', maskOn: '', maskOff: '' };
@@ -509,9 +561,9 @@ async function photograph(tag: string, b: Booted, staged: Staged, measure: boole
   }
 }
 
-/** Refuses a page that is not the calm frame: a unit off its mark or hurt, or a living enemy that is not one of the two staged. */
+/** Refuses a page that is not the calm frame: a unit off its mark or hurt, or another unit of the other side with no corner tile. */
 async function placed(tag: string, s: Staged): Promise<void> {
-  if (s.otherEnemies > 0) await fail(`${tag}: ${s.otherEnemies} living enemies besides the two staged ones`, 1);
+  if (s.astray > 0) await fail(`${tag}: ${s.astray} units of the other side have no tile in the far corner (${AWAY.length} tiles)`, 1);
   for (const who of WHO) {
     const u = s.units[who];
     if (u === null) await fail(`${tag}: no living ${NAMES[who]} (phases: ${s.phases.join(' ')})`, 1);
@@ -603,20 +655,9 @@ if (PRESETS.includes('high') && SHEET) {
       await P.page.close();
     }
   }
-  if (!argv.includes('--no-dark')) {
-    // The one alternative: the mock on a ground about a tenth darker, for the lead to set beside the mock with its numbers.
-    const P = await boot(MOCK_DARK, 'high');
-    const s = await stage(P.page);
-    console.log(`[stage] mock-dark: ${JSON.stringify(s)}`);
-    await placed('mock-dark', s);
-    if (P.errors.length > 0) await fail(`mock-dark: ${P.errors.length} console error(s): ${P.errors[0]}`, 1);
-    await photograph('mock-dark', P, s, true, VIEWS.slice(0, 2));
-    await P.page.close();
-  }
-
   // Two pages of pictures, by file name beside the page, never inlined (the first run inlined 15 as base64 and the page died).
   // The lead's sheet: today beside the mock at play zoom and closer, then the small dusk pair. Nothing else.
-  // The second page is the record: the pass, each change alone, and the darker-ground alternative.
+  // The second page is the record: the pass, and each change alone.
   const img = (f: string | undefined): string => (f ? path.basename(f) : '');
   const fig = (cap: string, f: string | undefined, w: number): string => `<figure style="margin:0"><figcaption>${cap}</figcaption><img width="${w}" src="${img(f)}"></figure>`;
   const row = (figs: string[]): string => `<div style="display:flex;gap:6px;margin:6px">${figs.join('')}</div>`;
@@ -633,11 +674,10 @@ ${sheetShots['dusk-today'] === undefined ? '' : `<h3 style="margin:8px">Dusk, pl
     ],
     [
       'sheet-land-mock-more',
-      `<h3 style="margin:8px">GH-3187 land mock, the record: the pass, each change alone, the darker-ground alternative. ${head}</h3>
+      `<h3 style="margin:8px">GH-3187 land mock, the record: the pass, and each change alone. ${head}</h3>
 ${pair(VIEWS[2] as (typeof VIEWS)[number])}
 <h3 style="margin:8px">Each change alone</h3>
-${VIEWS.slice(0, 2).map(alone).join('\n')}
-${sheetShots['mock-dark'] === undefined ? '' : `<h3 style="margin:8px">The alternative: the same mock on a ground about a tenth darker (right)</h3>\n${VIEWS.slice(0, 2).map((v) => row([fig(`mock, ${v.label}`, sheetShots.mock?.[v.id], 720), fig(`mock, darker ground, ${v.label}`, sheetShots['mock-dark']?.[v.id], 720)])).join('\n')}`}`,
+${VIEWS.slice(0, 2).map(alone).join('\n')}`,
     ],
   ];
   for (const [name, body] of pages) {
