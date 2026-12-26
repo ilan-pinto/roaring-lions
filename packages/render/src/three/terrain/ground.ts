@@ -291,8 +291,9 @@ export function groundTileEmitter(
       : {
           tread: cliffTone(tones.rock, 0.92),
           treadLit: cliffTone(tones.rockLit, 0.92),
-          // The darker of the theme's two earths: what lies in a joint is in shade.
-          earth: cliffTone(tones.earth, 0.92),
+          // What lies in a joint is in shade: the theme's darker earth, half-way to its rock, so a crack reads as a dark brown
+          // seam and not as a red line.
+          earth: hexToUnit(quantise(composite(tones.earth, tones.rock, 0.5), quantisePalette(tones))),
           // A bay's floor: fallen rock over the earth it lies in.
           scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
         };

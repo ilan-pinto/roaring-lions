@@ -118,15 +118,18 @@ export const CLIFF_WEAR_MAX_LEVELS = 0.2;
 export const CLIFF_WEAR_REACH = 0.8;
 export const CLIFF_WEAR_SHARE = 0.6;
 /** Beyond this many tiles from every drop a top block is PLAIN: the tile's own level, no tilt, no joint. */
-export const CLIFF_JOINT_REACH = 0.85;
+export const CLIFF_JOINT_REACH = 0.55;
 /** The steepest a block top tilts, as a slope (4 degrees). */
 export const CLIFF_TILT_MAX = 0.07;
 
 /** Half the width of a joint between two blocks of one bed: an open one (`CLIFF_JOINT_OPEN_SHARE` of them, 7 cm across) and a
  *  tight one (2 cm, a hairline). And the earth left at the back of a ledge, in tiles (9 cm). */
-export const CLIFF_JOINT_HALF = 0.011;
+export const CLIFF_JOINT_HALF = 0.008;
 export const CLIFF_JOINT_TIGHT = 0.003;
 export const CLIFF_JOINT_OPEN_SHARE = 0.5;
+/** An open joint only between two blocks this near a drop (tiles); further in every joint is a hairline, so the cracks thin out
+ *  across the top and do not read as drawn lines. */
+export const CLIFF_JOINT_OPEN_REACH = 0.3;
 export const CLIFF_LEDGE_BACK = 0.03;
 /** How far the earth in a joint lies under the block tops, in levels (3 cm). */
 export const CLIFF_UNDER_LEVELS = 0.04;
@@ -889,7 +892,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         } else if (!(s.plain && q.plain)) {
           kind[i] = EDGE_JOINT;
           // The pair's own roll, so both blocks cut the same joint.
-          const open = tileHash(Math.min(s.key, q.key) + 811, Math.max(s.key, q.key) + 1213) < CLIFF_JOINT_OPEN_SHARE;
+          const open = Math.max(s.reach, q.reach) < CLIFF_JOINT_OPEN_REACH && tileHash(Math.min(s.key, q.key) + 811, Math.max(s.key, q.key) + 1213) < CLIFF_JOINT_OPEN_SHARE;
           inset[i] = open ? CLIFF_JOINT_HALF : CLIFF_JOINT_TIGHT;
           joints = true;
         }
