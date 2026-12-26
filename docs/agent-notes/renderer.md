@@ -644,8 +644,9 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
 - **Rapier** (`@dimforge/rapier3d-deterministic-compat`, exactly 0.21.0) lives in `three/physics/` and nowhere else;
   only `ThreeRenderer.ts` (and the three folder's specs) may import that folder. `tools/physics_fence.mjs` is the rule
   (static imports, re-exports, `import()`, `require`), `tools/src/physics_fence.test.ts` pins it. Loaded by a dynamic
-  import (`physics/rapier.ts`) only when `RenderQuality.physics.ragdolls > 0`: **0 on every preset** (shipped dark), so
-  no player fetches the WASM until the lead turns it on. `&ragdoll` (sandbox) raises it to 16.
+  import (`physics/rapier.ts`) only when `RenderQuality.physics.ragdolls > 0`: `QUALITY_PRESETS` say 0 on every preset, and
+  `preset-live.ts` (ON since the lead's ruling of 18 Nov 2026) gives `high` 16, `medium` 8, `low` 0, so `low` never fetches
+  the WASM and every player on `medium` or `high` does. `&ragdoll` (sandbox) raises it to 16.
 - **The clock is the sim's.** `RagdollIncident.advanceTo(presentationSimMs)` runs every owed step at 50/3 ms (three a
   tick, counted in integers by `stepsOwed`); frame time is never read and steps are never dropped. The drawn pose is
   the last two steps interpolated by the sim time.
@@ -708,6 +709,7 @@ slot of kind `DISTURB_KIND_AIR` in N2's array. +0 draw calls, +0 programs; the c
   inside 90 ticks (headless, this map and seed), so a read peaked at 12 figures of 16. The harness takes side 1 out of play before the
   victims arrive (`removeFromPlay`: no death drawn, no ragdoll offered) and refuses a read where a victim was not whole at the kill
   (`depletedVictims`).
+- **The first handoff is rehearsed (GH-3000).** A handoff's first run on a page is cold code: about 90 ms against 3 to 4 warm, measured in Node on one `inf_squad` (the WASM's first step 57%, `buildFigures` 27%, the world 7.5%, the claim 6%; `RAGDOLL_FIRST_FRAME=1 pnpm exec vitest run packages/render/src/three/physics/ragdoll-first-frame.test.ts`, `WARM=none|system|wasm|full`). That was the one ~45 ms frame a burst's first death paid. `RagdollSystem.rehearse` (called from `loadMeshUnit` once a template is filed, only when the cap is above 0, and only before the renderer's first `frame()`: a later request, or a task that fires after it, is dropped and the first death pays the cold start as before; `dispose()` cancels the timers and a waiting request) runs ONE throwaway handoff per page as two timer tasks behind the loading screen, 110 to 133 ms of main-thread time on a 2.3 GHz Xeon (`ragdoll-rehearsal-cost.test.ts`), about half that on an M3 (a guess): a clone of the template through `buildFigures`, then a world of its own stepped four times and freed. It reads nothing from, and writes nothing to, a real incident (`ragdoll-rehearsal.test.ts` pins the next real digest and the template's bones). The Node cold total of a first handoff fell from about 90 ms (122 to 136 on a busier run) to 8.6 to 8.8 ms; the Metal read (`pnpm perf:fx -- --ragdoll-ab`, the max frame) is the lead's machine's. It does not touch the steady median.
 - **The `ragdolls` debug layer** hides every root the ragdolls hold or froze (a flag re-applied after the wreck reveal).
 - Tests: `physics/ragdoll-world.test.ts` (a committed digest, so CI's Linux and a developer's macOS must agree),
   `physics/ragdoll-rig.test.ts` (the shipped GLBs), `ThreeRenderer.ragdoll*.test.ts` (wiring, the sim hash with physics
