@@ -29,14 +29,15 @@ canvas copies and normal frames are screenshots; one normal frame taken both way
 
 1. **Slope rock cuts into the dry-soil patches.** The largest difference. At the hollow (9, 3) most of the red soil is gone:
    replaced by grey rock on the slopes and washed pale above them. It stays gone with the hollow layer off. Over the whole map
-   the joined branch keeps 86.0% of the normal path's dry-soil pixels (100.1% with both height layers off).
-2. **Grey rock and pale bands on sand slopes and crests.** Dev draws these too.
+   the joined branch keeps 86.0% of the normal path's dry-soil pixels, 86.3% with the hollow layer off and 100.1% with both
+   height layers off: the slope rock accounts for nearly all of the loss, the approved hollow fill for very little.
+2. **Grey rock and pale bands on sand slopes and crests.** Dev draws these too, and the 4 December ruling covers them.
 3. **Weak red soil in hollows** (the approved difference). Small on this map: at the hollow the hollow layer moves 3.4% of the
    frame, against 18.6% for the slope rock.
 4. **Cliff faces and the map edge are darker**, by about 10 to 14 levels of 255. Dev draws 95% and 100% of those pixels the same.
 5. **Shadows beside rocks, walls, houses and units are lighter**, by about 10 levels. Dev draws 84% of those pixels the same.
-6. **Some open slopes are darker** with both layers off (about 10 levels). Half of those pixels differ from dev too, so part of
-   this is on the joined branch only. Cause not found.
+6. **Some open slopes are darker** with both layers off (about 10 levels). Cause not found, and I could not tell whether these
+   two branches add to it: dev's ground differs from the normal path over the same areas.
 7. Tree crowns and fine speckle differ at a few pixels.
 
 Share of the frame that differs from the normal path by more than 24 (summed RGB):
