@@ -1710,3 +1710,70 @@ was lost for a tick has stepped off, and an attack order given on that step find
 **Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
 turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its
 leg more than the tile and a half it searches from: an older stall, with or without this rule).
+
+## A chase to a target with no route waits on its own ground (GH-2978, the lead's ruling of 22 Dec 2026)
+
+A focus chase (`attack`, `stepFocus`) walks to where the side last saw its target, snapped by `snapOpenTile` to a tile the
+chaser's mask leaves **open**. Open is not **reachable**: a target behind a T-wall no vehicle passes, or inside a ring
+of boulders, stands on open ground with no route to it. The field for that goal is all `DIR_NONE`, and
+`stepMovement`'s last-leg fallback then drove the unit straight at the goal to grind on the wall with its leg live
+(`bir_tarsha_4_clearance`, seed 1: a Lavi and a Namer pressed on the east T-wall for about 47 s). `demolish`, `garrison`
+and the tunnel charge each guarded that trap; the chase did not.
+
+The ruling: it drives to the nearest spot it can reach, holds there, and fires if the target comes in range.
+
+- **Ground labels.** `reachLabelsFor(domain)` gives one label per tile for the foot mask and one set for the vehicle mask
+  (0 is blocked). Two tiles share a label exactly when a flow field leads from one to the other: the flood steps as
+  `flowfield.ts` does, eight ways, a diagonal only between two open companions. Heights are not read (a climb costs,
+  it never closes a way). The labels are rebuilt lazily after any mask change (`recomputeFields` marks them stale; so
+  does `restoreFieldPool`, because a restore writes the terrain under the sim).
+- **The stand-in.** When the chaser's label and the goal's differ, the goal becomes the tile of the chaser's own label
+  nearest the TARGET's tile in a straight line (`nearestOwnGround`). The search starts at the target's own tile, not
+  the snapped one: for a target standing on a tile the chaser's mask blocks, `snapOpenTile` answers the first open tile
+  in its scan order, which can be the wrong side of the wall. Among equally near tiles: the goal it already holds, then
+  the one nearest the chaser, then the first found. It is worked out again every tick from state that is already
+  hashed, so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when
+  the target changes tile or the ground changes).
+- **Holding.** It holds at the stand-in tile's CENTRE (an ordinary chase stops on entering the goal tile; here that
+  gave away up to a tile of reach). The centre is still up to half a tile farther from the target than the wall
+  face a hull used to press on, so a target in that last half tile of range is no longer hit: a Namer outside a
+  ring of radius 9, the target 0.95 into its tile, fired 188 shots in 80 s pressing on the wall at 9.99 tiles and
+  fires none holding at 10.45 (a target at its tile's centre loses nothing, radius 6 to 14). "Nearest" is measured
+  tile to tile, so a sub-tile goal is not taken: it would start the leg again each time the target shifted.
+  `focusInReach` and combat are untouched, so it stops short if the target is already
+  in reach on the way, and engages a target that comes inside its reach while it holds.
+- **Nothing else changes (the lead's second ruling, 22 Dec 2026).** The goal is swapped and that is all. The chase
+  is still a range leg to the separation code (`rangeGoal`): the goal being taken does not end it, and the valve
+  lets a hull through in the end. So a GROUP sent at one target shares the stand-in and closes up on it exactly as a
+  group attack closes up on a target it can reach, stacking included: three Namers at a target 8 tiles inside the
+  wall fire 295 / 283 / 272 shots in 120 s and rest up to 1.38 tile inside one another, against 295 / 284 / 276 and
+  1.38 on the sim before this change (which also left hulls pressing on the wall). Spreading a group out is GH-2990's
+  question, for every group attack at once.
+- **What was tried and dropped.** A first version took a stand-in leg out of `rangeGoal` and queued the group nose to
+  tail behind the hull holding the tile (a `focusStandIn` flag, a deferred retry in `stepMovement`, a clause in
+  `sepAtContact`). It rested clear of overlap, and only the first hull ever fired (295 / 0 / 0); three sim-guard reads
+  each found a further fault in it. The lead chose the goal swap alone. Do not bring the queue back for this case
+  on its own: the rule for where a group stops belongs to GH-2990.
+- **Not covered.**
+  - A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move before and
+    does not now (pinned).
+  - Aircraft are never snapped and never stand in. The hull does not turn to face the target while it holds.
+  - A target standing on a tile the chaser's mask blocks (a man in a boulder field) gets a stand-in only when the
+    tile `snapOpenTile` answers is off the chaser's ground. When it is on it, the chase is as it was before this
+    change: a range leg to that tile, first in scan order and not the nearest (a lone hull rested 3.6 tiles from a
+    man with its own ground 3 tiles off). Bringing that case under the rule would change every vehicle chase into
+    boulders, on 29 of the 41 maps; it is put to the lead as a follow-up and not done here.
+  - A group of mixed gun ranges, or one with a hull halted or disabled on the way, can rest overlapped: as any
+    group attack can (GH-2990).
+  - A side no person holds: `selectBreachTarget` wants `moving` 1 or an attack-move, so a chaser that used to grind
+    on a breachable wall and cut it now rests at the stand-in and does not. No shipped code issues `attack` for such
+    a side.
+- **State.** Nothing new is hashed or encoded. The four new properties (the two label grids and their two "fresh"
+  flags) are `scratch` rows, which still move the snapshot
+  schema digest (it folds every row's name), so the tick-500 format pin moved and the old-save pair was re-made; the epoch
+  moved to 11 because a shipped mission plays differently.
+
+Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
+chasing a target none of them can reach": every hull reaches the stand-in and rests, and with the target in reach of
+it every hull of the group fires, which is the guard against the queue coming back). Twenty-six one-line
+mutations of the change were run against them, all red (the commit that dropped the queue says 27: a miscount).

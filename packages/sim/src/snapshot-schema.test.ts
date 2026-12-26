@@ -178,6 +178,9 @@ const SCRATCH = [
   'firstEngager',
   // GH-73 (B1): the anchor seal's per-tile bar and per-anchor labels, written and cleared inside one check.
   'sealBar', 'anchorBefore', 'anchorAfter',
+  // GH-2978: the ground labels (a pure function of the masks, rebuilt on demand; `restoreFieldPool` marks them
+  // stale).
+  'reachFoot', 'reachVehicle', 'reachFootOk', 'reachVehicleOk',
 ];
 
 describe('snapshot schema: completeness', () => {
