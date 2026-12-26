@@ -96,6 +96,9 @@ export function givesUp(unit: UpgradableUnit, track: string, pick: BranchPick): 
 
 /** "Penetration stays 1508 (not 1625)". */
 export function givesUpText(l: GivesUpLine): string {
+  // A ratio (speed, optics) has no unit a player knows, so both cards write it as the same percentage: "Speed +20%".
+  // B4 makes this exact: the branch that gives a path up ends where the tier below does, so the gain is all of it.
+  if (l.kind === 'ratio') return formatBenefit({ path: l.path, label: l.label, unit: 'ratio', before: l.mine, after: l.theirs });
   return t('garage.branch.givesUp', { label: l.label, mine: statNumber(l.mine, l.kind), theirs: statNumber(l.theirs, l.kind) });
 }
 

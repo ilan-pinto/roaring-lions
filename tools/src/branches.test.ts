@@ -114,11 +114,12 @@ describe('BRANCH_CEILING: the hand-written table (R13), pinned', () => {
   // A second, independent copy, so an edit to the table is an edit to this test as well: a ceiling raised to let a
   // branch in must be raised here in view. Nine rows are the tier-3 deltas before branching (origin/dev e1845a77e); the
   // new stats on five of them are the lead's ruling of 26 Dec 2026 (design §9).
-  it('holds exactly the eleven rows', () => {
+  it('holds exactly the twelve rows', () => {
     expect(BRANCH_CEILING).toEqual({
       mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
+      mbt_lavi_camo: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
       ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.26 } },
-      heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68 } },
+      heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68, 'hull.hp': 96 } },
       inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2, 'hull.hp': 50 } },
       jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2, 'hull.suppression_resistance': 0.3 } },
       dozer_d9: { armour: { 'hull.hp': 600, 'hull.armor.front': 60, 'hull.armor.side': 42, 'hull.armor.rear': 28 } },
@@ -185,4 +186,28 @@ describe('validate_balance.py --max-tier on a roster with a branched tier', () =
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe('validate_balance.py --every-mix (GH-1384): the curve over every mix of picks, not only the two uniform ones', () => {
+  const py = (...extra: string[]) =>
+    spawnSync('python3', ['tools/validate_balance.py', '--max-tier', '--upgrade-cost-factor', '0.02', ...extra], { cwd: ROOT, encoding: 'utf8' });
+  const worstOf = (out: string): number => Math.max(...[...out.matchAll(/([+-]\d+\.\d)%$/gm)].map((m) => Math.abs(Number(m[1])) / 100));
+  it('runs 2^12 vectors on the shipped roster, all inside the bar', () => {
+    const r = py('--every-mix');
+    expect(r.stdout).toMatch(/every mix: 4096 vectors/);
+    expect(r.status).toBe(0);
+  }, 120_000);
+  it('goes red on a bar only a mixed vector crosses, where both uniform runs pass', () => {
+    const mixed = Number(/worst deviation ([\d.]+)%/.exec(py('--every-mix').stdout)?.[1]) / 100;
+    const uniform = Math.max(...['1', '2'].map((b) => worstOf(py('--report', `--branch=${b}`).stdout)));
+    // The uniform report prints one decimal, so the bar sits half that step above its worst figure.
+    const bar = uniform + 0.0005;
+    expect(mixed).toBeGreaterThan(bar);
+    for (const b of ['1', '2']) expect(py(`--branch=${b}`, '--tolerance', String(bar)).status, `uniform ${b}`).toBe(0);
+    expect(py('--every-mix', '--tolerance', String(bar)).status).toBe(1);
+  }, 300_000);
+  it('refuses --every-mix with a --branch, or without --max-tier', () => {
+    expect(py('--every-mix', '--branch=1').status).toBe(2);
+    expect(spawnSync('python3', ['tools/validate_balance.py', '--every-mix'], { cwd: ROOT }).status).toBe(2);
+  });
 });

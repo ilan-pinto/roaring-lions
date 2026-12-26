@@ -147,6 +147,8 @@
 // Epoch 10, fingerprint 1732949970: the either/or upgrade pairs (GH-1384). Seven unit files changed, all inside their `upgrades` blocks: five
 // branched tiers carry the new pairs and the Eitan's and Sniper Team's tier 3 is linear again. The branch switch is closed, and a closed build
 // reads today's tier 3 on every unit, so a save made before this resumes into the same play: the epoch stays 10 and only the fingerprint moves.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 1732949970 } as const;
+// Epoch 10, fingerprint 3412747095: the Peten re-paired (speed or health) and the camo Lavi given the Lavi's two paths (GH-1384), again only
+// inside `upgrades` blocks and behind the closed branch switch, so a closed build plays today's tier 3: the epoch stays 10.
+export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 3412747095 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

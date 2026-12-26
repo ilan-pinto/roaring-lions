@@ -1291,3 +1291,13 @@ ruling asks.
 
 The Peten's accuracy branch is the weak one: it changes the sim (`branch_effect.test.ts`), but no matchup here clears the
 bar, so its speed branch is the better buy in this read. That is for the balance slice and the lead.
+
+### 9.y Peten re-paired and the camo Lavi added (26 Dec, after slice 2; proposals until the lead approves)
+
+**Peten.** Accuracy changes no matchup past the bar (0 of 60 over tier 2), so no pair built on it can be a choice. Both
+branches now carry today's tier 3 (accuracy +0.10, penetration +30) and add one stat: `engines` speed +0.68 (pick 1),
+`armoured_cockpit` health +96 (pick 2). Seeds 89950000 (second set), 60 paired: speed beats health in 7 matchups, all
+advancing; health beats speed in 2, both against MANPAD teams. The other candidate, speed against suppression +0.15,
+split 8 to 1. This departs from the ruled "accuracy / speed".
+
+**Camo Lavi.** The same two paths and numbers as the Lavi (its design copies the Lavi's tracks), so twelve units branch.

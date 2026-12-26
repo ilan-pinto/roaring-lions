@@ -547,8 +547,9 @@ describe('case 6: no pick, no stats, per track', () => {
  *  the design's §2.1 and §9 tables. The closed build plays the pre-branch tier 3, and none of §9's new stats. */
 const SHIPPED: Record<string, { track: string; one: Record<string, number>; two: Record<string, number>; closed: Record<string, number> }> = {
   mbt_lavi: { track: 'firepower', one: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.32, 'hull.suppression_resistance': 0.8 }, two: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.1, 'hull.suppression_resistance': 0.95 }, closed: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.1, 'hull.suppression_resistance': 0.8 } },
+  mbt_lavi_camo: { track: 'firepower', one: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1.22, 'hull.suppression_resistance': 0.8 }, two: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1, 'hull.suppression_resistance': 0.95 }, closed: { 'weapons[0].accuracy': 0.95, 'weapons[0].penetration': 1625, 'mobility.speed_tiles_s': 1, 'hull.suppression_resistance': 0.8 } },
   ifv_namer: { track: 'firepower', one: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 1.3 }, two: { 'weapons[0].accuracy': 0.76, 'weapons[0].penetration': 139, 'mobility.speed_tiles_s': 1.56 }, closed: { 'weapons[0].accuracy': 0.8, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 1.3 } },
-  heli_peten: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 139, 'mobility.speed_tiles_s': 4.08 }, closed: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4 } },
+  heli_peten: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 4.08, 'hull.hp': 640 }, two: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4, 'hull.hp': 736 }, closed: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 150, 'mobility.speed_tiles_s': 3.4, 'hull.hp': 640 } },
   inf_squad: { track: 'firepower', one: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 10, 'hull.hp': 400 }, two: { 'weapons[0].accuracy': 0.66, 'weapons[0].penetration': 9, 'hull.hp': 450 }, closed: { 'weapons[0].accuracy': 0.7, 'weapons[0].penetration': 10, 'hull.hp': 400 } },
   jeep_shoded: { track: 'armour', one: { 'hull.hp': 650, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.5 }, two: { 'hull.hp': 598, 'hull.armor.front': 16, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.8 }, closed: { 'hull.hp': 650, 'hull.armor.front': 18, 'hull.armor.side': 12, 'hull.armor.rear': 12, 'hull.suppression_resistance': 0.5 } },
   dozer_d9: { track: 'armour', one: { 'hull.hp': 3000, 'hull.armor.front': 276, 'hull.armor.side': 196, 'hull.armor.rear': 126 }, two: { 'hull.hp': 2760, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 }, closed: { 'hull.hp': 3000, 'hull.armor.front': 300, 'hull.armor.side': 212, 'hull.armor.rear': 138 } },
@@ -569,7 +570,7 @@ function read(u: unknown, path: string): number {
 }
 
 describe('case 7: the shipped sweep, against the design\'s §2.1 literals', () => {
-  it('names exactly the eleven units, one branched track each', () => {
+  it('names exactly the twelve units, one branched track each', () => {
     const shipped = branchedTable(Object.values(units) as unknown as UpgradableUnit[]);
     expect(Object.keys(shipped).sort()).toEqual(Object.keys(SHIPPED).sort());
     for (const [id, row] of Object.entries(SHIPPED)) expect(Object.keys(shipped[id]), id).toEqual([row.track]);

@@ -17,9 +17,9 @@ type Fire = { weapons: { accuracy: number; penetration: number }[]; hull: { supp
 const lavi = units.mbt_lavi;
 
 describe('the branch switch, flipped open: the pins that move', () => {
-  it('opens every reader at once: the shipped table names the eleven, and the stored versions move', () => {
+  it('opens every reader at once: the shipped table names the twelve, and the stored versions move', () => {
     expect(BRANCHES_OPEN).toBe(true);
-    expect(Object.keys(shippedBranched()).length).toBe(11);
+    expect(Object.keys(shippedBranched()).length).toBe(12);
     expect(ACCOUNT_VERSION).toBe(3);
     expect(ROAR_VERSION).toBe(2);
     expect(Object.keys(emptyAccount())).toContain('picks');

@@ -240,7 +240,9 @@ def patch_to_max_tier(units, k, branch=None):
             out.append((path, u))
             continue
         # GH-1384: every branched track at the one uniform `branch` (upgrades.ts's `maxPicks(u, pick)`).
-        picks = {t: branch for t in branched_tracks(u)} if branch is not None else {}
+        # `--every-mix` passes a dict instead: the branch per unit id, one mixed vector.
+        pick = branch.get(u["id"]) if isinstance(branch, dict) else branch
+        picks = {t: pick for t in branched_tracks(u)} if pick is not None else {}
         patched = apply_upgrades(u, max_tiers(u), picks)
         cost = dict(patched.get("cost", {}))
         cost["logistics"] = cost.get("logistics", 0) + k * total_tier_price(u)
@@ -468,22 +470,23 @@ def median(xs):
     return xs[n // 2] if n % 2 else 0.5 * (xs[n // 2 - 1] + xs[n // 2])
 
 
-def build_power_fn(units):
+def build_power_fn(units, scores=None):
     """Normalise each axis against the roster median, then weight additively.
 
     Normalising against the roster means the curve tracks THIS game's economy
     rather than absolute numbers, so it stays meaningful as the roster grows.
     """
-    offs = [offense_score(u) for u in units]
-    defs = [defense_score(u) for u in units]
-    mobs = [mobility_score(u) for u in units]
+    offense, defense, mobility = scores or (offense_score, defense_score, mobility_score)
+    offs = [offense(u) for u in units]
+    defs = [defense(u) for u in units]
+    mobs = [mobility(u) for u in units]
     mo, md, mm = median(offs) or 1.0, median(defs) or 1.0, median(mobs) or 1.0
 
     def power_score(unit):
         return (
-            W_OFFENSE * (offense_score(unit) / mo)
-            + W_DEFENSE * (defense_score(unit) / md)
-            + W_MOBILITY * (mobility_score(unit) / mm)
+            W_OFFENSE * (offense(unit) / mo)
+            + W_DEFENSE * (defense(unit) / md)
+            + W_MOBILITY * (mobility(unit) / mm)
         )
     return power_score
 
@@ -530,6 +533,39 @@ def load_units(units_dir, also=()):
     return units
 
 
+def worst_over_every_mix(units, k, tolerance):
+    """GH-1384: the cost curve refitted and checked for EVERY pick vector over the units that branch a track (2^n of
+    them, the two uniform ones included). Returns (vectors run, worst |deviation|, its unit, its vector, how many
+    vectors put some unit past `tolerance`)."""
+    ids = sorted(u["id"] for _, u in units if branched_tracks(u))
+    # A unit reads the same under a pick whatever the others took, so each is patched once per pick and scored once.
+    both = [[u for _, u in patch_to_max_tier(units, k, {uid: pick for uid in ids})] for pick in (1, 2)]
+
+    def cached(score):
+        seen = {}
+        return lambda u: seen[id(u)] if id(u) in seen else seen.setdefault(id(u), score(u))
+
+    scores = (cached(offense_score), cached(defense_score), cached(mobility_score))
+    worst, worst_unit, worst_vector, bad = 0.0, None, {}, 0
+    for mask in range(1 << len(ids)):
+        vector = {uid: 2 if mask & (1 << i) else 1 for i, uid in enumerate(ids)}
+        patched = [both[vector.get(one["id"], 1) - 1][i] for i, one in enumerate(both[0])]
+        power_score = build_power_fn(patched, scores)
+        rows = [(u["id"], power_score(u), effective_cost(u)) for u in patched]
+        a, b = fit_curve([(power, cost) for _, power, cost in rows if cost > 0])
+        over = False
+        for uid, power, cost in rows:
+            expected = math.exp(b) * (power ** a)
+            if expected <= 0:
+                continue
+            dev = abs(cost - expected) / expected
+            if dev > worst:
+                worst, worst_unit, worst_vector = dev, uid, vector
+            over = over or dev > tolerance
+        bad += over
+    return 1 << len(ids), worst, worst_unit, worst_vector, bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--units", default="data/units")
@@ -566,7 +602,15 @@ def main():
         "(the uniform vector). Required when the roster holds a branched tier: without it the "
         "max-tier pass refuses rather than measure tier 2",
     )
+    ap.add_argument(
+        "--every-mix",
+        action="store_true",
+        help="GH-1384: with --max-tier, fit and check every mix of branch picks, not only the two uniform vectors",
+    )
     args = ap.parse_args()
+
+    if args.every_mix and (not args.max_tier or args.branch is not None):
+        ap.error("--every-mix needs --max-tier and no --branch")
 
     if args.max_tier and args.upgrade_cost_factor is None:
         ap.error("--max-tier requires --upgrade-cost-factor K")
@@ -575,6 +619,16 @@ def main():
 
     if len(units) < MIN_ROSTER_FOR_FIT:
         print(f"roster has {len(units)} units, need {MIN_ROSTER_FOR_FIT} to fit a curve -- skipping")
+        return 0
+
+    if args.every_mix:
+        count, worst, unit, vector, bad = worst_over_every_mix(units, args.upgrade_cost_factor, args.tolerance)
+        on_two = ",".join(sorted(uid for uid, pick in vector.items() if pick == 2)) or "none"
+        print(f"every mix: {count} vectors, worst deviation {worst:.4%} ({unit}; on branch 2: {on_two})")
+        if bad:
+            print(f"BALANCE GATE FAILED -- {bad} mix(es) put a unit past +/-{args.tolerance:.0%}")
+            return 1
+        print(f"balance gate passed: every mix within +/-{args.tolerance:.0%}")
         return 0
 
     if args.max_tier:

@@ -6,9 +6,10 @@
 import { BRANCHES_OPEN, branchedTracks, units as shipped, type BranchPick, type UpgradableUnit } from '@lions/data';
 import { atgmPk, apsIntercept, standoff, urbanRatio, urbanSmokeStep, urbanAttackFormation, lanchester, airContested, airDefence, ambush, raidEscape, raidCaught } from '../backtest/targets';
 import { report, unitsAtMaxTier, withRoster, type TargetResult } from '../backtest/harness';
+import { partOf } from './part';
 
 /** Every target, one entry each, so a table can run them one at a time. */
-const TARGETS: readonly (() => TargetResult | TargetResult[])[] = [
+const ALL_TARGETS: readonly (() => TargetResult | TargetResult[])[] = [
   () => atgmPk(),
   () => apsIntercept(),
   () => standoff(),
@@ -26,6 +27,8 @@ const TARGETS: readonly (() => TargetResult | TargetResult[])[] = [
   () => raidEscape(),
   () => raidCaught(),
 ];
+/** `--part=i/n` runs this part's targets only (`part.ts`), over every table and every mix they can see. */
+const TARGETS = partOf(ALL_TARGETS, process.argv.find((a) => a.startsWith('--part='))?.slice('--part='.length));
 
 function runTargets(): TargetResult[] {
   return TARGETS.flatMap((f) => f());

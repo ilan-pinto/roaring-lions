@@ -41,8 +41,9 @@ export const BRANCHED_TRACKS_MAX = 1;
  */
 export const BRANCH_CEILING = {
   mbt_lavi: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
+  mbt_lavi_camo: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 325, 'mobility.speed_tiles_s': 0.22, 'hull.suppression_resistance': 0.15 } },
   ifv_namer: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.26 } },
-  heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68 } },
+  heli_peten: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 30, 'mobility.speed_tiles_s': 0.68, 'hull.hp': 96 } },
   inf_squad: { firepower: { 'weapons[0].accuracy': 0.1, 'weapons[0].penetration': 2, 'hull.hp': 50 } },
   jeep_shoded: { armour: { 'hull.hp': 130, 'hull.armor.front': 4, 'hull.armor.side': 2, 'hull.armor.rear': 2, 'hull.suppression_resistance': 0.3 } },
   dozer_d9: { armour: { 'hull.hp': 600, 'hull.armor.front': 60, 'hull.armor.side': 42, 'hull.armor.rear': 28 } },

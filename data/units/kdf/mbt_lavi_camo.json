@@ -148,10 +148,26 @@
         },
         {
           "price": 1010,
-          "patch": {
-            "weapons[0].accuracy": 0.1,
-            "weapons[0].penetration": 325
-          }
+          "branches": [
+            {
+              "id": "powerpack",
+              "label": "garage.branch.mbt_lavi_camo.powerpack",
+              "patch": {
+                "weapons[0].accuracy": 0.1,
+                "weapons[0].penetration": 325,
+                "mobility.speed_tiles_s": 0.22
+              }
+            },
+            {
+              "id": "steady_crew",
+              "label": "garage.branch.mbt_lavi_camo.steady_crew",
+              "patch": {
+                "weapons[0].accuracy": 0.1,
+                "weapons[0].penetration": 325,
+                "hull.suppression_resistance": 0.15
+              }
+            }
+          ]
         }
       ]
     }

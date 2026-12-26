@@ -126,20 +126,21 @@
           "price": 420,
           "branches": [
             {
-              "id": "helmet_sight",
-              "label": "garage.branch.heli_peten.helmet_sight",
-              "patch": {
-                "weapons[0].accuracy": 0.1,
-                "weapons[0].penetration": 30
-              }
-            },
-            {
               "id": "engines",
               "label": "garage.branch.heli_peten.engines",
               "patch": {
-                "weapons[0].accuracy": 0.06,
-                "weapons[0].penetration": 19,
+                "weapons[0].accuracy": 0.1,
+                "weapons[0].penetration": 30,
                 "mobility.speed_tiles_s": 0.68
+              }
+            },
+            {
+              "id": "armoured_cockpit",
+              "label": "garage.branch.heli_peten.armoured_cockpit",
+              "patch": {
+                "weapons[0].accuracy": 0.1,
+                "weapons[0].penetration": 30,
+                "hull.hp": 96
               }
             }
           ]

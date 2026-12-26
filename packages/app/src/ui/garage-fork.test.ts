@@ -57,7 +57,7 @@ describe('givesUp: computed, never authored (§3.1)', () => {
     expect(givesUp(lavi, 'firepower', 1).map((l) => [l.path, l.mine, l.theirs])).toEqual([['hull.suppression_resistance', 0.8, 0.95]]);
     expect(givesUp(lavi, 'firepower', 2).map((l) => [l.path, l.mine, l.theirs])).toEqual([['mobility.speed_tiles_s', 1.1, 1.32]]);
     expect(givesUp(lavi, 'firepower', 1).map(givesUpText)).toEqual(['Suppression resistance stays 80% (not 95%)']);
-    expect(givesUp(lavi, 'firepower', 2).map(givesUpText)).toEqual(['Speed stays 1.1 (not 1.32)']);
+    expect(givesUp(lavi, 'firepower', 2).map(givesUpText)).toEqual(['Speed +20%']);
   });
   it('a path both branches end level on is not given up (an inline fixture: hp ties at +10)', () => {
     const fx = {
@@ -96,7 +96,7 @@ describe('the fork rung, next (two cards)', () => {
     expect(texts(cards[0], '.rl-garage__benefit')).toEqual(['Accuracy 91% → 95%', 'Penetration 1508 → 1625', 'Speed +20%']);
     expect(texts(cards[1], '.rl-garage__benefit')).toEqual(['Accuracy 91% → 95%', 'Penetration 1508 → 1625', 'Suppression resistance 80% → 95%']);
     expect(texts(cards[0], '.rl-garage__fork-gives-line')).toEqual(['Suppression resistance stays 80% (not 95%)']);
-    expect(texts(cards[1], '.rl-garage__fork-gives-line')).toEqual(['Speed stays 1.1 (not 1.32)']);
+    expect(texts(cards[1], '.rl-garage__fork-gives-line')).toEqual(['Speed +20%']);
     expect(texts(rung, '.rl-garage__fork-final')).toEqual(['This choice is final. The branch you do not choose cannot be bought later.']);
     // Tiers 1 and 2 are the plain rungs.
     expect(el.querySelectorAll('[data-fork]')).toHaveLength(1);
@@ -138,7 +138,7 @@ describe('the fork rung, owned and future', () => {
     const rung = board(3, { pick: 2 }).querySelector('.rl-garage__rung[data-tier="3"]');
     expect(texts(rung, '.rl-garage__fork-name')).toEqual(['Steadied crew']);
     expect(texts(rung, '.rl-garage__fork-given-name')).toEqual(['Given up: Uprated powerpack']);
-    expect(texts(rung, '.rl-garage__fork-given-line')).toEqual(['Speed stays 1.1 (not 1.32)']);
+    expect(texts(rung, '.rl-garage__fork-given-line')).toEqual(['Speed +20%']);
     expect(rung?.querySelectorAll('button')).toHaveLength(0);
   });
   it('future: one line naming both branches', () => {
