@@ -133,7 +133,7 @@ export function passOffset(man: TendMan, pass: Pass, u: number): Point & { reado
   const by = Math.atan2(pass.x * ez - pass.z * ex, pass.x * ex + pass.z * ez);
   const turn = by < 0 ? -1 : 1;
   // Straight to the rim, along it, and straight on.
-  const [t0, t1] = [Math.acos(r / r0), Math.acos(r / r1)];
+  const [t0, t1] = [Math.acos(r / (r0 || 1)), Math.acos(r / r1)];
   const round = Math.abs(by) - t0 - t1;
   if (round <= 0) {
     const [dx, dz] = [ex - pass.x, ez - pass.z];
@@ -163,6 +163,12 @@ export interface SetOut {
 /** Whether they set out for him already. */
 export function setOutFor(man: TendMan, was: SetOut | null): boolean {
   return was !== null && Math.hypot(man.x - was.man.x, man.z - was.man.z) < ANOTHER_M;
+}
+
+/** How much of his way the first man has behind him, 0 to 1, with `toGo` metres left. One who stood at his place from the start has it
+ *  all; one whose place moved off has none, not less. */
+export function passed(pass: Pass, toGo: number): number {
+  return pass.len > 0 ? Math.max(0, Math.min(1, 1 - toGo / pass.len)) : 1;
 }
 
 /** How the two pass each other on their way from `at` to their places beside him (the first figure on his right). */

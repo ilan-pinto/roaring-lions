@@ -80,6 +80,7 @@ interface Privates {
   teamRing: SelectionRingBatch;
   updateOverlays(alpha: number): void;
   farShadow: boolean;
+  lostPlaces: number;
   rollOf(...a: unknown[]): unknown;
   tendedMan(w: number, x: number, y: number, alpha: number, within: number): unknown;
 }
@@ -248,13 +249,15 @@ interface Scene {
   readonly ordered?: boolean;
   /** The medics carry their carbines, and know of the enemy from this tick of the scene on. */
   readonly armedFrom?: number;
+  /** The scene spoils one place on purpose. */
+  readonly loses?: boolean;
   /** He is a civilian. No model of him is loaded, so the scene has no frames: read it through `seen`. */
   readonly civilian?: boolean;
 }
 
 /** The enemy is 7 tiles east of (9.5, 5.5), where the man lies unless the scene says; plays from the tick he is taken aboard,
  *  3 frames a tick, and keeps the last second (`walk`) before it. */
-function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, armedFrom, civilian = false, walk = 1, during = () => {}, seen = () => {} }: Scene): Frame[] {
+function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4000, tweak = () => {}, fallsLate: late = false, settled = 0, quiet = false, wall = false, ordered = false, armedFrom, civilian = false, walk = 1, loses = false, during = () => {}, seen = () => {} }: Scene): Frame[] {
   const fallsLate = late || settled > 0;
   const sim = new Sim({ seed: 0x3158_0001, width: 20, height: 12, capacity: 32 });
   if (wall) for (let y = 0; y <= 8; y++) sim.setBlocked(8, y, true);
@@ -384,6 +387,7 @@ function play({ man: lies = [9.5, 5.5], medic: medicAt, ticks = 30, facing = 0x4
     if (j > 0) { during(j, sim, medic, man, priv); tick(); }
     for (let k = j === 0 ? 0 : 1; k <= FRAMES; k++) frame(k / FRAMES);
   }
+  expect(priv.lostPlaces > 0).toBe(loses); // the last resort has nothing to do in any scene
   return [...before, ...out].map((f) => ({ ...f, t: f.t - t0 * 0.05 }));
 }
 
@@ -532,6 +536,53 @@ describe('two medics take hold of a fallen man and drag him (GH-3158)', () => {
       expect(p.top, `from ${deg} degrees`).toBeLessThan(6);
     }
   }, 60000);
+
+  it.each([9.02, 9.1, 9.9, 9.96, 10, 8.5])('at work on him from x = %s when a gunner comes and they are ordered to pull him: they are there already, and stay there', (x) => {
+    // From 9.1 to 10 both kneel at their places when they set out for him, so neither has any way to go.
+    let gun = -1;
+    const f = play({ medic: [x, 5.5], ticks: 110, quiet: true, facing: 0, during: (k, sim, medic, man) => {
+      if (k === 28) gun = sim.spawn(sim.addUnitType({ ...GUNNER, id: 'hl_late_gunner' }), 1, fx.from(16.5), fx.from(5.5));
+      if (gun >= 0) (sim as unknown as { contact: Int32Array }).contact[gun] = 65536;
+      if (k === 30) sim.queueCommand({ kind: 'rescue', ids: [medic], target: man });
+    } });
+    const pulled = f.filter((q) => q.state === MED_DRAGGING);
+    expect(pulled.length).toBeGreaterThan(30);
+    for (const q of f) for (const m of q.medics) expect(Number.isFinite(m.along + m.side + m.x + m.z + m.head[1] + m.yaw), `at ${q.t.toFixed(2)} s`).toBe(true);
+    for (const m of f.filter((q) => q.phase === 'reach').at(-1)!.medics) expect(offPlace(m)).toBeLessThan(0.2);
+  });
+
+  it('first drawn when they are on their way already, their file having come in late, they keep clear of each other too', () => {
+    const team = templates.get('inf_medic_squad')!;
+    for (const [tiles, deg, facing] of [[1.8, 7.5, 0x4000], [1.2, 120, 0x8000]] as const) {
+      const a = (deg * Math.PI) / 180;
+      const f = play({ medic: [9.5 + tiles * Math.cos(a), 5.5 + tiles * Math.sin(a)], facing, ticks: 9, walk: 4, tweak: (p) => { p.meshUnitTemplates.delete('inf_medic_squad'); }, seen: (p, _man, tick) => {
+        if (tick >= 2) p.meshUnitTemplates.set('inf_medic_squad', team);
+      } });
+      const walked = f.filter((x) => x.t < 0);
+      expect(walked.length).toBeGreaterThan(20);
+      for (const x of walked) {
+        expect(gap(x.medics[0], x.medics[1])).toBeGreaterThan(0.4);
+        // With their team from the first frame: neither is reckoned from a place he never had, the corner of the map.
+        for (const m of x.medics) expect(gap(m, { x: x.at.x * 3, z: x.at.y * 3 })).toBeLessThan(3);
+      }
+    }
+  }, 30000);
+
+  it('a place that is no number never gets to the model: he stays where he was, and goes on from there', () => {
+    const f = play({ medic: [5.5, 5.5], ticks: 30, loses: true, tweak: (p) => {
+      const his = p.tendedMan.bind(p);
+      let n = 0;
+      p.tendedMan = (...a) => {
+        const m = his(...a) as { x: number; z: number; yaw: number } | null;
+        return m !== null && ++n === 40 ? { ...m, x: NaN } : m;
+      };
+    } });
+    for (const [k, q] of f.entries()) for (const [j, m] of q.medics.entries()) {
+      expect(Number.isFinite(m.x + m.z + m.yaw)).toBe(true);
+      if (k > 0) expect(gap(m, f[k - 1].medics[j])).toBeLessThan(0.35);
+    }
+    for (const m of f.filter((q) => q.phase === 'reach').at(-1)!.medics) expect(offPlace(m)).toBeLessThan(0.2);
+  });
 
   it('they kneel as long as the sim stands still', () => {
     expect(KNEEL_S).toBeCloseTo(DRAG_KNEEL_TICKS * 0.05, 9);
