@@ -33,6 +33,8 @@ You command a Kedem Defence Forces battalion in the fictional land of Kedem, ins
 
 **Beyond the campaign.** Play a friend with a room code, KDF against Sarim, or play the computer on the same maps in Skirmish.
 
+**How it was made.** Roaring Lions has no team of artists. Most of the 3D models (units, vehicles, buildings and props) were generated with an AI tool, Meshy, from text or images, then reworked in Blender. The portraits and garage pictures are rendered from those models, in Blender or in the game itself. The maps, missions, rules, interface, effects and animation are authored in code and data with an AI coding assistant, and so are most of the sound effects; a few small-arms sounds are public-domain recordings. The story, briefings and in-game text were drafted with the same AI assistant. The main theme was generated with a Google generative-AI music tool, and the fire-support sound effects with ElevenLabs. Every picture fed to Meshy to make a building, vehicle or civilian, all eight ground textures (which are those pictures themselves) and all five character concepts have no recorded origin, and we credit none of them to an artist. The lion emblem of the game's icon has the look of generative-model output, and the tool that made it is not recorded. The German, French and Spanish pages are AI translations that no person has proofread.
+
 **Yours to set up.** Remappable keys, colour-vision modes, adjustable text and interface size, reduced motion, three quality presets, and a save you can resume in the middle of a mission.
 
 **Buy it once.** Nothing in the game is sold for money, and there are no coin packs. Roar coins, earned as you play, buy new units and upgrade tiers, the same ones credits buy.
