@@ -1790,13 +1790,15 @@ works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to 
 - **The passing rule leaves a chase alone.** `sepEndGuarded` answers false while `focusTarget` is set, so "Spreading
   a group out is GH-2990's question" above has its answer for now: GH-2990 landed and does not spread a group on a
   stand-in. The group closes up on it as described.
-- **The two "fresh" flags are read before they are written.** That is safe in a real restore, because
-  `restoreFieldPool` clears them and the labels are rebuilt on first use. The poisoned fork witness
-  (`forkWitness` with `poison: true`) does not know that: it turns a boolean scratch row over, so stale labels read
-  as fresh, and a witness world with a no-route chase in it diverges at the first tick after the cut (seen at tick
-  61 of a 60-tick cut) while the unpoisoned fork is clean. No witness world has such a chase today. A flag that is
-  fresh only at one exact number (a poisoned scalar is 0x5a5a) would end it without moving the schema digest, which
-  folds a row's name, class and kind and not its type. Not done here: it is a sim change for its own review.
+- **The two "fresh" flags are read before they are written**, so each is fresh at ONE number (`REACH_FRESH`, 1)
+  and stale at every other value. In a real restore `restoreFieldPool` clears them and the labels are rebuilt on
+  first use. The poisoned fork witness (`forkWitness` with `poison: true`) fills every scratch row with rubbish after
+  the restore; while the flags were booleans the rubbish was `true`, the restored world took rubbish labels for
+  fresh ones and left the first world on the tick after the cut (tick 61 of a 60-tick cut; no shipped witness world
+  held such a chase, so nothing saw it). A number costs nothing in the save: the schema digest folds a row's name,
+  class and kind, a scalar's kind is `scalar` whatever its type, and a scratch row is not encoded, so the witness
+  bytes pin and the old-save pair did not move. Pinned by the fork tests in `focus-ground-labels.test.ts`, with and
+  without poison, for both label sets; the same file holds a man on foot and a buggy reading their own set.
 - **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
   chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
   radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.

@@ -556,6 +556,8 @@ export const FM_DUTY_RETURN = 3;
 export const FM_PEND_DRILL = 1;
 export const FM_PEND_CALL = 2;
 const DOMAIN_COUNT = 3;
+/** GH-2978: the one value at which a ground-label set counts as fresh (`reachFootOk`, `reachVehicleOk`). */
+const REACH_FRESH = 1;
 
 /**
  * Brace states for a unit that halts to fire (`UnitType.haltsToFire`), as
@@ -2452,8 +2454,11 @@ export class Sim {
    *  rebuilt lazily (`reachLabelsFor`) after any change to it. Scratch: never hashed, never in a snapshot. */
   private readonly reachFoot: Int32Array;
   private readonly reachVehicle: Int32Array;
-  private reachFootOk = false;
-  private reachVehicleOk = false;
+  // Each flag says its label set is fresh, and is fresh at ONE number only (`REACH_FRESH`), not as a boolean: both
+  // are read before they are written, so any other value, the fresh world's 0 or the rubbish a poisoned fork
+  // witness leaves in a scratch row, has to read as stale and cost a rebuild, never pass rubbish labels as good.
+  private reachFootOk = 0;
+  private reachVehicleOk = 0;
   /** GH-698: air flight state, AIR_AIRBORNE..AIR_LIFTING (tuning.ts). 0 (AIRBORNE)
    *  for every ground unit, and for every non-carrier aircraft until a mobility kill
    *  brings it down (#706 §3.5, the forced landing). Folded into hash() only once
@@ -3896,8 +3901,8 @@ export class Sim {
       if (flipDepth === 0) flipClash = false;
     }
     // GH-2978: every caller is here because a mask or a height moved, so the ground labels are stale.
-    this.reachFootOk = false;
-    this.reachVehicleOk = false;
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const n = this.fields.length;
     if (n === 0) return;
     if (this.fieldLive.length < n) this.fieldLive = new Uint8Array(n);
@@ -6865,8 +6870,8 @@ export class Sim {
    */
   restoreFieldPool(keys: FieldPoolKeys): void {
     // GH-2978: the terrain columns were just written under this sim, so its ground labels describe another map.
-    this.reachFootOk = false;
-    this.reachVehicleOk = false;
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const cells = this.width * this.height;
     const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
     const { watermark, slots, order } = keys;
@@ -16382,7 +16387,7 @@ export class Sim {
   private reachLabelsFor(domain: number): Int32Array {
     const vehicle = domain === DOMAIN_VEHICLE && this.hasBoulders;
     const labels = vehicle ? this.reachVehicle : this.reachFoot;
-    if (vehicle ? this.reachVehicleOk : this.reachFootOk) return labels;
+    if ((vehicle ? this.reachVehicleOk : this.reachFootOk) === REACH_FRESH) return labels;
     const mask = vehicle ? this.blockedVehicleMask : this.blocked;
     const w = this.width;
     const h = this.height;
@@ -16415,8 +16420,8 @@ export class Sim {
         }
       }
     }
-    if (vehicle) this.reachVehicleOk = true;
-    else this.reachFootOk = true;
+    if (vehicle) this.reachVehicleOk = REACH_FRESH;
+    else this.reachFootOk = REACH_FRESH;
     return labels;
   }
 
