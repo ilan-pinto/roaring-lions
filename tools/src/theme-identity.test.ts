@@ -144,6 +144,11 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-3031 (the breach's stones): `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the stone batch adds its group and three
+ * instanced meshes under the debris group (Group 11, was 10; Mesh 40, was 37; on the wetland Mesh 41, was 38), all hidden until an
+ * opening is cut, so the visible mesh count and render orders did not move. `program` and `light` did not move.
+ *      arid, green and highland: 211005918567. Was 786ef6eb9c8c.
+ *      wetland:                  f93652af3113. Was 1d69126e30ac.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
