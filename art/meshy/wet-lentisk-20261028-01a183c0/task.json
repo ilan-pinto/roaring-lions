@@ -1,0 +1,46 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single lentisk shrub (Pistacia lentiscus), a dense evergreen Mediterranean bush shaped as one low, smooth, lumpy dome, about one and a half times as wide as it is tall and round when seen from above. The whole dome is covered in fine small glossy dark green leaflets packed tightly, so the surface reads as a fine dense speckle with gentle bumps, not as big leaves. Where the dome meets the base a few short grey woody twigs show beneath the skirt of foliage. No visible trunk above the skirt, no flowers, no berries. Highly detailed realistic geometry, one clean watertight mesh, a single object. No ground, no soil, no grass, no rocks, no pot, no base plate, plain background.",
+    "negative_prompt": "tree, trunk, tall narrow shrub, big leaves, broad leaves, flowers, berries, red fruit, pot, planter, ground, soil, grass, rocks, base plate, topiary, perfect sphere, multiple bushes",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 100000,
+    "pose_mode": "",
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "id": "01a183c0-404a-7532-9301-e23b3f740993",
+    "type": "text-to-3d-preview",
+    "mode": "preview",
+    "name": "",
+    "model_type": "standard",
+    "seed": 3558619205,
+    "prompt": "A single lentisk shrub (Pistacia lentiscus), a dense evergreen Mediterranean bush shaped as one low, smooth, lumpy dome, about one and a half times as wide as it is tall and round when seen from above. The whole dome is covered in fine small glossy dark green leaflets packed tightly, so the surface reads as a fine dense speckle with gentle bumps, not as big leaves. Where the dome meets the base a few short grey woody twigs show beneath the skirt of foliage. No visible trunk above the skirt, no flowers, no berries. Highly detailed realistic geometry, one clean watertight mesh, a single object. No ground, no soil, no grass, no rocks, no pot, no base plate, plain background.",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1793211779042,
+    "progress": 100,
+    "started_at": 1793215471218,
+    "finished_at": 1793215893655,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183c0-404a-7532-9301-e23b3f740993/output/model.glb?Expires=4946745600&Signature=W840QvOGxnrPmfsAKwoj8E511dtLHDoX~v8ihU0dRcprWdonyoXhm5MeMW0mi81Ur4EoVaSJZq-5G2XICTsBTFFaz0uwZseR78r7SM042atlqAPH1ct9~InOzVWhj0GkpDf~7piAbqkj6cRvwgtepfFyDPZnAt5svIWtpaI3e1LwgxJ2aNKii4q8jWlzQC0e~-qvDzzaF93m2Ep5qp9TZLR3podSYpVp6MscMQQnBqR58Bc2hnilzuJlj6DvAXfoAiq9gmhWfOpbMy5AwPUrb4kC-wuTk3CoahrPwouMJq~IY9HaB-seh9kIIHNcI6t1i6Z96tfm4CPDk6f7I5uESw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183c0-404a-7532-9301-e23b3f740993/output/preview.png?Expires=4946745600&Signature=nnBjlUFgbZg8G92NFqjC49cWhPURv6SJ31VzDRESXw~3Ko8unhl1S13vMCtRqj8CJcMCcyBQVHBVEaV6ILYzwsuoiYqyqBi26qkUi2ca1vPXrlDsiBkseChs-2K6NwT1PhxgmbfyNnKMQBi3txwWZGkEWCvh6SF730ICX818lFgpmeowrw1HcMZX3P5zzeXksRlnYaTyvkR-3dYdUL4Om1DjNNc21W~Eu~IDH-NULs6gDiRP5b~R3lSQrRo5GqMwo1vi8gIUSUHSBx7IHbVWEo76LCpRxfilzHfDmgetK~-R1FFtKd0lw-ixVnEl39nNRjC4pnvJt7zqf81Lt2GOlQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [],
+    "consumed_credits": 20
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created_at": 1793211779042,
+    "started_at": 1793215471218,
+    "finished_at": 1793215893655
+  },
+  "usd_estimated": 0.4
+}

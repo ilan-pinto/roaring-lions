@@ -599,6 +599,20 @@ describe('alertsForTick — our units broken or damaged (pass C2/C4, A1)', () =>
     expect(alertsForTick(initAlertState(), [component(7, 'mobility_damaged')], [lost(7, 'apc_eitan')], world, 40).alerts.map((a) => a.line?.key)).not.toContain('alert.slowed');
   });
 
+  // GH-10 S4: an engineer's repair step reads in the feed -- "running gear repaired", "gun back in action" -- minor and good, as the crew's
+  // own fix. The job's `done` is not news (the design's §3 names only the two), and the enemy's is silent.
+  it('words a repaired step as running gear repaired or gun back in action; done and the enemy\'s say nothing', () => {
+    const repaired = (entity: number, step: 'gear' | 'gun' | 'done'): SimEvent => ({ kind: 'repaired', tick: 0, entity, by: 3, step }) as SimEvent;
+    const out = alertsForTick(initAlertState(), [repaired(7, 'gear'), repaired(8, 'gun'), repaired(7, 'done')], [], world, 40).alerts;
+    expect(out.map((a) => [a.line?.key, a.tier, a.tone, a.count])).toEqual([
+      ['alert.repairedGear', 'minor', 'good', 1],
+      ['alert.repairedGun', 'minor', 'good', 1],
+    ]);
+    expect(alertsForTick(initAlertState(), [repaired(7, 'done')], [], world, 40).alerts).toEqual([]);
+    expect(alertsForTick(initAlertState(), [repaired(17, 'gear')], [], world, 40).alerts).toEqual([]);
+    expect(alertsForTick(initAlertState(), [repaired(7, 'gun')], [lost(7, 'apc_eitan')], world, 40).alerts.map((a) => a.line?.key)).not.toContain('alert.repairedGun');
+  });
+
   it('is silent about the enemy breaking, and about a unit already lost this tick', () => {
     expect(alertsForTick(initAlertState(), [routed(12), component(17, 'mobility_kill')], [], world, 40).alerts).toEqual([]);
     const { alerts } = alertsForTick(initAlertState(), [routed(2)], [lost(2, 'inf_squad')], world, 40);

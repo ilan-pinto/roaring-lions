@@ -149,9 +149,12 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
   switch (i.kind) {
     case 'order':
       return i.verb;
+    case 'demolish':
+      // GH-3031: a breach is not a demolition (the building stands) and is not one of the contract's verbs yet, so it is
+      // not counted as either. Adding a `breach` verb is a telemetry schema change.
+      return i.mode === 'breach' ? null : i.kind;
     case 'attack':
     case 'garrison':
-    case 'demolish':
     case 'chargeTunnel':
     case 'mount':
     case 'dismount':
@@ -166,6 +169,7 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
     case 'overlay':
     case 'rescue': // GH-707: not one of the telemetry contract's verbs, so not counted
     case 'tend': // GH-1946: nor the medic's tend order
+    case 'repair': // GH-10 S4: nor the repair order
     case 'enterTunnel': // GH-681: nor these two, a versus seat's tunnel verbs
     case 'vent':
     case 'defuse': // GH-7 S3: not a contract verb yet; adding one is a telemetry schema change, with slice S5's button

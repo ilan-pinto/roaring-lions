@@ -169,7 +169,8 @@ describe('observe shows the economy, and only the seat\'s own (GH-954)', () => {
     expect(k.faction).toBe('kdf');
     expect(z.faction).toBe('sarim');
     expect(k.economy).toMatchObject({ purse: 1500, perMin: 0, population: { used: 22, cap: 40 } });
-    expect(z.economy).toMatchObject({ purse: 2400, population: { used: 32, cap: 56 } });
+    // Was 32: wadi_tarfan's own Sarim table (GH-2990) is the generic one without its last entry, a rocket battery (population 3).
+    expect(z.economy).toMatchObject({ purse: 2400, population: { used: 29, cap: 56 } });
     expect(k.economy.lines).toEqual([{ line: 0, alive: true, tile: expect.any(Array), building: null, progress: 0, secondsLeft: 0, contested: false, queued: [], rally: null }]);
     expect(k.economy.menu.find((m: { unit: string }) => m.unit === 'inf_squad')).toEqual({ unit: 'inf_squad', cost: 292, population: 1, buildSeconds: 15 });
     expect(z.economy.menu.find((m: { unit: string }) => m.unit === 'rocket_battery')).toMatchObject({ cost: 201, population: 3, buildSeconds: 40 });
@@ -316,5 +317,27 @@ describe('order: build, cancelBuild, setRally, clearRally (GH-954)', () => {
       { t: 'advisor', a: { kind: 'proposal', id: 1, cmd: { kind: 'build', side: 0, unit: 'inf_squad' }, note: 'more infantry' } },
     ]);
     expect(said.filter((m) => m.t === 'cmd')).toHaveLength(0);
+  });
+});
+
+// GH-3031 slice 2. Mutation: the refusal removed from `buildOrder` (the order is then rebuilt without its `mode` and sent as a
+// plain demolition, which levels the building the caller asked to breach).
+describe('order: a breach is not offered to a model (GH-3031)', () => {
+  it('demolish with a mode is refused by name and nothing is sent; the same order without it is sent as a plain demolition', async () => {
+    const s = await seats(false);
+    const [own] = sideIds(s.wa, 0);
+    expect(s.wa.sim.structureCount).toBeGreaterThan(0);
+    for (const mode of ['breach', 'raze', '', null, 1, false]) {
+      const r = await call(s.ctx, 'order', { verb: 'demolish', ids: [own], structure: 0, mode });
+      expect(r.ok, JSON.stringify(mode)).toBe(false);
+      expect(body(r), JSON.stringify(mode)).toEqual({ error: 'invalid', detail: 'demolish takes no mode: a breach is not offered here, and nothing was sent' });
+    }
+    await s.loop.flush();
+    expect(cmdsBy(s.loop, s.a)).toEqual([]);
+    // The instrument: the verb itself reaches the room, so the refusals above are the mode's and not the order's.
+    const plain = await send(s, { verb: 'demolish', ids: [own], structure: 0 });
+    expect(plain.ok, plain.text).toBe(true);
+    expect(cmdsBy(s.loop, s.a)).toEqual([{ kind: 'demolish', ids: [own], structure: 0 }]);
+    expect(s.wa.sim.hash()).toBe(s.wc.sim.hash());
   });
 });
