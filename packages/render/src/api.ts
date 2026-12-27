@@ -138,6 +138,19 @@ export interface TerrainTones {
    */
   cliffs?: true;
   /**
+   * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
+   * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
+   * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,
+   * and a terrain2 ground with `soilSoft` reads the field: the theme's `earth` at the foot of a cliff and in a pass, and in
+   * the joints near a rock top's edge. Handed to the builders as `TerrainInput.landform`.
+   * `calmScatter`: the open ground's stone flecks at half their number, in these two tones only (`[darker, lighter]`, each
+   * one palette step from the ground), cut as irregular chips, with no highlight and no bush mark.
+   * `soilSoft`: a terrain2 ground fades the soil patch's TONE over the macro field's own band and not on the height-cut edge.
+   */
+  landform?: true;
+  calmScatter?: readonly [string, string];
+  soilSoft?: true;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.

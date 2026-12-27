@@ -140,6 +140,12 @@ export interface TerrainInput {
    */
   clumps?: true;
   /**
+   * GH-3187: true lays the ground out by the land field (`land-field.ts`): a flat rock top holds low shrubs where the field
+   * puts earth in its joints (`decor-place.ts`). Set from a map's `land.ground: "calm"` (`TerrainTones.landform`); absent on
+   * every other map, and `false` is never written.
+   */
+  landform?: true;
+  /**
    * GH-3187: per tile, 1 where no tree of a clump group may stand: the map's start positions, objectives and lanes, grown
    * by the reach of a tree's crown and shadow (the app's `treeClearMask`). Read only with `clumps`. Absent or null keeps
    * no tile clear. It is made from the map's data alone and never changes in a mission.

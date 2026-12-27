@@ -355,6 +355,7 @@ import {
   controlTexturePair,
   controlTextureC,
   macroTexture,
+  landTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
   srgbToLinearByte,
@@ -378,6 +379,7 @@ import {
   snapshotControlInputs,
   type ControlInputs,
 } from './terrain/control-map';
+import { buildLandField } from './terrain/land-field';
 import { ROAD_GRAIN_GAIN, buildRoadGraph } from './terrain/road-graph';
 import { hexToLinear } from './terrain/shared';
 import { DEFAULT_WIND, windGust, windHeading } from './terrain/wind';
@@ -1841,6 +1843,9 @@ export class ThreeRenderer implements Renderer {
    *  constructor: it depends on the map's size alone, never on the terrain,
    *  so no rebuild has anything to change in it. */
   private readonly macroTex: THREE.DataTexture;
+  /** GH-3187: the land field's texture (`terrain/land-field.ts`), bound as `uLand` on a land ground and null on every other.
+   *  Built at the first terrain build, once: it reads the map's cliffs, which no collapse changes. */
+  private landTex: THREE.DataTexture | null = null;
   /** The minimap's photograph of this map's ground, kept so the answer is
    *  computed once per map rather than once per caller -- see
    *  `captureGroundAlbedo`. Dropped whenever the terrain is rebuilt, so a
@@ -3532,7 +3537,11 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.terrain2 === true ? { ...groundOpts, terrain2: true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+      opts.terrain2 === true
+        ? opts.terrainTones.soilSoft === true
+          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true }
+          : { ...groundOpts, terrain2: true }
+        : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
@@ -4733,6 +4742,8 @@ export class ThreeRenderer implements Renderer {
     this.controlMap = null;
     this.terrainState = null;
     this.macroTex.dispose();
+    this.landTex?.dispose();
+    this.landTex = null;
     // Mesh units: every `MeshUnitEntity` is added and removed
     // dynamically across a mission (`updateMeshUnits`), so each one gets an explicit `scene.remove` here as
     // well as its `.dispose()`, so the scene graph does not keep a torn-down
@@ -17825,6 +17836,11 @@ export class ThreeRenderer implements Renderer {
     // map's calls compute what they always did; on a wet map, dropping it from
     // any one leaves C unbuilt, stale or wrongly reused.
     const surface = build.state.surface;
+    // GH-3187: a land ground's field, built at the first terrain build and never again (it reads the cliffs alone).
+    if (this.groundMat.land && this.landTex === null) {
+      this.landTex = landTexture(buildLandField(composed.input));
+      this.groundMat.uniforms.uLand.value = this.landTex;
+    }
     const controlReused =
       this.controlTex !== null &&
       this.decalGround !== null &&
@@ -18589,6 +18605,8 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3187: and its ground laid out by the land field.
+    ...(tones.landform === true ? { landform: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

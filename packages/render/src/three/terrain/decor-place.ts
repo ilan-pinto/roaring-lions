@@ -30,6 +30,7 @@ import {
 } from './shared';
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
+import { landTopPocketAt } from './land-field';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -725,6 +726,49 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
 }
 
 /**
+ * GH-3187 (`land.ground` with `land.cliffs`): low shrubs in the flat top's earth. The land field (`land-field.ts`) says where
+ * a rock top holds a pocket of earth; a flat top tile rolls one place, and where the pocket there is at least
+ * `PLATEAU_SHRUB_POCKET` strong, one tile in `1 / PLATEAU_SHRUB_P` holds a cushion bush under half a metre, half of them
+ * with a tuft of grass beside it. The same question the ground program asks, so a shrub stands in the earth it draws (and on
+ * the Low preset, whose ground draws no earth, in the same place). Families the map already draws. A pure function of the
+ * tile and the cliffs, so a collapse's splice places what a full build does.
+ */
+export const PLATEAU_SHRUB_POCKET = 0.3;
+export const PLATEAU_SHRUB_P = 0.16;
+export const PLATEAU_SHRUB_SCALE_MIN = 0.3;
+export const PLATEAU_SHRUB_SCALE_MAX = 0.55;
+export const PLATEAU_SHRUB_GRASS_P = 0.5;
+
+function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const px = x + 0.2 + tileHash(x + 24001, y + 24103) * 0.6;
+  const pz = y + 0.2 + tileHash(x + 24203, y + 24301) * 0.6;
+  if (landTopPocketAt(c.input, px, pz) < PLATEAU_SHRUB_POCKET) return;
+  if (tileHash(x + 24407, y + 24509) >= PLATEAU_SHRUB_P) return;
+  out.push({
+    family: remapped(c, 'bush'),
+    variant: Math.floor(tileHash(x + 24601, y + 24709) * VARIANTS_PER_FAMILY),
+    x: px,
+    z: pz,
+    y: surfaceWorldY(c.surface, px, pz),
+    yawTurns: tileHash(x + 24809, y + 24907),
+    scale: PLATEAU_SHRUB_SCALE_MIN + tileHash(x + 25013, y + 25111) * (PLATEAU_SHRUB_SCALE_MAX - PLATEAU_SHRUB_SCALE_MIN),
+  });
+  if (tileHash(x + 25219, y + 25303) >= PLATEAU_SHRUB_GRASS_P) return;
+  const turn = tileHash(x + 25409, y + 25523) * 2 * Math.PI;
+  const gx = Math.min(x + 0.94, Math.max(x + 0.06, px + Math.cos(turn) * 0.16));
+  const gz = Math.min(y + 0.94, Math.max(y + 0.06, pz + Math.sin(turn) * 0.16));
+  out.push({
+    family: remapped(c, 'grass'),
+    variant: Math.floor(tileHash(x + 25601, y + 25703) * VARIANTS_PER_FAMILY),
+    x: gx,
+    z: gz,
+    y: surfaceWorldY(c.surface, gx, gz),
+    yawTurns: tileHash(x + 25801, y + 25903),
+    scale: openObjectScale('grass', tileHash(x + 26003, y + 26111)),
+  });
+}
+
+/**
  * The plateau's own stones. One dark slab a tile, all one size and evenly spaced, read as worms. A flat-topped ridge tile that is NOT cut into blocks holds stones only beside a cut tile -- at the foot of a
  * step (the cut tile stands higher) or just behind the rim (the cut tile is at its own level) -- and behind the rim only
  * inside a patch of the `PLATEAU_GROUP_PERIOD`-tile group field, so the groups are uneven and bare rock lies between and
@@ -1156,6 +1200,8 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // And the flat top behind the cut blocks is bare rock but for a few uneven groups of stones.
   if (c.cliff !== null && family === 'slab' && isTerrace(surface, x, y)) {
     emitPlateauStones(c, c.cliff, x, y, out);
+    // With the ground laid out by the land field, low shrubs stand where it puts earth in the top's joints.
+    if (c.input.landform === true) emitPlateauShrubs(c, x, y, out);
     return;
   }
 
