@@ -341,6 +341,7 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/cedar_{0,1,2}.glb` | Lebanon cedar (Sur highland) | Ledger `cedar-libani` (`01a0f636` preview, `01a0f63b` remesh at 1,500), three scales of one base | Meshy CLI; Blender, `fit_meshy_cedar.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The Sur highland biome |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
 | `art/meshes/decor/terebinth_0.glb`<br>`art/src/terrain/highland/terebinth_0.blend` | Terebinth, the light one (GH-3187): 6.0 m, for Tel Marum; drawn by no map yet. The trunk and limbs are December's Meshy tree cut down; the crown is built by our script on the pattern of its leaves | Ledger `r3-terebinth` (`01a25222-8573-7749-8ec3-cc4ddf93a0fb`, image-to-3D), through the unshipped finish `art/src/terrain/real/terebinth_r3.blend` (GH-2049) | Meshy CLI; Blender, `fit_light_terebinth.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The light terebinth |
+| `art/meshes/decor/olive_0.glb`<br>`art/src/terrain/highland/olive_0.blend` | Olive, the old one for Tel Marum (GH-3187): 5.0 m tall, a flat crown 5.0 m across in separate leaf masses on a short twisted trunk; drawn by no map yet. Not today's olive (`tree_*.glb`), which is untouched | None: no model imported, no Meshy call, 0 credits | Blender, code (`tools/terrain/build_olive.py`) | No: built by code, no generative art tool | ARR, project original | The Tel Marum olive |
 
 #### Civilians, campaign board and effects
 
@@ -1125,6 +1126,25 @@ No texture: two roles, `trunk` and `foliage`, coloured by the theme.
 
 No map, theme or decor family names it yet (the catalogue holds it in `HELD_MESH_FILES`): the map slice of GH-3187 does that. The reference photographs for the species were
 looked at only (GH-2049), never given to this script, traced or committed.
+
+## The Tel Marum olive (GH-3187), 2026-12-27
+
+Not AI-generated. `tools/terrain/build_olive.py` (Blender headless, the same bytes on every run) builds the whole tree from numbers in the
+script: no model is imported, no Meshy call is made, nothing is downloaded. 0 credits.
+
+The lead asked for it on GH-3187 in place of the light terebinth, which read as round, dense and too green on the map, and because today's
+olive is torn up close. So: a fluted trunk that turns as it climbs and parts at 1.24 m into three crooked limbs; five smaller branches; 21
+closed leaf lumps in eight masses at different heights, with sky between them. Every piece is a closed surface, every limb and branch
+starts inside other wood, and every leaf mass has wood ending inside it (`tools/src/olive_art.test.ts` checks all three from the file).
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source | height, crown | tris shipped |
+|---|---|---|---|
+| `olive_0` | the script alone | 5.0 m, 5.00 x 4.73 m, leaves from 2.74 m up | 1,500 |
+
+No map, theme or decor family names it yet (the catalogue holds it in `HELD_MESH_FILES`): the map slice of GH-3187 does that. Today's olive
+(`tree_{0,1,2}.glb`) and the terebinth files are unchanged. The one reference page looked at for the species
+(https://www.kkl-jnf.org/our_work/ecotourism/touring-holy-land/trees/olive/) was read only: nothing was downloaded, traced or committed.
 
 ---
 

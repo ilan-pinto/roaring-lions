@@ -617,6 +617,7 @@ export const HELD_MESH_FILES: Readonly<Record<string, string>> = {
   'officer_fires.glb': 'officer_fires (GH-298 Stage 5)',
   'officer_engineer.glb': 'officer_engineer (GH-298 Stage 5)',
   'vehicles/officer_armour.glb': 'officer_armour (GH-298 Stage 5)',
+  'decor/olive_0.glb': 'the Tel Marum olive (GH-3187): built, drawn by no map until the map slice names it',
 };
 
 /**
