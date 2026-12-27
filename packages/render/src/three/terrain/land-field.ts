@@ -60,7 +60,7 @@ export const LAND_POCKET_IN_HI = 2.3;
  */
 export const LAND_EARTH_CUT_LO = 0.45;
 export const LAND_EARTH_CUT_HI = 0.9;
-export const LAND_EARTH_TONE = 0.4;
+export const LAND_EARTH_TONE = 0.55;
 export const LAND_JOINT_TONE = 0.5;
 export const LAND_KEY = '-land';
 /**

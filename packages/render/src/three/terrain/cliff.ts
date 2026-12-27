@@ -140,12 +140,8 @@ export const CLIFF_BEVEL_FALL = 0.8;
 export const CLIFF_BATTER_MIN = 0.02;
 export const CLIFF_BATTER_PER_UNIT = 0.12;
 export const CLIFF_BATTER = 0.06;
-/** The share of the lean a plumb bed takes, against 1 for a leaning one. */
-export const CLIFF_COURSE_PLUMB = 0.15;
-/** The bed lines on a face: thicknesses in levels, repeated up the whole map, so a line runs level along a cliff (17 to 50 cm). */
+/** The bedding planes: the thicknesses of the beds, in levels, from level 0 up and round again (`cliffBedPlane`). */
 export const CLIFF_COURSES: readonly number[] = [0.46, 0.3, 0.66, 0.22, 0.52, 0.36];
-/** A bed line nearer than this to a face's top or bottom is not cut, in world units (6 cm). */
-export const CLIFF_COURSE_MARGIN = 0.02;
 /** A neighbouring block this much lower, in world units (3.6 cm), makes the edge between them a drop. */
 export const CLIFF_STEP_MIN = 0.012;
 /** How far a face between two blocks runs below the lower block's top, in levels, so no gap opens under its bevel. */
@@ -232,6 +228,10 @@ export interface CliffColors {
   readonly treadLit: readonly [number, number, number];
   readonly earth: readonly [number, number, number];
   readonly scree: readonly [number, number, number];
+  /** Round 4: every face and every bevel, one tone (the top's own), so light and shade separate the blocks and no palette step does. */
+  readonly face: readonly [number, number, number];
+  /** Round 4: the strip along a top's north and west edge where the ground beyond is lower (`cliffFarRim`). */
+  readonly rim: readonly [number, number, number];
 }
 
 /**
@@ -390,7 +390,7 @@ export function crownRockWeightAt(input: TerrainInput, surface: TerrainSurface, 
  *    ones, 1.4 to 2.9 m, walked along the WHOLE drop line from the map's edge, so a block does not end at a tile line. Three
  *    even slots a tile gave blocks of a metre each, a row of books. Measured on Tel Marum's tall walls: 0.3 m to 2.5 m, one
  *    in twenty over 2 m.
- *  - BEDS. A ledge's height is the bedding plane nearest it (`cliffBedPlane`): the bed lines drawn on every face, at the same
+ *  - BEDS. A ledge's height is the bedding plane nearest it (`cliffBedPlane`): the planes the beds part on, at the same
  *    heights all over the map. A stretch's foot face is one height for `CLIFF_BED_STRETCH_TILES` along the wall, and a ledge's
  *    top is level, so the tops along a stretch stand at two or three heights and the rock reads as layered.
  *  - STANDING AND COLLAPSED. Here and there a stretch of a wall has collapsed (`cliffCollapsed`: one cell of
@@ -451,6 +451,42 @@ export const CLIFF_NOTCH_LEVELS = 0.45;
 export const CLIFF_NOTCH_MIN_LEVELS = 0.15;
 /** What lies in a joint and at the back of a ledge: the theme's earth this far toward its rock (`ground.ts`). */
 export const CLIFF_EARTH_ROCK = 0.5;
+/**
+ * Round 4 (the manager: "One tone family for the faces ... Stronger grain, bed lines that follow the shape or go ... west-end
+ * slots closed, softer rim"; and for the far side "a slightly darker rim line").
+ *
+ * A face's rock image is laid `CLIFF_GRAIN_ALONG` times as fine along the wall as the ground's and `CLIFF_GRAIN_UP` times as
+ * fine up it, so its grain shows at play zoom and runs in level streaks, as bedded stone does. The painted bed lines are gone.
+ * On a drop of `CLIFF_BAY_TALL_DROP` levels or more a bay opens only between two WIDE gaps of the run (`CLIFF_RUN_WIDE_MIN`
+ * tiles to the seed before and to the one after): a bay between two near seeds was a slot down to the ground between two tall
+ * blocks and read as the gap between books, and so did three wide ones side by side (`CLIFF_BAY_TALL_APART`). With no bay at
+ * all the wall was one flat plane (the tech-artist on the first
+ * preview: "a poured retaining wall"), so the wide ones stay: a block set 0.15 to 0.42 m back, its front turned off the line.
+ * A collapsed stretch's first face stands `CLIFF_BROKEN_FACE_MIN_LEVELS` at least (1 m), so its lowest ledge never reads as a
+ * step a man could take. A cut block's top is the top's own tone or the darker rock, never a lighter slab (those read as new
+ * paving): the darker rock lies in patches `CLIFF_LEDGE_DARK_PATCH` tiles across, on `CLIFF_LEDGE_DARK_SHARE` of them, so
+ * neighbouring slabs share it.
+ */
+export const CLIFF_GRAIN_ALONG = 2;
+export const CLIFF_GRAIN_UP = 5;
+export const CLIFF_BAY_TALL_DROP = 2;
+/** No two bays of a tall wall open within this many tiles of each other along its line: three in a tile and a half were three
+ *  dark gaps side by side, the slots again (the tech-artist on the second preview). */
+export const CLIFF_BAY_TALL_APART = 2;
+export const CLIFF_BROKEN_FACE_MIN_LEVELS = 1.3;
+export const CLIFF_LEDGE_DARK_SHARE = 0.3;
+export const CLIFF_LEDGE_DARK_PATCH = 0.8;
+/** The far rim: how wide the darker strip is along a top's unseen (north or west) edge, in tiles: one width a tile side,
+ *  `CLIFF_FAR_RIM_MIN`..`CLIFF_FAR_RIM_MAX`, and none on `CLIFF_FAR_RIM_GAP` of the sides, so the band is not a ruled stripe. */
+export const CLIFF_FAR_RIM_MIN = 0.1;
+export const CLIFF_FAR_RIM_MAX = 0.35;
+export const CLIFF_FAR_RIM_GAP = 0.15;
+
+/** The far rim's width on tile `(x, y)`'s north (`side` 0) or west (1) side, in tiles: 0 where the band is broken. */
+export function cliffFarRim(x: number, y: number, side: number): number {
+  if (tileHash(x * 2 + side + 41011, y + 41113) < CLIFF_FAR_RIM_GAP) return 0;
+  return CLIFF_FAR_RIM_MIN + (CLIFF_FAR_RIM_MAX - CLIFF_FAR_RIM_MIN) * tileHash(x * 2 + side + 41201, y + 41299);
+}
 
 /** Whether the wall on drop line `line` (an x line's number, or a z line's plus 7919) has collapsed at `along` on it. */
 export function cliffCollapseAt(along: number, line: number): boolean {
@@ -498,7 +534,29 @@ export function cliffCollapseHeap(c: CliffContext, x: number, y: number, dx: num
   return CLIFF_HEAP_ENDS + (1 - CLIFF_HEAP_ENDS) * middle;
 }
 
-/** The bedding plane nearest `level`, in LEVELS: one of the bed lines every face draws (`CLIFF_COURSES`, from level 0 up). */
+/** The share of a drop the first face stands at or over for the wall to read as standing: no heap lies under it. */
+export const CLIFF_HELD_SHARE = 0.7;
+
+/**
+ * Round 4: whether the face of tile `(x, y)` towards `(dx, dy)` is HELD UP by lower ground round the corner. The outline rule
+ * keeps a block a foot face above every foot within a tile of it, so beside a neighbour one level down the block cannot sink,
+ * collapse or not: its face reads as standing, and a pile under it would be a heap with nothing fallen above it.
+ */
+export function cliffHeld(c: CliffContext, x: number, y: number, dx: number, dy: number): boolean {
+  const top = c.levels[y * c.width + x] as number;
+  const foot = c.levels[(y + dy) * c.width + x + dx] as number;
+  for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const nx = x + ox;
+    const ny = y + oy;
+    if (nx < 0 || ny < 0 || nx >= c.width || ny >= c.height) continue;
+    const drop = top - (c.levels[ny * c.width + nx] as number);
+    if (drop < CLIFF_MIN_DROP_LEVELS) continue;
+    if (top - drop + drop * cliffFootShare(drop) >= foot + (top - foot) * CLIFF_HELD_SHARE) return true;
+  }
+  return false;
+}
+
+/** The bedding plane nearest `level`, in LEVELS: one of the planes the beds part on (`CLIFF_COURSES`, from level 0 up). */
 export function cliffBedPlane(level: number): number {
   let cycle = 0;
   for (const t of CLIFF_COURSES) cycle += t;
@@ -565,7 +623,7 @@ export function cliffDropDistance(c: CliffContext, x: number, y: number, px: num
 }
 
 /** The block seeded at `(px, pz)` of tile `(x, y)`. `key` seeds the rolls that are the block's own. */
-export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, pz: number, key: number, noBay = false): CliffSeed {
+export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, pz: number, key: number, noBay = false, bayOn: readonly [number, number] | null = null): CliffSeed {
   const { width, height, levels } = c;
   const top = levels[y * width + x] as number;
   const own = tileHash(key + 2203, 1499);
@@ -607,7 +665,9 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
       const line = dy === 0 ? (dx > 0 ? x + 1 : x) : dx === 0 ? (dy > 0 ? y + 1 : y) + 7919 : nx * 31 + ny * 17 + 15401;
       const bay = cliffBayAt(c, x, y, dx, dy, along, line);
       // A bay opens on a side of the tile, never on a corner alone: its depth is then a distance from one straight line.
-      if (bay > 0 && !noBay && (dx === 0 || dy === 0) && d < bay * CLIFF_BAY_SEED_SHARE && d < bayD) {
+      // On a tall drop a seed is bay floor only where the run set it as one (`bayOn`: that side's own bay seed).
+      const tallBay = drop >= CLIFF_BAY_TALL_DROP && (bayOn === null || bayOn[0] !== dx || bayOn[1] !== dy);
+      if (bay > 0 && !noBay && !tallBay && (dx === 0 || dy === 0) && d < bay * CLIFF_BAY_SEED_SHARE && d < bayD) {
         bayD = d;
         bayDx = dx;
         bayDy = dy;
@@ -621,9 +681,13 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
       const s = Math.max(0, d - bay) / band;
       if (nearest) nearBand = bay + band;
       const least = cliffFootShare(drop);
+      // Round 4: over a foot two levels down the least face is `CLIFF_BROKEN_FACE_MIN_LEVELS`, on the bedding plane nearest
+      // it (half the drop was one level, 0.77 m, and its ledge read as a step a man could take).
+      const lowShare = Math.max(least, Math.min(1, CLIFF_BROKEN_FACE_MIN_LEVELS / drop));
+      const low = drop >= 2 && lowShare > least ? Math.max(foot + drop * least, cliffBedPlane(foot + drop * lowShare)) : foot + drop * least;
       // Every foot within a tile sets the floor, in its band or not: a block that steps down to a deep drop must still stand
       // a face above the shallower ground round the corner, or that side of the tile would look open.
-      if (d < 1 && foot + drop * least > floor) floor = foot + drop * least;
+      if (d < 1 && low > floor) floor = low;
       if (s >= 1) continue;
       // This stretch's own foot face: the least one, or some of the rest of the drop more; the least one where the face has
       // collapsed. One height for `CLIFF_BED_STRETCH_TILES` along the wall.
@@ -635,7 +699,7 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
       const m = Math.max(0, Math.min(n - 1, Math.floor(s * n + lean)));
       const beds = n === 4 ? CLIFF_BEDS_4 : n === 3 ? CLIFF_BEDS_3 : n === 2 ? CLIFF_BEDS_2 : [0];
       // A ledge above the first stands on a bedding plane, never under the first one's own height.
-      const first = tall ? Math.max(foot + drop * least, cliffBedPlane(foot + drop * share)) : foot + drop * share;
+      const first = tall ? Math.max(foot + drop * least, cliffBedPlane(foot + drop * share)) : broken ? low : foot + drop * share;
       const here = m === 0 ? first : Math.max(first, cliffBedPlane(first + drop * (1 - share) * (beds[m] as number)));
       if (here < level) {
         level = here;
@@ -663,10 +727,10 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   }
   if (ledge) {
     // A ledge is the same rock as the top above it; one in four is a cleaner, lighter slab.
-    tone = tileHash(key + 5003, 2707) < 0.25 ? CLIFF_TREAD_LIT : lit ? CLIFF_TOP : CLIFF_TREAD;
+    const slab = tileHash(Math.floor(px / CLIFF_LEDGE_DARK_PATCH) + 5003, Math.floor(pz / CLIFF_LEDGE_DARK_PATCH) + 2707);
+    tone = !lit && slab < CLIFF_LEDGE_DARK_SHARE ? CLIFF_TREAD : CLIFF_TOP;
   } else if ((nearBroken || nearDrop < 2) && reach < CLIFF_WEAR_REACH && tileHash(key + 449, 823) < CLIFF_WEAR_SHARE * (1 - (0.6 * reach) / CLIFF_WEAR_REACH)) {
     level -= CLIFF_WEAR_MIN_LEVELS + (CLIFF_WEAR_MAX_LEVELS - CLIFF_WEAR_MIN_LEVELS) * tileHash(key + 977, 311);
-    if (tileHash(key + 6101, 3301) < 0.35) tone = CLIFF_TREAD_LIT;
   }
   if (level < floor) level = floor;
   if (level > top) level = top;
@@ -684,9 +748,9 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
   const cached = c.raw.get(tile);
   if (cached !== undefined) return cached;
   const out: CliffSeed[] = [];
-  const add = (px: number, pz: number, key: number): void => {
+  const add = (px: number, pz: number, key: number, bayOn: readonly [number, number] | null = null): void => {
     for (const s of out) if (Math.hypot(s.x - px, s.z - pz) < CLIFF_SEED_GAP) return;
-    out.push(cliffSeedAt(c, x, y, px, pz, key));
+    out.push(cliffSeedAt(c, x, y, px, pz, key, false, bayOn));
   };
   // The sides that drop to a foot first: a seed near the line in each slot, and a bay's pair where the stretch has one.
   const top = c.levels[tile] as number;
@@ -712,8 +776,25 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
       if ((c.levels[ty * c.width + tx] as number) - (c.levels[(ty + dy) * c.width + tx + dx] as number) < 2) return false;
       return !cliffCollapsed(c, tx, ty, dx, dy, dy === 0 ? tx + 0.5 : where, dy === 0 ? where : ty + 0.5);
     };
+    const tallSide = top - (c.levels[ny * c.width + nx] as number) >= CLIFF_BAY_TALL_DROP;
     let narrow = tileHash(lineKey + 5, 6701) < CLIFF_RUN_NARROW_START;
     let at = 0.5 * tileHash(lineKey + 7, 6803);
+    // The gap from the seed before this one: a tall side's bay opens only between two wide gaps.
+    let before = 0;
+    // Where the line's last tall bay opened: the next opens `CLIFF_BAY_TALL_APART` on at the least. Read for every seed of the
+    // line, this tile's or not, so the tiles along it agree.
+    let lastBay = -Infinity;
+    const tallBayAt = (where: number, wide: boolean): boolean => {
+      const q = Math.floor(where);
+      const tx = dy === 0 ? x : q;
+      const ty = dy === 0 ? q : y;
+      if (tx < 0 || ty < 0 || tx >= c.width || ty >= c.height || tx + dx < 0 || ty + dy < 0 || tx + dx >= c.width || ty + dy >= c.height) return false;
+      if (c.mask[ty * c.width + tx] === 0) return false;
+      if ((c.levels[ty * c.width + tx] as number) - (c.levels[(ty + dy) * c.width + tx + dx] as number) < CLIFF_BAY_TALL_DROP) return false;
+      if (!wide || where - lastBay < CLIFF_BAY_TALL_APART || cliffBayAt(c, tx, ty, dx, dy, where, line) <= 0) return false;
+      lastBay = where;
+      return true;
+    };
     for (let k = 0; k < CLIFF_RUN_MAX_SEEDS && at < lo + 1; k++) {
       const key = lineKey + k * 2;
       if (tileHash(key + 61, 6907) >= CLIFF_RUN_KEEP) narrow = !narrow;
@@ -721,19 +802,23 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
       if (steepAt(at)) narrow = tileHash(key + 63, 6911) < CLIFF_STEEP_NARROW;
       const g = tileHash(key + 67, 6421);
       const gap = narrow ? CLIFF_RUN_NARROW_MIN + (CLIFF_RUN_NARROW_MAX - CLIFF_RUN_NARROW_MIN) * g : CLIFF_RUN_WIDE_MIN + (CLIFF_RUN_WIDE_MAX - CLIFF_RUN_WIDE_MIN) * g;
+      const wide = before >= CLIFF_RUN_WIDE_MIN && gap >= CLIFF_RUN_WIDE_MIN;
+      before = gap;
+      const tallBay = tallBayAt(at, wide);
       if (at < lo) {
         at += gap;
         continue;
       }
       const along = at;
-      const bay = cliffBayAt(c, x, y, dx, dy, along, line);
+      const bay = tallSide && !tallBay ? 0 : cliffBayAt(c, x, y, dx, dy, along, line);
       const roll = tileHash(key + 29, 6101);
       // `depth` tiles in from the line at `at` along it.
-      const place = (depth: number, where: number, k2: number): void => {
+      const place = (depth: number, where: number, k2: number, asBay = false): void => {
         const a = Math.min((dy === 0 ? y : x) + 0.98, Math.max((dy === 0 ? y : x) + 0.02, where));
         const d = Math.min(0.9, depth);
-        if (dy === 0) add(dx > 0 ? x + 1 - d : x + d, a, k2);
-        else add(a, dy > 0 ? y + 1 - d : y + d, k2);
+        const bayOn = asBay ? ([dx, dy] as const) : null;
+        if (dy === 0) add(dx > 0 ? x + 1 - d : x + d, a, k2, bayOn);
+        else add(a, dy > 0 ? y + 1 - d : y + d, k2, bayOn);
       };
       if (bay <= 0) {
         place(CLIFF_EDGE_MIN + (CLIFF_EDGE_MAX - CLIFF_EDGE_MIN) * roll * (narrow ? CLIFF_RUN_NARROW_DEPTH : 1), along, key);
@@ -741,7 +826,7 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
         const u = CLIFF_BAY_SEED_MIN + (CLIFF_BAY_SEED_MAX - CLIFF_BAY_SEED_MIN) * roll;
         const turn = ((CLIFF_BAY_TURN_MIN + (CLIFF_BAY_TURN_MAX - CLIFF_BAY_TURN_MIN) * tileHash(key + 41, 6203)) * Math.PI) / 180;
         const way = tileHash(key + 53, 6301) < 0.5 ? -1 : 1;
-        place(u * bay, along, key);
+        place(u * bay, along, key, true);
         place((2 - u) * bay, along + way * Math.tan(turn) * 2 * (1 - u) * bay, key + 1);
       }
       at += gap;
@@ -1087,84 +1172,14 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     nx /= nl;
     nz /= nl;
     const base = positions.length / 3;
-    const ua = (ax * ux + az * uz) / ul;
-    const ub = (bx * ux + bz * uz) / ul;
-    vertex(ax, ta, az, ua, ta, col, 1, nx, ny, nz);
-    vertex(bx, tb, bz, ub, tb, col, 1, nx, ny, nz);
-    vertex(fx, lowB, fz, ub, lowB, col, 1, nx, ny, nz);
-    vertex(ex, lowA, ez, ua, lowA, col, 1, nx, ny, nz);
+    const ua = ((ax * ux + az * uz) / ul) * CLIFF_GRAIN_ALONG;
+    const ub = ((bx * ux + bz * uz) / ul) * CLIFF_GRAIN_ALONG;
+    vertex(ax, ta, az, ua, ta * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+    vertex(bx, tb, bz, ub, tb * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+    vertex(fx, lowB, fz, ub, lowB * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+    vertex(ex, lowA, ez, ua, lowA * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
     if (tb - lowB > EPS) indices.push(base, base + 1, base + 2);
     if (ta - lowA > EPS) indices.push(base, base + 2, base + 3);
-  };
-
-  /**
-   * A face cut into beds. The bed lines stand at the same heights all over the map (`CLIFF_COURSES`), so a line runs level from
-   * block to block along a cliff. The face's lean, from its top `(a, b)` out to its foot `(e, f)`, is shared out bed by bed.
-   */
-  const coursed = (
-    ax: number, az: number, ta: number, bx: number, bz: number, tb: number,
-    ex: number, ez: number, ba: number, fx: number, fz: number, bb: number,
-    va: number, vb: number, col: readonly [number, number, number]
-  ): void => {
-    const lowA = Math.min(ba, ta);
-    const lowB = Math.min(bb, tb);
-    const hi = Math.min(ta, tb) - CLIFF_COURSE_MARGIN;
-    const lo = Math.max(va, vb, lowA, lowB) + CLIFF_COURSE_MARGIN;
-    // The lines inside the face, from the top down, and each bed's share of the lean.
-    const ys: number[] = [];
-    const ws: number[] = [];
-    if (hi > lo) {
-      const count = CLIFF_COURSES.length;
-      let period = 0;
-      for (const t of CLIFF_COURSES) period += t * WORLD_PER_LEVEL;
-      const turns = Math.floor(lo / period);
-      let yLine = turns * period;
-      const found: number[] = [];
-      const which: number[] = [];
-      for (let k = 0; k < count * 4 && yLine < hi; k++) {
-        if (yLine > lo) {
-          found.push(yLine);
-          which.push(turns * count + k);
-        }
-        yLine += (CLIFF_COURSES[k % count] as number) * WORLD_PER_LEVEL;
-      }
-      for (let k = found.length - 1; k >= 0 && ys.length < 5; k--) {
-        ys.push(found[k] as number);
-        ws.push(tileHash((which[k] as number) + 4001, 977) < 0.5 ? CLIFF_COURSE_PLUMB : 1);
-      }
-    }
-    if (ys.length === 0) {
-      face(ax, az, ta, bx, bz, tb, ex, ez, ba, fx, fz, bb, col);
-      return;
-    }
-    // The bed above the first line takes the roll of the line over it.
-    const first = tileHash(Math.round(ta * 64) + 4001, 977) < 0.5 ? CLIFF_COURSE_PLUMB : 1;
-    let total = first;
-    for (const w of ws) total += w;
-    let g = 0;
-    let pax = ax;
-    let paz = az;
-    let pya = ta;
-    let pbx = bx;
-    let pbz = bz;
-    let pyb = tb;
-    for (let k = 0; k <= ys.length; k++) {
-      g += (k === 0 ? first : (ws[k - 1] as number)) / total;
-      const last = k === ys.length;
-      const nya = last ? lowA : Math.min(ta, Math.max(lowA, ys[k] as number));
-      const nyb = last ? lowB : Math.min(tb, Math.max(lowB, ys[k] as number));
-      const nax = last ? ex : ax + (ex - ax) * g;
-      const naz = last ? ez : az + (ez - az) * g;
-      const nbx = last ? fx : bx + (fx - bx) * g;
-      const nbz = last ? fz : bz + (fz - bz) * g;
-      face(pax, paz, pya, pbx, pbz, pyb, nax, naz, nya, nbx, nbz, nyb, col);
-      pax = nax;
-      paz = naz;
-      pya = nya;
-      pbx = nbx;
-      pbz = nbz;
-      pyb = nyb;
-    }
   };
 
   /** The lowest level a cliff tile's blocks can reach: the floor of a face that stands against it. */
@@ -1191,9 +1206,6 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     const fall = new Float64Array(n);
     const botA = new Float64Array(n);
     const botB = new Float64Array(n);
-    // Where a face stops being seen: the top of what stands across.
-    const visA = new Float64Array(n);
-    const visB = new Float64Array(n);
     const batter = new Float64Array(n);
     // A riser: a face standing on a north or west side from the tile's own level down to a block that sits below it, where
     // the tile across draws none.
@@ -1223,8 +1235,6 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
           kind[i] = s.bay ? EDGE_SKIRT : EDGE_DROP;
           botA[i] = qa - CLIFF_WALL_SINK_LEVELS * WORLD_PER_LEVEL;
           botB[i] = qb - CLIFF_WALL_SINK_LEVELS * WORLD_PER_LEVEL;
-          visA[i] = qa;
-          visB[i] = qb;
           const w = Math.min(CLIFF_BEVEL, Math.max(CLIFF_JOINT_HALF, down * 1.2));
           inset[i] = w;
           fall[i] = Math.min(w * CLIFF_BEVEL_FALL, down * 0.6);
@@ -1274,8 +1284,6 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         kind[i] = EDGE_DROP;
         botA[i] = la;
         botB[i] = lb;
-        visA[i] = ra;
-        visB[i] = rb;
         const w = Math.min(CLIFF_BEVEL, Math.max(CLIFF_JOINT_HALF, down * 1.2));
         inset[i] = w;
         fall[i] = Math.min(w * CLIFF_BEVEL_FALL, down * 0.6);
@@ -1364,9 +1372,30 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       const under = q3 ?? whole;
       fan(under[0], heightsOf(under, CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL), under[1], colors.earth);
     }
-    fan(topPoly[0], heightsOf(topPoly, 0), topPoly[1], tone);
+    // Round 4: where the ground beyond a north or west side is lower no face shows, and the top met the ground past it at
+    // nearly its own brightness. The top's last `cliffFarRim` tiles there are the darker rock.
+    let body: readonly [readonly number[], readonly number[], readonly number[]] | null = topPoly;
+    if (!s.bay) {
+      for (let side = 0; side < 2 && body !== null; side++) {
+        const fx = side === 0 ? x : x - 1;
+        const fy = side === 0 ? y - 1 : y;
+        if (fx < 0 || fy < 0 || !part.tags.includes(side === 0 ? CLIFF_SIDE_N : CLIFF_SIDE_W)) continue;
+        if (top - (levels[fy * width + fx] as number) < CLIFF_MIN_DROP_LEVELS) continue;
+        const a = side === 0 ? 0 : 1;
+        const b = side === 0 ? 1 : 0;
+        const rim = cliffFarRim(x, y, side);
+        if (rim <= 0) continue;
+        const k = (side === 0 ? y : x) + rim;
+        const strip = clip(body[0].slice(), body[1].slice(), body[2].slice(), a, b, k, -9);
+        if (strip === null || area(strip[0], strip[1]) <= 1e-7) continue;
+        fan(strip[0], heightsOf(strip, 0), strip[1], colors.rim);
+        const rest = clip(body[0].slice(), body[1].slice(), body[2].slice(), -a, -b, -k, -9);
+        body = rest !== null && area(rest[0], rest[1]) > 1e-7 ? rest : null;
+      }
+    }
+    if (body !== null) fan(body[0], heightsOf(body, 0), body[1], tone);
 
-    const rock = s.tone === CLIFF_TREAD ? colors.tread : colors.treadLit;
+    const rock = colors.face;
     for (let i = 0; i < n; i++) {
       const j = i + 1 === n ? 0 : i + 1;
       const ax = part.xs[i] as number;
@@ -1410,12 +1439,11 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
           [ibx, iax, tax, tbx],
           [cliffSeedHeight(c, s, x, y, ibx, ibz), cliffSeedHeight(c, s, x, y, iax, iaz), ta, tb],
           [ibz, iaz, taz, tbz],
-          colors.treadLit
+          colors.face
         );
       }
       if (!seen) continue;
-      if (kind[i] === EDGE_DROP) coursed(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, visA[i] as number, visB[i] as number, rock);
-      else face(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, rock);
+      face(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, rock);
     }
   }
 }

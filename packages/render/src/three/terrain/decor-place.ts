@@ -31,10 +31,22 @@ import {
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
-import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
+import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffSeedHeight, cliffSeeds, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
   clumpGain,
+  fanYaw,
+  footStonePatch,
+  FOOT_SCRUB_P,
+  FOOT_SCRUB_OUT_MIN,
+  FOOT_SCRUB_OUT_MAX,
+  FOOT_SCRUB_MAIN_SCALE_MIN,
+  FOOT_SCRUB_MAIN_SCALE_MAX,
+  FOOT_SCRUB_SCALE_MIN,
+  FOOT_SCRUB_SCALE_MAX,
+  FOOT_SCRUB_SIDE_MAX,
+  TREE_GROUP_SCALE_MIN,
+  TREE_GROUP_SCALE_MAX,
   CLUMP_NEAR_GAIN,
   CUSHION_MAX,
   CUSHION_MIN,
@@ -589,8 +601,19 @@ export const CLIFF_FAN_P_STEEP = 0.08;
 export const CLIFF_FAN_MIN = 3;
 export const CLIFF_FAN_MAX = 6;
 /** Round 3: a collapse's middle holds this many stones more a fan, and a steep stretch's fan lies within this share of the reach. */
-export const CLIFF_FAN_HEAP_EXTRA = 4;
+export const CLIFF_FAN_HEAP_EXTRA = 7;
 export const CLIFF_FAN_STEEP_REACH = 0.6;
+/**
+ * Round 4 (the manager: "a real heap under each collapse"). Under a collapse `CLIFF_HEAP_PILE_SHARE` of a fan's stones are
+ * its PILE: within `CLIFF_HEAP_PILE_REACH` tiles of the face (0.6 m), spread the whole length of the fan's stretch so one
+ * stretch's pile runs into the next, of the larger sizes, and lifted onto the stones under them by up to
+ * `CLIFF_HEAP_LIFT` (0.28 m), most against the face. The tallest stone is 0.33 m, so the pile tops out at 0.61 m against the rock
+ * and falls to the ground within 0.6 m of it: a heap at a wall's foot, never a wall of its own on open ground.
+ */
+export const CLIFF_HEAP_PILE_SHARE = 0.6;
+export const CLIFF_HEAP_PILE_REACH = 0.2;
+/** In world units: a tile is 3 m, so 0.093 is 0.28 m. */
+export const CLIFF_HEAP_LIFT = 0.093;
 export const CLIFF_RUBBLE_REACH = 0.7;
 export const CLIFF_RUBBLE_ROCK_SHARE = 0.6;
 export const CLIFF_RUBBLE_ROCK_SCALE_MIN = 0.3;
@@ -768,6 +791,31 @@ function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlac
   });
 }
 
+/** MOCK (GH-3187, `&clumps` with `&cliffs`, round 4): oak scrub against the seen foot of a standing wall (`FOOT_SCRUB_*`). */
+function emitFootScrub(c: DecorContext, side: number, x: number, y: number, mid: number, key: number, line: number, out: DecorPlacement[]): void {
+  const { input, surface, graph } = c;
+  if (tileHash(key + 32003, line + 32117) >= FOOT_SCRUB_P) return;
+  const n = 1 + Math.floor(tileHash(key + 32203, line + 32309) * (FOOT_SCRUB_SIDE_MAX + 1));
+  for (let k = 0; k < n; k++) {
+    const outBy = FOOT_SCRUB_OUT_MIN + tileHash(key * 5 + k + 32401, line * 3 + k + 32503) * (FOOT_SCRUB_OUT_MAX - FOOT_SCRUB_OUT_MIN);
+    // The round ones stand to either side of the wide one, along the wall.
+    const along = mid + (k === 0 ? 0 : (k === 1 ? -1 : 1) * (0.3 + 0.25 * tileHash(key * 7 + k + 32603, line * 5 + k + 32707)));
+    const px = side === 0 ? x + 1 + outBy : along;
+    const pz = side === 0 ? along : y + 1 + outBy;
+    if (px < 0 || pz < 0 || px >= input.width || pz >= input.height || !isOpenScatterAt(input, graph, px, pz)) continue;
+    const size = tileHash(key * 37 + k + 32801, line * 41 + k + 32909);
+    out.push({
+      family: remapped(c, 'bush'),
+      variant: k === 0 ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
+      x: px,
+      z: pz,
+      y: surfaceWorldY(surface, px, pz),
+      yawTurns: fanYaw(tileHash(key * 29 + k + 33013, line * 31 + k + 33107)),
+      scale: k === 0 ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN),
+    });
+  }
+}
+
 function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
   const { width, height } = input;
@@ -796,28 +844,37 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
       // A cell belongs to the tile its middle stands in, so it is rolled once.
       if (mid < from || mid >= from + 1) continue;
       // Under a collapse the stone is heaped, most in its middle: more cells hold a fan, of more stones, lying further out.
-      const heap = cliffCollapseHeap(cliff, x, y, side === 0 ? 1 : 0, side === 0 ? 0 : 1, side === 0 ? x + 0.5 : mid, side === 0 ? mid : y + 0.5);
+      // Round 4: none where lower ground round the corner holds the face up (`cliffHeld`): nothing has fallen there.
+      const heap = cliffHeld(cliff, x, y, side === 0 ? 1 : 0, side === 0 ? 0 : 1) ? 0 : cliffCollapseHeap(cliff, x, y, side === 0 ? 1 : 0, side === 0 ? 0 : 1, side === 0 ? x + 0.5 : mid, side === 0 ? mid : y + 0.5);
       const key = cell * 4 + side;
       const line = side === 0 ? x + 1 : y + 1;
+      if (c.edgeDist !== null && heap === 0 && top - (cliff.levels[ny * width + nx] as number) >= 2) emitFootScrub(c, side, x, y, mid, key, line, out);
       if (tileHash(key + 15013, line + 15107) >= (heap > 0 ? CLIFF_FAN_P_BROKEN + (1 - CLIFF_FAN_P_BROKEN) * heap : CLIFF_FAN_P_STEEP)) continue;
       const n = CLIFF_FAN_MIN + Math.floor(tileHash(key + 15217, line + 15331) * (CLIFF_FAN_MAX - CLIFF_FAN_MIN + 1)) + Math.round(heap * CLIFF_FAN_HEAP_EXTRA);
       for (let k = 0; k < n; k++) {
         const reach = tileHash(key * 7 + k + 15601, line * 3 + k + 15727);
-        const off = 0.05 + reach * reach * (CLIFF_RUBBLE_REACH - 0.05) * (CLIFF_FAN_STEEP_REACH + (1 - CLIFF_FAN_STEEP_REACH) * heap);
+        const pile = heap > 0 && tileHash(key * 13 + k + 16603, line * 17 + k + 16703) < CLIFF_HEAP_PILE_SHARE;
+        const off = pile
+          ? 0.03 + reach * (CLIFF_HEAP_PILE_REACH - 0.03)
+          : 0.05 + reach * reach * (CLIFF_RUBBLE_REACH - 0.05) * (CLIFF_FAN_STEEP_REACH + (1 - CLIFF_FAN_STEEP_REACH) * heap);
         // Wider towards its edge, and never past its own tile's ends: a stone lies at a foot, not round a corner from one.
-        const along = Math.min(from + 0.98, Math.max(from + 0.02, mid + (tileHash(key * 5 + k + 15401, line * 5 + k + 15511) - 0.5) * FAN_CELL * (0.5 + off)));
+        const along = Math.min(from + 0.98, Math.max(from + 0.02, mid + (tileHash(key * 5 + k + 15401, line * 5 + k + 15511) - 0.5) * FAN_CELL * (pile ? 1 : 0.5 + off)));
         const px = side === 0 ? x + 1 + off : along;
         const pz = side === 0 ? along : y + 1 + off;
         if (px < 0 || pz < 0 || px >= width || pz >= height || !isOpenScatterAt(input, graph, px, pz)) continue;
+        // A pile lies under its collapse: a stone thrown past the collapse's end, under the standing wall beside it, is not laid.
+        if (pile && (along < from || along >= from + 1 || cliffCollapseHeap(cliff, x, y, side === 0 ? 1 : 0, side === 0 ? 0 : 1, side === 0 ? x + 0.5 : along, side === 0 ? along : y + 0.5) === 0)) continue;
         const rock = tileHash(key * 19 + k + 15803, line * 23 + k + 15907) < CLIFF_RUBBLE_ROCK_SHARE;
         // Nearest the face the full range of sizes; at the fan's edge only the small ones.
-        const roll = tileHash(key * 37 + k + 16001, line * 41 + k + 16103) * (1 - 0.7 * reach);
+        const roll = pile ? 0.55 + 0.45 * tileHash(key * 37 + k + 16001, line * 41 + k + 16103) : tileHash(key * 37 + k + 16001, line * 41 + k + 16103) * (1 - 0.7 * reach);
+        // A pile stone lies on the ones under it: lifted most against the face.
+        const lift = pile ? CLIFF_HEAP_LIFT * (1 - reach) * tileHash(key * 43 + k + 16811, line * 47 + k + 16903) : 0;
         out.push({
           family: rock ? 'rock' : 'slab',
           variant: Math.floor(tileHash(key * 29 + k + 16217, line * 31 + k + 16301) * VARIANTS_PER_FAMILY),
           x: px,
           z: pz,
-          y: surfaceWorldY(surface, px, pz),
+          y: surfaceWorldY(surface, px, pz) + lift,
           yawTurns: tileHash(key * 11 + k + 16411, line * 13 + k + 16519),
           scale: rock
             ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_RUBBLE_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
@@ -1392,7 +1449,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           x: cx,
           z: cz,
           y: surfaceWorldY(surface, cx, cz),
-          yawTurns: tileHash(x * 29 + k + 21601, y * 31 + k + 21701),
+          yawTurns: fanYaw(tileHash(x * 29 + k + 21601, y * 31 + k + 21701)),
           scale:
             k === 0
               ? MAQUIS_MAIN_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN)
@@ -1409,7 +1466,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     // MOCK (GH-3187, `&clumps`, round 2): a group of low rounded stones, never the tall pointed model. Round 3: at the foot
     // of relief only; the plain's stones are its stone groups.
     if (c.edgeDist !== null) {
-      if (!foot) return;
+      if (!foot || !footStonePatch(x, y)) return;
       const n = OUTCROP_MIN + Math.floor(tileHash(x + 22003, y + 22109) * (OUTCROP_MAX - OUTCROP_MIN + 1));
       for (let k = 0; k < n; k++) {
         const a = tileHash(x * 7 + k + 22201, y * 5 + k + 22303) * TAU;
@@ -1458,7 +1515,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           x: cx,
           z: cz,
           y: surfaceWorldY(surface, cx, cz),
-          yawTurns: tileHash(x * 29 + k + 17609, y * 31 + k + 17707),
+          yawTurns: fanYaw(tileHash(x * 29 + k + 17609, y * 31 + k + 17707)),
           scale: CUSHION_SCALE_MIN + tileHash(x * 37 + k + 17807, y * 41 + k + 17903) * (CUSHION_SCALE_MAX - CUSHION_SCALE_MIN),
         });
       }
@@ -1469,7 +1526,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   } else if (roll < treeP + boulderP + s.bush + chipP) {
     // MOCK (GH-3187, `&clumps`, round 3): no single stone on the plain (the real frame showed small stones spread evenly);
     // its stones are the stone groups above.
-    if (c.edgeDist !== null && !foot) return;
+    if (c.edgeDist !== null && (!foot || !footStonePatch(x, y))) return;
     family = 'rock';
     scale = 0.6 + scaleRoll * 0.7;
     // Cluster members are re-checked against the same rule the grass and
@@ -1588,8 +1645,8 @@ function emitTreeGroup(c: DecorContext, s: OpenScatter, x: number, y: number, ou
       x: px,
       z: pz,
       y: surfaceWorldY(surface, px, pz),
-      yawTurns: tileHash(x * 29 + k + 27611, y * 31 + k + 27701),
-      scale: 0.85 + tileHash(x * 37 + k + 27803, y * 41 + k + 27901) * 0.3,
+      yawTurns: fanYaw(tileHash(x * 29 + k + 27611, y * 31 + k + 27701)),
+      scale: TREE_GROUP_SCALE_MIN + tileHash(x * 37 + k + 27803, y * 41 + k + 27901) * (TREE_GROUP_SCALE_MAX - TREE_GROUP_SCALE_MIN),
     });
   }
 }

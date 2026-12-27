@@ -283,8 +283,6 @@ export function groundTileEmitter(
   // MOCK (GH-3187, `&cliffs`): null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
   // branch below. Every tone is the theme's own rock, lit rock or earth; the faces take the scene's light from their own normals.
   const cliff = cliffContext(input, surface);
-  const cliffTone = (hex: string, alpha: number): [number, number, number] =>
-    hexToUnit(quantise(composite(background, hex, alpha), quantisePalette(tones)));
   const cliffShared =
     cliff === null
       ? null
@@ -292,8 +290,15 @@ export function groundTileEmitter(
           // The plateau's top: the blocked tone lifted toward the lit rock, so it stands nearer the open ground's brightness
           // and the darker ledges and faces below it read as the drop.
           top: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
-          tread: cliffTone(tones.rock, 0.92),
-          treadLit: cliffTone(tones.rockLit, 0.92),
+          // Round 4: one tone family. The darker and the lighter slab are the theme's own rock and lit rock, each the key
+          // itself: laid over the background first, they snapped to a brown and a blue-grey from other ramps, and neighbouring
+          // blocks in those two read as concrete piers.
+          tread: hexToUnit(quantise(tones.rock, quantisePalette(tones))),
+          treadLit: hexToUnit(quantise(tones.rockLit, quantisePalette(tones))),
+          // Every face and bevel: the top's own tone. Light and shade separate the blocks.
+          face: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
+          // The far rim: the theme's rock itself, a step under the top.
+          rim: hexToUnit(quantise(tones.rock, quantisePalette(tones))),
           // What lies in a joint is in shade: the theme's darker earth, most of the way to its rock, so a crack reads as a dark brown
           // seam and not as a red line.
           earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),

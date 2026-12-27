@@ -35,7 +35,8 @@ export const CUSHION_R_MAX = 0.85;
  * tree roll on the plain stays the single tree it was, of the species the theme names.
  */
 export const MAQUIS_MIN = 3;
-export const MAQUIS_MAX = 5;
+/** Round 4: four at most (five before), which pays for the scrub at the walls' feet. */
+export const MAQUIS_MAX = 4;
 export const MAQUIS_WIDE_VARIANT = 1;
 export const MAQUIS_ROUND_VARIANT = 0;
 /** The real frame (run 4): clumps under a metre vanished at play zoom and the plain read as empty. Oak scrub stands 1 to 3 m:
@@ -81,9 +82,57 @@ export const TREE_GROUP_P = 0.9;
 export const TREE_GROUP_TRIES = 3;
 export const TREE_GROUP_MIN = 2;
 export const TREE_GROUP_MAX = 3;
-export const TREE_GROUP_R_MIN = 1.2;
-export const TREE_GROUP_R_MAX = 1.7;
+/** Round 4: the group's trees stand close enough for their crowns to meet (a crown is 4.5 m across at 5 m tall). */
+export const TREE_GROUP_R_MIN = 0.8;
+export const TREE_GROUP_R_MAX = 1.3;
 export const TREE_GROUP_EDGE_TILES = 3;
+/**
+ * Round 4 (the manager: "the olive at 5 m with a full crown, and say it's a stand-in"). The olive model is 3.4 m tall at
+ * scale 1, so a group's tree is 4.7 to 5.3 m. It stands in for the terebinth the lead chose for Tel Marum on 8 December.
+ */
+export const TREE_MODEL_HEIGHT_M = 3.4;
+export const TREE_GROUP_SCALE_MIN = 1.38;
+export const TREE_GROUP_SCALE_MAX = 1.56;
+/**
+ * Round 4. The tree and bush models are flat fans (the olive 3.0 m wide and 1.1 m deep, the bushes 0.4 to 1.8 m wide and 0.1
+ * to 0.4 m deep), and a random turn stood half of them edge-on to the camera, which never turns: a crown read as a stick and
+ * the scrub was not seen. A fan is turned to FACE the camera, which looks from +X and +Z (`FAN_FACE_TURNS`, an eighth of a
+ * turn about the vertical: the model's thin axis is its Z), and then `FAN_TURN_MIN` to `FAN_TURN_MAX` of a turn off that to
+ * either side, so its shadow, which the sun throws along the camera's own line, has width too. Half are seen from behind.
+ */
+export const FAN_FACE_TURNS = 0.125;
+export const FAN_TURN_MIN = 0.05;
+export const FAN_TURN_MAX = 0.1;
+export function fanYaw(roll: number): number {
+  const side = roll < 0.5 ? -1 : 1;
+  const u = roll < 0.5 ? roll * 2 : roll * 2 - 1;
+  const back = (roll * 8) % 1 < 0.5 ? 0.5 : 0;
+  return FAN_FACE_TURNS + side * (FAN_TURN_MIN + u * (FAN_TURN_MAX - FAN_TURN_MIN)) + back;
+}
+/**
+ * Round 4 (the manager: "Scrub at the wall's foot that can be seen in the play view"). Under a STANDING stretch of a wall of
+ * two levels or more, on the two sides the camera sees, three stretches in five (`FOOT_SCRUB_P`) hold oak scrub against the face:
+ * the wide bush at 1.2 to 1.6 m, `FOOT_SCRUB_OUT_MIN` to `FOOT_SCRUB_OUT_MAX` tiles out, half of them with a round one
+ * beside it along the wall. Under a collapse the heap lies there and no scrub.
+ */
+export const FOOT_SCRUB_P = 0.6;
+export const FOOT_SCRUB_OUT_MIN = 0.22;
+export const FOOT_SCRUB_OUT_MAX = 0.4;
+export const FOOT_SCRUB_MAIN_SCALE_MIN = 1.3;
+export const FOOT_SCRUB_MAIN_SCALE_MAX = 1.8;
+export const FOOT_SCRUB_SCALE_MIN = 1.0;
+export const FOOT_SCRUB_SCALE_MAX = 1.5;
+export const FOOT_SCRUB_SIDE_MAX = 1;
+/**
+ * Round 4 (the manager: "Stones: break the dotted row along the foot line"). At the foot of relief the outcrops and loose
+ * stones lay one after another down the foot's two tiles, a dotted line. They lie in patches now: the foot is cut into
+ * squares `FOOT_STONE_PATCH_TILES` a side and `FOOT_STONE_PATCH_SHARE` of the squares hold stones.
+ */
+export const FOOT_STONE_PATCH_TILES = 3;
+export const FOOT_STONE_PATCH_SHARE = 0.4;
+export function footStonePatch(x: number, y: number): boolean {
+  return tileHash(Math.floor(x / FOOT_STONE_PATCH_TILES) + 31013, Math.floor(y / FOOT_STONE_PATCH_TILES) + 31121) < FOOT_STONE_PATCH_SHARE;
+}
 
 /** The candidate tile `k` of the tree-group cell `(cx, cy)`. */
 export function treeGroupCandidate(cx: number, cy: number, k: number): readonly [number, number] {

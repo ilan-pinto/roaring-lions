@@ -27,6 +27,11 @@
  * manager's list: round 1's sand a step darker, no pale tone, weak brown earth at the cliffs' feet and in the pass only.
  * A tone between two palette steps cannot be drawn: the ground build snaps every tone to the nearest palette colour
  * (`quantisePalette`), so "a step darker" is the ramp's next key.
+ *
+ * Round 4, dusk. The dusk light is not touched. Run 5 measured the dusk ground under `limestone.6` at 1.6 times today's
+ * luminance, which took the step between a unit and the ground under it from today's +4.1 to -1.9 L* for the Lavi. So at
+ * dusk, and only then, each of the land's own tones is `CALM_GROUND_DUSK_STEPS` further down its own ramp: the open ground
+ * is `limestone.7`, the lightness of today's `dust.5`. The time of day is the one the boot already resolved (`timeOfDayOf`).
  */
 import type { RendererOptions } from '@lions/render';
 import { paletteColor } from '@lions/data';
@@ -62,6 +67,15 @@ export const CALM_GROUND_MACRO: readonly [string, string] = ['karst.1', 'mud.0']
 export const CALM_GROUND_EARTH = 'mud.1';
 /** The calm flecks' two tones, `[darker, lighter]`: one step down and one step up the open tone's own ramp. */
 export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.7', 'limestone.5'];
+/** At dusk every key above is this many steps further down its ramp (darker). The one number of the dusk land. */
+export const CALM_GROUND_DUSK_STEPS = 1;
+export const CALM_GROUND_DUSK = 'dusk';
+
+/** `key` moved `steps` down its ramp: `limestone.6` and 1 give `limestone.7`. */
+export function rampStep(key: string, steps: number): string {
+  const dot = key.lastIndexOf('.');
+  return `${key.slice(0, dot)}.${Number(key.slice(dot + 1)) + steps}`;
+}
 export interface LandMockChoice {
   readonly options: RendererOptions;
   readonly on: readonly LandMockFlag[];
@@ -73,7 +87,8 @@ function asked(params: URLSearchParams, name: LandMockFlag): boolean {
   return raw !== null && !FLAG_OFF_VALUES.includes(raw);
 }
 
-function calmGround(options: RendererOptions, color: (key: string) => string): { options: RendererOptions; warning?: string } {
+function calmGround(options: RendererOptions, color: (key: string) => string, dusk: boolean): { options: RendererOptions; warning?: string } {
+  const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const t2 = applyTerrain2(options);
   if (t2.options.terrain2 !== true) return { options, warning: t2.warning ?? '&calmground needs terrain2; ignored' };
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');
@@ -85,10 +100,10 @@ function calmGround(options: RendererOptions, color: (key: string) => string): {
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
       terrainTones: {
         ...options.terrainTones,
-        open: color(CALM_GROUND_OPEN),
-        macroHue: [color(CALM_GROUND_MACRO[0]), color(CALM_GROUND_MACRO[1])],
-        earth: color(CALM_GROUND_EARTH),
-        calmScatter: [color(CALM_GROUND_FLECKS[0]), color(CALM_GROUND_FLECKS[1])],
+        open: tone(CALM_GROUND_OPEN),
+        macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])],
+        earth: tone(CALM_GROUND_EARTH),
+        calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])],
         soilSoft: true,
         landform: true,
       },
@@ -100,7 +115,7 @@ export function withLandMock(
   options: RendererOptions,
   params: URLSearchParams,
   inSandbox: boolean,
-  candidate: { theme: string; preset: string },
+  candidate: { theme: string; preset: string; timeOfDay?: string },
   color: (key: string) => string = paletteColor
 ): LandMockChoice {
   const wanted = LAND_MOCK_FLAGS.filter((f) => asked(params, f));
@@ -113,7 +128,7 @@ export function withLandMock(
     if (candidate.theme !== CALM_GROUND_THEME) warnings.push(`&calmground is drawn for the ${CALM_GROUND_THEME} theme only; this map keeps its ground`);
     else if (!TERRAIN2_CANDIDATE_PRESETS.includes(candidate.preset)) warnings.push('&calmground needs the High or Medium preset; Low draws today\'s ground');
     else {
-      const calm = calmGround(out, color);
+      const calm = calmGround(out, color, candidate.timeOfDay === CALM_GROUND_DUSK);
       if (calm.warning !== undefined) warnings.push(calm.warning);
       else {
         out = calm.options;

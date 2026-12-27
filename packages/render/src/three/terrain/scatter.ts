@@ -531,6 +531,9 @@ export function scatterTileEmitter(
     // falls back to `background` -- the same base groundTone itself starts
     // from, and consistent with nothing having been drawn there.
     if (drop < 2) return;
+    // MOCK (GH-3187, `&cliffs`, round 4): a stepped cliff's fallen stone is its fans and heaps (`decor-place.ts`); these
+    // marks, three or four to a tile along the foot line, read under it as a dotted row.
+    if (cliff !== null && cliff.mask[y * width + x] !== 0) return;
     const neighborX = faceTag === 0 ? x + 1 : x;
     const neighborY = faceTag === 0 ? y : y + 1;
     const neighborInBounds = neighborX >= 0 && neighborX < width && neighborY >= 0 && neighborY < height;

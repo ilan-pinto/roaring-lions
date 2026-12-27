@@ -208,7 +208,7 @@ describe('MOCK (GH-3187, &calmground round 3): the land field is its own program
       'float rlPocket = rlW1 * rlAtLand.b * rlTop;',
       'rlW1 -= rlPocket;',
       'rlW5 += rlPocket;',
-      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.400 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
     ]);
     expect(a.filter((line) => !b.includes(line))).toEqual([
       'float rlAtSoil = smoothstep(0.150, 0.450, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;',

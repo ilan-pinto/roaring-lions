@@ -2943,6 +2943,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   const landMockChoice = withLandMock(terrain2Choice.options, params, mission === undefined, {
     theme: map.terrain,
     preset: req.settings.get().video.quality,
+    timeOfDay: tod.value,
   });
   for (const w of landMockChoice.warnings) console.warn(`[lions] ${w}`);
   const opts: RendererOptions = {
