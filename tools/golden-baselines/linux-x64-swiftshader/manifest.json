@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "10d7003102be67b37344a52553b0b4f774b4dfc8",
-  "blessedAt": "2026-12-27T07:14:13.769Z",
-  "reason": "GH-3098: a found tunnel is drawn as sunken, cracked ground instead of the blue corridor; the lead approved the five pictures on 27 Dec 2026",
+  "commit": "d9efba79a29d4f774dc6b238bb97a323a672afae",
+  "blessedAt": "2026-12-27T19:30:23.931Z",
+  "reason": "Save epoch 11 (PR 3226 to 3228): fog of war follows the hills, so relief, rubble, soft-smoke, aftermath and ragdoll draw different ground; PR 3216 (GH-3199) breaks up the fireball in soft-smoke. Looks approved by the lead.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9fc1a3f833ab370f54f7248c26686449e3669b93c27e46043ac3ba9d00cdb4e7"
+      "sha256": "7a5dbce81c3c0e6b0d7881b2e5416569ff5ae8f28a52d2c618a86ffadd89f918"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "777660bddf3d43773d8c208fc201d2b98adf872562d9a476c795016f8b1af38f"
+      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "042a83e7002b2209f1f0b47331998c15c09055a054b9fd699e85375c3241a6b7"
+      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f91b1685de9da1bb8b1074babca58ff2d1a99d8cefe2e81a35a6fd6d7f3f9c01"
+      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "010c00cda6f797352d04b89efbfbb58773a7e8cfd0b6dc89dba5c31314ae0e20"
+      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
     },
     "fog-floor": {
       "tick": 30,
