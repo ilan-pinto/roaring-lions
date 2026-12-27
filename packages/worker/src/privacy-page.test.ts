@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import worker from './index';
 import { PRIVACY_CONTACT, PRIVACY_MIN_AGE, PRIVACY_UPDATED, handlePrivacy, privacyValues, renderPrivacy } from './privacy-page';
 import type { Env } from './d1';
+import { STAT_KEEP_MS } from './stat-day';
 
 const GET = (): Request => new Request('https://game.example.workers.dev/privacy');
 const fixtureValues = { contact: 'fixture-contact', minAge: 15 };
@@ -52,6 +53,21 @@ describe('the privacy page', () => {
     expect(section).not.toContain('not aged out'); // the summaries ARE aged out now (`purgePlayers`)
   });
 
+  // GH-3004 (approved by the lead, 23 Dec): the daily counts, word for word, and their 180 days under "For how long".
+  it('names the daily counts over all players together: what they hold, that they hold no ID, and that they outlive the reports', () => {
+    const html = renderPrivacy(fixtureValues);
+    const section = html.split('Anonymous usage, crash and performance reports')[1]?.split('<h2>')[0] ?? '';
+    expect(section).toContain(
+      '<li>We also keep daily counts over all players together: time played, missions started and won, the units and orders used, crashes, and the graphics-card families seen. They hold no ID, name or label. They are kept for 180 days and are not removed when the reports they were counted from are deleted.</li>'
+    );
+    // After the line on what is deleted with an ID, which the counts are the exception to; before how to turn reports off.
+    expect(section.indexOf('We also keep daily counts')).toBeGreaterThan(section.indexOf('after about 180 days without play'));
+    expect(section.indexOf('We also keep daily counts')).toBeLessThan(section.indexOf('Turn the reports off'));
+    const howLong = html.split('<h2>For how long</h2>')[1]?.split('<h2>')[0] ?? '';
+    expect(howLong).toContain('<li>The daily counts over all players together are kept for 180 days.</li>');
+    expect(STAT_KEEP_MS).toBe(180 * 86_400_000); // the 180 days the page says are the ones the daily clean-up keeps
+  });
+
   it('the older Play statistics section lists the Settings switch among the opt-outs', () => {
     const html = renderPrivacy(fixtureValues);
     const stats = html.split('<h2>Play statistics</h2>')[1]?.split('<h2>')[0] ?? '';
@@ -83,7 +99,7 @@ describe('the privacy page', () => {
     for (const m of ['Google', 'do not ask Google for your email', "third-party access page", 'We hold no Google token', '"openid" scope only', 'SteamID', 'Sign-in through Steam is paused']) expect(html, m).toContain(m);
     const never = html.split('What is never stored')[1]?.split('</ul>')[0] ?? '';
     expect(never).toContain('Google email address, name and profile picture');
-    expect(PRIVACY_UPDATED).toBe('2026-12-22');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets
+    expect(PRIVACY_UPDATED).toBe('2026-12-27');   // GH-2877: the queue lock paragraph; GH-2901: the IPv6 sentence; GH-2249: the report and chat bullets; GH-3004: the daily counts
   });
 
   // GH-1680 C3 (HOLD FOR LEAD: copy): victories write the credit journal and a per-day count of the credits granted.

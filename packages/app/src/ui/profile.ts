@@ -12,7 +12,7 @@ import { claimQuietly, hasGuestProgress, readClaiming, runClaim, type ClaimOutco
 import type { LedgerStore } from '../ledger-store';
 import { spendable, type RoarWallet } from '../roar-wallet';
 import { exportSlot, readActive } from '../profile';
-import { PROVIDERS, readReturnCode, readReturnProvider, type AccountClient, type AccountError, type IdentityView, type MeResult, type Provider, type ReturnCode } from '../account/client';
+import { isDayLimit, PROVIDERS, readReturnCode, readReturnProvider, type AccountClient, type AccountError, type IdentityView, type MeResult, type Provider, type ReturnCode } from '../account/client';
 import { resolveSignedIn, type SignedInResult } from '../account/signed-in';
 import { hasKey, t } from '../i18n/t';
 import { mapName } from '../place-text';
@@ -58,6 +58,8 @@ export interface ProfileDeps {
     onAccount: boolean;
     /** False when the browser keeps no wallet at all (a private window): the card says so instead of showing a bare 0. */
     available: boolean;
+    /** True when the account's campaign and wallet could not be read at boot (`BootedAccount.unreachable`): the card then shows no number, because it has none. */
+    unread?: boolean;
     coinSrc: (size: 48) => string;
     /** The catalogue lookups for the history rows (GH-1370 C4); absent, a row words generically. */
     names?: CoinNames;
@@ -274,7 +276,7 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     const r = await deps.client.exportData();
     if (disposed) return;
     if (isError(r)) {
-      say(t('profile.error'), true);
+      say(t(isDayLimit(r) ? 'account.limit.export' : 'profile.error'), true);
       return;
     }
     const url = URL.createObjectURL(r);
@@ -413,6 +415,8 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     more.hidden = true;
     const empty = line('rl-profile__history-empty', t('profile.history.empty'));
     empty.hidden = true;
+    const limited = line('rl-profile__history-limit', '');
+    limited.setAttribute('role', 'status');
     let next: string | undefined;
 
     /** The row's text stays one line of " · "-joined parts (the tests and a screen reader read it so); the result is a chip inside it. */
@@ -437,9 +441,12 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
       // A 200 whose body is not JSON comes back ok with body null (account/client.ts): that is a failure too (GH-2488).
       const a: MatchesView | null = r.ok && isMatchesView(r.body) ? r.body : null;
       if (a === null) {
-        say(t('profile.error'), true);
+        // At the day limit the card itself says so (GH-3004): it stays as it is until then, whatever the page's status line says next.
+        if (!r.ok && isDayLimit(r)) limited.textContent = t('account.limit.day');
+        else say(t('profile.error'), true);
         return;
       }
+      limited.textContent = '';
       recordLine.setAttribute('aria-label', t('profile.record', { won: a.record.won, lost: a.record.lost, drawn: a.record.drawn }));
       for (const x of tiles) x.n.textContent = String(a.record[x.k]);
       recordLine.hidden = false;
@@ -450,7 +457,7 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     };
     void page(undefined);
     rec.body.append(recordLine, toggle, line('rl-profile__show-record-hint', t('profile.showRecord.hint')));
-    his.body.append(empty, list, more);
+    his.body.append(limited, empty, list, more);
     return { record: rec.el, history: his.el };
   };
 
@@ -477,8 +484,9 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     const balance = document.createElement('div');
     balance.className = 'rl-profile__coins-balance';
     balance.append(img, num, word);
-    c.body.append(balance, line('rl-profile__coins-where', t(coins.onAccount ? 'profile.coins.account' : 'profile.coins.device')));
-    if (!coins.available) c.body.appendChild(line('rl-profile__coins-note', t('profile.coins.offline')));
+    if (coins.unread === true) c.body.append(line('rl-profile__coins-note', t('profile.coins.unread')));
+    else c.body.append(balance, line('rl-profile__coins-where', t(coins.onAccount ? 'profile.coins.account' : 'profile.coins.device')));
+    if (!coins.available && coins.unread !== true) c.body.appendChild(line('rl-profile__coins-note', t('profile.coins.offline')));
     // An unclaimed device shows the ACCOUNT's history under the device's balance, so it is headed (D3).
     if (!coins.onAccount) {
       const h = document.createElement('h3');
@@ -661,7 +669,7 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
         } else if (r.error === 'reauth') {
           showReauth(me);
         } else {
-          say(failText(r), true);
+          say(isDayLimit(r) ? t('account.limit.delete') : failText(r), true);
         }
       });
     }, 'rl-btn rl-profile__delete');

@@ -25,6 +25,13 @@ export const START_PER_IP = 50;
 export const START_ALL = 5000;
 export const OPS_PER_MEMBER = 400;
 export const OPS_ALL = 20_000;
+/** Heavy account reads (`state`, `coins`, `matches`, any mix) a member may make a day, each counted before it reads
+ *  (GH-3004). Default accepted by the manager; the lead may change it. */
+export const ACCOUNT_READS_PER_DAY = 500;
+/** Account exports a member may make a day (GH-3004). Default accepted by the manager; the lead may change it. */
+export const ACCOUNT_EXPORTS_PER_DAY = 5;
+/** Attempts to delete the account a member may make a day (GH-3004): one is enough, the rest are retries after a 503. */
+export const ACCOUNT_DELETES_PER_DAY = 3;
 /** Rows one versus record writes: the record, two seats and the `acct-all` bump (GH-1075 A3). */
 export const RECORD_ROWS = 4;
 
@@ -61,6 +68,10 @@ export function accountOrigins(env: Env): string[] {
 /** `GET matches`: the largest `limit`; the default page is `MATCHES_PAGE_DEFAULT`. */
 export const MATCHES_PAGE_MAX = 50;
 export const MATCHES_PAGE_DEFAULT = 20;
+
+/** How many of the member's newest `coin_journal` rows the receipts list is read from (`receiptsOf`): the Stores show the
+ *  receipts among these, and one read costs the same however long the journal is. */
+export const RECEIPT_JOURNAL_ROWS = 250;
 
 // GH-1370 C1. `GET coins`: the member's own coin history.
 /** The largest `limit`; the default page is `COINS_PAGE_DEFAULT`. */

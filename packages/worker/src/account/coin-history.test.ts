@@ -20,6 +20,9 @@ async function jrow(db: D1Like, member: string, kind: string, delta: number, det
   await db.prepare('INSERT INTO coin_journal (member_id, at, kind, free_delta, detail, op_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)').bind(member, at, kind, delta, raw, op).run();
   return (await db.prepare('SELECT MAX(id) AS id FROM coin_journal').first<{ id: number }>())?.id ?? 0;
 }
+/** What the claim writes beside its journal rows, in the same batch and with the same `at` (claim.ts). */
+const claimedAt = (db: D1Like, member: string, at: number, device = `dev-${at}`) =>
+  db.prepare("INSERT INTO device_claim (member_id, device_id, at, result) VALUES (?1, ?2, ?3, '{}')").bind(member, device, at).run();
 const get = (h: H, cookie: string | undefined, qs = '') => h.call('GET', `/api/account/coins${qs}`, { cookie });
 const view = async (res: Response): Promise<CoinsView> => (await res.json()) as CoinsView;
 
@@ -108,12 +111,15 @@ describe('GET coins (GH-1370 C1)', () => {
     expect(body.rows.map((r) => r.what.kind)).toEqual(['move', 'move']);
   });
 
-  it('T7 moved marks a spend that shares an op id with a move row', async () => {
+  it('T7 moved marks a purchase the claim carried over, and only that one', async () => {
     const { h, m } = await setup();
-    await jrow(h.db, 'M', 'backfill', 405, {}, 'claim-op');
-    await jrow(h.db, 'M', 'unit', -60, { unitId: 'sniper_team' }, 'claim-op');
-    await jrow(h.db, 'M', 'unit', -60, { unitId: 'at_team' }, 'plain-op');
-    await jrow(h.db, 'M', 'tier', -20, { unitId: 'at_team', track: 'armor', tier: 2 }, 'plain-op-2');
+    const at = NOW + 50_000;
+    await claimedAt(h.db, 'M', at);
+    await claimedAt(h.db, 'P', at + 2000); // another member's claim marks nothing of M's
+    await jrow(h.db, 'M', 'backfill', 405, {}, 'claim-op', at);
+    await jrow(h.db, 'M', 'unit', -60, { unitId: 'sniper_team' }, 'claim-op', at);
+    await jrow(h.db, 'M', 'unit', -60, { unitId: 'at_team' }, 'plain-op', at + 1);
+    await jrow(h.db, 'M', 'tier', -20, { unitId: 'at_team', track: 'armor', tier: 2 }, 'plain-op-2', at + 2000);
     const body = await view(await get(h, m.cookie));
     expect(body.rows.map((r) => r.what)).toEqual([
       { kind: 'tier', unitId: 'at_team', track: 'armor', tier: 2, moved: false },
@@ -121,6 +127,28 @@ describe('GET coins (GH-1370 C1)', () => {
       { kind: 'unit', unitId: 'sniper_team', moved: true },
       { kind: 'move' },
     ]);
+  });
+
+  it('T7b a claim whose carried rows straddle a page boundary is marked on both pages', async () => {
+    const { h, m } = await setup();
+    const at = NOW + 50_000;
+    await claimedAt(h.db, 'M', at);
+    await jrow(h.db, 'M', 'claim', 405, {}, 'claim-op', at);
+    for (const unitId of ['a1', 'a2', 'a3', 'a4']) await jrow(h.db, 'M', 'unit', -60, { unitId }, 'claim-op', at);
+    await jrow(h.db, 'M', 'unit', -60, { unitId: 'later' }, 'plain-op', at + 1);
+    const p1 = await view(await get(h, m.cookie, '?limit=3'));
+    expect(p1.rows.map((r) => r.what)).toEqual([
+      { kind: 'unit', unitId: 'later', moved: false },
+      { kind: 'unit', unitId: 'a4', moved: true },
+      { kind: 'unit', unitId: 'a3', moved: true },
+    ]);
+    const p2 = await view(await get(h, m.cookie, `?limit=3&before=${p1.next}`));
+    expect(p2.rows.map((r) => r.what)).toEqual([
+      { kind: 'unit', unitId: 'a2', moved: true },
+      { kind: 'unit', unitId: 'a1', moved: true },
+      { kind: 'move' },
+    ]);
+    expect(p2.next).toBeNull();
   });
 
   it('T8 query bounds', async () => {
@@ -146,7 +174,7 @@ describe('GET coins (GH-1370 C1)', () => {
     expect([res.status, await res.json()]).toEqual([429, { error: 'limit' }]);
   });
 
-  it('T11 a GET writes nothing', async () => {
+  it('T11 a GET writes its day count and nothing else', async () => {
     const { h, m } = await setup();
     await jrow(h.db, 'M', 'earn', 3, { source: 'star' });
     const snap = async () => {
@@ -156,8 +184,9 @@ describe('GET coins (GH-1370 C1)', () => {
     };
     const before = await snap();
     expect((await get(h, m.cookie)).status).toBe(200);
-    expect(await snap()).toEqual(before);
     expect(before.rate_day).toBe(0);
+    expect(await snap()).toEqual({ ...before, rate_day: 1 });
+    expect(h.db.raw.prepare('SELECT scope, key, n FROM rate_day').all()).toEqual([{ scope: 'acct-reads', key: 'M', n: 1 }]);
   });
 
   it('T12 the cap: 50 rows with oversize notes fit COINS_BODY_MAX and the notes are dropped', async () => {

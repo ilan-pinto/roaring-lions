@@ -95,7 +95,7 @@ import { COLLAPSE_FLASH_RENDER_ORDER, SMOKE_RENDER_ORDER } from './render-order'
 import { HDR_GAINS } from './hdr-gains';
 import type { FlipbookLayerSpec, ParticleSpec } from '../../vfx/emitters';
 import type { Ops } from '../fog-ops';
-import { vfxBillowOps, vfxFrameUvOps, vfxRotateOps, vfxSunShadeOps, vfxUnrotateOps, type V2 } from './vfx-noise';
+import { vfxBillowOps, vfxFrameUvOps, vfxRotateOps, vfxSunShadeOps, vfxUnrotateOps, vfxValueNoiseOps, type V2 } from './vfx-noise';
 import { SOFT_PARTICLE_GLSL, type SoftDepthSource } from '../soft-depth';
 
 // GH-943 P3 (T12): the shared billow noise, re-exported here beside the shader that carries its GLSL copy (the text below is
@@ -353,17 +353,24 @@ const FRAG = /* glsl */ `
       float heat = clamp(1.0 - vT / 0.16, 0.0, 1.0);
       // The mock's core (dense = hot), or the baked hot core where higher.
       float core = max(smoothstep(0.25, 0.95, density), s.a);
-      vec3 hot = mix(uFire, uHot, pow(core * heat, 4.0)) * uFireGain * (0.35 + 0.65 * core);
-      vec3 ember = uEmber * (1.0 + 1.2 * core);
+      // GH-3199: density is capped at 1, so colour taken from it alone is one tone across the billow's middle: a flat disc.
+      // Once the flash is over the billow noise breaks that core up into hotter and darker lumps. The flash is timed by AGE,
+      // not by the fraction of life: it lasts tens of ms however long the fire burns (the kill's cook-off flecks: 1.2 s).
+      float mottle = clamp((b - 0.30) / 0.40, 0.0, 1.0);
+      float broken = smoothstep(0.03, 0.09, vAge);
+      float glow = core * mix(1.0, mottle, broken);
+      vec3 hot = mix(uFire, uHot, pow(glow * heat, 4.0)) * uFireGain * (0.35 + 0.65 * glow);
+      vec3 ember = uEmber * (1.0 + 1.2 * glow) * (1.0 - 0.55 * broken * (1.0 - mottle));
       vec3 fire = mix(ember, hot, heat);
       vec3 smoke = mix(uSoot, uSmoke, smoothstep(0.5, 1.0, vT)) * uLight * shade;
       // Embers survive a little longer in the hot core of the soot.
-      float cool = smoothstep(0.10, 0.42, vT - 0.10 * core);
+      float cool = smoothstep(0.10, 0.42, vT - 0.10 * glow);
       col = mix(fire, smoke, cool);
       // A fire instance flagged soot-less (vTint 1: a layer's soot_tail false, GH-1705) fades as it cools
       // instead of turning to soot: it is drawn over the depth-tested smoke, where its soot is a black disc.
       float sootless = step(0.5, vTint);
-      alpha = density * (1.0 - smoothstep(0.55, 1.0, vT)) * (1.0 - sootless * cool);
+      // The dark lumps thin as they cool, so the smoke behind them shows (GH-3199).
+      alpha = density * (1.0 - smoothstep(0.55, 1.0, vT)) * (1.0 - sootless * cool) * (1.0 - 0.5 * cool * (1.0 - mottle));
     } else if (vType < 1.5) {
       // A negative tint is OIL -- burning-fuel soot that stays near black for
       // most of its life, carries an ember glow in its dense core while young,
@@ -383,10 +390,12 @@ const FRAG = /* glsl */ `
       col = base * uLight * shade;
       // The lit crown: a sun-side grey on oily puffs only.
       col += oil * uOilCrown * uSmoke * uLight * smoothstep(0.95, 1.25, shade);
-      // Ember glow: only the dense LOWER core of a young puff, flickering.
+      // Ember glow: only the dense LOWER core of a young puff, flickering. Broken into embers (GH-3199): on density alone
+      // it is one red over the whole capped core, and the billow noise is too coarse on smoke to break it.
+      float lumps = clamp((vnoise(vUv * 4.5 + vec2(b * 1.5, -b * 1.5 - vAge * 0.6) + vSeed * 31.0) - 0.15) / 0.7, 0.0, 1.0);
       float low = 1.0 - smoothstep(-0.3, 0.5, vUv.y);
       float flick = 0.7 + 0.3 * sin(vAge * 23.0 + vSeed * 40.0);
-      float glow = oil * pow(density, 3.0) * low * flick * (1.0 - smoothstep(0.0, 0.12, vT));
+      float glow = oil * pow(density, 3.0) * low * flick * lumps * (1.0 - smoothstep(0.0, 0.12, vT));
       col += uEmber * 1.4 * glow;
       float late = mix(0.40, 0.62, oil);
       alpha = density * mix(uSmokeAlpha, 0.97, oil) * smoothstep(0.0, 0.06, vT) * (1.0 - smoothstep(late, 1.0, vT));
@@ -722,14 +731,20 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   // FIRE: the dual-phase curve, the core hot, then ember, then soot.
   const heat = o.clamp01(o.sub(L(1), o.div(t, L(0.16))));
   const core = o.max(ss(0.25, 0.95, density), s.a);
-  const hot = o.mul(o.mul(o.mix(c.fire, c.hot, o.pow(o.mul(core, heat), L(4))), i.fireGain), o.add(L(0.35), o.mul(L(0.65), core)));
-  const ember = o.mul(c.ember, o.add(L(1), o.mul(L(1.2), core)));
+  // GH-3199: the billow noise breaks the capped core up after the flash (the GLSL's `mottle`, `broken`, `glow`).
+  const mottle = o.clamp01(o.div(o.sub(cover.b, L(0.3)), L(0.4)));
+  const broken = ss(0.03, 0.09, i.age);
+  const glow1 = o.mul(core, o.mix(L(1), mottle, broken));
+  const hot = o.mul(o.mul(o.mix(c.fire, c.hot, o.pow(o.mul(glow1, heat), L(4))), i.fireGain), o.add(L(0.35), o.mul(L(0.65), glow1)));
+  const ember = o.mul(o.mul(c.ember, o.add(L(1), o.mul(L(1.2), glow1))), o.sub(L(1), o.mul(o.mul(L(0.55), broken), o.sub(L(1), mottle))));
   const fireMix = o.mix(ember, hot, heat);
   const sooty = o.mul(o.mul(o.mix(c.soot, c.smoke, ss(0.5, 1, t)), i.light), shade);
-  const cool = ss(0.1, 0.42, o.sub(t, o.mul(L(0.1), core)));
+  const cool = ss(0.1, 0.42, o.sub(t, o.mul(L(0.1), glow1)));
   const fireCol = o.mix(fireMix, sooty, cool);
   // A soot-less fire instance (tint 1, a layer's `soot_tail: false`, GH-1705) fades as it cools instead of going to soot.
-  const fireAlpha = o.mul(o.mul(density, o.sub(L(1), ss(0.55, 1, t))), o.sub(L(1), o.mul(o.step(L(0.5), i.tint), cool)));
+  const sootless = o.sub(L(1), o.mul(o.step(L(0.5), i.tint), cool));
+  const thinned = o.sub(L(1), o.mul(o.mul(L(0.5), cool), o.sub(L(1), mottle)));
+  const fireAlpha = o.mul(o.mul(o.mul(density, o.sub(L(1), ss(0.55, 1, t))), sootless), thinned);
 
   // SMOKE: soot, dust or oil (a negative tint), white HE smoke, the oily crown and the ember glow.
   const oil = o.clamp01(o.sub(L(0), i.tint));
@@ -744,7 +759,11 @@ export function flipbookShadeOps<T>(o: Ops<T>, i: FlipbookShadeIn<T>): { col: T;
   const crown = o.mul(o.mul(o.mul(o.mul(oil, i.oilCrown), c.smoke), i.light), ss(0.95, 1.25, shade));
   const low = o.sub(L(1), ss(-0.3, 0.5, i.uv.y));
   const flick = o.add(L(0.7), o.mul(L(0.3), o.sin(o.add(o.mul(i.age, L(23)), o.mul(i.seed, L(40))))));
-  const glow = o.mul(o.mul(o.mul(o.mul(oil, o.pow(density, L(3))), low), flick), o.sub(L(1), ss(0, 0.12, t)));
+  const seed31 = o.mul(i.seed, L(31));
+  const emberX = o.add(o.add(o.mul(i.uv.x, L(4.5)), o.mul(cover.b, L(1.5))), seed31);
+  const emberY = o.add(o.add(o.mul(i.uv.y, L(4.5)), o.sub(o.sub(L(0), o.mul(cover.b, L(1.5))), o.mul(i.age, L(0.6)))), seed31);
+  const lumps = o.clamp01(o.div(o.sub(vfxValueNoiseOps(o, emberX, emberY), L(0.15)), L(0.7)));
+  const glow = o.mul(o.mul(o.mul(o.mul(o.mul(oil, o.pow(density, L(3))), low), flick), lumps), o.sub(L(1), ss(0, 0.12, t)));
   const smokeCol = o.add(o.add(o.mul(o.mul(base, i.light), shade), crown), o.mul(o.mul(c.ember, L(1.4)), glow));
   const late = o.mix(L(0.4), L(0.62), oil);
   const smokeAlpha = o.mul(o.mul(o.mul(density, o.mix(i.smokeAlpha, L(0.97), oil)), ss(0, 0.06, t)), o.sub(L(1), o.smoothstep(late, L(1), t)));
@@ -1193,13 +1212,15 @@ export class FlipbookFx {
    * Spawns a recipe authored as an emitter's `flipbook` array
    * (`vfx_emitter.schema.json`'s `flipbook_layer`), at origin (x, h, z) in
    * world units, at `power`, with the bore along `dirRad` (x = cos, z = sin)
-   * and the ground at `groundH` for an `at_ground` layer. The numbers live in
+   * and the ground at `groundH` for an `at_ground` layer. `sizeMul` (GH-3088, default 1, which
+   * changes nothing) scales every billow's size and, by its square, the count of each layer (at least one). The numbers live in
    * `data/vfx/*.json`; this is the one interpreter. Returns the instance count.
    */
   spawnRecipe(
     layers: readonly FlipbookLayerSpec[],
     x: number, h: number, z: number, power: number,
-    dirRad = 0, groundH = h
+    dirRad = 0, groundH = h,
+    sizeMul = 1
   ): number {
     const dx = Math.cos(dirRad);
     const dz = Math.sin(dirRad);
@@ -1213,7 +1234,9 @@ export class FlipbookFx {
       // The lowest effects tier: sparks go, and a layer that declares
       // `low_fraction` spawns only that share of its count (rounded up).
       if (this.fxDetail === 0 && type === FLIP_SPARK) continue;
-      const count = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      const count0 = this.fxDetail === 0 && L.low_fraction !== undefined ? Math.ceil(L.count * L.low_fraction - 1e-9) : L.count;
+      // GH-3088: a smaller burst is a lighter cloud, by the square of its size (an area), never none: 1 changes nothing.
+      const count = sizeMul === 1 ? count0 : Math.max(1, Math.round(count0 * sizeMul * sizeMul));
       const off = L.offset ?? {};
       const v = L.velocity;
       const y0 = (L.at_ground ? groundH : h) + (off.up ?? 0);
@@ -1234,6 +1257,7 @@ export class FlipbookFx {
         const s = L.scale;
         let scale = s.base + (s.per_power ?? 0) * power + (s.per_index_power ?? 0) * k * power + (s.rand ? s.rand * this.rand() : 0);
         if (L.scale_from === 'fireball') scale *= fireball;
+        scale *= sizeMul;
         this.push(
           px, y0, pz,
           Math.cos(a) * radial + dx * along, up, Math.sin(a) * radial + dz * along,

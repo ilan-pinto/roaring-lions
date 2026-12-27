@@ -7,7 +7,7 @@
 
 import { WINDOWS_FLAG } from './policy.mjs';
 
-export const KNOWN_FLAGS = ['--skip-build', '--smoke', '--no-tar', '--report-commercial', '--crash-reports', '--smoke-crash', WINDOWS_FLAG];
+export const KNOWN_FLAGS = ['--skip-build', '--smoke', '--no-tar', '--report-commercial', '--crash-reports', '--smoke-crash', '--smoke-zip', WINDOWS_FLAG];
 
 export const USAGE = `usage: pnpm desktop:package [${KNOWN_FLAGS.join('] [')}]   (e.g. pnpm desktop:package --smoke; no \`--\` is needed)`;
 

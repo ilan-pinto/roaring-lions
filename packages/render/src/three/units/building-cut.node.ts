@@ -11,6 +11,12 @@
  * - **Rim (GH-1225, variant B):** the cut's ragged top is `tileHash` of the 0.25 t brick cell, in `cutawayOps` through the SAME `IntOps` the
  *   holes use (`building-cut-maths.ts` threads `io` into `cutVolumesOps`), and the amplitude `j` rides slot 6 of the volume block the twin
  *   already reads whole, so no new uniform or node exists here; the cap tone is a CPU-side colour (`cutColorsFor`).
+ * - **The door cut (GH-3031):** a placed charge's cut in a wall (shape 3) draws soft soot patches on its outline, fresh stone only where
+ *   a stone broke, and no lip. All of it is in `holeLayersOps` (`building-holes-shapes.ts`), which reaches this twin through
+ *   `fragmentOps`, so no new uniform, node or term exists here, and a second copy would draw it twice. What the twin owes it is the
+ *   inputs it reads: each hole's four rows in their slots (the shape in `s.y`, the soot's reach in `s.z`, the rectangle in `c.w` and
+ *   `s.x`, the seed in `a.w`), the halo and scar colours, the world position and the face normal. `building-cut.node.test.ts` (G7)
+ *   reads them back from the call.
  * - **Maths:** `cutawayOps` (through `buildingFragmentOps`) arrives as a VALUE, `MATERIAL_MATHS.building`, so the two backends cannot
  *   drift and the node chunk never statically loads the ThreeRenderer chunk.
  * - **Uniforms:** the volume block is a `uniformArray` over the legacy record's `Float32Array`, BY REFERENCE (three copies it into its

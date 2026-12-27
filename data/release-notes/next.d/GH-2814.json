@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [
+    "A broken enemy soldier with your infantry close by now surrenders, and a prisoner counts as out of the fight for every objective.",
+    "Taking a prisoner raises Conduct; shooting one dead costs it."
+  ],
+  "fixes": []
+}

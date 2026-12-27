@@ -25,7 +25,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "briefing": "Thirty residents of the city's south edge have been told to cross the Cut by the road the first winter's residents took. They wait in three groups by the garden wall, and a barricade held by two cells blocks one group from the refuge. Take the ring road junction and walk the residents over the Cut; each group moves once one of ours is within four tiles. The barricade is four orders for the demolition squad, or one for the tank's gun three tiles from the people behind it. Their mortar fires on any soldier their cells see at the crossing, so walk the residents with as few of ours as the walk needs. A house in the south of the city is six Conduct, and below fifty it is over.",
