@@ -34,7 +34,7 @@ import type { RingStyle } from '../units/selection-ring';
 import { fxTwinFactories } from '../units/fx-twins.node';
 import { censusUnadopted, censusUnported, reassertCensusHides, unportedWarnings, type CensusHides, type UnportedHook } from './unported';
 import { createNodeGroundMaterial } from '../terrain/mesh.node';
-import { createFoliageTwinFactory } from '../terrain/decor-mesh.node';
+import { createFoliageTwinFactory, createRockTwinFactory } from '../terrain/decor-mesh.node';
 import { createNodeBannerMaterial } from '../units/garrison-banner.node';
 import type { GarrisonBannerMaterial } from '../units/garrison-banner';
 import { createNodeBackdropMaterial } from '../terrain/backdrop.node';
@@ -190,6 +190,7 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
     flipbook: null,
     smokeScreen: null,
     building: null,
+    rock: null,
   };
   // T3: the node ground (the dry blend, the macro and the road). P3 (T1): every twin names its legacy material.
   materials.ground = (legacy) => {
@@ -201,6 +202,13 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
   const foliageTwin = createFoliageTwinFactory({ W, TSL, maths: opts.materialMaths.foliage });
   materials.foliage = (legacy) => {
     const twin = foliageTwin(legacy);
+    markTwin(twin, legacy);
+    return twin;
+  };
+  // GH-2647: the decor rock batch's M2 detail layer, from the legacy material's own strength record.
+  const rockTwin = createRockTwinFactory({ W, TSL, maths: opts.materialMaths.rock });
+  materials.rock = (legacy) => {
+    const twin = rockTwin(legacy);
     markTwin(twin, legacy);
     return twin;
   };

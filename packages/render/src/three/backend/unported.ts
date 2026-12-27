@@ -73,6 +73,8 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   'rl-decal',
   // GH-1225 slice 3 (decision L7): the roof cut and the P4 holes, one twin (`units/building-cut.node.ts`).
   'rl-cut', 'rl-holes',
+  // GH-2647: the decor rock's M2 detail layer (`terrain/decor-mesh.node.ts`, `createRockTwinFactory`).
+  'rl-rock-detail',
 ]);
 
 /** `userData` key on a node twin: the terms of its legacy material it does NOT draw (`['rl-ground: wet terms']`). */

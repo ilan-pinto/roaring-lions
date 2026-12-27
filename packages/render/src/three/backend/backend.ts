@@ -29,7 +29,7 @@ import type { NodePmremHost } from '../environment';
 import type { RawPixels } from '../capture-view.node';
 import type { GroundMaterial } from '../terrain/mesh';
 import type { GroundMaths } from '../terrain/mesh.node';
-import type { FoliageMaths } from '../terrain/decor-mesh.node';
+import type { FoliageMaths, RockMaths } from '../terrain/decor-mesh.node';
 import type { RingMaths } from '../units/selection-ring.node';
 import type { BannerMaths } from '../units/garrison-banner.node';
 import type { ParticleMaths } from '../units/fx.node';
@@ -97,6 +97,8 @@ export interface MaterialKit {
   smokeScreen: MaterialTwinFactory<THREE.ShaderMaterial> | null;
   /** GH-1225 slice 3 (L7): a clone-drawn building's holed and/or cut colour clone, `rl-holes` / `rl-cut`. */
   building: MaterialTwinFactory<THREE.MeshStandardMaterial> | null;
+  /** GH-2647: the decor rock batch's M2 detail layer, `rl-rock-detail` (`terrain/decor-mesh.node.ts`). One twin per legacy object. */
+  rock: MaterialTwinFactory<THREE.MeshStandardMaterial> | null;
 }
 /**
  * GH-943 P2 (T1): the values bundle the material twins receive (`../material-maths.ts`'s `MATERIAL_MATHS`, the `OutputMaths`
@@ -146,6 +148,8 @@ export interface MaterialMaths {
   readonly grassField: GrassFieldMaths;
   /** GH-1225 slice 3 (L7): the holes and the roof cut (`units/building-cut.node.ts`). */
   readonly building: BuildingCutMaths;
+  /** GH-2647: the rock detail layer's hash, noise, fbm and body (`terrain/rock-detail.ts`), and the attribute it reads. */
+  readonly rock: RockMaths;
 }
 
 /**

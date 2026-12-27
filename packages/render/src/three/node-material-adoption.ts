@@ -25,6 +25,7 @@
 import type * as THREE from 'three';
 import type { MaterialKit } from './backend/backend';
 import { FOLIAGE_SWAY_KEY, FOLIAGE_SWAY_WET_KEY, TRUNK_SWAY_KEY, TRUNK_SWAY_WET_KEY } from './terrain/decor-mesh';
+import { ROCK_DETAIL_KEY } from './terrain/rock-detail';
 import { SELECTION_RING_MATERIAL_NAME } from './units/selection-ring';
 import { BACKDROP_HOOK_KEY, BANNER_HOOK_KEY, BUILDING_HOOK_SEGMENTS, hookSegments, OUTLINE_HOOK_KEY, P3_MATERIAL_NAMES, UNIT_HOOK_SEGMENTS } from './material-names';
 import { copyRenderState, isTwin, legacyBaseOf, markTwin, recordAdoption, TWIN_LEGACY_KEY } from './twin-identity';
@@ -32,7 +33,9 @@ import { copyRenderState, isTwin, legacyBaseOf, markTwin, recordAdoption, TWIN_L
 export type TwinSlot = keyof MaterialKit;
 
 const FOLIAGE_KEYS: ReadonlySet<string> = new Set([FOLIAGE_SWAY_KEY, FOLIAGE_SWAY_WET_KEY, TRUNK_SWAY_KEY, TRUNK_SWAY_WET_KEY]);
-/** The P2 slots: adopted exactly as in P2 (one twin per legacy object, no render-state copy). */
+/** The P2 slots: adopted exactly as in P2 (one twin per legacy object, no render-state copy). GH-2647's `rock` is NOT one: it is a
+ *  new twin, so it takes the P3 default, its legacy render state copied whole (`copyRenderState`), and a legacy field the twin's
+ *  factory does not name (a polygon offset, a stencil) still reaches it. `rock-twin.node.test.ts` pins that. */
 const P2_SLOTS: ReadonlySet<TwinSlot> = new Set<TwinSlot>(['ground', 'foliage', 'ring']);
 const ONE_SEGMENT_SLOTS: ReadonlyMap<string, TwinSlot> = new Map<string, TwinSlot>([
   [OUTLINE_HOOK_KEY, 'outline'],
@@ -61,6 +64,7 @@ export const NULL_P3_SLOTS: Readonly<Omit<MaterialKit, 'ground' | 'foliage' | 'r
   flipbook: null,
   smokeScreen: null,
   building: null,
+  rock: null,
 });
 
 /** The kit slot whose twin replaces `m`, or null for a material with no twin slot (stock materials, every other hook). */
@@ -79,6 +83,7 @@ export function legacyTwinSlot(m: THREE.Material): TwinSlot | null {
   // SPIKE (`&antitile`): `rl-ground-antitile` (and the wet keys with the suffix, which the prefix above already takes).
   if (key === 'rl-ground' || key === 'rl-ground-antitile' || key === 'rl-ground-t2' || key.startsWith('rl-ground-wet')) return 'ground';
   if (FOLIAGE_KEYS.has(key)) return 'foliage';
+  if (key === ROCK_DETAIL_KEY) return 'rock';
   const segments = hookSegments(m);
   if (segments.length === 0) return null;
   if (segments.every((s) => UNIT_HOOK_SEGMENTS.has(s))) return 'unit';
