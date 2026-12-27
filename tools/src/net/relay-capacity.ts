@@ -42,6 +42,8 @@ export const BILLED_GB = 0.125;
  * do not depend on the wall pace (the watchdog's wall-clock alarm rows are swapped for the real-time ones, as `realTimeRows` does).
  * Rows: idle 737 and heavy 753 at real-time pacing in 10 minutes. Incoming: idle 2 hello + 5 ready + 2,398 ack + 1,198 hash;
  * heavy the same plus 952 cmd (7.59 a second against 6.00).
+ * The rows are from before GH-2958, when a quiet stretch was saved every second. It is saved every 5 s now, so a match writes fewer
+ * and both figures are an upper reading; the room caps were set on them and stay.
  */
 export const MEASURED = {
   idle: { inMsgsPerS: 6.0, rowsPerMin: 73.7 },
@@ -49,7 +51,7 @@ export const MEASURED = {
 } as const;
 
 /**
- * The design's own busy bound (`room-core.ts`, "max(command frames a second, 1) rows a second plus 0.2 for the watchdog", and
+ * The design's own busy bound (`match-room.ts`, "at most one row a command frame, one per 5 s of quiet and 0.2 a second for the watchdog", and
  * `budget-measure.ts`'s ROWS_PER_MIN_BUSY + SNAPSHOT_ROWS_PER_MIN): 133 rows a minute, 2.2 a second. NOT measured: no human match
  * has been recorded, and the harness's heavy play issues its orders in bursts, so it closes about one batch a second. This is the
  * ceiling a player who orders in two different ticks every second would reach.

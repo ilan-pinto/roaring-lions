@@ -16,7 +16,12 @@ export type OutboxOp =
   | { kind: 'campaign'; opId: string; campaign: CampaignBody }
   // GH-1395: `challenge` rides the op when a run beat its challenge (absent otherwise; JSON drops an undefined one).
   // GH-1680 C0: `credit` rides the op when the win was paid credits locally (absent on an op queued before C0).
-  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean; credit?: CreditFacts }
+  // GH-3131: `holdMs` rides a win that must stay behind its start's answer for that long (`sync.ts`, "the hold"). It is a
+  // length of time, never a time of day, and it is not sent to the server.
+  | { kind: 'victory'; opId: string; missionId: string; stars: number; start: string | null; campaign: CampaignBody | null; challenge?: boolean; credit?: CreditFacts; holdMs?: number }
+  // GH-3131: a mission's start the server has not answered yet, queued ahead of the win that names it (`start` there is this
+  // op's id), with only that win's campaign between them. Sent again under the same id until it is answered; the server's clock at acceptance is the start time.
+  | { kind: 'mission.start'; opId: string; missionId: string }
   | { kind: 'slot.put'; opId: string; slotId: string; slot: SaveSlot; origin: 'player' | 'conflict' }
   | { kind: 'slot.delete'; opId: string; slotId: string }
   // GH-1680 C10: the credits work a claim leaves (the seed), sent as `POST credits/settle`. It carries nothing: the server
@@ -38,6 +43,8 @@ function validOp(v: unknown): v is OutboxOp {
       return isRecord(v.campaign);
     case 'victory':
       return typeof v.missionId === 'string' && typeof v.stars === 'number' && (v.start === null || typeof v.start === 'string') && (v.campaign === null || isRecord(v.campaign));
+    case 'mission.start':
+      return typeof v.missionId === 'string';
     case 'slot.put':
       return typeof v.slotId === 'string' && isRecord(v.slot) && (v.origin === 'player' || v.origin === 'conflict');
     case 'slot.delete':
@@ -148,6 +155,17 @@ export function coalesce(ops: readonly OutboxOp[], op: OutboxOp, sent: ReadonlyS
     }
   }
   return [...ops, op];
+}
+
+/**
+ * GH-3131: how long the win `op` must stay queued behind its start's answer, in whole ms, at most `max`: 0 for any other op
+ * and for a `holdMs` that is not a positive, finite number (a stored value is read as written by anyone). A part of a ms is
+ * rounded up: a hold may run long, never short.
+ */
+export function holdOf(op: OutboxOp, max: number): number {
+  if (op.kind !== 'victory') return 0;
+  const h = op.holdMs;
+  return typeof h === 'number' && Number.isFinite(h) && h > 0 ? Math.min(Math.ceil(h), max) : 0;
 }
 
 /** Append to THIS tab's key only (§0.38), coalescing. Returns the new queue even when the write was refused. */

@@ -35,9 +35,9 @@
  * as `batch` rows of variable length: a batch closes when it holds
  * `BATCH_TICKS` frames OR at the first frame that carries a command (R36,
  * write-through), and each close writes one row. So a match writes
- * `max(command frames a second, 1)` rows a second plus 0.2 for the watchdog:
- * about 1.2 idle and 2.2 with one order a second from each seat, over the
- * 2-a-second bound N0 set (R-N12 accepts it). The open batch lives in memory
+ * at most one row a command frame, one per 5 s of quiet and 0.2 a second for
+ * the watchdog: about 0.4 a second idle and 2.2 with one order a second from
+ * each seat (R-N12 accepts it). The open batch lives in memory
  * and `log` answers from both. The room state is written only when its
  * lifecycle changes (`persistKey`: create, seats joining, going, readying,
  * start, end), never per tick, ack, command, hash or behind/silent stall
@@ -47,30 +47,29 @@
  *
  * Snapshots (snapshot S3) add one row a minute at the default cadence (1,200
  * ticks) per ACCEPTED snapshot: the pair's one `INSERT OR REPLACE`, replaced
- * in place each time. A held, refused or mismatched upload writes zero rows of
- * the room's own (a mismatch reports to D1, bounded separately), and the wipe
- * deletes the one row with the rest. `room-loop.test.ts` measures it: with a
- * snapshot every 180 ticks (six a minute) a running match writes 78 rows a
- * minute with no orders and 138 with one order a second from each seat, exactly
- * the 72 and 132 of the budget above plus one per accepted snapshot.
+ * in place each time, after the frames up to it (the open batch's row, GH-2958:
+ * a restart must never find a snapshot newer than the log). A held, refused or
+ * mismatched upload writes zero rows of the room's own (a mismatch reports to
+ * D1, bounded separately), and the wipe deletes the one row with the rest.
+ * `room-loop.test.ts` measures it.
  *
- * What an eviction costs, and why it is safe: a revived room continues at
+ * What a restart costs, and why it is safe (an eviction, or a deploy, which
+ * also drops every socket): a revived room continues at
  * `max(state.tick, end of the last persisted batch)` (`revive`), reading each
- * batch's end as `first_tick + frames.length`. The frames after that point
- * were sent but never persisted -- and since a command frame always closes
- * its batch, every one of them was EMPTY (R36). The room mints those ticks
- * again, empty unless an order reaches the revived room first; an empty copy
- * equals the original, and both clients drop the copies as duplicates
- * (`LockstepClock`) anyway, so any command the revived room stamps into them
- * is lost on BOTH clients alike and nobody desyncs. Pending commands, acks,
- * half hash pairs and the open batch were memory only; acks and hashes are
- * re-earned. One residue: a re-minted tick that DID take a new order differs
- * from the empty original, and the log holds the revived room's copy, so a
- * client that takes that tick from `log` (a rejoin) runs an order the live
- * clients dropped; the next hash comparison voids the match loudly
- * (`desync`), never silently. A seat going ('gone' persists through
- * `connected`) flushes the open batch with its write, so an eviction while
- * waiting for a reconnect re-sends nothing.
+ * batch's end as `first_tick + frames.length`. The frames after that point, at
+ * most `BATCH_TICKS - 1` of them, were sent but never persisted -- and since a
+ * command frame always closes its batch, every one of them was EMPTY (R36). So
+ * the room only has to learn how many there were, and each player's hello says
+ * it: `from` is the first frame it lacks. The room mints those ticks again,
+ * empty, up to the newest any player had (`fillTo`), before it takes an order
+ * into any frame: no order goes into a tick somebody has already run, and the
+ * log is what the players ran. A seat whose socket outlived the restart is
+ * closed (`RESTART_CLOSE_CODE`), so it comes back and says it too; the room
+ * mints nothing while a seat is missing, so both have spoken first. A room that
+ * had stopped (a pause, a missing seat, a settled result) lost nothing and asks
+ * nobody. A player who reloaded the page names no `from` and is given the log.
+ * Pending commands, acks, half hash pairs and the open batch were memory only;
+ * acks and hashes are re-earned.
  */
 import { advisorMayRelay, factionsOfMatchup, fieldWorksAllowed, fieldWorksRequest, flagSetupFor, matchupAllowed, sidesOfFactions, matchupField, parseClientMsg, versusMapAllowed, validateConfig, winModeField, winModeRequest, REPLACED_CLOSE_CODE, LOG_PART_CHARS, SNAPSHOT_EVERY_TICKS, SNAPSHOT_EVERY_TICKS_MAX, SNAPSHOT_FORMAT, SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, gunzipCapped, readSnapshotHeader, sha256Hex, snapshotEvery, type AdvisorScope, type ClientMsg, type Frame, type MatchConfig, type Pace, type Seat, type SeatConfig, type ServerMsg, type WinMode, type BotModel } from '@lions/net';
 import { botModelField } from '@lions/net';
@@ -81,7 +80,7 @@ import { readCapped } from '../read-capped';
 import { LOG_FROM_SQL, SNAP_CREATE_SQL, SNAP_GET_SQL, SNAP_PUT_SQL, SNAP_TICK_SQL } from './snapshot-sql';
 import { PendingBook, ReservationBook, admitTick, decide } from './snapshot-intake';
 import { SNAP_MISMATCH_PER_ROOM, writeSnapMismatch } from './snap-mismatch-log';
-import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, seatGone, clockTick, closeIfDue, recordOf, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, ROOM_TTL_MS, sustainOf, type Effect, type RoomState } from './room-core';
+import { createRoom, endedMsg, missingSeats, publicDueAt, publicNoShow, publicStart, lobbyMsg, logParts, pausedMsg, seatJoin, seatMessage, fillTo, seatGone, clockTick, closeIfDue, recordOf, waitsAtEnd, expire, forfeitDueAt, forfeitIfDue, persistKey, revive, roomDeadlineMs, sustainOf, TICK_MS, DEPLOYED_CLOCK, type Effect, type RoomClock, type RoomState } from './room-core';
 import { writeMatchRecord, type RecordSeat } from './record';
 import { isInst, ticketNamesRoom, verifyTicket } from './ticket';
 import { isCode } from './code';
@@ -91,7 +90,7 @@ import { errorSummary } from './error-summary';
 import { CASUAL_MAPS, CREATE_PUBLIC_PATH, type PublicRoomState } from './public-room';
 import { chatClosedByEnv, chatOpen } from '../chat-switch';
 
-export const TICK_MS = 50;
+export { TICK_MS };
 /** GH-2718 (GH-1417 S4): how long a room trusts its last read of the chat kill switch's D1 row. A flip from /stats reaches a
  *  room within this, at no more than one one-row read per room per period, and only while the room is in its lobby or a seat
  *  is talking. The env half (`CHAT_CLOSED`) is read on every message and needs no database. */
@@ -108,6 +107,9 @@ export interface MatchRoomOptions {
   tickMs?: number;
   /** A versus room's seed from its code; default 32 bits from `crypto.getRandomValues`. A sandbox room keeps N0's. */
   seed?: (code: string) => number;
+  /** A paced room's share of round waits in its hard end (GH-2958 part 2); default none (`DEPLOYED_CLOCK`). The arena's
+   *  relay passes `ROOM_TTL_MS`, so a paced game there lasts as long as it could before. The TTL bounds it whatever it is. */
+  pacedWaitMs?: number;
   /** Frame ticks between snapshots, minted into the room's config; default
    *  `SNAPSHOT_EVERY_TICKS`. Accepted only as a non-negative multiple of 20 (the
    *  hash cadence) up to `SNAPSHOT_EVERY_TICKS_MAX`, else the default stands; 0
@@ -119,10 +121,13 @@ export interface MatchRoomOptions {
 }
 /** A sandbox room's seed: the app's SIM_SEED, so the two-machine protocol stays N0's. A versus room mints its own. */
 const SIM_SEED_N0 = 20260727;
-/** Frames per persisted row: one row a second at the 20 Hz tick. */
-export const BATCH_TICKS = 20;
+/** The most frames one persisted row holds: a quiet stretch is saved every 5 s at the 20 Hz tick, an order at once (R36). */
+export const BATCH_TICKS = 100;
 /** R38: the watchdog alarm's period. 5 s, not 1 s: each `setAlarm` is a row written (R-N12). */
 export const WATCHDOG_MS = 5000;
+/** GH-2958: a restarted room closes the seats' old sockets with this. To a player it is any other lost connection: it comes
+ *  back a second later and says how far it had got. */
+export const RESTART_CLOSE_CODE = 4012;
 /** GH-2513: the most distinct clock failure kinds one instance logs; past it a new kind is dropped, so a message carrying a
  *  per-tick detail cannot log every 50 ms either. */
 export const CLOCK_FAILURE_KINDS = 8;
@@ -346,9 +351,10 @@ function wantsClock(st: RoomState): boolean {
  *    lands ON the deadline rather than up to 5 s past it, at no extra row.
  *  The forfeit adds no alarm of its own: it only aims the one every room
  *  already keeps, and while a seat is connected the 50 ms clock asks it anyway. */
-function alarmFor(st: RoomState, nowMs: number): number {
+function alarmFor(st: RoomState, nowMs: number, clock: RoomClock): number {
   if (st.status === 'ended') return (st.endedAtMs ?? nowMs) + PURGE_AFTER_MS;
-  const ttl = st.createdMs + ROOM_TTL_MS + 1;
+  // The room's hard end (GH-2958 part 2): a lobby's, a match's, or the TTL, whichever `roomDeadlineMs` gives.
+  const ttl = roomDeadlineMs(st, clock) + 1;
   if (st.status === 'lobby') return ttl;
   const close = Math.min(st.closeAtMs ?? ttl, forfeitDueAt(st) ?? ttl);
   if (!wantsClock(st)) return Math.min(close, ttl);
@@ -369,6 +375,9 @@ export class MatchRoom {
   private loadFailedAt: number | null = null;
   /** The batch not yet closed: memory only, until it closes or the state is written. */
   private open: Frame[] = [];
+  /** How many of `open`'s frames its row already holds: a state write rewrites the row only when it has more (GH-2958
+   *  part 2: a drop's count now writes the state every 10 s of it, while no frame is minted). */
+  private openWritten = 0;
   /** Each socket's message budget (#559 M-1): memory only, so a woken room starts every socket full. */
   private readonly meters = new WeakMap<WebSocket, SocketMeter>();
   /** When each advisor socket last had a message relayed (N4a, `ADVISOR_MIN_GAP_MS`): memory only. */
@@ -389,6 +398,8 @@ export class MatchRoom {
 
   /** The clock's period: `TICK_MS` unless the local relay asked for another. */
   private readonly tickMs: number;
+  /** What the room's hard end is measured in (`roomDeadlineMs`): this clock's period and a paced room's share of waits. */
+  private readonly endClock: RoomClock;
   /** A versus room's seed, or null for the crypto one. */
   private readonly seedFor: ((code: string) => number) | null;
   /** The cadence minted into every room's config (`MatchRoomOptions.snapshotEveryTicks`). */
@@ -418,6 +429,8 @@ export class MatchRoom {
    *  `SNAPSHOT_EVERY_TICKS`. */
   constructor(private readonly ctx: DurableStateLike, private readonly env: Env, opts: MatchRoomOptions = {}) {
     this.tickMs = typeof opts.tickMs === 'number' && Number.isFinite(opts.tickMs) && opts.tickMs > 0 ? opts.tickMs : TICK_MS;
+    const paced = opts.pacedWaitMs;
+    this.endClock = { tickMs: this.tickMs, pacedWaitMs: typeof paced === 'number' && paced >= 0 ? paced : DEPLOYED_CLOCK.pacedWaitMs };
     this.seedFor = opts.seed ?? null;
     this.inflateYield = opts.inflateYield;
     const every = opts.snapshotEveryTicks;
@@ -459,6 +472,8 @@ export class MatchRoom {
         // A room persisted before the lobby carried its map has none: the meta has it.
         if (st.map === '') st.map = this.meta?.map ?? DEFAULT_MAP;
         this.savedKey = persistKey(st);
+        // GH-2958: how far each player had got is said in its hello, so one whose socket outlived the restart is sent to say it.
+        if (st.wokeAt !== null) for (const ws of this.ctx.getWebSockets()) if (seatOf(ws) !== null) { disown(ws); shut(ws, RESTART_CLOSE_CODE, 'restarted'); }
         gone = this.reconcileSockets(st);
         // A room from before every room kept an alarm (#559 H-1) gets one now, so it cannot outlive its TTL.
         if (!wantsClock(st) && (await this.ctx.storage.getAlarm()) === null) {
@@ -515,7 +530,9 @@ export class MatchRoom {
   /** Rewrites the open batch's row in place until it closes. */
   private writeOpenBatch(): void {
     const first = this.open[0];
-    if (first) this.ctx.storage.sql.exec(UPSERT_SQL, first.tick, JSON.stringify(this.open));
+    if (first === undefined || this.open.length === this.openWritten) return;
+    this.ctx.storage.sql.exec(UPSERT_SQL, first.tick, JSON.stringify(this.open));
+    this.openWritten = this.open.length;
   }
   /** A batch closes when full, or at once on a frame carrying commands (R36):
    *  write-through and the close are one row, so a revived room can re-mint
@@ -525,6 +542,7 @@ export class MatchRoom {
     if (this.open.length < BATCH_TICKS && frame.cmds.length === 0) return;
     this.writeOpenBatch();
     this.open = [];
+    this.openWritten = 0;
   }
   private batches(query = SELECT_SQL, ...bind: unknown[]): { firstTick: number; frames: Frame[] }[] {
     return this.ctx.storage.sql.exec(query, ...bind).toArray()
@@ -555,7 +573,7 @@ export class MatchRoom {
   private async begin(): Promise<RoomState | null> {
     const st = await this.load();
     if (st) {
-      const fx = expire(st, Date.now());
+      const fx = expire(st, Date.now(), this.endClock);
       if (fx.length > 0) await this.apply(fx);
       // A public room's no-show and its face-off's end are dated like the TTL: asked by every handler and by the alarm.
       if (this.meta?.public === true) {
@@ -570,7 +588,7 @@ export class MatchRoom {
 
   /** `alarmFor`, and for a public lobby no later than its no-show deadline or the face-off's end (GH-687 slice 1). */
   private alarmTime(st: RoomState, nowMs: number): number {
-    const base = alarmFor(st, nowMs);
+    const base = alarmFor(st, nowMs, this.endClock);
     return this.meta?.public === true && st.status === 'lobby' ? Math.min(base, publicDueAt(st, this.meta.faceoffAtMs)) : base;
   }
   /** What a public lobby owes at `nowMs`: the no-show's end, or the match's start once the face-off has run. */
@@ -737,6 +755,11 @@ export class MatchRoom {
         case 'send':
           this.send(e.to, e.msg);
           if (e.msg.t === 'desync') desync = e.msg;
+          // The room's one transition to its end (every ending is one `ended` to all): its waits, as numbers alone.
+          if (e.msg.t === 'ended' && e.to === 'all' && this.st !== null) {
+            const waits = waitsAtEnd(this.st);
+            if (waits !== null) console.log('MatchRoom: waits at the end', JSON.stringify(waits));
+          }
           break;
         case 'shut':
           // The room is over (L-1): each socket gives up its seat, so its close
@@ -815,6 +838,8 @@ export class MatchRoom {
     const d = decide(this.pending, tick, this.agreedDigests.get(tick));
     if (d.kind === 'held') return 'held';
     if (d.kind === 'accept') {
+      // GH-2958: the frames up to it first, so a restart never leaves a snapshot newer than the log.
+      this.writeOpenBatch();
       this.ctx.storage.sql.exec(SNAP_PUT_SQL, tick, d.sha, d.digest, d.body.slice().buffer);
       this.storedTick = tick;
       this.pending.dropThrough(tick);
@@ -912,6 +937,7 @@ export class MatchRoom {
     this.st = null;
     this.meta = null;
     this.open = [];
+    this.openWritten = 0;
     this.savedKey = null;
     this.desyncLogged = false;
     this.pending.clear();
@@ -955,7 +981,7 @@ export class MatchRoom {
       const st = await this.load();
       if (st) {
         if (st.tick % 20 === 0) this.closeStaleSockets(Date.now());
-        await this.apply(clockTick(st, Date.now()));
+        await this.apply(clockTick(st, Date.now(), undefined, this.endClock));
       }
     } finally {
       this.ensureClock();
@@ -1290,6 +1316,8 @@ export class MatchRoom {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
+      // GH-2958: the message that wakes a restarted room is still its seat's, though the wake closes the socket (`load`).
+      const woke = this.st === null ? seatOf(ws) : null;
       const st = await this.begin();
       if (!st) { reply(ws, { t: 'ended', reason: 'expired' }); shut(ws, 4004, 'no room'); return; }
       const msg = parseClientMsg(typeof message === 'string' ? message : new TextDecoder().decode(message));
@@ -1307,7 +1335,7 @@ export class MatchRoom {
       // dropped here, after its budget was spent (a flood still closes it), before anything can act on it.
       // Not `advisor`, `cmd`, `pause`, `ready`, `over`, `bye`, a malformed line: nothing, and no reply.
       if (isWatcher(ws)) return;
-      const seat = seatOf(ws);
+      const seat = seatOf(ws) ?? woke;
       const advisor = advisorOf(ws);
       if (msg === null) {
         reply(ws, { t: 'error', code: 'bad_message' });
@@ -1392,6 +1420,10 @@ export class MatchRoom {
     if (ticket.role === 'advisor' && ticket.scope !== undefined) { this.advisorHello(ws, st, ticket.seat, ticket.scope, msg.from); return; }
     if (ticket.role === 'watch') { this.watchHello(ws, st, msg.from); return; }
     if (ticket.role !== 'seat') { reply(ws, { t: 'error', code: 'bad_ticket' }); shut(ws, 4001, 'bad ticket'); return; }
+    // GH-2958: before the log is read, so the frames this player had and the room lost are in it; and before this socket is a
+    // seat's, so only the other player is sent them.
+    const refill = msg.from === undefined ? [] : fillTo(st, ticket.seat, msg.from, BATCH_TICKS - 1);
+    if (refill.length > 0) await this.apply(refill);
     (ws as HibernatingSocket).serializeAttachment({ seat: ticket.seat } satisfies SocketAttachment);
     await this.apply(seatJoin(st, ticket.seat, ticket.player, this.meta?.callsigns[ticket.seat] ?? '', Date.now(), () => this.readLogFrom(msg.from), msg.from), ws);
     await this.beginFaceoff(st);
