@@ -1522,12 +1522,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     layerChecks: [
       {
         layer: 'grade',
-        minDiffPixels: 62,
+        minDiffPixels: 2,
         minMeanAbsChannelDelta: 1.68,
         rationale:
           L2_GRADE +
           'Hiding `grade` zeroes the lookup and the dither in `OutputPass` (`OutputGrade.enabled`, a uniform nothing per-frame ' +
-          're-asserts), so the frame is the ungraded dusk frame bit for bit. Measured 186 px / 5.0668; floor a third of that. ' +
+          're-asserts), so the frame is the ungraded dusk frame bit for bit. Measured 186 px / 5.0668; the magnitude floor is a third of that. ' +
+          'The PIXEL floor was 62, a third of 186, and is 2 since GH-3098 (the lead, 27 Dec 2026): 180 of those pixels were the old bright ' +
+          'blue tunnel corridor, not the grade. With the corridor gone the frame reads 8 px / 4.97 (one CI run and one local run); the old look ' +
+          'with its corridor hidden reads 8 too. ' +
           'Almost all of the signal is under pixelmatch\'s 0.1 threshold (the dusk grade is a half-strength tint), so the ' +
           'magnitude floor carries it. WATCHED GOING RED: `OutputGrade.apply` made to build nothing (returns false before ' +
           'compiling the lookup) reads 0 px / 0.0000 on this frame, under both floors.',

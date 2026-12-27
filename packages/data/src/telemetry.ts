@@ -49,6 +49,9 @@ export const TELEMETRY_ORDER_VERBS = [
   // S-F: appended after 'sweep' so every existing count keeps its key.
   'barrage',
   'smokeScreen',
+  // GH-3031 slice 2: the player's breach has its own count (the lead will want it beside `demolish`), appended so every
+  // stored count keeps its key. Nothing counts it until slice 4 maps the click to it (`orderVerbOf`).
+  'breach',
 ] as const;
 export type TelemetryOrderVerb = (typeof TELEMETRY_ORDER_VERBS)[number];
 

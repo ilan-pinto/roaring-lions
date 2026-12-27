@@ -35,7 +35,7 @@ import { FORMATION_CLASSES, MissionRuntime, Sim, TICKS_PER_SECOND, fx, type Comm
 import { applyTerrain, parseMap, roadMaskOf, units, type MapId } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, type Faction } from '@lions/net';
-import { missionStage } from '../mission-harness';
+import { missionStage, withoutSurrender } from '../mission-harness';
 import { standMapStructures } from '../../../packages/app/src/map-sim';
 import { sandboxSpawns } from '../../../packages/app/src/sandbox-spawn';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
@@ -343,7 +343,7 @@ export function missionStart(id: string, seed = 424242): Start {
     if (cmd.kind === 'garrison') for (const g of cmd.ids) garrisonIds.add(g);
     queue(cmd);
   };
-  new MissionRuntime(sim, mission, { ...context({}), roadMask: roadMaskOf(map) }).start();
+  new MissionRuntime(sim, mission, { ...withoutSurrender(context({})), roadMask: roadMaskOf(map) }).start(); // GH-18 B2: the census baseline, surrender off
   delete (sim as unknown as { queueCommand?: unknown }).queueCommand; // back to the prototype method
   return { name: id, group: 'mission', sim, garrisonIds };
 }

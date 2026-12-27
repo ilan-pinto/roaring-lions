@@ -6,7 +6,7 @@
  * material step, the fire, the wreck under its own shroud) is RUNTIME
  * treatment that `pnpm validate:meshes` repaints away.
  *
- *   npx tsx tools/src/perf/building-captures.ts <out> [--only=relay|pump|pump-clean|hesco|barriers|posts-ns|sheet] [--gpu=metal|swiftshader] [--port=5280] [--attach]
+ *   npx tsx tools/src/perf/building-captures.ts <out> [--only=relay|pump|pump-clean|hesco|barriers|barriers-s2|posts-ns|sheet] [--gpu=metal|swiftshader] [--port=5280] [--attach]
  *
  * It serves its own tree on `--port=<n>` (else BUILDING_CAPTURE_PORT, else
  * 5280), and a port something already holds is refused (`ui-review/port.ts`),
@@ -71,7 +71,7 @@ const argv = process.argv.slice(2);
 refuseRetiredBaseUrl(TAG, argv);
 const [outArg] = argv.filter((a) => !a.startsWith('--'));
 if (!outArg) {
-  console.error('usage: building-captures.ts <out dir> [--only=relay|pump|pump-clean|hesco|barriers|posts-ns|sheet] [--gpu=...] [--port=<n>] [--attach]');
+  console.error('usage: building-captures.ts <out dir> [--only=relay|pump|pump-clean|hesco|barriers|barriers-s2|posts-ns|sheet] [--gpu=...] [--port=<n>] [--attach]');
   process.exit(2);
 }
 const out = path.resolve(outArg);
@@ -318,6 +318,47 @@ if (wants('barriers')) {
   await frames(240);
   await both('barriers-west-wadi_halam_5', 23.0, 13.5);
   await both('barriers-north-wadi_halam_5', 36.0, 2.5);
+}
+
+// --- GH-66 S2 (GH-73 B0): wire, the berm, the rubble barricade, the Jersey barrier --
+// The `barriers` stage again, with the four new types in place of the shipped
+// ones: north-south runs at x = 25 (wire), 23 (berm), 21 (rubble) and 19
+// (Jersey), y 11..16; east-west runs on y = 1 at x 28..31, 33..36, 38..41 and
+// 42..45. One tile of each east-west run is destroyed, so every wreck stands in
+// its run. A Lavi stands by for scale against the wheeled barriers.
+if (wants('barriers-s2')) {
+  await bootSandbox('/?sandbox=wadi_halam_5');
+  await page.evaluate(`(async () => {
+    const L = window.__lions;
+    for (const u of L.units(1)) L.sim.debugKill(u.id);
+    const w = L.sim.width;
+    const idx = (id) => {
+      const i = L.sim.structureTypes.findIndex((t) => t.id === id);
+      if (i < 0) throw new Error('no ' + id + ' structure type');
+      return i;
+    };
+    const runs = [['concertina_wire', 25, 28], ['earth_berm', 23, 33], ['rubble_barricade', 21, 38], ['jersey_barrier', 19, 42]];
+    for (const [id, x, xn] of runs) {
+      for (let y = 11; y <= 16; y++) L.sim.addStructure(idx(id), [x + y * w]);
+      for (let x2 = xn; x2 < xn + 4; x2++) L.sim.addStructure(idx(id), [x2 + 1 * w]);
+    }
+    for (const [id] of runs) {
+      await L.renderer.loadBuildingMesh(id, '/meshes/buildings/' + id + '.glb', '/meshes/buildings/' + id + '_wreck.glb');
+    }
+  })()`);
+  await spawnFriendly('inf_squad', 26.5, 13.5);
+  await spawnFriendly('inf_squad', 34.5, 2.5);
+  await spawnFriendly('mbt_lavi', 22.0, 9.0);
+  await step(80);
+  for (const [x, y, id] of [[30, 1, 'concertina_wire'], [35, 1, 'earth_berm'], [40, 1, 'rubble_barricade'], [44, 1, 'jersey_barrier']] as const) {
+    const s = await structureAt(x, y, id);
+    await page.evaluate((sid) => (window as unknown as LionsWindow).__lions.sim.debugDestroyStructure(sid), s);
+  }
+  await step(20);
+  await page.waitForTimeout(1500);
+  await frames(240);
+  await both('barriers-s2-west-wadi_halam_5', 22.0, 13.5);
+  await both('barriers-s2-north-wadi_halam_5', 36.5, 2.5);
 }
 
 // --- SW-5: two sandbag posts stacked north-south ------------------------------

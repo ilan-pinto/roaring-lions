@@ -76,7 +76,10 @@ describe('the stall detectors', () => {
     // annihilation on 40595, 56433, 80190 and 88109, with 40595 the first.
     // GH-2750 (anti-armour weapons rank the mirror's unarmed D9 at its plain distance): seed 1000 (seedOf(0)). On 40595 the baseline now wins; of seedOf(0..39) the
     // commander wins by annihilation, first order at 100 and no idle stall, on 25 seeds (1000, 16838, 48514, 56433, 72271, ...), with 1000 the first.
-    const r = playGame(cell(), 1000);
+    // GH-2962 / GH-2990 (a vehicle holds off a standing one, drives round it, and on a full count drives through and clears it): seed 8919 (seedOf(1)). On 1000 the baseline
+    // now wins; of seedOf(0..39) the commander wins by annihilation, first order at 100 and no idle stall, on 17 seeds (8919, 32676, 56433, 64352, 72271, ...), with 8919 the
+    // first. 17 where it was 25: fewer, on this one cell and forty seeds, so a read to watch and not a measured rate (against the rush baseline, from the other seat, it wins 25 of the 40 where it won 26).
+    const r = playGame(cell(), 8919);
     expect(r.status).toBe('played');
     expect(r.firstOrderTick).toBe(100);
     expect(r.winner).toBe('commander');
@@ -87,7 +90,7 @@ describe('the stall detectors', () => {
 });
 
 describe('the idle-unit detector counts what the seat could order', () => {
-  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 48514, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
+  it("a man down is a casualty, not an idle unit: tel_marum mirror, seed 191056, seat 1 against rush: one order, then a fight it lost, and no 60 s of idle silence", () => {
     // Found by the first full run: the detector counted downed (wounded) men as idle and read 1460 idle-silent ticks in a game whose seat had no unit left to order.
     // Seed 32676 (seedOf(4)) since the review of PR 1893 (the room's world is spawned with its reserved ground; the two ends are exact twins): of 40595 and seedOf(0..11) only
     // 32676 plays one order, then a lost fight (8919, 24757, 40595, 48514 and 80190 lose too, with 2 to 9 orders). Was 64352 (seedOf(8)) since GH-1360 S4, and 40595 before it.
@@ -95,7 +98,9 @@ describe('the idle-unit detector counts what the seat could order', () => {
     // (the first is 135623), so the one-order claim holds as it was.
     // GH-2750 (the mirror's unarmed D9 is ranked at its plain distance): seed 48514 (seedOf(6)). On 135623 the seat now wins; of seedOf(0..39) it plays exactly one
     // order and loses on seedOf(6), 10, 13 and 16, each with 100 idle-silent ticks and no stall (the first is 48514), so the claim holds as it was.
-    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 48514);
+    // GH-2962 / GH-2990: seed 191056 (seedOf(24)). On 48514 the seat now plays 2 orders; of seedOf(0..39) it plays exactly one order and loses on seedOf(24) alone, with 100
+    // idle-silent ticks and no stall, so the claim holds as it was, on one seed where it had four.
+    const r = playGame(cell({ commanderSeat: 1, baseline: 'rush' }), 191056);
     expect(r.commanderOrders).toBe(1);
     expect(r.winner).toBe('baseline');
     expect(r.maxIdleSilentTicks).toBe(100);
@@ -105,7 +110,7 @@ describe('the idle-unit detector counts what the seat could order', () => {
 
 describe('the table', () => {
   it('groups by cell, counts stalls and outcomes, and words an unsupported cell without playing it', () => {
-    const played = playGame(cell(), 1000); // a game the commander wins (see the stall-detector test above; was 40595 until GH-2750)
+    const played = playGame(cell(), 8919); // a game the commander wins (see the stall-detector test above; was 40595 until GH-2750 and 1000 until GH-2962 / GH-2990)
     const unsupported = { ...played, seed: 1001, status: 'unsupported' as const, note: 'no valid config' };
     const rows = rowsOf([played, unsupported]);
     expect(rows).toHaveLength(1);
