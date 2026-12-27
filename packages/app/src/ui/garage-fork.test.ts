@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
 
 const { units, branchedTable } = await import('@lions/data');
-const { emptyAccount, emptyRoar } = await import('@lions/economy');
+const { emptyAccount, emptyRoar, shippedBranched } = await import('@lions/economy');
 const { givesUp, givesUpText, forkRung } = await import('./garage-fork');
 const { trackEl } = await import('./garage-board');
 const { showBrigade } = await import('./brigade');
@@ -290,6 +290,25 @@ describe('the Garage screen, open', () => {
     expect(asked).toEqual([['mbt_lavi', 'firepower', 3, 950, 1]]);
     dispose();
   });
+  it('a kept owner’s notice says it is all kept, and choosing on the card hands the option to onLegacy', async () => {
+    const at = units.at_team as unknown as Unit & { role: string };
+    const asked: unknown[][] = [];
+    const { host, dispose } = mount({
+      units: [{ ...roster()[0], id: 'at_team', name: 'Spike AT Team', role: at.role, upgrades: at.upgrades }],
+      owned: { at_team: { sensors: 3 } },
+      picks: {},
+      legacy: { at_team: { sensors: { canSwitch: true, canReturn: true } } },
+      branched: branchedTable([at]),
+      onLegacy: (...a: unknown[]) => (asked.push(a), undefined),
+    });
+    expect(texts(host, '.rl-garage__branch-notice li')).toEqual(['Spike AT Team, Sensors: you keep all of it']);
+    expect(texts(host, '.rl-garage__branch-notice-hint')).toEqual(['You keep all of it unless you choose one of the two. Open the track to see them.']);
+    host.querySelector<HTMLButtonElement>('button.rl-garage__fork-buy')?.click();
+    host.querySelector<HTMLButtonElement>('.rl-confirm .rl-confirm__yes')?.click();
+    await flush();
+    expect(asked).toEqual([['at_team', 'sensors', 'switch', 1]]);
+    dispose();
+  });
   it('the disposer takes an open confirm down, and its late answer buys nothing', async () => {
     const asked: unknown[][] = [];
     const { host, dispose } = mount({
@@ -364,5 +383,64 @@ describe('the Stores, open: a branched tier sells as two confirmed Buys', () => 
     expect(texts(b.row, '.rl-stores__branch-name')).toHaveLength(2);
     expect(b.row?.querySelectorAll('button')).toHaveLength(0);
     b.dispose();
+  });
+});
+
+// GH-1384, the lead's ruling of 27 Dec 2026: an owner of today's top tier on the six older forks keeps all of it, and may give it
+// up for one option. Literals are today's Spike AT Team (sight 12, optics 1.38) against its two options.
+describe('the fork rung, a kept owner', () => {
+  const atTeam = units.at_team as unknown as Unit;
+  const kept = (fork: Partial<ForkDeps>) =>
+    forkRung({
+      unit: atTeam, unitId: 'at_team', unitName: 'Spike AT Team', trackName: 'sensors', trackLabel: 'Sensors', owned: 3, price: 165,
+      state: 'owned', locked: false, preview: () => {},
+      fork: { tier: 3, kept: true, confirm: () => Promise.resolve(true), ...fork },
+    });
+  it('says it is all kept, and names no option as owned', () => {
+    const rung = kept({});
+    expect(texts(rung, '.rl-garage__rung-head .rl-garage__fork-name')).toEqual([]);
+    expect(texts(rung, '.rl-garage__fork-kept')).toEqual(['You bought Tier 3 before it became a choice. You keep all of it.']);
+    expect(rung.querySelectorAll('.rl-garage__fork-card, button')).toHaveLength(0);
+  });
+  it('a guest sees, before choosing, what each option would take away and that it is final', () => {
+    const rung = kept({ legacy: { canSwitch: true, canReturn: true }, onLegacy: () => {} });
+    expect(texts(rung, '.rl-garage__fork-kept-offer')).toEqual([
+      'You may choose one of the two instead, once, free. You then get only what it gives, and the choice is final.',
+    ]);
+    const cards = [...rung.querySelectorAll('.rl-garage__fork-card')];
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Launcher optic', 'Forward spotter']);
+    expect(texts(cards[0] as Element, '.rl-garage__fork-gives-head')).toEqual(['You would lose']);
+    expect(texts(cards[0] as Element, '.rl-garage__fork-gives-line')).toEqual(['Sight 12 → 11 tiles']);
+    expect(texts(cards[1] as Element, '.rl-garage__fork-gives-line')).toEqual(['Optics -8%']);
+    expect([...rung.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Choose Launcher optic, free', 'Choose Forward spotter, free', 'Return Tier 3 for a full refund',
+    ]);
+  });
+  it('choosing confirms first, then names the option to the caller; the Return confirm says it cannot all come back', async () => {
+    const c = confirmer(true);
+    const asked: unknown[][] = [];
+    const rung = kept({ confirm: c.confirm, legacy: { canSwitch: true, canReturn: true }, onLegacy: (...a: unknown[]) => asked.push(a) });
+    rung.querySelectorAll<HTMLButtonElement>('button.rl-garage__fork-buy')[1]?.click();
+    rung.querySelector<HTMLButtonElement>('button[data-legacy="return"]')?.click();
+    await flush();
+    expect(c.asked.map((o) => o.body)).toEqual([
+      'You are choosing Forward spotter. You give up keeping all of Tier 3, and this cannot be undone.',
+      'Spike AT Team goes back to Tier 2 on Sensors, and what you paid for Tier 3 is refunded. You can then choose one of the two, and that choice is final. You cannot get all of it back.',
+    ]);
+    expect(asked).toEqual([['switch', 2], ['return']]);
+  });
+  it('an owner who has picked is not a kept owner, whatever the fork says', () => {
+    expect(kept({ pick: 1 }).querySelectorAll('.rl-garage__fork-kept')).toHaveLength(0);
+  });
+  it('legacyOnStore writes the option a kept owner names to the account', () => {
+    let account = { ...emptyAccount(), upgrades: { at_team: { sensors: 3 } }, picks: {}, legacy: { at_team: { sensors: true as const } } };
+    let roar = emptyRoar();
+    const store = {
+      readAccount: () => account, writeAccount: (a: typeof account) => { account = a; },
+      readRoar: () => roar, writeRoar: (r: typeof roar) => { roar = r; },
+    } as unknown as Parameters<typeof legacyOnStore>[0];
+    expect(legacyOnStore(store, 'at_team', 'sensors', 'switch', 7).ok, 'no option').toBe(false);
+    expect(legacyOnStore(store, 'at_team', 'sensors', 'switch', 7, shippedBranched(), 2).ok).toBe(true);
+    expect([account.picks, account.legacy]).toEqual([{ at_team: { sensors: 2 } }, {}]);
   });
 });

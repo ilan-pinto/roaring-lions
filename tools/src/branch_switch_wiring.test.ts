@@ -134,6 +134,11 @@ describe('the branch switch reaches production through its default (GH-1384)', (
     expect(body).toContain('...replayStartPicks(branchPicks)');
     expect(body.replace('...replayStartPicks(branchPicks)', '')).not.toMatch(/\bpicks\s*:/);
   });
+  // A kept owner's switch names the option (the lead, 27 Dec 2026); dropped on the way, `switchLegacy` refuses and the Garage's Choose does nothing.
+  it('the Garage hands a kept owner’s chosen option through main.ts to legacyOnStore', () => {
+    const main = FILES.find(({ file }) => file === 'packages/app/src/main.ts');
+    expect(main?.src).toMatch(/\(unitId, track, action, pick\) => \{\s*const out = legacyOnStore\(ledgerStore, unitId, track, action, Date\.now\(\), undefined, pick\);/);
+  });
   it('the splitter sees a trailing argument (the guard is not vacuous)', () => {
     expect(callArgs('applyUpgrades(u, { a: [1, 2] }, f(x, y), true)', 'applyUpgrades')).toEqual([['u', '{ a: [1, 2] }', 'f(x, y)', 'true']]);
   });

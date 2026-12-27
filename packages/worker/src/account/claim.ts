@@ -422,7 +422,8 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
           notCarried.push({ ask, reason: 'coins' });
           continue;
         }
-        const bought = buyWithCoins(storeInputFor({ ledger, brigade, roar: scratch }), scratch, coinAsk, ctx.now);
+        // GH-1384: a kept owner's branched tier has no branch, and the claim carries it as it is (the last argument).
+        const bought = buyWithCoins(storeInputFor({ ledger, brigade, roar: scratch }), scratch, coinAsk, ctx.now, shippedBranched(), true);
         if (!bought.ok) {
           notCarried.push({ ask, reason: 'closed' });
           continue;

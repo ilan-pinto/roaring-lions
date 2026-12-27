@@ -220,7 +220,7 @@ export interface BrigadeOptions {
   /** GH-1384: the legacy owner's Switch or Return on (unit, track), asked after the player confirmed.
    *  The caller writes both stores and answers, as `onBuyUpgrade` does. Absent (a member, whose
    *  Switch and Return are server routes, or no storage): the notice and the controls are not drawn. */
-  onLegacy?: (unitId: string, track: string, action: 'switch' | 'return') => GarageState | void;
+  onLegacy?: (unitId: string, track: string, action: 'switch' | 'return', pick?: BranchPick) => GarageState | void;
   /** GH-1384: which (unit, track)s draw the fork. Defaults to the economy's shipped table, which is
    *  EMPTY while the branch switch is closed, so a closed build draws no fork; a test passes its own. */
   branched?: BranchedTable;
@@ -1353,11 +1353,15 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     const fork: ForkDeps = {
       tier: b.tier,
       pick: picksOf(unitId)[track],
+      kept: b.keeps === true,
       confirm: askConfirm,
       legacy: onLegacy === undefined ? null : (state.legacy?.[unitId]?.[track] ?? null),
       ...(onLegacy === undefined
         ? {}
-        : { onLegacy: (action: 'switch' | 'return') => answer(onLegacy(unitId, track, action), `rung:${track}:${b.tier}`) }),
+        : {
+            onLegacy: (action: 'switch' | 'return', pick?: BranchPick) =>
+              answer(pick === undefined ? onLegacy(unitId, track, action) : onLegacy(unitId, track, action, pick), `rung:${track}:${b.tier}`),
+          }),
     };
     return { fork };
   }
@@ -1370,14 +1374,24 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     notice = null;
     if (opts.onLegacy === undefined) return;
     const items: string[] = [];
+    let chosen = false; // some item counts as a pick already (switch or return)
+    let kept = false; // some item is still whole (the lead, 27 Dec 2026)
     for (const u of state.units) {
       for (const track of Object.keys(state.legacy?.[u.id] ?? {})) {
         const pick = picksOf(u.id)[track];
-        if (pick === undefined || u.upgrades?.[track] === undefined) continue;
+        const whole = pick === undefined && branched[u.id]?.[track]?.keeps === true;
+        if ((pick === undefined && !whole) || u.upgrades?.[track] === undefined) continue;
         const merged: UpgradableUnit = { ...opts.baseOf(u.id), id: u.id, upgrades: u.upgrades };
         const key = `garage.track.${track}`;
         const label = t(key);
-        items.push(t('garage.branch.notice.item', { name: u.name, track: label === key ? track.replace(/_/g, ' ') : label, branch: branchName(merged, track, pick) }));
+        const args = { name: u.name, track: label === key ? track.replace(/_/g, ' ') : label };
+        if (pick === undefined) {
+          kept = true;
+          items.push(t('garage.branch.kept.notice.item', args));
+        } else {
+          chosen = true;
+          items.push(t('garage.branch.notice.item', { ...args, branch: branchName(merged, track, pick) }));
+        }
       }
     }
     if (items.length === 0) return;
@@ -1387,7 +1401,8 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     const list = el('ul', 'rl-garage__branch-notice-list');
     for (const text of items) list.appendChild(el('li', '', text));
     n.appendChild(list);
-    n.appendChild(el('div', 'rl-garage__branch-notice-hint', t('garage.branch.notice.hint')));
+    if (chosen) n.appendChild(el('div', 'rl-garage__branch-notice-hint', t('garage.branch.notice.hint')));
+    if (kept) n.appendChild(el('div', 'rl-garage__branch-notice-hint', t('garage.branch.kept.notice.hint')));
     notice = n;
     wrap.insertBefore(n, body);
   }

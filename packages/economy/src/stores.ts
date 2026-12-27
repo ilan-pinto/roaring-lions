@@ -11,7 +11,7 @@
 // nothing is enabled). `buyEnabled` is the one predicate every Buy control asks.
 import { conductAtLeast, isBoughtOnly, starsEarned, type LedgerData, type UnlockGate } from '@lions/sim';
 import type { UpgradeTracks } from '@lions/data';
-import { buyBranchWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
+import { buyBranchWithCoins, carryKeptTierWithCoins, buyTierWithCoins, buyUnitWithCoins, spendable, type RoarWallet } from './wallet';
 import { isPick, shippedBranched, type BranchedTable, type BranchPick, type PicksMap } from './branches';
 
 
@@ -394,7 +394,9 @@ export function buyWithCoins(
   roar: RoarWallet,
   ask: CoinAsk,
   at: number,
-  branched: BranchedTable = shippedBranched()
+  branched: BranchedTable = shippedBranched(),
+  /** A claim replaying a device's purchases: a kept owner's tier is carried with no branch (`carryKeptTierWithCoins`). */
+  carriesKept = false
 ): { account: RoarWallet; ok: boolean } {
   const refuse = { account: roar, ok: false };
   // GH-298 (S9a): an officer is off the coin path whatever the ask, a tier as much as the unit.
@@ -410,6 +412,9 @@ export function buyWithCoins(
   if (item === undefined || item.next === null || item.next.tier !== ask.tier || !buyEnabled(item, wallet)) return refuse;
   const fork = branched[item.unitId]?.[item.track];
   if (fork !== undefined && item.next.tier >= fork.tier) {
+    if (carriesKept && ask.branch === undefined && fork.keeps === true) {
+      return carryKeptTierWithCoins(roar, item.unitId, item.track, item.next.tier, item.owned, item.next.coins, item.next.credits, at, branched);
+    }
     // GH-1384: a branched tier is bought only as a named branch, and never the other branch of one
     // the account holds (`buyBranchWithCoins`'s guard reads the account's earned tier and pick).
     if (!isPick(ask.branch)) return refuse;

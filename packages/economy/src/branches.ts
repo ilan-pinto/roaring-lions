@@ -13,6 +13,8 @@
  *     whose old linear tier 3 was the envelope of the two branches, so it owned BOTH) gets pick 1
  *     (the lead, Q8) and a `legacy` marker that carries no number (§4.2: the refund is priced from
  *     data when it is taken, never from the store);
+ *   - except on a track whose owners keep their tier (`fork.keeps`; the lead, 27 Dec 2026): that
+ *     store gets the marker and NO pick, so it still plays the whole tier until its owner picks;
  *   - a store below the branched tier holds no pick and no marker (a pick leaves with its tier);
  *   - a pick or marker for a track that is not branched is dropped.
  *
@@ -85,7 +87,8 @@ export function migrateLegacy(raw: unknown): LegacyMap {
 /**
  * The account's picks and markers, settled against its tiers: for each branched (unit, track), a
  * tier at or above the branched one keeps a valid pick (and its marker, if it had one) or, with no
- * pick, takes pick 1 AND a legacy marker; a tier below it holds neither. Nothing else is kept.
+ * pick, takes pick 1 AND a legacy marker (a marker alone where owners keep their tier); a tier below
+ * it holds neither. Nothing else is kept.
  */
 export function settleAccountPicks(
   upgrades: Readonly<Record<string, Readonly<Record<string, number>>>>,
@@ -96,14 +99,14 @@ export function settleAccountPicks(
   const outPicks: PicksMap = {};
   const outLegacy: LegacyMap = {};
   for (const [unit, tracks] of Object.entries(branched)) {
-    for (const [track, { tier }] of Object.entries(tracks)) {
+    for (const [track, { tier, keeps }] of Object.entries(tracks)) {
       if ((upgrades[unit]?.[track] ?? 0) < tier) continue;
       const pick = picks[unit]?.[track];
       if (isPick(pick)) {
         (outPicks[unit] ??= {})[track] = pick;
         if (legacy[unit]?.[track] === true) (outLegacy[unit] ??= {})[track] = true;
       } else {
-        (outPicks[unit] ??= {})[track] = 1;
+        if (keeps !== true) (outPicks[unit] ??= {})[track] = 1;
         (outLegacy[unit] ??= {})[track] = true;
       }
     }
@@ -112,15 +115,17 @@ export function settleAccountPicks(
 }
 
 /** One wallet entitlement, settled the same way: `branch` and `legacy` are kept only at or above
- *  the branched tier, and a branched tier with no `branch` takes branch 1 and the marker. */
+ *  the branched tier, and a branched tier with no `branch` takes branch 1 and the marker, or the
+ *  marker alone where owners keep their tier (`keeps`). */
 export function settleEntitlement<E extends { tier: number; paidTiers: number; branch?: BranchPick; legacy?: true }>(
   e: E,
-  branchedTier: number | undefined
+  branchedTier: number | undefined,
+  keeps = false
 ): E {
   const { branch, legacy, ...rest } = e;
   if (branchedTier === undefined || e.tier < branchedTier) return rest as E;
   if (isPick(branch)) return { ...rest, branch, ...(legacy === true ? { legacy: true as const } : {}) } as E;
-  return { ...rest, branch: 1, legacy: true } as E;
+  return (keeps ? { ...rest, legacy: true } : { ...rest, branch: 1, legacy: true }) as E;
 }
 
 /** The pick a store holds on (unit, track), or `undefined` below the branched tier. */

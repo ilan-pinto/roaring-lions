@@ -120,6 +120,15 @@ describe('the start inputs', () => {
   });
 });
 
+describe('a kept owner (the lead, 27 Dec 2026)', () => {
+  // A tier owned from before the choice, on a fork whose owners keep it, has no pick and needs none: the record rebuilds whole.
+  const old = (tiers: Record<string, Record<string, number>>) => ({ ledger: { 'campaign.mission_results': {} }, tiers, unlocks: [], deploy: null });
+  it('its saved mission resumes with no picks; beside a fork that does need one it is still refused', () => {
+    expect(parseStartInputs(old({ at_team: { sensors: 3 } }), true)).toEqual({ ...old({ at_team: { sensors: 3 } }), picks: {} });
+    expect(parseStartInputs(old({ at_team: { sensors: 3 }, mbt_lavi: { firepower: 3 } }), true)).toBeNull();
+  });
+});
+
 describe('campaignMoved: the live campaign is still the one the mission was started from', () => {
   const frozen = parseStartInputs(JSON.parse(JSON.stringify(inputs())))!;
   it('the same campaign is not moved, whatever the key order', () => {

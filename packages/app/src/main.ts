@@ -1473,8 +1473,8 @@ async function main(): Promise<void> {
       // member's are server routes (the net and Worker slice). Inert while the branch switch is closed: no marker can stand.
       onLegacy:
         ledgerStore.available && garageMode.mode === 'guest'
-          ? (unitId, track, action) => {
-              const out = legacyOnStore(ledgerStore, unitId, track, action, Date.now());
+          ? (unitId, track, action, pick) => {
+              const out = legacyOnStore(ledgerStore, unitId, track, action, Date.now(), undefined, pick);
               return { ...now(), landed: out.ok };
             }
           : undefined,

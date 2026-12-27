@@ -21,7 +21,7 @@ import type { CreditAsk } from '../upgrade-pay';
 import type { ConfirmOptions } from './confirm';
 import { previewDeltas, statNumber } from './garage-stats';
 import { blockText, type CreditBlock } from './spend-gate';
-import { formatBenefit, benefitLabel, upgradeBenefits } from './upgrade-benefit';
+import { formatBenefit, benefitLabel, upgradeBenefits, type BenefitUnitKind } from './upgrade-benefit';
 
 const el = (tag: string, cls: string, text?: string): HTMLElement => {
   const e = document.createElement(tag);
@@ -46,12 +46,14 @@ export interface ForkDeps {
   readonly tier: number;
   /** The branch owned, once the branched tier is owned (`GarageState.picks`). */
   readonly pick?: BranchPick;
+  /** Owners of this tier from before the choice keep all of it (the lead, 27 Dec 2026): owned with no `pick` is such an owner. */
+  readonly kept?: boolean;
   /** Asks the player (`confirmDialog`'s answer). The screen owns the dialog and its teardown. */
   readonly confirm: (o: ConfirmOptions) => Promise<boolean>;
   /** The legacy owner's offer. Drawn only beside `onLegacy`. */
   readonly legacy?: ForkLegacy | null;
-  /** Switch or Return, asked after the player confirmed. The caller writes and answers. */
-  readonly onLegacy?: (action: 'switch' | 'return') => void;
+  /** Switch or Return, asked after the player confirmed. The caller writes and answers. A kept owner's switch names the option. */
+  readonly onLegacy?: (action: 'switch' | 'return', pick?: BranchPick) => void;
 }
 
 /** A branch's player-facing name: its `en.json` key, or the id while the catalogue lacks it. */
@@ -162,6 +164,10 @@ export function forkRung(i: ForkRungIn): HTMLElement {
   }
 
   if (owned) {
+    if (pick === undefined && fork.kept === true) {
+      rung.appendChild(el('div', 'rl-garage__fork-kept', t('garage.branch.kept.body', { tier })));
+      if (fork.legacy && fork.onLegacy && (fork.legacy.canSwitch || fork.legacy.canReturn)) rung.appendChild(keptBlock(i, names));
+    }
     if (pick !== undefined) {
       // The choice stays legible later: what was given up, muted (never `--bad`).
       const given = el('div', 'rl-garage__fork-given');
@@ -257,6 +263,94 @@ function chooseButton(i: ForkRungIn, p: BranchPick, names: Record<BranchPick, st
   return b;
 }
 
+/** One of the legacy block's buttons: confirmed first, then asked. */
+function legacyButton(i: ForkRungIn, o: ConfirmOptions, label: string, cls: string, ask: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `rl-btn ${cls}`;
+  b.textContent = label;
+  b.addEventListener('click', () => {
+    if (b.disabled) return;
+    b.disabled = true;
+    void i.fork.confirm(o).then((yes) => {
+      if (!yes) {
+        b.disabled = false;
+        return;
+      }
+      ask();
+    });
+  });
+  return b;
+}
+
+function returnButton(i: ForkRungIn, body: string): HTMLButtonElement {
+  const args = { tier: i.fork.tier, below: i.fork.tier - 1, name: i.unitName, track: i.trackLabel };
+  const b = legacyButton(
+    i,
+    { title: t('garage.branch.legacy.return.title', args), body: t(body, args), confirm: t('garage.branch.legacy.return.action') },
+    t('garage.branch.legacy.return', args),
+    'rl-garage__fork-legacy-btn',
+    () => i.fork.onLegacy?.('return')
+  );
+  b.dataset.legacy = 'return';
+  b.dataset.focusKey = `legacy:${i.trackName}:return`;
+  return b;
+}
+
+/**
+ * A kept owner's offer (the lead, 27 Dec 2026). They play the whole tier; each card says, BEFORE the choice, what choosing that
+ * option would take away, and the sentence above says it is final. Return is the same full refund, after which they buy as anyone.
+ */
+function keptBlock(i: ForkRungIn, names: Record<BranchPick, string>): HTMLElement {
+  const { fork, unit, trackName } = i;
+  const box = el('div', 'rl-garage__fork-legacy');
+  box.dataset.legacy = '1';
+  box.appendChild(el('div', 'rl-garage__fork-legacy-title', t('garage.branch.legacy.title', { tier: fork.tier })));
+  if (fork.legacy?.canSwitch === true) {
+    box.appendChild(el('p', 'rl-garage__fork-legacy-body rl-garage__fork-kept-offer', t('garage.branch.kept.offer')));
+    const cards = el('div', 'rl-garage__fork');
+    for (const p of PICKS) {
+      const card = el('div', 'rl-garage__fork-card');
+      card.dataset.branch = String(p);
+      card.setAttribute('role', 'group');
+      card.setAttribute('aria-label', names[p]);
+      card.appendChild(el('div', 'rl-garage__fork-name', names[p]));
+      const lose = el('div', 'rl-garage__fork-gives');
+      lose.appendChild(el('div', 'rl-garage__fork-gives-head', t('garage.branch.kept.lose')));
+      // Every path the other option ends higher on is one this owner has today: written as the fall from it.
+      for (const l of givesUp(unit, trackName, p)) {
+        const fall = formatBenefit({ path: l.path, label: l.label, unit: l.kind as BenefitUnitKind, before: l.theirs, after: l.mine });
+        lose.appendChild(el('div', 'rl-garage__fork-gives-line', fall));
+      }
+      card.appendChild(lose);
+      const b = legacyButton(
+        i,
+        {
+          title: t('garage.branch.confirm.title', { branch: names[p] }),
+          body: t('garage.branch.kept.confirm.body', { branch: names[p], tier: fork.tier }),
+          confirm: t('garage.branch.confirm.action', { branch: names[p] }),
+        },
+        t('garage.branch.kept.choose', { branch: names[p] }),
+        'rl-garage__fork-buy',
+        () => fork.onLegacy?.('switch', p)
+      );
+      b.dataset.legacy = 'switch';
+      b.dataset.branch = String(p);
+      b.dataset.focusKey = `legacy:${trackName}:switch:${p}`;
+      b.setAttribute('aria-label', t('garage.branch.kept.choose.aria', { branch: names[p], name: i.unitName }));
+      card.appendChild(b);
+      cards.appendChild(card);
+    }
+    box.appendChild(cards);
+  }
+  if (fork.legacy?.canReturn === true) {
+    const row = el('div', 'rl-garage__fork-legacy-row');
+    row.appendChild(returnButton(i, 'garage.branch.kept.return.body'));
+    box.appendChild(row);
+  }
+  return box;
+}
+
 /** "Your Tier 3 became a choice": the legacy owner's Switch (free, once) and Return (full refund). */
 function legacyBlock(i: ForkRungIn, pick: BranchPick, names: Record<BranchPick, string>): HTMLElement {
   const { fork } = i;
@@ -265,46 +359,24 @@ function legacyBlock(i: ForkRungIn, pick: BranchPick, names: Record<BranchPick, 
   box.appendChild(el('div', 'rl-garage__fork-legacy-title', t('garage.branch.legacy.title', { tier: fork.tier })));
   box.appendChild(el('p', 'rl-garage__fork-legacy-body', t('garage.branch.legacy.body', { branch: names[pick] })));
   const row = el('div', 'rl-garage__fork-legacy-row');
-  const action = (kind: 'switch' | 'return', label: string, o: ConfirmOptions): HTMLButtonElement => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'rl-btn rl-garage__fork-legacy-btn';
-    b.dataset.legacy = kind;
-    b.dataset.focusKey = `legacy:${i.trackName}:${kind}`;
-    b.textContent = label;
-    b.addEventListener('click', () => {
-      if (b.disabled) return;
-      b.disabled = true;
-      void fork.confirm(o).then((yes) => {
-        if (!yes) {
-          b.disabled = false;
-          return;
-        }
-        fork.onLegacy?.(kind);
-      });
-    });
-    return b;
-  };
   const to = names[other(pick)];
   if (fork.legacy?.canSwitch === true) {
-    row.appendChild(
-      action('switch', t('garage.branch.legacy.switch', { branch: to }), {
+    const sw = legacyButton(
+      i,
+      {
         title: t('garage.branch.legacy.switch.title', { branch: to }),
         body: t('garage.branch.legacy.switch.body', { branch: to, other: names[pick] }),
         confirm: t('garage.branch.legacy.switch.action'),
-      })
+      },
+      t('garage.branch.legacy.switch', { branch: to }),
+      'rl-garage__fork-legacy-btn',
+      () => fork.onLegacy?.('switch')
     );
+    sw.dataset.legacy = 'switch';
+    sw.dataset.focusKey = `legacy:${i.trackName}:switch`;
+    row.appendChild(sw);
   }
-  if (fork.legacy?.canReturn === true) {
-    const args = { tier: fork.tier, below: fork.tier - 1, name: i.unitName, track: i.trackLabel };
-    row.appendChild(
-      action('return', t('garage.branch.legacy.return', args), {
-        title: t('garage.branch.legacy.return.title', args),
-        body: t('garage.branch.legacy.return.body', args),
-        confirm: t('garage.branch.legacy.return.action'),
-      })
-    );
-  }
+  if (fork.legacy?.canReturn === true) row.appendChild(returnButton(i, 'garage.branch.legacy.return.body'));
   box.appendChild(row);
   return box;
 }

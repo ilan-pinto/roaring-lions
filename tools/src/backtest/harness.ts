@@ -3,14 +3,15 @@
 // This is where the combat model is held against GDD §5.7.
 
 import { Sim, type SimEvent, type UnitTypeJson } from '@lions/sim';
-import { BRANCHES_OPEN, units as baseUnits, applyUpgrades, maxPicks, maxTiers, type BranchPick } from '@lions/data';
+import { BRANCHES_OPEN, units as baseUnits, applyUpgrades, maxPicks, maxTiers, ownerPicks, type BranchPick } from '@lions/data';
 
 type Roster = typeof baseUnits;
 
 /** Which branch a max-tier roster fields (GH-1384): one branch for every branched track of
  *  every unit (the uniform vector, `maxPicks(u, pick)`), or a branch per UNIT id for a mixed
- *  vector (a unit the map does not name takes branch 1). */
-export type MaxPick = BranchPick | Readonly<Record<string, BranchPick>>;
+ *  vector (a unit the map does not name takes branch 1), or `owner`, who held every top tier
+ *  before the choice (`ownerPicks`: no pick where owners keep the tier, branch 1 elsewhere). */
+export type MaxPick = BranchPick | 'owner' | Readonly<Record<string, BranchPick>>;
 
 const uniformAtMax = new Map<string, Roster>();
 
@@ -24,17 +25,19 @@ export function unitsAtMaxTier(pick: MaxPick, open: boolean = BRANCHES_OPEN): Ro
   // `open` is the branch switch: closed (the default while `BRANCHES_OPEN` is false) a branched tier resolves as its envelope,
   // the old linear tier 3, whatever `pick` says; `pnpm balance -- --branches` passes true to measure the branches themselves.
   const key = `${String(pick)}|${String(open)}`;
-  if (typeof pick === 'number') {
+  if (typeof pick !== 'object') {
     const hit = uniformAtMax.get(key);
     if (hit !== undefined) return hit;
   }
   const roster = Object.fromEntries(
     Object.entries(baseUnits).map(([id, u]) => [
       id,
-      u.faction === 'kdf' ? applyUpgrades(u, maxTiers(u), maxPicks(u, typeof pick === 'number' ? pick : (pick[id] ?? 1)), open) : u,
+      u.faction === 'kdf'
+        ? applyUpgrades(u, maxTiers(u), pick === 'owner' ? ownerPicks(u) : maxPicks(u, typeof pick === 'number' ? pick : (pick[id] ?? 1)), open)
+        : u,
     ])
   ) as Roster;
-  if (typeof pick === 'number') uniformAtMax.set(key, roster);
+  if (typeof pick !== 'object') uniformAtMax.set(key, roster);
   return roster;
 }
 

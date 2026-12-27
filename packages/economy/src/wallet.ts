@@ -180,7 +180,7 @@ export function migrateRoar(raw: unknown, branched: BranchedTable = shippedBranc
         const e: TrackEntitlement = { tier: v.tier, paidTiers: 0 };
         if (isPick(v.branch)) e.branch = v.branch;
         if (v.legacy === true) e.legacy = true;
-        kept[track] = settleEntitlement(e, branched[unit]?.[track]?.tier);
+        kept[track] = settleEntitlement(e, branched[unit]?.[track]?.tier, branched[unit]?.[track]?.keeps === true);
       }
       out.entitlements.upgrades[unit] = kept;
     }
@@ -325,6 +325,30 @@ export function buyTierWithCoins(
   const fork = branched[unitId]?.[track];
   if (fork !== undefined && tier >= fork.tier) return { account: w, ok: false };
   return coinTier(w, unitId, track, tier, current, coins, credits, at, undefined);
+}
+
+/**
+ * GH-1384 (the lead, 27 Dec 2026): a kept owner's branched tier, carried by a member's claim as it is held on the device: no
+ * branch, the marker set. Only where owners keep their tier; a Store never sells one (`buyWithCoins` passes it on for a claim).
+ */
+export function carryKeptTierWithCoins(
+  w: RoarWallet,
+  unitId: string,
+  track: string,
+  tier: number,
+  current: number,
+  coins: number,
+  credits: number,
+  at: number,
+  branched: BranchedTable = shippedBranched()
+): { account: RoarWallet; ok: boolean } {
+  const fork = branched[unitId]?.[track];
+  if (fork?.keeps !== true || tier !== fork.tier) return { account: w, ok: false };
+  const r = coinTier(w, unitId, track, tier, current, coins, credits, at, undefined);
+  if (!r.ok) return r;
+  const tracks = r.account.entitlements.upgrades[unitId];
+  const upgrades = { ...r.account.entitlements.upgrades, [unitId]: { ...tracks, [track]: { ...tracks[track], legacy: true as const } } };
+  return { account: { ...r.account, entitlements: { ...r.account.entitlements, upgrades } }, ok: true };
 }
 
 /**

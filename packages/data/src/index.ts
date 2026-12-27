@@ -222,6 +222,7 @@ export {
 /** Brigade economy step 3 (spec 2026-09-15 §4.3): patches a unit's JSON
  *  with its bought upgrade tiers before @lions/sim registers the type. */
 export { BRANCHES_OPEN } from './branches-open';
+export { OWNERS_KEEP_TIER, ownersKeepTier } from './kept-owners';
 export {
   applyUpgrades,
   branchedTable,
@@ -231,6 +232,8 @@ export {
   kitCounts,
   kitLevel,
   maxPicks,
+  ownerPicks,
+  ownedTierPatch,
   maxTiers,
   nextTierPrice,
   readPath,

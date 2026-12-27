@@ -12,7 +12,7 @@
  * While the branch switch is closed the shipped branched table is empty, so `legacyOffers` is `{}` and
  * both actions refuse without a write.
  */
-import { legacyOffer, returnLegacy, shippedBranched, switchLegacy, type BranchedTable, type CoinSplit } from '@lions/economy';
+import { legacyOffer, returnLegacy, shippedBranched, switchLegacy, type BranchedTable, type BranchPick, type CoinSplit } from '@lions/economy';
 import type { LedgerStore } from './ledger-store';
 import type { ForkLegacy } from './ui/garage-fork';
 
@@ -44,13 +44,15 @@ export function legacyOnStore(
   track: string,
   action: 'switch' | 'return',
   at: number,
-  branched: BranchedTable = shippedBranched()
+  branched: BranchedTable = shippedBranched(),
+  /** The option a kept owner switches to (`switchLegacy`'s `choice`). */
+  pick?: BranchPick
 ): LegacyOutcome {
   const account = store.readAccount();
   const roar = store.readRoar();
   const r =
     action === 'switch'
-      ? { ...switchLegacy(account, roar, unitId, track, branched), refund: { credits: 0, coins: { free: 0, paid: 0 } } }
+      ? { ...switchLegacy(account, roar, unitId, track, branched, pick), refund: { credits: 0, coins: { free: 0, paid: 0 } } }
       : returnLegacy(account, roar, unitId, track, at, branched);
   if (!r.ok) return { ok: false };
   try {

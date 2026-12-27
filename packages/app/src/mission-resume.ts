@@ -86,7 +86,8 @@ let rosterBranched: BranchedTable | undefined;
 const rosterTable = (): BranchedTable => (rosterBranched ??= branchedTable(Object.values(units) as Parameters<typeof branchedTable>[0]));
 
 /** GH-2708: whether a record's frozen tiers own a branched tier: some (unit, track) at or past its fork. Only then does a record with
- *  no picks need one; a tier that is not a whole number is left to the shape check below, which refuses it. */
+ *  no picks need one; a tier that is not a whole number is left to the shape check below, which refuses it. A fork whose owners keep
+ *  their tier (GH-1384, `keeps`) never needs one: with no pick it rebuilds whole. */
 const ownsFork = (tiers: unknown, branched: BranchedTable): boolean =>
   isRec(tiers) &&
   Object.entries(tiers).some(
@@ -94,7 +95,7 @@ const ownsFork = (tiers: unknown, branched: BranchedTable): boolean =>
       isRec(tracks) &&
       Object.entries(tracks).some(([track, n]) => {
         const fork = branched[unit]?.[track];
-        return fork !== undefined && typeof n === 'number' && n >= fork.tier;
+        return fork !== undefined && fork.keeps !== true && typeof n === 'number' && n >= fork.tier;
       })
   );
 

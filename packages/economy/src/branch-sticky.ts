@@ -16,6 +16,8 @@
  *       the body's ledger and balance are written as sent, and the answer carries the stored pick back to the device.
  *   Where the stored account holds no pick at the branched tier, an incoming pick is a fresh buy and carries no marker; an
  *   incoming tier with no pick is an old build's linear tier 3, which `migrateAccount` makes pick 1 with a marker, as it should.
+ *   Except where owners keep their tier (`fork.keeps`; the lead, 27 Dec 2026): a stored tier with no pick is a kept one, and
+ *   stays with no pick and its marker whatever the body says. Picking is the free Switch's alone.
  *   A body below the branched tier is untouched: a pick leaves only with its tier (a Return, or a reset).
  *
  * Everything is keyed by (unit, track), never by unit, so a unit with two branched tracks keeps each pick on its own. `stored` is
@@ -39,7 +41,12 @@ export function stickyPicks(stored: BrigadeAccount | undefined, incoming: Brigad
     for (const [track, fork] of Object.entries(tracks)) {
       if ((incoming.upgrades?.[unit]?.[track] ?? 0) < fork.tier) continue;
       const incomingPick = picks[unit]?.[track];
-      const storedPick = stored !== undefined && (stored.upgrades[unit]?.[track] ?? 0) >= fork.tier ? stored.picks?.[unit]?.[track] : undefined;
+      const storedHolds = stored !== undefined && (stored.upgrades[unit]?.[track] ?? 0) >= fork.tier;
+      const storedPick = storedHolds ? stored.picks?.[unit]?.[track] : undefined;
+      if (fork.keeps === true && storedHolds && !isPick(storedPick)) {
+        set(unit, track, undefined, true);
+        continue;
+      }
       if (!isPick(storedPick)) {
         // A fresh buy of a pick carries no marker; no pick is left for `migrateAccount` (pick 1 and a marker).
         if (incomingPick !== undefined) set(unit, track, incomingPick, false);

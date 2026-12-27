@@ -6,7 +6,9 @@
  *
  *   - **Switch, free**: move to the other branch. It acts on EVERY store that holds the branched
  *     tier, in one write, and is offered only when every such store holds a marker: on a mix of
- *     legacy and fresh it is withheld (Q11), since it would split the picks.
+ *     legacy and fresh it is withheld (Q11), since it would split the picks. Where owners keep their
+ *     tier (`fork.keeps`; the lead, 27 Dec 2026) there is no pick to move from, so the caller names
+ *     either branch and the owner leaves the whole tier for it.
  *   - **Return**: every store holding a LEGACY marker drops the track to the tier below and is
  *     refunded in full in its own currency, all at once. A store holding a FRESH branch buy is never
  *     refunded and keeps its tier and its pick (R12): a fresh buy is final (Q2), so a refund and a
@@ -24,7 +26,7 @@
  * app calls either function until the Garage's fork ships.
  */
 import type { BrigadeAccount } from './brigade';
-import { shippedBranched, type BranchedTable, type BranchPick } from './branches';
+import { isPick, shippedBranched, type BranchedTable, type BranchPick } from './branches';
 import { coinPrice } from './stores';
 import { MAX_COINS, RECEIPT_CAP, type CoinSplit, type RoarReceipt, type RoarWallet, type TrackEntitlement } from './wallet';
 
@@ -75,19 +77,25 @@ function withoutTrack<V>(m: Readonly<Record<string, Readonly<Record<string, V>>>
  * Switch, free: every store holding the branched tier moves to the other branch and loses its
  * marker, in ONE returned pair (the caller writes both, all or none). Refused -- both back by
  * identity -- unless `legacyOffer(...).canSwitch`. The branch moved FROM is the view's (earned wins).
+ * `choice` is the branch moved TO. It is required where the owner holds no pick (a kept tier), and
+ * elsewhere may only name the other one.
  */
 export function switchLegacy(
   account: BrigadeAccount,
   roar: RoarWallet,
   unitId: string,
   track: string,
-  branched: BranchedTable = shippedBranched()
+  branched: BranchedTable = shippedBranched(),
+  choice?: BranchPick
 ): Pair {
   const offer = legacyOffer(account, roar, unitId, track, branched);
   if (!offer.canSwitch) return { account, roar, ok: false };
   const coin = roar.entitlements.upgrades[unitId]?.[track];
-  const from: BranchPick = (offer.holds.account ? account.picks?.[unitId]?.[track] : coin?.branch) ?? 1;
-  const to: BranchPick = from === 1 ? 2 : 1;
+  const held = offer.holds.account ? account.picks?.[unitId]?.[track] : coin?.branch;
+  const from: BranchPick | undefined = held ?? (branched[unitId]?.[track]?.keeps === true ? undefined : 1);
+  if (from !== undefined && choice !== undefined && choice === from) return { account, roar, ok: false };
+  const to: BranchPick | undefined = from === undefined ? choice : from === 1 ? 2 : 1;
+  if (!isPick(to)) return { account, roar, ok: false };
   let a = account;
   let w = roar;
   if (offer.holds.account) {

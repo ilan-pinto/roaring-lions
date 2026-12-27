@@ -22,7 +22,7 @@ import {
   world,
   type UpgradableUnit,
 } from '@lions/data';
-import { branchTwoMaxTierLabel } from './pinned-only';
+import { maxTierLabel, maxTierVectors } from './pinned-only';
 import { missions } from '@lions/data/content';
 // `tools` importing a pure module out of `packages/app` is the established
 // pattern (`tools/src/meshes/gait-pass.ts` imports `RIGGED_UNIT_MESHES` from
@@ -3573,12 +3573,13 @@ let maxTierHeld = 0;
 /** GH-330: each plain victory's credits at max tier, for the second-campaign report. */
 const maxTierCredits = new Map<string, number>();
 // Not in a plan-sweep child: the replay is held on 424242 only.
-// GH-1384 §6.2: a branched last tier needs a branch, so each replay runs once per uniform branch vector.
-// Branch 1 keeps the label `<id> (max tier)` (and is the run the second-campaign report reads); branch 2
-// is `<id> branch 2 (max tier)`, which still ends in the pinned-only suffix.
+// GH-1384 §6.2: a branched last tier needs a branch, so each replay runs once per uniform branch vector, and once
+// as the player who held the tiers before the choice and keeps them (the lead, 27 Dec 2026; `maxTierVectors`).
+// Branch 1 keeps the label `<id> (max tier)` (and is the run the second-campaign report reads); the others are
+// `<id> branch 2 (max tier)` and `<id> kept owner (max tier)`, which still end in the pinned-only suffix.
 // While `BRANCHES_OPEN` is false a branched tier plays as its envelope, so there is one replay per victory, labelled as on dev.
-for (const [probe, branch] of PLAN_CHILD ? [] : maxTierProbes.flatMap((p) => (BRANCHES_OPEN ? ([[p, 1], [p, 2]] as const) : ([[p, 1]] as const)))) {
-  const label = branch === 1 ? `${probe.id} (max tier)` : branchTwoMaxTierLabel(probe.id);
+for (const [probe, vector] of PLAN_CHILD ? [] : maxTierProbes.flatMap((p) => maxTierVectors(BRANCHES_OPEN).map((v) => [p, v] as const))) {
+  const label = maxTierLabel(probe.id, vector);
   const measured: { result: 'ongoing' | 'victory' | 'defeat'; stars: Stars; roeScore: number; credits: number } = {
     result: 'ongoing',
     stars: 0,
@@ -3595,7 +3596,7 @@ for (const [probe, branch] of PLAN_CHILD ? [] : maxTierProbes.flatMap((p) => (BR
     probe.fielded,
     probe.bought,
     probe.gateOf,
-    branch === 1 ? 'max' : { max: 2 },
+    vector === 1 ? 'max' : { max: vector },
     measured
   );
   const held = measured.result === 'victory' && measured.stars >= probe.baseStars;
@@ -3616,9 +3617,9 @@ for (const [probe, branch] of PLAN_CHILD ? [] : maxTierProbes.flatMap((p) => (BR
     `${label}: ROE ${measured.roeScore} (base ${probe.baseRoe}), ` +
       `credits ${measured.credits} (base ${probe.baseCredits})`
   );
-  if (branch === 1) maxTierCredits.set(probe.id, measured.credits);
+  if (vector === 1) maxTierCredits.set(probe.id, measured.credits);
 }
-console.log(`max tier: ${maxTierHeld} of ${(BRANCHES_OPEN ? 2 : 1) * maxTierProbes.length} plain victories hold${BRANCHES_OPEN ? ' (both branch vectors)' : ''}`);
+console.log(`max tier: ${maxTierHeld} of ${maxTierVectors(BRANCHES_OPEN).length * maxTierProbes.length} plain victories hold${BRANCHES_OPEN ? ' (both branch vectors and the kept owner)' : ''}`);
 
 // --- GH-1144: every upgrade track of the nine bought-only units -------------
 //

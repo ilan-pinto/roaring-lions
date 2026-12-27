@@ -29,7 +29,7 @@
  * has merged and the lead has opened `flags.credits` (C8).
  */
 import { campaignViewOf, campaignWrite, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
-import { branchForkOf, emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
+import { branchForkOf, emptyAccount, isPick, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, type BrigadeState, type CreditEntry } from './credit';
@@ -59,6 +59,9 @@ async function move(ctx: AccountCtx, which: 'switch' | 'return'): Promise<Respon
   if (!isRec(raw)) return sessionJson(400, { error: 'op_id' }, setCookie);
   if (!slug(raw.unitId, ID_MAX) || !slug(raw.track, TRACK_MAX)) return sessionJson(400, { error: 'body' }, setCookie);
   const { unitId, track } = raw;
+  // The option a kept owner switches TO (the lead, 27 Dec 2026). Absent elsewhere: the other branch of the one held.
+  if (raw.pick !== undefined && !isPick(raw.pick)) return sessionJson(400, { error: 'body' }, setCookie);
+  const pick = raw.pick;
   const memberId = session.memberId;
   const credits = await creditsOpen(db);
 
@@ -75,7 +78,7 @@ async function move(ctx: AccountCtx, which: 'switch' | 'return'): Promise<Respon
     const base = seed?.base ?? storedBrigade(camp);
     const body: CampaignBody = row === null ? stored : { ...stored, brigade: projectCredits(base, row) };
     const fork = branchForkOf(shippedBranched(), unitId, track);
-    const r = which === 'switch' ? switchLegacy(body.brigade, roar, unitId, track) : returnLegacy(body.brigade, roar, unitId, track, ctx.now);
+    const r = which === 'switch' ? switchLegacy(body.brigade, roar, unitId, track, shippedBranched(), pick) : returnLegacy(body.brigade, roar, unitId, track, ctx.now);
     // A refund that would put paid coins in the wallet cannot be written (`walletWrite` keeps paid at 0): refused, not a 500.
     if (!r.ok || fork === undefined || r.roar.coins.paid !== roar.coins.paid) {
       throw new OpReject(409, { error: 'refused', wallet: viewOf(wallet, roar, false), campaign: camp === null ? null : await campaignViewOf(camp) });

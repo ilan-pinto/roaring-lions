@@ -11,6 +11,7 @@
 // Leaf package rule (CLAUDE.md): @lions/data imports no other @lions
 // package. This module imports nothing but its own types and the branch switch.
 import { BRANCHES_OPEN } from './branches-open';
+import { ownersKeepTier } from './kept-owners';
 
 /** Which branch of a branched tier is owned (GH-1384): 1 or 2, never 0, never "both". */
 export type BranchPick = 1 | 2;
@@ -72,6 +73,19 @@ export function tierPatch(tier: UpgradeTier, pick?: unknown, open: boolean = BRA
   if (!open) return envelopeOf(tier);
   if (!isPick(pick)) return undefined;
   return tier.branches[pick - 1]?.patch as Readonly<Record<string, number>> | undefined;
+}
+
+/** The patch an OWNED tier plays: `tierPatch`, except on the tracks whose owners keep their tier (`kept-owners.ts`, the lead,
+ *  27 Dec 2026), where a tier held with no recorded pick plays as it did before it became a choice: its envelope. */
+export function ownedTierPatch(
+  unitId: string,
+  track: string,
+  tier: UpgradeTier,
+  pick?: unknown,
+  open: boolean = BRANCHES_OPEN
+): Readonly<Record<string, number>> | undefined {
+  if (isBranchedTier(tier) && !isPick(pick) && ownersKeepTier(unitId, track)) return envelopeOf(tier);
+  return tierPatch(tier, pick, open);
 }
 
 /** A branched tier's envelope: the larger of the two deltas, over the paths BOTH branches patch. A path only one
@@ -248,12 +262,20 @@ export function maxPicks(unit: UpgradableUnit, pick: BranchPick | BranchPicks): 
   return out;
 }
 
+/** The picks of a player who owned every top tier before the choice, on the day the switch opens: none on the tracks whose owners
+ *  keep their tier (`kept-owners.ts`), pick 1 (what the settle writes) on every other branched one. The harness's `owner` vector. */
+export function ownerPicks(unit: UpgradableUnit): BranchPicks {
+  return Object.fromEntries(Object.entries(maxPicks(unit, 1)).filter(([track]) => !ownersKeepTier(unit.id, track)));
+}
+
 /** One branched track as the economy sees it: the branched tier's NUMBER (the track's
  *  length, since only the last tier may branch) and its one price, read from the unit's JSON
  *  so a refund is priced from data, never from a store. */
 export interface BranchedTrack {
   readonly tier: number;
   readonly price: number;
+  /** Owners of this tier from before the choice keep it whole, with no pick (`kept-owners.ts`). */
+  readonly keeps?: true;
 }
 /** Unit id -> each of its branched tracks, for every unit that has one. The economy's
  *  migrations, buy guards and the legacy Switch and Return read this table; a test builds it
@@ -266,7 +288,7 @@ export function branchedTable(roster: Iterable<UpgradableUnit>): BranchedTable {
       const tiers = u.upgrades?.[track]?.tiers ?? [];
       const last = tiers[tiers.length - 1];
       if (last === undefined) continue;
-      (out[u.id] ??= {})[track] = { tier: tiers.length, price: last.price };
+      (out[u.id] ??= {})[track] = { tier: tiers.length, price: last.price, ...(ownersKeepTier(u.id, track) ? { keeps: true as const } : {}) };
     }
   }
   return out;
@@ -385,8 +407,8 @@ export function applyUpgrades<T extends UpgradableUnit>(
     const tierIndex = Math.min(Math.max(requestedTier, 0), track.tiers.length); // clamp to max
     const perTrack: Record<string, number> = {};
     for (let i = 0; i < tierIndex; i++) {
-      const patch = tierPatch(track.tiers[i], picks[trackName], open);
-      if (patch === undefined) break; // a branched tier with no pick: stop below it
+      const patch = ownedTierPatch(unit.id, trackName, track.tiers[i], picks[trackName], open);
+      if (patch === undefined) break; // a branched tier with no pick (and no kept tier): stop below it
       for (const [path, delta] of Object.entries(patch)) {
         if (!isWhitelisted(path)) {
           throw new Error(`applyUpgrades: patch path "${path}" is outside the UPGRADE_PATHS whitelist`);

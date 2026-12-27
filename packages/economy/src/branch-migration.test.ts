@@ -35,10 +35,16 @@ describe('the account: version 1 and 2 saves migrate to version 3 (literal old s
     expect(a.legacy).toEqual({ mbt_lavi: { firepower: true } });
   });
   it('a version-1 save (no campaign_paid, no picks) still loads, and the same rule applies', () => {
-    const v1 = { version: 1, balance: 0, earned_total: 950, paid: {}, unlocks: [], upgrades: { dozer_d9: { armour: 3 } }, grants: [{ source: 'earned', amount: 950, missionId: 'x', at: 1 }] };
+    const v1 = { version: 1, balance: 0, earned_total: 950, paid: {}, unlocks: [], upgrades: { jeep_shoded: { armour: 3 } }, grants: [{ source: 'earned', amount: 950, missionId: 'x', at: 1 }] };
     const a = migrateAccount(v1, undefined, OPEN);
     expect(a.version).toBe(3);
-    expect(a.picks).toEqual({ dozer_d9: { armour: 1 } });
+    expect(a.picks).toEqual({ jeep_shoded: { armour: 1 } });
+    expect(a.legacy).toEqual({ jeep_shoded: { armour: true } });
+  });
+  it('a fork whose owners keep their tier (the lead, 27 Dec 2026) takes the marker and NO pick', () => {
+    const v1 = { version: 1, balance: 0, earned_total: 950, paid: {}, unlocks: [], upgrades: { dozer_d9: { armour: 3 } }, grants: [{ source: 'earned', amount: 950, missionId: 'x', at: 1 }] };
+    const a = migrateAccount(v1, undefined, OPEN);
+    expect(a.picks).toEqual({});
     expect(a.legacy).toEqual({ dozer_d9: { armour: true } });
   });
   it('a version-3 save round-trips byte for byte; a pick below its tier, a stray pick and a bad leaf are dropped', () => {
@@ -64,9 +70,13 @@ describe('the wallet: version 1 migrates to version 2 (literal old wallet)', () 
     };
     const w = migrateRoar(v1, OPEN);
     expect(w.version).toBe(2);
-    expect(w.entitlements.upgrades.at_team).toEqual({ sensors: { tier: 3, paidTiers: 0, branch: 1, legacy: true }, firepower: { tier: 1, paidTiers: 0 } });
+    expect(w.entitlements.upgrades.at_team).toEqual({ sensors: { tier: 3, paidTiers: 0, legacy: true }, firepower: { tier: 1, paidTiers: 0 } }); // kept: no branch
     expect(w.receipts).toEqual(v1.receipts);
     expect(migrateRoar(JSON.parse(JSON.stringify(w)), OPEN)).toEqual(w);
+  });
+  it('a coin-bought tier 3 where owners do not keep it takes branch 1 and a marker', () => {
+    const w = migrateRoar({ entitlements: { units: {}, upgrades: { jeep_shoded: { armour: { tier: 3, paidTiers: 0 } } } } }, OPEN);
+    expect(w.entitlements.upgrades.jeep_shoded).toEqual({ armour: { tier: 3, paidTiers: 0, branch: 1, legacy: true } });
   });
   it('resetFree drops the free branched tier with its marker (no paid tier exists, so none is kept)', () => {
     const w = migrateRoar({ entitlements: { units: {}, upgrades: { at_team: { sensors: { tier: 3, paidTiers: 0 } } } } }, OPEN);
