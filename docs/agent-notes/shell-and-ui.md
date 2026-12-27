@@ -12,6 +12,24 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `?telemetry` -- never from `pnpm dev`, tests or CI, because `pnpm ui:routes` fails on any
   console error. `?tester=<name>` labels a tester, `?notrack` opts out (persisted). Results
   are read from the terminal with `packages/worker/QUERIES.sql` (`npx wrangler d1 execute roaring-lions-telemetry --remote --file ...`), still available as an alternative; `/stats` is behind a password set with `npx wrangler secret put STATS_PASSWORD` -- make it long and random (e.g. `openssl rand -base64 24`), not a memorised phrase, since a captured session cookie hands over the signing key too -- and answers 403 until that secret is set. Spec: `docs/superpowers/specs/2026-09-24-telemetry-design.md`.
+- **When a report is sent (GH-3129).** Events queue in `telemetry/sender.ts` and leave in requests of at most 50. The page's 30 s
+  interval sends only when something is DUE (`Sender.due`, through `flushWhenDue`): an event of any type but `heartbeat` and
+  `perf_sample` (`WAITING_TYPES`), or a waiting one that has sat `HOLD_MS` (five minutes). Those two types carry no news, so they ride
+  with the next send. Every other flush sends whatever is queued: a mission's end, a crash, `pagehide` (which also ends the mission),
+  and `visibilitychange` to hidden (which does not: a phone that discards a background tab fires no `pagehide`). Play time is not
+  touched: an event keeps its own `t`, and the Worker adds 60 s for every heartbeat in a request however many arrive together.
+  `requests-per-mission.test.ts` pins the count for a scripted seven-minute win, 10 requests before and 5 after, on the same events.
+  A page that dies with no signal (a browser crash) loses what waits: at most six heartbeats, where it was one. So does a request
+  that is lost or refused: it now carries up to six. A browser with no `sendBeacon` sends its hidden and closing flushes by fetch.
+- **When the server has enough for the day (GH-3129).** `POST /api/events` answers a request the address's day count or the count for
+  all refused with the same 204 and no body, plus `retry-after`: the whole seconds to the next UTC day. Every other refusal (the
+  player's own day count, the per-minute limiter, a bad origin, a malformed body, a database error) keeps the bare 204: the request
+  names its player, so the answer must not differ by that player's day. The page reads that one header from every `fetch` answer
+  (`browserTransport`'s `heed`) into `telemetry/send-rest.ts`: while the rest lasts, the gate in `reportLine` drops an event at `push`
+  and a flush of any kind empties the queue and sends nothing. Nothing is shown and nothing is stored: the rest lives in memory, so a
+  reload sends its first report and is told again. One to nine digits of whole seconds are heeded, cut to a day; `0` and anything else is no rest. An older
+  page never reads the answer and an older server never sends the header, so both pairings behave as before. `reportLine` is the one
+  wiring of queue, gate and interval, shared by `initTelemetry` and the tests; `Telemetry.ids()` does not read the rest.
 - **Field signal (GH-1410): `client_error`, `perf_sample`, `boot`.** Three more event types on the SAME sender, schema
   (`data/schemas/telemetry_event.schema.json` and its twin `packages/data/src/telemetry.ts`, pinned by `telemetry.test.ts`)
   and switch, so they leave only where the others do and stop wherever the others stop (dev, tests, CI, GPC, DNT,
@@ -505,6 +523,54 @@ binding.
   `pseudo`): on a dev server a reload without `?accounts` lands the device on the guest store. `main.ts` hands the profile these
   dependencies only when the sync handle and the account store exist; on an unclaimed binding the profile logs out and
   clears the device id itself.
+- **A write refused for the day says when, and the queue rests (GH-3131).** Every route that goes through `budgetedOp`
+  answers through `opJson` (`worker/account/budget.ts`): a refusal by a day's count is a 429 `limit` with `retry-after`,
+  the whole seconds to the next UTC day, as a read's day limit answers. The per-minute limiter's 429 carries no such
+  header, which is how the app tells the two apart (`isDayLimit`). The loop then sends nothing from its queue until that
+  time is up (`rest` in `sync.ts`): it looks at the clock every `REST_LOOK_MS` (5 minutes), rests a day at most
+  (`REST_MAX_MS`), and adds its own part of `REST_SPREAD_MS` so tabs told in the same second do not come back in the same
+  second. The rest is in memory only, so a reload asks once and is told again. It is no strike: the write is never filed
+  as refused. A barrier op (a Buy, a coupon) is not part of it; it answers `syncing` while the queue holds work, as before.
+- **A mission start is sent again, and the win waits behind it (GH-3131).** The app makes the start's id
+  (`requestMissionStart`'s `newId`) and keeps it. A start that could not be taken just then (no connection, 429, any 5xx, a
+  200 that does not name the start) is asked again during the mission on the queue's backoff, after a 500 five times in all.
+  One refused for the day, or answered 401, is not asked again, but still goes with the win.
+  While the queue still holds a campaign the start is not asked at all (`ready`): an earlier win there may be what opens this
+  mission, and the server decides the start's `scope` from the campaign it holds when it takes the start.
+  - **The queue's order is load-bearing.** At the win the handle's `settle()` says what the win takes. A win that must wait is
+    queued as three entries in one write: `mission.start` (only when unanswered), the win's `campaign`, then a `victory` with
+    `campaign: null`. So what the player won reaches the server at once and only the pay waits. Never put the start at the head
+    of the queue. A win that reaches the server before its start, or sooner than the mission's least time after it, is settled
+    unpaid for good (the same win sent again gets the stored answer). A win with an answered start and no hold is one entry
+    that carries its campaign, as before.
+  - **The start time is the server's own clock at acceptance, always.** No request carries a time, a duration or a
+    "refused at". A start taken late can only be later than the truth, which makes the least-time check harder, never easier.
+  - **The hold.** `holdMs` on a win is a LENGTH of time, never sent to the server: the mission's least time (`floorMsOf`, from
+    `data/accounts/min_win_seconds.json`) when the start was unanswered at the win, or what was left of it when the start was
+    answered late. The loop sends the win no sooner than `holdMs + HOLD_MARGIN_MS` after it first met the win at the head of
+    the queue, which is never before the start's answer. It is measured on `performance.now()` and kept in memory only, so
+    setting the device's clock changes nothing and a reload or an adopted queue begins it again: it can run long and never
+    short. A mission that ran less than its least time is not held; its win is unpaid either way, as before.
+  - **Who is signed in is read again** (`GET me`) before a late start and before a held win: both go long after the last look,
+    and a request names no member.
+  - **Boot sends what this tab's queue holds** (`bootAccount` kicks the loop after its refresh). Only a write did before, so a
+    queue left by a reload waited for the next one.
+  - **Signing out waits for no hold** (`letGo`): the win goes unpaid, and what is queued behind it is sent. "New campaign"
+    waits the hold out before it clears the server's credit record.
+  - **What the player sees** is only what was there: the debrief line opens on "Counting", says "Saved on this device, will
+    sync" while the win is queued or held, and is corrected to the server's figure. The briefing's "Offline: this mission will
+    not pay Roar coins." is now raised only for a start refused for good (a 4xx other than 429), a signed-in device with no client, or
+    a player who is not signed in (a 401, or a queue that knows it): that win stays queued and pays once the same member signs
+    in, though the debrief says only that it will sync.
+  - **Limits.** A start dropped as bad (400) or wedged (five counted answers, which 501 and 52x are) lets its win go, unpaid, as a win with no
+    start always did. A tab running an OLDER build that adopts such a queue drops the start entry it does not know and
+    sends the win early. A tab closed during the hold leaves the win to the next tab that adopts its queue, which happens on
+    that tab's next write once the queue's heartbeat is 60 s old. A write queued behind a held win waits with it.
+    A start is good for 7 days from its answer (`START_MAX_AGE_MS`), so a held win sent later than that is unpaid. The
+    campaign-complete bonus of a held win is read from the campaign the server holds, so it waits for a later win when that
+    campaign was refused. The session is not read again for a win that needed no hold.
+    A sign-out that the server then refuses has already let the held win go, unpaid. "New campaign" waits for a hold only: with
+    the queue in backoff or resting, or after a reload, the server's credit record is not cleared (as before GH-3131).
 - **The sync loop starts unverified** (I1): one `GET me` must name the cache's member before the first refresh or send.
   Another member signed in (a Steam redirect) means no state applied, no op sent, `onForeignMember` called. A store adopts
   its tab's outbox key only when it is that member's (or the old unowned shape).
@@ -542,6 +608,13 @@ Sources: `packages/worker/src/account/`, `packages/worker/migrations-accounts/`,
 - **After a D1 Time Travel restore** of the ACCOUNTS database, CLOSE the switch first. A restore can bring back members
   deleted since the restore point, and their tombstones in KV then say they are gone. Re-apply the deletions (the
   tombstone re-apply script, built in A4) and only then reopen. Until A4 builds it, do not restore without closing.
+- **Day limits on the member's own heavy requests (GH-3004).** `GET state`, `GET coins` and `GET matches` share
+  `ACCOUNT_READS_PER_DAY` (500), `GET export` has `ACCOUNT_EXPORTS_PER_DAY` (5) and `POST delete`
+  `ACCOUNT_DELETES_PER_DAY` (3), all in `account/config.ts`. `overDayLimit` (`limits.ts`) takes the count before the
+  route does its work; a refused request writes nothing and answers 429 `limit` with `retry-after` to midnight UTC. A new
+  counter goes in `MEMBER_DAY_LIMITS` AND in `RATE_DAY_SQL` (`tables.ts`), so it goes with the member. `me`, `open`,
+  `gone` and both sign-outs take no count: keep it so. The app tells this 429 from the per-minute one by the header
+  (`isDayLimit`, `account/client.ts`; copy `account.limit.*`), and `account/rows-budget.test.ts` holds the rows.
 
 ## Accounts G: Google sign-in and the provider flags (GH-1075)
 
@@ -670,7 +743,8 @@ export, delete and orphan sweep.
   `npx wrangler d1 execute roaring-lions-accounts --remote --command "INSERT INTO flags (name, value, updated_at) VALUES ('records', 'closed', unixepoch() * 1000) ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"`.
   To reopen, set the value to `open` the same way, or `DELETE FROM flags WHERE name = 'records'` (a missing row means
   records are written). The agent never runs either.
-- **Public matchmaking P0 (GH-687, `docs/superpowers/specs/2026-10-28-public-matchmaking-design.md` section 5): results and budget, no queue.** What A3 already satisfied: the agreed-result rule (a lone claim is an inert `agreed = 0` row). What P0 added: (a) the room budget breaker, `match/room-budget.ts`: a day's versus rooms are counted in `rate_day` (`rooms`/`all`, the existing atomic `bump`) and past `ROOM_DAY_CAP` (default 37 since GH-2154, under the 37.6 design bound; a `vars` value, a bad one is the default) a create is a 503 with `Retry-After`; a PUBLIC room (none until a matchmaker mints one) is refused from `ROOM_DAY_PUBLIC_CAP` (default 30) so friend rooms keep the last of the budget; it counts after every check that can refuse a request, never counts a sandbox room (a deliberate gap: a sandbox is no contest), gives its place back if the relay then fails to make the room, keeps one address to `ROOM_DAY_IP_CAP` (default 10) rooms a day (the address is hashed with the daily key, never stored; this is what stops one client spending the whole day's places), and FAILS OPEN with no accounts database, a failing one, or one slower than 800 ms. (b) `match/pid.ts`: `pidOf(RATING_PEPPER, uuid)`, the 16-byte HMAC the server may keep in place of the anonymous player UUID; no pepper, no pid, never a fallback to the raw id. Set the pepper as a long random secret (a player knows their own UUID, so a short pepper could be guessed offline if a pid were ever shown back), and rotating it breaks every stored rating link. Nothing stores a pid yet (no migration in P0). (c) `tools/src/net/queue-budget.ts`: the queue's cost as a MODEL of the designed core over `fake-do.ts`'s storage at 10, 100 and 1,000 queuers, pinning at most 2 rows and 1 alarm a pairing (`pnpm exec tsx tools/src/net/queue-budget.ts` prints the report). **The spec's alarm rule read literally (re-aim after every change) is over the row bound at small queues (2.6 rows a pairing at 10 queuers); the pinned design leaves a pending alarm that is not later than the wanted moment alone, so waking early costs a request and never a row. P1 must build that rule.**
+- **Public matchmaking P0 (GH-687, `docs/superpowers/specs/2026-10-28-public-matchmaking-design.md` section 5): results and budget, no queue.** What A3 already satisfied: the agreed-result rule (a lone claim is an inert `agreed = 0` row). What P0 added: (a) the room budget breaker, `match/room-budget.ts`: a day's versus rooms are counted in `rate_day` (`rooms`/`all`, the existing atomic `bump`) and past `ROOM_DAY_CAP` (default 37 since GH-2154, under the 37.6 design bound; a `vars` value, a bad one is the default) a create is a 503 with `Retry-After`; a PUBLIC room (none until a matchmaker mints one) is refused from `ROOM_DAY_PUBLIC_CAP` (default 30) so friend rooms keep the last of the budget; it counts after every check that can refuse a request, counted no sandbox room at first (GH-3004 counts one exactly as a versus room, same kinds and caps: it costs the day's storage the same), gives its place back if the relay then fails to make the room, keeps one address to `ROOM_DAY_IP_CAP` (default 10) rooms a day (the address is hashed with the daily key, never stored; this is what stops one client spending the whole day's places), and FAILS OPEN with no accounts database, a failing one, or one slower than 800 ms. (b) `match/pid.ts`: `pidOf(RATING_PEPPER, uuid)`, the 16-byte HMAC the server may keep in place of the anonymous player UUID; no pepper, no pid, never a fallback to the raw id. Set the pepper as a long random secret (a player knows their own UUID, so a short pepper could be guessed offline if a pid were ever shown back), and rotating it breaks every stored rating link. Nothing stores a pid yet (no migration in P0). (c) `tools/src/net/queue-budget.ts`: the queue's cost as a MODEL of the designed core over `fake-do.ts`'s storage at 10, 100 and 1,000 queuers, pinning at most 2 rows and 1 alarm a pairing (`pnpm exec tsx tools/src/net/queue-budget.ts` prints the report). **The spec's alarm rule read literally (re-aim after every change) is over the row bound at small queues (2.6 rows a pairing at 10 queuers); the pinned design leaves a pending alarm that is not later than the wanted moment alone, so waking early costs a request and never a row. P1 must build that rule.**
+- **Room limits (GH-3004).** A member opens at most `ROOM_DAY_MEMBER_CAP` (5, the lead's ruling of 22 Dec) friend rooms a day, counted in `rate_day` scope `rooms-member` keyed by the internal member id (the accounts delete removes it, `RATE_DAY_SQL`); joining a room and public matches never count. A refused create writes no row (the friend pre-read). The route answers a refusal by a member's own limit 503 `{refused: 'mine', limit}`, a guest's by the guests' share or the open places while the day's total has room and the `accounts` flag is open 503 `{refused: 'guests'}`, and any other refusal by the day's rooms 503 `{refused: 'day'}`, all with `Retry-After`; an address's count keeps the text body. The lobby words them (`versus.error.roomsMine`, `versus.error.roomsGuests` only where the client can sign in (`canSignIn`, `accountsEnabled`), else `versus.error.roomsFull`; anything else `versus.error.failed`). Each seat's command frames are paced by two buckets of its own (`room-core.ts`: `FRAME_BUDGET` 100 at 5 a second, `FRAME_SUSTAIN` 600 at one a second, read back from the log on a wake by `sustainOf`); a frame stamped once a seat is paced carries its whole waiting queue, so the pace never costs an order. The day's room count is sized on that refill: never raise it without re-deriving the count. A room ends `expired` at its cap plus `CAP_MARGIN_TICKS`. `ROOMS_CLOSED` (env) or the ACCOUNTS `flags` row `rooms` closes room creation (deploy step `gh3004-rooms-closed-switch`).
 - **Members exempt from the guests' room places (GH-2879, the lead's 30 Nov ruling in the casual queue design's Q3 shape).** The budget is now one `rate_day` row a kind under scope `rooms`: `public` (the queue's mints), `guest` (a friend room with no session cookie) and `member` (a friend room whose cookie names a member, `seatMemberOf`; never a body field). ONE guarded statement admits a room (`ADMIT_SQL`): its row bumps only while its own cap, the day's total (the sum of every row, the old `all` row included so the ship day cannot hand out a second 37) and, for a guest or public room, the open places (`public` + `guest`, the design's `rooms/open`) all have room. Caps (`vars`, a bad value is the default): `ROOM_DAY_CAP` 37, `ROOM_DAY_OPEN_CAP` 30, `ROOM_DAY_PUBLIC_CAP` 22 (was 30), `ROOM_DAY_GUEST_CAP` 8; no sub-cap above the cap it sits under, and the open places never above 30/37 of the total (at least 1), so a lowered `ROOM_DAY_CAP` keeps members their share (20 leaves 16 open, 4 for members). A member's room is refused by the total alone; the per-address 10 still binds members. One statement a room keeps the queue's wake at its measured 34 D1 statements and 45 outside calls; three counters a room took it to 61. Tests: `match/room-cap-members.test.ts` (the split at the defaults with literal oracles, the cookie-only member through the create route, the metered D1 budget). **A guest's lower per-address cap (GH-2891):** a guest's friend room is refused once its address has `ROOM_DAY_GUEST_IP_CAP` rooms today (default 3, never above `ROOM_DAY_IP_CAP` and always under `ROOM_DAY_GUEST_CAP`: one less, at least 1), so one address takes at most 3 of the 8 guest places. It is the SAME `rooms-ip` row and the same one `bump`, at a lower cap for a guest: no statement added (a guest refused there is 1 D1 statement, metered), and a member's 10 is exactly what GH-2879 ruled, guest rooms from that address included. The consequence to know: the row counts every friend room the address made, so a guest behind an address (a shared NAT, a household) that already made 3 rooms that day, as a member or a guest, is refused, and everyone behind a carrier-grade NAT shares 3 guest rooms a day (10 before). **Every per-address day count keys an IPv6 address on its /64 (GH-2901):** `rate-day.ts`'s `ipKey` hashes `ipBudgetAddress(ip)` (moved there from `account/limits.ts`), so rooms, feedback, crash reports, event ingest and the account limits all count a client rotating addresses inside its /64 as one address; IPv4 keys are byte-identical to before (`rate-day.test.ts` pins them as literals). On the day it ships an IPv6 client's count starts afresh under its /64 key (an under-count for one day, the open direction). Limits to know: a holder of a /56 or a /48 (common for home ISPs and free tunnels) still has 256 to 65,536 keys; an address with a dotted IPv4 tail (`::ffff:a.b.c.d`) is hashed as it is, on purpose (reducing it would put every mapped client under one key); and if the zone's Pseudo IPv4 setting were ever "Overwrite headers", `cf-connecting-ip` would be a 240.x address hashed from the whole IPv6 address and this would silently undo itself. **Every per-minute rate-limit binding keys the same way (GH-2906):** `LOGIN_LIMIT` (the `/stats` login, which nothing else backs up), `FEEDBACK_LIMIT`, `CRASH_LIMIT`, `INGEST_LIMIT`, the match limiters (`ROOM_LIMIT`, `WS_LIMIT`, `SNAP_LIMIT`, through `limited`), the account limiters (through `perMinute`) and `QUEUE_LIMIT` all key `ipBudgetAddress(ip)`, so a /64 rotator gets one minute's allowance, not one per address; an IPv4 key is the address itself, as before (`limiter-keys.test.ts`, literal oracles). A new binding keys `ipBudgetAddress(ip)` too: `limiter-keys.test.ts` scans the Worker's sources and fails on any `.limit({ key: ... })` that does not (and on a count other than seven, so the scan cannot pass by matching nothing). The WS_LIMIT's 60 a minute is shared by everyone behind one address, now an IPv6 /64 as an IPv4 NAT always did. Public rooms are minted with no address and never reach the check.
 - **Privacy.** `/privacy` has the versus item (A3-9, `names_the_a3_data`): the map, sides, result and time, the
   opponent's kind, the declared bot model, and that a guest opponent's name is never stored.
@@ -953,3 +1027,104 @@ Spec: `docs/superpowers/specs/2026-11-14-admin-account-page-design.md`. The page
 **HELD OFF (the lead, 12 Dec 2026, "Hold the cut"): `WEB_DEMO_OPEN` in `shell/demo-cut.ts` is `false`, so the deployed browser game plays the whole game, as v0.136.0 did, and nothing below reaches players.** `main.ts` turns the cut on through that one constant (`setWebDemo(WEB_DEMO_OPEN && isWebDemoHost(...))`); flipping it to `true` brings the six-mission cut back, with a release-notes line for it (the old one was removed with the hold). `shell/web-demo.test.ts` pins the off state on the deployed host and the on state through `setWebDemo(true)`.
 
 The deployed web game plays the tutorial, First Light and Beit Sahwan I to IV (`WEB_DEMO_MISSIONS`, which `shell/web-demo.test.ts` pins to those six ids as literals, every one a mission on disk); `tools/desktop/demo.json`'s `missions` is null, pinned by the same test, so the desktop ships the whole game (GH-2079). The desktop build, `pnpm dev`, CI and every test play everything. The cut is switched at RUNTIME by `setWebDemo(isWebDemoHost(...))` in `main.ts`, before anything asks for the world, and `isWebDemoHost` is `feedbackSends`' rule (production build, not a local host) minus the desktop page. **CI never sees the cut**: `ui:routes` and the golden gate run on `localhost`, so the gate is proved by `shell/web-demo.test.ts` with an injected host, not by a browser walk. A route outside the cut mounts `ui/demo-gate.ts` (the "why" and the full-game row) in the browser demo; the desktop demo's baked cut keeps its silent leave (GH-1418). `FULL_GAME_URL` is null until a store page exists, and the screen draws no link while it is null. Known gaps: `/replay` of a mission file outside the cut is not gated (watch-only, and a file comes from the full game).
+
+## Telemetry intake is limited by what it stores (GH-3004)
+
+`POST /api/events` (`packages/worker/src/ingest.ts`) keeps its three day budgets (`INGEST_DAY`: an address 600, a player 600,
+everyone 5,000) and its 64 KiB body cap. Three things are added, with no table and no migration.
+
+- **A flush counts once for each started 16 KiB it stores** (`INGEST_UNIT_BYTES`), against all three budgets. What it stores is
+  `JSON.stringify` of the events kept, in bytes, not what was sent. Measured with the app's own builders and shipped content,
+  every field at its maximum: an ordinary 30 s window in a mission is 4,732 bytes, the flush a mission end triggers 5,973, a
+  mission ended with the next begun and the page closed 13,039, and a typical flush 219 to 520. All of those count once, as
+  before. Only a run of purchases between two flushes fills the game's own packing limit (`SENDER_MAX_BYTES`, 48 KiB), and
+  that counts three. The body cap is NOT lowered: the game packs to 48 KiB by itself, so a lower cap would drop honest
+  flushes, and cached older builds would go on sending them.
+- **The whole telemetry database has a line, `DB_FULL_BYTES` (320,000,000 bytes).** D1 reports the database's size with every
+  write (`meta.size_after`, on `run()` and on each statement of a `batch()`). A flush whose own write leaves it at or past the
+  line is stored, writes today's `ingest-full` row in `rate_day`, holding the size read, and sets the KEPT STATE: the `flags`
+  row `telemetry` with the value `full` and the time of the crossing. The one read every flush makes before any write reads
+  the three counts, that row and that state in one statement, so a flush that makes its read after that is refused and
+  writes nothing. Feedback, crash reports and everything else in that database keep the room above the line.
+  `TELEMETRY_DB_FULL_BYTES` (a `vars` value of digits; anything else is the default) moves the line, for a plan with another
+  limit.
+- **While the state is kept, one flush a day tests the size.** The state does not lapse at midnight, nor over a day with no
+  flush, and it does not wait for the daily clean-up of old counters. A day's first flush must win that day's `ingest-full`
+  row (`claimTest`: one statement, so one request can take it, and only while the state is still kept; the flushes beside
+  it lose it and write nothing), then it is stored and its write is the test. At or past the line the row takes the size
+  and the day stays closed. Under the line the state and the row both go, in one write, and the flushes after it are
+  stored again.
+
+Things a change will get wrong:
+- The response is 204 whatever happens, so the only trace of a refusal is in the database: a day budget at its cap or the
+  `ingest-full` row (both in `rate_day`, kept two days), and the `flags` row while the state is kept. **/stats shows the
+  state** (below). The reads, and the two statements that reopen telemetry by hand, are in `packages/worker/QUERIES.sql`.
+- **Requests run side by side.** A test database that answers at once runs one request's steps before the next has begun,
+  and cannot show what happens between a read and a write. `ingest-size.test.ts` has a `trip` switch that gives every
+  database call a round trip, and a `gate` that holds every write until each request has made its read; a rule about "the
+  first" or "only one" needs a test with them.
+- **On the day the line is first crossed, flushes that had made their read before the first crossing write landed are
+  stored too.** The day budgets bound that. A crossing at midnight draws on the budgets of both days, so the line is set
+  with room for two days of them above it.
+- The day's row means two things by its number: 1 is a test in flight, or one that read no size or whose write failed (the
+  day stays closed and the next day tests again); anything else is the size read. The read treats any row as closed. It
+  is never bumped as a budget: it must stay out of `bumpAll`'s list.
+- The state is the VALUE `full`, not the row: a `telemetry` row holding anything else keeps nothing, and a crossing sets it
+  to `full`. A flush that wins the test and whose write finds no room sets the state again, in case it was cleared by hand
+  between its read and its write.
+- A flush that wins the test and then loses a day budget to a flush beside it gives the row back (`DELETE ... AND n = 1`),
+  or the day would close with nothing tested. A flush that read the state kept and reaches its claim after the day's test
+  found room takes nothing and is dropped: one flush, in a window of a few database calls.
+- **The intake's work is handed to the request's context** (`ctx.waitUntil`, from `index.ts`), which Cloudflare documents as
+  running for up to 30 seconds after the client disconnects. Without it a sender that hung up between the claim and the
+  store could leave the day closed with nothing tested.
+- **Room is seen a day late.** The daily purge runs at 03:17 UTC and a day's test is its first flush after midnight, so room
+  the purge makes is first seen by the next day's test. The same holds after a delete by hand, unless the two reopen
+  statements in `QUERIES.sql` are run too.
+- Checked on the local runtime (Miniflare): the size is in bytes, in 4,096-byte pages, and it FALLS when rows are deleted
+  (2,000 rows of 10,000 bytes read 20,639,744, and 159,744 after their delete). Cloudflare's API reference gives the figure
+  "in bytes" and does not say that it falls after a delete; nobody has checked that in production. If it did not, no test
+  would ever find room, clearing the state by hand would only let one flush in before it is set again, and telemetry
+  would stay at one flush a day until the line is raised.
+- `db-size.ts` is the one reader of `size_after`. A figure under one 4,096-byte page, a missing one and one that is not a
+  number are all NO READING: nothing is set and nothing is cleared, and it is never taken for a full database or an empty
+  one. A runtime that stopped returning the figure would have no line, and nothing in the intake would say so;
+  `db-size.test.ts` and `public-rows-budget.test.ts` read the local runtime's own figure, and fail then.
+- **/stats shows the size and the line**, one line under the controls: "Telemetry database: 123 of 500 MB. Reports are held
+  back from 320 MB." (megabytes of a million bytes; `DB_LIMIT_MB` in `stats-page.ts` is the Free plan's limit, a constant;
+  the 320 is `lineBytes`, the line the Worker is running with). It rides the read the page already makes,
+  `/stats/api/reach` (`dbBytes`), which is why that read ends in `.all()`: `first()` returns no size. No query is added.
+  With no reading the line is hidden.
+- **/stats says when telemetry is held back**, in a bold line under that one: since when (the `flags` row's time), the last
+  size a write read with its day, and the last day whose test read none. Those two come from the day rows, which are kept
+  two days, so after two days with no flush at all the line gives the time alone. It is `held` in the same read
+  (subselects of that statement; null while nothing is held back), so the numbers standing still on the page have their
+  reason beside them.
+- A day budget refuses when the count and what the flush counts would pass the cap, so a counter can stop short of its cap
+  (598 of 600 with a flush that counts three).
+- `ingest-size.test.ts` holds the rules with literal numbers. Its fixture builds a valid flush of an exact stored size from
+  account events (bulk) and error events (the remainder), because 50 error events alone store under 16 KiB.
+
+## The `?fresh` landing asks on a player's host
+
+`shell/new-campaign.ts`'s `freshLanding` runs once at boot, before the router exists. Off a player's host (`playerHost`
+false: `pnpm dev`, tests, CI, every harness, `vite preview`) it is the silent form: the purge on any landing that is
+not a mission, and nothing on the way into one, where `fresh` stays on the address and means "run this one against an
+empty ledger".
+
+On a player's host (the deployed site or the desktop build) the flag changes nothing unasked:
+
+- With any of the three things a new campaign removes stored, it puts the menu's own "Start the campaign over?"
+  question (`askNewCampaign`) and purges only on a yes, on the way into a mission too. "Stored" is the ledger key or
+  the tutorial flag as stored, a per-campaign pay record in the account, or an account whose text is not JSON.
+- After a no, boot stops and the page loads again without the flag (`withoutFresh`), so accounts and the store are
+  chosen as they would have been with no flag.
+- With nothing stored it neither asks nor purges, so no stored byte changes (the silent purge writes a stored
+  account back as this build reads it).
+- The flag never stays on a player's address (`freshStays`), a mission's included: every mission there runs on the
+  store.
+- A boot that asked sends no `boot` telemetry time: the wait is the player's.
+
+The question is awaited before `new Router`, so no listener can navigate under it; do not move it below the router
+without closing it from there (`closeOpenDialog`). To see it locally the page must read as a player's host: a
+production build served under a host name that is not this machine's (tools and CI never do this).

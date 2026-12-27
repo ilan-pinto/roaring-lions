@@ -2,7 +2,7 @@
 import { avatarFrames, isAvatarPreset, isShelfPreset, resolveAvatar, resolveBadge, shelfCosmeticOf, unitBadges, type AvatarView } from '@lions/data/avatar';
 import { cleanCallsign } from '@lions/net';
 import { accountJson, readAccountBody } from './http';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { ownsCosmetic, parseOwned } from './cosmetics';
 import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
@@ -141,5 +141,5 @@ export async function patchProfile(ctx: AccountCtx): Promise<Response> {
       response: { displayName, showRecord, avatar: viewOf(cur?.public_id ?? '', avatar, cur?.avatar_rev ?? 0, owned, frame), ...badgeField(resolveBadge(badge, owned)) },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

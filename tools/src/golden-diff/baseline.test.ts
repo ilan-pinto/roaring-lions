@@ -1207,6 +1207,8 @@ describe('the `graded` scenario (look uplift L2, GH-943)', () => {
     if (!check) return;
     // Literals, measured 2 Nov 2026 (3 of 3 bit-identical): the signal with the grade on, and the 0 a disabled grade reads.
     expect(evaluateLayerCheck(summary({ diffPixels: 186, meanAbsChannelDelta: 5.0668 }), check).ok).toBe(true);
+    // GH-3098: the same frame without the old blue tunnel corridor, which carried 180 of the 188 pixels CI read before it (24 Dec 2026).
+    expect(evaluateLayerCheck(summary({ diffPixels: 8, meanAbsChannelDelta: 4.9717 }), check).ok).toBe(true);
     expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
   });
 });

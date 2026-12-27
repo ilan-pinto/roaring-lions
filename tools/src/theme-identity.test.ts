@@ -144,9 +144,14 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
+ * GH-3098 (a found tunnel is sunken ground with red dots): `scene` only, regenerated the same way. With no tunnel on the map the
+ * x-ray keeps three hidden meshes (the life over the fighters, their dots behind a roof, the beam) where it kept two, so the census
+ * reads one Mesh more. Checked by hashing the same fields with that one mesh taken off: all four old digests came back.
+ *      arid, green and highland: 93d9f4057df4. Was 786ef6eb9c8c.
+ *      wetland:                  497cd14ec67d. Was 1d69126e30ac.
  * GH-1361 slice 2 (the glint on ripple rings, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
  * the header and colour blocks) and its `scene` (the ground's three new uniform names), regenerated. Its `light` did not move.
- *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 91bc7b321e01. Was 1d69126e30ac.
+ *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 7252dd73bcef. Was 497cd14ec67d.
  *      arid, green and highland: unchanged, all three lines.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';

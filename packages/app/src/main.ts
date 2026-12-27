@@ -410,13 +410,14 @@ import { commanderPortraitUrl } from './portrait-catalogue';
 import { selectLedgerStore, type SelectedStore } from './account/select-store';
 import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
+import { carriesCampaign } from './account/outbox';
 import type { SpendFlow } from './account/spend-flow';
 import { creditControls, garageServerMode, serverControls } from './account/garage-server';
-import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
+import { floorMsOf, opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
 import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
-import { freshLanding, menuNewCampaign } from './shell/new-campaign';
+import { askNewCampaign, freshDeclined, freshLanding, freshStays, menuNewCampaign, withoutFresh } from './shell/new-campaign';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -995,7 +996,7 @@ async function main(): Promise<void> {
 
   // GH-1075 A2 (§0.11, Task 2.12): a signed-in device waits (5 s) for its first `GET state` when it has no cache, then the sync loop
   // and the spend flow start around the account store. Only for a claimed binding: a guest never reaches this network call.
-  let accountUnreachable = false;
+  let accountUnreachable: boolean | 'limit' = false;
   if (selectedStore.signedIn && accountsOn) {
     const { bootAccountLazy } = await importWithRetry(() => import('./account/boot'));
     const booted = await bootAccountLazy({
@@ -1034,14 +1035,23 @@ async function main(): Promise<void> {
   void registerServiceWorker(BASE, window.location.search);
 
   // --- where did we land? --------------------------------------------------
-  // `?fresh` purges the campaign, but never on the way INTO a mission -- the
-  // pre-router guard was `params.get('mission') === null`, and this asks the
-  // same question of the path the router is about to mount, whether the player
-  // typed a path or an old query URL.
+  // `?fresh` purges the campaign, but off a player's host never on the way INTO
+  // a mission -- the pre-router guard was `params.get('mission') === null`, and
+  // this asks the same question of the path the router is about to mount,
+  // whether the player typed a path or an old query URL.
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  freshLanding(landingSearch, landingIsMission, ledgerStore);
+  // On a player's host a stored campaign is never removed unasked: the menu's own New campaign question, put here
+  // before the router and its listeners exist, so nothing can navigate under it. A "no" loads the page again without
+  // the flag, so the boot that follows is the one the player would have had with no flag: accounts and the store
+  // were chosen above, off the flagged address.
+  const freshHost = { prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol };
+  const fresh = await freshLanding(landingSearch, landingIsMission, ledgerStore, freshHost, () => askNewCampaign(document.body));
+  if (freshDeclined(fresh)) {
+    window.location.replace(withoutFresh(window.location.href));
+    return;
+  }
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1547,6 +1557,7 @@ async function main(): Promise<void> {
     ...(accountsOn ? { queueOpen: () => accountClient().then((c) => c.queue(), () => false) } : {}),
     // GH-2250: a seat this tab took from the casual queue is stored as public (`openRoom`), so a reload draws the public face-off.
     publicSeat: (code) => loadSeat(safeStorageLike(() => window.sessionStorage), code)?.public === true,
+    canSignIn: accountsOn,
   };
 
   // --- the screens ---------------------------------------------------------
@@ -1772,6 +1783,7 @@ async function main(): Promise<void> {
                 read: () => ledgerStore.readRoar(),
                 onAccount: acct !== null,
                 available: ledgerStore.available,
+                unread: accountUnreachable !== false,
                 coinSrc: (size) => `${BASE}ui/roar_coin/roar_coin_${size}.png`,
                 // The history rows name a mission or a unit the way the Stores do; an id this build does not know words generically.
                 names: {
@@ -1987,9 +1999,10 @@ async function main(): Promise<void> {
     }).catch((err: unknown) => console.error('[quality-hint] the card failed to load', err));
   }
   // `fresh` has done its work above and is not a route parameter, so it comes
-  // off the URL -- except on the way into a mission, where it still means "run
-  // this one against an empty ledger" and `bootBattlefield` reads it back off
-  // `req.query`, exactly as the pre-router code read it off the query string.
+  // off the URL -- except on the way into a mission off a player's host
+  // (`freshStays`), where it still means "run this one against an empty ledger"
+  // and `bootBattlefield` reads it back off `req.query`, exactly as the
+  // pre-router code read it off the query string.
   // `landingPath` (computed above, pre-router) is what a legacy `?sandbox=`/
   // `?mission=` query rewrites to -- `location.pathname` here would still be
   // the raw pre-rewrite path and misclassify those links as `menu`.
@@ -2008,7 +2021,8 @@ async function main(): Promise<void> {
   }).sessionStart(telemetryScreen, 'three');
   // GH-1410: time to the first drawn frame, from navigation start (`performance.now()` counts from it). Two frames, because the first
   // callback runs BEFORE the first paint it requests.
-  requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
+  // A boot that waited on the new-campaign question sends none: the wait is the player's, not the load's.
+  if (!fresh.asked) requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
   // GH-464 (spec §12.2): ask the server's switch once a boot, so the lead can
   // close feedback without an app deploy. Cached for the session; every entry
   // point checks `isClosed()` when it is built, and the menu takes its button
@@ -2016,7 +2030,7 @@ async function main(): Promise<void> {
   // be sent (dev, tests, CI, a local host).
   const bootFeedback = browserFeedbackSession();
   if (bootFeedback.shown) void bootFeedback.open();
-  await router.start({ drop: landingIsMission ? [] : ['fresh'] });
+  await router.start({ drop: freshStays(landingIsMission, freshHost) ? [] : ['fresh'] });
 }
 
 /** What `bootBattlefield` needs off the URL, already resolved by the router:
@@ -2553,9 +2567,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let roomEnding: MatchResult | null = null;
   if (room !== null && versusRoom && netConfig !== null) {
     room.setHooks({
-      onEnded: (reason, seat) => {
+      onEnded: (reason, seat, cause) => {
         console.info(`[net] match ended: ${reason}`);
-        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side);
+        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side, cause);
       },
     });
   }
@@ -3362,7 +3376,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     : undefined;
   // GH-1075 A2 (§0.10, Task 2.12): a campaign mission asks the server for its start nonce while the briefing is read, and keeps
   // the answer for this mission's lifetime; the victory sends it back (`VictoryRecord.start`). Not awaited: a slow or lost
-  // answer only means no coins are promised (the victory pays the floor or nothing), and the briefing says so.
+  // answer is asked for again (GH-3131), and the briefing says that no coins come only for one refused for good, or for a signed-out player.
   const noteOfflineCoins = (): void => {
     if (stage.querySelector('.rl-loading__offline-coins') !== null) return;
     const box = stage.querySelector('.rl-loading__box');
@@ -3381,7 +3395,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     missionId: mission?.id,
     client: accountSession?.client ?? null,
     onFailed: noteOfflineCoins,
+    // GH-3131: the start keeps one id, is asked again while the mission runs, and what is still unanswered at the win is
+    // queued ahead of it (the handle's `settle`, at the victory).
+    newId: () => crypto.randomUUID(),
+    schedule: (ms, fn) => {
+      const id = window.setTimeout(fn, ms);
+      return () => window.clearTimeout(id);
+    },
+    now: () => performance.now(),
+    ready: () => !isAccountStore(ledgerStore) || !ledgerStore.sync.ops().some(carriesCampaign),
+    signedOut: () => ['signedOut', 'foreign'].includes(syncHandle?.status() ?? ''),
+    floorMs: floorMsOf(mission?.id),
   });
+  onDispose(() => startHandle.dispose());
   // GH-2104: a replay is not briefed or deployed, the recorded run's pick is already in `deploySelection`: with no orders to read the
   // screen resolves at once (as a sandbox's and the tutorial's do).
   const briefing = replaying ? undefined : mission?.briefing;
@@ -3450,7 +3476,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
   // GH-1393: a resumed mission was briefed and deployed before it was saved: the screen stays up as the loading screen and answers itself.
   if (resumed !== null) loading.deployNow();
-  if (startHandle.failed) noteOfflineCoins(); // an answer that failed before the briefing was up
+  if (startHandle.failed) noteOfflineCoins(); // known before the briefing was up
   // The one teardown that cannot wait for this function to return.
   //
   // `loading.done()` parks on the player's click for as long as they care to
@@ -7027,6 +7053,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             const opsBefore = isAccountStore(ledgerStore) ? opIdsOf(ledgerStore.sync.ops()) : new Set<string>();
             // Read BEFORE the settle: the server holds the credits, so the settle writes no account (GH-1680 C5).
             const creditsServer = creditsOnServer(ledgerStore);
+            const started = startHandle.settle();
             coinsSettle = posture.settleVictory(ledgerStore, {
               ledger: updatedLedger,
               account: payout ? payout.account : null,
@@ -7036,7 +7063,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                   : null,
               world: parseWorld(world),
               at: Date.now(),
-              start: startHandle.start,
+              start: started.start,
+              startPending: started.pending,
+              holdMs: started.holdMs,
               credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
@@ -7046,7 +7075,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               eligible: isAccountStore(ledgerStore) && coinsSettle.write === 'saved' && !!missionId && mission.ledger.produces.length > 0,
               before: opsBefore,
               ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-              start: startHandle.start,
+              start: started.start,
               total: coinsSettle.total,
               balance: coinsSettle.balance,
             });
@@ -7059,7 +7088,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                     eligible: creditsServer && coinsSettle.write === 'saved',
                     before: opsBefore,
                     ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-                    start: startHandle.start,
+                    start: started.start,
                     paid: payout.paid,
                     balance: payout.account.balance,
                   });
@@ -8426,7 +8455,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
     // GH-2117: a replay sets `netEnd` too and mounts no line, with no versus kit: ask for the line first, so `rk()` is reached only in a room.
-    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
+    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null, versusRoom && (room?.loadingAgain() ?? false));
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {
