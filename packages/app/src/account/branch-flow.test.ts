@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // GH-1384: a signed-in owner's Switch and Return. Every spec drives the REAL Garage over the real account store, sync loop and spend
 // flow; only the Worker is a fake, and it decides with the economy's own `switchLegacy` / `returnLegacy`, as the real route does.
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../../data/src/branches-open', () => ({ BRANCHES_OPEN: true }));
 
@@ -366,6 +366,46 @@ describe('offline, refused and unanswered change nothing on the player side', ()
     expect([t.store.readAccount().upgrades[UNIT]?.[TRACK], t.store.readAccount().balance, t.line()]).toEqual([tier, balance, '']);
     const drawn = [...t.rung().querySelectorAll<HTMLButtonElement>('button[data-legacy]')];
     expect([drawn.length, drawn.filter((x) => x.disabled).length]).toEqual([buttons, 0]);
+  });
+});
+
+// The card is taller than the board at 720 lines, so the line under a pressed button can be below the fold (measured: 62% of
+// it in view at 900x720). jsdom has no `scrollIntoView`; the spy stands in for the browser's.
+describe('what the card says is brought into view', () => {
+  let shown: unknown[] = [];
+  beforeEach(() => {
+    shown = [];
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, o?: unknown) {
+      if (this.className === 'rl-garage__fork-legacy-said') shown.push([this.textContent, o]);
+    };
+  });
+  afterEach(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+  });
+  const near = { block: 'nearest' };
+
+  it('while the request is out and when it is answered, and not on a later redraw', async () => {
+    const t = await tab(keptServer());
+    const g = gate();
+    t.net.hold = g.promise;
+    t.net.lose = 'dropped';
+    await t.press('return');
+    expect(shown.at(-1)).toEqual([WAITING, near]);
+    g.release();
+    await settle();
+    expect(shown.at(-1)).toEqual([FAILED, near]);
+    // The player scrolls on: a redraw for something else must not pull the board back.
+    shown = [];
+    t.flow.notify();
+    await settle();
+    expect(shown).toEqual([]);
+  });
+
+  it('a press answered offline', async () => {
+    const t = await tab(keptServer());
+    t.net.online = false;
+    await t.press('return');
+    expect(shown.at(-1)).toEqual([UNREACHED, near]);
   });
 });
 

@@ -779,6 +779,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     renderBay();
     if (view === 'stores') setView('stores', focusKey);
     syncServerControls();
+    showSaid();
   }
   function setView(v: View, focusKey?: string): void {
     view = v;
@@ -1354,6 +1355,15 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
   /** GH-1384: the fork deps for (unit, track), or nothing: only a (unit, track) in `branched`. */
   /** GH-1384: per `unitId.track`, how the last Switch or Return ended when it did not happen. */
   const legacyFaults = new Map<string, LegacyFault>();
+  /** GH-1384: the track whose Switch or Return was just pressed. What its card says is brought into view on each redraw up to
+   *  and including the one that draws the answer; a later redraw leaves the player's own scroll alone. */
+  let pressed: { readonly track: string; answered: boolean } | null = null;
+  function showSaid(): void {
+    if (pressed === null) return;
+    // Optional call: jsdom has no `scrollIntoView`.
+    board.querySelector<HTMLElement>(`.rl-garage__track[data-track="${pressed.track}"] .rl-garage__fork-legacy-said`)?.scrollIntoView?.({ block: 'nearest' });
+    if (pressed.answered) pressed = null;
+  }
   function forkFor(unitId: string, track: string): { fork?: ForkDeps } {
     const b = branched[unitId]?.[track];
     if (b === undefined) return {};
@@ -1365,6 +1375,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     const fault = unknown ? 'unknown' : legacyFaults.get(key);
     const note = (s: GarageState | void): GarageState | void => {
       if (typeof s === 'object' && s.fault !== undefined && s.fault !== 'unknown') legacyFaults.set(key, s.fault);
+      if (pressed !== null) pressed.answered = true;
       return s;
     };
     const fork: ForkDeps = {
@@ -1381,6 +1392,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
         : {
             onLegacy: (action: 'switch' | 'return', pick?: BranchPick) => {
               legacyFaults.delete(key);
+              pressed = { track, answered: false };
               const next = pick === undefined ? onLegacy(unitId, track, action) : onLegacy(unitId, track, action, pick);
               answer(isPromise<GarageState | void>(next) ? next.then(note) : note(next), `rung:${track}:${b.tier}`);
             },
@@ -1866,6 +1878,8 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     // A reset, or a refusal answering with a state another tab moved on:
     // the model follows the account, silently.
     else syncKit();
+    // Last, after the scroll offsets are back: the answer's line may be below the fold.
+    showSaid();
   }
 
   /** Each stat row's base and kit widths, by path, as the panel draws them
