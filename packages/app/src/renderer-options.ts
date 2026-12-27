@@ -42,12 +42,19 @@ export interface RendererSettings {
 /**
  * GH-3187: the map's tones with what its `land` block asks for. A map with no block is handed `terrainTonesFor`'s own
  * object, by identity; `plants: "clumps"` adds the switch and the mask that keeps the clumps' trees off the fight
- * (`tree-clear.ts`). Keyed on the block, never on a map id or a theme.
+ * (`tree-clear.ts`), and `cliffs: "blocks"` adds the cliff cutter's switch. Keyed on the block, never on a map id or a
+ * theme.
  */
 export function landTonesFor(map: ParsedMap): TerrainTones {
   const tones = terrainTonesFor(map);
-  if (map.land?.plants !== 'clumps') return tones;
-  return { ...tones, clumps: true, treeClear: treeClearMask(map, authoredFor(map.id)) };
+  const clumps = map.land?.plants === 'clumps';
+  const cliffs = map.land?.cliffs === 'blocks';
+  if (!clumps && !cliffs) return tones;
+  return {
+    ...tones,
+    ...(clumps ? { clumps: true as const, treeClear: treeClearMask(map, authoredFor(map.id)) } : {}),
+    ...(cliffs ? { cliffs: true as const } : {}),
+  };
 }
 
 export function rendererOptionsFor(map: ParsedMap, s: RendererSettings, base: string): RendererOptions {

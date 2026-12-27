@@ -114,6 +114,20 @@ export function fanYaw(roll: number): number {
   return FAN_FACE_TURNS + side * (FAN_TURN_MIN + u * (FAN_TURN_MAX - FAN_TURN_MIN)) + back;
 }
 /**
+ * Scrub at a wall's foot, where the play view sees it. Under a STANDING stretch of a cut wall (`land.cliffs`) of two levels
+ * or more, on the two sides the camera sees, three stretches in five (`FOOT_SCRUB_P`) hold oak scrub against the face: the
+ * wide bush at 1.2 to 1.6 m, `FOOT_SCRUB_OUT_MIN` to `FOOT_SCRUB_OUT_MAX` tiles out, half of them with a round one beside
+ * it along the wall. Under a collapse the heap lies there and no scrub.
+ */
+export const FOOT_SCRUB_P = 0.6;
+export const FOOT_SCRUB_OUT_MIN = 0.22;
+export const FOOT_SCRUB_OUT_MAX = 0.4;
+export const FOOT_SCRUB_MAIN_SCALE_MIN = 1.3;
+export const FOOT_SCRUB_MAIN_SCALE_MAX = 1.8;
+export const FOOT_SCRUB_SCALE_MIN = 1.0;
+export const FOOT_SCRUB_SCALE_MAX = 1.5;
+export const FOOT_SCRUB_SIDE_MAX = 1;
+/**
  * At the foot of a CLIFF the outcrops and loose stones would lie one after another down the foot's two tiles, a dotted
  * line. They lie in patches: the foot is cut into squares `FOOT_STONE_PATCH_TILES` a side and `FOOT_STONE_PATCH_SHARE` of
  * the squares hold stones. The foot of a small rock summit, of a knoll and of a bench keeps every stone it rolls

@@ -128,6 +128,12 @@ export interface TerrainInput {
    */
   wet?: true;
   /**
+   * GH-3187: true cuts every `^` cliff edge into stepped blocks (`cliff.ts`) and lays part of the ridge tops' slabs at the
+   * foot as low fallen stone (`decor-place.ts`). Set from a map's `land.cliffs: "blocks"` (`TerrainTones.cliffs`); absent on
+   * every other map, and `false` is never written, so their input is byte-for-byte what it was.
+   */
+  cliffs?: true;
+  /**
    * GH-3187: true gathers the open ground's grass, scrub, trees and loose stones at cliff feet, benches and boulder fields
    * and thins them on the open field (`clumps.ts`, `decor-place.ts`). Set from a map's `land.plants: "clumps"`
    * (`TerrainTones.clumps`); absent on every other map, and `false` is never written.

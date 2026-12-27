@@ -133,6 +133,11 @@ export interface TerrainTones {
   clumps?: true;
   treeClear?: Uint8Array;
   /**
+   * GH-3187: cliffs cut into blocks (a map's `land.cliffs: "blocks"`), handed to the terrain builders as
+   * `TerrainInput.cliffs`. Absent on every map without that key.
+   */
+  cliffs?: true;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.

@@ -366,6 +366,7 @@ import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
 import { buildTerrainSurface, isTerrace, terrainSurfaceFrom, type TerrainSurface } from './terrain/surface';
+import { cliffContext, type CliffContext } from './terrain/cliff';
 import {
   buildControlMap,
   buildMacroField,
@@ -2304,7 +2305,22 @@ export class ThreeRenderer implements Renderer {
    *  edge-clamped field rather than 0 (so a rim mark no longer dives by up to
    *  0.38 wu). Before a surface exists it falls back to `groundWorldY`. */
   private readonly decalSampleY = (x: number, z: number): number =>
-    decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+    decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.cliffForMarks());
+  /** GH-3187: the cut cliffs a ground mark's height reads (`decalGroundY`), on a map whose land block cuts them; null on
+   *  every other. Cut again only when the drawn surface or the decor grid is a new one (a structure falling makes a new
+   *  surface: the floor in front of a face beside it is then the hillside's). */
+  private cliffMarks: { surface: TerrainSurface; decor: Uint8Array; cliff: CliffContext | null } | null = null;
+  private cliffForMarks(): CliffContext | null {
+    if (this.opts.terrainTones.cliffs !== true) return null;
+    const surface = this.retained.elevation;
+    const decor = this.retained.decor;
+    if (surface === null || decor === null) return null;
+    if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
+    }
+    return this.cliffMarks.cliff;
+  }
   /** What `decalBaseTone` reads -- the last terrain build's own input
    *  (draw mask, decor, tones) and road graph. `null` until the first build;
    *  a stamp before it divides by the map's open tone, which is what every
@@ -18571,6 +18587,8 @@ export function composeTerrainFrom(
     ...(wet ? { wet: true as const } : {}),
     // GH-3187: plants in clumps and their trees' keep-clear mask; no key at all on a map without `land.plants`.
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
+    // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
+    ...(tones.cliffs === true ? { cliffs: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

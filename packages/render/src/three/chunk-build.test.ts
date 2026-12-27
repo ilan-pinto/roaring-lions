@@ -41,8 +41,8 @@ interface Rig {
   build(prev: TerrainBuildState | null, retain: 'whole' | 'chunks'): ComposedTerrainBuild;
 }
 
-function rig(id: string): Rig {
-  const parsed = parseMap((maps as Record<string, MapJson>)[id]);
+function rig(source: string | MapJson): Rig {
+  const parsed = parseMap(typeof source === 'string' ? (maps as Record<string, MapJson>)[source] : source);
   const sim = new Sim({ seed: 20261127, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
@@ -119,6 +119,42 @@ describe('a chunk built straight from the emitter equals the chunk cut from the 
       expect(layerDiff(scatter, oracle.scatter, grid), `${id} scatter`).toBeNull();
     }, 120_000);
   }
+});
+
+// GH-3187: a map whose land block cuts its cliffs into blocks. The cutter keeps what it has worked out for a tile and reads
+// the tiles round it, so a chunk emitted on its own asks for those in another order than a whole-map build does. Long Crest
+// (96 x 96, a rock crest with a town on it) has the block written in here, because no shipped chunked map carries one.
+describe('a chunk of a map with cut cliffs, built straight from the emitter, equals the chunk cut from the whole-map build (GH-3187)', () => {
+  const cut: MapJson = { ...(maps as Record<string, MapJson>).long_crest, land: { cliffs: 'blocks', plants: 'clumps' } };
+
+  it('long_crest with cliffs: every chunk of the ground and the scatter, float for float, and the cliffs are really cut', () => {
+    const r = rig(cut);
+    const grid = chunkGridFor(r.width, r.height, 'ground') as ChunkGrid;
+    const fresh = r.build(null, 'chunks');
+    expect(fresh.composed.input.cliffs).toBe(true);
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    // The cut changes the ground: the same map without the block builds another mesh.
+    const plain = wholeBuilds(rig('long_crest').build(null, 'whole').state);
+    expect(oracle.ground.mesh.positions.length).toBeGreaterThan(plain.ground.mesh.positions.length * 1.05);
+    const ground = layerOf();
+    const scatter = layerOf();
+    ground.update(fresh.state.groundSource, null);
+    scatter.update(fresh.state.scatterSource, null);
+    expect(ground.meshCount).toBeGreaterThan(1);
+    expect(layerDiff(ground, oracle.ground, grid), 'long_crest with cliffs, ground').toBeNull();
+    expect(layerDiff(scatter, oracle.scatter, grid), 'long_crest with cliffs, scatter').toBeNull();
+  }, 240_000);
+
+  it('long_crest with cliffs at a 12-tile edge, so chunk lines cross the crest in many places', () => {
+    const r = rig(cut);
+    const grid = chunkGridFor(r.width, r.height, 'ground', 12, 0) as ChunkGrid;
+    const fresh = r.build(null, 'chunks');
+    const oracle = wholeBuilds(r.build(null, 'whole').state);
+    const ground = layerOf(12);
+    ground.update(fresh.state.groundSource, null);
+    expect(ground.meshCount).toBeGreaterThan(32);
+    expect(layerDiff(ground, oracle.ground, grid), 'long_crest with cliffs at 12, ground').toBeNull();
+  }, 240_000);
 });
 
 describe('after a collapse, spliced from the previous one, the layer holds the chunks a full build makes', () => {

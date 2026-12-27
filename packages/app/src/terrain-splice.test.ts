@@ -45,6 +45,7 @@ import {
   DECOR_SPLICE_RADIUS_TILES,
   decorSpliceRadiusFor,
   spliceDecorPlacements,
+  cliffContext,
   type ControlMap,
   type MeshData,
 } from '@lions/render/terrain';
@@ -225,6 +226,99 @@ describe('a collapse splices a clumped map to the bytes a full rebuild makes (GH
     expect(at(decorSpliceRadiusFor(input))).toEqual(full.composed.decorPlacements);
     expect(at(2)).not.toEqual(full.composed.decorPlacements);
   }, 60_000);
+});
+
+// GH-3187: the same walk with a map's cliffs cut into blocks (`land.cliffs`). A cut tile reads the ground at its foot (a
+// floor in front of a set-back face continues it, and a face is measured against it), and a building's pad at that foot is
+// a level terrace until it falls and hillside after. So single houses are stamped here at cliff feet, touching the rock
+// and one open tile off it, and collapsed one after another. Swept once over every such house and every structure of the
+// four Tel Marum maps (72 collapses, 44 of them stamped houses, 2026-12-27): 0 differences at the shipped margins.
+describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full rebuild makes (GH-3187)', () => {
+  /** `id` with its cliffs cut and its plants in clumps, and up to `most` single houses stamped on open ground at the foot
+   *  of a wall of two levels or more: by turns touching the rock and one open tile off it, seven tiles apart at least. */
+  function cutWithFootHouses(id: MapId, most: number): { json: MapJson; houses: { x: number; y: number }[] } {
+    const base = maps[id] as MapJson;
+    const rows = base.rows.map((r) => r.split(''));
+    const el = (base.elevation as string[]).map((r) => r.split('').map(Number));
+    const houses: { x: number; y: number }[] = [];
+    for (let y = 3; y < base.height - 3 && houses.length < most; y++) {
+      for (let x = 3; x < base.width - 3 && houses.length < most; x++) {
+        if (rows[y]?.[x] !== '.' || houses.some((h) => Math.abs(h.x - x) < 7 && Math.abs(h.y - y) < 7)) continue;
+        let clear = true;
+        for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!'.^'.includes(rows[y + j]?.[x + i] ?? '#')) clear = false;
+        if (!clear) continue;
+        const gap = houses.length % 2 === 0 ? 1 : 2;
+        for (const [dx, dy] of [[-1, 0], [0, -1], [1, 0], [0, 1]] as const) {
+          if (rows[y + dy * gap]?.[x + dx * gap] !== '^' || (el[y + dy * gap]?.[x + dx * gap] ?? 0) - (el[y]?.[x] ?? 0) < 2) continue;
+          if (gap === 2 && rows[y + dy]?.[x + dx] !== '.') continue;
+          (rows[y] as string[])[x] = 'h';
+          houses.push({ x, y });
+          break;
+        }
+      }
+    }
+    return { json: { ...base, id: `${id}_foot_houses`, rows: rows.map((r) => r.join('')), land: { cliffs: 'blocks', plants: 'clumps' } }, houses };
+  }
+  const structuresAt = (json: MapJson, houses: readonly { x: number; y: number }[]): number[] => {
+    const parsed = parseMap(json);
+    return houses.map((h) => parsed.structures.findIndex((st) => st.tiles.includes(h.y * parsed.width + h.x)));
+  };
+
+  it('tel_marum_3 with cut cliffs, eight houses at cliff feet collapsed in a row', () => {
+    const { json, houses } = cutWithFootHouses('tel_marum_3', 8);
+    expect(houses.length).toBe(8);
+    const ids = structuresAt(json, houses);
+    expect(ids.every((i) => i >= 0)).toBe(true);
+    expect(rig(json).build(null).composed.input.cliffs).toBe(true);
+    walkCollapses(json, ids);
+  }, 120_000);
+
+  it('tel_marum with cut cliffs (the tallest walls), six houses at cliff feet collapsed in a row', () => {
+    const { json, houses } = cutWithFootHouses('tel_marum', 6);
+    expect(houses.length).toBe(6);
+    walkCollapses(json, structuresAt(json, houses));
+  }, 120_000);
+
+  it('tel_marum_2 with cut cliffs, its own strongpoints collapsed in a row', () => {
+    walkCollapses({ ...(maps.tel_marum_2 as MapJson), land: { cliffs: 'blocks', plants: 'clumps' } }, [0, 4, 7, 10]);
+  }, 120_000);
+
+  it('the walk is not vacuous: a house falling at a foot changes the cut rock beside it, and a splice of the house\'s tile alone is wrong', () => {
+    const { json, houses } = cutWithFootHouses('tel_marum_3', 8);
+    const ids = structuresAt(json, houses);
+    let movedRock = 0;
+    let wrongAtZero = 0;
+    for (const s of ids) {
+      const r = rig(json);
+      const before = r.build(null);
+      r.sim.debugDestroyStructure(s);
+      const full = r.build(null);
+      const { input } = full.composed;
+      const surface = buildTerrainSurface(input);
+      const cliff = cliffContext(input, surface);
+      expect(cliff).not.toBeNull();
+      // Cut tiles whose own vertices differ between the two builds.
+      const a = wholeBuilds(before.state).ground;
+      const b = wholeBuilds(full.state).ground;
+      let moved = false;
+      for (let t = 0; t < input.width * input.height && !moved; t++) {
+        if (cliff?.mask[t] !== 1) continue;
+        const a0 = a.vertexStart[t] as number;
+        const b0 = b.vertexStart[t] as number;
+        const n = (a.vertexStart[t + 1] as number) - a0;
+        if (n !== (b.vertexStart[t + 1] as number) - b0) moved = true;
+        for (let i = 0; i < n * 3 && !moved; i++) if (a.mesh.positions[a0 * 3 + i] !== b.mesh.positions[b0 * 3 + i]) moved = true;
+      }
+      if (moved) movedRock++;
+      const changed = changedTerrainTiles(before.state, input, surface) as Uint8Array;
+      const tones = rendererOptionsFor(parseMap(json), HIGH, '/').terrainTones;
+      const narrow = spliceGround(wholeBuilds(before.state).ground, spliceMask(changed, input.width, input.height, 0), input, tones, BACKGROUND, surface);
+      if (meshDiff(narrow.mesh, full.composed.ground) !== null) wrongAtZero++;
+    }
+    // Measured 2026-12-27: 5 of the 8 move cut rock, and the same 5 are wrong at a reach of 0.
+    expect(movedRock).toBeGreaterThanOrEqual(3);
+    expect(wrongAtZero).toBeGreaterThanOrEqual(movedRock);
+  }, 240_000);
 });
 
 describe('the margins are no wider than the builders read (the falsification, kept)', () => {
