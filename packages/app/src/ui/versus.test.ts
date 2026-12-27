@@ -2077,6 +2077,13 @@ describe('GH-2250: a reload in the public face-off draws the public face-off aga
     expect(stage.querySelector('.rl-versus__msg')?.getAttribute('data-tone')).toBe('bad');
   });
 
+  it('the page the menu opens is Play online, and its room part is headed Play with a friend', () => {
+    const stage = document.createElement('div');
+    mounted.push(showVersus(stage, deps()));
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Play online');
+    expect(stage.querySelector('.rl-versus__body')?.firstElementChild?.textContent).toBe('Play with a friend');
+  });
+
   it('a friend room keeps its title, Play with a friend', async () => {
     const friend = await hostedRoom();
     expect(friend.stage.querySelector('.rl-versus__title')?.textContent).toBe('Play with a friend');

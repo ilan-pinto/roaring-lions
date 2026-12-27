@@ -575,10 +575,16 @@ function versusMark(): HTMLElement {
 export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   let disposed = false;
   const leaving = new AbortController();
-  const { wrap, headEnd, body, footStart } = frame(deps, t('versus.title'));
+  const { wrap, headEnd, body, footStart } = frame(deps, t('versus.online.title'));
 
   const callsign = callsignField(deps);
   headEnd.appendChild(callsign.el);
+
+  // The page holds both ways to play online, so the room part says which one it is.
+  const friendLead = document.createElement('h3');
+  friendLead.className = 'rl-versus__join-lead rl-versus__friend-lead';
+  friendLead.textContent = t('versus.title');
+  body.appendChild(friendLead);
 
   /** What the host has picked so far. The mirror first, as every room was
    *  before the matchup existed. */
@@ -1429,7 +1435,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     });
     box.append(lead, callsign.el, go, msg);
     body.appendChild(box);
-    footStart.appendChild(footBack(t('versus.title'), routes.versus()));
+    footStart.appendChild(footBack(t('versus.online.title'), routes.versus()));
   };
 
   /** GH-2250: a reload of a public face-off. The stored public seat rejoins at once (`openRoom`'s stored-ticket path); a room that
@@ -1445,7 +1451,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     again.textContent = t('versus.public.lobby.again');
     again.hidden = true;
     body.replaceChildren(msg, again);
-    footStart.replaceChildren(footBack(t('versus.title'), routes.versus()));
+    footStart.replaceChildren(footBack(t('versus.online.title'), routes.versus()));
     deps.open({ kind: 'join', code, callsign: '' }, leaving.signal).then(
       (o) => {
         if (disposed) { o.transport.close(); return; }

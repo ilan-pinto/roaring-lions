@@ -338,7 +338,8 @@
   "net.quick.nice": "Nice move.",
   "net.quick.rematch": "Rematch?",
 
-  "menu.nav.versus": "Play with a friend",
+  "menu.nav.versus": "Play online",
+  "versus.online.title": "Play online",
   "versus.title": "Play with a friend",
   "versus.callsign": "Your callsign",
   "versus.public.title": "Find an opponent",

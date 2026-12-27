@@ -190,8 +190,8 @@ describe('showMenu backdrop (the scene host)', () => {
   });
 });
 
-describe('showMenu: Play with a friend (N1b)', () => {
-  it('lists "Play with a friend" right after Brigade, linking to /versus', () => {
+describe('showMenu: Play online (N1b, GH-2250)', () => {
+  it('lists "Play online" right after Brigade, linking to /versus', () => {
     const stage = document.createElement('div');
     showMenu(stage, { base: '/', version: '0.0.0', world, tutorial });
     const [main] = stage.querySelectorAll('nav.rl-menu__nav');
@@ -199,7 +199,7 @@ describe('showMenu: Play with a friend (N1b)', () => {
     const brigade = items.findIndex((a) => a.textContent === 'Brigade');
     expect(brigade).toBeGreaterThanOrEqual(0);
     const versus = items[brigade + 1];
-    expect(versus?.textContent).toBe('Play with a friend');
+    expect(versus?.textContent).toBe('Play online');
     expect(versus?.getAttribute('href')).toBe('/versus');
     expect(versus?.dataset.kind).toBe('secondary');
   });

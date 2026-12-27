@@ -260,7 +260,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   const leaving = new AbortController();
   const now = deps.now ?? (() => Date.now());
   const { wrap, body, footStart } = frame(deps, t('versus.public.title'));
-  footStart.appendChild(footBack(t('versus.title'), routes.versus()));
+  footStart.appendChild(footBack(t('versus.online.title'), routes.versus()));
 
   let prefs = readPrefs(deps.storage);
   let member: PublicMember | null = null;
