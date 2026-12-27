@@ -10,6 +10,11 @@ import { DESKTOP_TAB_BUDGETS, judge, judgeTab, memoryBudgetFor, type Reading, ty
  *  three of 27 -- and among those, the most units and unit types. */
 export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_clearance', 'khan_rafid_3_clearance'];
 
+/** The most any mission puts on the graphics card once everything it loads has been seen, of all 49 read (GH-3173, 24 Dec 2026,
+ *  docs/notes/gh3173-graphics-memory). Read in a page of its own after the walk, for the card alone: the browser's own total grows
+ *  by about 100 MiB a mission played in one tab, whichever it is, and the walk's ceilings were measured over three. */
+export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
+
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}
 
@@ -19,6 +24,11 @@ export interface Args {
    *  `mission sandbox:<map>` so the mission ceiling judges them). Given on its own it REPLACES the
    *  default missions: a walk of one big map has no use for three others. */
   sandboxes: string[];
+  /** Read `start` and `late` in a page of their own, after the walk: `HEAVIEST_MISSION` on a default walk and on every gated one,
+   *  but not under `--desktop`, whose per-tab budget has no such reading. */
+  apart: string[];
+  /** `--late` (GH-3173): read `start` and `late` for every mission of the walk too, in the walk. For a sweep, not for the gate. */
+  late: boolean;
   playS: number;
   /** Sim seconds per `__lions.step` call; see `playMission`. */
   sliceS: number;
@@ -51,6 +61,7 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   const get = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
   const sandboxes = get('sandbox')?.split(',').filter(Boolean) ?? [];
   const missions = get('missions')?.split(',').filter(Boolean) ?? (sandboxes.length > 0 ? [] : DEFAULT_MISSIONS);
+  const chosen = sandboxes.length > 0 || get('missions') !== undefined;
   const playS = Number(get('play-s') ?? 120);
   if (!Number.isFinite(playS) || playS < 0) throw new InstrumentError(`--play-s must be a number of seconds, got ${get('play-s')}`);
   const sliceS = Number(get('slice-s') ?? 30);
@@ -70,6 +81,8 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   return {
     missions,
     sandboxes,
+    apart: desktop || (chosen && !argv.includes('--gate')) ? [] : [HEAVIEST_MISSION],
+    late: argv.includes('--late'),
     playS,
     sliceS,
     gate: argv.includes('--gate'),

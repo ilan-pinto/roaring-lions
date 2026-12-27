@@ -17,6 +17,7 @@
  */
 import * as THREE from 'three';
 import { paletteHex } from './palette-hex';
+import { flatRoughnessOf } from './units/shared-textures';
 import type { Ops } from './fog-ops';
 
 export const WORLD_ROUGHNESS = 0.85;
@@ -84,8 +85,11 @@ export function texturedMaterial(loaded: THREE.Material): THREE.MeshStandardMate
     ? (loaded as THREE.MeshStandardMaterial)
     : new THREE.MeshStandardMaterial({ map });
   prepareTexturedMap(map);
-  if (!std.metalnessMap) std.metalness = 0;
-  if (!std.roughnessMap) std.roughness = WORLD_ROUGHNESS;
+  // GH-3173: a bake whose flat metal-roughness picture became two numbers keeps them, as it kept the picture.
+  if (flatRoughnessOf(std) === null) {
+    if (!std.metalnessMap) std.metalness = 0;
+    if (!std.roughnessMap) std.roughness = WORLD_ROUGHNESS;
+  }
   std.envMapIntensity = 0;
   std.needsUpdate = true;
   return std;
@@ -230,7 +234,7 @@ export function charredTexturedMaterial(loaded: THREE.Material): THREE.MeshStand
   }
   const charred = texturedMaterial(loaded).clone();
   charred.color.copy(sootColor(bakeLuma));
-  charred.roughness = 1;
+  charred.roughness = flatRoughnessOf(charred) ?? 1;
   charred.metalness = 0;
   charred.onBeforeCompile = sootOnBeforeCompile;
   charred.customProgramCacheKey = () => SOOT_PROGRAM_KEY;
