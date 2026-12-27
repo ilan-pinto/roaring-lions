@@ -158,7 +158,7 @@ describe('room-core', () => {
     const fx = clockTick(st, 50 * (STALL_BEHIND_TICKS + 1));
     expect(st.status).toBe('stalled');
     expect(frames(fx)).toHaveLength(0);
-    expect(sends(fx).find((s) => s.msg.t === 'stall')?.msg).toEqual({ t: 'stall', reason: 'behind', seat: 1 });
+    expect(sends(fx).find((s) => s.msg.t === 'stall')?.msg, 'it has acked nothing yet').toEqual({ t: 'stall', reason: 'behind', seat: 1, loading: true });
     const back = seatMessage(st, 1, { t: 'ack', tick: STALL_BEHIND_TICKS - 1 }, 50 * (STALL_BEHIND_TICKS + 2), mint);
     expect(st.status).toBe('running');
     expect(sends(back).some((s) => s.msg.t === 'resume')).toBe(true);

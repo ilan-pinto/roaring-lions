@@ -30,7 +30,7 @@ export function netStatusText(
    *  the line then counts the room's forfeit limit from it (GH-2061). Absent, the plain connection-lost line. */
   lostSince: number | null = null,
   /** GH-2958 part 2 (text 5): THIS seat is loading the match again after a rejoin, in a versus room. Its own line then names
-   *  the allowance its reloads share, rather than nothing (live) or its own name (the room's stall on it). */
+   *  the allowance every load shares, rather than nothing (live) or its own name (the room's stall on it). */
   loadingAgain = false,
 ): string | null {
   // The other seat's socket is gone mid-match: it loses in a minute unless it
@@ -57,6 +57,7 @@ export function netStatusText(
     case 'stalled':
       // GH-2958 part 2 (text 4): the seat the room waits on is loading the match again after a rejoin, this far.
       if (s.replay !== undefined && s.seat !== null) return t('net.stall.replay', { seat: nameOf(s.seat), percent: s.replay });
+      if (s.loading === true) return t('net.stall.loading', { seat: nameOf(s.seat) });
       if (s.reason === 'behind') return t('net.stall.behind', { seat: nameOf(s.seat) });
       // A paced room holds a round until its bot seat is done: not a lost link.
       if (s.reason === 'round') return t('net.stall.round', { seat: nameOf(s.seat) });
