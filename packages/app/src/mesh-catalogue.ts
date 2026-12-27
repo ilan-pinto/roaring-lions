@@ -469,12 +469,12 @@ export const DECOR_MESHES: Readonly<Record<DecorFamilyName, readonly string[]>> 
   // GH-322: the Sur highland's Cedrus libani -- one Meshy base fitted to the
   // decor contract at 5.4 / 4.4 / 3.3 m (`tools/terrain/fit_meshy_cedar.py`).
   cedar: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/oak_<n>.glb`.
-  oak: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/willow_<n>.glb`.
-  willow: ['decor/desert_tree_0.glb', 'decor/desert_tree_1.glb', 'decor/desert_tree_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/shrub_<n>.glb`.
-  shrub: ['decor/bush_0.glb', 'decor/bush_1.glb', 'decor/bush_2.glb'],
+  // The rain maps' trees (GH-3059, `tools/terrain/fit_meshy_wet_trees.py`): the Tabor oak at 5.0 / 4.2 / 3.4 m.
+  oak: ['decor/oak_0.glb', 'decor/oak_1.glb', 'decor/oak_2.glb'],
+  // The white willow, 4.6 / 3.8 / 3.0 m.
+  willow: ['decor/willow_0.glb', 'decor/willow_1.glb', 'decor/willow_2.glb'],
+  // The lentisk, 1.0 / 0.9 / 0.8 m.
+  shrub: ['decor/shrub_0.glb', 'decor/shrub_1.glb', 'decor/shrub_2.glb'],
   // GH-871 P3: procedural Blender, `tools/terrain/build_reeds.py` / `build_wet_grass.py`.
   reed: ['decor/reed_0.glb', 'decor/reed_1.glb', 'decor/reed_2.glb'],
   wet_grass: ['decor/wet_grass_0.glb', 'decor/wet_grass_1.glb', 'decor/wet_grass_2.glb'],
