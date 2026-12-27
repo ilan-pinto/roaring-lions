@@ -83,7 +83,7 @@ function stripMissionText(v: unknown): unknown {
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => !(MISSION_TEXT_KEYS.has(k) && typeof x === 'string')).map(([k, x]) => [k, stripMissionText(x)]));
 }
 /** A map's top-level blocks that say how it is DRAWN and that `parseMap` hands to the app and the renderer only: the valley
- *  `backdrop` (GH-161) and the `land` block (GH-3187: cliffs, plants, ground). Neither reaches `applyTerrain` or the sim, so
+ *  `backdrop` (GH-161) and the `land` block (GH-3187: cliffs, plants, ground, trees). Neither reaches `applyTerrain` or the sim, so
  *  turning one on for a map changes no play and must not ask for a sim-epoch history line. `terrain`, `grove` and `wind` are
  *  presentation too and stay in the pin, as they always were: this set is not "everything drawn", only what was added since. */
 const MAP_DRAWN_BLOCKS = new Set(['backdrop', 'land']);
@@ -176,7 +176,7 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     // Nor is a map's land block (GH-3187): Tel Marum drawn with cut cliffs plays as Tel Marum. Its ridge tiles are play.
     const marum = 'data/maps/tel_marum.json';
     const tm = files[marum] as { rows: string[] };
-    expect(contentPin({ ...files, [marum]: { ...tm, land: { cliffs: 'blocks', plants: 'clumps', ground: 'calm' } } })).toBe(base);
+    expect(contentPin({ ...files, [marum]: { ...tm, land: { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' } } })).toBe(base);
     expect(tm.rows[0]).toContain('^');
     expect(contentPin({ ...files, [marum]: { ...tm, rows: [tm.rows[0].replace('^', '.'), ...tm.rows.slice(1)] } })).not.toBe(base);
     // ...but what a trigger does, and a new file, are.

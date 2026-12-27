@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { LAND_THEMES, LAND_VALUES, parseMap, type MapJson } from '@lions/data';
+import { Sim } from '@lions/sim';
+import { LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
 
@@ -119,5 +120,39 @@ describe('the data gate on a land block', () => {
     // The twelve highland maps all carry `^` tiles and an elevation grid; Tel Marum's four are the first in line.
     expect(ready).toEqual(expect.arrayContaining(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3']));
     expect(ready).toHaveLength(12);
+  });
+});
+
+/**
+ * The land block is DRAWN and never played (the sim-epoch pin leaves it out on that ground, `sim_epoch.test.ts`). Nothing
+ * else would go red if `applyTerrain`, or the way a map's buildings are stood, began to read it: the parse test compares
+ * the grids with the block taken away. So: the same world built from the file and from the file with every part of the
+ * block, through `applyTerrain` and the structure loop, is the same sim to the hash, at once and after two seconds.
+ */
+describe('a land block never reaches the sim', () => {
+  const world = (json: MapJson): Sim => {
+    const parsed = parseMap(json);
+    const sim = new Sim({ seed: 3187, width: parsed.width, height: parsed.height, capacity: 64 });
+    applyTerrain(parsed, sim);
+    const typeIdx = new Map<string, number>();
+    for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
+    for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
+    return sim;
+  };
+  it.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const)('%s with every part of the block is the same sim as without one', (id) => {
+    const file = maps[id as MapId] as MapJson;
+    const plain = world(file);
+    const drawn = world({ ...file, land: ALL } as MapJson);
+    expect(parseMap({ ...file, land: ALL } as MapJson).land).toEqual(ALL);
+    for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
+    expect(drawn.hash()).toBe(plain.hash());
+    for (let k = 0; k < 40; k++) {
+      plain.tick();
+      drawn.tick();
+    }
+    expect(drawn.hash()).toBe(plain.hash());
+    // The worlds have something in them to differ by.
+    expect(plain.blocked.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0)).toBeGreaterThan(50);
+    expect(plain.elevation.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0)).toBeGreaterThan(50);
   });
 });
