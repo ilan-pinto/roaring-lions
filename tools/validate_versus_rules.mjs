@@ -46,6 +46,7 @@ export const VERSUS_SEATS = {
   beit_sahwan_outskirts: { friendly: [4, 22], hostile: [40, 23] },
   tel_marum: { friendly: [26, 45], hostile: [29, 17] },
   wadi_tarfan: { friendly: [10, 10], hostile: [37, 37] },
+  wadi_tarfan_l: { friendly: [20, 20], hostile: [75, 75] },
 };
 
 /** How far (Chebyshev, tiles, nearest camp tile) a camp may stand from its end's anchor. */

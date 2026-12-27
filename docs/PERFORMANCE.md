@@ -2202,8 +2202,68 @@ keeps the worker on. Linux process ceilings, the largest reading of CI run
 50863353431 x 1.25, rounded up, from ONE run (re-derive at the next re-measure):
 menu 1299 (dev 1406), the menu after a mission 1959 in its own field
 (`menuAfterProcessMiB`, so the first menu stays tighter), board 810 (the dev
-ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin keeps the dev
-process ceilings, not re-measured on this basis.
+ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin: see below.
+
+#### This Mac's process totals, re-read on the production bundle (GH-3174, 27 Dec 2026)
+
+Read before GH-3071 merged: `perf:memory` below is the inspected walk, today's `--inspector=on`. The darwin budget is marked
+`on`, so on this Mac `--gate` judges only that walk; the default (`off`) walk has no darwin budget and exits 3.
+
+M3 Pro (Mac15,7, 36 GB), macOS 27.3, `dev` a7046a608, ANGLE/Metal, 1400x900 @1x,
+120 s of sim a mission, `high`, service worker on, mains power, no thermal
+warning, 81% memory free, 1-minute load 2.1 to 3.5, no other session's work
+running, though the Mac's own background software was busy (02:29 to 02:38). Nine walks, three of each, taking turns. All Chromium
+processes, MiB, the three walks in order. `perf:memory` is what the gate reads;
+**uninspected** is `tab-memory.ts` (GH-3180, branch `claude/gh3180-tab-memory`
+at 3709bd508, with a board visit and a reading in every mission added for this
+run); **control** is the same reader with `--network=all`.
+
+| checkpoint | `perf:memory` | uninspected | control | ceiling |
+|---|---|---|---|---|
+| menu | 1110 / 1060 / 1069 | 1146 / 1142 / 1153 | 1266 / 1269 / 1259 | 1743 |
+| board | 670 / 632 / 638 | 680 / 683 / 682 | 839 / 834 / 838 | 662 |
+| menu, again | 1266 / 1230 / 1272 | 1209 / 1211 / 1187 | 1439 / 1423 / 1423 | 1743 |
+| mission `qarn_hadid_3` | 2584 / 2561 / 2563 | 2342 / 2329 / 2355 | 2759 / 2752 / 2747 | 2880 |
+| menu after it | 1723 / 1705 / 1784 | 1310 / 1274 / 1312 | 1853 / 1846 / 1844 | 1743 |
+| mission `umm_zeitoun_4` | 2850 / 2835 / 2849 | 2366 / 2387 / 2391 | 3043 / 3065 / 3033 | 2880 |
+| menu after it | 1811 / 1822 / 1838 | 1361 / 1357 / 1352 | 2045 / 1979 / 2038 | 1743 |
+| mission `khan_rafid_3` | 2950 / 2984 / 3018 | 2392 / 2400 / 2384 | 3227 / 3156 / 3186 | 2880 |
+| menu after it | 1999 / 2023 / 2050 | 1401 / 1380 / 1349 | 2251 / 2187 / 2230 | 1743 |
+
+- **Spread** between walks, largest over smallest: uninspected 0.4 to 3.8%,
+  control 0.4 to 3.3%, `perf:memory` 0.5 to 6.1% (the board is the widest).
+- **No ceiling moved.** The board is over 662 both ways (680 to 683 without
+  inspection; `perf:memory` 670.4 in one walk of three). The file's rule would
+  give 838, and it is not applied: the growth over the reading behind 662 is
+  only partly explained.
+- **What is and is not known about the board's extra 140 MiB.** 662 is 529.5 x
+  1.25: this Mac, 9 October (efc36d4f3), the **dev server** (no service worker),
+  Playwright 1.62.1; now it is the production bundle and Playwright 1.65.2. What
+  the game counts has not grown: the GL ledger reads 138.2 both times, no
+  bitmaps, script no higher. The change of reading accounts for part: the other
+  Mac (M5 Pro, one walk each, 21 and 22 December) read 666 on the dev server and
+  732 to 754 on the production bundle, +66 to +88, although the service worker
+  alone costs 135 there ("The process ceilings, and the service worker"). The
+  rest, some 50 to 75 MiB, no record accounts for: the parts of the 529.5 were
+  not kept, so the browser update and the tree cannot be told apart. A board
+  walk on this Mac of today's dev server and of efc36d4f3's, both under today's
+  Playwright, would separate them.
+- **The `perf:memory` readings over 2880 and 1743 are the inspected browser's
+  copies.** Its browser process goes 116 -> 233 -> 345 -> 465 MiB from the menu
+  before the first mission to the menu after the third (means); uninspected it
+  holds 76 to 80. No ceiling is raised for them, so `--gate` still fails on this
+  Mac: 4 checks in walks 1 and 3 (walk 1's includes the board), 3 in walk 2.
+- **The menu still climbs without inspection, by less each time:** 1202, 1299,
+  1357, 1377 (means: before the missions and after each). The GL ledger stays
+  242.4 and script memory goes 42.2, 47.6, 48.4, 49.0; the growth is in the GPU
+  process (725 -> 869) and the renderer (303 -> 330). No walk's climb is larger
+  than the one before. Three visits to three different missions cannot show
+  where it levels off; GH-3180's ten-mission run on this reader did level off.
+- `perf:memory`'s own leak checks passed in all three walks.
+
+What the file's rule (largest reading x 1.25, rounded up) would give on the
+uninspected readings, for the choice of basis, none of it applied: menu 1514,
+menu after a mission 1752, board 854, mission 3000.
 
 The paragraphs below describe the dev-server gate as it ran until GH-2905.
 
@@ -3734,3 +3794,54 @@ resolve it more finely. No shader, gain or preset was changed.
 A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
 
 Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 1.4 to 1.8.
+
+**A run's stake is a 1x1** (`pnpm perf:recompute -- --size=1`, new flag; the default is still the 2x2). Medians, add / remove,
+CPU time, 50 runs after 3 warm-ups:
+
+| Case | 1x1 | 2x2 (same run, same box) |
+|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.071 / 0.088 ms | 0.157 / 0.262 ms |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.80 / 0.93 ms | 2.62 / 1.39 ms |
+
+**The anchor labelling** (a throwaway probe, not a tool): `placementReason` of an accepted 12-tile wire run (both masks, two
+labellings each) nearest the centre of `wadi_tarfan` stretched to 80x80, 550 calls after 3 warm-ups: median 0.174 ms, p95 0.207 ms
+with 10 anchors (the most any shipped mission registers); 0.172 / 0.201 ms with 64 (`MAX_SEAL_ANCHORS`). It runs at a request,
+once per accepted run at `applyConstruct`, and again at each stake: well under 1% of a 50 ms tick.
+
+**Own units shut in (GH-2957, 22 Dec 2026).** A throwaway probe on the same machine at load 30 to 50, so read the differences,
+not the levels: `placementReason` of a 12-tile wall on an open 96x96 map (400 calls, two runs), before and after. Median 0.53 to
+0.59 ms -> 0.84 to 0.86 ms with 10 anchors, about 0 -> 0.27 to 0.31 ms with none; the same for a line that closes nothing and one
+that closes a dead end, and the same at 40 and 300 units (the cost is one flood a mask, not the unit scan). A tick that stakes or
+advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to 1.09 -> 1.15 to 1.43 ms with none, under 3% of a
+50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
+these.
+
+Where each builder goes next is asked per builder as a tile is finished: on an open 96x96 with 10 anchors at load 23, a 12-tile
+wall, two runs, median 0.38 to 0.48 -> 0.63 to 0.67 ms with one builder, 0.72 to 0.73 -> 1.78 to 1.79 ms with six (worst single
+tick 2.07 ms), once per tile laid. When a tile stakes the builders are asked once a tick, one flood for all on the same ground,
+so the ceiling (`MAX_SITES` 8 lines, all in step) does not grow with stakes times builders: stake and finish ticks, median 10.7
+-> 10.6 ms with 6 builders a line and 10.5 -> 9.9 ms with 12, worst 17.3 -> 14.2 and 16.0 -> 23.3 ms. An earlier cut asked at
+every stake and read 43 and 71 ms there at a lower load.
+
+## The foot cost's repair (GH-73 B5, 21 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 3.0 to 3.3 (falling from
+a busy hour: 9.6 over five minutes).
+
+A costed barrier's stake and removal flip the foot COST of its tile, not the foot mask: foot fields take the cost repair
+(`FlowField.repair(..., costOnly)`), vehicle fields the ordinary closing and opening one (a costed barrier is wheeled).
+`pnpm perf:recompute -- --size=1 --type=<id>` (the new `--type` flag) stakes and removes one tile of that catalogue type with the
+pool full; the first column is the default type (`shanty`, the catalogue's first: it blocks like any wall), read in the same minute. Medians, add / remove, CPU time, 50 runs after 3
+warm-ups:
+
+| Case | `shanty` 1x1 (blocks) | `concertina_wire` 1x1 (30) | `earth_berm` 1x1 (10) |
+|---|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.073 / 0.090 ms (`t_wall` 0.071 / 0.088) | 0.071 / 0.088 ms | (not read) |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.88 / 0.94 ms | 2.00 / 0.99 ms | 2.07 / 1.04 ms |
+
+The cost repair costs what a blocking stake's does, within 10%: no fallback to a full compute is needed, and a run of wire laid a tile at
+a time pays the per-tile figure above per stake, as B1's walls do. The movement term is one byte read and one `fx.mul` per
+foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a world without one runs no new instruction.

@@ -38,6 +38,7 @@
 import { applyTerrain, assemblyLayout, deviceTypes, parseMap, roadMaskOf, structures as structureCatalogue, units } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import type { ParsedMap } from '@lions/data';
+import { breachOpenIn } from '../../packages/app/src/net/versus-breach';
 import {
   compileFormation,
   MissionRuntime,
@@ -117,7 +118,8 @@ export function missionStage(
   if (mapJson === undefined) throw new Error(`mission ${missionId} names unknown map ${mission.map.file}`);
   const map = parseMap(mapJson as Parameters<typeof parseMap>[0]);
 
-  const sim = new Sim({ seed, width: map.width, height: map.height, capacity });
+  // GH-3031 slice 2: a mission's world takes the player's breach, as the app's does (`breachOpenIn` of a world with no room).
+  const sim = new Sim({ seed, width: map.width, height: map.height, capacity, breach: breachOpenIn(undefined) });
   applyTerrain(map, sim);
   const structIdx = new Map<string, number>();
   for (const [id, spec] of Object.entries(structureCatalogue)) {
@@ -156,8 +158,18 @@ export function missionStage(
     ledger,
     unitInfo: () => null,
     startLayout: START_LAYOUT,
+    // GH-18 B2: as the campaign mission start sets it. The two measuring tools that build on this factory (the perf tool
+    // income-cost and the spacing census) take it back out with `withoutSurrender`: GH-2814 keeps surrender off in perf tools.
+    surrender: true,
   });
   return { mission, map, sim, context };
+}
+
+/** `ctx` without the surrender flag (GH-18 B2): for a measuring tool that builds on `missionStage`'s campaign context. */
+export function withoutSurrender(ctx: MissionContext): MissionContext {
+  const rest: MissionContext = { ...ctx };
+  delete rest.surrender;
+  return rest;
 }
 
 /**

@@ -67,6 +67,11 @@ import { GATE_WORLD_TICKS, gateWorld as simGateWorld } from '../../../packages/s
 import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../packages/sim/src/civ-fire-world.test-helper';
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
+import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
+import { MAGAZINE_WORLD_TICKS, magazineWorld as simMagazineWorld } from '../../../packages/sim/src/magazine-world.test-helper';
+import { BREACH_WORLD_TICKS, breachWorld as simBreachWorld } from '../../../packages/sim/src/breach-world.test-helper';
+import { RUNS_H, RUNS_W, RUNS_WORLD_TICKS, RUNS_X, runsWorld as simRunsWorld } from '../../../packages/sim/src/runs-world.test-helper';
+import { WIRE_COST, WIRE_CUT_Y, WIRE_H, WIRE_W, WIRE_WORLD_TICKS, WIRE_X, wireWorld as simWireWorld } from '../../../packages/sim/src/wire-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
 import { internals } from '../../../packages/sim/src/snapshot';
 import { forkWitnessSeries, stateRowsMoved, type SeriesForkVerdict, type WitnessWorld } from '../../../packages/sim/src/snapshot-witness';
@@ -206,7 +211,7 @@ export function economyWorld(map: MapId, arr: Arrangement, seed: number, tunnels
   }
   const { sideOfEnd } = layoutOf(arr);
   const menus = [m.doctrineBySide[0].menu, m.doctrineBySide[1].menu] as const;
-  const mixes = [forceMixOf(m.factions[0]), forceMixOf(m.factions[1])] as const;
+  const mixes = [forceMixOf(m.factions[0], m.anchors), forceMixOf(m.factions[1], m.anchors)] as const;
   const plan = tunnels === undefined ? null : new TunnelPlan(m, tunnels);
   // The squad that lost a man stays home (out of the attack-move): it must be alive to take him back.
   const home = rescue ? standARescue(m) : -1;
@@ -441,6 +446,57 @@ export function airOnlyWorld(): SnapWorld {
  */
 export function deviceWorld(): SnapWorld {
   const w = simDeviceWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The repair world (GH-10 S2): two engineers ordered onto a stuck, gun-out hull, a rifle team shooting at the worker, the slowed hull
+ * moved, the worker halted mid-step, and the job's three steps. The only world in which a `repair` order is accepted, and so the one in
+ * which `repairTarget`, `repairBy`, `repairStep`, `repairTicks` and `repairLive` move (no versus room accepts the order: it travels since S3,
+ * and every versus room drops it until a versus probe). The world is the sim package's own (`repair-world.test-helper.ts`, which `REPAIR_WORLD_PIN` also runs).
+ */
+export function repairWorld(): SnapWorld {
+  const w = simRepairWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The magazine world (GH-3016): a truck's cannon and a crew's launcher run dry. The only world with a weapon `magazine`, and so the one in
+ * which `storesLeft` moves; its launcher also gives `prStructure` a shell in flight at a house. The world is the sim package's own (`magazine-world.test-helper.ts`, which `MAGAZINE_WORLD_PIN` and
+ * `magazine.test.ts` also run).
+ */
+export function magazineWorld(): SnapWorld {
+  const w = simMagazineWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The breach world (GH-3031 S1): the only world built with the `breach` option. Side 0's breach team is ordered onto a held house at
+ * tick 20, stops inside the reach at 85 and fires its charge at 125 (the cell inside is put out and routed; the team walks in at 137),
+ * and its sappers bring a wall's tile down at 153 and are then held off automatic demolition. The only world in which `breachLive`
+ * latches and `demoMode` moves (1 on the order, 0 at the charge, 2 on the sappers). The world is the sim package's own
+ * (`breach-world.test-helper.ts`, which `BREACH_WORLD_PIN` and `player-breach.test.ts` also run).
+ */
+export function breachWorld(): SnapWorld {
+  const w = simBreachWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The runs world (GH-73 B1): an engineer lays a test Jersey run south down the one open column of a boulder field, a tile at
+ * a time, closing the last ground wheels could use; after it is done an anchor is added mid-match and cannot be snapped on
+ * the vehicle mask. Until B3 makes a shipped type buildable as a run, the only world in which `siteDir`, `siteCursor` and
+ * `runLive` move (and, its run being wheels-only, `barrierWheel` and `barrierLive`: no shipped map or mission raises a wheeled barrier), and the only one in which `sealAnchorSkipped` does (a mask must have no open tile anywhere on the map).
+ * The world is the sim package's own (`runs-world.test-helper.ts`).
+ */
+export function runsWorld(): SnapWorld {
+  const w = simRunsWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
+ * The wire world (GH-73 B5): an engineer stakes a run of costed wire across the whole map, a squad wades it, a sapper blows one
+ * tile of it and the squad walks back through the gap. The only world in which a costed barrier stands, and so the one in which
+ * `footCost` and `footCostLive` move (no shipped map authors one, and no versus menu offers a run). The world is the sim
+ * package's own (`wire-world.test-helper.ts`).
+ */
+export function wireWorld(): SnapWorld {
+  const w = simWireWorld();
   return simWorld(w.sim, w.drive);
 }
 /**
@@ -713,6 +769,82 @@ export function worldSpecs(): WorldSpec[] {
       const it = internals(a.sim) as unknown as { dvAlive: Uint8Array };
       if (it.dvAlive[0] !== 0 || it.dvAlive[1] !== 0 || it.dvAlive[2] !== 0) return 'the device world stopped setting off devices 0 and 1 and defusing device 2';
       if (a.sim.deviceContactLevel(0, 2) !== 2) return 'the device world stopped finding device 2 (GH-7 S2)';
+      return null;
+    },
+  });
+  out.push({
+    id: `runs (${RUNS_WORLD_TICKS})`,
+    // The run queued (2), its first tile staked (19), each later tile mid-build (91, 152, 213, 274, 335), the last tile about
+    // to complete (394), the run just ended (396) and the anchor just skipped (421). The horizon is 90 so the last cut ends
+    // inside the run.
+    plan: { Ts: [0, 2, 3, 19, 91, 152, 213, 274, 335, 394, 396, 421], horizon: 90, tailFrom: 100, end: RUNS_WORLD_TICKS },
+    build: runsWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { runLive: boolean; sealAnchorSkipped: number; blockedVehicleMask: Uint8Array };
+      if (!it.runLive) return 'the runs world stopped laying a run: runLive is false at its end';
+      for (let y = 0; y < RUNS_H; y++) {
+        if (it.blockedVehicleMask[y * RUNS_W + RUNS_X] === 0) return `the runs world stopped finishing its run: (${RUNS_X}, ${y}) is open to wheels at its end`;
+      }
+      if (it.sealAnchorSkipped !== 1) return `the runs world stopped skipping its anchor: sealAnchorSkipped is ${it.sealAnchorSkipped} at its end`;
+      return null;
+    },
+  });
+  out.push({
+    id: `ordered repair (${REPAIR_WORLD_TICKS})`,
+    // Both engineers walking (40), the worker in place on the stuck hull (150), under fire (400), the crew clock running after the
+    // fire (1000), the hull moving (1420), the hand-over to the stand-by (1910), mid-GEAR after it (2000), mid-GUN (2400) and the job's
+    // end (2700, the gun at 2719 and the done at 2720 inside the horizon). The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 40, 150, 400, 1000, 1420, 1910, 2000, 2400, 2700], horizon: 150, tailFrom: 200, end: REPAIR_WORLD_TICKS },
+    build: repairWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { repairLive: boolean };
+      if (!it.repairLive) return 'the repair world stopped ordering a repair: repairLive is false at its end';
+      return a.sim.state.firepowerKilled.some((f, i) => i < a.sim.entityCount && f !== 0)
+        ? 'the repair world stopped finishing its job: a gun is still out at its end'
+        : null;
+    },
+  });
+  out.push({
+    id: `magazines (${MAGAZINE_WORLD_TICKS})`,
+    // Full (0), part-spent, both dry, and late. The horizon is 150 so the last cut ends inside the run.
+    plan: { Ts: [0, 20, 40, 60, 80, 90, 120, 200, 300], horizon: 150, tailFrom: 100, end: MAGAZINE_WORLD_TICKS },
+    build: magazineWorld,
+    exercised: (a) => {
+      const left = a.sim.state.storesLeft;
+      return left[0] === 0 && left[2] === 0 ? null : 'the magazine world stopped running its cannon and its launcher dry';
+    },
+  });
+  out.push({
+    id: `breach (${BREACH_WORLD_TICKS})`,
+    // Before the order (0, 19), on it and walking (21, 60), a tick short of the stop and on the clock's first tick (84, 86), mid-clock
+    // (105), a tick short of the charge (124), the men out and the team walking in (126), a tick short of the door and inside (136,
+    // 138), the wall a tick short of falling and down (152, 154), and late (200, 250). The horizon is 120 so the last cut ends inside
+    // the run.
+    plan: { Ts: [0, 19, 21, 60, 84, 86, 105, 124, 126, 136, 138, 152, 154, 200, 250], horizon: 120, tailFrom: 100, end: BREACH_WORLD_TICKS },
+    build: breachWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { demoMode: Uint8Array; breachLive: boolean; garrisonedIn: Int32Array; stAlive: Uint8Array };
+      if (!it.breachLive) return 'the breach world stopped taking its breach order';
+      if (it.garrisonedIn[1] !== 0 || it.stAlive[0] !== 1) return 'the breach world stopped breaching its house and walking the team in';
+      if (it.stAlive[1] !== 0 || it.demoMode[2] !== 2) return 'the breach world stopped bringing its wall down and holding the sappers off';
+      return null;
+    },
+  });
+  out.push({
+    id: `wire (${WIRE_WORLD_TICKS})`,
+    // Before any wire (0, 2), the first tile's cost just on (20), half the run (200), the tick after the last tile rises under the
+    // squad's field (425), the squad inside the wire (500, 540), the sapper at work (700), the tick after its tile falls (800) and
+    // the squad in the gap (910). The horizon is 100 so the last cut ends inside the run.
+    plan: { Ts: [0, 2, 20, 200, 425, 500, 540, 700, 800, 910], horizon: 100, tailFrom: 100, end: WIRE_WORLD_TICKS },
+    build: wireWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { footCostLive: boolean; footCost: Uint8Array };
+      if (!it.footCostLive) return 'the wire world stopped staking wire: footCostLive is false at its end';
+      for (let y = 0; y < WIRE_H; y++) {
+        const want = y === WIRE_CUT_Y ? 0 : WIRE_COST;
+        const got = it.footCost[y * WIRE_W + WIRE_X];
+        if (got !== want) return `the wire world's column is wrong at its end: (${WIRE_X}, ${y}) costs ${got}, not ${want}`;
+      }
       return null;
     },
   });
@@ -1028,7 +1160,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'runtime commands (build, setRally, cancelBuild) queued through `queueCommand`: every witness driver calls the runtime directly (`requestBuild`), and the golden economy\'s `command` variant ' +
       'drains its queue inside the same drive, so no boundary of any world holds one (scanned at every tick of every runtime world). Covered by a world whose frame queues a `build` command that the cut precedes (a room\'s frame applier)'
   ),
-  ...rows('prStructure', 'a projectile aimed at a structure: no witness world has a shell in flight at a building at a cut (`curStructure` left this list on 18 Nov 2026: the field-works room\'s units target the other side\'s works). Covered by a world whose force shells buildings'),
+  // (prStructure left this list at GH-3016: the magazine world's launcher has a shell in flight at a house at a cut.)
   ...rows(
     'sepLive',
     'vehicle separation (GH-421): set once, by addUnitType, when a registered type declares a footprint, so it holds its build value at every cut. ' +
@@ -1047,13 +1179,6 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'every state row. Covered by a world that raises its first gate mid-match'
   ),
   ...rows(
-    'barrierWheel barrierLive',
-    'wheeled barriers (GH-66 S1): the column is set, and the gate with it, by addStructure when a structure of a wheeled barrier type is raised, and no type is shipped that is wheeled ' +
-      '(the Jersey barrier is staged until its art lands), so both hold their build values (0, false) at every cut of every witness world. Their RESTORE is proved by the poisoned fork like ' +
-      'every state row, and by the sim package\'s `barrier.test.ts` (a collapsed wheeled barrier restores to the same hash and the same column, and a column the fold would hide is refused). ' +
-      'Covered by a world that raises a wheeled barrier, which waits on the first shipped wheeled type (S5)'
-  ),
-  ...rows(
     'dvX dvY dvType dvOwner dvCount devLive',
     'mission-declared explosive devices (GH-7 S1): written only by addDevice, which refuses once the first tick has run, so they hold their build values at every cut ' +
       '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations, and so do GH-7 S2\'s dvContact and dvContactState, at the find, and GH-7 S3\'s defuseOrder and defuseTicks, at the defuse). Their RESTORE is proved by the poisoned fork like ' +
@@ -1061,9 +1186,20 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
   ),
   ...rows(
+    'storesLive',
+    'weapon magazines (GH-3016): set once, by addUnitType, when a registered type has a weapon `magazine`, so it holds its build value at every cut ' +
+      '(`storesLeft` DOES move, in the magazine world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
+  ),
+  ...rows(
     'apsStockLive',
     'APS stock (GH-884): set once, by addUnitType, when a registered type declares `aps.reserve`, so it holds its build value at every cut. ' +
       'Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first reserve-carrying type mid-match'
+  ),
+  ...rows(
+    'prisoner rearSent prisonerBy prisonerGuard lastHostileTick surrenderExempt surrenderLive',
+    'surrender and prisoners (GH-18): nothing writes these rows until `enableSurrender()`, and no witness world calls it (a versus room never does), so they hold their build values at every cut. ' +
+      'Their RESTORE is proved in the sim package by "T12: a save taken mid-surrender carries every surrender row" (`surrender.test.ts`): cut with all seven off their build values, restored, ' +
+      'hashed at once and on through the send-to-rear, and red when any one of them is dropped from the restore. Covered here by a campaign mission replay in which a broken enemy gives up'
   ),
   // GH-859 P1b: the fourteen formation march/call rows. Each task that makes the formation world move them
   // deletes its own line (the census fails an exemption whose row moved: "delete this exemption").
@@ -1114,6 +1250,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows(
     'runtime.firedTriggers runtime.spawnedWaves runtime.ended runtime.externallyCompleted runtime.resultValue runtime.withdrawnValue',
     'the mission script and its end: no witness world has a trigger, a wave or a mission that ends inside its horizon (a versus room is played to a tick count, not to a result). Covered by a campaign mission replay played to victory'
+  ),
+  ...rows(
+    'runtime.aimedAtPrisoner',
+    'the shot-at-a-prisoner set (GH-18 B2), a `when: \'surrender\'` row: only a runtime whose context has `surrender` carries it, and no witness world here does. ' +
+      'Its RESTORE is proved in the sim package by the self-check "aimed-at prisoners emptied" (`snapshot-witness-runtime.test.ts`): `SURRENDER_WORLD` cut with a prisoner already shot at, red when the row is dropped from the restore. Covered by a campaign mission replay in which a prisoner is shot at'
   ),
   ...rows(
     'runtime.abductPace',

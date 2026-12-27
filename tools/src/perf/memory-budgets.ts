@@ -478,9 +478,10 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  *          rounded up. menu 1038.76 -> 1299 (dev 1406, so lower); menu after a mission 1566.52 -> 1959 (dev: the menu's 1406),
  *          its own field so the first menu stays at 1299; board 680.23 -> 851, kept at the dev 810 by the seed rule; mission
  *          2428.86 -> 3037 (dev 2511). The menu-after and mission ceilings are the two LOOSER than dev, by the ruling.
- *   darwin the dev numbers, not re-measured on this basis: two Metal walks (M5 Pro, n=1 each, 21 and 22 Dec) read board 754 and 732 (dev
- *          662, which the dev-server walk on the same M5 Pro already reads 666 against); mission 2490 and menu after it 1681
- *          (dev 2880 and 1743), one walk. Not re-derived: not gated in CI.
+ *   darwin the dev numbers, none moved. Re-read on GH-3174 (27 Dec, M3 Pro, a7046a608, n=3, `docs/PERFORMANCE.md`), largest MiB,
+ *          inspected (`--inspector=on`) / uninspected: menu 1272 / 1211, board 670 / 683, mission 3018 / 2400, menu after a mission 2050 / 1401.
+ *          board 662 is crossed both ways, and is not raised until the 140 MiB over the 529.5 reading behind it is understood.
+ *          mission and menu after are over only by the inspected browser's download copies (GH-3180). Not gated in CI.
  * GH-3071: the LINUX process ceilings above are the inspector-ON ones, kept as `PREVIEW_INSPECTOR_ON_BUDGETS`. The ones in the table below are CI's own, read
  * with the inspector off, on a disk profile in the default browser context (Playwright's `newContext()` is off-the-record: its in-memory cache and Cache
  * Storage were part of what the old walk read, about 46 MiB of the network service, measured). `docs/PERFORMANCE.md`, "The browser's network inspector".
@@ -507,7 +508,7 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     inspector: 'on',
     conditions:
       'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), JS/GPU/bitmaps min(dev ceiling, ' +
-      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (not re-measured on this basis), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (re-read on GH-3174, none moved), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
     menu: { jsTotalMiB: 66, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 68,
     board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },

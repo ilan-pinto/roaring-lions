@@ -206,6 +206,20 @@ describe('validateCommand: tend (GH-1946)', () => {
   });
 });
 
+describe('validateCommand: repair (GH-10 S3)', () => {
+  it('own repairers and an existing hull of the SEAT\'s own side outside versus; a versus room refuses it whole (the repair design, D9)', () => {
+    const versus = { ...world, versus: true };
+    for (const k of [[[1, 2], 3, 0], [[12], 15, 1]] as const) expect(validateCommand({ kind: 'repair', ids: [...k[0]], target: k[1] }, k[2], versus)).toBe(false);
+    expect(validateCommand({ kind: 'repair', ids: [1, 2], target: 3 }, 0, world)).toBe(true);
+    expect(validateCommand({ kind: 'repair', ids: [12], target: 15 }, 1, world)).toBe(true);
+    expect(validateCommand({ kind: 'repair', ids: [1], target: 12 }, 0, world)).toBe(false); // an enemy's hull
+    expect(validateCommand({ kind: 'repair', ids: [12], target: 1 }, 1, world)).toBe(false);
+    expect(validateCommand({ kind: 'repair', ids: [1], target: 999999 }, 0, world)).toBe(false); // a hull that is nothing
+    expect(validateCommand({ kind: 'repair', ids: [1, 12], target: 3 }, 0, world)).toBe(false); // a foreign repairer
+    expect(validateCommand({ kind: 'repair', ids: [], target: 3 }, 0, world)).toBe(false);
+  });
+});
+
 describe('validateCommand: rescue (GH-707)', () => {
   it('accepts own medics on an existing target of either side', () => {
     expect(validateCommand({ kind: 'rescue', ids: [1, 2], target: 3 }, 0, world)).toBe(true); // own wounded
@@ -242,6 +256,54 @@ describe('applyFrame', () => {
     );
     expect(r).toEqual({ queued: 2, dropped: 1 });
     expect(queued).toEqual([{ kind: 'halt', ids: [1] }, { kind: 'halt', ids: [11] }]);
+  });
+});
+
+// GH-3031 slice 2. Mutations: the `mode` test dropped from the `demolish` case (a breach passes everywhere); an absent
+// `breachAllowed` read as open (`!== false`); the seat not handed on.
+describe('validateCommand: the breach mode of demolish (GH-3031)', () => {
+  const breach = (ids: number[] = [1], structure = 3): Command => ({ kind: 'demolish', ids, structure, mode: 'breach' });
+  it('a world that does not answer is CLOSED: a breach drops, a plain demolition of the same building passes', () => {
+    expect(world.breachAllowed).toBeUndefined();
+    expect(validateCommand(breach(), 0, world)).toBe(false);
+    expect(validateCommand({ kind: 'demolish', ids: [1], structure: 3 }, 0, world)).toBe(true);
+  });
+  it('a closed room drops it and an open one takes it; the seat asked is the one that sent it', () => {
+    expect(validateCommand(breach(), 0, { ...world, breachAllowed: () => false })).toBe(false);
+    expect(validateCommand(breach(), 0, { ...world, breachAllowed: () => true })).toBe(true);
+    const seatOne = { ...world, breachAllowed: (seat: number) => seat === 1 };
+    expect(validateCommand(breach([1]), 0, seatOne)).toBe(false);
+    expect(validateCommand(breach([11]), 1, seatOne)).toBe(true);
+  });
+  it('an open room still holds a breach to a demolition\'s rules: own units, at least one, a building that exists', () => {
+    const open = { ...world, breachAllowed: () => true };
+    expect(validateCommand(breach([1, 15]), 0, open)).toBe(false);
+    expect(validateCommand(breach([]), 0, open)).toBe(false);
+    expect(validateCommand(breach([1], 4), 0, open)).toBe(false);
+  });
+  it('a plain demolition never asks the gate', () => {
+    let asked = 0;
+    const spy = { ...world, breachAllowed: () => (asked++, false) };
+    expect(validateCommand({ kind: 'demolish', ids: [1], structure: 3 }, 0, spy)).toBe(true);
+    expect(validateCommand({ kind: 'garrison', ids: [1], structure: 3 }, 0, spy)).toBe(true);
+    expect(asked).toBe(0);
+  });
+  // The design's gate (section 5): a breach sent into a closed room is dropped WHOLE. Mutation: strip `mode` and queue the rest.
+  it('applyFrame in a closed room: a forged breach is dropped whole, never queued as a plain demolition', () => {
+    const queued: Command[] = [];
+    const frame = { tick: 3, cmds: [
+      { seat: 0 as const, seq: 0, cmd: breach([1]) },
+      { seat: 1 as const, seq: 0, cmd: breach([11]) },
+      { seat: 0 as const, seq: 1, cmd: { kind: 'halt', ids: [2] } as Command },
+    ] };
+    const r = applyFrame(frame, { queueCommand: (c) => queued.push(c) }, { ...world, versus: true, breachAllowed: () => false });
+    expect(r).toEqual({ queued: 1, dropped: 2 });
+    expect(queued).toEqual([{ kind: 'halt', ids: [2] }]);
+    expect(queued.some((c) => c.kind === 'demolish')).toBe(false);
+    // The same frame where the room takes a breach: both arrive, each WITH its mode.
+    const open: Command[] = [];
+    expect(applyFrame(frame, { queueCommand: (c) => open.push(c) }, { ...world, breachAllowed: () => true })).toEqual({ queued: 3, dropped: 0 });
+    expect(open.filter((c) => c.kind === 'demolish')).toEqual([breach([1]), breach([11])]);
   });
 });
 
@@ -455,12 +517,13 @@ describe('validateCommand: every group order names only the seat\'s own units, a
     ['attack', (ids) => ({ kind: 'attack', ids, target: 15 }), 0],
     ['rescue', (ids) => ({ kind: 'rescue', ids, target: 3 }), 0],
     ['tend', (ids) => ({ kind: 'tend', ids, target: 3 }), 0],
+    ['repair', (ids) => ({ kind: 'repair', ids, target: 3 }), 0],
     ['enterTunnel', (ids) => ({ kind: 'enterTunnel', ids, tunnel: 0 }), 1],
     ['vent', (ids) => ({ kind: 'vent', ids, mode: 'exit' }), 1],
   ];
   it('the table is not empty and names each kind once', () => {
-    expect(CASES.length).toBe(15);
-    expect(new Set(CASES.map((c) => c[0])).size).toBe(15);
+    expect(CASES.length).toBe(16);
+    expect(new Set(CASES.map((c) => c[0])).size).toBe(16);
   });
   for (const [kind, build, seat] of CASES) {
     const mine = seat === 0 ? [1, 2] : [11, 12];

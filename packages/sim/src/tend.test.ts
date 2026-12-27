@@ -415,3 +415,16 @@ describe('it is deterministic and draws nothing (GH-1946, invariants 2 and 3)', 
     expect(col(pair(200).sim, 'woundState').length).toBeGreaterThan(0);
   });
 });
+
+describe('a refused repair leaves a medic\'s ordered tend running (GH-10 S2: `repair` joins the woundLive exemption)', () => {
+  it('a medic has no `repair` block, so the order is refused, and a refused id changes nothing (GH-420)', () => {
+    const w = pair(2200, MEDIC, BIG);
+    w.sim.queueCommand({ kind: 'tend', ids: [w.m], target: w.s });
+    run(w.sim, 40);
+    expect(w.sim.state.medState[w.m]).toBe(MED_TENDING_ORDERED);
+    w.sim.queueCommand({ kind: 'repair', ids: [w.m], target: w.s });
+    run(w.sim, 1);
+    expect(w.sim.state.medState[w.m]).toBe(MED_TENDING_ORDERED);
+    expect(w.sim.state.medTarget[w.m]).toBe(w.s);
+  });
+});

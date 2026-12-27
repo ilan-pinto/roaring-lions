@@ -426,11 +426,15 @@ describe('the production-bundle budgets (GH-2905)', () => {
     });
   });
 
-  it('darwin keeps the dev process ceilings: not re-measured on this basis', () => {
+  // GH-3174, 27 Dec: re-read on the production bundle, none moved. The board is crossed (670.4 by `perf:memory`, 683.2 without
+  // inspection) and stays until the growth over the reading behind 662 is understood.
+  it('darwin keeps the dev process ceilings: re-read on GH-3174, none moved', () => {
     const p = PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'];
     const dev = MEMORY_BUDGETS['darwin-arm64-metal'];
     for (const kind of ['menu', 'board', 'mission'] as const) expect(p[kind].processMiB, kind).toBe(dev[kind].processMiB);
+    expect([p.menu.processMiB, p.board.processMiB, p.mission.processMiB]).toEqual([1743, 662, 2880]);
     expect(p.menuAfterProcessMiB).toBeUndefined();
+    expect(judge(walk({ board: { proc: 670.4 } }), p).filter((v) => v.detail.startsWith('board: all Chromium'))).toMatchObject([{ ok: false }]);
   });
 
   it('no production ceiling is looser than the dev one (GH-3071: the process exemptions the lead ruled for the inspector-on walk are gone)', () => {

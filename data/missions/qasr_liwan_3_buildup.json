@@ -25,7 +25,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "briefing": "The pause holds four minutes from step-off, and their lines stay out of sight unless one of theirs dies or something of ours crosses the south street. Four of the taken are being walked to the open ground west of the checkpoint. Go to the four when the party with them steps back at ninety seconds, not before, and bring all four south across the Cut. Spend the quiet on what holds the forward ground when it ends: AT for the wheels, rifles for the rest. Put the mortar and the AT team on ambush before anything identifies anything, because a tube left to its own judgement is how a pause ends.",

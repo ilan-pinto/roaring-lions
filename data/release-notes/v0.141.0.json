@@ -1,0 +1,12 @@
+{
+  "version": "0.141.0",
+  "units": [],
+  "rules": [
+    "Keeping an online match waiting for more than two minutes in total now loses it."
+  ],
+  "fixes": [
+    "An online match that is stuck, or still running long after its time limit, now ends by itself as \"Match void\", with no winner.",
+    "A link that would start your campaign over now asks you first.",
+    "A mission won while your account could not be reached now pays its Roar coins once the connection returns."
+  ]
+}

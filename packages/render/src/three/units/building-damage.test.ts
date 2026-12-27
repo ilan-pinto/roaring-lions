@@ -79,6 +79,15 @@ describe('scarredMaterial', () => {
     expect(scarred.roughness).toBeCloseTo(0.6 + 0.4 * scarMixForBand(2), 6);
   });
 
+  it('leaves the roughness of a material whose roughness was a flat picture (GH-3146)', () => {
+    // `dropFlatMetalRoughness` marks it. With the picture the factor was 1 and this lerp did nothing; the mark keeps it so.
+    const base = texturedBase();
+    base.userData.rlRoughnessWasPicture = true;
+    for (const band of [5, 3, 1]) expect(scarredMaterial(base, band).roughness).toBe(0.6);
+    // The colour still scars.
+    expect(scarredMaterial(base, 1).color.getHex()).not.toBe(base.color.getHex());
+  });
+
   it('is darker at every lower band -- the sheet reads in one direction', () => {
     const base = texturedBase();
     let last = Infinity;

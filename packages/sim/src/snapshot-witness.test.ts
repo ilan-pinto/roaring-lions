@@ -495,7 +495,38 @@ describe('snapshot format pin', () => {
     // world fields none. With those sixteen rows cut from snapshot-schema.ts the same run reads 2064342710 again (watched), so
     // the move is exactly the new rows. 3495666988 is read off a fresh run. No golden hash moved: nothing folds the block, and
     // nothing reads a column, until an officer spawns.
-    expect(h >>> 0).toBe(3495666988);
+    // Was 3495666988. GH-3016 (weapon magazines) appended two `state` rows, storesLeft (Int32Array, capacity x 2) and the `storesLive`
+    // scalar, encoded even when no type has a magazine. With those two rows cut from snapshot-schema.ts the same run reads 3495666988
+    // again (watched), so the move is exactly the new rows. 1082374578 is read off a fresh run. No golden hash moved.
+    // Was 3495666988. GH-3031 S1 (the player's breach) appended two `state` rows, `demoMode` (capacity long) and the `breachLive`
+    // scalar, encoded on every world, and one `config` row, `breachOpen` (in the schema digest only). With the three rows cut
+    // from snapshot-schema.ts the same run reads 3495666988 again (watched), so the move is exactly the new rows. 3427402208 is
+    // read off a fresh run. No golden hash moved: this world is built without the option, so it takes no breach order and nothing
+    // folds the column.
+    // Was 2028762725. GH-18 B1 (surrender and prisoners, GH-2813) added seven `state` rows after `routed` (prisoner, rearSent,
+    // prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt and the `surrenderLive` scalar), encoded even when surrender
+    // is off. With those seven rows cut from snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is
+    // exactly the new rows. 4122758642 is read off a fresh run. The golden hash did not move: nothing folds the block until
+    // `enableSurrender()`, and nothing calls it yet.
+    // Was 2028762725. GH-73 B1 (runs and the anchor seal) appended seven `state` rows (siteDir Int8Array x 8, siteLen and siteCursor
+    // Uint8Array x 8, the `runLive` scalar, sealAnchorTile Int32Array x 128, and the sealAnchorCount and sealAnchorSkipped scalars)
+    // and three `scratch` rows (sealBar, anchorBefore, anchorAfter), encoded even when no run is laid. With those ten rows cut from
+    // snapshot-schema.ts the same run reads 2028762725 again (watched), so the move is exactly the new rows. 840261824 is read off a
+    // fresh run. The golden hash did not move: nothing folds the block until a run is queued.
+    // Was 840261824. GH-73 B5 (the foot cost, GH-66 S4) appended two `state` rows (footCost Uint8Array x cells, and the
+    // `footCostLive` scalar), encoded even when no costed barrier stands. With those two rows cut from snapshot-schema.ts the
+    // same run reads 840261824 again (watched), so the move is exactly the new rows. 3098971302 is read off a fresh run. The
+    // golden hash did not move: nothing folds the column until a costed barrier is raised.
+    // Was 3495666988. GH-2962 appended one `scratch` row (sepGoalCap, in the schema digest only). With that row cut from
+    // snapshot-schema.ts the same run reads 3495666988 again (watched), so the move is exactly the row. 1301171655 is read off a
+    // fresh run. No golden hash moved.
+    // Was 1301171655. GH-2990 (the pass-through rule) appended four `state` rows: sepThru (capacity long), its hash latch
+    // sepThruLive, and sepThruX and sepThruY (where a stop was last refused), encoded on every world. With those four rows cut
+    // from snapshot-schema.ts the same run reads 1301171655 again (watched), so the move is exactly the rows. 3533060981 is read
+    // off a fresh run. No golden hash moved: nothing folds the columns until the rule has refused a stop.
+    // Was 1082374578. Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum). Rows appended: prisoner, rearSent, prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt, surrenderLive, sepThru, sepThruLive, sepThruX, sepThruY, sepGoalCap, repairTarget, repairBy, repairStep, repairTicks, repairLive, storesLeft, storesLive, demoMode, breachOpen, breachLive, siteDir, siteLen, siteCursor, runLive, sealAnchorTile, sealAnchorCount, sealAnchorSkipped, sealBar, anchorBefore, anchorAfter, footCost, footCostLive. 915959718 is read off a fresh run.
+    // Was 915959718. GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), joined to the closed epoch-11 tree on 26 Dec 2026. A unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and holds there, where it used to drive at the target and grind on the wall with its leg live. No golden pin, tuning.ts export or content file moved, so the fingerprint stays; a shipped mission plays differently (bir_tarsha_4_clearance: every seed still won, with the same stars, and its times move by seconds) and four scratch snapshot rows move the schema digest, so a save made before it is refused either way and the change belongs inside epoch 11. Rows appended: reachFoot, reachVehicle, reachFootOk, reachVehicleOk. None is encoded: the only bytes that move are the four of the schema digest in the header. With those four rows cut from snapshot-schema.ts the same run reads 915959718 again (watched). 937504772 is read off a fresh run. No golden hash moved.
+    expect(h >>> 0).toBe(937504772);
   });
 });
 

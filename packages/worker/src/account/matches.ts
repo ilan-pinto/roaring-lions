@@ -4,6 +4,7 @@ import { decodeBotModel } from '@lions/net';
 import type { MatchOpponent, MatchView, MatchesView } from '@lions/economy';
 import { MATCHES_PAGE_DEFAULT, MATCHES_PAGE_MAX } from './config';
 import { accountJson } from './http';
+import { overDayLimit } from './limits';
 import type { AccountCtx } from './routes';
 import { memberRecord } from './seat-member';
 import { requireSession, sessionJson } from './session';
@@ -49,6 +50,8 @@ export async function matches(ctx: AccountCtx): Promise<Response> {
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
   const { session, setCookie } = got;
+  const over = await overDayLimit(db, 'acct-reads', session.memberId, ctx.now, setCookie);
+  if (over !== null) return over;
   const q = new URL(ctx.req.url).searchParams;
   const beforeRaw = q.get('before');
   const limitRaw = q.get('limit');

@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": ["A versus match keeps running when a player switches to another tab."]
-}
