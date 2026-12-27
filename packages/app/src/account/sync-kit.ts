@@ -275,6 +275,7 @@ export function clientFor(server: FakeServer, o: { me?: () => MeResult; gone?: '
       return ok({ wallet: clone(server.wallet) });
     },
     creditSpend: never,
+    branchMove: never,
     creditNewCampaign: never,
     creditSettle: (op) => server.creditSettle(op),
     coupon: never,

@@ -42,7 +42,7 @@ import type { StorageLike } from '../brigade-account';
 import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
-import { isDayLimit, type AccountClient, type AccountError, type CallResult, type CampaignOp, type CouponAnswer, type CreditSettleOp, type ResetFreeAnswer, type SlotPutOp, type VictoryAnswer, type VictoryOp } from './client';
+import { isDayLimit, type AccountClient, type BranchAction, type BranchAnswer, type BranchAsk, type AccountError, type CallResult, type CampaignOp, type CouponAnswer, type CreditSettleOp, type ResetFreeAnswer, type SlotPutOp, type VictoryAnswer, type VictoryOp } from './client';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
 import { carriesCampaign, clearTab, heartbeatKey, holdOf, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
@@ -130,6 +130,13 @@ export interface SyncHandle {
   spend(ask: CoinAskWire): Promise<BarrierOutcome<{ wallet: WalletView }>>;
   /** GH-1680 C4: a credit Buy through the same barrier, under the same pending key as a coin Buy of that item. */
   creditSpend(ask: CreditAskWire): Promise<BarrierOutcome<CreditSpendAnswer>>;
+  /**
+   * GH-1384: a member's Switch or Return, a barrier call. After a refusal or a failure the account is read again (a refusal means
+   * this device was behind, and an unanswered request may have landed); `reread` says whether that read got an answer.
+   */
+  branchMove(action: BranchAction, ask: BranchAsk): Promise<BarrierOutcome<BranchAnswer> & { reread?: boolean }>;
+  /** GH-1384: reads the account afresh. True when the server answered. */
+  branchReread(): Promise<boolean>;
   /**
    * GH-1680 C5: "New campaign"'s credit half (`credits/new-campaign`). A barrier call, so it is sent only once the outbox is
    * empty: it flushes first (the "New campaign" that calls it has just queued its ledger ops) and tries again while a flush
@@ -892,6 +899,14 @@ export function startSync(o: SyncOptions): SyncHandle {
 
   const spendKey = (ask: CoinAskWire | CreditAskWire): string => (ask.item === 'unit' ? `unit:${ask.unitId}` : `${ask.unitId}.${ask.track}`);
 
+  const branchReread = async (): Promise<boolean> => {
+    if (stopped) return false;
+    return locked(doRefresh).then(
+      (r) => r.ok,
+      () => false
+    );
+  };
+
   async function creditNewCampaign(): Promise<BarrierOutcome<CreditSpendAnswer>> {
     let out: BarrierOutcome<CreditSpendAnswer> = { kind: 'syncing' };
     for (let lap = 0; lap < NEW_CAMPAIGN_LAPS && !stopped; lap++) {
@@ -932,6 +947,11 @@ export function startSync(o: SyncOptions): SyncHandle {
       if (out.kind === 'error' && out.status === 404 && !stopped) await locked(doRefresh).catch(() => undefined);
       return out;
     },
+    branchMove: async (action, ask) => {
+      const out = await viaBarrier(() => client.branchMove(action, ask), `${ask.unitId}.${ask.track}`);
+      return out.kind === 'refused' || out.kind === 'error' ? { ...out, reread: await branchReread() } : out;
+    },
+    branchReread,
     creditNewCampaign,
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),

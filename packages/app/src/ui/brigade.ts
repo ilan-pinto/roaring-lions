@@ -40,7 +40,7 @@ import { conductAtLeast, isBoughtOnly, starsEarned, type LedgerData, type Unlock
 import { campaignRoe } from '../campaign';
 import { gateSentence, gateShort } from '../gate-sentence';
 import { expandedTrack, trackEl, type TrackDeps } from './garage-board';
-import { branchName, type ForkDeps, type ForkLegacy } from './garage-fork';
+import { branchName, type ForkDeps, type ForkLegacy, type LegacyFault } from './garage-fork';
 import { confirmDialog, type ConfirmHandle, type ConfirmOptions } from './confirm';
 import { shippedBranched, type BranchedTable } from '@lions/economy';
 import { PANEL_PATHS, statPanel, type StatPanel } from './garage-stats';
@@ -134,6 +134,8 @@ export interface GarageState {
    *  `true` celebrates (§3.5: the cue, the stamps, the counted wallet);
    *  absent -- a reset, or a caller that does not say -- is silent. */
   readonly landed?: boolean;
+  /** GH-1384: a member's Switch or Return that did not (or may not) happen. */
+  readonly fault?: LegacyFault;
 }
 
 export interface BrigadeOptions {
@@ -218,9 +220,13 @@ export interface BrigadeOptions {
   /** GH-1384: `GarageState.legacy` as the screen opens. */
   legacy?: Record<string, Record<string, ForkLegacy>>;
   /** GH-1384: the legacy owner's Switch or Return on (unit, track), asked after the player confirmed.
-   *  The caller writes both stores and answers, as `onBuyUpgrade` does. Absent (a member, whose
-   *  Switch and Return are server routes, or no storage): the notice and the controls are not drawn. */
-  onLegacy?: (unitId: string, track: string, action: 'switch' | 'return', pick?: BranchPick) => GarageState | void;
+   *  The caller writes (a guest) or asks the server (a member) and answers, as `onBuyUpgrade` does.
+   *  Absent (no storage): the notice and the controls are not drawn. */
+  onLegacy?: (unitId: string, track: string, action: 'switch' | 'return', pick?: BranchPick) => GarageState | void | Promise<GarageState | void>;
+  /** GH-1384: keys `unitId.track` whose last Switch or Return has no known outcome: their buttons stay closed. */
+  legacyUnconfirmed?: () => ReadonlySet<string>;
+  /** GH-1384: asked once as the screen opens; a promise when there is an unconfirmed move to read the account for. */
+  confirmLegacy?: () => Promise<GarageState> | undefined;
   /** GH-1384: which (unit, track)s draw the fork. Defaults to the economy's shipped table, which is
    *  EMPTY while the branch switch is closed, so a closed build draws no fork; a test passes its own. */
   branched?: BranchedTable;
@@ -1346,21 +1352,35 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
   };
 
   /** GH-1384: the fork deps for (unit, track), or nothing: only a (unit, track) in `branched`. */
+  /** GH-1384: per `unitId.track`, how the last Switch or Return ended when it did not happen. */
+  const legacyFaults = new Map<string, LegacyFault>();
   function forkFor(unitId: string, track: string): { fork?: ForkDeps } {
     const b = branched[unitId]?.[track];
     if (b === undefined) return {};
     const onLegacy = opts.onLegacy;
+    const key = `${unitId}.${track}`;
+    const fault = opts.legacyUnconfirmed?.().has(key) === true ? 'unknown' : legacyFaults.get(key);
+    const note = (s: GarageState | void): GarageState | void => {
+      if (s?.fault !== undefined) legacyFaults.set(key, s.fault);
+      return s;
+    };
     const fork: ForkDeps = {
       tier: b.tier,
       pick: picksOf(unitId)[track],
       kept: b.keeps === true,
       confirm: askConfirm,
       legacy: onLegacy === undefined ? null : (state.legacy?.[unitId]?.[track] ?? null),
+      // A Switch or Return is always a server call for a member, so it waits on `net()`, whoever holds the credits.
+      ...(opts.gate === undefined ? {} : { block: creditBlock(unitId, track, pendingSet(), frozen(), opts.gate.net(), opts.gate.pendingCredits?.()) }),
+      ...(fault === undefined ? {} : { fault }),
       ...(onLegacy === undefined
         ? {}
         : {
-            onLegacy: (action: 'switch' | 'return', pick?: BranchPick) =>
-              answer(pick === undefined ? onLegacy(unitId, track, action) : onLegacy(unitId, track, action, pick), `rung:${track}:${b.tier}`),
+            onLegacy: (action: 'switch' | 'return', pick?: BranchPick) => {
+              legacyFaults.delete(key);
+              const next = pick === undefined ? onLegacy(unitId, track, action) : onLegacy(unitId, track, action, pick);
+              answer(isPromise<GarageState | void>(next) ? next.then(note) : note(next), `rung:${track}:${b.tier}`);
+            },
           }),
     };
     return { fork };
@@ -1973,6 +1993,9 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
 
   if (opts.stores !== undefined) setView(opts.stores.open === true ? 'stores' : 'brigade');
   host.appendChild(wrap);
+  // GH-1384: a Switch or Return left without a known outcome is read again as the screen opens.
+  const confirming = opts.confirmLegacy?.();
+  if (confirming !== undefined) answer(confirming, null);
   // Leaving mid-purchase stops the count's frame and every flash's timeout
   // BEFORE the node goes, so nothing this screen started writes to it after.
   return () => {

@@ -1097,6 +1097,7 @@
   "garage.branch.kept.return.body": "{name} goes back to Tier {below} on {track}, and what you paid for Tier {tier} is refunded. You can then choose one of the two, and that choice is final. You cannot get all of it back.",
   "garage.branch.kept.notice.item": "{name}, {track}: you keep all of it",
   "garage.branch.kept.notice.hint": "You keep all of it unless you choose one of the two. Open the track to see them.",
+  "garage.branch.legacy.noAnswer": "No answer from your account. Open the Garage again to see whether it went through.",
   "stores.tab": "The Stores",
   "stores.wallet.word": "{n, plural, one {Roar coin} other {Roar coins}}",
   "stores.pending": "Waiting for your account...",

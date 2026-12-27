@@ -7,11 +7,13 @@
  * the wallet and, for a coupon or a reset, the campaign, and `sync.ts` has already written that answer into the view by
  * the time a promise below resolves. A guest never builds one of these.
  */
-import type { CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
+import type { BranchPick, CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
+import { legacyOffers } from '../garage-legacy';
 import type { CoinLineState, CreditLineState, DebriefCoins, DebriefCredits } from '../ui/debrief';
+import type { LegacyFault } from '../ui/garage-fork';
 import type { NetState, SpendGate } from '../ui/spend-gate';
 import type { AccountLedgerStore } from './account-store';
-import type { VictoryAnswer } from './client';
+import type { BranchAction, VictoryAnswer } from './client';
 import type { BarrierOutcome, SyncHandle } from './sync';
 
 /** What a Garage handler learns from a server call that is not an answer: say so, and change nothing. */
@@ -34,6 +36,15 @@ export interface SpendFlow {
    * `pendingCredits`) from the click until it is answered.
    */
   buyCredits(ask: CreditAskWire): Promise<ServerOutcome>;
+  /**
+   * GH-1384: a member's one-time Switch or Return of (unit, track). Resolves to what the card must say, null when it happened.
+   * The view moves only on the server's answer. A second ask while one is in the air, or while one is `unconfirmed`, is not sent.
+   */
+  moveBranch(action: BranchAction, unitId: string, track: string, pick?: BranchPick): Promise<LegacyFault | null>;
+  /** GH-1384: keys `unitId.track` of moves whose outcome is not known: no answer, and the account could not be read. */
+  unconfirmed(): ReadonlySet<string>;
+  /** GH-1384: reads the account afresh when a move is unconfirmed; on an answer, nothing is unconfirmed any more. */
+  confirmBranches(): Promise<void>;
   redeem(code: string): Promise<RedeemResult>;
   /** The brigade reset (reset-free). */
   reset(): Promise<ServerOutcome>;
@@ -187,6 +198,8 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       },
     };
   }
+  /** GH-1384: moves whose outcome is not known (`moveBranch`). Kept by the flow, so a Garage opened again still sees them. */
+  const unsure = new Set<string>();
   const flow: SpendFlow = {
     gate: {
       pendingTracks: () => store.pendingSpends,
@@ -217,6 +230,48 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
         store.sync.clearPending(key);
         notify();
       }
+    },
+    async moveBranch(action, unitId, track, pick) {
+      const s = need();
+      const key = `${unitId}.${track}`;
+      if (unsure.has(key)) return 'unknown';
+      if (creditKeys.has(key)) return 'syncing';
+      store.sync.markPending(key);
+      creditKeys.add(key);
+      notify();
+      try {
+        // The route writes the campaign as well as the wallet, so it is frozen like a coupon or a reset.
+        const out = await frozen(() => s.branchMove(action, pick === undefined ? { unitId, track } : { unitId, track, pick }));
+        switch (out.kind) {
+          case 'ok':
+            return null;
+          case 'offline':
+          case 'syncing':
+            return out.kind;
+          case 'refused':
+            return 'failed';
+          case 'error': {
+            const unanswered = out.status === 0 || out.status >= 500;
+            if (unanswered && out.reread !== true) {
+              unsure.add(key);
+              return 'unknown';
+            }
+            // Read again and the offer is gone: it landed, and the card shows that; nothing to say.
+            return legacyOffers(store.readAccount(), store.readRoar())[unitId]?.[track] === undefined ? null : 'failed';
+          }
+        }
+      } finally {
+        creditKeys.delete(key);
+        store.sync.clearPending(key);
+        notify();
+      }
+    },
+    unconfirmed: () => unsure,
+    async confirmBranches() {
+      if (unsure.size === 0) return;
+      if (!(await need().branchReread())) return;
+      unsure.clear();
+      notify();
     },
     async buyCredits(ask) {
       const s = need();

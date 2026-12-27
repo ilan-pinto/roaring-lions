@@ -3,6 +3,7 @@
  * disabled no method calls `fetch` (GH-1075 A1, A1-11).
  */
 import type { AvatarView } from '@lions/data';
+import type { BranchPick } from '@lions/data';
 import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, CreditAskWire, CreditSpendAnswer, CreditsView, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
 import type { OutboxOp } from './outbox';
 
@@ -68,6 +69,20 @@ export type SlotDeleteOp = Extract<OutboxOp, { kind: 'slot.delete' }>;
 export type CreditSettleOp = Extract<OutboxOp, { kind: 'credits.settle' }>;
 export type MissionStartOp = Extract<OutboxOp, { kind: 'mission.start' }>;
 
+/** GH-1384: what `branch/switch` and `branch/return` answer: the wallet, the campaign and, while the server holds them, the credits. */
+export interface BranchAnswer {
+  wallet: WalletView;
+  campaign: CampaignView | null;
+  creditsRow?: CreditsView;
+}
+export type BranchAction = 'switch' | 'return';
+export interface BranchAsk {
+  unitId: string;
+  track: string;
+  /** The option a kept owner switches to; absent for a switch to the other one, and for a return. */
+  pick?: BranchPick;
+}
+
 export interface AccountClient {
   enabled: boolean;
   open(): Promise<boolean>;
@@ -99,6 +114,8 @@ export interface AccountClient {
   creditSpend(ask: CreditAskWire): Promise<CallResult<CreditSpendAnswer>>;
   /** GH-1680 C5: "New campaign"'s credit half (clears `campaign_paid`), sent only while the server holds the credits. */
   creditNewCampaign(): Promise<CallResult<CreditSpendAnswer>>;
+  /** GH-1384: a member's one-time Switch or Return. The server decides and prices it: the ask names no price and no flag. */
+  branchMove(action: BranchAction, ask: BranchAsk): Promise<CallResult<BranchAnswer>>;
   /** GH-1680 C10: the credits work a claim leaves (the seed from the stored campaign), an outbox op. `credits` is the row, or null. */
   creditSettle(op: CreditSettleOp): Promise<CallResult<{ credits: CreditsView | null }>>;
   coupon(code: string): Promise<CallResult<CouponAnswer>>;
@@ -303,6 +320,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     spend: (ask) => result('POST', 'spend', { op_id: o.newOpId(), ...ask }),
     creditSpend: (ask) => result('POST', 'credits/spend', { op_id: o.newOpId(), ...ask }),
     creditNewCampaign: () => result('POST', 'credits/new-campaign', { op_id: o.newOpId() }),
+    branchMove: (action, ask) => result('POST', `branch/${action}`, { op_id: o.newOpId(), ...ask }),
     creditSettle: (op) => result('POST', 'credits/settle', { op_id: op.opId }),
     coupon: (code) => result('POST', 'coupon', { op_id: o.newOpId(), code }),
     resetFree: () => result('POST', 'reset-free', { op_id: o.newOpId() }),

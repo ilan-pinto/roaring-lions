@@ -122,6 +122,16 @@ describe('every body method sends content-type json (the worker answers 415 othe
     expect(bodies[3]).toEqual({ op_id: 'op1', displayName: 'Abc' });
     expect(bodies[4]).toEqual({ op_id: 'op2' });
   });
+  it('GH-1384: Switch and Return post the unit, the track and, for a kept owner, the option: no price, no flag', async () => {
+    const { spy, client } = make('accounts');
+    await client.branchMove('switch', { unitId: 'at_team', track: 'sensors', pick: 2 });
+    await client.branchMove('return', { unitId: 'at_team', track: 'sensors' });
+    const sent = spy.mock.calls.map(([u, i]) => [String(u), i?.method, JSON.parse(String(i?.body))]);
+    expect(sent).toEqual([
+      ['/api/account/branch/switch', 'POST', { op_id: 'op1', unitId: 'at_team', track: 'sensors', pick: 2 }],
+      ['/api/account/branch/return', 'POST', { op_id: 'op2', unitId: 'at_team', track: 'sensors' }],
+    ]);
+  });
   it('a GET has no body', async () => {
     const { spy, client } = make('?accounts');
     await client.exportData();

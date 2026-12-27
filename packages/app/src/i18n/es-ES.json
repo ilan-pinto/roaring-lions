@@ -891,6 +891,7 @@
   "garage.branch.kept.return.body": "{name} vuelve al nivel {below} en {track}, y se te devuelve lo que pagaste por el nivel {tier}. Después podrás elegir una de las dos, y esa elección es definitiva. No podrás recuperarlo entero.",
   "garage.branch.kept.notice.item": "{name}, {track}: lo conservas entero",
   "garage.branch.kept.notice.hint": "Lo conservas entero mientras no elijas una de las dos. Abre la línea para verlas.",
+  "garage.branch.legacy.noAnswer": "Su cuenta no ha respondido. Vuelva a abrir el garaje para ver si se ha realizado.",
   "stores.tab": "La Intendencia",
   "stores.wallet.word": "{n, plural, one {moneda Roar} other {monedas Roar}}",
   "stores.pending": "Esperando a su cuenta...",

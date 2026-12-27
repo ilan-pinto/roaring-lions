@@ -891,6 +891,7 @@
   "garage.branch.kept.return.body": "{name} revient au niveau {below} sur {track}, et ce que vous avez payé pour le niveau {tier} est remboursé. Vous pourrez ensuite choisir l’une des deux options, et ce choix est définitif. Vous ne pourrez pas tout récupérer.",
   "garage.branch.kept.notice.item": "{name}, {track} : vous gardez tout",
   "garage.branch.kept.notice.hint": "Vous gardez tout tant que vous ne choisissez pas l’une des deux options. Ouvrez la ligne pour les voir.",
+  "garage.branch.legacy.noAnswer": "Pas de réponse de votre compte. Rouvrez le garage pour voir si l’opération a abouti.",
   "stores.tab": "L'Intendance",
   "stores.wallet.word": "{n, plural, one {pièce Roar} other {pièces Roar}}",
   "stores.pending": "En attente de votre compte...",

@@ -412,7 +412,7 @@ import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
 import { carriesCampaign } from './account/outbox';
 import type { SpendFlow } from './account/spend-flow';
-import { creditControls, garageServerMode, serverControls } from './account/garage-server';
+import { creditControls, garageServerMode, legacyControls, serverControls } from './account/garage-server';
 import { floorMsOf, opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
@@ -1479,15 +1479,14 @@ async function main(): Promise<void> {
       earned: ledgerStore.readAccount().upgrades,
       picks: accountState().ownedPicks,
       legacy: now().legacy,
-      // GH-1384: the legacy owner's Switch or Return writes both stores at once (`garage-legacy.ts`); a guest's only, since a
-      // member's are server routes (the net and Worker slice). Inert while the branch switch is closed: no marker can stand.
-      onLegacy:
-        ledgerStore.available && garageMode.mode === 'guest'
-          ? (unitId, track, action, pick) => {
-              const out = legacyOnStore(ledgerStore, unitId, track, action, Date.now(), undefined, pick);
-              return { ...now(), landed: out.ok };
-            }
-          : undefined,
+      // GH-1384: the legacy owner's Switch or Return. A guest writes both stores at once (`garage-legacy.ts`); a member's are
+      // the server's routes (`legacyControls`). Inert while the branch switch is closed: no marker can stand.
+      ...(ledgerStore.available
+        ? legacyControls<GarageState>(garageMode, now, (unitId, track, action, pick) => {
+            const out = legacyOnStore(ledgerStore, unitId, track, action, Date.now(), undefined, pick);
+            return { ...now(), landed: out.ok };
+          })
+        : {}),
       onBuyUpgrade: ledgerStore.available ? creditCtl.tier : undefined,
     });
   }

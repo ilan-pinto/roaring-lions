@@ -891,6 +891,7 @@
   "garage.branch.kept.return.body": "{name} geht bei {track} auf Stufe {below} zurück, und was du für Stufe {tier} bezahlt hast, wird erstattet. Danach kannst du einen der beiden Zweige wählen, und diese Wahl ist endgültig. Die ganze Stufe bekommst du nicht zurück.",
   "garage.branch.kept.notice.item": "{name}, {track}: du behältst alles",
   "garage.branch.kept.notice.hint": "Du behältst alles, solange du keinen der beiden Zweige wählst. Öffne die Linie, um sie zu sehen.",
+  "garage.branch.legacy.noAnswer": "Keine Antwort von deinem Konto. Öffne die Garage erneut, um zu sehen, ob es geklappt hat.",
   "stores.tab": "Das Depot",
   "stores.wallet.word": "{n, plural, one {Roar-Münze} other {Roar-Münzen}}",
   "stores.pending": "Warte auf dein Konto...",

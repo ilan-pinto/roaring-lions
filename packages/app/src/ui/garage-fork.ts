@@ -41,6 +41,18 @@ export interface ForkLegacy {
 }
 
 /** What `trackEl` needs to draw a branched rung. Present only for a branched (unit, track). */
+/** GH-1384: why a member's Switch or Return did not (or may not) happen. `unknown`: no answer, and the account was not read. */
+export type LegacyFault = 'offline' | 'syncing' | 'failed' | 'unknown';
+
+/** What the card says under a Switch or Return, in one place. */
+function legacySaid(why: LegacyFault | CreditBlock): string {
+  if (why === 'offline') return t('saves.held.unreached');
+  if (why === 'syncing') return t('stores.syncing');
+  if (why === 'failed') return t('profile.error');
+  if (why === 'unknown') return t('garage.branch.legacy.noAnswer');
+  return blockText(why);
+}
+
 export interface ForkDeps {
   /** The branched tier's number (the track's length: only the last tier may branch). */
   readonly tier: number;
@@ -54,6 +66,10 @@ export interface ForkDeps {
   readonly legacy?: ForkLegacy | null;
   /** Switch or Return, asked after the player confirmed. The caller writes and answers. A kept owner's switch names the option. */
   readonly onLegacy?: (action: 'switch' | 'return', pick?: BranchPick) => void;
+  /** A member's gate: why Switch and Return cannot be pressed just now. A guest has none. */
+  readonly block?: CreditBlock | null;
+  /** How the last Switch or Return ended, when it did not (or may not) happen. `unknown` also closes the buttons. */
+  readonly fault?: LegacyFault;
 }
 
 /** A branch's player-facing name: its `en.json` key, or the id while the catalogue lacks it. */
@@ -130,6 +146,19 @@ export interface ForkRungIn {
 /** The branched rung, `.rl-garage__rung[data-fork="1"]`, carrying the same `data-tier`,
  *  `data-owned`, `data-state` and focus key a linear rung carries. */
 export function forkRung(i: ForkRungIn): HTMLElement {
+  const rung = forkBody(i);
+  const { fork } = i;
+  const offered = fork.legacy != null && fork.onLegacy !== undefined && (fork.legacy.canSwitch || fork.legacy.canReturn);
+  const why = fork.fault === 'unknown' ? 'unknown' : offered && fork.block != null ? fork.block : fork.fault;
+  if (why !== undefined) {
+    const said = el('p', 'rl-garage__fork-legacy-said', legacySaid(why));
+    said.setAttribute('role', 'status');
+    rung.appendChild(said);
+  }
+  return rung;
+}
+
+function forkBody(i: ForkRungIn): HTMLElement {
   const { unit, trackName, fork } = i;
   const tier = fork.tier;
   const names: Record<BranchPick, string> = { 1: branchName(unit, trackName, 1), 2: branchName(unit, trackName, 2) };
@@ -269,6 +298,7 @@ function legacyButton(i: ForkRungIn, o: ConfirmOptions, label: string, cls: stri
   b.type = 'button';
   b.className = `rl-btn ${cls}`;
   b.textContent = label;
+  b.disabled = i.fork.block != null || i.fork.fault === 'unknown';
   b.addEventListener('click', () => {
     if (b.disabled) return;
     b.disabled = true;

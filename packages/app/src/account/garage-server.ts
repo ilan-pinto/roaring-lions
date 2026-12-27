@@ -15,9 +15,11 @@
 import type { BranchPick } from '@lions/data';
 import type { CoinAsk, CreditAskWire } from '@lions/economy';
 import type { LedgerStore } from '../ledger-store';
+import type { LegacyFault } from '../ui/garage-fork';
 import type { RedeemAnswer } from '../ui/brigade';
 import type { SpendGate } from '../ui/spend-gate';
 import { isAccountStore } from './account-store';
+import type { BranchAction } from './client';
 import type { SpendFlow } from './spend-flow';
 
 /** `serverCredits` (GH-1680 C4) is read at each click, never captured: a refresh can open or close the server's credits. */
@@ -73,6 +75,31 @@ export function serverControls<S extends RedeemAnswer['state']>(
   return {
     handlers: { buy: () => now(), reset: () => now(), redeem: () => ({ state: now(), result: 'failed', credits: 0, coins: 0 }) },
     gate: offlineGate(m.serverCredits),
+  };
+}
+
+/** GH-1384: what `showBrigade` takes for a legacy owner's Switch and Return, over the garage state `S`. */
+export interface LegacyControls<S> {
+  onLegacy: (unitId: string, track: string, action: BranchAction, pick?: BranchPick) => S | Promise<S>;
+  /** Keys `unitId.track` whose last move has no known outcome. */
+  legacyUnconfirmed?: () => ReadonlySet<string>;
+  /** Asked as the Garage opens: with a move unconfirmed it reads the account and answers the fresh state. */
+  confirmLegacy?: () => Promise<S> | undefined;
+}
+
+/**
+ * A guest writes both local stores (`guest`). A member's Switch and Return are the server's routes whether or not it holds the
+ * credits, and never write the local account: the state moves only on the server's answer. With no flow it is refused.
+ */
+export function legacyControls<S extends { landed?: boolean; fault?: LegacyFault }>(m: GarageServerMode, now: () => S, guest: LegacyControls<S>['onLegacy']): LegacyControls<S> {
+  if (m.mode === 'guest') return { onLegacy: guest };
+  if (m.mode === 'offline') return { onLegacy: () => ({ ...now(), landed: false, fault: 'offline' }) };
+  const { flow } = m;
+  return {
+    onLegacy: (unitId, track, action, pick) =>
+      flow.moveBranch(action, unitId, track, pick).then((fault) => ({ ...now(), landed: fault === null, ...(fault === null ? {} : { fault }) })),
+    legacyUnconfirmed: () => flow.unconfirmed(),
+    confirmLegacy: () => (flow.unconfirmed().size === 0 ? undefined : flow.confirmBranches().then(now)),
   };
 }
 
