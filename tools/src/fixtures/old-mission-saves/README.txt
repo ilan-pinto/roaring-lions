@@ -1,10 +1,21 @@
-gh298-gh7.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at GH-298 S5 with
-GH-7 S4 merged in (the officer columns and the explosive devices; sim epoch 10), with the hashes of the same run carried on
-unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
+e11.<mission>.json -- a suspended mission save (`SuspendedMission`, as a store holds it) made at the close of save epoch 11 (the
+joined tree; sim epoch 11), with the hashes of the same run carried on unbroken for `after.ticks` more ticks on that build. `runtime_digest_shipped.test.ts` loads each with the current code,
 requires it to restore (`restoreMission` ok), and requires the restored world to reach the same hashes: the proof that a
 save made before the next change still loads and still plays the same. A save the current code refuses turns it red.
 
-History. The merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
+History. 2026-12-26 (epoch-close, epoch 11): GH-2981, Milh Flats (the manager's ruling of 26 Dec 2026: both sizes in one change), joined to the closed epoch-11 tree on 26 Dec 2026. data/maps/milh_flats.json moves its two tell zones off the rock (tell_nw [6,6,10,10] -> [8,8,9,9], tell_se [32,32,10,10] -> [31,31,9,9]) and data/maps/milh_flats_l.json, generated from it, follows ([17,17,10,10] -> [20,20,9,9], [69,69,10,10] -> [67,67,9,9]). Only a versus points room on those two maps reads the zones; no mission plays either map, a versus room keeps no mid-mission save, and no pin, snapshot row or tuning.ts export moved: the epoch stays 11 and the fingerprint follows the two files. The pair was retired and re-made as e11.<mission>.json with the build string "epoch-close e11: GH-2981, Milh Flats (the manager's ruling of 26 Dec 2026: both sizes in one chan"; beit_sahwan_2_foothold: hashes identical to the retired file; epoch 11 -> 11; wadi_halam_1_fords: hashes identical to the retired file; epoch 11 -> 11.
+Before that: 2026-12-26 (epoch-close, epoch 11): GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), joined to the closed epoch-11 tree on 26 Dec 2026. A unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and holds there, where it used to drive at the target and grind on the wall with its leg live. No golden pin, tuning.ts export or content file moved, so the fingerprint stays; a shipped mission plays differently (bir_tarsha_4_clearance: every seed still won, with the same stars, and its times move by seconds) and four scratch snapshot rows move the schema digest, so a save made before it is refused either way and the change belongs inside epoch 11. The pair was retired and re-made as e11.<mission>.json with the build string "epoch-close e11: GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), j"; beit_sahwan_2_foothold: hashes identical to the retired file; epoch 11 -> 11; wadi_halam_1_fords: hashes identical to the retired file; epoch 11 -> 11.
+Before that: 2026-12-25 (epoch-close, epoch 11): Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum). The pair was retired and re-made as e11.<mission>.json with the build string "epoch-close e11: Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on d"; beit_sahwan_2_foothold: hashes identical to the retired file; epoch 10 -> 11; wadi_halam_1_fords: hashes identical to the retired file; epoch 10 -> 11.
+A correction to the line above, after sim-guard's read (25 Dec 2026): the e11 pair's sim hashes are those of ONE of the eight retired pairs,
+gh2814 (surrender B2): Beit Sahwan II 1257416312 at the save and 1955244922 after, Wadi Halam I 3694559279 and 2972113750. The other
+seven retired pairs, and dev's gh298-gh7 pair, read 1432107847 / 3946593661 and 3751705699 / 4072788484. The runtime hashes are the same
+in all of them (868847867 and 4259112444 after). So the sim hash of both missions DOES move against dev, and the move is GH-2814's: a
+campaign mission enables surrender, which folds `surrenderLive` into the hash. That commit (04508508a) says no surrender event happens
+in either run; this pair does not prove it. `pnpm epoch:close` compared the new pair with the first retired file only.
+Before that: GH-3016 (weapon magazines) appended two sim snapshot rows (`storesLeft`, `storesLive`), which move the snapshot schema digest, so
+the epoch moved to 11 and every epoch-10 save is refused as `older_version`. The gh298-gh7 pair was retired and re-made here with the build
+string `GH-3016, weapon magazines`; both missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's (no shipped weapon
+has a magazine). The pair before it: the merge of GH-298 S5 (officers) and GH-7 S4 (devices), both on epoch 10: each branch had re-made the s5b pair with only its own
 snapshot rows, so the merged schema refuses both pairs, and one pair replaces them, built `GH-298 S5 on GH-7 S4, officers and devices`. Both
 missions' `hashAtSave` and `after` hashes are byte for byte those of BOTH retired pairs, so neither change moves the other in a shipped mission.
 The officer pair before it: GH-298 S3 (officers build plan GH-2796, the officer columns) appended sixteen sim snapshot rows, which move the snapshot schema
@@ -63,7 +74,8 @@ in the E6 merge and this pair made in its place, by the script below with the bu
 missions' `hashAtSave` and `after` hashes are byte for byte the retired pair's: E6 changes no shipped mission's play, only
 the snapshot's size (+265 bytes raw, the two rows).
 
-Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`:
+Made with this script, run with `npx tsx` from `tools/` of a worktree at the build named, as `<mission> 2400 <out.json> <build>`
+(as a `.mts` file when it lives outside `tools/`: the top-level await needs ESM):
 
   import { writeFileSync } from 'node:fs';
   import { HARNESS_SEED, missionWorld } from './mission-harness';

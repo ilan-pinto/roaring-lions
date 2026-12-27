@@ -24,7 +24,8 @@
       "roster.surviving_units",
       "roe.mission_ratings",
       "campaign.completed_missions",
-      "campaign.mission_results"
+      "campaign.mission_results",
+      "prisoners.taken"
     ]
   },
   "briefing": "Four houses on the main lane hold the cells named in the quarter, their doors belted; how many belts are marked depends on what was seen there the first day back. The charge chief runs the workshop in the north of the square. Level the workshop and hold the square, sending the demolishers the long way, up the order road and west along the north lane. A demolition squad halted on the main lane sets a charge in the nearest house. One house is six Conduct, and a second is past ten and ends it. A rifle squad from the camp is the price of a house cleared without the gun: pay in Logistics, not in the lane.",

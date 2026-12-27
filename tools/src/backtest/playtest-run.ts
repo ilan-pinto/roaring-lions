@@ -44,6 +44,7 @@ import {
 import { maps, missions } from '@lions/data/content';
 import { withReliefOnLoan } from '../../../packages/app/src/posture';
 import { runRowOf } from '../../../packages/app/src/challenge';
+import { breachOpenIn } from '../../../packages/app/src/net/versus-breach';
 import { reliefTriggerIndices } from '@lions/data';
 import { parsePosture } from './posture-ladder';
 import { PopulationCensus } from './population-census';
@@ -371,7 +372,8 @@ export function run(
   // Matches the app. `spawn` never reuses a dead slot, so this is a budget for
   // everyone who ever appears, not for how many stand at once.
   // PT_SEED: the ladder re-measure runs the scripted plans over many seeds (GH-382); unset it is 424242.
-  const sim = new Sim({ seed: sweepSeed ?? Number(process.env.PT_SEED ?? 424242), width: map.width, height: map.height, capacity: 256 });
+  // GH-3031 slice 2: and it takes the player's breach, as the app's mission world does.
+  const sim = new Sim({ seed: sweepSeed ?? Number(process.env.PT_SEED ?? 424242), width: map.width, height: map.height, capacity: 256, breach: breachOpenIn(undefined) });
   applyTerrain(map, sim);
   // Buildings are entities, exactly as the app raises them.
   const structIdx = new Map<string, number>();
@@ -437,6 +439,7 @@ export function run(
   const loaned = loanedPlacements(mission, ledger, unlockOf);
   const rt = new MissionRuntime(sim, resolvedMission, {
     startLayout: START_LAYOUT, // GH-1360 S3b: shipped missions start in the assembly layout
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     loaned,
     loanedReinforce: withReliefOnLoan(mission, loanedReinforcements(mission, ledger, unlockOf)),
     typeIdOf: (u) => typeOf.get(u) as number,

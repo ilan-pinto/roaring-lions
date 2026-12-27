@@ -20,13 +20,14 @@
  * when the switch is off, without an app deploy.
  *
  * Order matters and each step is cheaper than the next: switch, origin, IP
- * limit, declared size, a size-capped read, parse and validate, the D1-counted
- * limits, then the row and its attachments. Everything lives in D1 (the lead's
+ * limit, declared size, a size-capped read, parse and validate, the day's
+ * counters (one read), the session's and the player's own notes, the counters
+ * counted, then the row and its attachments. A refused note writes nothing. Everything lives in D1 (the lead's
  * 2026-10-08 ruling); the picture and replay sit in their own tables so the
  * list never reads a blob. No IP is ever stored.
  */
 import type { Env } from './d1';
-import { DAY_MS, bump, ipBudgetAddress, ipKey, ipSecret } from './rate-day';
+import { bump, bumpAll, dayCounts, ipBudgetAddress, ipKey, ipSecret, secondsToNextDay, type DayBudget } from './rate-day';
 import { originAllowed } from './origin';
 import { readCapped } from './read-capped';
 import {
@@ -42,16 +43,20 @@ import {
 export const IP_LIMIT_RETRY_SECONDS = 60;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** The D1-counted limits, all on `received_at`. A session is one tab's run of
- *  the game; a player is one browser; `global` is the ceiling that stops a
- *  flood from filling D1 whatever ids it invents. */
+/** The D1-counted limits. A session is one tab's run of the game and a player
+ *  one browser: their own newest notes are read (`received_at`, a rolling
+ *  window, indexed, so at most `max` rows). `anonymous` and `global` are
+ *  counters in `rate_day`, like the address's and the privacy and report ones
+ *  below (GH-3004): per UTC day, one row each. A note that is counted and then
+ *  fails to store (503) stays counted. */
 export const FEEDBACK_LIMITS = {
   session: { max: 10, windowMs: HOUR },
   player: { max: 20, windowMs: DAY },
   /** #559 M-4: notes that name neither a player nor a session share their own
    *  smaller ceiling, so a flood of them cannot spend the global one. */
-  anonymous: { max: 100, windowMs: DAY },
-  global: { max: 500, windowMs: DAY },
+  anonymous: { max: 100 },
+  /** The ceiling for every note of the day together. */
+  global: { max: 500 },
 } as const;
 /** #559 M-4: notes a day from one address, counted in D1 under a keyed hash
  *  with a daily salt (`rate-day.ts`): an address is never stored. Inventing
@@ -64,6 +69,10 @@ export const PRIVACY_PER_DAY = 30;
  *  ones, so a flood of reports cannot starve feedback and a feedback flood cannot silence a report. Reports are anonymous (no player or
  *  session id by design), so the per-address count below (`FEEDBACK_IP_PER_DAY`) is their per-reporter limit. */
 export const REPORT_PER_DAY = 60;
+/** Past `PRIVACY_PER_DAY` or `REPORT_PER_DAY`, a request still lands from an address that has sent no note today, out of a
+ *  reserve of its own: the day's requests are shared among many senders rather than taken by a few. Only where the address is
+ *  counted (`ipSecret` set); a note of any category from the address today spends its first. */
+export const FIRST_OF_DAY_RESERVE = { privacy: 70, report: 60 } as const;
 
 /** What attachments may add to D1, which is also the telemetry store (free
  *  tier 500 MB). Past either budget a note still lands, without its
@@ -94,21 +103,32 @@ export function isWebp(b: Uint8Array): boolean {
 
 export type DropReason = 'too_large' | 'storage_full';
 
-/** The Nth-newest row inside a window, or null when under the limit. `anonymous`
- *  counts only the notes that named neither a player nor a session. */
-async function limitedFor(env: Env, column: 'session' | 'player' | 'anonymous' | 'privacy' | 'report' | null, value: string | undefined, max: number, windowMs: number, now: number): Promise<number | null> {
-  if ((column === 'session' || column === 'player') && value === undefined) return null;
-  const sql = column === null
-    ? "SELECT received_at FROM feedback WHERE category NOT IN ('privacy', 'report') AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
-    : column === 'anonymous'
-      ? "SELECT received_at FROM feedback WHERE category NOT IN ('privacy', 'report') AND player IS NULL AND session IS NULL AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?"
-      : column === 'privacy' || column === 'report'
-        ? `SELECT received_at FROM feedback WHERE category = '${column}' AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?`
-        : `SELECT received_at FROM feedback WHERE ${column} = ? AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?`;
-  const args = column === null || column === 'anonymous' || column === 'privacy' || column === 'report' ? [now - windowMs, max - 1] : [value, now - windowMs, max - 1];
-  const row = await env.DB.prepare(sql).bind(...args).first<{ received_at: number }>();
+/** The seconds until one sender's own count (`column` = `value`) has room again, or null when it is under the limit: the
+ *  `max`-th newest of its notes inside the window, found on `column`'s own index. A note that names no id is not judged. */
+async function limitedFor(env: Env, column: 'session' | 'player', value: string | undefined, limit: { max: number; windowMs: number }, now: number): Promise<number | null> {
+  if (value === undefined) return null;
+  const row = await env.DB.prepare(`SELECT received_at FROM feedback WHERE ${column} = ? AND received_at > ? ORDER BY received_at DESC LIMIT 1 OFFSET ?`)
+    .bind(value, now - limit.windowMs, limit.max - 1)
+    .first<{ received_at: number }>();
   if (!row) return null;
-  return Math.max(1, Math.ceil((row.received_at + windowMs - now) / 1000));
+  return Math.max(1, Math.ceil((row.received_at + limit.windowMs - now) / 1000));
+}
+
+/** The day's counters this note spends: a privacy request and a report each have their own and spend no other; any other note
+ *  spends the global one, and the anonymous one first when it names neither a player nor a session. */
+function dayBudgetsFor(meta: FeedbackMeta): DayBudget[] {
+  if (meta.category === 'privacy') return [{ scope: 'feedback-privacy', key: '', cap: PRIVACY_PER_DAY }];
+  if (meta.category === 'report') return [{ scope: 'feedback-report', key: '', cap: REPORT_PER_DAY }];
+  const all: DayBudget = { scope: 'feedback-all', key: '', cap: FEEDBACK_LIMITS.global.max };
+  if (meta.player !== undefined || meta.session !== undefined) return [all];
+  return [{ scope: 'feedback-anon', key: '', cap: FEEDBACK_LIMITS.anonymous.max }, all];
+}
+
+/** The reserve behind a request's bucket (`FIRST_OF_DAY_RESERVE`), or null for any other note. */
+function reserveFor(meta: FeedbackMeta): DayBudget | null {
+  if (meta.category === 'privacy') return { scope: 'feedback-privacy-first', key: '', cap: FIRST_OF_DAY_RESERVE.privacy };
+  if (meta.category === 'report') return { scope: 'feedback-report-first', key: '', cap: FIRST_OF_DAY_RESERVE.report };
+  return null;
 }
 
 /** Whether `want` more attachment bytes stay inside both D1 budgets. */
@@ -229,21 +249,37 @@ export async function handleFeedback(req: Request, env: Env, now: number): Promi
   let { shot, replay } = parts;
 
   try {
-    const L = FEEDBACK_LIMITS;
-    const anonymous = meta.player === undefined && meta.session === undefined;
-    const wait = meta.category === 'privacy'
-      ? await limitedFor(env, 'privacy', undefined, PRIVACY_PER_DAY, DAY, now)
-      : meta.category === 'report'
-        ? await limitedFor(env, 'report', undefined, REPORT_PER_DAY, DAY, now)
-        : (await limitedFor(env, 'session', meta.session, L.session.max, L.session.windowMs, now)) ??
-      (await limitedFor(env, 'player', meta.player, L.player.max, L.player.windowMs, now)) ??
-      (anonymous ? await limitedFor(env, 'anonymous', undefined, L.anonymous.max, L.anonymous.windowMs, now) : null) ??
-      (await limitedFor(env, null, undefined, L.global.max, L.global.windowMs, now));
-    if (wait !== null) return reply(429, { retryAfter: wait });
-    // Counted last, so a note refused above spends nothing of its address's day.
+    const budgets = dayBudgetsFor(meta);
     const secret = ipSecret(env);
-    if (ip && secret && !(await bump(env.DB, 'feedback-ip', await ipKey(secret, ip, now), now, FEEDBACK_IP_PER_DAY))) {
-      return reply(429, { retryAfter: Math.max(1, Math.ceil((DAY_MS - (now % DAY_MS)) / 1000)) });
+    const address: DayBudget | null = ip && secret ? { scope: 'feedback-ip', key: await ipKey(secret, ip, now), cap: FEEDBACK_IP_PER_DAY } : null;
+    const reserve = address === null ? null : reserveFor(meta);
+    // Every counter is read before anything else (one statement) and counted after everything else: a note refused here or below
+    // writes nothing, and one refused by its session's or its player's limit spends nothing of its address's day.
+    const read = [...(address === null ? [] : [address]), ...budgets, ...(reserve === null ? [] : [reserve])];
+    const n = await dayCounts(env.DB, read, now);
+    const full = (i: number): boolean => (n[i] ?? 0) >= (read[i] as DayBudget).cap;
+    const refuse = (): Response => reply(429, { retryAfter: secondsToNextDay(now) });
+    const shared = address === null ? 0 : 1;
+    const sharedFull = budgets.some((_, i) => full(shared + i));
+    if (address !== null && full(0)) return refuse();
+    // The reserve is for an address with nothing sent today: it is read as 0 above, and claimed below by counting the address
+    // against a cap of 1, so of requests from one address at once only one is its first.
+    const mayReserve = reserve !== null && (n[0] ?? 0) === 0 && !full(read.length - 1);
+    if (sharedFull && !mayReserve) return refuse();
+    if (meta.category !== 'privacy' && meta.category !== 'report') {
+      const wait = (await limitedFor(env, 'session', meta.session, FEEDBACK_LIMITS.session, now)) ?? (await limitedFor(env, 'player', meta.player, FEEDBACK_LIMITS.player, now));
+      if (wait !== null) return reply(429, { retryAfter: wait });
+    }
+    if (reserve === null) {
+      if (!(await bumpAll(env.DB, address === null ? budgets : [address, ...budgets], now))) return refuse();
+    } else {
+      // A request (`reserve` is set only where the address is counted): the address first, as its first of the day if it can be.
+      const a = address as DayBudget;
+      const first = mayReserve && (await bump(env.DB, a.scope, a.key, now, 1));
+      if (!first && (sharedFull || !(await bump(env.DB, a.scope, a.key, now, a.cap)))) return refuse();
+      // Then the shared bucket, and past it (or on losing its last place) the reserve, for the address's first alone.
+      const taken = (!sharedFull && (await bumpAll(env.DB, budgets, now))) || (first && (await bump(env.DB, reserve.scope, reserve.key, now, reserve.cap)));
+      if (!taken) return refuse();
     }
   } catch {
     return STORAGE();

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { doctrines, versusRules, type MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS } from '@lions/net';
-import { fx, MED_TO_WOUNDED, type Command } from '@lions/sim';
+import { fx, MED_TO_WOUNDED_ORDERED, type Command } from '@lions/sim';
 import { buildMatchWorld } from '../../../packages/app/src/net/match-world';
 import {
   CAP_TICKS_DEFAULT, DECIDE_EVERY_TICKS, FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, SEEDS_DEFAULT,
@@ -347,10 +347,21 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // (seed 1 differs too, at 2200 / 1960). Were seedOf(2): 1720 / 1380.
     // Re-read for GH-2750 (Sarim's anti-armour weapons rank KDF's unarmed D9 at its plain distance): seedOf(0) = 1000 is still the first that differs, the same
     // winner, side 1 by annihilation: at 3140 ticks under the room's table, at 3520 under the single-player one (seeds 1 and 2 differ too). Were 2780 / 3100.
-    const seed = seedOf(0);
-    expect(seed).toBe(1000);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 1, by: 'annihilation', ticks: 3140 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3520 });
+    // Re-read for GH-2962 (a vehicle drives round a parked hull that covers its goal): seedOf(0) = 1000 still differs, the same winner; the
+    // room's game is unmoved at 3140 ticks and the single-player one ends at 3740. Was 3520.
+    // Re-read for GH-2962's fallback (a vehicle that cannot get round drives through) and its release of a hull it is already inside: seedOf(0) = 1000
+    // still differs, the same winner, at 3340 ticks under the room's table and 3280 under the single-player one. Were 3140 / 3740.
+    // Re-read for the merge of GH-2962's fallback with GH-2990's rule as it stands now (a gate looked for along the hull's way, and a refused halt to fire
+    // given 2 s or 1.5 tiles): seedOf(0) = 1000 still differs, the same winner, at 4200 ticks under the room's table and 3800 under the single-player
+    // one. Were 3340 / 3280.
+    // Re-read for GH-2990's Sarim table on wadi_tarfan (`VERSUS_SARIM_WADI_TARFAN`: the generic table without its last rocket battery): seeds 0 to 7 now
+    // play the SAME game under both seat tables (seedOf(0) = 1000: side 0 at 2640 under both), and seedOf(8) = 64352 is the first of seeds 0-23 that differs,
+    // the same winner, side 0 by annihilation: at 1940 ticks under the room's table, at 1800 under the single-player one. Were seedOf(0): 4200 / 3800, side 1;
+    // with the map's row taken out of `SARIM_BY_SEATS` those read back (watched).
+    const seed = seedOf(8);
+    expect(seed).toBe(64352);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1940 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1800 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -875,7 +886,7 @@ describe('the rescue arm', () => {
     downManAt(w, 6); // a second, farther
     expect(rescueRound(w.sim, 0)).toBe(1);
     w.sim.tick();
-    expect([w.sim.state.medState[medic], w.sim.state.medTarget[medic]]).toEqual([MED_TO_WOUNDED, near]);
+    expect([w.sim.state.medState[medic], w.sim.state.medTarget[medic]]).toEqual([MED_TO_WOUNDED_ORDERED, near]);
     expect(rescueRound(w.sim, 0)).toBe(0); // he is on a job: not re-ordered
   });
 
@@ -1108,4 +1119,45 @@ describe('the aircraft-only end rule in the placed-force world (GH-2298)', () =>
     const unknown = { ...raw, cells: [{ ...raw.cells[0], rows: [{ ...raw.cells[0].rows[0], by: 'airborne' }] }] };
     expect(parsePerSeed(unknown, 'x').faults).toHaveLength(1);
   });
+});
+
+// GH-2990: a map with a Sarim table of its own is rebuilt toward the force it fields THERE. The plan's mix is where a table's reading in an economy room comes
+// from as much as the start itself: read through the generic mix, the wadi_tarfan and wadi_tarfan_l economy cells were not the games the tables were measured on.
+describe('the build plan follows the map\'s own force table (GH-2990)', () => {
+  const mixOn = (map: 'wadi_tarfan' | 'wadi_tarfan_l' | 'tel_marum' | 'milh_flats', faction: 'kdf' | 'sarim') => forceMixOf(faction, buildMatchWorld(roomConfig(map, ['kdf', 'sarim'], 1)).anchors);
+  it('one rocket battery on wadi_tarfan, fifteen Kornet teams on wadi_tarfan_l, and the generic mix everywhere else and with no seats given', () => {
+    expect(Object.fromEntries(forceMixOf('sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 14, gun_truck: 6, manpad_team: 2, rocket_battery: 2 });
+    expect(Object.fromEntries(mixOn('wadi_tarfan', 'sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 14, gun_truck: 6, manpad_team: 2, rocket_battery: 1 });
+    expect(Object.fromEntries(mixOn('wadi_tarfan_l', 'sarim'))).toEqual({ sarim_rifles: 2, atgm_cell: 15, gun_truck: 6, manpad_team: 2, rocket_battery: 2 });
+    expect(mixOn('tel_marum', 'sarim')).toEqual(forceMixOf('sarim'));
+    for (const map of ['wadi_tarfan', 'wadi_tarfan_l'] as const) expect(mixOn(map, 'kdf')).toEqual(forceMixOf('kdf'));
+  });
+});
+
+describe('onTick in a camp game (GH-2996)', () => {
+  it('a camp game calls onTick once per finished tick, as a placed-force game does', () => {
+    const ticks = 3 * ORDER_EVERY_TICKS; // 3 re-orders, no decision before the 4th: the game runs to its cap
+    for (const economy of [false, true]) {
+      let calls = 0;
+      let last = -1;
+      let monotone = true;
+      play('tel_marum', ['kdf', 'sarim'], seedOf(0), {
+        economy,
+        capTicks: ticks,
+        onTick: (sim) => {
+          calls++;
+          if (sim.tickCount !== last + 1 && last !== -1) monotone = false;
+          last = sim.tickCount;
+        },
+      });
+      expect(calls, `economy ${economy}`).toBe(ticks);
+      expect(monotone, `economy ${economy}: every tick once, in order`).toBe(true);
+    }
+  }, 120_000);
+
+  it('the tunnel arm calls it too (it is an economy game)', () => {
+    let calls = 0;
+    play('tel_marum', ['kdf', 'sarim'], seedOf(0), { tunnels: 'off' as never, capTicks: ORDER_EVERY_TICKS, onTick: () => { calls++; } });
+    expect(calls).toBe(ORDER_EVERY_TICKS);
+  }, 120_000);
 });

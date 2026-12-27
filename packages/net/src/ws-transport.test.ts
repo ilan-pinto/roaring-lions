@@ -57,6 +57,11 @@ describe('WsTransport', () => {
     sock.recv({ t: 'start', config: CONFIG });
     sock.recv({ t: 'stall', reason: 'behind', seat: 1 });
     expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1 });
+    // GH-2958 part 2 (text 4): a replay's percent reaches the status, and each step replaces the last.
+    sock.recv({ t: 'stall', reason: 'behind', seat: 1, replay: 40 });
+    expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1, replay: 40 });
+    sock.recv({ t: 'stall', reason: 'behind', seat: 1 });
+    expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1 });
     sock.recv({ t: 'resume' });
     expect(t.status()).toEqual({ kind: 'live', behind: 0 });
     sock.recv({ t: 'desync', tick: 40, hashes: [1, 2] });
@@ -80,6 +85,29 @@ describe('WsTransport', () => {
       .toEqual([{ t: 'hello', ticket: 'tkt', build: 'b' }, { t: 'hello', ticket: 'tkt', build: 'b', from: 5 }]);
     sock.recv({ t: 'log', config: CONFIG, frames: Array.from({ length: 8 }, (_, tick) => ({ tick, cmds: [] })) });
     expect(t.take(10).map((f) => f.tick)).toEqual([3, 4, 5]);
+  });
+  it('GH-2958 part 2 (text 5): a seat that rejoins with a log it is far behind on is loading the match again until it is back inside the buffer', () => {
+    const sock = fakeSocket();
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+    sock.open();
+    // A reload: a fresh page whose first answer is the log of a match under way.
+    sock.recv({ t: 'log', config: CONFIG, frames: Array.from({ length: 100 }, (_, tick) => ({ tick, cmds: [] })) });
+    expect(t.loadingAgain()).toBe(true);
+    t.take(50);
+    expect(t.loadingAgain()).toBe(true);
+    t.take(1000);
+    expect(t.loadingAgain()).toBe(false);
+    // A match that starts, and a log that is already inside the buffer, are not loading anything again.
+    const s2 = fakeSocket();
+    const fresh = new WsTransport(() => s2, 'tkt', 'b', { onStart: () => {} });
+    s2.open();
+    s2.recv({ t: 'start', config: CONFIG });
+    expect(fresh.loadingAgain()).toBe(false);
+    const s3 = fakeSocket();
+    const short = new WsTransport(() => s3, 'tkt', 'b', { onStart: () => {} });
+    s3.open();
+    s3.recv({ t: 'log', config: CONFIG, frames: [{ tick: 0, cmds: [] }] });
+    expect(short.loadingAgain()).toBe(false);
   });
   it('outageSince is the wall-clock time of this seat\'s own drop, held while it is down and cleared by the log that relinks it (GH-2061)', () => {
     vi.useFakeTimers({ now: 10_000 });
@@ -336,6 +364,28 @@ describe('WsTransport', () => {
     sock.recv({ t: 'log', config: CONFIG, frames: Array.from({ length: 4 }, (_, tick) => ({ tick, cmds: [] })) });
     expect(t.status()).toEqual({ kind: 'live', behind: 4 });
     expect(t.take(10).map((f) => f.tick)).toEqual([0, 1]);
+  });
+  it('GH-2958: onFrame fires after each frame is held and after a log\'s last part, never for a gap or a log part before the last', () => {
+    vi.useFakeTimers();
+    const sock = fakeSocket();
+    const seen: number[] = [];
+    let t: WsTransport | null = null;
+    // What the hook reads is what `take` would run: the frame is already held when it fires.
+    t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onFrame: () => { seen.push(t?.behind() ?? -1); } });
+    sock.open();
+    sock.recv({ t: 'start', config: CONFIG });
+    expect(seen).toEqual([]);   // a start holds no frame
+    sock.recv({ t: 'frame', tick: 0, cmds: [] });
+    sock.recv({ t: 'frame', tick: 1, cmds: [] });
+    expect(seen).toEqual([1, 2]);
+    sock.recv({ t: 'frame', tick: 3, cmds: [] });   // tick 2 never arrived: a gap, the socket closes
+    expect(seen).toEqual([1, 2]);
+    vi.advanceTimersByTime(RECONNECT_DELAY_MS);
+    sock.open();
+    sock.recv({ t: 'log', config: CONFIG, frames: [{ tick: 0, cmds: [] }, { tick: 1, cmds: [] }], parts: 2, part: 0 });
+    expect(seen).toEqual([1, 2]);   // the first of two parts: not relinked yet
+    sock.recv({ t: 'log', config: CONFIG, frames: [{ tick: 2, cmds: [] }, { tick: 3, cmds: [] }], parts: 2, part: 1 });
+    expect(seen).toEqual([1, 2, 4]);
   });
   it('GH-2719: hands the lobby\'s chat: false to onLobby, and nothing when the lobby names no chat', () => {
     const sock = fakeSocket();
@@ -642,8 +692,21 @@ describe('WsTransport', () => {
     sock.open();
     sock.recv({ t: 'start', config: CONFIG });
     sock.recv({ t: 'ended', reason: 'surrender', seat: 1 });
-    expect(seen).toEqual([['surrender', 1]]);
+    expect(seen).toEqual([['surrender', 1, undefined]]);
     expect(t.status()).toEqual({ kind: 'closed', reason: 'surrender' });
+  });
+  it('GH-2958 part 2: a forfeit for holding the match closes as held, and onEnded hears the cause, also when hooked late', () => {
+    const sock = fakeSocket();
+    const seen: unknown[] = [];
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {}, onEnded: (...a) => { seen.push(a); } });
+    sock.open();
+    sock.recv({ t: 'start', config: CONFIG });
+    sock.recv({ t: 'ended', reason: 'forfeit', seat: 1, cause: 'held' });
+    expect(seen).toEqual([['forfeit', 1, 'held']]);
+    expect(t.status()).toEqual({ kind: 'closed', reason: 'held' });
+    const late: unknown[] = [];
+    t.setHooks({ onEnded: (...a) => { late.push(a); } });
+    expect(late).toEqual([['forfeit', 1, 'held']]);
   });
   it('after ended left, surrender or forfeit take() drains the frames already received, then yields none (R-B5)', () => {
     for (const reason of ['left', 'surrender', 'forfeit'] as const) {
@@ -830,7 +893,7 @@ describe('WsTransport: the result reported to the room (L-1, R-B26)', () => {
     for (let tick = 0; tick < 5; tick++) sock.recv({ t: 'frame', tick, cmds: [] });
     expect(t.take(2).map((f) => f.tick)).toEqual([0, 1]);
     sock.recv({ t: 'ended', reason: 'over' });
-    expect(seen).toEqual([['over', undefined]]);
+    expect(seen).toEqual([['over', undefined, undefined]]);
     expect(t.status()).toEqual({ kind: 'closed', reason: 'over' });
     expect(t.take(10).map((f) => f.tick)).toEqual([2, 3, 4]);
     t.over(4, RESULT);

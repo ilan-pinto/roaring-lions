@@ -10,6 +10,7 @@ import type { D1Like, Env } from './d1';
 const T0 = Date.UTC(2026, 8, 20);
 const SECRET = 'correct horse battery staple';
 const PANELS = [
+  '/stats/api/reach',
   '/stats/api/summary',
   '/stats/api/per-day',
   '/stats/api/funnel',
@@ -94,11 +95,11 @@ describe('the /stats page reading a 503 (GH-2484)', () => {
   const answer = (status: number, body: string) => new Response(body, { status, headers: { 'content-type': 'application/json' } });
 
   it('a panel answering 503 {"error":"storage"} gets its fallback, so the tables after it still draw', async () => {
-    await expect(pageGetOr(answer(503, '{"error":"storage"}'))('loadouts', { missions: [], capped: false })).resolves.toEqual({ missions: [], capped: false });
+    await expect(pageGetOr(answer(503, '{"error":"storage"}'))('loadouts', { missions: [] })).resolves.toEqual({ missions: [] });
     await expect(pageGetOr(answer(503, '{"error":"unavailable"}'))('crashes', null)).resolves.toBeNull();
   });
 
   it('a panel answering 200 gets its data', async () => {
-    await expect(pageGetOr(answer(200, '{"missions":[],"capped":true}'))('loadouts', null)).resolves.toEqual({ missions: [], capped: true });
+    await expect(pageGetOr(answer(200, '{"missions":[],"x":true}'))('loadouts', null)).resolves.toEqual({ missions: [], x: true });
   });
 });

@@ -82,8 +82,8 @@ permissions:
 jobs:
   bless:
     runs-on: ubuntu-latest
-    # last 12 runs 4-19 min for ONE capture; Q6 takes three (about 57 min at the slowest), 1.8x that
-    timeout-minutes: 105
+    # one capture took about 46 min on 22 Dec (run 51140288046; the earlier runs were 4-19 min); Q6 takes three, about 138 min, so 180 (1.3x)
+    timeout-minutes: 180
     permissions:
       contents: write
       pull-requests: write

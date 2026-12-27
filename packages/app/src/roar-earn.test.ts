@@ -142,7 +142,7 @@ describe('G-E2: one campaign\'s coins buy the dearest unit in the Stores', () =>
   it('a lifetime pays 100 + 10 a mission + 5 a star + 100 = 1240, and the campaign bonus lands on the last win', () => {
     const { wallet, stars } = walk();
     expect(total(wallet)).toBe(EARN.welcome + EARN.firstWin * ids.length + EARN.star * stars + EARN.campaign);
-    expect(total(wallet)).toBe(1240); // 1245 before GH-1387 (-5, one star). Was Was 1050 over 39 missions and 92 stars: Jurf Nadi adds 4 x 10 + 9 x 5, Mina Sahil 4 x 10 + 10 x 5, Khan Rafid IV 10 + 2 x 5
+    expect(total(wallet)).toBe(1240); // 1245 before GH-1387 (-5, one star). Was 1050 over 39 missions and 92 stars: Jurf Nadi adds 4 x 10 + 9 x 5, Mina Sahil 4 x 10 + 10 x 5, Khan Rafid IV 10 + 2 x 5
     expect(wallet.earn.campaignDone).toBe(true);
     const last = wallet.receipts.filter((r) => r.kind === 'earn' && r.source === 'campaign');
     expect(last).toHaveLength(1);
@@ -165,7 +165,7 @@ describe('G-E2: one campaign\'s coins buy the dearest unit in the Stores', () =>
     }
     expect(total(wallet)).toBe(1240 + CHALLENGE_COINS * challengeMissionIds.length);
     expect(challengeMissionIds.length).toBe(6);
-    expect(total(wallet)).toBe(1300); // 1305 before GH-1387 (-5, one star). Was Was 1110 before Khan Rafid IV, Jurf Nadi and the four Mina Sahil missions
+    expect(total(wallet)).toBe(1300); // 1305 before GH-1387 (-5, one star). Was 1110 before Khan Rafid IV, Jurf Nadi and the four Mina Sahil missions
     const paid = wallet.receipts.flatMap((r) => (r.kind === 'earn' && r.source === 'challenge' ? [r.missionId] : []));
     expect(paid.sort()).toEqual([...challengeMissionIds].sort());
   });

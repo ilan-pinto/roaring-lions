@@ -161,19 +161,26 @@ const CONFIG = [
   'airOnlyGrace',
   // GH-7 S1: the registered device types (registered by the setup, like unitTypes).
   'deviceTypes',
+  // GH-3031 S1: whether this world takes the breach order (a constructor option; no shipped world sets it).
+  'breachOpen',
 ];
 const DERIVED = ['fields'];
 const SCRATCH = [
   'seenThisTick', 'bestObserver', 'bestObserverP', 'bestObserverStructure', 'detP', 'detStrength', 'detSig', 'detOccl',
   'detDistSq', 'aimTurned', 'aimDesired', 'aimFrom', 'braceWant', 'sealQueue', 'sealStamp', 'fieldLive',
   'approachField', 'snapX', 'snapY', 'presentedArc', 'engageDSq', 'engageOX', 'engageOY', 'eyeX', 'eyeY',
-  'spreadTiles', 'sepHead', 'sepNext', 'sepCap', 'sepOut', 'sepHitStationary',
+  'spreadTiles', 'sepHead', 'sepNext', 'sepCap', 'sepGoalCap', 'sepOut', 'sepHitStationary',
   // GH-972: the group-order ledger, rebuilt by garrisonLedger before every read.
   'ledReserved', 'ledHeld',
   // GH-1360 S5a-1: the foot grid and its count, and the per-tick rider marks.
   'sepFootHead', 'sepFootN', 'sepOff',
   // GH-298 (officers S3): S4's per-target lowest engager, refilled at the head of stepCombat before any read.
   'firstEngager',
+  // GH-73 (B1): the anchor seal's per-tile bar and per-anchor labels, written and cleared inside one check.
+  'sealBar', 'anchorBefore', 'anchorAfter',
+  // GH-2978: the ground labels (a pure function of the masks, rebuilt on demand; `restoreFieldPool` marks them
+  // stale).
+  'reachFoot', 'reachVehicle', 'reachFootOk', 'reachVehicleOk',
 ];
 
 describe('snapshot schema: completeness', () => {

@@ -94,6 +94,11 @@ export interface FigureRig {
   readonly head: THREE.Bone | null;
   /** The lean this figure is drawn with now (`stepLean`). */
   lean: Lean;
+  /** Spine, neck and head as the mixer left them, before this frame's kick, lean and aim went on top
+   *  (`keepClean`, `putBackClean`). */
+  readonly clean: { readonly bone: THREE.Bone; readonly q: THREE.Quaternion }[];
+  /** True while the bones carry a turn that `clean` does not. */
+  turned: boolean;
   /** Squad mode only from here down. */
   readonly group: THREE.Group | null;
   /** The figure's rest slot in the team's frame, metres (x forward, z right). */
@@ -152,6 +157,8 @@ export function buildSquadRig(
   const squad = figureClips !== null && specs.every((s) => s.squad);
   const figures: FigureRig[] = specs.map((s, index) => {
     const spine = findBone(root, `${s.prefix}_spine`);
+    const neck = findBone(root, `${s.prefix}_neck`);
+    const head = findBone(root, `${s.prefix}_head`);
     const rootBone = findBone(root, `${s.prefix}_root`);
     let group: THREE.Group | null = null;
     const slot = new THREE.Vector3();
@@ -187,9 +194,11 @@ export function buildSquadRig(
       prefix: s.prefix,
       recoil: s.recoil,
       spine,
-      neck: findBone(root, `${s.prefix}_neck`),
-      head: findBone(root, `${s.prefix}_head`),
+      neck,
+      head,
       lean: { spine: 0, neck: 0, head: 0 },
+      clean: [spine, neck, head].filter((b) => b !== null).map((bone) => ({ bone, q: bone.quaternion.clone() })),
+      turned: false,
       group,
       slot,
       player,
@@ -220,6 +229,27 @@ export function rotateBoneWorld(bone: THREE.Bone, axis: THREE.Vector3, angle: nu
   _axis.copy(axis).applyQuaternion(_pq.clone().invert()).normalize();
   _q.setFromAxisAngle(_axis, angle);
   bone.quaternion.premultiply(_q);
+}
+
+/** Before a figure's upper body is turned: keep the pose the clip gave it. */
+export function keepClean(f: FigureRig): void {
+  for (const c of f.clean) c.q.copy(c.bone.quaternion);
+  f.turned = true;
+}
+
+/**
+ * Take last frame's turns off again. Call BEFORE anything plays or updates a clip.
+ *
+ * The mixer cannot be relied on for it: `PropertyMixer.apply` writes a bone only when its clip's
+ * value changed, so on a frozen frame (the pause menu) the turned bone stayed, and the next turn
+ * went on top of it, sixty times a second. Where the value did change the mixer overwrites this.
+ */
+export function putBackClean(rig: SquadRig): void {
+  for (const f of rig.figures) {
+    if (!f.turned) continue;
+    for (const c of f.clean) c.bone.quaternion.copy(c.q);
+    f.turned = false;
+  }
 }
 
 /** The players a dying entity must stop, so the team's death clip owns every bone. */
