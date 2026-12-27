@@ -1,6 +1,6 @@
 # Title
 
-art(GH-3059): the rain maps' own trees: Tabor oak, white willow and lentisk shrub. HOLD FOR LEAD: copy
+art(GH-3059): the rain maps' own trees: Tabor oak, white willow and lentisk shrub
 
 # Body
 
@@ -30,7 +30,7 @@ Closes: none (the maps are listed in a second PR)
 **Risk class:** R6 art (with one row group in the app's mesh table and two comments in the renderer)
 
 **Pictures:** today beside new, in rain, a grove, the reeds and open ground at zoom 1 and 2.5:
-`gh3059-today-beside-new.jpg` on branch `claude/gh3059-rain-trees-pictures`. The lead approves the look from that sheet before the merge.
+`gh3059-today-beside-new.jpg` on branch `claude/gh3059-rain-trees-pictures`. The lead approved the look from that sheet on 27 December 2026.
 
 ## Frame cost on Ein Qasab
 
@@ -91,7 +91,7 @@ no shrub may be drawn above 1.4 m in the open or 1.2 m on a cover tile (red at s
 
 ## Release notes
 
-HOLD FOR LEAD: copy. `data/release-notes/next.d/GH-3059.json`, under rules:
+`data/release-notes/next.d/GH-3059.json`, under rules. The lead approved the look and this line on 27 December 2026.
 
 > The rainy Ein Qasab missions have their own trees now: broad oaks, slim willows by the reeds, and low shrubs.
 
@@ -109,6 +109,6 @@ and `docs/ASSET_PROVENANCE.md`; every shipped file carries Meshy's source mark.
 ## Test plan
 
 - [ ] CI
-- [ ] The lead looks at the sheet
+- [x] The lead looked at the sheet and approved it
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
