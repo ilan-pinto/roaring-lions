@@ -202,8 +202,34 @@ describe('report-only posture cells (GH-1761)', () => {
       }
     }
   });
+  // Save epoch 11 (GH-3091, the lead's second ruling of 27 Dec 2026): the eight cells of four plans that win every seed on dev and lose one game in 30 on this
+  // tree, literals. Each parks a nightly failure only.
+  const EPOCH_11_NIGHTLY: readonly (readonly [string, string, LadderCheck])[] = [
+    ['umm_zeitoun_3_clearance', 'easier', 'all-seeds'],
+    ['umm_zeitoun_3_clearance', 'easier', 'monotone'],
+    ['bir_tarsha_3_clearance', 'easier+relief', 'all-seeds'],
+    ['bir_tarsha_3_clearance', 'easier+relief', 'monotone'],
+    ['jurf_nadi_2_foothold', 'easier+relief', 'all-seeds'],
+    ['jurf_nadi_2_foothold', 'easier+relief', 'monotone'],
+    ['wadi_halam_5_depot', 'harder', 'all-seeds'],
+    ['wadi_halam_5_depot (bought)', 'harder', 'all-seeds'],
+  ];
+  it('save epoch 11: the eight cells the lead accepted on 27 Dec 2026 name that ruling, and the list holds 23 entries', () => {
+    for (const [plan, variant, check] of EPOCH_11_NIGHTLY) {
+      const v = postureVerdict(cell(plan, variant, check, `${plan} [${variant}]: FAILED — x`, 30));
+      expect(v.line, `${plan} [${variant}] ${check}`).toContain('report-only (GH-3091, lead, 27 Dec 2026 ("Accept them"), on the four plans read on the save-epoch-11 tree; recorded ');
+    }
+    expect(POSTURE_REPORT_ONLY).toHaveLength(23);
+  });
+  // The ladder does not hold a reading against the recorded figure: an entry parks its cell whatever the count. Pinned so nobody reads `measured` as a floor.
+  it('an entry parks its cell whatever the count: the recorded figure is a record, not a floor', () => {
+    const worse = 'wadi_halam_5_depot [harder]: FAILED — the plan does not win on every harder seed';
+    const v = postureVerdict(cell('wadi_halam_5_depot', 'harder', 'all-seeds', worse, 30));
+    expect(v.red).toBe(false);
+    expect(v.line).toContain('recorded 29/30, missed 18 (defeat)');
+  });
   it('GH-3091: each nightly-only cell is report-only at 30 seeds, red at 8, stale when it passes at 30 and only reported when it passes at 8', () => {
-    for (const [plan, variant, check] of NIGHTLY_ONLY) {
+    for (const [plan, variant, check] of [...NIGHTLY_ONLY, ...EPOCH_11_NIGHTLY]) {
       const at = `${plan} [${variant}] ${check}`;
       const f = `${plan} [${variant}]: FAILED — x`;
       const parked = postureVerdict(cell(plan, variant, check, f, 30));
@@ -233,8 +259,8 @@ describe('report-only posture cells (GH-1761)', () => {
     const keys = new Set<string>();
     const readings = LADDER_VARIANTS.map((v) => v.key);
     for (const e of POSTURE_REPORT_ONLY) {
-      // A mission's plan, or (GH-73 B3) its barrier-line plan, as the playtest labels it.
-      expect(Object.keys(missions)).toContain(e.plan.replace(/ \(barrier line\)$/, ''));
+      // A mission's plan, or (GH-73 B3) its barrier-line plan, or its plan with a bought force, as the playtest labels it.
+      expect(Object.keys(missions)).toContain(e.plan.replace(/ \((barrier line|bought)\)$/, ''));
       expect(readings).toContain(e.variant);
       if (e.check === 'monotone') expect(e.variant).toMatch(/^easier/); // monotone is judged once per Easier reading
       expect(['ci', 'nightly', 'both']).toContain(e.depth);
