@@ -10,7 +10,7 @@
   "map": { "file": "deir_amun_3", "player_start": [24, 4] },
   "ledger": {
     "requires": ["roster.surviving_units", "intel.marked_positions"],
-    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions"]
+    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions", "prisoners.taken"]
   },
   "briefing": "Four routes run under this village, all finished before the war, so none throws spoil and only a detector with a clear line can find them. The digging chief stands on the raised spoil field south of the village and will not go below. Bring all four routes down and take the chief off his spoil. Work the routes in an order and mean it, because each one you drop kills whoever is stocked in it, and one surfaces on your own road east. Tank gun and mortar are billed by the ten seconds inside that village, and nothing in it is worth the money. Rifles and the carriers' machine guns are free.",
   "briefing_sections": [

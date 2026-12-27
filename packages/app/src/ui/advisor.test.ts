@@ -187,6 +187,16 @@ describe('advisor panel: the proposal strip', () => {
     expect(m.host.querySelector('.rl-advisor__count')?.textContent).toBe('1.5 s');
   });
 
+  // GH-3031: a breach travels as a `demolish` with `mode: 'breach'`. The building stands after it, so the strip must not
+  // call it a demolition; the lead approved the words on 23 Dec 2026.
+  // Mutations: the mode not read (both read "Demolish"); the two keys swapped.
+  it('words a breach as a breach and a demolition as a demolition, for one unit and for several', () => {
+    expect(describeCommand({ kind: 'demolish', ids: [4], structure: 2, mode: 'breach' })).toBe('Breach a building with 1 unit');
+    expect(describeCommand({ kind: 'demolish', ids: [4, 5, 6], structure: 2, mode: 'breach' })).toBe('Breach a building with 3 units');
+    expect(describeCommand({ kind: 'demolish', ids: [4], structure: 2 })).toBe('Demolish a building with 1 unit');
+    expect(describeCommand({ kind: 'demolish', ids: [4, 5, 6], structure: 2 })).toBe('Demolish a building with 3 units');
+  });
+
   it('an advise-scope advisor cannot propose: a proposal is ignored, never shown or queued', () => {
     const m = mount();
     m.panel.onPresence('advise');
@@ -267,6 +277,12 @@ describe('describeCommand', () => {
     expect(describeCommand({ kind: 'enterTunnel', ids: [1, 2], tunnel: 0 })).toBe('Take 2 units into a tunnel');
     expect(describeCommand({ kind: 'vent', ids: [1], mode: 'raid' })).toBe('Raid from the vent with 1 unit');
     expect(describeCommand({ kind: 'vent', ids: [1, 2], mode: 'exit' })).toBe('Bring 2 units up out of the tunnel');
+  });
+  it('GH-73 B2: a demolish order on a barrier reads as a breach; on any other structure, and with no resolver, as today', () => {
+    const order: Command = { kind: 'demolish', ids: [1, 2], structure: 4 };
+    expect(describeCommand(order, (s) => s === 4)).toBe('Breach a barrier with 2 units');
+    expect(describeCommand(order, (s) => s === 5)).toBe('Demolish a building with 2 units');
+    expect(describeCommand(order)).toBe('Demolish a building with 2 units');
   });
   it('GH-859 P1a: a formation order names the formation, through t(); an id nobody ships is the plain line', () => {
     expect(describeCommand({ kind: 'move', ids: [1, 2, 3], x: 24 * ONE, y: 31 * ONE, formation: 'column' })).toBe('Move 3 units to (24, 31) in Column');

@@ -20,6 +20,8 @@ import {
   STRUCTURE_CHUNK_TILES,
   STRUCTURE_CHUNK_TILES_BUILDING,
   STRUCTURE_CHUNK_TILES_LARGE,
+  BUILD_HEIGHT_FLOOR,
+  buildHeightFactor,
 } from './structure-instances';
 import type { BuildingMeshTemplate } from './mesh-building';
 
@@ -232,6 +234,34 @@ describe('StructureInstances', () => {
     // Setting the same state again draws nothing new.
     si.setIdleState(2, 4, material);
     expect(si.meshes().length).toBe(before + 2);
+  });
+
+  it('GH-73 B2: re-placing a standing tile (it grows, or turns along its run) rewrites its own slot: no set, no mesh, no count', () => {
+    const { si } = arm();
+    for (const s of [1, 2]) si.addIdle(s, 'wall', at(s, 0, 0), 0, clean);
+    const meshes = si.meshes().length;
+    const grown = new THREE.Matrix4().compose(new THREE.Vector3(2, 0, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.5), new THREE.Vector3(1, 0.5, 1));
+    si.setIdleRoot(2, grown, 1.5);
+    expect(si.meshes().length).toBe(meshes);
+    expect(instancedCount(si)).toBe(4);
+    expect(si.yawOf(2)).toBe(1.5);
+    for (const m of si.meshes()) {
+      const got = new THREE.Matrix4();
+      m.getMatrixAt(1, got);
+      expect(got.elements[5]).toBeCloseTo(0.5); // the y scale of tile 2, in its own slot
+      m.getMatrixAt(0, got);
+      expect(got.elements[5]).toBeCloseTo(1); // tile 1 untouched
+    }
+    // A tile that is not standing is left alone.
+    si.setIdleRoot(9, grown, 0);
+    expect(instancedCount(si)).toBe(4);
+  });
+
+  it('GH-73 B2: an unfinished tile stands at its progress, never below the floor', () => {
+    expect(buildHeightFactor(0)).toBe(BUILD_HEIGHT_FLOOR);
+    expect(buildHeightFactor(32768)).toBe(0.5);
+    expect(buildHeightFactor(65536)).toBe(1);
+    expect(buildHeightFactor(70000)).toBe(1);
   });
 
   it('the hidden flag holds across flushes and answers how many meshes it covers', () => {
