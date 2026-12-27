@@ -2021,7 +2021,7 @@ Ten missions, then the same two quiet minutes and a `critical` memory-pressure s
 n=1 each. MiB after two forced GCs; **page** is the renderer process, **script** is V8's heap plus ArrayBuffers, **graphics** the GL ledger. The
 total also holds the network, audio and (once a memory dump has run) tracing processes. **Player** means `tab-memory.ts`: a bare DevTools client
 on a headless shell with a profile on disk and nothing inspecting it, not somebody's own Chrome. **Tool** is `perf:memory` through Playwright, off the record;
-its quiet and pressure rows were read with switches that were not kept.
+its quiet, pressure, disk-profile and memory-dump readings, here and below, were taken with switches that were not kept.
 
 | menu reading | player total | browser | GPU proc | page | script | graphics | tool total | browser | GPU proc | page | script | graphics |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
