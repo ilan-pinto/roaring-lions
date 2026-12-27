@@ -166,7 +166,7 @@ describe('report-only posture cells (GH-1761)', () => {
       expect(postureVerdict(cell('bir_tarsha_4_clearance', 'easier+relief', check, f, 30)), check).toEqual({ red: true, line: f });
     }
   });
-  // GH-3091: the cells read red on dev of 26 Dec 2026 that no ruling covered, literals. Each parks a nightly failure only, and says the lead has yet to rule.
+  // GH-3091: the cells read red on dev of 26 Dec 2026 that no earlier ruling covered, literals. Each parks a nightly failure only, and names the lead's ruling of 27 Dec 2026.
   const NIGHTLY_ONLY: readonly (readonly [string, string, LadderCheck])[] = [
     ['mina_sahil_3_clearance', 'easier', 'all-seeds'],
     ['mina_sahil_3_clearance', 'easier', 'monotone'],
@@ -184,7 +184,7 @@ describe('report-only posture cells (GH-1761)', () => {
       const f = `${plan} [${variant}]: FAILED — x`;
       const parked = postureVerdict(cell(plan, variant, check, f, 30));
       expect(parked.red, at).toBe(false);
-      expect(parked.line).toContain('report-only (GH-3091, pending the lead');
+      expect(parked.line).toContain('report-only (GH-3091, lead, 27 Dec 2026 ("Accept them")');
       expect(postureVerdict(cell(plan, variant, check, f, 8)).red, at).toBe(true);
       expect(postureVerdict(cell(plan, variant, check, undefined, 30)).line, at).toMatch(/stale exemption/);
       expect(postureVerdict(cell(plan, variant, check, undefined, 8)).red, at).toBe(false);
