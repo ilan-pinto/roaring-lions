@@ -1,8 +1,12 @@
 // GH-3193: the pure half of the Windows launch check (launch-check.mjs does the launching). Buffers and plain objects in, a
 // buffer or a list of failures out, so tools/src/desktop_launch.test.ts can give every reading an input that fails it.
 
-/** What `--tamper` can do to app.asar after packing. `none` is the normal run. */
-export const TAMPER_MODES = Object.freeze(['none', 'code', 'header']);
+import { createHash } from 'node:crypto';
+import { asarHeaderHash } from './asar-integrity.mjs';
+import { ORIGIN } from './policy.mjs';
+
+/** The ways app.asar is changed after packing. Each changed copy must be refused on Windows, in every run (GH-3224). */
+export const TAMPER_MODES = Object.freeze(['code', 'header']);
 
 /** The file inside app.asar the two tamper modes aim at: the main process, which every launch must read. */
 const TARGET = 'main.mjs';
@@ -11,11 +15,11 @@ const TARGET = 'main.mjs';
  * A COPY of `asar` changed after packing. `code` flips the case of one letter inside main.mjs's first comment: the header is
  * untouched and the program would run exactly as before, so only a check of the file's own bytes can stop it. `header`
  * changes one hex digit of main.mjs's recorded hash inside the header: still valid JSON, but the header no longer matches
- * the hash the .exe carries. Throws on an archive it cannot change exactly that way, so a tamper run never passes by
- * changing nothing.
+ * the hash the .exe carries. Throws on an archive it cannot change exactly that way, so a changed copy is never one that
+ * was not changed.
  */
 export function tamperAsar(asar, mode) {
-  if (mode !== 'code' && mode !== 'header') throw new Error(`tamper: unknown mode ${mode}`);
+  if (!TAMPER_MODES.includes(mode)) throw new Error(`tamper: unknown mode ${mode}`);
   if (asar.length < 16 || asar.readUInt32LE(0) !== 4) throw new Error('tamper: not an asar archive');
   const dataStart = 8 + asar.readUInt32LE(4);
   const headerLength = asar.readUInt32LE(12);
@@ -64,43 +68,88 @@ function judgeSmoke(label, r, token, mission) {
   return out;
 }
 
+const GAME_TITLE = 'Roaring Lions';
+
 /**
- * The one line a tamper run ends on. A refusal is claimed only when the program ENDED by itself and said why: a hang, a
- * program that could not be started or a silent exit also leaves no ready line, and none of them shows the check working.
+ * GH-3224: why a shipped bundle's RL_DESKTOP_READY line does not show the game; an empty list means it does. The line alone
+ * proves little: it is printed for an error page too. `page` is what the page read about itself (main.mjs's `readPage`).
  */
-function judgeTamper({ tamper, ready, refusal, ended }) {
-  if (ready !== null) return `tamper=${tamper}: THE CHANGED PACKAGE STARTED. The integrity check did not stop it.`;
-  const how = ended.shipped ?? 'never started';
-  if (refusal !== null && how.startsWith('exit ')) return `tamper=${tamper}: the changed package did not start (${how}), as it must not: ${refusal}`;
-  return `tamper=${tamper}: NOT PROVEN. No ready line (${how}), but ${refusal === null ? 'nothing in the output names integrity' : 'the program did not end by itself'}: read the output above.`;
+export function pageFailures(ready) {
+  if (ready === null) return ['printed no RL_DESKTOP_READY line'];
+  const page = ready.page ?? null;
+  if (page === null) return ['the loaded page could not be read'];
+  const out = [];
+  if (page.href !== `${ORIGIN}/`) out.push(`loaded ${JSON.stringify(page.href)}, not the game's own page`);
+  if (page.title !== GAME_TITLE) out.push(`the page's title is ${JSON.stringify(page.title)}`);
+  if (page.menu !== true) out.push('the game did not draw its menu');
+  return out;
+}
+
+/** The SHA-256 (hex) of the part `mode` changed, as it is now in `asar`: what Electron computes and prints when it refuses. */
+export function changedHash(asar, mode) {
+  if (mode === 'header') return asarHeaderHash(asar);
+  const entry = JSON.parse(asar.subarray(16, 16 + asar.readUInt32LE(12)).toString('utf8')).files[TARGET];
+  const at = 8 + asar.readUInt32LE(4) + Number(entry.offset);
+  return createHash('sha256').update(asar.subarray(at, at + entry.size)).digest('hex');
 }
 
 /**
- * Every reason the run is red; an empty list is the only green. A tamper run is ALWAYS red: either Electron refused the
- * changed package (what the run is for) or it started it (worse), and the message says which.
+ * GH-3224: was a spoiled copy of the shipped bundle refused, and FOR THE REASON IT WAS SPOILED? `why` says it in words either
+ * way. A copy that hangs, cannot be started or ends for another cause also shows no game, and is not a refusal.
  *
- * reading: { tamper, platform, ready, shippedPrintedSmoke, refusal, ended: {shipped, write, read},
- * integrity: [{label, error}], write, read, saveFiles, leftovers, token }
+ * `web` (its web files are gone) must have started, and its page must have said that it is not the game's. `code` and `header`
+ * must have ended by themselves, naming an integrity failure with the hash of exactly the part that was changed (`copy.hash`).
+ */
+export function refusalOf(kind, copy) {
+  if (copy === undefined) return { refused: false, why: 'it was never started' };
+  const { ready, ended } = copy;
+  if (kind === 'web') {
+    if (ready === null) return { refused: false, why: `NOT PROVEN: it printed no ready line (${ended}), so its page was never read` };
+    const wrong = pageFailures(ready).join('; ');
+    if (wrong === '') return { refused: false, why: 'IT PASSED AS THE GAME' };
+    if (!ready.page || ready.page.title === GAME_TITLE) return { refused: false, why: `NOT PROVEN: ${wrong}, which does not come from the missing files` };
+    return { refused: true, why: `it printed its ready line, but ${wrong}` };
+  }
+  if (ready !== null) return { refused: false, why: 'THE CHANGED PACKAGE STARTED: the integrity check did not stop it' };
+  const { refusal, hash } = copy;
+  if (!ended.startsWith('exit ')) return { refused: false, why: `NOT PROVEN: it did not end by itself (${ended})` };
+  if (refusal === null) return { refused: false, why: `NOT PROVEN: it ended (${ended}), but nothing in its output names integrity` };
+  if (!refusal.includes(hash)) return { refused: false, why: `NOT PROVEN: it ended (${ended}) on an integrity failure that does not name the changed ${kind} (${hash}): ${refusal}` };
+  return { refused: true, why: `it ended (${ended}): ${refusal}` };
+}
+
+/**
+ * Every reason the run is red; an empty list is the only green.
+ *
+ * reading: { platform, ready, shippedPrintedSmoke, ended: {shipped, write, read}, integrity: [{label, error}], write, read,
+ * startLog: {write, read: {outside, error}}, saveFiles, spoiled: {web, code, header: {ready, ended, refusal, hash}}, leftovers,
+ * token }
  */
 export function judge(reading) {
-  if (reading.tamper !== 'none') return [judgeTamper(reading)];
-  const out = [];
-  if (reading.ready === null) out.push('the shipped bundle printed no RL_DESKTOP_READY line');
-  else if (reading.ready.smoke !== false) out.push('the shipped bundle reported itself as a smoke bundle');
+  const out = pageFailures(reading.ready).map((f) => `the shipped bundle: ${f}`);
+  if (reading.ready !== null && reading.ready.smoke !== false) out.push('the shipped bundle reported itself as a smoke bundle');
   if (reading.shippedPrintedSmoke) out.push('the shipped bundle ran the smoke check its environment asked for');
   for (const { label, error } of reading.integrity) if (error !== null) out.push(`${label}: ${error}`);
   out.push(...judgeSmoke('first run', reading.write, reading.token, true));
   out.push(...judgeSmoke('after restart', reading.read, reading.token, false));
   for (const [label, key] of [['first run', 'write'], ['after restart', 'read']]) {
+    const log = reading.startLog[key];
+    if (!Array.isArray(log?.outside) || log.outside.length !== 0) out.push(`${label}: the log from the program's first moment: ${JSON.stringify(log?.outside ?? log?.error ?? null)}`);
     if (reading.ended[key] !== 'exit 0') out.push(`${label}: the program did not end by itself with exit 0 (${reading.ended[key] ?? 'never started'})`);
   }
   if (!(reading.saveFiles > 0)) out.push('the save folder holds no local storage files after the first run');
+  // Electron checks app.asar on Windows and macOS only, so the two changed copies are made on Windows alone.
+  for (const kind of ['web', ...(reading.platform.startsWith('win32') ? TAMPER_MODES : [])]) {
+    const { refused, why } = refusalOf(kind, reading.spoiled[kind]);
+    if (!refused) out.push(`the copy with spoiled ${kind}: ${why}`);
+  }
   if (reading.leftovers.length !== 0) out.push(`processes left behind: ${reading.leftovers.join(', ')}`);
   return out;
 }
 
-/** The line of Electron's output that names an integrity failure, or null. */
-export function refusalLine(text) {
-  const line = text.split('\n').find((l) => /integrity/i.test(l));
-  return line === undefined ? null : line.trim().slice(0, 300);
+/** The line of Electron's output that names an integrity failure, the one holding `hash` first, or null. */
+export function refusalLine(text, hash) {
+  const lines = text.split('\n').filter((l) => /integrity/i.test(l));
+  const line = lines.find((l) => l.includes(hash)) ?? lines[0];
+  return line === undefined ? null : line.trim().slice(0, 500);
 }

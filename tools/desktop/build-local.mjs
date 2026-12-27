@@ -19,7 +19,7 @@
 //      integrity hash (asar-integrity.mjs), because no host here can launch it;
 //   6. writes dist-desktop/roaring-lions-<platform>-<arch>.tar.gz (the stand-in for a depot or an installer; on macOS a
 //      .zip made with `ditto`, which keeps the bundle's symlinks; for Windows a plain .zip), prints sizes;
-//   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false, its environment
+//   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false and the game's own page, its environment
 //      asking for the smoke run notwithstanding), then packages a SEPARATE smoke bundle (manifest `smoke: true`) and runs
 //      the headless check in it (xvfb-run when a Linux host has no $DISPLAY; macOS needs neither: the smoke window is
 //      never shown): WebGL2, the policy from inside the page, a
@@ -64,10 +64,12 @@ import {
   parseStaticHeaders,
   readDemoConfig,
   redirectsElectron,
+  outsideRequests,
   requireCsp,
 } from './policy.mjs';
 import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
 import { checkWindowsAsarIntegrity } from './asar-integrity.mjs';
+import { pageFailures } from './launch-verdict.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -392,11 +394,12 @@ if (args.has('--smoke')) {
   const ready = lineOf(shippedRun.stdout, 'RL_DESKTOP_READY');
   const smokeLine = lineOf(shippedRun.stdout, 'RL_SMOKE');
   rmSync(home, { recursive: true, force: true });
-  if (ready === null || smokeLine !== null || ready.smoke !== false) {
+  const wrongPage = pageFailures(ready);
+  if (wrongPage.length > 0 || smokeLine !== null || ready.smoke !== false) {
     console.error(shippedRun.stdout);
     console.error(shippedRun.stderr.slice(-4000));
     fail(
-      `shipped bundle: want RL_DESKTOP_READY with smoke:false and no RL_SMOKE; got ready=${JSON.stringify(ready)} smoke line=${smokeLine !== null} (${shippedRun.why})`,
+      `shipped bundle: want RL_DESKTOP_READY with smoke:false, the game's page and no RL_SMOKE; ${wrongPage.join('; ')}; got ready=${JSON.stringify(ready)} smoke line=${smokeLine !== null} (${shippedRun.why})`,
     );
   }
   console.log(`[desktop] shipped bundle launched: ${JSON.stringify(ready)} (the smoke variable was ignored)`);
@@ -404,10 +407,13 @@ if (args.has('--smoke')) {
   // (b) The smoke bundle: the same code and web build; its manifest says smoke:true.
   const smokeBundle = await packageBundle({ smoke: true });
   rmSync(path.join(OUT, 'profile'), { recursive: true, force: true });
+  // GH-3224: the engine's own net log from the process's first moment. The run's log inside the app starts later.
+  const startLog = path.join(OUT, 'net-log-start.json');
+  rmSync(startLog, { force: true });
   const r = await launch(
     smokeBundle.binary,
     { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: OUT, ...(args.has('--smoke-crash') ? { RL_DESKTOP_SMOKE_CRASH: '1' } : {}) },
-    { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000 },
+    { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000, extraArgs: [`--log-net-log=${startLog}`] },
   );
   const result = lineOf(r.stdout, 'RL_SMOKE');
   // The smoke bundle is a test fixture, not a deliverable.
@@ -421,4 +427,12 @@ if (args.has('--smoke')) {
   console.log(JSON.stringify(result, null, 2));
   writeFileSync(path.join(OUT, 'smoke.json'), `${JSON.stringify(result, null, 2)}\n`);
   if (!result.pass) process.exit(1);
+  let outside;
+  try {
+    outside = outsideRequests(readFileSync(startLog, 'utf8'), { start: true });
+  } catch (err) {
+    fail(`the log from the program's first moment could not be read: ${err?.message ?? err}`);
+  }
+  if (outside.length > 0) fail(`asked for something outside the bundle as it started: ${JSON.stringify(outside)}`);
+  console.log('[desktop] nothing outside the bundle was asked for from the first moment');
 }
