@@ -368,7 +368,7 @@ function reportChallenges(labels: readonly string[]): void {
  * #540 margin to the posture's own limit, at Easier both with the relief left standing and with the plans using it
  * (`LADDER_VARIANTS`); its win rate must be monotone (each Easier reading >= Standard >= Harder); and the clock
  * validator must be clean at every posture. The cells in `POSTURE_REPORT_ONLY` (GH-1761) print without failing, and one
- * that passes at its measured depth is a stale exemption, red (`postureVerdict`). Report-only: each reading against Standard on the same seeds, per mission
+ * that passes at a depth it holds for is a stale exemption, red (`postureVerdict`). Report-only: each reading against Standard on the same seeds, per mission
  * (`wrongWay`). The passive half is `passive-sweep.ts`'s (`... (no orders, easier)`).
  */
 function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, readonly RunRecord[]>, labels: readonly string[]): void {
