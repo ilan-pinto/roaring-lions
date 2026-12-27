@@ -15,6 +15,12 @@
  *    `TREE_LANE_HALF_WIDTH` tiles to each side of it. The route is the sim's own flow field's, so it is where a column sent
  *    to that marker drives.
  *
+ * And the CAMPS: where a force forms up, each start the files write (`authored.starts`) and each marker of the map named
+ * for a start (`start_line`). A force stands spread over several tiles round that point, so no trunk stands within
+ * `TREE_CAMP_CLEAR_TILES` of it, and a GROVE tile that near draws a low shrub and no tree (the renderer reads the mask's
+ * second bit, `TREE_CLEAR_CAMP`): the tile is still cover, and nothing as tall as a man stands over the force. Run 9 had
+ * three olives inside the force on tel_marum_3, whose grove runs up to its start line.
+ *
  * No trunk stands within `TREE_CLEAR_TILES` of a protected tile. Two tiles: a crown reaches about 0.6 of a tile from
  * its trunk and a 6 m tree's shadow about 1.4 tiles more under the game's sun. The old olive (`land.trees: "olive"`) is
  * wider and lower, and its sum is the same: measured on the two models, the far tip of the shadow lies 5.4 m from the
@@ -32,7 +38,7 @@ import { FlowField } from '@lions/sim';
  * the parts of the number), and how far from a lane's edge. On tel_marum 2 and 0 leave 36 open-ground trees, 3 and 1
  * left 23. `land-clumps.test.ts` states both distances as literals, so a change here is a change there too.
  */
-export const TREE_CLEAR = { places: 2, lanes: 0 } as const;
+export const TREE_CLEAR = { places: 2, lanes: 0, camps: 4 } as const;
 /** How far, in tiles, a trunk stays from every protected place. */
 export const TREE_CLEAR_TILES = TREE_CLEAR.places;
 /** A zone larger than this many tiles is ground, not an objective, and is not protected as a whole. */
@@ -41,6 +47,14 @@ export const TREE_CLEAR_ZONE_MAX_TILES = 100;
 export const TREE_LANE_HALF_WIDTH = 1;
 /** How far, in tiles, a trunk stays from a lane's edge. */
 export const TREE_LANE_CLEAR_TILES = TREE_CLEAR.lanes;
+/** How far, in tiles, a trunk stays from where a force forms up. The real missions on the Tel Marum maps place theirs
+ *  within 4 tiles of the start along the line and 2 behind and in front of it. */
+export const TREE_CAMP_CLEAR_TILES = TREE_CLEAR.camps;
+/** The mask's bits: 1 on a tile no tree of a group may stand on, and this one as well on a camp's ground, where a grove
+ *  tile draws a shrub for its tree. The renderer reads the second as the literal 2 (`decor-place.ts`). */
+export const TREE_CLEAR_CAMP = 2;
+/** A marker whose name holds this word is where a force forms up. */
+const CAMP_MARKER = /start/;
 
 /** The tiles the fight is written at in the files that use a map (`MapSummary.authored`). */
 export type AuthoredTiles = NonNullable<MapSummary['authored']>;
@@ -97,9 +111,12 @@ function laneTiles(field: FlowField, closed: Uint8Array, sx: number, sy: number)
   return [];
 }
 
-/** The protected tiles of a map, one byte a tile each: the places (the header's first four kinds) and the lanes' routes. */
+/** The protected tiles of a map, one byte a tile each: the places (the header's first four kinds), the camps and the
+ *  lanes' routes. */
 export interface ProtectedTiles {
   readonly places: Uint8Array;
+  /** Where a force forms up: each written start and each marker named for one. A camp is a place too. */
+  readonly camps: Uint8Array;
   /** The routes alone, one tile wide; a lane is `TREE_LANE_HALF_WIDTH` to each side of one. */
   readonly routes: Uint8Array;
 }
@@ -107,7 +124,13 @@ export interface ProtectedTiles {
 export function protectedTiles(map: MaskMap, authored: AuthoredTiles): ProtectedTiles {
   const { width, height } = map;
   const places = new Uint8Array(width * height);
+  const camps = new Uint8Array(width * height);
   const routes = new Uint8Array(width * height);
+  const camp = (x: number, y: number): void => {
+    const tx = Math.floor(x);
+    const ty = Math.floor(y);
+    if (tx >= 0 && ty >= 0 && tx < width && ty < height) camps[ty * width + tx] = 1;
+  };
   const mark = (x: number, y: number): void => {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
@@ -121,7 +144,11 @@ export function protectedTiles(map: MaskMap, authored: AuthoredTiles): Protected
   }
   for (const t of map.tunnels) for (const [x, y] of t.points) mark(x, y);
   for (const [x, y] of authored.points) mark(x, y);
-  for (const [x, y] of authored.starts) mark(x, y);
+  for (const [x, y] of authored.starts) {
+    mark(x, y);
+    camp(x, y);
+  }
+  for (const [name, [x, y]] of Object.entries(map.markers)) if (CAMP_MARKER.test(name)) camp(x, y);
 
   // The lanes. What closes a tile to wheels is the sim's own second mask: blocked, or a boulder field.
   if (authored.starts.length > 0 && markers.length > 0) {
@@ -133,7 +160,7 @@ export function protectedTiles(map: MaskMap, authored: AuthoredTiles): Protected
       for (const [sx, sy] of authored.starts) for (const t of laneTiles(field, closed, Math.floor(sx), Math.floor(sy))) routes[t] = 1;
     }
   }
-  return { places, routes };
+  return { places, camps, routes };
 }
 
 /** `out` gains a 1 on every tile within `reach` whole tiles, along either axis, of a tile `from` marks. */
@@ -153,15 +180,31 @@ function grow(from: Uint8Array, reach: number, width: number, height: number, ou
 }
 
 /**
- * The renderer's mask (`TerrainTones.treeClear`): 1 on every tile within `TREE_CLEAR_TILES` of a protected place or
- * within `TREE_LANE_CLEAR_TILES` of a lane, counted in whole tiles along either axis. A trunk anywhere on a tile that
- * reads 0 is therefore at least that far from the nearest edge of every protected tile.
+ * The renderer's mask (`TerrainTones.treeClear`): not 0 on every tile within `TREE_CLEAR_TILES` of a protected place,
+ * within `TREE_LANE_CLEAR_TILES` of a lane or within `TREE_CAMP_CLEAR_TILES` of a camp, counted in whole tiles along
+ * either axis. A trunk anywhere on a tile that reads 0 is therefore at least that far from the nearest edge of every
+ * protected tile. A camp's ground reads 1 + `TREE_CLEAR_CAMP`, every other kept tile 1; a camp's ground is the tiles
+ * within `TREE_CAMP_CLEAR_TILES` of the camp and those within `TREE_CLEAR_TILES` of a protected place that lies there.
  */
-export function treeClearMask(map: MaskMap, authored: AuthoredTiles, placeClear = TREE_CLEAR_TILES, laneClear = TREE_LANE_CLEAR_TILES): Uint8Array {
+export function treeClearMask(
+  map: MaskMap,
+  authored: AuthoredTiles,
+  placeClear = TREE_CLEAR_TILES,
+  laneClear = TREE_LANE_CLEAR_TILES,
+  campClear = TREE_CAMP_CLEAR_TILES
+): Uint8Array {
   const { width, height } = map;
   const kept = protectedTiles(map, authored);
   const out = new Uint8Array(width * height);
   grow(kept.places, placeClear, width, height, out);
   grow(kept.routes, TREE_LANE_HALF_WIDTH + laneClear, width, height, out);
+  const near = new Uint8Array(width * height);
+  grow(kept.camps, campClear, width, height, near);
+  // A place on a camp's ground is part of the camp (a unit the mission places at the edge of its force), so the ground
+  // within `placeClear` of it is the camp's too.
+  const edge = new Uint8Array(width * height);
+  for (let t = 0; t < edge.length; t++) edge[t] = near[t] !== 0 && kept.places[t] !== 0 ? 1 : 0;
+  grow(edge, placeClear, width, height, near);
+  for (let t = 0; t < out.length; t++) if (near[t] !== 0) out[t] = 1 + TREE_CLEAR_CAMP;
   return out;
 }

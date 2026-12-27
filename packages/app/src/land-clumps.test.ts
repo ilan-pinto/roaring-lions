@@ -204,6 +204,41 @@ describe('GH-3187 land.plants: dark on every shipped map, and one switch', () =>
 });
 
 describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
+  it('the mask, on a hand-made map: 4 tiles round where a force forms up, marked as camp ground, and 2 more round a place at its edge', () => {
+    const W = 32;
+    const flat = (markers: Record<string, [number, number]>) => ({
+      width: W,
+      height: W,
+      blocked: new Uint8Array(W * W),
+      boulder: new Uint8Array(W * W),
+      elevation: new Uint8Array(W * W),
+      markers,
+      zones: {},
+      tunnels: [],
+    });
+    const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + (b === v ? 1 : 0), 0);
+    // A written start: the 9 by 9 block round it reads 3 (kept clear, and a camp's ground), and nothing else is kept.
+    const start = treeClearMask(flat({}), { starts: [[15, 15]], points: [] });
+    expect(count(start, 3)).toBe(81);
+    expect(count(start, 0)).toBe(W * W - 81);
+    for (let y = 11; y <= 19; y++) for (let x = 11; x <= 19; x++) expect(start[y * W + x], `${x},${y}`).toBe(3);
+    // A marker named for a start is a camp too; a marker with another name is a place: 5 by 5, and reads 1.
+    const named = treeClearMask(flat({ start_line: [15, 15] }), { starts: [], points: [] });
+    expect(count(named, 3)).toBe(81);
+    const other = treeClearMask(flat({ hollow: [15, 15] }), { starts: [], points: [] });
+    expect(count(other, 3)).toBe(0);
+    expect(count(other, 1)).toBe(25);
+    // A unit placed at the camp's edge, 4 tiles along the line: the 2 tiles round it are the camp's ground too, so the
+    // block grows two columns. One placed 5 tiles off is outside the camp, and its 5 by 5 block reads 1 where the camp's
+    // does not reach.
+    const edge = treeClearMask(flat({}), { starts: [[15, 15]], points: [[11, 15]] });
+    expect(count(edge, 3)).toBe(81 + 2 * 5);
+    for (let y = 13; y <= 17; y++) for (const x of [9, 10]) expect(edge[y * W + x], `${x},${y}`).toBe(3);
+    const off = treeClearMask(flat({}), { starts: [[15, 15]], points: [[10, 15]] });
+    expect(count(off, 3)).toBe(81);
+    expect(count(off, 1)).toBe(25 - 2 * 5);
+  });
+
   it('the mask, on a hand-made map: 2 tiles round a place, a zone of 100 tiles and not one of 101, a lane 3 wide and no more', () => {
     const W = 24;
     const flat = (markers: Record<string, [number, number]>, zones: Record<string, [number, number, number, number]>, tunnels: ParsedMap['tunnels'] = []) => ({
@@ -295,13 +330,16 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       for (let t = 0; t < routes.length; t++) if (routes[t] !== 0) expect(parsed.blocked[t] + parsed.boulder[t], `tile ${t}`).toBe(0);
     });
 
-    it(`${id}: the rule moves groups, it does not empty the map: four fifths of today's open-ground trees, in groups`, () => {
+    it(`${id}: the rule moves groups, it does not empty the map: seven tenths of today's open-ground trees, in groups`, () => {
       const was = openTrees(today[id]).length;
       const now = openTrees(clumped[id]);
       expect(was).toBeGreaterThanOrEqual(18);
       expect(now.length).toBeGreaterThanOrEqual(15);
-      expect(now.length).toBeGreaterThanOrEqual(was * 0.8);
-      // In groups: most trees have another within 2.2 tiles (a group's trees stand 0.8 to 1.3 from its first).
+      // Seven tenths, not the four fifths it was: since run 9 no two trunks stand under two tiles apart, and a tree that
+      // would is left out (tel_marum_1 keeps 27 of 36).
+      console.log(`[tree rule ${id}] ${now.length} open-ground trees in groups, ${was} single ones today`);
+      expect(now.length).toBeGreaterThanOrEqual(was * 0.7);
+      // In groups: most trees have another within 2.2 tiles (a group's trees stand 2.02 to 2.15 from its first).
       const paired = now.filter((p) => now.some((q) => q !== p && Math.hypot(p.x - q.x, p.z - q.z) <= 2.2)).length;
       expect(paired / now.length).toBeGreaterThan(0.6);
       // And none at the foot of relief, where today some do stand: a tree roll there is oak scrub.
@@ -372,6 +410,10 @@ describe('GH-3187 clumps: plants at the edges, the field clear, nothing but a tr
       // 0.7 m at most. Every tall one stands within a tile of the foot's own two.
       const tall = clumped[id].decor.filter((p) => p.family === 'bush' && open(p) && 0.9 * p.scale > 0.7 + 1e-9);
       expect(tall.length).toBeGreaterThanOrEqual(10);
+      // A clump is two or three bushes since the frame was timed (it was three or four: a bush is 445 triangles in three
+      // passes). Counted on 27 Dec: 39, 81, 54 and 33 tall ones; a clump of three or four would make a third more.
+      const counted: Record<string, number> = { tel_marum: 39, tel_marum_1: 81, tel_marum_2: 54, tel_marum_3: 33 };
+      expect(tall.length).toBeLessThanOrEqual(Math.ceil((counted[id] as number) * 1.1));
       for (const p of tall) expect(0.9 * p.scale).toBeGreaterThanOrEqual(0.99 - 1e-9);
       const main = tall.filter((p) => atFoot(m, p));
       expect(main.length).toBeGreaterThan(tall.length * 0.6);

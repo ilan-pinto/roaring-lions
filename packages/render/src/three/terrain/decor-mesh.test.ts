@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { addNatureAttribute, buildDecorMesh, disposeDecorMesh, stripToBatchAttributes, swayingFoliageMaterial } from './decor-mesh';
+import { addNatureAttribute, buildDecorMesh, decorDrawn, disposeDecorMesh, stripToBatchAttributes, swayingFoliageMaterial } from './decor-mesh';
 import { windVertexChunk } from './wind';
 import { makeWindUniforms } from './wind-uniforms';
 import type { DecorGeometrySet } from './decor-mesh';
@@ -492,5 +492,58 @@ describe('the wet foliage batch (GH-871 P4 T5): the direct witness', () => {
       if (keys[child.name] !== undefined) expect(key).toBe(keys[child.name]);
       else expect(key).toBe(PLAIN_KEY);
     }
+  });
+});
+
+describe('small objects cast no shadow (GH-3187)', () => {
+  const sway = { time: { value: 0 }, amp: { value: 1 }, wind: makeWindUniforms() };
+  const some = (): DecorPlacement[] => [
+    ...placementsOfEveryRole(),
+    { family: 'bush', variant: 0, x: 5, z: 0, y: 0, yawTurns: 0, scale: 0.4, small: true },
+    { family: 'rock', variant: 0, x: 6, z: 0, y: 0, yawTurns: 0, scale: 0.2, small: true },
+    { family: 'rock', variant: 0, x: 7, z: 0, y: 0, yawTurns: 0, scale: 0.2, small: true },
+  ];
+  it('a list with none builds the batches it always did: same names, every one casting and in the AO pre-pass', () => {
+    const group = buildDecorMesh(placementsOfEveryRole(), geometrySetOfEveryRole(), sway);
+    expect(group.children.map((c) => c.name).sort()).toEqual(['decor-foliage', 'decor-rock', 'decor-sand', 'decor-trunk']);
+    for (const c of batchesOf(group)) {
+      expect(c.castShadow, c.name).toBe(true);
+      expect(c.userData.rlAoExempt, c.name).toBeUndefined();
+    }
+  });
+  it('the small ones go into a second batch of their role, which receives shadows, casts none and stays out of the AO pre-pass', () => {
+    const group = buildDecorMesh(some(), geometrySetOfEveryRole(), sway);
+    const by = new Map(batchesOf(group).map((c) => [c.name, c]));
+    expect([...by.keys()].sort()).toEqual(['decor-foliage', 'decor-foliage-small', 'decor-rock', 'decor-rock-small', 'decor-sand', 'decor-trunk', 'decor-trunk-small']);
+    // Counted as written above: one bush (a foliage and a trunk part), one rock and one sand that are not small; one bush and
+    // two rocks that are.
+    const counts: Record<string, number> = { 'decor-foliage': 1, 'decor-trunk': 1, 'decor-rock': 1, 'decor-sand': 1, 'decor-foliage-small': 1, 'decor-trunk-small': 1, 'decor-rock-small': 2 };
+    for (const [name, c] of by) {
+      const small = name.endsWith('-small');
+      expect(c.instanceCount, name).toBe(counts[name]);
+      expect(c.castShadow, name).toBe(!small);
+      expect(c.receiveShadow, name).toBe(true);
+      expect(c.userData.rlAoExempt, name).toBe(small ? true : undefined);
+    }
+  });
+  it('the lowest detail leaves the small ones out and every other draws them all; a list with none is handed back as it is', () => {
+    const list = some();
+    expect(decorDrawn(list, false)).toBe(list);
+    const low = decorDrawn(list, true);
+    // Three of the six are small, as written above.
+    expect(low).toHaveLength(3);
+    expect(low.every((p) => p.small !== true)).toBe(true);
+    expect(low).toEqual(placementsOfEveryRole());
+    const plain = placementsOfEveryRole();
+    expect(decorDrawn(plain, true)).toBe(plain);
+    expect(buildDecorMesh(low, geometrySetOfEveryRole(), sway).children.map((c) => c.name).sort()).toEqual(['decor-foliage', 'decor-rock', 'decor-sand', 'decor-trunk']);
+  });
+  it('and a small batch draws with its role\'s own program: the foliage sways as the large foliage does', () => {
+    const group = buildDecorMesh(some(), geometrySetOfEveryRole(), sway);
+    const key = (name: string): string => ((batchesOf(group).find((c) => c.name === name) as THREE.BatchedMesh).material as THREE.Material).customProgramCacheKey();
+    expect(key('decor-foliage-small')).toBe(key('decor-foliage'));
+    expect(key('decor-foliage-small')).toBe('rl-foliage-sway');
+    expect(key('decor-trunk-small')).toBe(key('decor-trunk'));
+    expect(key('decor-rock-small')).toBe(PLAIN_KEY);
   });
 });

@@ -1191,10 +1191,12 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
     // GH-3187 (`land.ground`): the land field (`land-field.ts`), read ONCE a pixel. Five changes.
     //  1. The read, early, beside the controls': it feeds the taps' skip weights and everything below.
     out = spliceOnce(out, 'float rlAtTop = step(vWallAlbedo, -0.5);\n', 'float rlAtTop = step(vWallAlbedo, -0.5);\nvec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);\n', 'land read');
-    //  2. The three soil masks are the field's earth value and no smoothstep of the macro field (three texture reads fewer):
-    //     the skip weight and the smooth mask are the value itself, so the earth image is not tapped where the field is 0 (the
-    //     whole plain), and the cut mask is its upper part, where the earth image takes the ground over.
-    out = spliceOnce(out, SOIL_READ_SKIP, 'float rlAtSoil = rlAtLand.r * rlAtTop;\n', 'skip mask');
+    //  2. The three soil masks are the field's earth value and no smoothstep of the macro field (three texture reads fewer).
+    //     The smooth mask is the value itself (a tone, no image). The cut mask is its upper part, where the earth IMAGE takes
+    //     the ground over: it is 0 up to `LAND_EARTH_CUT_LO`. So the skip weight is a step at that value, and the earth image
+    //     is tapped only where it has weight: not on the plain, and not on the faded outer half of the earth at a cliff's
+    //     foot, which is the tone alone. (The skip weight was the value itself, and the image was read for nothing there.)
+    out = spliceOnce(out, SOIL_READ_SKIP, `float rlAtSoil = step(${LAND_EARTH_CUT_LO.toFixed(3)}, rlAtLand.r) * rlAtTop;\n`, 'skip mask');
     out = spliceOnce(out, SOIL_READ_CUT, `float rlSoilM = smoothstep(${LAND_EARTH_CUT_LO.toFixed(3)}, ${LAND_EARTH_CUT_HI.toFixed(3)}, rlAtLand.r) * rlTop;\n`, 'cut mask');
     out = spliceOnce(out, SOIL_READ_WIDE, 'float rlSoilWide = rlW0 * rlAtLand.r * rlTop;\n', 'smooth mask');
     //  3. A rock top's pockets: the earth image is tapped there, and before the height blend the rock hands the pocket's

@@ -146,9 +146,10 @@ export interface TerrainInput {
    */
   landform?: true;
   /**
-   * GH-3187: per tile, 1 where no tree of a clump group may stand: the map's start positions, objectives and lanes, grown
-   * by the reach of a tree's crown and shadow (the app's `treeClearMask`). Read only with `clumps`. Absent or null keeps
-   * no tile clear. It is made from the map's data alone and never changes in a mission.
+   * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
+   * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,
+   * where a grove tile draws a low shrub for its tree. Read only with `clumps`. Absent or null keeps no tile clear. It is
+   * made from the map's data alone and never changes in a mission.
    */
   treeClear?: Uint8Array | null;
   /**

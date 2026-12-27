@@ -402,6 +402,7 @@ import { grassCellMeshes, grassLodFor, grassLodScaleOf, grassRungFor, grassSplic
 import type { GrassFieldHandle } from './terrain/grass-field.node';
 import {
   buildDecorMesh,
+  decorDrawn,
   disposeDecorMesh,
   stripToBatchAttributes,
   FOLIAGE_SWAY_KEY,
@@ -17958,7 +17959,9 @@ export class ThreeRenderer implements Renderer {
     // choice (this method has no `TerrainInput` of its own to reach for).
     // GH-1167 S5: with a field, the `grass` family (the Meshy tufts) is filtered out AFTER placement, so every other placement's
     // roll, family and position is today's (pin P2). The green theme remaps no family, so its tufts are `grass`.
-    const decorPlacements = grassTones === null ? composed.decorPlacements : composed.decorPlacements.filter((p) => p.family !== 'grass');
+    // GH-3187: the `low` preset leaves out the small objects of a map's `land` block (`decorDrawn`).
+    const placed = decorDrawn(composed.decorPlacements, (this.opts.quality ?? QUALITY_PRESETS.high).fxDetail === 0);
+    const decorPlacements = grassTones === null ? placed : placed.filter((p) => p.family !== 'grass');
     this.decorGroup = buildDecorMesh(
       decorPlacements,
       this.decorSet,

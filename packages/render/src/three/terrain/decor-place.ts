@@ -93,8 +93,12 @@ import {
   TREE_GROUP_MAX,
   TREE_GROUP_MIN,
   TREE_GROUP_P,
+  GROVE_SHRUB_R_MAX,
+  GROVE_SHRUB_R_MIN,
+  TREE_APART_TILES,
   TREE_GROUP_R_MAX,
   TREE_GROUP_R_MIN,
+  TREE_GROUP_TURN_JITTER,
   TREE_GROUP_TRIES,
   TREE_GROUP_WIDE_TRIES,
   treeGroupCandidate,
@@ -122,6 +126,12 @@ export interface DecorPlacement {
   readonly y: number;
   readonly yawTurns: number;
   readonly scale: number;
+  /**
+   * GH-3187: an object too small to shade the ground at play zoom (a rim tuft, a stone of a fallen heap). It is drawn in
+   * the main pass as any other and kept out of the sun's shadow map and the AO pre-pass (`decor-mesh.ts`). Set by the
+   * `land` rules alone, so a map without the block carries none.
+   */
+  readonly small?: true;
 }
 
 export const VARIANTS_PER_FAMILY = 3;
@@ -560,8 +570,8 @@ const DITCH_YAW_BOTH: readonly number[] = [0, 0.25];
 export const DECOR_SPLICE_RADIUS_TILES = 3;
 
 /**
- * GH-3187: the decor splice margin for one input. With `clumps` a tree of a group stands up to `TREE_GROUP_R_MAX` (1.3)
- * from a trunk that is itself up to 0.35 from its tile's centre: inside `x + 0.5 +/- 1.65`, tiles `x - 2 .. x + 2`, one
+ * GH-3187: the decor splice margin for one input. With `clumps` a tree of a group stands up to `TREE_GROUP_R_MAX` (2.15)
+ * from a trunk that is itself up to 0.35 from its tile's centre: inside `x + 0.5 +/- 2.5`, tiles `x - 2 .. x + 2`, one
  * tile further than any member above, and it reads the field two further: 4. Every other clump group (cushions, oak
  * scrub, outcrops, stone groups) stays within `x - 1 .. x + 1`. Which tile a group is anchored on is read from what a
  * collapse never changes (`groupGroundStatic`), so no group moves.
@@ -626,6 +636,8 @@ interface DecorContext {
   readonly grassShare: number;
   /** GH-3187: the cut cliff tiles (`cliff.ts`) when the input carries `cliffs`, else null. */
   readonly cliff: CliffContext | null;
+  /** GH-3187: whether a grove tile's tree is drawn or left out for a nearer one (`groveTreeKept`), by tile. */
+  readonly groveKept: Map<number, boolean>;
 }
 
 /**
@@ -644,10 +656,12 @@ interface DecorContext {
 export const FAN_CELL = 0.55;
 export const CLIFF_FAN_P_BROKEN = 0.65;
 export const CLIFF_FAN_P_STEEP = 0.08;
-export const CLIFF_FAN_MIN = 3;
-export const CLIFF_FAN_MAX = 6;
+/** Two to four stones to a fan and five more at most under a collapse since the frame was timed (27 Dec); it was three to
+ *  six and seven. */
+export const CLIFF_FAN_MIN = 2;
+export const CLIFF_FAN_MAX = 4;
 /** A collapse's middle holds this many stones more a fan, and a steep stretch's fan lies within this share of the reach. */
-export const CLIFF_FAN_HEAP_EXTRA = 7;
+export const CLIFF_FAN_HEAP_EXTRA = 5;
 export const CLIFF_FAN_STEEP_REACH = 0.6;
 /**
  * A real heap under each collapse. Under a collapse `CLIFF_HEAP_PILE_SHARE` of a fan's stones are
@@ -677,11 +691,13 @@ export const CLIFF_RUBBLE_SLAB_SCALE_MAX = 1;
  * 0.14 m; else it stays bare rock. Every member stands within `CLIFF_RIM_SPREAD` of the place, on the top. Families the map
  * already draws: no new batch.
  * The two shares are small on purpose: with the foot's stones, the map must stay within a fifth more objects than today.
+ * They were 0.035 and 0.05 until the frame was timed (RL Old Mac, 27 Dec): tel_marum_3 has 768 cut tiles and drew 997 rim
+ * objects, each two to four pixels at play zoom. Every rim object is `small`: no shadow, no AO.
  */
 export const CLIFF_RIM_REACH = 0.9;
 export const CLIFF_RIM_PLACES = 8;
-export const CLIFF_RIM_PLANT_P = 0.035;
-export const CLIFF_RIM_GRAVEL_P = 0.05;
+export const CLIFF_RIM_PLANT_P = 0.02;
+export const CLIFF_RIM_GRAVEL_P = 0.028;
 export const CLIFF_RIM_SPREAD = 0.07;
 /** A rim object stands this far (tiles) from any lower block: a face leans back `CLIFF_BATTER` (0.06) at most and the top's
  *  bevel is `CLIFF_BEVEL` (0.05) wide. */
@@ -728,6 +744,7 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
         : asBush
           ? CLIFF_RIM_BUSH_SCALE_MIN + roll * (CLIFF_RIM_BUSH_SCALE_MAX - CLIFF_RIM_BUSH_SCALE_MIN)
           : openObjectScale('grass', roll),
+      small: true,
     });
   }
 }
@@ -759,6 +776,7 @@ function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlac
     y: surfaceWorldY(c.surface, px, pz),
     yawTurns: tileHash(x + 24809, y + 24907),
     scale: PLATEAU_SHRUB_SCALE_MIN + tileHash(x + 25013, y + 25111) * (PLATEAU_SHRUB_SCALE_MAX - PLATEAU_SHRUB_SCALE_MIN),
+    small: true,
   });
   if (tileHash(x + 25219, y + 25303) >= PLATEAU_SHRUB_GRASS_P) return;
   const turn = tileHash(x + 25409, y + 25523) * 2 * Math.PI;
@@ -772,6 +790,7 @@ function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlac
     y: surfaceWorldY(c.surface, gx, gz),
     yawTurns: tileHash(x + 25801, y + 25903),
     scale: openObjectScale('grass', tileHash(x + 26003, y + 26111)),
+    small: true,
   });
 }
 
@@ -793,6 +812,9 @@ export const PLATEAU_GROUP_PULL = 0.22;
 export const PLATEAU_ROCK_SHARE = 0.6;
 export const PLATEAU_STONE_SCALE_MIN = 0.3;
 export const PLATEAU_STONE_SCALE_MAX = 1.15;
+/** A top's stone at or under this scale is `small` (no shadow, `DecorPlacement.small`): 0.33 m for the tallest rock model,
+ *  as tall as the tallest stone of a fallen heap. The few large ones keep their shadow. */
+export const PLATEAU_SMALL_SCALE = 0.6;
 const PLATEAU_GROUP_SEED = 7151;
 
 function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
@@ -838,6 +860,7 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
       y: seatedY(c, family, x, y, px, pz, scale),
       yawTurns: tileHash(x * 37 + k + 19913, y * 41 + k + 9901),
       scale,
+      ...(scale <= PLATEAU_SMALL_SCALE ? { small: true as const } : {}),
     });
   }
 }
@@ -961,6 +984,7 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
           scale: rock
             ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * ((atEnd ? CLIFF_END_ROCK_SCALE_MAX : CLIFF_RUBBLE_ROCK_SCALE_MAX) - CLIFF_RUBBLE_ROCK_SCALE_MIN)
             : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+          small: true,
         });
       }
     }
@@ -1060,6 +1084,7 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     crownNear: crownNearMask(input),
     edgeDist,
     grassShare: edgeDist !== null ? clumpGrassShare(input, edgeDist) : 1,
+    groveKept: new Map(),
     cliff: cliffContext(input, surface),
   };
 }
@@ -1241,6 +1266,15 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // whether a tile is "pebbled" tells nothing about whether it also
   // gets a rock, a bush or a tree, whatever that family's density is.
   if (tileHash(x + 449, y + 823) >= tileDensity) return;
+
+  // GH-3187 (clumps): old trees stand apart. A grove tile whose tree would stand under `TREE_APART_TILES` from a nearer
+  // grove tile's draws a low shrub in its place: the tile is still cover, and still reads as growth.
+  // And a grove tile on a camp's ground (`TerrainInput.treeClear`, its second bit) draws the shrub too: no crown over a
+  // force where it forms up.
+  if (input.clumps === true && family === grove && (onCamp(input, t) || !groveTreeKept(c, x, y))) {
+    emitGroveShrub(c, x, y, out);
+    return;
+  }
 
   // A ditch is placed, not scattered. Every other family below jitters
   // its position, rolls a variant, rolls a yaw and rolls a scale, which
@@ -1714,14 +1748,102 @@ function groupGroundLive(c: DecorContext, x: number, y: number): boolean {
  *  static group ground. `emitOpenScatter` calls it past its own live checks, so a group whose anchor a building stands
  *  beside is not drawn; it is never moved. */
 export function treeGroupAnchor(c: DecorContext, x: number, y: number): boolean {
-  const cx = Math.floor(x / TREE_GROUP_CELL);
-  const cy = Math.floor(y / TREE_GROUP_CELL);
-  if (tileHash(cx + 26003, cy + 26111) >= TREE_GROUP_P) return false;
+  const a = treeGroupAnchorOf(c, Math.floor(x / TREE_GROUP_CELL), Math.floor(y / TREE_GROUP_CELL));
+  return a !== null && a[0] === x && a[1] === y;
+}
+
+/** The tile cell `(cx, cy)`'s tree group is anchored on, or null for a cell with none. */
+function treeGroupAnchorOf(c: DecorContext, cx: number, cy: number): readonly [number, number] | null {
+  if (tileHash(cx + 26003, cy + 26111) >= TREE_GROUP_P) return null;
   for (let k = 0; k < TREE_GROUP_TRIES + TREE_GROUP_WIDE_TRIES; k++) {
     const [tx, ty] = treeGroupCandidate(cx, cy, k);
-    if (groupGroundStatic(c, tx, ty)) return tx === x && ty === y;
+    if (groupGroundStatic(c, tx, ty)) return [tx, ty];
   }
-  return false;
+  return null;
+}
+
+/** How many trees the group anchored on `(x, y)` rolls. */
+function treeGroupCount(x: number, y: number): number {
+  return TREE_GROUP_MIN + Math.floor(tileHash(x + 26603, y + 26701) * (TREE_GROUP_MAX - TREE_GROUP_MIN + 1));
+}
+
+/** Where tree `k` of the group anchored on `(x, y)` is rolled to stand. The others stand about a third of a turn apart
+ *  round the first, so three never make a row. */
+function treeGroupSpot(x: number, y: number, k: number): readonly [number, number] {
+  const turn = tileHash(x + 26801, y + 26903);
+  const a = (turn + k / 3 + (tileHash(x * 7 + k + 27011, y * 5 + k + 27103) - 0.5) * TREE_GROUP_TURN_JITTER) * TAU;
+  const r = k === 0 ? 0 : TREE_GROUP_R_MIN + tileHash(x * 5 + k + 27211, y * 3 + k + 27329) * (TREE_GROUP_R_MAX - TREE_GROUP_R_MIN);
+  return [x + 0.5 + (tileHash(x + 8101, y + 2207) - 0.5) * 0.7 + Math.cos(a) * r, y + 0.5 + (tileHash(x + 2207, y + 8101) - 0.5) * 0.7 + Math.sin(a) * r];
+}
+
+/** Whether tile `t` is a camp's ground: the second bit of the map's keep-clear mask (the app's `TREE_CLEAR_CAMP`, 2). */
+function onCamp(input: TerrainInput, t: number): boolean {
+  return input.treeClear !== undefined && input.treeClear !== null && ((input.treeClear[t] as number) & 2) !== 0;
+}
+
+/** Where grove tile `(x, y)` rolls its tree (`emitTerrainDecor`'s own gate and jitter), or null for a tile that rolls none
+ *  or lies on a camp's ground, where no tree is drawn. */
+function groveTreeSpot(c: DecorContext, x: number, y: number): readonly [number, number] | null {
+  const { input, grove } = c;
+  const { width, height, blocked, cover, decor, boulder } = input;
+  if (x < 0 || y < 0 || x >= width || y >= height) return null;
+  const t = y * width + x;
+  if (blocked[t] !== 0 || onCamp(input, t)) return null;
+  if (familyFor(decor ? decor[t] : 0, cover[t], boulder ? boulder[t] !== 0 : false, grove) !== grove) return null;
+  if (tileHash(x + 449, y + 823) >= DENSITY[grove]) return null;
+  return [x + 0.5 + (tileHash(x + 101, y + 7) - 0.5) * 0.6, y + 0.5 + (tileHash(x + 13, y + 401) - 0.5) * 0.6];
+}
+
+/**
+ * GH-3187 (clumps): whether grove tile `(x, y)`'s tree is drawn: it rolls one, and no grove tree that goes before it and
+ * is itself drawn stands under `TREE_APART_TILES` from it. "Before" is a roll of the tile's own, so which trees of a grove
+ * stay has no grain. Read from the map's symbols alone: no collapse changes it.
+ */
+function groveTreeKept(c: DecorContext, x: number, y: number): boolean {
+  const t = y * c.input.width + x;
+  const known = c.groveKept.get(t);
+  if (known !== undefined) return known;
+  const spot = groveTreeSpot(c, x, y);
+  let kept = spot !== null;
+  if (spot !== null) {
+    const rank = tileHash(x + 33013, y + 33113);
+    for (let ny = y - 3; ny <= y + 3 && kept; ny++) {
+      for (let nx = x - 3; nx <= x + 3 && kept; nx++) {
+        if (nx === x && ny === y) continue;
+        const o = groveTreeSpot(c, nx, ny);
+        if (o === null || Math.hypot(o[0] - spot[0], o[1] - spot[1]) >= TREE_APART_TILES) continue;
+        const before = tileHash(nx + 33013, ny + 33113);
+        if ((before < rank || (before === rank && ny * c.input.width + nx < t)) && groveTreeKept(c, nx, ny)) kept = false;
+      }
+    }
+  }
+  c.groveKept.set(t, kept);
+  return kept;
+}
+
+/** The low shrub of a grove tile whose tree is left out: the foot of relief's evergreen bush, a wide one and a round one
+ *  beside it, where the tree was rolled. Under a metre, so it hides no unit. */
+function emitGroveShrub(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { surface } = c;
+  const px = x + 0.5 + (tileHash(x + 101, y + 7) - 0.5) * 0.6;
+  const pz = y + 0.5 + (tileHash(x + 13, y + 401) - 0.5) * 0.6;
+  for (let k = 0; k < 2; k++) {
+    const a = tileHash(x * 7 + k + 33211, y * 5 + k + 33311) * TAU;
+    // Close in: the pair stays on its own tile's ground.
+    const r = k === 0 ? 0 : GROVE_SHRUB_R_MIN + tileHash(x * 5 + k + 33413, y * 3 + k + 33503) * (GROVE_SHRUB_R_MAX - GROVE_SHRUB_R_MIN);
+    const cx = px + Math.cos(a) * r;
+    const cz = pz + Math.sin(a) * r;
+    const size = tileHash(x * 37 + k + 33613, y * 41 + k + 33703);
+    out.push({
+      family: remapped(c, 'bush'),
+      variant: k === 0 ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
+      x: cx,
+      z: cz,
+      y: surfaceWorldY(surface, cx, cz),
+      yawTurns: fanYaw(tileHash(x * 29 + k + 33809, y * 31 + k + 33911)),
+      scale: k === 0 ? MAQUIS_MAIN_SCALE_MIN + size * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN) : MAQUIS_SCALE_MIN + size * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
+    });
+  }
 }
 
 /** Whether tile `(x, y)` is where its cell's stone group lies: as `treeGroupAnchor`, on the stone groups' own cells and
@@ -1766,14 +1888,9 @@ function emitStoneGroup(c: DecorContext, x: number, y: number, out: DecorPlaceme
 
 function emitTreeGroup(c: DecorContext, s: OpenScatter, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
-  const n = TREE_GROUP_MIN + Math.floor(tileHash(x + 26603, y + 26701) * (TREE_GROUP_MAX - TREE_GROUP_MIN + 1));
-  const turn = tileHash(x + 26801, y + 26903);
+  const n = treeGroupCount(x, y);
   for (let k = 0; k < n; k++) {
-    // The others stand about a third of a turn apart round the first, so three never make a row.
-    const a = (turn + k / 3 + (tileHash(x * 7 + k + 27011, y * 5 + k + 27103) - 0.5) * 0.2) * TAU;
-    const r = k === 0 ? 0 : TREE_GROUP_R_MIN + tileHash(x * 5 + k + 27211, y * 3 + k + 27329) * (TREE_GROUP_R_MAX - TREE_GROUP_R_MIN);
-    const px = x + 0.5 + (tileHash(x + 8101, y + 2207) - 0.5) * 0.7 + Math.cos(a) * r;
-    const pz = y + 0.5 + (tileHash(x + 2207, y + 8101) - 0.5) * 0.7 + Math.sin(a) * r;
+    const [px, pz] = treeGroupSpot(x, y, k);
     if (k > 0 && (!groupGroundLive(c, Math.floor(px), Math.floor(pz)) || !isOpenScatterAt(input, graph, px, pz))) continue;
     out.push({
       family: remapped(c, s.tree),

@@ -6,21 +6,24 @@
  * where the cedar stood, at the same turn and size; nothing else on the map moves; the model is fetched; its bark is grey.
  * Oracles are literals: the tones are typed from `data/palette.json`, and the family and file names are spelled out.
  */
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson, type ParsedMap } from '@lions/data';
-import { maps } from '@lions/data/content';
+import { maps, missions } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
 import { crownMask, liftCrowns, windClassOfKey, WIND_CLASS_TREE, type DecorPlacement } from '@lions/render/terrain';
+import { authoredTiles } from '../../../tools/content_manifest.mjs';
 import { DECOR_MESHES, decorFamiliesFor } from './mesh-catalogue';
 import { landTonesFor } from './renderer-options';
 import { TERRAIN_THEMES, terrainTonesFor } from './terrain-themes';
+import { treeClearMask } from './tree-clear';
 
 const BG = paletteColor('shadow.1');
 const MAPS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const;
 type Land = NonNullable<MapJson['land']>;
 
-function placed(json: MapJson): { parsed: ParsedMap; decor: readonly DecorPlacement[] } {
+function placed(json: MapJson, written = false): { parsed: ParsedMap; decor: readonly DecorPlacement[] } {
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
@@ -28,8 +31,22 @@ function placed(json: MapJson): { parsed: ParsedMap; decor: readonly DecorPlacem
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
-  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, landTonesFor(parsed), paletteColor, BG, crown, false);
+  // `written`: the manifest lists a map's written tiles only once its file carries the block, so the keep-clear mask is
+  // made here from the mission and versus files that use the map, as `tools/content_manifest.mjs` will find them.
+  const tones = written ? { ...landTonesFor(parsed), treeClear: treeClearMask(parsed, authoredTiles(users(parsed.id))) } : landTonesFor(parsed);
+  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
   return { parsed, decor: built.composed.decorPlacements };
+}
+/** Every mission and versus file that uses map `id`. */
+function users(id: string): unknown[] {
+  const versus: unknown[] = [];
+  for (const dir of ['data/versus', 'data/versus/modes']) {
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) versus.push(JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')));
+  }
+  return [
+    ...Object.values(missions).filter((m) => (m as { map?: { file?: string } }).map?.file === id),
+    ...versus.filter((v) => (v as { map?: string }).map === id),
+  ];
 }
 const withLand = (id: string, land: Land): MapJson => ({ ...(maps[id as MapId] as MapJson), land });
 /** Each tree a land block can name. LITERALS: the family, the file, and the two tones from data/palette.json (the
@@ -126,5 +143,78 @@ describe.each(MAPS.flatMap((id) => TREES.map((tree) => ({ id, tree }))))('GH-318
     const plannedTwo = decorFamiliesFor(two.parsed);
     expect(plannedTwo.has('cedar')).toBe(true);
     expect([...new Set(two.decor.map((p) => p.family))].filter((f) => !plannedTwo.has(f)).sort()).toEqual([]);
+  });
+});
+
+/** The whole block the Tel Marum maps are to carry (LITERALS). */
+const WHOLE: Land = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' };
+/** The camp of every Tel Marum map: its `start_line` marker, which is each mission's `player_start` (LITERAL). */
+const CAMP = [24, 44] as const;
+/**
+ * Where the files that use each map place a force (LITERALS, typed from the files): the `at` of every `starting_force`
+ * entry of `tel_marum_1_recon`, `tel_marum_2_foothold` and `tel_marum_3_clearance`, and for tel_marum, which no mission
+ * uses, the four tiles of each versus camp of `data/versus/tel_marum.json`.
+ */
+const FORCES: Record<string, readonly (readonly [number, number])[]> = {
+  tel_marum: [[20, 46], [21, 46], [20, 47], [21, 47], [25, 14], [26, 14], [25, 15], [26, 15]],
+  tel_marum_1: [[24, 42], [22, 43], [24, 44], [27, 44], [22, 45], [23, 43]],
+  tel_marum_2: [[24, 44], [27, 44], [22, 45], [26, 45], [24, 46], [21, 44], [23, 43]],
+  tel_marum_3: [[24, 44], [27, 44], [26, 45], [22, 45], [20, 45], [24, 46], [22, 43], [23, 43]],
+};
+/** Each map's grove tiles within four tiles of its start line (LITERALS, read off the map's rows): tel_marum_3 alone has any. */
+const CAMP_GROVE: Record<string, readonly (readonly [number, number])[]> = { tel_marum: [], tel_marum_1: [], tel_marum_2: [], tel_marum_3: [[22, 44], [23, 44], [23, 45]] };
+/** How far `(px, pz)` lies from tile `(x, y)`, along the axis it is further on; 0 on the tile. */
+const off = (px: number, pz: number, x: number, y: number): number => Math.max(x - px, px - (x + 1), y - pz, pz - (y + 1), 0);
+
+describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const)('GH-3187 the olives of %s with the whole block: old trees stand apart, and off the camp', (id) => {
+  const { decor } = placed(withLand(id, WHOLE), true);
+  const trees = decor.filter((p) => p.family === 'old_olive');
+  const rows = (maps[id as MapId] as MapJson).rows;
+  const symbol = (p: DecorPlacement): string | undefined => rows[Math.floor(p.z)]?.[Math.floor(p.x)];
+
+  it('no two trunks stand nearer than two tiles (6 m)', () => {
+    let nearest = Infinity;
+    let close = 0;
+    for (let a = 0; a < trees.length; a++) {
+      for (let b = a + 1; b < trees.length; b++) {
+        const A = trees[a] as DecorPlacement;
+        const B = trees[b] as DecorPlacement;
+        const d = Math.hypot(A.x - B.x, A.z - B.z);
+        nearest = Math.min(nearest, d);
+        if (d < 2) close++;
+      }
+    }
+    const onGrove = trees.filter((t) => symbol(t) === 'o').length;
+    console.log(`[trees ${id}] ${trees.length} olives (${onGrove} on grove tiles, ${trees.length - onGrove} on open ground), the nearest two ${nearest.toFixed(2)} tiles apart, ${close} pairs under 2`);
+    expect(trees.length).toBeGreaterThanOrEqual(25);
+    expect(close).toBe(0);
+    expect(nearest).toBeGreaterThanOrEqual(2);
+  });
+
+  it('no trunk stands within four tiles of the start line, or within two of a tile a file places a force on', () => {
+    const camp = Math.min(...trees.map((t) => off(t.x, t.z, CAMP[0], CAMP[1])));
+    let force = Infinity;
+    for (const [x, y] of FORCES[id] as readonly (readonly [number, number])[]) for (const t of trees) force = Math.min(force, off(t.x, t.z, x, y));
+    console.log(`[trees ${id}] the nearest trunk to the start line's tile ${camp.toFixed(2)} tiles, to a tile a force is placed on ${force.toFixed(2)}`);
+    expect(camp).toBeGreaterThanOrEqual(4);
+    expect(force).toBeGreaterThanOrEqual(2);
+  });
+
+  it('a grove tile by the start line draws low shrubs for its tree, and a grove tile left without a tree for a nearer one does too', () => {
+    const bushes = decor.filter((p) => p.family === 'bush' && symbol(p) === 'o');
+    const near = CAMP_GROVE[id] as readonly (readonly [number, number])[];
+    // The map's rows say what the literals say.
+    const found: string[] = [];
+    for (let y = CAMP[1] - 4; y <= CAMP[1] + 4; y++) for (let x = CAMP[0] - 4; x <= CAMP[0] + 4; x++) if (rows[y]?.[x] === 'o') found.push(`${x},${y}`);
+    expect(found.sort()).toEqual(near.map(([x, y]) => `${x},${y}`).sort());
+    for (const [x, y] of near) expect(trees.some((t) => Math.floor(t.x) === x && Math.floor(t.z) === y), `${x},${y}`).toBe(false);
+    const byCamp = bushes.filter((b) => near.some(([x, y]) => off(b.x, b.z, x, y) < 0.45)).length;
+    const groveTiles = rows.join('').split('').filter((ch) => ch === 'o').length;
+    console.log(`[trees ${id}] ${groveTiles} grove tiles: ${trees.filter((t) => symbol(t) === 'o').length} draw an olive, ${bushes.length} shrubs stand on the others' ground (${byCamp} by the start line)`);
+    if (near.length > 0) expect(byCamp).toBeGreaterThanOrEqual(2);
+    // A shrub is low: the widest bush model is 1.8 m at scale 1, and these are drawn at 1.1 to 1.9.
+    for (const b of bushes) expect(b.scale).toBeLessThanOrEqual(1.9);
+    if (groveTiles > 0) expect(bushes.length).toBeGreaterThanOrEqual(8);
+    else expect(bushes.length).toBe(0);
   });
 });

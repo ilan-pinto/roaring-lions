@@ -32,6 +32,7 @@ import {
   smoothWorldY,
   surfaceWorldY,
   smoothLevel,
+  type CliffSeed,
   type DecorPlacement,
   type TerrainInput,
 } from '@lions/render/terrain';
@@ -866,7 +867,7 @@ describe('GH-3187 land.cliffs on Tel Marum: the drawn cliff keeps the blocked ti
     expect(top3 / n).toBeGreaterThan(0.92);
   });
 
-  it('the rim: a few blocks just behind a tall ledge sit a bed or two down', () => {
+  it('the rim: a few blocks just behind a tall ledge sit a hand or two down, open to the drop', () => {
     let notches = 0;
     let rim = 0;
     const depths: number[] = [];
@@ -885,13 +886,15 @@ describe('GH-3187 land.cliffs on Tel Marum: the drawn cliff keeps the blocked ti
         expect(s.reach).toBeLessThan(0.82);
       }
     }
-    // A few: Tel Marum has about 130 top blocks at the rim of its tall walls, and one in five or so is a notch.
-    expect(notches).toBeGreaterThanOrEqual(12);
+    note(`[rim] ${notches} notches among ${rim} rim blocks, ${Math.min(...depths).toFixed(2)} to ${Math.max(...depths).toFixed(2)} of a level down`);
+    // A few: Tel Marum has about 130 top blocks at the rim of its tall walls. One in five or so was rolled a notch, and
+    // those with taller rock between them and the drop were filled (run 9: they drew as black holes in the rim).
+    expect(notches).toBeGreaterThanOrEqual(8);
     expect(notches).toBeLessThan(0.3 * rim);
-    // One bed or two down: 0.15 to 0.95 of a level (0.1 to 0.7 m), on a bedding plane.
+    // A hand or two down: 0.22 to 0.36 of a level (17 to 28 cm). A bed or two (0.15 to 0.95) took no light from near.
     for (const d of depths) {
-      expect(d).toBeGreaterThan(0.15);
-      expect(d).toBeLessThan(0.95);
+      expect(d).toBeGreaterThanOrEqual(0.22);
+      expect(d).toBeLessThanOrEqual(0.36);
     }
   });
 
@@ -1230,7 +1233,10 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
   };
 
   it('lays each added stone at a foot: on open ground, within 0.7 of a tile of a face the camera sees', () => {
-    expect(foot.length).toBeGreaterThan(150);
+    // 148 on Tel Marum since a fan is two to four stones and a heap adds five at most (it was three to six and seven, 210
+    // stones: the frame's cost, RL Old Mac, 27 Dec). Each is 0.17 to 0.33 m tall, three to five pixels at play zoom.
+    expect(foot.length).toBeGreaterThan(120);
+    expect(foot.length).toBeLessThanOrEqual(158);
     for (const p of foot) {
       const tx = Math.floor(p.x);
       const ty = Math.floor(p.z);
@@ -1425,6 +1431,47 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
   it('draws at most a fifth more objects than today', () => {
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
+
+  it('the small objects alone stay out of the shadow pass: nothing taller than 0.5 m, and no scrub, tree or boulder among them', () => {
+    // `small` is what keeps an object out of the sun's map and the AO pre-pass (`decor-mesh.ts`). No map draws one without the
+    // block. Model heights at scale 1 as in the rim test above: grass 0.40 m, bush 0.90 m, rock 0.552 m; a fallen slab lies
+    // flat, at scale 1 or under.
+    expect(today.decor.filter((p) => p.small === true).length).toBe(0);
+    const small = both.decor.filter((p) => p.small === true);
+    const count: Record<string, number> = {};
+    for (const p of small) {
+      count[p.family] = (count[p.family] ?? 0) + 1;
+      expect(['grass', 'bush', 'rock', 'slab']).toContain(p.family);
+      if (p.family === 'rock') expect(0.552 * p.scale).toBeLessThanOrEqual(0.34);
+      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      if (p.family === 'grass') expect(0.4 * p.scale).toBeLessThanOrEqual(0.5);
+      if (p.family === 'slab') expect(p.scale).toBeLessThanOrEqual(1);
+    }
+    // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
+    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
+    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
+    // And no more than the frame can pay for: 119 plants and 256 stones on this map since the rim's shares were cut (they
+    // were 0.035 and 0.05, and the rim alone drew 361 objects here) and the fans of fallen stone made smaller.
+    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
+    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(266);
+    // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
+    // and every object of the open ground that today's map draws too.
+    const todays = new Set(today.decor.map((p) => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`));
+    let tallBushes = 0;
+    let kept = 0;
+    for (const p of both.decor) {
+      const tall = (p.family === 'bush' && p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      if (tall) expect(p.small, `${p.family} at ${p.x},${p.z}`).toBeUndefined();
+      if (p.family === 'bush' && p.scale >= 1) tallBushes++;
+      if (todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) {
+        kept++;
+        expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
+      }
+    }
+    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes 0.9 m tall or more, ${kept} of today's objects`);
+    expect(tallBushes).toBeGreaterThanOrEqual(50);
+    expect(kept).toBeGreaterThanOrEqual(300);
+  });
 });
 
 describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a darker far rim, scrub at the seen foot, fans turned to the camera', () => {
@@ -1526,6 +1573,56 @@ describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a
     note(`[earth] ${earths} earth triangles on the cut tiles, ${over} of them over another piece of a top`);
     expect(earths).toBeGreaterThan(1000);
     expect(over).toBe(0);
+  });
+
+  it('the earth under a block is drawn after the top that covers it, so the covered part is not shaded', () => {
+    // The earth of the joints is the block's whole outline 0.04 of a level (0.0102 world units) under its top, and the top
+    // lies over all of it but the joints. A triangle is drawn in the order the index buffer holds it: with the top first the
+    // earth under it fails the depth test before the ground program shades it; with the earth first every pixel of a jointed
+    // block was shaded twice. Read off the mesh: where another piece of the tile lies within 0.02 OVER the middle of an earth
+    // triangle, one such piece comes earlier in the buffer. Literal: limestone.7, the highland's joint earth.
+    const EARTH = '117,98,74';
+    let covered = 0;
+    let late = 0;
+    for (const t of cliffTiles) {
+      const from = g.indexStart[t] as number;
+      const to = g.indexStart[t + 1] as number;
+      for (let k = from; k < to; k += 3) {
+        const a = I[k] as number;
+        const b = I[k + 1] as number;
+        const c = I[k + 2] as number;
+        if ((W[a] as number) >= 0 || rgb(a) !== EARTH || rgb(b) !== EARTH || rgb(c) !== EARTH) continue;
+        const mx = ((P[a * 3] as number) + (P[b * 3] as number) + (P[c * 3] as number)) / 3;
+        const my = ((P[a * 3 + 1] as number) + (P[b * 3 + 1] as number) + (P[c * 3 + 1] as number)) / 3;
+        const mz = ((P[a * 3 + 2] as number) + (P[b * 3 + 2] as number) + (P[c * 3 + 2] as number)) / 3;
+        let first = -1;
+        for (let m = from; m < to && first === -1; m += 3) {
+          const d = I[m] as number;
+          const e = I[m + 1] as number;
+          const f = I[m + 2] as number;
+          if ((W[d] as number) >= 0 || rgb(d) === EARTH) continue;
+          const dx = P[d * 3] as number, dz = P[d * 3 + 2] as number;
+          const ex = P[e * 3] as number, ez = P[e * 3 + 2] as number;
+          const fx = P[f * 3] as number, fz = P[f * 3 + 2] as number;
+          const den = (ez - fz) * (dx - fx) + (fx - ex) * (dz - fz);
+          if (Math.abs(den) < 1e-12) continue;
+          const w0 = ((ez - fz) * (mx - fx) + (fx - ex) * (mz - fz)) / den;
+          const w1 = ((fz - dz) * (mx - fx) + (dx - fx) * (mz - fz)) / den;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const h = w0 * (P[d * 3 + 1] as number) + w1 * (P[e * 3 + 1] as number) + w2 * (P[f * 3 + 1] as number);
+          if (h > my + 1e-4 && h < my + 0.02) first = m;
+        }
+        if (first === -1) continue;
+        covered++;
+        if (first > k) late++;
+      }
+    }
+    note(`[earth] ${covered} earth triangles lie under a piece of a top at their middle, ${late} of them drawn before it`);
+    expect(covered).toBeGreaterThan(1000);
+    // Two of 3,535 on Tel Marum are a bay's or a patch's earth under a neighbouring block of the same tile, which is cut
+    // later. One in a hundred at most; with the earth first it was every one.
+    expect(late).toBeLessThanOrEqual(covered / 100);
   });
 
   it('a face\'s rock image is laid twice as fine along the wall and five times as fine up it: grain that shows, in level streaks', () => {
@@ -1766,10 +1863,16 @@ let sliverBlocks = 0;
 let holdSamples = 0;
 /** Cut tiles the sight-line check looked through, over the four maps. */
 let sightTiles = 0;
+/** Ledges the pit check walked to their drop, over the four maps. */
+let ledgesWalked = 0;
 const SIGHT_TILES = 700;
-/** Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519. */
+/**
+ * Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519, and so did the
+ * groups of one to four. The frame's cost on tel_marum_2 and tel_marum_3 (RL Old Mac, 27 Dec: +1.87 and +2.36 ms against a
+ * ceiling of +0.85) took the groups down to one to three, as many groups as before: 354 bushes, two thirds.
+ */
 let scrubPlants = 0;
-const SCRUB_PLANTS = 519;
+const SCRUB_PLANTS = 354;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2178,7 +2281,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
       let len = 0;
       for (let q = w.from; q <= w.to; q++) {
         const ft = (w.side === 0 ? q : w.line + 1) * width + (w.side === 0 ? w.line + 1 : q);
-        if (input.blocked[ft] === 0 && input.cover[ft] === 0 && (input.boulder === null || input.boulder === undefined || input.boulder[ft] === 0) && (input.decor === null || input.decor[ft] === 0)) len++;
+        // A foot tile in an inner corner is the OTHER wall's (the wall on its west side): the scrub rule gives it to that one, so
+        // that two groups never meet as one. It is not this wall's open foot.
+        const corner = w.side === 1 && q > 0 && ctx.mask[ft - 1] !== 0 && (elevation[ft - 1] as number) - (elevation[ft] as number) >= 2;
+        if (!corner && input.blocked[ft] === 0 && input.cover[ft] === 0 && (input.boulder === null || input.boulder === undefined || input.boulder[ft] === 0) && (input.decor === null || input.decor[ft] === 0)) len++;
       }
       if (len < 2) continue;
       long++;
@@ -2204,7 +2310,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(perThree).toBeGreaterThanOrEqual(1);
   });
 
-  it('the scrub at a wall\'s foot stands in groups of one to four with gaps, not in a row', () => {
+  it('the scrub at a wall\'s foot stands in groups of one to three with gaps, not in a row', () => {
     // Run 8's pictures had an even row of bushes along the cliffs' feet, a hedge: every 0.55 of a tile of wall rolled its own
     // one or two. Read off the placements: bushes 0.6 of a tile apart or less are one group, round a corner too; the gaps
     // are read along each wall line.
@@ -2263,7 +2369,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     note(`[faults ${id}] ${scrub.length} bushes at the cliffs' feet in ${groups} groups: ${sizes[1]} of one, ${sizes[2]} of two, ${sizes[3]} of three, ${sizes[4]} of four or more, the longest ${longest}; ${gaps.length} gaps under 4 tiles from middle to middle, a tenth under ${low.toFixed(2)} and a tenth over ${high.toFixed(2)}, ${onGrid} on the row's grid`);
     scrubPlants += scrub.length;
     expect(groups).toBeGreaterThanOrEqual(10);
-    expect(longest).toBeLessThanOrEqual(4);
+    expect(longest).toBeLessThanOrEqual(3);
     // Groups, not single bushes at a spacing: a third of them or more hold two or more.
     expect(((sizes[2] as number) + (sizes[3] as number) + (sizes[4] as number)) / groups).toBeGreaterThanOrEqual(0.33);
     // And the gaps are uneven: the long ones are a third longer than the short ones or more, and they keep to no grid (a
@@ -2412,6 +2518,122 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(atTop / rockSamples).toBeGreaterThan(0.9);
   });
 
+  it('no ledge lies in a pit or in a box under the rim: none has taller rock between it and its drop, none has it on both sides', () => {
+    // Run 9's black holes in the rim. Literals: a wall is rock a quarter of a level (19 cm) or more over the ledge; the walk
+    // to the drop goes 0.04 of a tile a step; a box is a ledge within a level of its tile's top with a wall within a quarter
+    // of a tile on both sides along the face. A bay's floor is open ground, and ends a walk.
+    const WALL = 0.25;
+    const STEP = 0.04;
+    const FLANK = 0.25;
+    let walked = 0;
+    let pits = 0;
+    let boxes = 0;
+    const where: string[] = [];
+    for (let t = 0; t < width * height; t++) {
+      if (ctx.mask[t] === 0) continue;
+      const x = t % width;
+      const y = (t - x) / width;
+      const top = elevation[t] as number;
+      const round: CliffSeed[] = [];
+      const keys = new Set<number>();
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const nt = ny * width + nx;
+          if (ctx.mask[nt] === 0 || (elevation[nt] as number) !== top) continue;
+          for (const q of cliffSeeds(ctx, nx, ny)) {
+            if (q.tile !== nt || keys.has(q.key)) continue;
+            keys.add(q.key);
+            round.push(q);
+          }
+        }
+      }
+      const nearest = (px: number, pz: number): CliffSeed | null => {
+        let best: CliffSeed | null = null;
+        let bd = Infinity;
+        for (const q of round) {
+          const d = (q.x - px) * (q.x - px) + (q.z - pz) * (q.z - pz);
+          if (d < bd) {
+            bd = d;
+            best = q;
+          }
+        }
+        return best;
+      };
+      for (const s of round) {
+        if (s.tile !== t || s.bay || s.level >= top) continue;
+        // The straight way to the nearest drop line.
+        let reach = Infinity;
+        let wx = 0;
+        let wz = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            if (top - (elevation[ny * width + nx] as number) < 1) continue;
+            const ddx = dx < 0 ? s.x - x : dx > 0 ? x + 1 - s.x : 0;
+            const ddz = dy < 0 ? s.z - y : dy > 0 ? y + 1 - s.z : 0;
+            const d = Math.hypot(ddx, ddz);
+            if (d < reach) {
+              reach = d;
+              wx = dx * ddx;
+              wz = dy * ddz;
+            }
+          }
+        }
+        if (!(reach < Infinity) || reach < 1e-9) continue;
+        walked++;
+        let tallest = -Infinity;
+        for (let at = STEP; at < reach; at += STEP) {
+          const q = nearest(s.x + (wx / reach) * at, s.z + (wz / reach) * at);
+          if (q === null || q === s) continue;
+          if (q.bay) break;
+          tallest = Math.max(tallest, q.level);
+        }
+        if (tallest >= s.level + WALL) {
+          pits++;
+          if (where.length < 8) where.push(`pit ${s.x.toFixed(2)},${s.z.toFixed(2)} at ${s.level.toFixed(2)} behind ${tallest.toFixed(2)}`);
+        }
+        if (s.level <= top - 1) continue;
+        let walls = 0;
+        for (const side of [1, -1]) {
+          for (let at = STEP; at <= FLANK; at += STEP) {
+            const px = s.x - (side * wz * at) / reach;
+            const pz = s.z + (side * wx * at) / reach;
+            if (Math.floor(px) !== x || Math.floor(pz) !== y) {
+              // Past the tile's own side: rock of this level or more is a wall, lower ground is open.
+              if (px < 0 || pz < 0 || px >= width || pz >= height) break;
+              const nt = Math.floor(pz) * width + Math.floor(px);
+              if (ctx.mask[nt] === 0 || (elevation[nt] as number) !== top) {
+                if ((elevation[nt] as number) >= top && (ctx.mask[nt] === 0 || (elevation[nt] as number) > top)) walls++;
+                break;
+              }
+            }
+            const q = nearest(px, pz);
+            if (q === null || q === s) continue;
+            if (q.bay) break;
+            if (q.level >= s.level + WALL) {
+              walls++;
+              break;
+            }
+          }
+        }
+        if (walls === 2) {
+          boxes++;
+          if (where.length < 8) where.push(`box ${s.x.toFixed(2)},${s.z.toFixed(2)} at ${s.level.toFixed(2)}`);
+        }
+      }
+    }
+    note(`[faults ${id}] ${walked} ledges walked to their drop: ${pits} in a pit, ${boxes} in a box under the rim (${where.join('; ')})`);
+    ledgesWalked += walked;
+    expect(pits).toBe(0);
+    expect(boxes).toBe(0);
+  });
+
   it('the camera sees no hole in the cut rock: every sight line through a cut tile meets something drawn, at zoom 2.2 on a 2x screen', () => {
     // A software camera, its numbers literals: the game looks from the south-east at 30 degrees above the ground, so a point
     // lands at (x - z) / sqrt 2 across and y cos 30 - (x + z) sin 30 / sqrt 2 up. 200 px a world unit is zoom 2.2 at a device
@@ -2557,10 +2779,13 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
   it('and the check beside standing ends had wall to read', () => {
     expect(holdSamples).toBeGreaterThanOrEqual(200);
   });
+  it('and the pit check had ledges to walk', () => {
+    expect(ledgesWalked).toBeGreaterThanOrEqual(2000);
+  });
   it('and the sight lines had cut tiles to pass through', () => {
     expect(sightTiles).toBeGreaterThanOrEqual(SIGHT_TILES);
   });
-  it('and the grouped scrub is as many bushes as the row was, within a twentieth', () => {
+  it('and the grouped scrub is two thirds of the bushes the row was, within a twentieth', () => {
     expect(scrubPlants).toBeGreaterThanOrEqual(SCRUB_PLANTS * 0.95);
     expect(scrubPlants).toBeLessThanOrEqual(SCRUB_PLANTS * 1.05);
   });
