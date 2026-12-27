@@ -4,6 +4,7 @@
 //   pnpm build && pnpm perf:memory                     # report: menu, board, 3 missions, leaves, on the production bundle
 //   pnpm build && pnpm perf:memory -- --gate           # and judge it against memory-budgets.ts (what CI's `memory` job runs)
 //   pnpm perf:memory -- --missions=a,b --play-s=60 --out=/tmp/mem.json
+//   pnpm perf:memory -- --late --missions=a,b --play-s=5   # each one's graphics memory at the start and with everything seen (GH-3173)
 //   pnpm perf:memory -- --sandbox=rujm_sawda,wadi_tarfan --play-s=30   # a map no mission plays on (GH-913 L7)
 //   pnpm perf:memory -- --gpu=swiftshader              # CI's rasteriser, on a Mac
 //   pnpm perf:memory -- --viewport=1440x900 --dpr=2    # a retina laptop's drawing buffer
@@ -22,7 +23,8 @@
 // in the shell does), played for `--play-s` seconds of sim time through
 // `__lions.step`, left through the HUD's own leave button, and followed back
 // to the menu softly. A hard `page.goto` between missions would hand every
-// reading a fresh heap and make the leak check unable to fail.
+// reading a fresh heap and make the leak check unable to fail. After it, a second page reads the graphics card alone for
+// `HEAVIEST_MISSION`, at the start and with everything it loads seen (`memory-late.ts`, GH-3173).
 //
 // Five readings at every checkpoint, each after two forced garbage
 // collections (CDP `HeapProfiler.collectGarbage`), so what is left is what is
@@ -80,7 +82,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { chromium, type Browser, type BrowserContext } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
 import { musicOffInitScript } from '../ui-review/music-off';
@@ -88,9 +90,10 @@ import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
+import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
 import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
-import { RawBrowser, type Cdp, type WalkPage } from './raw-cdp';
+import { RawBrowser, type Cdp, type RawPage, type WalkPage } from './raw-cdp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
@@ -288,7 +291,7 @@ async function waitForBoard(page: WalkPage): Promise<void> {
   );
 }
 
-async function playMission(page: WalkPage, id: string, playS: number, sliceS: number): Promise<void> {
+async function startMission(page: WalkPage, id: string): Promise<void> {
   // A free-play sandbox has no deploy gate (GH-913 L7): waiting for one would only time out.
   if (!id.startsWith('sandbox:')) {
     await dismissDeployGate(page, `${TAG} ${id}`, { selectorTimeoutMs: STEP_TIMEOUT_MS, timeoutMs: STEP_TIMEOUT_MS });
@@ -296,6 +299,9 @@ async function playMission(page: WalkPage, id: string, playS: number, sliceS: nu
   await page.waitForFunction(() => (window as unknown as { __lions?: unknown }).__lions !== undefined, null, {
     timeout: STEP_TIMEOUT_MS,
   });
+}
+
+async function playMission(page: WalkPage, playS: number, sliceS: number): Promise<void> {
   // `playS` of sim time at 20 Hz, in `sliceS` slices with a real pause
   // between them, so the frame loop draws (spawned units get their meshes,
   // the dead their wrecks, the pools fill) as the battle advances rather than
@@ -339,6 +345,24 @@ async function leaveMission(page: WalkPage): Promise<string> {
   return 'soft link to /campaign (the HUD leave was not visible)';
 }
 
+/** GH-3173: the mission as it opens, for the graphics card. */
+async function readStart(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number): Promise<Reading> {
+  await page.waitForTimeout(4000);
+  return read(`start ${id}`, page, cdp, browserCdp, t0);
+}
+
+/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. */
+async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number): Promise<Reading> {
+  const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+  const problem = lateProblem(late);
+  if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
+  console.log(
+    `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
+      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
+  );
+  return read(`late ${id}`, page, cdp, browserCdp, t0);
+}
+
 async function main(): Promise<number> {
   let args: Args;
   try {
@@ -358,11 +382,13 @@ async function main(): Promise<number> {
     server = args.serve === 'preview' ? await startPreview(port) : await ensureDevServer(port, REPO_ROOT, TAG);
     const strip = args.stripMaps ? emptyTally() : null;
     const errors: string[] = [];
-    let pageErrors: string[] = errors;
     let page: WalkPage;
     let cdp: Cdp;
     let browserCdp: Cdp;
     let renderer: string;
+    // GH-3173 reads the heaviest mission in a page of its own, after the walk's page is closed.
+    let closeWalkPage: () => Promise<void>;
+    let openOwnPage: () => Promise<{ page: WalkPage; cdp: Cdp; close(): Promise<void> }>;
     if (args.inspector === 'on') {
       // The Playwright walk: every page and service worker it drives has the network inspector on (GH-3071).
       browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
@@ -372,10 +398,19 @@ async function main(): Promise<number> {
       await context.addInitScript(GL_LEDGER_INIT_SCRIPT);
       if (strip) await routeStripInlineMaps(context, strip, routeFailures);
       const pwPage = await context.newPage();
-      pwPage.on('pageerror', (e) => errors.push(e.message));
-      pwPage.on('console', (m) => {
-        if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
-      });
+      const watch = (p: Page): void => {
+        p.on('pageerror', (e) => errors.push(e.message));
+        p.on('console', (m) => {
+          if (m.type() === 'error') errors.push(`console.error: ${m.text()}`);
+        });
+      };
+      watch(pwPage);
+      closeWalkPage = () => pwPage.close();
+      openOwnPage = async () => {
+        const own = await context.newPage();
+        watch(own);
+        return { page: own, cdp: (await context.newCDPSession(own)) as unknown as Cdp, close: () => own.close() };
+      };
       page = pwPage;
       cdp = (await context.newCDPSession(pwPage)) as unknown as Cdp;
       browserCdp = (await browser.newBrowserCDPSession()) as unknown as Cdp;
@@ -385,21 +420,30 @@ async function main(): Promise<number> {
       const diag = { network: diagEnv.includes('network'), otr: diagEnv.includes('otr') };
       if ((diag.network || diag.otr) && args.gate) throw new InstrumentError('RL_RAW_DIAG (network, otr) is a diagnosis switch: a --gate walk refuses it');
       if (diag.network || diag.otr) console.warn(`[${TAG}] RL_RAW_DIAG=${process.env.RL_RAW_DIAG}: a DIAGNOSIS run (network inspector ${diag.network ? 'ON' : 'off'}, off-the-record context ${diag.otr ? 'yes' : 'no'}), not a measurement`);
-      rawBrowser = await RawBrowser.launch(gpuLaunchArgs(backend), diag);
-      console.log(`[${TAG}] browser: ${rawBrowser.what}, driven over the DevTools protocol, Network domain never enabled`);
-      const rawPage = await rawBrowser.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT] });
-      if (strip) {
-        await rawPage.routeScripts((text) => {
-          const s = stripInlineSourceMaps(text);
-          addToTally(strip, s);
-          return s.text;
-        }, routeFailures);
-      }
+      const raw = await RawBrowser.launch(gpuLaunchArgs(backend), diag);
+      rawBrowser = raw;
+      console.log(`[${TAG}] browser: ${raw.what}, driven over the DevTools protocol, Network domain never enabled`);
+      const open = async (): Promise<RawPage> => {
+        const p = await raw.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT], errors });
+        if (strip) {
+          await p.routeScripts((text) => {
+            const s = stripInlineSourceMaps(text);
+            addToTally(strip, s);
+            return s.text;
+          }, routeFailures);
+        }
+        return p;
+      };
+      const rawPage = await open();
+      closeWalkPage = () => rawPage.close();
+      openOwnPage = async () => {
+        const own = await open();
+        return { page: own, cdp: own.cdp, close: () => own.close() };
+      };
       renderer = (await rawPage.evaluate(RENDERER_PROBE)) as string;
       page = rawPage;
       cdp = rawPage.cdp;
-      browserCdp = rawBrowser.browserCdp;
-      pageErrors = rawPage.errors;
+      browserCdp = raw.browserCdp;
     }
     const env = envKeyFor(process.platform, process.arch, renderer);
     console.log(
@@ -438,8 +482,11 @@ async function main(): Promise<number> {
     ];
     for (const { id, href, label } of walks) {
       await softNav(page, href);
-      await playMission(page, id, args.playS, args.sliceS);
+      await startMission(page, id);
+      if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
+      await playMission(page, args.playS, args.sliceS);
       readings.push(await read(label, page, cdp, browserCdp, t0));
+      if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
       // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
       // soft link home is the same router unmount (GH-913 L7).
       const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
@@ -455,11 +502,6 @@ async function main(): Promise<number> {
       if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
-    if (pageErrors.length > 0) {
-      console.warn(`[${TAG}] ${pageErrors.length} page error(s):`);
-      for (const e of [...new Set(pageErrors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
-    }
-    console.log(`[${TAG}] walk took ${((Date.now() - t0) / 1000).toFixed(0)} s, ${boots} document load(s)`);
     // GH-3071 review: whether the production bundle's service worker is registered and its cache filled in THIS arm, so an inspector-off walk
     // that never started it (its few MiB of process and its Cache Storage would be missing from the total) shows in the log, not by surprise.
     try {
@@ -470,6 +512,25 @@ async function main(): Promise<number> {
     } catch (e) {
       console.log(`[${TAG}] service worker: not read (${(e as Error).message.slice(0, 80)})`);
     }
+    if (args.apart.length > 0) await closeWalkPage();
+    for (const id of args.apart) {
+      const own = await openOwnPage();
+      await own.cdp.send('Performance.enable');
+      await own.page.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(own.page);
+      await softNav(own.page, `/mission/${id}`);
+      await startMission(own.page, id);
+      readings.push(await readStart(id, own.page, own.cdp, browserCdp, t0));
+      // Long enough for the models that load after the first frame.
+      await playMission(own.page, 5, args.sliceS);
+      readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0));
+      await own.close();
+    }
+    if (errors.length > 0) {
+      console.warn(`[${TAG}] ${errors.length} page error(s):`);
+      for (const e of [...new Set(errors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
+    }
+    console.log(`[${TAG}] walk took ${((Date.now() - t0) / 1000).toFixed(0)} s, ${boots} document load(s)`);
     if (strip) {
       console.log(
         `[${TAG}] inline source maps stripped: ${strip.maps} from ${strip.withMaps} of ${strip.scripts} script(s), ` +

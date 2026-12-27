@@ -45,8 +45,9 @@ type Listener = (params: Record<string, unknown>) => void;
 /** The one domain this module refuses to speak: with it enabled Blink keeps a copy of every download (see the head of this file). */
 export const FORBIDDEN_DOMAIN = 'Network.';
 
-/** How long one protocol command may go unanswered before the walk fails (see `Connection.send`). */
-export const COMMAND_TIMEOUT_MS = 300_000;
+/** How long one protocol command may go unanswered before the walk fails (see `Connection.send`). The slowest legitimate one is
+ *  GH-3173's late script, one `Runtime.evaluate` that took about 277 s on CI's SwiftShader (PR 3233's memory job). */
+export const COMMAND_TIMEOUT_MS = 900_000;
 
 /** One websocket to the browser; sessions are multiplexed over it by `sessionId` (flattened targets). */
 export class Connection {
@@ -106,7 +107,7 @@ export class Connection {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       // A hang guard, not a budget: a command the browser never answers (a dead renderer, a stuck navigation) must fail the walk with a message,
-      // as it did under Playwright, not hold the CI step to its job timeout. Sized above the slowest legitimate command (a heap snapshot on SwiftShader).
+      // as it did under Playwright, not hold the CI step to its job timeout. See `COMMAND_TIMEOUT_MS` for the size.
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`${method}: no answer from the browser in ${this.commandTimeoutMs / 1000} s`));
@@ -239,13 +240,13 @@ export class RawBrowser {
   }
 
   /** A new page in the default context, sized `width`x`height` at `dpr`, with `initScripts` run before any of its scripts. */
-  async newPage(opts: { width: number; height: number; dpr: number; initScripts: readonly string[] }): Promise<RawPage> {
+  async newPage(opts: { width: number; height: number; dpr: number; initScripts: readonly string[]; errors?: string[] }): Promise<RawPage> {
     // `otr` (diagnosis): an off-the-record context, as Playwright's `browser.newContext()` makes (in-memory cache and Cache Storage).
     const ctx = this.diag.otr ? ((await this.browserCdp.send('Target.createBrowserContext', {})) as { browserContextId: string }).browserContextId : undefined;
     const { targetId } = (await this.browserCdp.send('Target.createTarget', { url: 'about:blank', ...(ctx ? { browserContextId: ctx } : {}) })) as { targetId: string };
     const { sessionId } = (await this.browserCdp.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
     const session = new Session(this.conn, sessionId);
-    const page = new RawPage(session);
+    const page = new RawPage(session, () => this.closeTarget(targetId), opts.errors);
     // `Page` for navigation events and `Runtime` for page errors: the two Playwright also enables. NOT `Network` (this file's reason).
     await session.send('Page.enable');
     await session.send('Runtime.enable');
@@ -253,6 +254,19 @@ export class RawBrowser {
     await session.send('Emulation.setDeviceMetricsOverride', { width: opts.width, height: opts.height, deviceScaleFactor: opts.dpr, mobile: false });
     for (const source of opts.initScripts) await session.send('Page.addScriptToEvaluateOnNewDocument', { source });
     return page;
+  }
+
+  /** Closes a page and waits until the browser no longer lists it: `Target.closeTarget` answers before the page is gone, and
+   *  Playwright's `page.close()`, which the walk's other arm uses, waits for it. */
+  private async closeTarget(targetId: string): Promise<void> {
+    await this.browserCdp.send('Target.closeTarget', { targetId });
+    const deadline = Date.now() + 30_000;
+    for (;;) {
+      const { targetInfos } = (await this.browserCdp.send('Target.getTargets')) as { targetInfos: { targetId: string }[] };
+      if (!targetInfos.some((t) => t.targetId === targetId)) return;
+      if (Date.now() > deadline) throw new Error(`the page ${targetId} was still open 30 s after Target.closeTarget`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
   }
 
   async close(): Promise<void> {
@@ -279,9 +293,12 @@ export class RawBrowser {
 }
 
 export class RawPage implements WalkPage {
-  readonly errors: string[] = [];
-
-  constructor(readonly cdp: Session) {
+  constructor(
+    readonly cdp: Session,
+    private readonly closeTarget: () => Promise<unknown>,
+    /** Where this page's errors go. The walk hands one array to every page it opens. */
+    readonly errors: string[] = []
+  ) {
     cdp.on('Runtime.exceptionThrown', (p) => {
       const d = (p.exceptionDetails ?? {}) as { text?: string; exception?: { description?: string } };
       this.errors.push(d.exception?.description ?? d.text ?? 'exception');
@@ -289,6 +306,11 @@ export class RawPage implements WalkPage {
     cdp.on('Runtime.consoleAPICalled', (p) => {
       if (p.type === 'error') this.errors.push(`console.error: ${((p.args as { value?: unknown; description?: string }[]) ?? []).map((a) => String(a.value ?? a.description ?? '')).join(' ')}`);
     });
+  }
+
+  /** Closes this page's target. The browser stays up: it still holds the `about:blank` it was launched on. */
+  async close(): Promise<void> {
+    await this.closeTarget();
   }
 
   async goto(url: string): Promise<void> {

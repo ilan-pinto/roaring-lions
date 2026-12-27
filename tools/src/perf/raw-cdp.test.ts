@@ -3,7 +3,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { AddressInfo } from 'node:net';
-import { Connection, FORBIDDEN_DOMAIN, RawPage, Session } from './raw-cdp';
+import { COMMAND_TIMEOUT_MS, Connection, FORBIDDEN_DOMAIN, RawPage, Session } from './raw-cdp';
+
+const noClose = async (): Promise<void> => undefined;
 
 interface Fake {
   url: string;
@@ -63,7 +65,7 @@ describe('the raw driver never enables the network inspector (GH-3071)', () => {
 
   it('a page set up and walked the way memory.ts does sends no Network command', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.replies['Runtime.evaluate'] = () => ({ result: { value: true } });
     await page.cdp.send('Page.enable');
     await page.cdp.send('Runtime.enable');
@@ -77,6 +79,10 @@ describe('the raw driver never enables the network inspector (GH-3071)', () => {
 });
 
 describe('a walk never hangs on a browser that stops answering (GH-3071 review)', () => {
+  it('waits at least twice as long as the slowest command it sends: the late script, 277 s on CI (GH-3173)', () => {
+    expect(COMMAND_TIMEOUT_MS).toBeGreaterThanOrEqual(2 * 277_000);
+  });
+
   it('rejects a command the browser never answers, with its name', async () => {
     const { fake, conn } = await connect();
     conn.commandTimeoutMs = 150;
@@ -99,16 +105,25 @@ describe('a walk never hangs on a browser that stops answering (GH-3071 review)'
 
   it('goto fails on a navigation the browser refused, instead of waiting for a load that never comes', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.replies['Page.navigate'] = () => ({ errorText: 'net::ERR_CONNECTION_REFUSED' });
     await expect(page.goto('http://127.0.0.1:1/')).rejects.toThrow(/navigating to http:\/\/127.0.0.1:1\/ failed: net::ERR_CONNECTION_REFUSED/);
   });
 });
 
 describe('RawPage', () => {
+  it('close closes its own target, and its errors land in the array it was handed (GH-3173: a page per mission read apart)', async () => {
+    const shared: string[] = ['earlier'];
+    let closed = 0;
+    const page = new RawPage(new Session({ send: async () => ({}), on: () => undefined, off: () => undefined } as unknown as Connection, 'S1'), async () => void closed++, shared);
+    await page.close();
+    expect(closed).toBe(1);
+    expect(page.errors).toBe(shared);
+  });
+
   it('evaluate runs a function with its argument serialised, awaits the promise and returns the value', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.replies['Runtime.evaluate'] = () => ({ result: { value: 42 } });
     const v = await page.evaluate((k: number) => k * 2, 21);
     expect(v).toBe(42);
@@ -120,14 +135,14 @@ describe('RawPage', () => {
 
   it('evaluate throws the page exception rather than returning undefined', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.replies['Runtime.evaluate'] = () => ({ result: {}, exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: x is not defined' } } });
     await expect(page.evaluate('x')).rejects.toThrow(/ReferenceError: x is not defined/);
   });
 
   it('waitForSelector returns null, not a handle, and times out when the selector never appears', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.replies['Runtime.evaluate'] = () => ({ result: { value: true } });
     expect(await page.waitForSelector('.x', { state: 'attached', timeout: 500 })).toBeNull();
     fake.replies['Runtime.evaluate'] = () => ({ result: { value: false } });
@@ -136,7 +151,7 @@ describe('RawPage', () => {
 
   it('collects page errors from the protocol events', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     fake.push({ sessionId: 'S1', method: 'Runtime.exceptionThrown', params: { exceptionDetails: { text: 'boom', exception: { description: 'Error: boom' } } } });
     fake.push({ sessionId: 'S1', method: 'Runtime.consoleAPICalled', params: { type: 'error', args: [{ value: 'bad thing' }] } });
     fake.push({ sessionId: 'S1', method: 'Runtime.consoleAPICalled', params: { type: 'log', args: [{ value: 'fine' }] } });
@@ -147,7 +162,7 @@ describe('RawPage', () => {
 
   it('routeScripts rewrites a JavaScript response and lets everything else through untouched', async () => {
     const { fake, conn } = await connect();
-    const page = new RawPage(new Session(conn, 'S1'));
+    const page = new RawPage(new Session(conn, 'S1'), noClose);
     const failures: string[] = [];
     fake.replies['Fetch.getResponseBody'] = () => ({ body: Buffer.from('a();//# sourceMappingURL=data:x', 'utf8').toString('base64'), base64Encoded: true });
     await page.routeScripts((t) => t.replace(/\/\/# sourceMappingURL=.*/, ''), failures);

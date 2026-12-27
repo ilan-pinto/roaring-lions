@@ -1604,7 +1604,8 @@ jobs:
           retention-days: 1
 
   # GH-469. What one JS realm holds at the menu, the campaign board and the
-  # three heaviest missions after two minutes of sim time each, and whether
+  # missions of `DEFAULT_MISSIONS` after two minutes of sim time each, the graphics card
+  # alone for `HEAVIEST_MISSION` with everything it loads seen (GH-3173), and whether
   # leaving a mission (softly, through the router) gives it back
   # (`tools/src/perf/memory.ts`; budgets and their readings in
   # `memory-budgets.ts` and docs/PERFORMANCE.md, "Memory").
