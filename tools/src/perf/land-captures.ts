@@ -5,6 +5,7 @@
  *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
  *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
+ *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -36,6 +37,12 @@
  * before a browser is started (exit 2). REFUSED for these pages: a page that never asked for the file, a ground program
  * whose key ends `-land` (the block was drawn after all). A refusal of a page does not lose the pictures taken before it:
  * the JSON is written, with the reason, and the exit code is 3.
+ *
+ * THE PLAIN GROUND OF THE SAME PLACE (`--plain`). After the `--also` maps and before today's, each map named is booted once
+ * more with `&terrain2=0` added: the map's own land block with the calm TONES on today's ground program, which is what the
+ * Low preset draws, here on High. `<tag>-plain-<map>-<n>.png`. It is how the two ways of drawing a land map's ground are
+ * compared in one run. REFUSED for these pages, as for today's: a ground program whose key ends `-land` (the flag did
+ * nothing); the JSON is still written and the exit code is 3.
  *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
@@ -94,6 +101,10 @@ function landViews(name: string): LandView[] {
 }
 /** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
 const ALSO = landViews('also');
+/** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
+const PLAIN = landViews('plain');
+/** The flag that draws a land map's ground with today's program (`land-ground.ts`). */
+const PLAIN_QUERY = '&terrain2=0';
 /** `--today=<map>:<x>,<y>[,<zoom>];...`: the same, with the map's file as `--today-rev` holds it (no land block). */
 const TODAY = landViews('today');
 const TODAY_REV = arg('today-rev', '');
@@ -563,7 +574,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
 }
 
 const also: LandShot[] = [];
-if (ALSO.length > 0 || TODAY.length > 0) await b.page.close();
+if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0) await b.page.close();
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map);
   let n = 0;
@@ -581,8 +592,23 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
 
 // -- today's land of the same places: the map file as `--today-rev` holds it, in the same browser -------------------------------
 const today: LandShot[] = [];
+const plain: LandShot[] = [];
 let todayRefused = '';
 try {
+  for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
+    const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}${PLAIN_QUERY}`, 'high', map);
+    let n = 0;
+    for (const view of PLAIN.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-plain-${map}-${++n}.png`));
+      if (seen.tick !== 0) throw new Error(`plain ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.key.endsWith('-land')) throw new Error(`plain ${map}: the ground program is ...${seen.key}: ${PLAIN_QUERY} did nothing`);
+      plain.push(seen);
+      console.log(`[plain] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+    }
+    if (o.errors.length > 0) throw new Error(`plain ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+    for (const w of o.warnings) console.log(`[warn] ${TAG} plain ${map}: ${w}`);
+    await o.page.close();
+  }
   for (const map of [...new Set(TODAY.map((a) => a.map))]) {
     const text = TODAY_TEXT.get(map) ?? '';
     let asked = 0;
@@ -607,7 +633,7 @@ try {
   }
 } catch (e) {
   todayRefused = e instanceof Error ? e.message : String(e);
-  console.error(`[today] ${TAG}: REFUSED: ${todayRefused}`);
+  console.error(`[today, plain] ${TAG}: REFUSED: ${todayRefused}`);
 }
 const file = path.join(out, `${TAG}.json`);
 writeFileSync(
@@ -620,6 +646,7 @@ writeFileSync(
       facts,
       shots,
       also,
+      plain: { query: PLAIN_QUERY, shots: plain },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
