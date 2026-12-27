@@ -75,6 +75,8 @@ interface Net {
   hold: Promise<void> | null;
   /** The answer is lost: 'applied' after the server acted, 'dropped' before it did. */
   lose: 'applied' | 'dropped' | null;
+  /** The route answers 409 `refused` and changes nothing. */
+  refuse: boolean;
   /** `GET state` fails too. */
   stateDown: boolean;
   online: boolean;
@@ -95,6 +97,7 @@ function clientOf(server: Server, net: Net, sent: Sent[]): AccountClient {
       server.calls.push({ name: `POST branch/${action}`, id: `${ask.unitId}.${ask.track}` });
       if (net.hold !== null) await net.hold;
       if (net.lose === 'dropped') return { ok: false, status: 0, body: { error: 'network' } };
+      if (net.refuse) return { ok: false, status: 409, body: { error: 'refused', wallet: clone(server.wallet), campaign: clone(server.campaign) } };
       const campaign = server.campaign as CampaignView;
       const held = server.credits ?? null;
       const account = held === null ? campaign.brigade : { ...campaign.brigade, balance: held.balance, unlocks: held.unlocks, upgrades: held.upgrades, picks: held.picks, legacy: held.legacy };
@@ -143,7 +146,7 @@ afterEach(() => {
 /** One tab: its own sync loop, flow and Garage, wired as `main.ts` wires them for a signed-in player. */
 async function tab(server: Server, o: { sent?: Sent[]; storage?: ReturnType<typeof memStorage>; locks?: LockManager; offlineMode?: boolean; tabId?: string } = {}) {
   const sent = o.sent ?? [];
-  const net: Net = { hold: null, lose: null, stateDown: false, online: true };
+  const net: Net = { hold: null, lose: null, refuse: false, stateDown: false, online: true };
   const client = clientOf(server, net, sent);
   const storage = o.storage ?? memStorage();
   const sched = makeScheduler();
@@ -271,55 +274,60 @@ describe('offline, refused and unanswered change nothing on the player side', ()
   it.each([
     ['the server holds the credits', true],
     ['the credits are local', false],
-  ])('offline, %s: the card says so, the buttons are off and nothing is sent', async (_n, open) => {
+  ])('offline, %s: the card says so, the buttons stay open and a press sends nothing', async (_n, open) => {
     const t = await tab(keptServer(open));
     t.net.online = false;
     t.flow.notify();
     await settle();
-    expect([t.line(), t.btn('return')?.disabled, t.btn(1)?.disabled]).toEqual([UNREACHED, true, true]);
+    expect([t.line(), t.off()]).toEqual([UNREACHED, [false, false, false]]);
     await t.press('return');
-    expect([t.sent.length, balanceOf(t.server)]).toEqual([0, 100]);
+    expect([t.line(), t.off(), t.sent.length, balanceOf(t.server)]).toEqual([UNREACHED, [false, false, false], 0, 100]);
+    // The connection is back and nothing in the app hears that: the same button sends.
     t.net.online = true;
-    t.flow.notify();
-    await settle();
-    expect([t.line(), t.btn('return')?.disabled]).toEqual(['', false]);
+    await t.press('return');
+    expect([t.line(), t.sent.length, balanceOf(t.server)]).toEqual(['', 1, 100 + PRICE]);
   });
 
-  // Nothing redraws the Garage when the connection drops, so the buttons are still open: the press is answered in words.
-  it('offline before anything redraws: a press says so, and nothing is sent', async () => {
+  // Nothing redraws the Garage when the connection drops or returns, so "Try again in a moment" must be possible where it says so.
+  it('offline before anything redraws: a press says so, sends nothing, and the buttons stay open for the next', async () => {
     const t = await tab(keptServer());
     t.net.online = false;
-    expect(t.btn('return')?.disabled).toBe(false);
     await t.press('return');
-    expect([t.line(), t.sent.length, balanceOf(t.server)]).toEqual([UNREACHED, 0, 100]);
-    // Back online the answer to that press still stands, beside open buttons.
+    expect([t.line(), t.off(), t.sent.length, balanceOf(t.server)]).toEqual([UNREACHED, [false, false, false], 0, 100]);
     t.net.online = true;
-    t.flow.notify();
-    await settle();
-    expect([t.line(), t.btn('return')?.disabled]).toEqual([UNREACHED, false]);
+    await t.press('return');
+    expect([t.line(), t.sent.length, balanceOf(t.server)]).toEqual(['', 1, 100 + PRICE]);
   });
 
-  it('a device running from its cache (no flow): the same sentence, and no local write', async () => {
+  it('a device running from its cache (no flow): the same sentence, open buttons, and no local write', async () => {
     const t = await tab(keptServer(), { offlineMode: true });
-    expect([t.line(), t.btn('return')?.disabled]).toEqual([UNREACHED, true]);
+    expect([t.line(), t.off()]).toEqual([UNREACHED, [false, false, false]]);
+    await t.press('return');
     expect(await t.controls.onLegacy(UNIT, TRACK, 'return')).toMatchObject({ landed: false, fault: 'offline' });
-    expect(t.sent).toHaveLength(0);
+    expect([t.line(), t.off(), t.sent.length, t.store.readAccount().balance]).toEqual([UNREACHED, [false, false, false], 0, 100]);
   });
 
-  it('refused (another device already chose): the card says so and shows what the server holds', async () => {
+  it('refused and the offer is gone (another device already chose): no error, only what the server holds', async () => {
     const t = await tab(keptServer());
     // Elsewhere: the same member switched to option 1.
     t.server.credits = { ...(t.server.credits as NonNullable<Server['credits']>), picks: { [UNIT]: { [TRACK]: 1 } }, legacy: {}, revision: 2 };
     await t.press('return');
-    expect([t.sent.length, t.line(), balanceOf(t.server)]).toEqual([1, FAILED, 100]);
+    expect([t.sent.length, t.line(), balanceOf(t.server)]).toEqual([1, '', 100]);
     expect([t.store.readAccount().picks?.[UNIT], t.rung().querySelectorAll('button[data-legacy]').length]).toEqual([{ [TRACK]: 1 }, 0]);
   });
 
-  it('no answer and the server never acted: the card says it did not work and nothing moved', async () => {
+  it.each([
+    ['the server refuses', (n: Net) => void (n.refuse = true)],
+    ['the request is lost before the server acts', (n: Net) => void (n.lose = 'dropped')],
+  ])('%s and the offer still stands: "did not work", and the buttons are open for the next try', async (_n, broken) => {
     const t = await tab(keptServer());
-    t.net.lose = 'dropped';
+    broken(t.net);
     await t.press('return');
-    expect([t.line(), t.store.readAccount().upgrades[UNIT]?.[TRACK], t.btn('return')?.disabled]).toEqual([FAILED, 3, false]);
+    expect([t.line(), t.store.readAccount().upgrades[UNIT]?.[TRACK], t.off()]).toEqual([FAILED, 3, [false, false, false]]);
+    t.net.refuse = false;
+    t.net.lose = null;
+    await t.press('return');
+    expect([t.line(), t.sent.length, balanceOf(t.server)]).toEqual(['', 2, 100 + PRICE]);
   });
 
   it('no answer but the server did act: the re-read shows it, no failure line, and there is nothing to press twice', async () => {
@@ -453,7 +461,8 @@ describe('twice and at once', () => {
     await settle();
     expect([sent.length, balanceOf(server)]).toEqual([2, 100 + PRICE]);
     expect([a.store.readAccount().balance, b.store.readAccount().balance]).toEqual([100 + PRICE, 100 + PRICE]);
-    expect(faults.map((f) => f ?? 'done').sort()).toEqual(['done', 'failed']);
+    // The loser is refused, reads again, finds the offer gone and says nothing.
+    expect(faults.map((f) => f ?? 'done')).toEqual(['done', 'done']);
   });
 
   it('a screen redraw while the request is in the air keeps the buttons off and sends once', async () => {

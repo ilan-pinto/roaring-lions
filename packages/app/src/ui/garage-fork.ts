@@ -298,7 +298,8 @@ function legacyButton(i: ForkRungIn, o: ConfirmOptions, label: string, cls: stri
   b.type = 'button';
   b.className = `rl-btn ${cls}`;
   b.textContent = label;
-  b.disabled = i.fork.block != null || i.fork.fault === 'unknown';
+  // Offline says so and leaves the buttons open: nothing is sent, and nothing redraws this screen when the connection returns.
+  b.disabled = (i.fork.block != null && i.fork.block !== 'offline') || i.fork.fault === 'unknown';
   b.addEventListener('click', () => {
     if (b.disabled) return;
     b.disabled = true;

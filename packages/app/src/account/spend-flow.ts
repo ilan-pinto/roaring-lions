@@ -250,14 +250,13 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
           case 'syncing':
             return out.kind;
           case 'refused':
-            return 'failed';
           case 'error': {
-            const unanswered = out.status === 0 || out.status >= 500;
+            const unanswered = out.kind === 'error' && (out.status === 0 || out.status >= 500);
             if (unanswered && out.reread !== true) {
               unsure.add(key);
               return 'unknown';
             }
-            // Read again and the offer is gone: it landed, and the card shows that; nothing to say.
+            // Read again and the offer is gone (it landed, or was taken elsewhere): the card shows what there is; nothing to say.
             return legacyOffers(store.readAccount(), store.readRoar())[unitId]?.[track] === undefined ? null : 'failed';
           }
         }
