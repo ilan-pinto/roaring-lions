@@ -185,6 +185,15 @@ describe('A2-18 held_before_adopt', () => {
     expect(r.sync.queuedHeldIds()).toEqual([]);
   });
 
+  it('release() says limited when the member is at the day limit for loading the account (GH-3004), and not for the per-minute one', async () => {
+    const server = new FakeServer();
+    const r = rig({ server });
+    server.state = (async () => ({ ok: false, status: 429, body: { error: 'limit' }, retryAfter: 60 })) as never;
+    expect(await r.sync.release()).toEqual({ ok: false, limited: true });
+    server.state = (async () => ({ ok: false, status: 429, body: { error: 'limit' } })) as never;
+    expect(await r.sync.release()).toEqual({ ok: false });
+  });
+
   it('release() says ok: false when the refresh did not complete (offline status 0, a 500, a 401, a rejection), never an empty queue', async () => {
     const server = new FakeServer();
     server.campaign = { ...(server.campaign as NonNullable<typeof server.campaign>), revision: 7, digest: 'd7', ledger: led(9) };

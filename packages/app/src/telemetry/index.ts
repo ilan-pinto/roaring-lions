@@ -24,7 +24,8 @@ import { gpuFamily } from '@lions/data/telemetry';
 import { installErrorHandlers, type DescribedError } from './errors';
 import { FrameSampler } from './perf';
 import { telemetryEnabled } from './enabled';
-import { Sender, browserTransport } from './sender';
+import { Sender, browserTransport, HOLD_MS, type Transport } from './sender';
+import { createSendRest } from './send-rest';
 
 export type { RuntimeView } from './events';
 export type { Loadout, AccountLike, AccountExtra } from './events';
@@ -106,6 +107,8 @@ export interface TelemetryDeps {
   setInterval: (fn: () => void, ms: number) => unknown;
   clearInterval: (handle: unknown) => void;
   onPagehide: (fn: () => void) => void;
+  /** GH-3129: the page was hidden (a tab switch, a phone's app switch). Optional: a harness with no page leaves it out. */
+  onHidden?: (fn: () => void) => void;
   /** GH-1410: the machine, read when an event is built (the GPU name is asked of the browser lazily, once). */
   gear?: () => Gear;
   /** GH-1410: the live opt-out. True once the player has switched reports off this session: `ids()` then answers null, so a feedback note carries no id. */
@@ -114,8 +117,8 @@ export interface TelemetryDeps {
   sink: { push(e: TelemetryEvent): void; flush(useBeacon?: boolean): void; clear(): void };
 }
 
-const HEARTBEAT_MS = 60_000;
-const FLUSH_MS = 30_000;
+export const HEARTBEAT_MS = 60_000;
+export const FLUSH_MS = 30_000;
 /** GH-1410: a `perf_sample` closes every two minutes of a visible mission, and only with this many frames behind it. */
 export const PERF_SAMPLE_MS = 120_000;
 export const PERF_MIN_FRAMES = 300;
@@ -168,6 +171,10 @@ export function createTelemetry(d: TelemetryDeps): Telemetry {
       d.sink.flush(true);
     })
   );
+  // GH-3129: heartbeats now wait in the queue (`sender.ts` `WAITING_TYPES`), so the page going out of sight sends what waits, over the
+  // beacon. A phone that discards a background tab fires no `pagehide`; this is the last moment it reliably gives. The mission is NOT
+  // ended here: the player may come back to it.
+  d.onHidden?.(safe(() => d.sink.flush(true)));
 
   return {
     knownPlayer: () => player,
@@ -208,7 +215,7 @@ export function createTelemetry(d: TelemetryDeps): Telemetry {
           ...(currentMission === null ? {} : { screen: 'mission' as const, mission: currentMission }),
         })
       );
-      // A crash may be the last thing this page does: send it now, not at the next 30 s flush.
+      // A crash may be the last thing this page does: send it now, not at the next interval flush.
       d.sink.flush();
     }),
     campaignProgress: safe((mission, missionsWon) => {
@@ -346,6 +353,38 @@ export function pauseTelemetrySends(): () => void {
 }
 
 /**
+ * GH-3129: the interval flush. It sends only when the queue holds news or a waiting event has waited long enough (`Sender.due`); an
+ * opt-out still empties the queue at once, due or not, so nothing queued outlives the player's "no" by more than one interval.
+ */
+export function flushWhenDue(sender: { due(): boolean }, sink: { flush(useBeacon?: boolean): void }, silent: () => boolean): void {
+  if (silent() || sender.due()) sink.flush();
+}
+
+/**
+ * GH-3129: the queue, the gate and the interval rule, wired as the page runs them; split from `initTelemetry` so a test drives this very
+ * wiring with a fake network and a stepped clock (`requests-per-mission.test.ts`).
+ *
+ * The server's "send no more for now" (`send-rest.ts`) is given the gate's SILENT side, beside the opt-out: while it lasts an event is
+ * dropped at `push`, and a flush of any kind (the interval, a mission's end, the page hiding) empties the queue and sends nothing.
+ * `Telemetry.ids()` does not read it: a feedback note from a resting page still carries its ids, as it should.
+ */
+export function reportLine(o: {
+  /** The network, given where to hand each answer's `retry-after`. */
+  transport: (heed: (retryAfter: string | null) => void) => Transport;
+  now: () => number;
+  optedOut: () => boolean;
+  held?: () => boolean;
+  /** 0 is the rule before GH-3129; the page never passes it. */
+  holdMs?: number;
+}): { sink: TelemetryDeps['sink']; /** The interval's callback, every `FLUSH_MS`. */ tick(): void; pending(): number; resting(): boolean } {
+  const rest = createSendRest(o.now);
+  const sender = new Sender(o.transport(rest.heed), 50, 500, undefined, o.now, o.holdMs ?? HOLD_MS);
+  const silent = (): boolean => o.optedOut() || rest.resting();
+  const sink = gatedSink(sender, silent, o.held);
+  return { sink, tick: () => flushWhenDue(sender, sink, silent), pending: () => sender.pending, resting: rest.resting };
+}
+
+/**
  * GH-1410: the sink the game's events go through, with the opt-out read LIVE before every push and flush. The off switch at boot
  * (`telemetryEnabled`) decides whether telemetry exists at all; this decides, event by event, whether the Settings toggle was turned to
  * "off" since. An opt-out drops what is already queued too (`clear`), so nothing waiting leaves after the player said no. `paused`
@@ -420,9 +459,15 @@ export function initTelemetry(opts: { dev: boolean; gear?: () => Gear }): Teleme
     });
     if (!on) return (instance = NOOP_TELEMETRY);
     const identity = resolveIdentity(storage, query, () => crypto.randomUUID());
-    const sender = new Sender(browserTransport(new URL('api/events', location.origin + import.meta.env.BASE_URL).href));
-    const sink = gatedSink(sender, () => optedOutNow(storage), () => sendHolds > 0);
-    window.setInterval(safe(() => sink.flush()), FLUSH_MS);
+    const url = new URL('api/events', location.origin + import.meta.env.BASE_URL).href;
+    const line = reportLine({
+      transport: (heed) => browserTransport(url, heed),
+      now: () => Date.now(),
+      optedOut: () => optedOutNow(storage),
+      held: () => sendHolds > 0,
+    });
+    const sink = line.sink;
+    window.setInterval(safe(line.tick), FLUSH_MS);
     instance = createTelemetry({
       identity,
       newSession: () => crypto.randomUUID(),
@@ -434,6 +479,10 @@ export function initTelemetry(opts: { dev: boolean; gear?: () => Gear }): Teleme
       setInterval: (fn, ms) => window.setInterval(fn, ms),
       clearInterval: (h) => window.clearInterval(h as number),
       onPagehide: (fn) => window.addEventListener('pagehide', fn),
+      onHidden: (fn) =>
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') fn();
+        }),
       gear: opts.gear ?? (() => DEFAULT_GEAR),
       optedOut: () => optedOutNow(storage),
       sink,

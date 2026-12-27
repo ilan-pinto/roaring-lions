@@ -46,14 +46,16 @@ const IV = 'jurf_nadi_4_subterranean';
 const ALL = [I, II, III, IV];
 
 describe('the ledger contract and the clocks', () => {
-  it('each mission requires and produces what the design says (I: R, R M C X I E; II: R I, R M C X E; III: R I, R M C X; IV: R I, R M C X I)', () => {
+  it('each mission requires and produces what the design says (I: R, R M C X I E P; II: R I, R M C X E P; III: R I, R M C X P; IV: R I, R M C X I P)', () => {
     const R = 'roster.surviving_units';
     const I_ = 'intel.marked_positions';
+    // GH-18 B2: every campaign mission produces `prisoners.taken` (P), appended last.
+    const P = 'prisoners.taken';
     const base = [R, 'roe.mission_ratings', 'campaign.completed_missions', 'campaign.mission_results'];
-    expect(mission(I).ledger).toEqual({ requires: [R], produces: [...base, I_, 'civ.settlements_evacuated'] });
-    expect(mission(II).ledger).toEqual({ requires: [R, I_], produces: [...base, 'civ.settlements_evacuated'] });
-    expect(mission(III).ledger).toEqual({ requires: [R, I_], produces: base });
-    expect(mission(IV).ledger).toEqual({ requires: [R, I_], produces: [...base, I_] });
+    expect(mission(I).ledger).toEqual({ requires: [R], produces: [...base, I_, 'civ.settlements_evacuated', P] });
+    expect(mission(II).ledger).toEqual({ requires: [R, I_], produces: [...base, 'civ.settlements_evacuated', P] });
+    expect(mission(III).ledger).toEqual({ requires: [R, I_], produces: [...base, P] });
+    expect(mission(IV).ledger).toEqual({ requires: [R, I_], produces: [...base, I_, P] });
   });
   it('target 6, 7, 7, 7 minutes and a limit of exactly twice that (JN-A13): 720, 840, 840, 840', () => {
     expect(ALL.map((id) => [mission(id).target_minutes, mission(id).time_limit_s])).toEqual([[6, 720], [7, 840], [7, 840], [7, 840]]);

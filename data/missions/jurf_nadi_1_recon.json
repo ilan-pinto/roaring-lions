@@ -25,7 +25,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.settlements_evacuated"
+      "civ.settlements_evacuated",
+      "prisoners.taken"
     ]
   },
   "briefing": "The quarter's picture is a year old, from when the brigade last held it: four cells named, none placed. Residents leave by the order road under the evacuation order, and a belt sits on that road between the two crowds gathering there. Identify the four cells and walk the residents down the order road; each crowd moves once one of ours is within four tiles. At two minutes a cell walks six more west off the north lane. The quarter is flagged, and Conduct under fifty-five ends it. The road comes before the cells: a cell is still there tomorrow, and the people on that road are not.",

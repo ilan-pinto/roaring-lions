@@ -41,7 +41,7 @@ import {
 import { coupons } from '@lions/data';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, storedLedger, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, readBrigade, type BrigadeState, type CreditEntry } from './credit';
@@ -153,7 +153,7 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
       response: { wallet: viewOf(wallet, after, true) },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 /** What the member's claim and backfill journal rows already credited, by coupon id (`detail.coupons[].credited`). ONE query
@@ -269,7 +269,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
@@ -287,8 +287,10 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     const roar = asRoar(wallet, receipts);
     const after = resetFree(roar);
     // `earn` is emptied and `earn_lifetime` is not: the claim record outlives the reset (R15).
-    const entry: JournalEntry = { kind: 'reset', delta: after.coins.free - wallet.free, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now };
-    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, [entry])];
+    // The coin journal records coins that move: a reset of a wallet already at 0 empties the record and the free items with no row.
+    const delta = after.coins.free - wallet.free;
+    const entries: JournalEntry[] = delta === 0 ? [] : [{ kind: 'reset', delta, receipt: null, detail: { free: wallet.free }, opId: raw.op_id as string, at: ctx.now }];
+    const statements: D1Stmt[] = [...walletWrite(db, wallet, { roar: after, earnLifetime: wallet.earnLifetime }, entries)];
     // GH-1680 C5: while the server holds the credits, the reset empties the row too, as one `reset` row that takes the
     // balance to 0 (so balance = SUM(delta) still holds), written even at a zero balance: the journal says it happened.
     // GH-1680 C6: a member with no row is seeded first, in this batch, so the reset row follows a `migrate` row.
@@ -317,5 +319,5 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     // The journal keeps its receipts, so the answer matches what `GET state` reads back next.
     return { statements, status: 200, response: { wallet: viewOf(wallet, { ...after, receipts }, true), campaign, ...(creditsRow !== undefined ? { creditsRow } : {}) } };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

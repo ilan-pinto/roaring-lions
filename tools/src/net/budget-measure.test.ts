@@ -3,7 +3,7 @@ import { FakeState } from '../../../packages/worker/src/match/fake-do';
 import { countRows, heavyPolicy, judge, logStats, parseArgs, realTimeRows, rowBounds, trafficRates, watchdogRowsReal, type Measured } from './budget-measure';
 
 // GH-913 L8: the parts of `pnpm net:budget` that need no match. The numbers are LITERALS from design section 4
-// (`_coord/net-large-map/design.md`): 72 rows a minute idle, 132 busy, +1 for the snapshot; a 2,000,000-character
+// (`_coord/net-large-map/design.md`): 24 rows a minute idle (72 until GH-2958), 132 busy, +1 for the snapshot; a 2,000,000-character
 // command log at 25 minutes, 2,800,000 at 35.
 
 const base = (over: Partial<Measured> = {}): Measured => ({
@@ -16,9 +16,9 @@ const base = (over: Partial<Measured> = {}): Measured => ({
 });
 
 describe('rowBounds: design section 4, the 35-minute column', () => {
-  it('is 2,555 idle and 4,655 busy at 35 minutes, 1,825 and 3,325 at 25', () => {
-    expect(rowBounds(35)).toEqual({ idle: 2555, busy: 4655 });
-    expect(rowBounds(25)).toEqual({ idle: 1825, busy: 3325 });
+  it('is 875 idle and 4,655 busy at 35 minutes, 625 and 3,325 at 25', () => {
+    expect(rowBounds(35)).toEqual({ idle: 875, busy: 4655 });
+    expect(rowBounds(25)).toEqual({ idle: 625, busy: 3325 });
   });
 });
 

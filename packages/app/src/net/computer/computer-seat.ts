@@ -21,6 +21,7 @@ import { OrderDesk } from './order-desk';
 import { REALTIME_EVERY_TICKS, rush } from './policy';
 import { sideView, type SideView } from './view';
 import { aimOf, type CommanderPolicy } from './commander';
+import type { Remembered } from './contact-memory';
 import { zoneFacts } from './zones';
 
 /** A script the seat can run in place: it answers at once. (`rush` and `passive` do; a slow or external policy is the arena's.) */
@@ -87,6 +88,8 @@ export class ComputerSeat {
   readonly every: number;
   /** Decisions taken, for the tests and the console. */
   decisions = 0;
+  /** The commander's contact memory after its last decision (contacts that have left sight); empty with no memory. For the tests and the console. */
+  remembered: readonly Remembered[] = [];
 
   /** The computer level this seat was built for (GH-2202), or undefined for the commander with no level. For the tests and the console. */
   get level(): ComputerLevelId | undefined { return this.o.level; }
@@ -129,9 +132,12 @@ export class ComputerSeat {
       const view = sideView(world, this.o.side, fog, null);
       const decided = this.o.commander === undefined
         ? { commands: this.policy(view), keep: new Set<number>() as ReadonlySet<number> }
-        : this.o.commander(view, { zones: zoneFacts(world, this.o.side) });
+        : this.o.commander(view, { zones: zoneFacts(world, this.o.side), inSight: (tile) => fog.visibleTile(tile[0] + 0.5, tile[1] + 0.5) });
       for (const cmd of decided.commands) this.desk.submit(cmd, tick);
-      const aimed = 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
+      // The fog PR: with nobody in sight and a memory, the sweep aims by the remembered contacts the march aimed by (`PolicyResult.aim`).
+      const aimed = 'aim' in decided && decided.aim !== undefined ? { ...view, contacts: decided.aim }
+        : 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
+      this.remembered = 'remembered' in decided && decided.remembered !== undefined ? decided.remembered : [];
       for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.desk.submit(cmd, tick);
     }
     this.desk.onTick(tick);

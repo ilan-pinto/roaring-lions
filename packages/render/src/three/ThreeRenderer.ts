@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -216,6 +216,8 @@ import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
+import { BreachStoneBatch } from './units/breach-stone-batch';
+import { planBreachStones } from './units/breach-stones';
 import { debrisThrowFor, planDebris, planWallDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
@@ -311,6 +313,8 @@ import {
   classBlastRecipe,
   wallBurstRecipe,
   drawsClassBlast,
+  holeRowOf,
+  munitionForCharge,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
@@ -717,7 +721,7 @@ import {
   type BuildingMeshTemplate,
 } from './units/mesh-building';
 import { wallSurfaceForBuilding } from './units/building-mesh-role';
-import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
+import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, buildHeightFactor, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
 import { INSTANCED_BUILDING_TYPES, isInstancedBuildingType } from './units/instanced-buildings';
 import {
   applyBuildingDamageBand,
@@ -793,6 +797,7 @@ export type { MeshFaction } from './units/mesh-role';
 import { decalGroundY, groundWorldY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
+import { fogReliefOf, fogWindowOf } from './fog-relief';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
@@ -820,7 +825,7 @@ import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
-import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel-xray';
+import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
 import {
   trackKindFor,
   stepTrackAccum,
@@ -2363,6 +2368,8 @@ export class ThreeRenderer implements Renderer {
   private blastRings!: BlastRingPool;
   /** GH-1197 P2: the 3D debris pool, null on a preset that builds none (`low`). */
   private debris: DebrisPool | null = null;
+  /** GH-3031: the heaps of stones at the foot of breached openings; with the debris pool, so none on a preset without one. */
+  private breachStones: BreachStoneBatch | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
   /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
@@ -3492,13 +3499,13 @@ export class ThreeRenderer implements Renderer {
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
   private readonly tunnelProps = new TunnelProps();
-  /** GH-471: the x-ray reveal of an identified route -- the bore, its shafts,
+  /** GH-471: the x-ray reveal of an identified route -- the sunken soil, the shafts,
    *  the fighters inside and the discovery beat (`./tunnel-xray.ts`). It
    *  replaces the trail's identified-line rung (`buildTrailInput`). Reads
    *  only: `tunnelContactLevel`, `markerSeesTile`, `state.tunnelIn` and the
    *  `tunnelContact` event. */
   private readonly tunnelXray: TunnelXray;
-  /** The route set and the elevation grid the bore was built over; a change
+  /** The route set and the elevation grid the soil was built over; a change
    *  in either rebuilds it. */
   private xrayBuiltFor = -1;
   private xrayBuiltElevation: unknown = null;
@@ -3717,12 +3724,20 @@ export class ThreeRenderer implements Renderer {
       // Palette keys only, through the caller's resolver so `team.hostile`
       // follows the colour-vision setting like every other team colour.
       const c = (k: string): string => (opts.resolveColor ? opts.resolveColor(k) : paletteHex(k));
-      this.tunnelXray = new TunnelXray({
-        rim: c(XRAY_COLOR_KEYS.rim),
-        core: c(XRAY_COLOR_KEYS.core),
-        hot: c(XRAY_COLOR_KEYS.hot),
-        figure: c(XRAY_COLOR_KEYS.figure),
-      });
+      const tod = resolveTimeOfDay(opts.timeOfDay);
+      this.tunnelXray = new TunnelXray(
+        {
+          rim: c(XRAY_COLOR_KEYS.rim),
+          core: c(XRAY_COLOR_KEYS.core),
+          soil: c(XRAY_COLOR_KEYS.soil),
+          deep: c(XRAY_COLOR_KEYS.deep),
+          spoil: c(XRAY_COLOR_KEYS.spoil),
+          dust: c(XRAY_COLOR_KEYS.dust),
+          hot: c(XRAY_COLOR_KEYS.hot),
+          figure: c(XRAY_COLOR_KEYS.figure),
+        },
+        { light: XRAY_LIGHT[tod], relief: XRAY_RELIEF[tod], wet: opts.weather === 'rain' }
+      );
     }
     // The decal kinds' eight colours, resolved once through `overlayColor`
     // exactly as the meshes above resolve theirs -- a caller with a resolver
@@ -4036,6 +4051,9 @@ export class ThreeRenderer implements Renderer {
     if (debrisQuality.pool > 0) {
       this.debris = new DebrisPool(debrisQuality);
       this.scene.add(this.debris.group);
+      // GH-3031: under the debris group, so whatever hides the debris (the minimap's photograph) hides the heaps too.
+      this.breachStones = new BreachStoneBatch(debrisQuality.shadows);
+      this.debris.group.add(this.breachStones.group);
     }
     // Same "always present, draws nothing until fed" shape as the FX meshes
     // just above -- both start at drawRange 0 (`beginFrame`/`endFrame`
@@ -4484,8 +4502,9 @@ export class ThreeRenderer implements Renderer {
    * settles into and nothing of the death itself.
    *
    * Which dead slots come back, from the sim's columns alone (it reads them and writes nothing):
-   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), and a type
-   * that is neither a kamikaze nor a swarm.
+   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), not `rearSent`
+   * (GH-18 B3b: a prisoner sent to the rear left alive; the live path fades him out), and a type that is
+   * neither a kamikaze nor a swarm.
    *
    * What does NOT come back, each confirmed against the sim and each ruled an accepted gap (lead,
    * snapshot S4 PR 851) because no column says it happened:
@@ -4510,7 +4529,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const n = this.snapshottedCount;
     for (let i = 0; i < n; i++) {
-      if (st.alive[i] !== 0 || st.removed[i] !== 0 || this.settledDeadIds.has(i)) continue;
+      if (st.alive[i] !== 0 || st.removed[i] !== 0 || st.rearSent[i] !== 0 || this.settledDeadIds.has(i)) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
       if (type.isKamikaze || type.swarm !== null) continue;
       this.settledDeadIds.add(i);
@@ -4935,6 +4954,7 @@ export class ThreeRenderer implements Renderer {
     this.collapseFlashBursts.dispose();
     this.flipbook.dispose();
     this.debris?.dispose();
+    this.breachStones?.dispose();
     for (const s of [...this.buildingHoles.keys()]) this.dropBuildingHoles(s);
     this.smokePlumes.dispose();
     this.collapseShrouds.dispose();
@@ -6470,7 +6490,7 @@ export class ThreeRenderer implements Renderer {
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     // GH-1780: the tunnel x-ray is a live reading of the sim clock (the route's strength easing, the discovery sweep and flash, the
-    // vent's breathing collar, the figures, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
+    // dots over the fighters inside, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
     // minimap draws every identified route itself (`tunnelMarks`). A photograph retaken inside that window froze the beam into the
     // minimap as a pale diagonal line (37 px on `vehicle` and `quiet`, identical in both), so the group is hidden for the photograph.
     const tunnelXrayWasVisible = this.tunnelXray.group.visible;
@@ -6624,9 +6644,10 @@ export class ThreeRenderer implements Renderer {
     };
   }
 
-  /** GH-471: the bore's geometry, built when the route set or the elevation
-   *  grid it stands on changes -- both are load-time facts in practice, so
-   *  this runs once a mission. */
+  /** GH-471: the route's geometry and soil, built when the route set or the drawn
+   *  ground changes. The ground does in play: a fallen building or a swung gate makes a new elevation object
+   *  (`refreshSurface`), so this may run mid-battle, and `TunnelXray.build` then lays its meshes anew over the soil it
+   *  already baked. */
   private xrayEnsureBuilt(): void {
     const sim = this.sim;
     const elevation = this.retained.elevation;
@@ -6651,7 +6672,7 @@ export class ThreeRenderer implements Renderer {
       routes.push({ points: pts, length: len });
     }
     this.tunnelXray.build(routes, (x, y) => groundWorldY(elevation, sim.width, sim.height, x, y));
-    // GH-943 P3 (T9): the bore and the collars are made here, after init, so a node boot adopts their materials on the frame they appear.
+    // GH-943 P3 (T9): the soil and the marks are made here, after init, so a node boot adopts their materials on the frame they appear.
     this.queueNodeAdoption(this.tunnelXray.group);
   }
 
@@ -6677,6 +6698,7 @@ export class ThreeRenderer implements Renderer {
         }
       }
       this.tunnelXray.clock.setRoute(r, level, held, now);
+      if (level === 2) this.tunnelXray.setVentOpen(r, sim.tnVentOpen[r] !== 0);
     }
   }
 
@@ -6693,12 +6715,12 @@ export class ThreeRenderer implements Renderer {
       // GH-681, the fog audit: only a route this seat may see in full (its
       // own, or one it has identified) gives up who is inside it. Without
       // this the occupant list held every buried unit on every route, and
-      // only the bore's eased strength stood between it and the other seat.
+      // only the route's eased strength stood between it and the other seat.
       const r = st.tunnelIn[i];
       if (collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r)) !== 2) continue;
       occ.push([r, i]);
     }
-    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ);
+    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ, this.camera.zoom);
   }
 
   private buildTrailInput(): TrailInstanceInput {
@@ -6709,7 +6731,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevation,
       trail: sim.trail,
       routeCount: sim.tunnelCount,
-      // GH-471: the identified-line rung is retired -- the x-ray bore draws
+      // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
       // one does: the dirt is real whatever the player knows about it.
@@ -7012,6 +7034,8 @@ export class ThreeRenderer implements Renderer {
       sightByType: this.sightByType,
       blocked: this.sim.blocked,
       isLowProfile: (x, y) => this.isLowProfileTile(x, y),
+      relief: fogReliefOf(this.sim),
+      windowOf: fogWindowOf(this.sim),
       viewerSide: this.fogViewer,
       extraObservers: this.worksObservers(),
     };
@@ -7021,20 +7045,14 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * Field works (#277): the fixed eyes that are not entities -- the rules
-   * live in `works-observers.ts` (complete sensors; garrison sight bonus only
-   * from a COMPLETE structure, as the sim's `garrisonAura`). Accepted: these
-   * reveal with LOS in fog while the sim's sensor detection has none.
+   * live in `works-observers.ts` (complete sensors). They reveal along
+   * the same sight line as a unit, their own walls included. A garrison's
+   * sight bonus is in its window's sight (`fogWindowOf`).
    * Read-only; undefined (today's input exactly) when there are none.
    */
   private worksObservers(): { x: number; y: number; sight: number }[] | undefined {
     const sim = this.sim;
     const st = sim.structures;
-    const g = sim.state;
-    const garrisoned: { structure: number; sight: number }[] = [];
-    for (let i = 0; i < sim.entityCount; i++) {
-      if (g.alive[i] === 0 || g.side[i] !== this.fogViewer || g.garrisonedIn[i] < 0) continue;
-      garrisoned.push({ structure: g.garrisonedIn[i], sight: this.sightByType[g.typeIdx[i]] });
-    }
     return collectWorksObservers({
       viewer: this.fogViewer,
       structureCount: sim.structureCount,
@@ -7049,10 +7067,8 @@ export class ThreeRenderer implements Renderer {
         if (aura === null) return null;
         return {
           sensorSight: aura.sensor !== null ? fx.toNumber(aura.sensor.sight) : null,
-          sightBonus: fx.toNumber(aura.sightBonus),
         };
       },
-      garrisoned,
     });
   }
 
@@ -7508,6 +7524,10 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 S3: a team blew a breach and the building stands. Nothing about the building's hp, band or footprint
+        // changed, so no terrain or damage refresh: the event draws its hole and its dust, and that is all.
+        this.drawBreach(e.structure, e.by, e.tick);
       } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
         // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
         // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
@@ -11311,7 +11331,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const target = leanTarget(
       fx.toNumber(st.suppression[id]),
-      st.pinned[id] === 1,
+      st.pinned[id] === 1 || st.prisoner[id] === 1, // GH-18 B3b: the huddle is the fold; no lean on top once he unpins
       st.routed[id] === 1,
       this.entitySpeed[id] > 0
     );
@@ -11578,6 +11598,7 @@ export class ThreeRenderer implements Renderer {
         alive: st.alive[i],
         routed: st.routed[i],
         pinned: st.pinned[i],
+        prisoner: st.prisoner[i], // GH-18 B3b: the kneeling huddle, held while he is a prisoner (`resolveClip`)
         speed: this.entitySpeed[i],
         firing: this.firingTimer[i] > 0,
         // A tunnel charge OR a field-works build (#277 Task 13): the builder
@@ -11640,7 +11661,7 @@ export class ThreeRenderer implements Renderer {
       if (squad && shownFigures !== null) revealFigures(squad, shownFigures);
       // A medic with a casualty aboard draws as one rig (its `carry` clip), not as bearers walking
       // to formation slots.
-      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING);
+      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) setDrawnAsOne(entity, squad, bearing);
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
       if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) entity.root.visible = false;
@@ -11707,9 +11728,12 @@ export class ThreeRenderer implements Renderer {
       // wreck has nothing left to keep track of either.
       detachMeshSilhouette(entity.root);
       // A squad's figure players hand every bone back to the team's death
-      // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
+      // clips (`squad-rig.ts`): stopped here, before anything plays a fall, but NOT
+      // for one who departs alive (GH-18 B3b): `stop()` restores the rest pose,
+      // so a squad-drawn prisoner would stand up, rifle in hand, for the fade.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
-      if (entity.squad) stopSquadPlayersForDeath(entity.squad);
+      const departs = this.evacuated.has(id) || (id < n && st.rearSent[id] === 1);
+      if (entity.squad && !departs) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
       // civilian who reaches the evacuation zone using the identical write a
@@ -11733,7 +11757,9 @@ export class ThreeRenderer implements Renderer {
       // GH-85: the third fork -- a charge carrier whose own warhead went off
       // (`this.detonated`, latched in `onEvents`) leaves no body, exactly as
       // a removed unit leaves none: the blast is the whole of its end.
-      if (this.evacuated.has(id)) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      // GH-18 B3b: a prisoner sent to the rear (`rearSent`) leaves alive too: he fades as the evacuated do, still in the
+      // huddle he last played, never the death topple (design GH-2794 section 8.1).
+      if (departs) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
       else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
         this.scene.remove(entity.root);
         disposeMeshUnitEntity(entity);
@@ -12329,6 +12355,7 @@ export class ThreeRenderer implements Renderer {
           alive: st.alive[i],
           routed: st.routed[i],
           pinned: st.pinned[i],
+          prisoner: st.prisoner[i], // always 0 on a vehicle (only a foot unit gives up), read for one shape
           speed: this.entitySpeed[i],
           firing: this.firingTimer[i] > 0,
           working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0 || this.defuseProgress(i) > 0,
@@ -12931,6 +12958,7 @@ export class ThreeRenderer implements Renderer {
       if (!idleTemplate) continue; // this structure type has no mesh loaded
 
       const alive = st.alive[s] === 1;
+      if (!alive && this.growingTiles.size > 0) this.growingTiles.delete(s);
       // Field works (#277 Task 13): an UNFINISHED structure of a type with a
       // construction mesh draws that mesh under a clip plane at
       // `progress x height`, and no standing clone; at ONE the site goes and
@@ -12954,14 +12982,30 @@ export class ThreeRenderer implements Renderer {
       // and no wreck of one: a cancelled stake leaves nothing (the sim pushes
       // no event), a destroyed one leaves its rubble decal and dust.
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
+      // GH-73 (B2): nor does a run tile that dies unfinished (a cancel, or one killed while it rose): it has no construction
+      // mesh, so its rising mesh is the standing one; take it down and stand nothing up in its place.
+      if (!alive && st.progress[s] < ONE && this.sim.structureTypes[st.typeIdx[s]].buildable?.run === true) {
+        this.dropUnfinishedRunTile(s);
+        continue;
+      }
       const instanced = this.standsInstanced(s, type);
       if (alive) {
         // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
         // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
-          if (!this.structureInstances.hasIdle(s)) this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+          if (!this.structureInstances.hasIdle(s)) {
+            this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+            // GH-73 (B2): a run is built a tile at a time, so its first tile stood up with no neighbour; turn the tiles
+            // either side to read along the run now that this one stands.
+            if (type.perTile) this.reyawRunNeighbours(s, elevation);
+          } else if (this.growingTiles.has(s)) {
+            this.stepGrowingTile(s, type, idleTemplate, elevation);
+          }
         } else if (!this.buildingMeshIdleEntities.has(s)) {
           this.standUpBuildingClone(s, type, idleTemplate, elevation);
+          if (type.perTile) this.reyawRunNeighbours(s, elevation);
+        } else if (this.growingTiles.has(s)) {
+          this.stepGrowingTile(s, type, idleTemplate, elevation);
         }
         // A structure that somehow re-gains `alive` after being wrecked is
         // not a real case today (structures never heal), but tearing down a
@@ -13082,8 +13126,101 @@ export class ThreeRenderer implements Renderer {
     elevation: ThreeRenderer['retained']['elevation']
   ): void {
     const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
-    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, 1, INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    const run = this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true;
+    const progress = run ? this.sim.structures.progress[s] : ONE;
+    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    // GH-73 (B2): an unfinished tile (a run's, which has no construction mesh) stands at its progress's height and grows.
+    if (progress < ONE) this.growingTiles.set(s, progress);
     this.refreshBuildingDamage(s);
+  }
+
+  /** GH-73 (B2): an unfinished instanced tile, by structure, and the progress its instance was last drawn at. A run type
+   *  has no construction mesh (design §6), so its cursor tile draws its finished mesh through the instanced path, its
+   *  instance matrix scaled in height by `stProgress` (a presentation read): no clone, no material, no draw call. */
+  private readonly growingTiles = new Map<number, number>();
+
+  /** Re-draws growing tile `s` when its progress has moved; at ONE it is full height and leaves `growingTiles`. */
+  private stepGrowingTile(
+    s: number,
+    type: { readonly id: string; readonly perTile: boolean },
+    idleTemplate: BuildingMeshTemplate,
+    elevation: ThreeRenderer['retained']['elevation']
+  ): void {
+    const progress = this.sim.structures.progress[s];
+    if (this.growingTiles.get(s) === progress) return;
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      // The clone path: the template's own scale times the fit, times the height factor, set (never multiplied) so it
+      // lands at exactly the finished height. A frozen clone recomposes its matrices by hand.
+      const sy = idleTemplate.root.scale.y * this.buildingFitFor(s).sy * buildHeightFactor(progress);
+      for (const root of [clone, this.buildingMeshLod1Entities.get(s)]) {
+        if (root === undefined) continue;
+        root.scale.y = sy;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    } else {
+      const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
+      this.structureInstances.setIdleRoot(s, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw);
+    }
+    if (progress >= ONE) {
+      this.growingTiles.delete(s);
+      // Finished: its damage band, held back while it rose (`refreshBuildingDamage`), is drawn now.
+      this.refreshBuildingDamage(s);
+    } else {
+      this.growingTiles.set(s, progress);
+    }
+  }
+
+  /** GH-73 (B2): take down the standing mesh of run tile `s`, dead before it was finished: no wreck, no fire. Idempotent. */
+  private dropUnfinishedRunTile(s: number): void {
+    this.growingTiles.delete(s);
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      this.scene.remove(clone);
+      this.buildingMeshIdleEntities.delete(s);
+      this.dropBuildingHoles(s);
+      this.removeLod1Entity(s);
+      this.cloneForced.delete(s);
+    } else {
+      this.structureInstances.removeIdle(s);
+    }
+    this.buildingDamageBand.delete(s);
+    this.buildingBurning.delete(s);
+  }
+
+  /** GH-73 (B2): turn the living per-tile structures of `s`'s type on its four sides to read along their run, now that `s`
+   *  stands (`perTileYaw` reads the authored layout, which holds `s` from the frame it was added). A presentation read of
+   *  the sim's structure columns; an instanced tile is re-placed in its own slot, a clone turned and its matrix recomposed. */
+  private reyawRunNeighbours(s: number, elevation: ThreeRenderer['retained']['elevation']): void {
+    const st = this.sim.structures;
+    const w = this.sim.width;
+    const h = this.sim.height;
+    const layout = this.perTileLayout();
+    const typeIdx = st.typeIdx[s];
+    const type = this.sim.structureTypes[typeIdx];
+    const template = this.buildingMeshIdleTemplates.get(type.id);
+    if (!template) return;
+    for (let k = 0; k < 4; k++) {
+      const nx = st.minX[s] + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      const ny = st.minY[s] + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const n = layout[ny * w + nx];
+      if (n < 0 || n === s || st.alive[n] !== 1 || st.typeIdx[n] !== typeIdx) continue;
+      const yaw = this.perTileYaw(n);
+      if (this.structureInstances.hasIdle(n)) {
+        if (this.structureInstances.yawOf(n) === yaw) continue;
+        const spec = this.instanceRootSpec(n, template, elevation, type);
+        this.structureInstances.setIdleRoot(n, instanceRootMatrix(spec, buildHeightFactor(st.progress[n]), INSTANCE_SCRATCH), spec.yaw);
+        continue;
+      }
+      for (const root of [this.buildingMeshIdleEntities.get(n), this.buildingMeshLod1Entities.get(n)]) {
+        if (root === undefined || root.rotation.y === yaw) continue;
+        root.rotation.y = yaw;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    }
   }
 
   /** Stands structure `s` up as a clone of its type's template: the path every non-instanced building takes. */
@@ -13100,6 +13237,13 @@ export class ThreeRenderer implements Renderer {
     if (type.perTile) root.rotation.y = this.perTileYaw(s);
     const fitIdle = this.buildingFitFor(s);
     root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
+    // GH-73 (B2): an unfinished run tile stands at its progress's height on this path too (a template that cannot be
+    // instanced, or a tile promoted to a clone), and `stepGrowingTile` grows it.
+    const progress = this.sim.structures.progress[s];
+    if (progress < ONE && this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true) {
+      root.scale.y *= buildHeightFactor(progress);
+      this.growingTiles.set(s, progress);
+    }
     this.buildingMeshIdleEntities.set(s, root);
     // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
     if (type.gate !== null) this.gateArt.bind(s, type.id, root);
@@ -13476,6 +13620,9 @@ export class ThreeRenderer implements Renderer {
     if (!root && !instanced) return;
     const st = this.sim.structures;
     if (st.alive[s] !== 1) return;
+    // GH-73 (B2): a run tile rising has the hp of a stake (a fraction of its max), which is not damage: no scar, no fire and
+    // no wreck cue while it rises. `stepGrowingTile` draws its band once it is finished.
+    if (this.growingTiles.has(s)) return;
     // GH-469: the first hit on a type is the wreck's cue to decode -- the
     // earliest moment a collapse becomes possible, and seconds of fire (or at
     // the least the 420 ms swap hold) before it can be needed.
@@ -13988,6 +14135,9 @@ export class ThreeRenderer implements Renderer {
     // GH-2960: a body already lying (a wounded man, a prone sniper: `beginMeshDeath` went straight to `settling`) has
     // nothing to fall from. A ragdoll would stand him up first.
     if (dying.phase === 'settling') return null;
+    // GH-3106: a civilian is never offered. The ragdoll drew a killed civilian as strips across the map, and they stayed;
+    // it falls by its clip, as on `low`. The key is the faction the app loaded the mesh under (`loadMeshUnit`).
+    if (this.meshUnitLoads.get(entity.typeId)?.faction === 'civilian') return null;
     const st = this.sim.state;
     const variants = this.infantryTemplates(entity.typeId, st.side[id]);
     if (!variants) return null;
@@ -14901,7 +15051,7 @@ export class ThreeRenderer implements Renderer {
     wall: { x: number; y: number; z: number; nx: number; nz: number },
     roofAt?: { x: number; y: number }
   ): void {
-    const hole = munitionRow(m.cls).hole;
+    const hole = holeRowOf(m);
     if (hole === undefined) return;
     if (hole.axis === 'roof') this.cutRoofHole(s, m, tick, roofAt);
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
@@ -14911,7 +15061,7 @@ export class ThreeRenderer implements Renderer {
    *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const c = this.wallHoleCentre(root, row, x, y, z, nx, nz);
     const len = Math.hypot(nx, nz) || 1;
@@ -14970,7 +15120,7 @@ export class ThreeRenderer implements Renderer {
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const spec = holeSpecOf(row);
     const st = this.sim.structures;
@@ -15006,13 +15156,81 @@ export class ThreeRenderer implements Renderer {
   /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
-    const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    this.cutDoorHole(structure, typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition), thrower, px, py, tick);
+  }
+
+  /** The class's hole at door height (its foot on the ground) on the face of `structure` nearest unit `from`, at the
+   *  wall point (`px`, `py`). Nothing for a class with no hole row. */
+  private cutDoorHole(structure: number, m: Munition | null, from: number, px: number, py: number, tick: number): void {
+    const row = m === null ? undefined : holeRowOf(m);
     if (m === null || row === undefined) return;
     const st = this.sim.structures;
-    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[from], this.curY[from]);
     // Door height: the opening's foot on the ground.
     this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
+  }
+
+  /**
+   * GH-3031 S3 (design section 7, "no new art"): the picture of a `structureBreached` event. The team's charge cuts the
+   * `breach` charge's own hole (`charge_hole.breach`: a `cut` a man walks through) with its foot on the ground, on the
+   * face nearest the team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's
+   * own power).
+   *
+   * It also lays a small heap of stones at the opening's foot (`layBreachStones`).
+   *
+   * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
+   * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition
+   * comes from the table's `charge.breach`, never from the team's weapons: the Breach Team carries no demolition
+   * weapon, and a hole looked up through the weapon list would be drawn for the demo squad and not for it.
+   *
+   * A catch-up tick (`quiet`) keeps the hole and its stones, which are state the player must find on arrival, and
+   * drops the dust, as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
+   */
+  private drawBreach(structure: number, by: number, tick: number): void {
+    if (by < 0 || by >= this.curX.length) return;
+    if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
+    const [px, py] = this.chargeWallPoint(structure, by);
+    const m = munitionForCharge('breach');
+    const cutsBefore = this.buildingHoles.get(structure)?.holes.length ?? 0;
+    this.cutDoorHole(structure, m, by, px, py, tick);
+    // BREACH-STONES (GH-3031): a NEW opening gets its heap. A second breach at the same place widens the first cut and
+    // lays nothing, and a building that took no cut (it draws none) gets no stones at the foot of a wall left whole.
+    // The heap lies at the foot of the DRAWN wall, which is where the cut was snapped to (the newest hole's centre), not
+    // at the plot's edge: a building drawn smaller than its plot (the shanty, by half a tile) would otherwise get its
+    // stones two metres out in the open.
+    const cuts = this.buildingHoles.get(structure)?.holes;
+    if (m !== null && cuts !== undefined && cuts.length > cutsBefore) {
+      const cut = cuts[cuts.length - 1];
+      this.layBreachStones(structure, by, cut.c[0], cut.c[2], m);
+    }
+    if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
+  }
+
+  /**
+   * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
+   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Twelve pieces in the debris pool's shapes and
+   * the building's own colour, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
+   * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
+   * so close to the wall: `units/breach-stones.ts`.
+   */
+  private layBreachStones(structure: number, by: number, px: number, py: number, m: Munition): void {
+    const batch = this.breachStones;
+    const row = holeRowOf(m);
+    if (batch === null || row === undefined) return;
+    const st = this.sim.structures;
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[by], this.curY[by]);
+    // The wall's own colour and the paler step of its fresh break (the hole's `scar` tone): nothing darker and nothing
+    // charred. Dark flat pieces disappear on this ground (the pictures of 23 Dec), and a breach scorches little.
+    const wallKey = this.sim.structureTypes[st.typeIdx[structure]].color;
+    const tones = [wallKey, rampStep(wallKey, -1)];
+    batch.add(
+      structure,
+      planBreachStones(structure, px, py, face.nx, face.ny, row.half_width_tiles).map((p) => ({
+        ...p,
+        groundY: this.ringHeightAt(p.x, p.z),
+        color: ringColorLinear(paletteHex(tones[p.tone])),
+      }))
+    );
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
@@ -15063,6 +15281,7 @@ export class ThreeRenderer implements Renderer {
     if (entry === undefined) return;
     entry.mats.dispose();
     this.buildingHoles.delete(s);
+    this.breachStones?.drop(s); // GH-3031: a breach's stones are part of its hole
   }
 
   /**
@@ -17500,14 +17719,42 @@ export class ThreeRenderer implements Renderer {
     // the refuge and strike rings. Preview-only: nothing arms in a capture.
     const pad = this.placementPreview;
     if (pad) {
-      const padColor = pad.valid
-        ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
-        : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
-      const padAlpha = pad.valid ? PAD_ALPHA : PAD_INVALID_ALPHA;
-      for (const [a, b] of padGridLines(pad.x, pad.y, pad.w, pad.h)) {
-        const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
-        const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
-        this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+      // GH-73 (B2): a run is a 1 x N pad coloured tile by tile, its valid prefix first so an invalid tile's edges draw over
+      // the shared one; a footprint work is one pad in one colour.
+      const cells = pad.tiles ?? [{ x: pad.x, y: pad.y, valid: pad.valid }];
+      for (const pass of [true, false]) {
+        const padColor = pass
+          ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
+          : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
+        const padAlpha = pass ? PAD_ALPHA : PAD_INVALID_ALPHA;
+        for (const cell of cells) {
+          if (cell.valid !== pass) continue;
+          const w = pad.tiles === undefined ? pad.w : 1;
+          const h = pad.tiles === undefined ? pad.h : 1;
+          for (const [a, b] of padGridLines(cell.x, cell.y, w, h)) {
+            const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+            const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+            this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+          }
+        }
+      }
+    }
+    // GH-73 (B2): the viewer's own runs show their unstaked tiles as the pad (design §6): a run is staked a tile at a time,
+    // so the line it will become stays on the ground until each tile stands. A presentation read of the sim's site columns.
+    const sites = this.sim.works;
+    for (let k = 0; k < sites.alive.length; k++) {
+      if (sites.alive[k] === 0 || sites.side[k] !== this.viewer || sites.len[k] < 1) continue;
+      if (this.sim.structureTypes[sites.type[k]].buildable?.run !== true) continue;
+      const dir = sites.dir[k];
+      const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+      const dy = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+      const color = this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR);
+      for (let i = sites.cursor[k] + (sites.structure[k] >= 0 ? 1 : 0); i < sites.len[k]; i++) {
+        for (const [a, b] of padGridLines(sites.x[k] + dx * i, sites.y[k] + dy * i, 1, 1)) {
+          const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+          const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+          this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, color, PAD_ALPHA);
+        }
       }
     }
     if (this.auraRingPreview.length > 0) {

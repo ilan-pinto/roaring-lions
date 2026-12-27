@@ -192,7 +192,7 @@ describe('wall treatment (wall_tone, wall_self_lit)', () => {
     expect(() => rampForWallTone('nope.0')).toThrow();
   });
 
-  it('the shipped data reaches the renderer through the sim: the T-wall and the two compound gates ask for a treatment', () => {
+  it('the shipped data reaches the renderer through the sim: the T-wall, the two compound gates, the concertina wire, the rubble barricade and the Jersey barrier ask for a treatment', () => {
     const sim = new Sim({ seed: 1, width: 4, height: 4, capacity: 2 });
     for (const json of Object.values(structures)) sim.addStructureType(json);
     const asked = sim.structureTypes
@@ -202,6 +202,9 @@ describe('wall treatment (wall_tone, wall_self_lit)', () => {
       ['t_wall', { tone: 'gunmetal.0', selfLit: 0.08 }],
       ['compound_gate', { tone: 'signal.1' }],
       ['compound_gate_ns', { tone: 'signal.1' }],
+      ['concertina_wire', { tone: 'gunmetal.0' }],
+      ['rubble_barricade', { tone: 'karst.1' }],
+      ['jersey_barrier', { tone: 'karst.1' }],
     ]);
   });
 });

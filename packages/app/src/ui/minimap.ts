@@ -828,6 +828,9 @@ export interface MinimapDot extends MinimapPoint {
   /** GH-707 P2: a man down (DOWN or STABILISED, or a `wounded`-role body). Present only when
    *  true, so a world without wounds builds exactly the dots it always did. */
   wounded?: true;
+  /** GH-18 B3a: an enemy who gave up -- out of the fight, so drawn as a neutral, in shape and in colour. Present only when
+   *  true, for the same reason. */
+  prisoner?: true;
 }
 
 /** The silhouettes a unit mark can wear. `hollow` is a suspected contact; `wounded` is a man
@@ -893,6 +896,7 @@ export function unitDots(
     const dot: MinimapDot = { x, y, side, relation, suspected: relation === 'hostile' && sim.contactLevel(viewer, i) < 2 };
     const w = st.woundState[i];
     if (w === WOUND_DOWN || w === WOUND_STABILISED || sim.unitTypes[st.typeIdx[i]].isWounded) dot.wounded = true;
+    if (st.prisoner[i] === 1) dot.prisoner = true;
     out.push(dot);
   }
   return out;
@@ -1565,8 +1569,9 @@ export class Minimap {
       const at = tileToBox(proj, d.x, d.y);
       // Colour FIRST and unchanged: the shape is the second channel, not the
       // replacement for a first one that was measured to work.
-      ctx.fillStyle = this.teamColors[colorSlot(d.side, viewer)];
-      this.dot(at, dotShape(d.relation, d.suspected, d.wounded === true));
+      // A prisoner wears the neutral's of both (GH-18 B3a), a lapsed contact included: the feed already said he gave up.
+      ctx.fillStyle = this.teamColors[d.prisoner ? colorSlot(2, viewer) : colorSlot(d.side, viewer)];
+      this.dot(at, d.prisoner ? dotShape('neutral') : dotShape(d.relation, d.suspected, d.wounded === true));
     }
 
     // A replay draws only what the replayed draw could have: no flash or ping

@@ -5,7 +5,7 @@
  * longer knows gets the generic wording.
  */
 import type { CoinRowView, CoinWhat, CoinsView } from '@lions/economy';
-import type { CallResult } from '../account/client';
+import { isDayLimit, type CallResult } from '../account/client';
 import { hasKey, t } from '../i18n/t';
 
 /** The catalogue lookups the wording needs. Each returns undefined for an id this build does not know. */
@@ -180,7 +180,7 @@ export function coinHistory(d: CoinHistoryDeps): HTMLElement {
     // A 200 whose body is not JSON comes back ok with body null (account/client.ts): no rows array is the not-ok branch (GH-2489).
     const page: CoinsView | null = r.ok && hasRows(r.body) ? r.body : null;
     if (page === null) {
-      status.textContent = t(!r.ok && r.status === 429 ? 'profile.coins.limit' : 'profile.coins.needsConnection');
+      status.textContent = t(!r.ok && isDayLimit(r) ? 'account.limit.day' : !r.ok && r.status === 429 ? 'profile.coins.limit' : 'profile.coins.needsConnection');
       retry.hidden = false;
       return;
     }

@@ -124,6 +124,66 @@ function sequence(label: string, t: Terrain, mask0: Uint8Array, goalCount: numbe
   }
 }
 
+/**
+ * GH-73 B5 (GH-66 S4): sequences of FOOT-COST flips on a fixed mask. Each op is a random walk of 1..12 open tiles whose
+ * cost all rises (to a value above each tile's own) or all falls, as one costed barrier staked or cut does; the repair
+ * is told `costOnly` and handed the column after the change, and the oracle computes the same column from scratch.
+ * The column starts with a scatter of costs already standing, so a rise lands on costed ground as well as open.
+ */
+function costSequence(label: string, t: Terrain, mask: Uint8Array, goalCount: number, opCount: number, seed: number, stats: Stats): void {
+  const { w, h, elevation } = t;
+  const r = prng(seed);
+  const goals = goalsOn(mask, goalCount);
+  for (const g of goals) {
+    const foot = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) if (mask[i] === 0 && r() < 0.06) foot[i] = 1 + Math.floor(r() * 60);
+    const field = new FlowField(w, h);
+    const oracle = new OracleFlowField(w, h);
+    field.compute(mask, elevation, g % w, Math.floor(g / w), foot);
+    oracle.compute(mask, elevation, g % w, Math.floor(g / w), foot);
+    const first = firstDifference(oracle, field, w * h);
+    if (first !== null) throw new Error(`${label}: goal ${g}, compute with costs: ${first}`);
+    const changed = new Int32Array(64);
+    for (let op = 0; op < opCount; op++) {
+      const falling = r() < 0.45;
+      let cx = Math.floor(r() * w);
+      let cy = Math.floor(r() * h);
+      // A quarter of the ops start beside the goal (the goal tile itself included), where a repair has the most to lose.
+      if (r() < 0.25) {
+        cx = Math.min(w - 1, Math.max(0, (g % w) + Math.floor(r() * 5) - 2));
+        cy = Math.min(h - 1, Math.max(0, Math.floor(g / w) + Math.floor(r() * 5) - 2));
+      }
+      let n = 0;
+      const steps = 1 + Math.floor(r() * 12);
+      for (let k = 0; k < steps; k++) {
+        const tile = cy * w + cx;
+        if (mask[tile] === 0 && !changed.subarray(0, n).includes(tile)) {
+          const was = foot[tile];
+          const next = falling ? (was === 0 ? -1 : Math.floor(r() * was)) : was >= 60 ? -1 : was + 1 + Math.floor(r() * (60 - was));
+          if (next >= 0) {
+            foot[tile] = next;
+            changed[n++] = tile;
+          }
+        }
+        cx = Math.min(w - 1, Math.max(0, cx + Math.floor(r() * 3) - 1));
+        cy = Math.min(h - 1, Math.max(0, cy + Math.floor(r() * 3) - 1));
+      }
+      if (n === 0) continue;
+      const result = field.repair(mask, elevation, changed, n, falling, foot, true);
+      oracle.compute(mask, elevation, g % w, Math.floor(g / w), foot);
+      const diff = firstDifference(oracle, field, w * h);
+      if (diff !== null) throw new Error(`${label}: goal ${g}, op ${op} (cost ${falling ? 'down' : 'up'} on ${n} tiles): ${diff}`);
+      stats.ops++;
+      if (result < 0) stats.fellBack++;
+      else {
+        stats.repaired++;
+        stats.touched += result;
+        if (result > 0) stats.nonTrivial++;
+      }
+    }
+  }
+}
+
 function fresh(): Stats {
   return { ops: 0, repaired: 0, fellBack: 0, touched: 0, nonTrivial: 0 };
 }
@@ -180,6 +240,18 @@ describe('FlowField.repair equals a full recompute', { timeout: 240_000 }, () =>
       const size = seed % 2 === 0 ? 36 : 25;
       const t = randomTerrain(`scat${seed}`, size, size + (seed % 3), seed * 53, 4 + seed * 3, seed % 3 === 0 ? 5 : 0, seed % 4 === 0 ? 255 : 9);
       sequence(`scat${seed}`, t, t.foot, 10, 25, seed * 1409, stats, true);
+    }
+    expectRealRepairs(stats);
+  });
+
+  it('foot-cost flips (GH-73 B5): rises and falls, on shipped maps, an 80x80 stretch and seeded relief', () => {
+    const stats = fresh();
+    for (const t of shipped) costSequence(`${t.id} cost`, t, t.foot, 6, 16, 717, stats);
+    const big = stretched(shipped.find((s) => s.id === 'tel_marum') as Terrain, 80);
+    costSequence(`${big.id} cost`, big, big.foot, 8, 20, 818, stats);
+    for (let seed = 1; seed <= 6; seed++) {
+      const t = randomTerrain(`cost${seed}`, 30, 30 + seed, seed * 71, 4 + seed * 3, 0, seed % 3 === 0 ? 255 : 9);
+      costSequence(`cost${seed}`, t, t.foot, 8, 24, seed * 1777, stats);
     }
     expectRealRepairs(stats);
   });
@@ -289,10 +361,12 @@ function verify(label: string, world: World): number {
   const { fields, fieldByGoal } = privates(sim);
   const oracle = new OracleFlowField(w, h);
   let checked = 0;
+  // GH-73 B5: a foot field is priced on the sim's foot-cost column (all zero, which is no cost, until a costed barrier stands).
+  const footCost = (sim as unknown as { footCost: Uint8Array }).footCost;
   for (let d = 0; d < 2; d++) {
     const mask = d === 1 ? sim.blockedVehicle : sim.blocked;
     for (const [goal, idx] of fieldByGoal[d]) {
-      oracle.compute(mask, sim.elevation, goal % w, Math.floor(goal / w));
+      oracle.compute(mask, sim.elevation, goal % w, Math.floor(goal / w), d === 0 ? footCost : null);
       const diff = firstDifference(oracle, fields[idx], w * h);
       if (diff !== null) throw new Error(`${label}: domain ${d} goal ${goal}: ${diff}`);
       checked++;
@@ -452,6 +526,53 @@ describe('the sim repairs followed fields exactly across real collapses', { time
     expect(verify('nested op', world)).toBeGreaterThan(20);
     inner.recomputeFields('closed'); // end the op opened by hand: the flip bookkeeping is shared by every Sim in the process
     expect(verify('after the outer op ends', world)).toBeGreaterThan(20);
+  });
+
+  it('costed barriers (GH-73 B5): wire and berm runs staked, cut and cancelled over followed fields', () => {
+    const spy = vi.spyOn(FlowField.prototype, 'repair');
+    try {
+      const world = stretchedWorld('tel_marum', 80);
+      const { sim, w, h } = world;
+      const wire = world.typeIdx.get('concertina_wire') as number;
+      const berm = world.typeIdx.get('earth_berm') as number;
+      const jersey = world.typeIdx.get('jersey_barrier') as number;
+      // A wall (blocks all) too: once the column is live, its stake and fall flip the FOOT MASK with costs standing beside
+      // it, the plain closing and opening repair handed a non-zero column (sim-guard's review of B5).
+      const sandbag = world.typeIdx.get('sandbag_wall') as number;
+      let checked = verify('costed initial', world);
+      const r = prng(909);
+      const raised: number[] = [];
+      for (let k = 0; k < 30; k++) {
+        // A run of 3..8 one-tile structures, across or along, as a line drag lays it.
+        const across = r() < 0.5;
+        const len = 3 + Math.floor(r() * 6);
+        const x0 = 1 + Math.floor(r() * (w - 10));
+        const y0 = 1 + Math.floor(r() * (h - 10));
+        const type = k % 5 === 4 ? jersey : k % 7 === 6 ? sandbag : k % 3 === 2 ? berm : wire;
+        for (let i = 0; i < len; i++) {
+          const t = across ? y0 * w + x0 + i : (y0 + i) * w + x0;
+          if (sim.blocked[t] !== 0 || sim.blockedVehicle[t] !== 0) continue;
+          raised.push(sim.addStructure(type, [t]));
+          checked += verify(`costed stake ${k}.${i}`, world);
+        }
+      }
+      expect(raised.length).toBeGreaterThan(60);
+      for (let i = 0; i < raised.length; i++) {
+        if (i % 3 === 0) sim.removeStructure(raised[i]);
+        else if (i % 3 === 1) sim.debugDestroyStructure(raised[i]);
+        else continue;
+        checked += verify(`costed fall ${i}`, world);
+      }
+      expect(checked).toBeGreaterThan(1000);
+      // The cost repairs ran as repairs: some costOnly call returned a count, not the fallback.
+      const costCalls = spy.mock.calls.filter((c) => c[6] === true);
+      expect(costCalls.length).toBeGreaterThan(200);
+      const costResults = spy.mock.results.filter((_, i) => spy.mock.calls[i][6] === true);
+      expect(costResults.filter((res) => res.type === 'return' && (res.value as number) > 0).length).toBeGreaterThan(costCalls.length * 0.3);
+      void h;
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   for (const id of ['wadi_tarfan', 'tel_marum', 'qarn_hadid', 'milh_flats']) {
