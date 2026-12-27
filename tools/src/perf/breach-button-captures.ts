@@ -4,7 +4,7 @@
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/breach-button-captures.ts <out dir> [--port=5191] [--gpu=metal|swiftshader] [--attach]
  *
- * It serves its own tree on `--port=<n>` (else BREACH_CAPTURE_PORT, else 5191), and refuses a port something already
+ * It serves its own tree on `--port=<n>` (else BREACH_BUTTON_CAPTURE_PORT, else 5191), and refuses a port something already
  * holds (`ui-review/port.ts`). One dev server, one browser, music off before boot. Metal on macOS; a software GPU is
  * refused, because these pictures go to the lead.
  *
@@ -106,7 +106,7 @@ if (!outArg) {
   process.exit(2);
 }
 const out = path.resolve(outArg);
-const { port } = await claimPortOrAttach(TAG, 'BREACH_CAPTURE_PORT', 5191);
+const { port } = await claimPortOrAttach(TAG, 'BREACH_BUTTON_CAPTURE_PORT', 5191);
 fs.mkdirSync(out, { recursive: true });
 const stopServer = devServerStopper(
   await ensureDevServer(port, path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), TAG),
