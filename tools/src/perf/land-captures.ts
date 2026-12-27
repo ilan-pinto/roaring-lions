@@ -2,7 +2,8 @@
  * GH-3187: one way of drawing a map's land, photographed as a calm frame, in ONE Metal browser page.
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-captures.ts -- --port=5191 --tag=<name> --out=<dir>
- *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--ticks=4000]
+ *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
+ *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -20,7 +21,8 @@
  * shows the 48x48 map but its north-east side, where the rest of the other side waits (they stand 96 px or more outside
  * the frame), and the tips of its west and south corners.
  *
- * REFUSED: a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
+ * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
+ * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
  * other unit of the other side inside a view; a console error; with `--same-as`, units that ended anywhere but where that
  * earlier run's ended (so three ways are three pictures of one moment). Music off (`musicOffInitScript`). The port is claimed
  * (never 5177, refused if held); the dev server is started and stopped by this process alone.
@@ -44,6 +46,17 @@ const out = path.resolve(arg('out', path.join(here, 'dist-land')));
 const TAG = arg('tag', 'land');
 const QUERY = arg('query', '');
 const SAME_AS = arg('same-as', '');
+/** The ending the ground program's cache key must have, or '' to accept any. */
+const PROGRAM = arg('program', '');
+/** `--close=<x>,<y>[,<zoom>]` adds a third picture, `<tag>-close.png`, centred on that tile at zoom 2.2 unless one is given:
+ *  a cut cliff and a tree from near, for the rock, the trunk and the joins. */
+const CLOSE = arg('close', '').split(',').filter((v) => v !== '').map(Number);
+if (CLOSE.length !== 0 && (CLOSE.length < 2 || CLOSE.length > 3 || CLOSE.some((v) => !Number.isFinite(v)))) {
+  console.error('land: --close takes <x>,<y> or <x>,<y>,<zoom>');
+  process.exit(2);
+}
+/** `--tod=dusk` photographs the dusk land (`&tod=`, sandbox only). */
+const TOD = arg('tod', '');
 /** The most ticks the staging may take before the page is refused. */
 const TICKS = Number(arg('ticks', '4000'));
 const DPR = 2;
@@ -71,6 +84,7 @@ const NAMES: Record<Who, string> = { tank: 'Lavi', squad: 'KDF squad', sarim: 'S
 const VIEWS: readonly { id: string; label: string; zoom: number; at: readonly [number, number] }[] = [
   { id: 'play', label: 'play zoom (1)', zoom: 1, at: [33, 22] },
   { id: 'wide', label: 'wide (0.6)', zoom: 0.6, at: [19, 27] },
+  ...(CLOSE.length === 0 ? [] : [{ id: 'close', label: `close (${CLOSE[2] ?? 2.2})`, zoom: CLOSE[2] ?? 2.2, at: [CLOSE[0] as number, CLOSE[1] as number] as const }]),
 ];
 mkdirSync(out, { recursive: true });
 
@@ -408,7 +422,7 @@ async function placed(tag: string, s: Staged): Promise<void> {
 }
 
 // -- the run ----------------------------------------------------------------------------------------------------------------------
-const b = await boot(QUERY, 'high');
+const b = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high');
 const staged = await stage(b.page);
 console.log(`[stage] ${TAG}: ${JSON.stringify(staged)}`);
 if (staged.startTick !== 0) await fail(`${TAG}: the page was not frozen at tick 0 (it was at ${staged.startTick})`, 1);
@@ -441,6 +455,8 @@ for (const v of VIEWS) {
   if (seen.length > 0) await fail(`${TAG} ${v.id}: other units of the other side are in the picture: ${seen.join('; ')}`, 1);
   facts[v.id] = await lm(b.page, (a) => a.facts());
   console.log(`[facts] ${TAG} ${v.id}: ${JSON.stringify(facts[v.id])}`);
+  const key = String((facts[v.id] as { key?: unknown }).key ?? '');
+  if (PROGRAM !== '' && !key.endsWith(PROGRAM)) await fail(`${TAG} ${v.id}: the ground program is ...${key}, not ...${PROGRAM}`, 1);
 }
 if (b.errors.length > 0) await fail(`${TAG}: ${b.errors.length} console error(s): ${b.errors[0]}`, 1);
 for (const w of b.warnings) console.log(`[warn] ${TAG}: ${w}`);
@@ -449,7 +465,7 @@ writeFileSync(
   file,
   JSON.stringify(
     {
-      conditions: { map: MAP, query: `${BASE}${QUERY}`, root, preset: 'high', dpr: DPR, viewport: '1440x900', gpu: b.gpu, canvas: staged.canvas, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
+      conditions: { map: MAP, query: `${BASE}${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, root, preset: 'high', dpr: DPR, viewport: '1440x900', gpu: b.gpu, canvas: staged.canvas, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
       views: VIEWS,
       staged,
       facts,
