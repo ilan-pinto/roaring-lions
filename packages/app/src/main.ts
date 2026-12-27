@@ -1916,6 +1916,7 @@ async function main(): Promise<void> {
           storage: () => window.localStorage,
           navigate: (href, opts) => void router.navigate(href, opts),
           reload: () => window.location.reload(),
+          foundSound: () => void battleAudio().playCue(ALERT_CUE.important),
           plateUrl: versusDeps.plateUrl,
           saveData: prefersSaveData,
         }),

@@ -24,6 +24,7 @@ import { routes } from '../shell/links';
 import type { Disposer } from '../shell/router';
 import { confirmDialog, type ConfirmHandle } from './confirm';
 import { footBack } from './foot';
+import { foundSignal } from './found-signal';
 import { factionName } from './versus-faction';
 import { mapPicture, splitMapLabel } from './versus-ground';
 import { button, frame, messageLine, stamp } from './versus';
@@ -180,6 +181,8 @@ export interface VersusPublicDeps {
   enterRoom(m: { code: string; seat: Seat; ticket: string }, signal: AbortSignal): Promise<void>;
   /** Reloads the page ("Reload to update", a `closed{build}`). */
   reload(): void;
+  /** Plays the sound of a found opponent (a shipped cue, through the game's one mixer: mute and volume hold). */
+  foundSound(): void;
   now?: () => number;
   plateUrl?: string;
   saveData?: () => boolean;
@@ -248,6 +251,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   let conn: Conn | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let dialog: ConfirmHandle | null = null;
+  /** The sound and the tab title of a found opponent. Every other state goes through `show`, which ends it. */
+  const signal = foundSignal(document, deps.foundSound);
   /** When this search began on this screen (a `requeued` keeps it, as the server keeps the wait). */
   let searchStart = 0;
   let stageWords = bandLabel(0);
@@ -302,6 +307,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
 
   const show = (...els: HTMLElement[]): void => {
     closeDialog();
+    signal.off();
     body.replaceChildren(...els);
   };
   const line = (text: string, className: string): HTMLParagraphElement => {
@@ -495,6 +501,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     accept.addEventListener('click', () => {
       if (conn !== c) return;
       send(c, { t: 'accept' });
+      signal.off();
       accept.disabled = true;
       decline.disabled = true;
       status.textContent = t('versus.public.found.accepted');
@@ -512,15 +519,19 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
         if (dialog === d) dialog = null;
         if (!yes || disposed || conn !== c) return;
         send(c, { t: 'decline' });
+        signal.off();
         accept.disabled = true;
         decline.disabled = true;
       });
     });
     show(title, countdown, actions(accept, decline), status);
+    // DRAFT wording: not approved by the lead yet.
+    signal.on(t('versus.public.found.tab'));
     startTicker(() => {
       const s = Math.max(0, Math.ceil((ends - now()) / 1000));
       countdown.textContent = s > 0 ? t('versus.public.found.countdown', { s }) : t('versus.public.found.lapsed');
       if (s === 0) {
+        signal.off();
         accept.disabled = true;
         decline.disabled = true;
       }
@@ -676,6 +687,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     leaving.abort();
     stopTicker();
     closeDialog();
+    signal.off();
     // `leave`, then the socket closed. The screen's `conn` is left as it was: a message already on its way consults `disposed`.
     if (conn !== null) shut(conn, true);
     wrap.remove();

@@ -372,6 +372,7 @@
   "versus.public.position.some": "Some players are searching",
   "versus.public.position.many": "Many players are searching",
   "versus.public.found.title": "Opponent found",
+  "versus.public.found.tab": "Opponent found! Roaring Lions",
   "versus.public.found.countdown": "Accept within {s, plural, one {# second} other {# seconds}}",
   "versus.public.found.lapsed": "Time is up",
   "versus.public.found.accept": "Accept",

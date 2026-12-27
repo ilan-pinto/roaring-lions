@@ -61,6 +61,7 @@ function setup(over: Over = {}) {
   const navigated: { href: string; open: number }[] = [];
   const entered: { code: string; seat: number; ticket: string }[] = [];
   const store = memoryStore();
+  const foundSound = vi.fn();
   let clock = 1_000_000;
   const { member: who, ...rest } = over;
   const member: VersusPublicDeps['member'] = typeof who === 'function' ? who : async () => (who === undefined ? MEMBER : who);
@@ -78,6 +79,7 @@ function setup(over: Over = {}) {
     navigate: (href) => void navigated.push({ href, open: openCount() }),
     enterRoom: async (m) => void entered.push(m),
     reload: vi.fn(),
+    foundSound,
     now: () => clock,
     ...rest,
   };
@@ -86,7 +88,7 @@ function setup(over: Over = {}) {
   const dispose = showVersusPublic(stage, d);
   disposers.push(dispose);
   return {
-    d, stage, dispose, sockets, openCount, navigated, entered, store,
+    d, stage, dispose, sockets, openCount, navigated, entered, store, foundSound,
     tick: (ms: number) => { clock += ms; vi.advanceTimersByTime(ms); },
     now: () => clock,
   };
@@ -326,6 +328,66 @@ describe('"Play the computer"', () => {
     await flush();
     click(h.stage, 'button.rl-versus__public-cpu');
     expect(h.navigated).toEqual([{ href: '/skirmish?map=beit_sahwan_outskirts&side=kdf', open: 0 }]);
+  });
+});
+
+describe('Found: the sound and the tab title', () => {
+  const FOUND = 'Opponent found! Roaring Lions';
+  /** Searching, with the page's own title in place, then an offer. */
+  const offered = async (over: Parameters<typeof setup>[0] = {}) => {
+    document.title = 'Roaring Lions';
+    const h = await searching(over);
+    expect(h.foundSound).not.toHaveBeenCalled();
+    expect(document.title).toBe('Roaring Lions');
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    return h;
+  };
+
+  it('one sound, and the title says it for as long as the player has not answered', async () => {
+    const h = await offered();
+    expect(h.foundSound).toHaveBeenCalledTimes(1);
+    expect(document.title).toBe(FOUND);
+    h.tick(14_000);
+    expect(document.title).toBe(FOUND);
+    expect(h.foundSound).toHaveBeenCalledTimes(1);
+  });
+
+  it('Accept puts the title back at once', async () => {
+    const h = await offered();
+    click(h.stage, '.rl-versus__public-accept');
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('the time running out puts it back, with no word from the server', async () => {
+    const h = await offered();
+    h.tick(15_000);
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('a confirmed Decline puts it back; the question alone does not', async () => {
+    const h = await offered();
+    click(h.stage, '.rl-versus__public-decline');
+    expect(document.title).toBe(FOUND);
+    document.querySelector<HTMLButtonElement>('.rl-confirm__yes')!.click();
+    await flush();
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  // A hidden tab's timers may be held back for a minute: the server's own word must end it too.
+  it.each<QueueServerMsg>([{ t: 'requeued' }, { t: 'closed', reason: 'cooldown', until: 2_000_000 }, { t: 'matched', code: 'ABCDEF', seat: 0, ticket: 'tk', requeue: 'rq' }])('the server saying $t puts it back', async (m) => {
+    const h = await offered();
+    h.s.say(m);
+    expect(document.title).toBe('Roaring Lions');
+  });
+
+  it('leaving the screen puts it back; a second offer sounds again', async () => {
+    const h = await offered();
+    h.s.say({ t: 'requeued' });
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    expect(h.foundSound).toHaveBeenCalledTimes(2);
+    expect(document.title).toBe(FOUND);
+    h.dispose();
+    expect(document.title).toBe('Roaring Lions');
   });
 });
 
