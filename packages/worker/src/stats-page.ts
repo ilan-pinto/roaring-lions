@@ -5,6 +5,7 @@ import { NEW_COUNT_MAX } from './feedback-triage';
 import { CRASHES_A_DAY } from './stat-day';
 import { LIST_MAX } from './list-limits';
 import { READ_MAX } from './recent-events';
+import { PLAYERS_LINE_CSS, PLAYERS_LINE_HTML, PLAYERS_LINE_JS } from './players-line';
 
 /** GH-3004: D1's size limit for a database on the Free plan, in megabytes, as the page shows it beside the size. */
 export const DB_LIMIT_MB = 500;
@@ -45,8 +46,7 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 .hdr a{color:var(--muted);font:600 13px 'IBM Plex Mono',monospace;text-transform:uppercase;text-decoration:none;border-bottom:1px solid var(--rule)}
 .hdr a[aria-current]{color:var(--ink);border-bottom-color:var(--ink)}
 .hdr form.logout{margin:0}.hdr form.logout button{background:none;border:0;border-bottom:1px solid var(--rule);padding:0;cursor:pointer;color:var(--muted);font:600 13px 'IBM Plex Mono',monospace;text-transform:uppercase}
-.badge{background:var(--bad);color:var(--surface);padding:0 6px;margin-left:6px}.badge:empty{display:none}
-</style></head><body><main>
+.badge{background:var(--bad);color:var(--surface);padding:0 6px;margin-left:6px}.badge:empty{display:none}${PLAYERS_LINE_CSS}</style></head><body><main>
 <div class="hdr"><h1>Roaring Lions Stats</h1><nav><a href="/stats" aria-current="page">Players</a><a href="/stats/feedback">Feedback<span class="badge" id="fb-new"></span></a><a href="/stats/members">Members</a><form method="post" action="/stats/logout" class="logout"><button type="submit">Sign out</button></form></nav></div>
 <p class="muted">Anonymous telemetry from the deployed game. Sandbox traffic is excluded.</p>
 <div class="controls">
@@ -58,7 +58,7 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <p class="muted" id="db-size" hidden></p>
 <p id="db-held" style="font-weight:600" hidden></p>
 <p class="muted" data-cut="events" data-panel="summary" hidden></p><div class="stats" id="summary"></div>
-<h2>Players per day</h2><p class="muted" data-cut="events" data-panel="perday" hidden></p><p class="muted" data-cut="more-days" hidden></p><div class="wrap"><table id="perday"></table></div>
+<h2>Players per day</h2><p class="muted" data-cut="events" data-panel="perday" hidden></p><p class="muted" data-cut="more-days" hidden></p>${PLAYERS_LINE_HTML}<details><summary>Figures by day</summary><div class="wrap"><table id="perday"></table></div></details>
 <h2>Campaign funnel</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="funnel"></table></div>
 <h2>Tutorial funnel</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><p class="muted" data-cut="more-steps" hidden></p><div class="wrap"><table id="tutorial"></table></div>
 <h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="tutorial-legacy"></table></div>
@@ -179,7 +179,9 @@ function cutNotes(r,cr,testers){
       r.players.before!=null||r.accounts.before!=null||crashes?'This page reads the newest '+max+' rows of each kind, and some lists below are cut off: the note beside each says how far back it reaches.':'')
   };
 }
+${PLAYERS_LINE_JS.trim()}
 async function load(){
+  const range=$('range').value; // the one these requests carry
   const [s,days,fun,mis,tes,acc,loads,hl,cr,rc]=await Promise.all([getOr('summary',null),get('per-day'),get('funnel'),getOr('missions',null),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[]}),getOr('health',null),getOr('crashes',null),getOr('reach',null)]);
   const over=(rows,limit)=>!!rows&&rows.length>limit;
   const notes={...cutNotes(rc,cr,$('who').value==='testers'||$('tester').value!==''),...moreNotes({days:over(days,LISTS.days),steps:fun.moreSteps,accounts:over(acc,LISTS.accounts),errors:over(hl&&hl.topErrors,LISTS.errors),groups:over(cr&&cr.groups,LISTS.groups),testers:over(tes,LISTS.testers)})};
@@ -191,6 +193,7 @@ async function load(){
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');
   const maxDay=Math.max(1,...days.slice(-LISTS.days).map((d)=>d.new+d.returning));
   table($('perday'),['Day','New','Returning',''],days.slice(-LISTS.days).map((d)=>'<tr><td>'+esc(d.day)+'</td><td class="n">'+fmt(d.new,0)+'</td><td class="n">'+fmt(d.returning,0)+'</td><td style="width:40%"><div class="bar" style="width:'+(100*(d.new+d.returning)/maxDay)+'%"></div></td></tr>'));
+  drawPlayers(days.slice(-LISTS.days),range,rc?rc.events.before:undefined,Date.now());
   const top=Math.max(1,fun.campaign[0]?.started||0);let worst=-1,worstAt=-1;
   fun.campaign.forEach((r,i)=>{if(i>0){const drop=fun.campaign[i-1].started-r.started;if(drop>worst){worst=drop;worstAt=i}}});
   table($('funnel'),['Mission','Started','Won','Reached'],fun.campaign.map((r,i)=>'<tr><td>'+esc(r.mission)+'</td><td class="n">'+fmt(r.started,0)+'</td><td class="n">'+fmt(r.won,0)+'</td><td style="width:35%"><div class="bar'+(i===worstAt?' drop':'')+'" style="width:'+(100*r.started/top)+'%"></div></td></tr>'));
