@@ -49,6 +49,14 @@ export function rampStep(key: string, steps: number): string {
   return `${key.slice(0, dot)}.${Number(key.slice(dot + 1)) + steps}`;
 }
 
+/**
+ * How hard today's open-ground image is driven under the calm colours, where the calm ground is drawn on today's ground
+ * program (the Low preset, and `&terrain2=0`): half. At full strength the highland image under these colours read as
+ * cobbled paving, worse than today's ground (the manager, from the pictures of 27 Dec 2026: fine contrast 15.0 against the
+ * calm ground's 7.9 and today's 9.1 on tel_marum). The deviation is linear in the strength, so half is the calm level.
+ */
+export const CALM_GROUND_PLAIN_GRAIN = 0.5;
+
 export interface LandGroundChoice {
   readonly options: RendererOptions;
   /** What was drawn: the land program (High, Medium), today's program with the calm tones, or nothing of it. */
@@ -81,11 +89,12 @@ export function withLandGround(
   };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  if (!program) return { options: { ...options, terrainTones: tones }, ground: 'tones' };
+  const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN };
+  if (!program) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
   const t2 = applyTerrain2(options);
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');
   if (t2.options.terrain2 !== true || m === null) {
-    return { options: { ...options, terrainTones: tones }, ground: 'tones', warning: `land.ground: ${t2.warning ?? 'the ground texture directory could not be read'}; drawing the calm tones on today's ground` };
+    return { options: { ...options, terrainTones: plain }, ground: 'tones', warning: `land.ground: ${t2.warning ?? 'the ground texture directory could not be read'}; drawing the calm tones on today's ground` };
   }
   return {
     options: {

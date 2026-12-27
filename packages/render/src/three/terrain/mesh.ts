@@ -434,6 +434,16 @@ export const GROUND_ALBEDOS = {
  *  its mean and repeat. */
 export type GroundAlbedoId = keyof typeof GROUND_ALBEDOS;
 
+/**
+ * The strength the open ground's image is drawn at (GH-3187): its own `gain` times the tones' `openGrain`, a share from 0
+ * (the flat tone) to 1 (the image as made). Absent, or anything that is not a number, is 1, so a map that says nothing
+ * draws the bit it always drew. Above 1 is refused as 1: the gain is the image's own ceiling, set against its minification.
+ */
+export function openImageStrength(gain: number, openGrain: number | undefined): number {
+  if (typeof openGrain !== 'number' || !Number.isFinite(openGrain)) return gain;
+  return gain * Math.min(1, Math.max(0, openGrain));
+}
+
 /** `GROUND_ALBEDOS[id].mean` as the 0..1 `THREE.Vector3` the uniform wants.
  *  A fresh vector per call: uniforms are mutable, and handing two materials
  *  the same object would make one's write the other's. */

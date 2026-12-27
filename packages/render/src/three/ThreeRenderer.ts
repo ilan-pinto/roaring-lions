@@ -351,6 +351,7 @@ import {
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
   albedoMean,
+  openImageStrength,
   slotUniforms,
   controlTexturePair,
   controlTextureC,
@@ -1997,7 +1998,9 @@ export class ThreeRenderer implements Renderer {
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
           // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
-          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : albedo.gain;
+          // GH-3187: the open slot's gain times the tones' `openGrain` (absent: 1, the image as made).
+          this.groundMat.uniforms[u.strength].value =
+            slot === 'mottle' ? T2_MOTTLE_GAIN : slot === 'sand' ? openImageStrength(albedo.gain, this.opts.terrainTones.openGrain) : albedo.gain;
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;

@@ -144,6 +144,14 @@ export interface TerrainTones {
    */
   landDetail?: 'medium' | 'low';
   /**
+   * GH-3187: how hard the OPEN ground's image is driven, as a share of that image's own gain (`GROUND_ALBEDOS`): 1 is the
+   * image as made, 0 is the flat tone. Absent is 1. It multiplies the one strength the ground program already has for the
+   * slot (`uSandStrength`), so it adds no program and no per-frame cost, and it cannot move the ground's average colour.
+   * The app sets it where a land block's calm colours are drawn on today's ground program (the Low preset): today's
+   * highland image at full strength under those colours read as cobbled paving. No other slot is touched.
+   */
+  openGrain?: number;
+  /**
    * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
    * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
    * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,
