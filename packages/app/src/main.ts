@@ -417,7 +417,7 @@ import { floorMsOf, opIdsOf, requestMissionStart, victoryCoinLine, victoryCredit
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
 import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
-import { freshLanding, menuNewCampaign } from './shell/new-campaign';
+import { askNewCampaign, freshDeclined, freshLanding, freshStays, menuNewCampaign, withoutFresh } from './shell/new-campaign';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -1035,14 +1035,23 @@ async function main(): Promise<void> {
   void registerServiceWorker(BASE, window.location.search);
 
   // --- where did we land? --------------------------------------------------
-  // `?fresh` purges the campaign, but never on the way INTO a mission -- the
-  // pre-router guard was `params.get('mission') === null`, and this asks the
-  // same question of the path the router is about to mount, whether the player
-  // typed a path or an old query URL.
+  // `?fresh` purges the campaign, but off a player's host never on the way INTO
+  // a mission -- the pre-router guard was `params.get('mission') === null`, and
+  // this asks the same question of the path the router is about to mount,
+  // whether the player typed a path or an old query URL.
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  freshLanding(landingSearch, landingIsMission, ledgerStore);
+  // On a player's host a stored campaign is never removed unasked: the menu's own New campaign question, put here
+  // before the router and its listeners exist, so nothing can navigate under it. A "no" loads the page again without
+  // the flag, so the boot that follows is the one the player would have had with no flag: accounts and the store
+  // were chosen above, off the flagged address.
+  const freshHost = { prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol };
+  const fresh = await freshLanding(landingSearch, landingIsMission, ledgerStore, freshHost, () => askNewCampaign(document.body));
+  if (freshDeclined(fresh)) {
+    window.location.replace(withoutFresh(window.location.href));
+    return;
+  }
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1990,9 +1999,10 @@ async function main(): Promise<void> {
     }).catch((err: unknown) => console.error('[quality-hint] the card failed to load', err));
   }
   // `fresh` has done its work above and is not a route parameter, so it comes
-  // off the URL -- except on the way into a mission, where it still means "run
-  // this one against an empty ledger" and `bootBattlefield` reads it back off
-  // `req.query`, exactly as the pre-router code read it off the query string.
+  // off the URL -- except on the way into a mission off a player's host
+  // (`freshStays`), where it still means "run this one against an empty ledger"
+  // and `bootBattlefield` reads it back off `req.query`, exactly as the
+  // pre-router code read it off the query string.
   // `landingPath` (computed above, pre-router) is what a legacy `?sandbox=`/
   // `?mission=` query rewrites to -- `location.pathname` here would still be
   // the raw pre-rewrite path and misclassify those links as `menu`.
@@ -2011,7 +2021,8 @@ async function main(): Promise<void> {
   }).sessionStart(telemetryScreen, 'three');
   // GH-1410: time to the first drawn frame, from navigation start (`performance.now()` counts from it). Two frames, because the first
   // callback runs BEFORE the first paint it requests.
-  requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
+  // A boot that waited on the new-campaign question sends none: the wait is the player's, not the load's.
+  if (!fresh.asked) requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
   // GH-464 (spec §12.2): ask the server's switch once a boot, so the lead can
   // close feedback without an app deploy. Cached for the session; every entry
   // point checks `isClosed()` when it is built, and the menu takes its button
@@ -2019,7 +2030,7 @@ async function main(): Promise<void> {
   // be sent (dev, tests, CI, a local host).
   const bootFeedback = browserFeedbackSession();
   if (bootFeedback.shown) void bootFeedback.open();
-  await router.start({ drop: landingIsMission ? [] : ['fresh'] });
+  await router.start({ drop: freshStays(landingIsMission, freshHost) ? [] : ['fresh'] });
 }
 
 /** What `bootBattlefield` needs off the URL, already resolved by the router:
