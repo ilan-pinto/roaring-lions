@@ -170,10 +170,43 @@ So far only Milh Flats camp changes its verdict with varied starts. Two rooms le
 is the ground's or the bot's and not one opening's: Beit Sahwan annihilation (west 60%) and Milh Flats points (east 60 to
 64% on 300 games). Not read yet: the 16 slow rooms (economy rooms, the two large maps, Long Crest).
 
+## Milh Flats points: the two tells moved off the crown (26 Dec; joint tree, 95% range)
+
+The lead above, tested and true. The bot aims at a ground's middle tile. Each tell was 10 by 10, so each seat has its own
+middle tile, and on both tells both seats' middle tiles are the blocked 2 by 2 crown. A group sent to a tell is moved to
+the first open tile in reading order, which is not the same ground for the two seats.
+
+The change is the two rectangles, in `data/maps/milh_flats.json`: tell_nw [6,6,10,10] -> [8,8,9,9] and tell_se
+[32,32,10,10] -> [31,31,9,9]. An odd side has one middle tile, the same for both seats: (12,12) and (35,35), open knoll
+ground, half-turn twins. No tile, marker, rate, target or other zone moves.
+
+| Points room, west wins | before | after |
+|---|---|---|
+| Milh Flats, fixed starts, 520000 x 2,400 | 41.2% (39.3-43.2) | 47.6% (45.6-49.6) |
+| Milh Flats, starts varied 0.05, same seeds | 43.5% (41.6-45.5) | 50.0% (48.0-52.0) |
+| Milh Flats (large), fixed, 531000 x 1,200 | 43.9% (41.1-46.7) | 50.2% (47.3-53.0) |
+| Milh Flats (large), varied 0.05, same seeds | 45.8% (43.0-48.7) | 48.5% (45.7-51.3) |
+
+- **The large map follows.** It is generated from the small one (`tools/maps/milh_flats_l/build.mjs`, held by
+  `milh_flats_l.test.ts`), with landmark zones at the small map's width and height. Its tells had the same blocked aim
+  tiles, (21,22)/(22,21) and (73,74)/(74,73). Regenerated, only its two tell rectangles change: [17,17,10,10] ->
+  [20,20,9,9] and [69,69,10,10] -> [67,67,9,9], middle tiles (24,24) and (71,71), open knoll. A first block of 300 seeds
+  (530000) read 49.3% -> 53.3% fixed and 48.0% -> 48.0% varied, inside its own range of 5.6 either way; the 1,200 above is
+  the reading.
+- **Rooms that do not read a zone are untouched.** Milh Flats annihilation 56.0% and camp 53.0% (510000 x 200), the large
+  map's annihilation and flag 55.5% (533000 x 200): the same number before and after in each.
+- **A 10 by 10 on (8,8) and (30,30) was tried first** (510000 x 2,400: 43.1% -> 49.8% fixed, 42.0% -> 49.2% varied). Its
+  aim tiles are open too, but it shares one corner tile with Bir Milh at each end, and a unit on a shared tile scores for
+  both grounds (`zoneTileMask` keeps one bit a zone on a tile). Dropped for the 9 by 9, which shares none.
+- **Not read, and not open to players:** a KDF against Sarim room on the large map, whose income rules pay on the same
+  two tells (`data/versus/milh_flats_l.json`). Both Milh maps are mirror-only: `FACTION_MATCHUP_MAPS` in
+  `packages/net/src/config.ts` lists Tel Marum and the two Wadi Tarfan maps, the lobby offers no other pairing and the
+  room refuses one (`matchupAllowed`). So no player can sit in a room that reads those income rules, and the drift check
+  rightly offers none. If the pairing is ever opened on this map, its income is judged then, on the tells as they are now.
+- Seed blocks used for this: 510000-512399, 520000-522399, 530000-530299, 531000-532199, 533000-533199.
+
 ## Left
-- Causes, no fixes yet: Milh Flats points and Beit Sahwan annihilation. One lead for Milh Flats points: the bot's aim
-  tile on each tell falls on its blocked 2x2 crown and is sent to the first open tile in reading order, so the two seats'
-  aims are not half-turn twins. Not tested.
+- Cause, no fix yet: Beit Sahwan annihilation.
 - The table: six quick rooms from 300 to 1,000 games, then the 16 slow rooms at 300, going on only with those outside
   45 to 55.
 - The chosen setting under other bot habits (sent to two grounds or one; starts varied by a quarter tile) and on today's

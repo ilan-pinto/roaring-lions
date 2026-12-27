@@ -34,7 +34,18 @@ export interface VictorySettle {
  */
 export function settleVictory(
   store: LedgerStore,
-  v: { ledger: CampaignLedger; account: BrigadeAccount | null; win: VictoryWin | null; world: ParsedWorld; at: number; start: string | null; credit?: CreditInput | null }
+  v: {
+    ledger: CampaignLedger;
+    account: BrigadeAccount | null;
+    win: VictoryWin | null;
+    world: ParsedWorld;
+    at: number;
+    start: string | null;
+    /** GH-3131: `StartSettle`'s other two fields, for a server-backed store; the guest store ignores them. */
+    startPending?: boolean;
+    holdMs?: number;
+    credit?: CreditInput | null;
+  }
 ): VictorySettle {
   const before = store.readRoar();
   let earned = v.win !== null ? roarEarn(before, v.win, v.world, v.at) : null;
@@ -49,6 +60,8 @@ export function settleVictory(
     roar: owed !== null ? owed.wallet : null,
     win: v.win,
     start: v.start,
+    ...(v.startPending === true ? { startPending: true } : {}),
+    ...(v.holdMs !== undefined && v.holdMs > 0 ? { holdMs: v.holdMs } : {}),
     ...(v.credit !== undefined && v.credit !== null ? { credit: creditFacts(v.credit) } : {}),
   });
   if (write !== 'saved' || owed === null) return { write, awards: [], total: 0, balance: spendable(before) };

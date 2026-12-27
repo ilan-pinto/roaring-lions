@@ -21,7 +21,7 @@ import {
   type SlotMetaView,
 } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, SYSTEM_SLOTS } from './config';
 import { capGuard, walletView } from './coin';
 import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './credit';
@@ -391,5 +391,5 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
       response: { error: 'stale', campaign: camp === null ? null : await campaignViewOf(camp), conflict: c.answer },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
