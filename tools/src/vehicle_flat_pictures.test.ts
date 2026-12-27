@@ -12,6 +12,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { coldGltfLoader, gltfLoader } from '../../packages/render/src/three/units/gltf-loader';
+import { loadBuildingMeshTemplate } from '../../packages/render/src/three/units/mesh-building';
 import { disposeVehicleMeshTemplate, loadVehicleMeshTemplate, type VehicleMeshTemplate } from '../../packages/render/src/three/units/mesh-vehicle';
 import { FLAT_METAL_ROUGHNESS } from '../../packages/render/src/three/units/shared-textures';
 import { SupportAircraftManager } from '../../packages/render/src/three/units/support-aircraft';
@@ -178,6 +179,34 @@ describe('GH-3173: a vehicle\'s flat metal-roughness picture', () => {
       }
     }
     expect(holders).toEqual([...FLAT, 'strike_jet']);
+  });
+
+  // On the node path (WebGPU) one four-byte normal map among them could make three draw both kinds with one program: its cache key holds
+  // no format (`packages/render/src/three/world-materials.node.ts`). So the count is of every shipped file, each through its own loader.
+  it('every shipped model with a normal map draws it at two bytes a texel', { timeout: 60_000 }, async () => {
+    const meshes = path.join(REPO, 'assets', 'meshes');
+    const withNormals = readdirSync(meshes, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.glb'))
+      .map((f) => f.split(path.sep).join('/'))
+      .filter((f) => {
+        const glb = readFileSync(path.join(meshes, f));
+        const json = JSON.parse(glb.toString('utf8', 20, 20 + glb.readUInt32LE(12))) as { materials?: { normalTexture?: unknown }[] };
+        return (json.materials ?? []).some((m) => m.normalTexture !== undefined);
+      })
+      .sort();
+    const byLoader = (dir: string): string[] => withNormals.filter((f) => f.startsWith(`${dir}/`));
+    // A file from another folder goes through a loader this test does not run: give it one here, and `packNormalMaps` there.
+    expect([byLoader('buildings').length, byLoader('vehicles').length, withNormals.filter((f) => !/^(buildings|vehicles)\//.test(f))]).toEqual([18, 15, ['vfx/strike_jet.glb']]);
+    const formats: Record<string, number[]> = {};
+    for (const f of [...byLoader('buildings'), ...byLoader('vehicles')]) {
+      const t = f.startsWith('buildings/')
+        ? await loadBuildingMeshTemplate(f, 'dust.1', 'flat', true)
+        : await loadVehicleMeshTemplate(f, path.basename(f, '.glb'), true);
+      const maps = t.materials.map((m) => (m as unknown as { normalMap?: { format: number } | null }).normalMap ?? null).filter((n) => n !== null);
+      formats[f] = [...new Set(maps.map((n) => n.format))];
+    }
+    // The jet's is read above ('the strike jet drops it too').
+    expect(formats).toEqual(Object.fromEntries(Object.keys(formats).map((f) => [f, [RGFormat]])));
   });
 
   // The jet crosses the map in seconds, high up: at the closest zoom its half-size pictures draw the same jet, and a full-size pair
