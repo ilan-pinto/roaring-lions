@@ -10,9 +10,10 @@
  * and the whole block less one part. The tiles the fight is written at are read from the mission and versus files, as the
  * manifest lists them for a map whose file carries the block.
  *
- * TWO SUMS: `main pass` is every triangle of the three layers; `shadow pass` is the ground and the decor that casts a
- * shadow (a small object does not, `DecorPlacement.small`; the scatter casts none). The AO pre-pass on High draws what the
- * shadow pass does, and the scatter.
+ * THREE SUMS: `main pass` is every triangle of the three layers; `shadow pass` is the decor that casts a shadow (a small
+ * object does not, `DecorPlacement.small`; the ground and the scatter cast none: `ChunkedMeshLayer` only receives); `AO
+ * pre-pass`, on High alone, is the ground and that same decor (a small object is exempt, and the scatter is left out here:
+ * it is a few thousand flat triangles).
  *
  * NOT COUNTED: what the frustum culls, and anything a pixel costs. A triangle count is a lead on the frame's cost, not
  * the cost.
@@ -26,6 +27,7 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '../../../packages/render/src/three/ThreeRenderer';
 import { crownMask, liftCrowns } from '../../../packages/render/src/three/terrain';
+import { buildLandField, LAND_EARTH_CUT_LO } from '../../../packages/render/src/three/terrain/land-field';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import { withLandGround } from '../../../packages/app/src/land-ground';
 import { DECOR_MESHES } from '../../../packages/app/src/mesh-catalogue';
@@ -101,11 +103,29 @@ function census(id: string, land: Record<string, string> | null): string {
   const fam = [...by.entries()].sort((a, b) => b[1].t - a[1].t).map(([f, e]) => `${f} ${e.n}/${e.t}`).join(', ');
   const gt = g.indices.length / 3;
   const st = built.scatter.indices.length / 3;
-  return `ground ${gt} (walls ${faces}, ${g.positions.length / 3} vertices), scatter ${st}, decor ${dn} objects ${dt} triangles (${sn} and ${st2} cast a shadow); main pass ${gt + st + dt}, shadow pass ${gt + st2} | ${fam}`;
+  // How much of the map the land field gives earth to (its red value over 0), and how much of that the earth IMAGE is read on
+  // (the value at `LAND_EARTH_CUT_LO` or over: the ground program skips the read below it).
+  let earth = '';
+  if (land !== null && land.ground !== undefined) {
+    const field = buildLandField(built.input);
+    let some = 0;
+    let read = 0;
+    for (let i = 0; i < field.size * field.size; i++) {
+      const r = (field.data[i * 4] as number) / 255;
+      if (r > 0) some++;
+      if (r >= LAND_EARTH_CUT_LO) read++;
+    }
+    const all = field.size * field.size;
+    earth = `; earth on ${((some / all) * 100).toFixed(1)}% of the map, its image read on ${((read / all) * 100).toFixed(1)}%`;
+  }
+  return `ground ${gt} (walls ${faces}, ${g.positions.length / 3} vertices), scatter ${st}, decor ${dn} objects ${dt} triangles (${sn} and ${st2} cast a shadow); main pass ${gt + st + dt}, shadow pass ${st2}, AO pre-pass ${gt + st2}${earth} | ${fam}`;
 }
 
 describe.skipIf(ASKED === undefined)('GH-3187 land census', () => {
   it.each(MAPS)('%s', (id) => {
     for (const [name, land] of Object.entries(WAYS)) console.log(`[land-census ${PRESET}] ${id} ${name}: ${census(id, land)}`);
+  });
+  it('the models the maps placed, in triangles', () => {
+    console.log(`[land-census] models: ${[...trianglesOf.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([file, t]) => `${path.basename(file)} ${t}`).join(', ')}`);
   });
 });

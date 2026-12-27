@@ -198,7 +198,7 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     expect(b.filter((line) => !a.includes(line))).toEqual([
       'uniform sampler2D uLand;',
       'vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);',
-      'float rlAtSoil = rlAtLand.r * rlAtTop;',
+      'float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;',
       'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;',
       'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);',
       'if (rlAtTop * rlAtA.r > 0.0) {',
@@ -235,7 +235,7 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       return k;
     };
     // The one read comes before every use of it.
-    for (const use of ['float rlAtSoil = rlAtLand.r * rlAtTop;', 'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;', 'float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;', 'float rlPocket = rlW1 * rlAtLand.b * rlTop;']) {
+    for (const use of ['float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;', 'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;', 'float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;', 'float rlPocket = rlW1 * rlAtLand.b * rlTop;']) {
       expect(at('vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);')).toBeLessThan(at(use));
     }
     // The move comes after the soil split and before the height blend.
@@ -257,8 +257,15 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     expect(land.src.match(/textureGrad\(uSand, /g)).toHaveLength(1);
     expect(land.src.match(/textureGrad\(uMottle, /g)).toHaveLength(1);
     expect(land.src).not.toMatch(/texture2D\(uSand, |texture2D\(uMottle, /);
-    // The earth slot's skip weight is the field's own earth value (0 on the whole plain) plus a rock top's pocket.
+    // The earth slot's skip weight is 1 where the field's earth value reaches the cut mask's lower edge (below it the earth
+    // image has no weight: the cut mask is 0), plus a rock top's pocket. The two literals are the same number, 0.450.
+    // Falsify: put the skip weight back to the value itself (`rlAtLand.r * rlAtTop`), or step it at 0.900.
     expect(land.src).toContain('rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\nrlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;');
+    expect(land.src).toContain('float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;');
+    expect(land.src).toContain('float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;');
+    // Nothing but the earth tap reads that weight: the open slot's own skip is the control's value.
+    expect(land.src.match(/rlAtSoil/g)).toHaveLength(3);
+    expect(land.src).not.toContain('rlAtW[0] >');
   });
 
   it('the move, as arithmetic: a rock top hands the pocket\'s share of its weight to earth, and none is made or lost', () => {
