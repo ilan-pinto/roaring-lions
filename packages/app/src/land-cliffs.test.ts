@@ -1472,6 +1472,62 @@ describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a
     expect((tops.get(KARST_3) as number) / all).toBeGreaterThan(0.04);
   });
 
+  it('no earth lies over a block\'s worn edge: where a bevel comes down under the earth\'s plane, the earth has stopped', () => {
+    // Run 8's close picture had thin ochre lines along the top edges of blocks: the earth that lies in the joints, 0.04 of
+    // a level under the top, ran on to the foot of each bevel, and a bevel falls four times that, so past a quarter of
+    // its width the earth lay OVER it as a flat ochre shelf. Read off the mesh: just inside each corner of every earth
+    // triangle (a bevel is 0.05 of a tile wide, at the block's rim, so the middle of a triangle is never over one), no
+    // other piece of a top (a bevel is one) lies within 0.05 under it. Literal: limestone.7, the highland's joint earth.
+    const EARTH = '117,98,74';
+    let earths = 0;
+    let over = 0;
+    for (const t of cliffTiles) {
+      const from = g.indexStart[t] as number;
+      const to = g.indexStart[t + 1] as number;
+      for (let k = from; k < to; k += 3) {
+        const a = I[k] as number;
+        const b = I[k + 1] as number;
+        const c = I[k + 2] as number;
+        if ((W[a] as number) >= 0 || rgb(a) !== EARTH || rgb(b) !== EARTH || rgb(c) !== EARTH) continue;
+        earths++;
+        const gx = ((P[a * 3] as number) + (P[b * 3] as number) + (P[c * 3] as number)) / 3;
+        const gy = ((P[a * 3 + 1] as number) + (P[b * 3 + 1] as number) + (P[c * 3 + 1] as number)) / 3;
+        const gz = ((P[a * 3 + 2] as number) + (P[b * 3 + 2] as number) + (P[c * 3 + 2] as number)) / 3;
+        let found = false;
+        for (const v of [a, b, c]) {
+        if (found) break;
+        const mx = (P[v * 3] as number) + (gx - (P[v * 3] as number)) * 0.03;
+        const my = (P[v * 3 + 1] as number) + (gy - (P[v * 3 + 1] as number)) * 0.03;
+        const mz = (P[v * 3 + 2] as number) + (gz - (P[v * 3 + 2] as number)) * 0.03;
+        for (let m = from; m < to; m += 3) {
+          const d = I[m] as number;
+          const e = I[m + 1] as number;
+          const f = I[m + 2] as number;
+          if ((W[d] as number) >= 0 || rgb(d) === EARTH) continue;
+          const dx = P[d * 3] as number, dz = P[d * 3 + 2] as number;
+          const ex = P[e * 3] as number, ez = P[e * 3 + 2] as number;
+          const fx = P[f * 3] as number, fz = P[f * 3 + 2] as number;
+          const den = (ez - fz) * (dx - fx) + (fx - ex) * (dz - fz);
+          if (Math.abs(den) < 1e-12) continue;
+          const w0 = ((ez - fz) * (mx - fx) + (fx - ex) * (mz - fz)) / den;
+          const w1 = ((fz - dz) * (mx - fx) + (dx - fx) * (mz - fz)) / den;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const h = w0 * (P[d * 3 + 1] as number) + w1 * (P[e * 3 + 1] as number) + w2 * (P[f * 3 + 1] as number);
+          if (h < my - 1e-4 && h > my - 0.05) {
+            over++;
+            found = true;
+            break;
+          }
+        }
+        }
+      }
+    }
+    note(`[earth] ${earths} earth triangles on the cut tiles, ${over} of them over another piece of a top`);
+    expect(earths).toBeGreaterThan(1000);
+    expect(over).toBe(0);
+  });
+
   it('a face\'s rock image is laid twice as fine along the wall and five times as fine up it: grain that shows, in level streaks', () => {
     let edges = 0;
     let verts = 0;
@@ -1678,7 +1734,8 @@ describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a
       if (p.variant !== 1) continue;
       wide++;
       // Under a STANDING stretch: walking in from the line at the wide bush's own place, the first rock is 0.7 of the drop
-      // high or more (a collapse's is 0.66 or less).
+      // high or more (a collapse's is 0.66 or less). The first rock met is its worn edge, which comes down as much as
+      // 0.04 over 0.05 of a tile: the rock is read at its highest over the next 0.06, past the bevel.
       const ct = west ? ty * width + tx - 1 : (ty - 1) * width + tx;
       const top = elevation[ct] as number;
       // (A bay's back stands up to 0.45 of a tile in.)
@@ -1686,7 +1743,13 @@ describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a
         const d = 0.004 + step * 0.01;
         const h = drawnOn(g, ct, west ? tx - d : p.x, west ? p.z : ty - d);
         if (h === null || h < (here + 0.4 * (top - here)) * LEVEL) continue;
-        if ((h / LEVEL - here) / (top - here) >= 0.7) standing++;
+        let high = h;
+        for (let more = 1; more <= 6; more++) {
+          const e = d + more * 0.01;
+          const h2 = e < 1 ? drawnOn(g, ct, west ? tx - e : p.x, west ? p.z : ty - e) : null;
+          if (h2 !== null) high = Math.max(high, h2);
+        }
+        if ((high / LEVEL - here) / (top - here) >= 0.7) standing++;
         break;
       }
     }

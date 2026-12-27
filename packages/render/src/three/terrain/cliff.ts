@@ -1761,8 +1761,15 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     const drops = kind.includes(EDGE_DROP);
     let q1 = drops ? cut((i) => (kind[i] === EDGE_DROP ? (batter[i] as number) : 0)) : null;
     let q2 = drops || joints ? cut((i) => (kind[i] === EDGE_DROP ? (batter[i] as number) + (inset[i] as number) : (inset[i] as number))) : null;
-    // The earth under the top reaches out under the bevels, to the batter line: a bevel and a joint leave a corner between them.
-    let q3 = q1;
+    // The earth under the top reaches out under the bevels as far as a bevel stands over it: a bevel and a joint leave a
+    // corner between them. A bevel that falls further than the earth lies under the top goes under the earth's own plane
+    // part of the way out, and past that line the earth would lie OVER the bevel, a flat shelf of earth along the block's
+    // edge: the earth stops on the line.
+    const lies = CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL;
+    const earthOut = (i: number): number =>
+      (batter[i] as number) + ((fall[i] as number) > lies ? (inset[i] as number) * (1 - lies / (fall[i] as number)) : 0);
+    // (A block too narrow for that keeps its earth out to the batter line, as the faces stand.)
+    let q3 = drops ? (cut((i) => (kind[i] === EDGE_DROP ? earthOut(i) : 0)) ?? q1) : null;
     // A block too small for its own bevels is drawn sharp: its polygon as it is.
     const edgeOf = (poly: readonly [readonly number[], readonly number[], readonly number[]] | null, i: number): number =>
       poly === null ? -1 : poly[2].indexOf(i);
@@ -1999,14 +2006,21 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         // The bevel's own end. Beside an edge with no bevel the earth under the top runs on to the corner, above where
         // this bevel comes down to; beside a drop whose bevel falls less, that bevel does. From the face's top up to it.
         const earth = sharp ? 0 : CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL;
-        for (const [e, tx, tz, th, ix, iz, ih, vx, vz, low] of [
-          [prev, tax, taz, ta, wax, waz, wa, ax, az, Math.min(ta, botA[i] as number)],
-          [j, tbx, tbz, tb, wbx, wbz, wb, bx, bz, Math.min(tb, botB[i] as number)],
+        // Where the earth's own edge along this drop ends, at each end of it: the earth's corner there.
+        const e3 = edgeOf(q3, i);
+        const f3 = q3 === null || e3 < 0 ? -1 : e3 + 1 === q3[0].length ? 0 : e3 + 1;
+        for (const [e, tx, tz, th, ix, iz, ih, vx, vz, low, k3] of [
+          [prev, tax, taz, ta, wax, waz, wa, ax, az, Math.min(ta, botA[i] as number), e3],
+          [j, tbx, tbz, tb, wbx, wbz, wb, bx, bz, Math.min(tb, botB[i] as number), f3],
         ] as const) {
           const up = Math.min(ih, kind[e] === EDGE_DROP ? cliffSeedHeight(c, s, x, y, tx, tz) - (fall[e] as number) : ih - earth);
           if (up - th <= EPS) continue;
           const g = (up - th) / (ih - th);
-          fan([tx, tx, tx + (ix - tx) * g], [th, up, up], [tz, tz, tz + (iz - tz) * g], rock);
+          // Beside an edge with no bevel the bevel carries on to that edge, up to the earth's corner on it.
+          const own = kind[e] !== EDGE_DROP && q3 !== null && k3 >= 0;
+          const cx = own ? (q3 as [number[], number[], number[]])[0][k3] as number : tx;
+          const cz = own ? (q3 as [number[], number[], number[]])[1][k3] as number : tz;
+          fan([tx, cx, tx + (ix - tx) * g], [th, up, up], [tz, cz, tz + (iz - tz) * g], rock);
           // And between two drops the two faces part on the way from the corner to their two tops: up from the higher of
           // their two feet (below it the gap is the lower face's own to close).
           const lean = Math.hypot(tx - vx, tz - vz);
