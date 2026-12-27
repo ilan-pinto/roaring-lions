@@ -204,7 +204,7 @@
 	// contacts older than 180 days (spec §7, D15), and the account sweeps and
 	// tombstone reconcile (GH-1075).
 	"triggers": {
-		"crons": ["17 3 * * *"]
+		"crons": ["17 3 * * *", "43 * * * *"]
 	},
 	// Workers Logs and traces, full sampling, persisted. invocation_logs stays
 	// off. NOTE: redact_query_string is false, so a traced request URL keeps its
