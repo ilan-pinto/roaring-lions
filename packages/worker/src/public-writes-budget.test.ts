@@ -147,6 +147,28 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
   });
 
+  it('a database past its line: 1 call, the same read, and nothing stored', async () => {
+    const h = setup();
+    seedRateDay(h.db, 'ingest-full', '', 320_000_000);
+    await post(h);
+    pin(h.meter, 1, 1);
+    expect([h.count('SELECT COUNT(*) AS n FROM event_batch'), h.count('SELECT COUNT(*) AS n FROM rate_day')]).toEqual([0, 1]);
+  });
+
+  // The node:sqlite double reports no size, so the test's write has no reading and adds no statement: the most a test flush runs
+  // is one more than this (the day's row takes the size), or two in one batch (the state and the row go).
+  it('the state kept and no row today: the flush that takes the day\'s test makes one call more than a flush does', async () => {
+    const h = setup();
+    h.db.raw.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('telemetry', 'full', 1)").run();
+    await post(h);
+    pin(h.meter, 7, 8); // a full-size batch with an account event is 6 and 7
+    expect([h.count('SELECT COUNT(*) AS n FROM event_batch'), h.count("SELECT n FROM rate_day WHERE scope = 'ingest-full'")]).toEqual([1, 1]);
+    h.reset();
+    await post(h); // the day is closed to the next one
+    pin(h.meter, 1, 1);
+    expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
+  });
+
   it('a full player bucket: 1 call', async () => {
     const h = setup();
     seedRateDay(h.db, 'ingest-player', P, INGEST.player);

@@ -57,10 +57,10 @@ describe('summary (GH-2477)', () => {
     expect((await answer([], all)).json).toBe('{"players":0,"sessions":0,"hoursPlayed":0,"medianMinutesPerPlayer":0,"returnedDay2":0,"returnRate":0}');
   });
 
-  it('two statements, each returning at most one row, however many players there are', async () => {
+  it('three statements (the first reads the stored daily totals, GH-3004), each returning at most one row, however many players there are', async () => {
     const many: Ev[] = Array.from({ length: 40 }, (_, i) => ({ type: 'heartbeat', player: `q${i}`, t: T0 + i }));
     const { reads } = await answer(many, all);
-    expect(reads.length).toBe(2);
+    expect(reads.length).toBe(3);
     for (const r of reads) expect(r.rows, r.sql).toBeLessThanOrEqual(1);
   });
 });

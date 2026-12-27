@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handleIngest } from './ingest';
-import { fieldHealth, HEALTH_ROW_CAP } from './field-health';
+import { fieldHealth } from './field-health';
 import { handleStats } from './stats';
 import { STATS_HTML } from './stats-page';
 import { openTestD1 } from './test-d1';
@@ -47,13 +47,15 @@ describe('fieldHealth', () => {
     expect(await fieldHealth(db, ALL)).toMatchObject({ sessions: 0, crashedSessions: 0, crashFreeRate: null, topErrors: [], frames: [], boot: { n: 0, medianMs: null } });
   });
 
-  it('the commonest crash is first, ranked by sessions then times', async () => {
+  it('the commonest crash is first, ranked by sessions then by the requests that held it', async () => {
     const { db, post } = await setup();
     const err = (p: number, s: number, hash: string, name = 'TypeError') => env0(p, s, T0, { type: 'client_error', name, message: `m ${hash}`, hash });
-    // dddddddd: one session hit it 5 times (a loop); bbbbbbbb: two sessions, 3 times. Sessions rank first, so the loop does not top the list.
-    await post([err(1, 1, 'aaaaaaaa'), err(2, 2, 'bbbbbbbb'), err(3, 3, 'bbbbbbbb'), err(3, 3, 'bbbbbbbb'), err(4, 4, 'cccccccc', 'RangeError'), ...[0, 1, 2, 3, 4].map(() => err(5, 5, 'dddddddd'))]);
+    // dddddddd: one session sent it in 5 requests (a loop), once in one of them twice; bbbbbbbb: two sessions, a request each.
+    // Sessions rank first, so the loop does not top the list.
+    await post([err(1, 1, 'aaaaaaaa'), err(2, 2, 'bbbbbbbb'), err(3, 3, 'bbbbbbbb'), err(3, 3, 'bbbbbbbb'), err(4, 4, 'cccccccc', 'RangeError')]);
+    for (let i = 0; i < 5; i++) await post(i === 0 ? [err(5, 5, 'dddddddd'), err(5, 5, 'dddddddd')] : [err(5, 5, 'dddddddd')]);
     const h = await fieldHealth(db, ALL);
-    expect(h.topErrors.map((e) => [e.hash, e.sessions, e.count])).toEqual([['bbbbbbbb', 2, 3], ['dddddddd', 1, 5], ['aaaaaaaa', 1, 1], ['cccccccc', 1, 1]]);
+    expect(h.topErrors.map((e) => [e.hash, e.sessions, e.count])).toEqual([['bbbbbbbb', 2, 2], ['dddddddd', 1, 5], ['aaaaaaaa', 1, 1], ['cccccccc', 1, 1]]);
     expect(h.topErrors[3]).toMatchObject({ name: 'RangeError', message: 'm cccccccc' });
   });
 
@@ -102,8 +104,13 @@ describe('fieldHealth', () => {
     expect(h.crashedSessions).toBe(1);
   });
 
-  it('says when a kind of row hit the cap', () => {
-    expect(HEALTH_ROW_CAP).toBe(20_000);
+  it('a graphics card: a family of the list by its name, another as its maker, or as Other; never the text that was sent', async () => {
+    const db = openTestD1();
+    const sent = ['NVIDIA RTX 40-series', 'NVIDIA RTX 99-series', 'Apple M3', 'Apple M99', 'apple m3', 'Someone 7', 'Apple M3|NVIDIA (other)', '', null];
+    for (const gpu of sent) {
+      db.raw.prepare("INSERT INTO events (type, player, session, build, t, received_at, payload) VALUES ('perf_sample', 'p', 's', '1', ?, ?, ?)").run(T0, T0, JSON.stringify({ p50: 1, p95: 1, p99: 1, gpu }));
+    }
+    expect((await fieldHealth(db, ALL)).frames.map((r) => [r.family, r.samples])).toEqual([['Other', 3], ['Apple (other)', 2], ['Apple M3', 1], ['NVIDIA (other)', 1], ['NVIDIA RTX 40-series', 1], ['Unknown', 1]]);
   });
 });
 
