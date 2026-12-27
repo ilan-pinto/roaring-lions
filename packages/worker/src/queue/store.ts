@@ -2,7 +2,8 @@
  * GH-687 slice 1 (casual queue design section 3.3): the object's own SQLite. Rows are keyed by `memberHash`, never a raw member id,
  * and an ENTRY is never here: it lives in its socket's attachment. What is held:
  *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below), the cooldown and its rung
- *     on the ladder (GH-2723), and when the member last dodged an offer at `found` (`dodged_at`, GH-2763);
+ *     on the ladder (GH-2723), when the member last dodged an offer at `found` (`dodged_at`, GH-2763), and the UTC day of a missed
+ *     Accept that cost no wait (`missed_day`, GH-2250), cleared by the first sweep after that day;
  *   - `offer`: a minted room, by `offerId`, with the two member hashes by seat and `busy_until`. It IS `busy`: a member in an
  *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written in the step that tells both seats `matched` (GH-2234 N1: never before, so a restart mid-mint leaves none);
  *   - `nonce`: a spent requeue nonce, 10 minutes.
@@ -13,6 +14,7 @@
  * newcomer again. The row is kept at 5 and swept after `STARTED_KEEP_MS` without a new match (it holds a hash and a count).
  */
 import type { DurableStorageLike } from '../do-types';
+import { dayOf } from '../rate-day';
 import { QUEUE_LIMITS } from './protocol';
 
 export const STARTED_KEEP_MS = 180 * 86_400_000;
@@ -22,7 +24,7 @@ export const COOLDOWN_KEEP_MS = 3_600_000;
 export const DODGE_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0, missed_day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
@@ -58,6 +60,10 @@ export class QueueStore {
       // GH-2763: likewise `dodged_at`; a row from before it has never dodged (0), which is what it knew.
       try { this.storage.sql.exec('SELECT dodged_at FROM member LIMIT 0'); } catch {
         this.storage.sql.exec('ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0');
+      }
+      // GH-2250: likewise `missed_day`; a row from before it has missed nothing today (0).
+      try { this.storage.sql.exec('SELECT missed_day FROM member LIMIT 0'); } catch {
+        this.storage.sql.exec('ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0');
       }
       // GH-2892: likewise the day's public count. A row from before it has day 0 (never counted, swept as before).
       try { this.storage.sql.exec('SELECT day FROM offer LIMIT 0'); } catch {
@@ -106,7 +112,18 @@ export class QueueStore {
     this.sql('INSERT INTO member (h, cd_until, at, rung, dodged_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?, rung = ?, dodged_at = ?', h, until, now, rung, now, until, now, rung, now);
     return until;
   }
-  /** A decline, a lapse, a no-show or a face-off leave: the member's NEXT rung of the ladder (1, 2, 4, 8, then 15 minutes, and 15
+  /** GH-2250 (the lead, 27 Dec): an offer this member left unanswered to its deadline. The first of a UTC day carries no wait; `at`
+   *  moves to now, so no waiting token issued before it restores the place in the queue. Any other that day is a decline: the
+   *  ladder's next rung. Returns the end of that cooldown, or 0 for a free miss. The free one leaves the ladder alone. A corrupt
+   *  `missed_day` (not a day that has been) fails CLOSED: today's free miss reads as spent. One read and one write. */
+  miss(h: string, now: number): number {
+    const today = dayOf(now);
+    const day = this.sql('SELECT missed_day FROM member WHERE h = ?', h)[0]?.missed_day ?? 0;
+    if (typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day >= today) return this.setCooldown(h, now);
+    this.sql('INSERT INTO member (h, at, missed_day) VALUES (?, ?, ?) ON CONFLICT (h) DO UPDATE SET at = ?, missed_day = ?', h, now, today, now, today);
+    return 0;
+  }
+  /** A decline, a repeated lapse, a no-show or a face-off leave: the member's NEXT rung of the ladder (1, 2, 4, 8, then 15 minutes, and 15
    *  thereafter), or rung 1 again once an hour has passed since the last penalty, which is `cd_until` less its rung's length.
    *  Returns the end of the cooldown: the member may not queue until then. One read and one write, both in the object's SQLite. */
   setCooldown(h: string, now: number): number {
@@ -204,7 +221,9 @@ export class QueueStore {
     this.sql('DELETE FROM nonce WHERE until <= ?', now);
     // A room is kept past its rematch hold for the rest of its UTC day: it is the day's public count (`publicToday`).
     this.sql('DELETE FROM offer WHERE keep_until <= ? AND day < ?', now, Math.floor(now / 86_400_000));
-    this.sql('DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ?) OR at <= ?', now, now - COOLDOWN_KEEP_MS, now - STARTED_KEEP_MS);
+    // A free miss is remembered for its day and no longer: until then it keeps the row, after it the day goes from a row that stays.
+    this.sql('DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ? AND missed_day < ?) OR at <= ?', now, now - COOLDOWN_KEEP_MS, dayOf(now), now - STARTED_KEEP_MS);
+    this.sql('UPDATE member SET missed_day = 0 WHERE missed_day > 0 AND missed_day < ?', dayOf(now));
     const left = this.sql('SELECT (SELECT COUNT(*) FROM nonce) + (SELECT COUNT(*) FROM offer WHERE keep_until > ?) + (SELECT COUNT(*) FROM member) AS n', now)[0];
     this.dirty = typeof left?.n === 'number' && left.n > 0;
     return this.dirty;

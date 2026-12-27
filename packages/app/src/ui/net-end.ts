@@ -105,7 +105,6 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
 /** A match that ended with no result (`NoResult`), on the same panel: what happened, in a sentence, and the same ways out. No score and
  *  no replay: nothing on it counted. `problem` reports a desync (the status line's Report, whose line this panel replaces). */
 export function showNoResult(host: HTMLElement, o: NoResult, code: string, deps: Omit<NetEndDeps, 'replay' | 'score' | 'points' | 'factions'> & { problem?(): void }): Disposer {
-  // DRAFT wording: not approved by the lead yet.
   const p = panel({ rank: 'mission', title: t('versus.end.none.title', { why: o.why }), mark: true });
   p.el.classList.add('rl-net-end');
   p.el.dataset.result = 'none';
@@ -131,7 +130,7 @@ function finish(host: HTMLElement, p: Panel, deps: NetEndDeps, problem?: () => v
   again.type = 'button';
   again.className = 'rl-btn';
   again.dataset.act = 'again';
-  again.textContent = t(deps.publicMatch === true ? 'versus.end.find' : 'versus.end.again');   // `find` is DRAFT wording
+  again.textContent = t(deps.publicMatch === true ? 'versus.end.find' : 'versus.end.again');
   again.addEventListener('click', () => deps.again());
   foot.start.append(menu);
   if (deps.report !== undefined) {

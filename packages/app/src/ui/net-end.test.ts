@@ -41,7 +41,7 @@ describe('showNoResult: a void match on the same panel', () => {
 
   it('a closed room never promises that nobody lost', () => {
     showNoResult(document.body, { why: 'closed' }, 'ABCDEF', deps());
-    expect(title()).toBe('Match closed');
+    expect(title()).toBe('Match closed.');
     expect(reason()).toBe('The room has closed, so this match cannot go on. If you were disconnected for more than a minute, it may have counted as a loss.');
     expect(reason()).not.toContain('Nobody');
   });

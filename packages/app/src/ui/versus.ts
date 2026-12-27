@@ -962,7 +962,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   joinBar.append(joinLead, row, msg);
   body.appendChild(joinBar);
 
-  // --- GH-2250: Find an opponent, the third choice (casual queue design §5.1) --------------------------------------------------
+  // --- GH-2250: Find an opponent, first on the page and above the room part (the lead, 27 Dec) ----------------------------------
   // Drawn only once the server says its queue is open (`queueOpen`, the account server's `GET open` answer, its `queue` (`AccountClient.queue()`)); with accounts off there is no
   // `queueOpen` at all, and a false or failed read draws nothing. A plain link: nothing opens until the queue screen's own Search.
   const queueOpen = deps.queueOpen;
@@ -977,7 +977,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
           const lead = document.createElement('h3');
           lead.className = 'rl-versus__join-lead';
           lead.id = nextId('public');
-          lead.textContent = t('versus.public.entry.lead');
+          lead.textContent = t('versus.public.title');
           sec.setAttribute('aria-labelledby', lead.id);
           const note = document.createElement('p');
           note.className = 'rl-versus__cpu-note';
@@ -987,7 +987,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
           go.href = routes.versusPublic();
           go.textContent = t('versus.public.entry');
           sec.append(lead, note, go);
-          joinBar.after(sec);
+          body.prepend(sec);
         },
         () => undefined,
       );

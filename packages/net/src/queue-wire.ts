@@ -28,10 +28,11 @@ export const QUEUE_COUNT_CAP = 10;
 /** What a queue socket may be told it is closed for. `signin`, `switch`, `locked`, `cap`, `daily` and `unavailable` may be said by
  *  the Worker at the upgrade, with no object reached; the object says `locked`, `cap` and `daily` too. `unavailable` is a D1 read
  *  that failed or timed out: the join is refused, never admitted. `new` is no longer sent: a member may join whatever the account's
- *  age (GH-3241). It stays so that every page can read it. */
+ *  age (GH-3241). It stays so that every page can read it. `missed` (GH-2250) is the day's first missed Accept: no wait, and no
+ *  `until`. */
 export type QueueClosedReason =
   | 'signin' | 'switch' | 'new' | 'unavailable'
-  | 'cap' | 'full' | 'build' | 'cooldown' | 'daily' | 'busy' | 'locked' | 'idle'
+  | 'cap' | 'full' | 'build' | 'cooldown' | 'missed' | 'daily' | 'busy' | 'locked' | 'idle'
   | 'replaced' | 'rate' | 'bad';
 
 export type QueueClientMsg =

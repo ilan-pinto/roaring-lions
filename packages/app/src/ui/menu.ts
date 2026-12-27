@@ -214,7 +214,7 @@ export function showMenu(stage: HTMLElement, opts: MenuOptions): Disposer {
   // destination you can always come back to.
   add(t('menu.nav.campaign'), routes.campaign(), 'secondary');
   add(t('menu.nav.brigade'), routes.brigade(), 'secondary');
-  // Play online: a friend's room by its code (N1b), and Find an opponent (GH-2250) while the queue is open. DRAFT words.
+  // Play online: a friend's room by its code (N1b), and Find an opponent (GH-2250) while the queue is open.
   add(t('menu.nav.versus'), routes.versus(), 'secondary', false);
   // GH-2058: the same grounds against the computer commander, on this device.
   add(t('menu.nav.skirmish'), routes.skirmish(), 'secondary', false);

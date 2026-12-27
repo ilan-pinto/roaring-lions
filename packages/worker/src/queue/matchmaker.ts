@@ -185,39 +185,41 @@ export class Matchmaker {
    *  The partner is released HERE, as a decline releases it, not at the next settle: that one can wait behind a mint, and a partner
    *  who dropped meanwhile would still hold the offer and be counted a dodger (the final read).
    *  Two cases are not a dodge (GH-2713). Past the deadline the offer has lapsed, whether or not a settle has run yet: this is that
-   *  settle's lapse, early (an entry that did not accept takes the decline cooldown, one that did is requeued with its wait), and the
-   *  cooldown's end is returned. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
+   *  settle's lapse, early (an entry that did not accept has missed it, `QueueStore.miss`; one that did is requeued with its wait):
+   *  `'missed'` for the day's first miss, which is free, else the cooldown's end. And an offer no other entry holds (the partner dropped with no close callback, as a deploy drops it)
    *  leaves nothing to dodge: the wait is kept, as the settle keeps it. Returns `'dodge'` when the wait was voided and the dodge was
    *  free, and the cooldown's end when it was not.
    *  A room being minted for this member is never a lapse, whatever the clock says (the settle that lapses offers has already run,
    *  and both seats accepted): closing then is a dodge (the steward's Opus read of PR 2716, F1). */
-  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | number {
+  private dodged(att: Att | null, ws: WebSocket, now: number): 'none' | 'dodge' | 'missed' | number {
     const o = att?.offer;
     if (att === null || o === undefined) return 'none';
     const rest = this.entries().filter((p) => p.ws !== ws);
     if (o.deadline <= now && !this.minting.has(att.h)) {
       this.lapseOffer(o.id, now, rest);
       if (o.accepted) return 'none';
-      return this.store.setCooldown(att.h, now);
+      const missed = this.store.miss(att.h, now);
+      return missed > 0 ? missed : 'missed';
     }
     if (!rest.some((p) => p.att.offer?.id === o.id)) return 'none';
     const until = this.store.dodge(att.h, now);
     this.cancelOffer(o.id, ws);
     return until > 0 ? until : 'dodge';
   }
-  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed with the
-   *  decline cooldown. */
+  /** The lapse of one offer, over `among`: an entry that accepted is requeued with its wait kept; one that did not is closed: its
+   *  day's first miss is free (`missed`, GH-2250), any other takes the decline cooldown. */
   private lapseOffer(id: string, now: number, among: Entry[]): void {
     for (const p of among) {
       if (p.att.offer?.id !== id) continue;
       if (p.att.offer.accepted) { delete p.att.offer; this.save(p); send(p.ws, { t: 'requeued' }); } else {
-        this.closeWith(p, 'cooldown', this.store.setCooldown(p.att.h, now));
+        const until = this.store.miss(p.att.h, now);
+        if (until > 0) this.closeWith(p, 'cooldown', until); else this.closeWith(p, 'missed');
       }
     }
   }
-  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told the cooldown it took. */
+  /** Closes an entry for `reason`, unless `dodged` just lapsed its offer: then the client is told so, and the cooldown it took. */
   private closeAfter(e: Entry, d: ReturnType<Matchmaker['dodged']>, reason: ClosedReason): void {
-    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, reason);
+    if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, d === 'missed' ? 'missed' : reason);
   }
   private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
     const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
@@ -250,7 +252,7 @@ export class Matchmaker {
       case 'decline': await this.decline(e, now); return;
       case 'leave': {
         const d = this.dodged(e.att, e.ws, now);
-        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else shut(e.ws, 1000, 'left');
+        if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else if (d === 'missed') this.closeWith(e, 'missed'); else shut(e.ws, 1000, 'left');
         await this.settleSoon();
         return;
       }
@@ -329,8 +331,9 @@ export class Matchmaker {
       // GH-2713: the replaced entry's offer had lapsed unanswered: it is closed as the settle would close it, and this join is refused.
       // GH-2763: so is a replace that is the member's second dodge inside the hour: both entries are told the cooldown it took.
       if (typeof d === 'number') { this.closeWith(o, 'cooldown', d); this.closeWith(e, 'cooldown', d); return; }
-      if (d === 'dodge') { at = now; waitToken = undefined; }
-      this.closeWith(o, 'replaced');
+      // GH-2250: a free miss is no refusal: this join IS the member searching again, from the back of the queue.
+      if (d === 'dodge' || d === 'missed') { at = now; waitToken = undefined; }
+      this.closeWith(o, d === 'missed' ? 'missed' : 'replaced');
     }
     const last = lastRoom?.opponent;
     const waiting = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h).length + 1;

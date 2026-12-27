@@ -102,7 +102,7 @@ export function queueUrl(origin: string): string {
   return `${origin.replace(/^http/, 'ws')}${QUEUE_WS_PATH}`;
 }
 
-const CLOSED_REASONS: readonly QueueClosedReason[] = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'];
+const CLOSED_REASONS: readonly QueueClosedReason[] = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'missed', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'];
 
 const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= QUEUE_COUNT_CAP;
 
@@ -141,7 +141,7 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
 
 /** The band stage in words (§5.3): 0 and 1 are the close match, 2 the widened search (the band preference ends at 30 s), 3 anyone. */
 export const bandLabel = (stage: 0 | 1 | 2 | 3): string => t(stage <= 1 ? 'versus.public.band.close' : stage === 2 ? 'versus.public.band.widen' : 'versus.public.band.any');
-/** How many OTHER players are searching, in words; the wire's count stops at `QUEUE_COUNT_CAP`, which reads "or more". DRAFT wording. */
+/** How many OTHER players are searching, in words; the wire's count stops at `QUEUE_COUNT_CAP`, which reads "or more". */
 export const countLabel = (others: number): string =>
   others === 0 ? t('versus.public.count.alone') : t(others >= QUEUE_COUNT_CAP ? 'versus.public.count.many' : 'versus.public.count.others', { n: others });
 
@@ -149,7 +149,7 @@ export const countLabel = (others: number): string =>
 const opensAt = (at: number, now: number): { day: 'today' | 'tomorrow'; time: string } =>
   ({ day: new Date(at).toDateString() === new Date(now).toDateString() ? 'today' : 'tomorrow', time: clockTime(at) });
 
-/** The 24-hour rule and when public matches open for this account. DRAFT wording. */
+/** The 24-hour rule and when public matches open for this account. */
 export const ageLine = (publicFrom: number, now: number): string => t('versus.public.setup.age', opensAt(publicFrom, now));
 
 /** Why the screen is closed: a server's reason, `unreachable` (the socket closed before it said anything, or dropped mid-search) or
@@ -160,7 +160,7 @@ export type ShownReason = QueueClosedReason | 'unreachable' | 'room';
 export function reasonLine(reason: ShownReason, until: number | undefined, now: number): string {
   if (until !== undefined && until > now) {
     if (reason === 'cooldown' || reason === 'locked') return t(`versus.public.closed.${reason}.min`, { n: Math.max(1, Math.ceil((until - now) / 60_000)) });
-    if (reason === 'new') return t('versus.public.closed.new.at', opensAt(until, now));   // DRAFT wording
+    if (reason === 'new') return t('versus.public.closed.new.at', opensAt(until, now));
     if (reason === 'cap' || reason === 'daily') return t(`versus.public.closed.${reason}.at`, { time: clockTime(until) });
   }
   return t(`versus.public.closed.${reason}`);
@@ -168,7 +168,7 @@ export function reasonLine(reason: ShownReason, until: number | undefined, now: 
 
 /** The reasons after which "Search again" is offered. It always goes back to Set up; a search started there before a held cooldown, cap
  *  or daily limit ends shows Closed again without opening a socket (`heldUntil`). */
-const RETRYABLE: ReadonlySet<ShownReason> = new Set<ShownReason>(['idle', 'unreachable', 'unavailable', 'full', 'busy', 'replaced', 'cooldown', 'cap', 'daily', 'room']);
+const RETRYABLE: ReadonlySet<ShownReason> = new Set<ShownReason>(['idle', 'unreachable', 'unavailable', 'full', 'busy', 'replaced', 'cooldown', 'missed', 'cap', 'daily', 'room']);
 
 export interface PublicMember {
   displayName: string;
@@ -551,7 +551,6 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
       });
     });
     show(title, countdown, actions(accept, decline), status);
-    // DRAFT wording: not approved by the lead yet.
     signal.on(t('versus.public.found.tab'));
     startTicker(() => {
       const s = Math.max(0, Math.ceil((ends - now()) / 1000));
@@ -596,7 +595,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     const shownUntil = reason === 'cooldown' && until !== undefined && heldUntil !== null ? heldUntil.holdEnd : until;
     const why = line(reasonLine(reason, shownUntil, now()), 'rl-versus__public-reason');
     why.dataset.reason = reason;
-    show(line(t('versus.public.closed.title'), 'rl-versus__public-lead'), why, actions(...els));
+    // After a free miss a search is open to the player at once, so the title "No public match right now" is not said.
+    show(...(reason === 'missed' ? [] : [line(t('versus.public.closed.title'), 'rl-versus__public-lead')]), why, actions(...els));
   };
 
   // --- the socket -------------------------------------------------------------------------------------------------------------

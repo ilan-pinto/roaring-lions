@@ -9530,6 +9530,12 @@ fieldset.rl-versus__maps {
   justify-items: start;
   margin-top: var(--s4);
 }
+/* Find an opponent, first on the page. */
+.rl-versus__public:first-child {
+  margin-top: 0;
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--panel-rule); /* px-ok */
+}
 .rl-versus__cpu-note,
 .rl-versus__cpu-msg {
   margin: 0;

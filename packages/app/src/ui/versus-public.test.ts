@@ -334,7 +334,7 @@ describe('Searching', () => {
     const h = await searching();
     h.s.say({ t: 'queued', position: 'few', others: 0, requeue: 'w1' });
     expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Looking for a close match');
-    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('You are the first one here.');
+    expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe('You are the only one here right now.');
     h.tick(1000);
     expect(q(h.stage, '.rl-versus__public-waited')?.textContent).toBe('Waited 1 second');
     h.s.say({ t: 'band', stage: 1 });
@@ -344,7 +344,7 @@ describe('Searching', () => {
     h.s.say({ t: 'band', stage: 3 });
     expect(q(h.stage, '.rl-versus__public-band')?.textContent).toBe('Any opponent');
     // The count changes by the server's own word, and the page sends nothing for it.
-    for (const [others, words] of [[1, '1 other player is searching'], [2, '2 others are searching'], [9, '9 others are searching'], [10, '10 or more others are searching'], [0, 'You are the first one here.']] as const) {
+    for (const [others, words] of [[1, '1 other player is searching'], [2, '2 others are searching'], [9, '9 others are searching'], [10, '10 or more others are searching'], [0, 'You are the only one here right now.']] as const) {
       h.s.say({ t: 'count', others });
       expect(q(h.stage, '.rl-versus__public-count')?.textContent).toBe(words);
     }
@@ -973,6 +973,18 @@ describe('parseQueueMsg (GH-2691)', () => {
 });
 
 describe('Closed', () => {
+  it('the free first miss: no "No public match right now", and Search again opens a new search at once', async () => {
+    const h = await searching();
+    h.s.say({ t: 'found', deadline: h.now() + 15_000 });
+    h.tick(15_000);
+    h.s.say({ t: 'closed', reason: 'missed' });
+    expect(h.stage.textContent).not.toContain('No public match right now');
+    expect(h.openCount(), 'out of the queue until the player asks').toBe(0);
+    click(h.stage, '.rl-versus__public-again');
+    click(h.stage, '.rl-versus__public-search');
+    await flush();
+    expect(h.openCount()).toBe(1);
+  });
   const words: [string, string][] = [
     ['switch', 'Public matches are closed right now.'],
     ['new', 'Your account is too new for public matches. Try again tomorrow.'],
@@ -981,6 +993,7 @@ describe('Closed', () => {
     ['full', 'The queue is full. Try again in a minute.'],
     ['build', 'A new version of the game is out.'],
     ['cooldown', 'Cooling down after a declined match.'],
+    ['missed', 'You missed a match. You can search again now. Next time today there is a short wait.'],
     ['daily', "You have played today's public matches."],
     ['busy', 'You are already in a public match.'],
     ['locked', 'This account cannot join public matches.'],
@@ -1019,7 +1032,7 @@ describe('Closed', () => {
 
 describe('i18n', () => {
   it('walking every state asks for no key the catalogue lacks', async () => {
-    const reasons = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'] as const;
+    const reasons = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'missed', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'] as const;
     const out = setup({ member: null });
     await flush();
     out.dispose();
