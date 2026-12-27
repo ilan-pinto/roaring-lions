@@ -10,12 +10,12 @@ triangles; 0 credits. Today's olive (`tree_*.glb`) is another file and is not to
 
 What an old Levant olive is, and how each part is made here:
 
-1. TRUNK. Short and thick, fluted and twisted: a twelve-sided column whose section has three lobes that turn as they
-   climb, flared at the foot, closed at both ends.
-2. LIMBS. It splits low (`SPLIT` m) into three crooked limbs of different reach and height. Each starts inside the trunk
-   and ends inside a leaf mass. Smaller branches leave a limb and end inside the other masses.
-3. LEAF MASSES. `MASSES` is the table: eight separate masses at different heights, each one wide flat closed lump with
-   one or two smaller closed lumps grown into its ends. Sky shows between the masses; none of them is a ball.
+1. TRUNK. Short and massive, as an old olive's is: 1.2 m across at a flared, ribbed foot and 0.8 m below the fork, a
+   sixteen-sided column with four deep flutes that turn as they climb, closed at both ends.
+2. LIMBS. It parts low (`SPLIT` m) into three thick limbs, 0.4 m across where they leave the trunk, tapering into a leaf
+   mass each. Two short branches carry the masses no limb ends in. Most of the wood above the fork is inside the leaves.
+3. LEAF MASSES. `MASSES` is the table: six big rounded masses at different heights, each a closed lump with smaller
+   closed lumps grown out of its rim, so the outline is ragged. Together a broad low dome with sky between the masses.
 
 NOTHING HANGS IN THE AIR, and that is built in, not hoped for: every piece is a closed surface, every limb and branch
 begins inside another piece of wood, and every leaf mass has wood ending inside it. `tools/src/olive_art.test.ts` checks
@@ -41,23 +41,21 @@ NAME = "olive_0"
 CAP = 1523  # the cedar's count, the approved ceiling
 HEIGHT = 5.0
 WIDTH = 5.0
-SPLIT = 1.15  # metres: where the trunk parts into limbs
+SPLIT = 1.12  # metres: where the trunk parts into limbs
 SEED = 31870
-LUMP = 0.17  # a leaf lump's bumps, a share of its radius
+LUMP = 0.26  # a leaf lump's bumps, a share of its radius
 
-# The three limbs: (turn in degrees, reach in metres, the mass it ends in).
-LIMBS = [(18, 1.0, 0), (140, 1.0, 2), (255, 1.0, 5)]
+# The three limbs: (the mass it ends in).
+LIMBS = [0, 1, 2]
 # The leaf masses: (limb, turn, distance from the axis, height of the centre, half length, half width, half height, small
-# lumps). Lengths lie across the limb, so a mass is a wide flat pad, not a ball.
+# lumps). A mass is rounded: about 0.7 as high as it is wide.
 MASSES = [
-    (0, 8, 1.85, 3.20, 0.88, 0.62, 0.40, 2),
-    (0, 58, 1.30, 4.10, 0.80, 0.60, 0.38, 1),
-    (1, 128, 1.80, 3.65, 0.90, 0.64, 0.40, 2),
-    (1, 172, 1.05, 4.50, 0.80, 0.62, 0.36, 1),
-    (1, 205, 2.00, 3.00, 0.72, 0.55, 0.34, 1),
-    (2, 250, 1.75, 4.05, 0.88, 0.64, 0.40, 2),
-    (2, 312, 1.70, 3.35, 0.82, 0.60, 0.36, 2),
-    (2, 320, 0.45, 4.66, 0.78, 0.62, 0.34, 2),
+    (0, 15, 1.42, 2.86, 1.12, 1.00, 0.92, 4),
+    (1, 135, 1.48, 3.02, 1.15, 1.00, 0.84, 4),
+    (2, 255, 1.40, 2.74, 1.08, 0.95, 0.80, 3),
+    (1, 85, 0.40, 4.12, 1.15, 1.05, 0.80, 3),
+    (2, 318, 1.15, 3.68, 0.98, 0.88, 0.68, 2),
+    (1, 198, 1.62, 3.60, 0.90, 0.80, 0.62, 2),
 ]
 
 
@@ -97,24 +95,25 @@ def polar(turn, far, z):
 
 
 def trunk():
-    """The bole: flared at the foot, three lobes that turn 80 degrees on the way up, leaning a little off the upright."""
-    zs = [0.0, 0.07, 0.28, 0.58, 0.88, SPLIT + 0.08]
-    radii = [0.66, 0.50, 0.40, 0.36, 0.38, 0.33]
-    lean = polar(200, 0.14, 0.0)
+    """The bole: flared and ribbed at the foot, four flutes that turn 90 degrees on the way up, leaning a little."""
+    zs = [0.0, 0.10, 0.34, 0.64, 0.92, SPLIT + 0.10]
+    radii = [0.55, 0.47, 0.41, 0.38, 0.38, 0.32]
+    lean = polar(200, 0.10, 0.0)
     pts = [lean * (z / SPLIT) ** 1.5 + [0, 0, z] for z in zs]
 
     def section(i, t):
-        turn = 1.4 * zs[i] / SPLIT
-        return 1 + 0.24 * math.cos(3 * (t - turn)) + 0.09 * math.cos(5 * t + 1.3 + 2 * turn)
+        turn = 1.6 * zs[i] / SPLIT
+        deep = 0.30 - 0.10 * zs[i] / SPLIT  # the ribs stand out most at the foot
+        return 1 - deep * 0.5 + deep * math.cos(4 * (t - turn)) + 0.06 * math.cos(7 * t + 1.3 + 2 * turn)
 
-    return tube(pts, radii, 12, section), np.array(pts[-1]) - [0, 0, 0.22]
+    return tube(pts, radii, 16, section), np.array(pts[-1]) - [0, 0, 0.26]
 
 
 def lump(centre, turn, half, fine, k):
     """One closed leaf lump: a ball stretched to `half` (length, width, height), turned, with leaf-sized bumps."""
     d, f = ball(fine)
     bump = 1 + LUMP * (noise3(d * 2.1 + k * 5.3, SEED) + 0.5 * noise3(d * 4.4 + k * 2.9, SEED + 1))
-    flat = np.where(d[:, 2] < 0, 0.75, 1.0)  # a flatter underside, as a canopy has
+    flat = np.where(d[:, 2] < 0, 0.9, 1.0)  # a flatter underside, as a canopy has
     q = d * bump[:, None] * half * np.stack([np.ones(len(d)), np.ones(len(d)), flat], 1)
     a = math.radians(turn)
     c, s = math.cos(a), math.sin(a)
@@ -129,10 +128,11 @@ def masses():
         across = turn + 90 + 30 * (hash01(SEED, 3, k) - 0.5)
         lumps.append(lump(mid, across, np.array([long, wide, high]), True, k))
         for j in range(small):
-            side = 1 if j == 0 else -1
-            u = [hash01(SEED, 4, k, j, i) for i in range(3)]
-            at = mid + polar(across, side * long * (0.62 + 0.12 * u[0]), (u[1] - 0.35) * high * 0.9) + polar(turn, (u[2] - 0.5) * wide * 0.7, 0)
-            lumps.append(lump(at, across + 40 * (u[2] - 0.5), np.array([long, wide, high]) * (0.56 + 0.1 * u[0]), False, 100 + 10 * k + j))
+            # Round the rim, outward side first, some hanging low and some standing up: the ragged edge.
+            u = [hash01(SEED, 4, k, j, i) for i in range(4)]
+            way = turn + (j - (small - 1) / 2) * (300 / small) + 50 * (u[0] - 0.5)
+            at = mid + polar(way, wide * (0.66 + 0.16 * u[1]), high * (0.9 * u[2] - 0.5))
+            lumps.append(lump(at, way + 90, np.array([long, wide, high]) * (0.50 + 0.12 * u[3]), False, 100 + 10 * k + j))
         mids.append(mid)
     return lumps, mids
 
@@ -141,23 +141,23 @@ def wood(mids, fork):
     """The trunk, three limbs that end inside their own mass, and a branch from a limb into every other mass."""
     (tv, tf), _ = trunk()
     parts, lines = [(tv, tf)], []
-    for i, (turn, _, end) in enumerate(LIMBS):
+    for i, end in enumerate(LIMBS):
         tip = mids[end] - [0, 0, 0.10]
-        out = tip - fork
+        flat = (tip - fork) * [1, 1, 0]
+        root = fork + flat / np.linalg.norm(flat) * 0.13  # the trunk divides: each limb leaves from its own side
+        out = tip - root
         u = [hash01(SEED, 5, i, j) - 0.5 for j in range(4)]
         side = np.cross(out, [0, 0, 1.0])
         side /= np.linalg.norm(side)
-        # Crooked: out low and wide first, then up; each knee thrown to the other side of the last.
         way = 1 if u[0] > 0 else -1
-        reach = np.linalg.norm(out)
-        k1 = fork + out * 0.22 + side * 0.20 * way + [0, 0, -0.16 * out[2] + 0.05]
-        k2 = fork + out * 0.48 - side * 0.24 * way + [0, 0, -0.14 * out[2] + 0.1 * u[1]]
-        k3 = fork + out * 0.76 + side * 0.14 * way + [0, 0, -0.04 * reach]
-        line = [fork, k1, k2, k3, tip]
+        k1 = root + out * 0.24 + side * 0.16 * way + [0, 0, 0.05]
+        k2 = root + out * 0.50 - side * 0.18 * way + [0, 0, 0.1 * u[1]]
+        k3 = root + out * 0.76 + side * 0.10 * way
+        line = [root, k1, k2, k3, tip]
         lines.append(line)
-        parts.append(tube(line, [0.25, 0.21, 0.16, 0.11, 0.05], 6))
+        parts.append(tube(line, [0.21, 0.20, 0.16, 0.11, 0.05], 6))
     for k, (limb, *_rest) in enumerate(MASSES):
-        if LIMBS[limb][2] == k:
+        if LIMBS[limb] == k:
             continue
         line = lines[limb]
         tip = mids[k] - [0, 0, 0.08]
@@ -165,7 +165,7 @@ def wood(mids, fork):
         start = min((p for p in (line[1], line[2], line[3], (line[2] + line[3]) / 2) if p[2] < tip[2] - 0.2), key=lambda p: np.linalg.norm(p - tip))
         u = hash01(SEED, 6, k) - 0.5
         bend = (start + tip) / 2 + np.cross(tip - start, [0, 0, 1.0]) * 0.16 * (1 if u > 0 else -1) + [0, 0, -0.08]
-        parts.append(tube([start, bend, tip], [0.085, 0.065, 0.035], 4))
+        parts.append(tube([start, bend, tip], [0.11, 0.08, 0.04], 5))
     return parts
 
 

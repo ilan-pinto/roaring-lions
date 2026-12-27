@@ -2,7 +2,7 @@
  * The Tel Marum olive as shipped (GH-3187): the approved numbers and the two complaints about today's olive, read from
  * the GLB's own triangles.
  *
- * Every number below is a literal from the lead's ruling on GH-3187 (5 m tall; a wide, flat, airy crown about 5 m
+ * Every number below is a literal from the lead's ruling on GH-3187 (5 m tall; a wide, airy crown about 5 m
  * across; a trunk that splits low, 1 to 1.3 m up; at most 1,523 triangles; no texture), never an import from the
  * building tool. Each check is also run on a spoiled copy of the same tree and must refuse it.
  *
@@ -30,12 +30,24 @@ const WIDTH = 5.0;
 const TRIANGLES = 1523;
 /** The trunk parts into limbs between these heights. */
 const SPLIT: [number, number] = [1.0, 1.3];
-/** Wide and flat: the crown is at least this many times as wide as it is deep, top of the leaves to their underside. */
-const FLAT = 2.0;
-/** Airy: seen level from the side, the leaves fill at most this share of the crown's own box (a ball fills 0.79). */
-const SIDE_FILL: [number, number] = [0.3, 0.62];
-/** Separate masses: at least this many groups of leaf lumps that do not touch each other. */
-const MASSES = 5;
+/**
+ * Round two (the manager, 27 Dec, from photographs): the crown is a broad low dome of bigger rounded masses that starts about
+ * 2 m up, and the trunk is massive: 1.0 to 1.3 m across at the foot and about 0.8 m below the fork.
+ */
+/** A broad low dome: the crown is this many times as wide as it is deep. Above the range is a flat disc, below it a ball. */
+const DOME: [number, number] = [1.5, 1.9];
+/** The leaves start this high: a 1.8 m man shows under them. */
+const LEAVES_FROM: [number, number] = [1.9, 2.2];
+/** A massive trunk: this far across at its widest at the foot (the lowest 0.15 m), and this far below the fork (0.8 to 1.0 m up). */
+const FOOT_ACROSS: [number, number] = [1.0, 1.3];
+const BOLE_ACROSS: [number, number] = [0.7, 0.9];
+/** Rounded masses, not discs: every big lump (80 triangles) is this many times as high as it is wide. */
+const ROUND: [number, number] = [0.6, 0.8];
+/**
+ * Sky between the masses: seen level from the side, the leaves fill at most this share of the crown's own box (a ball fills
+ * 0.79). The dome's masses lean on each other, so counting separate groups says nothing here; this share is the gap measure.
+ */
+const SIDE_FILL: [number, number] = [0.5, 0.74];
 /** A standing man a metre from the trunk shows at least this much from the play camera, at the worst of eight turns. */
 const MAN_SEEN = 0.5;
 
@@ -202,6 +214,20 @@ function masses(lumps: Tri[][]): number {
   return new Set(group).size;
 }
 
+/** How far across the bole is at its widest: at the foot, and below the fork. */
+function girth(bole: Tri[]): [number, number] {
+  const across = (from: number, to: number): number => {
+    const c = corners(bole).filter((v) => v[1] >= from && v[1] <= to);
+    let far = 0;
+    for (const a of c) for (const b of c) far = Math.max(far, Math.hypot(a[0] - b[0], a[2] - b[2]));
+    return far;
+  };
+  return [across(-0.05, 0.15), across(0.8, 1.0)];
+}
+
+/** A lump's height over its width. */
+const roundness = (l: Tri[]): number => span(axis(l, 1)) / Math.max(span(axis(l, 0)), span(axis(l, 2)));
+
 /** Everything the ruling asks of the tree; empty when it holds. */
 function faults(tree: Tree): string[] {
   const out = [...tree.extras];
@@ -214,7 +240,9 @@ function faults(tree: Tree): string[] {
   const [wide, deep] = [span(axis(tree.foliage, 0)), span(axis(tree.foliage, 2))];
   if (Math.abs(Math.max(wide, deep) - WIDTH) > 0.05 || Math.min(wide, deep) < 0.85 * WIDTH) out.push(`crown ${wide.toFixed(2)} x ${deep.toFixed(2)}`);
   const leafY = axis(tree.foliage, 1);
-  if (Math.max(wide, deep) / span(leafY) < FLAT) out.push(`crown ${span(leafY).toFixed(2)} deep`);
+  const dome = Math.max(wide, deep) / span(leafY);
+  if (dome < DOME[0] || dome > DOME[1]) out.push(`crown ${span(leafY).toFixed(2)} deep`);
+  if (leafY[0] < LEAVES_FROM[0] || leafY[0] > LEAVES_FROM[1]) out.push(`leaves from ${leafY[0].toFixed(2)}`);
 
   const wood = pieces(tree.trunk);
   const lumps = pieces(tree.foliage);
@@ -223,6 +251,11 @@ function faults(tree: Tree): string[] {
   const bole = wood.reduce((a, b) => (axis(a, 1)[0] < axis(b, 1)[0] ? a : b));
   const top = axis(bole, 1).pop() as number;
   if (top < SPLIT[0] || top > SPLIT[1]) out.push(`splits at ${top.toFixed(2)}`);
+  const [footAcross, boleAcross] = girth(bole);
+  if (footAcross < FOOT_ACROSS[0] || footAcross > FOOT_ACROSS[1]) out.push(`foot ${footAcross.toFixed(2)} across`);
+  if (boleAcross < BOLE_ACROSS[0] || boleAcross > BOLE_ACROSS[1]) out.push(`trunk ${boleAcross.toFixed(2)} across`);
+  const flat = lumps.filter((l) => l.length >= 80).map(roundness).filter((r) => r < ROUND[0] || r > ROUND[1]);
+  if (flat.length) out.push(`${flat.length} mass(es) not rounded (${flat.map((r) => r.toFixed(2)).join(' ')})`);
   const foot = corners(bole).filter((v) => v[1] < 0.3);
   if (Math.hypot(foot.reduce((s, v) => s + v[0], 0) / foot.length, foot.reduce((s, v) => s + v[2], 0) / foot.length) > 0.12) out.push('off its foot');
   const loose = wood.filter((p) => p !== bole && !wood.some((q) => q !== p && reaches(p, q))).length;
@@ -231,8 +264,6 @@ function faults(tree: Tree): string[] {
   const held = lumps.map((l) => wood.some((w) => reaches(w, l)));
   const floating = lumps.filter((l, i) => !held[i] && !lumps.some((m, j) => held[j] && (reaches(l, m) || reaches(m, l)))).length;
   if (floating) out.push(`${floating} floating leaf lump(s)`);
-  const n = masses(lumps);
-  if (n < MASSES) out.push(`${n} leaf mass(es)`);
   const [, fullest] = sideFill(tree);
   const [emptiest] = sideFill(tree);
   if (fullest > SIDE_FILL[1] || emptiest < SIDE_FILL[0]) out.push(`side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}`);
@@ -248,11 +279,11 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
   const wood = pieces(tree.trunk);
   const lumps = pieces(tree.foliage);
 
-  it('size, a wide flat airy crown of separate masses, a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
+  it('size, a broad low dome of rounded masses from 2 m up, a massive trunk and a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
     const [emptiest, fullest] = sideFill(tree);
     const leafY = axis(tree.foliage, 1);
     console.info(
-      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf in ${lumps.length} lumps, ${masses(lumps)} masses); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}; man in sight ${manInSight(tree).toFixed(2)}`
+      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf in ${lumps.length} lumps, ${masses(lumps)} touching group(s)); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; foot ${girth(wood[0]).map((g) => g.toFixed(2)).join(' and trunk ')} across; big lumps ${lumps.filter((l) => l.length >= 80).map((l) => roundness(l).toFixed(2)).join(' ')} high for wide; side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}; man in sight ${manInSight(tree).toFixed(2)}`
     );
     expect(faults(tree)).toEqual([]);
   });
@@ -289,10 +320,15 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
       const [cx, cz] = [c.reduce((a, v) => a + v[0], 0) / c.length, c.reduce((a, v) => a + v[2], 0) / c.length];
       return moved(l, (v) => [v[0] - 0.7 * cx, v[1], v[2] - 0.7 * cz]);
     });
-    expect(f({ ...tree, foliage: drawnIn })).toMatch(/crown \d\.\d\d x.*[1-4] leaf mass/);
+    expect(f({ ...tree, foliage: drawnIn })).toMatch(/crown [0-3]\.\d\d x/);
     const solid = { ...tree, foliage: [...tree.foliage, ...moved(lumps[0], (v) => [v[0] * 2.4, 3.9 + (v[1] - 3.2) * 2.6, v[2] * 2.4])] };
     expect(f(solid)).toMatch(/side fill/);
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] * 1.3, v[2]]) })).toMatch(/splits at 1\.[4-9]/);
+    // Round one's fault, a flat disc of thin pads: the leaves squashed to half their depth.
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], 3.5 + (v[1] - 3.5) * 0.5, v[2]]) })).toMatch(/crown 1\.\d\d deep.*leaves from 2\.\d\d.*6 mass\(es\) not rounded/);
+    // A thin pole of a trunk, and leaves that start too high to read as a low olive.
+    expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0] * 0.6, v[1], v[2] * 0.6]) })).toMatch(/foot 0\.7\d across,trunk 0\.4\d across/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] + 0.8, v[2]]) })).toMatch(/leaves from 2\.79/);
     const low = { ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] - 1.9, v[2]]) };
     expect(f(low)).toMatch(/man 0\.\d\d in sight/);
   });
