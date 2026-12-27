@@ -407,7 +407,7 @@ import {
   type SwayUniforms,
 } from './terrain/decor-mesh';
 import {
-  DECOR_SPLICE_RADIUS_TILES,
+  decorSpliceRadiusFor,
   SCATTER_DENSITY,
   buildDecorPlacements,
   changedDecorTiles,
@@ -18383,7 +18383,7 @@ export interface ComposedTerrain {
 /**
  * The decor placements for `input`, spliced from `prev` around `changed` (the
  * terrain diff) where it can: `changed` plus anything only decor reads (the
- * boulder mask), grown by `DECOR_SPLICE_RADIUS_TILES` -- wider than the
+ * boulder mask), grown by `decorSpliceRadiusFor(input)` -- wider than the
  * ground's margin, because a clump member lands up to a tile from the tile
  * that seeds it. Nothing changed is the last build's placements, the same
  * array; a `prev` placed from another density or theme is a full placement.
@@ -18404,7 +18404,7 @@ function spliceDecor(
     if (own[t] !== 0) any = true;
   }
   if (!any) return prev;
-  const dirty = spliceMask(own, input.width, input.height, DECOR_SPLICE_RADIUS_TILES);
+  const dirty = spliceMask(own, input.width, input.height, decorSpliceRadiusFor(input));
   return spliceDecorPlacements(prev, dirty, input, surface, SCATTER_DENSITY);
 }
 
@@ -18569,6 +18569,8 @@ export function composeTerrainFrom(
     waterside: tones.waterside,
     // GH-871 P4: set under rain only, so a dry input has no `wet` key at all.
     ...(wet ? { wet: true as const } : {}),
+    // GH-3187: plants in clumps and their trees' keep-clear mask; no key at all on a map without `land.plants`.
+    ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

@@ -128,6 +128,18 @@ export interface TerrainInput {
    */
   wet?: true;
   /**
+   * GH-3187: true gathers the open ground's grass, scrub, trees and loose stones at cliff feet, benches and boulder fields
+   * and thins them on the open field (`clumps.ts`, `decor-place.ts`). Set from a map's `land.plants: "clumps"`
+   * (`TerrainTones.clumps`); absent on every other map, and `false` is never written.
+   */
+  clumps?: true;
+  /**
+   * GH-3187: per tile, 1 where no tree of a clump group may stand: the map's start positions, objectives and lanes, grown
+   * by the reach of a tree's crown and shadow (the app's `treeClearMask`). Read only with `clumps`. Absent or null keeps
+   * no tile clear. It is made from the map's data alone and never changes in a mission.
+   */
+  treeClear?: Uint8Array | null;
+  /**
    * The theme's own yard and roadside prop mixes -- `TerrainTones.propMix`, passed through by
    * `composeTerrain` (GH-871 P3). Absent means the shared mixes. `propPlacements` reads it.
    */

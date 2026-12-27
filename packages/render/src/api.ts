@@ -126,6 +126,13 @@ export interface TerrainTones {
    */
   openScatter?: OpenScatter;
   /**
+   * GH-3187: plants in clumps (a map's `land.plants: "clumps"`), handed to the terrain builders as `TerrainInput.clumps`.
+   * Absent on every map without that key. `treeClear` is the map's keep-clear mask for the clumps' tree groups, one byte a
+   * tile (`TerrainInput.treeClear`); the app makes it from the map's markers, zones, authored positions and lanes.
+   */
+  clumps?: true;
+  treeClear?: Uint8Array;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.

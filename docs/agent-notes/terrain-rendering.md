@@ -696,3 +696,25 @@ At dawn and dusk, rows of round dark blobs lay across `milh_flats` and `wadi_tar
 - **Do not smooth `field`, and do not point a physical-slope consumer at `smoothLightNormal`.** Wet masks, the height blend, decals and the scatter drape read the surface's real tilt (`smoothNormal`); only the shade is softened.
 - **A chunk's bytes are still the whole build's bytes**: the light normal is a function of position alone, so two chunks sharing an edge vertex agree on it (`terrain-chunks.test.ts`).
 - Both backends (legacy and node) read the same vertex `normal` attribute (`toGeometry`; the node slope light reads `normalWorldGeometry`), so one change in the data serves both.
+
+## Plants in clumps (GH-3187 slice 2, 27 Dec 2026)
+
+A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. No shipped map carries the key yet, and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).
+
+**What changes on a clumped map** (`terrain/clumps.ts`, `decor-place.ts`; every branch is behind `DecorContext.edgeDist !== null`):
+- Grass rolls are scaled by `clumpGain` of the tile's distance to the nearest edge feature (a `^` ridge, a knoll, a grove, a boulder field, a bench of two levels): 3x within 1.5 tiles, 0.6x to 4, 0.15x beyond. The map's share of that gain is `CLUMP_GRASS_SHARE` (0.75) or less (`clumpGrassShare`), so no map rolls more grass than it does without clumps.
+- A bush is a group of low cushions near an edge and is dropped on the open field. A tree roll at the foot of relief is oak scrub 1.0 to 1.7 m tall, never a tree.
+- The plain's trees stand in groups of two or three, one group at most to a 7-tile cell. They are the theme's own tree (`OpenScatter.tree`, the cedar on the highland) at a single tree's size. A swap of species is one word of theme data plus the model.
+- No single stone and no pointed outcrop on the plain: stone lies in a few stone groups. At a cliff's foot stones lie in 3-tile patches. The foot of a small rock summit (a crown), of a knoll and of a bench keeps every stone.
+- Trees and bushes are turned to face the camera (`fanYaw`), 18 to 36 degrees off it.
+
+**The tree rule** (`packages/app/src/tree-clear.ts`, handed down as `TerrainTones.treeClear`). No trunk stands within 3 tiles of a marker, a zone of 100 tiles or fewer, a point of the map's tunnels, or a tile the fight is written at (the manifest's `authored`); none within 1 tile of a lane, a lane being the sim's own cheapest route on wheels from each start to every marker and a tile to each side. A group whose usual place is kept clear is MOVED within its cell (`TREE_GROUP_WIDE_TRIES`), not dropped.
+
+Measured on the four Tel Marum maps with the key written in (open-ground trees: today's single trees / groups with no rule / groups under the rule): `tel_marum` 26 / 49 / 23, `tel_marum_1` 36 / 45 / 32, `tel_marum_2` 29 / 47 / 36, `tel_marum_3` 18 / 22 / 17. The rule costs `tel_marum` half its trees because the whole plain is the versus fight (two camps, twelve tunnel points, four mode grounds, lanes to eleven markers). At 2 tiles round a place and no margin beside a lane it keeps 36.
+
+**Rules a change will get wrong**
+- **Anything that reaches across the map reads only what a mission never changes** (the map's symbols, boulder tiles, elevation). `isClumpFeature` must not read `cover` or `blocked`: with `cover` in it a collapse splice differs from a full build (`terrain-splice.test.ts` goes red). A group's anchor tile is chosen from static ground (`groupGroundStatic`); whether it is drawn is the live check.
+- **A clumped map's decor splice margin is 4, not 3** (`decorSpliceRadiusFor`): a tree of a group stands up to two tiles from its seed. The fourth tile is from that arithmetic alone: 477 single collapses on the twelve highland maps are byte-equal at 3 too. No witness for 4 is pinned.
+- **A model the boot does not fetch draws nothing, silently** (`buildDecorMesh`). The groups place the theme's own tree, which `decorFamiliesFor` already plans; `land-clumps.test.ts` holds every placed family against the plan.
+- **The mask is the same in every mode a map is played in.** It is made from the map and the manifest, never from the mission in hand, so a map has one picture.
+- The trees are still cedars, which do not grow on hills of 300 to 900 m (`levant-terrain`, G3). The terebinth is its own art slice.

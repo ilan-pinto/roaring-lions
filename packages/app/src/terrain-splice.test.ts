@@ -43,6 +43,7 @@ import {
   SPLICE_RADIUS_TILES,
   wholeBuilds,
   DECOR_SPLICE_RADIUS_TILES,
+  decorSpliceRadiusFor,
   spliceDecorPlacements,
   type ControlMap,
   type MeshData,
@@ -185,6 +186,44 @@ describe('a collapse splices the terrain to the bytes a full rebuild makes', () 
   // The highland theme's open-ground pass (cedars, outcrops, chips) as well.
   it('umm_zeitoun_2 (relief, highland chips), two collapses in a row', () => {
     walkCollapses('umm_zeitoun_2', [14, 19]);
+  }, 60_000);
+});
+
+// GH-3187: the same walk with a map's plants in clumps (`land.plants`), written into the JSON here because no shipped map
+// carries the block yet. Clumps reach further than a clump member (a tree of a group stands up to two tiles from its
+// seed), and an edge distance is read across the whole map, so the splice is held on them too.
+describe('a collapse splices a clumped map to the bytes a full rebuild makes (GH-3187)', () => {
+  const clumped = (id: MapId): MapJson => ({ ...(maps[id] as MapJson), land: { plants: 'clumps' } });
+
+  it('the rig really draws clumps: tree groups on the plain, and the switch in the input', () => {
+    const r = rig(clumped('tel_marum_2'));
+    const built = r.build(null);
+    expect(built.composed.input.clumps).toBe(true);
+    expect(rig('tel_marum_2').build(null).composed.decorPlacements).not.toEqual(built.composed.decorPlacements);
+  }, 60_000);
+
+  it('tel_marum_2 with clumps, four collapses in a row', () => {
+    walkCollapses(clumped('tel_marum_2'), [0, 4, 7, 10]);
+  }, 60_000);
+
+  it('umm_zeitoun_2 with clumps (a town on relief), four collapses in a row', () => {
+    walkCollapses(clumped('umm_zeitoun_2'), [14, 19, 50, 90]);
+  }, 60_000);
+
+  it('a clumped map\'s decor splice at 2 tiles places the wrong decor, as an unclumped one\'s does', () => {
+    const r = rig(clumped('umm_zeitoun'));
+    const before = r.build(null);
+    r.sim.debugDestroyStructure(0);
+    const full = r.build(null);
+    const { input } = full.composed;
+    const surface = buildTerrainSurface(input);
+    const changed = changedTerrainTiles(before.state, input, surface) as Uint8Array;
+    const at = (radius: number) =>
+      spliceDecorPlacements(before.state.decorPlacements, spliceMask(changed, input.width, input.height, radius), input, surface).placements;
+    expect(decorSpliceRadiusFor(input)).toBe(4);
+    expect(decorSpliceRadiusFor(rig('umm_zeitoun').build(null).composed.input)).toBe(DECOR_SPLICE_RADIUS_TILES);
+    expect(at(decorSpliceRadiusFor(input))).toEqual(full.composed.decorPlacements);
+    expect(at(2)).not.toEqual(full.composed.decorPlacements);
   }, 60_000);
 });
 

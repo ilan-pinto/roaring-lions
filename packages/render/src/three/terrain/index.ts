@@ -80,6 +80,7 @@ export * from './tiled-mesh';
 export * from './chunks';
 export * from './incremental';
 export * from './crown';
+export * from './clumps';
 export * from './grass-field-place';
 export * from './height-blend-field';
 export * from './grass-field-cells';
