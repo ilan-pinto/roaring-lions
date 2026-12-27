@@ -140,6 +140,25 @@ export const FIELD_FIX_TICKS = 90 * 20;
  *  tiles of a stuck hull doubles its field-fix rate (45 s). 2 tiles is the
  *  spec's number (§3.4 item 3): close enough to read as "working on it". */
 export const FIELD_FIX_ASSIST_RADIUS = 2;
+/** GH-10 S2 (the repair design, D6, ruled on GH-10): an ordered repairer works a hull when the gap between them is at most this, in Q16.16
+ *  tiles (0.5): from the patient's footprint capsule (GH-421) to the repairer's capsule for a vehicle (the D9), to its centre for a foot
+ *  repairer. A gap, not a centre distance: nose to tail a D9 and a Lavi cannot bring their centres within 2.2 tiles. An estimate. */
+export const REPAIR_GAP = 32768;
+/** GH-10 S2: the clearance a repairer leaves at the patient's flank point (Q16.16 tiles, 0.25): the point is the footprint's half-width,
+ *  plus the repairer's own half-width (0 on foot), plus this, out from the footprint's centre along the side normal. Below REPAIR_GAP,
+ *  so a repairer that reaches its point is adjacent with 0.25 tiles to spare for where the walk stops. */
+export const REPAIR_FLANK_CLEAR = 16384;
+/** GH-10 S2 (D2, D3): while an ordered repairer is adjacent and still, a stuck hull's crew field-fix clock counts this many a tick, not
+ *  1 (alone) or 2 (the passive assist): FIELD_FIX_TICKS (90 s) becomes 30 s, the workshop's own `repair_components_s`. */
+export const REPAIR_FIELD_FIX_RATE = 3;
+/** GH-10 S2: the step an ordered repair is working on a hull (`repairStep`, `repairJobOf`), in the order of the design's §2.4. NONE: no
+ *  repairer is in place. STUCK: stuck to slowed, on the crew's field-fix clock. GEAR: slowed to sound. GUN: gun-out to live. HP: the
+ *  components are sound and only hp is climbing to the job's ceiling. */
+export const REPAIR_STEP_NONE = 0;
+export const REPAIR_STEP_STUCK = 1;
+export const REPAIR_STEP_GEAR = 2;
+export const REPAIR_STEP_GUN = 3;
+export const REPAIR_STEP_HP = 4;
 /** Overmatch shift: shift = clamp((z - 1) * 10, 0, 30) percentage points moved
  *  off crew_shaken as penetration overmatch grows; the rest of the table shares them
  *  (GH-560 removed the catastrophic row, so the weights total 92 - shift). The same shift
@@ -305,11 +324,60 @@ export const ROUT_AFTER_TICKS = 200;
 export const ROUT_SPEED_SHIFT = 1;
 export const ROUT_DISTANCE = 393216; // 6 tiles
 
+/** Surrender (GH-18, design GH-2794 §2-§3; the lead's rulings Q1-Q7 of 20 Dec 2026). Read only once a world has
+ *  called `Sim.enableSurrender()`. A routed side-1 foot unit that no hostile fire has landed on for
+ *  SURRENDER_QUIET_TICKS gives himself up to the nearest side-0 foot unit that holds him identified: within
+ *  SURRENDER_REACH at once, or within SURRENDER_RALLY_REACH on the tick he would otherwise rally. Squared Q16.16
+ *  distances, the `distSqFx` form: 2 tiles is 2^2 x ONE, 4 tiles 4^2 x ONE. */
+export const SURRENDER_REACH_SQ = 262144; // (2 tiles)^2
+export const SURRENDER_RALLY_REACH_SQ = 1048576; // (4 tiles)^2
+/** 2 s with no hostile fire landing on him: the "approached rather than fired on" half of the rule. */
+export const SURRENDER_QUIET_TICKS = 40;
+/** A prisoner with a side-0 guard within this reach counts toward being sent to the rear. (2 tiles)^2. */
+export const PRISONER_GUARD_REACH_SQ = 262144;
+/** Guarded ticks (cumulative: a guard who steps away loses nothing) before a prisoner is sent to the rear, 10 s. */
+export const PRISONER_PROCESS_TICKS = 200;
+
 /** Vehicle separation (GH-421): the valve. A hull's `sepWait` rises by 2 for each tick it stands blocked
  *  and by 1 for each tick it steers round, and falls by 1 for each free tick that follows a free tick;
  *  from this count (40: twenty ticks of standing, 1 s) the hull takes its step anyway ("ghosts") until
  *  the count has fallen below it again, so a jam never becomes a deadlock. */
 export const SEP_VALVE_TICKS = 40;
+/** GH-2962: how long a hull goes on trying to drive round a parked one that covers its goal, in the valve's count
+ *  (2 a tick standing, 1 a tick steering), before it ends the leg where it stands. It never ghosts while trying. */
+export const SEP_PASS_TICKS = 80;
+/** The pass-through rule (GH-2990): a hull is "inside" a standing hull when their bodies overlap by more than
+ *  this (0.1 tile x 65536 = 6553.6, rounded). Under it two bodies graze, and no stop is refused for a graze. */
+export const SEP_INSIDE_MIN = 6554;
+/** The longest the end of a leg is refused (120 ticks, 6 s): after it the vehicle stops where it is, as it did
+ *  before the rule. It is also the top of the range of `sepThru` a refused halt counts in; a halt's own limit is
+ *  SEP_THRU_HALT_TICKS. */
+export const SEP_THRU_TICKS = 120;
+/** The allowance of a refused halt to fire (the manager's ruling of 23 Dec): 40 ticks (2 s) and 1.5 tiles in a
+ *  straight line from where the halt was refused (squared, in the units `distSqFx` returns: 1.5 x 1.5 x 65536),
+ *  whichever comes first; then the vehicle halts where it is, as it did before the rule. A halt to fire is the
+ *  one stop the rule refuses that carries a hull towards what it is shooting at, so it has the short limits: with
+ *  the limits it had first (120 ticks, 5 tiles) a refused gun truck on `long_crest` ended 0.9 tile nearer its enemy, and
+ *  KDF won 78.5% of 192 fresh KDF-friendly games against 46.4% without the rule; with these, 54.2%. The price is
+ *  overlap: time two standing hulls spend over 0.3 tile inside each other, versus and missions on 20 seeds, is
+ *  18.2 pair-hours without the rule, 6.5 with the first limits and 10.8 with these. */
+export const SEP_THRU_HALT_TICKS = 40;
+export const SEP_THRU_HALT_TILES_SQ = 147456;
+/** How near "the same place" is (5 tiles; squared, in the units `distSqFx` returns: 5 x 5 x 65536). A stop is
+ *  refused once in a place: when a refusal is over, no stop of that hull (a halt, the end of a leg, an attack
+ *  order's hold) is refused again until it is this far, in a straight line, from where one last was
+ *  (`sepMayRefuse`). It limits no refusal while it runs: a halt has SEP_THRU_HALT_TILES_SQ, and the clearing at
+ *  the end of a leg needs no distance limit. (It was first the halt's own limit too: the manager's number, 22 Dec.) */
+export const SEP_THRU_TILES_SQ = 1638400;
+/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+ *  refused (it is accepted at SEP_THRU_HALT_TICKS, so nothing writes above that). SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
+ *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
+ *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
+ *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
+ *  Nothing writes 41..126, 128 or 249..254. */
+export const SEP_THRU_HOLD = 127;
+export const SEP_THRU_CLEAR = 128;
+export const SEP_THRU_HELD = 255;
 /** cos 45 = sin 45 in Q16.16 (0.70711 x 65536 = 46340.95, rounded): the steering turn. */
 export const SEP_COS_45 = 46341;
 /** Halvings of a follow step: a hull behind a same-way mover closes up to within 1/32 of its step of contact. */
@@ -556,6 +624,14 @@ export const MAX_LINE_QUEUE = 16;
 
 /** Field works (#277): construction sites one sim holds at once (Task 4 writes the table). */
 export const MAX_SITES = 8;
+
+/** GH-73 (B1): the longest run a single `construct` may lay, in tiles (the lead's Q2, 20 Dec: straight, orthogonal, up to
+ *  12). One site row holds the whole run however long it is (GH-66 Q7). */
+export const MAX_RUN_TILES = 12;
+
+/** GH-73 (B1): the most seal anchors (`Sim.setSealAnchors` plus `addSealAnchor`) a world holds. A mission's start, wave
+ *  entries, supply entry, objective zones and line exits come to well under this; a registration past it throws. */
+export const MAX_SEAL_ANCHORS = 64;
 /** Field works (#277, N13): auras refresh every this many ticks, `tickCount % AURA_CADENCE_TICKS`
  *  -- twice a second at 20 Hz. Read by Task 6's `stepAuras`. */
 export const AURA_CADENCE_TICKS = 10; // 0.5 s
@@ -624,6 +700,12 @@ export const CONDUCT_GAIN_CIVILIAN = 3;
 export const CONDUCT_GAIN_CAP = 10;
 /** Conduct deducted when the player kills an enemy wounded. */
 export const CONDUCT_KILL_WOUNDED_ENEMY = 3;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct for an enemy who gives himself up to the player's men, inside the same
+ *  CONDUCT_GAIN_CAP a mission as the rescues (one restraint budget, so Conduct stays a threshold). */
+export const CONDUCT_GAIN_PRISONER = 2;
+/** GH-18 (the lead, 20 Dec, Q3): Conduct deducted when aimed player fire kills a prisoner. Above the wounded (3): he
+ *  was taken by the player's own men and stood unarmed in front of them; below a civilian casualty (8). */
+export const CONDUCT_KILL_PRISONER = 5;
 /** Longest authored wound/rescue/aid duration, seconds: secondsToTicks' fx.mul wraps at
  *  1638.4 s (32768 ticks x 65536 = 2^31), so the schema and the loader stop at 1600. */
 export const WOUND_MAX_SECONDS = 1600;
@@ -654,6 +736,40 @@ export const MED_DELIVERING = 4;
 export const MED_TENDING = 5;
 /** ... or by a player's `tend` order (no give-up, and it ignores a patient's recent hit). */
 export const MED_TENDING_ORDERED = 6;
+/** GH-3158 (the lead, 24 Dec 2026): pulling a fallen man out of the fire before treating him, at the team's `drag_speed_mult`. */
+export const MED_DRAGGING = 7;
+/** GH-3158: MED_TO_WOUNDED for a job the player ordered (`rescue`): a nearer medic never takes it over. A state, not a
+ *  column of its own, so a save from an earlier build keeps its state table and still loads. */
+export const MED_TO_WOUNDED_ORDERED = 8;
+/** ... to the nearest open tile within this many tiles of where he lies (Euclidean: 12 tiles besides his own) that no
+ *  identified enemy in weapon range can see, ... Was 4: a shorter pull is less time slow and in the open. */
+export const DRAG_RADIUS_TILES = 2;
+/** ... failing that the nearest with at least this much cover, failing both he is treated where he lies. */
+export const DRAG_COVER_MIN = 2;
+/** A drag that has not arrived after this many ticks (20 s) ends where it is. The radius is 4.2 s at 0.475 tiles/s; this
+ *  allows a long way round, and an unreachable tile cannot hold the medic for ever. */
+export const DRAG_MAX_TICKS = 400;
+/** GH-3158 (the lead, 24 Dec 2026, "Yes, walk up"): a medic who means to drag takes hold only this close to the man,
+ *  not at the 2-tile treat reach. Squared tiles, Q16.16: 0.35 tile, about 1 m. */
+export const DRAG_HOLD_REACH_SQ = 8028;
+/** GH-3158 (the lead, 25 Dec 2026): a medic under fire (any suppression left on him, which takes 24 to 50 s to fade) and
+ *  further than this from the man does not walk up or pull: he treats from where he is. Squared tiles, Q16.16: 1 tile. */
+export const DRAG_FIRE_REACH_SQ = 65536;
+/** ... walking straight at him, over open ground only (`canWalkUp`), for no longer than this (5 s; the 2 tiles take
+ *  about 2 s). Otherwise he takes hold from where he is, so a man he cannot get beside is never left. */
+export const DRAG_WALK_UP_TICKS = 100;
+/** GH-3158: a free medic takes over a fallen man from one still walking to him when his own walk is shorter by this much
+ *  (flow-field cost units, COST_ORTH a tile: 3 open tiles, about 3 s), so two medics at about the same distance never
+ *  trade him back and forth, and one behind a wall is not counted as near. */
+export const MEDIC_TAKEOVER_COST = 30;
+/** GH-3158: a fallen man past this (squared tiles, Q16.16: 8 tiles) is fetched only when no identified enemy can see the
+ *  tile he lies on ... */
+export const MEDIC_FAR_SQ = 4194304;
+/** ... and a medic looks for one only every this many ticks (1 s), staggered by id: the look is a sight test. */
+export const MEDIC_FAR_PICK_EVERY = 20;
+/** GH-3158: having taken hold, the medic kneels at the man's shoulders this long (0.4 s) before he rises and drags.
+ *  The man is aboard from the first tick, so he does not bleed. */
+export const DRAG_KNEEL_TICKS = 8;
 /** A squad must have taken no damage for this long before an idle medic walks to it (D7: no walking into fire). 3 s. */
 export const TEND_QUIET_TICKS = 60;
 /** An idle medic looks for a patient every this many ticks (staggered by its id), not every tick. */
@@ -719,3 +835,11 @@ export const DEFUSE_SECONDS = 15;
 /** A `defuse` team works a device from within this, in tile² (Q16.16): 1 tile. Wider than the 0.75-tile trigger radius of the
  *  first device type, so a team stopped on the first tick it is within reach is never on top of it. */
 export const DEFUSE_RANGE_SQ = 65536; // 1.0
+
+// --- GH-3031: the player's breach (the `breach` mode of `demolish`) ----------------------------------------------------------
+/** Seconds of held station to blow a breach when a `breach` unit's type authors no `breach_time_s`. The lead's ruling of
+ *  22 Dec 2026: 5, not the design's 3 for the Breach Team. Measured over 20 seeds an arm: at 3 s a house watched by a second
+ *  squad still fell to the team in 20 of 20 in five of six placements; at 5 s in 0 to 2 of 20 in four of them. An unwatched
+ *  house behind smoke is 20 of 20 at either. A plain number of seconds, as DEFUSE_SECONDS: converted to ticks at load.
+ *  The demo squad authors 7 in its own file (the lead's ruling of 23 Dec 2026); the Breach Team authors none and takes this. */
+export const BREACH_SECONDS = 5;

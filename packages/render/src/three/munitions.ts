@@ -88,12 +88,16 @@ export interface MunitionClassRow {
 }
 
 export type SupportMunitionKind = 'air_strike' | 'mortar_barrage';
+/** A charge that is no weapon of the unit that sets it: a placed charge, and a team's breach of a building (GH-3031). */
+export type ChargeMunitionKind = 'placed_charge' | 'breach';
 
 export interface MunitionsTable {
   classes: Partial<Record<MunitionClassId, MunitionClassRow>>;
   weapons: Record<string, MunitionClassId>;
   support: Partial<Record<SupportMunitionKind, MunitionClassId>>;
-  charge: Partial<Record<'placed_charge', MunitionClassId>>;
+  charge: Partial<Record<ChargeMunitionKind, MunitionClassId>>;
+  /** GH-3031: a charge kind's own opening, in place of its class's `hole` (and of nothing else in the class row). */
+  charge_hole?: Partial<Record<ChargeMunitionKind, MunitionHoleRow>>;
 }
 
 export const MUNITIONS: MunitionsTable = table as unknown as MunitionsTable;
@@ -162,6 +166,8 @@ export function ragdollPushForKill(key: string | undefined, t: MunitionsTable = 
 export interface Munition {
   readonly cls: MunitionClassId;
   readonly splash: number;
+  /** GH-3031: the opening this munition cuts when it is not its class's (`charge_hole`). Read it through `holeRowOf`. */
+  readonly hole?: MunitionHoleRow;
 }
 
 /** The class row. Throws on a class the table does not carry: every id in
@@ -195,6 +201,22 @@ export function munitionForWeapon(
 export function munitionForSupport(kind: SupportMunitionKind, splashTiles: number, t: MunitionsTable = MUNITIONS): Munition | null {
   const cls = t.support[kind];
   return cls === undefined ? null : { cls, splash: Math.max(0, splashTiles) };
+}
+
+/** A charge's munition by its kind, for a charge that is not in the setting unit's weapons (the Breach Team carries
+ *  none). `splash` is 0: the sim's breach hurts nobody, so nothing drawn from this may claim a reach (no ring, no
+ *  debris throw sized by a splash). Null when the table does not map the kind. */
+export function munitionForCharge(kind: ChargeMunitionKind, t: MunitionsTable = MUNITIONS): Munition | null {
+  const cls = t.charge[kind];
+  if (cls === undefined) return null;
+  const hole = t.charge_hole?.[kind];
+  return hole === undefined ? { cls, splash: 0 } : { cls, splash: 0, hole };
+}
+
+/** The opening a munition leaves in a building: its own (a charge kind's `charge_hole` row), else its class's. Every
+ *  reader of a hole row goes through this, so a munition's height on the wall and the cut drawn there cannot differ. */
+export function holeRowOf(m: Munition, t: MunitionsTable = MUNITIONS): MunitionHoleRow | undefined {
+  return m.hole ?? munitionRow(m.cls, t).hole;
 }
 
 /** True when this munition draws its class row rather than its emitter's look. */

@@ -17,6 +17,7 @@ import { applyFrame, economyRoom, fieldWorksRoom, flagSetupRoom, matchDigest, ty
 import { formations } from '@lions/data';
 import type { Command } from '@lions/sim';
 import { VERSUS_FORMATIONS_OPEN, formationsOpenIn, roomKindOf } from './versus-formations';
+import { VERSUS_BREACH_OPEN, breachOpenIn } from './versus-breach';
 
 /** The slice of `Sim` the body touches. */
 export interface FrameSim {
@@ -118,6 +119,9 @@ export function seatWorldFor(
   versusFormationsOpen: boolean = VERSUS_FORMATIONS_OPEN,
   /** GH-1381: the faction single-player's seat 0 commands -- the KDF, except a Sarim Free play. A room reads its config. */
   soloFaction: Faction = 'kdf',
+  /** GH-3031 slice 2: whether a versus room takes the player's breach (default: the gate, `VERSUS_BREACH_OPEN`). Injectable so a
+   *  test can witness the open path. */
+  versusBreachOpen: boolean = VERSUS_BREACH_OPEN,
 ): SeatWorld {
   return {
     width: sim.width,
@@ -143,6 +147,9 @@ export function seatWorldFor(
     // on both machines. The protocol still carries the field; P1b opens the gate.
     formationAllowed: (seat: Seat, id: string) =>
       formationsOpenIn(config?.mode, versusFormationsOpen, config?.map, roomKindOf(config)) && formationFielded(formations, config?.seats[seat].faction ?? soloFaction, id),
+    // GH-3031 slice 2: the breach mode of `demolish` passes outside a room and in a sandbox room, and in no versus room while
+    // the gate is closed, so a forged or stale client's breach drops WHOLE on both machines (never as a plain demolition).
+    breachAllowed: () => breachOpenIn(config?.mode, versusBreachOpen),
     sideOfEntity: (id: number) => (Number.isInteger(id) && id >= 0 && id < sim.entityCount ? sim.state.side[id] : undefined),
   };
 }

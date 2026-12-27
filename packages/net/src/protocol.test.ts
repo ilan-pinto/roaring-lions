@@ -74,6 +74,24 @@ describe('parseClientMsg', () => {
       expect(JSON.stringify(parsed)).not.toContain('AAAA');
     }
   });
+  // Mutations: `mode` dropped and the rest kept (the order then reaches every seat as a plain demolition); any string let through.
+  it('GH-3031: a breach rides the wire WITH its mode, in a fixed key order; any other mode voids the order, never a plain demolition', () => {
+    const cmd = (c: Record<string, unknown>): string => JSON.stringify({ t: 'cmd', seq: 0, cmd: c });
+    const breach = parseClientMsg(cmd({ mode: 'breach', structure: 2, pad: 'AAAA', ids: [1], kind: 'demolish' }));
+    expect(breach).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'demolish', ids: [1], structure: 2, mode: 'breach' } });
+    // The key order is the cleaner's, not the sender's, and nothing else is carried.
+    expect(JSON.stringify(breach)).toBe('{"t":"cmd","seq":0,"cmd":{"kind":"demolish","ids":[1],"structure":2,"mode":"breach"}}');
+    // Any other defined value: the order is void, so a later or forged mode is not let through as a demolition either.
+    for (const mode of ['x', 'raze', 'Breach', 'breach ', '', null, 0, 1, true, false, ['breach'], { breach: true }]) {
+      expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode })), JSON.stringify(mode)).toBeNull();
+    }
+    // A breach is still a demolish order: its other fields are held to the same rules.
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2.5, mode: 'breach' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: 'x', structure: 2, mode: 'breach' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', structure: 2, mode: 'breach' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2 }))).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'demolish', ids: [1], structure: 2 } });
+    expect(JSON.stringify(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2 })))).not.toContain('mode');
+  });
   it('GH-698: an unload point is both coordinates, integers, or neither; anything else voids the order', () => {
     const parse = (cmd: Record<string, unknown>) => parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd }));
     expect(parse({ kind: 'unload', ids: [1], x: 65536, y: 131072 })).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'unload', ids: [1], x: 65536, y: 131072 } });
@@ -165,6 +183,22 @@ describe('parseClientMsg', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
     for (const bad of [{ kind: 'defuse', ids: [1] }, { kind: 'defuse', ids: [1], device: 0.5 }, { kind: 'defuse', ids: [1], device: '2' }, { kind: 'defuse', device: 2 }]) {
       expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad }))).toBeNull();
+    }
+  });
+  it('GH-10 S3: a repair round-trips exactly, rebuilt, and is refused without ids or an integer target', () => {
+    const ok = { kind: 'repair', ids: [3, 1], target: 9 };
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: ok }))).toEqual({ t: 'cmd', seq: 0, cmd: ok });
+    expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: { ...ok, pad: 1, x: 5 } }))).toEqual({ t: 'cmd', seq: 0, cmd: ok }); // rebuilt, never passed through
+    for (const bad of [
+      { kind: 'repair', ids: [1] },
+      { kind: 'repair', ids: [1], target: 2.5 },
+      { kind: 'repair', ids: [1], target: '9' },
+      { kind: 'repair', ids: [1], target: null },
+      { kind: 'repair', target: 9 },
+      { kind: 'repair', ids: [1.5], target: 9 },
+      { kind: 'repair', ids: 'all', target: 9 },
+    ]) {
+      expect(parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd: bad })), JSON.stringify(bad)).toBeNull();
     }
   });
   it('GH-707: a rescue round-trips exactly, and is refused without ids or an integer target', () => {
@@ -689,3 +723,19 @@ describe('chatState (GH-2736)', () => {
   });
 });
 
+
+describe('cleanCommand: raiseWorks carries a run\'s dir and len (GH-73 B1)', () => {
+  const base = { kind: 'raiseWorks', side: 0, works: 'kdf_wire', x: 4, y: 5, ids: [1] };
+  it('a footprint request is the bytes it always was: no dir, no len', () => {
+    expect(cleanCommand(base)).toEqual({ kind: 'raiseWorks', side: 0, works: 'kdf_wire', x: 4, y: 5, ids: [1] });
+    expect(Object.keys(cleanCommand(base) ?? {})).not.toContain('dir');
+  });
+  it('a run keeps both, as integers', () => {
+    expect(cleanCommand({ ...base, dir: 1, len: 6 })).toEqual({ ...base, dir: 1, len: 6 });
+  });
+  it('a dir or len that is not an integer refuses the command (the sim checks the range)', () => {
+    for (const bad of [{ dir: 1.5, len: 2 }, { dir: '1', len: 2 }, { dir: 1, len: null }, { dir: 0, len: 2.5 }]) {
+      expect(cleanCommand({ ...base, ...bad }), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});

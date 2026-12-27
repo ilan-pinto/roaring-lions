@@ -120,6 +120,7 @@ export function makeWorld(
     zones: map.zones as never,
     roadMask: roadMaskOf(map),
     tunnels,
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     // `role` is named, not left to the raw JSON spread: a production work's `production.roles` reads it (GH-277).
     unitInfo: (u: string) => (units[u] === undefined ? null : ({ ...(units[u] as object), role: (units[u] as { role?: string }).role } as never)),
     ...(opts.ledger !== undefined ? { ledger: opts.ledger } : {}),

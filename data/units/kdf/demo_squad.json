@@ -38,6 +38,12 @@
     "construct",
     "repair"
   ],
+  "repair": {
+    "component_s": 30,
+    "hp_per_s": 0.01,
+    "hp_cap": 0.85
+  },
+  "breach_time_s": 7,
   "weapons": [
     {
       "id": "carbines",
