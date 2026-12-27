@@ -32,7 +32,9 @@ export function isDayLimit(r: { status: number; retryAfter?: number }): boolean 
 }
 
 export type MeResult =
-  | { kind: 'signedIn'; publicId: string; displayName: string; showRecord: boolean; avatar: AvatarView; createdDay: number; fresh: boolean; identities: IdentityView[] }
+  | { kind: 'signedIn'; publicId: string; displayName: string; showRecord: boolean; avatar: AvatarView; createdDay: number; fresh: boolean; identities: IdentityView[];
+      /** When public matches open for an account under 24 hours old (epoch ms, the server's clock); absent once they have. */
+      publicFrom?: number }
   | { kind: 'signedOut' }
   /** No signed-in answer. `answered`: the server did reply, with an error (GH-3385): it was busy, not out of reach. */
   | { kind: 'off'; answered?: true };
@@ -272,7 +274,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
         if (res.status === 401) return { kind: 'signedOut' };
         if (!res.ok) return { kind: 'off', answered: true };
         const j = (await res.json()) as Omit<Extract<MeResult, { kind: 'signedIn' }>, 'kind'>;
-        return { kind: 'signedIn', publicId: j.publicId, displayName: j.displayName, showRecord: j.showRecord, avatar: j.avatar, createdDay: j.createdDay, fresh: j.fresh, identities: j.identities };
+        return { kind: 'signedIn', publicId: j.publicId, displayName: j.displayName, showRecord: j.showRecord, avatar: j.avatar, createdDay: j.createdDay, fresh: j.fresh, identities: j.identities, ...(typeof j.publicFrom === 'number' ? { publicFrom: j.publicFrom } : {}) };
       } catch {
         return { kind: 'off' };
       }

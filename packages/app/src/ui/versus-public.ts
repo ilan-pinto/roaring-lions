@@ -17,7 +17,7 @@
  * Every string is `t()` under `versus.public.*`; the display name and public id are the player's own text and reach the DOM through
  * `textContent` only. No label table is resolved at module load: the band, the count and the reasons are accessor functions.
  */
-import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
+import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_COUNT_CAP, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
 import { t } from '../i18n/t';
 import { clockTime } from './clock-time';
 import { routes } from '../shell/links';
@@ -33,7 +33,7 @@ import { RoomRefused } from '../net/connect';
 /** The one storage key this screen writes. */
 export const PREFS_KEY = 'lions.versus.public.prefs';
 /** When "Play the computer instead" joins a search (§5.3). The search goes on until it is pressed. */
-export const COMPUTER_OFFER_MS = 90_000;
+export const COMPUTER_OFFER_MS = 30_000;
 /** The accept window of a `found` (§5.3). The server's `deadline` is on the server's clock; a deadline that reads outside the window on
  *  this clock (a skewed clock) counts the window from the message's arrival instead. */
 export const FOUND_WINDOW_MS = 15_000;
@@ -104,6 +104,8 @@ export function queueUrl(origin: string): string {
 
 const CLOSED_REASONS: readonly QueueClosedReason[] = ['signin', 'switch', 'new', 'unavailable', 'cap', 'full', 'build', 'cooldown', 'daily', 'busy', 'locked', 'idle', 'replaced', 'rate', 'bad'];
 
+const isCount = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= QUEUE_COUNT_CAP;
+
 /** One server text, checked field by field; null for anything else. */
 export function parseQueueMsg(data: unknown): QueueServerMsg | null {
   if (typeof data !== 'string') return null;
@@ -115,7 +117,9 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
   switch (o.t) {
     case 'queued':
       if (o.position !== 'few' && o.position !== 'some' && o.position !== 'many') return null;
-      return { t: 'queued', position: o.position, ...(str(o.requeue) ? { requeue: o.requeue } : {}) };
+      return { t: 'queued', position: o.position, ...(isCount(o.others) ? { others: o.others } : {}), ...(str(o.requeue) ? { requeue: o.requeue } : {}) };
+    case 'count':
+      return isCount(o.others) ? { t: 'count', others: o.others } : null;
     case 'band':
       return o.stage === 0 || o.stage === 1 || o.stage === 2 || o.stage === 3 ? { t: 'band', stage: o.stage } : null;
     case 'found':
@@ -137,8 +141,16 @@ export function parseQueueMsg(data: unknown): QueueServerMsg | null {
 
 /** The band stage in words (§5.3): 0 and 1 are the close match, 2 the widened search (the band preference ends at 30 s), 3 anyone. */
 export const bandLabel = (stage: 0 | 1 | 2 | 3): string => t(stage <= 1 ? 'versus.public.band.close' : stage === 2 ? 'versus.public.band.widen' : 'versus.public.band.any');
-/** The coarse searcher count in words. */
-export const positionLabel = (p: 'few' | 'some' | 'many'): string => t(`versus.public.position.${p}`);
+/** How many OTHER players are searching, in words; the wire's count stops at `QUEUE_COUNT_CAP`, which reads "or more". DRAFT wording. */
+export const countLabel = (others: number): string =>
+  others === 0 ? t('versus.public.count.alone') : t(others >= QUEUE_COUNT_CAP ? 'versus.public.count.many' : 'versus.public.count.others', { n: others });
+
+/** The day and the time `at` falls on, for a moment inside the next 24 hours: today or tomorrow by the player's own calendar. */
+const opensAt = (at: number, now: number): { day: 'today' | 'tomorrow'; time: string } =>
+  ({ day: new Date(at).toDateString() === new Date(now).toDateString() ? 'today' : 'tomorrow', time: clockTime(at) });
+
+/** The 24-hour rule and when public matches open for this account. DRAFT wording. */
+export const ageLine = (publicFrom: number, now: number): string => t('versus.public.setup.age', opensAt(publicFrom, now));
 
 /** Why the screen is closed: a server's reason, `unreachable` (the socket closed before it said anything, or dropped mid-search) or
  *  `room` (the matched room could not be opened). */
@@ -148,6 +160,7 @@ export type ShownReason = QueueClosedReason | 'unreachable' | 'room';
 export function reasonLine(reason: ShownReason, until: number | undefined, now: number): string {
   if (until !== undefined && until > now) {
     if (reason === 'cooldown' || reason === 'locked') return t(`versus.public.closed.${reason}.min`, { n: Math.max(1, Math.ceil((until - now) / 60_000)) });
+    if (reason === 'new') return t('versus.public.closed.new.at', opensAt(until, now));   // DRAFT wording
     if (reason === 'cap' || reason === 'daily') return t(`versus.public.closed.${reason}.at`, { time: clockTime(until) });
   }
   return t(`versus.public.closed.${reason}`);
@@ -161,6 +174,8 @@ export interface PublicMember {
   displayName: string;
   publicId: string;
   showRecord: boolean;
+  /** When public matches open for an account under 24 hours old (epoch ms); absent once they have. */
+  publicFrom?: number;
 }
 
 export interface VersusPublicDeps {
@@ -446,19 +461,28 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     const notice = line(t('versus.public.notice'), 'rl-versus__public-notice');
     const go = stamp(t('versus.public.search'), 'rl-versus__public-search');
     const why = messageLine('rl-versus__public-why');
+    // An account under 24 hours old is told so BEFORE the button, with the time public matches open for it; until then the button would
+    // only fetch the server's refusal. It comes alive by itself at that time, and the server still decides.
+    const opens = m.publicFrom;
+    const tooNew = (): boolean => opens !== undefined && now() < opens;
+    const age = line('', 'rl-versus__public-age');
+    const paint = (): void => {
+      const ok = feasible(prefs);
+      go.disabled = !ok || tooNew();
+      why.textContent = ok ? '' : t('versus.public.setup.none');
+      age.hidden = !tooNew();
+      if (opens !== undefined && tooNew()) age.textContent = ageLine(opens, now());
+    };
     const changed = (): void => {
       writePrefs(deps.storage, prefs);
-      const ok = feasible(prefs);
-      go.disabled = !ok;
-      why.textContent = ok ? '' : t('versus.public.setup.none');
+      paint();
     };
     go.addEventListener('click', () => {
       if (feasible(prefs)) search();
     });
-    const ok = feasible(prefs);
-    go.disabled = !ok;
-    why.textContent = ok ? '' : t('versus.public.setup.none');
-    show(seen, sides, maps, notice, actions(go, computerButton('versus.public.cpu')), why);
+    show(seen, sides, maps, notice, age, actions(go, computerButton('versus.public.cpu')), why);
+    if (tooNew()) startTicker(() => { paint(); if (!tooNew()) stopTicker(); });
+    else paint();
   };
 
   // --- Searching ----------------------------------------------------------------------------------------------------------------
@@ -578,7 +602,11 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     switch (m.t) {
       case 'queued':
         heldRequeue = m.requeue ?? null;
-        countWords = positionLabel(m.position);
+        countWords = m.others === undefined ? '' : countLabel(m.others);
+        paintSearch?.();
+        return;
+      case 'count':
+        countWords = countLabel(m.others);
         paintSearch?.();
         return;
       case 'band':

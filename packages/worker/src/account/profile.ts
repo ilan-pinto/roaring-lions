@@ -1,6 +1,6 @@
 /** Profile routes (GH-1075 A1): `me` and `PATCH profile`. */
 import { avatarFrames, isAvatarPreset, isShelfPreset, resolveAvatar, resolveBadge, shelfCosmeticOf, unitBadges, type AvatarView } from '@lions/data/avatar';
-import { cleanCallsign } from '@lions/net';
+import { cleanCallsign, QUEUE_ACCOUNT_MIN_AGE_MS } from '@lions/net';
 import { accountJson, readAccountBody } from './http';
 import { budgetedOp, opJson } from './budget';
 import { ownsCosmetic, parseOwned } from './cosmetics';
@@ -76,6 +76,9 @@ export async function me(ctx: AccountCtx): Promise<Response> {
       // GH-1416 C4b: the chosen unit badge, only while owned. Absent (not null) when there is none, so every answer for a member without one is as it was.
       ...badgeField(resolveBadge(who.badge, owned)),
       createdDay: Math.floor(who.created_at / DAY_MS),
+      // When public matches open for a new account (the queue refuses it until then). Absent once they have: only a new account's own
+      // answer carries it, and it is read from the row this statement already read.
+      ...(ctx.now < who.created_at + QUEUE_ACCOUNT_MIN_AGE_MS ? { publicFrom: who.created_at + QUEUE_ACCOUNT_MIN_AGE_MS } : {}),
       fresh: isFresh(session, ctx.now),
       identities,
     },

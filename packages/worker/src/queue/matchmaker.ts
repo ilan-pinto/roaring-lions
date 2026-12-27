@@ -22,7 +22,7 @@
 import type { Env } from '../d1';
 import type { DurableStateLike, HibernatingSocket, UpgradeInit } from '../do-types';
 import { dayOf, DAY_MS } from '../rate-day';
-import type { Matchup } from '@lions/net';
+import { QUEUE_COUNT_CAP, type Matchup } from '@lions/net';
 import { roomsOf } from '../match/routes';
 import { publicRoomState, type PublicRoomState } from './state';
 import { decodeHead, HEAD_HEADER, type QueueHead } from './entry';
@@ -58,7 +58,9 @@ const POLICY_CLOSE = 1008;
 const ROOM_STARTED = 1;
 const ROOM_NOT_STARTED = 2;
 
-interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number }
+interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number;
+  /** The count of other searchers this entry was last told (`tellCounts`). */
+  told?: number }
 /** An open offer. `map`, `matchup` and `seat` are the draw (pairing's), kept so the mint reads them back and draws nothing. */
 interface Offered { id: string; deadline: number; accepted: boolean; map: CasualMap; matchup: Matchup; seat: 0 | 1 }
 /** A socket's attachment: the whole of an entry. */
@@ -331,10 +333,11 @@ export class Matchmaker {
       this.closeWith(o, 'replaced');
     }
     const last = lastRoom?.opponent;
-    e.att.q = { build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
+    const waiting = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h).length + 1;
+    const told = Math.min(waiting - 1, QUEUE_COUNT_CAP);
+    e.att.q = { told, build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
-    const waiting = others.filter((o) => o.att.q !== undefined).length + 1;
-    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', ...(waitToken === undefined ? {} : { requeue: waitToken }) });
+    send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', others: told, ...(waitToken === undefined ? {} : { requeue: waitToken }) });
     await this.settleSoon();
   }
 
@@ -355,6 +358,21 @@ export class Matchmaker {
       delete o.att.offer;
       this.save(o);
       send(o.ws, { t: 'requeued' });
+    }
+  }
+
+  /** Tells each searcher how many others are in the search, only when its own number changed. A push over the socket it already holds: no
+   *  request, no timer and no row. The number stops at `QUEUE_COUNT_CAP`, so one coming or going tells at most `QUEUE_COUNT_CAP + 1`
+   *  players however long the queue. A player with an offer open is still counted (either may come back) and is told once it does. */
+  private tellCounts(): void {
+    const searching = this.entries().filter((e) => e.att.q !== undefined);
+    const n = Math.min(searching.length - 1, QUEUE_COUNT_CAP);
+    for (const e of searching) {
+      const q = e.att.q;
+      if (q === undefined || e.att.offer !== undefined || q.told === n) continue;
+      q.told = n;
+      this.save(e);
+      send(e.ws, { t: 'count', others: n });
     }
   }
 
@@ -417,6 +435,9 @@ export class Matchmaker {
       }
     }
 
+    // The count, before the mint: a mint may wait on the network, and the players still searching should not.
+    this.tellCounts();
+
     // 4. Mint, at most `mintsPerWake`. The switch is re-read ONCE a wake (uncached); closed, or unreadable, drains the queue.
     const ready = this.readyOffers(all);
     if (ready.length > 0 || (fromAlarm && all.some((e) => e.att.q !== undefined))) {
@@ -443,6 +464,7 @@ export class Matchmaker {
     }
     const polledMore = await this.pollDue(now, wake);
     const overflow = ready.length > minted || polledMore;
+    if (minted > 0) this.tellCounts();   // a minted pair has left
 
     if (fromAlarm) this.store.sweep(now);
     await this.arm(now, overflow);

@@ -29,7 +29,7 @@ describe('accept before the room', () => {
   it('found is blind and carries only its deadline; no room exists until BOTH accept', async () => {
     const q = await makeQueue();
     const A = await q.join(1);
-    expect(said(A.ws).map((m) => ({ ...m, requeue: undefined }))).toEqual([{ t: 'queued', position: 'few', requeue: undefined }]);
+    expect(said(A.ws).map((m) => ({ ...m, requeue: undefined }))).toEqual([{ t: 'queued', position: 'few', others: 0, requeue: undefined }]);
     const B = await q.join(2);
     expect(keys(lastOf(A.ws, 'found'))).toEqual(['deadline', 't']);
     expect(lastOf(A.ws, 'found')?.deadline).toBe(T0 + 15_000);
@@ -99,6 +99,76 @@ describe('accept before the room', () => {
     expect(lastOf(A.ws, 'requeued')).toBeDefined();
     const B2 = await q.join(2);
     expect(lastOf(B2.ws, 'queued')).toBeDefined();
+  });
+});
+
+describe('the count of other searchers is pushed when it changes', () => {
+  const counts = (ws: Parameters<typeof said>[0]): unknown[] => said(ws).filter((m) => m.t === 'queued' || m.t === 'count').map((m) => m.others);
+  /** Players who can never be paired with each other: each on a build of their own. */
+  const alone = (q: Awaited<ReturnType<typeof makeQueue>>, who: number) => q.join(who, { build: `b${who}` });
+
+  it('the first is told 0; each one who comes or goes tells the others, and nobody asks', async () => {
+    const q = await makeQueue();
+    const A = await alone(q, 1);
+    const B = await alone(q, 2);
+    expect(counts(A.ws)).toEqual([0, 1]);
+    expect(counts(B.ws)).toEqual([1]);
+    const C = await alone(q, 3);
+    expect(counts(A.ws)).toEqual([0, 1, 2]);
+    await q.send(C.ws, { t: 'leave' });
+    C.ws.disconnected = true;
+    B.ws.disconnected = true;
+    await q.mm.webSocketClose(B.ws as unknown as WebSocket);
+    expect(counts(A.ws)).toEqual([0, 1, 2, 1, 0]);
+    // Each player sent one message in all: the join.
+    expect(att(A.ws)?.msgs).toBe(1);
+  });
+
+  it('time passing with nobody coming or going says nothing more', async () => {
+    const q = await makeQueue();
+    const A = await alone(q, 1);
+    await alone(q, 2);
+    for (let i = 0; i < 9; i++) await q.advance(10_000);
+    expect(counts(A.ws)).toEqual([0, 1]);
+  });
+
+  it('a second tab of one player is not another player', async () => {
+    const q = await makeQueue();
+    await alone(q, 1);
+    const again = await alone(q, 1);
+    expect(counts(again.ws)).toEqual([0]);
+  });
+
+  it('it stops at 10: past that, a player who joins tells nobody', async () => {
+    const q = await makeQueue();
+    const first = await alone(q, 1);
+    for (let n = 2; n <= 11; n++) await alone(q, n);
+    expect(counts(first.ws)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const before = said(first.ws).length;
+    const twelfth = await alone(q, 12);
+    expect(counts(twelfth.ws)).toEqual([10]);
+    expect(said(first.ws)).toHaveLength(before);
+  });
+
+  it('a pair that is matched has left the count of the one still searching', async () => {
+    const q = await makeQueue();
+    const C = await alone(q, 3);
+    const A = await q.join(1);
+    const B = await q.join(2);
+    expect(counts(C.ws)).toEqual([0, 1, 2]);
+    await q.send(A.ws, { t: 'accept' });
+    await q.send(B.ws, { t: 'accept' });
+    expect(lastOf(A.ws, 'matched')).toBeDefined();
+    expect(counts(C.ws)).toEqual([0, 1, 2, 0]);
+  });
+
+  it('it writes no row: the same joins and leaves cost what they cost without it', async () => {
+    const q = await makeQueue();
+    await alone(q, 1);
+    const one = q.state.storage.rowsWritten;
+    const B = await alone(q, 2);
+    await q.send(B.ws, { t: 'leave' });
+    expect(q.state.storage.rowsWritten).toBe(one);
   });
 });
 

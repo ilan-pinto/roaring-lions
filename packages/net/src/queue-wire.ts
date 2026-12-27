@@ -22,6 +22,9 @@ export type CasualMap = (typeof CASUAL_MAPS)[number];
  *  steps it, and the app's Find an opponent screen holds a refused search for at most its top rung. */
 export const QUEUE_COOLDOWN_LADDER_MS: readonly number[] = [60_000, 120_000, 240_000, 480_000, 900_000];
 
+/** The most OTHER searchers the wire ever counts: at this number it reads "10 or more", so a full queue is not told of every join. */
+export const QUEUE_COUNT_CAP = 10;
+
 /** What a queue socket may be told it is closed for. `signin`, `switch`, `locked`, `cap`, `daily` and `unavailable` may be said by
  *  the Worker at the upgrade, with no object reached; the object says `locked`, `cap` and `daily` too. `unavailable` is a D1 read
  *  that failed or timed out: the join is refused, never admitted. `new` is no longer sent: a member may join whatever the account's
@@ -39,7 +42,11 @@ export type QueueClientMsg =
 
 export type QueueServerMsg =
   /** `requeue`: the WAITING token (GH-2234 6c), absent only when it could not be signed. */
-  | { t: 'queued'; position: 'few' | 'some' | 'many'; requeue?: string }
+  /** `others`: how many OTHER players are in the search, 0 to `QUEUE_COUNT_CAP` (that many or more). `position` is the coarse word a page
+   *  opened before `others` still reads; today's screen does not. */
+  | { t: 'queued'; position: 'few' | 'some' | 'many'; others?: number; requeue?: string }
+  /** The count of other searchers changed. The server says it by itself, when a player comes or goes: the client never asks. */
+  | { t: 'count'; others: number }
   | { t: 'band'; stage: 0 | 1 | 2 | 3 }
   | { t: 'found'; deadline: number }
   | { t: 'matched'; code: string; seat: 0 | 1; ticket: string; requeue: string }

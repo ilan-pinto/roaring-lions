@@ -9,7 +9,7 @@
  *   5. the entry goes to the object in a request built from FRESH headers.
  *
  * A refusal the client must read cannot be an HTTP status (a browser cannot read a failed upgrade's body), so the Worker accepts a
- * `WebSocketPair` itself, sends `{t:'closed', reason}` (and `until` for a cap) and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
+ * `WebSocketPair` itself, sends `{t:'closed', reason}` (and `until` for a cap, a daily limit or a new account) and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
  * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 6 statements here (the session
  * 1, plus 2 for its sliding refresh when due; the flag 1; the member's identity rows 1 (GH-2877); eligibility 1), against the 7 the design allows.
  *
@@ -74,7 +74,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
   const slid: { cookie: string | null } = { cookie: null };
   let head: QueueHead;
   try {
-    const verdict = await withTimeout((async (): Promise<ClosedReason | { cap: number } | { daily: number } | QueueHead> => {
+    const verdict = await withTimeout((async (): Promise<ClosedReason | { cap: number } | { daily: number } | { opens: number } | QueueHead> => {
       const got = await resolveSession(req, ACCOUNTS, now);
       if (got === null) return 'signin';
       slid.cookie = got.setCookie;
@@ -104,6 +104,7 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
     if (typeof verdict === 'string') return io.refuse(verdict, slid.cookie);
     if ('cap' in verdict) return io.refuse('cap', slid.cookie, verdict.cap);
     if ('daily' in verdict) return io.refuse('daily', slid.cookie, verdict.daily);
+    if ('opens' in verdict) return io.refuse('new', slid.cookie, verdict.opens);
     head = verdict;
   } catch (e) {
     console.error('queue: the upgrade could not read the accounts database, join refused', errorSummary(e));
