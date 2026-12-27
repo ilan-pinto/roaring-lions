@@ -1,6 +1,6 @@
 /** Identity routes (GH-1075 A1). */
 import { accountJson, readAccountBody } from './http';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { OpReject, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -55,5 +55,5 @@ export async function deleteIdentity(ctx: AccountCtx): Promise<Response> {
       response: { ok: true },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

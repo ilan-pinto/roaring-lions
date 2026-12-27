@@ -178,6 +178,9 @@ describe('roomEndingOutcome: the player who drops loses (2026-10-13)', () => {
     for (const viewer of [0, 1] as const) {
       expect(roomEndingOutcome('forfeit', 1, viewer, sideOfSeat)).toEqual({ kind: 'won', side: 0, by: 'forfeit' });
       expect(roomEndingOutcome('forfeit', 0, viewer, sideOfSeat)).toEqual({ kind: 'won', side: 1, by: 'forfeit' });
+      // GH-2958 part 2: a forfeit for holding the match carries its cause; a cause on any other ending changes nothing.
+      expect(roomEndingOutcome('forfeit', 1, viewer, sideOfSeat, 'held')).toEqual({ kind: 'won', side: 0, by: 'forfeit', cause: 'held' });
+      expect(roomEndingOutcome('surrender', 1, viewer, sideOfSeat, 'held')).toEqual({ kind: 'won', side: 0, by: 'surrender' });
     }
   });
   it('a leave that names its seat is a surrender by that seat, whoever reads it', () => {

@@ -83,3 +83,26 @@ FROM match_desync ORDER BY created_at DESC LIMIT 50;
 -- kind 'sha' = the seats' inflated bytes differ; 'digest' = same bytes, header digest differs from the agreed one.
 SELECT code, tick, kind, sha_a, sha_b, digest, datetime(created_at / 1000, 'unixepoch') AS at
 FROM match_snap_mismatch ORDER BY created_at DESC LIMIT 50;
+
+-- GH-3004: whether /api/events is holding telemetry back because the database was at or past its line (DB_FULL_BYTES,
+-- ingest.ts): the kept state (the value 'full') and when it was set, then the day rows of the last two days with the size
+-- D1 reported, in bytes. A day row of 1 is a test of the size that read none, or failed; that day stayed closed.
+-- /stats shows the same under its controls.
+SELECT value, datetime(updated_at / 1000, 'unixepoch') AS since FROM flags WHERE name = 'telemetry';
+SELECT date(day * 86400, 'unixepoch') AS on_day, n AS database_bytes FROM rate_day WHERE scope = 'ingest-full' ORDER BY day DESC;
+
+-- GH-3004: what holds the room, when the state above is kept: stored telemetry by day, largest first. The daily purge
+-- removes a day 180 days on. Until a day's test reads a size under the line, one flush a day is stored and tests it.
+SELECT date(received_at / 1000, 'unixepoch') AS on_day, COUNT(*) AS requests, COUNT(DISTINCT player) AS players, SUM(LENGTH(events)) AS characters
+FROM event_batch GROUP BY 1 ORDER BY characters DESC LIMIT 20;
+
+-- GH-3004: reopen telemetry by hand, after room was made (or the line was raised): clear the kept state and the day rows.
+-- Without these two, room made by hand is first seen by the next day's test. With them the next flush is stored as
+-- usual, and if its write still reads a size at or past the line the state is set again.
+-- DELETE FROM flags WHERE name = 'telemetry';
+-- DELETE FROM rate_day WHERE scope = 'ingest-full';
+
+-- GH-3004: today's day budgets for /api/events (an address and a player 600, everyone 5,000). A flush counts once for
+-- each started 16 KiB it stores, so a count can stop short of its cap.
+SELECT scope, COUNT(*) AS keys, MAX(n) AS highest, SUM(n) AS total FROM rate_day
+WHERE scope IN ('ingest-ip', 'ingest-player', 'ingest-all') AND day = CAST(strftime('%s', 'now') AS INTEGER) / 86400 GROUP BY scope;

@@ -1,5 +1,5 @@
-// GH-2528: at their row cap the field-health panels count the NEWEST rows of the window (by the event's own t), not the
-// first rows storage happens to hold (the oldest); below the cap the answer is the same, byte for byte, as before.
+// GH-2528, GH-3004: the field-health answer on a literal store, byte for byte. Which events it reads, the newest stored, is
+// `recent-events.test.ts`'s.
 import { describe, expect, it } from 'vitest';
 import { handleIngest } from './ingest';
 import { fieldHealth } from './field-health';
@@ -60,46 +60,16 @@ async function seeded() {
   return db;
 }
 
-describe('field health reads the newest rows under its cap (GH-2528)', () => {
-  it('below the cap: the answer, byte for byte, as before (this literal is what the code before GH-2528 answers)', async () => {
+describe('the field-health answer (GH-2528)', () => {
+  it('the answer, byte for byte (this literal is what the code before GH-2528 answers)', async () => {
     expect(JSON.stringify(await fieldHealth(await seeded(), ALL))).toBe(
-      '{"sessions":9,"crashedSessions":8,"crashFreeRate":0.1111111111111111,"topErrors":[{"hash":"aaaaaaaa","name":"TypeError","message":"first message","count":2,"sessions":2},{"hash":"abababab","name":"Error","message":"legacy ab","count":2,"sessions":2},{"hash":"efefefef","name":"Error","message":"legacy ef","count":2,"sessions":2},{"hash":"ffffffff","name":"Error","message":"legacy f","count":2,"sessions":2},{"hash":"bbbbbbbb","name":"RangeError","message":"b","count":1,"sessions":1},{"hash":"cccccccc","name":"TypeError","message":"c","count":1,"sessions":1},{"hash":"cdcdcdcd","name":"TypeError","message":"future","count":1,"sessions":1},{"hash":"dddddddd","name":"Error","message":"legacy","count":1,"sessions":1},{"hash":"eeeeeeee","name":"TypeError","message":"late","count":1,"sessions":1}],"frames":[{"family":"Apple M3","samples":6,"sessions":1,"p50":35,"p95":36,"p99":37,"medianUnits":100}],"boot":{"n":6,"medianMs":3500,"p95Ms":9000},"capped":false}'
+      '{"sessions":9,"crashedSessions":8,"crashFreeRate":0.1111111111111111,"topErrors":[{"hash":"aaaaaaaa","name":"TypeError","message":"first message","count":2,"sessions":2},{"hash":"abababab","name":"Error","message":"legacy ab","count":2,"sessions":2},{"hash":"efefefef","name":"Error","message":"legacy ef","count":2,"sessions":2},{"hash":"ffffffff","name":"Error","message":"legacy f","count":2,"sessions":2},{"hash":"bbbbbbbb","name":"RangeError","message":"b","count":1,"sessions":1},{"hash":"cccccccc","name":"TypeError","message":"c","count":1,"sessions":1},{"hash":"cdcdcdcd","name":"TypeError","message":"future","count":1,"sessions":1},{"hash":"dddddddd","name":"Error","message":"legacy","count":1,"sessions":1},{"hash":"eeeeeeee","name":"TypeError","message":"late","count":1,"sessions":1}],"frames":[{"family":"Apple M3","samples":6,"sessions":1,"p50":35,"p95":36,"p99":37,"medianUnits":100}],"boot":{"n":6,"medianMs":3500,"p95Ms":9000}}'
     );
   });
 
-  it('at a cap of 2: the two newest of each kind by t (not a legacy row, not a late arrival, not a stamp a year ahead), and capped', async () => {
-    const h = await fieldHealth(await seeded(), ALL, 2);
-    expect(h.topErrors).toEqual([
-      { hash: 'bbbbbbbb', name: 'RangeError', message: 'b', count: 1, sessions: 1 },
-      { hash: 'cccccccc', name: 'TypeError', message: 'c', count: 1, sessions: 1 },
-    ]);
-    expect(h.frames).toEqual([{ family: 'Apple M3', samples: 2, sessions: 1, p50: 35, p95: 36, p99: 37, medianUnits: 100 }]);
-    expect(h.boot).toEqual({ n: 2, medianMs: 3500, p95Ms: 4000 });
-    expect(h.capped).toBe(true);
-    // The window's counts are not capped.
-    expect(h).toMatchObject({ sessions: 9, crashedSessions: 8 });
-  });
-
-  it('at a cap of 3 the third newest is the newer aaaaaaaa row alone, so its message is the one shown', async () => {
-    const h = await fieldHealth(await seeded(), ALL, 3);
-    expect(h.topErrors[0]).toEqual({ hash: 'aaaaaaaa', name: 'TypeError', message: 'second message', count: 1, sessions: 1 });
-  });
-
-  for (const kind of ['client_error', 'perf_sample', 'boot']) {
-    it(`capped when ${kind} alone has exactly the cap's rows (2), and not at a cap of 3`, async () => {
-      const db = openTestD1();
-      const row = db.prepare('INSERT INTO events (type, player, session, tester, build, mission, t, received_at, dev, payload) VALUES (?, ?, ?, NULL, ?, NULL, ?, ?, 0, ?)');
-      for (const [type, n] of [['client_error', 1], ['perf_sample', 1], ['boot', 1], [kind, 1]] as const) {
-        for (let i = 0; i < n; i++) await row.bind(type, id(1), id(1001), '1.0.0', T0 + i, T0 + i, JSON.stringify({ type })).run();
-      }
-      expect((await fieldHealth(db, ALL, 2)).capped).toBe(true);
-      expect((await fieldHealth(db, ALL, 3)).capped).toBe(false);
-    });
-  }
-
-  it('four statements, as before', async () => {
+  it('five statements: the four, and the stored daily totals (GH-3004)', async () => {
     const meter = newMeter();
     await fieldHealth(metered(await seeded(), meter), ALL);
-    expect(meter.n).toBe(4);
+    expect(meter.n).toBe(5);
   });
 });

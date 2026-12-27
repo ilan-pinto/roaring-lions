@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [
+    "A tunnel you have found now shows as sunken, cracked ground, with a red mark that follows each fighter inside.",
+    "When none of your units can see a found tunnel, the red marks stop, so you no longer see who is inside."
+  ],
+  "fixes": []
+}
