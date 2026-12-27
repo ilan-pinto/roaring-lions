@@ -28,6 +28,7 @@ import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '../../../packages/render/src/three/ThreeRenderer';
 import { crownMask, liftCrowns } from '../../../packages/render/src/three/terrain';
 import { buildLandField, LAND_EARTH_CUT_LO } from '../../../packages/render/src/three/terrain/land-field';
+import { decorDrawn } from '../../../packages/render/src/three/terrain/decor-mesh';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import { withLandGround } from '../../../packages/app/src/land-ground';
 import { DECOR_MESHES } from '../../../packages/app/src/mesh-catalogue';
@@ -86,7 +87,8 @@ function census(id: string, land: Record<string, string> | null): string {
   // What the sun's shadow map draws of the decor: everything but the small objects (`DecorPlacement.small`).
   let sn = 0;
   let st2 = 0;
-  for (const p of built.decorPlacements) {
+  // The `low` preset leaves the small objects out (`decorDrawn`, as `ThreeRenderer` calls it: `fxDetail` 0 is `low`).
+  for (const p of decorDrawn(built.decorPlacements, PRESET === 'low')) {
     const files = (DECOR_MESHES as Record<string, readonly string[]>)[p.family];
     const t = files === undefined ? 0 : glbTriangles(files[p.variant % files.length] as string);
     const e = by.get(p.family) ?? { n: 0, t: 0 };

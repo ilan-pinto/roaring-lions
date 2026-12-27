@@ -656,10 +656,12 @@ interface DecorContext {
 export const FAN_CELL = 0.55;
 export const CLIFF_FAN_P_BROKEN = 0.65;
 export const CLIFF_FAN_P_STEEP = 0.08;
-export const CLIFF_FAN_MIN = 3;
-export const CLIFF_FAN_MAX = 6;
+/** Two to four stones to a fan and five more at most under a collapse since the frame was timed (27 Dec); it was three to
+ *  six and seven. */
+export const CLIFF_FAN_MIN = 2;
+export const CLIFF_FAN_MAX = 4;
 /** A collapse's middle holds this many stones more a fan, and a steep stretch's fan lies within this share of the reach. */
-export const CLIFF_FAN_HEAP_EXTRA = 7;
+export const CLIFF_FAN_HEAP_EXTRA = 5;
 export const CLIFF_FAN_STEEP_REACH = 0.6;
 /**
  * A real heap under each collapse. Under a collapse `CLIFF_HEAP_PILE_SHARE` of a fan's stones are

@@ -1233,7 +1233,10 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
   };
 
   it('lays each added stone at a foot: on open ground, within 0.7 of a tile of a face the camera sees', () => {
-    expect(foot.length).toBeGreaterThan(150);
+    // 148 on Tel Marum since a fan is two to four stones and a heap adds five at most (it was three to six and seven, 210
+    // stones: the frame's cost, RL Old Mac, 27 Dec). Each is 0.17 to 0.33 m tall, three to five pixels at play zoom.
+    expect(foot.length).toBeGreaterThan(120);
+    expect(foot.length).toBeLessThanOrEqual(158);
     for (const p of foot) {
       const tx = Math.floor(p.x);
       const ty = Math.floor(p.z);
@@ -1447,10 +1450,10 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
     expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
-    // And no more than the frame can pay for: 119 plants and 318 stones on this map since the rim's shares were cut (they
-    // were 0.035 and 0.05, and the rim alone drew 361 objects here).
+    // And no more than the frame can pay for: 119 plants and 256 stones on this map since the rim's shares were cut (they
+    // were 0.035 and 0.05, and the rim alone drew 361 objects here) and the fans of fallen stone made smaller.
     expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
-    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(350);
+    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(266);
     // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
     // and every object of the open ground that today's map draws too.
     const todays = new Set(today.decor.map((p) => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`));
