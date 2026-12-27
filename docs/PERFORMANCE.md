@@ -2116,6 +2116,18 @@ run); **control** is the same reader with `--network=all`.
   control 0.4 to 3.3%, `perf:memory` 0.5 to 6.1% (the board is the widest).
 - **Only the board is over without inspection** (680 to 683 against 662), so it
   is the one ceiling that moved: 670.4, the largest `perf:memory` reading, x 1.25.
+- **Why the board is about 140 MiB over the reading the old 662 came from.** The
+  way it is read changed; nothing the page loads is seen to have grown. 662 is
+  529.5 x 1.25: this Mac, 9 October (efc36d4f3), the **dev server**, which
+  registers no service worker, under Playwright 1.62.1 (now 1.65.2). The GL
+  ledger reads the same 138.2 then and now and bitmaps 0; script is 16.8 against
+  31.8 on 8 October (the dev server's held the source text). The production
+  build's service worker costs 135 MiB at the board where it was measured on one
+  tree (M5 Pro, 22 December, "The process ceilings, and the service worker":
+  597 blocked, 732 on; renderer +110, browser +27). Limits of this: that is one
+  walk on another Mac; the parts of the 529.5 were not recorded; and that M5 Pro
+  read 666 on the dev server on 21 December, so machine, browser or tree may hold
+  some of the gap. A walk here with the worker blocked would settle the split.
 - **The `perf:memory` readings over 2880 and 1743 are the inspected browser's
   copies.** Its browser process goes 116 -> 233 -> 345 -> 465 MiB from the menu
   before the first mission to the menu after the third (means); uninspected it
