@@ -2103,7 +2103,7 @@ run); **control** is the same reader with `--network=all`.
 | checkpoint | `perf:memory` | uninspected | control | ceiling |
 |---|---|---|---|---|
 | menu | 1110 / 1060 / 1069 | 1146 / 1142 / 1153 | 1266 / 1269 / 1259 | 1743 |
-| board | 670 / 632 / 638 | 680 / 683 / 682 | 839 / 834 / 838 | 662 -> **838** |
+| board | 670 / 632 / 638 | 680 / 683 / 682 | 839 / 834 / 838 | 662 |
 | menu, again | 1266 / 1230 / 1272 | 1209 / 1211 / 1187 | 1439 / 1423 / 1423 | 1743 |
 | mission `qarn_hadid_3` | 2584 / 2561 / 2563 | 2342 / 2329 / 2355 | 2759 / 2752 / 2747 | 2880 |
 | menu after it | 1723 / 1705 / 1784 | 1310 / 1274 / 1312 | 1853 / 1846 / 1844 | 1743 |
@@ -2114,25 +2114,27 @@ run); **control** is the same reader with `--network=all`.
 
 - **Spread** between walks, largest over smallest: uninspected 0.4 to 3.8%,
   control 0.4 to 3.3%, `perf:memory` 0.5 to 6.1% (the board is the widest).
-- **Only the board is over without inspection** (680 to 683 against 662), so it
-  is the one ceiling that moved: 670.4, the largest `perf:memory` reading, x 1.25.
-- **Why the board is about 140 MiB over the reading the old 662 came from.** The
-  way it is read changed; nothing the page loads is seen to have grown. 662 is
-  529.5 x 1.25: this Mac, 9 October (efc36d4f3), the **dev server**, which
-  registers no service worker, under Playwright 1.62.1 (now 1.65.2). The GL
-  ledger reads the same 138.2 then and now and bitmaps 0; script is 16.8 against
-  31.8 on 8 October (the dev server's held the source text). The production
-  build's service worker costs 135 MiB at the board where it was measured on one
-  tree (M5 Pro, 22 December, "The process ceilings, and the service worker":
-  597 blocked, 732 on; renderer +110, browser +27). Limits of this: that is one
-  walk on another Mac; the parts of the 529.5 were not recorded; and that M5 Pro
-  read 666 on the dev server on 21 December, so machine, browser or tree may hold
-  some of the gap. A walk here with the worker blocked would settle the split.
+- **No ceiling moved.** The board is over 662 both ways (680 to 683 without
+  inspection; `perf:memory` 670.4 in one walk of three). The file's rule would
+  give 838, and it is not applied: the growth over the reading behind 662 is
+  only partly explained.
+- **What is and is not known about the board's extra 140 MiB.** 662 is 529.5 x
+  1.25: this Mac, 9 October (efc36d4f3), the **dev server** (no service worker),
+  Playwright 1.62.1; now it is the production bundle and Playwright 1.65.2. What
+  the game counts has not grown: the GL ledger reads 138.2 both times, no
+  bitmaps, script no higher. The change of reading accounts for part: the other
+  Mac (M5 Pro, one walk each, 21 and 22 December) read 666 on the dev server and
+  732 to 754 on the production bundle, +66 to +88, although the service worker
+  alone costs 135 there ("The process ceilings, and the service worker"). The
+  rest, some 50 to 75 MiB, no record accounts for: the parts of the 529.5 were
+  not kept, so the browser update and the tree cannot be told apart. A board
+  walk on this Mac of today's dev server and of efc36d4f3's, both under today's
+  Playwright, would separate them.
 - **The `perf:memory` readings over 2880 and 1743 are the inspected browser's
   copies.** Its browser process goes 116 -> 233 -> 345 -> 465 MiB from the menu
   before the first mission to the menu after the third (means); uninspected it
   holds 76 to 80. No ceiling is raised for them, so `--gate` still fails on this
-  Mac: 3 checks in walks 1 and 2, 4 in walk 3.
+  Mac: 4 checks in walks 1 and 3 (walk 1's includes the board), 3 in walk 2.
 - **The menu still climbs without inspection, by less each time:** 1202, 1299,
   1357, 1377 (means: before the missions and after each). The GL ledger stays
   242.4 and script memory goes 42.2, 47.6, 48.4, 49.0; the growth is in the GPU

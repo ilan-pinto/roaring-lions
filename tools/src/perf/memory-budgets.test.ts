@@ -365,38 +365,23 @@ describe('the production-bundle budgets (GH-2905)', () => {
     expect(MARGIN.process).toBe(1.25);
   });
 
-  // GH-3174, 27 Dec: this Mac's process ceilings re-read on the production bundle, three walks each of `perf:memory` and of a
-  // reader that nothing inspects (M3 Pro, a7046a608). Literal oracles from those walks' JSON.
-  it('the darwin board process ceiling is the largest perf:memory board reading x 1.25, rounded up', () => {
-    const p = PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'];
-    expect(p.board.processMiB).toBe(up(670.3977, 1.25)); // walk 1; walks 2 and 3 read 631.9 and 638.0
-    expect(p.board.processMiB).toBe(838);
-    // Each case names the verdict, pass or fail: an empty list would be a walk `judge` refused, not a board that fits.
-    const board = (proc: number): { ok: boolean; detail: string }[] =>
-      judge(walk({ board: { proc } }), p).filter((v) => v.detail.startsWith('board: all Chromium'));
-    expect(board(683.2278)).toMatchObject([{ ok: true }]); // the largest uninspected board reading: over the old 662 on its own
-    expect(board(838)).toMatchObject([{ ok: true }]);
-    expect(board(839)).toEqual([{ ok: false, detail: expect.stringMatching(/839\.0 MiB <= 838/) }]);
-  });
-
-  // The menu and mission readings over the dev numbers are the copies an inspected browser keeps (GH-3180): without
-  // inspection the largest were menu after a mission 1401 and mission 2400 MiB. So those two did not move.
-  it('the darwin menu and mission process ceilings stay the dev ones', () => {
+  // GH-3174, 27 Dec: re-read on the production bundle, none moved. The board is crossed (670.4 by `perf:memory`, 683.2 without
+  // inspection) and stays until the growth over the reading behind 662 is understood.
+  it('darwin keeps the dev process ceilings: re-read on GH-3174, none moved', () => {
     const p = PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'];
     const dev = MEMORY_BUDGETS['darwin-arm64-metal'];
-    for (const kind of ['menu', 'mission'] as const) expect(p[kind].processMiB, kind).toBe(dev[kind].processMiB);
-    expect([p.menu.processMiB, p.mission.processMiB]).toEqual([1743, 2880]);
+    for (const kind of ['menu', 'board', 'mission'] as const) expect(p[kind].processMiB, kind).toBe(dev[kind].processMiB);
+    expect([p.menu.processMiB, p.board.processMiB, p.mission.processMiB]).toEqual([1743, 662, 2880]);
     expect(p.menuAfterProcessMiB).toBeUndefined();
+    expect(judge(walk({ board: { proc: 670.4 } }), p).filter((v) => v.detail.startsWith('board: all Chromium'))).toMatchObject([{ ok: false }]);
   });
 
-  it('no production ceiling is looser than the dev one, except three process ceilings read on the production bundle', () => {
+  it('no production ceiling is looser than the dev one, except the two process ceilings the lead ruled', () => {
     for (const [env, p] of Object.entries(PREVIEW_MEMORY_BUDGETS)) {
       const dev = MEMORY_BUDGETS[env];
       for (const kind of ['menu', 'board', 'mission'] as const) {
         for (const k of ['jsTotalMiB', 'gpuMiB', 'bitmapsMiB'] as const) expect(p[kind][k], `${env} ${kind} ${k}`).toBeLessThanOrEqual(dev[kind][k]);
-        // linux mission: the lead's ruling on PR 2913; darwin board: GH-3174.
-        const readOnProduction = (env === 'linux-x64-swiftshader' && kind === 'mission') || (env === 'darwin-arm64-metal' && kind === 'board');
-        if (!readOnProduction) expect(p[kind].processMiB, `${env} ${kind} process`).toBeLessThanOrEqual(dev[kind].processMiB);
+        if (!(env === 'linux-x64-swiftshader' && kind === 'mission')) expect(p[kind].processMiB, `${env} ${kind} process`).toBeLessThanOrEqual(dev[kind].processMiB);
       }
       expect(p.menuAfterJsTotalMiB ?? p.menu.jsTotalMiB).toBeLessThanOrEqual(dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB);
       if (env !== 'linux-x64-swiftshader') expect(p.menuAfterProcessMiB ?? p.menu.processMiB).toBeLessThanOrEqual(dev.menuAfterProcessMiB ?? dev.menu.processMiB);
