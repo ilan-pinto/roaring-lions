@@ -31,30 +31,31 @@ const TRIANGLES = 1523;
 /** The trunk parts into limbs between these heights. */
 const SPLIT: [number, number] = [1.0, 1.3];
 /**
- * Rounds two and three (the manager, 27 Dec, from photographs): the trunk is massive, 1.0 to 1.3 m across at the foot and
- * about 0.8 m below the fork; the crown is three leaf clusters, one a limb, with sky between them, not one ball.
+ * Round four (the manager, 27 Dec): round two's wide low crown on its short massive trunk, opened: four or five leaf masses
+ * with their tops near level, sky and limbs showing between them from the play camera too, and outlines stepped by leaf
+ * sprays. (Round three's three separate clusters read as balls on sticks; its bounds are gone.)
  */
-/** Much wider than deep: the crown is this many times as wide as it is deep. Below the range is a ball or a dome. */
-const WIDE: [number, number] = [1.8, 2.2];
-/** The leaves start this high: the limbs show between the fork and the leaves, and a 1.8 m man shows under them. */
-const LEAVES_FROM: [number, number] = [2.3, 2.5];
-/** Seen from straight above, this many leaf clusters with at least GAP metres of ground between any two. */
-const CLUSTERS = 3;
-const GAP = 0.4;
-/** The shadow breaks up: under the game's sun the leaves' shadow falls in at least this many patches of 1 m2 or more. */
-const SHADOW_PATCHES = 2;
+/** Wider than deep: the crown is this many times as wide as it is deep. Below the range is a ball. */
+const WIDE: [number, number] = [1.6, 2.0];
+/** The leaves start this high: low, as round two's did, and a 1.8 m man still shows under them. */
+const LEAVES_FROM: [number, number] = [1.9, 2.4];
+/** This many big leaf masses (a lump of 80 triangles), and their tops within this many metres of each other. */
+const BIG_MASSES: [number, number] = [4, 5];
+const TOPS_WITHIN = 0.7;
+/**
+ * Opened: from the play camera, at every one of eight turns, at least this share of the crown's own outline (its convex
+ * hull) is sky or limb, not leaf. Round two's closed dome had 0.07 at its tightest turn.
+ */
+const OPEN_FROM_CAMERA = 0.1;
+/** Stepped outlines: at least this many leaf sprays, each a small closed solid (8 triangles) sunk into a mass. */
+const SPRAYS = 24;
 /** A massive trunk: this far across at its widest at the foot (the lowest 0.15 m), and this far below the fork (0.8 to 1.0 m up). */
 const FOOT_ACROSS: [number, number] = [1.0, 1.3];
 const BOLE_ACROSS: [number, number] = [0.7, 0.9];
 /** Rounded masses, not discs: every big lump (80 triangles) is this many times as high as it is wide. */
 const ROUND: [number, number] = [0.6, 0.8];
-/**
- * Sky between the masses: seen level from the side, the leaves fill at most this share of the crown's own box (a ball fills
- * 0.79). The dome's masses lean on each other, so counting separate groups says nothing here; this share is the gap measure.
- */
-const SIDE_FILL: [number, number] = [0.3, 0.6];
-/** A standing man a metre from the trunk shows at least this much from the play camera, at the worst of eight turns. */
-const MAN_SEEN = 0.75;
+/** A standing man a metre from the trunk shows at least this much from the play camera, at the worst of eight turns (round two: 0.61). */
+const MAN_SEEN = 0.7;
 
 interface Gltf {
   nodes: { mesh?: number; extras?: { rl_role?: string } }[];
@@ -185,12 +186,46 @@ function sideFill(t: Tree, cell = 0.05): [number, number] {
   return [Math.min(...out), Math.max(...out)];
 }
 
+/** The area of the convex hull of flat points (monotone chain, then the shoelace sum). */
+function hullArea(pts: number[][]): number {
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: number[], a: number[], b: number[]): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: number[][]): number[][] => {
+    const h: number[][] = [];
+    for (const q of list) {
+      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop();
+      h.push(q);
+    }
+    return h.slice(0, -1);
+  };
+  const hull = [...half(p), ...half([...p].reverse())];
+  let twice = 0;
+  for (let i = 0; i < hull.length; i++) twice += hull[i][0] * hull[(i + 1) % hull.length][1] - hull[(i + 1) % hull.length][0] * hull[i][1];
+  return Math.abs(twice) / 2;
+}
+
+/**
+ * How open the crown is from the play camera (30 degrees up): the share of the leaves' convex outline that is not leaf, at
+ * the tightest of eight turns. A closed dome is near 0; gaps between masses and a stepped edge raise it.
+ */
+function openFromCamera(leaves: Tri[], cell = 0.05): number {
+  let tightest = 1;
+  for (let turn = 0; turn < 8; turn++) {
+    const a = (turn * Math.PI) / 4;
+    const right: Vec = [-Math.sin(a), 0, Math.cos(a)];
+    const up: Vec = [-Math.cos(a) * 0.5, Math.cos(Math.PI / 6), -Math.sin(a) * 0.5];
+    const flat = leaves.map((q) => q.map((v) => [v[0] * right[0] + v[2] * right[2], v[0] * up[0] + v[1] * up[1] + v[2] * up[2]]));
+    tightest = Math.min(tightest, 1 - (fill(flat, cell).size * cell * cell) / hullArea(flat.flat()));
+  }
+  return tightest;
+}
+
 /** The game's sun, pointing at it (`SUN_DIRECTION`, a literal here on purpose). */
 const SUN: Vec = [-0.406, 0.819, 0.406];
 
 /**
  * The leaves thrown onto the ground along `toLight`, each patch grown by `grow` metres, counted as separate patches of
- * 1 m2 or more. Straight up with grow GAP / 2, that is the clusters with GAP of ground between them; along the sun with no
+ * 1 m2 or more. Straight up with a growth, that is the clusters with twice that much ground between them; along the sun with no
  * growth, the patches of the shadow.
  */
 function patches(leaves: Tri[], toLight: Vec, grow: number, cell = 0.1): number {
@@ -248,20 +283,6 @@ function manInSight(tree: Tree): number {
   return worst;
 }
 
-/** Leaf lumps grouped into masses: two lumps are one mass when one reaches into the other. */
-function masses(lumps: Tri[][]): number {
-  const group = lumps.map((_, i) => i);
-  for (let i = 0; i < lumps.length; i++) {
-    for (let j = i + 1; j < lumps.length; j++) {
-      if (reaches(lumps[i], lumps[j]) || reaches(lumps[j], lumps[i])) {
-        const [from, to] = [group[j], group[i]];
-        for (let k = 0; k < group.length; k++) if (group[k] === from) group[k] = to;
-      }
-    }
-  }
-  return new Set(group).size;
-}
-
 /** How far across the bole is at its widest: at the foot, and below the fork. */
 function girth(bole: Tri[]): [number, number] {
   const across = (from: number, to: number): number => {
@@ -290,13 +311,18 @@ function faults(tree: Tree): string[] {
   const leafY = axis(tree.foliage, 1);
   const ratio = Math.max(wide, deep) / span(leafY);
   if (ratio < WIDE[0] || ratio > WIDE[1]) out.push(`crown ${span(leafY).toFixed(2)} deep`);
-  const [above, shadow] = [patches(tree.foliage, [0, 1, 0], GAP / 2), patches(tree.foliage, SUN, 0)];
-  if (above !== CLUSTERS) out.push(`${above} cluster(s) from above`);
-  if (shadow < SHADOW_PATCHES) out.push(`${shadow} shadow patch(es)`);
   if (leafY[0] < LEAVES_FROM[0] || leafY[0] > LEAVES_FROM[1]) out.push(`leaves from ${leafY[0].toFixed(2)}`);
 
   const wood = pieces(tree.trunk);
   const lumps = pieces(tree.foliage);
+  const big = lumps.filter((l) => l.length >= 80);
+  const tops = big.map((l) => axis(l, 1).pop() as number);
+  if (big.length < BIG_MASSES[0] || big.length > BIG_MASSES[1]) out.push(`${big.length} big mass(es)`);
+  if (Math.max(...tops) - Math.min(...tops) > TOPS_WITHIN) out.push(`tops ${(Math.max(...tops) - Math.min(...tops)).toFixed(2)} apart`);
+  const open = openFromCamera(tree.foliage);
+  if (open < OPEN_FROM_CAMERA) out.push(`${open.toFixed(2)} open from the camera`);
+  const sprays = lumps.filter((l) => l.length === 8).length;
+  if (sprays < SPRAYS) out.push(`${sprays} spray(s)`);
   const torn = [...wood, ...lumps].filter((p) => openEdges(p) > 0).length;
   if (torn) out.push(`${torn} torn piece(s)`);
   const bole = wood.reduce((a, b) => (axis(a, 1)[0] < axis(b, 1)[0] ? a : b));
@@ -315,9 +341,6 @@ function faults(tree: Tree): string[] {
   const held = lumps.map((l) => wood.some((w) => reaches(w, l)));
   const floating = lumps.filter((l, i) => !held[i] && !lumps.some((m, j) => held[j] && (reaches(l, m) || reaches(m, l)))).length;
   if (floating) out.push(`${floating} floating leaf lump(s)`);
-  const [, fullest] = sideFill(tree);
-  const [emptiest] = sideFill(tree);
-  if (fullest > SIDE_FILL[1] || emptiest < SIDE_FILL[0]) out.push(`side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}`);
   const seen = manInSight(tree);
   if (seen < MAN_SEEN) out.push(`man ${seen.toFixed(2)} in sight`);
   return out;
@@ -330,11 +353,13 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
   const wood = pieces(tree.trunk);
   const lumps = pieces(tree.foliage);
 
-  it('size, three leaf clusters with sky between them from 2.4 m up, a broken shadow, a massive trunk and a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
+  it('size, a wide low crown of four or five masses with level tops, open from the play camera and stepped by sprays, a massive trunk and a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
     const [emptiest, fullest] = sideFill(tree);
     const leafY = axis(tree.foliage, 1);
+    const big = lumps.filter((l) => l.length >= 80);
+    const tops = big.map((l) => axis(l, 1).pop() as number);
     console.info(
-      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf in ${lumps.length} lumps, ${masses(lumps)} touching group(s)); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; foot ${girth(wood[0]).map((g) => g.toFixed(2)).join(' and trunk ')} across; big lumps ${lumps.filter((l) => l.length >= 80).map((l) => roundness(l).toFixed(2)).join(' ')} high for wide; ${patches(tree.foliage, [0, 1, 0], GAP / 2)} clusters from above, ${patches(tree.foliage, SUN, 0)} shadow patches; side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}; man in sight ${manInSight(tree).toFixed(2)}`
+      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf: ${big.length} big masses, ${lumps.filter((l) => l.length === 8).length} sprays, ${lumps.length} lumps in all); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; tops ${tops.map((t) => t.toFixed(2)).join(' ')}; foot ${girth(wood[0]).map((g) => g.toFixed(2)).join(' and trunk ')} across; big lumps ${big.map((l) => roundness(l).toFixed(2)).join(' ')} high for wide; open from the camera ${openFromCamera(tree.foliage).toFixed(2)}; ${patches(tree.foliage, [0, 1, 0], 0)} patch(es) from above, ${patches(tree.foliage, SUN, 0)} shadow patch(es) (reported, not checked); side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)} (reported); man in sight ${manInSight(tree).toFixed(2)}`
     );
     expect(faults(tree)).toEqual([]);
   });
@@ -342,7 +367,7 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
   it('refuses a stretched, a narrow, a heavy, a lifted, a one-role and a painted tree', () => {
     const f = (t: Tree): string => faults(t).join();
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] * 1.1, v[2]]), foliage: moved(tree.foliage, (v) => [v[0], v[1] * 1.1, v[2]]) })).toMatch(/height 5\.50/);
-    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0] * 0.8, v[1], v[2] * 0.8]) })).toMatch(/crown \d\.\d\d x 4\.00/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0] * 0.8, v[1], v[2] * 0.8]) })).toMatch(/crown 4\.00 x/);
     expect(f({ ...tree, foliage: [...tree.foliage, ...Array.from({ length: 8 }, () => lumps[0]).flat()] })).toMatch(/^\d{4} triangles/);
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] + 0.2, v[2]]) })).toMatch(/foot at 0\.19/);
     expect(f({ ...tree, trunk: [] })).toBe('a role is missing');
@@ -373,17 +398,20 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
     });
     expect(f({ ...tree, foliage: drawnIn })).toMatch(/crown [0-3]\.\d\d x/);
     const solid = { ...tree, foliage: [...tree.foliage, ...moved(lumps[0], (v) => [v[0] * 2.4, 3.9 + (v[1] - 3.2) * 2.6, v[2] * 2.4])] };
-    expect(f(solid)).toMatch(/side fill/);
+    expect(f(solid)).toMatch(/open from the camera/);
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] * 1.3, v[2]]) })).toMatch(/splits at 1\.[4-9]/);
-    // Round two's fault, one closed dome with one shadow: a wide lid of leaves laid across the three clusters.
+    // Round two's fault, one closed dome: a wide lid of leaves laid across the masses.
     const mid = corners(lumps[0]).reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]).map((c) => c / corners(lumps[0]).length);
     const roof = moved(lumps[0], (v) => [(v[0] - mid[0]) * 3.2, 4.4 + (v[1] - mid[1]) * 0.2, (v[2] - mid[2]) * 3.2]);
-    expect(f({ ...tree, foliage: [...tree.foliage, ...roof] })).toMatch(/1 cluster\(s\) from above,1 shadow patch/);
+    expect(f({ ...tree, foliage: [...tree.foliage, ...roof] })).toMatch(/open from the camera/);
     // Round one's fault, a flat disc of thin pads: the leaves squashed to half their depth.
-    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], 3.5 + (v[1] - 3.5) * 0.5, v[2]]) })).toMatch(/crown 1\.\d\d deep.*leaves from 2\.\d\d.*6 mass\(es\) not rounded/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], 3.5 + (v[1] - 3.5) * 0.5, v[2]]) })).toMatch(/crown 1\.\d\d deep.*4 mass\(es\) not rounded/);
     // A thin pole of a trunk, and leaves that start too high to read as a low olive.
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0] * 0.6, v[1], v[2] * 0.6]) })).toMatch(/foot 0\.7\d across,trunk 0\.[45]\d across/);
-    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] + 0.8, v[2]]) })).toMatch(/leaves from 3\.2\d/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] + 0.8, v[2]]) })).toMatch(/leaves from [23]\.\d\d/);
+    // Smooth clay again: the sprays taken off. And one mass standing a metre above the rest.
+    expect(f({ ...tree, foliage: lumps.filter((l) => l.length !== 8).flat() })).toMatch(/0 spray\(s\)/);
+    expect(f({ ...tree, foliage: [...lumps.slice(1).flat(), ...moved(lumps[0], (v) => [v[0], v[1] + 1.0, v[2]])] })).toMatch(/tops \d\.\d\d apart/);
     const low = { ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] - 1.9, v[2]]) };
     expect(f(low)).toMatch(/man 0\.\d\d in sight/);
   });

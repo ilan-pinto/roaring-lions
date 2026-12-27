@@ -11,17 +11,18 @@ triangles; 0 credits. Today's olive (`tree_*.glb`) is another file and is not to
 What an old Levant olive is, and how each part is made here:
 
 1. TRUNK. Short and massive, as an old olive's is: 1.2 m across at a flared, ribbed foot and 0.8 m below the fork, a
-   sixteen-sided column with four deep flutes that turn as they climb, closed at both ends.
-2. LIMBS. It parts low (`SPLIT` m) into three thick limbs, 0.4 m across where they leave the trunk, each tapering into
-   the inner leaf mass of its cluster. A short branch carries each cluster's outer mass.
-3. LEAF CLUSTERS. `MASSES` is the table: three clusters, one a limb, each of two rounded masses (a closed lump with
-   smaller closed lumps grown out of its rim, so the outline is ragged). The clusters stand at different heights with
-   0.4 m or more of sky between them, from the play camera and from above, and their tops make a wide flat crown, so
-   the tree's shadow falls in separate patches.
+   sixteen-sided column with four deep flutes that turn half a circle as they climb, closed at both ends.
+2. LIMBS. It parts low (`SPLIT` m) into three thick limbs, 0.4 m across where they leave the trunk, tapering into a leaf
+   mass each. Two short branches carry the masses no limb ends in.
+3. LEAF MASSES. `MASSES` is the table: three big rounded masses in a ring and a fourth inside it to one side, their
+   tops near level. The ring is uneven, so sky and limbs show through its gaps. Each mass is a closed lump
+   with smaller closed lumps grown out of its rim.
+4. LEAF SPRAYS. `SPRAYS` small closed eight-sided shapes stand half out of each mass's top and sides, so its outline has
+   small uneven steps and is not smooth. Their triangles come from the undersides: fewer lumps hang below than did.
 
 NOTHING HANGS IN THE AIR, and that is built in, not hoped for: every piece is a closed surface, every limb and branch
 begins inside another piece of wood, and every leaf mass has wood ending inside it. `tools/src/olive_art.test.ts` checks
-all three from the GLB's own triangles. There are no loose leaf cards or sprays at all.
+all three from the GLB's own triangles. There are no loose leaf cards: a spray is a closed solid sunk into its mass.
 
 The GLB carries two meshes tagged `rl_role` trunk and foliage, no material, no image and no UVs: the theme gives the
 tones. Everything random is hashed by hand (`mathutils.noise` differs from run to run), so two runs write the same bytes.
@@ -47,17 +48,17 @@ SPLIT = 1.12  # metres: where the trunk parts into limbs
 SEED = 31870
 LUMP = 0.26  # a leaf lump's bumps, a share of its radius
 
+SPRAYS = 10  # a mass
 # The three limbs: (the mass it ends in).
-LIMBS = [0, 2, 4]
-# The leaf masses, two a cluster: (limb, turn, distance from the axis, height of the centre, half length along the limb, half
-# width, half height, small lumps). A mass is rounded: about 0.7 as high as it is long.
+LIMBS = [0, 1, 2]
+# The leaf masses: (limb, turn, distance from the axis, height of the centre, half length, half width, half height, small
+# lumps). A mass is rounded: about 0.7 as high as it is wide. Three in an uneven ring with a gap between each two, and a
+# fourth set inside the ring to one side, so the middle stays open.
 MASSES = [
-    (0, 24, 1.58, 3.58, 0.90, 0.70, 0.72, 3),
-    (0, 8, 1.83, 3.00, 0.86, 0.68, 0.60, 3),
-    (1, 126, 1.60, 3.95, 0.90, 0.70, 0.64, 3),
-    (1, 142, 1.81, 4.38, 0.86, 0.68, 0.56, 3),
-    (2, 264, 1.58, 4.05, 0.90, 0.70, 0.64, 3),
-    (2, 248, 1.83, 3.50, 0.86, 0.67, 0.60, 3),
+    (0, 0, 1.50, 3.55, 1.22, 1.00, 0.94, 4),
+    (1, 125, 1.50, 3.72, 1.22, 1.00, 0.93, 4),
+    (2, 240, 1.52, 3.48, 1.18, 0.98, 0.90, 4),
+    (1, 68, 0.78, 4.22, 1.02, 0.88, 0.66, 3),
 ]
 
 
@@ -97,14 +98,14 @@ def polar(turn, far, z):
 
 
 def trunk():
-    """The bole: flared and ribbed at the foot, four flutes that turn 90 degrees on the way up, leaning a little."""
+    """The bole: flared and ribbed at the foot, four flutes that turn half a circle on the way up, leaning a little."""
     zs = [0.0, 0.10, 0.34, 0.64, 0.92, SPLIT + 0.10]
     radii = [0.55, 0.47, 0.41, 0.38, 0.38, 0.32]
     lean = polar(200, 0.10, 0.0)
     pts = [lean * (z / SPLIT) ** 1.5 + [0, 0, z] for z in zs]
 
     def section(i, t):
-        turn = 1.6 * zs[i] / SPLIT
+        turn = 3.1 * zs[i] / SPLIT
         deep = 0.30 - 0.10 * zs[i] / SPLIT  # the ribs stand out most at the foot
         return 1 - deep * 0.5 + deep * math.cos(4 * (t - turn)) + 0.06 * math.cos(7 * t + 1.3 + 2 * turn)
 
@@ -122,22 +123,38 @@ def lump(centre, turn, half, fine, k):
     return np.stack([q[:, 0] * c - q[:, 1] * s, q[:, 0] * s + q[:, 1] * c, q[:, 2]], 1) + centre, f
 
 
+def spray(mid, along, half, k, j):
+    """One leaf spray: a closed eight-sided solid sunk half into a mass's top or side, every corner pushed its own way."""
+    u = [hash01(SEED, 7, k, j, i) for i in range(12)]
+    az, el = 2 * math.pi * (j + 0.8 * u[0]) / SPRAYS + k, math.radians(-8 + 75 * u[1])
+    out = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+    a = math.radians(along)
+    on = np.array([out[0] * half[0] * math.cos(a) - out[1] * half[1] * math.sin(a), out[0] * half[0] * math.sin(a) + out[1] * half[1] * math.cos(a), out[2] * half[2]])
+    size = np.array([0.36, 0.27, 0.22]) * (0.85 + 0.5 * u[2])
+    d = np.array([(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)], float)
+    d *= (0.8 + 0.45 * np.array(u[3:9]))[:, None]
+    t = 2 * math.pi * u[9]
+    q = d * size
+    q = np.stack([q[:, 0] * math.cos(t) - q[:, 1] * math.sin(t), q[:, 0] * math.sin(t) + q[:, 1] * math.cos(t), q[:, 2]], 1) + mid + 0.86 * on
+    f = np.array([(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)])
+    return q, f
+
+
 def masses():
-    """Every mass of `MASSES` as its closed lumps, and where its middle is."""
+    """Every mass of `MASSES` as its closed lumps and sprays, and where its middle is."""
     lumps, mids = [], []
     for k, (_, turn, far, z, long, wide, high, small) in enumerate(MASSES):
         mid = polar(turn, far, z)
-        along = turn + 16 * (hash01(SEED, 3, k) - 0.5)
-        lumps.append(lump(mid, along, np.array([long, wide, high]), True, k))
+        across = turn + 90 + 30 * (hash01(SEED, 3, k) - 0.5)
+        half = np.array([long, wide, high])
+        lumps.append(lump(mid, across, half, True, k))
         for j in range(small):
-            # Round the rim, some hanging low and some standing up: the ragged edge. A rim lump sits on the mass's own
-            # outline, so a cluster stays as narrow across the limb as its masses are.
+            # Round the rim, outward side first, some hanging low and some standing up: the ragged edge.
             u = [hash01(SEED, 4, k, j, i) for i in range(4)]
-            way = math.radians(j * 360 / small + 70 * (u[0] - 0.5) + 40 * k)
-            off = np.array([long * 0.70 * math.cos(way), wide * 0.62 * math.sin(way), high * (0.9 * u[2] - 0.5)])
-            a = math.radians(along)
-            at = mid + [off[0] * math.cos(a) - off[1] * math.sin(a), off[0] * math.sin(a) + off[1] * math.cos(a), off[2]]
-            lumps.append(lump(at, along + 60 * (u[1] - 0.5), np.array([wide, wide, high]) * (0.52 + 0.12 * u[3]), False, 100 + 10 * k + j))
+            way = turn + (j - (small - 1) / 2) * (240 / small) + 50 * (u[0] - 0.5)
+            at = mid + polar(way, wide * (0.60 + 0.14 * u[1]), high * (0.9 * u[2] - 1.0))
+            lumps.append(lump(at, way + 90, half * (0.50 + 0.12 * u[3]), False, 100 + 10 * k + j))
+        lumps += [spray(mid, across, half, k, j) for j in range(SPRAYS)]
         mids.append(mid)
     return lumps, mids
 

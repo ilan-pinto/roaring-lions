@@ -6,8 +6,9 @@
 The rig is `terebinth_sheet.py`'s, the art skill's look-dev scene: sun 2.6 along the game's `SUN_DIRECTION`, sky 0.82 / pi,
 the game's camera, one diffuse bounce, the Standard view to linear EXR and then three.js's ACES fit at exposure 1.0.
 
-Tones (`--leaf`, `--bark`, `--cands` take palette keys): the new olive's leaves `olive.0` and bark `karst.2`; the candidates
-for its leaf tone are drawn on the tree at play size, and the bark's read colour is measured from the trunk's own pixels. The terebinth as the land
+Tones (`--leaf`, `--bark` take palette keys): the new olive's leaves `olive.0` and bark `karst.2`. `--cands` and `--barks` add
+leaf and bark candidates (the bark's read colour is measured from the trunk's own pixels); `--prev GLB --prev-name TEXT`
+stands an earlier build beside the new one. The terebinth as the land
 branch draws it (`scrub.1`, `karst.3`). Today's olive (`tree_0`) as the highland theme draws it (`scrub.1`, wood `dust.4`).
 The men are 1.8 m boxes in the KDF uniform's `olive.1`: one a metre from the trunk on each of four sides.
 """
@@ -25,7 +26,7 @@ GAP = 6.6  # metres between the trees, along the screen
 EL = math.asin(0.5)
 
 
-def render(work, glb, leaf_key, bark_key, cands, barks):
+def render(work, glb, leaf_key, bark_key, cands, barks, prev):
     import bpy
     import numpy as np
     from mathutils import Vector
@@ -70,6 +71,7 @@ def render(work, glb, leaf_key, bark_key, cands, barks):
     scrub = flat("scrub", "scrub.1")
     trees = {
         "new": decor(glb, "new", flat("leaf", leaf_key), flat("bark", bark_key)),
+        **({"prev": decor(prev, "prev", flat("leaf_prev", leaf_key), flat("bark_prev", bark_key))} if prev else {}),
         "terebinth": decor(os.path.join(decor_dir, "terebinth_0.glb"), "terebinth", scrub, grey),
         "today": decor(os.path.join(decor_dir, "tree_0.glb"), "today", scrub, flat("dust", "dust.4")),
     }
@@ -144,10 +146,11 @@ def render(work, glb, leaf_key, bark_key, cands, barks):
                     a = j * math.pi / 2 + math.pi / 4
                     m.location = trees[name].location + Vector((math.cos(a), math.sin(a), 0.9))
 
-    place(["new", "terebinth", "today"])
-    shot("close", CLOSE, 3 * GAP, 8.4)
-    place(["new", "terebinth", "today"], squad="new")
-    shot("play", PLAY, 3 * GAP, 8.4)
+    row = ["new"] + (["prev"] if prev else []) + ["terebinth", "today"]
+    place(row)
+    shot("close", CLOSE * 3 / len(row), len(row) * GAP, 8.4)
+    place(row, squad="new")
+    shot("play", PLAY, len(row) * GAP, 8.4)
     place(["new"], squad="new")
     shot("squad", 60.0, 8.0, 7.6)
     for q in range(4):
@@ -210,7 +213,7 @@ def render(work, glb, leaf_key, bark_key, cands, barks):
     grab("side")
 
 
-def compose(work, png, note, links, cands, bark_key, barks):
+def compose(work, png, note, links, cands, bark_key, barks, prev_name):
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
 
@@ -224,6 +227,7 @@ def compose(work, png, note, links, cands, bark_key, barks):
         font = small = ImageFont.load_default()
     close, play, squad, trunk = panel("close"), panel("play"), panel("squad"), panel("trunk")
     row3 = [panel(f"turn{q}") for q in range(4)] + [panel("side"), panel("top")]
+    row_names = "NEW olive_0   |   " + (prev_name + "   |   " if prev_name else "") + "terebinth_0 (6.0 m, 1,522 triangles)   |   today's olive, tree_0"
     shown = [panel(f"cand{n}") for n in range(len(cands))]
     shown = [c.resize((c.width * 4, c.height * 4), Image.NEAREST) for c in shown]
     # The bark as it reads: the trunk's own pixels in the close panel, the lightest tenth and the darker half.
@@ -242,18 +246,18 @@ def compose(work, png, note, links, cands, bark_key, barks):
         print("BARK", line)
     big = play.resize((play.width * 4, play.height * 4), Image.NEAREST)
     pad, bar = 16, 34
-    wide = max(close.width, play.width + big.width + pad, sum(t.width for t in row3) + 5 * pad, squad.width + trunk.width + 3 * (782 // 3 + 16) + 2 * pad, sum(c.width for c in shown) + 4 * pad) + 2 * pad
-    high = bar * 6 + max(c.height for c in shown) + 60 + pad + close.height + big.height + max(t.height for t in row3) + max(squad.height, trunk.height) + 6 * pad + 22 * (len(links) + 2)
+    wide = max(close.width, play.width + big.width + pad, sum(t.width for t in row3) + 5 * pad, squad.width + trunk.width + (3 * (782 // 3 + 16) + 2 * pad if barks else 0), sum(c.width for c in shown) + 4 * pad) + 2 * pad
+    high = bar * 5 + (bar + max(c.height for c in shown) + 60 + pad if shown else 0) + close.height + big.height + max(t.height for t in row3) + max(squad.height, trunk.height) + 6 * pad + 22 * (len(links) + 2)
     sheet = Image.new("RGB", (wide, high), (24, 24, 24))
     d = ImageDraw.Draw(sheet)
     y = pad
     d.text((pad, y), "GH-3187: the Tel Marum olive. Game day light (sun 2.6 from the side, sky 0.82), ACES 1.0, Cycles, one bounce. " + note, font=small, fill=(230, 230, 230))
     y += bar
-    d.text((pad, y), "Close (104 px a metre). Left to right: NEW olive_0   |   terebinth_0 (6.0 m, 1,522 triangles)   |   today's olive, tree_0", font=font, fill=(255, 255, 255))
+    d.text((pad, y), f"Close ({close.width / (6.6 * (4 if prev_name else 3)):.0f} px a metre). Left to right: " + row_names, font=font, fill=(255, 255, 255))
     y += bar
     sheet.paste(close, (pad, y))
     y += close.height + pad
-    d.text((pad, y), "Play camera (15.1 px a metre, zoom 1): as drawn, and the same pixels four times larger. Four 1.8 m men, 1 m from the new olive's trunk.", font=font, fill=(255, 255, 255))
+    d.text((pad, y), "Play camera (15.1 px a metre, zoom 1): as drawn, and the same pixels four times larger; the same order. Four 1.8 m men, 1 m from the new olive's trunk.", font=font, fill=(255, 255, 255))
     y += bar
     sheet.paste(play, (pad, y + (big.height - play.height) // 2))
     sheet.paste(big, (pad + play.width + pad, y))
@@ -280,15 +284,16 @@ def compose(work, png, note, links, cands, bark_key, barks):
         d.text((x, yy + b.height + 4), key, font=small, fill=(230, 230, 230))
         x += b.width + pad
     y += max(squad.height, trunk.height) + pad
-    d.text((pad, y), "Leaf tone candidates at play size (four times larger), men in the KDF uniform's olive.1: " + ", ".join(cands), font=font, fill=(255, 255, 255))
-    y += bar
-    x = pad
-    for key, c in zip(cands, shown):
-        sheet.paste(c, (x, y))
-        d.rectangle([x, y + c.height + 6, x + 120, y + c.height + 50], fill=palette(key))
-        d.text((x + 130, y + c.height + 18), f"{key} {palette(key)}", font=small, fill=(230, 230, 230))
-        x += c.width + pad
-    y += max(c.height for c in shown) + 60 + pad
+    if shown:
+        d.text((pad, y), "Leaf tone candidates at play size (four times larger), men in the KDF uniform's olive.1: " + ", ".join(cands), font=font, fill=(255, 255, 255))
+        y += bar
+        x = pad
+        for key, c in zip(cands, shown):
+            sheet.paste(c, (x, y))
+            d.rectangle([x, y + c.height + 6, x + 120, y + c.height + 50], fill=palette(key))
+            d.text((x + 130, y + c.height + 18), f"{key} {palette(key)}", font=small, fill=(230, 230, 230))
+            x += c.width + pad
+        y += max(c.height for c in shown) + 60 + pad
     d.text((pad, y), "Reference photographs (links only; nothing downloaded or traced):", font=small, fill=(230, 230, 230))
     for link in links:
         y += 22
@@ -306,17 +311,19 @@ def main():
     ap.add_argument("--glb", default=os.path.join(REPO, "art", "meshes", "decor", "olive_0.glb"))
     ap.add_argument("--leaf", default="olive.0")
     ap.add_argument("--bark", default="karst.2")
-    ap.add_argument("--barks", default="karst.1,karst.3,limestone.4")
-    ap.add_argument("--cands", default="olive.0,olive.1,karst.1,gunmetal.1")
+    ap.add_argument("--barks", default="")
+    ap.add_argument("--prev", default="")
+    ap.add_argument("--prev-name", default="")
+    ap.add_argument("--cands", default="")
     ap.add_argument("--png", default=None)
     ap.add_argument("--note", default="")
     ap.add_argument("--links", default="")
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:])
     os.makedirs(args.work, exist_ok=True)
     if args.png:
-        compose(args.work, args.png, args.note, args.links.split(), args.cands.split(","), args.bark, args.barks.split(","))
+        compose(args.work, args.png, args.note, args.links.split(), [k for k in args.cands.split(",") if k], args.bark, [k for k in args.barks.split(",") if k], args.prev_name)
     else:
-        render(args.work, os.path.abspath(args.glb), args.leaf, args.bark, args.cands.split(","), args.barks.split(","))
+        render(args.work, os.path.abspath(args.glb), args.leaf, args.bark, [k for k in args.cands.split(",") if k], [k for k in args.barks.split(",") if k], os.path.abspath(args.prev) if args.prev else "")
 
 
 if __name__ == "__main__":
