@@ -628,6 +628,7 @@ body {
 .rl-menu,
 .rl-world__scroll,
 .rl-garage__body,
+.rl-garage__branch-notice,
 .rl-garage__cards,
 .rl-garage__stats,
 .rl-garage__bay,
@@ -651,6 +652,7 @@ body {
 .rl-menu::-webkit-scrollbar,
 .rl-world__scroll::-webkit-scrollbar,
 .rl-garage__body::-webkit-scrollbar,
+.rl-garage__branch-notice::-webkit-scrollbar,
 .rl-garage__cards::-webkit-scrollbar,
 .rl-garage__stats::-webkit-scrollbar,
 .rl-garage__bay::-webkit-scrollbar,
@@ -673,6 +675,7 @@ body {
 .rl-menu::-webkit-scrollbar-track,
 .rl-world__scroll::-webkit-scrollbar-track,
 .rl-garage__body::-webkit-scrollbar-track,
+.rl-garage__branch-notice::-webkit-scrollbar-track,
 .rl-garage__cards::-webkit-scrollbar-track,
 .rl-garage__stats::-webkit-scrollbar-track,
 .rl-garage__bay::-webkit-scrollbar-track,
@@ -694,6 +697,7 @@ body {
 .rl-menu::-webkit-scrollbar-thumb,
 .rl-world__scroll::-webkit-scrollbar-thumb,
 .rl-garage__body::-webkit-scrollbar-thumb,
+.rl-garage__branch-notice::-webkit-scrollbar-thumb,
 .rl-garage__cards::-webkit-scrollbar-thumb,
 .rl-garage__stats::-webkit-scrollbar-thumb,
 .rl-garage__bay::-webkit-scrollbar-thumb,
@@ -722,7 +726,9 @@ body {
 .rl-world__scroll::-webkit-scrollbar-thumb:hover,
 .rl-world__scroll::-webkit-scrollbar-thumb:active,
 .rl-garage__body::-webkit-scrollbar-thumb:hover,
+.rl-garage__branch-notice::-webkit-scrollbar-thumb:hover,
 .rl-garage__body::-webkit-scrollbar-thumb:active,
+.rl-garage__branch-notice::-webkit-scrollbar-thumb:active,
 .rl-garage__cards::-webkit-scrollbar-thumb:hover,
 .rl-garage__cards::-webkit-scrollbar-thumb:active,
 .rl-garage__stats::-webkit-scrollbar-thumb:hover,
@@ -8140,7 +8146,14 @@ fieldset.rl-sandbox__sides {
   font-size: var(--t-band);
   color: var(--ink);
 }
+/* GH-1384: the notice is one more child of the garage's rows, so it needs a row of its own; without one it takes the flexible
+   row, is squeezed to nothing and is painted over the list. Its height is capped: the board below keeps the screen. */
+.rl-menu--garage:has(> .rl-garage__branch-notice) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
 .rl-garage__branch-notice {
+  max-height: 32vh;
+  overflow-y: auto;
   margin: 0 var(--s3) var(--s2);
   padding: var(--s1) var(--s2);
   border-inline-start: 2px solid var(--kit); /* px-ok */
@@ -8152,9 +8165,14 @@ fieldset.rl-sandbox__sides {
   font-family: var(--font-display);
   text-transform: uppercase;
 }
+/* Two columns where there is room, so six lines take three; one on a narrow screen. */
 .rl-garage__branch-notice-list {
+  columns: 2 20rem;
   margin: var(--s1) 0;
   padding-inline-start: var(--s3);
+}
+.rl-garage__branch-notice-list li {
+  break-inside: avoid;
 }
 .rl-garage__branch-notice-hint {
   color: var(--ink-mute);

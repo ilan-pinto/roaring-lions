@@ -958,6 +958,20 @@ describe('showBrigade — the wallet and the footer', () => {
     expect(bodies).toMatch(/flex\s*:\s*none/);
   });
 
+  // GH-1384: the notice is a fourth child of a three-row screen; without its own row it took the flexible one, was squeezed
+  // to nothing and was painted over the unit list (seen in a real browser; jsdom lays nothing out).
+  it('gives the branch notice its own grid row, with a height it cannot exceed', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = (sel: string): string =>
+      [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter((m) => m[1].split(',').map((x) => x.trim()).includes(sel))
+        .map((m) => m[2])
+        .join(';');
+    expect(rule('.rl-menu--garage:has(> .rl-garage__branch-notice)')).toMatch(/grid-template-rows\s*:\s*auto auto minmax\(0, 1fr\) auto/);
+    expect(rule('.rl-garage__branch-notice')).toMatch(/max-height\s*:/);
+    expect(rule('.rl-garage__branch-notice')).toMatch(/overflow-y\s*:\s*auto/);
+  });
+
   it('pluralises the wallet word down to one credit', () => {
     const host = mount({ units, ledger: {}, possibleStars: 78, credits: 1 });
     expect(text(host, '.rl-garage__wallet-word')).toBe('credit');

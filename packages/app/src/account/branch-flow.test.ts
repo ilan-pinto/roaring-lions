@@ -285,6 +285,20 @@ describe('offline, refused and unanswered change nothing on the player side', ()
     expect([t.line(), t.btn('return')?.disabled]).toEqual(['', false]);
   });
 
+  // Nothing redraws the Garage when the connection drops, so the buttons are still open: the press is answered in words.
+  it('offline before anything redraws: a press says so, and nothing is sent', async () => {
+    const t = await tab(keptServer());
+    t.net.online = false;
+    expect(t.btn('return')?.disabled).toBe(false);
+    await t.press('return');
+    expect([t.line(), t.sent.length, balanceOf(t.server)]).toEqual([UNREACHED, 0, 100]);
+    // Back online the answer to that press still stands, beside open buttons.
+    t.net.online = true;
+    t.flow.notify();
+    await settle();
+    expect([t.line(), t.btn('return')?.disabled]).toEqual([UNREACHED, false]);
+  });
+
   it('a device running from its cache (no flow): the same sentence, and no local write', async () => {
     const t = await tab(keptServer(), { offlineMode: true });
     expect([t.line(), t.btn('return')?.disabled]).toEqual([UNREACHED, true]);
