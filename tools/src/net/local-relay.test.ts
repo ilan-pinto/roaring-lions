@@ -16,7 +16,7 @@ import WebSocket from 'ws';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { AgentClient } from './agent-client';
-import { MAX_BODY_BYTES, serveLocalRelay, startLocalRelay, type LocalRelay } from './local-relay';
+import { MAX_BODY_BYTES, relayRoomOptions, serveLocalRelay, startLocalRelay, type LocalRelay } from './local-relay';
 import { MatchRoom } from '../../../packages/worker/src/match/match-room';
 import { snapshotBytes } from '../../../packages/worker/src/match/snapshot-fixture';
 import { SNAPSHOT_MAX_COMPRESSED_BYTES, sha256Hex } from '@lions/net';
@@ -190,6 +190,10 @@ describe('startLocalRelay', () => {
     expect((await post(relay, '/api/match', body, page)).status).toBe(201);
     expect((await post(relay, '/api/match', body, 'http://127.0.0.1:5993')).status).toBe(201);
     expect((await post(relay, '/api/match', body, 'http://127.0.0.1:5992')).status).toBe(403);
+  });
+
+  it('GH-2958 part 2: every room of the relay gives a paced game its six hours of round waits, as before the hard end', () => {
+    expect(relayRoomOptions({ tickMs: 2 })).toMatchObject({ tickMs: 2, pacedWaitMs: 6 * 3600 * 1000 });
   });
 
   describe('GH-954 W1: watch and linger', () => {
