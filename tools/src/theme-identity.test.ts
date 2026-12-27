@@ -144,11 +144,17 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * gained one branch and `decalColours` one entry (9, was 8). `program` and `light` did not move.
  *      arid, green and highland: 31f0a3d8d423. Was d0dcdf713317.
  *      wetland:                  ca8de7ace0da. Was 579df10b2c7d.
- * GH-3031 (the breach's stones): `scene` only, regenerated (`UPDATE_THEME_IDENTITY=1`): the stone batch adds its group and three
- * instanced meshes under the debris group (Group 11, was 10; Mesh 40, was 37; on the wetland Mesh 41, was 38), all hidden until an
- * opening is cut, so the visible mesh count and render orders did not move. `program` and `light` did not move.
- *      arid, green and highland: 211005918567. Was 786ef6eb9c8c.
- *      wetland:                  f93652af3113. Was 1d69126e30ac.
+ * GH-3098 (a found tunnel is sunken ground with red dots): `scene` only, regenerated the same way. With no tunnel on the map the
+ * x-ray keeps three hidden meshes (the life over the fighters, their dots behind a roof, the beam) where it kept two, so the census
+ * reads one Mesh more. Checked by hashing the same fields with that one mesh taken off: all four old digests came back.
+ *      arid, green and highland: 93d9f4057df4. Was 786ef6eb9c8c.
+ *      wetland:                  497cd14ec67d. Was 1d69126e30ac.
+ * GH-3031 (the breach's stones): `scene` only, regenerated the same way. The stone batch adds its group and three instanced meshes
+ * under the debris group, all hidden until an opening is cut, so the census reads one Group and three Meshes more (Group 11, was 10;
+ * Mesh 41, was 38; on the wetland Mesh 42, was 39) and the visible mesh count and render orders did not move. Checked by hashing the
+ * same fields with that group and those three meshes taken off: all four of GH-3098's digests came back.
+ *      arid, green and highland: c255f8507ae3. Was 93d9f4057df4.
+ *      wetland:                  1ec02d14d1a7. Was 497cd14ec67d.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
