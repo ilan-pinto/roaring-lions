@@ -138,6 +138,12 @@ export interface TerrainTones {
    */
   cliffs?: true;
   /**
+   * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
+   * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
+   * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
    * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
    * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
    * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,

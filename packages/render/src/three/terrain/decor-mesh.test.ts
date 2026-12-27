@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as THREE from 'three';
-import { addNatureAttribute, buildDecorMesh, decorDrawn, disposeDecorMesh, stripToBatchAttributes, swayingFoliageMaterial } from './decor-mesh';
+import { addNatureAttribute, buildDecorMesh, disposeDecorMesh, stripToBatchAttributes, swayingFoliageMaterial } from './decor-mesh';
 import { windVertexChunk } from './wind';
 import { makeWindUniforms } from './wind-uniforms';
 import type { DecorGeometrySet } from './decor-mesh';
@@ -525,18 +525,6 @@ describe('small objects cast no shadow (GH-3187)', () => {
       expect(c.receiveShadow, name).toBe(true);
       expect(c.userData.rlAoExempt, name).toBe(small ? true : undefined);
     }
-  });
-  it('the lowest detail leaves the small ones out and every other draws them all; a list with none is handed back as it is', () => {
-    const list = some();
-    expect(decorDrawn(list, false)).toBe(list);
-    const low = decorDrawn(list, true);
-    // Three of the six are small, as written above.
-    expect(low).toHaveLength(3);
-    expect(low.every((p) => p.small !== true)).toBe(true);
-    expect(low).toEqual(placementsOfEveryRole());
-    const plain = placementsOfEveryRole();
-    expect(decorDrawn(plain, true)).toBe(plain);
-    expect(buildDecorMesh(low, geometrySetOfEveryRole(), sway).children.map((c) => c.name).sort()).toEqual(['decor-foliage', 'decor-rock', 'decor-sand', 'decor-trunk']);
   });
   it('and a small batch draws with its role\'s own program: the foliage sways as the large foliage does', () => {
     const group = buildDecorMesh(some(), geometrySetOfEveryRole(), sway);

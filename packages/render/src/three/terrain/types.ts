@@ -134,6 +134,13 @@ export interface TerrainInput {
    */
   cliffs?: true;
   /**
+   * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
+   * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
+   * a wall's foot; `low` places no scrub there and nothing on the rims (`decor-place.ts`). Counted on the three Tel Marum
+   * maps: each object is a draw of its own in every pass on ANGLE.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
    * GH-3187: true gathers the open ground's grass, scrub, trees and loose stones at cliff feet, benches and boulder fields
    * and thins them on the open field (`clumps.ts`, `decor-place.ts`). Set from a map's `land.plants: "clumps"`
    * (`TerrainTones.clumps`); absent on every other map, and `false` is never written.

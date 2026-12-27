@@ -4,6 +4,8 @@
  *   pnpm --filter @lions/tools exec tsx src/perf/land-captures.ts -- --port=5191 --tag=<name> --out=<dir>
  *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
  *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
+ *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
+ *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -27,6 +29,21 @@
  * where the sandbox put it and nobody has fired. These are pictures of the LAND of a map (its cut cliffs, its trees), not of
  * a calm fight. The same refusals hold for them, but the units' ones.
  *
+ * TODAY'S LAND OF THE SAME PLACE (`--today`, with `--today-rev`). Last, in the same browser and on the same dev server, each
+ * map named is booted once more with its map file as revision `--today-rev` of this repository holds it, which must carry
+ * no `land` block: the page's request for `data/maps/<map>.json` is answered with that committed text and nothing else is
+ * changed. `<tag>-today-<map>-<n>.png`. It is how a land picture is compared with today's picture of the same tile in one
+ * run when the tree served carries the block. A revision whose file carries a block, or holds no such file, is refused
+ * before a browser is started (exit 2). REFUSED for these pages: a page that never asked for the file, a ground program
+ * whose key ends `-land` (the block was drawn after all). A refusal of a page does not lose the pictures taken before it:
+ * the JSON is written, with the reason, and the exit code is 3.
+ *
+ * THE PLAIN GROUND OF THE SAME PLACE (`--plain`). After the `--also` maps and before today's, each map named is booted once
+ * more with `&terrain2=0` added: the map's own land block with the calm TONES on today's ground program, which is what the
+ * Low preset draws, here on High. `<tag>-plain-<map>-<n>.png`. It is how the two ways of drawing a land map's ground are
+ * compared in one run. REFUSED for these pages, as for today's: a ground program whose key ends `-land` (the flag did
+ * nothing); the JSON is still written and the exit code is 3.
+ *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
  * other unit of the other side inside a view; a console error; with `--same-as`, units that ended anywhere but where that
@@ -34,6 +51,7 @@
  * (never 5177, refused if held); the dev server is started and stopped by this process alone.
  */
 import { chromium, type Page } from 'playwright';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,19 +79,56 @@ if (CLOSE.length !== 0 && (CLOSE.length < 2 || CLOSE.length > 3 || CLOSE.some((v
   console.error('land: --close takes <x>,<y> or <x>,<y>,<zoom>');
   process.exit(2);
 }
+interface LandView {
+  map: string;
+  x: number;
+  y: number;
+  zoom: number;
+}
+function landViews(name: string): LandView[] {
+  return arg(name, '')
+    .split(';')
+    .filter((v) => v !== '')
+    .map((v) => {
+      const [map, at] = v.split(':');
+      const n = (at ?? '').split(',').map(Number);
+      if (map === undefined || !/^[a-z0-9_]+$/.test(map) || n.length < 2 || n.length > 3 || n.some((k) => !Number.isFinite(k))) {
+        console.error(`land: --${name} takes <map>:<x>,<y>[,<zoom>] entries joined by ';', not "${v}"`);
+        process.exit(2);
+      }
+      return { map, x: n[0] as number, y: n[1] as number, zoom: n[2] ?? 1 };
+    });
+}
 /** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
-const ALSO = arg('also', '')
-  .split(';')
-  .filter((v) => v !== '')
-  .map((v) => {
-    const [map, at] = v.split(':');
-    const n = (at ?? '').split(',').map(Number);
-    if (map === undefined || !/^[a-z0-9_]+$/.test(map) || n.length < 2 || n.length > 3 || n.some((k) => !Number.isFinite(k))) {
-      console.error(`land: --also takes <map>:<x>,<y>[,<zoom>] entries joined by ';', not "${v}"`);
-      process.exit(2);
-    }
-    return { map, x: n[0] as number, y: n[1] as number, zoom: n[2] ?? 1 };
-  });
+const ALSO = landViews('also');
+/** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
+const PLAIN = landViews('plain');
+/** The flag that draws a land map's ground with today's program (`land-ground.ts`). */
+const PLAIN_QUERY = '&terrain2=0';
+/** `--today=<map>:<x>,<y>[,<zoom>];...`: the same, with the map's file as `--today-rev` holds it (no land block). */
+const TODAY = landViews('today');
+const TODAY_REV = arg('today-rev', '');
+if (TODAY.length > 0 && TODAY_REV === '') {
+  console.error('land: --today needs --today-rev=<git revision whose map files carry no land block>');
+  process.exit(2);
+}
+/** Each `--today` map's file as `--today-rev` holds it, read and checked BEFORE a browser is started: a revision that
+ *  cannot be read, or whose file carries a `land` block, is refused here (exit 2) and nothing is photographed. */
+const TODAY_TEXT = new Map<string, string>();
+for (const map of new Set(TODAY.map((a) => a.map))) {
+  let text = '';
+  try {
+    text = execFileSync('git', ['-C', here, 'show', `${TODAY_REV}:data/maps/${map}.json`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch {
+    console.error(`land: --today-rev=${TODAY_REV} holds no data/maps/${map}.json`);
+    process.exit(2);
+  }
+  if ((JSON.parse(text) as { land?: unknown }).land !== undefined) {
+    console.error(`land: data/maps/${map}.json carries a land block at ${TODAY_REV}: that is not today's land`);
+    process.exit(2);
+  }
+  TODAY_TEXT.set(map, text);
+}
 /** `--tod=dusk` photographs the dusk land (`&tod=`, sandbox only). */
 const TOD = arg('tod', '');
 /** The most ticks the staging may take before the page is refused. */
@@ -128,8 +183,9 @@ interface Booted {
   warnings: string[];
 }
 
-async function boot(query: string, preset: 'high' | 'medium' | 'low', map: string = MAP): Promise<Booted> {
+async function boot(query: string, preset: 'high' | 'medium' | 'low', map: string = MAP, before?: (page: Page) => Promise<void>): Promise<Booted> {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
+  if (before) await before(page);
   await page.addInitScript(musicOffInitScript({}, { quality: preset }));
   await page.addInitScript('window.__name = (f) => f; window.__lionsFreezeLoop = true;');
   const errors: string[] = [];
@@ -481,47 +537,103 @@ if (b.errors.length > 0) await fail(`${TAG}: ${b.errors.length} console error(s)
 for (const w of b.warnings) console.log(`[warn] ${TAG}: ${w}`);
 
 // -- the other maps: land pictures at tick 0, one page at a time in the same browser ------------------------------------------------
-const also: { map: string; x: number; y: number; zoom: number; file: string; key: string; tick: number }[] = [];
-if (ALSO.length > 0) await b.page.close();
+interface LandShot extends LandView {
+  file: string;
+  key: string;
+  tick: number;
+}
+/** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
+async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
+  const seen = await page.evaluate(
+    ([zoom, x, y, frames, ms]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const L = (window as any).__lions;
+      const r = L.renderer;
+      const canvas: HTMLCanvasElement = r.canvas;
+      const keep = new Set<Element>();
+      for (let e: Element | null = canvas; e; e = e.parentElement) keep.add(e);
+      for (const e of Array.from(document.body.querySelectorAll('*'))) {
+        if (!keep.has(e) && !e.contains(canvas) && e !== canvas) (e as HTMLElement).style.visibility = 'hidden';
+      }
+      canvas.style.visibility = 'visible';
+      r.setDebugLayerVisible('fog', false);
+      r.selection = [];
+      r.camera.x = x;
+      r.camera.y = y;
+      r.camera.zoom = zoom;
+      for (let f = 0; f < frames; f++) L.paint(1, ms);
+      const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+      for (let i = 0; i < 8; i++) r.frame(1, 0);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      const p = r.renderer.properties.get(r.groundMat).currentProgram;
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40) };
+    },
+    [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
+  );
+  return { ...view, file: await shot(page, file), ...seen };
+}
+
+const also: LandShot[] = [];
+if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0) await b.page.close();
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map);
   let n = 0;
   for (const view of ALSO.filter((a) => a.map === map)) {
-    const seen = await o.page.evaluate(
-      ([zoom, x, y, frames, ms]) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const L = (window as any).__lions;
-        const r = L.renderer;
-        const canvas: HTMLCanvasElement = r.canvas;
-        const keep = new Set<Element>();
-        for (let e: Element | null = canvas; e; e = e.parentElement) keep.add(e);
-        for (const e of Array.from(document.body.querySelectorAll('*'))) {
-          if (!keep.has(e) && !e.contains(canvas) && e !== canvas) (e as HTMLElement).style.visibility = 'hidden';
-        }
-        canvas.style.visibility = 'visible';
-        r.setDebugLayerVisible('fog', false);
-        r.selection = [];
-        r.camera.x = x;
-        r.camera.y = y;
-        r.camera.zoom = zoom;
-        for (let f = 0; f < frames; f++) L.paint(1, ms);
-        const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
-        for (let i = 0; i < 8; i++) r.frame(1, 0);
-        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-        const p = r.renderer.properties.get(r.groundMat).currentProgram;
-        return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40) };
-      },
-      [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
-    );
+    const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-${++n}.png`));
     if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
     if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) await fail(`${TAG} ${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`, 1);
-    const file = await shot(o.page, path.join(out, `${TAG}-${map}-${++n}.png`));
-    also.push({ ...view, file, ...seen });
-    console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify({ ...view, ...seen })}`);
+    also.push(seen);
+    console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
   }
   if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
   for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
   await o.page.close();
+}
+
+// -- today's land of the same places: the map file as `--today-rev` holds it, in the same browser -------------------------------
+const today: LandShot[] = [];
+const plain: LandShot[] = [];
+let todayRefused = '';
+try {
+  for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
+    const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}${PLAIN_QUERY}`, 'high', map);
+    let n = 0;
+    for (const view of PLAIN.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-plain-${map}-${++n}.png`));
+      if (seen.tick !== 0) throw new Error(`plain ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.key.endsWith('-land')) throw new Error(`plain ${map}: the ground program is ...${seen.key}: ${PLAIN_QUERY} did nothing`);
+      plain.push(seen);
+      console.log(`[plain] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+    }
+    if (o.errors.length > 0) throw new Error(`plain ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+    for (const w of o.warnings) console.log(`[warn] ${TAG} plain ${map}: ${w}`);
+    await o.page.close();
+  }
+  for (const map of [...new Set(TODAY.map((a) => a.map))]) {
+    const text = TODAY_TEXT.get(map) ?? '';
+    let asked = 0;
+    const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map, async (page) => {
+      await page.route(new RegExp(`/data/maps/${map}\\.json(\\?|$)`), async (route) => {
+        asked++;
+        await route.fulfill({ status: 200, contentType: 'text/javascript', body: `export default ${text};\n` });
+      });
+    });
+    if (asked === 0) throw new Error(`${map}: the page never asked for data/maps/${map}.json, so it drew the tree's own file`);
+    let n = 0;
+    for (const view of TODAY.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${map}-${++n}.png`));
+      if (seen.tick !== 0) throw new Error(`${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.key.endsWith('-land')) throw new Error(`${map}: the ground program is ...${seen.key}: the land block was drawn after all`);
+      today.push(seen);
+      console.log(`[today] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
+    }
+    if (o.errors.length > 0) throw new Error(`${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+    for (const w of o.warnings) console.log(`[warn] ${TAG} today ${map}: ${w}`);
+    await o.page.close();
+  }
+} catch (e) {
+  todayRefused = e instanceof Error ? e.message : String(e);
+  console.error(`[today, plain] ${TAG}: REFUSED: ${todayRefused}`);
 }
 const file = path.join(out, `${TAG}.json`);
 writeFileSync(
@@ -534,6 +646,8 @@ writeFileSync(
       facts,
       shots,
       also,
+      plain: { query: PLAIN_QUERY, shots: plain },
+      today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
     2
@@ -542,4 +656,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(0);
+process.exit(todayRefused === '' ? 0 : 3);
