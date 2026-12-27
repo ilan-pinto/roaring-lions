@@ -6,7 +6,7 @@ import { CRASHES_A_DAY } from './stat-day';
 import { LIST_MAX } from './list-limits';
 import { READ_MAX } from './recent-events';
 import { PLAYERS_LINE_CSS, PLAYERS_LINE_HTML, PLAYERS_LINE_JS } from './players-line';
-import { DESYNC_READ_MAX, MATCH_READ_MAX } from './online-stats';
+import { DESYNC_READ_MAX, MATCH_HAND_MAX, MATCH_READ_MAX } from './online-stats';
 
 /** GH-3004: D1's size limit for a database on the Free plan, in megabytes, as the page shows it beside the size. */
 export const DB_LIMIT_MB = 500;
@@ -240,6 +240,7 @@ async function load(){
 function onlineNote(o){
   if(!o)return 'This panel could not be read.';
   return [o.capped?'More than ${MATCH_READ_MAX.toLocaleString('en-US')} matches are stored and this panel reads that many, in no order of time: the counts are too low, and shares and medians are a sample.':'',
+    o.cut?'The range holds more than ${MATCH_HAND_MAX} matches: only the newest ${MATCH_HAND_MAX} are counted.':'',
     o.desyncsCapped?'Only the newest ${DESYNC_READ_MAX} desyncs are read.':''].filter(Boolean).join(' ');
 }
 let onlineAsk=0;

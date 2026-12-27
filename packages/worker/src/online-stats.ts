@@ -12,12 +12,16 @@ import type { D1Like } from './d1';
 /** The most match records one read takes. The table has no index on time, so past this the read cannot be "the newest": it is the first
  *  ones by room code. Codes are drawn at random, so shares and medians still hold as a sample and only the counts are too low. */
 export const MATCH_READ_MAX = 2_500;
+/** The most matches one read hands to the Worker: the newest in the range, of those read. */
+export const MATCH_HAND_MAX = 600;
 /** The most desyncs one read takes, the newest. A row holds up to 256 KB of orders before the time it was written. */
 export const DESYNC_READ_MAX = 100;
 const LATEST_DESYNCS = 10;
 const TICKS_PER_MINUTE = 20 * 60;
 
 interface MatchRow {
+  /** How many records are stored, counted no further than one past the scan; the same on every row. */
+  stored: number;
   started_at: number;
   map: string;
   win_mode: string | null;
@@ -51,22 +55,25 @@ const group = <T>(rows: readonly T[], key: (r: T) => string): [string, T[]][] =>
 };
 const dayOf = (t: number): string => new Date(t).toISOString().slice(0, 10);
 
-export async function onlinePlay(db: D1Like, accounts: D1Like, since: number, max = MATCH_READ_MAX) {
+export async function onlinePlay(db: D1Like, accounts: D1Like, since: number, max = MATCH_READ_MAX, hand = MATCH_HAND_MAX) {
   // The LIMIT sits on the scan itself, so neither the range nor the two joins make it read further.
   const read = await accounts
     .prepare(
-      `SELECT r.started_at, r.map, r.win_mode, r.reason, r.winner_seat, r.ticks, r.agreed, a.kind AS kind0, a.side AS side0, a.member_id AS member0,
+      `SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM match_record LIMIT ${max + 1})) AS stored, r.started_at, r.map, r.win_mode, r.reason, r.winner_seat, r.ticks, r.agreed, a.kind AS kind0, a.side AS side0, a.member_id AS member0,
               b.kind AS kind1, b.side AS side1, b.member_id AS member1
-       FROM (SELECT * FROM match_record ORDER BY code, started_at LIMIT ${max + 1}) r
+       FROM (SELECT * FROM (SELECT * FROM match_record ORDER BY code, started_at LIMIT ${max})
+             WHERE started_at >= ?1 ORDER BY started_at DESC LIMIT ${hand + 1}) r
        LEFT JOIN match_seat a ON a.code = r.code AND a.started_at = r.started_at AND a.seat = 0
-       LEFT JOIN match_seat b ON b.code = r.code AND b.started_at = r.started_at AND b.seat = 1`
+       LEFT JOIN match_seat b ON b.code = r.code AND b.started_at = r.started_at AND b.seat = 1
+       ORDER BY r.started_at DESC`
     )
+    .bind(since)
     .all<MatchRow>();
   const lost = await db
     .prepare(`SELECT code, tick, created_at AS at FROM match_desync ORDER BY rowid DESC LIMIT ${DESYNC_READ_MAX + 1}`)
     .all<{ code: string; tick: number; at: number }>();
 
-  const matches = read.results.slice(0, max).filter((r) => r.started_at >= since);
+  const matches = read.results.slice(0, hand);
   const newest = lost.results.slice(0, DESYNC_READ_MAX);
   const desyncs = newest.filter((r) => r.at >= since);
   const members = new Set(matches.flatMap((r) => [r.member0, r.member1]).filter((id) => id !== null));
@@ -104,7 +111,9 @@ export async function onlinePlay(db: D1Like, accounts: D1Like, since: number, ma
     }),
     latest: desyncs.slice(0, LATEST_DESYNCS).map((r) => ({ at: r.at, code: r.code, minutes: r.tick / TICKS_PER_MINUTE })),
     /** More records are stored than were read. */
-    capped: read.results.length > max,
+    capped: (read.results[0]?.stored ?? 0) > max,
+    /** The range holds more matches than are handed over: these are the newest of them. */
+    cut: read.results.length > hand,
     /** The read of the desyncs stopped inside the chosen range. */
     desyncsCapped: lost.results.length > DESYNC_READ_MAX && desyncs.length === newest.length,
   };

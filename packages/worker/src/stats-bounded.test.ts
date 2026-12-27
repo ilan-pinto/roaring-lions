@@ -24,8 +24,8 @@ const HANDED_BYTES = 200_000;
 /** The ceilings, literal: 75 rows for each of the 2,500 a read may take, and 4 for a timeline. */
 const PAGE_CEILING = 187_500;
 const TIMELINE_CEILING = 10_000;
-/** 2,501 records, their two seats each, and 101 desyncs: 7,604 measured. */
-const ONLINE_CEILING = 7_700;
+/** 2,500 records and the count of them, the seats of the 601 handed over, the sorts, and 101 desyncs: 8,703 measured. */
+const ONLINE_CEILING = 8_800;
 const B = 'beit_sahwan_breach';
 
 /** Adds `n` match records of two seats each, a minute apart, and `desyncs` desync rows. Here, not in the helper: only `match/record.ts` may insert a record outside a test. */
@@ -270,7 +270,7 @@ describe('the stored daily totals: rows of one slice and of one day', () => {
     try {
       await storeRequests(own.raw.db, 30, 3);
       // The database's size, which `reach` carries, falls when the two tables are dropped: it is not one of the totals.
-      const answers = () => Promise.all(PANELS.map(async (p) => [p, (await (await statsGet(own.db, `${p}?range=all`)).text()).replace(/"dbBytes":\d+/, '"dbBytes":0')]));
+      const answers = () => Promise.all(PANELS.map(async (p) => [p, (await (await statsGet(own.db, `${p}?range=all`, own.accounts)).text()).replace(/"dbBytes":\d+/, '"dbBytes":0')]));
       const before = await answers();
       await own.raw.db.prepare('DROP TABLE stat_day').run();
       await own.raw.db.prepare('DROP TABLE stat_cursor').run();
@@ -330,7 +330,8 @@ describe('what the Worker is handed, and what it answers, whatever names the eve
     }
     return db;
   };
-  const panels = PANELS.filter((p) => !['accounts', 'crashes', 'feedback/count'].includes(p));
+  // `online` holds no name and needs the accounts database: its own test is below.
+  const panels = PANELS.filter((p) => !['accounts', 'crashes', 'feedback/count', 'online'].includes(p));
   const open = async (db: D1Like) => {
     for (const p of panels) {
       const got = { rows: 0, bytes: 0 };
@@ -349,6 +350,21 @@ describe('what the Worker is handed, and what it answers, whatever names the eve
     await storeFullDays(db);
     await open(db);
   }, 120_000);
+
+  it('the Online panel, with more matches and desyncs stored than it reads', async () => {
+    const own = await openRowD1();
+    try {
+      await storeMatches(own.raw, MATCH_READ_MAX + 1, DESYNC_READ_MAX + 1);
+      const got = { rows: 0, bytes: 0 };
+      const answer = await statsGet(handed(own.raw.db, got), 'online?range=all', handed(own.raw.accounts, got));
+      expect(answer.status).toBe(200);
+      expect(got.rows, '601 matches and 101 desyncs').toBe(702);
+      expect(got.bytes).toBeLessThanOrEqual(HANDED_BYTES);
+      expect((await answer.text()).length).toBeLessThanOrEqual(HANDED_BYTES);
+    } finally {
+      await own.close();
+    }
+  }, 60_000);
 
   it('a run of the hourly job: two rows a slice, and under 1 kB in all', async () => {
     const db = await fill('units');

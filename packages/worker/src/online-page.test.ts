@@ -26,7 +26,7 @@ describe('the page', () => {
   const answer = (over: object) => new Response(JSON.stringify({
     matches: 4, members: 3, memberPairs: 1, withBot: 0, medianMinutes: 7, unconfirmed: 0, desyncs: 1, days: [{ day: '2026-12-19', matches: 4, desyncs: 1 }],
     endings: [{ reason: '<img src=x>', n: 4, early: 2, medianMinutes: 7 }], maps: [{ map: 'tel_marum', mode: 'points', n: 4, medianMinutes: 7, wins: [{ side: 'kdf', n: 3 }, { side: 'draw', n: 1 }] }],
-    latest: [{ at: NOW, code: 'ABCDEF', minutes: 3 }], capped: false, desyncsCapped: false, ...over,
+    latest: [{ at: NOW, code: 'ABCDEF', minutes: 3 }], capped: false, cut: false, desyncsCapped: false, ...over,
   }));
 
   it('draws every figure, escaped, with one request, though no other panel has answered', async () => {
@@ -68,8 +68,8 @@ describe('the page', () => {
     await open(async () => new Response('{}', { status: 503 }));
     expect(text('online-note')).toBe('This panel could not be read.');
     expect(text('online')).toBe('');
-    await open(async () => answer({ capped: true, desyncsCapped: true }));
-    expect(text('online-note')).toBe('More than 2,500 matches are stored and this panel reads that many, in no order of time: the counts are too low, and shares and medians are a sample. Only the newest 100 desyncs are read.');
+    await open(async () => answer({ capped: true, cut: true, desyncsCapped: true }));
+    expect(text('online-note')).toBe('More than 2,500 matches are stored and this panel reads that many, in no order of time: the counts are too low, and shares and medians are a sample. The range holds more than 600 matches: only the newest 600 are counted. Only the newest 100 desyncs are read.');
     expect(document.getElementById('online-note')?.hidden).toBe(false);
   });
 });

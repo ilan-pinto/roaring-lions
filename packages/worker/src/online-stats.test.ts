@@ -75,6 +75,7 @@ describe('the figures', () => {
       ],
       latest: [{ at: NOW - DAY, code: 'X', minutes: 3 }],
       capped: false,
+      cut: false,
       desyncsCapped: false,
     });
   });
@@ -95,6 +96,13 @@ describe('the figures', () => {
     expect((await onlinePlay(tel, acc, 0, 4)).capped).toBe(true);
     expect((await onlinePlay(tel, acc, 0, 4)).matches).toBe(4);
     expect((await onlinePlay(tel, acc, 0, 5)).capped).toBe(false);
+  });
+
+  it('a range with more matches than are handed over keeps its newest, and says so', async () => {
+    const two = await onlinePlay(tel, acc, 0, 100, 2);
+    expect([two.matches, two.cut, two.capped]).toEqual([2, true, false]);
+    expect(two.days.filter((d) => d.matches > 0)).toEqual([{ day: '2026-12-19', matches: 2, desyncs: 1 }]);
+    expect((await onlinePlay(tel, acc, 0, 100, 5)).cut).toBe(false);
   });
 
   it('desyncs past the bound are flagged only when the range is cut', async () => {
