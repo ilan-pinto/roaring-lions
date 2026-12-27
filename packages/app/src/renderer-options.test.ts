@@ -220,3 +220,24 @@ describe('the wind (GH-984 N1)', () => {
     expect(own({ strength: 0, side: 'west', skew_deg: -30 })).toEqual({ strength: 0, side: 'west', skewDeg: -30 });
   });
 });
+
+describe('rendererOptionsFor: the player\'s preset reaches a land block\'s small growth (GH-3187)', () => {
+  const land = parseMap({ ...(maps.tel_marum as MapJson), land: { cliffs: 'blocks', plants: 'clumps' } });
+  const plain = parseMap(maps.tel_marum);
+  const tonesOn = (m: typeof land, quality: 'high' | 'medium' | 'low') => rendererOptionsFor(m, { colorVision: 'default', quality }, '/').terrainTones;
+
+  it('High has no key, Medium and Low carry their own name', () => {
+    expect('landDetail' in tonesOn(land, 'high')).toBe(false);
+    expect(tonesOn(land, 'medium').landDetail).toBe('medium');
+    expect(tonesOn(land, 'low').landDetail).toBe('low');
+    expect(tonesOn(land, 'low').cliffs).toBe(true);
+    expect(tonesOn(land, 'low').clumps).toBe(true);
+  });
+
+  it('a map without the block gets the very tones on every preset: no key', () => {
+    for (const q of ['high', 'medium', 'low'] as const) {
+      expect('landDetail' in tonesOn(plain, q)).toBe(false);
+      expect(tonesOn(plain, q)).toEqual(tonesOn(plain, 'high'));
+    }
+  });
+});
