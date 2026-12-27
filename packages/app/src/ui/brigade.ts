@@ -1359,9 +1359,12 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     if (b === undefined) return {};
     const onLegacy = opts.onLegacy;
     const key = `${unitId}.${track}`;
-    const fault = opts.legacyUnconfirmed?.().has(key) === true ? 'unknown' : legacyFaults.get(key);
+    // An unknown outcome is read from the caller each time, and only while the offer is still drawn: once any answer shows the
+    // move's result, the card says nothing about it.
+    const unknown = opts.legacyUnconfirmed?.().has(key) === true && state.legacy?.[unitId]?.[track] !== undefined;
+    const fault = unknown ? 'unknown' : legacyFaults.get(key);
     const note = (s: GarageState | void): GarageState | void => {
-      if (s?.fault !== undefined) legacyFaults.set(key, s.fault);
+      if (typeof s === 'object' && s.fault !== undefined && s.fault !== 'unknown') legacyFaults.set(key, s.fault);
       return s;
     };
     const fork: ForkDeps = {

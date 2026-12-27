@@ -14,7 +14,7 @@ const { showBrigade } = await import('../ui/brigade');
 const { legacyOffers } = await import('../garage-legacy');
 const { accountLedgerStore } = await import('./account-store');
 const { cacheOf, memStorage, opIds, world } = await import('./fixtures');
-const { garageServerMode, legacyControls, serverControls } = await import('./garage-server');
+const { creditControls, garageServerMode, legacyControls, serverControls } = await import('./garage-server');
 const { spendFlow } = await import('./spend-flow');
 const { startSync } = await import('./sync');
 const { clientFor, FakeServer, makeScheduler, sharedLocks, tick } = await import('./sync-kit');
@@ -49,11 +49,14 @@ const gate = () => {
 
 type Server = InstanceType<typeof FakeServer>;
 
-/** A member who owns the whole Tier 3 from before the choice: the marker stands, no pick. `open`: the server holds the credits. */
-function keptServer(open = true): Server {
+/**
+ * A member who owns the whole Tier 3 from before the choice, no pick. `open`: the server holds the credits, and the marker is on
+ * its row alone, as the Worker settles it (the stored campaign of an old member has none). Local: the marker is on the campaign.
+ */
+function keptServer(open = true, balance = 100): Server {
   const server = new FakeServer();
-  const brigade = { ...emptyAccount(), balance: 100, earned_total: 100 + PRICE, unlocks: [UNIT], upgrades: { [UNIT]: { [TRACK]: 3 } }, legacy: { [UNIT]: { [TRACK]: true as const } } };
-  server.campaign = { ...(server.campaign as CampaignView), brigade };
+  const brigade = { ...emptyAccount(), balance, earned_total: balance + PRICE, unlocks: [UNIT], upgrades: { [UNIT]: { [TRACK]: 3 } }, legacy: { [UNIT]: { [TRACK]: true as const } } };
+  server.campaign = { ...(server.campaign as CampaignView), brigade: open ? { ...brigade, legacy: {} } : brigade };
   if (open) {
     const b = brigade;
     server.credits = { balance: b.balance, earned_total: b.earned_total, paid: {}, campaign_paid: {}, unlocks: b.unlocks, upgrades: b.upgrades, picks: {}, legacy: b.legacy, revision: 1 };
@@ -82,6 +85,10 @@ function clientOf(server: Server, net: Net, sent: Sent[]): AccountClient {
   const base = clientFor(server);
   return {
     ...base,
+    creditSpend: async () => {
+      const held = server.credits as NonNullable<Server['credits']>;
+      return { ok: true, status: 200, body: { credits: clone(held) } };
+    },
     state: async () => (net.stateDown ? { ok: false, status: 0, body: { error: 'network' } } : base.state()),
     branchMove: async (action, ask) => {
       sent.push({ action, ...ask });
@@ -140,12 +147,13 @@ async function tab(server: Server, o: { sent?: Sent[]; storage?: ReturnType<type
   const client = clientOf(server, net, sent);
   const storage = o.storage ?? memStorage();
   const sched = makeScheduler();
-  let sync: import('./sync').SyncHandle | undefined;
-  let flow: import('./spend-flow').SpendFlow | undefined;
-  const store = accountLedgerStore({ storage, cache: cacheOf(server.snapshot()), world, onChange: () => (sync?.kick(), flow?.notify()), newOpId: opIds(), tabId: o.tabId ?? 'T1' });
-  flow = spendFlow({ store, online: () => net.online });
-  const theFlow = flow;
-  sync = startSync({ store, client, storage, locks: o.locks, now: sched.now, schedule: sched.schedule, online: () => net.online, onChange: () => theFlow.notify(), onVictory: (id, a) => theFlow.onVictory(id, a) });
+  // The store is built before the loop and the flow that hear its changes.
+  const late: { sync?: import('./sync').SyncHandle; flow?: import('./spend-flow').SpendFlow } = {};
+  const store = accountLedgerStore({ storage, cache: cacheOf(server.snapshot()), world, onChange: () => (late.sync?.kick(), late.flow?.notify()), newOpId: opIds(), tabId: o.tabId ?? 'T1' });
+  const theFlow = spendFlow({ store, online: () => net.online });
+  late.flow = theFlow;
+  const sync = startSync({ store, client, storage, locks: o.locks, now: sched.now, schedule: sched.schedule, online: () => net.online, onChange: () => theFlow.notify(), onVictory: (id, a) => theFlow.onVictory(id, a) });
+  late.sync = sync;
   theFlow.attach(sync);
   await sync.refresh();
 
@@ -185,6 +193,7 @@ async function tab(server: Server, o: { sent?: Sent[]; storage?: ReturnType<type
         reducedMotion: () => true,
         ...(ctl.gate !== undefined ? { gate: ctl.gate } : {}),
         ...controls,
+        onBuyUpgrade: creditControls<GarageState>(mode, now, { unit: () => now(), tier: () => now() }).tier,
       })
     );
     host.querySelector<HTMLElement>(`[data-unit="${UNIT}"]`)?.click();
@@ -206,7 +215,8 @@ async function tab(server: Server, o: { sent?: Sent[]; storage?: ReturnType<type
     host = open();
     await settle();
   };
-  return { server, net, sent, store, flow: theFlow, sync, controls, rung, btn, press, line, off, reopen, now };
+  const buy = (track: string): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>(`[data-focus-key="buy:${track}"]`);
+  return { server, net, sent, store, flow: theFlow, sync, controls, rung, btn, press, line, off, reopen, now, buy };
 }
 
 const balanceOf = (s: Server): number => (s.credits ?? (s.campaign as CampaignView).brigade).balance;
@@ -218,6 +228,14 @@ describe('a signed-in kept owner is offered the same choice as a guest', () => {
   ])('%s: both options and Return are drawn', async (_n, open) => {
     const t = await tab(keptServer(open));
     expect([t.btn(1) !== null, t.btn(2) !== null, t.btn('return') !== null, t.line()]).toEqual([true, true, true, '']);
+  });
+
+  it('local credits and a stored campaign with no marker (an old member): no offer, no button', async () => {
+    const server = keptServer(false);
+    const c = server.campaign as CampaignView;
+    server.campaign = { ...c, brigade: { ...c.brigade, legacy: {} } };
+    const t = await tab(server);
+    expect([t.rung().querySelectorAll('[data-legacy]').length, t.line()]).toEqual([0, '']);
   });
 
   it('Return: the card changes only on the answer; until then it waits, buttons off; then the refund and Tier 2', async () => {
@@ -334,6 +352,21 @@ describe('offline, refused and unanswered change nothing on the player side', ()
     expect([t.store.readAccount().upgrades[UNIT]?.[TRACK], t.store.readAccount().balance, t.line()]).toEqual([tier, balance, '']);
     const drawn = [...t.rung().querySelectorAll<HTMLButtonElement>('button[data-legacy]')];
     expect([drawn.length, drawn.filter((x) => x.disabled).length]).toEqual([buttons, 0]);
+  });
+});
+
+describe('another answer can bring an unconfirmed result in', () => {
+  it('a credit Buy on another track shows the move went through, and the sentence goes', async () => {
+    const t = await tab(keptServer(true, 500));
+    t.net.lose = 'applied';
+    t.net.stateDown = true;
+    await t.press('return');
+    expect(t.line()).toBe(NO_ANSWER);
+    t.net.lose = null;
+    t.net.stateDown = false;
+    t.buy('firepower')?.click();
+    await settle();
+    expect([t.line(), t.rung().querySelectorAll('[data-legacy]').length]).toEqual(['', 0]);
   });
 });
 

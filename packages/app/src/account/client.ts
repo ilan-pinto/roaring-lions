@@ -2,8 +2,7 @@
  * The ONLY file under packages/app/src that names the account API (a source scan pins that). With the client
  * disabled no method calls `fetch` (GH-1075 A1, A1-11).
  */
-import type { AvatarView } from '@lions/data';
-import type { BranchPick } from '@lions/data';
+import type { AvatarView, BranchPick } from '@lions/data';
 import type { CampaignView, ClaimBody, ClaimResult, CoinAskWire, CoinsView, CreditAskWire, CreditSpendAnswer, CreditsView, ConflictAnswer, EarnAward, MatchesView, SaveSlot, ServerState, SlotMetaView, WalletView } from '@lions/economy';
 import type { OutboxOp } from './outbox';
 

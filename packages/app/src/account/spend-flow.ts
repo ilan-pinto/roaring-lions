@@ -7,7 +7,8 @@
  * the wallet and, for a coupon or a reset, the campaign, and `sync.ts` has already written that answer into the view by
  * the time a promise below resolves. A guest never builds one of these.
  */
-import type { BranchPick, CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
+import type { BranchPick } from '@lions/data';
+import type { CoinAsk, CoinAskWire, CreditAskWire } from '@lions/economy';
 import { legacyOffers } from '../garage-legacy';
 import type { CoinLineState, CreditLineState, DebriefCoins, DebriefCredits } from '../ui/debrief';
 import type { LegacyFault } from '../ui/garage-fork';
