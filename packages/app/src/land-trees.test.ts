@@ -9,15 +9,21 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
-import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson, type ParsedMap } from '@lions/data';
+import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, units, type MapId, type MapJson, type ParsedMap } from '@lions/data';
+import { sidesOfFactions, validateConfig, type MatchConfig } from '@lions/net';
 import { maps, missions } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
 import { crownMask, liftCrowns, windClassOfKey, WIND_CLASS_TREE, type DecorPlacement } from '@lions/render/terrain';
 import { authoredTiles } from '../../../tools/content_manifest.mjs';
 import { DECOR_MESHES, decorFamiliesFor } from './mesh-catalogue';
+import { standMapStructures } from './map-sim';
+import { buildMatchWorld } from './net/match-world';
+import { sandboxAnchors } from './sandbox-anchors';
+import { sarimSandboxSpawns } from './sandbox-sarim';
+import { sandboxSpawns } from './sandbox-spawn';
 import { landTonesFor } from './renderer-options';
 import { TERRAIN_THEMES, terrainTonesFor } from './terrain-themes';
-import { treeClearMask } from './tree-clear';
+import { FORMED_UP, treeClearMask, withFormedUp } from './tree-clear';
 
 const BG = paletteColor('shadow.1');
 const MAPS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const;
@@ -33,7 +39,7 @@ function placed(json: MapJson, written = false): { parsed: ParsedMap; decor: rea
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   // `written`: the manifest lists a map's written tiles only once its file carries the block, so the keep-clear mask is
   // made here from the mission and versus files that use the map, as `tools/content_manifest.mjs` will find them.
-  const tones = written ? { ...landTonesFor(parsed), treeClear: treeClearMask(parsed, authoredTiles(users(parsed.id))) } : landTonesFor(parsed);
+  const tones = written ? { ...landTonesFor(parsed), treeClear: treeClearMask(parsed, withFormedUp(parsed.id, authoredTiles(users(parsed.id)))) } : landTonesFor(parsed);
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
   return { parsed, decor: built.composed.decorPlacements };
 }
@@ -216,5 +222,70 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     for (const b of bushes) expect(b.scale).toBeLessThanOrEqual(1.9);
     if (groveTiles > 0) expect(bushes.length).toBeGreaterThanOrEqual(8);
     else expect(bushes.length).toBe(0);
+  });
+});
+
+// GH-3187: the manager's trace (27 Dec 2026). No mission uses tel_marum: its fights are versus rooms and Free play, and both
+// place their forces by CODE, round the map's seats, so no file writes those tiles and the files cannot tell the keep-clear
+// mask about them. `FORMED_UP` (tree-clear.ts) does. A crown reaches about 0.6 of a tile from its trunk and a carrier's
+// hull over a tile from its middle: a body within 1 tile of a trunk stands under the crown, and the first pictures had five.
+describe('GH-3187 tel_marum with the whole block: no body a versus room or a Free play places stands under a crown', () => {
+  const { parsed, decor } = placed(withLand('tel_marum', WHOLE), true);
+  const trees = decor.filter((p) => p.family === 'old_olive');
+  const bodies = (sim: Sim): [number, number][] => {
+    const out: [number, number][] = [];
+    for (let i = 0; i < sim.entityCount; i++) if (sim.state.alive[i] !== 0) out.push([sim.state.posX[i] / 65536, sim.state.posY[i] / 65536]);
+    return out;
+  };
+  const config = (factions: readonly ['kdf' | 'sarim', 'kdf' | 'sarim']): MatchConfig => {
+    const sides = sidesOfFactions([factions[0], factions[1]]);
+    const seat = (s: 0 | 1) => ({ seat: s, side: sides[s], faction: factions[s], kit: 'matched', tiers: {}, unlocks: [], player: `p${s}`, callsign: `c${s}`, kind: 'human' });
+    const c = validateConfig({ matchId: 'M', code: 'ABCDEF', seed: 20261227, map: 'tel_marum', mode: 'versus', seats: [seat(0), seat(1)], pace: { kind: 'realtime' }, hashEveryTicks: 20, bufferTicks: 2, build: 'b', dataDigest: 0 });
+    if (c === null) throw new Error('bad fixture');
+    return c;
+  };
+  const freePlay = () => {
+    const sim = new Sim({ seed: 20261227, width: parsed.width, height: parsed.height, capacity: 256 });
+    applyTerrain(parsed, sim);
+    standMapStructures(sim, parsed);
+    const typeOf = new Map<string, number>();
+    for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u as never));
+    return { sim, typeOf, anchors: sandboxAnchors(parsed) };
+  };
+  /** Every case: its name and where its bodies stand at tick 0. */
+  const cases: [string, [number, number][]][] = [];
+  for (const pair of [['kdf', 'kdf'], ['kdf', 'sarim'], ['sarim', 'kdf'], ['sarim', 'sarim']] as const) cases.push([`versus ${pair[0]} v ${pair[1]}`, bodies(buildMatchWorld(config(pair)).sim)]);
+  for (const sur of [false, true]) {
+    const k = freePlay();
+    sandboxSpawns(k.sim, k.typeOf, k.anchors, { tunnel: false, sur, civ: false, works: false });
+    cases.push([`free play KDF${sur ? ' with the Sur additions' : ''}`, bodies(k.sim)]);
+  }
+  const s = freePlay();
+  sarimSandboxSpawns(s.sim, s.typeOf, s.anchors, { civ: false });
+  cases.push(['free play Sarim', bodies(s.sim)]);
+
+  it('every case places a force, and the list of their tiles is the one the keep-clear mask is given', () => {
+    const tiles = new Map<string, readonly [number, number]>();
+    for (const [name, at] of cases) {
+      expect(at.length, name).toBeGreaterThanOrEqual(20);
+      for (const [x, y] of at) tiles.set(`${Math.floor(y)},${Math.floor(x)}`, [Math.floor(x), Math.floor(y)]);
+    }
+    const found = [...tiles.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    if (process.env.LAND_FORMED === '1') console.log(`[formed up tel_marum] ${JSON.stringify(found)}`);
+    expect(FORMED_UP.tel_marum).toEqual(found);
+  });
+
+  it.each(cases)('%s: the nearest trunk is over a tile from every body', (name, at) => {
+    let nearest = Infinity;
+    const which: string[] = [];
+    for (const [x, y] of at) {
+      const d = Math.min(...trees.map((t) => Math.hypot(t.x - x, t.z - y)));
+      nearest = Math.min(nearest, d);
+      if (d <= 1) which.push(`${x.toFixed(1)},${y.toFixed(1)} (${d.toFixed(2)})`);
+    }
+    console.log(`[forces tel_marum] ${name}: ${at.length} bodies, the nearest trunk ${nearest.toFixed(2)} tiles${which.length > 0 ? `, under a crown: ${which.join('; ')}` : ''}`);
+    expect(which).toEqual([]);
+    // The mask keeps a trunk two tiles from the body's tile, so 2 from its middle less half a tile at the least.
+    expect(nearest).toBeGreaterThanOrEqual(1.5);
   });
 });

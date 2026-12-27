@@ -11,6 +11,7 @@
  *  - every point of the map's own tunnels;
  *  - every tile the fight is written at in a mission or a versus file that uses the map (`MapSummary.authored`, made by
  *    `tools/content_manifest.mjs`: placed units, garrisons, structures, camps, tunnel routes, a versus mode's ground);
+ *  - every tile code stands a body on in a versus room or a Free play (`FORMED_UP`), kept at one tile and not two;
  *  - the LANES: the cheapest route on wheels from each place a force sets out from to every marker, and
  *    `TREE_LANE_HALF_WIDTH` tiles to each side of it. The route is the sim's own flow field's, so it is where a column sent
  *    to that marker drives.
@@ -38,7 +39,7 @@ import { FlowField } from '@lions/sim';
  * the parts of the number), and how far from a lane's edge. On tel_marum 2 and 0 leave 36 open-ground trees, 3 and 1
  * left 23. `land-clumps.test.ts` states both distances as literals, so a change here is a change there too.
  */
-export const TREE_CLEAR = { places: 2, lanes: 0, camps: 4 } as const;
+export const TREE_CLEAR = { places: 2, lanes: 0, camps: 4, formed: 1 } as const;
 /** How far, in tiles, a trunk stays from every protected place. */
 export const TREE_CLEAR_TILES = TREE_CLEAR.places;
 /** A zone larger than this many tiles is ground, not an objective, and is not protected as a whole. */
@@ -50,20 +51,62 @@ export const TREE_LANE_CLEAR_TILES = TREE_CLEAR.lanes;
 /** How far, in tiles, a trunk stays from where a force forms up. The real missions on the Tel Marum maps place theirs
  *  within 4 tiles of the start along the line and 2 behind and in front of it. */
 export const TREE_CAMP_CLEAR_TILES = TREE_CLEAR.camps;
+/** How far, in tiles, a trunk stays from a tile code stands a body on (`FORMED_UP`): one, so over a tile from the body's
+ *  middle, clear of a crown's reach (0.6) and of a carrier's hull. Two, as for a written place, left tel_marum 20 trees
+ *  of 33: these tiles are 160, spread over the whole valley, and the shadow's reach is not kept off them. */
+export const TREE_FORMED_CLEAR_TILES = TREE_CLEAR.formed;
 /** The mask's bits: 1 on a tile no tree of a group may stand on, and this one as well on a camp's ground, where a grove
  *  tile draws a shrub for its tree. The renderer reads the second as the literal 2 (`decor-place.ts`). */
 export const TREE_CLEAR_CAMP = 2;
 /** A marker whose name holds this word is where a force forms up. */
 const CAMP_MARKER = /start/;
 
-/** The tiles the fight is written at in the files that use a map (`MapSummary.authored`). */
-export type AuthoredTiles = NonNullable<MapSummary['authored']>;
+/** The tiles the fight is written at in the files that use a map (`MapSummary.authored`), and, where a map has them, the
+ *  tiles code stands a body on (`FORMED_UP`). */
+export type AuthoredTiles = NonNullable<MapSummary['authored']> & { readonly formed?: readonly (readonly [number, number])[] };
 
 const NONE: AuthoredTiles = { starts: [], points: [] };
 
-/** What the manifest holds for map `id`: nothing for a map that does not draw its plants in clumps. */
+/**
+ * Where CODE stands a force on a map, which no file writes: the bodies of a versus room (each pairing of the two
+ * factions) and of a Free play (the KDF force with and without the Sur additions, and the Sarim one, each with its
+ * opposition and its civilians), as whole tiles sorted by row then column. They are placed round the map's seats by the
+ * spawn tables and the assembly layout (`net/versus-force.ts`, `sandbox-spawn.ts`), up to a dozen tiles from a camp, so
+ * the camp's own clearing does not reach them: the first pictures with the block had an olive standing through a parked
+ * carrier. A map is listed here when its file is given `land.plants`; `land-trees.test.ts` places every one of those forces
+ * with the real spawners and holds this list equal to what it finds, so a changed spawn table fails there and names the
+ * tiles to write. Not covered: a force with units withheld (a computer level's handicap) and the sandbox's dev flags.
+ */
+export const FORMED_UP: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
+  // prettier-ignore
+  tel_marum: [
+    [24, 6], [18, 7], [20, 7], [22, 7], [24, 7], [26, 7], [28, 7], [30, 7], [32, 7], [39, 8], [25, 9], [27, 9], [29, 9],
+    [30, 9], [34, 9], [18, 11], [25, 11], [27, 11], [28, 11], [29, 11], [30, 11], [31, 11], [34, 11], [37, 11], [25, 12],
+    [22, 13], [23, 13], [24, 13], [25, 13], [26, 13], [22, 14], [22, 15], [24, 15], [27, 15], [28, 15], [27, 16], [22, 17],
+    [25, 17], [28, 17], [29, 17], [20, 18], [21, 18], [22, 18], [23, 18], [24, 18], [25, 18], [27, 18], [30, 18], [31, 18],
+    [33, 18], [36, 18], [41, 18], [24, 19], [26, 19], [35, 19], [37, 19], [19, 20], [22, 20], [28, 20], [31, 20], [33, 20],
+    [34, 20], [22, 21], [27, 21], [34, 21], [37, 21], [40, 21], [23, 22], [17, 23], [19, 23], [21, 23], [23, 23], [25, 23],
+    [27, 23], [29, 23], [30, 23], [31, 23], [34, 23], [20, 24], [28, 24], [39, 26], [22, 31], [18, 37], [21, 37], [24, 37],
+    [27, 37], [30, 37], [13, 38], [24, 38], [11, 39], [14, 39], [17, 39], [18, 39], [20, 39], [21, 39], [23, 39], [24, 39],
+    [26, 39], [27, 39], [29, 39], [30, 39], [32, 39], [23, 40], [24, 40], [21, 41], [22, 41], [23, 41], [25, 41], [27, 41],
+    [29, 41], [31, 41], [33, 41], [35, 41], [37, 41], [14, 42], [16, 42], [17, 42], [18, 42], [19, 42], [20, 42], [22, 42],
+    [24, 42], [26, 42], [27, 42], [28, 42], [29, 42], [30, 42], [32, 42], [23, 43], [25, 43], [27, 43], [29, 43], [31, 43],
+    [33, 43], [35, 43], [16, 44], [17, 44], [18, 44], [19, 44], [20, 44], [22, 44], [24, 44], [26, 44], [28, 44], [30, 44],
+    [32, 44], [17, 46], [19, 46], [22, 46], [24, 46], [26, 46], [28, 46],
+  ],
+};
+
+/** `authored` with the tiles code stands a force on (`FORMED_UP`) beside it; the very object for a map with none. */
+export function withFormedUp(id: string, authored: AuthoredTiles): AuthoredTiles {
+  const formed = Object.hasOwn(FORMED_UP, id) ? (FORMED_UP[id] as readonly (readonly [number, number])[]) : [];
+  return formed.length === 0 ? authored : { starts: authored.starts, points: authored.points, formed };
+}
+
+/** What the manifest holds for map `id`, and where code stands a force on it: nothing for a map that does not draw its
+ *  plants in clumps. */
 export function authoredFor(id: string): AuthoredTiles {
-  return (mapManifest as Readonly<Record<string, MapSummary>>)[id]?.authored ?? NONE;
+  const written = (mapManifest as Readonly<Record<string, MapSummary>>)[id]?.authored;
+  return written === undefined ? NONE : withFormedUp(id, written);
 }
 
 type MaskMap = Pick<ParsedMap, 'width' | 'height' | 'blocked' | 'boulder' | 'elevation' | 'markers' | 'zones' | 'tunnels'>;
@@ -119,6 +162,8 @@ export interface ProtectedTiles {
   readonly camps: Uint8Array;
   /** The routes alone, one tile wide; a lane is `TREE_LANE_HALF_WIDTH` to each side of one. */
   readonly routes: Uint8Array;
+  /** Where code stands a body (`FORMED_UP`). */
+  readonly formed: Uint8Array;
 }
 
 export function protectedTiles(map: MaskMap, authored: AuthoredTiles): ProtectedTiles {
@@ -126,6 +171,8 @@ export function protectedTiles(map: MaskMap, authored: AuthoredTiles): Protected
   const places = new Uint8Array(width * height);
   const camps = new Uint8Array(width * height);
   const routes = new Uint8Array(width * height);
+  const formed = new Uint8Array(width * height);
+  for (const [x, y] of authored.formed ?? []) if (x >= 0 && y >= 0 && x < width && y < height) formed[Math.floor(y) * width + Math.floor(x)] = 1;
   const camp = (x: number, y: number): void => {
     const tx = Math.floor(x);
     const ty = Math.floor(y);
@@ -160,7 +207,7 @@ export function protectedTiles(map: MaskMap, authored: AuthoredTiles): Protected
       for (const [sx, sy] of authored.starts) for (const t of laneTiles(field, closed, Math.floor(sx), Math.floor(sy))) routes[t] = 1;
     }
   }
-  return { places, camps, routes };
+  return { places, camps, routes, formed };
 }
 
 /** `out` gains a 1 on every tile within `reach` whole tiles, along either axis, of a tile `from` marks. */
@@ -181,7 +228,8 @@ function grow(from: Uint8Array, reach: number, width: number, height: number, ou
 
 /**
  * The renderer's mask (`TerrainTones.treeClear`): not 0 on every tile within `TREE_CLEAR_TILES` of a protected place,
- * within `TREE_LANE_CLEAR_TILES` of a lane or within `TREE_CAMP_CLEAR_TILES` of a camp, counted in whole tiles along
+ * within `TREE_LANE_CLEAR_TILES` of a lane, within `TREE_FORMED_CLEAR_TILES` of a tile code stands a body on, or within
+ * `TREE_CAMP_CLEAR_TILES` of a camp, counted in whole tiles along
  * either axis. A trunk anywhere on a tile that reads 0 is therefore at least that far from the nearest edge of every
  * protected tile. A camp's ground reads 1 + `TREE_CLEAR_CAMP`, every other kept tile 1; a camp's ground is the tiles
  * within `TREE_CAMP_CLEAR_TILES` of the camp and those within `TREE_CLEAR_TILES` of a protected place that lies there.
@@ -198,6 +246,7 @@ export function treeClearMask(
   const out = new Uint8Array(width * height);
   grow(kept.places, placeClear, width, height, out);
   grow(kept.routes, TREE_LANE_HALF_WIDTH + laneClear, width, height, out);
+  grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, out);
   const near = new Uint8Array(width * height);
   grow(kept.camps, campClear, width, height, near);
   // A place on a camp's ground is part of the camp (a unit the mission places at the edge of its force), so the ground
