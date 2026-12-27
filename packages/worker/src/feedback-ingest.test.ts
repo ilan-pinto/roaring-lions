@@ -391,6 +391,128 @@ describe('POST /api/feedback: rate limits', () => {
   });
 });
 
+describe('POST /api/feedback: a reserve for an address that has sent nothing today, past a request bucket', () => {
+  // Literals: the shared buckets, and the reserve behind each, as the rule states them.
+  const PRIVACY_PER_DAY = 30;
+  const PRIVACY_RESERVE = 70;
+  const REPORT_PER_DAY = 60;
+  const REPORT_RESERVE = 60;
+  const PRIVACY = { v: 1, t: NOW, source: 'privacy', category: 'privacy', text: 'Request: access', build: '0.0.0', context: {} };
+  const REPORT = { v: 1, t: NOW, source: 'match', category: 'report', text: '', build: '0.1.0', context: {}, report: { reported_public_id: 'K7Q2ABCD', reason: 'cheating' } };
+  const from = (n: number) => ({ 'cf-connecting-ip': `198.51.100.${n}` });
+  const counter = (h: ReturnType<typeof setup>, scope: string) =>
+    (h.db.raw.prepare('SELECT COALESCE(SUM(n), 0) AS n FROM rate_day WHERE scope = ?').get(scope) as { n: number }).n;
+
+  for (const [name, meta, shared, reserve, scope] of [
+    ['a privacy request', PRIVACY, PRIVACY_PER_DAY, PRIVACY_RESERVE, 'feedback-privacy'],
+    ['a report', REPORT, REPORT_PER_DAY, REPORT_RESERVE, 'feedback-report'],
+  ] as const) {
+    it(`${name}: past the ${shared} a day, an address's first of the day still lands, out of a reserve of ${reserve}; its second does not`, async () => {
+      const h = setup({ TICKET_SECRET: 'test-secret' });
+      h.count(scope, shared);
+      expect((await h.post({ meta, headers: from(1) })).status).toBe(201);
+      expect(counter(h, `${scope}-first`)).toBe(1);
+      expect(counter(h, scope)).toBe(shared);
+      expect(counter(h, 'feedback-ip')).toBe(1);
+      expect((await h.post({ meta, headers: from(1) })).status).toBe(429);
+      expect(counter(h, `${scope}-first`)).toBe(1);
+      expect(h.rows()).toHaveLength(1);
+    });
+
+    it(`${name}: once the reserve is spent too, an address's first of the day is refused, and nothing is counted`, async () => {
+      const h = setup({ TICKET_SECRET: 'test-secret' });
+      h.count(scope, shared);
+      h.count(`${scope}-first`, reserve - 1);
+      expect((await h.post({ meta, headers: from(2) })).status).toBe(201);
+      const res = await h.post({ meta, headers: from(3) });
+      expect(res.status).toBe(429);
+      expect(await res.json()).toEqual({ retryAfter: 35_200 });
+      expect(counter(h, `${scope}-first`)).toBe(reserve);
+      expect(counter(h, 'feedback-ip')).toBe(1);
+    });
+  }
+
+  it('an address that sent any note today has no reserve; with the shared bucket open, the reserve is not spent', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    expect((await h.post({ meta: PRIVACY, headers: from(4) })).status).toBe(201);
+    expect(counter(h, 'feedback-privacy-first')).toBe(0);
+    h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-privacy'").run(PRIVACY_PER_DAY);
+    expect((await h.post({ meta: PRIVACY, headers: from(4) })).status).toBe(429);
+    expect((await h.post({ headers: from(5) })).status).toBe(201);
+    expect((await h.post({ meta: PRIVACY, headers: from(5) })).status).toBe(429);
+  });
+
+  /** The test D1 with every statement read through `first` held (20 ms, or what `hold` says for a count against `scope`, by
+   *  the order those counts are made), so concurrent requests interleave as they can on D1 itself. */
+  const slowDb = (db: ReturnType<typeof openTestD1>, hold?: { scope: string; ms: (k: number) => number }): Env['DB'] => {
+    type St = ReturnType<typeof db.prepare>;
+    let k = 0;
+    const wrap = (st: St, q: string): St =>
+      ({
+        ...st,
+        bind: (...a: unknown[]) => {
+          const ms = hold !== undefined && q.startsWith('INSERT INTO rate_day') && a[0] === hold.scope ? hold.ms(k++) : 20;
+          const bound = st.bind(...a);
+          return { ...bound, first: async <T>() => { await new Promise((r) => setTimeout(r, ms)); return bound.first<T>(); } };
+        },
+        first: async <T>() => { await new Promise((r) => setTimeout(r, 20)); return st.first<T>(); },
+      }) as St;
+    return { ...db, prepare: (q: string) => wrap(db.prepare(q), q) } as Env['DB'];
+  };
+
+  it('twelve requests at once from one address past the bucket: the reserve takes one, the first of the day is claimed once', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db);
+    h.count('feedback-privacy', PRIVACY_PER_DAY);
+    const got = await Promise.all(Array.from({ length: 12 }, () => h.post({ meta: PRIVACY, headers: from(8) })));
+    expect(got.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(counter(h, 'feedback-privacy-first')).toBe(1);
+    expect(h.rows()).toHaveLength(1);
+  });
+
+  it('two first requests race for the last place in the bucket: the one that loses it lands out of the reserve', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db);
+    h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
+    const got = await Promise.all([h.post({ meta: PRIVACY, headers: from(9) }), h.post({ meta: PRIVACY, headers: from(10) })]);
+    expect(got.map((r) => r.status)).toEqual([201, 201]);
+    expect(counter(h, 'feedback-privacy')).toBe(PRIVACY_PER_DAY);
+    expect(counter(h, 'feedback-privacy-first')).toBe(1);
+  });
+
+  it('two at once from one address for the last place: when the first of the day loses it, the first falls back on the reserve', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    // The first of the day counts on the bucket first; held 100 ms, so its sibling takes the last place.
+    h.env.DB = slowDb(h.db, { scope: 'feedback-privacy', ms: (k) => (k === 0 ? 100 : 1) });
+    h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
+    const got = await Promise.all([h.post({ meta: PRIVACY, headers: from(11) }), h.post({ meta: PRIVACY, headers: from(11) })]);
+    expect(got.map((r) => r.status)).toEqual([201, 201]);
+    expect(counter(h, 'feedback-privacy')).toBe(PRIVACY_PER_DAY);
+    expect(counter(h, 'feedback-privacy-first')).toBe(1);
+  });
+
+  it('two at once from one address for the last place: when the first of the day takes it, the other may not fall back on the reserve', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.env.DB = slowDb(h.db, { scope: 'feedback-privacy', ms: (k) => (k === 0 ? 1 : 100) });
+    h.count('feedback-privacy', PRIVACY_PER_DAY - 1);
+    const got = await Promise.all([h.post({ meta: PRIVACY, headers: from(12) }), h.post({ meta: PRIVACY, headers: from(12) })]);
+    // Which of the two the scheduler lets claim the first of the day is not this test's question (under load it can be either):
+    // one lands, the other is refused, and the reserve stays unspent.
+    expect(got.map((r) => r.status).sort()).toEqual([201, 429]);
+    expect(counter(h, 'feedback-privacy-first')).toBe(0);
+  });
+
+  it('feedback has no reserve, and with no per-address count (no secret) neither has a request: past the bucket is refused', async () => {
+    const h = setup({ TICKET_SECRET: 'test-secret' });
+    h.count('feedback-all', FEEDBACK_LIMITS.global.max);
+    expect((await h.post({ headers: from(6) })).status).toBe(429);
+    const bare = setup();
+    bare.count('feedback-privacy', PRIVACY_PER_DAY);
+    expect((await bare.post({ meta: PRIVACY, headers: from(7) })).status).toBe(429);
+    expect(bare.rows()).toHaveLength(0);
+  });
+});
+
 describe('POST /api/feedback: the kill switch', () => {
   it('env FEEDBACK_CLOSED closes it: POST 410, GET {"open":false}, nothing stored', async () => {
     const h = setup({ FEEDBACK_CLOSED: '1' });

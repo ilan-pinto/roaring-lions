@@ -7,7 +7,7 @@ import { asRoar, capGuard, readWallet, walletWrite } from './coin';
 import { CAS_TRIES } from './config';
 import { creditWrite, readBrigade } from './credit';
 import { ACCOUNT_ROUTES } from './routes';
-import { accountHarness, ctxFor, memberTablesInMigration, seedWalletMember } from './test-kit';
+import { accountHarness, ctxFor, memberTablesInMigration, seedWalletMember, swappableHarness } from './test-kit';
 
 const DAY = 86_400_000;
 const T0 = 20_000 * DAY + 3_600_000;
@@ -303,10 +303,70 @@ describe('every write route refuses over budget (A2-25)', () => {
       await h.db.prepare("INSERT INTO member_identity (id, member_id, provider, subject, created_at) VALUES ('ip','m1','passkey','c1',?1)").bind(T0).run();
       await spend(h, 400);
       const before = await memberRows(h);
-      expect((await row.call(h, cookie)).status).toBe(429);
+      // T0 is 01:00 UTC: 23 hours, 82,800 s, are left of the day, and the answer says so, as a read's day limit does.
+      const res = await row.call(h, cookie);
+      expect([res.status, await res.json(), res.headers.get('retry-after')]).toEqual([429, { error: 'limit' }, '82800']);
       expect(await memberRows(h)).toEqual(before);
     });
   }
+
+  const start = (h: H, cookie: string, id: string) => h.call('POST', '/api/account/mission/start', { cookie, body: { op_id: id, missionId: M1 } });
+  const told = async (r: Response) => [r.status, await r.json(), r.headers.get('retry-after')];
+
+  it('the count for all spent: the same answer, with the seconds to the next UTC day', async () => {
+    const h = accountHarness({ now: T0 });
+    const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+    await h.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('acct-all', '', ?1, 20000)").bind(Math.floor(T0 / DAY)).run();
+    expect(await told(await start(h, cookie, op(70)))).toEqual([429, { error: 'limit' }, '82800']);
+    expect(await opsToday(h)).toBe(0);
+  });
+
+  it("a route's own day count spent (the claim's five): the same answer", async () => {
+    const h = accountHarness({ now: T0 });
+    const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+    await h.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('acct-claim', 'm1', ?1, 5)").bind(Math.floor(T0 / DAY)).run();
+    const res = await h.call('POST', '/api/account/claim', { cookie, body: { op_id: op(71), device_id: op(72), campaign: null, slots: [], wallet: {}, coupons: [] } });
+    expect(await told(res)).toEqual([429, { error: 'limit' }, '82800']);
+  });
+
+  it('the last second of the day says 1, and the next day the same write is taken', async () => {
+    const clock = { t: 20_001 * DAY - 1000 };
+    const { h } = swappableHarness(T0, clock);
+    const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+    await h.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('acct-ops', 'm1', 20000, 400)").run();
+    const ask = () => h.call('POST', '/api/account/mission/start', { cookie, body: { op_id: op(73), missionId: M1 } });
+    expect(await told(await ask())).toEqual([429, { error: 'limit' }, '1']);
+    clock.t = 20_001 * DAY - 1;
+    expect(await told(await ask())).toEqual([429, { error: 'limit' }, '1']);
+    clock.t = 20_001 * DAY;
+    const next = await ask();
+    expect([next.status, next.headers.get('retry-after')]).toEqual([200, null]);
+  });
+
+  it("only a day's count says when: the per-minute limiter's 429 and every other answer carry no such header", async () => {
+    const minute = accountHarness({ now: T0, denyLimiter: ['ACCOUNT_OP_LIMIT'] });
+    const m = await seedWalletMember(minute.db, 'm1', T0);
+    expect(await told(await start(minute, m.cookie, op(74)))).toEqual([429, { error: 'limit' }, null]);
+
+    const h = accountHarness({ now: T0 });
+    const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+    const taken = await start(h, cookie, op(75));
+    expect([taken.status, taken.headers.get('retry-after')]).toEqual([200, null]);
+    const bad = await h.call('POST', '/api/account/mission/start', { cookie, body: { op_id: op(76), missionId: 'no-such-mission' } });
+    expect([bad.status, bad.headers.get('retry-after')]).toEqual([400, null]);
+    // A write the server already answered comes back as stored, also on a spent day: nothing to wait for.
+    await spend(h, 400);
+    const again = await start(h, cookie, op(75));
+    expect([again.status, await again.json(), again.headers.get('retry-after')]).toEqual([200, await taken.clone().json(), null]);
+  });
+
+  it('the wait is never stored with the answer: a refusal writes no op row, so the next day has nothing to replay', async () => {
+    const h = accountHarness({ now: T0 });
+    const { cookie } = await seedWalletMember(h.db, 'm1', T0);
+    await spend(h, 400);
+    expect((await start(h, cookie, op(77))).status).toBe(429);
+    expect((await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first<{ n: number }>())?.n).toBe(0);
+  });
 
   it('every non-GET route is budgeted or named exempt', () => {
     const seen = new Set(BUDGETED.map((r) => r.key));

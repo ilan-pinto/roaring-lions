@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import type { TelemetryEvent } from '@lions/data/telemetry';
-import { Sender, browserTransport, SENDER_MAX_BYTES, type Transport } from './sender';
+import { Sender, browserTransport, SENDER_MAX_BYTES, HOLD_MS, type Transport } from './sender';
 
 const e = (tick: number): TelemetryEvent => ({
   v: 1, player: '0f8fad5b-d9cb-469f-a165-70867728950e', session: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
@@ -105,5 +105,167 @@ describe('browserTransport', () => {
     const transport = browserTransport('https://g.dev/api/events');
     expect(transport.beacon('{"events":[]}')).toBe(true);
     expect(seenType).toBe('text/plain');
+  });
+
+  it('GH-3129: a browser with no sendBeacon answers false, so the flush sends by fetch and nothing is lost', async () => {
+    const real = navigator.sendBeacon;
+    const realFetch = globalThis.fetch;
+    const posted: string[] = [];
+    // @ts-expect-error the property is taken away, as a browser with beacons switched off has it
+    navigator.sendBeacon = undefined;
+    globalThis.fetch = (async (_u: string, init: { body: string }) => (posted.push(init.body), new Response(null, { status: 204 }))) as unknown as typeof fetch;
+    try {
+      const transport = browserTransport('https://g.dev/api/events');
+      expect(transport.beacon('{"events":[]}')).toBe(false);
+      const s = new Sender(transport);
+      s.push(e(1));
+      s.flush(true);
+      expect(s.pending).toBe(0);
+      expect(posted.map((b) => (JSON.parse(b) as { events: { tick: number }[] }).events.map((x) => x.tick))).toEqual([[1]]);
+    } finally {
+      navigator.sendBeacon = real;
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  describe('the answer to a fetch (GH-3129)', () => {
+    const realFetch = globalThis.fetch;
+    afterEach(() => {
+      globalThis.fetch = realFetch;
+    });
+    /** Posts once against a `fetch` that answers `answer` (or rejects), and returns what `heed` was called with. */
+    async function heard(answer: () => Promise<unknown>): Promise<(string | null)[]> {
+      const got: (string | null)[] = [];
+      globalThis.fetch = (() => answer()) as unknown as typeof fetch;
+      browserTransport('https://g.dev/api/events', (h) => void got.push(h)).post('{"events":[]}');
+      await new Promise((r) => setTimeout(r, 0));
+      return got;
+    }
+
+    it('hands over retry-after from a 204 that carries it', async () => {
+      expect(await heard(async () => new Response(null, { status: 204, headers: { 'retry-after': '600' } }))).toEqual(['600']);
+    });
+
+    it('hands over null from the answer of an older server: a bare 204', async () => {
+      expect(await heard(async () => new Response(null, { status: 204 }))).toEqual([null]);
+    });
+
+    it('a request that fails is heard of by nobody, and nothing is thrown', async () => {
+      expect(await heard(() => Promise.reject(new TypeError('offline')))).toEqual([]);
+    });
+
+    it('an answer with no headers at all (a fake in some other test) is survived', async () => {
+      expect(await heard(async () => ({}))).toEqual([]);
+    });
+
+    // No assertion of its own: an escape is a rejection nobody handles, which vitest reports and fails the run on (seen red with the
+    // transport's `.catch` taken away).
+    it('a heed that throws does not escape', async () => {
+      globalThis.fetch = (async () => new Response(null, { status: 204 })) as unknown as typeof fetch;
+      browserTransport('https://g.dev/api/events', () => {
+        throw new Error('boom');
+      }).post('{"events":[]}');
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  });
+});
+
+describe('Sender.flush with a beacon that throws (GH-3129)', () => {
+  it('falls back to post, as for a beacon that answers false', () => {
+    const posts: string[] = [];
+    const s = new Sender({
+      post: (b) => void posts.push(b),
+      beacon: () => {
+        throw new TypeError('navigator.sendBeacon is not a function');
+      },
+    });
+    s.push(e(1));
+    s.push(e(2));
+    s.flush(true);
+    expect(posts.length).toBe(1);
+    expect(s.pending).toBe(0);
+  });
+});
+
+describe('Sender.due: what the interval flush may send (GH-3129)', () => {
+  const news = (tick: number): TelemetryEvent => ({
+    v: 1, player: '0f8fad5b-d9cb-469f-a165-70867728950e', session: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+    build: '0.78.0', t: 1, type: 'objective', mission: 'm', objective: 'o', objectiveType: 'hold_for', primary: true, status: 'complete', tick,
+  });
+  function clocked(holdMs = HOLD_MS, maxQueue = 500) {
+    const f = fake();
+    let now = 5_000_000;
+    const s = new Sender(f.t, 50, maxQueue, SENDER_MAX_BYTES, () => now, holdMs);
+    return { ...f, s, wait: (ms: number) => void (now += ms) };
+  }
+
+  it('nothing queued is never due', () => {
+    const c = clocked();
+    expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS * 3);
+    expect(c.s.due()).toBe(false);
+  });
+
+  it('a heartbeat waits the hold, to the millisecond; an event of another type is due at once', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS - 1);
+    expect(c.s.due()).toBe(false);
+    c.wait(1);
+    expect(c.s.due()).toBe(true);
+    const d = clocked();
+    d.s.push(news(1));
+    expect(d.s.due()).toBe(true);
+  });
+
+  it('the hold runs from the OLDEST waiting event, not the newest', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(HOLD_MS - 1000);
+    c.s.push(e(2));
+    c.wait(1000);
+    expect(c.s.due()).toBe(true);
+  });
+
+  it('a flush, by the interval or not, starts a new wait; so does clear', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(HOLD_MS);
+    c.s.flush();
+    expect(c.s.due()).toBe(false);
+    c.s.push(e(2));
+    expect(c.s.due()).toBe(false);
+    c.s.push(news(3));
+    expect(c.s.due()).toBe(true);
+    // A full hold passes before the clear: an event pushed after it starts its own wait, and does not inherit that one.
+    c.wait(HOLD_MS);
+    c.s.clear();
+    expect(c.s.due()).toBe(false);
+    c.s.push(e(4));
+    expect(c.s.due()).toBe(false);
+    c.wait(HOLD_MS);
+    expect(c.s.due()).toBe(true);
+  });
+
+  it('a clock set back while something waits makes it due, not later', () => {
+    const c = clocked();
+    c.s.push(e(1));
+    c.wait(-60_000);
+    expect(c.s.due()).toBe(true);
+  });
+
+  it('news pushed out of a full queue no longer makes it due', () => {
+    const c = clocked(HOLD_MS, 3);
+    c.s.push(news(1));
+    for (let i = 2; i <= 4; i++) c.s.push(e(i)); // four in a queue of three: the news is the one dropped
+    expect(c.s.pending).toBe(3);
+    expect(c.s.due()).toBe(false);
+  });
+
+  it('holdMs 0 is the rule before: anything queued is due', () => {
+    const c = clocked(0);
+    c.s.push(e(1));
+    expect(c.s.due()).toBe(true);
   });
 });
