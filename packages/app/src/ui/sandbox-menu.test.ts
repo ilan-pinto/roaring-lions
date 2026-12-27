@@ -28,13 +28,14 @@ import { parseWorld } from '../campaign';
 import worldJson from '../../../../data/campaign/world.json';
 import en from '../i18n/en.json';
 
-// The shipped maps the picker lists. The Ein Qasab town's maps are held out until
-// P3's art (GH-871, GH-912); Rujm Sawda was held out until the lead opened it and L8 did (GH-913), so it
+// The shipped maps the picker lists. The Ein Qasab town's maps were held out until
+// their own trees landed (GH-871, GH-912); Ein Qasab itself is a card since GH-3059, and the other two
+// follow one at a time, each after its own readings. Rujm Sawda was held out until the lead opened it and L8 did (GH-913), so it
 // is a card now. LITERALS, so these specs do not read the answer off the code under test. Delete
 // them here with the entries in menu.ts's UNLISTED_MAP_IDS.
 // Wadi Tarfan (large) was held out too, unopened (GH-920 B3), and left this list when B7 opened it. Milh Flats (large) is held out, unopened (GH-920 B3).
 // Milh Flats (large) was held out too, unopened (GH-920 B3), and left this list when B7 opened it.
-const HELD_OUT: readonly string[] = ['ein_qasab', 'ein_qasab_3', 'jebel_matar'];
+const HELD_OUT: readonly string[] = ['ein_qasab_3', 'jebel_matar'];
 const listedIds = (): string[] => Object.keys(maps).filter((id) => !HELD_OUT.includes(id));
 
 const render = (): HTMLElement => {
@@ -72,13 +73,13 @@ describe('the map list', () => {
     expect(mapLinks(render()).map((a) => a.dataset.map).sort()).toEqual(listedIds().sort());
   });
 
-  it("holds the Ein Qasab town's maps out of the picker until P3 ships their art (GH-871, GH-912)", () => {
-    // 59 maps ship (GH-2003: The Long Crest; was 58 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; Was 51 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; 46 before the five Bir Tarsha maps; 41: the five Qasr Liwan maps; 40 before Milh Flats (large), GH-920 B3); the picker lists 55 (Was 48 before Khan Rafid IV's, the two Jurf Nadi and the four Mina Sahil maps; 43 before Bir Tarsha listed its five; 38 before Qasr Liwan listed its five) (Was 37 before B7 opened Milh Flats (large)). Literals, not read off the code.
+  it("holds the other two Ein Qasab town maps out of the picker until each has its own readings (GH-871, GH-912, GH-3059)", () => {
+    // 59 maps ship (GH-2003: The Long Crest; was 58 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; Was 51 before Khan Rafid IV's map, the two Jurf Nadi maps and the four Mina Sahil maps; 46 before the five Bir Tarsha maps; 41: the five Qasr Liwan maps; 40 before Milh Flats (large), GH-920 B3); the picker lists 57 (GH-3059: Ein Qasab; was 56 with The Long Crest, 55 before it, 48 before Khan Rafid IV's, the two Jurf Nadi and the four Mina Sahil maps; 43 before Bir Tarsha listed its five; 38 before Qasr Liwan listed its five) (Was 37 before B7 opened Milh Flats (large)). Literals, not read off the code.
     expect(Object.keys(maps)).toHaveLength(59);
     for (const id of HELD_OUT) expect(Object.keys(maps)).toContain(id);
     const stage = render();
     const links = mapLinks(stage);
-    expect(links).toHaveLength(56); // GH-2003: The Long Crest is the 56th card (was 55)
+    expect(links).toHaveLength(57); // GH-3059: Ein Qasab is the 57th card (was 56, with The Long Crest, GH-2003)
     for (const id of HELD_OUT) {
       expect(links.map((a) => a.dataset.map)).not.toContain(id);
       // Nothing on the screen links to it either, by any spelling of the route.
@@ -87,11 +88,20 @@ describe('the map list', () => {
     }
   });
 
-  it('pins the unlisted set to exactly the Ein Qasab town maps', () => {
-    // Delete the pin with the entries when P3 ships. Rujm Sawda left the set when the lead opened it (GH-913 L8), and
+  it('pins the unlisted set to exactly the two Ein Qasab town maps still to be listed', () => {
+    // Delete the pin with the last entry. Ein Qasab left the set in GH-3059 (its own trees landed). Rujm Sawda left the set when the lead opened it (GH-913 L8), and
     // Wadi Tarfan (large) and Milh Flats (large) did when their B7s opened them (GH-920): it was
     // ['ein_qasab', 'ein_qasab_3', 'jebel_matar', 'milh_flats_l'] before this one.
-    expect([...UNLISTED_MAP_IDS]).toEqual(['ein_qasab', 'ein_qasab_3', 'jebel_matar']);
+    expect([...UNLISTED_MAP_IDS]).toEqual(['ein_qasab_3', 'jebel_matar']);
+  });
+
+  it('lists Ein Qasab (GH-3059), the first rain map: a card with its name and its marsh line, linking to its free-play route', () => {
+    const stage = render();
+    const card = stage.querySelector('a[data-map="ein_qasab"]');
+    expect(card).not.toBeNull();
+    expect(card?.querySelector('.rl-mapcard__name')?.textContent).toBe('Ein Qasab'); // the name is DATA, read the same in every locale
+    expect(card?.querySelector('.rl-mapcard__desc')?.textContent).toMatch(/\breed marsh\b/);
+    expect(card?.getAttribute('href')).toBe('/free-play/ein_qasab');
   });
 
   it('lists The Long Crest (GH-2003): a card with its name and an honest "large 96 by 96" line, linking to its free-play route', () => {

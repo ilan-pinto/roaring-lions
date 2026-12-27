@@ -58,7 +58,7 @@ describe('README: campaign numbers', () => {
     expect(m, 'the Held ground line').not.toBeNull();
     expect(WORD[(m?.[1] ?? '').toLowerCase()]).toBe(n);
   });
-  it('"56 listed maps" (GH-2003: The Long Crest; was 55; was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
+  it('"57 listed maps" (GH-3059: Ein Qasab; was 56 with The Long Crest, GH-2003; was 55; was 48 before Khan Rafid IV listed its one, Jurf Nadi its two and Mina Sahil its four, 43 before Bir Tarsha listed its five) is the maps on disk minus the picker\'s unlisted ids', () => {
     const src = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
     const ids = /UNLISTED_MAP_IDS[^=]*=\s*new Set\(\[([^\]]*)\]\)/.exec(src)?.[1].match(/'([a-z0-9_]+)'/g) ?? [];
     expect(ids.length).toBeGreaterThan(0);

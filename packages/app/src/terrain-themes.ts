@@ -249,15 +249,15 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
     },
   },
   // GH-871 P2: the wetland -- a Levantine valley in the early-spring flush,
-  // rain and all (Free Play only). Spec 4.2 as revised by rev. 3: every value
+  // rain and all: the three Ein Qasab missions, and Ein Qasab in Free Play. Spec 4.2 as revised by rev. 3: every value
   // below is a palette key resolved here, and nothing is a raw hex. The ramps
   // are the theme-only `fen`, `mud` and `overcast` (`basalt` is a TINT key
   // only, so it is deliberately absent from `paletteRamps`: naming it would
   // quantise the whole ground onto it). The wetland families (`oak`, `willow`,
-  // `shrub`, `reed`, `wet_grass`) draw STAND-IN GLBs in P2 (plan R-1: cedar for
-  // oak, the desert tree for willow, bush for shrub and reed, grass for
-  // wet_grass), and take their own tint by key from `decorColors` below. The
-  // silhouettes are wrong by design; P3 swaps the files, not these keys.
+  // `shrub`, `reed`, `wet_grass`) each draw their own GLBs, `assets/meshes/decor/
+  // <family>_<n>.glb` (the reed and the grass since GH-871 P3, the oak, the willow
+  // and the shrub since GH-3059), and take their tint by key from `decorColors`
+  // below: the files carry no colour.
   // `tools/src/wetland-readability.test.ts` and `foliage-figure-ground.test.ts`
   // pin the tones against the KDF uniform.
   wetland: {
