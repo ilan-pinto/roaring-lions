@@ -709,6 +709,8 @@ export const CLIFF_RIM_STONE_SCALE_MIN = 0.12;
 export const CLIFF_RIM_STONE_SCALE_MAX = 0.25;
 
 function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: number, y: number, out: DecorPlacement[]): void {
+  // The Low preset draws nothing on the rims (`TerrainInput.landDetail`).
+  if (c.input.landDetail === 'low') return;
   if (s.ledge || s.reach >= CLIFF_RIM_REACH) return;
   const what = tileHash(s.key + 18013, 8009);
   if (what >= CLIFF_RIM_GRAVEL_P) return;
@@ -872,6 +874,9 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
  */
 function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: number, y: number, cell: number, line: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
+  // The Low preset draws no scrub at a wall's foot, and Medium the first bush of each group, the wide one: a group to every
+  // stretch still, so the foot of a cliff does not look cut off (`TerrainInput.landDetail`).
+  if (input.landDetail === 'low') return;
   const stretch = Math.floor(cell / FOOT_SCRUB_STRETCH_CELLS);
   const key = stretch * 4 + flank;
   const length = FOOT_SCRUB_STRETCH_CELLS * FAN_CELL;
@@ -882,30 +887,39 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
   const span = (n - 1) * step;
   // Anywhere in the stretch that leaves the clear ends: the gaps between groups are uneven, and two groups never touch.
   const centre = stretch * length + FOOT_SCRUB_CLEAR + span / 2 + tileHash(key + 33203, line + 33311) * (length - span - 2 * FOOT_SCRUB_CLEAR);
-  for (let k = 0; k < n; k++) {
+  // Where bush `k` of the group stands, or null where it cannot: off the map, off open ground, past the wall's end, or on an
+  // inner corner's tile, which is the other wall's (the two walls' groups would meet there as one of up to six).
+  const spot = (k: number): { along: number; px: number; pz: number } | null => {
     const along = centre + (k - (n - 1) / 2) * step + (tileHash(key * 7 + k + 32603, line * 5 + k + 32707) - 0.5) * 0.08;
-    if (Math.floor(along / FAN_CELL) !== cell) continue;
     const outBy = FOOT_SCRUB_OUT_MIN + tileHash(key * 5 + k + 32401, line * 3 + k + 32503) * (FOOT_SCRUB_OUT_MAX - FOOT_SCRUB_OUT_MIN);
     const px = flank === 0 ? x + 1 + outBy : along;
     const pz = flank === 0 ? along : y + 1 + outBy;
-    if (px < 0 || pz < 0 || px >= input.width || pz >= input.height || !isOpenScatterAt(input, graph, px, pz)) continue;
+    if (px < 0 || pz < 0 || px >= input.width || pz >= input.height || !isOpenScatterAt(input, graph, px, pz)) return null;
     // Against the wall, never past its end: the tile behind the bush is cut rock two levels or more over the bush's ground.
     const bx = flank === 0 ? x : Math.floor(along);
     const by = flank === 0 ? Math.floor(along) : y;
     const behind = by * input.width + bx;
     const own = Math.floor(pz) * input.width + Math.floor(px);
-    if (cliff.mask[behind] === 0 || (cliff.levels[behind] as number) - (cliff.levels[own] as number) < 2) continue;
-    // In an inner corner the two walls' groups would meet as one of up to eight: the corner's tile is the other wall's.
-    if (flank === 1 && Math.floor(px) > 0 && cliff.mask[own - 1] !== 0 && (cliff.levels[own - 1] as number) - (cliff.levels[own] as number) >= 2) continue;
+    if (cliff.mask[behind] === 0 || (cliff.levels[behind] as number) - (cliff.levels[own] as number) < 2) return null;
+    if (flank === 1 && Math.floor(px) > 0 && cliff.mask[own - 1] !== 0 && (cliff.levels[own - 1] as number) - (cliff.levels[own] as number) >= 2) return null;
+    return { along, px, pz };
+  };
+  // Medium keeps one bush of the group: the first that can stand.
+  let only = -1;
+  if (input.landDetail === 'medium') for (let k = 0; k < n && only === -1; k++) if (spot(k) !== null) only = k;
+  for (let k = 0; k < n; k++) {
+    if (input.landDetail === 'medium' && k !== only) continue;
+    const at = spot(k);
+    if (at === null || Math.floor(at.along / FAN_CELL) !== cell) continue;
     const size = tileHash(key * 37 + k + 32801, line * 41 + k + 32909);
     // The first is the wide bush; each other is one too half the time, else a round one.
     const wide = k === 0 || tileHash(key * 43 + k + 33401, line * 47 + k + 33503) < FOOT_SCRUB_WIDE_SHARE;
     out.push({
       family: remapped(c, 'bush'),
       variant: wide ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
-      x: px,
-      z: pz,
-      y: surfaceWorldY(surface, px, pz),
+      x: at.px,
+      z: at.pz,
+      y: surfaceWorldY(surface, at.px, at.pz),
       yawTurns: fanYaw(tileHash(key * 29 + k + 33013, line * 31 + k + 33107)),
       scale: wide ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN),
     });

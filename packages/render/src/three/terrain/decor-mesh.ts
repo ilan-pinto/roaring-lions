@@ -237,15 +237,6 @@ export function buildDecorMesh(
   return group;
 }
 
-/**
- * What of `placements` is drawn. On the lowest detail (`RenderQuality.fxDetail` 0, the `low` preset) the small objects are
- * left out (GH-3187): there they are one to three pixels each, and each is a draw of its own on ANGLE. Every other preset
- * draws them all. The very array when nothing is left out, so a map without the `land` block is untouched on every preset.
- */
-export function decorDrawn(placements: readonly DecorPlacement[], lowestDetail: boolean): readonly DecorPlacement[] {
-  return lowestDetail && placements.some((p) => p.small === true) ? placements.filter((p) => p.small !== true) : placements;
-}
-
 /** The name ending of a batch of small objects (`buildDecorMesh`). */
 export const DECOR_SMALL_SUFFIX = '-small';
 

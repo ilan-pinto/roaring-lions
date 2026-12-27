@@ -49,14 +49,14 @@ const BG = paletteColor('shadow.1');
 const LEVEL = 0.255155;
 
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
-function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
+function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
   const parsed = parseMap(land === undefined ? (maps[id] as MapJson) : { ...(maps[id] as MapJson), land });
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = landTonesFor(parsed);
+  const tones = landTonesFor(parsed, quality);
   // As the renderer composes it (`ThreeRenderer.applyCrowns`): the small rock summit is lifted and drawn smooth, not terraced.
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
@@ -1428,6 +1428,54 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(count.bush as number).toBeGreaterThan(2);
   });
 
+  it('the rim is small groups with bare rock between them, not an even row of single things', () => {
+    // The manager's limit on halving the rim (27 Dec): no row of evenly spread tufts or stones may stay behind. A place on
+    // the rim holds a clump of two or three tufts or a patch of three or four stones, each member within 0.07 of a tile of
+    // the place; the halving took places away, never members. Read off the placements: objects 0.2 of a tile apart or less
+    // are one group.
+    const group = rim.map(() => -1);
+    const sizes: number[] = [];
+    const mids: { x: number; z: number }[] = [];
+    for (let i = 0; i < rim.length; i++) {
+      if (group[i] !== -1) continue;
+      const open = [i];
+      group[i] = i;
+      let n = 0;
+      let sx = 0;
+      let sz = 0;
+      while (open.length > 0) {
+        const at = rim[open.pop() as number] as DecorPlacement;
+        n++;
+        sx += at.x;
+        sz += at.z;
+        for (let j = 0; j < rim.length; j++) {
+          const q = rim[j] as DecorPlacement;
+          if (group[j] !== -1 || Math.hypot(q.x - at.x, q.z - at.z) > 0.2) continue;
+          group[j] = i;
+          open.push(j);
+        }
+      }
+      sizes.push(n);
+      mids.push({ x: sx / n, z: sz / n });
+    }
+    const single = sizes.filter((n) => n === 1).length;
+    // From each group to the nearest other: an even row would have these all alike.
+    const near = mids.map((m, i) => Math.min(...mids.map((o, j) => (i === j ? Infinity : Math.hypot(o.x - m.x, o.z - m.z))))).sort((a, b) => a - b);
+    const lo = near[Math.floor(near.length * 0.1)] as number;
+    const hi = near[Math.floor(near.length * 0.9)] as number;
+    // Bare rock: the cut tiles whose top is within reach of a drop and holds no rim object at all.
+    const held = new Set(rim.map((p) => Math.floor(p.z) * width + Math.floor(p.x)));
+    let rimTiles = 0;
+    for (let t = 0; t < width * input.height; t++) if (ctx.mask[t] !== 0) rimTiles++;
+    note(`[rim] ${rim.length} objects in ${sizes.length} groups (${single} of one, the largest ${Math.max(...sizes)}); to the nearest other group a tenth under ${lo.toFixed(2)} and a tenth over ${hi.toFixed(2)} tiles; ${held.size} of ${rimTiles} cut tiles hold one`);
+    expect(sizes.length).toBeGreaterThanOrEqual(30);
+    expect(single / sizes.length).toBeLessThanOrEqual(0.25);
+    expect(rim.length / sizes.length).toBeGreaterThanOrEqual(2);
+    expect(hi / lo).toBeGreaterThanOrEqual(2);
+    // 52 of 174 cut tiles on Tel Marum: seven tiles in ten are bare rock.
+    expect(held.size / rimTiles).toBeLessThanOrEqual(0.38);
+  });
+
   it('draws at most a fifth more objects than today', () => {
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
@@ -1861,6 +1909,71 @@ let endStones = 0;
 /** And ledge blocks under 0.3 m across, and samples beside standing ends, for the same reason. */
 let sliverBlocks = 0;
 let holdSamples = 0;
+describe('GH-3187 land on Medium and Low: less of the small growth, by the player\'s preset', () => {
+  // A bush is two draws in every pass and a rim tuft one, each its own draw on ANGLE. Measured over budget on Low too (RL
+  // Old Mac, 27 Dec). The manager's rule: Low draws nothing on the rims and no scrub at a wall's foot; Medium keeps a little
+  // of that scrub, so that the foot of a cliff does not look cut off; High draws it all.
+  const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
+  const medium = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'medium');
+  const low = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'low');
+  const known = new Set([...cliffs.decor, ...clumps.decor].map(key));
+  /** The scrub against the walls: bushes that only a map with both keys draws, a metre tall or more. */
+  const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && p.small !== true && !known.has(key(p)));
+  /** What stands on the rims: every small plant, and the small stones of a gravel patch (0.25 of the model or under; a
+   *  fallen stone is 0.3 or over). No `landform` here, so no shrub of a top's earth is among them. */
+  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || p.family === 'bush' || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
+  const fallenOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'slab' || (p.family === 'rock' && p.scale > 0.25 + 1e-9)));
+
+  it('a map without the block is the same on every preset: no key, the same objects', () => {
+    for (const q of ['medium', 'low'] as const) {
+      const plain = compose(undefined, MAP, q);
+      expect(plain.tones.landDetail).toBeUndefined();
+      expect(plain.input.landDetail).toBeUndefined();
+      expect(plain.decor.map(key)).toEqual(today.decor.map(key));
+    }
+    expect(both.tones.landDetail).toBeUndefined();
+    expect(medium.input.landDetail).toBe('medium');
+    expect(low.input.landDetail).toBe('low');
+  });
+
+  it('Medium: one bush of each group of wall scrub and nothing else gone; a bush taken out has one left beside it, but for one group', () => {
+    const all = new Set(both.decor.map(key));
+    for (const p of medium.decor) expect(all.has(key(p)), key(p)).toBe(true);
+    const kept = new Set(medium.decor.map(key));
+    const gone = both.decor.filter((p) => !kept.has(key(p)));
+    const high = scrubOf(both.decor);
+    const left = scrubOf(medium.decor);
+    for (const p of gone) expect(high.some((q) => key(q) === key(p)), key(p)).toBe(true);
+    // A group is 0.6 of a tile long at most (three bushes 0.3 apart), and its first bush is the one kept.
+    let alone = 0;
+    for (const p of gone) if (!left.some((q) => Math.hypot(q.x - p.x, q.z - p.z) <= 0.75)) alone++;
+    note(`[presets] wall scrub on Tel Marum: ${high.length} bushes on High, ${left.length} on Medium (${gone.length} taken out, ${alone} of them with none left beside), ${scrubOf(low.decor).length} on Low`);
+    expect(high.length).toBeGreaterThanOrEqual(50);
+    expect(left.length).toBeGreaterThanOrEqual(25);
+    expect(left.length).toBeLessThanOrEqual(high.length * 0.62);
+    // 33 kept for 34 groups: the one group whose first bush that can stand lies in a cell of the wall under a collapse,
+    // where the heap lies and the rule is never asked. Its two other bushes are the two with none left beside.
+    expect(alone).toBeLessThanOrEqual(2);
+    // The rims and the fallen stone are High's.
+    expect(rimOf(medium.decor).length).toBe(rimOf(both.decor).length);
+    expect(fallenOf(medium.decor).length).toBe(fallenOf(both.decor).length);
+  });
+
+  it('Low: no scrub at a wall\'s foot and nothing on the rims; the fallen stone and everything else is Medium\'s', () => {
+    expect(rimOf(both.decor).length).toBeGreaterThanOrEqual(150);
+    expect(rimOf(low.decor).length).toBe(0);
+    expect(scrubOf(low.decor).length).toBe(0);
+    expect(fallenOf(low.decor).length).toBe(fallenOf(both.decor).length);
+    expect(fallenOf(low.decor).length).toBeGreaterThanOrEqual(120);
+    const mid = new Set(medium.decor.map(key));
+    for (const p of low.decor) expect(mid.has(key(p)), key(p)).toBe(true);
+    expect(low.decor.length).toBe(medium.decor.length - rimOf(medium.decor).length - scrubOf(medium.decor).length);
+    // And fewer objects than today's map draws.
+    note(`[presets] objects on Tel Marum: ${today.decor.length} today, ${both.decor.length} High, ${medium.decor.length} Medium, ${low.decor.length} Low`);
+    expect(low.decor.length).toBeLessThan(today.decor.length);
+  });
+});
+
 /** Cut tiles the sight-line check looked through, over the four maps. */
 let sightTiles = 0;
 /** Ledges the pit check walked to their drop, over the four maps. */

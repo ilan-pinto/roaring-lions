@@ -402,7 +402,6 @@ import { grassCellMeshes, grassLodFor, grassLodScaleOf, grassRungFor, grassSplic
 import type { GrassFieldHandle } from './terrain/grass-field.node';
 import {
   buildDecorMesh,
-  decorDrawn,
   disposeDecorMesh,
   stripToBatchAttributes,
   FOLIAGE_SWAY_KEY,
@@ -17959,9 +17958,7 @@ export class ThreeRenderer implements Renderer {
     // choice (this method has no `TerrainInput` of its own to reach for).
     // GH-1167 S5: with a field, the `grass` family (the Meshy tufts) is filtered out AFTER placement, so every other placement's
     // roll, family and position is today's (pin P2). The green theme remaps no family, so its tufts are `grass`.
-    // GH-3187: the `low` preset leaves out the small objects of a map's `land` block (`decorDrawn`).
-    const placed = decorDrawn(composed.decorPlacements, (this.opts.quality ?? QUALITY_PRESETS.high).fxDetail === 0);
-    const decorPlacements = grassTones === null ? placed : placed.filter((p) => p.family !== 'grass');
+    const decorPlacements = grassTones === null ? composed.decorPlacements : composed.decorPlacements.filter((p) => p.family !== 'grass');
     this.decorGroup = buildDecorMesh(
       decorPlacements,
       this.decorSet,
@@ -18608,6 +18605,8 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
+    ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.

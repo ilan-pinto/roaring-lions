@@ -45,7 +45,7 @@ export interface RendererSettings {
  * (`tree-clear.ts`), and `cliffs: "blocks"` adds the cliff cutter's switch. Keyed on the block, never on a map id or a
  * theme.
  */
-export function landTonesFor(map: ParsedMap): TerrainTones {
+export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): TerrainTones {
   const tones = terrainTonesFor(map);
   const clumps = map.land?.plants === 'clumps';
   const cliffs = map.land?.cliffs === 'blocks';
@@ -54,6 +54,8 @@ export function landTonesFor(map: ParsedMap): TerrainTones {
     ...tones,
     ...(clumps ? { clumps: true as const, treeClear: treeClearMask(map, authoredFor(map.id)) } : {}),
     ...(cliffs ? { cliffs: true as const } : {}),
+    // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
+    ...(quality === 'high' ? {} : { landDetail: quality }),
   };
 }
 
@@ -75,7 +77,7 @@ export function rendererOptionsFor(map: ParsedMap, s: RendererSettings, base: st
       paletteColor('group.g9'),
     ],
     // The theme's bundle, by identity unless the map overrides its grove or carries a `land` block.
-    terrainTones: landTonesFor(map),
+    terrainTones: landTonesFor(map, s.quality),
     // PROTOTYPE (Wadi Halam look): valley walls beyond the edge.
     ...(map.backdrop ? { backdrop: map.backdrop } : {}),
     tracerColors: [paletteColor('vfx.tracer'), paletteColor('vfx.ember')],
