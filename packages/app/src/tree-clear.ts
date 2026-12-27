@@ -24,14 +24,20 @@
 import { mapManifest, type MapSummary, type ParsedMap } from '@lions/data';
 import { FlowField } from '@lions/sim';
 
-/** How far, in tiles, a trunk stays from every protected place (see the header for the three parts of the number). */
-export const TREE_CLEAR_TILES = 3;
+/**
+ * The rule's two distances, in tiles, on one line: how far a trunk stays from every protected place (see the header for
+ * the three parts of the number), and how far from a lane's edge. On tel_marum 3 and 1 leave 23 open-ground trees, 2 and 0
+ * leave 36. `land-clumps.test.ts` states both distances as literals, so a change here is a change there too.
+ */
+export const TREE_CLEAR = { places: 3, lanes: 1 } as const;
+/** How far, in tiles, a trunk stays from every protected place. */
+export const TREE_CLEAR_TILES = TREE_CLEAR.places;
 /** A zone larger than this many tiles is ground, not an objective, and is not protected as a whole. */
 export const TREE_CLEAR_ZONE_MAX_TILES = 100;
 /** A lane is its route and this many tiles to each side. */
 export const TREE_LANE_HALF_WIDTH = 1;
 /** How far, in tiles, a trunk stays from a lane's edge. */
-export const TREE_LANE_CLEAR_TILES = 1;
+export const TREE_LANE_CLEAR_TILES = TREE_CLEAR.lanes;
 
 /** The tiles the fight is written at in the files that use a map (`MapSummary.authored`). */
 export type AuthoredTiles = NonNullable<MapSummary['authored']>;
