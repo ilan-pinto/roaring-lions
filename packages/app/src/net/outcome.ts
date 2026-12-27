@@ -23,7 +23,8 @@ export type Forces = readonly [number, number];
 
 export type MatchOutcome =
   | { kind: 'ongoing' }
-  | { kind: 'won'; side: 0 | 1; by: 'annihilation' | 'surrender' | 'left' | 'forfeit'; cause?: 'air_only' }
+  /** `cause`: 'air_only' on an annihilation that left only aircraft; 'held' on a forfeit for holding the match stalled (GH-2958). */
+  | { kind: 'won'; side: 0 | 1; by: 'annihilation' | 'surrender' | 'left' | 'forfeit'; cause?: 'air_only' | 'held' }
   /** GH-976: the winner completed its win mode's goal (the enemy camp razed, the points target reached). */
   | { kind: 'won'; side: 0 | 1; by: 'objective'; mode: WinMode }
   /** Decided on surviving unit value (the lead's ruling, 2026-10-13): every
@@ -420,8 +421,11 @@ export function roomEndingOutcome(
   seat: Seat | undefined,
   viewer: 0 | 1,
   sideOfSeat: (seat: Seat) => 0 | 1,
+  /** 'held' (GH-2958 part 2): the forfeit was for holding the match stalled, not for a disconnect. */
+  cause?: 'held',
 ): MatchResult | null {
   const loser = endingLoser(reason, seat);
+  if (loser !== null && reason === 'forfeit' && cause === 'held') return { kind: 'won', side: opponentOf(sideOfSeat(loser)), by: reason, cause };
   if (loser !== null && (reason === 'surrender' || reason === 'left' || reason === 'forfeit')) return { kind: 'won', side: opponentOf(sideOfSeat(loser)), by: reason };
   if (reason === 'left') return { kind: 'won', side: viewer, by: 'left' };
   return null;

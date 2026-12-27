@@ -31,7 +31,7 @@
  */
 import { decideCreditSpend, emptyAccount, isPick, type BrigadeAccount, type CreditSpendAsk } from '@lions/economy';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { mirrorBrigade, mirrorWrite, readCampaign, seedWrite, storedBrigade, storedLedger } from './campaign';
 import { asRoar, readWallet, walletGuard } from './coin';
 import { creditWrite, creditsViewOf, type BrigadeRow, type BrigadeState } from './credit';
@@ -124,7 +124,7 @@ export async function creditSpend(ctx: AccountCtx): Promise<Response> {
       response: { credits: creditsViewOf(after, row.revision + 1) },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 /**
@@ -162,5 +162,5 @@ export async function creditNewCampaign(ctx: AccountCtx): Promise<Response> {
       response: { credits: creditsViewOf(after, row.revision + 1) },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

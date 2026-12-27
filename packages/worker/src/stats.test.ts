@@ -69,7 +69,7 @@ describe('stats queries', () => {
   });
 
   it('tutorial funnel: events with no id are the legacy 14-step funnel, labelled from the old list', async () => {
-    const t = await stats.tutorialFunnel(await seeded(), all);
+    const { tutorial: t } = await stats.tutorialFunnel(await seeded(), all);
     expect(t.slice(0, 2)).toEqual([
       { step: 0, steps: 14, id: 'take_command', legacy: true, players: 2 },
       { step: 1, steps: 14, id: 'move_by_bounds', legacy: true, players: 1 },
@@ -87,7 +87,7 @@ describe('stats queries', () => {
     );
     const res = await postEach(env, events, T0);
     expect(res.status).toBe(204);
-    const t = await stats.tutorialFunnel(db, all);
+    const { tutorial: t } = await stats.tutorialFunnel(db, all);
     const current = t.filter((r) => !r.legacy);
     expect(current.map((r) => r.id)).toEqual(beats);
     expect(current.map((r) => r.players)).toEqual([2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
@@ -105,7 +105,7 @@ describe('stats queries', () => {
       base(6, T0 + 21, { type: 'tutorial_step', step: 0, steps: 14, prevMs: 0, id: 'something_else' }),
     ];
     await postEach(env, events, T0);
-    const t = await stats.tutorialFunnel(db, all);
+    const { tutorial: t } = await stats.tutorialFunnel(db, all);
     expect(t.filter((r) => r.step === 0).map((r) => [r.id, r.legacy, r.players]).sort()).toEqual([
       ['look_around', false, 1],
       ['something_else', false, 1],

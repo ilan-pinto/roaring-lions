@@ -393,6 +393,11 @@ describe('the room closes itself after the result (L-1, R-B26)', () => {
     expect(parseServerMsg(JSON.stringify({ t: 'back', seat: 0 }))).toEqual({ t: 'back', seat: 0 });
     expect(parseServerMsg(JSON.stringify({ t: 'back' }))).toBeNull();
     expect(parseServerMsg(JSON.stringify({ t: 'ended', reason: 'forfeit', seat: 0 }))).toEqual({ t: 'ended', reason: 'forfeit', seat: 0 });
+    // GH-2958 part 2: a forfeit for holding the match keeps its cause; a cause on anything else, or any other cause, is dropped.
+    expect(parseServerMsg(JSON.stringify({ t: 'ended', reason: 'forfeit', seat: 1, cause: 'held' }))).toEqual({ t: 'ended', reason: 'forfeit', seat: 1, cause: 'held' });
+    expect(parseServerMsg(JSON.stringify({ t: 'ended', reason: 'surrender', seat: 1, cause: 'held' }))).toEqual({ t: 'ended', reason: 'surrender', seat: 1 });
+    expect(parseServerMsg(JSON.stringify({ t: 'ended', reason: 'forfeit', seat: 1, cause: 'gone' }))).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+    expect(parseServerMsg(JSON.stringify({ t: 'ended', reason: 'forfeit', seat: 2, cause: 'held' }))).toBeNull();
     expect(FORFEIT_MS).toBe(60_000);
   });
   it('endingLoser: a surrender, a leave and a forfeit name who lost; anything else, or no seat, names nobody', () => {
@@ -441,6 +446,10 @@ describe('N4a: advisor, done, advisors and the round stall', () => {
   it('a stall with reason round parses; an unknown reason does not', () => {
     expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'round', seat: 1 }))).toEqual({ t: 'stall', reason: 'round', seat: 1 });
     expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'later', seat: 1 }))).toBeNull();
+    // GH-2958 part 2 (text 4): a replay's percent, a whole number 0-100, or nothing at all.
+    expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: 37 }))).toEqual({ t: 'stall', reason: 'behind', seat: 1, replay: 37 });
+    expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: 0 }))).toEqual({ t: 'stall', reason: 'behind', seat: 1, replay: 0 });
+    for (const bad of [101, -1, 3.5, '37', null]) expect(parseServerMsg(JSON.stringify({ t: 'stall', reason: 'behind', seat: 1, replay: bad }))).toBeNull();
   });
 });
 
