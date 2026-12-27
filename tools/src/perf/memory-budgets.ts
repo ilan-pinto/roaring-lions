@@ -473,9 +473,14 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  *          rounded up. menu 1038.76 -> 1299 (dev 1406, so lower); menu after a mission 1566.52 -> 1959 (dev: the menu's 1406),
  *          its own field so the first menu stays at 1299; board 680.23 -> 851, kept at the dev 810 by the seed rule; mission
  *          2428.86 -> 3037 (dev 2511). The menu-after and mission ceilings are the two LOOSER than dev, by the ruling.
- *   darwin the dev numbers, not re-measured on this basis: two Metal walks (M5 Pro, n=1 each, 21 and 22 Dec) read board 754 and 732 (dev
- *          662, which the dev-server walk on the same M5 Pro already reads 666 against); mission 2490 and menu after it 1681
- *          (dev 2880 and 1743), one walk. Not re-derived: not gated in CI.
+ *   darwin GH-3174, 27 Dec, M3 Pro, a7046a608, three walks each, taking turns, of `perf:memory` and of a reader that nothing
+ *          inspects (`tab-memory.ts`, GH-3180). Largest readings, MiB, `perf:memory` / uninspected: menu 1272 / 1211, board 670 /
+ *          683, mission 3018 / 2400, menu after a mission 2050 / 1401.
+ *          board 662 -> 838 (670.4 x MARGIN.process): the one ceiling the uninspected reading is over too (683), so it is what
+ *          the game holds with its service worker, not the tool's doing.
+ *          menu, mission: the dev numbers. `perf:memory` reads over 2880 (mission) and 1743 (menu after) by the copies of
+ *          downloads an inspected browser keeps, which no player runs (GH-3180); a ceiling is not raised for those, so the
+ *          gate on this Mac still fails them. Which reading the process ceilings should be set on is open (GH-3174).
  * `memory-budgets.test.ts` recomputes every one of these from literals.
  */
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
@@ -496,10 +501,11 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     basis: 'preview',
     conditions:
       'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), JS/GPU/bitmaps min(dev ceiling, ' +
-      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (not re-measured on this basis), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+      'GH-2070 production reading of 8 Dec x margin), process: board GH-3174 n=3 of 27 Dec x margin, menu and mission the dev numbers, ' +
+      'margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
     menu: { jsTotalMiB: 66, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 68,
-    board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },
+    board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 838, bitmapsMiB: 16 },
     mission: { jsTotalMiB: 153, gpuMiB: 1015, processMiB: 2880, bitmapsMiB: 161 },
     missionJsBySize: MEMORY_BUDGETS['darwin-arm64-metal'].missionJsBySize,
     leak: MEMORY_BUDGETS['darwin-arm64-metal'].leak,

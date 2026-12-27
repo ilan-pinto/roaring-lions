@@ -2087,8 +2087,51 @@ keeps the worker on. Linux process ceilings, the largest reading of CI run
 50863353431 x 1.25, rounded up, from ONE run (re-derive at the next re-measure):
 menu 1299 (dev 1406), the menu after a mission 1959 in its own field
 (`menuAfterProcessMiB`, so the first menu stays tighter), board 810 (the dev
-ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin keeps the dev
-process ceilings, not re-measured on this basis.
+ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin: see below.
+
+#### This Mac's process totals, re-read on the production bundle (GH-3174, 27 Dec 2026)
+
+M3 Pro (Mac15,7, 36 GB), macOS 27.3, `dev` a7046a608, ANGLE/Metal, 1400x900 @1x,
+120 s of sim a mission, `high`, service worker on, mains power, no thermal
+warning, 81% memory free, 1-minute load 2.1 to 3.5, no other session's work
+running, though the Mac's own background software was busy (02:29 to 02:38). Nine walks, three of each, taking turns. All Chromium
+processes, MiB, the three walks in order. `perf:memory` is what the gate reads;
+**uninspected** is `tab-memory.ts` (GH-3180, branch `claude/gh3180-tab-memory`
+at 3709bd508, with a board visit and a reading in every mission added for this
+run); **control** is the same reader with `--network=all`.
+
+| checkpoint | `perf:memory` | uninspected | control | ceiling |
+|---|---|---|---|---|
+| menu | 1110 / 1060 / 1069 | 1146 / 1142 / 1153 | 1266 / 1269 / 1259 | 1743 |
+| board | 670 / 632 / 638 | 680 / 683 / 682 | 839 / 834 / 838 | 662 -> **838** |
+| menu, again | 1266 / 1230 / 1272 | 1209 / 1211 / 1187 | 1439 / 1423 / 1423 | 1743 |
+| mission `qarn_hadid_3` | 2584 / 2561 / 2563 | 2342 / 2329 / 2355 | 2759 / 2752 / 2747 | 2880 |
+| menu after it | 1723 / 1705 / 1784 | 1310 / 1274 / 1312 | 1853 / 1846 / 1844 | 1743 |
+| mission `umm_zeitoun_4` | 2850 / 2835 / 2849 | 2366 / 2387 / 2391 | 3043 / 3065 / 3033 | 2880 |
+| menu after it | 1811 / 1822 / 1838 | 1361 / 1357 / 1352 | 2045 / 1979 / 2038 | 1743 |
+| mission `khan_rafid_3` | 2950 / 2984 / 3018 | 2392 / 2400 / 2384 | 3227 / 3156 / 3186 | 2880 |
+| menu after it | 1999 / 2023 / 2050 | 1401 / 1380 / 1349 | 2251 / 2187 / 2230 | 1743 |
+
+- **Spread** between walks, largest over smallest: uninspected 0.4 to 3.8%,
+  control 0.4 to 3.3%, `perf:memory` 0.5 to 6.1% (the board is the widest).
+- **Only the board is over without inspection** (680 to 683 against 662), so it
+  is the one ceiling that moved: 670.4, the largest `perf:memory` reading, x 1.25.
+- **The `perf:memory` readings over 2880 and 1743 are the inspected browser's
+  copies.** Its browser process goes 116 -> 233 -> 345 -> 465 MiB from the menu
+  before the first mission to the menu after the third (means); uninspected it
+  holds 76 to 80. No ceiling is raised for them, so `--gate` still fails on this
+  Mac: 3 checks in walks 1 and 2, 4 in walk 3.
+- **The menu still climbs without inspection, by less each time:** 1202, 1299,
+  1357, 1377 (means: before the missions and after each). The GL ledger stays
+  242.4 and script memory goes 42.2, 47.6, 48.4, 49.0; the growth is in the GPU
+  process (725 -> 869) and the renderer (303 -> 330). No walk's climb is larger
+  than the one before. Three visits to three different missions cannot show
+  where it levels off; GH-3180's ten-mission run on this reader did level off.
+- `perf:memory`'s own leak checks passed in all three walks.
+
+What the file's rule (largest reading x 1.25, rounded up) would give on the
+uninspected readings, for the choice of basis, none of it applied: menu 1514,
+menu after a mission 1752, board 854, mission 3000.
 
 The paragraphs below describe the dev-server gate as it ran until GH-2905.
 
