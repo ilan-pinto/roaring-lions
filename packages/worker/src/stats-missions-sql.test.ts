@@ -20,27 +20,27 @@ const dani = { tester: 'dani' };
 
 const EVENTS: Ev[] = [
   // Breach: four starts; three wins (ticks 3600, 6000, 7200: an odd count, median 6000 ticks = 5 minutes) and two
-  // losses whose causes tie 1-1: wiped is seen first and sorts after objective:evac by name, so the earliest event, not
-  // the name, makes wiped the top cause; ROE 80, 60, 100, 40, 20 (mean 60).
+  // losses whose causes tie 1-1: withdrawn sorts after objective:survive_relief by name, and is listed before it
+  // (`causesOf`), so it is the top cause; ROE 80, 60, 100, 40, 20 (mean 60).
   start('a', B, dani), start('b', B, dani), start('c', B), start('d', B),
   end('a', B, { result: 'victory', tick: 6000, roe: 80 }, dani),
   end('b', B, { result: 'victory', tick: 7200, roe: 60 }, dani),
   end('c', B, { result: 'victory', tick: 3600, roe: 100 }),
-  end('d', B, { result: 'defeat', cause: 'wiped', tick: 900, roe: 40 }),
-  end('e', B, { result: 'defeat', cause: 'objective:evac', tick: 950, roe: 20 }),
-  failed('d', B, 'evac_settlements'), failed('d', B, 'evac_settlements'), failed('a', B, 'hold', dani),
+  end('d', B, { result: 'defeat', cause: 'withdrawn', tick: 900, roe: 40 }),
+  end('e', B, { result: 'defeat', cause: 'objective:survive_relief', tick: 950, roe: 20 }),
+  failed('d', B, 'evac_settlements'), failed('d', B, 'evac_settlements'), failed('a', B, 'survive_relief', dani),
   // Recon: two starts, two wins (ticks 2400 and 4800: an even count, median (2 + 4) / 2 = 3 minutes), ROE 90 and 70.
   start('f', R), start('g', R),
   end('f', R, { result: 'victory', tick: 2400, roe: 90 }),
   end('g', R, { result: 'victory', tick: 4800, roe: 70 }),
-  // Foothold: one start, five losses: two with an empty cause (no cause), timeout, then wiped twice. The count wins over
-  // the first seen: wiped. ROE 0, 0, 10, 20, 30 (mean 12).
+  // Foothold: one start, five losses: two with an empty cause (no cause), force_destroyed, then withdrawn twice. The count wins over
+  // the place in the list: withdrawn. ROE 0, 0, 10, 20, 30 (mean 12).
   start('h', F),
   end('h', F, { result: 'defeat', cause: '', tick: 50, roe: 0 }),
   end('h', F, { result: 'defeat', cause: '', tick: 60, roe: 0 }),
-  end('h', F, { result: 'defeat', cause: 'timeout', tick: 100, roe: 10 }),
-  end('h', F, { result: 'defeat', cause: 'wiped', tick: 200, roe: 20 }),
-  end('h', F, { result: 'defeat', cause: 'wiped', tick: 300, roe: 30 }),
+  end('h', F, { result: 'defeat', cause: 'force_destroyed', tick: 100, roe: 10 }),
+  end('h', F, { result: 'defeat', cause: 'withdrawn', tick: 200, roe: 20 }),
+  end('h', F, { result: 'defeat', cause: 'withdrawn', tick: 300, roe: 30 }),
   // Clearance: an end and no start: not listed (a mission is listed when it was started).
   end('i', C, { result: 'victory', tick: 1200, roe: 50 }),
   // A dev player on recon: never counted.
@@ -52,26 +52,22 @@ const EVENTS: Ev[] = [
 describe('missions (GH-2479)', () => {
   it('per mission: attempts, wins, win rate, median win minutes (odd and even), the top cause of a tie, mean ROE, the most failed objective', async () => {
     expect(await missions(seedEvents(EVENTS), all)).toEqual([
-      { mission: B, attempts: 4, wins: 3, winRate: 0.6, medianWinMinutes: 5, targetMinutes: 5, topCause: 'wiped', meanRoe: 60, mostFailedObjective: 'evac_settlements' },
+      { mission: B, attempts: 4, wins: 3, winRate: 0.6, medianWinMinutes: 5, targetMinutes: 5, topCause: 'withdrawn', meanRoe: 60, mostFailedObjective: 'evac_settlements' },
       { mission: R, attempts: 2, wins: 2, winRate: 1, medianWinMinutes: 3, targetMinutes: 7, topCause: null, meanRoe: 80, mostFailedObjective: null },
-      { mission: F, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 7, topCause: 'wiped', meanRoe: 12, mostFailedObjective: null },
+      { mission: F, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 7, topCause: 'withdrawn', meanRoe: 12, mostFailedObjective: null },
     ]);
   });
 
-  it('a tester filter: dani played breach alone, two wins (median (5 + 6) / 2), ROE 80 and 60, and failed hold', async () => {
+  it('a tester filter: dani played breach alone, two wins (median (5 + 6) / 2), ROE 80 and 60, and failed survive_relief', async () => {
     expect(await missions(seedEvents(EVENTS), { ...all, tester: 'dani' })).toEqual([
-      { mission: B, attempts: 2, wins: 2, winRate: 1, medianWinMinutes: 5.5, targetMinutes: 5, topCause: null, meanRoe: 70, mostFailedObjective: 'hold' },
+      { mission: B, attempts: 2, wins: 2, winRate: 1, medianWinMinutes: 5.5, targetMinutes: 5, topCause: null, meanRoe: 70, mostFailedObjective: 'survive_relief' },
     ]);
   });
 
-  it('three statements, none returning a row per event or a row for a forged mission (four campaign missions: at most eight rows)', async () => {
+  it('the stored daily totals (GH-3004), then two statements, none returning a row per event or a row for a forged mission', async () => {
     const r = recorded(seedEvents(EVENTS));
     await missions(r.db, all);
-    expect(r.reads.length).toBe(3);
-    for (const x of r.reads) expect(x.rows, x.sql).toBeLessThanOrEqual(8);
-    // The median read keeps the middle wins alone: breach's one of three, recon's two of two, clearance's one of one (all
-    // six wins would pass the bound above and leave every median unchanged).
-    expect(r.reads.find((x) => x.sql.includes('ROW_NUMBER() OVER (PARTITION BY mission ORDER BY json_extract'))?.rows).toBe(4);
+    expect(r.reads.map((x) => x.rows)).toEqual([1, 4, 3]); // the cursor; the four campaign missions; the three somebody won
   });
 });
 
@@ -102,20 +98,19 @@ describe('missions (GH-2479, the Opus read)', () => {
   const lossAt = (t: number, cause: string): Ev => ({ type: 'mission_end', player: 'q', mission: B, t, payload: { result: 'defeat', cause, tick: 100, roe: 50 } });
 
   it('a legacy mission_start row whose payload is not JSON still counts as an attempt, and the panel answers', async () => {
-    const db = seedEvents([lossAt(T + 1, 'wiped')]) as ReturnType<typeof seedEvents> & { raw: { prepare(sql: string): { run(...a: unknown[]): unknown } } };
+    const db = seedEvents([lossAt(T + 1, 'withdrawn')]) as ReturnType<typeof seedEvents> & { raw: { prepare(sql: string): { run(...a: unknown[]): unknown } } };
     db.raw
       .prepare('INSERT INTO events (type, player, session, tester, build, mission, t, received_at, dev, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run('mission_start', 'q', 's-q', null, '0.0.0', B, T, T, 0, '{not json');
     expect(await missions(db, all)).toEqual([
-      { mission: B, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 5, topCause: 'wiped', meanRoe: 50, mostFailedObjective: null },
+      { mission: B, attempts: 1, wins: 0, winRate: 0, medianWinMinutes: null, targetMinutes: 5, topCause: 'withdrawn', meanRoe: 50, mostFailedObjective: null },
     ]);
   });
 
-  it('a tie goes to the cause whose FIRST event is earliest, not its last: A at t 1 and 10, B at t 5 and 6, so A', async () => {
-    // Names chosen so the name order (a_first < b_second) cannot decide it alone: reversed, it would pick the later one.
-    const events = [lossAt(T + 1, 'z_seen_first'), lossAt(T + 5, 'a_seen_second'), lossAt(T + 6, 'a_seen_second'), lossAt(T + 10, 'z_seen_first'), start('q', B)];
+  it('a name no mission has is counted beside the top cause, never as it', async () => {
+    const events = [lossAt(T + 1, 'withdrawn'), lossAt(T + 5, 'zz_new'), lossAt(T + 6, 'zz_new'), lossAt(T + 10, 'objective:hvt_seen'), start('q', B)];
     const [row] = await missions(seedEvents(events), all);
-    expect(row?.topCause).toBe('z_seen_first');
+    expect(row).toMatchObject({ topCause: 'withdrawn', otherCauses: 3 });
   });
 });
 

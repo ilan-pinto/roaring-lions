@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5201c15ef153b184b67b093706b624f554d84ace",
-  "blessedAt": "2026-12-22T22:05:04.419Z",
-  "reason": "GH-2960 the dead fall from their pose; GH-2992 the minimap's steel frame",
+  "commit": "10d7003102be67b37344a52553b0b4f774b4dfc8",
+  "blessedAt": "2026-12-27T07:14:13.769Z",
+  "reason": "GH-3098: a found tunnel is drawn as sunken, cracked ground instead of the blue corridor; the lead approved the five pictures on 27 Dec 2026",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d82a52d6e8819f12e98f35045a0e9e59db1d00098064f973d253aa7d4b9636a5"
+      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
     },
     "open-ground": {
       "tick": 60,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "afdcb33dd5d5f490691c60fc60867335f05e061fc05d8ff52068d83948fb89b3"
+      "sha256": "21c871c835b0cf977ef338b063e39ed22c68dffdb9e4caaf959f58bdd520f490"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "341f3224399bd3d064f986d0df3edd263142e20bed4d4bb0df25111b9a812a6e"
+      "sha256": "85770cac770e63d287a0b9ef7d65fdae81206cdc41b93345a1630f8c768157e3"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5fa75d13a2441cc96cbe240014249f8b92c0ffa4c2cadc2423edea659c4b56ae"
+      "sha256": "93cc2c75bd7fe4a771f88f6a8d44cf4fe06371460000f24e4fcbb0ecda1a8cd4"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6cf4d1ba2e7b0a9b29c74164554f162538b78a8f610713ea30504c47e4102d92"
+      "sha256": "9596721f2d2eeda65b16db3be8d83a4fdf6cedee61bf4eeeca0d71a2dd13cd5d"
     },
     "relief": {
       "tick": 500,
