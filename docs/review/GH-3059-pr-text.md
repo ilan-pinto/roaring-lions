@@ -21,6 +21,7 @@ willows and desert bushes for the shrubs. They now draw their own, three sizes e
 - `tools/terrain/fit_meshy_wet_trees.py` builds all nine files, the same bytes on every run.
 - Ein Qasab III, the fullest of the three, now places 869,989 triangles of plants and rocks, 96.7% of its 900,000 limit. The triangle
   table in its test is now read against the shipped files.
+- The terrain skill's map notes no longer describe the borrowed trees.
 - Players see this in the three Ein Qasab campaign missions, which are played on these maps. The maps stay off the free-play list; listing
   them is the next PR, one map at a time.
 
@@ -49,19 +50,42 @@ to 3.5, commit `5f9fc4d5e`. 150 frames a view after 40 to warm up. Milliseconds 
 - Draw calls are the same in every view. Triangles in the frame rise by 7 to 17%.
 - On High at zoom 1 this map was already over 16.7 ms in this measure before the change, and at zoom 1.6 it was just over. The new trees add
   to that; they do not cause it. This measure waits for the graphics chip after every frame, so it reads higher than a player's frame rate.
-- Not measured: Ein Qasab III, Jebel Matar, the Low preset and a live fight. Ein Qasab III carries the most plants, so it
-  should be read before it is listed.
+
+## Frame cost on Ein Qasab III, the fullest rain map
+
+Today's dev (`27e579e74`) against this branch with that dev merged in (`969b264fc`), side by side on 27 December, in the campaign mission
+played there. Same machine, resolution and measure as above, three runs, 720 frames a cell, load 2.2 to 5.4. "Dev again" is a second plain
+dev page: it shows the noise. The views are the mill on the causeway, and the two views where the new files add the most triangles.
+Median / 95th percentile, in milliseconds.
+
+| View | Preset | Dev | Dev again | New trees | Difference |
+|---|---|---|---|---|---|
+| Mill, zoom 1 | High | 19.9 / 20.7 | 19.9 / 20.5 | 20.3 / 21.2 | +0.36 |
+| Most new triangles, zoom 1 | High | 19.8 / 20.5 | 19.7 / 20.5 | 20.1 / 20.7 | +0.33 |
+| Most new triangles, zoom 2.2 | High | 16.3 / 16.9 | 16.3 / 16.9 | 16.5 / 17.0 | +0.16 |
+| Mill, zoom 1 | Medium | 15.8 / 16.7 | 15.8 / 16.9 | 16.1 / 17.1 | +0.26 |
+| Most new triangles, zoom 1 | Medium | 15.8 / 19.4 | 15.7 / 32.4 | 16.0 / 25.3 | +0.28 |
+| Most new triangles, zoom 2.2 | Medium | 13.2 / 14.2 | 13.2 / 14.9 | 13.3 / 14.1 | about +0.1 |
+
+- The new trees cost 0.3 to 0.4 ms a frame at play zoom, inside the 0.2 to 0.5 ms read on Ein Qasab. The largest difference in any single run was 0.4 ms.
+- The difference is the mean over 24 rounds against both dev pages (standard error 0.02 to 0.04 ms). The last row is too noisy for
+  that and uses the medians of the three runs.
+- Draw calls are the same in every view: 111, 111 and 70 on High, 69, 69 and 42 on Medium. Triangles in the frame rise by 6 to 9%.
+- The high 95th percentiles in the fifth row come from one disturbed run; the plain dev page shows them too.
+- Like Ein Qasab, this map was already over 16.7 ms on High at zoom 1 before the change, by this measure.
+- Not measured: Jebel Matar, the Low preset and a live fight.
 
 ## Gates run locally
 
+`factory:verify` on `60184cd41`, with dev `69e8e4e64` merged in, 27 December: all passed in 633 s.
+
 - [x] `pnpm lint` and `pnpm typecheck`
-- [x] the colocated tests of every touched file (308), and the tests that read the touched files (3,394 passed, 1 skipped)
-- [ ] `pnpm test:determinism`: not needed, nothing under `packages/sim/` changes
-- [x] `pnpm validate:meshes`
-
+- [x] the colocated tests of every touched file, and the tests that read the touched files
 - [x] `pnpm validate:data`, for the release note
-
-The first three on `0c168e3ee`; the commits after it change one agent note and add the release note.
+- [x] `pnpm validate:meshes`
+- [x] the release-notes and falsification checks
+- [x] `terrain-defaults.test.ts`, run on its own: its fixture did not need a new recording
+- [ ] `pnpm test:determinism`: not needed, nothing under `packages/sim/` changes
 
 ## Domain skills consulted
 
@@ -110,5 +134,6 @@ and `docs/ASSET_PROVENANCE.md`; every shipped file carries Meshy's source mark.
 
 - [ ] CI
 - [x] The lead looked at the sheet and approved it
+- [x] One picture of each rain map from the merged build looked at: Ein Qasab, Ein Qasab III and Jebel Matar, no page errors
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
