@@ -1,10 +1,11 @@
 // B6-6: the synchronous content manifest is generated from the data, and `validate:data` fails on drift.
-import { readFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { mapManifest, missionManifest } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
-import { MANIFEST_PATH, contentManifestFailures, missionSummary, renderContentManifest } from '../content_manifest.mjs';
+import { MANIFEST_PATH, authoredTiles, contentManifestFailures, mapSummary, missionSummary, renderContentManifest } from '../content_manifest.mjs';
 
 const ROOT = join(__dirname, '../..');
 const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
@@ -70,5 +71,111 @@ describe('the manifest against the eager registry (literal field names, not the 
     const bs4 = (missionManifest as Record<string, { tagged: readonly { tag: string }[] }>).beit_sahwan_4_subterranean;
     expect(bs4.tagged.map((p) => p.tag)).not.toContain('bs_technical_patrol');
     expect(missionSummary({ a: [{ b: { unit: 'x', tag: 't' } }, { unit: 'y' }, { unit: 'x', tag: 't' }] }).tagged).toEqual([{ unit: 'x', tag: 't' }]);
+  });
+});
+
+// GH-3187: a map that draws its plants in clumps carries the tiles the fight is written at, so the app can keep trees off
+// them without loading every mission. Literal files in, literal tiles out.
+describe('a clumped map\'s written tiles (GH-3187)', () => {
+  const mission = {
+    map: { file: 'm', player_start: [24, 44] },
+    starting_force: [{ unit: 'a', at: [24.5, 42.9] }, { unit: 'b', at: 'start_line' }],
+    enemy: { garrison: [{ unit: 'c', at: [11.5, 22.5] }], waves: [{ to: 'hollow', units: [{ unit: 'd', from: 'town_edge' }] }] },
+    triggers: [{ do: { units: [{ unit: 'e', at: [3, 4] }] } }],
+  };
+  const versus = {
+    map: 'm',
+    ends: { friendly: { camp: { at: [20, 46], size: [2, 2] } }, hostile: { camp: { at: [25, 14], size: [1, 1] } } },
+    tunnels: { friendly: [{ points: [[22, 44], [14, 38]] }] },
+    flags: { friendly: { at: [5, 6], size: [2, 3] } },
+  };
+
+  it('finds every position written as numbers, floored to its tile, each once, by row then column', () => {
+    expect(authoredTiles([mission])).toEqual({
+      starts: [[24, 44]],
+      points: [[3, 4], [11, 22], [24, 42], [24, 44]],
+    });
+    expect(authoredTiles([versus])).toEqual({
+      starts: [[25, 14], [20, 46]],
+      // The flag ground is every tile of its 2 by 3; a camp of 2 by 2 is its four tiles.
+      points: [[5, 6], [6, 6], [5, 7], [6, 7], [5, 8], [6, 8], [25, 14], [14, 38], [22, 44], [20, 46], [21, 46], [20, 47], [21, 47]],
+    });
+    // Two files that write the same tile list it once.
+    expect(authoredTiles([mission, mission]).points).toHaveLength(4);
+    // A position named by a marker is not a number and is not listed: the map's own markers are kept clear already.
+    expect(authoredTiles([{ at: 'start_line', to: 'hollow', from: 'town_edge' }])).toEqual({ starts: [], points: [] });
+  });
+
+  it('is on a map\'s summary only when the map draws its plants in clumps', () => {
+    expect(mapSummary({ name: 'M' }, [mission])).toEqual({ name: 'M' });
+    expect(mapSummary({ name: 'M', land: { cliffs: 'blocks' } }, [mission])).toEqual({ name: 'M' });
+    expect(mapSummary({ name: 'M', land: { plants: 'clumps' } }, [mission])).toEqual({ name: 'M', authored: authoredTiles([mission]) });
+    expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
+  });
+
+  it('the checked-in manifest lists none yet, and would list Tel Marum\'s camps the day its file carries the block', () => {
+    const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
+    expect(onDisk.split('\n').filter((l) => l.includes('"authored"'))).toEqual([]);
+    const map = { ...JSON.parse(readFileSync(join(ROOT, 'data/maps/tel_marum.json'), 'utf8')), land: { plants: 'clumps' } };
+    const users = [JSON.parse(readFileSync(join(ROOT, 'data/versus/tel_marum.json'), 'utf8')), JSON.parse(readFileSync(join(ROOT, 'data/versus/modes/tel_marum.json'), 'utf8'))];
+    const authored = mapSummary(map, users).authored as { starts: number[][]; points: number[][] };
+    // LITERALS from data/versus/tel_marum.json: the hostile camp at (25, 14), the friendly one at (20, 46).
+    expect(authored.starts).toEqual([[25, 14], [20, 46]]);
+    // 12 tunnel points, two camps of four tiles, and the modes file's two 5 by 5 flag grounds, its 7 by 5 and its 8 by 6:
+    // 12 + 8 + 25 + 25 + 35 + 48 = 153 tiles, of which 17 are written twice (the grounds overlap), so 136.
+    expect(authored.points).toHaveLength(136);
+  });
+});
+
+// GH-3187: the same generator over a COPY of the data in which one map carries the block, since no shipped map does. It is
+// the only place the walk from a map to the missions and versus files that use it is run for real.
+describe('the manifest of a copy of the data in which a map draws its plants in clumps (GH-3187)', () => {
+  const copy = mkdtempSync(join(tmpdir(), 'rl-manifest-'));
+  afterAll(() => rmSync(copy, { recursive: true, force: true }));
+  mkdirSync(join(copy, 'packages/data/src'), { recursive: true });
+  cpSync(join(ROOT, 'packages/data/src/content.ts'), join(copy, 'packages/data/src/content.ts'));
+  for (const d of ['data/maps', 'data/missions', 'data/versus']) cpSync(join(ROOT, d), join(copy, d), { recursive: true });
+  const lineOf = (text: string, id: string): string => text.split('\n').find((l) => l.startsWith(`  ${id}: {"name"`)) ?? '';
+
+  it('is today\'s manifest to the byte before any block is written', () => {
+    expect(renderContentManifest(copy)).toBe(onDisk);
+  });
+
+  it('lists a mission map\'s start and written positions on that map\'s line, and moves no other line', () => {
+    const file = join(copy, 'data/maps/tel_marum_1.json');
+    const was = readFileSync(file, 'utf8');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
+    const text = renderContentManifest(copy);
+    writeFileSync(file, was);
+    // LITERALS from data/missions/tel_marum_1_recon.json: the start (24, 44); six of the force, one group of civilians and
+    // six garrisons, floored: 13 positions, on 13 tiles.
+    expect(JSON.parse(lineOf(text, 'tel_marum_1').replace(/^ {2}tel_marum_1: /, '').replace(/,$/, ''))).toEqual({
+      name: JSON.parse(was).name,
+      authored: {
+        starts: [[24, 44]],
+        points: [[25, 6], [24, 13], [27, 16], [33, 16], [15, 19], [11, 22], [21, 24], [24, 42], [22, 43], [23, 43], [24, 44], [27, 44], [22, 45]],
+      },
+    });
+    const moved = text.split('\n').filter((l, i) => l !== onDisk.split('\n')[i]);
+    expect(moved).toHaveLength(1);
+    // The stale file is refused, naming the fix.
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
+    const stale = contentManifestFailures(copy, onDisk);
+    writeFileSync(file, was);
+    expect(stale).toHaveLength(1);
+    expect(stale[0]).toMatch(/stale against the data/);
+  });
+
+  it('lists a versus map\'s camps as its starts, from the versus file that names the map by id', () => {
+    const file = join(copy, 'data/maps/tel_marum.json');
+    const was = readFileSync(file, 'utf8');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
+    const text = renderContentManifest(copy);
+    writeFileSync(file, was);
+    const summary = JSON.parse(lineOf(text, 'tel_marum').replace(/^ {2}tel_marum: /, '').replace(/,$/, '')) as { authored: { starts: number[][]; points: number[][] } };
+    expect(summary.authored.starts).toEqual([[25, 14], [20, 46]]);
+    expect(summary.authored.points).toHaveLength(136);
+    // Tel Marum's three mission maps are other files: none of their lines moves.
+    for (const id of ['tel_marum_1', 'tel_marum_2', 'tel_marum_3']) expect(lineOf(text, id)).toBe(lineOf(onDisk, id));
   });
 });

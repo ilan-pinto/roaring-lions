@@ -9,6 +9,9 @@
 /** What the shell knows of a map before it is loaded. */
 export interface MapSummary {
   readonly name: string;
+  /** GH-3187: only on a map whose `land` block draws its plants in clumps: the tiles the fight is written at in every
+   *  mission and versus file that uses the map, and where a force sets out from. The app keeps trees off them. */
+  readonly authored?: { readonly starts: readonly (readonly [number, number])[]; readonly points: readonly (readonly [number, number])[] };
 }
 
 /** What the shell knows of a mission before it is loaded: fields copied from its JSON, never defaulted. */
