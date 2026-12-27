@@ -594,8 +594,10 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
 const today: LandShot[] = [];
 const plain: LandShot[] = [];
 let todayRefused = '';
-try {
-  for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
+let plainRefused = '';
+// Each plain map is tried by itself, and today's pictures after them whatever happened: one refused page loses only its own.
+for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
+  try {
     const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}${PLAIN_QUERY}`, 'high', map);
     let n = 0;
     for (const view of PLAIN.filter((a) => a.map === map)) {
@@ -608,7 +610,13 @@ try {
     if (o.errors.length > 0) throw new Error(`plain ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
     for (const w of o.warnings) console.log(`[warn] ${TAG} plain ${map}: ${w}`);
     await o.page.close();
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    plainRefused = plainRefused === '' ? why : `${plainRefused}; ${why}`;
+    console.error(`[plain] ${TAG}: REFUSED: ${why}`);
   }
+}
+try {
   for (const map of [...new Set(TODAY.map((a) => a.map))]) {
     const text = TODAY_TEXT.get(map) ?? '';
     let asked = 0;
@@ -633,7 +641,7 @@ try {
   }
 } catch (e) {
   todayRefused = e instanceof Error ? e.message : String(e);
-  console.error(`[today, plain] ${TAG}: REFUSED: ${todayRefused}`);
+  console.error(`[today] ${TAG}: REFUSED: ${todayRefused}`);
 }
 const file = path.join(out, `${TAG}.json`);
 writeFileSync(
@@ -646,7 +654,7 @@ writeFileSync(
       facts,
       shots,
       also,
-      plain: { query: PLAIN_QUERY, shots: plain },
+      plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
@@ -656,4 +664,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' ? 0 : 3);
+process.exit(todayRefused === '' && plainRefused === '' ? 0 : 3);
