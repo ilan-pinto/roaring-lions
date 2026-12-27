@@ -265,9 +265,12 @@ export interface OpenScatter {
  * reads -- does not depend on a three-only module; `DecorFamily` imports it
  * back, so the two cannot drift. `cedar` is the Sur highland's Cedrus libani
  * (GH-322). `terebinth` is Pistacia palaestina (GH-3187), the tree that does grow
- * on those hills: a map's `land.trees` draws it in the cedar's place.
+ * on those hills: a map's `land.trees` draws it in the cedar's place. `old_olive`
+ * is the old olive of the same hills (GH-3187, `land.trees: "olive"`): 5 m tall
+ * under a crown 5 m across. It is not `tree`, the small grove olive a map's
+ * `grove: "olive"` plants on its `o` tiles.
  */
-export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow' | 'terebinth';
+export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow' | 'terebinth' | 'old_olive';
 
 /**
  * The ring(s) under an armed fire-support cursor (GH-113, S-F Task 1). `x`/`y`

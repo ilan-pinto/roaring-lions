@@ -561,7 +561,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
     // to it and missing here is a missing key -- both fail `pnpm typecheck`.
     const NAMES = {
       grass: 0, sand: 0, bush: 0, wet_grass: 0, shrub: 0, reed: 0, tree: 0, desert_tree: 0,
-      cedar: 0, terebinth: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
+      cedar: 0, terebinth: 0, old_olive: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
     } satisfies Record<DecorFamilyName, 0>;
     expect(Object.keys(DECOR_MESHES).sort()).toEqual(Object.keys(NAMES).sort());
     for (const f of ['oak', 'willow', 'shrub', 'reed', 'wet_grass'] as const) {
@@ -591,6 +591,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
       desert_tree: 3,
       cedar: 3,
       terebinth: 3,
+      old_olive: 3,
       oak: 3,
       willow: 3,
       shrub: 3,

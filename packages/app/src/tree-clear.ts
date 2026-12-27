@@ -16,7 +16,9 @@
  *    to that marker drives.
  *
  * No trunk stands within `TREE_CLEAR_TILES` of a protected tile. Two tiles: a crown reaches about 0.6 of a tile from
- * its trunk and a 6 m tree's shadow about 1.4 tiles more under the game's sun. A third tile of margin, and a tile off a
+ * its trunk and a 6 m tree's shadow about 1.4 tiles more under the game's sun. The old olive (`land.trees: "olive"`) is
+ * wider and lower, and its sum is the same: measured on the two models, the far tip of the shadow lies 5.4 m from the
+ * olive's trunk and 5.5 m from the terebinth's, 1.8 tiles (`docs/agent-notes/terrain-rendering.md`). A third tile of margin, and a tile off a
  * lane's edge, left the plain thin (23 trees on tel_marum against 36), so the manager took them out (27 Dec 2026).
  *
  * Presentation only. It reads the map and a flow field of its own and gives the renderer one byte a tile; the sim never

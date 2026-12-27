@@ -236,11 +236,11 @@ export interface MapLand {
   /** Quieter open ground, with earth at the cliffs' feet. */
   ground?: 'calm';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
-  trees?: 'terebinth';
+  trees?: 'terebinth' | 'olive';
 }
 
-/** Each `land` key and the one value it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm'], trees: ['terebinth'] } as const;
+/** Each `land` key and the values it takes today (one each, and two trees). `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
+export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm'], trees: ['terebinth', 'olive'] } as const;
 
 /** The themes a `land` block is legal on: the look was made for the Sur highland's limestone, and every other theme needs its
  *  own tones first. The data gate enforces it (`tools/validate_land.mjs` keeps a twin, held equal by

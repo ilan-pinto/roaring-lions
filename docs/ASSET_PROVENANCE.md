@@ -1124,7 +1124,7 @@ No texture: two roles, `trunk` and `foliage`, coloured by the theme.
 |---|---|---|---|
 | `terebinth_0` | `01a25222-8573-7749-8ec3-cc4ddf93a0fb` (meshy-6, 22,240 tris raw; 8,660 in the December finish) | 6.0 m, 3.46 x 3.72 m | 1,522 |
 
-No map, theme or decor family names it yet (the catalogue holds it in `HELD_MESH_FILES`): the map slice of GH-3187 does that. The reference photographs for the species were
+The decor family `old_olive` names it, and a map's `land.trees: "olive"` draws it; no shipped map carries the key yet. The reference photographs for the species were
 looked at only (GH-2049), never given to this script, traced or committed.
 
 ## The Tel Marum olive (GH-3187), 2026-12-27
@@ -1146,7 +1146,7 @@ No texture: two roles, `trunk` and `foliage`, coloured by the theme.
 |---|---|---|---|
 | `olive_0` | the script alone | 5.0 m, 5.00 x 4.81 m, leaves from 2.31 m up | 1,522 |
 
-No map, theme or decor family names it yet (the catalogue holds it in `HELD_MESH_FILES`): the map slice of GH-3187 does that. Today's olive
+The decor family `old_olive` names it, and a map's `land.trees: "olive"` draws it; no shipped map carries the key yet. Today's olive
 (`tree_{0,1,2}.glb`) and the terebinth files are unchanged. Reference photographs, links only (the manager
 looked at them; nothing was downloaded, traced, given to the script or committed):
 https://commons.wikimedia.org/wiki/File:An_ancient_Roman_olive_tree_in_Tel_Rumeida_in_the_city_of_Hebron,_Palestine.jpg ,
