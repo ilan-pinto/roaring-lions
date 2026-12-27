@@ -1140,6 +1140,36 @@
       "sources": [],
       "todo": "Supplied Meshy image-to-3D exports in `terrain object/olive tree/` (task ids not recorded)"
     },
+    "art/meshes/decor/willow_0.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/willow_1.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/willow_2.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
     "art/meshes/demo_squad.glb": {
       "verified": false,
       "sources": [

@@ -3,12 +3,15 @@
     blender -b --factory-startup -P tools/terrain/fit_meshy_wet_trees.py -- [--only oak_0,shrub_1] [--out DIR] [--blend-dir DIR]
 
 A Meshy leaf model is over a million loose, crumpled triangles. Cut straight to 2,500 it goes to shreds (Meshy's own 600-triangle
-remesh of the lentisk did). So a finished tree is NOT the master's leaves cut down. It is, in order:
+remesh of the lentisk did). So a finished oak or shrub is NOT the master's leaves cut down. It is, in order:
 
 1. the master's bole, cut to `bark` triangles, and plain limbs drawn from its top into the crown;
 2. the master's leaf MASSES as one closed surface (`solid`: leaf area on a grid, blurred; `dome` for the bush, a hollow shell),
    stretched to the approved size, given clump-sized lumps, and cut;
 3. `tufts` blunt leaf sprays laid over that surface like shingles, which break up the outline.
+
+The WILLOW is ours: two Meshy tries (October's, weeping; December's, two bare poles) gave nothing to fit. Its crown is `flames`, upright
+lobes round a tall oval, each starting from the lentisk's rough outline; stems, branches and hanging sprays are all drawn here.
 
 Sizes and caps are the approved sheet's (PR 880, section 2): height, crown width and bare bole come out exact, and a tree over its
 cap is refused. The GLB carries two meshes tagged `rl_role` trunk and foliage, no material and no UVs; the theme gives the colour.
@@ -157,7 +160,11 @@ SRC = {
 }
 OAK = dict(cap=2500, bark=230, limbs=5, tufts=380, tuft=0.42, rough=0.10, cell=0.012, blur=1.2, level=0.3)
 SHRUB = dict(src="l", cap=600, bole=0.03, twigs=6, tufts=160, tuft=0.25, rough=0.07, lump=0.4, oval=0.84, skirt=1.2, lift=0.38)
+WILLOW = dict(src="l", cap=2500, stems=3, tufts=640, tuft=0.55, slim=0.11, fan=0.5, hang=1.0, rough=0.16, lump=0.5, lift=0.34, tall=1.25, wide=0.68)
 SPECS = {
+    "willow_0": dict(WILLOW, h=4.6, w=2.4, bole=1.2, seed=7, lean=0.0, count=18),
+    "willow_1": dict(WILLOW, h=3.8, w=2.0, bole=1.2, seed=8, lean=6.0, count=15, tuft=0.49),
+    "willow_2": dict(WILLOW, h=3.0, w=1.7, bole=1.2, seed=9, lean=-8.5, count=12, tuft=0.42),
     "oak_0": dict(OAK, src="a", h=5.0, w=4.5, bole=2.2, bole_of=0.46, trunk=5.6, crown=7.6, seed=1),
     "oak_1": dict(OAK, src="b", h=4.2, w=3.9, bole=1.4, bole_of=0.40, trunk=5.0, crown=6.6, seed=2, tuft=0.38),
     "oak_2": dict(OAK, src="a", h=3.4, w=3.3, bole=1.6, bole_of=0.46, trunk=4.2, crown=6.2, yaw=2.2, seed=3, tuft=0.32),
@@ -265,6 +272,46 @@ def twigs(crown, spec):
     return out
 
 
+def flames(one, tri, spec):
+    """The willow's crown: upright lobes set round a tall oval, widest at its middle, with gaps between them."""
+    n, high = spec["count"], spec["h"] - spec["bole"]
+    out = []
+    for k in range(n):
+        u = [hash01(spec["seed"], 31, k, j) for j in range(3)]
+        t = (k + 0.5) / n  # 0 at the foot of the crown, 1 at its top
+        ring = math.sin(math.pi * min(0.18 + 0.86 * t, 1)) * 0.36 * spec["w"]
+        a = k * 2.39996 + 0.5 * u[0]
+        tall = spec["tall"] * (0.8 + 0.4 * u[1]) * high / 3.4
+        wide = spec["wide"] * (0.85 + 0.3 * u[2]) * spec["w"] / 2.4
+        z = t * (high - tall)
+        x = ring * math.cos(a) + math.tan(math.radians(spec["lean"])) * z
+        out.append(one * [wide, wide, tall] + [x, ring * math.sin(a), z])
+    return np.concatenate(out), np.concatenate([tri + k * len(one) for k in range(n)])
+
+
+def stems(crown, spec):
+    """Three stems leaning apart from one base, and a branch from the nearest one up into each lobe."""
+    lobes = crown.reshape(spec["count"], -1, 3)
+    foot = np.stack([lobes[:, :, 0].mean(1), lobes[:, :, 1].mean(1), lobes[:, :, 2].min(1)], 1)
+    ends = [spec["count"] - 2] + [spec["count"] // 2 + k for k in range(spec["stems"] - 1)]  # the tallest to the top, the others out into the middle
+    top = [foot[k] + [0, 0, 0.35 * np.ptp(lobes[k][:, 2])] for k in ends]
+    out, lines = [], []
+    r = 0.019 * spec["h"]
+    for k, end in enumerate(top):
+        a = math.atan2(end[1], end[0])
+        base = np.array([math.cos(a), math.sin(a), 0]) * r * 0.8
+        line = [base * (1 - t) + end * t + [0, 0, 0.12 * spec["h"] * t * (1 - t)] for t in (0.0, 0.15, 0.5, 1.0)]
+        lines.append(line)
+        out.append(tube(line, [r * 1.45, r, r * 0.7, r * 0.25], sides=6))
+    for k in [k for k in range(spec["count"]) if k not in ends]:
+        end = foot[k] + [0, 0, 0.45 * np.ptp(lobes[k][:, 2])]
+        at = [(ln[1] * (1 - t) + ln[2] * t) for ln in lines for t in (0.3, 0.6, 0.9)] + [ln[2] * (1 - t) + ln[3] * t for ln in lines for t in (0.2, 0.5)]
+        low = [q for q in at if q[2] < end[2] - 0.25 * np.hypot(*(q - end)[:2])] or [at[0]]
+        near = min(low, key=lambda q: np.linalg.norm(q - end))
+        out.append(tube([near, end], [r * 0.38, r * 0.14], sides=3))
+    return out
+
+
 def tufts(v, f, spec):
     """Leaf sprays: blunt kites laid over the mass like shingles, each lifted at its outer end."""
     p = v[f]
@@ -272,22 +319,27 @@ def tufts(v, f, spec):
     a = np.linalg.norm(n, axis=1)
     n /= a[:, None]
     low = (p.mean(1)[:, 2] < 0.35 * spec["h"]) & (n[:, 2] > -0.6)  # a bush is ragged where it meets the ground
-    cum = np.cumsum(a * (0.45 + 0.55 * np.clip(n[:, 2] + 0.5, 0, 1) + spec.get("skirt", 0.0) * low))
+    weight = 0.45 + 0.55 * np.clip(n[:, 2] + 0.5, 0, 1)
+    if "skirt" in spec:  # only then: the extra term is double precision, and would move the other trees by a hair
+        weight = weight + spec["skirt"] * low
+    cum = np.cumsum(a * weight)
     vs, fs = [], []
     for k in range(spec["tufts"]):
         u = [hash01(spec["seed"], 21, k, j) for j in range(7)]
         i = min(int(np.searchsorted(cum, (k + u[0]) / spec["tufts"] * cum[-1])), len(f) - 1)
         s, t = math.sqrt(u[1]), u[2]
         at = p[i, 0] * (1 - s) + p[i, 1] * s * (1 - t) + p[i, 2] * s * t
-        a0 = np.cross(n[i], [u[3] - 0.5, u[4] - 0.5, 0.35])
+        a0 = np.cross(n[i], [(u[3] - 0.5) * spec.get("fan", 1.0), (u[4] - 0.5) * spec.get("fan", 1.0), 0.35])
         a0 /= np.linalg.norm(a0)
         along = np.cross(a0, n[i])
-        along = along * math.cos(u[5] * 1.6 - 0.8) + a0 * math.sin(u[5] * 1.6 - 0.8)
+        along = along * math.cos((u[5] * 1.6 - 0.8) * spec.get("fan", 1.0)) + a0 * math.sin((u[5] * 1.6 - 0.8) * spec.get("fan", 1.0))
+        # The outer sprays arch over. A plain float: numpy's own would lift the sums to double and re-cut the oaks.
+        hang = float(spec.get("hang", 0.0) * smooth(math.hypot(*at[:2]), 0.25 * spec["w"], 0.42 * spec["w"]) * (u[6] > 0.35))
         side = np.cross(n[i], along)
         size = spec["tuft"] * (0.75 + 0.5 * u[6])
         lift = n[i] * size
         o = len(vs)
-        vs += [at - along * size * 0.4 - lift * 0.05, at + side * size * 0.36 + lift * 0.10, at + along * size * 0.6 + lift * spec.get("lift", 0.27), at - side * size * 0.36 + lift * 0.10]
+        vs += [at - along * size * 0.4 - lift * 0.05, at + side * size * spec.get("slim", 0.36) + lift * 0.10, at + along * size * 0.6 * (1 - 1.5 * hang) + lift * (spec.get("lift", 0.27) + 0.35 * hang) - [0, 0, 0.55 * hang * size], at - side * size * spec.get("slim", 0.36) + lift * 0.10]
         fs += [(o, o + 2, o + 1), (o, o + 3, o + 2)]
     vs, fs = np.array(vs), np.array(fs)
     q = vs[fs]
@@ -324,6 +376,12 @@ def build(name, **over):
         faces = np.concatenate([tri + k * len(one) for k in range(len(lobes))])
         wood_of = lambda m: twigs(m, spec)
         left = spec["cap"] - 6 * spec["twigs"] - 2 * spec["tufts"]
+    elif "stems" in spec:
+        one, tri = dome(v[::4], 2)
+        one = (one - [0, 0, one[:, 2].min()]) / np.ptp(one, axis=0)
+        mass, faces = flames(one, tri, spec)
+        wood_of = lambda m: stems(m, spec)
+        left = spec["cap"] - 36 * spec["stems"] - 6 * (spec["count"] - spec["stems"]) - 2 * spec["tufts"]
     else:
         wood = bark(v, f)
         zc = v[f].mean(1)[:, 2]
@@ -350,7 +408,7 @@ def build(name, **over):
         size, mid = np.ptp(c, axis=0), (c.max(0) + c.min(0)) / 2
         mass = mass.copy()
         for k in (0, 1):
-            mass[:, k] = (mass[:, k] - mid[k]) * [spec["w"], spec["w"] * spec.get("oval", 1.0)][k] / size[k] + mid[k] * 0.4
+            mass[:, k] = (mass[:, k] - mid[k]) * [spec["w"], spec["w"] * spec.get("oval", 1.0)][k] / size[k] + mid[k] * 0.4 + [spec.get("lean", 0.0) and math.tan(math.radians(spec["lean"])) * 0.6 * spec["h"] * 0.6, 0][k]
         mass[:, 2] = spec["bole"] + (mass[:, 2] - c[:, 2].min()) * (spec["h"] - spec["bole"]) / np.ptp(c[:, 2])
     c = np.concatenate([q[0] for q in parts])  # and the last few centimetres exactly, wood and leaves alike
     k = np.array([spec["w"], spec["w"] * spec.get("oval", 1.0), spec["h"] - spec["bole"]]) / np.ptp(c, axis=0)

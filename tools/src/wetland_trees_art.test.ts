@@ -21,12 +21,17 @@ interface Sheet {
   width: number;
   bole: number;
   tris: number;
+  /** The sheet leans this one 5 to 8 degrees. */
+  lean?: true;
 }
 
 const SHEET: Record<string, Sheet> = {
   oak_0: { height: 5.0, width: 4.5, bole: 2.2, tris: 2500 },
   oak_1: { height: 4.2, width: 3.9, bole: 1.4, tris: 2500 },
   oak_2: { height: 3.4, width: 3.3, bole: 1.6, tris: 2500 },
+  willow_0: { height: 4.6, width: 2.4, bole: 1.2, tris: 2500 },
+  willow_1: { height: 3.8, width: 2.0, bole: 1.2, tris: 2500, lean: true },
+  willow_2: { height: 3.0, width: 1.7, bole: 1.2, tris: 2500, lean: true },
   shrub_0: { height: 1.0, width: 1.6, bole: 0, tris: 600 },
   shrub_1: { height: 0.9, width: 1.4, bole: 0, tris: 600 },
   shrub_2: { height: 0.8, width: 1.2, bole: 0, tris: 600 },
@@ -89,9 +94,15 @@ function faults(tree: Tree, want: Sheet, family: string): string[] {
   const round = p1p99(x) / p1p99(z);
   if (round > 1.25 || round < 0.8) out.push(`plan ${round.toFixed(2)}`);
   if (family === 'oak' && Math.min(span(x), span(z)) / y[y.length - 1] < 0.85) out.push('not broad');
+  if (family === 'willow' && wide / y[y.length - 1] > 0.65) out.push('not narrow');
   const foot = tree.trunk.flat().filter((v) => v[1] < 0.3);
   const mid = [0, 2].map((k) => foot.reduce((s, v) => s + v[k], 0) / Math.max(1, foot.length));
   if (Math.hypot(...mid) > 0.12) out.push('off its foot');
+  if (want.lean) {
+    const mean = (k: 0 | 1 | 2): number => tree.foliage.flat().reduce((s, v) => s + v[k], 0) / (3 * tree.foliage.length);
+    const lean = (Math.atan2(Math.hypot(mean(0) - mid[0], mean(2) - mid[1]), mean(1)) * 180) / Math.PI;
+    if (lean < 5 || lean > 8) out.push(`leans ${lean.toFixed(1)}`);
+  }
   return out;
 }
 
@@ -160,6 +171,13 @@ describe('the rain maps’ trees keep the approved sheet (GH-3059)', () => {
     expect(f({ ...oak, trunk: oak.trunk.map((q) => q.map((v) => [v[0] + 0.5, v[1] + 0.1, v[2]] as Vec) as Tri) })).toMatch(/foot at 0\.10.*off its foot/);
     expect(f({ ...oak, trunk: [] })).toMatch(/a role is missing/);
     expect(f({ ...oak, extras: ['materials'] })).toBe('materials');
+  });
+
+  it('refuses a willow as broad as an oak, and one that stands upright where the sheet leans it', () => {
+    const oak = readTree('oak_0');
+    expect(faults(scaled(oak, [0.6, 0.92, 0.6]), { ...SHEET.willow_0, width: 2.7 }, 'willow')).toEqual([]);
+    expect(faults(oak, SHEET.oak_0, 'willow')).toEqual(['not narrow']);
+    expect(faults(readTree('willow_0'), { ...SHEET.willow_0, lean: true }, 'willow').join()).toMatch(/^leans [0-4]\.\d$/);
   });
 
   it('leaves at least half of a standing man in sight under the lone oak at its largest', () => {
