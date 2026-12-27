@@ -7,9 +7,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isTelemetryEvent, TELEMETRY_ORDER_VERBS } from '@lions/data/telemetry';
 import { CAMPAIGN_ORDER } from './campaign-order';
 import type { D1Like, D1Stmt } from './d1';
+import { DESYNC_READ_MAX, MATCH_READ_MAX } from './online-stats';
 import { READ_MAX } from './recent-events';
 import { STATS_HTML } from './stats-page';
-import { ROWS_NOW, rowsOf, statsGet, storeOtherRows, storeRequests } from './stats-rows.test-helper';
+import { COUNT, MINUTE, ROWS_NOW, rowsOf, statsGet, storeOtherRows, storeRequests } from './stats-rows.test-helper';
 import { causesOf, GPU_FAMILIES, OTHER, UNIT_IDS } from './known-names';
 import { CRASHES_A_DAY, RUN_REQUESTS, totalRun, totalSlice } from './stat-day';
 import { openTestD1 } from './test-d1';
@@ -23,7 +24,31 @@ const HANDED_BYTES = 200_000;
 /** The ceilings, literal: 75 rows for each of the 2,500 a read may take, and 4 for a timeline. */
 const PAGE_CEILING = 187_500;
 const TIMELINE_CEILING = 10_000;
+/** 2,501 records, their two seats each, and 101 desyncs: 7,604 measured. */
+const ONLINE_CEILING = 7_700;
 const B = 'beit_sahwan_breach';
+
+/** Adds `n` match records of two seats each, a minute apart, and `desyncs` desync rows. Here, not in the helper: only `match/record.ts` may insert a record outside a test. */
+async function storeMatches(raw: { db: D1Like; accounts: D1Like }, n: number, desyncs: number): Promise<void> {
+  const had = (await raw.accounts.prepare('SELECT COUNT(*) AS n FROM match_record').first<{ n: number }>())?.n ?? 0;
+  const c = COUNT(`${had + 1}`, '?1');
+  const t0 = ROWS_NOW - 60 * 86_400_000;
+  await raw.accounts
+    .prepare(`${c} INSERT INTO match_record (code, started_at, ended_at, map, matchup, win_mode, kit, reason, winner_seat, ticks, build, agreed) SELECT 'c' || i, CAST(?2 AS INTEGER) + i * ${MINUTE}, CAST(?2 AS INTEGER) + i * ${MINUTE} + 5, 'm' || (i % 9), 'kdf-sarim', NULL, 'k', 'surrender', 0, 6000, 'b', 1 FROM c`)
+    .bind(n, t0)
+    .run();
+  for (const seat of [0, 1]) {
+    await raw.accounts
+      .prepare(`${c} INSERT INTO match_seat (code, started_at, seat, member_id, kind, side, bot_label) SELECT 'c' || i, CAST(?2 AS INTEGER) + i * ${MINUTE}, ${seat}, NULL, 'guest', 'kdf', NULL FROM c`)
+      .bind(n, t0)
+      .run();
+  }
+  const hadLost = (await raw.db.prepare('SELECT COUNT(*) AS n FROM match_desync').first<{ n: number }>())?.n ?? 0;
+  await raw.db
+    .prepare(`${COUNT(`${hadLost + 1}`, '?1')} INSERT INTO match_desync (code, tick, hash_a, hash_b, config, frames, frame_count, created_at) SELECT 'd' || i, 20, 1, 2, '{}', '{}', 1, CAST(?2 AS INTEGER) + i * ${MINUTE} FROM c`)
+    .bind(desyncs, t0)
+    .run();
+}
 
 describe('rows read by one open of /stats, every table past the bound', () => {
   let d1: RowD1;
@@ -33,7 +58,7 @@ describe('rows read by one open of /stats, every table past the bound', () => {
   afterAll(() => d1.close());
 
   it('counts every panel the page asks for', () => {
-    expect([...PANELS].sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'per-day', 'reach', 'summary', 'testers']);
+    expect([...PANELS].sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'online', 'per-day', 'reach', 'summary', 'testers']);
   });
 
   it('the legacy table alone: under the ceiling, and not a row more when more is stored', async () => {
@@ -52,6 +77,16 @@ describe('rows read by one open of /stats, every table past the bound', () => {
     const twice = await rowsOf(d1, PANELS);
     expect(twice.by).toEqual(once.by);
     expect(twice.read, twice.log.join('\n')).toBeLessThanOrEqual(PAGE_CEILING);
+  }, 60_000);
+
+  it('the Online panel: under its own ceiling, and not a row more when more matches and desyncs are stored', async () => {
+    await storeMatches(d1.raw, MATCH_READ_MAX + 500, DESYNC_READ_MAX + 50);
+    const once = await rowsOf(d1, ['online']);
+    await storeMatches(d1.raw, MATCH_READ_MAX, DESYNC_READ_MAX);
+    const twice = await rowsOf(d1, ['online']);
+    expect(twice.read).toBe(once.read);
+    expect(twice.read, twice.log.join('\n')).toBeLessThanOrEqual(ONLINE_CEILING);
+    expect((await rowsOf(d1, ['online'], 'range=7d')).read).toBeLessThanOrEqual(ONLINE_CEILING);
   }, 60_000);
 
   it('a filter that matches little, or nothing, reads no further back to fill itself', async () => {

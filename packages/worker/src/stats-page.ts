@@ -6,6 +6,7 @@ import { CRASHES_A_DAY } from './stat-day';
 import { LIST_MAX } from './list-limits';
 import { READ_MAX } from './recent-events';
 import { PLAYERS_LINE_CSS, PLAYERS_LINE_HTML, PLAYERS_LINE_JS } from './players-line';
+import { DESYNC_READ_MAX, MATCH_READ_MAX } from './online-stats';
 
 /** GH-3004: D1's size limit for a database on the Free plan, in megabytes, as the page shows it beside the size. */
 export const DB_LIMIT_MB = 500;
@@ -78,6 +79,14 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <p class="muted" data-cut="more-groups" hidden></p>
 <div class="wrap"><table id="crash-groups"></table></div>
 <div class="wrap"><table id="crash-latest"></table></div>
+<h2>Online</h2>
+<p class="muted">Finished versus matches with at least one signed-in player, friends' rooms and public matches together. Not counted: a match between two guests, and a match that ended with no result. A desync is a match whose two games stopped matching, whoever played; desyncs are kept 180 days. Only the range above applies here, not the tester filters.</p>
+<p class="muted" id="online-note" hidden></p>
+<div class="stats" id="online"></div>
+<div class="wrap"><table id="online-days"></table></div>
+<div class="wrap"><table id="online-endings"></table></div>
+<div class="wrap"><table id="online-maps"></table></div>
+<div class="wrap"><table id="online-desyncs"></table></div>
 <h2>Testers</h2>
 <div class="controls">
 <input id="share-name" placeholder="tester name" maxlength="32" autocomplete="off">
@@ -227,6 +236,27 @@ async function load(){
   }
   /*/gh1414*/
 }
+/* The Online panel. Its own fetch: a slow or missing accounts database leaves the rest of the page as it is. */
+function onlineNote(o){
+  if(!o)return 'This panel could not be read.';
+  return [o.capped?'More than ${MATCH_READ_MAX.toLocaleString('en-US')} matches are stored and this panel reads that many, in no order of time: the counts are too low, and shares and medians are a sample.':'',
+    o.desyncsCapped?'Only the newest ${DESYNC_READ_MAX} desyncs are read.':''].filter(Boolean).join(' ');
+}
+let onlineAsk=0;
+async function loadOnline(){
+  const ask=++onlineAsk,o=await getOr('online',null);
+  if(ask!==onlineAsk)return;
+  const note=onlineNote(o);
+  $('online-note').textContent=note;$('online-note').hidden=note==='';
+  const of=(n)=>o.matches>0?Math.round(100*n/o.matches)+'%':'—';
+  $('online').innerHTML=!o?'':[['Matches',fmt(o.matches,0)],['Different members',fmt(o.members,0)],['Both signed in',of(o.memberPairs)],['Against a bot',of(o.withBot)],['Median minutes',fmt(o.medianMinutes)],['Result from one side only',of(o.unconfirmed)],['Desyncs',fmt(o.desyncs,0)]]
+    .map(([l,v])=>'<div class="stat"><b>'+esc(v)+'</b>'+l+'</div>').join('');
+  const rows=(id,head,xs,row)=>{if(o)table($(id),head,xs.map(row));else $(id).innerHTML=''};
+  rows('online-days',['Day','Matches','Desyncs'],o&&o.days,(d)=>'<tr><td>'+esc(d.day)+'</td><td class="n">'+fmt(d.matches,0)+'</td><td class="n">'+fmt(d.desyncs,0)+'</td></tr>');
+  rows('online-endings',['How it ended','Matches','In under 2 min','Median min'],o&&o.endings,(e)=>'<tr><td>'+esc(e.reason)+'</td><td class="n">'+fmt(e.n,0)+'</td><td class="n">'+fmt(e.early,0)+'</td><td class="n">'+fmt(e.medianMinutes)+'</td></tr>');
+  rows('online-maps',['Map','Won by','Matches','Median min','Confirmed wins by side'],o&&o.maps,(m)=>'<tr><td>'+esc(m.map)+'</td><td>'+esc(m.mode)+'</td><td class="n">'+fmt(m.n,0)+'</td><td class="n">'+fmt(m.medianMinutes)+'</td><td>'+esc(m.wins.map((w)=>w.side+' '+w.n).join(', '))+'</td></tr>');
+  rows('online-desyncs',['Latest desyncs','Room','Match minute'],o&&o.latest,(d)=>'<tr><td>'+esc(utc(d.at))+'</td><td class="mono">'+esc(d.code)+'</td><td class="n">'+fmt(d.minutes)+'</td></tr>');
+}
 async function showTimeline(name){
   const rows=await get('timeline',new URLSearchParams({tester:name}));
   $('tl-title').hidden=false;$('tl-title').textContent='Timeline: '+name;
@@ -258,6 +288,8 @@ $('blank-member').addEventListener('click',()=>blank('members/blank',{publicId:$
 $('blank-bot-go').addEventListener('click',()=>blank('bots/blank',{name:$('blank-bot').value}));
 for(const id of ['range','who','tester'])$(id).addEventListener('change',load);
 load();
+$('range').addEventListener('change',loadOnline);
+loadOnline();
 /* GH-464: the "N new" feedback badge. Its own fetch, swallowed on failure, so a
    missing migration can never blank the dashboard. */
 fetch('/stats/api/feedback/count').then((r)=>r.json()).then((j)=>{if(j.new>0)$('fb-new').textContent=(j.new>${NEW_COUNT_MAX}?'${NEW_COUNT_MAX}+':j.new)+' new'}).catch(()=>{});
