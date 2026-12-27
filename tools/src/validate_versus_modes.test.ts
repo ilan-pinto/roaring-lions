@@ -118,6 +118,44 @@ describe('the shipped win-mode files', () => {
       expect(shipped.find((s) => s.doc.map === map)!.doc.modes.points, map).toMatchObject({ target });
     }
     expect(shipped.find((s) => s.doc.map === 'wadi_tarfan_l')!.doc.modes.points).toMatchObject({ per_value_destroyed: 1, target: 600 });
+    // GH-2981: where Beit Sahwan's two declared west grounds stand, literals from the one judgement of 25 Dec 2026 (bot games, 2,400 fresh
+    // seeds, with the joint driving change): east 61.0% at (12,14) and (12,28); east 54.0% here, and 49.2% with every start moved by up to
+    // 0.05 tile. The bot stands each group on ONE tile of a ground, so a single row of west_a moved the room by 28 points on the tuning
+    // seeds: moving either ground, or what the bot aims at, is a re-fit. Read the room again before changing a number here.
+    expect(shipped.find((s) => s.doc.map === 'beit_sahwan_outskirts')!.doc.modes.points!.zones).toEqual([
+      { zone: 'clinic', per_min: 40 },
+      { zone: 'tunnel_mouth_west', per_min: 20 },
+      { zone: 'west_a', per_min: 40, at: [12, 16], size: [6, 6] },
+      { zone: 'west_b', per_min: 40, at: [12, 29], size: [6, 6] },
+    ]);
+  });
+
+  it('GH-2981: Milh Flats\' two tells, on both sizes: 9 by 9, the one middle tile open knoll ground, point twins, no tile shared with another scoring ground', () => {
+    // Literals from the judgement of 26 Dec 2026 (bot games, joint driving change). The bot aims at a ground's MIDDLE tile. At 10 by 10 on
+    // (6,6) and (32,32) both seats' middle tiles were the tell's blocked crown, so a group stood off the ground it was sent to: west 41.2%
+    // (39.3-43.2) on 2,400 fresh seeds, 47.6% (45.6-49.6) here, and 50.0% with every start moved by up to 0.05 tile. The large map is
+    // generated from the small one and had the same blocked aim tiles: west 43.9% -> 50.2% on 1,200 seeds. A 10 by 10 on (8,8) reads as
+    // well but shares a corner tile with Bir Milh, where one unit would score for both. Read the room again before changing a number.
+    const raw = maps as unknown as Record<string, { width: number; rows: string[]; zones: Record<string, number[]> }>;
+    const overlap = (a: number[], b: number[]): boolean =>
+      (a[0] as number) < (b[0] as number) + (b[2] as number) && (b[0] as number) < (a[0] as number) + (a[2] as number) &&
+      (a[1] as number) < (b[1] as number) + (b[3] as number) && (b[1] as number) < (a[1] as number) + (a[3] as number);
+    for (const [id, nw, se] of [
+      ['milh_flats', [8, 8, 9, 9], [31, 31, 9, 9]],
+      ['milh_flats_l', [20, 20, 9, 9], [67, 67, 9, 9]],
+    ] as const) {
+      const map = raw[id]!;
+      expect(map.zones.tell_nw, id).toEqual(nw);
+      expect(map.zones.tell_se, id).toEqual(se);
+      // An odd side has one middle tile, the same for both seats; `n` is a knoll, open ground.
+      for (const z of [nw, se]) expect(map.rows[z[1] + 4]![z[0] + 4], `${id} middle of ${z.join(',')}`).toBe('n');
+      // Half-turn twins about the map's centre.
+      expect(nw[0] + se[0] + 9, id).toBe(map.width);
+      expect(nw[1] + se[1] + 9, id).toBe(map.width);
+      const grounds = shipped.find((s) => s.doc.map === id)!.doc.modes.points!.zones.map((z) => z.zone);
+      expect(grounds, id).toEqual(['bir_milh', 'tell_nw', 'tell_se', 'knoll_0', 'knoll_1']);
+      for (const a of grounds) for (const b of grounds) if (a < b) expect(overlap(map.zones[a]!, map.zones[b]!), `${id} ${a} ${b}`).toBe(false);
+    }
   });
 
   it('GH-976 P4: the symmetric maps are point-symmetric tile for tile (rows and elevation), the two others are not: so the symmetry the next tests ask is a fact about the map', () => {
@@ -908,7 +946,10 @@ describe('GH-976 v2: flag_setup', () => {
       expect(FOOT_OPEN.has(sym), `symbol ${sym}`).toBe(parsed.blocked[0] === 0);
     }
     for (const sym of Object.keys(TERRAIN_LEGEND)) expect(FOOT_OPEN.has(sym), `terrain ${sym}`).toBe(TERRAIN_LEGEND[sym].blocked === 0);
-    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(FOOT_OPEN.has(sym), `structure ${sym}`).toBe(false);
+    // GH-66 S2: the wheeled barriers (earth_berm, jersey_barrier, rubble_barricade, and concertina_wire since GH-73 B5) are open on
+    // foot; every other structure is a wall.
+    const wheeled = ['B', 'j', 'u', 'x'];
+    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(FOOT_OPEN.has(sym), `structure ${sym}`).toBe(wheeled.includes(sym));
   });
 
   it('wheeledBarrierSymbols (GH-66 S1): only a wheeled barrier\'s symbol is walkable, read from the catalogue it is given', () => {

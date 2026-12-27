@@ -165,6 +165,16 @@ describe('RendererOptions.timestamps (G4, the renderer half)', () => {
     r.dispose();
   });
 
+  // GH-3173: here because this file's boot is the shortest. What the target is, `lean-shadow-map.test.ts` says.
+  it.each([[undefined, true], ['webgl2', false]] as const)('a boot on %s has the lean shadow target: %s', async (gpu, lean) => {
+    const { r } = boot(gpu, undefined);
+    const p = r as unknown as { glRenderer: object | null; sceneLights: { sun: THREE.DirectionalLight } };
+    if (p.glRenderer) Object.assign(p.glRenderer, { capabilities: { maxTextureSize: 8192 }, state: { buffers: { depth: { getReversed: () => false } } } });
+    await r.init(HOST);
+    expect(p.sceneLights.sun.shadow.map?.texture.format ?? null).toBe(lean ? THREE.RedFormat : null);
+    r.dispose();
+  });
+
   it('a node boot hands it to the backend: true when true', async () => {
     const { r, reads } = boot('webgl2', true);
     await r.init(HOST);

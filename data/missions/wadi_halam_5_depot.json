@@ -42,7 +42,8 @@
       "roster.surviving_units",
       "roe.mission_ratings",
       "campaign.completed_missions",
-      "campaign.mission_results"
+      "campaign.mission_results",
+      "prisoners.taken"
     ]
   },
   "starting_force": [

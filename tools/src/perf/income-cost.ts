@@ -49,7 +49,7 @@
 import { writeFileSync } from 'node:fs';
 import { FlowField, MissionRuntime, type MissionJson, type SimEvent, type MissionEvent } from '@lions/sim';
 import { roadMaskOf } from '@lions/data';
-import { missionStage } from '../mission-harness';
+import { missionStage, withoutSurrender } from '../mission-harness';
 
 const MISSION = 'deir_amun_2_foothold';
 const ZONES = ['pump_yard', 'hamlet', 'store_yard', 'the_wadi'] as const;
@@ -231,7 +231,7 @@ function runOnce(scenario: ScenarioName, ticks: number, warmup: number, seed: nu
   const mission = doc as unknown as MissionJson;
   const markers = { ...map.markers, cost_entry: map.markers[ENTRY_MARKER] };
   // The same roads the game hands its runtime (C-R4; tools/src/road_mask_sites.test.ts reads this line).
-  const ctx = { ...stage.context({}), markers, roadMask: roadMaskOf(map) };
+  const ctx = { ...withoutSurrender(stage.context({})), markers, roadMask: roadMaskOf(map) }; // GH-18 B2: a perf tool, surrender off
   const runtime = new MissionRuntime(sim, mission, ctx);
   runtime.start();
 

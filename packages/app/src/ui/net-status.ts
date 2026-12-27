@@ -6,13 +6,13 @@
  * `document.body`, so the battlefield that makes it removes it (`dispose`, in
  * its own `onDispose` -- the disposer contract).
  */
-import { FORFEIT_MS, type ForfeitClock, type Seat, type TransportStatus } from '@lions/net';
+import { FORFEIT_MS, REPLAY_ALLOWANCE_MS, type ForfeitClock, type Seat, type TransportStatus } from '@lions/net';
 import { TICKS_PER_SECOND } from '@lions/sim';
 import { t } from '../i18n/t';
 
 /** The room's endings and refusals `net.closed` has no branch for: a forfeit and a surrender (the result panel's words, said on the line for
  *  the frames before it comes up), and the two refusals that close a seat's link for good. */
-const MORE_ENDINGS: ReadonlySet<string> = new Set(['forfeit', 'surrender', 'bad_ticket', 'build_mismatch']);
+const MORE_ENDINGS: ReadonlySet<string> = new Set(['forfeit', 'held', 'surrender', 'bad_ticket', 'build_mismatch']);
 
 /** The line for a status, or null when there is nothing to say. `nameOf(null)`
  *  is this machine's own seat: a `connecting` stall is our socket, not theirs.
@@ -29,12 +29,18 @@ export function netStatusText(
   /** When THIS seat's own link went down (`WsTransport.outageSince`), for a versus room only (a sandbox room forfeits nobody):
    *  the line then counts the room's forfeit limit from it (GH-2061). Absent, the plain connection-lost line. */
   lostSince: number | null = null,
+  /** GH-2958 part 2 (text 5): THIS seat is loading the match again after a rejoin, in a versus room. Its own line then names
+   *  the allowance its reloads share, rather than nothing (live) or its own name (the room's stall on it). */
+  loadingAgain = false,
 ): string | null {
   // The other seat's socket is gone mid-match: it loses in a minute unless it
   // comes back (the lead's ruling, 2026-10-13), and a pause does not stop that
   // clock, so this line outranks the stall and the pause lines alike.
   if (forfeit !== null && (s.kind === 'stalled' || s.kind === 'paused')) {
     return t('net.forfeit.waiting', { seat: nameOf(forfeit.seat), time: countdown(forfeit.untilMs - now) });
+  }
+  if (loadingAgain && (s.kind === 'live' || (s.kind === 'stalled' && s.replay !== undefined))) {
+    return t('net.replay.allowance', { seconds: Math.round(REPLAY_ALLOWANCE_MS / 1000) });
   }
   switch (s.kind) {
     case 'local':
@@ -49,6 +55,8 @@ export function netStatusText(
     case 'waiting':
       return t('net.waiting');
     case 'stalled':
+      // GH-2958 part 2 (text 4): the seat the room waits on is loading the match again after a rejoin, this far.
+      if (s.replay !== undefined && s.seat !== null) return t('net.stall.replay', { seat: nameOf(s.seat), percent: s.replay });
       if (s.reason === 'behind') return t('net.stall.behind', { seat: nameOf(s.seat) });
       // A paced room holds a round until its bot seat is done: not a lost link.
       if (s.reason === 'round') return t('net.stall.round', { seat: nameOf(s.seat) });
@@ -144,8 +152,8 @@ export class NetStatusLine {
 
   /** Called every frame; touches the DOM only when the line changes (a
    *  pause's countdown, once a second). */
-  paint(status: TransportStatus, now: number = Date.now(), forfeit: ForfeitClock | null = null, lostSince: number | null = null): void {
-    const text = netStatusText(status, this.nameOf, now, this.code, forfeit, lostSince);
+  paint(status: TransportStatus, now: number = Date.now(), forfeit: ForfeitClock | null = null, lostSince: number | null = null, loadingAgain = false): void {
+    const text = netStatusText(status, this.nameOf, now, this.code, forfeit, lostSince, loadingAgain);
     if (text === this.shown) return;
     this.shown = text;
     this.el.dataset.net = status.kind;

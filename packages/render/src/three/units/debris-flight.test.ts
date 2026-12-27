@@ -11,6 +11,7 @@ import {
   debrisSpinAt,
   debrisThrowFor,
   planDebris,
+  planWallDebris,
   restingPlan,
   type DebrisPlan,
 } from './debris-flight';
@@ -107,5 +108,92 @@ describe('settled debris fades into the ground at 90 s, on the sim clock', () =>
     expect(DEBRIS_FADE_MS).toBe(1_500);
     expect(debrisFadeAt(90_750)).toBeCloseTo(0.5, 9);
     expect(debrisFadeAt(91_500)).toBe(0);
+  });
+});
+
+describe('a wall hit throws its masonry outward from the first frame, never as a stack (GH-3088, the Metal pictures)', () => {
+  // The tank's row at its own splash (munitions.json `tank_gun`): 12 clods + 4 chunks thrown 1.4 t, apex 1.8 t; the hit is on a
+  // face whose normal is +x, at 1.5 high, so the group's spread ALONG the wall is z and its height is y.
+  const T120 = debrisThrowFor({ clods: 12, chunks: 4, throw_tiles: 1.4, apex_tiles: 1.8 }, 1.0, 1.0);
+  const HIT = { x: 22.05, y: 1.5, z: 10 };
+  const wall = (n: number): DebrisPlan[] => Array.from({ length: n }, (_, k) => planWallDebris(HIT.x, HIT.y, HIT.z, 40 * 64 + k, k < 12, 0, 1, flat));
+  const spread = (plans: DebrisPlan[], ms: number): { along: number; out: number; height: number } => {
+    const at = plans.map((p) => debrisPositionAt(p, ms));
+    const range = (i: number): number => Math.max(...at.map((q) => q[i])) - Math.min(...at.map((q) => q[i]));
+    return { along: range(2), out: range(0), height: range(1) };
+  };
+
+  it('at 0.2 s the group is wider along the wall than it is tall; the old throw (a steep lob over its range) was the other way round', () => {
+    const now = spread(wall(22), 200);
+    expect(now.along).toBeGreaterThan(now.height);
+    const old: DebrisPlan[] = [];
+    for (let k = 0; k < 22; k++) old.push(planDebris(HIT.x, HIT.y, HIT.z, 40 * 64 + k, k < 12, T120, flat, { dirRad: 0, spreadRad: (35 * Math.PI) / 180 }));
+    const before = spread(old, 200);
+    expect(before.along).toBeLessThan(before.height);
+  });
+
+  it('over 64 different hits the group is wider than tall at 0.2 s in the median (1.2 x) and never the column it was (every hit at least 0.9 x)', () => {
+    const ratios: number[] = [];
+    for (let hit = 0; hit < 64; hit++) {
+      const plans = Array.from({ length: 22 }, (_, k) => planWallDebris(HIT.x, HIT.y, HIT.z, hit * 64 + k, k < 12, 0, 1, flat));
+      const g = spread(plans, 200);
+      ratios.push(g.along / g.height);
+    }
+    ratios.sort((x, y) => x - y);
+    expect(ratios[32]).toBeGreaterThan(1.2);
+    expect(ratios[0]).toBeGreaterThan(0.9);
+  });
+
+  it('every piece leaves AWAY from the wall at once: a horizontal speed along the normal, inside a 76 degree cone', () => {
+    const cone = (38 * Math.PI) / 180;
+    for (const p of wall(64)) {
+      const [vx, vy, vz] = p.v0;
+      expect(vx).toBeGreaterThan(0);
+      expect(Math.abs(Math.atan2(vz, vx))).toBeLessThanOrEqual(cone + 1e-9);
+      // At 0.05 s it is already off the wall, and no piece is going mostly up (elevation at most 60 degrees).
+      expect(debrisPositionAt(p, 50)[0]).toBeGreaterThan(HIT.x);
+      expect(Math.atan2(vy, Math.hypot(vx, vz))).toBeLessThanOrEqual((60 * Math.PI) / 180 + 1e-9);
+    }
+  });
+
+  it('the first direction is spread: at 0.1 s the pieces already span 0.65 tile along the wall (they left as one clump before), and come from across the hole, not from one point', () => {
+    const plans = wall(22);
+    expect(spread(plans, 100).along).toBeGreaterThan(0.65);
+    // Launch points across the 0.45 x 0.3 patch, never all one point.
+    const zs = plans.map((p) => p.p0[2]);
+    const ys = plans.map((p) => p.p0[1]);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeGreaterThan(0.3);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeLessThanOrEqual(0.45 + 1e-9);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.18);
+    // A burst a third the size comes from a third of the patch.
+    const small = Array.from({ length: 22 }, (_, k) => planWallDebris(HIT.x, HIT.y, HIT.z, 40 * 64 + k, k < 12, 0, 0.3, flat));
+    expect(Math.max(...small.map((p) => p.p0[2])) - Math.min(...small.map((p) => p.p0[2]))).toBeLessThanOrEqual(0.45 * 0.3 + 1e-9);
+  });
+
+  it('elevation: most pieces between -10 and +35 degrees, a few higher; 3 to 12 m/s (a tile is 3 m) for a piece not climbing, slower the steeper it goes', () => {
+    const plans = wall(400);
+    const elev = plans.map((p) => (Math.atan2(p.v0[1], Math.hypot(p.v0[0], p.v0[2])) * 180) / Math.PI);
+    const speed = plans.map((p) => Math.hypot(...p.v0) * 3);
+    const inBand = elev.filter((e) => e >= -10 - 1e-9 && e <= 35 + 1e-9).length / plans.length;
+    expect(inBand).toBeGreaterThan(0.78);
+    expect(inBand).toBeLessThan(0.92);
+    expect(Math.min(...elev)).toBeGreaterThanOrEqual(-10 - 1e-9);
+    expect(Math.max(...elev)).toBeGreaterThan(50);
+    expect(Math.max(...speed)).toBeLessThanOrEqual(12 + 1e-9);
+    expect(Math.max(...speed) - Math.min(...speed)).toBeGreaterThan(6);
+    // Level pieces (not climbing) keep the whole 3 to 12; the steepest give up at most 60% of it.
+    for (let i = 0; i < plans.length; i++) if (elev[i] <= 0) expect(speed[i]).toBeGreaterThanOrEqual(3 - 1e-9);
+    expect(Math.min(...speed)).toBeGreaterThanOrEqual(3 * 0.4 - 1e-9);
+  });
+
+  it('a smaller burst throws slower (the 30 mm at its step scale), and it still rests on the ground it drew', () => {
+    const slow = planWallDebris(HIT.x, HIT.y, HIT.z, 7, false, 0, 0.28, flat);
+    const fast = planWallDebris(HIT.x, HIT.y, HIT.z, 7, false, 0, 1, flat);
+    expect(Math.hypot(...slow.v0)).toBeCloseTo(0.28 * Math.hypot(...fast.v0), 9);
+    for (const p of wall(32)) expect(p.rest[1]).toBeCloseTo(p.size * 0.34 / 2, 9);
+  });
+
+  it('is a pure function of its inputs', () => {
+    expect(planWallDebris(1, 2, 3, 4, true, 0.5, 1, flat)).toEqual(planWallDebris(1, 2, 3, 4, true, 0.5, 1, flat));
   });
 });

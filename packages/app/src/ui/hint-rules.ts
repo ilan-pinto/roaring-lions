@@ -14,6 +14,7 @@
  * (`hint-model.ts`) and for the same reason NOT in settings.
  */
 import type { FirstUseHintRule } from '@lions/data';
+import { isHostileSide } from '@lions/render';
 import type { StorageLike } from '../brigade-account';
 
 /** The facts a rule may test. Anything costly is a thunk: it is only called
@@ -116,4 +117,17 @@ export function createShownTimer(windowMs: number): { tick: (id: string | null, 
       return null;
     },
   };
+}
+
+/** Is a living enemy pinned? What the `pins` hint waits for. A prisoner stays pinned for some seconds after he gives up
+ *  (GH-18), and "keep firing" is the wrong advice about him: killing him costs Conduct. */
+export function anyEnemyPinned(
+  state: { side: ArrayLike<number>; alive: ArrayLike<number>; pinned: ArrayLike<number>; prisoner: ArrayLike<number> },
+  count: number,
+  viewer: number
+): boolean {
+  for (let i = 0; i < count; i++) {
+    if (isHostileSide(state.side[i], viewer) && state.alive[i] === 1 && state.pinned[i] === 1 && state.prisoner[i] !== 1) return true;
+  }
+  return false;
 }

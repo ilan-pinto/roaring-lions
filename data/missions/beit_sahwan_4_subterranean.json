@@ -40,7 +40,8 @@
       "campaign.completed_missions",
       "campaign.mission_results",
       "intel.marked_positions",
-      "civ.hostages_recovered"
+      "civ.hostages_recovered",
+      "prisoners.taken"
     ]
   },
   "starting_force": [

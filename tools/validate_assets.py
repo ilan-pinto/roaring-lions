@@ -208,7 +208,8 @@ def check_framing(path):
 def silhouette(path, size=GAMEPLAY_ZOOM):
     """Downsample to gameplay zoom, return a boolean occupancy mask."""
     img = Image.open(path).convert("RGBA")
-    img.thumbnail((size, size), Image.LANCZOS)
+    # no reducing_gap: Pillow 13 applies its default to RGBA and moves every mask (test_silhouette_resample.py)
+    img.thumbnail((size, size), Image.LANCZOS, reducing_gap=None)
     canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     canvas.paste(
         img, ((size - img.width) // 2, (size - img.height) // 2)

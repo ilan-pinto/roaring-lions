@@ -51,6 +51,7 @@ import { structureHpBand } from '../../grind';
 import { CHARRED_TINT_HEX, liftTone } from '../world-materials';
 import { BURN_BAND_MAX, SCAR_BAND_MAX } from './building-damage';
 import { CHARRED_RAMP } from './vehicle-mesh-role';
+import { flatRoughnessOf } from './shared-textures';
 import { runningGearBinding } from './running-gear-binding';
 import { carryTeamMark } from './team-mask';
 import { carrySunGlint } from './sun-glint';
@@ -97,7 +98,8 @@ function charTarget(std: THREE.MeshStandardMaterial): THREE.Color {
 /** Writes the scar for `mix` onto `out`, derived from `base` alone. */
 function writeScar(out: THREE.MeshStandardMaterial, base: THREE.MeshStandardMaterial, mix: number): void {
   out.color.copy(base.color).lerp(charTarget(base), mix);
-  out.roughness = base.roughness + (1 - base.roughness) * mix;
+  // GH-3173: full rough is what a flat roughness picture held, which used to multiply the factor lerped here.
+  out.roughness = base.roughness + ((flatRoughnessOf(base) ?? 1) - base.roughness) * mix;
 }
 
 /** Every scar clone -> the template material it was cut from. */
