@@ -1,5 +1,5 @@
 /**
- * GH-1417: the Cron Trigger is DAILY, once a day, and nothing else.
+ * GH-1417: the Cron Trigger of the daily passes fires once a day. GH-3004: the only other line is the hourly one, which runs no pass.
  *
  * The two cron passes (`cron.ts`) alternate by the parity of the UTC day, and every delete the public /privacy page promises daily is in
  * both of them: that holds only while the trigger fires every day. A weekly trigger, or two a day, or a missing one, would break the
@@ -8,6 +8,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { STAT_TOTALS_CRON } from './cron';
 
 const WRANGLER = readFileSync(new URL('../../../wrangler.jsonc', import.meta.url), 'utf8');
 
@@ -21,11 +22,12 @@ export function cronsOf(text: string): string[] {
 /** A cron expression that fires once a day: a fixed minute, a fixed hour, and `*` for day of month, month and day of week. */
 export const isDaily = (expr: string): boolean => /^\d{1,2} \d{1,2} \* \* \*$/.test(expr.trim());
 
-describe('the Cron Trigger (wrangler.jsonc) fires exactly once a day', () => {
-  it('has one trigger, and it is daily', () => {
+describe('the daily Cron Trigger (wrangler.jsonc) fires exactly once a day', () => {
+  it('has one daily trigger, and beside it only the hourly line of the /stats totals (GH-3004), spelled as the handler reads it', () => {
     const crons = cronsOf(WRANGLER);
-    expect(crons).toHaveLength(1);
-    expect(isDaily(crons[0] ?? '')).toBe(true);
+    expect(crons).toEqual(['17 3 * * *', '43 * * * *']);
+    expect(crons.filter(isDaily)).toHaveLength(1);
+    expect(STAT_TOTALS_CRON).toBe('43 * * * *');
   });
 
   it('the check is not blind: weekly, twice a day, hourly, every other day and a missing field are all refused', () => {

@@ -130,6 +130,7 @@ const REFUSALS: Refusal[] = [
   { route: '/api/events', why: "the address's day is full", state: () => fillAddress(d1.raw.db, 'ingest-ip', 600, () => events()), request: () => events(), status: 204, read: 8 },
   { route: '/api/events', why: "the player's day is full", state: () => counter(d1.raw.db, 'ingest-player', P, 600), request: () => events(), status: 204, read: 8 },
   { route: '/api/events', why: 'the day is full', state: () => counter(d1.raw.db, 'ingest-all', '', 5000), request: () => events([heartbeat, snapshot]), status: 204, read: 8 },
+  { route: '/api/events', why: 'the database is past its line', state: () => counter(d1.raw.db, 'ingest-full', '', 320_000_000), request: () => events([heartbeat, snapshot]), status: 204, read: 8 },
 
   { route: '/api/feedback', why: 'closed by the env switch', request: () => note(NOTE, { FEEDBACK_CLOSED: '1' }), status: 410, read: 0 },
   { route: '/api/feedback', why: 'closed by the flag', state: () => run(d1.raw.db, "INSERT INTO flags (name, value, updated_at) VALUES ('feedback', 'closed', 0)"), request: () => note(NOTE), status: 410, read: 8 },
@@ -149,12 +150,12 @@ const REFUSALS: Refusal[] = [
     state: async () => { await notes(500, "'r' || i, NULL"); await counter(d1.raw.db, 'feedback-all', '', 500); }, request: () => note(NOTE), status: 429, read: 8,
   },
   {
-    route: '/api/feedback', why: "the day's privacy requests are full",
-    state: async () => { await notes(30, 'NULL, NULL', 'privacy', 50_000); await counter(d1.raw.db, 'feedback-privacy', '', 30); }, request: () => note(PRIVACY), status: 429, read: 8,
+    route: '/api/feedback', why: "the day's privacy requests are full, the reserve for a first request of the day too",
+    state: async () => { await notes(100, 'NULL, NULL', 'privacy', 50_000); await counter(d1.raw.db, 'feedback-privacy', '', 30); await counter(d1.raw.db, 'feedback-privacy-first', '', 70); }, request: () => note(PRIVACY), status: 429, read: 8,
   },
   {
-    route: '/api/feedback', why: "the day's reports are full",
-    state: async () => { await notes(60, 'NULL, NULL', 'report', 50_000); await counter(d1.raw.db, 'feedback-report', '', 60); }, request: () => note(REPORT), status: 429, read: 8,
+    route: '/api/feedback', why: "the day's reports are full, the reserve for a first report of the day too",
+    state: async () => { await notes(120, 'NULL, NULL', 'report', 50_000); await counter(d1.raw.db, 'feedback-report', '', 60); await counter(d1.raw.db, 'feedback-report-first', '', 60); }, request: () => note(REPORT), status: 429, read: 8,
   },
   { route: '/api/feedback', why: "the address's day is full", state: () => fillAddress(d1.raw.db, 'feedback-ip', 10, () => note(NOTE)), request: () => note(NOTE), status: 429, read: 8 },
   { route: '/api/feedback', why: "the session's hour is full", state: () => notes(1000, `'${P}', '${S}'`), request: () => note(NAMED), status: 429, read: 32 },
@@ -203,6 +204,35 @@ describe('an accepted public request takes the same rows whatever is stored', ()
       const other = '0f8fad5b-d9cb-469f-a165-70867728950f';
       const both = await d1.measure(() => events([{ ...heartbeat, player: other }, { ...snapshot, player: other }]));
       expect([both.read, both.written], both.log.join('\n')).toEqual([5, 9]);
+    }, 20_000);
+
+    it(`/api/events, ${n} stored: the flush that leaves the database past its line writes the day's row and the kept state, the size this runtime reports, and the next writes none`, async () => {
+      await backlog(n);
+      // Any database is past a line of one byte. The size is D1's own `meta.size_after` here, not a number the test made up.
+      const last = await d1.measure(() => events([heartbeat], { TELEMETRY_DB_FULL_BYTES: '1' }));
+      expect([last.read, last.written], last.log.join('\n')).toEqual([3, 9]);
+      const dayRow = () => d1.raw.db.prepare("SELECT n FROM rate_day WHERE scope = 'ingest-full' AND key = '' AND day = ?1").bind(DAY).first<{ n: number }>();
+      const kept = async () => (await d1.raw.db.prepare("SELECT value FROM flags WHERE name = 'telemetry'").first<{ value: string }>())?.value ?? null;
+      expect((await dayRow())?.n).toBeGreaterThan(100_000);
+      expect(((await dayRow())?.n ?? 1) % 4096).toBe(0);
+      expect(await kept()).toBe('full');
+      const refused = await d1.measure(() => events([heartbeat], { TELEMETRY_DB_FULL_BYTES: '1' }));
+      expect([refused.read, refused.written], refused.log.join('\n')).toEqual([5, 0]);
+      const stored = async () => (await d1.raw.db.prepare('SELECT COUNT(*) AS n FROM event_batch').first<{ n: number }>())?.n;
+      expect(await stored()).toBe(n + 1);
+
+      // A later day: the state is kept and the day has no row. One flush takes the day's row, is stored, and its write is the test.
+      const laterDay = () => d1.raw.db.prepare("DELETE FROM rate_day WHERE scope = 'ingest-full'").run();
+      await laterDay();
+      const still = await d1.measure(() => events([heartbeat], { TELEMETRY_DB_FULL_BYTES: '1' }));
+      expect([still.read, still.written], still.log.join('\n')).toEqual([13, 7]);
+      expect([(await dayRow())?.n === undefined, ((await dayRow())?.n ?? 1) % 4096, await kept(), await stored()]).toEqual([false, 0, 'full', n + 2]);
+      await laterDay();
+      const room = await d1.measure(() => events([heartbeat], { TELEMETRY_DB_FULL_BYTES: '900000000000000' }));
+      expect([room.read, room.written], room.log.join('\n')).toEqual([13, 8]);
+      expect([await dayRow(), await kept(), await stored()]).toEqual([null, null, n + 3]);
+      const usual = await d1.measure(() => events([heartbeat], { TELEMETRY_DB_FULL_BYTES: '900000000000000' }));
+      expect([usual.read, usual.written], usual.log.join('\n')).toEqual([7, 5]); // as any flush of a player already seen today
     }, 20_000);
 
     it(`/api/feedback, ${n} stored: a named note reads its few counters and its sender's own notes`, async () => {

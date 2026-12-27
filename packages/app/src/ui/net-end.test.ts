@@ -96,6 +96,14 @@ describe('showNetEnd', () => {
     expect([title(), reason()]).toEqual(['Defeat', 'You disconnected']);
   });
 
+  it('GH-2958 part 2: a forfeit for holding the match says so, never "disconnected", on both panels', () => {
+    showNetEnd(document.body, { kind: 'won', side: 0, by: 'forfeit', cause: 'held' }, 0, deps());
+    expect([title(), reason()]).toEqual(['Victory', 'They kept the match waiting for more than two minutes in total']);
+    document.body.innerHTML = '';
+    showNetEnd(document.body, { kind: 'won', side: 0, by: 'forfeit', cause: 'held' }, 1, deps());
+    expect([title(), reason()]).toEqual(['Defeat', 'You kept the match waiting for more than two minutes in total']);
+  });
+
   it('GH-976: a win mode names its goal, from the winner\'s side and from the loser\'s', () => {
     showNetEnd(document.body, { kind: 'won', side: 0, by: 'objective', mode: 'camp' }, 0, deps());
     expect([title(), reason()]).toEqual(['Victory', 'The enemy camp is destroyed']);
