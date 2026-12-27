@@ -70,14 +70,27 @@ const NONE: AuthoredTiles = { starts: [], points: [] };
 /**
  * Where CODE stands a force on a map, which no file writes: the bodies of a versus room (each pairing of the two
  * factions) and of a Free play (the KDF force with and without the Sur additions, and the Sarim one, each with its
- * opposition and its civilians), as whole tiles sorted by row then column. They are placed round the map's seats by the
- * spawn tables and the assembly layout (`net/versus-force.ts`, `sandbox-spawn.ts`), up to a dozen tiles from a camp, so
+ * opposition), and of each mission on the map (everybody at its start as a campaign that has played and bought nothing
+ * starts it, and everybody who arrives while it runs with no order given), as whole tiles sorted by row then column. They
+ * are placed round the map's seats by the spawn tables and the assembly layout (`net/versus-force.ts`, `sandbox-spawn.ts`,
+ * the mission runtime), up to a dozen tiles from a camp, so
  * the camp's own clearing does not reach them: the first pictures with the block had an olive standing through a parked
  * carrier. A map is listed here when its file is given `land.plants`; `land-trees.test.ts` places every one of those forces
  * with the real spawners and holds this list equal to what it finds, so a changed spawn table fails there and names the
- * tiles to write. Not covered: a force with units withheld (a computer level's handicap) and the sandbox's dev flags.
+ * tiles to write. Not covered: a force with units withheld (a computer level's handicap), the sandbox's dev flags, and what
+ * a player adds to a mission's force from the Stores or the deploy screen.
  */
 export const FORMED_UP: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
+  // prettier-ignore
+  tel_marum_1: [
+    [25, 2], [26, 2], [29, 3], [29, 5], [25, 6], [29, 7], [31, 7], [34, 7], [44, 7], [23, 10], [24, 12], [26, 12],
+    [24, 13], [27, 14], [28, 14], [30, 14], [32, 14], [34, 14], [32, 15], [40, 15], [27, 16], [32, 16], [33, 16], [42, 16],
+    [29, 17], [46, 17], [31, 18], [15, 19], [26, 19], [29, 19], [30, 19], [32, 19], [35, 19], [38, 19], [28, 21], [11, 22],
+    [35, 22], [21, 24], [22, 24], [23, 24], [44, 25], [27, 30], [24, 34], [18, 37], [21, 37], [24, 37], [27, 37], [18, 39],
+    [24, 39], [30, 39], [24, 40], [30, 40], [24, 41], [30, 41], [16, 42], [18, 42], [20, 42], [21, 42], [22, 42], [24, 42],
+    [26, 42], [27, 42], [28, 42], [30, 42], [32, 42], [22, 43], [24, 43], [26, 43], [28, 43], [16, 44], [18, 44], [20, 44],
+    [22, 44], [24, 44], [26, 44], [28, 44], [30, 44], [32, 44], [24, 45], [26, 45], [22, 46], [24, 46], [26, 46],
+  ],
   // prettier-ignore
   tel_marum: [
     [24, 6], [18, 7], [20, 7], [22, 7], [24, 7], [26, 7], [28, 7], [30, 7], [32, 7], [39, 8], [25, 9], [27, 9], [29, 9],
@@ -232,7 +245,8 @@ function grow(from: Uint8Array, reach: number, width: number, height: number, ou
  * `TREE_CAMP_CLEAR_TILES` of a camp, counted in whole tiles along
  * either axis. A trunk anywhere on a tile that reads 0 is therefore at least that far from the nearest edge of every
  * protected tile. A camp's ground reads 1 + `TREE_CLEAR_CAMP`, every other kept tile 1; a camp's ground is the tiles
- * within `TREE_CAMP_CLEAR_TILES` of the camp and those within `TREE_CLEAR_TILES` of a protected place that lies there.
+ * within `TREE_CAMP_CLEAR_TILES` of the camp, those within `TREE_CLEAR_TILES` of a protected place that lies there, and
+ * those within `TREE_FORMED_CLEAR_TILES` of a tile code stands a body on.
  */
 export function treeClearMask(
   map: MaskMap,
@@ -246,9 +260,11 @@ export function treeClearMask(
   const out = new Uint8Array(width * height);
   grow(kept.places, placeClear, width, height, out);
   grow(kept.routes, TREE_LANE_HALF_WIDTH + laneClear, width, height, out);
-  grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, out);
   const near = new Uint8Array(width * height);
   grow(kept.camps, campClear, width, height, near);
+  // Where code stands a body is a camp's ground in small: no tree of a group within a tile, and a grove tile within a
+  // tile draws its shrub. An authored grove tile's tree is not a tree of a group, so the first bit alone would leave it.
+  grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
   // A place on a camp's ground is part of the camp (a unit the mission places at the edge of its force), so the ground
   // within `placeClear` of it is the camp's too.
   const edge = new Uint8Array(width * height);
