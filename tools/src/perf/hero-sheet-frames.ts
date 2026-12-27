@@ -429,7 +429,7 @@ export const HIDE_CHROME_STATEMENTS = `
 
 /**
  * Run for EVERY frame (`frameScript`): the team rings, the selection and the objective lines (`overlays`) and the recon drone's marked
- * tunnel route (`tunnel-xray`, the blue tube with a ring at each mouth) go. "Interface off" is a property of the sheet, not of a frame:
+ * tunnel route (`tunnel-xray`, the sunken soil and its red dots) go. "Interface off" is a property of the sheet, not of a frame:
  * round 1 and 2 of the Metal run set it on three frames and left objective lines and rings on 07 and 08. A dry run of frame 01 with `overlays` alone still drew the tube;
  * a layer-by-layer probe found it under `tunnel-xray`.
  */

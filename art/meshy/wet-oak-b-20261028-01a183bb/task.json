@@ -1,0 +1,46 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single Tabor oak tree (Quercus ithaburensis) from an open oak woodland on a hillside, leaf-on in the early spring flush, covered in fresh yellow-green young leaves. A short, stout trunk with furrowed grey-brown bark and a flared root base, clear of branches for only the lowest third of the tree, forking low into three heavy limbs that spread sideways. A full, rounded, domed crown that is as wide as the whole tree is tall, round when seen from above, made of six to eight soft leafy lumps packed closely, with a few small gaps showing at the edge. Highly detailed realistic geometry, one clean watertight mesh, a single object, upright. No ground, no grass, no rocks, no base plate, plain background.",
+    "negative_prompt": "tall slender trunk, narrow crown, oval crown, ground, soil, grass, base plate, pot, rocks, multiple trees, pine, conifer, palm, cone-shaped crown, weeping branches, bare branches, autumn leaves, flowers, fruit, text",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 100000,
+    "pose_mode": "",
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "id": "01a183bb-dcd2-729f-a13a-4624af6b2281",
+    "type": "text-to-3d-preview",
+    "mode": "preview",
+    "name": "",
+    "model_type": "standard",
+    "seed": 4220530010,
+    "prompt": "A single Tabor oak tree (Quercus ithaburensis) from an open oak woodland on a hillside, leaf-on in the early spring flush, covered in fresh yellow-green young leaves. A short, stout trunk with furrowed grey-brown bark and a flared root base, clear of branches for only the lowest third of the tree, forking low into three heavy limbs that spread sideways. A full, rounded, domed crown that is as wide as the whole tree is tall, round when seen from above, made of six to eight soft leafy lumps packed closely, with a few small gaps showing at the edge. Highly detailed realistic geometry, one clean watertight mesh, a single object, upright. No ground, no grass, no rocks, no base plate, plain background.",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1793211491140,
+    "progress": 100,
+    "started_at": 1793211497949,
+    "finished_at": 1793211567042,
+    "task_error": null,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183bb-dcd2-729f-a13a-4624af6b2281/output/model.glb?Expires=4946745600&Signature=TSh3IYT3isyW0oLD2EqmB~Y3Wl2QWXKbwQyi69qfEqyP3CvvoXJlywvX6Xa-FanA4dHfdBP98aRZGJQiXH5-OlMYosT~cADaeKZ5rraC4Nt6Fl6bA7PVezOQ70D0As3Lb9Etu5zYlTHP-joDV0ufVHEFThTLCWE1iTRwc6vd--xTBAPPoqKjP7eTxbXGplhcnYMgGUnA6EVoQp~OV62np9MyOkHQjKmmVf8b6844l6RDJeaKdywudVTM1otGrgceIAFLUWyDJVVeJTkWf6g8By9WwGSSX3xHblpK3LNVJDrZWKe36d4uUdxGl6eJthRytM6NQJP~MQvBsovPvCLGsw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a183bb-dcd2-729f-a13a-4624af6b2281/output/preview.png?Expires=4946745600&Signature=CMIgEiWj8l3H-EOZWMvtEhunas3xe8C5qk5Uf7mAkXI3B9x4YTU9wvxcEGp5rew14ms8PKjtgNQlzQavZoRzXuOj~7pd5uCeWu~AB-FL3LQBqBbxE5LmL1st3tArt35Rz~bRwa99GhMo32wbglTl5fWjlmlawj0AgjKzMhmmL6vMM7lRz7~6jCQjVAZ-E5f5Ke~ZTKc314rB~nvX0-i8Ij2AMJQ2g4XJ0znp7YfRh6AokkWTnKPIOYXpxNJB46eiB6TQuM7TkQRY5YlGbS2C9EHLTCwPUpLTLVo5z77N-rKLGEc7KIUSLQz~hFBiAkaEgvE3jpdH9IZsTc0T~Mm1lg__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [],
+    "consumed_credits": 20
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created_at": 1793211491140,
+    "started_at": 1793211497949,
+    "finished_at": 1793211567042
+  },
+  "usd_estimated": 0.4
+}

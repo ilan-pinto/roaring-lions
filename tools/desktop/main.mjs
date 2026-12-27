@@ -29,6 +29,8 @@
 // ignores the variable. Every bundle prints one `RL_DESKTOP_READY {json}` line when the first page has loaded.
 // GH-2079: with RL_DESKTOP_SMOKE_PATH=/mission/<id> the smoke run also boots that mission through the packaged app (the deploy button, the battlefield, a
 // ticking sim, units) and, in every smoke run, cancels and records each request that leaves the bundle (`networkAttempts`): any one fails the run (offline).
+// GH-3193: RL_DESKTOP_SMOKE_SAVE=write:<token> puts a marker into the page's local storage (the save folder) and
+// read:<token> requires it back, so two smoke runs over one profile show that a save survives a restart.
 // Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
 import { app, BrowserWindow, dialog, Menu, net, protocol, session, shell } from 'electron';
@@ -90,6 +92,9 @@ const SMOKE_PATH = SMOKE ? (process.env.RL_DESKTOP_SMOKE_PATH ?? '/') : '/';
 // GH-2079: a path under /mission/ makes the smoke run a MISSION boot check: the battlefield must come up (`window.__lions`),
 // the sim must tick, and units must stand on the map, all with no network. The id is read off the path.
 const SMOKE_MISSION = /^\/mission\/([a-z0-9_]+)\/?$/.exec(SMOKE_PATH)?.[1] ?? null;
+// GH-3193: `write:<token>` or `read:<token>`; anything else is no save check.
+const SMOKE_SAVE = SMOKE ? /^(write|read):([a-z0-9-]+)$/.exec(process.env.RL_DESKTOP_SMOKE_SAVE ?? '') : null;
+const SMOKE_SAVE_KEY = 'rl.smoke.save';
 // The smoke run never opens the player's browser: it records what WOULD have been opened.
 const externalOpened = [];
 // GH-2079: every request the smoke run's page made that is not the bundle's own (http, https, ws, wss, ftp). A smoke
@@ -412,9 +417,24 @@ async function bootMission(win, waitMs) {
   })()`);
 }
 
+/**
+ * GH-3193: write the marker, or read the one an earlier run wrote. The write is flushed to disk and given a moment before
+ * the run goes on: `app.exit` ends the process without the flush a window's own close makes.
+ */
+async function saveCheck(win, phase, token) {
+  const set = phase === 'write' ? `localStorage.setItem('${SMOKE_SAVE_KEY}', '${token}');` : '';
+  const value = await win.webContents.executeJavaScript(`(() => { ${set} return localStorage.getItem('${SMOKE_SAVE_KEY}'); })()`);
+  if (phase === 'write') {
+    session.defaultSession.flushStorageData();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  return { phase, value, pass: value === token };
+}
+
 async function runSmoke(win, consoleErrors) {
   await new Promise((resolve) => setTimeout(resolve, SMOKE_SETTLE_MS));
   const mission = SMOKE_MISSION === null ? null : await bootMission(win, 60_000);
+  const save = SMOKE_SAVE === null ? null : await saveCheck(win, SMOKE_SAVE[1], SMOKE_SAVE[2]);
   const probe = await win.webContents.executeJavaScript(`(async () => {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2');
@@ -476,7 +496,7 @@ async function runSmoke(win, consoleErrors) {
   };
   const missionBooted = mission === null || (mission.booted === true && mission.tickAfter > mission.tickBefore && mission.units > 0);
   smokeExit({
-    pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass),
+    pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass) && (save === null || save.pass),
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     build: BUILD,
@@ -489,6 +509,7 @@ async function runSmoke(win, consoleErrors) {
     consoleErrors,
     screenshot,
     crash,
+    save,
   });
 }
 

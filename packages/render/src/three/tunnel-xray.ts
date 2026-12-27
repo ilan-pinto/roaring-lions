@@ -1,97 +1,100 @@
 /**
- * GH-471: the x-ray reveal of an identified tunnel -- the GPU half. The rules
- * (when a route draws, how it fades, the discovery sweep, where a fighter
- * stands) live in `./tunnel-xray-state.ts` and are tested there as numbers.
+ * GH-471, GH-3098: how an identified tunnel shows on the ground -- the GPU half. The rules (when a route draws, how it fades, the
+ * discovery sweep, where a fighter stands) live in `./tunnel-xray-state.ts`, the shape of the soil in `./tunnel-soil.ts`; both are
+ * tested there as numbers.
  *
- * ## What draws
+ * ## What draws ("moving ground with red dots", the lead's own mix, 24 Dec 2026)
  *
- *  - the BORE: an arched tube 0.62 tile under the drawn ground, along a
- *    3-tile moving average of the surface and never closer than a bore height
- *    to it, so it neither climbs a cliff face nor breaks through a crest;
- *  - a SHAFT from the bore up to the surface at the mouth and at the vent,
- *    merged into the bore's geometry;
- *  - a flat COLLAR on the surface at each end; the vent's breathes, because
- *    that is where fighters come up;
- *  - one FIGURE per fighter inside an identified route;
- *  - for 1.2 s after a first discovery, a BEAM from the finder down to the
- *    point of the route it found.
+ *  - the SOIL: the ground over the route has sagged and cracked. A strip draped on the drawn ground MULTIPLIES it by baked light,
+ *    so there is no colour and no edge, only shape;
+ *  - the MARKS, one mesh: a dug SHAFT with a heap of spoil at the mouth, and at the vent once it is open; and the white-hot edge of
+ *    the discovery sweep running along the soil;
+ *  - the LIFE over each fighter inside, one instanced mesh: a soft red DOT in the soil that follows him, and every 2.4 s the soil
+ *    lifts there, pebbles jump and a little dust stands up (no dust in rain: wet ground raises none);
+ *  - the same DOTS again, fainter, where a roof, a rock or a ridge stands in front;
+ *  - for 1.2 s after a first discovery, a BEAM from the finder down to the point of the route it found.
  *
- * ## Through the ground, never over a unit
+ * A route nobody watches any more turns into a REMEMBERED one within 2 s: no dots, no movement, and a softer dip
+ * (`XrayRouteClock.remembered`), so an unwatched route never gives a live head count.
  *
- * The bore and the figures use the occlusion silhouette's own flags
- * (`SILHOUETTE_MATERIAL_FLAGS`, `units/silhouette.ts`): `GreaterDepth`, so a
- * fragment draws only where something already in the depth buffer is
- * NEARER -- the ground over it, or a roof or ridge in front of it, which the
- * lead accepted (decision 3, 2026-10-08) -- plus the unit stencil, so a unit
- * standing on the route is never painted over.
+ * ## Never over a unit
  *
- * BACK faces only: the far wall and floor are what the eye sees of a tunnel
- * through a cutaway. The mock drew the near wall too, as glass, and its
- * silhouette and the far wall's disagreed by a sliver at every 0.25-tile
- * ring, which photographed as a sawtooth along the bore's lower edge. The
- * rim the glass gave is computed on the back faces from the same normal.
+ * Everything but the beam carries the unit stencil of the occlusion silhouette (`SILHOUETTE_MATERIAL_FLAGS`,
+ * `units/silhouette.ts`), so a unit standing on the route is never painted over. The soil, the marks and the life are on the ground
+ * and depth-tested like it; only the second dots ask for the opposite (`GreaterDepth`).
  *
- * Fog is a post pass that dims by the GROUND's position in front of a pixel,
- * so the bore under unexplored ground is dimmed with it (decision 3).
+ * Fog is a post pass that dims by the GROUND's position in front of a pixel, so a route under unexplored ground is dimmed with it
+ * (decision 3).
  *
  * ## Cost
  *
- * At most FOUR draw calls whatever the number of routes or fighters: one
- * merged bore-and-shafts mesh, one collar mesh, one figure InstancedMesh and
- * the beam while it shows -- and NONE while no route is identified. Per-route state rides in uniform arrays indexed
- * by an `aRoute` attribute. None of it reaches the shadow or AO passes. A
- * map with no tunnel draws nothing at all.
+ * At most FOUR draw calls whatever the number of routes or fighters: soil, marks, life, and either the second dots or the beam (the
+ * dots behind a roof wait out its 1.2 s) -- two with nobody inside, NONE while no route is identified. Per-route state rides in
+ * uniform arrays indexed by an `aRoute` attribute. None of it reaches the shadow or AO passes. A map with no tunnel draws nothing.
  *
- * Colour comes in as palette-resolved hex from the caller and is linearised
- * here (`hexToLinear`): the output pass encodes once.
+ * Colour comes in as palette-resolved hex from the caller and is linearised here (`hexToLinear`): the output pass encodes once.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hexToLinear } from './terrain/shared';
-import { SILHOUETTE_MATERIAL_FLAGS } from './units/silhouette';
+import { SILHOUETTE_MATERIAL_FLAGS, SILHOUETTE_PX_PER_WORLD_UNIT } from './units/silhouette';
 import { VIEW_DIRECTION } from './camera';
 import {
   TUNNEL_XRAY_BEAM_RENDER_ORDER,
-  TUNNEL_XRAY_FIGURE_RENDER_ORDER,
+  TUNNEL_XRAY_DOTS_RENDER_ORDER,
+  TUNNEL_XRAY_LIFE_RENDER_ORDER,
+  TUNNEL_XRAY_MARKS_RENDER_ORDER,
   TUNNEL_XRAY_RENDER_ORDER,
 } from './units/render-order';
-import { XrayRouteClock, XRAY_MAX_FIGURES, XRAY_MAX_ROUTES, figureAlongRoute, nearestSample } from './tunnel-xray-state';
+import { XrayRouteClock, XRAY_MAX_FIGURES, XRAY_MAX_ROUTES, figureAlongRoute, figureStir, hash01, nearestSample } from './tunnel-xray-state';
+import { bakeSoil, SOIL_HALF, SOIL_RUN, soilMiddle } from './tunnel-soil';
 import type { Ops } from './fog-ops';
 
-/** Bore centre below the drawn ground, world units (1 tile = 1 wu = 3 m). */
-export const XRAY_BORE_DEPTH = 0.62;
-/** Half-width and half-height of the bore: an arched gallery ~1.2 m x 1.7 m. */
-const RH = 0.2;
-const RV = 0.28;
-const RING = 16;
 /** Route sampling step, tiles. */
 export const XRAY_STEP = 0.25;
-const SHAFT_R = 0.15;
-/** Moving-average half window over the ground, in samples (1.5 tiles). */
-const SMOOTH = 6;
+/** Half window, in samples, over which a corner of the route is rounded for drawing (1.25 tiles). */
+const ROUND = 5;
+/** Vertices across the soil's strip, so it follows the ground it lies on. */
+const ACROSS = 9;
+/** The soil texture's texels a tile, and the widest row a route may take of it. */
+const SOIL_TEXELS = 24;
+const SOIL_MAX_WIDTH = 2048;
+/** Neutral rows between two routes in the texture, so a mip level never mixes them. */
+const SOIL_PAD = 8;
+/** Pebbles and dust over one fighter. */
+export const XRAY_PEBBLES = 12;
+export const XRAY_DUST = 7;
+/** Half the side of a dot's square, tiles: the red and the lifted soil fit in it. */
+const DOT_HALF = 0.62;
 
 /** Palette keys, resolved by the caller through `resolveColor`. */
 export const XRAY_COLOR_KEYS = {
-  rim: 'vfx.interceptor',
+  rim: 'limestone.0',
   core: 'shadow.1',
+  soil: 'mud.2',
+  deep: 'mud.4',
+  spoil: 'mud.1',
+  dust: 'dust.2',
   hot: 'vfx.white_hot',
   figure: 'team.hostile',
 } as const;
 
 export type XrayColors = Record<keyof typeof XRAY_COLOR_KEYS, string>;
 
+/** How bright the unlit parts (shafts, spoil, pebbles) stand, by time of day. */
+export const XRAY_LIGHT = { dawn: 0.55, day: 1, dusk: 0.4 } as const;
+/** How much relief the dip is baked with: low light flattens it, so dusk asks for more. */
+export const XRAY_RELIEF = { dawn: 1.9, day: 1.65, dusk: 2.6 } as const;
+
 /**
- * GH-943 P3 (T9): the x-ray's per-fragment maths, written ONCE against `Ops<T>` for the node twin (`tunnel-xray.node.ts`), which gets
- * it as a value (`material-maths.ts`'s `xray` slot); the vitest runs the same bodies on numbers. The GLSL below is unchanged and is
- * pinned to these constants by `tunnel-xray.node.test.ts`. Three places where the text differs, none in value:
+ * GH-943 P3 (T9): the per-fragment maths, written ONCE against `Ops<T>` for the node twin (`tunnel-xray.node.ts`), which gets it as a
+ * value (`material-maths.ts`'s `xray` slot); the vitest runs the same bodies on numbers. The GLSL below is pinned to these constants
+ * by `tunnel-xray.node.test.ts`. Three places where the text differs, none in value:
  *  - `smoothstep(f + 0.4, f - 0.4, d)` has its edges REVERSED, which WGSL does not define. It is written `1 - smoothstep(f - 0.4,
  *    f + 0.4, d)`, which is the same curve (smoothstep(1 - t) = 1 - smoothstep(t)).
  *  - `pow(x, 2.0)` of a signed value is `x * x` (WGSL's `pow` is undefined for a negative base).
- *  - `grazing` is floored at 0, so rounding on a unit dot product cannot hand `pow` a negative base.
- * `mod` is not an `Ops` member: the scan band derives it from `floor` here, as GLSL defines it, `x - y * floor(x / y)`.
+ *  - the shaft's ray is written out by component, since `Ops` has no vectors.
  */
-const XRAY_SCAN_SPEED = 6;
-const XRAY_SCAN_SPAN = 30;
 
 /** The reveal front on route arc length `s`: distance from the sweep's origin, the fade behind the front, and the gaussian edge ON it. */
 export function xrayRevealOps<T>(o: Ops<T>, s: T, origin: T, front: T, flash: T): { d: T; revealed: T; edge: T } {
@@ -102,15 +105,6 @@ export function xrayRevealOps<T>(o: Ops<T>, s: T, origin: T, front: T, flash: T)
   return { d, revealed, edge };
 }
 
-/** The scan band: one gaussian at a time sweeping mouth to vent (30 tiles at 6 tiles/s, 5 s) of SIM time (`time`), on the bore only (`kind` 0). */
-export function xrayScanOps<T>(o: Ops<T>, s: T, time: T, kind: T): T {
-  const x = o.mul(time, o.lit(XRAY_SCAN_SPEED));
-  const span = o.lit(XRAY_SCAN_SPAN);
-  const band = o.sub(o.sub(x, o.mul(o.floor(o.div(x, span)), span)), o.lit(3));
-  const k = o.mul(o.sub(s, band), o.lit(1.6));
-  return o.mul(o.exp(o.sub(o.lit(0), o.mul(k, k))), o.sub(o.lit(1), kind));
-}
-
 /** What a style's fragment hands the output: linear rgb, alpha, and `keep` (1 draws, 0 is the shader's `discard`). */
 export interface XrayOut<T> {
   readonly rgb: T;
@@ -118,57 +112,138 @@ export interface XrayOut<T> {
   readonly keep: T;
 }
 
-export interface XrayTubeIn<T> {
-  /** The route's strength, then the reveal's three terms (`xrayRevealOps`). */
+/** How far a route's soil has come up: whole while it is identified (the lapse softens it, `mem`), gone once the sim drops it. */
+export function xrayShownOps<T>(o: Ops<T>, st: T, revealed: T): T {
+  return o.mul(o.clamp01(o.div(st, o.lit(0.3))), revealed);
+}
+
+/** The soil: what the ground is MULTIPLIED by. `light` is the baked light as the texture holds it (128 of 255 is no change), `crack` 0 to 1. */
+export function xraySoilOps<T>(o: Ops<T>, light: T, crack: T, st: T, mem: T, revealed: T): XrayOut<T> {
+  const one = o.lit(1);
+  const dip = o.add(one, o.mul(o.sub(o.mul(light, o.lit(1.9921875)), one), o.sub(one, o.mul(mem, o.lit(0.3)))));
+  const cracked = o.mul(dip, o.sub(one, o.mul(o.mul(crack, o.lit(0.78)), o.sub(one, o.mul(mem, o.lit(0.5))))));
+  const shown = xrayShownOps(o, st, revealed);
+  return { rgb: o.mix(one, o.clamp(cracked, 0.06, 1.45), shown), a: one, keep: o.step(o.lit(0.003), shown) };
+}
+
+export interface XrayMarksIn<T> {
   readonly st: T;
-  readonly revealed: T;
+  readonly d: T;
+  readonly front: T;
   readonly edge: T;
-  readonly flash: T;
-  /** `1 - abs(dot(n, toCam))`. */
-  readonly grazing: T;
-  /** `xrayScanOps`. */
-  readonly scan: T;
-  readonly rim: T;
+  /** 0 the sweep along the soil, 1 a shaft, 2 a clod of its spoil. */
+  readonly kind: T;
+  /** Sweep: across the route. Shaft: from its middle along the ground, tiles. Clod: its light, and which of the two earths it is. */
+  readonly x: T;
+  readonly z: T;
+  /** Shaft and clod: 1 once this end is open. */
+  readonly open: T;
+  /** Shaft: a number of its own, so no two mouths are the same shape. */
+  readonly turn: T;
+  readonly px: T;
+  readonly amb: T;
+  /** Unit vector toward the camera. */
+  readonly camX: T;
+  readonly camY: T;
+  readonly camZ: T;
   readonly core: T;
+  readonly soil: T;
+  readonly deep: T;
+  readonly spoil: T;
   readonly hot: T;
 }
 
-/** The bore and its shafts. */
-export function xrayTubeOps<T>(o: Ops<T>, i: XrayTubeIn<T>): XrayOut<T> {
-  const g = o.max(i.grazing, o.lit(0));
-  const rim = o.pow(g, o.lit(4));
-  const edgeIn = o.pow(g, o.lit(3));
+/** The shafts with their spoil, and the discovery sweep's edge. */
+export function xrayMarksOps<T>(o: Ops<T>, i: XrayMarksIn<T>): XrayOut<T> {
   const lit = (n: number): T => o.lit(n);
-  const t = o.clamp01(o.add(o.add(o.mul(edgeIn, lit(0.9)), rim), o.mul(i.scan, lit(0.7))));
-  const base = o.mix(i.core, i.rim, t);
-  const shown = o.mul(i.st, i.revealed);
-  const a0 = o.mul(shown, o.add(o.add(o.add(lit(0.62), o.mul(edgeIn, lit(0.3))), o.mul(rim, lit(0.35))), o.mul(i.scan, lit(0.3))));
-  const col = o.mix(base, i.hot, o.clamp01(i.edge));
-  const a1 = o.max(o.mul(a0, o.add(lit(1), o.mul(lit(0.5), i.flash))), o.mul(i.edge, lit(0.9)));
-  const gain = o.add(o.add(lit(1), o.mul(lit(1.4), i.edge)), o.mul(o.mul(lit(0.4), i.flash), i.revealed));
-  return {
-    rgb: o.mul(col, gain),
-    a: o.clamp(a1, 0, 0.9),
-    keep: o.max(o.step(lit(0.003), shown), o.step(lit(0.01), i.edge)),
-  };
+  const wave = (a: T, n: number, phase: T): T => o.sin(o.add(o.mul(a, lit(n)), phase));
+  // The sweep: hot along the middle of the soil, on the front alone.
+  const across = o.div(i.x, lit(0.32));
+  const sweepA = o.mul(o.mul(i.edge, lit(0.9)), o.exp(o.sub(lit(0), o.mul(across, across))));
+  const sweepC = o.mul(i.hot, o.add(lit(1), o.mul(lit(1.4), i.edge)));
+  // A shaft: a ragged hole, its wall found along the eye's own ray and lost in the dark, in a collar of trodden earth.
+  const m = o.length2(i.x, i.z);
+  const an = o.atan2(i.z, i.x);
+  const hr = o.add(lit(0.4), o.add(o.mul(wave(an, 3, i.turn), lit(0.035)), o.mul(wave(an, 7, o.mul(i.turn, lit(2.3))), lit(0.02))));
+  const px = o.add(o.mul(i.px, lit(1.265)), lit(0.001));
+  const hole = o.mul(o.sub(lit(1), o.smoothstep(o.sub(hr, px), o.add(hr, px), m)), i.open);
+  const dx = o.sub(lit(0), i.camX);
+  const dz = o.sub(lit(0), i.camZ);
+  const qa = o.add(o.mul(dx, dx), o.mul(dz, dz));
+  const qb = o.add(o.mul(i.x, dx), o.mul(i.z, dz));
+  const qc = o.sub(o.mul(m, m), lit(0.17));
+  const t = o.div(o.sub(o.sqrt(o.max(o.sub(o.mul(qb, qb), o.mul(qa, qc)), lit(0))), qb), qa);
+  const dep = o.clamp01(o.div(o.mul(i.camY, t), lit(0.8)));
+  const wall = o.mul(o.mix(o.mul(i.soil, lit(1.1)), o.mul(i.core, lit(0.4)), dep), o.add(lit(0.85), o.mul(wave(an, 11, o.mul(dep, lit(9))), lit(0.15))));
+  const ragged = o.add(m, o.add(o.mul(wave(an, 5, i.turn), lit(0.04)), o.mul(wave(an, 11, lit(0)), lit(0.025))));
+  const collar = o.sub(lit(1), o.smoothstep(hr, o.add(hr, lit(0.26)), ragged));
+  const shaftC = o.mul(o.mix(o.mul(o.mix(i.soil, i.deep, lit(0.25)), lit(0.9)), wall, hole), i.amb);
+  const shaftA = o.max(o.mul(collar, lit(0.85)), o.mul(hole, lit(0.98)));
+  // A clod: its light was worked out where it was made.
+  const clodC = o.mul(o.mul(o.mix(i.spoil, i.soil, i.z), i.x), i.amb);
+  const up = o.mul(xrayShownOps(o, i.st, lit(1)), o.step(i.d, i.front));
+  const pick = (sweep: T, shaft: T, clod: T): T => o.mix(o.mix(sweep, shaft, o.step(lit(0.5), i.kind)), clod, o.step(lit(1.5), i.kind));
+  const a = pick(sweepA, o.mul(shaftA, up), o.mul(i.open, up));
+  return { rgb: pick(sweepC, shaftC, clodC), a, keep: o.step(lit(0.01), a) };
 }
 
-/** The surface collars; the vent's (`kind` 1) breathes on the sim clock. */
-export function xrayCollarOps<T>(o: Ops<T>, st: T, d: T, front: T, kind: T, time: T, flash: T, rim: T, hot: T): XrayOut<T> {
-  const revealed = o.step(d, front);
-  const breathe = o.selectLt(o.lit(0.5), kind, o.add(o.lit(0.65), o.mul(o.lit(0.35), o.sin(o.mul(time, o.lit(3.4))))), o.lit(0.8));
-  const a = o.mul(o.mul(st, revealed), breathe);
-  return { rgb: o.mix(rim, hot, o.mul(flash, o.lit(0.6))), a, keep: o.step(o.lit(0.01), a) };
+/** The red dot over a fighter at (x, z) tiles from him: a hot middle in a soft halo. */
+export function xrayDotOps<T>(o: Ops<T>, x: T, z: T, fig: T): { rgb: T; a: T } {
+  const r = o.length2(x, z);
+  const core = o.sub(o.lit(1), o.smoothstep(o.lit(0.02), o.lit(0.24), r));
+  const far = o.div(r, o.lit(0.34));
+  const halo = o.exp(o.sub(o.lit(0), o.mul(far, far)));
+  return { rgb: o.mul(fig, o.mix(o.lit(0.75), o.lit(1.15), core)), a: o.max(o.mul(core, o.lit(0.92)), o.mul(halo, o.lit(0.6))) };
 }
 
-/** A fighter in the bore: a fresnel mix of his team colour. `alpha` is the instance's (`aAlpha`). */
-export function xrayFigureOps<T>(o: Ops<T>, grazing: T, fig: T, alpha: T): XrayOut<T> {
-  const fres = o.pow(o.max(grazing, o.lit(0)), o.lit(1.3));
-  return {
-    rgb: o.mix(o.mul(fig, o.lit(0.55)), o.mul(fig, o.lit(1.35)), fres),
-    a: o.mul(alpha, o.add(o.lit(0.62), o.mul(o.lit(0.38), fres))),
-    keep: o.step(o.lit(0.01), alpha),
-  };
+export interface XrayLifeIn<T> {
+  /** 0 a dot with the soil lifting under it, 1 a pebble, 2 a puff of dust. */
+  readonly kind: T;
+  /** The instance's alpha, and how far the soil has lifted (0 to 1). */
+  readonly alpha: T;
+  readonly lift: T;
+  /** Across the square, -1 to 1. */
+  readonly x: T;
+  readonly y: T;
+  readonly amb: T;
+  readonly fig: T;
+  readonly core: T;
+  readonly spoil: T;
+  readonly dust: T;
+}
+
+/** What moves over a fighter. */
+export function xrayLifeOps<T>(o: Ops<T>, i: XrayLifeIn<T>): XrayOut<T> {
+  const lit = (n: number): T => o.lit(n);
+  const r = o.length2(i.x, i.y);
+  // The dot lies on the ground, its square's y toward -z.
+  const x = o.mul(i.x, lit(0.62));
+  const z = o.mul(i.y, lit(-0.62));
+  const dot = xrayDotOps(o, x, z, i.fig);
+  // The lifted soil's far side from the sun is in shade: the slope of a small mound, away from it.
+  const bump = o.div(o.length2(x, z), lit(0.28));
+  const away = o.mul(o.sub(x, z), lit(0.7071));
+  const shade = o.mul(o.mul(o.clamp01(o.mul(away, lit(7))), o.exp(o.sub(lit(0), o.mul(bump, bump)))), o.mul(i.lift, lit(0.55)));
+  const dark = o.mul(shade, o.sub(lit(1), dot.a));
+  const dotA = o.add(dot.a, dark);
+  const dotC = o.mix(o.mul(i.core, lit(0.5)), dot.rgb, o.div(dot.a, o.max(dotA, lit(0.001))));
+  // A pebble is a lit ball drawn flat.
+  const ball = o.sqrt(o.max(o.sub(lit(1), o.mul(r, r)), lit(0)));
+  const face = o.clamp01(o.add(o.add(o.mul(i.x, lit(-0.5)), o.mul(i.y, lit(0.6))), o.mul(ball, lit(0.5))));
+  const pebbleC = o.mul(o.mul(i.spoil, o.add(lit(0.45), o.mul(face, lit(0.9)))), i.amb);
+  const pebbleA = o.sub(lit(1), o.smoothstep(lit(0.8), lit(1), r));
+  const dustC = o.mul(i.dust, o.mix(lit(1), i.amb, lit(0.7)));
+  const dustA = o.pow(o.max(o.sub(lit(1), r), lit(0)), lit(1.4));
+  const pick = (a: T, b: T, c: T): T => o.mix(o.mix(a, b, o.step(lit(0.5), i.kind)), c, o.step(lit(1.5), i.kind));
+  const a = o.mul(pick(dotA, pebbleA, dustA), i.alpha);
+  return { rgb: pick(dotC, pebbleC, dustC), a, keep: o.step(lit(0.005), a) };
+}
+
+/** The dots again behind whatever stands in front, fainter. */
+export function xrayBehindOps<T>(o: Ops<T>, x: T, y: T, alpha: T, fig: T): XrayOut<T> {
+  const dot = xrayDotOps(o, o.mul(x, o.lit(0.62)), o.mul(y, o.lit(-0.62)), fig);
+  const a = o.mul(o.mul(dot.a, alpha), o.lit(0.6));
+  return { rgb: dot.rgb, a, keep: o.step(o.lit(0.005), a) };
 }
 
 /** The finder's beam: a gradient on the cylinder's own `position.y` (0 at the finder, 1 at the route), `uA` its fading alpha. */
@@ -183,164 +258,272 @@ export interface XrayRoute {
 }
 
 interface RouteGeom {
-  centres: Float32Array; // xyz per sample
-  xy: Float32Array; // xz per sample, for nearest-point search
+  /** xz per sample, the route as drawn (corners rounded). */
+  xy: Float32Array;
   tangents: Float32Array;
   length: number;
 }
 
+export interface XraySetting {
+  /** `XRAY_LIGHT` and `XRAY_RELIEF` for the mission's time of day. */
+  readonly light: number;
+  readonly relief: number;
+  /** Rain: wet ground raises no dust. */
+  readonly wet: boolean;
+}
+
+const DAY: XraySetting = { light: XRAY_LIGHT.day, relief: XRAY_RELIEF.day, wet: false };
+
 export class TunnelXray {
   readonly group = new THREE.Group();
   readonly clock = new XrayRouteClock();
-  private readonly tubeMat: THREE.ShaderMaterial;
-  private readonly collarMat: THREE.ShaderMaterial;
-  private readonly figureMat: THREE.ShaderMaterial;
+  private readonly soilMat: THREE.ShaderMaterial;
+  private readonly marksMat: THREE.ShaderMaterial;
+  private readonly lifeMat: THREE.ShaderMaterial;
+  private readonly dotsMat: THREE.ShaderMaterial;
   private readonly beamMat: THREE.ShaderMaterial;
-  private tube: THREE.Mesh | null = null;
-  private collars: THREE.Mesh | null = null;
-  readonly figures: THREE.InstancedMesh;
-  private readonly figureAlpha: THREE.InstancedBufferAttribute;
+  /** One texture for the life of the mission; `build` gives it new pixels. */
+  private readonly soilTex = new THREE.DataTexture(new Uint8Array([128, 0]), 1, 1, THREE.RGFormat, THREE.UnsignedByteType);
+  private soil: THREE.Mesh | null = null;
+  private marks: THREE.Mesh | null = null;
+  /** Dots first, then pebbles, then dust. */
+  readonly life: THREE.InstancedMesh;
+  private readonly lifeData: THREE.InstancedBufferAttribute;
+  /** One instance a fighter shown. */
+  readonly dots: THREE.InstancedMesh;
+  private readonly dotsAlpha: THREE.InstancedBufferAttribute;
   readonly beam: THREE.Mesh;
   private routes: RouteGeom[] = [];
+  /** Per route end: the marks' vertices that are its shaft and spoil. */
+  private endVerts: (readonly [number, number])[] = [];
+  /** The routes the soil's texture was baked for, and where each lies in it. */
+  private bakedFor = '';
+  private soilRows: SoilRow[] = [];
+  private groundY: (x: number, y: number) => number = () => 0;
   private readonly beamFrom = new THREE.Vector3();
   private readonly beamTo = new THREE.Vector3();
   private readonly m4 = new THREE.Matrix4();
-  private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
   private readonly up = new THREE.Vector3(0, 1, 0);
-  private readonly scale = new THREE.Vector3(1.15, 1.15, 1.15);
-  /** `setDebugLayerVisible('tunnel-xray')`: held here because `update`
-   *  rewrites the figures' and beam's `visible` every frame. */
+  private readonly shown: { r: number; id: number; s: number; alpha: number }[] = [];
+  /** `setDebugLayerVisible('tunnel-xray')`: held here because `update` rewrites `visible` every frame. */
   private debugHidden = false;
   /** Some route has strength (or a sweep) this frame. */
   private anyLit = false;
 
-  constructor(colors: XrayColors) {
+  constructor(
+    colors: XrayColors,
+    private readonly setting: XraySetting = DAY
+  ) {
     const lin = (h: string): THREE.Vector3 => new THREE.Vector3(...hexToLinear(h));
     const c = this.clock;
+    const tex = this.soilTex;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+    tex.unpackAlignment = 1;
+    tex.needsUpdate = true;
     const shared = {
-      uRim: { value: lin(colors.rim) },
       uCore: { value: lin(colors.core) },
+      uSoil: { value: lin(colors.soil) },
+      uDeep: { value: lin(colors.deep) },
+      uSpoil: { value: lin(colors.spoil) },
+      uDust: { value: lin(colors.dust) },
       uHot: { value: lin(colors.hot) },
-      uTime: { value: 0 },
-      uToCam: { value: VIEW_DIRECTION.clone().normalize() },
+      uFig: { value: lin(colors.figure) },
+      uAmb: { value: setting.light },
+      uPx: { value: xrayPixelWorld(1) },
+      uToCam: { value: TO_CAM.clone() },
+      uMap: { value: tex },
       // By reference: the clock's own arrays ARE the uniforms.
       uStrength: { value: c.strength },
       uOrigin: { value: c.origin },
       uFront: { value: c.front },
       uFlash: { value: c.flash },
+      uMem: { value: c.remembered },
     };
     const routeLookup = /* glsl */ `
       #define N ${XRAY_MAX_ROUTES}
-      uniform float uStrength[N]; uniform float uOrigin[N]; uniform float uFront[N]; uniform float uFlash[N];
-      void routeState(float route, out float st, out float o, out float f, out float fl) {
+      uniform float uStrength[N]; uniform float uOrigin[N]; uniform float uFront[N]; uniform float uFlash[N]; uniform float uMem[N];
+      void routeState(float route, out float st, out float o, out float f, out float fl, out float mem) {
         int r = int(route + 0.5);
-        st = 0.0; o = 0.0; f = 0.0; fl = 0.0;
-        for (int i = 0; i < N; i++) { if (i == r) { st = uStrength[i]; o = uOrigin[i]; f = uFront[i]; fl = uFlash[i]; } }
+        st = 0.0; o = 0.0; f = 0.0; fl = 0.0; mem = 0.0;
+        for (int i = 0; i < N; i++) { if (i == r) { st = uStrength[i]; o = uOrigin[i]; f = uFront[i]; fl = uFlash[i]; mem = uMem[i]; } }
       }`;
-    this.tubeMat = new THREE.ShaderMaterial({
-      // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
-      name: 'rl-xray-tube',
-      ...SILHOUETTE_MATERIAL_FLAGS,
-      side: THREE.BackSide,
+    // On the ground: tested against the depth of whatever stands on it, pulled a hair toward the eye so the ground itself never wins.
+    const ground = { ...SILHOUETTE_MATERIAL_FLAGS, depthFunc: THREE.LessEqualDepth, polygonOffset: true, side: THREE.FrontSide } as const;
+    // The names below are what the node twin table and the census key these by (`material-names.ts`).
+    this.soilMat = new THREE.ShaderMaterial({
+      name: 'rl-xray-soil',
+      ...ground,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -8,
+      // Destination times source: the ground, lit differently. The target's own alpha is left alone.
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.DstColorFactor,
+      blendDst: THREE.ZeroFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
       uniforms: shared,
       vertexShader: /* glsl */ `
-        attribute float aS; attribute float aRoute; attribute float aKind;
-        varying float vS; varying float vKind; varying vec3 vN; varying float vRoute;
-        void main() {
-          vS = aS; vKind = aKind; vRoute = aRoute;
-          vN = normalize(mat3(modelMatrix) * normal);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uRim; uniform vec3 uCore; uniform vec3 uHot; uniform float uTime; uniform vec3 uToCam;
-        ${routeLookup}
-        varying float vS; varying float vKind; varying vec3 vN; varying float vRoute;
-        void main() {
-          float st; float o; float f; float fl;
-          routeState(vRoute, st, o, f, fl);
-          float d = abs(vS - o);
-          float revealed = smoothstep(f + 0.4, f - 0.4, d);
-          float edge = exp(-pow((f - d) * 2.2, 2.0)) * fl;
-          if (st * revealed < 0.003 && edge < 0.01) discard;
-          // One view vector for the whole ortho frame (camera.ts).
-          float grazing = 1.0 - abs(dot(vN, uToCam));
-          float rim = pow(grazing, 4.0);
-          float edgeIn = pow(grazing, 3.0);
-          // One scan band at a time, mouth -> vent, every 2.5 s.
-          float band = mod(uTime * 6.0, 30.0) - 3.0;
-          float scan = exp(-pow((vS - band) * 1.6, 2.0)) * (1.0 - vKind);
-          vec3 col = mix(uCore, uRim, clamp(edgeIn * 0.9 + rim + scan * 0.7, 0.0, 1.0));
-          float a = st * revealed * (0.62 + 0.3 * edgeIn + 0.35 * rim + 0.3 * scan);
-          col = mix(col, uHot, clamp(edge, 0.0, 1.0));
-          a = max(a * (1.0 + 0.5 * fl), edge * 0.9);
-          gl_FragColor = vec4(col * (1.0 + 1.4 * edge + 0.4 * fl * revealed), clamp(a, 0.0, 0.9));
-        }`,
-    });
-    this.collarMat = new THREE.ShaderMaterial({
-      // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
-      name: 'rl-xray-collar',
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      uniforms: shared,
-      vertexShader: /* glsl */ `
-        attribute float aRoute; attribute float aKind; attribute float aS;
-        varying float vRoute; varying float vKind; varying float vS;
-        void main() { vRoute = aRoute; vKind = aKind; vS = aS;
+        attribute float aS; attribute float aRoute; attribute vec2 aMap;
+        varying float vS; varying float vRoute; varying vec2 vMap;
+        void main() { vS = aS; vRoute = aRoute; vMap = aMap;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uRim; uniform vec3 uHot; uniform float uTime;
+        uniform sampler2D uMap;
         ${routeLookup}
-        varying float vRoute; varying float vKind; varying float vS;
+        varying float vS; varying float vRoute; varying vec2 vMap;
         void main() {
-          float st; float o; float f; float fl;
-          routeState(vRoute, st, o, f, fl);
-          float revealed = step(abs(vS - o), f);
-          float breathe = vKind > 0.5 ? 0.65 + 0.35 * sin(uTime * 3.4) : 0.8;
-          float a = st * revealed * breathe;
-          if (a < 0.01) discard;
-          gl_FragColor = vec4(mix(uRim, uHot, fl * 0.6), a);
+          float st; float o; float f; float fl; float mem;
+          routeState(vRoute, st, o, f, fl, mem);
+          vec2 baked = texture2D(uMap, vMap).rg;
+          float shown = clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o));
+          if (shown < 0.003) discard;
+          float dip = 1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3);
+          float cracked = dip * (1.0 - baked.g * 0.78 * (1.0 - mem * 0.5));
+          gl_FragColor = vec4(vec3(mix(1.0, clamp(cracked, 0.06, 1.45), shown)), 1.0);
         }`,
     });
-    this.figureMat = new THREE.ShaderMaterial({
-      // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
-      name: 'rl-xray-figure',
-      ...SILHOUETTE_MATERIAL_FLAGS,
-      side: THREE.FrontSide,
-      uniforms: { uFig: { value: lin(colors.figure) }, uToCam: shared.uToCam },
+    this.marksMat = new THREE.ShaderMaterial({
+      name: 'rl-xray-marks',
+      ...ground,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -12,
+      uniforms: shared,
       vertexShader: /* glsl */ `
-        attribute float aAlpha; varying float vAlpha; varying vec3 vN;
-        void main() { vAlpha = aAlpha;
-          vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+        attribute float aS; attribute float aRoute; attribute float aKind; attribute vec2 aP; attribute vec2 aEnd;
+        varying float vS; varying float vRoute; varying float vKind; varying vec2 vP; varying vec2 vEnd;
+        void main() { vS = aS; vRoute = aRoute; vKind = aKind; vP = aP; vEnd = aEnd;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uCore; uniform vec3 uSoil; uniform vec3 uDeep; uniform vec3 uSpoil; uniform vec3 uHot; uniform vec3 uToCam;
+        uniform float uAmb; uniform float uPx;
+        ${routeLookup}
+        varying float vS; varying float vRoute; varying float vKind; varying vec2 vP; varying vec2 vEnd;
+        void main() {
+          float st; float o; float f; float fl; float mem;
+          routeState(vRoute, st, o, f, fl, mem);
+          float d = abs(vS - o);
+          float up = clamp(st / 0.3, 0.0, 1.0) * step(d, f);
+          vec3 col; float a;
+          if (vKind < 0.5) {
+            float edge = exp(-pow((f - d) * 2.2, 2.0)) * fl;
+            a = edge * 0.9 * exp(-pow(vP.x / 0.32, 2.0));
+            col = uHot * (1.0 + 1.4 * edge);
+          } else if (vKind < 1.5) {
+            float turn = vEnd.y;
+            float m = length(vP); float an = atan(vP.y, vP.x);
+            float hr = 0.4 + sin(an * 3.0 + turn) * 0.035 + sin(an * 7.0 + turn * 2.3) * 0.02;
+            float px = uPx * 1.265 + 0.001;
+            float hole = (1.0 - smoothstep(hr - px, hr + px, m)) * vEnd.x;
+            vec2 down = -uToCam.xz;
+            float qa = dot(down, down); float qb = dot(vP, down); float qc = m * m - 0.17;
+            float t = (sqrt(max(qb * qb - qa * qc, 0.0)) - qb) / qa;
+            float dep = clamp(uToCam.y * t / 0.8, 0.0, 1.0);
+            vec3 wall = mix(uSoil * 1.1, uCore * 0.4, dep) * (0.85 + sin(an * 11.0 + dep * 9.0) * 0.15);
+            float collar = 1.0 - smoothstep(hr, hr + 0.26, m + sin(an * 5.0 + turn) * 0.04 + sin(an * 11.0) * 0.025);
+            col = mix(mix(uSoil, uDeep, 0.25) * 0.9, wall, hole) * uAmb;
+            a = max(collar * 0.85, hole * 0.98) * up;
+          } else {
+            col = mix(uSpoil, uSoil, vP.y) * vP.x * uAmb;
+            a = vEnd.x * up;
+          }
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    const dotGlsl = /* glsl */ `
+      uniform vec3 uFig;
+      vec4 dotAt(vec2 p) {
+        float r = length(p);
+        float core = 1.0 - smoothstep(0.02, 0.24, r);
+        float halo = exp(-pow(r / 0.34, 2.0));
+        return vec4(uFig * mix(0.75, 1.15, core), max(core * 0.92, halo * 0.6));
+      }`;
+    this.lifeMat = new THREE.ShaderMaterial({
+      name: 'rl-xray-life',
+      ...ground,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -14,
+      uniforms: { uFig: shared.uFig, uCore: shared.uCore, uSpoil: shared.uSpoil, uDust: shared.uDust, uAmb: shared.uAmb },
+      vertexShader: /* glsl */ `
+        attribute vec3 aLife; varying vec3 vLife; varying vec2 vQ;
+        void main() { vLife = aLife; vQ = position.xy;
           gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uFig; uniform vec3 uToCam; varying float vAlpha; varying vec3 vN;
+        uniform vec3 uCore; uniform vec3 uSpoil; uniform vec3 uDust; uniform float uAmb;
+        varying vec3 vLife; varying vec2 vQ;
+        ${dotGlsl}
         void main() {
-          if (vAlpha < 0.01) discard;
-          float fres = pow(1.0 - abs(dot(vN, uToCam)), 1.3);
-          gl_FragColor = vec4(mix(uFig * 0.55, uFig * 1.35, fres), vAlpha * (0.62 + 0.38 * fres));
+          float r = length(vQ);
+          vec3 col; float a;
+          if (vLife.x < 0.5) {
+            vec2 p = vQ * vec2(0.62, -0.62);
+            vec4 red = dotAt(p);
+            float shade = clamp((p.x - p.y) * 0.7071 * 7.0, 0.0, 1.0) * exp(-pow(length(p) / 0.28, 2.0)) * vLife.z * 0.55;
+            a = red.a + shade * (1.0 - red.a);
+            col = mix(uCore * 0.5, red.rgb, red.a / max(a, 0.001));
+          } else if (vLife.x < 1.5) {
+            float face = clamp(vQ.x * -0.5 + vQ.y * 0.6 + sqrt(max(1.0 - r * r, 0.0)) * 0.5, 0.0, 1.0);
+            col = uSpoil * (0.45 + face * 0.9) * uAmb;
+            a = 1.0 - smoothstep(0.8, 1.0, r);
+          } else {
+            col = uDust * mix(1.0, uAmb, 0.7);
+            a = pow(max(1.0 - r, 0.0), 1.4);
+          }
+          a *= vLife.y;
+          if (a < 0.005) discard;
+          gl_FragColor = vec4(col, a);
         }`,
     });
-    const fig = figureGeometry();
-    this.figureAlpha = new THREE.InstancedBufferAttribute(new Float32Array(XRAY_MAX_FIGURES), 1);
-    fig.setAttribute('aAlpha', this.figureAlpha);
-    this.figures = new THREE.InstancedMesh(fig, this.figureMat, XRAY_MAX_FIGURES);
-    this.figures.count = 0;
-    this.figures.visible = false;
-    this.figures.frustumCulled = false;
-    this.figures.renderOrder = TUNNEL_XRAY_FIGURE_RENDER_ORDER;
-    this.group.add(this.figures);
+    this.dotsMat = new THREE.ShaderMaterial({
+      name: 'rl-xray-dots',
+      ...SILHOUETTE_MATERIAL_FLAGS,
+      side: THREE.FrontSide,
+      uniforms: { uFig: shared.uFig },
+      vertexShader: /* glsl */ `
+        attribute float aAlpha; varying float vAlpha; varying vec2 vQ;
+        void main() { vAlpha = aAlpha; vQ = position.xy;
+          gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+      fragmentShader: /* glsl */ `
+        varying float vAlpha; varying vec2 vQ;
+        ${dotGlsl}
+        void main() {
+          vec4 red = dotAt(vQ * vec2(0.62, -0.62));
+          float a = red.a * vAlpha * 0.6;
+          if (a < 0.005) discard;
+          gl_FragColor = vec4(red.rgb, a);
+        }`,
+    });
+    const each = 1 + XRAY_PEBBLES + XRAY_DUST;
+    const lifeGeo = new THREE.PlaneGeometry(2, 2);
+    this.lifeData = new THREE.InstancedBufferAttribute(new Float32Array(XRAY_MAX_FIGURES * each * 3), 3);
+    lifeGeo.setAttribute('aLife', this.lifeData);
+    this.life = new THREE.InstancedMesh(lifeGeo, this.lifeMat, XRAY_MAX_FIGURES * each);
+    this.life.renderOrder = TUNNEL_XRAY_LIFE_RENDER_ORDER;
+    const dotsGeo = new THREE.PlaneGeometry(2, 2);
+    this.dotsAlpha = new THREE.InstancedBufferAttribute(new Float32Array(XRAY_MAX_FIGURES), 1);
+    dotsGeo.setAttribute('aAlpha', this.dotsAlpha);
+    this.dots = new THREE.InstancedMesh(dotsGeo, this.dotsMat, XRAY_MAX_FIGURES);
+    this.dots.renderOrder = TUNNEL_XRAY_DOTS_RENDER_ORDER;
+    for (const m of [this.life, this.dots]) {
+      m.count = 0;
+      m.visible = false;
+      m.frustumCulled = false;
+      this.group.add(m);
+    }
 
     const beamGeo = new THREE.CylinderGeometry(0.035, 0.11, 1, 8, 1, true);
     beamGeo.translate(0, 0.5, 0);
     this.beamMat = new THREE.ShaderMaterial({
-      // GH-943 P3 (T1): the legacy name the node twin table and the census key it by (`material-names.ts`); no program moves.
       name: 'rl-xray-beam',
       transparent: true,
       depthTest: false,
       depthWrite: false,
-      uniforms: { uRim: shared.uRim, uHot: shared.uHot, uA: { value: 0 } },
+      uniforms: { uRim: { value: lin(colors.rim) }, uHot: shared.uHot, uA: { value: 0 } },
       vertexShader: `varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);} `,
       fragmentShader: `uniform vec3 uRim; uniform vec3 uHot; uniform float uA; varying float vY;
         void main(){ gl_FragColor = vec4(mix(uHot, uRim, vY), uA * (0.35 + 0.65 * vY)); }`,
@@ -356,61 +539,106 @@ export class TunnelXray {
     return this.routes.length;
   }
 
-  /** Route geometry is load-time data: built once per route set. */
+  /**
+   * The route set over the ground as it now lies. The caller asks again whenever the drawn surface changes -- a building falls, a
+   * gate opens -- so the soil's texture, which reads only the routes, is baked once for them and only the meshes are laid anew.
+   */
   build(routes: readonly XrayRoute[], groundY: (x: number, y: number) => number): void {
     this.disposeRouteMeshes();
-    const tubes: THREE.BufferGeometry[] = [];
-    const collars: THREE.BufferGeometry[] = [];
+    this.groundY = groundY;
     this.routes = [];
-    routes.slice(0, XRAY_MAX_ROUTES).forEach((route, r) => {
+    this.endVerts = [];
+    const used = routes.slice(0, XRAY_MAX_ROUTES);
+    if (used.length === 0) return;
+    for (const route of used) {
       const n = route.points.length;
-      const centres = new Float32Array(n * 3);
       const xy = new Float32Array(n * 2);
       const tangents = new Float32Array(n * 2);
-      const gy = route.points.map(([x, y]) => groundY(x, y));
       for (let i = 0; i < n; i++) {
-        const [x, y] = route.points[i];
-        let sum = 0;
-        let cnt = 0;
-        for (let j = Math.max(0, i - SMOOTH); j <= Math.min(n - 1, i + SMOOTH); j++) {
-          sum += gy[j];
-          cnt++;
+        // The window narrows to nothing at the ends, so the mouth and the vent stay exactly where they are.
+        const w = Math.min(ROUND, i, n - 1 - i);
+        for (let j = i - w; j <= i + w; j++) {
+          xy[i * 2] += route.points[j][0] / (2 * w + 1);
+          xy[i * 2 + 1] += route.points[j][1] / (2 * w + 1);
         }
-        centres[i * 3] = x;
-        centres[i * 3 + 1] = Math.min(sum / cnt - XRAY_BORE_DEPTH, gy[i] - RV - 0.12);
-        centres[i * 3 + 2] = y;
-        xy[i * 2] = x;
-        xy[i * 2 + 1] = y;
-        const a = route.points[Math.max(0, i - 1)];
-        const b = route.points[Math.min(n - 1, i + 1)];
-        const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        tangents[i * 2] = (b[0] - a[0]) / l;
-        tangents[i * 2 + 1] = (b[1] - a[1]) / l;
       }
-      this.routes.push({ centres, xy, tangents, length: route.length });
-      tubes.push(boreGeometry(centres, tangents, r));
-      for (const [end, kind] of [
-        [0, 0],
-        [n - 1, 1],
-      ] as const) {
-        const cx = centres[end * 3];
-        const cz = centres[end * 3 + 2];
-        const top = groundY(cx, cz);
-        const s = kind === 0 ? 0 : route.length;
-        tubes.push(shaftGeometry(cx, centres[end * 3 + 1], top - 0.02, cz, r, s));
-        collars.push(collarGeometry(cx, top + 0.03, cz, r, kind, s));
+      for (let i = 0; i < n; i++) {
+        const a = Math.max(0, i - 1);
+        const b = Math.min(n - 1, i + 1);
+        const x = xy[b * 2] - xy[a * 2];
+        const y = xy[b * 2 + 1] - xy[a * 2 + 1];
+        const l = Math.hypot(x, y) || 1;
+        tangents[i * 2] = x / l;
+        tangents[i * 2 + 1] = y / l;
+      }
+      this.routes.push({ xy, tangents, length: route.length });
+    }
+    const key = JSON.stringify(used);
+    if (key !== this.bakedFor) {
+      this.soilRows = this.bakeTexture();
+      this.bakedFor = key;
+    }
+    const rows = this.soilRows;
+    const soils = this.routes.map((rt, r) => stripGeometry(rt, r, groundY, rows[r]));
+    const marks: THREE.BufferGeometry[] = this.routes.map((rt, r) => sweepGeometry(rt, r, groundY));
+    let at = marks.reduce((sum, g) => sum + g.getAttribute('position').count, 0);
+    this.routes.forEach((rt, r) => {
+      for (const end of [0, 1] as const) {
+        const g = endGeometry(rt, r, end, groundY);
+        marks.push(g);
+        this.endVerts.push([at, g.getAttribute('position').count]);
+        at += g.getAttribute('position').count;
       }
     });
-    if (tubes.length === 0) return;
-    this.tube = new THREE.Mesh(mergeGeometries(tubes), this.tubeMat);
-    this.tube.renderOrder = TUNNEL_XRAY_RENDER_ORDER;
-    this.tube.frustumCulled = false;
-    this.collars = new THREE.Mesh(mergeGeometries(collars), this.collarMat);
-    this.collars.renderOrder = TUNNEL_XRAY_RENDER_ORDER;
-    this.collars.frustumCulled = false;
-    for (const g of [...tubes, ...collars]) g.dispose();
-    this.group.add(this.tube, this.collars);
+    this.soil = new THREE.Mesh(mergeGeometries(soils), this.soilMat);
+    this.soil.renderOrder = TUNNEL_XRAY_RENDER_ORDER;
+    this.marks = new THREE.Mesh(mergeGeometries(marks), this.marksMat);
+    this.marks.renderOrder = TUNNEL_XRAY_MARKS_RENDER_ORDER;
+    for (const g of [...soils, ...marks]) g.dispose();
+    for (const m of [this.soil, this.marks]) {
+      m.frustumCulled = false;
+      this.group.add(m);
+    }
     this.applyDebugHidden();
+  }
+
+  /** Every route's soil, one under the other. Returns each route's corner and span in the texture, 0 to 1. */
+  private bakeTexture(): SoilRow[] {
+    const longest = Math.max(...this.routes.map((r) => r.length)) + SOIL_RUN * 2;
+    const perTile = Math.min(SOIL_TEXELS, SOIL_MAX_WIDTH / longest);
+    const bakes = this.routes.map((rt, r) => bakeSoil(r, rt.length, (s) => tangentAt(rt, s), this.setting.relief, perTile));
+    const width = Math.max(...bakes.map((b) => b.width));
+    const height = bakes.reduce((sum, b) => sum + b.height + SOIL_PAD, SOIL_PAD);
+    const px = new Uint8Array(width * height * 2);
+    for (let i = 0; i < px.length; i += 2) px[i] = 128;
+    let top = SOIL_PAD;
+    const rows = bakes.map((b): SoilRow => {
+      for (let j = 0; j < b.height; j++) {
+        for (let i = 0; i < b.width; i++) {
+          const to = ((top + j) * width + i) * 2;
+          // 128 is no change at all, and the shader reads it back as exactly 1 (255 / 128).
+          px[to] = Math.min(255, Math.max(0, Math.round(b.light[j * b.width + i] * 128)));
+          px[to + 1] = Math.round(b.crack[j * b.width + i] * 255);
+        }
+      }
+      const row = { u: 0, v: top / height, du: b.width / width, dv: b.height / height };
+      top += b.height + SOIL_PAD;
+      return row;
+    });
+    // Another size needs another texture on the GPU; the object stays, because the node twin holds it.
+    this.soilTex.dispose();
+    this.soilTex.image = { data: px, width, height };
+    this.soilTex.needsUpdate = true;
+    return rows;
+  }
+
+  /** Whether a route's vent is dug through, on the caller's 5 Hz refresh. Until then there is no shaft there and no spoil. */
+  setVentOpen(r: number, open: boolean): void {
+    const at = this.endVerts[r * 2 + 1];
+    const f = this.marks?.geometry.getAttribute('aEnd') as THREE.BufferAttribute | undefined;
+    if (at === undefined || f === undefined || f.getX(at[0]) === (open ? 1 : 0)) return;
+    for (let i = 0; i < at[1]; i++) f.setX(at[0] + i, open ? 1 : 0);
+    f.needsUpdate = true;
   }
 
   /** The `tunnelContact` identified event for side 0. `finder` is where the
@@ -419,56 +647,45 @@ export class TunnelXray {
   discover(r: number, nowS: number, finder: { x: number; y: number; liftY: number } | null): void {
     const rt = this.routes[r];
     if (!rt) return;
-    const n = rt.centres.length / 3;
-    const i = finder ? nearestSample(rt.xy, finder.x, finder.y) : Math.floor(n / 2);
+    const i = finder ? nearestSample(rt.xy, finder.x, finder.y) : Math.floor(rt.xy.length / 4);
     const first = this.clock.discover(r, nowS, Math.min(rt.length, i * XRAY_STEP));
     if (first && finder) {
       this.beamFrom.set(finder.x, finder.liftY, finder.y);
-      this.beamTo.set(rt.centres[i * 3], rt.centres[i * 3 + 1] + RV, rt.centres[i * 3 + 2]);
+      this.beamTo.set(rt.xy[i * 2], this.groundY(rt.xy[i * 2], rt.xy[i * 2 + 1]), rt.xy[i * 2 + 1]);
     } else if (first) {
       this.clock.beamStartS = -1e9;
     }
   }
 
   /** Per frame, on the sim clock. `occupants` are (route, entity) pairs read
-   *  from `state.tunnelIn`. */
-  update(nowS: number, occupants: readonly (readonly [number, number])[]): void {
+   *  from `state.tunnelIn`; `zoom` is the camera's, which sets how much
+   *  world a screen pixel covers. */
+  update(nowS: number, occupants: readonly (readonly [number, number])[], zoom = 1): void {
     const c = this.clock;
     c.step(nowS, this.routes.length);
-    this.tubeMat.uniforms.uTime.value = nowS;
-    // Nothing identified, nothing submitted: the bore and collars are one
+    this.marksMat.uniforms.uPx.value = xrayPixelWorld(zoom);
+    // Nothing identified, nothing submitted: the soil and the marks are one
     // draw each only while some route has strength or a sweep in flight.
     let any = false;
     for (let r = 0; r < this.routes.length; r++) if (c.strength[r] > 0.003 || c.flash[r] > 0.01) any = true;
     this.anyLit = any;
     this.applyDebugHidden();
-    let n = 0;
+    const shown = this.shown;
+    shown.length = 0;
     for (const [r, id] of occupants) {
       const rt = this.routes[r];
-      if (!rt || n >= XRAY_MAX_FIGURES || c.strength[r] < 0.01) continue;
-      const p = figureAlongRoute(id, r, rt.length, nowS);
-      if (!c.revealed(r, p.s)) continue;
-      const ns = rt.centres.length / 3;
-      const fi = (p.s / Math.max(rt.length, 1e-6)) * (ns - 1);
-      const i0 = Math.min(ns - 1, Math.floor(fi));
-      const i1 = Math.min(ns - 1, i0 + 1);
-      const w = fi - i0;
-      const x = rt.centres[i0 * 3] * (1 - w) + rt.centres[i1 * 3] * w;
-      const y = rt.centres[i0 * 3 + 1] * (1 - w) + rt.centres[i1 * 3 + 1] * w - RV * 0.82;
-      const z = rt.centres[i0 * 3 + 2] * (1 - w) + rt.centres[i1 * 3 + 2] * w;
-      this.q.setFromAxisAngle(this.up, Math.atan2(rt.tangents[i0 * 2] * p.dir, rt.tangents[i0 * 2 + 1] * p.dir));
-      this.m4.compose(this.v.set(x, y + p.bob, z), this.q, this.scale);
-      this.figures.setMatrixAt(n, this.m4);
-      this.figureAlpha.array[n] = c.strength[r];
-      n++;
+      // A remembered route shows nobody: who is inside is a thing seen, not recalled.
+      const alpha = rt ? c.strength[r] * (1 - c.remembered[r]) : 0;
+      if (!rt || shown.length >= XRAY_MAX_FIGURES || alpha < 0.01) continue;
+      const s = figureAlongRoute(id, r, rt.length, nowS).s;
+      if (c.revealed(r, s)) shown.push({ r, id, s, alpha });
     }
-    this.figures.count = n;
-    this.figures.visible = n > 0 && !this.debugHidden;
-    this.figures.instanceMatrix.needsUpdate = true;
-    this.figureAlpha.needsUpdate = true;
-
+    this.placeLife(nowS);
     const a = c.beamAlpha(nowS);
-    if (a > 0 && !this.debugHidden) {
+    const beaming = a > 0;
+    this.life.visible = shown.length > 0 && !this.debugHidden;
+    this.dots.visible = shown.length > 0 && !beaming && !this.debugHidden;
+    if (beaming && !this.debugHidden) {
       const dir = this.v.subVectors(this.beamTo, this.beamFrom);
       const len = dir.length();
       this.beam.position.copy(this.beamFrom);
@@ -481,6 +698,71 @@ export class TunnelXray {
     }
   }
 
+  /** The dots, pebbles and dust over the fighters in `shown`. */
+  private placeLife(nowS: number): void {
+    const n = this.shown.length;
+    const dust = this.setting.wet ? 0 : XRAY_DUST;
+    let pebble = n;
+    let puff = n + n * XRAY_PEBBLES;
+    this.shown.forEach(({ r, id, s, alpha }, k) => {
+      const rt = this.routes[r];
+      const stir = figureStir(id, nowS);
+      const [x, z] = this.soilPoint(rt, r, s);
+      this.dotMatrix(x, z);
+      this.dots.setMatrixAt(k, this.m4);
+      this.dotsAlpha.setX(k, alpha);
+      this.life.setMatrixAt(k, this.m4);
+      this.lifeData.setXYZ(k, 0, alpha, stir.up);
+      // What jumped stays where he was when it did: the next stir starts where he is then.
+      const [ax, az] = this.soilPoint(rt, r, figureAlongRoute(id, r, rt.length, stir.sinceS).s);
+      for (let i = 0; i < XRAY_PEBBLES + dust; i++) {
+        const isDust = i >= XRAY_PEBBLES;
+        const h = hash01(id * 613 + i * 97);
+        const g = hash01(id * 811 + i * 53 + 5);
+        const turn = h * Math.PI * 2;
+        const out = (0.12 + 0.34 * g) * (isDust ? 0.6 + 0.7 * stir.age : 1);
+        const px = ax + Math.cos(turn) * out;
+        const pz = az + Math.sin(turn) * out;
+        const size = isDust ? 0.17 + 0.2 * stir.age : 0.022 + 0.024 * h;
+        const rise = isDust ? 0.1 + (0.2 * h + 0.1) * stir.age : size + 0.34 * stir.up * hash01(id * 409 + i * 31);
+        this.m4.makeBasis(RIGHT, SCREEN_UP, TO_CAM).scale(this.v.set(size, size, 1));
+        this.m4.setPosition(px, this.groundY(px, pz) + rise, pz);
+        const at = isDust ? puff++ : pebble++;
+        this.life.setMatrixAt(at, this.m4);
+        this.lifeData.setXYZ(at, isDust ? 2 : 1, alpha * (isDust ? 0.17 * stir.up ** 0.7 : 1), 0);
+      }
+    });
+    this.dots.count = n;
+    this.life.count = n * (1 + XRAY_PEBBLES + dust);
+    this.dots.instanceMatrix.needsUpdate = true;
+    this.life.instanceMatrix.needsUpdate = true;
+    this.dotsAlpha.needsUpdate = true;
+    this.lifeData.needsUpdate = true;
+  }
+
+  /** Where arc length `s` lies in the middle of the drawn dip. */
+  private soilPoint(rt: RouteGeom, r: number, s: number): [number, number] {
+    const [x, z] = pointAt(rt, s);
+    const [tx, tz] = tangentAt(rt, s);
+    const u = soilMiddle(r, s) * 0.6;
+    return [x - tz * u, z + tx * u];
+  }
+
+  /** `m4` as a square lying on the ground's own slope at (x, z), its y toward -z so that it faces up. */
+  private dotMatrix(x: number, z: number): void {
+    const e = 0.3;
+    const gx = (this.groundY(x + e, z) - this.groundY(x - e, z)) / (2 * e);
+    const gz = (this.groundY(x, z + e) - this.groundY(x, z - e)) / (2 * e);
+    const h = DOT_HALF;
+    // prettier-ignore
+    this.m4.set(
+      h, 0, -gx, x,
+      gx * h, -gz * h, 1, this.groundY(x, z) + 0.04,
+      0, -h, -gz, z,
+      0, 0, 0, 1
+    );
+  }
+
   /** How many meshes would be submitted this frame (each is one draw). */
   get drawCalls(): number {
     let n = 0;
@@ -490,135 +772,208 @@ export class TunnelXray {
     return n;
   }
 
-  /** The `tunnel-xray` debug layer. Returns the meshes it governs (4). */
+  /** The `tunnel-xray` debug layer. Returns the meshes it governs (5). */
   setDebugHidden(hidden: boolean): number {
     this.debugHidden = hidden;
     this.applyDebugHidden();
-    if (hidden) {
-      this.figures.visible = false;
-      this.beam.visible = false;
-    }
-    return 4;
+    if (hidden) for (const m of [this.life, this.dots, this.beam]) m.visible = false;
+    return 5;
   }
 
   private applyDebugHidden(): void {
     const show = this.anyLit && !this.debugHidden;
-    if (this.tube) this.tube.visible = show;
-    if (this.collars) this.collars.visible = show;
+    if (this.soil) this.soil.visible = show;
+    if (this.marks) this.marks.visible = show;
   }
 
   private disposeRouteMeshes(): void {
-    for (const m of [this.tube, this.collars]) {
+    for (const m of [this.soil, this.marks]) {
       if (!m) continue;
       this.group.remove(m);
       m.geometry.dispose();
     }
-    this.tube = null;
-    this.collars = null;
+    this.soil = null;
+    this.marks = null;
   }
 
   dispose(): void {
     this.disposeRouteMeshes();
-    this.figures.geometry.dispose();
-    this.figures.dispose();
-    this.beam.geometry.dispose();
-    for (const m of [this.tubeMat, this.collarMat, this.figureMat, this.beamMat]) m.dispose();
-  }
-}
-
-function withRouteAttrs(g: THREE.BufferGeometry, r: number, kind: number, sOf: (i: number) => number): THREE.BufferGeometry {
-  const n = g.getAttribute('position').count;
-  const aS = new Float32Array(n);
-  for (let i = 0; i < n; i++) aS[i] = sOf(i);
-  g.setAttribute('aRoute', new THREE.BufferAttribute(new Float32Array(n).fill(r), 1));
-  g.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(n).fill(kind), 1));
-  g.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
-  if (!g.getAttribute('normal')) g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-  if (g.getAttribute('uv')) g.deleteAttribute('uv');
-  return g;
-}
-
-function boreGeometry(centres: Float32Array, tangents: Float32Array, r: number): THREE.BufferGeometry {
-  const n = centres.length / 3;
-  const pos = new Float32Array(n * RING * 3);
-  const nor = new Float32Array(n * RING * 3);
-  for (let i = 0; i < n; i++) {
-    const sx = -tangents[i * 2 + 1];
-    const sz = tangents[i * 2];
-    for (let j = 0; j < RING; j++) {
-      const a = (j / RING) * Math.PI * 2;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      const o = (i * RING + j) * 3;
-      pos[o] = centres[i * 3] + sx * c * RH;
-      pos[o + 1] = centres[i * 3 + 1] + s * RV;
-      pos[o + 2] = centres[i * 3 + 2] + sz * c * RH;
-      const nx = (sx * c) / RH;
-      const ny = s / RV;
-      const nz = (sz * c) / RH;
-      const l = Math.hypot(nx, ny, nz) || 1;
-      nor[o] = nx / l;
-      nor[o + 1] = ny / l;
-      nor[o + 2] = nz / l;
+    this.soilTex.dispose();
+    for (const m of [this.life, this.dots]) {
+      m.geometry.dispose();
+      m.dispose();
     }
+    this.beam.geometry.dispose();
+    for (const m of [this.soilMat, this.marksMat, this.lifeMat, this.dotsMat, this.beamMat]) m.dispose();
   }
+}
+
+/** One screen pixel in world units at `zoom`: one number for the whole orthographic frame. */
+export function xrayPixelWorld(zoom: number): number {
+  return 1 / (SILHOUETTE_PX_PER_WORLD_UNIT * Math.max(zoom, 1e-3));
+}
+
+/** Toward the camera, and the screen's own right and up: all fixed for the whole game. */
+const TO_CAM = VIEW_DIRECTION.clone().normalize();
+const RIGHT = new THREE.Vector3(1, 0, -1).normalize();
+const SCREEN_UP = new THREE.Vector3().crossVectors(TO_CAM, RIGHT).normalize();
+
+interface SoilRow {
+  readonly u: number;
+  readonly v: number;
+  readonly du: number;
+  readonly dv: number;
+}
+
+function sampleAt(rt: RouteGeom, s: number): { i: number; j: number; w: number } {
+  const n = rt.xy.length / 2;
+  const f = (Math.min(rt.length, Math.max(0, s)) / Math.max(rt.length, 1e-6)) * (n - 1);
+  const i = Math.min(n - 1, Math.floor(f));
+  return { i, j: Math.min(n - 1, i + 1), w: f - i };
+}
+
+function tangentAt(rt: RouteGeom, s: number): [number, number] {
+  const { i, j, w } = sampleAt(rt, s);
+  const x = rt.tangents[i * 2] * (1 - w) + rt.tangents[j * 2] * w;
+  const z = rt.tangents[i * 2 + 1] * (1 - w) + rt.tangents[j * 2 + 1] * w;
+  const l = Math.hypot(x, z) || 1;
+  return [x / l, z / l];
+}
+
+/** The route at `s`, straight on past its two ends. */
+function pointAt(rt: RouteGeom, s: number): [number, number] {
+  const { i, j, w } = sampleAt(rt, s);
+  const past = s < 0 ? s : Math.max(0, s - rt.length);
+  const [tx, tz] = past === 0 ? [0, 0] : tangentAt(rt, s);
+  return [rt.xy[i * 2] * (1 - w) + rt.xy[j * 2] * w + tx * past, rt.xy[i * 2 + 1] * (1 - w) + rt.xy[j * 2 + 1] * w + tz * past];
+}
+
+/** Rows of `across.length` vertices every step along a route and `run` past its ends, lying on the drawn ground. */
+function drape(rt: RouteGeom, r: number, run: number, across: readonly number[], groundY: (x: number, y: number) => number): { g: THREE.BufferGeometry; su: number[] } {
+  const rows = Math.max(2, Math.ceil((rt.length + run * 2) / XRAY_STEP) + 1);
+  const k = across.length;
+  const pos = new Float32Array(rows * k * 3);
+  const aS = new Float32Array(rows * k);
+  const su: number[] = [];
   const idx: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    for (let j = 0; j < RING; j++) {
-      const a = i * RING + j;
-      const b = i * RING + ((j + 1) % RING);
-      const c = (i + 1) * RING + j;
-      const d = (i + 1) * RING + ((j + 1) % RING);
-      idx.push(a, c, b, b, c, d);
+  for (let i = 0; i < rows; i++) {
+    const s = -run + ((rt.length + run * 2) * i) / (rows - 1);
+    const [x, z] = pointAt(rt, s);
+    const [tx, tz] = tangentAt(rt, s);
+    for (let j = 0; j < k; j++) {
+      const v = i * k + j;
+      const px = x - tz * across[j];
+      const pz = z + tx * across[j];
+      pos.set([px, groundY(px, pz) + 0.03, pz], v * 3);
+      aS[v] = s;
+      su.push(s, across[j]);
+      if (i > 0 && j > 0) idx.push(v - k - 1, v - k, v - 1, v - k, v, v - 1);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
+  g.setAttribute('aRoute', new THREE.BufferAttribute(new Float32Array(rows * k).fill(r), 1));
   g.setIndex(idx);
-  return withRouteAttrs(g, r, 0, (v) => Math.floor(v / RING) * XRAY_STEP);
+  return { g, su };
 }
 
-function shaftGeometry(x: number, y0: number, y1: number, z: number, r: number, s: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(SHAFT_R, SHAFT_R, Math.max(0.05, y1 - y0), 12, 1, true);
-  g.translate(x, (y0 + y1) / 2, z);
-  return withRouteAttrs(g, r, 1, () => s);
-}
-
-function collarGeometry(x: number, y: number, z: number, r: number, kind: number, s: number): THREE.BufferGeometry {
-  const g = new THREE.RingGeometry(kind === 1 ? 0.3 : 0.22, kind === 1 ? 0.4 : 0.29, 24);
-  g.rotateX(-Math.PI / 2);
-  g.translate(x, y, z);
-  return withRouteAttrs(g, r, kind, () => s);
-}
-
-/** A crouched figure, ~1.5 m (0.5 wu): torso, head, legs and a rifle. */
-function figureGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const torso = new THREE.CylinderGeometry(0.055, 0.065, 0.2, 8);
-  torso.rotateX(0.35);
-  torso.translate(0, 0.27, 0.03);
-  parts.push(torso);
-  const head = new THREE.SphereGeometry(0.05, 10, 8);
-  head.translate(0, 0.42, 0.08);
-  parts.push(head);
-  for (const side of [-1, 1]) {
-    const leg = new THREE.CylinderGeometry(0.028, 0.03, 0.19, 6);
-    leg.rotateX(side * 0.3);
-    leg.translate(side * 0.04, 0.1, side * 0.03);
-    parts.push(leg);
+function stripGeometry(rt: RouteGeom, r: number, groundY: (x: number, y: number) => number, row: SoilRow): THREE.BufferGeometry {
+  const across = Array.from({ length: ACROSS }, (_, j) => ((j / (ACROSS - 1)) * 2 - 1) * SOIL_HALF);
+  const { g, su } = drape(rt, r, SOIL_RUN, across, groundY);
+  const map = new Float32Array(su.length);
+  for (let i = 0; i < su.length; i += 2) {
+    map[i] = row.u + ((su[i] + SOIL_RUN) / (rt.length + SOIL_RUN * 2)) * row.du;
+    map[i + 1] = row.v + ((su[i + 1] + SOIL_HALF) / (SOIL_HALF * 2)) * row.dv;
   }
-  const rifle = new THREE.BoxGeometry(0.018, 0.018, 0.26);
-  rifle.rotateX(-0.2);
-  rifle.translate(0.06, 0.3, 0.12);
-  parts.push(rifle);
-  const flat = parts.map((p) => {
-    p.deleteAttribute('uv');
-    const out = p.index ? p.toNonIndexed() : p;
-    if (out !== p) p.dispose();
-    return out;
-  });
-  const merged = mergeGeometries(flat);
-  for (const p of flat) p.dispose();
-  return merged;
+  g.setAttribute('aMap', new THREE.BufferAttribute(map, 2));
+  return g;
+}
+
+function markAttrs(g: THREE.BufferGeometry, kind: number | Float32Array, p: Float32Array, open: number, turn: number): THREE.BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const end = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) end.set([open, turn], i * 2);
+  g.setAttribute('aKind', new THREE.BufferAttribute(typeof kind === 'number' ? new Float32Array(n).fill(kind) : kind, 1));
+  g.setAttribute('aP', new THREE.BufferAttribute(p, 2));
+  g.setAttribute('aEnd', new THREE.BufferAttribute(end, 2));
+  return g;
+}
+
+/** The narrow strip the discovery sweep's edge runs along. */
+function sweepGeometry(rt: RouteGeom, r: number, groundY: (x: number, y: number) => number): THREE.BufferGeometry {
+  const { g, su } = drape(rt, r, 0, [-0.6, 0, 0.6], groundY);
+  const p = new Float32Array(su.length);
+  for (let i = 0; i < su.length; i += 2) p[i] = su[i + 1];
+  return markAttrs(g, 0, p, 1, 0);
+}
+
+/** One clod of spoil, a unit across: every clod in every heap is this, turned and sized. */
+const CLOD = new THREE.DodecahedronGeometry(1, 0).getAttribute('position');
+
+/**
+ * One end of a route: the shaft's square on the ground, and beside it a heap of the earth that came out of it. The clods are drawn
+ * without writing depth, so they are laid down farthest first -- once, because the camera only ever looks from one side.
+ */
+function endGeometry(rt: RouteGeom, r: number, end: 0 | 1, groundY: (x: number, y: number) => number): THREE.BufferGeometry {
+  const s = end === 0 ? 0 : rt.length;
+  const [cx, cz] = pointAt(rt, s);
+  const [tx, tz] = tangentAt(rt, s);
+  const pos: number[] = [];
+  const p: number[] = [];
+  const kind: number[] = [];
+  // The shaft: a grid, so it lies on a slope.
+  const half = 0.75;
+  const cells = 4;
+  for (let i = 0; i < cells; i++) {
+    for (let j = 0; j < cells; j++) {
+      const at = (a: number, b: number): [number, number] => [-half + (2 * half * a) / cells, -half + (2 * half * b) / cells];
+      for (const [x, z] of [at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)]) {
+        pos.push(cx + x, groundY(cx + x, cz + z) + 0.05, cz + z);
+        p.push(x, z);
+        kind.push(1);
+      }
+    }
+  }
+  // The heap: on whichever side of the route is farther from the eye, so it never hides the hole.
+  const away = -tz + tx > 0 ? -1 : 1;
+  const hx = cx - tz * away * 0.85;
+  const hz = cz + tx * away * 0.85;
+  const seed = r * 97 + end * 41;
+  const clods = Array.from({ length: 34 }, (_, i) => {
+    const turn = hash01(seed + i * 7) * Math.PI * 2;
+    const d = Math.sqrt(hash01(seed + i * 13 + 1)) * 0.42;
+    const x = hx + Math.cos(turn) * d * 1.25;
+    const z = hz + Math.sin(turn) * d;
+    return { x, y: groundY(x, z) + Math.max(0, 0.26 * (1 - d / 0.44)), z, size: 0.07 + 0.08 * hash01(seed + i * 19 + 2), i };
+  }).sort((a, b) => a.x * TO_CAM.x + a.y * TO_CAM.y + a.z * TO_CAM.z - (b.x * TO_CAM.x + b.y * TO_CAM.y + b.z * TO_CAM.z));
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const nor = new THREE.Vector3();
+  const ab = new THREE.Vector3();
+  const ac = new THREE.Vector3();
+  const turned = new THREE.Matrix4();
+  const tilt = new THREE.Euler();
+  for (const c of clods) {
+    turned.makeRotationFromEuler(tilt.set(c.i, c.i * 2.1, c.i * 0.7)).scale(nor.setScalar(c.size));
+    for (let t = 0; t < CLOD.count; t += 3) {
+      for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(CLOD, t + k).applyMatrix4(turned);
+      nor.crossVectors(ab.subVectors(v[1], v[0]), ac.subVectors(v[2], v[0])).normalize();
+      if (nor.dot(TO_CAM) <= 0) continue;
+      // The side light (`SUN_DIRECTION`) and the sky.
+      const light = 0.3 + 0.75 * Math.max(0, nor.x * -0.406 + nor.y * 0.819 + nor.z * 0.406);
+      for (const w of v) {
+        pos.push(w.x + c.x, w.y + c.y, w.z + c.z);
+        p.push(light, c.i % 4 === 0 ? 0 : 0.7);
+        kind.push(2);
+      }
+    }
+  }
+  const n = pos.length / 3;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(n).fill(s), 1));
+  g.setAttribute('aRoute', new THREE.BufferAttribute(new Float32Array(n).fill(r), 1));
+  g.setIndex(Array.from({ length: n }, (_, i) => i));
+  // A mouth is a hole from the start, a vent once it is dug through (`setVentOpen`).
+  return markAttrs(g, new Float32Array(kind), new Float32Array(p), end === 0 ? 1 : 0, r * 1.9 + end * 3.1);
 }

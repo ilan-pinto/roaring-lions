@@ -1,7 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "Soldiers no longer twist at the waist while the game is paused, and soldiers under fire keep their heads down instead of spinning them."
-  ]
-}

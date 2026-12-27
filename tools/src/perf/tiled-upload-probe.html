@@ -1,0 +1,279 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GH-3146 tiled upload probe</title>
+<!--
+  GH-3146: what does it cost to put one 2048 base colour on the graphics card, whole or in parts?
+
+  Served and driven by tiled-upload-probe.ts; see that file for how to run it and how to read the numbers. Raw WebGL2, with the
+  calls three r186 makes for a 2048 sRGB texture with mipmaps: texStorage2D, texSubImage2D from an ImageBitmap decoded as three
+  decodes it, generateMipmap. Every measured step runs inside one animation frame and ends with a 1-pixel readPixels, which
+  waits for the graphics process to finish everything sent so far. A step's cost is that frame's time less the median frame
+  that does no step.
+-->
+<canvas id="c" width="1280" height="720"></canvas>
+<pre id="log"></pre>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const REPS = Number(q.get('reps') ?? 10);
+const BASE_MS = Number(q.get('base') ?? 0); // 0: no synthetic load
+const ONLY = q.get('only');
+// Falsification switch for the tool's own check (see the .ts): `skip` uploads every tile from the picture's top-left corner.
+const BREAK = q.get('break');
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+if (!gl) throw new Error('no WebGL2');
+// As three sets them for a glTF picture: no flip, no premultiply, no colour conversion.
+gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+
+function program(vs, fs) {
+  const p = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(p, s);
+  }
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const VS = `#version 300 es
+in vec2 a; uniform vec4 rect; out vec2 uv;
+void main() { uv = a; gl_Position = vec4(rect.xy + a * rect.zw, 0.0, 1.0); }`;
+const quad = program(VS, `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D t; out vec4 o;
+void main() { o = texture(t, uv); }`);
+// The synthetic load: one full-screen blended quad of 24 taps, drawn `loadQuads` times a frame.
+const heavy = program(VS, `#version 300 es
+precision highp float; in vec2 uv; uniform sampler2D t; out vec4 o;
+void main() { vec4 s = vec4(0.0); for (int i = 0; i < 24; i++) s += texture(t, uv * (1.0 + float(i) * 0.37) + float(i) * 0.013); o = vec4(s.rgb / 24.0, 0.02); }`);
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+for (const p of [quad, heavy]) {
+  const loc = gl.getAttribLocation(p, 'a');
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+}
+const noise = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, noise);
+{
+  const px = new Uint8Array(256 * 256 * 4);
+  let x = 12345;
+  for (let i = 0; i < px.length; i++) { x = (x * 1103515245 + 12345) >>> 0; px[i] = x >>> 24; }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+}
+
+let loadQuads = 0;
+/** One frame's drawing: the load, then (when given) the texture under test at full size and at 8 pixels, so every level is read. */
+function draw(texture) {
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(0.2, 0.2, 0.2, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(heavy);
+  gl.bindTexture(gl.TEXTURE_2D, noise);
+  gl.uniform4f(gl.getUniformLocation(heavy, 'rect'), -1, -1, 2, 2);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  for (let i = 0; i < loadQuads; i++) gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.disable(gl.BLEND);
+  if (texture) {
+    gl.useProgram(quad);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform4f(gl.getUniformLocation(quad, 'rect'), -1, -1, 2, 2);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.uniform4f(gl.getUniformLocation(quad, 'rect'), -1, -1, 16 / canvas.width, 16 / canvas.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+}
+const one = new Uint8Array(4);
+const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+/** Runs `step` in one animation frame with that frame's drawing, and returns the frame's own time to the end of the sync. */
+async function timed(step, texture) {
+  await frame();
+  const t0 = performance.now();
+  step?.();
+  draw(texture);
+  sync();
+  return performance.now() - t0;
+}
+const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+async function baseline(n = 30) {
+  const ms = [];
+  for (let i = 0; i < n; i++) ms.push(await timed(null, null));
+  return ms;
+}
+
+// The picture: the base colour of the GLB the tool serves, decoded as three's ImageBitmapLoader decodes it.
+const DECODE = { premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+const glb = new Uint8Array(await (await fetch('/glb')).arrayBuffer());
+const view = new DataView(glb.buffer);
+const jsonLength = view.getUint32(12, true);
+const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + jsonLength)));
+const bin = glb.subarray(20 + jsonLength + 8);
+const base = json.textures[json.materials[0].pbrMetallicRoughness.baseColorTexture.index].source;
+const bv = json.bufferViews[json.images[base].bufferView];
+const blob = new Blob([bin.subarray(bv.byteOffset ?? 0, (bv.byteOffset ?? 0) + bv.byteLength)], { type: json.images[base].mimeType });
+const full = await createImageBitmap(blob, DECODE);
+const SIZE = full.width;
+if (full.height !== SIZE) throw new Error(`the picture is ${full.width}x${full.height}, not square`);
+const half = await createImageBitmap(full, { ...DECODE, resizeWidth: SIZE / 2, resizeHeight: SIZE / 2, resizeQuality: 'high' });
+/** The picture cut into `n` x `n` bitmaps ahead of time (off the measured frames). */
+async function cut(n) {
+  const t = SIZE / n;
+  const out = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out.push({ x: x * t, y: y * t, size: t, bitmap: await createImageBitmap(full, x * t, y * t, t, t, DECODE) });
+  return out;
+}
+/** Each level below the top, resized ahead of time by the browser: an alternative to generateMipmap. */
+async function levels() {
+  const out = [];
+  for (let level = 1, s = SIZE / 2; s >= 1; level++, s = Math.floor(s / 2)) {
+    out.push({ level, size: s, bitmap: await createImageBitmap(full, { ...DECODE, resizeWidth: s, resizeHeight: s, resizeQuality: 'high' }) });
+  }
+  return out;
+}
+const cuts = { 2: await cut(2), 4: await cut(4), 8: await cut(8) };
+const mipLevels = await levels();
+
+const SRGB = gl.SRGB8_ALPHA8;
+const LINEAR = gl.RGBA8;
+function create() {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  return t;
+}
+const bind = (t) => gl.bindTexture(gl.TEXTURE_2D, t);
+const alloc = (t, format, size) => { bind(t); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(size)) + 1, format, size, size); };
+const whole = (t, bitmap) => { bind(t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap); };
+const mips = (t) => { bind(t); gl.generateMipmap(gl.TEXTURE_2D); };
+const tileFromBitmap = (t, c) => { bind(t); gl.texSubImage2D(gl.TEXTURE_2D, 0, c.x, c.y, gl.RGBA, gl.UNSIGNED_BYTE, c.bitmap); };
+/** A tile cut out of the ONE bitmap by the unpack parameters: what three's copyTextureToTexture does. */
+const tileBySkip = (t, c) => {
+  bind(t);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, SIZE);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, BREAK === 'skip' ? 0 : c.x);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, BREAK === 'skip' ? 0 : c.y);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, c.x, c.y, c.size, c.size, gl.RGBA, gl.UNSIGNED_BYTE, full);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+};
+const level = (t, l) => { bind(t); gl.texSubImage2D(gl.TEXTURE_2D, l.level, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, l.bitmap); };
+
+/**
+ * A case is a list of steps, one a frame. `drawn` says whether that frame also draws with the texture: the game holds the
+ * standing building until the ruin's texture is whole, so only the last step of a split scheme does.
+ */
+const tiled = (n, put, finish) => (t) => [
+  ['allocate', () => alloc(t, SRGB, SIZE), false],
+  ...cuts[n].map((c, i) => [i === 0 ? 'tile (first)' : 'tile', () => put(t, c), false]),
+  ...finish(t),
+  ['first draw', null, true],
+];
+const byGenerate = (t) => [['generateMipmap', () => mips(t), false]];
+const byLevels = (t) => [
+  ...cuts[2].map((c, i) => [i === 0 ? 'level 1 tile (first)' : 'level 1 tile', () => { bind(t); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, SIZE / 2); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, c.x / 2); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, c.y / 2); gl.texSubImage2D(gl.TEXTURE_2D, 1, c.x / 2, c.y / 2, c.size / 2, c.size / 2, gl.RGBA, gl.UNSIGNED_BYTE, mipLevels[0].bitmap); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0); }, false]),
+  ['level 2', () => level(t, mipLevels[1]), false],
+  ['levels 3 to last', () => { for (const l of mipLevels.slice(2)) level(t, l); }, false],
+];
+const CASES = {
+  'as three does it, 2048 sRGB: allocate, upload, mipmaps and draw in one frame': (t) => [['all in one frame', () => { alloc(t, SRGB, SIZE); whole(t, full); mips(t); }, true]],
+  'the same, 2048 linear (RGBA8)': (t) => [['all in one frame', () => { alloc(t, LINEAR, SIZE); whole(t, full); mips(t); }, true]],
+  'the same at 1024 sRGB (option 3)': (t) => [['all in one frame', () => { alloc(t, SRGB, SIZE / 2); whole(t, half); mips(t); }, true]],
+  '2048 sRGB in three frames: upload, mipmaps, draw': (t) => [
+    ['allocate and upload whole', () => { alloc(t, SRGB, SIZE); whole(t, full); }, false],
+    ['generateMipmap', () => mips(t), false],
+    ['first draw', null, true],
+  ],
+  '2048 sRGB, 4 tiles of 1024 from the one bitmap, then generateMipmap': tiled(2, tileBySkip, byGenerate),
+  '2048 sRGB, 16 tiles of 512 from the one bitmap, then generateMipmap': tiled(4, tileBySkip, byGenerate),
+  '2048 sRGB, 64 tiles of 256 from the one bitmap, then generateMipmap': tiled(8, tileBySkip, byGenerate),
+  '2048 sRGB, 16 tiles of 512 from 16 bitmaps, then generateMipmap': tiled(4, tileFromBitmap, byGenerate),
+  '2048 sRGB, 16 tiles of 512 from the one bitmap, then the levels uploaded (no generateMipmap)': tiled(4, tileBySkip, byLevels),
+};
+
+// The synthetic load: quads are added until a frame with no step takes `base` ms, so a step is measured on a busy card.
+if (BASE_MS > 0) {
+  for (loadQuads = 1; loadQuads < 4096; loadQuads *= 2) if (median(await baseline(12)) >= BASE_MS) break;
+  let lo = loadQuads / 2;
+  let hi = loadQuads;
+  for (let i = 0; i < 6 && hi - lo > 1; i++) {
+    loadQuads = Math.round((lo + hi) / 2);
+    if (median(await baseline(12)) >= BASE_MS) hi = loadQuads; else lo = loadQuads;
+  }
+  loadQuads = hi;
+}
+const info = gl.getExtension('WEBGL_debug_renderer_info');
+const result = {
+  renderer: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown',
+  picture: `${SIZE}x${SIZE}`,
+  canvas: `${canvas.width}x${canvas.height}`,
+  reps: REPS,
+  loadQuads,
+  baseline: await baseline(60),
+  cases: [],
+};
+/**
+ * What the finished texture holds, with no load drawn: nine points of its TOP level (a 3x3 grid, each drawn one texel to one
+ * pixel so no lower level is read) and one pixel of the 8-pixel quad, which reads a low level. Every scheme must end with the
+ * same texture as the whole upload; the tool compares these and refuses the run when one differs.
+ */
+function probe(t) {
+  const out = [];
+  const px = new Uint8Array(4);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(quad);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  const size = gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_IMMUTABLE_LEVELS) > 10 ? SIZE : SIZE / 2;
+  const rect = gl.getUniformLocation(quad, 'rect');
+  for (const fy of [0.2, 0.5, 0.8]) for (const fx of [0.2, 0.5, 0.8]) {
+    // The quad is `size` pixels wide, placed so the texel at (fx, fy) lands on pixel (8, 8).
+    gl.uniform4f(rect, (2 * (8 - Math.floor(fx * size))) / canvas.width - 1, (2 * (8 - Math.floor(fy * size))) / canvas.height - 1, (2 * size) / canvas.width, (2 * size) / canvas.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(8, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    out.push([px[0], px[1], px[2]]);
+  }
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform4f(rect, -1, -1, 16 / canvas.width, 16 / canvas.height);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  out.push([px[0], px[1], px[2]]);
+  return out;
+}
+const probes = new Map();
+for (const [name, steps] of Object.entries(CASES)) {
+  if (ONLY && !name.includes(ONLY)) continue;
+  const byLabel = new Map();
+  for (let rep = 0; rep < REPS; rep++) {
+    const t = create();
+    for (const [label, step, drawn] of steps(t)) {
+      const ms = await timed(step, drawn ? t : null);
+      byLabel.set(label, [...(byLabel.get(label) ?? []), ms]);
+    }
+    // The texture drawn once more with nothing new: what a frame with it costs once it is there.
+    byLabel.set('a later frame', [...(byLabel.get('a later frame') ?? []), await timed(null, t)]);
+    if (rep === 0) probes.set(name, probe(t));
+    gl.deleteTexture(t);
+    for (let i = 0; i < 3; i++) await timed(null, null);
+  }
+  result.cases.push({ name, probe: probes.get(name), steps: [...byLabel].map(([label, ms]) => ({ label, ms })) });
+  log(name);
+}
+result.baselineAfter = await baseline(60);
+window.__result = result;
+log('done');
+</script>

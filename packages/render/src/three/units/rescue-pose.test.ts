@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
 import { isMeshClipName } from './mesh-anim';
-import { MED_CARRYING, MED_DELIVERING, MED_IDLE, MED_TO_WOUNDED, MED_TREATING } from '@lions/sim';
+import { MED_CARRYING, MED_DELIVERING, MED_DRAGGING, MED_IDLE, MED_TO_WOUNDED, MED_TREATING } from '@lions/sim';
 import { RESCUE_CLIP_NAMES, figuresShown, rescueClipFor, woundedHiddenByCarry } from './rescue-pose';
 import { beginMeshDeath, stepMeshDeath } from './mesh-death';
 import { buildSquadRig, concealFigures, reassertHiddenFigures, revealFigures, setDrawnAsOne, splitClips, type FigureSpec } from './squad-rig';
@@ -32,6 +32,7 @@ describe('rescueClipFor', () => {
   it('a carrying or delivering medic plays carry, an idle or walking one nothing', () => {
     expect(rescueClipFor(medic(MED_CARRYING, true), has('carry'))).toBe('carry');
     expect(rescueClipFor(medic(MED_DELIVERING), has('carry'))).toBe('carry');
+    expect(rescueClipFor(medic(MED_DRAGGING), has('carry'))).toBe('carry'); // GH-3158: until the drag clip lands
     expect(rescueClipFor(medic(MED_CARRYING), has('treat'))).toBeNull();
     expect(rescueClipFor(medic(MED_IDLE), has('carry', 'treat'))).toBeNull();
     expect(rescueClipFor(medic(MED_TO_WOUNDED, true), has('carry', 'treat'))).toBeNull();

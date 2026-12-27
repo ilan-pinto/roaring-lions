@@ -11,7 +11,8 @@
  *
  * Measured: every GET is one query per thing it shows, never one per row: a full page of matches or coins costs what an empty
  * one does, and `GET export` is one query per member table (`MEMBER_TABLES`), so its pin moves when a table is added, which is
- * the point. `POST gone` reads KV alone. `POST delete`'s worst case is a sign-in racing it: the guard holds the batch back, the
+ * the point. `state`, `matches`, `coins`, `export` and `delete` spend one query more than they show, the member's day count, taken first
+ * (`overDayLimit`, limits.ts). `POST gone` reads KV alone. `POST delete`'s worst case is a sign-in racing it: the guard holds the batch back, the
  * route reads the member again and the tombstone's member, and answers 503 `retry`.
  */
 import { describe, expect, it } from 'vitest';
@@ -36,25 +37,25 @@ const FULL_ROWS = (db: import('node:sqlite').DatabaseSync): void => {
 const PINS: Readonly<Record<string, Pin>> = {
   'GET open': ONCE(200, 2, 2),
   'GET me': ONCE(200, 4, 5),
-  'GET state': ONCE(200, 8, 9),
-  'GET matches': ONCE(200, 4, 5),
-  'GET coins': ONCE(200, 3, 4),
+  'GET state': ONCE(200, 9, 10),
+  'GET matches': ONCE(200, 5, 6),
+  'GET coins': ONCE(200, 4, 5),
   'GET slots/:id': ONCE(200, 3, 4),
-  'GET export': ONCE(200, 17, 18),
+  'GET export': ONCE(200, 18, 19),
   'POST logout': ONCE(200, 3, 4),
   'POST logout-all': ONCE(200, 3, 4),
   'POST gone': ONCE(404, 0, 0),
   // One batch: a sign-in racing it once is all a race can do (the guard holds the batch back, 503 retry).
-  'POST delete': { status: [200, 503], calls: [5, 7], statements: 32 },
+  'POST delete': { status: [200, 503], calls: [6, 8], statements: 33 },
 };
-/** The most expensive: `GET export`, 17 of 50 (16 until GH-687 added `queue_tester` to the export). */
-const WORST = 17;
+/** The most expensive: `GET export`, 18 of 50 (16 until GH-687 added `queue_tester` to the export, 17 until its day count). */
+const WORST = 18;
 const worldFor = (key: string) => () => writeWorld({ race: key === DELETE_ROW.key ? SIGN_IN : [], full: true, seed: FULL_ROWS });
 
 describe('every GET route, and delete, gone, logout and logout-all, stays under 50 D1 queries, pinned exactly (GH-2271)', () => {
   it('the worst pin is the stated one, far under 50', () => {
     expect(Math.max(...Object.values(PINS).flatMap((p) => p.calls))).toBe(WORST);
-    expect(LIMIT - WORST).toBe(33);
+    expect(LIMIT - WORST).toBe(32);
   });
 
   it('the meter is not blind: with 45 queries already spent, export throws past 50 and the throw is recorded', async () => {

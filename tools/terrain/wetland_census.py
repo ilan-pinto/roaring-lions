@@ -3,9 +3,8 @@
     python3 tools/terrain/wetland_census.py --dump window.json
 
 `window.json` is written by tools/src/wetland_p3_dump.test.ts (its `variantCounts` is the whole
-map). Triangles per placement are read from the shipped GLBs' accessors (the P2 stand-ins) and
-from the P3 builders (reeds, wet grass); the Meshy trees are not made yet, so they are counted AT
-THEIR CAPS (oak 2,500, willow 2,500, shrub 600), the worst case.
+map). Triangles per placement are read from the shipped GLBs' accessors (the trees are GH-3059's)
+and from the builders for the reeds and the wet grass.
 """
 import argparse
 import json
@@ -17,8 +16,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-STAND_IN = {"oak": "cedar", "willow": "desert_tree", "shrub": "bush", "rock": "rock", "slab": "slab", "boulder": "boulder"}
-CAPS = {"oak": 2500, "willow": 2500, "shrub": 600}
 CEILING = 900_000
 
 
@@ -38,26 +35,16 @@ def tris(family, variant):
     if family == "wet_grass":
         f, t = build_wet_grass.build(variant)
         return f.count + t.count
-    return glb_tris(os.path.join(REPO, "art", "meshes", "decor", f"{STAND_IN[family]}_{variant}.glb"))
+    return glb_tris(os.path.join(REPO, "art", "meshes", "decor", f"{family}_{variant}.glb"))
 
 
-def census(variant_counts, art):
-    """art = 'p2' (every family a stand-in GLB) or 'p3' (new reeds and grass; trees at their caps)."""
+def census(variant_counts):
     rows = {}
     for key, n in variant_counts.items():
         fam, v = key.rsplit("_", 1)
-        v = int(v)
-        if art == "p3" and fam in CAPS:
-            t = CAPS[fam]
-        elif art == "p2" and fam == "reed":
-            t = glb_tris(os.path.join(REPO, "art", "meshes", "decor", f"bush_{v}.glb"))
-        elif art == "p2" and fam == "wet_grass":
-            t = glb_tris(os.path.join(REPO, "art", "meshes", "decor", f"grass_{v}.glb"))
-        else:
-            t = tris(fam, v)
         rows.setdefault(fam, [0, 0])
         rows[fam][0] += n
-        rows[fam][1] += n * t
+        rows[fam][1] += n * tris(fam, int(v))
     return rows
 
 
@@ -67,14 +54,12 @@ def main():
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
     vc = json.load(open(a.dump))["variantCounts"]
-    out = {}
-    for art in ("p2", "p3"):
-        rows = census(vc, art)
-        total = sum(t for _, t in rows.values())
-        out[art] = dict(rows=rows, total=total, ceiling=CEILING, share_of_ceiling=total / CEILING)
-        print(f"{art}: {total:,} triangles ({total / CEILING * 100:.0f}% of the 0.9 M ceiling)")
-        for fam, (n, t) in sorted(rows.items(), key=lambda kv: -kv[1][1]):
-            print(f"   {fam:10s} {n:5d} placements  {t:9,d} tris")
+    rows = census(vc)
+    total = sum(t for _, t in rows.values())
+    out = dict(rows=rows, total=total, ceiling=CEILING, share_of_ceiling=total / CEILING)
+    print(f"{total:,} triangles ({total / CEILING * 100:.0f}% of the 0.9 M ceiling)")
+    for fam, (n, t) in sorted(rows.items(), key=lambda kv: -kv[1][1]):
+        print(f"   {fam:10s} {n:5d} placements  {t:9,d} tris")
     if a.json:
         json.dump(out, open(a.json, "w"), indent=2)
 

@@ -119,7 +119,7 @@ import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint'
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap } from './units/fire-points';
 import * as THREE from 'three';
-import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
+import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
 import { WORLD_Y_PER_LIFT_PIXEL, TILE_W, TILE_H, type Camera } from '../project';
 import { QUALITY_PRESETS, debrisQualityOf, groundBlendQualityOf } from '../quality';
@@ -192,7 +192,7 @@ import { adoptMaterials, createTwinCache, legacyTwinSlot, mirrorTwinVisibility }
 import { isTwin } from './twin-identity';
 import { MATERIAL_MATHS } from './material-maths';
 import type { UnportedHook } from './backend/unported';
-import { setImageReleaseEnabled } from './units/gltf-loader';
+import { awaitsFirstUpload, setImageReleaseEnabled } from './units/gltf-loader';
 import { freezeSceneRoot, freezeStatic } from './static-matrix';
 import { opaqueAlpha } from './fx-transmittance';
 import { AO_RESOLUTION_SCALE, createAoPass, createPostChain, PIXEL_RATIO_CAP, type PostChain, type PostChainLike } from './post-chain';
@@ -216,6 +216,8 @@ import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
+import { BreachStoneBatch } from './units/breach-stone-batch';
+import { planBreachStones } from './units/breach-stones';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
@@ -308,6 +310,8 @@ import {
 import {
   classBlastRecipe,
   drawsClassBlast,
+  holeRowOf,
+  munitionForCharge,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
@@ -679,6 +683,7 @@ import {
   disposeGltfLoader,
   hasColdTextures,
   warmColdTextures,
+  coldTexturesUnder,
   type ImageDecoder,
 } from './units/gltf-loader';
 import { stepTurretFacing } from './units/frame-state';
@@ -710,7 +715,7 @@ import {
   type BuildingMeshTemplate,
 } from './units/mesh-building';
 import { wallSurfaceForBuilding } from './units/building-mesh-role';
-import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
+import { StructureInstances, STRUCTURE_CHUNK_TILES_BUILDING, buildHeightFactor, instanceableTemplate, lod1Active, structureChunkTilesFor } from './units/structure-instances';
 import { INSTANCED_BUILDING_TYPES, isInstancedBuildingType } from './units/instanced-buildings';
 import {
   applyBuildingDamageBand,
@@ -786,6 +791,7 @@ export type { MeshFaction } from './units/mesh-role';
 import { decalGroundY, groundWorldY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
+import { fogReliefOf, fogWindowOf } from './fog-relief';
 import { ShroudTexture } from './shroud-texture';
 import { hazeRadiance, hazeReferenceLevel, hazeAmountOps, HAZE_FORWARD } from './haze';
 import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
@@ -813,7 +819,7 @@ import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
-import { TunnelXray, XRAY_COLOR_KEYS, XRAY_STEP, type XrayRoute } from './tunnel-xray';
+import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
 import {
   trackKindFor,
   stepTrackAccum,
@@ -917,6 +923,8 @@ import {
 import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
+import { SharedTextures } from './units/shared-textures';
+import { TiledUploads } from './units/tiled-upload';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -1364,6 +1372,12 @@ export const HP_BAR_FALLBACK = paletteHex('scrub.0');
 export const BUILDING_BAR_FALLBACK = paletteHex(MOBILITY_KILL_COLOR_KEY);
 /** The flat muzzle-smoke puff's palette key (polish VR-09). */
 export const MUZZLE_SMOKE_KEY = 'limestone.7';
+/**
+ * GH-3100: how long the minimap's ground photograph may be held while terrain chunks wait, in sim ticks: one second at 20 Hz.
+ * A house falling holds it for the frames that rebuild the ground and cut its chunks (five frames at a straddled corner); the
+ * limit is for a chain of collapses that keeps chunks waiting longer than a player should look at ground that is gone.
+ */
+export const GROUND_PHOTO_HOLD_TICKS = 20;
 
 /** How strong a HOVER preview's envelope is, as a fraction of the same
  *  unit's envelope when it is selected. One multiplier over all three bands
@@ -1639,8 +1653,8 @@ export class ThreeRenderer implements Renderer {
   private readonly buildingEmpty = new THREE.BufferGeometry();
   /** GH-2181: the restore that is current; an older one that lands late is ignored. */
   private buildingRestoreEpoch = 0;
-  /** A terrain chunk was cut since the last frame's terrain step (by a rebuild a photograph forced, between frames): the next frame
-   *  cuts none, so the interval holds at most one chunk per layer whichever path asked (GH-1819, cut C). */
+  /** A ground photograph was taken since the last frame's terrain step: the next frame cuts no chunk, so no interval pays for a
+   *  photograph and a chunk both (GH-1819, cut C; GH-3100). A rebuild no longer cuts one itself (`rebuildTerrain`). */
   private terrainChunkSpent = false;
   private groundLayer: ChunkedMeshLayer | null = null;
   private scatterLayer: ChunkedMeshLayer | null = null;
@@ -1852,6 +1866,159 @@ export class ThreeRenderer implements Renderer {
   /** GH-943 P1 (T8): the node path's memo. The photograph is ASYNC there, so it lives in a generation-guarded memo
    *  (`readback.ts`): one that lands after an `invalidateGroundPhoto` describes superseded ground and is discarded. */
   private readonly nodePhoto = new AsyncPhotoMemo<ImageData>();
+  /**
+   * GH-3100: the sim tick since which the photograph in the memo is known to be out of date and is being HELD, or null when it is
+   * current (or there is none). A house falling, a gate moving and every chunk cut after them set it (`holdGroundPhoto`); a new
+   * photograph and every `invalidateGroundPhoto` clear it. While it is set and the terrain is busy, `captureGroundAlbedo`
+   * answers with the photograph it has (`heldGroundPhoto`).
+   */
+  private groundPhotoStaleTick: number | null = null;
+  /** GH-3100: the pass and the two targets `photographGround` draws through, made at the first photograph and kept. */
+  private groundPhotoRig: { readonly linear: THREE.WebGLRenderTarget; readonly encoded: THREE.WebGLRenderTarget; readonly output: OutputPass; size: number } | null = null;
+  /** GH-3100: what the ground photograph has cost since boot (`groundPhotoStats`). */
+  private readonly groundPhotoCount = { taken: 0, held: 0, forced: 0, programsAdded: 0, readLater: 0 };
+  /** GH-3100: a held photograph's retake whose pixels are still on their way back (`retakeGroundPhotoLater`), legacy path. */
+  private groundPhotoFlight: Promise<void> | null = null;
+  /** The sim tick `groundPhotoFlight` started on (`giveUpGroundPhotoFlight`). */
+  private groundPhotoFlightTick = 0;
+  /** GH-3100: the asynchronous read failed once; every retake after it is read at once. */
+  private groundPhotoReadLaterOff = false;
+
+  /**
+   * GH-3100: the ground changed in a way the photograph may WAIT for: a house fell, a gate moved, or a waiting chunk was cut.
+   * The memo is kept, so the minimap keeps the picture it has (the same object: it redraws nothing) and
+   * no photograph is taken in a frame that is already paying for the rebuild or a chunk. `heldGroundPhoto` says when it is
+   * retaken. Not for a change the picture must show at once (a new map, a late texture, the gate's retake, a rebuild no
+   * collapse or gate announced): those are `invalidateGroundPhoto`.
+   */
+  private holdGroundPhoto(): void {
+    if (this.groundPhotoStaleTick === null) this.groundPhotoStaleTick = this.sim.tickCount;
+  }
+
+  /** How many terrain chunks (ground and scatter) still wait to be cut. */
+  private waitingTerrainChunks(): number {
+    return (this.groundLayer?.pendingCount ?? 0) + (this.scatterLayer?.pendingCount ?? 0);
+  }
+
+  /**
+   * GH-3100: the photograph to keep answering with, or null when one is to be taken now (the memo is then dropped).
+   *
+   * A held photograph is kept while the terrain is BUSY: a rebuild is due, or a chunk waits. The first ask with neither takes
+   * the new one. Two limits on that:
+   *  - after `GROUND_PHOTO_HOLD_TICKS` of waiting chunks (a chain of collapses) the photograph is taken anyway, and takes that
+   *    frame's chunk slot (`terrainChunkSpent`), so the frame pays for one of the two;
+   *  - but never on a tick whose rebuild is still due: that is the collapse frame, and the next redraw asks again.
+   * The count is the sim's ticks, like everything else that ages on screen: the minimap asks on a tick, and a paused game
+   * neither asks nor counts.
+   */
+  private heldGroundPhoto(size: number): ImageData | null {
+    if (this.groundPhotoStaleTick === null) return null;
+    const have = this.nodeBackend !== null ? this.nodePhoto.get(size) : this.groundPhoto !== null && this.groundPhotoPx === size ? this.groundPhoto : null;
+    if (have === null) return null;
+    const chunksWait = this.waitingTerrainChunks() > 0;
+    if (this.terrainDirty || chunksWait) {
+      const overdue = this.sim.tickCount - this.groundPhotoStaleTick >= GROUND_PHOTO_HOLD_TICKS;
+      if (this.terrainDirty || !overdue) {
+        this.groundPhotoCount.held++;
+        return have;
+      }
+      this.groundPhotoCount.forced++;
+    }
+    // The retake. Where its pixels can come back later, this photograph answers until they land.
+    if (this.retakeGroundPhotoLater(size, have)) return have;
+    this.dropGroundPhotoMemo();
+    return null;
+  }
+
+  /**
+   * GH-3100, second cut: draw the retake of a HELD photograph now and read its pixels back LATER
+   * (`WebGLRenderer.readRenderTargetPixelsAsync`: a pixel buffer and a fence), so the frame that draws it does not stop to wait
+   * for the GPU, which is what a `readPixels` does. Returns true when `replaced` is to keep answering: a retake is flying.
+   *
+   * Only this door. The first photograph and everything answered at once (a map change, a late texture, the gate's retake) have
+   * no photograph to answer with meanwhile, and are read at once as before; so is every retake on a renderer without the call,
+   * and every retake after one read failed.
+   *
+   * The pixels are accepted only if the memo is still the photograph they were to replace: anything that dropped or replaced it
+   * since (`invalidateGroundPhoto`, a photograph at another size) wins, and they are thrown away. A house that falls while they
+   * fly does not stop them: they are newer than what they replace, and that house's own hold retakes after them.
+   */
+  private retakeGroundPhotoLater(size: number, replaced: ImageData): boolean {
+    if (this.groundPhotoFlight !== null) return true;
+    const gl = this.glRenderer;
+    // `gl` is null on a node boot, whose photograph has been read back later since GH-943 (`nodePhoto`).
+    if (gl === null || this.groundPhotoReadLaterOff) return false;
+    const readLater = (gl as { readRenderTargetPixelsAsync?: THREE.WebGLRenderer['readRenderTargetPixelsAsync'] }).readRenderTargetPixelsAsync;
+    if (typeof readLater !== 'function') return false;
+    const pixels = new Uint8Array(size * size * 4);
+    const read = this.drawGroundPhoto(size, (encoded) => readLater.call(gl, encoded, 0, 0, size, size, pixels));
+    if (read === null) return false;
+    this.notePhotographTaken();
+    this.groundPhotoCount.readLater++;
+    const flight: Promise<void> = read
+      .then((out) => {
+        // three answers with nothing, and reads nothing, when the target has no framebuffer.
+        if (out !== pixels) throw new Error('no pixels came back');
+      })
+      .then(
+        () => {
+          if (this.disposed || this.groundPhoto !== replaced) return;
+          // A context lost while they flew hands back an empty buffer, not a picture: keep the old one, and still owe the retake.
+          if (gl.getContext().isContextLost()) {
+            this.holdGroundPhoto();
+            return;
+          }
+          this.groundPhoto = groundPhotoImage(pixels, size);
+          this.groundPhotoPx = size;
+        },
+        (err: unknown) => {
+          if (this.disposed) return;
+          if (this.groundPhoto === replaced) this.holdGroundPhoto();
+          // A lost context fails the fence, and says nothing about the read: it is tried again when the context is back.
+          if (gl.getContext().isContextLost()) return;
+          this.groundPhotoReadLaterOff = true;
+          console.warn('[lions] ground albedo read-back failed; the minimap keeps the picture it has and the next one is read at once:', err);
+        }
+      )
+      .finally(() => {
+        if (this.groundPhotoFlight === flight) this.groundPhotoFlight = null;
+      });
+    this.groundPhotoFlight = flight;
+    this.groundPhotoFlightTick = this.sim.tickCount;
+    return true;
+  }
+
+  /**
+   * GH-3100: pixels that have not landed `GROUND_PHOTO_HOLD_TICKS` after their retake was drawn are given up, so a read that
+   * never ends (a fence that never signals) cannot leave the minimap on an old photograph for good: the memo is dropped, this
+   * ask photographs and reads at once, and so does every retake after it. The late pixels, if they ever land, find the memo
+   * changed and are thrown away.
+   */
+  private giveUpGroundPhotoFlight(): void {
+    if (this.groundPhotoFlight === null || this.sim.tickCount - this.groundPhotoFlightTick < GROUND_PHOTO_HOLD_TICKS) return;
+    this.groundPhotoFlight = null;
+    this.groundPhotoReadLaterOff = true;
+    this.invalidateGroundPhoto();
+    console.warn(`[lions] ground albedo read-back did not land in ${GROUND_PHOTO_HOLD_TICKS} ticks; the minimap's photograph is read at once from here on`);
+  }
+
+  /** `Renderer`-side readout for a measuring harness (`__lions.renderer.groundPhotoStats()`), GH-3100: photographs taken, asks
+   *  answered with a held one, photographs forced by the limit, the programs three linked for all of them together (the kept
+   *  pass makes that the first photograph's alone), and how many of them were read back later. Presentation only. */
+  groundPhotoStats(): { taken: number; held: number; forced: number; programsAdded: number; readLater: number; holding: boolean; flying: boolean; chunksWaiting: number } {
+    return {
+      ...this.groundPhotoCount,
+      holding: this.groundPhotoStaleTick !== null,
+      flying: this.groundPhotoFlight !== null,
+      chunksWaiting: this.waitingTerrainChunks(),
+    };
+  }
+
+  private dropGroundPhotoMemo(): void {
+    this.groundPhoto = null;
+    this.groundPhotoPx = 0;
+    this.nodePhoto.invalidate();
+  }
 
   /**
    * Throw the memo away, so the NEXT `captureGroundAlbedo` photographs again.
@@ -1870,9 +2037,9 @@ export class ThreeRenderer implements Renderer {
    * HUD would be the dependency direction inverted for a decoration.
    */
   private invalidateGroundPhoto(): void {
-    this.groundPhoto = null;
-    this.groundPhotoPx = 0;
-    this.nodePhoto.invalidate();
+    this.dropGroundPhotoMemo();
+    // Nothing is held any more: the next ask photographs, whatever the terrain is doing (GH-3100).
+    this.groundPhotoStaleTick = null;
   }
 
   /** `Renderer.retakeGroundPhoto` (GH-1780): the public door to `invalidateGroundPhoto`, for the visual gate's HUD settle. */
@@ -2356,6 +2523,8 @@ export class ThreeRenderer implements Renderer {
   private blastRings!: BlastRingPool;
   /** GH-1197 P2: the 3D debris pool, null on a preset that builds none (`low`). */
   private debris: DebrisPool | null = null;
+  /** GH-3031: the heaps of stones at the foot of breached openings; with the debris pool, so none on a preset without one. */
+  private breachStones: BreachStoneBatch | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
   /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
@@ -2971,6 +3140,30 @@ export class ThreeRenderer implements Renderer {
    *  ENCODED (`coldGltfLoader`). Never drawn while listed; see `warmUnitMesh`. */
   private readonly coldUnitTypes = new Set<string>();
   private readonly coldWreckTypes = new Set<string>();
+  /** GH-3146: the building pictures more than one model carries, each once (`units/shared-textures.ts`). A ruin with its standing
+   *  building's bytes draws with the standing building's texture: nothing of its own is decoded or uploaded. */
+  private readonly buildingTextures = new SharedTextures();
+  /** GH-3146: a ruin's own decoded pictures on their way to the graphics card in tiles, one step a frame (`units/tiled-upload.ts`). */
+  private readonly tiledUploads = new TiledUploads();
+  /** GH-3146: wreck types whose pictures are in `tiledUploads`, each with those pictures. A dead building of such a type keeps
+   *  its standing clone under the collapse cloud, as for a cold wreck: a ruin drawn before its texture is whole shows black tiles. */
+  private readonly uploadingWreckTypes = new Map<string, THREE.Texture[]>();
+  /** GH-3146: what the tiled uploads have done since boot (`tiledUploadStats`). */
+  private readonly tiledUploadCount = { pictures: 0, steps: 0, finished: 0, rushed: 0 };
+  /**
+   * GH-3168: building types whose FULL art has never been drawn because an own-bake twin stands in front of it (the house),
+   * each with the full art's own pictures. While a type is listed its twin draws in place of its full art, at every zoom and
+   * in every damage state. The first thing that wants the full art (a hit, a hole, a cut, the camera past the twin's zoom
+   * band) puts the pictures into `tiledUploads` (`queued`); the type leaves the list when they are whole (`stepFullArtHolds`).
+   */
+  private readonly heldFullArt = new Map<string, { pictures: THREE.Texture[]; queued: boolean }>();
+  /**
+   * GH-3168: is this frame one of a RUNNING frame loop's (`frame`'s `live`)? Only the caller knows: a capture tool with the
+   * loop stopped paints by hand (`frame(1, 0)`, the console's `step`, which hands a nominal 16.7 ms, and `paint`), and no
+   * frame time tells those from play (a hit-stop zeroes the clocks of live frames, a posed camera can too). A paint that is
+   * not live has no next frame to spread an upload over, so it draws complete.
+   */
+  private frameLive = false;
   /** GH-2190 (the lead's ruling, 20 Dec: option B with C as the fallback): building types whose wreck template loads at the FIRST
    *  HIT on the type, not at level load (`deferBuildingWreckMeshes`). A type is here until its load starts, then in
    *  `wreckLoadsInFlight` until it lands or fails. While a type is in either, a dead building of it keeps its standing clone under
@@ -3454,13 +3647,13 @@ export class ThreeRenderer implements Renderer {
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
   private readonly tunnelProps = new TunnelProps();
-  /** GH-471: the x-ray reveal of an identified route -- the bore, its shafts,
+  /** GH-471: the x-ray reveal of an identified route -- the sunken soil, the shafts,
    *  the fighters inside and the discovery beat (`./tunnel-xray.ts`). It
    *  replaces the trail's identified-line rung (`buildTrailInput`). Reads
    *  only: `tunnelContactLevel`, `markerSeesTile`, `state.tunnelIn` and the
    *  `tunnelContact` event. */
   private readonly tunnelXray: TunnelXray;
-  /** The route set and the elevation grid the bore was built over; a change
+  /** The route set and the elevation grid the soil was built over; a change
    *  in either rebuilds it. */
   private xrayBuiltFor = -1;
   private xrayBuiltElevation: unknown = null;
@@ -3679,12 +3872,20 @@ export class ThreeRenderer implements Renderer {
       // Palette keys only, through the caller's resolver so `team.hostile`
       // follows the colour-vision setting like every other team colour.
       const c = (k: string): string => (opts.resolveColor ? opts.resolveColor(k) : paletteHex(k));
-      this.tunnelXray = new TunnelXray({
-        rim: c(XRAY_COLOR_KEYS.rim),
-        core: c(XRAY_COLOR_KEYS.core),
-        hot: c(XRAY_COLOR_KEYS.hot),
-        figure: c(XRAY_COLOR_KEYS.figure),
-      });
+      const tod = resolveTimeOfDay(opts.timeOfDay);
+      this.tunnelXray = new TunnelXray(
+        {
+          rim: c(XRAY_COLOR_KEYS.rim),
+          core: c(XRAY_COLOR_KEYS.core),
+          soil: c(XRAY_COLOR_KEYS.soil),
+          deep: c(XRAY_COLOR_KEYS.deep),
+          spoil: c(XRAY_COLOR_KEYS.spoil),
+          dust: c(XRAY_COLOR_KEYS.dust),
+          hot: c(XRAY_COLOR_KEYS.hot),
+          figure: c(XRAY_COLOR_KEYS.figure),
+        },
+        { light: XRAY_LIGHT[tod], relief: XRAY_RELIEF[tod], wet: opts.weather === 'rain' }
+      );
     }
     // The decal kinds' eight colours, resolved once through `overlayColor`
     // exactly as the meshes above resolve theirs -- a caller with a resolver
@@ -3998,6 +4199,9 @@ export class ThreeRenderer implements Renderer {
     if (debrisQuality.pool > 0) {
       this.debris = new DebrisPool(debrisQuality);
       this.scene.add(this.debris.group);
+      // GH-3031: under the debris group, so whatever hides the debris (the minimap's photograph) hides the heaps too.
+      this.breachStones = new BreachStoneBatch(debrisQuality.shadows);
+      this.debris.group.add(this.breachStones.group);
     }
     // Same "always present, draws nothing until fed" shape as the FX meshes
     // just above -- both start at drawRange 0 (`beginFrame`/`endFrame`
@@ -4446,8 +4650,9 @@ export class ThreeRenderer implements Renderer {
    * settles into and nothing of the death itself.
    *
    * Which dead slots come back, from the sim's columns alone (it reads them and writes nothing):
-   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), and a type
-   * that is neither a kamikaze nor a swarm.
+   * `alive === 0`, not `removed` (an abduction, a rescue or an admission is not a death), not `rearSent`
+   * (GH-18 B3b: a prisoner sent to the rear left alive; the live path fades him out), and a type that is
+   * neither a kamikaze nor a swarm.
    *
    * What does NOT come back, each confirmed against the sim and each ruled an accepted gap (lead,
    * snapshot S4 PR 851) because no column says it happened:
@@ -4472,7 +4677,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const n = this.snapshottedCount;
     for (let i = 0; i < n; i++) {
-      if (st.alive[i] !== 0 || st.removed[i] !== 0 || this.settledDeadIds.has(i)) continue;
+      if (st.alive[i] !== 0 || st.removed[i] !== 0 || st.rearSent[i] !== 0 || this.settledDeadIds.has(i)) continue;
       const type = this.sim.unitTypes[st.typeIdx[i]];
       if (type.isKamikaze || type.swarm !== null) continue;
       this.settledDeadIds.add(i);
@@ -4676,6 +4881,8 @@ export class ThreeRenderer implements Renderer {
     this.programWarmer = null;
     // Anything a rebuild retired and no frame has drawn past yet.
     this.disposeRetired();
+    // GH-3100: the ground photograph's kept pass and targets.
+    this.disposeGroundPhotoRig();
     this.groundLayer?.dispose();
     this.scatterLayer?.dispose();
     this.residualMesh?.geometry.dispose();
@@ -4866,6 +5073,9 @@ export class ThreeRenderer implements Renderer {
     this.insigniaShared.dispose();
     this.buildingDamageBand.clear();
     this.wreckHoldLeftMs.clear();
+    this.tiledUploads.clear();
+    this.uploadingWreckTypes.clear();
+    this.heldFullArt.clear();
     this.buildingBurning.clear();
     this.wreckSmoulder.clear();
     this.gunOutFx.clear();
@@ -4897,6 +5107,7 @@ export class ThreeRenderer implements Renderer {
     this.collapseFlashBursts.dispose();
     this.flipbook.dispose();
     this.debris?.dispose();
+    this.breachStones?.dispose();
     for (const s of [...this.buildingHoles.keys()]) this.dropBuildingHoles(s);
     this.smokePlumes.dispose();
     this.collapseShrouds.dispose();
@@ -5085,13 +5296,14 @@ export class ThreeRenderer implements Renderer {
     for (const template of this.vehicleMeshTemplates.values()) setKitLod(template.geometries, far);
   }
 
-  frame(alpha: number, dtMs: number): void {
+  frame(alpha: number, dtMs: number, live = false): void {
     // After `dispose()` the context is lost and three does not know it, so a
     // draw here would reach GL rather than no-op (`context-release.ts`). The
     // app cancels its frame loop on leave; this is the renderer not relying
     // on that, since `__lions.step()` and the capture tools call it too.
     if (this.disposed) return;
     this.framesStarted = true;
+    this.frameLive = live;
     // GH-2048: the value gate's held shadow-off toggle (`debugSetSunShadows`). Re-asserted on the one object a per-frame write could
     // flip, so a repaint cannot undo it (the `unitsDebugHidden` lesson); a renderer nobody asked is untouched.
     if (this.sunShadowsDebugOff && this.sceneLights.sun.castShadow) this.sceneLights.sun.castShadow = false;
@@ -5134,13 +5346,14 @@ export class ThreeRenderer implements Renderer {
     if (this.terrainDirty) {
       this.rebuildTerrain();
       this.terrainDirty = false;
-      // The minimap's photograph is of the ground that just went away, so it
-      // is dropped here rather than patched. A rebuild is a destroyed
-      // building or a first build, both of which change the picture; a
-      // photograph nobody invalidated would outlive its own subject.
-      this.invalidateGroundPhoto();
+      // The minimap's photograph is of the ground that just went away. A house that fell or a gate that moved is already
+      // holding it (`holdGroundPhoto`, GH-3100), and it stays held until the chunks this rebuild touched are cut. Any other
+      // rebuild (a building's model landing late, a debug layer) drops it, so the next ask photographs at once: the visual
+      // gate's layer checks toggle, repaint and redraw the minimap in one task, with the frame loop frozen.
+      if (this.groundPhotoStaleTick === null) this.invalidateGroundPhoto();
     } else if (!this.terrainChunkSpent) {
-      // At most one chunk a frame, and not in a frame that already cut one (a rebuild, or a photograph's, since the last frame).
+      // At most one chunk a frame, never in the frame of a rebuild (which cuts none itself), and not in a frame that follows a
+      // photograph taken since the last one.
       this.advanceTerrainChunks();
     }
     this.terrainChunkSpent = false;
@@ -5168,6 +5381,8 @@ export class ThreeRenderer implements Renderer {
     // by that method, so draining afterwards would spend every hold one
     // frame late and hand the last frame of it to a swap that already ran.
     this.stepCollapseShrouds(dtMs);
+    // GH-3146: before the buildings are read, so a ruin whose last tile lands this frame stands up this frame.
+    this.stepTiledUploads();
     this.updateBuildingMeshes();
     this.updateGateProxies(alpha);
     this.gateArt.update(presentationSimMs(this.sim.tickCount, alpha), alpha, this.buildingMeshIdleEntities);
@@ -5539,6 +5754,8 @@ export class ThreeRenderer implements Renderer {
         this.applyCrowns();
         this.refreshSurface();
         this.terrainDirty = true;
+        // At once, whatever is held (GH-3100): the gate reads this layer off the minimap's photograph, in the toggle's own task.
+        this.invalidateGroundPhoto();
         let tiles = 0;
         if (this.crown) for (const c of this.crown) tiles += c;
         return tiles;
@@ -6014,6 +6231,11 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return null;
     if (!Number.isFinite(sizePx) || sizePx < 1) return null;
     const size = Math.floor(sizePx);
+    // GH-3100: a photograph a collapse made stale is kept while the terrain is busy with it. Above the settle, so the ask on
+    // the tick a house falls does not do the rebuild either: `frame()` does, a moment later.
+    this.giveUpGroundPhotoFlight();
+    const held = this.heldGroundPhoto(size);
+    if (held !== null) return held;
     this.settleTerrainForPhoto();
     if (this.nodeBackend !== null) {
       // GH-943 P1 (T8): the node photograph is ASYNC. The memo answers once it has landed; until then this starts it (once per
@@ -6021,14 +6243,28 @@ export class ThreeRenderer implements Renderer {
       // redraw -- by IDENTITY, exactly as the legacy path's invalidation reaches it.
       const have = this.nodePhoto.get(size);
       if (have !== null) return have;
-      if (this.terrainMesh !== null) void this.nodePhoto.request(size, () => this.photographGroundNode(size));
+      if (this.terrainMesh !== null) void this.requestNodePhoto(size);
       return null;
     }
     if (this.groundPhoto !== null && this.groundPhotoPx === size) return this.groundPhoto;
     if (this.terrainMesh === null) return null;
     this.groundPhoto = this.photographGround(size);
     this.groundPhotoPx = this.groundPhoto === null ? 0 : size;
+    // Only one that came back: a photograph that failed is asked for again on the next redraw, and must not take a chunk's
+    // frame every time it fails.
+    if (this.groundPhoto !== null) this.notePhotographTaken();
     return this.groundPhoto;
+  }
+
+  /**
+   * GH-3100: a photograph is being taken NOW, of the scene as it is drawn. The frame it lands in cuts no chunk
+   * (`terrainChunkSpent`), and nothing is held any more. If chunks still wait, the picture shows their old ground, and the
+   * first of them to be cut holds it again (`advanceTerrainChunks`), so it is retaken once none waits.
+   */
+  private notePhotographTaken(): void {
+    this.groundPhotoCount.taken++;
+    this.terrainChunkSpent = true;
+    this.groundPhotoStaleTick = null;
   }
 
   /**
@@ -6043,8 +6279,6 @@ export class ThreeRenderer implements Renderer {
       this.rebuildTerrain();
       this.terrainDirty = false;
       this.invalidateGroundPhoto();
-      // The rebuild may have cut a chunk between two frames: the next frame's budget is spent (`terrainChunkSpent`).
-      this.terrainChunkSpent = true;
     }
   }
 
@@ -6053,12 +6287,13 @@ export class ThreeRenderer implements Renderer {
    * here is a new mesh carrying the LEGACY ground material, exactly as one cut in `rebuildTerrain` is, so on a node boot it is queued
    * for adoption (`flushNodeAdoption`, at the top of this frame's render): without it chunks 2 to N of a straddled collapse would
    * draw the stock material until the next rebuild. A no-op on a legacy boot (`queueNodeAdoption` says so itself). The minimap's
-   * photograph does NOT drain the queue: it shows what the scene draws, and a cut invalidates it, so the next capture shows the cut.
+   * photograph does NOT drain the queue: it shows what the scene draws, and it is held until the queue is empty (`heldGroundPhoto`).
    */
   private advanceTerrainChunks(): void {
     const cut = (this.groundLayer?.advance(1) ?? 0) + (this.scatterLayer?.advance(1) ?? 0);
     if (cut === 0) return;
-    this.invalidateGroundPhoto();
+    // The photograph now shows ground this cut replaced. Held, not dropped (GH-3100): it is retaken once nothing waits.
+    this.holdGroundPhoto();
     if (this.terrainMesh !== null) this.queueNodeAdoption(this.terrainMesh);
   }
 
@@ -6074,12 +6309,20 @@ export class ThreeRenderer implements Renderer {
     const size = Math.floor(sizePx);
     this.settleTerrainForPhoto();
     if (this.terrainMesh === null) return null;
+    return this.requestNodePhoto(size);
+  }
+
+  /** The node path's photograph at `size`: the one in the memo, the one already flying, or a new one (counted once, when it starts). */
+  private requestNodePhoto(size: number): Promise<ImageData | null> {
+    if (this.nodePhoto.get(size) === null && !this.nodePhoto.pending(size)) this.notePhotographTaken();
     return this.nodePhoto.request(size, () => this.photographGroundNode(size));
   }
 
   /** `Renderer.groundPhotoSettled` (`api.ts`): resolves when no ground photograph is in flight. The capture protocol awaits it before the minimap's fresh redraw. */
-  groundPhotoSettled(): Promise<void> {
-    return this.nodePhoto.settled();
+  async groundPhotoSettled(): Promise<void> {
+    await this.nodePhoto.settled();
+    // GH-3100: a legacy retake whose pixels are still on their way. One started while waiting is waited for too.
+    while (this.groundPhotoFlight !== null) await this.groundPhotoFlight;
   }
 
   /**
@@ -6281,6 +6524,20 @@ export class ThreeRenderer implements Renderer {
    * GTAO, no vignette, no SMAA.
    */
   private photographGround(size: number): ImageData | null {
+    const pixels = this.drawGroundPhoto(size, (encoded) => {
+      const out = new Uint8Array(size * size * 4);
+      this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, out);
+      return out;
+    });
+    return pixels === null ? null : groundPhotoImage(pixels, size);
+  }
+
+  /**
+   * The drawing half of a ground photograph: the scene, from above, into the kept targets, then `read` on the encoded one.
+   * `read` is the readback: at once (`photographGround`), or started now and landing later (`retakeGroundPhotoLater`). Null on
+   * anything it cannot do.
+   */
+  private drawGroundPhoto<T>(size: number, read: (encoded: THREE.WebGLRenderTarget) => T): T | null {
     // GH-943 P0: the ground photograph is a WebGLRenderer render target. A node boot keeps the minimap's painted terrain until
     // P1 ports it ASYNC on the SAME renderer (never a second renderer over this scene graph).
     if (this.glRenderer === null) return null;
@@ -6290,14 +6547,11 @@ export class ThreeRenderer implements Renderer {
 
     const camera = this.groundPhotoCamera(w, h);
 
-    // HalfFloat for the scene pass, exactly as `post-chain.ts`'s own target
-    // is and for the same reason: the scene renders linear and unclamped, so
-    // an 8-bit intermediate would crush the highlights before tone mapping
-    // ever saw them. The second target is bytes, because that is what comes
-    // back.
-    const linear = new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType });
-    const encoded = new THREE.WebGLRenderTarget(size, size);
-    const output = new OutputPass();
+    // The pass and its two targets are KEPT (GH-3100): made per photograph, `OutputPass`'s program was linked again every time
+    // (its shader is held by no other material: the live chain's is rewritten by the vignette and the grade), 5 to 6 ms of a
+    // frame on Metal for a picture that changes a few times a mission.
+    const { linear, encoded, output } = this.groundPhotoRigFor(size);
+    const programsBefore = this.linkedPrograms();
     const wasTarget = this.renderer.getRenderTarget();
     let restoreLayers: () => void = () => undefined;
     try {
@@ -6349,24 +6603,58 @@ export class ThreeRenderer implements Renderer {
         restoreLayers();
       }
 
-      const pixels = new Uint8Array(size * size * 4);
-      this.renderer.readRenderTargetPixels(encoded, 0, 0, size, size, pixels);
-      // GH-1705 A1: the FX write their transmittance into the scene alpha and this `OutputPass` passes it through; the minimap
-      // draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque.
-      opaqueAlpha(pixels);
-      // The rows are bottom-up here (GL's origin) and the app flips them --
-      // `minimap.ts`'s `flipRows`, which is pure and has the two tests this
-      // method cannot have.
-      return new ImageData(new Uint8ClampedArray(pixels.buffer), size, size);
+      return read(encoded);
     } catch (err) {
       console.warn('[lions] ground albedo capture failed; the minimap keeps its painted terrain:', err);
       return null;
     } finally {
       this.renderer.setRenderTarget(wasTarget);
-      output.dispose();
-      encoded.dispose();
-      linear.dispose();
+      this.groundPhotoCount.programsAdded += Math.max(0, this.linkedPrograms() - programsBefore);
     }
+  }
+
+  /**
+   * GH-3100: the output pass and the two targets a ground photograph draws through, at `size`; made once and kept until the
+   * renderer is disposed. Another size (the briefing asks at its own) resizes the two targets and keeps the pass, whose program
+   * is the cost worth keeping.
+   *
+   * HalfFloat for the scene pass, exactly as `post-chain.ts`'s own target is and for the same reason: the scene renders linear
+   * and unclamped, so an 8-bit intermediate would crush the highlights before tone mapping ever saw them. The second target is
+   * bytes, because that is what comes back. Kept costs `size * size * 20` bytes of GPU memory (8 + 4 a texel, and a depth
+   * buffer each): 1.2 MiB at 256.
+   */
+  private groundPhotoRigFor(size: number): NonNullable<ThreeRenderer['groundPhotoRig']> {
+    const rig = this.groundPhotoRig;
+    if (rig !== null) {
+      if (rig.size !== size) {
+        rig.linear.setSize(size, size);
+        rig.encoded.setSize(size, size);
+        rig.size = size;
+      }
+      return rig;
+    }
+    this.groundPhotoRig = {
+      linear: new THREE.WebGLRenderTarget(size, size, { type: THREE.HalfFloatType }),
+      encoded: new THREE.WebGLRenderTarget(size, size),
+      output: new OutputPass(),
+      size,
+    };
+    return this.groundPhotoRig;
+  }
+
+  /** The programs three holds linked, for `groundPhotoStats`; 0 where the renderer keeps no such list (a node boot, a test double). */
+  private linkedPrograms(): number {
+    const info = this.glRenderer?.info as { programs?: readonly unknown[] | null } | undefined;
+    return info?.programs?.length ?? 0;
+  }
+
+  private disposeGroundPhotoRig(): void {
+    const rig = this.groundPhotoRig;
+    if (rig === null) return;
+    this.groundPhotoRig = null;
+    rig.output.dispose();
+    rig.encoded.dispose();
+    rig.linear.dispose();
   }
 
   /** The top-down orthographic camera a ground photograph (either backend) is taken from -- see `photographGround`'s notes. */
@@ -6433,7 +6721,7 @@ export class ThreeRenderer implements Renderer {
     const debrisWasVisible = this.debris?.group.visible ?? false;
     const garrisonFloorsWereVisible = this.garrisonFloorGroup.visible;
     // GH-1780: the tunnel x-ray is a live reading of the sim clock (the route's strength easing, the discovery sweep and flash, the
-    // vent's breathing collar, the figures, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
+    // dots over the fighters inside, and for 1.2 sim seconds after a first find a BEAM from the finder to the route), and the
     // minimap draws every identified route itself (`tunnelMarks`). A photograph retaken inside that window froze the beam into the
     // minimap as a pale diagonal line (37 px on `vehicle` and `quiet`, identical in both), so the group is hidden for the photograph.
     const tunnelXrayWasVisible = this.tunnelXray.group.visible;
@@ -6587,9 +6875,10 @@ export class ThreeRenderer implements Renderer {
     };
   }
 
-  /** GH-471: the bore's geometry, built when the route set or the elevation
-   *  grid it stands on changes -- both are load-time facts in practice, so
-   *  this runs once a mission. */
+  /** GH-471: the route's geometry and soil, built when the route set or the drawn
+   *  ground changes. The ground does in play: a fallen building or a swung gate makes a new elevation object
+   *  (`refreshSurface`), so this may run mid-battle, and `TunnelXray.build` then lays its meshes anew over the soil it
+   *  already baked. */
   private xrayEnsureBuilt(): void {
     const sim = this.sim;
     const elevation = this.retained.elevation;
@@ -6614,7 +6903,7 @@ export class ThreeRenderer implements Renderer {
       routes.push({ points: pts, length: len });
     }
     this.tunnelXray.build(routes, (x, y) => groundWorldY(elevation, sim.width, sim.height, x, y));
-    // GH-943 P3 (T9): the bore and the collars are made here, after init, so a node boot adopts their materials on the frame they appear.
+    // GH-943 P3 (T9): the soil and the marks are made here, after init, so a node boot adopts their materials on the frame they appear.
     this.queueNodeAdoption(this.tunnelXray.group);
   }
 
@@ -6640,6 +6929,7 @@ export class ThreeRenderer implements Renderer {
         }
       }
       this.tunnelXray.clock.setRoute(r, level, held, now);
+      if (level === 2) this.tunnelXray.setVentOpen(r, sim.tnVentOpen[r] !== 0);
     }
   }
 
@@ -6656,12 +6946,12 @@ export class ThreeRenderer implements Renderer {
       // GH-681, the fog audit: only a route this seat may see in full (its
       // own, or one it has identified) gives up who is inside it. Without
       // this the occupant list held every buried unit on every route, and
-      // only the bore's eased strength stood between it and the other seat.
+      // only the route's eased strength stood between it and the other seat.
       const r = st.tunnelIn[i];
       if (collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r)) !== 2) continue;
       occ.push([r, i]);
     }
-    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ);
+    this.tunnelXray.update(presentationSimMs(sim.tickCount, alpha) / 1000, occ, this.camera.zoom);
   }
 
   private buildTrailInput(): TrailInstanceInput {
@@ -6672,7 +6962,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevation,
       trail: sim.trail,
       routeCount: sim.tunnelCount,
-      // GH-471: the identified-line rung is retired -- the x-ray bore draws
+      // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
       // one does: the dirt is real whatever the player knows about it.
@@ -6975,6 +7265,8 @@ export class ThreeRenderer implements Renderer {
       sightByType: this.sightByType,
       blocked: this.sim.blocked,
       isLowProfile: (x, y) => this.isLowProfileTile(x, y),
+      relief: fogReliefOf(this.sim),
+      windowOf: fogWindowOf(this.sim),
       viewerSide: this.fogViewer,
       extraObservers: this.worksObservers(),
     };
@@ -6984,20 +7276,14 @@ export class ThreeRenderer implements Renderer {
 
   /**
    * Field works (#277): the fixed eyes that are not entities -- the rules
-   * live in `works-observers.ts` (complete sensors; garrison sight bonus only
-   * from a COMPLETE structure, as the sim's `garrisonAura`). Accepted: these
-   * reveal with LOS in fog while the sim's sensor detection has none.
+   * live in `works-observers.ts` (complete sensors). They reveal along
+   * the same sight line as a unit, their own walls included. A garrison's
+   * sight bonus is in its window's sight (`fogWindowOf`).
    * Read-only; undefined (today's input exactly) when there are none.
    */
   private worksObservers(): { x: number; y: number; sight: number }[] | undefined {
     const sim = this.sim;
     const st = sim.structures;
-    const g = sim.state;
-    const garrisoned: { structure: number; sight: number }[] = [];
-    for (let i = 0; i < sim.entityCount; i++) {
-      if (g.alive[i] === 0 || g.side[i] !== this.fogViewer || g.garrisonedIn[i] < 0) continue;
-      garrisoned.push({ structure: g.garrisonedIn[i], sight: this.sightByType[g.typeIdx[i]] });
-    }
     return collectWorksObservers({
       viewer: this.fogViewer,
       structureCount: sim.structureCount,
@@ -7012,10 +7298,8 @@ export class ThreeRenderer implements Renderer {
         if (aura === null) return null;
         return {
           sensorSight: aura.sensor !== null ? fx.toNumber(aura.sensor.sight) : null,
-          sightBonus: fx.toNumber(aura.sightBonus),
         };
       },
-      garrisoned,
     });
   }
 
@@ -7457,12 +7741,17 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 S3: a team blew a breach and the building stands. Nothing about the building's hp, band or footprint
+        // changed, so no terrain or damage refresh: the event draws its hole and its dust, and that is all.
+        this.drawBreach(e.structure, e.by, e.tick);
       } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
         // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
         // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
         // leaves themselves read the sim's state every frame and need nothing from this event.
         this.refreshSurface();
         this.terrainDirty = true;
+        this.holdGroundPhoto();
       } else if (e.kind === 'structureDestroyed') {
         // Task B3.10: one-shot per structure's whole life, so the full
         // `rebuildTerrain()` this schedules (see `applyStructureDestroyed`'s
@@ -9029,6 +9318,8 @@ export class ThreeRenderer implements Renderer {
     this.applyCrowns();
     this.refreshSurface();
     this.terrainDirty = true;
+    // A new map: the photograph of the old one is dropped now, never held (GH-3100).
+    this.invalidateGroundPhoto();
   }
 
   /**
@@ -9101,6 +9392,8 @@ export class ThreeRenderer implements Renderer {
       this.refreshSurface();
     }
     this.terrainDirty = true;
+    // A new map: the photograph of the old one is dropped now, never held (GH-3100).
+    this.invalidateGroundPhoto();
   }
   /**
    * Wires weapon-fire emitters into a real `EmitterLibrary` (indexed by
@@ -9284,6 +9577,8 @@ export class ThreeRenderer implements Renderer {
    */
   private reloadHeldMeshUnits(dropped: readonly DroppedMesh[] = []): void {
     if (this.disposed) return;
+    // GH-3146: what a tiled upload had allocated went with the old context.
+    this.dropTiledUploads();
     this.restoreBuildingGeometry(dropped);
     for (const [unitTypeId, args] of [...this.meshUnitLoads]) {
       const keys = [unitTypeId, `${unitTypeId}${SIDE_1_TEMPLATE_SUFFIX}`];
@@ -9737,6 +10032,10 @@ export class ThreeRenderer implements Renderer {
     for (const id of owed) this.warmWreck(id);
     await Promise.all([...this.wreckWarms.values()]);
     if (this.disposed) return false;
+    // GH-3146: a capture never waits on frames. What has started goes up now; what has not is three's, whole, at its first draw.
+    this.rushWreckUploads();
+    // GH-3168: nor on a held full art. From here on a capture draws every building as it did before the hold existed.
+    this.releaseFullArt();
     // A decode that failed drops its template (`warmWreck`), so a template still here is a warm one.
     return [...owed].every((id) => this.buildingMeshWreckTemplates.has(id));
   }
@@ -9749,11 +10048,16 @@ export class ThreeRenderer implements Renderer {
     const template = this.buildingMeshWreckTemplates.get(structureId);
     if (!template) return;
     this.warmingTemplates.add(key);
+    const decoding = coldTexturesUnder(template.root);
     const warm = warmColdTextures(template.root, this.imageDecoder).then(
       () => {
         this.warmingTemplates.delete(key);
         this.wreckWarms.delete(structureId);
-        if (!this.disposed) this.coldWreckTypes.delete(structureId);
+        if (this.disposed) return;
+        this.coldWreckTypes.delete(structureId);
+        // GH-3146: decoded is not yet on the graphics card. Its pictures go up in tiles from the next frame on, and the type
+        // stays held until they are whole. Not for a template replaced while it decoded (its textures are disposed).
+        if (this.buildingMeshWreckTemplates.get(structureId) === template) this.queueWreckUpload(structureId, decoding);
       },
       (err: unknown) => {
         this.warmingTemplates.delete(key);
@@ -9768,6 +10072,189 @@ export class ThreeRenderer implements Renderer {
       }
     );
     this.wreckWarms.set(structureId, warm);
+  }
+
+  /**
+   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload. Legacy renderer only (a node boot has no
+   * `glRenderer` and uploads as it did); a picture of one tile or less is left to three. While a type is listed in
+   * `uploadingWreckTypes` its dead buildings keep their standing clone (`updateBuildingMeshes`).
+   */
+  private queueWreckUpload(structureId: string, pictures: readonly THREE.Texture[]): void {
+    if (this.glRenderer === null) return;
+    const queued = pictures.filter((t) => this.tiledUploads.add(t));
+    if (queued.length === 0) return;
+    this.tiledUploadCount.pictures += queued.length;
+    this.uploadingWreckTypes.set(structureId, queued);
+  }
+
+  /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
+  private stepTiledUploads(): void {
+    // (A held full art's pictures, GH-3168, are in the same queue with no wreck type behind them.)
+    if (this.uploadingWreckTypes.size === 0 && this.tiledUploads.size === 0) return;
+    const gl = this.glRenderer;
+    // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
+    // (its bitmap is still open) when the context is back and something draws it.
+    if (gl === null || gl.getContext().isContextLost()) {
+      this.dropTiledUploads();
+      return;
+    }
+    if (this.tiledUploads.size > 0) {
+      // The dead building with the least of its cloud left is served first, whichever type was hit or queued first.
+      let urgent: THREE.Texture[] | undefined;
+      let least = Infinity;
+      // (`wreckHoldLeftMs` holds dead buildings only: `updateBuildingMeshes` deletes a living one's entry.)
+      for (const [s, left] of this.wreckHoldLeftMs) {
+        if (left >= least) continue;
+        const pictures = this.uploadingWreckTypes.get(this.sim.structureTypes[this.sim.structures.typeIdx[s]].id);
+        if (pictures === undefined) continue;
+        urgent = pictures;
+        least = left;
+      }
+      if (urgent !== undefined) this.tiledUploads.first(urgent);
+      this.tiledUploadCount.steps++;
+      this.tiledUploadCount.finished += this.tiledUploads.step(gl).length;
+    }
+    // Every frame, not only when a picture finished: a picture disposed under the queue (its template replaced) leaves it too.
+    for (const [id, pictures] of this.uploadingWreckTypes) {
+      if (!pictures.some((t) => this.tiledUploads.has(t))) this.uploadingWreckTypes.delete(id);
+    }
+  }
+
+  /** GH-3146: every queued picture back to three, and no type held for one (a lost or restored graphics context). */
+  private dropTiledUploads(): void {
+    this.tiledUploads.dropAll();
+    this.uploadingWreckTypes.clear();
+    // (GH-3168: a held full art whose pictures were in the queue is let go by `stepFullArtHolds` this frame, since they have
+    // left it; three uploads them whole at their first draw. One nothing has asked for yet stays held: its bitmap is open.)
+  }
+
+  /**
+   * GH-3168: hold `structureId`'s full art behind its own-bake twin until its own pictures are on the graphics card.
+   *
+   * Below the twin's zoom band a clean house draws its 512 px twin, so the full model's 2048 picture is decoded and never
+   * uploaded (GH-2017 left it so on purpose: uploading it at load cost every mission 22 MiB of graphics memory). The first
+   * hit swapped the full model in, and three uploaded that picture whole in the frame that drew it: 27 to 28 ms of a 42 to
+   * 45 ms frame, read in play. Held, the twin goes on drawing while `tiledUploads` sends the picture in 17 steps, a frame
+   * apart, and the full model shows the frame the picture is whole. The hit's own effects never waited on the building's art.
+   *
+   * Legacy renderer only (a node boot has no `glRenderer` and uploads as it did). Nothing is held for a type with no twin
+   * template, for one whose instances were refused their twin (they draw full art from the first frame), or for one whose
+   * pictures three already has (the shanty's go up at load, `UPLOAD_FULL_ART_AT_LOAD`).
+   */
+  private holdFullArt(structureId: string): void {
+    if (this.glRenderer === null) return;
+    const template = this.buildingMeshIdleTemplates.get(structureId);
+    if (template === undefined || !this.buildingMeshLod1Templates.has(structureId)) return;
+    if (this.structureInstances.handles(structureId) && !this.structureInstances.hasLod1(structureId)) return;
+    const pictures: THREE.Texture[] = [];
+    for (const m of template.materials) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture && !pictures.includes(v) && awaitsFirstUpload(v)) pictures.push(v);
+    }
+    if (pictures.length === 0) return;
+    this.heldFullArt.set(structureId, { pictures, queued: false });
+    this.structureInstances.setFullHeld(structureId, true);
+  }
+
+  /** GH-3168: would a building of `typeId` draw its full art this frame, were it not held: zoomed past the twin's band, or
+   *  scarred, holed or cut (`stepLod1`'s own rule, and the instanced sets')? */
+  private fullArtWanted(typeId: string): boolean {
+    const st = this.sim.structures;
+    // A living building only: a dead one is on its way to its ruin, and asks for nothing of the standing model.
+    const isType = (s: number): boolean => st.alive[s] === 1 && this.sim.structureTypes[st.typeIdx[s]].id === typeId;
+    if (!lod1Active(this.camera.zoom, this.buildingLodOn)) {
+      for (const s of this.structureInstances.idleIds(typeId)) if (isType(s)) return true;
+      for (const s of this.buildingMeshIdleEntities.keys()) if (isType(s)) return true;
+      return false;
+    }
+    for (const [s, band] of this.buildingDamageBand) if (!lod1Shown(true, band) && isType(s)) return true;
+    for (const s of this.buildingHoles.keys()) if (isType(s)) return true;
+    for (const s of this.buildingCuts.keys()) if (isType(s)) return true;
+    return false;
+  }
+
+  /**
+   * GH-3168: one frame of the held full art. A type something wants in full art has its pictures queued; a type whose
+   * pictures have left the queue (whole, or disposed under it) is let go, and this frame draws it by the usual rules.
+   * In a paint outside the live loop (`frameLive` false) a wanted type is let go at once.
+   * Called between the zoom and the flush, so the frame that lets a type go already draws its full art.
+   */
+  private stepFullArtHolds(): void {
+    if (this.heldFullArt.size === 0) return;
+    // The twin's A/B switch off is the pre-twin path, exactly: full art at every zoom, uploaded as three uploads it.
+    if (!this.lod1Enabled) {
+      this.releaseFullArt();
+      return;
+    }
+    for (const [id, held] of this.heldFullArt) {
+      if (held.queued) {
+        // A paint outside the live loop does not wait for the rest: what has started is finished in this call.
+        if (!this.frameLive || !held.pictures.some((t) => this.tiledUploads.has(t))) this.releaseFullArt(id);
+        continue;
+      }
+      if (!this.fullArtWanted(id)) continue;
+      // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this paint, as it did
+      // before the hold (three uploads the picture whole, in a frame nobody is playing).
+      if (!this.frameLive) {
+        this.releaseFullArt(id);
+        continue;
+      }
+      // A picture three has uploaded since (it is shared with a model that drew) is whole already and is not sent again.
+      const queued = held.pictures.filter((t) => awaitsFirstUpload(t) && this.tiledUploads.add(t));
+      this.tiledUploadCount.pictures += queued.length;
+      if (queued.length === 0) {
+        this.releaseFullArt(id);
+        continue;
+      }
+      held.pictures = queued;
+      held.queued = true;
+    }
+  }
+
+  /**
+   * GH-3168: let a held type go (every type when none is named). A picture still in the queue is dealt with first, since
+   * the full art may draw from the next flush: a started one gets its remaining tiles now, one that has not started goes
+   * back to three, which uploads it whole at its first draw.
+   */
+  private releaseFullArt(structureId?: string): void {
+    const gl = this.glRenderer;
+    for (const [id, held] of [...this.heldFullArt]) {
+      if (structureId !== undefined && id !== structureId) continue;
+      const left = held.pictures.filter((t) => this.tiledUploads.has(t));
+      if (left.length > 0 && gl !== null) {
+        this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
+        this.tiledUploads.finish(gl, left);
+        this.tiledUploadCount.rushed++;
+      }
+      this.heldFullArt.delete(id);
+      this.structureInstances.setFullHeld(id, false);
+    }
+  }
+
+  /**
+   * GH-3146: finish a type's tiled upload in this call (every type when none is named): a dead building has waited as long
+   * as its cloud lasts, or a capture is about to settle. A started picture gets its remaining tiles now, one frame's stall
+   * in place of a building standing in clear air; one that has not started is three's to upload whole at its first draw.
+   */
+  private rushWreckUploads(structureId?: string): void {
+    const gl = this.glRenderer;
+    for (const [id, pictures] of [...this.uploadingWreckTypes]) {
+      if (structureId !== undefined && id !== structureId) continue;
+      if (gl !== null) {
+        const left = pictures.filter((t) => this.tiledUploads.has(t));
+        // Only a started picture is finished here; the others go back to three and are not counted as made whole.
+        this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
+        this.tiledUploads.finish(gl, left);
+        if (left.length > 0) this.tiledUploadCount.rushed++;
+      }
+      this.uploadingWreckTypes.delete(id);
+    }
+  }
+
+  /** `Renderer`-side readout for a measuring harness (`__lions.renderer.tiledUploadStats()`), GH-3146: pictures waiting now,
+   *  pictures ever queued, frames that took a step (one each), pictures made whole in tiles (one handed back to three is not
+   *  counted), and types whose queue was emptied in a hurry. Presentation only. */
+  tiledUploadStats(): { queued: number; pictures: number; steps: number; finished: number; rushed: number } {
+    return { queued: this.tiledUploads.size, ...this.tiledUploadCount };
   }
 
   /**
@@ -10388,6 +10875,8 @@ export class ThreeRenderer implements Renderer {
         disposeBuildingMeshTemplate(staleLod);
         this.buildingMeshLod1Templates.delete(structureId);
       }
+      // GH-3168: a hold on the old template's pictures goes with them (disposing one takes it out of the upload queue).
+      this.heldFullArt.delete(structureId);
       // The instanced tiles of this type, and the band they were last drawn at.
       this.structureInstances.dropIdle(structureId);
       for (const s of [...this.buildingDamageBand.keys()]) {
@@ -10398,6 +10887,10 @@ export class ThreeRenderer implements Renderer {
       this.buildingScars.delete(structureId);
       disposeBuildingMeshTemplate(previousIdle);
     }
+    // GH-3146: adopted in the task that files it, after every `await` above. So the cap has already run on this model's own
+    // texture (two types that carry one picture are loaded at once, and a cap must never run on a texture two models hold),
+    // and a renderer disposed while the twin was loading has no picture held for a template it never filed.
+    this.buildingTextures.adopt(idleTemplate.materials);
     this.buildingMeshIdleTemplates.set(structureId, idleTemplate);
     if (cloneLod1) this.buildingMeshLod1Templates.set(structureId, cloneLod1);
     // GH-974: a per-tile type with no construction mesh draws instanced, if its
@@ -10431,6 +10924,8 @@ export class ThreeRenderer implements Renderer {
       this.structureInstances.dropIdle(structureId);
       if (lod1Template) disposeBuildingMeshTemplate(lod1Template);
     }
+    // GH-3168: the full art behind an own-bake twin stays behind it until its own picture is on the graphics card.
+    if (cloneLod1) this.holdFullArt(structureId);
     // Measured off the STANDING template only -- a wreck is by definition
     // shorter, and the shroud has to cover the building that was there, not
     // the pile that replaces it. `Box3.setFromObject` walks the root's own
@@ -10575,6 +11070,10 @@ export class ThreeRenderer implements Renderer {
       return;
     }
     this.adoptEnvironment(wreckTemplate.materials, 'building');
+    // GH-3146: a ruin that carries its standing building's pictures draws with the standing building's textures, which are
+    // warm and (for every type drawn at play zoom) already on the graphics card. Before `hasColdTextures` below: a ruin with
+    // nothing of its own left to decode is not cold, so its type's first hit decodes nothing and its first draw uploads nothing.
+    this.buildingTextures.adopt(wreckTemplate.materials);
     const previousWreck = this.buildingMeshWreckTemplates.get(structureId);
     if (previousWreck) {
       const st = this.sim.structures;
@@ -11237,7 +11736,7 @@ export class ThreeRenderer implements Renderer {
     const st = this.sim.state;
     const target = leanTarget(
       fx.toNumber(st.suppression[id]),
-      st.pinned[id] === 1,
+      st.pinned[id] === 1 || st.prisoner[id] === 1, // GH-18 B3b: the huddle is the fold; no lean on top once he unpins
       st.routed[id] === 1,
       this.entitySpeed[id] > 0
     );
@@ -11504,6 +12003,7 @@ export class ThreeRenderer implements Renderer {
         alive: st.alive[i],
         routed: st.routed[i],
         pinned: st.pinned[i],
+        prisoner: st.prisoner[i], // GH-18 B3b: the kneeling huddle, held while he is a prisoner (`resolveClip`)
         speed: this.entitySpeed[i],
         firing: this.firingTimer[i] > 0,
         // A tunnel charge OR a field-works build (#277 Task 13): the builder
@@ -11566,7 +12066,7 @@ export class ThreeRenderer implements Renderer {
       if (squad && shownFigures !== null) revealFigures(squad, shownFigures);
       // A medic with a casualty aboard draws as one rig (its `carry` clip), not as bearers walking
       // to formation slots.
-      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING);
+      const bearing = type.rescue !== null && (st.medState[i] === MED_CARRYING || st.medState[i] === MED_DELIVERING || st.medState[i] === MED_DRAGGING);
       if (squad?.squad) setDrawnAsOne(entity, squad, bearing);
       // A casualty on a foot medic's stretcher (or in a vehicle) is drawn by the carrier's clip, not here.
       if (woundedHiddenByCarry(type.isWounded, st.carriedBy[i])) entity.root.visible = false;
@@ -11633,9 +12133,12 @@ export class ThreeRenderer implements Renderer {
       // wreck has nothing left to keep track of either.
       detachMeshSilhouette(entity.root);
       // A squad's figure players hand every bone back to the team's death
-      // clips (`squad-rig.ts`): stopped here, before anything plays a fall.
+      // clips (`squad-rig.ts`): stopped here, before anything plays a fall, but NOT
+      // for one who departs alive (GH-18 B3b): `stop()` restores the rest pose,
+      // so a squad-drawn prisoner would stand up, rifle in hand, for the fade.
       // GH-2960: and the figure trees stay as drawn (a topple plays no clip).
-      if (entity.squad) stopSquadPlayersForDeath(entity.squad);
+      const departs = this.evacuated.has(id) || (id < n && st.rearSent[id] === 1);
+      if (entity.squad && !departs) stopSquadPlayersForDeath(entity.squad);
       // The one fork: was this entity KILLED, or did it get out? `alive === 0`
       // cannot answer -- `MissionRuntime.stepObjectives` clears it for a
       // civilian who reaches the evacuation zone using the identical write a
@@ -11659,7 +12162,9 @@ export class ThreeRenderer implements Renderer {
       // GH-85: the third fork -- a charge carrier whose own warhead went off
       // (`this.detonated`, latched in `onEvents`) leaves no body, exactly as
       // a removed unit leaves none: the blast is the whole of its end.
-      if (this.evacuated.has(id)) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
+      // GH-18 B3b: a prisoner sent to the rear (`rearSent`) leaves alive too: he fades as the evacuated do, still in the
+      // huddle he last played, never the death topple (design GH-2794 section 8.1).
+      if (departs) this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));
       else if (id < n && (st.removed[id] === 1 || this.detonated.has(id) || this.buriedDeaths.has(id))) {
         this.scene.remove(entity.root);
         disposeMeshUnitEntity(entity);
@@ -12255,6 +12760,7 @@ export class ThreeRenderer implements Renderer {
           alive: st.alive[i],
           routed: st.routed[i],
           pinned: st.pinned[i],
+          prisoner: st.prisoner[i], // always 0 on a vehicle (only a foot unit gives up), read for one shape
           speed: this.entitySpeed[i],
           firing: this.firingTimer[i] > 0,
           working: this.sim.demolitionProgress(i) > 0 || this.sim.tunnelChargeProgress(i) > 0 || this.defuseProgress(i) > 0,
@@ -12857,6 +13363,7 @@ export class ThreeRenderer implements Renderer {
       if (!idleTemplate) continue; // this structure type has no mesh loaded
 
       const alive = st.alive[s] === 1;
+      if (!alive && this.growingTiles.size > 0) this.growingTiles.delete(s);
       // Field works (#277 Task 13): an UNFINISHED structure of a type with a
       // construction mesh draws that mesh under a clip plane at
       // `progress x height`, and no standing clone; at ONE the site goes and
@@ -12880,14 +13387,30 @@ export class ThreeRenderer implements Renderer {
       // and no wreck of one: a cancelled stake leaves nothing (the sim pushes
       // no event), a destroyed one leaves its rubble decal and dust.
       if (!alive && constructionTemplate !== undefined && st.progress[s] < ONE) continue;
+      // GH-73 (B2): nor does a run tile that dies unfinished (a cancel, or one killed while it rose): it has no construction
+      // mesh, so its rising mesh is the standing one; take it down and stand nothing up in its place.
+      if (!alive && st.progress[s] < ONE && this.sim.structureTypes[st.typeIdx[s]].buildable?.run === true) {
+        this.dropUnfinishedRunTile(s);
+        continue;
+      }
       const instanced = this.standsInstanced(s, type);
       if (alive) {
         // GH-1438 E2: an instanced (perTile) building is never bound to `GateArtLayer`, so a perTile gate would not swing.
         // No gate type is perTile (`compound_gate` is `per_tile: false`); a perTile gate needs the binding here first.
         if (instanced) {
-          if (!this.structureInstances.hasIdle(s)) this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+          if (!this.structureInstances.hasIdle(s)) {
+            this.standUpBuildingInstance(s, type, idleTemplate, elevation);
+            // GH-73 (B2): a run is built a tile at a time, so its first tile stood up with no neighbour; turn the tiles
+            // either side to read along the run now that this one stands.
+            if (type.perTile) this.reyawRunNeighbours(s, elevation);
+          } else if (this.growingTiles.has(s)) {
+            this.stepGrowingTile(s, type, idleTemplate, elevation);
+          }
         } else if (!this.buildingMeshIdleEntities.has(s)) {
           this.standUpBuildingClone(s, type, idleTemplate, elevation);
+          if (type.perTile) this.reyawRunNeighbours(s, elevation);
+        } else if (this.growingTiles.has(s)) {
+          this.stepGrowingTile(s, type, idleTemplate, elevation);
         }
         // A structure that somehow re-gains `alive` after being wrecked is
         // not a real case today (structures never heal), but tearing down a
@@ -12928,7 +13451,8 @@ export class ThreeRenderer implements Renderer {
         const left = this.wreckHoldLeftMs.get(s);
         if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
         if (left === undefined || left > 0) continue;
-      } else {
+      } else if (!this.uploadingWreckTypes.has(type.id) && !this.coldWreckTypes.has(type.id)) {
+        // GH-3146: kept while the type decodes and uploads, so the upload's hold below is counted from the death too.
         this.wreckHoldLeftMs.delete(s);
       }
       // GH-469: the wreck's textures are still encoded. Keep the STANDING
@@ -12939,6 +13463,27 @@ export class ThreeRenderer implements Renderer {
       if (this.coldWreckTypes.has(type.id) && this.buildingMeshWreckTemplates.has(type.id)) {
         this.warmWreck(type.id);
         continue;
+      }
+      // GH-3146: decoded, and going up in tiles (`stepTiledUploads`, which serves the dead building with the least time left
+      // first). The standing clone stays as above. No longer than the cloud lasts, counted from the death as for a wreck still loading: past it the
+      // rest goes up in this frame, one stall in place of a dead building standing in clear air.
+      if (this.uploadingWreckTypes.has(type.id)) {
+        const left = this.wreckHoldLeftMs.get(s);
+        if (left === undefined) this.wreckHoldLeftMs.set(s, COLLAPSE_SHROUD_DURATION_MS);
+        // Out of time with nothing standing (the clone went while the ruin's FILE was still loading): there is no building
+        // in clear air to take down, so the upload keeps its one step a frame and the ruin appears when it is whole.
+        if (left === undefined || left > 0 || !this.hasIdleMesh(s)) continue;
+        this.rushWreckUploads(type.id);
+        this.wreckHoldLeftMs.delete(s);
+      }
+
+      // GH-3168: the ruin is about to stand. If it draws with a picture its standing type's hold is still sending (the two
+      // share it, `units/shared-textures.ts`; no shipped type with a twin does), the rest goes up now: one stall, as for a
+      // cloud that ran out, in place of a ruin with black tiles.
+      const heldArt = this.heldFullArt.get(type.id);
+      if (heldArt?.queued === true) {
+        const ruin = this.buildingMeshWreckTemplates.get(type.id);
+        if (ruin?.materials.some((m) => Object.values(m).some((v) => heldArt.pictures.includes(v as THREE.Texture)))) this.releaseFullArt(type.id);
       }
 
       // Dead: drop the idle clone, and stand up the wreck one if this type
@@ -12996,6 +13541,8 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-974: the frame's zoom decides full art or LOD1 twin for every instanced per-tile set.
     this.structureInstances.setZoom(this.camera.zoom);
+    // GH-3168: and a full art whose own picture is not on the graphics card yet stays behind its twin.
+    this.stepFullArtHolds();
     this.structureInstances.flush();
     this.stepLod1(this.camera.zoom);
   }
@@ -13008,8 +13555,101 @@ export class ThreeRenderer implements Renderer {
     elevation: ThreeRenderer['retained']['elevation']
   ): void {
     const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
-    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, 1, INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    const run = this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true;
+    const progress = run ? this.sim.structures.progress[s] : ONE;
+    this.structureInstances.addIdle(s, type.id, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw, this.scarMaterialFor(type.id));
+    // GH-73 (B2): an unfinished tile (a run's, which has no construction mesh) stands at its progress's height and grows.
+    if (progress < ONE) this.growingTiles.set(s, progress);
     this.refreshBuildingDamage(s);
+  }
+
+  /** GH-73 (B2): an unfinished instanced tile, by structure, and the progress its instance was last drawn at. A run type
+   *  has no construction mesh (design §6), so its cursor tile draws its finished mesh through the instanced path, its
+   *  instance matrix scaled in height by `stProgress` (a presentation read): no clone, no material, no draw call. */
+  private readonly growingTiles = new Map<number, number>();
+
+  /** Re-draws growing tile `s` when its progress has moved; at ONE it is full height and leaves `growingTiles`. */
+  private stepGrowingTile(
+    s: number,
+    type: { readonly id: string; readonly perTile: boolean },
+    idleTemplate: BuildingMeshTemplate,
+    elevation: ThreeRenderer['retained']['elevation']
+  ): void {
+    const progress = this.sim.structures.progress[s];
+    if (this.growingTiles.get(s) === progress) return;
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      // The clone path: the template's own scale times the fit, times the height factor, set (never multiplied) so it
+      // lands at exactly the finished height. A frozen clone recomposes its matrices by hand.
+      const sy = idleTemplate.root.scale.y * this.buildingFitFor(s).sy * buildHeightFactor(progress);
+      for (const root of [clone, this.buildingMeshLod1Entities.get(s)]) {
+        if (root === undefined) continue;
+        root.scale.y = sy;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    } else {
+      const spec = this.instanceRootSpec(s, idleTemplate, elevation, type);
+      this.structureInstances.setIdleRoot(s, instanceRootMatrix(spec, buildHeightFactor(progress), INSTANCE_SCRATCH), spec.yaw);
+    }
+    if (progress >= ONE) {
+      this.growingTiles.delete(s);
+      // Finished: its damage band, held back while it rose (`refreshBuildingDamage`), is drawn now.
+      this.refreshBuildingDamage(s);
+    } else {
+      this.growingTiles.set(s, progress);
+    }
+  }
+
+  /** GH-73 (B2): take down the standing mesh of run tile `s`, dead before it was finished: no wreck, no fire. Idempotent. */
+  private dropUnfinishedRunTile(s: number): void {
+    this.growingTiles.delete(s);
+    const clone = this.buildingMeshIdleEntities.get(s);
+    if (clone !== undefined) {
+      this.scene.remove(clone);
+      this.buildingMeshIdleEntities.delete(s);
+      this.dropBuildingHoles(s);
+      this.removeLod1Entity(s);
+      this.cloneForced.delete(s);
+    } else {
+      this.structureInstances.removeIdle(s);
+    }
+    this.buildingDamageBand.delete(s);
+    this.buildingBurning.delete(s);
+  }
+
+  /** GH-73 (B2): turn the living per-tile structures of `s`'s type on its four sides to read along their run, now that `s`
+   *  stands (`perTileYaw` reads the authored layout, which holds `s` from the frame it was added). A presentation read of
+   *  the sim's structure columns; an instanced tile is re-placed in its own slot, a clone turned and its matrix recomposed. */
+  private reyawRunNeighbours(s: number, elevation: ThreeRenderer['retained']['elevation']): void {
+    const st = this.sim.structures;
+    const w = this.sim.width;
+    const h = this.sim.height;
+    const layout = this.perTileLayout();
+    const typeIdx = st.typeIdx[s];
+    const type = this.sim.structureTypes[typeIdx];
+    const template = this.buildingMeshIdleTemplates.get(type.id);
+    if (!template) return;
+    for (let k = 0; k < 4; k++) {
+      const nx = st.minX[s] + (k === 0 ? 1 : k === 1 ? -1 : 0);
+      const ny = st.minY[s] + (k === 2 ? 1 : k === 3 ? -1 : 0);
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const n = layout[ny * w + nx];
+      if (n < 0 || n === s || st.alive[n] !== 1 || st.typeIdx[n] !== typeIdx) continue;
+      const yaw = this.perTileYaw(n);
+      if (this.structureInstances.hasIdle(n)) {
+        if (this.structureInstances.yawOf(n) === yaw) continue;
+        const spec = this.instanceRootSpec(n, template, elevation, type);
+        this.structureInstances.setIdleRoot(n, instanceRootMatrix(spec, buildHeightFactor(st.progress[n]), INSTANCE_SCRATCH), spec.yaw);
+        continue;
+      }
+      for (const root of [this.buildingMeshIdleEntities.get(n), this.buildingMeshLod1Entities.get(n)]) {
+        if (root === undefined || root.rotation.y === yaw) continue;
+        root.rotation.y = yaw;
+        root.updateMatrix();
+        root.updateMatrixWorld(true);
+      }
+    }
   }
 
   /** Stands structure `s` up as a clone of its type's template: the path every non-instanced building takes. */
@@ -13026,6 +13666,13 @@ export class ThreeRenderer implements Renderer {
     if (type.perTile) root.rotation.y = this.perTileYaw(s);
     const fitIdle = this.buildingFitFor(s);
     root.scale.multiply(new THREE.Vector3(fitIdle.sx, fitIdle.sy, fitIdle.sz));
+    // GH-73 (B2): an unfinished run tile stands at its progress's height on this path too (a template that cannot be
+    // instanced, or a tile promoted to a clone), and `stepGrowingTile` grows it.
+    const progress = this.sim.structures.progress[s];
+    if (progress < ONE && this.sim.structureTypes[this.sim.structures.typeIdx[s]].buildable?.run === true) {
+      root.scale.y *= buildHeightFactor(progress);
+      this.growingTiles.set(s, progress);
+    }
     this.buildingMeshIdleEntities.set(s, root);
     // GH-1438 E2: a gate's two leaf nodes, looked up once, here. (The wreck clone is never bound: it stays static.)
     if (type.gate !== null) this.gateArt.bind(s, type.id, root);
@@ -13118,8 +13765,10 @@ export class ThreeRenderer implements Renderer {
       const full = this.buildingMeshIdleEntities.get(s);
       if (full === undefined) continue;
       // GH-1197 P4 / GH-1225 L7: a holed or cut building keeps its full art, as a scarred one does (the twin has neither).
-      const showTwin = !this.buildingLayerHidden && lod1Shown(this.buildingLodOn, this.buildingDamageBand.get(s))
-        && !keepsFullArt(this.buildingHoles.has(s), this.buildingCuts.has(s));
+      // GH-3168: unless its type's full art is held, which outranks all of it: the picture is not whole yet.
+      const held = this.heldFullArt.size > 0 && this.heldFullArt.has(this.sim.structureTypes[this.sim.structures.typeIdx[s]].id);
+      const showTwin = !this.buildingLayerHidden
+        && (held || (lod1Shown(this.buildingLodOn, this.buildingDamageBand.get(s)) && !keepsFullArt(this.buildingHoles.has(s), this.buildingCuts.has(s))));
       twin.visible = showTwin;
       full.visible = !this.buildingLayerHidden && !showTwin;
     }
@@ -13402,6 +14051,9 @@ export class ThreeRenderer implements Renderer {
     if (!root && !instanced) return;
     const st = this.sim.structures;
     if (st.alive[s] !== 1) return;
+    // GH-73 (B2): a run tile rising has the hp of a stake (a fraction of its max), which is not damage: no scar, no fire and
+    // no wreck cue while it rises. `stepGrowingTile` draws its band once it is finished.
+    if (this.growingTiles.has(s)) return;
     // GH-469: the first hit on a type is the wreck's cue to decode -- the
     // earliest moment a collapse becomes possible, and seconds of fire (or at
     // the least the 420 ms swap hold) before it can be needed.
@@ -13914,6 +14566,9 @@ export class ThreeRenderer implements Renderer {
     // GH-2960: a body already lying (a wounded man, a prone sniper: `beginMeshDeath` went straight to `settling`) has
     // nothing to fall from. A ragdoll would stand him up first.
     if (dying.phase === 'settling') return null;
+    // GH-3106: a civilian is never offered. The ragdoll drew a killed civilian as strips across the map, and they stayed;
+    // it falls by its clip, as on `low`. The key is the faction the app loaded the mesh under (`loadMeshUnit`).
+    if (this.meshUnitLoads.get(entity.typeId)?.faction === 'civilian') return null;
     const st = this.sim.state;
     const variants = this.infantryTemplates(entity.typeId, st.side[id]);
     if (!variants) return null;
@@ -14815,7 +15470,7 @@ export class ThreeRenderer implements Renderer {
     wall: { x: number; y: number; z: number; nx: number; nz: number },
     roofAt?: { x: number; y: number }
   ): void {
-    const hole = munitionRow(m.cls).hole;
+    const hole = holeRowOf(m);
     if (hole === undefined) return;
     if (hole.axis === 'roof') this.cutRoofHole(s, m, tick, roofAt);
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
@@ -14825,7 +15480,7 @@ export class ThreeRenderer implements Renderer {
    *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
@@ -14858,7 +15513,7 @@ export class ThreeRenderer implements Renderer {
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const spec = holeSpecOf(row);
     const st = this.sim.structures;
@@ -14894,13 +15549,81 @@ export class ThreeRenderer implements Renderer {
   /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
-    const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    this.cutDoorHole(structure, typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition), thrower, px, py, tick);
+  }
+
+  /** The class's hole at door height (its foot on the ground) on the face of `structure` nearest unit `from`, at the
+   *  wall point (`px`, `py`). Nothing for a class with no hole row. */
+  private cutDoorHole(structure: number, m: Munition | null, from: number, px: number, py: number, tick: number): void {
+    const row = m === null ? undefined : holeRowOf(m);
     if (m === null || row === undefined) return;
     const st = this.sim.structures;
-    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[from], this.curY[from]);
     // Door height: the opening's foot on the ground.
     this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
+  }
+
+  /**
+   * GH-3031 S3 (design section 7, "no new art"): the picture of a `structureBreached` event. The team's charge cuts the
+   * `breach` charge's own hole (`charge_hole.breach`: a `cut` a man walks through) with its foot on the ground, on the
+   * face nearest the team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's
+   * own power).
+   *
+   * It also lays a small heap of stones at the opening's foot (`layBreachStones`).
+   *
+   * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
+   * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition
+   * comes from the table's `charge.breach`, never from the team's weapons: the Breach Team carries no demolition
+   * weapon, and a hole looked up through the weapon list would be drawn for the demo squad and not for it.
+   *
+   * A catch-up tick (`quiet`) keeps the hole and its stones, which are state the player must find on arrival, and
+   * drops the dust, as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
+   */
+  private drawBreach(structure: number, by: number, tick: number): void {
+    if (by < 0 || by >= this.curX.length) return;
+    if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
+    const [px, py] = this.chargeWallPoint(structure, by);
+    const m = munitionForCharge('breach');
+    const cutsBefore = this.buildingHoles.get(structure)?.holes.length ?? 0;
+    this.cutDoorHole(structure, m, by, px, py, tick);
+    // BREACH-STONES (GH-3031): a NEW opening gets its heap. A second breach at the same place widens the first cut and
+    // lays nothing, and a building that took no cut (it draws none) gets no stones at the foot of a wall left whole.
+    // The heap lies at the foot of the DRAWN wall, which is where the cut was snapped to (the newest hole's centre), not
+    // at the plot's edge: a building drawn smaller than its plot (the shanty, by half a tile) would otherwise get its
+    // stones two metres out in the open.
+    const cuts = this.buildingHoles.get(structure)?.holes;
+    if (m !== null && cuts !== undefined && cuts.length > cutsBefore) {
+      const cut = cuts[cuts.length - 1];
+      this.layBreachStones(structure, by, cut.c[0], cut.c[2], m);
+    }
+    if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
+  }
+
+  /**
+   * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
+   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Twelve pieces in the debris pool's shapes and
+   * the building's own colour, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
+   * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
+   * so close to the wall: `units/breach-stones.ts`.
+   */
+  private layBreachStones(structure: number, by: number, px: number, py: number, m: Munition): void {
+    const batch = this.breachStones;
+    const row = holeRowOf(m);
+    if (batch === null || row === undefined) return;
+    const st = this.sim.structures;
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[by], this.curY[by]);
+    // The wall's own colour and the paler step of its fresh break (the hole's `scar` tone): nothing darker and nothing
+    // charred. Dark flat pieces disappear on this ground (the pictures of 23 Dec), and a breach scorches little.
+    const wallKey = this.sim.structureTypes[st.typeIdx[structure]].color;
+    const tones = [wallKey, rampStep(wallKey, -1)];
+    batch.add(
+      structure,
+      planBreachStones(structure, px, py, face.nx, face.ny, row.half_width_tiles).map((p) => ({
+        ...p,
+        groundY: this.ringHeightAt(p.x, p.z),
+        color: ringColorLinear(paletteHex(tones[p.tone])),
+      }))
+    );
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
@@ -14951,6 +15674,7 @@ export class ThreeRenderer implements Renderer {
     if (entry === undefined) return;
     entry.mats.dispose();
     this.buildingHoles.delete(s);
+    this.breachStones?.drop(s); // GH-3031: a breach's stones are part of its hole
   }
 
   /**
@@ -17325,14 +18049,42 @@ export class ThreeRenderer implements Renderer {
     // the refuge and strike rings. Preview-only: nothing arms in a capture.
     const pad = this.placementPreview;
     if (pad) {
-      const padColor = pad.valid
-        ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
-        : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
-      const padAlpha = pad.valid ? PAD_ALPHA : PAD_INVALID_ALPHA;
-      for (const [a, b] of padGridLines(pad.x, pad.y, pad.w, pad.h)) {
-        const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
-        const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
-        this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+      // GH-73 (B2): a run is a 1 x N pad coloured tile by tile, its valid prefix first so an invalid tile's edges draw over
+      // the shared one; a footprint work is one pad in one colour.
+      const cells = pad.tiles ?? [{ x: pad.x, y: pad.y, valid: pad.valid }];
+      for (const pass of [true, false]) {
+        const padColor = pass
+          ? this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR)
+          : this.overlayColor(PAD_INVALID_COLOR_KEY, PAD_INVALID_FALLBACK_COLOR);
+        const padAlpha = pass ? PAD_ALPHA : PAD_INVALID_ALPHA;
+        for (const cell of cells) {
+          if (cell.valid !== pass) continue;
+          const w = pad.tiles === undefined ? pad.w : 1;
+          const h = pad.tiles === undefined ? pad.h : 1;
+          for (const [a, b] of padGridLines(cell.x, cell.y, w, h)) {
+            const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+            const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+            this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, padColor, padAlpha);
+          }
+        }
+      }
+    }
+    // GH-73 (B2): the viewer's own runs show their unstaked tiles as the pad (design §6): a run is staked a tile at a time,
+    // so the line it will become stays on the ground until each tile stands. A presentation read of the sim's site columns.
+    const sites = this.sim.works;
+    for (let k = 0; k < sites.alive.length; k++) {
+      if (sites.alive[k] === 0 || sites.side[k] !== this.viewer || sites.len[k] < 1) continue;
+      if (this.sim.structureTypes[sites.type[k]].buildable?.run !== true) continue;
+      const dir = sites.dir[k];
+      const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+      const dy = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+      const color = this.overlayColor(AURA_RING_COLOR_KEY, AURA_RING_FALLBACK_COLOR);
+      for (let i = sites.cursor[k] + (sites.structure[k] >= 0 ? 1 : 0); i < sites.len[k]; i++) {
+        for (const [a, b] of padGridLines(sites.x[k] + dx * i, sites.y[k] + dy * i, 1, 1)) {
+          const p0: [number, number, number] = [a[0], groundWorldY(elevation, width, height, a[0], a[2]), a[2]];
+          const p1: [number, number, number] = [b[0], groundWorldY(elevation, width, height, b[0], b[2]), b[2]];
+          this.overlayBatch.lineWorld(p0, p1, PAD_LINE_WIDTH_PX, color, PAD_ALPHA);
+        }
       }
     }
     if (this.auraRingPreview.length > 0) {
@@ -17894,10 +18646,13 @@ export class ThreeRenderer implements Renderer {
       this.groundLayer = new ChunkedMeshLayer(this.scene, 'ground', this.groundMat, true, (data, opts) => toGeometry(data, opts));
       this.scatterLayer = new ChunkedMeshLayer(this.scene, 'scatter', this.terrainMat, true, (data, opts) => toGeometry(data, opts));
     }
-    // A collapse on a chunked map cuts ONE touched chunk now (the one holding the collapsed footprint) and the rest one a frame
-    // (`advanceTerrainChunks`), so no frame pays for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about
-    // 15 to 20 ms a chunk). The ground and the scatter take the same chunk in the same frame: their queues are identical.
-    const paced = { priority: build.changedTiles, perFrame: this.terrainChunkSpent ? 0 : 1 };
+    // A collapse on a chunked map cuts NO chunk here: the rebuild is this frame's whole terrain cost (GH-3100), and the touched
+    // chunks are cut one a frame after it (`advanceTerrainChunks`), the ones holding the collapsed footprint first, so no frame
+    // pays for the rebuild and a chunk, nor for four chunks at a straddled corner (GH-1819, cut C; measured on Metal: about 15
+    // to 20 ms a chunk, 9 after GH-3100's first cut). Until its turn a chunk keeps the mesh it had, so the frame a house falls
+    // draws the old ground under it, never a hole. The ground and the scatter take the same chunk in the same frame: their
+    // queues are identical. A full build ignores the pacing and cuts everything at once (`ChunkedMeshLayer.update`).
+    const paced = { priority: build.changedTiles, perFrame: 0 };
     this.groundLayer.update(build.state.groundSource, build.dirtyTiles, paced);
     this.scatterLayer.update(build.state.scatterSource, build.dirtyTiles, paced);
     this.terrainMesh = this.groundLayer.root;
@@ -18093,6 +18848,9 @@ export class ThreeRenderer implements Renderer {
     }
     const tiles = this.structureFootprintTiles.get(structure);
     this.structureFootprintTiles.delete(structure);
+    // GH-3100: from this tick the minimap's photograph is out of date and held: the ask that comes before this frame's rebuild
+    // gets the one it has (`heldGroundPhoto`), so the collapse frame takes no photograph.
+    this.holdGroundPhoto();
     if (tiles) {
       const dirty = dirtyForStructureDestroyed(tiles);
       if (dirty.kind === 'unblocked') this.terrainDirty = true;
@@ -18243,6 +19001,20 @@ const ROOT_SCALE = new THREE.Vector3();
 const ROOT_AXIS_Y = new THREE.Vector3(0, 1, 0);
 const INSTANCE_SCRATCH = new THREE.Matrix4();
 const STANDING_AT = new THREE.Vector3();
+
+
+/**
+ * A ground photograph's pixels as the `ImageData` the minimap is handed, for both readbacks (at once, and later).
+ *
+ * GH-1705 A1: the FX write their transmittance into the scene alpha and the photograph's `OutputPass` passes it through; the
+ * minimap draws the photo with its alpha, so a smoke puff would land as a see-through hole. The ground is opaque. The rows are
+ * bottom-up here (GL's origin) and the app flips them -- `minimap.ts`'s `flipRows`, which is pure and has the two tests this
+ * cannot have.
+ */
+function groundPhotoImage(pixels: Uint8Array<ArrayBuffer>, size: number): ImageData {
+  opaqueAlpha(pixels);
+  return new ImageData(new Uint8ClampedArray(pixels.buffer), size, size);
+}
 
 /** The matrix a clone's root would have for `spec`, with `heightFactor` on Y. */
 function instanceRootMatrix(spec: InstanceRootSpec, heightFactor: number, out: THREE.Matrix4): THREE.Matrix4 {
