@@ -39,13 +39,13 @@ import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------- pure parts
 
-/** Rows a match of `seconds` game seconds costs in the design's model (section 4, `match-room.ts`): 72 a minute
- *  idle -- one batch a second, the watchdog every 5 s, the rest lifecycle -- and 132 a minute at one order a second
+/** Rows a match of `seconds` game seconds costs in the design's model (section 4, `match-room.ts`): 24 a minute
+ *  idle -- one batch every 5 s, the watchdog every 5 s, the rest lifecycle -- and 132 a minute at one order a second
  *  a seat, plus one a minute for the snapshot row. The bounds the measurement is judged against. */
-export const ROWS_PER_MIN_IDLE = 72;
+export const ROWS_PER_MIN_IDLE = 24;
 export const ROWS_PER_MIN_BUSY = 132;
 export const SNAPSHOT_ROWS_PER_MIN = 1;
-/** Design section 4's 35-minute row: 2,555 idle to 4,655 busy. */
+/** The 35-minute row: 875 idle to 4,655 busy. */
 export function rowBounds(minutes: number): { idle: number; busy: number } {
   return { idle: (ROWS_PER_MIN_IDLE + SNAPSHOT_ROWS_PER_MIN) * minutes, busy: (ROWS_PER_MIN_BUSY + SNAPSHOT_ROWS_PER_MIN) * minutes };
 }

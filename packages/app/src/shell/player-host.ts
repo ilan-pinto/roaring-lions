@@ -9,10 +9,11 @@
  *     (`app://roaring-lions.local`); `player-host.test.ts` and `tools/src/desktop_policy.test.ts` prove it.
  *
  * (a) A PLAYER's host (`playerHost`): a production build on a real host (`feedbackSends`'s rule), or the desktop build.
- *     Exactly four call sites read it, the three player-facing helpers: the no-graphics notice (`ui/no-gpu.ts`'s
+ *     Four call sites read it for the three player-facing helpers: the no-graphics notice (`ui/no-gpu.ts`'s
  *     `noGpuNoticeAllowed`), the software-rendering line and the slow-frames Low suggestion (`ui/quality-hint.ts`'s
  *     `qualityHintAllowed`, and its inline twin in `main.ts`, which decides before loading that lazy chunk), and What's new
- *     opening by itself (`ui/whats-new.ts`'s `whatsNewAutoOpenAllowed`). They were off on desktop only because they shared
+ *     opening by itself (`ui/whats-new.ts`'s `whatsNewAutoOpenAllowed`). A fifth reader is the `?fresh` landing
+ *     (`shell/new-campaign.ts`), which asks before it starts a stored campaign over on a player's host. They were off on desktop only because they shared
  *     the networked rule; a desktop player is as real a player as a web one. `pnpm dev`, every test, CI, every harness
  *     and `vite preview` still fail it (all SwiftShader; a card over their frames would swallow their keys), and each
  *     helper keeps its own dev opt-in (`?gpunotice`, `?qualityhint`, `?whatsnew`).
@@ -49,7 +50,7 @@ export function isWebDemoHost(env: HostEnv): boolean {
   return feedbackSends(env) && !isDesktopPage(env);
 }
 
-/** (a): a host a player plays on, the deployed site or the desktop build. The three helpers' gate (four call sites). */
+/** (a): a host a player plays on, the deployed site or the desktop build. The three helpers' gate (four call sites), and the `?fresh` landing's. */
 export function playerHost(env: HostEnv): boolean {
   return feedbackSends(env) || isDesktopPage(env);
 }

@@ -13,7 +13,7 @@ export const PRIVACY_CONTACT: string | null = 'private request form';
 /** The lead's minimum age (an integer 13 to 18). `null` until the lead decides it. */
 export const PRIVACY_MIN_AGE: number | null = 16;
 /** The date this text last changed. Set at merge. */
-export const PRIVACY_UPDATED = '2026-12-22';
+export const PRIVACY_UPDATED = '2026-12-27';
 
 /** PAGE_CSP with its inline-script allowance removed: this page has no script, so it may run none. */
 export const PRIVACY_PAGE_CSP = PAGE_CSP.replace("script-src 'unsafe-inline'", "script-src 'none'");
@@ -77,6 +77,7 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 <li>A report holds: the size of your window, the game build, the time of each event and which graphics backend draws; which screens and missions you reach, the kinds of orders you give and how many, your brigade credits, purchases and upgrades, and how each mission ended; for a crash, its type, a short error text and a hash of where it happened; and frame times (median, 95th and 99th percentile), the number of units on the map, your graphics quality setting, the family of your graphics card, and how long the game took to start.</li>
 <li>No email, IP address or browser user agent is sent or stored. Crash text is short, and links, file paths, IP addresses, quoted text and long numbers are removed from it by rule. It is still error text from the game, and it can hold fragments of what the game was handling.</li>
 <li>Everything held about an ID is deleted about 180 days after it was last seen, by a daily clean-up: its reports, and the summary kept for it (when it was first and last seen, time played, missions won, the tester label and the brigade credits). In other words, after about 180 days without play.</li>
+<li>We also keep daily counts over all players together: time played, missions started and won, the units and orders used, crashes, and the graphics-card families seen. They hold no ID, name or label. They are kept for 180 days and are not removed when the reports they were counted from are deleted.</li>
 <li>Turn the reports off in Settings, under Privacy, or add ?notrack to the address. Your browser's Do Not Track and Global Privacy Control signals also turn them off. Nothing is sent from a local or development build unless the address has ?telemetry.</li>
 </ul>
 
@@ -123,6 +124,7 @@ h2 { font-size: 1.15rem; margin-top: 2rem; }
 <li>The account, with everything listed above, stays while you use it, and is deleted after 36 months with no sign-in.</li>
 <li>Sessions end 30 days after their last use, and 180 days at most.</li>
 <li>After a deletion, a hash of the Player ID is kept for 90 days, so your other devices learn the account is gone.</li>
+<li>The daily counts over all players together are kept for 180 days.</li>
 </ul>
 
 <h2>Your copy and your deletion</h2>

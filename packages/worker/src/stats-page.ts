@@ -2,7 +2,12 @@ import palette from '../../../data/palette.json';
 import { TELEMETRY_ORDER_VERBS } from '@lions/data/telemetry';
 import { testerLink } from './tester-link';
 import { NEW_COUNT_MAX } from './feedback-triage';
+import { CRASHES_A_DAY } from './stat-day';
+import { LIST_MAX } from './list-limits';
 import { READ_MAX } from './recent-events';
+
+/** GH-3004: D1's size limit for a database on the Free plan, in megabytes, as the page shows it beside the size. */
+export const DB_LIMIT_MB = 500;
 
 const ramp = (name: string, i: number): string =>
   (palette as { ramps: Record<string, { colors: string[] }> }).ramps[name].colors[i];
@@ -50,23 +55,27 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <select id="tester"><option value="">Any tester</option></select>
 </div>
 <p data-cut="page" style="font-weight:600" hidden></p>
-<p class="muted" data-cut="events" hidden></p><div class="stats" id="summary"></div>
-<h2>Players per day</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="perday"></table></div>
-<h2>Campaign funnel</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="funnel"></table></div>
-<h2>Tutorial funnel</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="tutorial"></table></div>
-<h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="tutorial-legacy"></table></div>
-<h2>Missions</h2><p class="muted" data-cut="events" hidden></p><div class="wrap"><table id="missions"></table></div>
-<h2>Brigade accounts</h2><p class="muted" data-cut="accounts" hidden></p><div class="wrap"><table id="accounts"></table></div>
-<h2>Loadouts</h2><p class="muted" data-cut="events" hidden></p><p class="muted" id="loadout-capped" hidden>Showing the newest 20,000 mission starts and ends.</p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
+<p class="muted" id="db-size" hidden></p>
+<p id="db-held" style="font-weight:600" hidden></p>
+<p class="muted" data-cut="events" data-panel="summary" hidden></p><div class="stats" id="summary"></div>
+<h2>Players per day</h2><p class="muted" data-cut="events" data-panel="perday" hidden></p><p class="muted" data-cut="more-days" hidden></p><div class="wrap"><table id="perday"></table></div>
+<h2>Campaign funnel</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="funnel"></table></div>
+<h2>Tutorial funnel</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><p class="muted" data-cut="more-steps" hidden></p><div class="wrap"><table id="tutorial"></table></div>
+<h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><p class="muted" data-cut="events" data-panel="funnel" hidden></p><div class="wrap"><table id="tutorial-legacy"></table></div>
+<h2>Missions</h2><p class="muted" data-cut="events" data-panel="missions" hidden></p><div class="wrap"><table id="missions"></table></div>
+<h2>Brigade accounts</h2><p class="muted" data-cut="accounts" hidden></p><p class="muted" data-cut="more-accounts" hidden></p><div class="wrap"><table id="accounts"></table></div>
+<h2>Loadouts</h2><p class="muted">A name the page does not know is counted as other: its figures are of different names, not of units, and all the names the game does not have are one name a report.</p><p class="muted" data-cut="events" data-panel="loadouts" hidden></p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
 <h2>Field health</h2>
-<p class="muted">From the crash, frame-time and start-up events (GH-1410). A session is crash-free when it sent no error. Percentiles are the median of the samples' own, grouped by graphics-card family.</p>
-<p class="muted" data-cut="events" hidden></p>
+<p class="muted">From the crash, frame-time and start-up events (GH-1410). A session is crash-free when it sent no error. Percentiles are the median of the samples' own, grouped by graphics-card family. A crash counts once for each report that held it: the game sends one as it happens.</p>
+<p class="muted" data-cut="events" data-panel="health" hidden></p>
 <div class="stats" id="health"></div>
+<p class="muted" data-cut="more-errors" hidden></p>
 <div class="wrap"><table id="health-errors"></table></div>
 <div class="wrap"><table id="health-frames"></table></div>
 <h2>Desktop crashes</h2>
 <p class="muted">Reports from the packaged desktop build's own endpoint (GH-1414), stored only while the crash flag is open. The newest 50 in the range, then a count by kind, version and graphics-card family. Stack locations are inside the game's own files.</p>
 <p class="muted" data-cut="crashes" hidden></p>
+<p class="muted" data-cut="more-groups" hidden></p>
 <div class="wrap"><table id="crash-groups"></table></div>
 <div class="wrap"><table id="crash-latest"></table></div>
 <h2>Testers</h2>
@@ -78,8 +87,9 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <p class="muted" id="share-msg" aria-live="polite"></p>
 <p class="muted">The name sticks to the browser that opens the link, until its site data is cleared. Send each tester their own link.</p>
 <p class="muted" data-cut="testers" hidden></p>
+<p class="muted" data-cut="more-testers" hidden></p>
 <div class="wrap"><table id="testers"></table></div>
-<h2 id="tl-title" hidden>Timeline</h2><p class="muted" data-cut="timeline" hidden></p><div class="wrap"><table id="timeline"></table></div>
+<h2 id="tl-title" hidden>Timeline</h2><p class="muted" data-cut="timeline" hidden></p><p class="muted" data-cut="more-timeline" hidden></p><div class="wrap"><table id="timeline"></table></div>
 <h2>Blank a name</h2>
 <div class="controls">
 <input id="blank-id" placeholder="public id (8 characters)" maxlength="8" autocomplete="off" aria-label="Public id">
@@ -96,49 +106,102 @@ const qs=()=>{const p=new URLSearchParams({range:$('range').value,who:$('who').v
 const get=(path,p=qs())=>fetch('/stats/api/'+path+'?'+p).then((r)=>r.ok?r.json():Promise.reject(new Error('stats '+path+': '+r.status)));
 const getOr=(path,fallback)=>Promise.resolve().then(()=>get(path)).catch(()=>fallback);
 const table=(el,head,rows)=>{el.innerHTML='<tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')};
+const OTHERS=(n)=>n?' <span class="muted">('+fmt(n,0)+' other)</span>':'';
 const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
 function accountRow(a){
-  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(a.unlocks.join(', '))+'">'+fmt(a.unlocks.length,0)+'</td>'+'<td>'+esc(a.tiers.map((t)=>t.replace(/\\./g,' ')).join(', '))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
+  /* GH-3004: each list comes as the start of its stored text, with the count of all its names. A name is of the characters of an id,
+     so it is whole between its quotes; the one the cut went through has no closing quote. A name the game does not have is stored as ~other in
+     its place: those are counted, after the names. */
+  const names=(text)=>Array.from(String(text).matchAll(/"([a-z0-9_.]+|~other)"/g),(m)=>m[1]);
+  const shown=(found,all,label)=>{
+    const known=found.filter((n)=>n!=='~other').map(label),others=found.length-known.length;
+    const parts=known.concat(others>0?[fmt(others,0)+' other']:[]);
+    return parts.length===0?(all>0?fmt(all,0)+' not shown':''):parts.join(', ')+(all>found.length?' and '+fmt(all-found.length,0)+' more':'');
+  };
+  const units=names(a.unlocks),tiers=names(a.tiers);
+  return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(shown(units,a.unlocked,(n)=>n))+'">'+fmt(a.unlocked,0)+'</td>'+'<td>'+esc(shown(tiers,a.upgrades,(t)=>t.replace(/\\./g,' ')))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
 }
 const utc=(t)=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
-/* What each note says about data the panels did not read; '' hides it. r is /stats/api/reach (null: it did not answer), cr the crash panel's answer. */
-function cutNotes(r,cr){
+/* What the lists show: their limits, and the note of one that has more rows than that. */
+const LISTS=${JSON.stringify(LIST_MAX)};
+const MORE={days:'Only the newest '+LISTS.days+' days are listed. There are more.',steps:'Only the '+LISTS.steps+' steps the most players reached are listed, in both tutorial tables together. There are more.',
+  accounts:'Only the '+LISTS.accounts+' newest snapshots are listed. There are more.',errors:'Only the first '+LISTS.errors+' crashes are listed. There are more.',groups:'Only the '+LISTS.groups+' largest groups are listed. There are more.',
+  testers:'Only the '+LISTS.testers+' testers seen last are listed. There are more.',timeline:'Only the newest '+LISTS.timeline+' events are listed. There are more.'};
+const moreNotes=(over)=>Object.fromEntries(Object.keys(MORE).map((k)=>['more-'+k,over[k]?MORE[k]:'']));
+/* Once there are stored days: which figures of each event panel are totals over the whole range, and which are recent only. */
+function totalNotes(r,max){
+  const t=r.totals,before=r.events.before;
+  const recent='recent only: '+(before==null?'they read the newest '+max+' stored events, which is everything stored':
+    'they reach back to '+utc(before)+(r.events.inRange?', which is later than the chosen range starts, so counts are too low, and rates and medians cover the newer events only':', which covers the chosen range'))+'.';
+  const gap=t.gap?' More than '+max+' events arrived after '+utc(t.through)+': those received up to '+utc(before)+' are not in the totals yet, so they are too low for now.':'';
+  const d=t.crashes,cap=d.length?' On '+d[0]+(d.length>1?' and '+(d.length-1)+' more day'+(d.length>2?'s':''):'')+' there were more different crashes than the ${CRASHES_A_DAY} a day keeps: of the '+fmt(t.crashReports,0)+' crash reports received then, some are of crashes not listed, and the count of a listed one may be too high or too low.':'';
+  return {panels:{
+    summary:'Hours played is a total for the whole range.'+gap+' The other figures here are '+recent,
+    perday:'These figures are '+recent+(r.events.inRange?' The first day shown may be incomplete.':''),
+    funnel:'These figures are '+recent,
+    missions:'Attempts, win rate, top loss cause, mean ROE and most-failed objective are totals for the whole range.'+gap+' Median minutes are '+recent,
+    loadouts:'Every figure here is a total for the whole range. The means are over the runs with data, the number in brackets.'+gap,
+    health:'Boots, the reports of a crash and the samples of a graphics-card family are totals for the whole range, and crashes are listed by their reports.'+gap+cap+' The other figures here, and the name and message of a crash, are '+recent
+  }};
+}
+/* The telemetry database's size, in megabytes of a million bytes, against the plan's limit; '' when the read reported none. */
+function dbLine(r){
+  if(!r||typeof r.dbBytes!=='number')return '';
+  const mb=r.dbBytes/1e6;
+  return 'Telemetry database: '+fmt(mb,mb<10?1:0)+' of ${DB_LIMIT_MB} MB'+(typeof r.lineBytes==='number'?'. Reports are held back from '+fmt(r.lineBytes/1e6,0)+' MB.':'');
+}
+/* GH-3004: '' unless /api/events is holding telemetry back (r.held, from /stats/api/reach): since when, the last size a write read, and the last day whose test read none. */
+function heldLine(r){
+  const h=r&&r.held;
+  if(!h)return '';
+  const day=(d)=>new Date(d*864e5).toISOString().slice(0,10);
+  return 'Telemetry is held back since '+new Date(h.since).toISOString().slice(0,16).replace('T',' ')+' UTC: the database reached its line. One report a day is stored to test the size.'
+    +(h.size?' Last size read: '+fmt(h.size.bytes/1e6,0)+' MB on '+day(h.size.day)+'.':'')
+    +(typeof h.failed==='number'?' Last test that read no size: '+day(h.failed)+'; that day stayed closed.':'');
+}
+/* What each note says about data the panels did not read; '' hides it. r is /stats/api/reach (null: it did not answer), cr the crash panel's answer; testers: the view is one of testers, which the daily totals do not tell apart. */
+function cutNotes(r,cr,testers){
   const unknown='This page could not check whether older data was left out of these figures.';
   const max='${READ_MAX.toLocaleString('en-US')}',newest='only the newest '+max+' ';
   const back=(what,t,rest)=>t==null?'':what+' '+utc(t)+': '+newest+rest;
   const crashes=back('These counts reach back to',cr&&cr.before,'crash reports are read. Reports received earlier are not counted.');
   if(!r)return {page:unknown,events:unknown,testers:unknown,timeline:unknown,accounts:unknown,crashes};
+  const events=(testers?'The testers view is recent only. ':'')+back('These figures reach back to',r.events.inRange?r.events.before:null,'stored events are read. The chosen range starts earlier, so counts are too low, rates and medians cover the newer events only, and the first day shown may be incomplete.');
   return {
-    events:back('These figures reach back to',r.events.inRange?r.events.before:null,'stored events are read. The chosen range starts earlier, so counts are too low, rates and medians cover the newer events only, and the first day shown may be incomplete.'),
+    ...(r.totals?totalNotes(r,max):{}),
+    events,
     testers:[back('Furthest won reaches back to',r.events.before,'stored events are read, so it can be too low or missing.'),
       back('This list reaches back to first visits on',r.players.before,'browsers are read, so a tester who first came earlier can be missing, or show too few missions and hours.')].filter(Boolean).join(' '),
     timeline:back('This timeline reaches back to',r.events.before,'stored events are searched. Earlier ones are not listed.'),
     accounts:back('This list reaches back to',r.accounts.before,'account snapshots are read. Older ones are not listed.'),
     crashes,
-    page:r.events.before!=null?'This page reads the newest '+max+' stored events: its figures reach back to '+utc(r.events.before)+'.':
-      r.players.before!=null||r.accounts.before!=null||crashes?'This page reads the newest '+max+' rows of each kind, and some lists below are cut off: the note beside each says how far back it reaches.':''
+    page:(testers?'The testers view is recent only: its event figures read the newest '+max+' stored events, never the daily totals. ':'')+(r.totals?'Totals below count everything received up to '+utc(r.totals.through)+', and the newest events after that. They go by whole UTC days of receipt, from the day the range starts in. Figures marked recent only read the newest '+max+' stored events'+(r.events.before!=null?' and reach back to '+utc(r.events.before):'')+', and go by the clock of the player.':r.events.before!=null?'This page reads the newest '+max+' stored events: its figures reach back to '+utc(r.events.before)+'.':
+      r.players.before!=null||r.accounts.before!=null||crashes?'This page reads the newest '+max+' rows of each kind, and some lists below are cut off: the note beside each says how far back it reaches.':'')
   };
 }
 async function load(){
-  const [s,days,fun,mis,tes,acc,loads,hl,cr,rc]=await Promise.all([get('summary'),get('per-day'),get('funnel'),get('missions'),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[],capped:false}),getOr('health',null),getOr('crashes',null),getOr('reach',null)]);
-  const notes=cutNotes(rc,cr);
-  for(const p of document.querySelectorAll('[data-cut]')){const n=notes[p.dataset.cut];p.textContent=n;p.hidden=n===''||(p.dataset.cut==='timeline'&&$('tl-title').hidden)}
-  $('summary').innerHTML=[['Players',s.players,0],['Sessions',s.sessions,0],['Hours played',s.hoursPlayed,1],['Median min / player',s.medianMinutesPerPlayer,0],['Came back another day',s.returnedDay2,0,' ('+Math.round(100*s.returnRate)+'%)']]
+  const [s,days,fun,mis,tes,acc,loads,hl,cr,rc]=await Promise.all([getOr('summary',null),get('per-day'),get('funnel'),getOr('missions',null),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[]}),getOr('health',null),getOr('crashes',null),getOr('reach',null)]);
+  const over=(rows,limit)=>!!rows&&rows.length>limit;
+  const notes={...cutNotes(rc,cr,$('who').value==='testers'||$('tester').value!==''),...moreNotes({days:over(days,LISTS.days),steps:fun.moreSteps,accounts:over(acc,LISTS.accounts),errors:over(hl&&hl.topErrors,LISTS.errors),groups:over(cr&&cr.groups,LISTS.groups),testers:over(tes,LISTS.testers)})};
+  const down={summary:!s,missions:!mis};
+  $('db-size').textContent=dbLine(rc);$('db-size').hidden=dbLine(rc)==='';
+  $('db-held').textContent=heldLine(rc);$('db-held').hidden=heldLine(rc)==='';
+  for(const p of document.querySelectorAll('[data-cut]')){if(p.dataset.cut==='more-timeline')continue;const n=down[p.dataset.panel]?'These figures could not be read.':(notes.panels&&notes.panels[p.dataset.panel])??notes[p.dataset.cut];p.textContent=n;p.hidden=n===''||(p.dataset.cut==='timeline'&&$('tl-title').hidden)}
+  $('summary').innerHTML=!s?'':[['Players',s.players,0],['Sessions',s.sessions,0],['Hours played',s.hoursPlayed,1],['Median min / player',s.medianMinutesPerPlayer,0],['Came back another day',s.returnedDay2,0,' ('+Math.round(100*s.returnRate)+'%)']]
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');
-  const maxDay=Math.max(1,...days.map((d)=>d.new+d.returning));
-  table($('perday'),['Day','New','Returning',''],days.map((d)=>'<tr><td>'+esc(d.day)+'</td><td class="n">'+fmt(d.new,0)+'</td><td class="n">'+fmt(d.returning,0)+'</td><td style="width:40%"><div class="bar" style="width:'+(100*(d.new+d.returning)/maxDay)+'%"></div></td></tr>'));
+  const maxDay=Math.max(1,...days.slice(-LISTS.days).map((d)=>d.new+d.returning));
+  table($('perday'),['Day','New','Returning',''],days.slice(-LISTS.days).map((d)=>'<tr><td>'+esc(d.day)+'</td><td class="n">'+fmt(d.new,0)+'</td><td class="n">'+fmt(d.returning,0)+'</td><td style="width:40%"><div class="bar" style="width:'+(100*(d.new+d.returning)/maxDay)+'%"></div></td></tr>'));
   const top=Math.max(1,fun.campaign[0]?.started||0);let worst=-1,worstAt=-1;
   fun.campaign.forEach((r,i)=>{if(i>0){const drop=fun.campaign[i-1].started-r.started;if(drop>worst){worst=drop;worstAt=i}}});
   table($('funnel'),['Mission','Started','Won','Reached'],fun.campaign.map((r,i)=>'<tr><td>'+esc(r.mission)+'</td><td class="n">'+fmt(r.started,0)+'</td><td class="n">'+fmt(r.won,0)+'</td><td style="width:35%"><div class="bar'+(i===worstAt?' drop':'')+'" style="width:'+(100*r.started/top)+'%"></div></td></tr>'));
   const tut=(rows)=>{const top=Math.max(1,rows[0]?.players||0);return rows.map((r)=>'<tr><td>'+fmt(r.step+1,0)+'</td><td>'+esc(r.id??'—')+'</td><td class="n">'+fmt(r.players,0)+'</td><td style="width:40%"><div class="bar" style="width:'+(100*r.players/top)+'%"></div></td></tr>')};
   table($('tutorial'),['Beat','Id','Players',''],tut(fun.tutorial.filter((r)=>!r.legacy)));
   table($('tutorial-legacy'),['Step','Id','Players',''],tut(fun.tutorial.filter((r)=>r.legacy)));
-  table($('missions'),['Mission','Attempts','Win %','Median min','Target','Top loss cause','Mean ROE','Most-failed objective'],mis.map((m)=>'<tr><td>'+esc(m.mission)+'</td><td class="n">'+fmt(m.attempts,0)+'</td><td class="n">'+esc(m.winRate==null?'—':Math.round(100*m.winRate))+'</td><td class="n'+(m.medianWinMinutes!=null&&m.targetMinutes!=null&&m.medianWinMinutes>m.targetMinutes?' over':'')+'">'+fmt(m.medianWinMinutes)+'</td><td class="n">'+fmt(m.targetMinutes,0)+'</td><td>'+esc(m.topCause??'—')+'</td><td class="n">'+fmt(m.meanRoe,0)+'</td><td>'+esc(m.mostFailedObjective??'—')+'</td></tr>'));
-  table($('testers'),['Tester','Missions won','Furthest won','Hours','Last seen'],tes.map((t)=>'<tr><td><button data-t="'+esc(t.tester)+'">'+esc(t.tester)+'</button> <button data-t="'+esc(t.tester)+'" data-share title="Create and copy a link for this tester">Share</button></td><td class="n">'+fmt(t.missionsWon,0)+'</td><td>'+esc(t.furthestWon??'—')+'</td><td class="n">'+fmt(t.hours)+'</td><td>'+esc(new Date(t.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td></tr>'));
+  table($('missions'),['Mission','Attempts','Win %','Median min','Target','Top loss cause','Mean ROE','Most-failed objective'],(mis??[]).map((m)=>'<tr><td>'+esc(m.mission)+'</td><td class="n">'+fmt(m.attempts,0)+'</td><td class="n">'+esc(m.winRate==null?'—':Math.round(100*m.winRate))+'</td><td class="n'+(m.medianWinMinutes!=null&&m.targetMinutes!=null&&m.medianWinMinutes>m.targetMinutes?' over':'')+'">'+fmt(m.medianWinMinutes)+'</td><td class="n">'+fmt(m.targetMinutes,0)+'</td><td>'+esc(m.topCause??'—')+OTHERS(m.otherCauses)+'</td><td class="n">'+fmt(m.meanRoe,0)+'</td><td>'+esc(m.mostFailedObjective??'—')+OTHERS(m.otherObjectives)+'</td></tr>'));
+  table($('testers'),['Tester','Missions won','Furthest won','Hours','Last seen'],tes.slice(0,LISTS.testers).map((t)=>'<tr><td><button data-t="'+esc(t.tester)+'">'+esc(t.tester)+'</button> <button data-t="'+esc(t.tester)+'" data-share title="Create and copy a link for this tester">Share</button></td><td class="n">'+fmt(t.missionsWon,0)+'</td><td>'+esc(t.furthestWon??'—')+'</td><td class="n">'+fmt(t.hours)+'</td><td>'+esc(new Date(t.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td></tr>'));
   const sel=$('tester'),cur=sel.value;sel.innerHTML='<option value="">Any tester</option>'+tes.map((t)=>'<option'+(t.tester===cur?' selected':'')+'>'+esc(t.tester)+'</option>').join('');
   /*gh254*/
-  table($('accounts'),['Player','Tester','Credits','Earned','Units unlocked','Upgrades','Last seen'],acc.map(accountRow));
-  $('loadout-capped').hidden=!loads.capped;
+  table($('accounts'),['Player','Tester','Credits','Earned','Units unlocked','Upgrades','Last seen'],acc.slice(0,LISTS.accounts).map(accountRow));
   const unitRows=[];
   for(const m of loads.missions){for(const u of m.units){unitRows.push('<tr>'+'<td>'+esc(m.mission)+'</td>'+'<td>'+esc(u.unit)+'</td>'+'<td class="n">'+fmt(u.deployed)+'</td>'+'<td class="n">'+fmt(u.fromRoster)+'</td>'+'<td class="n">'+fmt(u.bought)+'</td>'+'<td class="n">'+fmt(m.runs,0)+' ('+fmt(m.loadoutRuns,0)+' with data)</td>'+'</tr>')}}
   table($('loadout-units'),['Mission','Unit','Deployed / run','From roster / run','Bought / run','Runs'],unitRows);
@@ -148,14 +211,14 @@ async function load(){
   if(hl){
     const cf=hl.crashFreeRate==null?'—':(100*hl.crashFreeRate).toFixed(1)+'%';
     $('health').innerHTML=[['Crash-free sessions',cf,hl.crashedSessions+' of '+hl.sessions+' sessions had an error'],['Median time to first frame',hl.boot.medianMs==null?'—':fmt(hl.boot.medianMs,0)+' ms',hl.boot.n+' boots'],['95th percentile start-up',hl.boot.p95Ms==null?'—':fmt(hl.boot.p95Ms,0)+' ms','']]
-      .map(([l,v,note])=>'<div class="stat"><b>'+esc(v)+'</b>'+l+(note?' <span class="muted">('+esc(note)+')</span>':'')+'</div>').join('')+(hl.capped?'<p class="muted">Showing the first 20,000 rows of a kind.</p>':'');
-    table($('health-errors'),['Crash','Error','Message','Sessions','Times'],hl.topErrors.map((e)=>'<tr><td class="mono">'+esc(e.hash)+'</td><td>'+esc(e.name)+'</td><td>'+esc(e.message)+'</td><td class="n">'+fmt(e.sessions,0)+'</td><td class="n">'+fmt(e.count,0)+'</td></tr>'));
+      .map(([l,v,note])=>'<div class="stat"><b>'+esc(v)+'</b>'+l+(note?' <span class="muted">('+esc(note)+')</span>':'')+'</div>').join('');
+    table($('health-errors'),['Crash','Error','Message','Sessions','Reports'],hl.topErrors.slice(0,LISTS.errors).map((e)=>'<tr><td class="mono">'+esc(e.hash)+'</td><td>'+esc(e.name||'—')+'</td><td>'+esc(e.message||(e.name?'':'—'))+'</td><td class="n">'+fmt(e.sessions,0)+'</td><td class="n">'+fmt(e.count,0)+'</td></tr>'));
     table($('health-frames'),['GPU family','Samples','Sessions','p50 ms','p95 ms','p99 ms','Median units'],hl.frames.map((r)=>'<tr><td>'+esc(r.family)+'</td><td class="n">'+fmt(r.samples,0)+'</td><td class="n">'+fmt(r.sessions,0)+'</td><td class="n">'+fmt(r.p50)+'</td><td class="n">'+fmt(r.p95)+'</td><td class="n">'+fmt(r.p99)+'</td><td class="n">'+fmt(r.medianUnits,0)+'</td></tr>'));
   }
   /*/gh1410*/
   /*gh1414*/
   if(cr&&Array.isArray(cr.latest)&&Array.isArray(cr.groups)){
-    table($('crash-groups'),['Kind','Version','GPU family','Reports','Launches'],cr.groups.map((g)=>'<tr><td>'+esc(g.kind)+'</td><td>'+esc(g.version)+'</td><td>'+esc(g.gpu)+'</td><td class="n">'+fmt(g.n,0)+'</td><td class="n">'+fmt(g.launches,0)+'</td></tr>'));
+    table($('crash-groups'),['Kind','Version','GPU family','Reports','Launches'],cr.groups.slice(0,LISTS.groups).map((g)=>'<tr><td>'+esc(g.kind)+'</td><td>'+esc(g.version)+'</td><td>'+esc(g.gpu)+'</td><td class="n">'+fmt(g.n,0)+'</td><td class="n">'+fmt(g.launches,0)+'</td></tr>'));
     const what=(c)=>c.name?c.name+': '+c.message:(c.process?c.process+(c.service?' ('+c.service+')':'')+' ':'')+c.reason+(c.exit_code==null?'':', exit '+c.exit_code);
     table($('crash-latest'),['Received','Kind','What','Build','Machine','Screen','Up (s)','Stack'],cr.latest.map((c)=>'<tr><td>'+esc(new Date(c.received_at).toISOString().slice(0,16).replace('T',' '))+'</td><td>'+esc(c.kind)+'</td><td>'+esc(what(c))+'</td><td>'+esc(c.version+(c.commit?' '+c.commit.slice(0,9):'')+', Electron '+c.electron)+'</td><td>'+esc(c.platform+' '+c.arch+', '+c.gpu)+'</td><td>'+esc((c.screen??'—')+(c.mission?' '+c.mission:''))+'</td><td class="n">'+fmt(c.uptime_s,0)+'</td><td class="mono"><pre>'+esc(c.stack.join('\\n'))+'</pre></td></tr>'));
   }
@@ -165,7 +228,8 @@ async function showTimeline(name){
   const rows=await get('timeline',new URLSearchParams({tester:name}));
   $('tl-title').hidden=false;$('tl-title').textContent='Timeline: '+name;
   const cut=document.querySelector('[data-cut="timeline"]');cut.hidden=cut.textContent==='';
-  table($('timeline'),['When','Event','Mission','Result','Minutes'],rows.map((r)=>'<tr><td>'+esc(new Date(r.t).toISOString().slice(0,16).replace('T',' '))+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.mission??'')+'</td><td>'+esc(r.result??'')+'</td><td class="n">'+esc(r.tick==null?'':fmt(r.tick/1200))+'</td></tr>'));
+  const more=document.querySelector('[data-cut="more-timeline"]');more.textContent=rows.length>LISTS.timeline?MORE.timeline:'';more.hidden=more.textContent==='';
+  table($('timeline'),['When','Event','Mission','Result','Minutes'],rows.slice(0,LISTS.timeline).map((r)=>'<tr><td>'+esc(new Date(r.t).toISOString().slice(0,16).replace('T',' '))+'</td><td>'+esc(r.type)+'</td><td>'+esc(r.mission??'')+'</td><td>'+esc(r.result??'')+'</td><td class="n">'+esc(r.tick==null?'':fmt(r.tick/1200))+'</td></tr>'));
 }
 const testerLink=${testerLink.toString()};
 function paintShare(msg){$('share-msg').textContent=msg}

@@ -120,11 +120,12 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
     }
     return cached;
   };
-  const push = (op: OutboxOp): void => {
-    ops = coalesce(ops, op, sent);
+  /** Queue `op`. `ahead` (GH-3131) goes in directly before it, in the same write: what must be answered before a win. */
+  const push = (op: OutboxOp, ahead: readonly OutboxOp[] = []): void => {
+    for (const x of [...ahead, op]) ops = coalesce(ops, x, sent);
     // R17: a campaign-carrying op pins this tab's send base at QUEUE time (the revision its snapshot was built on), so another
     // tab's ack, which advances the shared cache, cannot re-base it later. This queue's own acks still advance it.
-    if (base === undefined && carriesCampaign(op)) base = o.cache.confirmed.campaign?.revision ?? 0;
+    if (base === undefined && [...ahead, op].some(carriesCampaign)) base = o.cache.confirmed.campaign?.revision ?? 0;
     writeOutbox(o.storage, tabId, ops, o.cache.publicId, base); // a refused write keeps the memory copy
     cached = null;
     o.onChange();
@@ -304,7 +305,18 @@ export function accountLedgerStore(o: AccountStoreOptions): AccountLedgerStore {
       // A mission that pays nothing (the tutorial) is only a campaign write; the coins are the server's either way.
       if (v.win === null) push({ kind: 'campaign', opId: o.newOpId(), campaign });
       // GH-1680 C0: the credit facts ride the win; the server ignores them until C3.
-      else push({ kind: 'victory', opId: o.newOpId(), missionId: v.win.missionId, stars: v.win.stars, start: v.start, campaign, challenge: v.win.challenge, ...(v.credit !== undefined ? { credit: v.credit } : {}) });
+      else {
+        // GH-3131: a win that must wait behind its start. The start, when the server has not answered it, goes in first (never at
+        // the head of the queue: an earlier win still queued may be what opens this mission, and the server decides what the
+        // start pays by from the campaign it holds when it takes it). The win's campaign goes next as a write of its own, so what
+        // the player won is on the server at once and only the pay waits. Then the win, which names no campaign: the server
+        // reads the one it holds. A win that reached the server before its start would be unpaid for good.
+        const pending: OutboxOp[] = v.startPending === true && v.start !== null ? [{ kind: 'mission.start', opId: v.start, missionId: v.win.missionId }] : [];
+        const holdMs = v.holdMs !== undefined && Number.isFinite(v.holdMs) && v.holdMs > 0 ? Math.ceil(v.holdMs) : 0;
+        const waits = pending.length > 0 || holdMs > 0;
+        const win: OutboxOp = { kind: 'victory', opId: o.newOpId(), missionId: v.win.missionId, stars: v.win.stars, start: v.start, campaign: waits ? null : campaign, challenge: v.win.challenge, ...(v.credit !== undefined ? { credit: v.credit } : {}), ...(holdMs > 0 ? { holdMs } : {}) };
+        push(win, waits ? [...pending, { kind: 'campaign', opId: o.newOpId(), campaign }] : []);
+      }
       return 'saved';
     },
   };

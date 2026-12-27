@@ -93,7 +93,12 @@ export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount>
     onForeignMember: o.onForeignMember,
   });
   flow.attach(sync);
-  void sync.refresh().catch(() => undefined); // the sync loop's header: boot refreshes, then the loop keeps it
+  // The sync loop's header: boot refreshes, then the loop keeps it. GH-3131: then what an earlier page left in this tab's queue
+  // is sent. Nothing else would: a queue is otherwise woken only by the next write.
+  void sync
+    .refresh()
+    .catch(() => undefined)
+    .then(() => sync.kick());
   return { selected, sync, flow, unreachable: false };
 }
 
