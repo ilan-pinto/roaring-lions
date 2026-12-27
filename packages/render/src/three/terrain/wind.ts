@@ -133,7 +133,6 @@ export function windClassOfKey(key: string): WindClassId {
     case 'tree':
     case 'desert_tree':
     case 'cedar':
-    case 'terebinth':
     case 'old_olive':
     case 'oak':
     case 'willow':

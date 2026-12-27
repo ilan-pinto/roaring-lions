@@ -9,8 +9,8 @@
  * test sweep and CI therefore skip it; it asserts nothing about speed, and prints.
  *
  * TWO WAYS of each map, built as the app builds them on the High preset by day (`rendererOptionsFor`, then
- * `withLandGround`): `today`, the file as it ships, and `land`, the same file with the whole block written into it in
- * memory (`cliffs: "blocks"`, `plants: "clumps"`, `ground: "calm"`, `trees: "terebinth"`).
+ * `withLandGround`): `today`, the file with no block (a block its file carries is left out), and `land`, the same file with the whole block written into it in
+ * memory (`cliffs: "blocks"`, `plants: "clumps"`, `ground: "calm"`, `trees: "olive"`).
  *
  * TWO TIMES of each way, both of `composeTerrainFrom`, which is the whole CPU build of the ground, the scatter and the
  * decor placements:
@@ -50,7 +50,7 @@ const RUNS = Number(process.env.LAND_TIMES_RUNS ?? '7');
 const MAX_LOAD = Number(process.env.LAND_TIMES_MAX_LOAD ?? '20');
 const WARM_UP = 2;
 /** The whole block, as a map's file would carry it. */
-const LAND = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' } as const;
+const LAND = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 const BACKGROUND = paletteColor('shadow.1');
 
@@ -73,7 +73,9 @@ interface Rig {
 function rig(id: string, land: boolean): Rig {
   const file = maps[id as MapId] as MapJson | undefined;
   if (file === undefined) refuse(`no shipped map is called ${id}`);
-  const parsed = parseMap(land ? { ...file, land: LAND } : file);
+  const bare = { ...file };
+  delete bare.land;
+  const parsed = parseMap(land ? { ...bare, land: LAND } : bare);
   const sim = new Sim({ seed: 20261227, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();

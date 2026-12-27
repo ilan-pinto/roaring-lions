@@ -58,7 +58,7 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
   it('no shipped map carries the key, and a map without it is handed back the same options object on every preset', () => {
     for (const [id, json] of Object.entries(maps)) expect(parseMap(json as MapJson).land?.ground, id).toBeUndefined();
     for (const preset of ['high', 'medium', 'low'] as const) {
-      for (const land of [null, { cliffs: 'blocks' }, { plants: 'clumps', trees: 'terebinth' }] as (Land | null)[]) {
+      for (const land of [null, { cliffs: 'blocks' }, { plants: 'clumps', trees: 'olive' }] as (Land | null)[]) {
         const b = boot(land, preset, 'dusk');
         expect(b.choice.options).toBe(b.before);
         expect(b.choice.ground).toBe('none');
@@ -686,7 +686,7 @@ describe('GH-3187 land.ground with land.cliffs on Tel Marum: low shrubs stand in
     const plain = compose({ plants: 'clumps' });
     const ground = compose({ plants: 'clumps', ground: 'calm' });
     expect(ground.decor).toEqual(plain.decor);
-    const whole = compose({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' });
+    const whole = compose({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
     const planned = decorFamiliesFor(whole.parsed);
     expect([...new Set(whole.decor.map((p) => p.family))].filter((f) => !planned.has(f)).sort()).toEqual([]);
   });

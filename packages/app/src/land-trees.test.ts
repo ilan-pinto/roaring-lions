@@ -1,8 +1,8 @@
 /**
- * GH-3187: a map's `land.trees`, `"terebinth"` or `"olive"`, held on the four Tel Marum maps with the block written into
- * their JSON here (no shipped map carries it yet; the first test pins that).
+ * GH-3187: a map's `land.trees`, `"olive"`, held on the four Tel Marum maps with the block written into their JSON here
+ * (tel_marum's own file carries it; the first test pins that).
  *
- * What it serves: the Sur hills grow terebinths and old olives, not cedars, and the swap is a swap. Every tree stands
+ * What it serves: the Sur hills grow old olives, not cedars, and the swap is a swap. Every tree stands
  * where the cedar stood, at the same turn and size; nothing else on the map moves; the model is fetched; its bark is grey.
  * Oracles are literals: the tones are typed from `data/palette.json`, and the family and file names are spelled out.
  */
@@ -57,9 +57,8 @@ function users(id: string): unknown[] {
 }
 const withLand = (id: string, land: Land): MapJson => ({ ...(maps[id as MapId] as MapJson), land });
 /** Each tree a land block can name. LITERALS: the family, the file, and the two tones from data/palette.json (the
- *  terebinth's scrub.1 and karst.3, the olive's olive.0 and karst.2). */
+ *  olive's olive.0 and karst.2). */
 const TREES = [
-  { value: 'terebinth', family: 'terebinth', file: 'decor/terebinth_0.glb', foliage: '#3E5C2E', trunk: '#6E6960' },
   { value: 'olive', family: 'old_olive', file: 'decor/olive_0.glb', foliage: '#8F9464', trunk: '#8A857A' },
 ] as const;
 const count = (decor: readonly DecorPlacement[], family: string): number => decor.filter((p) => p.family === family).length;

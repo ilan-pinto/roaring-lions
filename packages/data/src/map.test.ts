@@ -170,7 +170,6 @@ describe('the land block (GH-3187)', () => {
     expect(parseMap(land({ cliffs: 'blocks' })).land).toEqual({ cliffs: 'blocks' });
     expect(parseMap(land({ plants: 'clumps', ground: 'calm' })).land).toEqual({ plants: 'clumps', ground: 'calm' });
     expect(parseMap(land({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' })).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
-    expect(parseMap(land({ trees: 'terebinth' })).land).toEqual({ trees: 'terebinth' });
     expect(parseMap(land({ trees: 'olive' })).land).toEqual({ trees: 'olive' });
   });
 
@@ -179,7 +178,9 @@ describe('the land block (GH-3187)', () => {
     expect(() => parseMap(land([]))).toThrow(/land must be an object/);
     expect(() => parseMap(land(null))).toThrow(/land must be an object/);
     expect(() => parseMap(land({ cliffs: 'blocks', water: 'ponds' }))).toThrow(/land has no part 'water'/);
-    expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'terebinth' or 'olive', got 'cedar'/);
+    expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'olive', got 'cedar'/);
+    // The terebinth was a value while the lead chose between the two trees; it left with its model.
+    expect(() => parseMap(land({ trees: 'terebinth' }))).toThrow(/land trees must be 'olive', got 'terebinth'/);
     expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
     expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
     expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);

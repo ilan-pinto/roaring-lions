@@ -38,7 +38,7 @@ const RIDGE = {
   rows: ['....^^^^', '....^^^^', '....^^^^', '........', '........', '........', '........', '........'],
   elevation: ['00002222', '00002222', '00002222', '00000000', '00000000', '00000000', '00000000', '00000000'],
 };
-const ALL = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' };
+const ALL = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' };
 /** `RIDGE` with one key left out altogether (not set to undefined). */
 const without = (key: keyof typeof RIDGE): object => Object.fromEntries(Object.entries(RIDGE).filter(([k]) => k !== key));
 

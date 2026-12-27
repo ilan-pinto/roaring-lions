@@ -84,7 +84,7 @@
         "cliffs": { "type": "string", "enum": ["blocks"] },
         "plants": { "type": "string", "enum": ["clumps"] },
         "ground": { "type": "string", "enum": ["calm"] },
-        "trees": { "type": "string", "enum": ["terebinth", "olive"] }
+        "trees": { "type": "string", "enum": ["olive"] }
       }
     },
     "backdrop": {

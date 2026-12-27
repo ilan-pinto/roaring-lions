@@ -717,8 +717,7 @@ describe('the roster: classes, exposure, and the committed ledger', () => {
     expect(classify('meshes/buildings/sandbag_wall.glb').cls).toBe('barrier');
     expect(classify('meshes/buildings/house_wreck.glb')).toMatchObject({ cls: 'building', variant: 'wreck', base: 'house' });
     expect(classify('meshes/decor/cedar_1.glb').cls).toBe('tree');
-    // The two land trees (GH-3187) are trees by their FILE names, and a file named for neither is ground cover.
-    expect(classify('meshes/decor/terebinth_0.glb').cls).toBe('tree');
+    // The land tree (GH-3187) is a tree by its FILE name, and a file named for no tree is ground cover.
     expect(classify('meshes/decor/olive_0.glb').cls).toBe('tree');
     expect(classify('meshes/decor/bush_0.glb').cls).toBe('ground_cover');
     expect(classify('ui/portraits/units/aa_remetz.png').cls).toBe('portrait_unit');

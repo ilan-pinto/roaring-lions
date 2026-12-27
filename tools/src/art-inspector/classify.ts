@@ -83,7 +83,7 @@ export function classify(rel: string): Classified {
     if (sub === 'decor') {
       const { v, base } = variantOf(name);
       const fam = base.replace(/_\d+$/, '');
-      const cls: ArtClass = ['tree', 'cedar', 'desert_tree', 'oak', 'willow', 'terebinth', 'olive'].includes(fam) ? 'tree'
+      const cls: ArtClass = ['tree', 'cedar', 'desert_tree', 'oak', 'willow', 'olive'].includes(fam) ? 'tree'
         : ['boulder', 'rock', 'slab'].includes(fam) ? 'rock'
           : fam === 'ditch' ? 'terrain_feature' : 'ground_cover';
       return { id, cls, variant: v, base: fam };

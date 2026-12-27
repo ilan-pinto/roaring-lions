@@ -372,19 +372,16 @@ export function terrainTonesFor(map: Pick<ParsedMap, 'terrain' | 'grove'> & Part
 /** The `GroveFamily` a map's `land.trees` names. Total, so a tree added to the land block without a mesh family is a
  *  compile error. */
 export const LAND_TREE_FAMILY: Record<NonNullable<NonNullable<ParsedMap['land']>['trees']>, GroveFamily> = {
-  terebinth: 'terebinth',
   olive: 'old_olive',
 };
 
 /**
- * What a land tree is drawn in, keyed `<family>:<role>` like a theme's own `decorColors`. The terebinth: leaves on
- * `scrub.1`, the tone every foliage family of the highland draws (`FOLIAGE_DECOR_COLORS`), and bark on `karst.3`, a grey
- * of 0.13 saturation. Its bark is grey (December's bake read 0.10 to 0.20), and the theme's own trunk ramp is the
- * orange-brown `dust`. `karst` is a ramp the highland already names (`paletteRamps`).
+ * What a land tree is drawn in, keyed `<family>:<role>` like a theme's own `decorColors`.
  *
  * The old olive: leaves on `olive.0`, the pale grey-green an olive's leaf shows the sun (its silver underside), and not
  * the highland's dark `scrub.1`: it is what tells an olive from every other tree at play zoom. Bark on `karst.2`, a
- * grey a step lighter than the terebinth's, for the pale fluted trunk of an old tree.
+ * pale grey for the fluted trunk of an old tree: the theme's own trunk ramp is the orange-brown `dust`, and `karst` is
+ * a ramp the highland already names (`paletteRamps`).
  */
 export const LAND_TREE_COLORS: Record<GroveFamily, Readonly<Record<string, string>> | undefined> = {
   tree: undefined,
@@ -392,7 +389,6 @@ export const LAND_TREE_COLORS: Record<GroveFamily, Readonly<Record<string, strin
   cedar: undefined,
   oak: undefined,
   willow: undefined,
-  terebinth: { 'terebinth:foliage': FOLIAGE, 'terebinth:trunk': paletteColor('karst.3') },
   old_olive: { 'old_olive:foliage': paletteColor('olive.0'), 'old_olive:trunk': paletteColor('karst.2') },
 };
 

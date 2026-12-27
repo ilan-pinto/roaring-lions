@@ -64,7 +64,9 @@ function glbTriangles(file: string): number {
 }
 
 function census(id: string, land: Record<string, string> | null): string {
-  const file = maps[id as MapId] as MapJson;
+  // Today is the map with no block: one its file carries is left out, so the two columns never count the same thing.
+  const file = { ...(maps[id as MapId] as MapJson) };
+  delete file.land;
   const parsed = parseMap(land === null ? file : ({ ...file, land } as MapJson));
   const sim = new Sim({ seed: 20261227, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);

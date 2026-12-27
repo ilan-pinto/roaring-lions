@@ -175,8 +175,13 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     expect(contentPin({ ...files, [map]: { ...(files[map] as object), backdrop: { kit: 'other', pieces: [] } } })).toBe(base);
     // Nor is a map's land block (GH-3187): Tel Marum drawn with cut cliffs plays as Tel Marum. Its ridge tiles are play.
     const marum = 'data/maps/tel_marum.json';
-    const tm = files[marum] as { rows: string[] };
-    expect(contentPin({ ...files, [marum]: { ...tm, land: { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' } } })).toBe(base);
+    const tm = files[marum] as { rows: string[]; land?: object };
+    // The file carries its block now, so the two ways it could move the pin: the block taken out, and another block.
+    expect(tm.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    const bare: { rows: string[]; land?: object } = { ...tm };
+    delete bare.land;
+    expect(contentPin({ ...files, [marum]: bare })).toBe(base);
+    expect(contentPin({ ...files, [marum]: { ...tm, land: { cliffs: 'blocks' } } })).toBe(base);
     expect(tm.rows[0]).toContain('^');
     expect(contentPin({ ...files, [marum]: { ...tm, rows: [tm.rows[0].replace('^', '.'), ...tm.rows.slice(1)] } })).not.toBe(base);
     // ...but what a trigger does, and a new file, are.

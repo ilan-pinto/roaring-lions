@@ -717,7 +717,7 @@ Measured on the four Tel Marum maps with the key written in (open-ground trees: 
 - **A clumped map's decor splice margin is 4, not 3** (`decorSpliceRadiusFor`): a tree of a group stands up to two tiles from its seed. The fourth tile is from that arithmetic alone: 477 single collapses on the twelve highland maps are byte-equal at 3 too. No witness for 4 is pinned.
 - **A model the boot does not fetch draws nothing, silently** (`buildDecorMesh`). The groups place the theme's own tree, which `decorFamiliesFor` already plans; `land-clumps.test.ts` holds every placed family against the plan.
 - **The mask is the same in every mode a map is played in.** It is made from the map and the manifest, never from the mission in hand, so a map has one picture.
-- The trees are still cedars, which do not grow on hills of 300 to 900 m (`levant-terrain`, G3). The terebinth is its own art slice.
+- The trees are still cedars, which do not grow on hills of 300 to 900 m (`levant-terrain`, G3). A map's own tree is its own slice ("A map's own tree", below).
 
 ## Cut cliffs (GH-3187 slice 3, 27 Dec 2026)
 
@@ -746,13 +746,13 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 
 ## A map's own tree (GH-3187, 27 Dec 2026)
 
-`land.trees: "terebinth"` draws the light terebinth (`decor/terebinth_0.glb`, 6.0 m, 1,522 triangles, no texture) wherever the map's theme draws its own tree, and `land.trees: "olive"` draws the old olive (`decor/olive_0.glb`, family `old_olive`: 5.0 m, a crown 5.0 m across, 1,522 triangles, no texture; the lead's choice for Tel Marum). No shipped map carries the key.
+`land.trees: "olive"` draws the old olive (`decor/olive_0.glb`, family `old_olive`: 5.0 m, a crown 5.0 m across, 1,522 triangles, no texture; the lead's choice for Tel Marum) wherever the map's theme draws its own tree. `tel_marum` carries the key. A light terebinth (6.0 m, 1,522 triangles) was a second value while the lead chose between the two; it read as round, dense and too green on the map, and it left the legal values with its model. The numbers below that compare the two trees were measured while both existed.
 
 - **The olive's crown against the tree rule (measured, 27 Dec 2026).** Its crown reaches 2.8 m from the trunk against the terebinth's 2.0 m, but it is a metre shorter, so its shadow's far tip is as far from the trunk as the terebinth's (5.4 m against 5.5 m, at size 1). The rule's 2 tiles therefore hold: on the four Tel Marum maps no protected place lies under a crown or a shadow of a tree the rule stands. A trunk may stand beside a lane, so crowns hang over 18 of tel_marum's 475 lane tiles against the terebinth's 13, and over none of the routes' own tiles there. Two things the rule does not govern: a tree on an authored `o` tile stands where the map says (33 on tel_marum_1, 27 on tel_marum_3, some of them beside a place), and the crowns of a group join, because a group's trees stand 0.8 to 1.3 tiles apart and the crown is 1.7 tiles across (on tel_marum 32 of 36 crowns touch another, 23 with the terebinth; in tel_marum_1's grove up to 8 join).
 
 - **It is in the land block, not `grove`.** `grove` moves only the `o` tiles, and `tel_marum` has none: its trees are the open-ground pass's (`openScatter.tree`). `grove` is also inside the sim-epoch content pin, and the land block is not.
 - **One place decides it:** `terrainTonesFor` (`withLandTrees`). The mesh catalogue's fetch list and the menu's map pictures call the same function, so the model that is placed is the model that is fetched. A map's own `grove` still wins on its grove tiles.
-- **A swap and nothing else.** Every roll (place, turn, size, variant) is made before the family is named, so each terebinth stands exactly where the cedar stood. `land-trees.test.ts` holds that placement for placement on the four Tel Marum maps, alone and with the clumps and the cliffs.
+- **A swap and nothing else.** Every roll (place, turn, size, variant) is made before the family is named, so each olive stands exactly where the cedar stood. `land-trees.test.ts` holds that placement for placement on the four Tel Marum maps, alone and with the clumps and the cliffs.
 - **One model, listed three times.** The placer rolls one of three variants for every tree. Trees differ by turn and by the placer's size roll (0.8 to 1.2: 4.8 to 7.2 m).
 - **Tones:** leaves `scrub.1` like every highland foliage; bark `karst.3`, a grey (the theme's trunk ramp is orange-brown `dust`). A keyed family switches the whole `trunk` batch to instance colours, at no draw call.
 - It sways as a tree (`windClassOfKey` is a string switch with a shrub default: a new tree family must be added there by hand).

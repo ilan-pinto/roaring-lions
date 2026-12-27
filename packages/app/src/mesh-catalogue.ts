@@ -65,7 +65,6 @@ export type DecorFamilyName =
   | 'tree'
   | 'desert_tree'
   | 'cedar'
-  | 'terebinth'
   | 'old_olive'
   | 'oak'
   | 'willow'
@@ -466,14 +465,11 @@ export const DECOR_MESHES: Readonly<Record<DecorFamilyName, readonly string[]>> 
   // GH-322: the Sur highland's Cedrus libani -- one Meshy base fitted to the
   // decor contract at 5.4 / 4.4 / 3.3 m (`tools/terrain/fit_meshy_cedar.py`).
   cedar: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
-  // GH-3187: Pistacia palaestina, the tree of the Sur hills. One 6.0 m model of 1,522 triangles with no texture
-  // (`tools/terrain/fit_light_terebinth.py`); a map's `land.trees` draws it where its theme draws the cedar. The placer
-  // rolls one of three variants for every tree, so the one model stands for all three; trees differ by turn and by the
-  // placer's own size roll (0.8 to 1.2: 4.8 to 7.2 m).
-  terebinth: ['decor/terebinth_0.glb', 'decor/terebinth_0.glb', 'decor/terebinth_0.glb'],
   // GH-3187: the old olive of the Sur hills, the tree the lead chose for Tel Marum (`land.trees: "olive"`). One model
   // built by code (`tools/terrain/build_olive.py`): 5.0 m tall, a crown 5.0 by 4.8 m in separate leaf masses from 2.3 m
-  // up, 1,522 triangles, no texture. One file for the three variants, as the terebinth's: no extra draw call. The family
+  // up, 1,522 triangles, no texture. A map's `land.trees` draws it where its theme draws the cedar. The placer rolls one
+  // of three variants for every tree, so the one file stands for all three (no extra draw call); trees differ by turn
+  // and by the placer's own size roll (0.8 to 1.2). The family
   // is not `olive`, which is the grove species that names today's small tree (`GROVE_SPECIES_FAMILY`).
   old_olive: ['decor/olive_0.glb', 'decor/olive_0.glb', 'decor/olive_0.glb'],
   // P2 stand-in (GH-871): P3 replaces with `decor/oak_<n>.glb`.
