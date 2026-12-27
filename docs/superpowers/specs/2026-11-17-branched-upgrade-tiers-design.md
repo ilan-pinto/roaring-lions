@@ -1302,6 +1302,8 @@ split 8 to 1. This departs from the ruled "accuracy / speed".
 
 **Camo Lavi.** The same two paths and numbers as the Lavi (its design copies the Lavi's tracks), so twelve units branch.
 
-**Open before the switch (26 Dec).** `pnpm playtest` with the switch open: 95 of 96 max-tier victories hold. Jurf Nadi III on
-pick 1 is lost, and the cause is the Lavi's speed +0.22: without it, or at +0.06, +0.11 or +0.17, the same plan wins (seed
-424242, one run each). The number stays as ruled until the lead says.
+**The open-switch playtest (27 Dec).** `pnpm playtest` with the switch open holds 95 of 96 max-tier victories: Jurf Nadi III on
+pick 1 is lost on seed 424242, the one seed that replay holds. It is not the Lavi's speed. Over 8 seeds (424242, 1 to 7) the
+plan holds 7 in today's game, 7 at pick 1 without speed, 8 at +0.11, 6 at +0.17 and 7 at +0.22. Every loss is the Conduct
+ceiling (`keep_the_lane`, at most 10 lost), from fire into `main_lane` and a destroyed house; none is the clock or the force.
+The plan, or how the replay judges it, is what has to change before the switch; the Lavi's number stays as ruled.
