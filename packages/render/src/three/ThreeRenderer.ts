@@ -216,6 +216,8 @@ import { FlashLightManager } from './flash-light';
 import { SupportAircraftManager } from './units/support-aircraft';
 import { BlastRingPool, ringColorLinear } from './units/blast-ring';
 import { DebrisPool } from './units/debris-pool';
+import { BreachStoneBatch } from './units/breach-stone-batch';
+import { planBreachStones } from './units/breach-stones';
 import { debrisThrowFor, planDebris, restingPlan, type DebrisPlan } from './units/debris-flight';
 import { collapseChunkCount, collapseDustRecipe, planCollapseChunks } from './units/collapse-debris';
 import { debrisKeysFor, rampStep } from './units/debris-tone';
@@ -308,6 +310,8 @@ import {
 import {
   classBlastRecipe,
   drawsClassBlast,
+  holeRowOf,
+  munitionForCharge,
   munitionForSupport,
   munitionForWeapon,
   munitionRow,
@@ -2357,6 +2361,8 @@ export class ThreeRenderer implements Renderer {
   private blastRings!: BlastRingPool;
   /** GH-1197 P2: the 3D debris pool, null on a preset that builds none (`low`). */
   private debris: DebrisPool | null = null;
+  /** GH-3031: the heaps of stones at the foot of breached openings; with the debris pool, so none on a preset without one. */
+  private breachStones: BreachStoneBatch | null = null;
   /** GH-1197: a class blast's flipbook recipe, built once per (class, splash). */
   private readonly classRecipes = new Map<string, FlipbookLayerSpec[]>();
   /** GH-1962: an emitter's flipbook recipe with a class's own column rise (`withClassColumn`), keyed `emitter:class`. */
@@ -4005,6 +4011,9 @@ export class ThreeRenderer implements Renderer {
     if (debrisQuality.pool > 0) {
       this.debris = new DebrisPool(debrisQuality);
       this.scene.add(this.debris.group);
+      // GH-3031: under the debris group, so whatever hides the debris (the minimap's photograph) hides the heaps too.
+      this.breachStones = new BreachStoneBatch(debrisQuality.shadows);
+      this.debris.group.add(this.breachStones.group);
     }
     // Same "always present, draws nothing until fed" shape as the FX meshes
     // just above -- both start at drawRange 0 (`beginFrame`/`endFrame`
@@ -4905,6 +4914,7 @@ export class ThreeRenderer implements Renderer {
     this.collapseFlashBursts.dispose();
     this.flipbook.dispose();
     this.debris?.dispose();
+    this.breachStones?.dispose();
     for (const s of [...this.buildingHoles.keys()]) this.dropBuildingHoles(s);
     this.smokePlumes.dispose();
     this.collapseShrouds.dispose();
@@ -7460,6 +7470,10 @@ export class ThreeRenderer implements Renderer {
             14
           );
         }
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 S3: a team blew a breach and the building stands. Nothing about the building's hp, band or footprint
+        // changed, so no terrain or damage refresh: the event draws its hole and its dust, and that is all.
+        this.drawBreach(e.structure, e.by, e.tick);
       } else if (e.kind === 'gateOpened' || e.kind === 'gateClosed') {
         // GH-1438 E2: the gate's tiles just unblocked or blocked, and the ground under them is a terrace only while
         // blocked: re-derive the drawn surface and rebuild the terrain, as `structureDestroyed` does for a pad. The
@@ -14945,7 +14959,7 @@ export class ThreeRenderer implements Renderer {
     wall: { x: number; y: number; z: number; nx: number; nz: number },
     roofAt?: { x: number; y: number }
   ): void {
-    const hole = munitionRow(m.cls).hole;
+    const hole = holeRowOf(m);
     if (hole === undefined) return;
     if (hole.axis === 'roof') this.cutRoofHole(s, m, tick, roofAt);
     else this.cutWallHole(s, m, wall.x, wall.y, wall.z, wall.nx, wall.nz, tick);
@@ -14955,7 +14969,7 @@ export class ThreeRenderer implements Renderer {
    *  outward normal is (nx, nz), moved onto the wall the mesh actually draws there. A class with no hole cuts nothing. */
   private cutWallHole(s: number, m: Munition, x: number, y: number, z: number, nx: number, nz: number, tick: number): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const origin = new THREE.Vector3(x + nx * 2, y, z + nz * 2);
     const hit = this.surfaceAlong(root, origin, new THREE.Vector3(-nx, 0, -nz).normalize(), 4);
@@ -14988,7 +15002,7 @@ export class ThreeRenderer implements Renderer {
    *  the walls (or, with `at`, the roof point nearest it), on the roof surface the mesh draws there. */
   private cutRoofHole(s: number, m: Munition, tick: number, at?: { x: number; y: number }): void {
     const root = this.holeRoot(s);
-    const row = munitionRow(m.cls).hole;
+    const row = holeRowOf(m);
     if (root === null || row === undefined) return;
     const spec = holeSpecOf(row);
     const st = this.sim.structures;
@@ -15024,13 +15038,81 @@ export class ThreeRenderer implements Renderer {
   /** GH-1197 P4 (ruling Q1 c), GH-1947: a demolition charge against a wall cuts a door-height cut of its class's half-height there. */
   private cutChargeHole(structure: number, thrower: number, px: number, py: number, tick: number): void {
     if (thrower < 0 || thrower >= this.sim.state.typeIdx.length) return;
-    const m = typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition);
-    const row = m === null ? undefined : munitionRow(m.cls).hole;
+    this.cutDoorHole(structure, typeMunition(this.sim.unitTypes[this.sim.state.typeIdx[thrower]].weapons, WEAPON_CLASS.demolition), thrower, px, py, tick);
+  }
+
+  /** The class's hole at door height (its foot on the ground) on the face of `structure` nearest unit `from`, at the
+   *  wall point (`px`, `py`). Nothing for a class with no hole row. */
+  private cutDoorHole(structure: number, m: Munition | null, from: number, px: number, py: number, tick: number): void {
+    const row = m === null ? undefined : holeRowOf(m);
     if (m === null || row === undefined) return;
     const st = this.sim.structures;
-    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[thrower], this.curY[thrower]);
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[from], this.curY[from]);
     // Door height: the opening's foot on the ground.
     this.cutClassHole(structure, m, tick, { x: px, y: this.ringHeightAt(px, py) + row.half_height_tiles, z: py, nx: face.nx, nz: face.ny });
+  }
+
+  /**
+   * GH-3031 S3 (design section 7, "no new art"): the picture of a `structureBreached` event. The team's charge cuts the
+   * `breach` charge's own hole (`charge_hole.breach`: a `cut` a man walks through) with its foot on the ground, on the
+   * face nearest the team, and throws the dust of a charge against a wall (`demolition_blast` at the thrown charge's
+   * own power).
+   *
+   * It also lays a small heap of stones at the opening's foot (`layBreachStones`).
+   *
+   * What it does NOT draw, on purpose: no reach ring and no splash-sized debris. Those state a danger radius, and the
+   * sim's breach hurts nobody (the men inside are put out unharmed); a ring here would lie about the sim. The munition
+   * comes from the table's `charge.breach`, never from the team's weapons: the Breach Team carries no demolition
+   * weapon, and a hole looked up through the weapon list would be drawn for the demo squad and not for it.
+   *
+   * A catch-up tick (`quiet`) keeps the hole and its stones, which are state the player must find on arrival, and
+   * drops the dust, as a `structureHit` does. A per-tile wall never gets here: its breach levels the tile (`structureDestroyed`).
+   */
+  private drawBreach(structure: number, by: number, tick: number): void {
+    if (by < 0 || by >= this.curX.length) return;
+    if (structure < 0 || structure >= this.sim.structureCount || this.sim.structures.alive[structure] !== 1) return;
+    const [px, py] = this.chargeWallPoint(structure, by);
+    const m = munitionForCharge('breach');
+    const cutsBefore = this.buildingHoles.get(structure)?.holes.length ?? 0;
+    this.cutDoorHole(structure, m, by, px, py, tick);
+    // BREACH-STONES (GH-3031): a NEW opening gets its heap. A second breach at the same place widens the first cut and
+    // lays nothing, and a building that took no cut (it draws none) gets no stones at the foot of a wall left whole.
+    // The heap lies at the foot of the DRAWN wall, which is where the cut was snapped to (the newest hole's centre), not
+    // at the plot's edge: a building drawn smaller than its plot (the shanty, by half a tile) would otherwise get its
+    // stones two metres out in the open.
+    const cuts = this.buildingHoles.get(structure)?.holes;
+    if (m !== null && cuts !== undefined && cuts.length > cutsBefore) {
+      const cut = cuts[cuts.length - 1];
+      this.layBreachStones(structure, by, cut.c[0], cut.c[2], m);
+    }
+    if (!this.quiet) this.spawnCollapseFx(DEMOLITION_BLAST_EMITTER_ID, px, py, DEMOLITION_BLAST_POWER, tileHash(Math.floor(px * 4), Math.floor(py * 4)));
+  }
+
+  /**
+   * GH-3031 (the lead's decision of 23 Dec): the small heap of stones at the foot of a breach's opening, on the face of
+   * `structure` nearest unit `by`, at the point (`px`, `py`) of the drawn wall. Twelve pieces in the debris pool's shapes and
+   * the building's own colour, laid AT REST: they are part of the hole (dropped with it in `dropBuildingHoles`), not of the
+   * flying pieces, so they have no flight and no fade, and a catch-up tick lays the same heap. Where they lie, and why
+   * so close to the wall: `units/breach-stones.ts`.
+   */
+  private layBreachStones(structure: number, by: number, px: number, py: number, m: Munition): void {
+    const batch = this.breachStones;
+    const row = holeRowOf(m);
+    if (batch === null || row === undefined) return;
+    const st = this.sim.structures;
+    const face = hitFace(st.minX[structure], st.minY[structure], st.maxX[structure], st.maxY[structure], this.curX[by], this.curY[by]);
+    // The wall's own colour and the paler step of its fresh break (the hole's `scar` tone): nothing darker and nothing
+    // charred. Dark flat pieces disappear on this ground (the pictures of 23 Dec), and a breach scorches little.
+    const wallKey = this.sim.structureTypes[st.typeIdx[structure]].color;
+    const tones = [wallKey, rampStep(wallKey, -1)];
+    batch.add(
+      structure,
+      planBreachStones(structure, px, py, face.nx, face.ny, row.half_width_tiles).map((p) => ({
+        ...p,
+        groundY: this.ringHeightAt(p.x, p.z),
+        color: ringColorLinear(paletteHex(tones[p.tone])),
+      }))
+    );
   }
 
   /** GH-1197 P4: adds a hole to building `s` (minting its holed materials on the first) and puts them on its meshes. */
@@ -15081,6 +15163,7 @@ export class ThreeRenderer implements Renderer {
     if (entry === undefined) return;
     entry.mats.dispose();
     this.buildingHoles.delete(s);
+    this.breachStones?.drop(s); // GH-3031: a breach's stones are part of its hole
   }
 
   /**

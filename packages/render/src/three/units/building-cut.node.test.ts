@@ -179,6 +179,9 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const th = Math.atan2(y, x);
     let gone = false;
     let od = 1000;
+    let cutChipH = 0;
+    let cutDx = 0;
+    let cutDy = 0;
     if (shape === 1) {
       const se = Math.sqrt(1 + 0.8 * glslHash(1, seed * 128 + 33));
       const alongY = roof && glslHash(2, seed * 128 + 33) < 0.5;
@@ -200,13 +203,13 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     } else if (shape === 3) {
       const j = Math.floor(y / 0.08);
       const jc = Math.trunc(Math.min(Math.max(j, -15), 15)) + 16;
-      const chip = (glslHash(jc, seed * 128 + (x < 0 ? 108 : 109)) - 0.5) * 0.08;
-      const hx = hw + chip;
+      cutChipH = glslHash(jc, seed * 128 + (x < 0 ? 108 : 109));
+      const hx = hw + (cutChipH - 0.5) * 0.08;
       const hy = hh + 0.01 * glslHash(y < 0 ? 0 : 1, seed * 128 + 101);
-      const dx = Math.abs(x) - hx;
-      const dy = Math.abs(y) - hy;
-      gone = dx < 0 && dy < 0;
-      od = Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+      cutDx = Math.abs(x) - hx;
+      cutDy = Math.abs(y) - hy;
+      gone = cutDx < 0 && cutDy < 0;
+      od = Math.hypot(Math.max(cutDx, 0), Math.max(cutDy, 0));
     } else if (shape === 2) {
       const j = Math.floor(y / 0.08);
       const yc = (j + 0.5) * 0.08;
@@ -264,7 +267,10 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const spallEdge = spall * glslPolyEdge(th, seed, 34, 35, 6, 0.55, 0.7) * glslTeeth(th, seed);
     const rimU = Math.floor(fract(th / 6.283185307179586) * 32);
     const roofRim = 0.06 * (0.25 + 1.5 * glslHash(Math.trunc(rimU < 32 ? rimU : 0), seed * 128 + 16));
-    const inSpall = spall > 0 && (roof ? od < roofRim : rhoT < spallEdge);
+    const wallCut = shape === 3 && !roof;
+    const headU = Math.min(Math.max(Math.floor(x / 0.065), -15), 15);
+    const cutFresh = wallCut && od < 0.045 && ((cutDy < 0 && cutChipH > 0.8) || (y > 0 && cutDx < 0 && glslHash(Math.trunc(headU) + 16, seed * 128 + 110) < 0.2));
+    const inSpall = cutFresh || (spall > 0 && (roof ? od < roofRim : rhoT < spallEdge));
     const bar = stub || (rebarOn && !gone && od < 0.06 && (onX || onY));
     let crackMark = 0;
     for (let k = 0; k < 6; k++) {
@@ -307,18 +313,33 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     }
     if (crackMark > 0.5 && tint[3] < 0.5) tint = [...h.crack, 0.5];
     if (pitMark > 0.5 && tint[3] < 0.9) tint = [...h.crack, 0.9];
-    if (!gone && od < 0.03) tint = [...h.lip, 1];
+    if (!gone && od < 0.03 && !wallCut) tint = [...h.lip, 1];
     if (shape !== 0 && !gone && inSpall && tint[3] < 0.85) tint = [...h.scar, 0.85];
     if (bar) tint = [...(coreX || coreY ? h.crack : h.rebar), 1];
     if (rubble) tint = [...(rubbleDark ? h.lip : h.scar), 1];
     const fanH = glslHash(0, seed * 128 + 36);
     const fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;
     const fc = Math.max(Math.cos(th - fanAt), 0);
+    const n1 = glslNoise(th, seed, 8);
+    const n4 = glslNoise(th * 4, seed, 8);
     const reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2) * fc);
-    const edgeS = reachS * (0.45 + 0.35 * glslNoise(th, seed, 8) + 0.2 * glslNoise(th * 4, seed, 8));
+    const edgeS = reachS * (0.45 + 0.35 * n1 + 0.2 * n4);
     const fall = 1 - Math.min(rhoT / Math.max(edgeS, 0.000001), 1);
-    const sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
-    if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, Math.min(fall * 2, 1)), sootA];
+    let sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
+    let core = Math.min(fall * 2, 1);
+    if (wallCut) {
+      const cutLow = Math.min(Math.max(0.5 - y / (hh * 2), 0), 1);
+      const rectX = Math.abs(x) - hw;
+      const rectY = Math.abs(y) - hh;
+      const rectOut = Math.hypot(Math.max(rectX, 0), Math.max(rectY, 0));
+      const cutCorner = Math.max(1 - Math.abs(rectX) / hw, 0) * Math.max(1 - Math.abs(rectY) / hw, 0);
+      const cutW = Math.min(Math.min(Math.max((n1 - 0.42) * 6, 0), 1) * (0.35 + 0.65 * cutLow) + 1 * cutCorner * n1, 1);
+      const cutReach = soot * (0.4 + 0.6 * cutW) * Math.min(0.25 + 2.2 * n4 * n4, 1.4);
+      const cutFade = 1 - Math.min(rectOut / Math.max(cutReach, 0.000001), 1);
+      sootA = 0.75 * cutW * cutFade * Math.sqrt(cutFade);
+      core = 0;
+    }
+    if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, core), sootA];
   }
   return { tint };
 }
@@ -801,6 +822,101 @@ describe('G3: the uniforms are the legacy records, by reference', () => {
   });
 });
 
+// GH-3031 (the player's breach): the door cut's own marks, soft soot patches on its outline and fresh stone where a stone broke, are
+// terms of the shared `holeLayersOps`, which G1 holds against the GLSL on numbers. The twin adds none of its own. What it owes them is
+// the right INPUTS, and nothing above holds those: G1 never builds a twin, and G2 only says every uniform is read SOMEWHERE, which a row
+// handed to the wrong slot still is. So the shared body is wrapped here and what the twin hands it is read back, slot by slot.
+describe('G7 (GH-3031): what the twin hands the shared fragment body', { timeout: 60_000 }, () => {
+  type Part = { node: unknown; components?: string; value?: unknown };
+  /** A swizzle's source and letter (`u.y` is a split of `u`). */
+  const part = (n: unknown): { of: unknown; letter: string | undefined } => ({ of: (n as Part).node, letter: (n as Part).components });
+  /** A constant's number, through any variable three wraps it in. */
+  const numberOf = (n: unknown): unknown => {
+    let x = n as Part;
+    while (x.value === undefined && x.node !== undefined) x = x.node as Part;
+    return x.value;
+  };
+
+  it('each hole row, the mark colours, the position, the face normal and the view arrive in the slots the door cut reads', async () => {
+    const l = legacy({ cut: false, holes: true });
+    const d = await deps();
+    const handed: BuildingFragmentInput<unknown>[] = [];
+    const fragmentOps = ((o, io, flow, f) => {
+      handed.push(f as BuildingFragmentInput<unknown>);
+      return d.maths.fragmentOps(o, io, flow, f);
+    }) as typeof buildingFragmentOps;
+    const t = createNodeBuildingMaterial({ ...d, maths: { ...d.maths, fragmentOps } }, l.material);
+    await compileGlsl(meshOf(t));
+    // ONE call: the colour and the mask are its two halves.
+    expect(handed).toHaveLength(1);
+    const f = handed[0] as BuildingFragmentInput<unknown>;
+    const b = boundOf(t);
+    const rec = l.holes!.uniforms;
+    expect(f.cut).toBeNull();
+    const h = f.holes!;
+
+    // The four rows of every hole: `c` (centre, half width), `a` (axis, seed), `s` (half height, SHAPE, SOOT, spall), `k` (cracks, bars).
+    // Each is x, y, z, w of the uniform over the legacy record's own vector of that row. The door cut is shape 3 in `s.y`; its soot
+    // reaches `s.z` tiles from the rectangle `c.w` by `s.x`; its patches and chips are hashed from the seed in `a.w`.
+    const rows = [
+      ['c', h.c, b.uRlHoleC, rec.uRlHoleC.value],
+      ['a', h.a, b.uRlHoleA, rec.uRlHoleA.value],
+      ['s', h.s, b.uRlHoleS, rec.uRlHoleS.value],
+      ['k', h.k, b.uRlHoleK, rec.uRlHoleK.value],
+    ] as const;
+    for (const [name, got, bound, legacyRows] of rows) {
+      expect(got, name).toHaveLength(6);
+      expect(bound, name).toHaveLength(6);
+      got.forEach((row, i) => {
+        const u = bound![i] as { value: unknown };
+        expect(u.value === legacyRows[i], `${name}[${i}] is not the legacy record's own vector`).toBe(true);
+        expect(row).toHaveLength(4);
+        row.forEach((comp, j) => {
+          expect(part(comp).of === u, `${name}[${i}][${j}] is not read from uRlHole${name.toUpperCase()}[${i}]`).toBe(true);
+          expect(part(comp).letter, `${name}[${i}][${j}]`).toBe('xyzw'[j]);
+        });
+      });
+    }
+    // The fixture really holds a door cut, so the walk above is over one: row 2 is shape 3.
+    expect((rec.uRlHoleS.value[2] as THREE.Vector4).y).toBe(3);
+    expect(h.n === b.uRlHoleN, 'the live count').toBe(true);
+
+    // The six mark colours. The door cut's soot is `halo` alone (its core is 0) and its fresh stone is `scar`.
+    const colours = [
+      ['lip', h.lip, b.uRlLip, rec.uRlLip.value],
+      ['scar', h.scar, b.uRlScar, rec.uRlScar.value],
+      ['rebar', h.rebar, b.uRlRebar, rec.uRlRebar.value],
+      ['halo', h.halo, b.uRlHalo, rec.uRlHalo.value],
+      ['crack', h.crack, b.uRlCrack, rec.uRlCrack.value],
+      ['interior', h.interior, b.uRlInterior, rec.uRlInterior.value],
+    ] as const;
+    for (const [name, got, bound, legacyColour] of colours) {
+      expect((bound as { value: unknown }).value === legacyColour, `${name} is not the legacy record's own colour`).toBe(true);
+      expect(got).toHaveLength(3);
+      got.forEach((comp, j) => {
+        expect(part(comp).of === bound, `${name}[${j}] is not read from its own uniform`).toBe(true);
+        expect(part(comp).letter, `${name}[${j}]`).toBe('xyz'[j]);
+      });
+    }
+
+    // Where the fragment is, and which way its face looks: x, y, z of ONE node each, in that order (the marks are drawn on the hole's
+    // own face only, `abs(dot(n, axis))`; a wall cut's axis is horizontal, so y and z swapped would put its marks on the roof).
+    const TSL = (await import('three/tsl')) as unknown as { positionWorld: unknown };
+    f.p.forEach((comp, j) => {
+      expect(part(comp).of === TSL.positionWorld, `p[${j}] is not the world position`).toBe(true);
+      expect(part(comp).letter, `p[${j}]`).toBe('xyz'[j]);
+    });
+    const face = part(f.n[0]).of;
+    expect(face === TSL.positionWorld, 'the face normal is not the position').toBe(false);
+    f.n.forEach((comp, j) => {
+      expect(part(comp).of === face, `n[${j}] is not the same face normal`).toBe(true);
+      expect(part(comp).letter, `n[${j}]`).toBe('xyz'[j]);
+    });
+    // The view, toward the camera: the literal the oracle uses.
+    expect(f.view.map(numberOf)).toEqual(VIEW);
+  });
+});
+
 describe('G4: the shadow takes the same mask (r186)', () => {
   type ShadowNodes = { colorNode: unknown };
   const shadowNodesOf = async (m: THREE.Material): Promise<ShadowNodes> => {
@@ -915,13 +1031,16 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     // Moved again, on purpose, by the photographs' shapes (the lead: "no round cuts"): polygons, teeth, the mesh, the fan.
     // And again by RL Old Mac's review: the scar, broken cracks, the sill rubble, bar stubs, the fan down a wall.
     // And again by GH-1971: the bars hang (the sag seen along the view), the near half's ends, rust with a dark core.
+    // And again by GH-3031: a wall cut's soot is soft patches on its outline and its lip is fresh stone where a stone
+    // broke (`wallCut`, `cutFresh`, `cutW`), not the smear down the wall or an even band.
+    // The same four holes fragments; every vertex program and the three cut-only programs are unchanged.
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'cb31e4975a59101c']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', 'f2f2f215404eee97']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', 'd19efce2af1810b0']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '32e308a3dff5c01c']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', 'f5f3383c4759f19c']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '9e0c0567b4ef7244']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '36f6aee3c65cbd90']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '8ef31469c42e7467']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {

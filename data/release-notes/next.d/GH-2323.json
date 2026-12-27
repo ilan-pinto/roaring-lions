@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["When a formation halts under fire, a medic or aircraft it sent out now returns to where the formation stopped."]
+  "fixes": ["When a formation halts under fire, a medic or aircraft it sent out now returns to where it was at that moment, not to a point further along the march."]
 }

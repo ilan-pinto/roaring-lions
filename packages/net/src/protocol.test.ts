@@ -74,14 +74,23 @@ describe('parseClientMsg', () => {
       expect(JSON.stringify(parsed)).not.toContain('AAAA');
     }
   });
-  // Mutation: `mode` dropped and the rest kept (the order then reaches every seat as a plain demolition).
-  it('GH-3031: a breach is refused whole until its room gate exists; it is never rebuilt as a plain demolition', () => {
+  // Mutations: `mode` dropped and the rest kept (the order then reaches every seat as a plain demolition); any string let through.
+  it('GH-3031: a breach rides the wire WITH its mode, in a fixed key order; any other mode voids the order, never a plain demolition', () => {
     const cmd = (c: Record<string, unknown>): string => JSON.stringify({ t: 'cmd', seq: 0, cmd: c });
-    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: 'breach' }))).toBeNull();
-    // Any value: the field's presence is the refusal, so a later mode is not let through as a demolition either.
-    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: 'x' }))).toBeNull();
-    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode: null }))).toBeNull();
+    const breach = parseClientMsg(cmd({ mode: 'breach', structure: 2, pad: 'AAAA', ids: [1], kind: 'demolish' }));
+    expect(breach).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'demolish', ids: [1], structure: 2, mode: 'breach' } });
+    // The key order is the cleaner's, not the sender's, and nothing else is carried.
+    expect(JSON.stringify(breach)).toBe('{"t":"cmd","seq":0,"cmd":{"kind":"demolish","ids":[1],"structure":2,"mode":"breach"}}');
+    // Any other defined value: the order is void, so a later or forged mode is not let through as a demolition either.
+    for (const mode of ['x', 'raze', 'Breach', 'breach ', '', null, 0, 1, true, false, ['breach'], { breach: true }]) {
+      expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2, mode })), JSON.stringify(mode)).toBeNull();
+    }
+    // A breach is still a demolish order: its other fields are held to the same rules.
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2.5, mode: 'breach' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', ids: 'x', structure: 2, mode: 'breach' }))).toBeNull();
+    expect(parseClientMsg(cmd({ kind: 'demolish', structure: 2, mode: 'breach' }))).toBeNull();
     expect(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2 }))).toEqual({ t: 'cmd', seq: 0, cmd: { kind: 'demolish', ids: [1], structure: 2 } });
+    expect(JSON.stringify(parseClientMsg(cmd({ kind: 'demolish', ids: [1], structure: 2 })))).not.toContain('mode');
   });
   it('GH-698: an unload point is both coordinates, integers, or neither; anything else voids the order', () => {
     const parse = (cmd: Record<string, unknown>) => parseClientMsg(JSON.stringify({ t: 'cmd', seq: 0, cmd }));

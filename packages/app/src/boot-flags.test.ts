@@ -84,6 +84,25 @@ describe('bootFlags', () => {
     expect(lines.join('\n')).toContain('&layout=rows is not a layout');
   });
 
+  // GH-3031 slice 4. Mutations: the key read in a mission (the Breach button shows in a shipped mission); on without being asked.
+  it('GH-3031: &breach offers the Breach order in a Free play (either side), silently, and never without being asked', () => {
+    for (const side of ['kdf', 'sarim'] as const) {
+      const lines: string[] = [];
+      expect(bootFlags(q(`breach&side=${side}`), FREE, (l) => lines.push(l)).breach, side).toBe(true);
+      expect(lines.join('\n')).not.toContain('breach');
+    }
+    expect(bootFlags(q(''), FREE, () => undefined).breach).toBe(false);
+    expect(bootFlags(q('works&civ&roe'), FREE, () => undefined).breach).toBe(false);
+  });
+
+  it('GH-3031: a mission and a room ignore &breach, and say so', () => {
+    for (const boot of [{ missionId: 'deir_amun_2_foothold', inRoom: false }, { missionId: null, inRoom: true }, { missionId: 'beit_sahwan_1_recon', inRoom: true }] as const) {
+      const lines: string[] = [];
+      expect(bootFlags(q('breach'), boot, (l) => lines.push(l)).breach).toBe(false);
+      expect(lines).toContain('[lions] &breach is ignored: only Free play offers the Breach order');
+    }
+  });
+
   it('GH-2064: &cap=<256-1024> sets a Free play sim\'s capacity (either side), silently; absent is the default 256', () => {
     for (const side of ['kdf', 'sarim']) {
       const lines: string[] = [];

@@ -556,6 +556,8 @@ export const FM_DUTY_RETURN = 3;
 export const FM_PEND_DRILL = 1;
 export const FM_PEND_CALL = 2;
 const DOMAIN_COUNT = 3;
+/** GH-2978: the one value at which a ground-label set counts as fresh (`reachFootOk`, `reachVehicleOk`). */
+const REACH_FRESH = 1;
 
 /**
  * Brace states for a unit that halts to fire (`UnitType.haltsToFire`), as
@@ -2318,7 +2320,8 @@ const DET_SCAN = new WeakMap<object, DetectionScan>();
 const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
-/** A demolisher that has breached: no automatic demolition until the player's next order (design section 8, trap 2). */
+/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt`, a
+ *  held stance and a fire order keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
@@ -2452,8 +2455,11 @@ export class Sim {
    *  rebuilt lazily (`reachLabelsFor`) after any change to it. Scratch: never hashed, never in a snapshot. */
   private readonly reachFoot: Int32Array;
   private readonly reachVehicle: Int32Array;
-  private reachFootOk = false;
-  private reachVehicleOk = false;
+  // Each flag says its label set is fresh, and is fresh at ONE number only (`REACH_FRESH`), not as a boolean: both
+  // are read before they are written, so any other value, the fresh world's 0 or the rubbish a poisoned fork
+  // witness leaves in a scratch row, has to read as stale and cost a rebuild, never pass rubbish labels as good.
+  private reachFootOk = 0;
+  private reachVehicleOk = 0;
   /** GH-698: air flight state, AIR_AIRBORNE..AIR_LIFTING (tuning.ts). 0 (AIRBORNE)
    *  for every ground unit, and for every non-carrier aircraft until a mobility kill
    *  brings it down (#706 §3.5, the forced landing). Folded into hash() only once
@@ -3896,8 +3902,8 @@ export class Sim {
       if (flipDepth === 0) flipClash = false;
     }
     // GH-2978: every caller is here because a mask or a height moved, so the ground labels are stale.
-    this.reachFootOk = false;
-    this.reachVehicleOk = false;
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const n = this.fields.length;
     if (n === 0) return;
     if (this.fieldLive.length < n) this.fieldLive = new Uint8Array(n);
@@ -6865,8 +6871,8 @@ export class Sim {
    */
   restoreFieldPool(keys: FieldPoolKeys): void {
     // GH-2978: the terrain columns were just written under this sim, so its ground labels describe another map.
-    this.reachFootOk = false;
-    this.reachVehicleOk = false;
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const cells = this.width * this.height;
     const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
     const { watermark, slots, order } = keys;
@@ -8863,7 +8869,7 @@ export class Sim {
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
           this.demolishOrder[id] = -1;
-          this.breachOrderEnds(id); // GH-3031
+          this.breachStops(id); // GH-3031: a fire order HOLDS a demolisher, as `halt` does (the lead, 23 Dec); see `breachStops`
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.defuseOrder[id] = -1;
@@ -10871,8 +10877,8 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder`, and by `garrison` and `load`, which leave a plain demolition standing. Reads
-   * nothing in a world that never took a breach.
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), and by `garrison` and
+   * `load`, which leave a plain demolition standing. Reads nothing in a world that never took a breach.
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;
@@ -10882,9 +10888,15 @@ export class Sim {
   }
 
   /**
-   * GH-3031: `halt` or a held stance reached unit `id`: it stays where it is. A breach it was on is over (a halted team
-   * must not blow the charge), and a demolisher is HELD, not released: the player who stops a breach, or a squad standing
-   * at a house it breached, has not asked for the house to come down. Only an order that moves the unit releases the hold.
+   * GH-3031: `halt`, a held stance or a fire order (`attack`) reached unit `id`: none of them sends it anywhere. A breach
+   * it was on is over (a halted team must not blow the charge), and a demolisher is HELD, not released: the player who
+   * stops a breach, or a squad standing at a house it breached, has not asked for the house to come down. Only an order
+   * that moves the unit releases the hold.
+   *
+   * The fire order is here by the lead's ruling of 23 Dec. It used to release the squad, and a squad whose target was
+   * already in range did not walk: it levelled the house it was breaching, or had breached, one demolition time later
+   * and at the full price, on a click the player meant for a passing enemy. A squad that does walk to its target keeps
+   * the hold on the way: it levels nothing until an order sends it somewhere.
    */
   private breachStops(id: number): void {
     if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
@@ -15706,8 +15718,8 @@ export class Sim {
           best = s;
         }
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
-        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until the
-        // player's next order releases it (`breachOrderEnds`).
+        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
+        // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
@@ -16401,7 +16413,7 @@ export class Sim {
   private reachLabelsFor(domain: number): Int32Array {
     const vehicle = domain === DOMAIN_VEHICLE && this.hasBoulders;
     const labels = vehicle ? this.reachVehicle : this.reachFoot;
-    if (vehicle ? this.reachVehicleOk : this.reachFootOk) return labels;
+    if ((vehicle ? this.reachVehicleOk : this.reachFootOk) === REACH_FRESH) return labels;
     const mask = vehicle ? this.blockedVehicleMask : this.blocked;
     const w = this.width;
     const h = this.height;
@@ -16434,8 +16446,8 @@ export class Sim {
         }
       }
     }
-    if (vehicle) this.reachVehicleOk = true;
-    else this.reachFootOk = true;
+    if (vehicle) this.reachVehicleOk = REACH_FRESH;
+    else this.reachFootOk = REACH_FRESH;
     return labels;
   }
 

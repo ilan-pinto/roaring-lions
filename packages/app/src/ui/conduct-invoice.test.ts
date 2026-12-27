@@ -21,10 +21,9 @@ const ROOT = new URL('../../../../', import.meta.url).pathname;
  */
 const TEMPLATES = [
   { source: '} destroyed`', sample: 'House destroyed', cause: 'destroyed', place: 'house' },
+  // GH-3031: a breach is charged on its own line, a third of the price of the same building levelled.
+  { source: '} breached`', sample: 'Civic_hall breached', cause: 'breached', place: 'civic_hall' },
   { source: "'civilian casualties'", sample: 'civilian casualties', cause: 'civilians' },
-  // REHEARSAL: GH-3031's `<Type> breached` deduction has no template of its own on PR 3082's head (that head is red on this very file): listed
-  // as it classifies today, 'other'. The branch's owner decides whether a breach is its own cause.
-  { source: '} breached`', sample: 'House breached', cause: 'other' },
   { source: "'wounded enemy killed'", sample: 'wounded enemy killed', cause: 'wounded_enemy' },
   {
     source: '`fire into protected structure (${zoneName})`',
@@ -104,6 +103,9 @@ describe('invoice lines', () => {
   it('names the place, not the zone id', () => {
     expect(reasonLabel('fire into protected structure (z_clinic)', NAMES)).toBe('Clinic struck');
     expect(reasonLabel('House destroyed', NAMES)).toBe('House destroyed');
+    // GH-3031: a breach names the building by its catalogue name, and falls back to the type id like the rest.
+    expect(reasonLabel('House breached', NAMES)).toBe('House breached');
+    expect(reasonLabel('Civic_hall breached', NAMES)).toBe('civic_hall breached');
     // No structure there: the zone id, never nothing.
     expect(reasonLabel('fire into protected structure (ward)', NAMES)).toBe('ward struck');
   });

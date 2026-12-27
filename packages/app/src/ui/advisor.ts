@@ -111,7 +111,10 @@ export function describeCommand(cmd: Command, isBarrier?: (structure: number) =>
     case 'unload': return t('net.advisor.cmd.unload', { n });
     case 'garrison': return t('net.advisor.cmd.garrison', { n });
     case 'load': return t('net.advisor.cmd.load', { n });
-    case 'demolish': return t(isBarrier?.(cmd.structure) === true ? 'net.advisor.cmd.breach' : 'net.advisor.cmd.demolish', { n });
+    // A barrier is breached, never demolished (GH-73). A building is demolished, or breached when the order is in its `breach` mode
+    // (GH-3031), which levels nothing and so is never worded as a demolition.
+    case 'demolish':
+      return t(isBarrier?.(cmd.structure) === true ? 'net.advisor.cmd.breach' : cmd.mode === 'breach' ? 'net.advisor.cmd.demolish.breach' : 'net.advisor.cmd.demolish', { n });
     case 'chargeTunnel': return t('net.advisor.cmd.chargeTunnel', { n });
     case 'defuse': return t('net.advisor.cmd.defuse', { n });
     case 'enterTunnel': return t('net.advisor.cmd.enterTunnel', { n });

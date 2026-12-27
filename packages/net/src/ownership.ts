@@ -47,6 +47,10 @@ export interface SeatWorld {
    *  the seat's own. Shipped data, so both machines answer alike; an id nobody ships answers false and the
    *  order vanishes on both. */
   formationAllowed(seat: Seat, id: string): boolean;
+  /** GH-3031 slice 2: whether `seat` may order a breach (the `breach` mode of `demolish`) in this room. One constant of the
+   *  build (`breachOpenIn`), so both machines answer alike. Optional so a world built before it reads as CLOSED: a breach
+   *  drops there, whole. */
+  breachAllowed?(seat: Seat): boolean;
 }
 
 /**
@@ -84,8 +88,13 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
         cmd.ids.length > 0 && cmd.ids.every(own) &&
         (cmd.stance !== 'patrol' || cmd.waypoints.every(([x, y]) => onMap(x, y)))
       );
-    case 'garrison': case 'demolish':
+    case 'garrison':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure);
+    case 'demolish':
+      // GH-3031 slice 2: a breach passes only where the room takes one. It is dropped WHOLE here, on both machines, and is
+      // never passed on without its `mode`: that order levels the building. A plain demolition is as before.
+      return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure) &&
+        (cmd.mode === undefined || world.breachAllowed?.(seat) === true);
     case 'chargeTunnel':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.tunnelExists(cmd.tunnel);
     case 'defuse':
