@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
-import { maps } from '@lions/data/content';
+import { maps } from './land-before.fixture';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import {

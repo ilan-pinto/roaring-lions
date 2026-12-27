@@ -195,9 +195,10 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on no shipped map yet: each map gets its block after the lead has seen its own picture', () => {
+  it('is on tel_marum alone, whole and with the olive: each map gets its block after the lead has seen its own picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    expect(withBlock).toEqual([]);
+    expect(withBlock).toEqual(['tel_marum']);
+    expect(parseMap(maps.tel_marum as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });
 });
 

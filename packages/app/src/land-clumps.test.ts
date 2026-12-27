@@ -11,7 +11,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, mapManifest, type MapJson, type ParsedMap } from '@lions/data';
-import { maps, missions } from '@lions/data/content';
+import { maps as shipped, missions } from '@lions/data/content';
+import { LANDED, maps } from './land-before.fixture';
 import { composeTerrainFrom } from '@lions/render/three';
 import { crownMask, liftCrowns, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { authoredTiles } from '../../../tools/content_manifest.mjs';
@@ -148,19 +149,30 @@ const STARTS: Record<Id, readonly (readonly [number, number])[]> = {
 };
 
 describe('GH-3187 land.plants: dark on every shipped map, and one switch', () => {
-  it('no shipped map hands the renderer clumps, and the manifest lists no written tiles', () => {
-    const ids = Object.keys(maps) as (keyof typeof maps)[];
+  it('only tel_marum hands the renderer clumps, and the manifest lists written tiles for it alone', () => {
+    const ids = Object.keys(shipped) as (keyof typeof shipped)[];
     expect(ids.length).toBeGreaterThan(40);
+    // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
+    expect(LANDED).toEqual(['tel_marum']);
+    expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED);
     for (const id of ids) {
-      const parsed = parseMap(maps[id] as MapJson);
+      const parsed = parseMap(shipped[id] as MapJson);
       const tones = landTonesFor(parsed);
+      if (LANDED.includes(id)) {
+        expect(tones.clumps, id).toBe(true);
+        expect(tones.treeClear, id).toBeInstanceOf(Uint8Array);
+        // The file's own tiles are the ones the manifest was made from, with the tiles code stands a force on beside them.
+        const written = authoredTiles(users(id as Id));
+        expect(authoredFor(id).starts, id).toEqual(written.starts);
+        expect(authoredFor(id).points, id).toEqual(written.points);
+        expect(written.starts.length + written.points.length, id).toBeGreaterThan(0);
+        continue;
+      }
       expect('clumps' in tones, id).toBe(false);
       expect('treeClear' in tones, id).toBe(false);
       expect(tones, id).toEqual(terrainTonesFor(parsed));
       expect(authoredFor(id), id).toEqual({ starts: [], points: [] });
     }
-    // The pin a map's turning-on edits: today no entry of the generated manifest has the key.
-    expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual([]);
   });
 
   it('a map whose file carries the block is handed the switch and a mask of one byte a tile', () => {

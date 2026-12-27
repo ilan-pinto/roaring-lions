@@ -11,7 +11,8 @@ import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, units, type MapId, type MapJson, type ParsedMap } from '@lions/data';
 import { sidesOfFactions, validateConfig, type MatchConfig } from '@lions/net';
-import { maps, missions } from '@lions/data/content';
+import { maps as shipped, missions } from '@lions/data/content';
+import { maps } from './land-before.fixture';
 import { composeTerrainFrom } from '@lions/render/three';
 import { crownMask, liftCrowns, windClassOfKey, WIND_CLASS_TREE, type DecorPlacement } from '@lions/render/terrain';
 import { authoredTiles } from '../../../tools/content_manifest.mjs';
@@ -64,10 +65,12 @@ const TREES = [
 const count = (decor: readonly DecorPlacement[], family: string): number => decor.filter((p) => p.family === family).length;
 
 describe('GH-3187 land.trees: no shipped map names a tree yet', () => {
-  it('every shipped map has no `land.trees`, and is handed the tones it was always handed', () => {
+  it('tel_marum alone names a tree, the olive; every map without a block is handed the tones it was always handed', () => {
+    const named = Object.entries(shipped).map(([id, json]) => [id, parseMap(json as MapJson).land?.trees] as const).filter(([, tree]) => tree !== undefined);
+    expect(named).toEqual([['tel_marum', 'olive']]);
     for (const [id, json] of Object.entries(maps)) {
       const parsed = parseMap(json as MapJson);
-      expect(parsed.land?.trees, id).toBeUndefined();
+      expect(parsed.land, id).toBeNull();
       for (const tree of TREES) {
         expect(terrainTonesFor(parsed).groveFamily, id).not.toBe(tree.family);
         expect(terrainTonesFor(parsed).openScatter?.tree, id).not.toBe(tree.family);

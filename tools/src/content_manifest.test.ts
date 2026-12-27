@@ -50,8 +50,11 @@ describe('the manifest against the eager registry (literal field names, not the 
   });
 
   it("carries each map's name, and each mission's name, map, objectives' type and primary, and ledger contract", () => {
-    for (const [id, m] of Object.entries(maps) as [string, { name: string }][]) {
-      expect((mapManifest as Record<string, { name: string }>)[id]).toEqual({ name: m.name });
+    for (const [id, m] of Object.entries(maps) as [string, { name: string; land?: { plants?: string } }][]) {
+      const s = (mapManifest as Record<string, { name: string; authored?: unknown }>)[id];
+      expect(s?.name, id).toBe(m.name);
+      // A map that draws its plants in clumps (GH-3187) also carries the tiles the fight is written at, and no other map does.
+      expect(Object.keys(s ?? {}), id).toEqual(m.land?.plants === 'clumps' ? ['name', 'authored'] : ['name']);
     }
     for (const [id, raw] of Object.entries(missions)) {
       const m = raw as unknown as { name: string; map: { file: string }; objectives: { type: string; primary: boolean }[]; ledger: { requires: string[]; produces: string[] } };
@@ -124,9 +127,12 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
     expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
   });
 
-  it('the checked-in manifest lists none yet, and would list Tel Marum\'s camps the day its file carries the block', () => {
+  it('the checked-in manifest lists them for Tel Marum alone, the one map whose file carries the block: its camps and its 136 tiles', () => {
     const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
-    expect(onDisk.split('\n').filter((l) => l.includes('"authored"'))).toEqual([]);
+    const lines = onDisk.split('\n').filter((l) => l.includes('"authored"'));
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum']);
+    // LITERALS again, read off the checked-in line itself and not through the generator.
+    expect(lines[0]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
     const map = { ...JSON.parse(readFileSync(join(ROOT, 'data/maps/tel_marum.json'), 'utf8')), land: { plants: 'clumps' } };
     const users = [JSON.parse(readFileSync(join(ROOT, 'data/versus/tel_marum.json'), 'utf8')), JSON.parse(readFileSync(join(ROOT, 'data/versus/modes/tel_marum.json'), 'utf8'))];
     const authored = mapSummary(map, users).authored as { starts: number[][]; points: number[][] };

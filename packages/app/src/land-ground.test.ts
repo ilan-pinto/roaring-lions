@@ -12,7 +12,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson, type ParsedMap } from '@lions/data';
-import { maps } from '@lions/data/content';
+import { maps } from './land-before.fixture';
 import type { RendererOptions } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import { buildLandField, buildScatterTiled, chipCorners, crownMask, isTerrace, liftCrowns, buildTerrainSurface, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';

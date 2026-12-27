@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { paletteColor, paletteTeamColors, parseMap, type MapJson } from '@lions/data';
-import { maps } from '@lions/data/content';
+import { maps as shipped } from '@lions/data/content';
+// Every map as its file drew before a `land` block (GH-3187): these tests pin each THEME's bundle, which a block changes.
+import { maps } from './land-before.fixture';
 import { QUALITY_PRESETS } from '@lions/render';
 import { dracoDecoderPath } from './mesh-catalogue';
 import { rendererOptionsFor, windFor } from './renderer-options';
@@ -232,6 +234,19 @@ describe('rendererOptionsFor: the player\'s preset reaches a land block\'s small
     expect(tonesOn(land, 'low').landDetail).toBe('low');
     expect(tonesOn(land, 'low').cliffs).toBe(true);
     expect(tonesOn(land, 'low').clumps).toBe(true);
+  });
+
+  it('the shipped tel_marum file is handed its block: stepped cliffs, clumps and the keep-clear mask, and the preset', () => {
+    const file = parseMap(shipped.tel_marum as MapJson);
+    expect(file.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    for (const q of ['high', 'medium', 'low'] as const) {
+      const t = tonesOn(file, q);
+      expect(t.cliffs).toBe(true);
+      expect(t.clumps).toBe(true);
+      expect(t.treeClear).toBeInstanceOf(Uint8Array);
+      expect(t.openScatter?.tree).toBe('old_olive');
+      expect(t.landDetail).toBe(q === 'high' ? undefined : q);
+    }
   });
 
   it('a map without the block gets the very tones on every preset: no key', () => {
