@@ -5,7 +5,7 @@
  * What these serve: the fight stays visible. The plants gather at the edges and thin on the open field, nothing placed
  * stands over a man but the trees, and no tree stands on a start, an objective, a written position or a lane.
  * Oracles are literals: the markers, zones and written positions below are typed from the map, mission and versus
- * files, never read through the code under test, and the distances are restated from the rule (3 tiles, 1 tile).
+ * files, never read through the code under test, and the distances are restated from the rule (2 tiles from a place, none from a lane's edge).
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -204,7 +204,7 @@ describe('GH-3187 land.plants: dark on every shipped map, and one switch', () =>
 });
 
 describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
-  it('the mask, on a hand-made map: 3 tiles round a place, a zone of 100 tiles and not one of 101, a lane 3 wide and 1 tile more', () => {
+  it('the mask, on a hand-made map: 2 tiles round a place, a zone of 100 tiles and not one of 101, a lane 3 wide and no more', () => {
     const W = 24;
     const flat = (markers: Record<string, [number, number]>, zones: Record<string, [number, number, number, number]>, tunnels: ParsedMap['tunnels'] = []) => ({
       width: W,
@@ -221,12 +221,12 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       for (let t = 0; t < m.length; t++) if (m[t] !== 0) out.push(`${t % W},${Math.floor(t / W)}`);
       return out;
     };
-    // One marker: itself protected, and the mask is the 7 by 7 block round it.
+    // One marker: itself protected, and the mask is the 5 by 5 block round it.
     const one = flat({ a: [10, 10] }, {});
     expect(on(protectedTiles(one, { starts: [], points: [] }).places)).toEqual(['10,10']);
     const m1 = treeClearMask(one, { starts: [], points: [] });
-    expect(on(m1).length).toBe(49);
-    for (let y = 7; y <= 13; y++) for (let x = 7; x <= 13; x++) expect(m1[y * W + x]).toBe(1);
+    expect(on(m1).length).toBe(25);
+    for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) expect(m1[y * W + x]).toBe(1);
     // A zone of 10 by 10 is an objective; one of 101 tiles is ground.
     expect(on(protectedTiles(flat({}, { z: [2, 2, 10, 10] }), { starts: [], points: [] }).places).length).toBe(100);
     expect(on(protectedTiles(flat({}, { z: [0, 0, 101, 1] }), { starts: [], points: [] }).places).length).toBe(0);
@@ -239,10 +239,10 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
     expect(on(protectedTiles(lane, { starts: [], points: [] }).routes)).toEqual([]);
     const routes = on(protectedTiles(lane, { starts: [[4, 12]], points: [] }).routes);
     expect(routes).toEqual(Array.from({ length: 17 }, (_, i) => `${4 + i},12`));
-    // Midway, far from both ends' own 3 tiles: the route's row and two rows to each side, and no further.
+    // Midway, far from both ends' own 2 tiles: the route's row and one row to each side, and no further.
     const m2 = treeClearMask(lane, { starts: [[4, 12]], points: [] });
-    for (const y of [10, 11, 12, 13, 14]) expect(m2[y * W + 12], `row ${y}`).toBe(1);
-    for (const y of [8, 9, 15, 16]) expect(m2[y * W + 12], `row ${y}`).toBe(0);
+    for (const y of [11, 12, 13]) expect(m2[y * W + 12], `row ${y}`).toBe(1);
+    for (const y of [9, 10, 14, 15]) expect(m2[y * W + 12], `row ${y}`).toBe(0);
     // A wall across the row: the lane goes round it, on open tiles only, and still arrives.
     const walled = flat({ goal: [20, 12] }, {});
     for (let y = 6; y <= 18; y++) walled.blocked[y * W + 12] = 1;
@@ -264,28 +264,28 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
   });
 
   for (const id of MAPS) {
-    it(`${id}: every tree of a group stands 3 tiles or more from every start, objective and written position`, () => {
+    it(`${id}: every tree of a group stands 2 tiles or more from every start, objective and written position`, () => {
       const trees = openTrees(clumped[id]);
       expect(trees.length).toBeGreaterThan(10);
       let nearest = Infinity;
       for (const p of trees) for (const r of PLACES[id]) nearest = Math.min(nearest, gap(p.x, p.z, r));
-      expect(nearest).toBeGreaterThanOrEqual(3);
+      expect(nearest).toBeGreaterThanOrEqual(2);
       // Not vacuous: today's single trees do stand on the fight.
       let was = Infinity;
       for (const p of openTrees(today[id])) for (const r of PLACES[id]) was = Math.min(was, gap(p.x, p.z, r));
-      expect(was).toBeLessThan(3);
+      expect(was).toBeLessThan(2);
     });
 
-    it(`${id}: no tree of a group stands within a tile of a lane, and a lane runs from each start to every marker it can reach`, () => {
+    it(`${id}: no tree of a group stands in a lane, and a lane runs from each start to every marker it can reach`, () => {
       const { parsed, authored } = clumped[id];
       const routes = protectedTiles(parsed, authored).routes;
       const cells: (readonly [number, number, number, number])[] = [];
       for (let t = 0; t < routes.length; t++) if (routes[t] !== 0) cells.push(tile(t % parsed.width, Math.floor(t / parsed.width)));
       expect(cells.length).toBeGreaterThan(40);
-      // The lane is the route and a tile to each side; a trunk keeps a tile from that: 2 from the route's own tiles.
+      // The lane is the route and a tile to each side; a trunk stands outside it: 1 from the route's own tiles.
       let nearest = Infinity;
       for (const p of openTrees(clumped[id])) for (const r of cells) nearest = Math.min(nearest, gap(p.x, p.z, r));
-      expect(nearest).toBeGreaterThanOrEqual(2);
+      expect(nearest).toBeGreaterThanOrEqual(1);
       // Each start is on a route, and so is every marker that stands on open ground (a route ends on its marker).
       for (const [x, y] of STARTS[id]) expect(routes[y * parsed.width + x], `start ${x},${y}`).toBe(1);
       let reached = 0;

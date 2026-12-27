@@ -15,8 +15,9 @@
  *    `TREE_LANE_HALF_WIDTH` tiles to each side of it. The route is the sim's own flow field's, so it is where a column sent
  *    to that marker drives.
  *
- * No trunk stands within `TREE_CLEAR_TILES` of a protected tile. Three tiles: a crown reaches about 0.6 of a tile from
- * its trunk, a 6 m tree's shadow about 1.4 tiles more under the game's sun, and one tile of margin.
+ * No trunk stands within `TREE_CLEAR_TILES` of a protected tile. Two tiles: a crown reaches about 0.6 of a tile from
+ * its trunk and a 6 m tree's shadow about 1.4 tiles more under the game's sun. A third tile of margin, and a tile off a
+ * lane's edge, left the plain thin (23 trees on tel_marum against 36), so the manager took them out (27 Dec 2026).
  *
  * Presentation only. It reads the map and a flow field of its own and gives the renderer one byte a tile; the sim never
  * sees it, and it is the same for every mode a map is played in, so a map has one picture.
@@ -26,10 +27,10 @@ import { FlowField } from '@lions/sim';
 
 /**
  * The rule's two distances, in tiles, on one line: how far a trunk stays from every protected place (see the header for
- * the three parts of the number), and how far from a lane's edge. On tel_marum 3 and 1 leave 23 open-ground trees, 2 and 0
- * leave 36. `land-clumps.test.ts` states both distances as literals, so a change here is a change there too.
+ * the parts of the number), and how far from a lane's edge. On tel_marum 2 and 0 leave 36 open-ground trees, 3 and 1
+ * left 23. `land-clumps.test.ts` states both distances as literals, so a change here is a change there too.
  */
-export const TREE_CLEAR = { places: 3, lanes: 1 } as const;
+export const TREE_CLEAR = { places: 2, lanes: 0 } as const;
 /** How far, in tiles, a trunk stays from every protected place. */
 export const TREE_CLEAR_TILES = TREE_CLEAR.places;
 /** A zone larger than this many tiles is ground, not an objective, and is not protected as a whole. */
