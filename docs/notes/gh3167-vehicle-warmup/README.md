@@ -103,7 +103,8 @@ On WebGPU it is the shader programs, 166 more pipelines (399 to 565), not the pi
 
 The first time a vehicle type came into view its picture was uploaded and its shaders were built inside one frame, a freeze of 51 to 117 ms
 (61 to 112 on the sandbox-only WebGPU renderer, one page each on dev at 554cb0a15). The first frame of a mission now draws one of each vehicle type it has loaded far off the map,
-standing and driving, and on WebGPU dying too. A wave's vehicle now arrives, drives and dies in frames of 8 to 19 ms.
+standing and driving, and on WebGPU dying too. A wave's vehicle now arrives, drives and dies in frames of 8 to 19 ms. The first
+vehicle death of a page still costs 35 to 45 (68 to 132 on WebGPU): that is the smoke and fire picture's own first draw.
 
 **Graphics memory:** what used to be taken as vehicles came into view is taken at the start, but never past `perf:memory`'s limit of 1015 MiB: the
 first frame counts what the mission holds and stops in time. With GH-3146 and GH-3173 in, all 48 missions that load a vehicle warm every type. With everything
@@ -132,7 +133,8 @@ The "before" columns above are the measured red.
 
 ### For whoever lands second
 
-`claude/gh3136`'s rings add one line to `effectObjectsForGroundPhoto()` in `ThreeRenderer.ts`, next to the one of the blood (GH-3103). Both lines stay.
+`effectObjectsForGroundPhoto()` in `ThreeRenderer.ts` comes with `claude/gh3136`; dev does not have it on 28 Dec. Whichever of that branch and the blood (GH-3103, GH-3117)
+lands second adds the blood's line to that list (the line is in GH-3117's text). `claude/gh3136`'s rings add one line next to it: both stay.
 
 ### Release notes
 
