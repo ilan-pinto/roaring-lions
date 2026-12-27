@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Destroying buildings causes fewer short freezes, most of all on the largest maps."
+  ]
+}

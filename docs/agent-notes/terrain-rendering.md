@@ -334,7 +334,7 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   ORIGINAL family; only the `family` field written into the placement is renamed. Remapping before `openObjectScale`
   would make `wet_grass` miss `GRASS_SCALE_*` and the tuft would stand taller than the units it hides. The test is a
   rename-only one: a wet map's placements equal the same input without the remap, family name aside. `NO_TWIN` is
-  `{cedar, oak}` (the oak never places a grove twin, as the cedar never does; P2 draws the 5.4 m cedar stand-in for it, the planned 5.0 m oak is P3). The remap does not touch
+  `{cedar, oak}` (the oak never places a grove twin, as the cedar never does; its own GLBs, 5.0 / 4.2 / 3.4 m, since GH-3059). The remap does not touch
   `sand`, `rock`, `slab` or `boulder`.
 - **The marsh branch goes BEFORE the boulder branch, in `familyFor` and in `decorFamiliesFor`, and that order is
   load-bearing.** A `~` tile sets the boulder mask (the vehicle wall it shares with `b` and `d`), so a marsh that fell
@@ -406,6 +406,9 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   and the `TERRAIN_SLOT_TEXTURES.wetland` row; it never renames a family id or a table key.** Census with the stand-ins
   on `ein_qasab`: 1,416 placements, about 0.533 M triangles (reed 447, wet_grass 473, oak 68, shrub 176, willow 13,
   rock 135, boulder 64, slab 40). The 0.9 M ceiling is P3's measurement, with the real meshes.
+  **The stand-ins are gone (GH-3059, 27 Dec 2026).** Oak, willow and shrub draw their own GLBs from
+  `tools/terrain/fit_meshy_wet_trees.py`; the tints above did not move. `ein_qasab_3` places 869,989 triangles, 96.7% of the
+  ceiling (`tools/src/ein_qasab_3_marsh.test.ts`). `olive.0` was tried on the willow for a greyer green and turned it tan: keep `fen.0`.
 - **The tone history, so the next retint knows what was tried (S-6, 29 Oct).** `fen.0` `#75A659` -> **`#7F9F57`**
   (hue 98 -> 87, luma 150 -> 147, HSL S 0.302 -> 0.292); `fen.1` `#4B7135` -> **`#4F6732`**; the marsh floor `mud.3`
   (`#413327`, lit mean about `#342E23`, read as burnt holes) -> **`mud.2`** (`#584535`, luma 53 -> 72; `mud.3` itself

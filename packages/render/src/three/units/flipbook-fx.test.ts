@@ -22,6 +22,7 @@ import { HDR_GAINS } from './hdr-gains';
 import type { FlipbookLayerSpec } from '../../vfx/emitters';
 import shellImpact from '../../../../../data/vfx/shell_impact.json';
 import missileImpact from '../../../../../data/vfx/missile_impact.json';
+import buildingHitDust from '../../../../../data/vfx/building_hit_dust.json';
 import catastrophicKill from '../../../../../data/vfx/catastrophic_kill.json';
 import fireApfsds from '../../../../../data/vfx/fire_apfsds.json';
 import fireHeat from '../../../../../data/vfx/fire_heat.json';
@@ -529,6 +530,16 @@ describe('FLIPBOOK_FIT reaches the shader', () => {
     expect(frag).toContain('float f = fit.z + tc * (fit.w - fit.z);');
     expect(frag).toContain('float density = clamp(fit.y * s.r * (1.0 + (b - 0.5) * nz.z) - 0.99 * tc * tc, 0.0, 1.0);');
     expect(frag).toContain('float core = max(smoothstep(0.25, 0.95, density), s.a);');
+    // GH-3199: the capped core is broken up by the billow noise, in the colour, the cooling and the alpha.
+    expect(frag).toContain('float glow = core * mix(1.0, mottle, broken);');
+    expect(frag).toContain('float cool = smoothstep(0.10, 0.42, vT - 0.10 * glow);');
+    expect(frag).toContain('(1.0 - sootless * cool) * (1.0 - 0.5 * cool * (1.0 - mottle));');
+    // The legacy GLSL's own numbers: the literal cases above run on the ops twin, so nothing else holds these.
+    expect(frag).toContain('float mottle = clamp((b - 0.30) / 0.40, 0.0, 1.0);');
+    expect(frag).toContain('float broken = smoothstep(0.03, 0.09, vAge);');
+    expect(frag).toContain('vec3 ember = uEmber * (1.0 + 1.2 * glow) * (1.0 - 0.55 * broken * (1.0 - mottle));');
+    expect(frag).toContain('float lumps = clamp((vnoise(vUv * 4.5 + vec2(b * 1.5, -b * 1.5 - vAge * 0.6) + vSeed * 31.0) - 0.15) / 0.7, 0.0, 1.0);');
+    expect(frag).toContain('float glow = oil * pow(density, 3.0) * low * flick * lumps * (1.0 - smoothstep(0.0, 0.12, vT));');
     fx.dispose();
   });
 });
@@ -753,5 +764,26 @@ describe('a layer alpha multiplier (GH-1197: the dust ceilings)', () => {
     expect(frag).toMatch(/smoothstep\(0\.7, 1\.0, vT\)\) \* vAlpha\)/);
     expect(fx.fireMesh.material.fragmentShader).toBe(frag);
     fx.dispose();
+  });
+});
+
+describe('spawnRecipe sizeMul (GH-3088): a smaller burst is a lighter, smaller cloud, and 1 changes nothing', () => {
+  const spawn = (mul?: number): number[][] => {
+    const fx = ready();
+    pinRand(fx, 0.5);
+    const recipe = buildingHitDust.flipbook as FlipbookLayerSpec[];
+    if (mul === undefined) fx.spawnRecipe(recipe, 1, 2, 3, 0);
+    else fx.spawnRecipe(recipe, 1, 2, 3, 0, 0, 2, mul);
+    return instances(fx);
+  };
+  it('a sizeMul of 1 is the call without one, instance for instance', () => {
+    expectSameInstances(spawn(1), spawn());
+    expect(spawn().length).toBe(6); // the recipe's own 6 billows
+  });
+  it('0.2847 (a 30 mm round against a warhead): one billow, at 0.2847 of the size', () => {
+    const full = spawn();
+    const small = spawn(0.2847);
+    expect(small).toHaveLength(1); // round(6 * 0.2847^2) = round(0.49) = 0, held at 1
+    expect(small[0][8]).toBeCloseTo(full[0][8] * 0.2847, 4);
   });
 });
