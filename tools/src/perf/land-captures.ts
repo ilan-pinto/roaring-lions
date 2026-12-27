@@ -6,6 +6,7 @@
  *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -103,6 +104,12 @@ function landViews(name: string): LandView[] {
 const ALSO = landViews('also');
 /** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
 const PLAIN = landViews('plain');
+/** `--medium=...` and `--low=...`: the same, booted on that quality preset and not on High. `<tag>-<preset>-<map>-<n>.png`.
+ *  A preset that did not reach the page would photograph High under another name, so each page is asked for its shadow
+ *  map's size, which the preset alone sets (`packages/render/src/quality.ts`), and the pass is refused on any other size. */
+const PRESET_VIEWS = { medium: landViews('medium'), low: landViews('low') } as const;
+/** LITERALS, typed from `QUALITY_PRESETS` and not imported: the size each preset gives the sun's shadow map. */
+const PRESET_SHADOW_MAP = { medium: 2048, low: 1024 } as const;
 /** The flag that draws a land map's ground with today's program (`land-ground.ts`). */
 const PLAIN_QUERY = '&terrain2=0';
 /** `--today=<map>:<x>,<y>[,<zoom>];...`: the same, with the map's file as `--today-rev` holds it (no land block). */
@@ -541,6 +548,8 @@ interface LandShot extends LandView {
   file: string;
   key: string;
   tick: number;
+  /** The strength the page draws its open-ground image at (`uSandStrength`), read after the frame settled. */
+  sand: number;
 }
 /** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
 async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
@@ -566,7 +575,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       for (let i = 0; i < 8; i++) r.frame(1, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const p = r.renderer.properties.get(r.groundMat).currentProgram;
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40) };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1) };
     },
     [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
   );
@@ -574,7 +583,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
 }
 
 const also: LandShot[] = [];
-if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0) await b.page.close();
+if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0 || PRESET_VIEWS.medium.length > 0 || PRESET_VIEWS.low.length > 0) await b.page.close();
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map);
   let n = 0;
@@ -588,6 +597,42 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
   for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
   await o.page.close();
+}
+
+// -- the same land on Medium and on Low: each map booted on that preset, each tried by itself -----------------------------------
+const presetShots: (LandShot & { preset: string; shadowMap: number })[] = [];
+let presetRefused = '';
+for (const preset of ['medium', 'low'] as const) {
+  for (const map of [...new Set(PRESET_VIEWS[preset].map((a) => a.map))]) {
+    try {
+      const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, preset, map);
+      const shadowMap = await o.page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const scene = (window as any).__lions.renderer.scene;
+        let size = 0;
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        scene.traverse((n: any) => {
+          if (n.isDirectionalLight && n.castShadow) size = Math.max(size, n.shadow.mapSize.x as number);
+        });
+        return size;
+      });
+      if (shadowMap !== PRESET_SHADOW_MAP[preset]) throw new Error(`${preset} ${map}: the shadow map is ${shadowMap}, not ${PRESET_SHADOW_MAP[preset]}: the preset did not reach the page`);
+      let n = 0;
+      for (const view of PRESET_VIEWS[preset].filter((a) => a.map === map)) {
+        const seen = await landShot(o.page, view, path.join(out, `${TAG}-${preset}-${map}-${++n}.png`));
+        if (seen.tick !== 0) throw new Error(`${preset} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+        presetShots.push({ ...seen, preset, shadowMap });
+        console.log(`[${preset}] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, shadowMap })}`);
+      }
+      if (o.errors.length > 0) throw new Error(`${preset} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+      for (const w of o.warnings) console.log(`[warn] ${TAG} ${preset} ${map}: ${w}`);
+      await o.page.close();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      presetRefused = presetRefused === '' ? why : `${presetRefused}; ${why}`;
+      console.error(`[${preset}] ${TAG}: REFUSED: ${why}`);
+    }
+  }
 }
 
 // -- today's land of the same places: the map file as `--today-rev` holds it, in the same browser -------------------------------
@@ -655,6 +700,7 @@ writeFileSync(
       shots,
       also,
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
+      presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
@@ -664,4 +710,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' ? 0 : 3);
+process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' ? 0 : 3);
