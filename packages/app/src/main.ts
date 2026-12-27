@@ -318,7 +318,7 @@ import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
 import { withTerrain2 } from './terrain2-flag';
-import { withLandMock } from './land-mock-flag';
+import { landMockDecor, withLandMock } from './land-mock-flag';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -3042,12 +3042,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // An economy room's camps (N3 Task 6) are the runtime's structures: the room has no mission.
   // GH-1438 E14: `civilians.figures: "adults"` (D18) leaves the child figure out of the civilians' variants.
   const civilianFigures = civilianFiguresOf(mission);
-  const meshPlan = meshPlanFor(
+  const mapMeshPlan = meshPlanFor(
     map,
     meshRoster,
     [...(mission?.structures ?? []).map((s) => s.type), ...(versusWorld?.structureTypes ?? []), ...worksIds, ...gateTypeIds],
     civilianFigures
   );
+  // MOCK (GH-3187): the model of the tree `&clumps` places, which the map's own plan does not fetch. No switch, the same plan.
+  const mockDecor = landMockDecor(landMockChoice.on, map.terrain);
+  const meshPlan = mockDecor.length === 0 ? mapMeshPlan : { ...mapMeshPlan, decor: new Set([...mapMeshPlan.decor, ...mockDecor]) };
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.

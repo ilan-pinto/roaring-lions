@@ -82,6 +82,15 @@ export interface LandMockChoice {
   readonly warnings: readonly string[];
 }
 
+/**
+ * The decor models the mock places that the map's own plan would not fetch (`decorFamiliesFor` reads the theme's own tree).
+ * Run 6's finding: the highland plans its cedar, so the olive's model was never fetched, and a family with no model loses its
+ * objects without a word (`buildDecorMesh`). The mock's trees were on no frame of rounds 3 and 4 until this was read.
+ */
+export function landMockDecor(on: readonly LandMockFlag[], theme: string): readonly (typeof CLUMP_TREE)[] {
+  return on.includes('clumps') && theme === CLUMP_TREE_THEME ? [CLUMP_TREE] : [];
+}
+
 function asked(params: URLSearchParams, name: LandMockFlag): boolean {
   const raw = params.get(name);
   return raw !== null && !FLAG_OFF_VALUES.includes(raw);

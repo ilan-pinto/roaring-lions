@@ -32,7 +32,8 @@ import {
   type TerrainInput,
 } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
-import { withLandMock } from './land-mock-flag';
+import { landMockDecor, withLandMock } from './land-mock-flag';
+import { decorFamiliesFor } from './mesh-catalogue';
 
 const MAP = 'tel_marum' as MapId;
 const BG = paletteColor('shadow.1');
@@ -2574,6 +2575,26 @@ describe('GH-3187 round 4 on Tel Marum: one rock tone, grain on the faces, a dar
     // Today a third of the highland's bushes stand within 30 degrees of edge-on (a random turn puts 33% there).
     const todays = today.decor.filter((p) => p.family === 'bush');
     expect(todays.filter((p) => Math.abs(facing(p)) < 0.5).length / todays.length).toBeGreaterThan(0.2);
+  });
+
+  it('every model the mock places is one the boot fetches: the map\'s own plan and the mock\'s extra, the olive', () => {
+    // Run 6: the highland's plan fetches its cedar, the mock places an olive, and a family with no model loses its objects
+    // without a word. Rounds 3 and 4 counted 42 trees in the placements and drew none.
+    const planned = decorFamiliesFor(parseMap(maps.tel_marum));
+    const on = withLandMock(optionsFor(), new URLSearchParams('clumps&cliffs&calmground'), true, { theme: 'highland', preset: 'high' }).on;
+    expect(on).toEqual(['calmground', 'cliffs', 'clumps']);
+    const extra = landMockDecor(on, 'highland');
+    expect(extra).toEqual(['tree']);
+    const placed = new Set(both.decor.map((p) => p.family));
+    expect(placed.has('tree')).toBe(true);
+    expect(planned.has('tree' as never)).toBe(false);
+    for (const f of placed) expect(planned.has(f as never) || (extra as readonly string[]).includes(f)).toBe(true);
+    // Nothing extra without the switch, on another theme, or for the other two switches.
+    expect(landMockDecor([], 'highland')).toEqual([]);
+    expect(landMockDecor(['cliffs', 'calmground'], 'highland')).toEqual([]);
+    expect(landMockDecor(['clumps'], 'arid')).toEqual([]);
+    // And today's placements are all in the map's own plan.
+    for (const f of new Set(today.decor.map((p) => p.family))) expect(planned.has(f as never)).toBe(true);
   });
 
   it('costs no more than round 3: both switches together draw no more decor triangles, on the whole map and in the play view', () => {
