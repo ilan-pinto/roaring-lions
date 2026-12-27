@@ -6,7 +6,7 @@
 The rig is `terebinth_sheet.py`'s, the art skill's look-dev scene: sun 2.6 along the game's `SUN_DIRECTION`, sky 0.82 / pi,
 the game's camera, one diffuse bounce, the Standard view to linear EXR and then three.js's ACES fit at exposure 1.0.
 
-Tones (`--leaf`, `--bark`, `--cands` take palette keys): the new olive's leaves `olive.0` and bark `limestone.4`; the candidates
+Tones (`--leaf`, `--bark`, `--cands` take palette keys): the new olive's leaves `olive.0` and bark `karst.2`; the candidates
 for its leaf tone are drawn on the tree at play size, and the bark's read colour is measured from the trunk's own pixels. The terebinth as the land
 branch draws it (`scrub.1`, `karst.3`). Today's olive (`tree_0`) as the highland theme draws it (`scrub.1`, wood `dust.4`).
 The men are 1.8 m boxes in the KDF uniform's `olive.1`: one a metre from the trunk on each of four sides.
@@ -25,7 +25,7 @@ GAP = 6.6  # metres between the trees, along the screen
 EL = math.asin(0.5)
 
 
-def render(work, glb, leaf_key, bark_key, cands):
+def render(work, glb, leaf_key, bark_key, cands, barks):
     import bpy
     import numpy as np
     from mathutils import Vector
@@ -175,6 +175,16 @@ def render(work, glb, leaf_key, bark_key, cands):
         o.data.materials.clear()
         for m in ms:
             o.data.materials.append(m)
+    # The bark candidates: the same close view of the trunk in each, measured through the same mask.
+    wood = [o for o in mine if o.type == "MESH" and o.get("rl_role") == "trunk"]
+    for n, key in enumerate(barks):
+        for o in wood:
+            o.data.materials.clear()
+            o.data.materials.append(flat(f"bark{n}", key))
+        shot(f"bark{n}", 230.0, 3.4, 3.2, aim_z=1.5)
+    for o in wood:
+        o.data.materials.clear()
+        o.data.materials.append(bpy.data.materials["bark"])
     # The leaf tone candidates, each on the tree at play size with the men.
     leaves = [o for o in trees["new"].children_recursive if o.type == "MESH" and o.get("rl_role") != "trunk"]
     for n, key in enumerate(cands):
@@ -200,7 +210,7 @@ def render(work, glb, leaf_key, bark_key, cands):
     grab("side")
 
 
-def compose(work, png, note, links, cands, bark_key):
+def compose(work, png, note, links, cands, bark_key, barks):
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
 
@@ -217,16 +227,22 @@ def compose(work, png, note, links, cands, bark_key):
     shown = [panel(f"cand{n}") for n in range(len(cands))]
     shown = [c.resize((c.width * 4, c.height * 4), Image.NEAREST) for c in shown]
     # The bark as it reads: the trunk's own pixels in the close panel, the lightest tenth and the darker half.
-    mask = np.load(os.path.join(work, "trunkmask.npy"))[:, :, 0] > 0.9
-    px = np.asarray(trunk).reshape(-1, 3)[mask.reshape(-1)].astype(float)
-    luma = px @ [0.2126, 0.7152, 0.0722]
-    lit, shade = px[luma >= np.quantile(luma, 0.9)].mean(0), px[luma <= np.median(luma)].mean(0)
+    mask = (np.load(os.path.join(work, "trunkmask.npy"))[:, :, 0] > 0.9).reshape(-1)
     hexa = lambda c: "#%02X%02X%02X" % tuple(int(round(v)) for v in c)
-    bark_read = f"bark {bark_key} ({palette(bark_key)}) reads {hexa(lit)} where the sun reaches it (its lightest tenth) and {hexa(shade)} under the crown (its darker half)"
-    print("BARK", bark_read)
+
+    def read(img, key):
+        px = np.asarray(img).reshape(-1, 3)[mask].astype(float)
+        luma = px @ [0.2126, 0.7152, 0.0722]
+        lit, shade = px[luma >= np.quantile(luma, 0.9)].mean(0), px[luma <= np.median(luma)].mean(0)
+        return f"{key} ({palette(key)}): {hexa(lit)} in sun (its lightest tenth), {hexa(shade)} under the crown (its darker half)"
+
+    bark_shots = [panel(f"bark{n}") for n in range(len(barks))]
+    bark_read = [read(trunk, bark_key) + "  <- drawn"] + [read(b, key) for b, key in zip(bark_shots, barks)]
+    for line in bark_read:
+        print("BARK", line)
     big = play.resize((play.width * 4, play.height * 4), Image.NEAREST)
     pad, bar = 16, 34
-    wide = max(close.width, play.width + big.width + pad, sum(t.width for t in row3) + 5 * pad, squad.width + trunk.width + pad, sum(c.width for c in shown) + 4 * pad) + 2 * pad
+    wide = max(close.width, play.width + big.width + pad, sum(t.width for t in row3) + 5 * pad, squad.width + trunk.width + 3 * (782 // 3 + 16) + 2 * pad, sum(c.width for c in shown) + 4 * pad) + 2 * pad
     high = bar * 6 + max(c.height for c in shown) + 60 + pad + close.height + big.height + max(t.height for t in row3) + max(squad.height, trunk.height) + 6 * pad + 22 * (len(links) + 2)
     sheet = Image.new("RGB", (wide, high), (24, 24, 24))
     d = ImageDraw.Draw(sheet)
@@ -253,9 +269,16 @@ def compose(work, png, note, links, cands, bark_key):
     y += bar
     sheet.paste(squad, (pad, y))
     sheet.paste(trunk, (pad + squad.width + pad, y))
-    d.text((pad, y + squad.height + pad), "Measured from the trunk's own pixels:", font=small, fill=(230, 230, 230))
-    for n, part in enumerate(bark_read.replace(" reads ", "\nreads ").replace(" and ", "\nand ").split("\n")):
-        d.text((pad, y + squad.height + pad + 22 * (n + 1)), part, font=small, fill=(230, 230, 230))
+    x = pad + squad.width + trunk.width + 2 * pad
+    d.text((x, y), "Bark as it reads, from the trunk's own pixels:", font=small, fill=(230, 230, 230))
+    for n, line in enumerate(bark_read):
+        d.text((x, y + 22 * (n + 1)), line, font=small, fill=(230, 230, 230))
+    yy = y + 22 * (len(bark_read) + 2)
+    for b, key in zip(bark_shots, barks):
+        b = b.resize((b.width // 3, b.height // 3), Image.LANCZOS)
+        sheet.paste(b, (x, yy))
+        d.text((x, yy + b.height + 4), key, font=small, fill=(230, 230, 230))
+        x += b.width + pad
     y += max(squad.height, trunk.height) + pad
     d.text((pad, y), "Leaf tone candidates at play size (four times larger), men in the KDF uniform's olive.1: " + ", ".join(cands), font=font, fill=(255, 255, 255))
     y += bar
@@ -282,7 +305,8 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--glb", default=os.path.join(REPO, "art", "meshes", "decor", "olive_0.glb"))
     ap.add_argument("--leaf", default="olive.0")
-    ap.add_argument("--bark", default="limestone.4")
+    ap.add_argument("--bark", default="karst.2")
+    ap.add_argument("--barks", default="karst.1,karst.3,limestone.4")
     ap.add_argument("--cands", default="olive.0,olive.1,karst.1,gunmetal.1")
     ap.add_argument("--png", default=None)
     ap.add_argument("--note", default="")
@@ -290,9 +314,9 @@ def main():
     args = ap.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:])
     os.makedirs(args.work, exist_ok=True)
     if args.png:
-        compose(args.work, args.png, args.note, args.links.split(), args.cands.split(","), args.bark)
+        compose(args.work, args.png, args.note, args.links.split(), args.cands.split(","), args.bark, args.barks.split(","))
     else:
-        render(args.work, os.path.abspath(args.glb), args.leaf, args.bark, args.cands.split(","))
+        render(args.work, os.path.abspath(args.glb), args.leaf, args.bark, args.cands.split(","), args.barks.split(","))
 
 
 if __name__ == "__main__":

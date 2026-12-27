@@ -12,10 +12,12 @@ What an old Levant olive is, and how each part is made here:
 
 1. TRUNK. Short and massive, as an old olive's is: 1.2 m across at a flared, ribbed foot and 0.8 m below the fork, a
    sixteen-sided column with four deep flutes that turn as they climb, closed at both ends.
-2. LIMBS. It parts low (`SPLIT` m) into three thick limbs, 0.4 m across where they leave the trunk, tapering into a leaf
-   mass each. Two short branches carry the masses no limb ends in. Most of the wood above the fork is inside the leaves.
-3. LEAF MASSES. `MASSES` is the table: six big rounded masses at different heights, each a closed lump with smaller
-   closed lumps grown out of its rim, so the outline is ragged. Together a broad low dome with sky between the masses.
+2. LIMBS. It parts low (`SPLIT` m) into three thick limbs, 0.4 m across where they leave the trunk, each tapering into
+   the inner leaf mass of its cluster. A short branch carries each cluster's outer mass.
+3. LEAF CLUSTERS. `MASSES` is the table: three clusters, one a limb, each of two rounded masses (a closed lump with
+   smaller closed lumps grown out of its rim, so the outline is ragged). The clusters stand at different heights with
+   0.4 m or more of sky between them, from the play camera and from above, and their tops make a wide flat crown, so
+   the tree's shadow falls in separate patches.
 
 NOTHING HANGS IN THE AIR, and that is built in, not hoped for: every piece is a closed surface, every limb and branch
 begins inside another piece of wood, and every leaf mass has wood ending inside it. `tools/src/olive_art.test.ts` checks
@@ -46,16 +48,16 @@ SEED = 31870
 LUMP = 0.26  # a leaf lump's bumps, a share of its radius
 
 # The three limbs: (the mass it ends in).
-LIMBS = [0, 1, 2]
-# The leaf masses: (limb, turn, distance from the axis, height of the centre, half length, half width, half height, small
-# lumps). A mass is rounded: about 0.7 as high as it is wide.
+LIMBS = [0, 2, 4]
+# The leaf masses, two a cluster: (limb, turn, distance from the axis, height of the centre, half length along the limb, half
+# width, half height, small lumps). A mass is rounded: about 0.7 as high as it is long.
 MASSES = [
-    (0, 15, 1.42, 2.86, 1.12, 1.00, 0.92, 4),
-    (1, 135, 1.48, 3.02, 1.15, 1.00, 0.84, 4),
-    (2, 255, 1.40, 2.74, 1.08, 0.95, 0.80, 3),
-    (1, 85, 0.40, 4.12, 1.15, 1.05, 0.80, 3),
-    (2, 318, 1.15, 3.68, 0.98, 0.88, 0.68, 2),
-    (1, 198, 1.62, 3.60, 0.90, 0.80, 0.62, 2),
+    (0, 24, 1.58, 3.58, 0.90, 0.70, 0.72, 3),
+    (0, 8, 1.83, 3.00, 0.86, 0.68, 0.60, 3),
+    (1, 126, 1.60, 3.95, 0.90, 0.70, 0.64, 3),
+    (1, 142, 1.81, 4.38, 0.86, 0.68, 0.56, 3),
+    (2, 264, 1.58, 4.05, 0.90, 0.70, 0.64, 3),
+    (2, 248, 1.83, 3.50, 0.86, 0.67, 0.60, 3),
 ]
 
 
@@ -125,14 +127,17 @@ def masses():
     lumps, mids = [], []
     for k, (_, turn, far, z, long, wide, high, small) in enumerate(MASSES):
         mid = polar(turn, far, z)
-        across = turn + 90 + 30 * (hash01(SEED, 3, k) - 0.5)
-        lumps.append(lump(mid, across, np.array([long, wide, high]), True, k))
+        along = turn + 16 * (hash01(SEED, 3, k) - 0.5)
+        lumps.append(lump(mid, along, np.array([long, wide, high]), True, k))
         for j in range(small):
-            # Round the rim, outward side first, some hanging low and some standing up: the ragged edge.
+            # Round the rim, some hanging low and some standing up: the ragged edge. A rim lump sits on the mass's own
+            # outline, so a cluster stays as narrow across the limb as its masses are.
             u = [hash01(SEED, 4, k, j, i) for i in range(4)]
-            way = turn + (j - (small - 1) / 2) * (300 / small) + 50 * (u[0] - 0.5)
-            at = mid + polar(way, wide * (0.66 + 0.16 * u[1]), high * (0.9 * u[2] - 0.5))
-            lumps.append(lump(at, way + 90, np.array([long, wide, high]) * (0.50 + 0.12 * u[3]), False, 100 + 10 * k + j))
+            way = math.radians(j * 360 / small + 70 * (u[0] - 0.5) + 40 * k)
+            off = np.array([long * 0.70 * math.cos(way), wide * 0.62 * math.sin(way), high * (0.9 * u[2] - 0.5)])
+            a = math.radians(along)
+            at = mid + [off[0] * math.cos(a) - off[1] * math.sin(a), off[0] * math.sin(a) + off[1] * math.cos(a), off[2]]
+            lumps.append(lump(at, along + 60 * (u[1] - 0.5), np.array([wide, wide, high]) * (0.52 + 0.12 * u[3]), False, 100 + 10 * k + j))
         mids.append(mid)
     return lumps, mids
 
@@ -183,7 +188,7 @@ def build():
     trunk_ob = join("trunk", parts)
     cv, cf = soup(crown)
     tv, tf = soup(trunk_ob)
-    print(f"TREE {NAME}: wood {len(tf)} in {len(parts)} pieces, leaves {len(cf)} in {len(lumps)} lumps of {len(MASSES)} masses, total {len(tf) + len(cf)}; height {cv[:, 2].max():.2f}, crown {np.ptp(cv[:, 0]):.2f} x {np.ptp(cv[:, 1]):.2f}, leaves from {cv[:, 2].min():.2f}, foot {tv[:, 2].min():.3f}")
+    print(f"TREE {NAME}: scale {k[0]:.3f} {k[2]:.3f}; wood {len(tf)} in {len(parts)} pieces, leaves {len(cf)} in {len(lumps)} lumps of {len(MASSES)} masses, total {len(tf) + len(cf)}; height {cv[:, 2].max():.2f}, crown {np.ptp(cv[:, 0]):.2f} x {np.ptp(cv[:, 1]):.2f}, leaves from {cv[:, 2].min():.2f}, foot {tv[:, 2].min():.3f}")
     return trunk_ob, crown
 
 

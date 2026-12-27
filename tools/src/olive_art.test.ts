@@ -31,13 +31,18 @@ const TRIANGLES = 1523;
 /** The trunk parts into limbs between these heights. */
 const SPLIT: [number, number] = [1.0, 1.3];
 /**
- * Round two (the manager, 27 Dec, from photographs): the crown is a broad low dome of bigger rounded masses that starts about
- * 2 m up, and the trunk is massive: 1.0 to 1.3 m across at the foot and about 0.8 m below the fork.
+ * Rounds two and three (the manager, 27 Dec, from photographs): the trunk is massive, 1.0 to 1.3 m across at the foot and
+ * about 0.8 m below the fork; the crown is three leaf clusters, one a limb, with sky between them, not one ball.
  */
-/** A broad low dome: the crown is this many times as wide as it is deep. Above the range is a flat disc, below it a ball. */
-const DOME: [number, number] = [1.5, 1.9];
-/** The leaves start this high: a 1.8 m man shows under them. */
-const LEAVES_FROM: [number, number] = [1.9, 2.2];
+/** Much wider than deep: the crown is this many times as wide as it is deep. Below the range is a ball or a dome. */
+const WIDE: [number, number] = [1.8, 2.2];
+/** The leaves start this high: the limbs show between the fork and the leaves, and a 1.8 m man shows under them. */
+const LEAVES_FROM: [number, number] = [2.3, 2.5];
+/** Seen from straight above, this many leaf clusters with at least GAP metres of ground between any two. */
+const CLUSTERS = 3;
+const GAP = 0.4;
+/** The shadow breaks up: under the game's sun the leaves' shadow falls in at least this many patches of 1 m2 or more. */
+const SHADOW_PATCHES = 2;
 /** A massive trunk: this far across at its widest at the foot (the lowest 0.15 m), and this far below the fork (0.8 to 1.0 m up). */
 const FOOT_ACROSS: [number, number] = [1.0, 1.3];
 const BOLE_ACROSS: [number, number] = [0.7, 0.9];
@@ -47,9 +52,9 @@ const ROUND: [number, number] = [0.6, 0.8];
  * Sky between the masses: seen level from the side, the leaves fill at most this share of the crown's own box (a ball fills
  * 0.79). The dome's masses lean on each other, so counting separate groups says nothing here; this share is the gap measure.
  */
-const SIDE_FILL: [number, number] = [0.5, 0.74];
+const SIDE_FILL: [number, number] = [0.3, 0.6];
 /** A standing man a metre from the trunk shows at least this much from the play camera, at the worst of eight turns. */
-const MAN_SEEN = 0.5;
+const MAN_SEEN = 0.75;
 
 interface Gltf {
   nodes: { mesh?: number; extras?: { rl_role?: string } }[];
@@ -149,6 +154,24 @@ const inside = (p: Vec, piece: Tri[]): boolean => piece.filter((t) => hits(p, [0
 const corners = (piece: Tri[]): Vec[] => [...new Map(piece.flat().map((v) => [key(v), v])).values()];
 const reaches = (a: Tri[], b: Tri[]): boolean => corners(a).some((v) => inside(v, b));
 
+/** The cells of a grid that flat triangles cover, as "x,y" numbers packed into one. */
+function fill(flat: number[][][], cell: number): Set<number> {
+  const filled = new Set<number>();
+  for (const [p, q, r] of flat) {
+    const d = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+    if (Math.abs(d) < 1e-12) continue;
+    for (let x = Math.floor(Math.min(p[0], q[0], r[0]) / cell); x <= Math.ceil(Math.max(p[0], q[0], r[0]) / cell); x++) {
+      for (let y = Math.floor(Math.min(p[1], q[1], r[1]) / cell); y <= Math.ceil(Math.max(p[1], q[1], r[1]) / cell); y++) {
+        const [gx, gy] = [(x + 0.5) * cell, (y + 0.5) * cell];
+        const s = ((gx - p[0]) * (r[1] - p[1]) - (gy - p[1]) * (r[0] - p[0])) / d;
+        const u = ((q[0] - p[0]) * (gy - p[1]) - (q[1] - p[1]) * (gx - p[0])) / d;
+        if (s >= 0 && u >= 0 && s + u <= 1) filled.add((x + 4096) * 8192 + (y + 4096));
+      }
+    }
+  }
+  return filled;
+}
+
 /** The share of the leaves' own box they fill, seen level from the side, at the fullest and emptiest of eight turns. */
 function sideFill(t: Tree, cell = 0.05): [number, number] {
   const out: number[] = [];
@@ -157,22 +180,47 @@ function sideFill(t: Tree, cell = 0.05): [number, number] {
     const flat = t.foliage.map((q) => q.map((v) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1]]));
     const xs = flat.flat().map((p) => p[0]);
     const ys = flat.flat().map((p) => p[1]);
-    const filled = new Set<number>();
-    for (const [p, q, r] of flat) {
-      const d = (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
-      if (Math.abs(d) < 1e-12) continue;
-      for (let x = Math.floor(Math.min(p[0], q[0], r[0]) / cell); x <= Math.ceil(Math.max(p[0], q[0], r[0]) / cell); x++) {
-        for (let y = Math.floor(Math.min(p[1], q[1], r[1]) / cell); y <= Math.ceil(Math.max(p[1], q[1], r[1]) / cell); y++) {
-          const [gx, gy] = [(x + 0.5) * cell, (y + 0.5) * cell];
-          const s = ((gx - p[0]) * (r[1] - p[1]) - (gy - p[1]) * (r[0] - p[0])) / d;
-          const u = ((q[0] - p[0]) * (gy - p[1]) - (q[1] - p[1]) * (gx - p[0])) / d;
-          if (s >= 0 && u >= 0 && s + u <= 1) filled.add((x + 4096) * 8192 + (y + 4096));
+    out.push((fill(flat, cell).size * cell * cell) / ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))));
+  }
+  return [Math.min(...out), Math.max(...out)];
+}
+
+/** The game's sun, pointing at it (`SUN_DIRECTION`, a literal here on purpose). */
+const SUN: Vec = [-0.406, 0.819, 0.406];
+
+/**
+ * The leaves thrown onto the ground along `toLight`, each patch grown by `grow` metres, counted as separate patches of
+ * 1 m2 or more. Straight up with grow GAP / 2, that is the clusters with GAP of ground between them; along the sun with no
+ * growth, the patches of the shadow.
+ */
+function patches(leaves: Tri[], toLight: Vec, grow: number, cell = 0.1): number {
+  const on = fill(leaves.map((q) => q.map((v) => [v[0] - (v[1] * toLight[0]) / toLight[1], v[2] - (v[1] * toLight[2]) / toLight[1]])), cell);
+  const reach = Math.round(grow / cell);
+  let grown = on;
+  if (reach > 0) {
+    grown = new Set<number>();
+    for (const c of on) for (let dx = -reach; dx <= reach; dx++) for (let dy = -reach; dy <= reach; dy++) if (dx * dx + dy * dy <= reach * reach) grown.add(c + dx * 8192 + dy);
+  }
+  const seen = new Set<number>();
+  let n = 0;
+  for (const start of grown) {
+    if (seen.has(start)) continue;
+    const stack = [start];
+    seen.add(start);
+    let size = 0;
+    while (stack.length) {
+      const c = stack.pop() as number;
+      size++;
+      for (const next of [c + 1, c - 1, c + 8192, c - 8192]) {
+        if (grown.has(next) && !seen.has(next)) {
+          seen.add(next);
+          stack.push(next);
         }
       }
     }
-    out.push((filled.size * cell * cell) / ((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))));
+    if (size * cell * cell >= 1) n++;
   }
-  return [Math.min(...out), Math.max(...out)];
+  return n;
 }
 
 /**
@@ -240,8 +288,11 @@ function faults(tree: Tree): string[] {
   const [wide, deep] = [span(axis(tree.foliage, 0)), span(axis(tree.foliage, 2))];
   if (Math.abs(Math.max(wide, deep) - WIDTH) > 0.05 || Math.min(wide, deep) < 0.85 * WIDTH) out.push(`crown ${wide.toFixed(2)} x ${deep.toFixed(2)}`);
   const leafY = axis(tree.foliage, 1);
-  const dome = Math.max(wide, deep) / span(leafY);
-  if (dome < DOME[0] || dome > DOME[1]) out.push(`crown ${span(leafY).toFixed(2)} deep`);
+  const ratio = Math.max(wide, deep) / span(leafY);
+  if (ratio < WIDE[0] || ratio > WIDE[1]) out.push(`crown ${span(leafY).toFixed(2)} deep`);
+  const [above, shadow] = [patches(tree.foliage, [0, 1, 0], GAP / 2), patches(tree.foliage, SUN, 0)];
+  if (above !== CLUSTERS) out.push(`${above} cluster(s) from above`);
+  if (shadow < SHADOW_PATCHES) out.push(`${shadow} shadow patch(es)`);
   if (leafY[0] < LEAVES_FROM[0] || leafY[0] > LEAVES_FROM[1]) out.push(`leaves from ${leafY[0].toFixed(2)}`);
 
   const wood = pieces(tree.trunk);
@@ -279,11 +330,11 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
   const wood = pieces(tree.trunk);
   const lumps = pieces(tree.foliage);
 
-  it('size, a broad low dome of rounded masses from 2 m up, a massive trunk and a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
+  it('size, three leaf clusters with sky between them from 2.4 m up, a broken shadow, a massive trunk and a low split, the cap, two roles and nothing else; nothing torn, loose or floating', () => {
     const [emptiest, fullest] = sideFill(tree);
     const leafY = axis(tree.foliage, 1);
     console.info(
-      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf in ${lumps.length} lumps, ${masses(lumps)} touching group(s)); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; foot ${girth(wood[0]).map((g) => g.toFixed(2)).join(' and trunk ')} across; big lumps ${lumps.filter((l) => l.length >= 80).map((l) => roundness(l).toFixed(2)).join(' ')} high for wide; side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}; man in sight ${manInSight(tree).toFixed(2)}`
+      `olive_0: ${tree.trunk.length + tree.foliage.length} triangles (${tree.trunk.length} wood in ${wood.length} pieces, ${tree.foliage.length} leaf in ${lumps.length} lumps, ${masses(lumps)} touching group(s)); crown ${span(axis(tree.foliage, 0)).toFixed(2)} x ${span(axis(tree.foliage, 2)).toFixed(2)}, ${span(leafY).toFixed(2)} deep, leaves from ${leafY[0].toFixed(2)}; foot ${girth(wood[0]).map((g) => g.toFixed(2)).join(' and trunk ')} across; big lumps ${lumps.filter((l) => l.length >= 80).map((l) => roundness(l).toFixed(2)).join(' ')} high for wide; ${patches(tree.foliage, [0, 1, 0], GAP / 2)} clusters from above, ${patches(tree.foliage, SUN, 0)} shadow patches; side fill ${emptiest.toFixed(2)} to ${fullest.toFixed(2)}; man in sight ${manInSight(tree).toFixed(2)}`
     );
     expect(faults(tree)).toEqual([]);
   });
@@ -291,7 +342,7 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
   it('refuses a stretched, a narrow, a heavy, a lifted, a one-role and a painted tree', () => {
     const f = (t: Tree): string => faults(t).join();
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] * 1.1, v[2]]), foliage: moved(tree.foliage, (v) => [v[0], v[1] * 1.1, v[2]]) })).toMatch(/height 5\.50/);
-    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0] * 0.8, v[1], v[2] * 0.8]) })).toMatch(/crown 4\.00 x/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0] * 0.8, v[1], v[2] * 0.8]) })).toMatch(/crown \d\.\d\d x 4\.00/);
     expect(f({ ...tree, foliage: [...tree.foliage, ...Array.from({ length: 8 }, () => lumps[0]).flat()] })).toMatch(/^\d{4} triangles/);
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] + 0.2, v[2]]) })).toMatch(/foot at 0\.19/);
     expect(f({ ...tree, trunk: [] })).toBe('a role is missing');
@@ -303,10 +354,10 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
     // Today's olive, both ways: one triangle gone from a lump, and one from the bole.
     expect(f({ ...tree, foliage: tree.foliage.slice(1) })).toMatch(/1 torn piece/);
     expect(f({ ...tree, trunk: tree.trunk.slice(1) })).toMatch(/1 torn piece/);
-    // The last piece of wood is a branch: slid 3 m sideways it starts in the air, and the lump it held floats.
+    // The last piece of wood is a branch: slid 3 m sideways it starts in the air.
     const branch = wood[wood.length - 1];
     const off = { ...tree, trunk: [...wood.slice(0, -1).flat(), ...moved(branch, (v) => [v[0] + 3, v[1], v[2]])] };
-    expect(f(off)).toMatch(/1 loose branch.*floating leaf lump/);
+    expect(f(off)).toMatch(/1 loose branch/);
     // A lump slid 6 m sideways: closed, and held by nothing (the lumps grown into it may float with it).
     const far = { ...tree, foliage: [...lumps.slice(1).flat(), ...moved(lumps[0], (v) => [v[0] + 6, v[1], v[2]])] };
     expect(f(far)).toMatch(/\d floating leaf lump/);
@@ -324,11 +375,15 @@ describe('the Tel Marum olive keeps the approved numbers, and is whole (GH-3187)
     const solid = { ...tree, foliage: [...tree.foliage, ...moved(lumps[0], (v) => [v[0] * 2.4, 3.9 + (v[1] - 3.2) * 2.6, v[2] * 2.4])] };
     expect(f(solid)).toMatch(/side fill/);
     expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0], v[1] * 1.3, v[2]]) })).toMatch(/splits at 1\.[4-9]/);
+    // Round two's fault, one closed dome with one shadow: a wide lid of leaves laid across the three clusters.
+    const mid = corners(lumps[0]).reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]).map((c) => c / corners(lumps[0]).length);
+    const roof = moved(lumps[0], (v) => [(v[0] - mid[0]) * 3.2, 4.4 + (v[1] - mid[1]) * 0.2, (v[2] - mid[2]) * 3.2]);
+    expect(f({ ...tree, foliage: [...tree.foliage, ...roof] })).toMatch(/1 cluster\(s\) from above,1 shadow patch/);
     // Round one's fault, a flat disc of thin pads: the leaves squashed to half their depth.
     expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], 3.5 + (v[1] - 3.5) * 0.5, v[2]]) })).toMatch(/crown 1\.\d\d deep.*leaves from 2\.\d\d.*6 mass\(es\) not rounded/);
     // A thin pole of a trunk, and leaves that start too high to read as a low olive.
-    expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0] * 0.6, v[1], v[2] * 0.6]) })).toMatch(/foot 0\.7\d across,trunk 0\.4\d across/);
-    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] + 0.8, v[2]]) })).toMatch(/leaves from 2\.79/);
+    expect(f({ ...tree, trunk: moved(tree.trunk, (v) => [v[0] * 0.6, v[1], v[2] * 0.6]) })).toMatch(/foot 0\.7\d across,trunk 0\.[45]\d across/);
+    expect(f({ ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] + 0.8, v[2]]) })).toMatch(/leaves from 3\.2\d/);
     const low = { ...tree, foliage: moved(tree.foliage, (v) => [v[0], v[1] - 1.9, v[2]]) };
     expect(f(low)).toMatch(/man 0\.\d\d in sight/);
   });
