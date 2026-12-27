@@ -13,8 +13,7 @@ import { openTestD1 } from '../test-d1';
 import { ACCOUNTS_MIGRATIONS, recordingD1, seedWalletMember } from '../account/test-kit';
 import { memberRecord } from '../account/seat-member';
 import { FakeState, deliverAlarm, deliverClose, deliverError, openSocket, type FakeSocket } from './fake-do';
-import { ADVISOR_MIN_GAP_MS, BATCH_TICKS, CHAT_FLAG_STORAGE_KEY, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
-import { ROOM_TTL_MS } from './room-core';
+import { ADVISOR_MIN_GAP_MS, CHAT_FLAG_STORAGE_KEY, CHAT_FLAG_TTL_MS, HELLO_TIMEOUT_MS, MAX_ROOM_SOCKETS, MAX_WATCHERS, MatchRoom, PURGE_AFTER_MS, RESTART_CLOSE_CODE, SOCKET_BUDGET, TICK_MS, WATCHDOG_MS } from './match-room';
 import type { RoomState } from './room-core';
 import { signTicket } from './ticket';
 import { gzip, maxSizeBomb, snapshotBytes } from './snapshot-fixture';
@@ -23,8 +22,11 @@ import type { PendingBook, ReservationBook } from './snapshot-intake';
 const NOW = 1_790_000_000_000;
 /** The tests run on fake timers, which never fire the inflate's zero-delay timer turn: a real event-loop turn stands in. */
 const YIELD = { inflateYield: (): Promise<void> => realImmediate() };
-/** Where a room created at NOW keeps its alarm while nothing else wants one (#559 H-1). */
-const TTL_AT = NOW + ROOM_TTL_MS + 1;
+/** Where a lobby made at NOW keeps its alarm while nothing else wants one (#559 H-1): its own end, 30 minutes on
+ *  (`LOBBY_MAX_MS`, GH-2958 part 2), no longer the six-hour TTL. */
+const LOBBY_END_AT = NOW + 30 * 60_000 + 1;
+/** ...and a match started at NOW: its hard end, 53 minutes on for a 25-minute map (`matchWallMs`). */
+const MATCH_END_AT = NOW + 53 * 60_000 + 1;
 const SECRET = 'room-test-secret';
 const CODE = 'ABCDEF';
 const BUILD = 'b1';
@@ -38,10 +40,10 @@ const last = (ws: FakeSocket): ServerMsg | undefined => msgs(ws).at(-1);
 const ofType = <T extends ServerMsg['t']>(ws: FakeSocket, t: T): Extract<ServerMsg, { t: T }>[] =>
   msgs(ws).filter((m): m is Extract<ServerMsg, { t: T }> => m.t === t);
 
-interface CreateOpts { map?: string; winMode?: unknown; flagSetup?: unknown; fieldWorks?: unknown; mode?: string; join?: boolean; code?: string; db?: D1Like; matchup?: string; snapshotEveryTicks?: number; kind?: string; pace?: unknown; joinKind?: string; kit?: unknown; tiers?: unknown; joinTiers?: unknown; specials?: unknown; joinSpecials?: unknown; accounts?: D1Like; member?: unknown; joinMember?: unknown; joinPlayer?: string; joinCallsign?: string; joinBotModel?: unknown; envExtra?: Partial<Env> }
+interface CreateOpts { map?: string; winMode?: unknown; flagSetup?: unknown; fieldWorks?: unknown; mode?: string; join?: boolean; code?: string; db?: D1Like; matchup?: string; snapshotEveryTicks?: number; kind?: string; pace?: unknown; joinKind?: string; kit?: unknown; tiers?: unknown; joinTiers?: unknown; specials?: unknown; joinSpecials?: unknown; accounts?: D1Like; member?: unknown; joinMember?: unknown; joinPlayer?: string; joinCallsign?: string; joinBotModel?: unknown; envExtra?: Partial<Env>; pacedWaitMs?: number }
 /** Creates the room and, unless `join: false`, has the guest reserve seat 1 as the Worker does. */
 async function created(state = new FakeState(), opts: CreateOpts = {}): Promise<{ state: FakeState; room: MatchRoom }> {
-  const room = new MatchRoom(state, { ...env, ...(opts.db ? { DB: opts.db } : {}), ...(opts.accounts ? { ACCOUNTS: opts.accounts } : {}), ...(opts.envExtra ?? {}) } as Env, opts.snapshotEveryTicks === undefined ? YIELD : { ...YIELD, snapshotEveryTicks: opts.snapshotEveryTicks });
+  const room = new MatchRoom(state, { ...env, ...(opts.db ? { DB: opts.db } : {}), ...(opts.accounts ? { ACCOUNTS: opts.accounts } : {}), ...(opts.envExtra ?? {}) } as Env, { ...YIELD, ...(opts.snapshotEveryTicks === undefined ? {} : { snapshotEveryTicks: opts.snapshotEveryTicks }), ...(opts.pacedWaitMs === undefined ? {} : { pacedWaitMs: opts.pacedWaitMs }) });
   const res = await room.fetch(new Request('https://room/create', {
     method: 'POST',
     body: JSON.stringify({ code: opts.code ?? CODE, matchId: opts.code ?? CODE, map: opts.map ?? 'tel_marum', build: BUILD, player: 'p-host', callsign: 'Host', ...(opts.winMode !== undefined ? { winMode: opts.winMode } : {}), ...(opts.flagSetup !== undefined ? { flagSetup: opts.flagSetup } : {}), ...(opts.fieldWorks !== undefined ? { fieldWorks: opts.fieldWorks } : {}), ...(opts.mode ? { mode: opts.mode } : {}), ...(opts.matchup ? { matchup: opts.matchup } : {}), ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.pace ? { pace: opts.pace } : {}), ...(opts.kit !== undefined ? { kit: opts.kit } : {}), ...(opts.tiers !== undefined ? { tiers: opts.tiers } : {}), ...(opts.specials !== undefined ? { specials: opts.specials } : {}), ...(opts.member !== undefined ? { member: opts.member } : {}) }),
@@ -68,6 +70,26 @@ async function running(opts: CreateOpts = {}): Promise<{ state: FakeState; room:
   await say(room, ws0, { t: 'ready' });
   await say(room, ws1, { t: 'ready' });
   return { state, room, ws0, ws1 };
+}
+/** `n` room ticks, every seat acking each tenth as a client does (a seat 40 ticks behind stalls the room). */
+async function play(room: MatchRoom, socks: FakeSocket[], n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await vi.advanceTimersByTimeAsync(TICK_MS);
+    for (const ws of socks) {
+      const tick = ofType(ws, 'frame').at(-1)?.tick;
+      if (tick !== undefined && tick % 10 === 9) await say(room, ws, { t: 'ack', tick });
+    }
+  }
+}
+/** Both players come back to a restarted room (GH-2958), each saying the first frame it lacks. */
+async function comeBack(room: MatchRoom, from?: number): Promise<[FakeSocket, FakeSocket]> {
+  const back: FakeSocket[] = [];
+  for (const seat of [0, 1] as const) {
+    const ws = openSocket(room);
+    await say(room, ws, { t: 'hello', ticket: await ticket(seat), build: BUILD, ...(from === undefined ? {} : { from }) });
+    back.push(ws);
+  }
+  return [back[0], back[1]];
 }
 /** One persisted batch row, parsed. */
 const row = (state: FakeState, firstTick: number): { tick: number; cmds: unknown[] }[] =>
@@ -589,7 +611,7 @@ describe('MatchRoom', () => {
     expect(start.config.seats.map((s) => [s.side, s.callsign])).toEqual([[0, 'Host'], [0, 'Guest']]);
   });
 
-  it('the clock sends a frame per 50 ms to both seats; a command frame closes its batch at once (R36), an empty batch closes at 20 ticks', async () => {
+  it('the clock sends a frame per 50 ms to both seats; a command frame closes its batch at once (R36), an empty batch closes at 100 ticks', async () => {
     const { state, room, ws0, ws1 } = await running();
     const halt = [{ seat: 0, seq: 0, cmd: { kind: 'halt', ids: [3] } }];
     await say(room, ws0, { t: 'cmd', seq: 0, cmd: { kind: 'halt', ids: [3] } });
@@ -601,9 +623,11 @@ describe('MatchRoom', () => {
     // Tick 0 carried an order: its batch closed at it, and 1..2 are memory only.
     expect([...state.storage.batches.keys()]).toEqual([0]);
     expect(row(state, 0)).toEqual([{ tick: 0, cmds: halt }]);
-    await vi.advanceTimersByTimeAsync((BATCH_TICKS - 2) * TICK_MS);   // ticks 3..20
+    await play(room, [ws0, ws1], 97);   // ticks 3..99
+    expect([...state.storage.batches.keys()]).toEqual([0]);
+    await play(room, [ws0, ws1], 1);   // tick 100, the hundredth since the order
     expect([...state.storage.batches.keys()]).toEqual([0, 1]);
-    expect(row(state, 1).map((f) => f.tick)).toEqual([...Array(BATCH_TICKS).keys()].map((i) => i + 1));
+    expect(row(state, 1).map((f) => f.tick)).toEqual([...Array(100).keys()].map((i) => i + 1));
     expect((await persisted(state)).tick).toBe(0);   // the state is written at the start, not per tick
   });
 
@@ -618,15 +642,15 @@ describe('MatchRoom', () => {
   });
 
   it('a revived room re-mints only empty frames: its log holds every tick once, and the one order at the tick it was first minted', async () => {
-    const { state, room, ws0 } = await running();
-    await vi.advanceTimersByTimeAsync((BATCH_TICKS + 2) * TICK_MS);   // 0..19 closed by filling, 20..21 open
+    const { state, room, ws0, ws1 } = await running();
+    await play(room, [ws0, ws1], 22);
     await say(room, ws0, { t: 'cmd', seq: 0, cmd: { kind: 'halt', ids: [9] } });
-    await vi.advanceTimersByTimeAsync(4 * TICK_MS);   // 22 carries it and closes 20..22; 23..25 memory only
+    await vi.advanceTimersByTimeAsync(4 * TICK_MS);   // 22 carries it and closes 0..22; 23..25 memory only
     const sent = ofType(ws0, 'frame').map((f) => ({ tick: f.tick, cmds: f.cmds }));
     expect(sent.map((f) => f.tick)).toEqual([...Array(26).keys()]);
     evict();   // the isolate dies; storage and the hibernated sockets survive
     const revived = new MatchRoom(state, env, YIELD);
-    await hello(revived, 1);   // a handler: the revived clock starts at the last persisted tick
+    await comeBack(revived, 26);
     await vi.advanceTimersByTimeAsync(6 * TICK_MS);
     const [log] = ofType(await hello(revived, 0), 'log');
     const ticks = log.frames.map((f) => f.tick);
@@ -640,7 +664,7 @@ describe('MatchRoom', () => {
     const { state, room } = await created();
     const ws0 = await hello(room, 0);
     const ws1 = await hello(room, 1);
-    expect(state.storage.alarmAt).toBe(TTL_AT);   // a lobby keeps only its TTL
+    expect(state.storage.alarmAt).toBe(LOBBY_END_AT);   // a lobby keeps only its end
     await say(room, ws0, { t: 'ready' });
     await say(room, ws1, { t: 'ready' });
     expect(state.storage.alarmAt).toBe(Date.now() + WATCHDOG_MS);
@@ -651,18 +675,21 @@ describe('MatchRoom', () => {
     expect(state.storage.alarmAt).toBe(Date.now() + PURGE_AFTER_MS);
   });
 
-  it('after an eviction the alarm alone restarts the clock from the last persisted batch, and re-arms (R38)', async () => {
-    const { state, ws1 } = await running();
-    const sent = BATCH_TICKS + 2;
-    await vi.advanceTimersByTimeAsync(sent * TICK_MS);
+  it('after an eviction the alarm alone wakes the room: it sends the players to come back, and goes on from the newest frame they had (R38, GH-2958)', async () => {
+    const { state, room, ws0, ws1 } = await running();
+    await play(room, [ws0, ws1], 102);   // 0..99 saved, 100..101 memory only
     evict();
     const revived = new MatchRoom(state, env, YIELD);
     await vi.advanceTimersByTimeAsync(4 * TICK_MS);
-    expect(ofType(ws1, 'frame')).toHaveLength(sent);   // no handler, no clock
+    expect(ofType(ws1, 'frame')).toHaveLength(102);   // no handler, no clock
+    expect(ws1.closed).toBeNull();
     await deliverAlarm(revived, state.storage);
+    for (const ws of [ws0, ws1]) expect(ws.closed).toEqual({ code: RESTART_CLOSE_CODE, reason: 'restarted' });
+    expect(state.storage.alarmAt).toBe(MATCH_END_AT);   // nobody connected: no clock, and the end is aimed at
+    const [back0, back1] = await comeBack(revived, 102);
     expect(state.storage.alarmAt).toBe(Date.now() + WATCHDOG_MS);
     await vi.advanceTimersByTimeAsync(2 * TICK_MS);
-    expect(ofType(ws1, 'frame').slice(sent).map((f) => f.tick)).toEqual([BATCH_TICKS, BATCH_TICKS + 1]);
+    for (const ws of [back0, back1]) expect(ofType(ws, 'frame').map((f) => f.tick)).toEqual([102, 103]);
   });
 
   it('an abandoned match (both sockets closed, no bye) runs no clock and keeps only its TTL alarm; a hello brings the watchdog back', async () => {
@@ -671,12 +698,12 @@ describe('MatchRoom', () => {
     await deliverClose(room, ws0, 1006, 'abnormal');
     await deliverClose(room, ws1, 1006, 'abnormal');
     expect((await persisted(state)).seats.map((s) => s?.connected)).toEqual([false, false]);
-    expect(state.storage.alarmAt).toBe(TTL_AT);
+    expect(state.storage.alarmAt).toBe(MATCH_END_AT);
     expect(vi.getTimerCount()).toBe(0);
     evict();
     const revived = new MatchRoom(state, env, YIELD);
     await deliverAlarm(revived, state.storage);
-    expect(state.storage.alarmAt).toBe(TTL_AT);   // no watchdog: the room may sleep until its TTL
+    expect(state.storage.alarmAt).toBe(MATCH_END_AT);   // no watchdog: the room may sleep until its end
     expect(vi.getTimerCount()).toBe(0);
     const back = await hello(revived, 0);
     expect(state.storage.alarmAt).toBe(Date.now() + WATCHDOG_MS);
@@ -692,7 +719,7 @@ describe('MatchRoom', () => {
     await deliverClose(revived, ws0, 1006, 'abnormal');
     await deliverClose(revived, ws1, 1006, 'abnormal');
     await deliverAlarm(revived, state.storage);
-    expect(state.storage.alarmAt).toBe(TTL_AT);
+    expect(state.storage.alarmAt).toBe(MATCH_END_AT);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -706,21 +733,24 @@ describe('MatchRoom', () => {
     const before = state.storage.rowsWritten;
     await deliverAlarm(revived, state.storage);
     expect((await persisted(state)).seats.map((s) => s?.connected)).toEqual([false, false]);
-    expect(state.storage.rowsWritten - before).toBe(2);   // the state write that records both seats gone, and the TTL alarm
-    expect(state.storage.alarmAt).toBe(TTL_AT);
+    expect(state.storage.rowsWritten - before).toBe(2);   // the state write that records both seats gone, and the end's alarm
+    expect(state.storage.alarmAt).toBe(MATCH_END_AT);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('after a reset that kept seat 0 hibernated, the revived room keeps seat 0 and marks seat 1 gone', async () => {
+  it('after a reset that kept seat 0 hibernated, the revived room marks both gone until each says how far it had got, and waits on the one still missing (GH-2958)', async () => {
     const { state, ws0, ws1 } = await running();
     await vi.advanceTimersByTimeAsync(3 * TICK_MS);
     state.vanish(ws1);
     evict();
     const revived = new MatchRoom(state, env, YIELD);
     await deliverAlarm(revived, state.storage);
+    expect((await persisted(state)).seats.map((s) => s?.connected)).toEqual([false, false]);
+    expect(ws0.closed?.code).toBe(RESTART_CLOSE_CODE);
+    const back = await hello(revived, 0);
     expect((await persisted(state)).seats.map((s) => s?.connected)).toEqual([true, false]);
-    expect(last(ws0)).toEqual({ t: 'stall', reason: 'gone', seat: 1 });
-    expect(state.storage.alarmAt).toBe(Date.now() + WATCHDOG_MS);   // seat 0 is still there: the room serves it
+    expect(ofType(back, 'stall').at(-1)).toEqual({ t: 'stall', reason: 'gone', seat: 1 });
+    expect(state.storage.alarmAt).toBe(Date.now() + WATCHDOG_MS);   // seat 0 is there: the room serves it
   });
 
   it('a match that ends in a revived instance (no clock of its own) re-aims the old instance\'s alarm at the wipe', async () => {
@@ -796,21 +826,21 @@ describe('MatchRoom', () => {
       expect(state.storage.alarmAt).toBeNull();
     });
 
-    it('/create makes the table and arms the TTL alarm', async () => {
+    it('/create makes the table and arms the lobby\'s end as its alarm', async () => {
       const { state } = await created();
       expect(state.storage.hasTable).toBe(true);
-      expect(state.storage.alarmAt).toBe(TTL_AT);
+      expect(state.storage.alarmAt).toBe(LOBBY_END_AT);
     });
 
-    it('a lobby nobody comes back to is ended at its TTL by the alarm alone, and wiped two minutes later', async () => {
+    it('a lobby nobody comes back to is ended at its end by the alarm alone, and wiped two minutes later', async () => {
       const { state } = await created();
       evict();
-      vi.setSystemTime(TTL_AT);
+      vi.setSystemTime(LOBBY_END_AT);
       await deliverAlarm(new MatchRoom(state, env, YIELD), state.storage);
-      expect((await persisted(state))).toMatchObject({ status: 'ended', endedReason: 'expired', endedAtMs: TTL_AT });
-      expect(state.storage.alarmAt).toBe(TTL_AT + PURGE_AFTER_MS);
+      expect((await persisted(state))).toMatchObject({ status: 'ended', endedReason: 'expired', endedAtMs: LOBBY_END_AT });
+      expect(state.storage.alarmAt).toBe(LOBBY_END_AT + PURGE_AFTER_MS);
       evict();
-      vi.setSystemTime(TTL_AT + PURGE_AFTER_MS);
+      vi.setSystemTime(LOBBY_END_AT + PURGE_AFTER_MS);
       await deliverAlarm(new MatchRoom(state, env, YIELD), state.storage);
       expect(state.storage.kv.size + state.storage.batches.size).toBe(0);
       expect(state.storage.hasTable).toBe(false);
@@ -866,11 +896,11 @@ describe('MatchRoom', () => {
     expect(seen).toEqual([[2, true]]);
   });
 
-  it('an alarm that reaches a lobby, an ended room or an expired one starts no clock, and aims at the TTL or the wipe', async () => {
+  it('an alarm that reaches a lobby, an ended room or an expired one starts no clock, and aims at the room\'s end or the wipe', async () => {
     const { state, room } = await created();
     const ws0 = await hello(room, 0);
     await deliverAlarm(room, state.storage);
-    expect(state.storage.alarmAt).toBe(TTL_AT);
+    expect(state.storage.alarmAt).toBe(LOBBY_END_AT);
     const ended = await running();
     await say(ended.room, ended.ws0, { t: 'bye' });
     const heard = ofType(ended.ws1, 'frame').length;
@@ -879,14 +909,15 @@ describe('MatchRoom', () => {
     await vi.advanceTimersByTimeAsync(4 * TICK_MS);
     expect(ended.state.storage.alarmAt).toBe(endedAt + PURGE_AFTER_MS);
     expect(ofType(ended.ws1, 'frame')).toHaveLength(heard);
-    // A running room whose instance was evicted, reached by its alarm after the TTL.
+    // A running room whose instance was evicted, reached by its alarm after its hard end (GH-2958 part 2): void.
     const old = await running();
     evict();
     const revived = new MatchRoom(old.state, env, YIELD);
     vi.setSystemTime(Date.now() + 6 * 3600 * 1000 + 1);
     await deliverAlarm(revived, old.state.storage);
-    expect(last(old.ws0)).toEqual({ t: 'ended', reason: 'expired' });
+    expect((await persisted(old.state)).endedReason).toBe('void');
     expect(old.state.storage.alarmAt).toBe(Date.now() + PURGE_AFTER_MS);
+    expect(last(await hello(revived, 0))).toEqual({ t: 'ended', reason: 'void' });
     expect(ofType(ws0, 'frame')).toEqual([]);
   });
 
@@ -911,6 +942,27 @@ describe('MatchRoom', () => {
     expect(msgs(forged)).toEqual([{ t: 'ended', reason: 'forfeit', seat: 1 }]);
     const oldBuild = await hello(revived, 1, undefined, 'b0');
     expect(msgs(oldBuild)).toEqual([{ t: 'ended', reason: 'forfeit', seat: 1 }]);
+  });
+
+  it('GH-2958 part 2 (the manager, 23 Dec): a finished versus match logs each seat\'s waits once, as numbers alone', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const { room, ws0, ws1 } = await running({ mode: 'versus' });
+      await vi.advanceTimersByTimeAsync(30 * TICK_MS);
+      await deliverClose(room, ws1, 1006, 'gone');
+      await vi.advanceTimersByTimeAsync(FORFEIT_MS + 5 * TICK_MS);
+      expect(last(ws0)).toEqual({ t: 'ended', reason: 'forfeit', seat: 1 });
+      const lines = log.mock.calls.filter((c) => c[0] === 'MatchRoom: waits at the end');
+      expect(lines).toHaveLength(1);
+      const waits = JSON.parse(String(lines[0]?.[1])) as Record<string, unknown>;
+      expect(Object.keys(waits).sort()).toEqual(['limitS', 'minutes', 'reason', 'reloadS', 'waitedS']);
+      expect(waits).toMatchObject({ waitedS: [0, expect.any(Number)], reloadS: [0, 0], limitS: 120, reason: 'forfeit' });
+      expect((waits.waitedS as number[])[1]).toBeGreaterThan(59);
+      // Nothing that names the room or a player.
+      expect(String(lines[0]?.[1])).not.toMatch(/ABCDEF|p-host|p-guest|Host|Guest|[0-9a-f]{16}/);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('both versus seats gone: no clock runs, the one alarm is aimed at the first forfeit, and it ends the match there (the seat gone longer loses)', async () => {
@@ -1054,7 +1106,7 @@ describe('MatchRoom', () => {
 
   it('a lifecycle write flushes the open batch: a room evicted during a stall loses no frame', async () => {
     const { state, room, ws0, ws1 } = await running();
-    const sent = BATCH_TICKS + 5;
+    const sent = 25;
     await vi.advanceTimersByTimeAsync(sent * TICK_MS);
     await deliverClose(room, ws1, 1006, 'abnormal');   // seat 1 gone: the room stalls and writes its state
     expect(ofType(ws0, 'stall')).toEqual([{ t: 'stall', reason: 'gone', seat: 1 }]);
@@ -1063,6 +1115,7 @@ describe('MatchRoom', () => {
     const back = await hello(revived, 1);
     const [log] = ofType(back, 'log');
     expect(log.frames.map((f) => f.tick)).toEqual([...Array(sent).keys()]);
+    expect(ws0.closed).toBeNull();   // the room had stopped: nothing was unsaved, so nobody is asked
     await vi.advanceTimersByTimeAsync(TICK_MS);
     expect(ofType(ws0, 'frame').slice(sent).map((f) => f.tick)).toEqual([sent]);   // resumed where it stalled
   });
@@ -1074,21 +1127,21 @@ describe('MatchRoom', () => {
       await deliverClose(room, openSocket(room));
     }],
   ];
-  it.each(wakers)('after an eviction, %s restarts the clock from the last persisted batch', async (_name, wake) => {
-    const { state, ws0, ws1 } = await running();
-    const sent = BATCH_TICKS + 2;   // one closed batch, and two frames only memory held
-    await vi.advanceTimersByTimeAsync(sent * TICK_MS);
+  it.each(wakers)('after an eviction, %s wakes the room: the players are sent to come back, and it goes on from the newest frame they had', async (_name, wake) => {
+    const { state, room, ws0, ws1 } = await running();
+    const sent = 102;   // one closed batch, and two frames only memory held
+    await play(room, [ws0, ws1], sent);
     expect(ofType(ws1, 'frame').map((f) => f.tick)).toEqual([...Array(sent).keys()]);
     evict();   // the isolate dies; storage and the hibernated sockets survive
     const revived = new MatchRoom(state, env, YIELD);
     await vi.advanceTimersByTimeAsync(4 * TICK_MS);
     expect(ofType(ws1, 'frame')).toHaveLength(sent);   // nothing runs a clock until a handler does
     await wake(revived, ws0);
+    for (const ws of [ws0, ws1]) expect(ws.closed?.code).toBe(RESTART_CLOSE_CODE);
+    const [back0, back1] = await comeBack(revived, sent);
     await vi.advanceTimersByTimeAsync(2 * TICK_MS);
-    // The two unpersisted ticks are sent again: a client drops them as duplicates.
-    expect(ofType(ws1, 'frame').slice(sent).map((f) => f.tick)).toEqual([BATCH_TICKS, BATCH_TICKS + 1]);
-    expect(ofType(ws1, 'stall')).toEqual([]);
-    expect([...state.storage.batches.keys()]).toEqual([0]);
+    for (const ws of [back0, back1]) expect(ofType(ws, 'frame').map((f) => f.tick)).toEqual([sent, sent + 1]);
+    expect(row(state, 0).map((f) => f.tick)).toEqual([...Array(100).keys()]);
   });
 
   describe('N1b: the map and the desync log', () => {
@@ -1292,14 +1345,27 @@ describe('the room closes itself 2 minutes after the result (L-1, R-B26)', () =>
     expect(ofType(ws1, 'ended')).toEqual([]);
   });
 
-  it('two different ticks never close the room', async () => {
+  it('a deployed paced room ends with a realtime one; with the arena relay\'s option, at the six hours (GH-2958 part 2)', async () => {
+    const PACED = { mode: 'versus', kind: 'bot', joinKind: 'bot', pace: { kind: 'paced', roundTicks: 20, roundWallMs: 600_000 } };
+    for (const [opts, endAt] of [[{}, NOW + 3_180_000], [{ pacedWaitMs: 6 * 3600 * 1000 }, NOW + 6 * 3600 * 1000]] as const) {
+      vi.setSystemTime(NOW);
+      const { room, ws0 } = await running({ ...PACED, ...opts });
+      vi.setSystemTime(endAt);
+      await say(room, ws0, { t: 'ack', tick: 0 });
+      expect(ofType(ws0, 'ended'), `${endAt - NOW}`).toEqual([]);
+      vi.setSystemTime(endAt + 1);
+      await say(room, ws0, { t: 'ack', tick: 0 });
+      expect(ofType(ws0, 'ended'), `${endAt - NOW}`).toEqual([{ t: 'ended', reason: 'void' }]);
+    }
+  });
+
+  it('two different ticks never close the room: the second report voids it at once (GH-2958 part 2)', async () => {
     const { state, room, ws0, ws1 } = await running();
     await vi.advanceTimersByTimeAsync(45 * TICK_MS);
     await say(room, ws0, { t: 'over', tick: RESULT_TICK });
     await say(room, ws1, { t: 'over', tick: RESULT_TICK + 20 });
-    await vi.advanceTimersByTimeAsync(2 * OVER_CLOSE_MS);
-    expect(ofType(ws0, 'ended')).toEqual([]);
-    expect((await persisted(state)).closeAtMs).toBeNull();
+    expect(ofType(ws0, 'ended')).toEqual([{ t: 'ended', reason: 'void' }]);
+    expect((await persisted(state))).toMatchObject({ status: 'ended', endedReason: 'void', closeAtMs: null });
   });
 
   it('the alarm is aimed at the deadline: evicted with no clock, the room still closes at +120 s exactly, by the alarm alone', async () => {
@@ -1544,23 +1610,26 @@ describe('advisor sockets (N4a task 7)', () => {
     const adv = await advisorHello(room, 0, 'assist');
     evict();
     const revived = new MatchRoom(state, env, YIELD);
+    const back = await hello(revived, 0);   // the seat comes back (GH-2958); its advisor never left
+    expect(ws0.closed?.code).toBe(RESTART_CLOSE_CODE);
+    expect(adv.closed).toBeNull();
     await say(revived, adv, { t: 'advisor', a: PROPOSAL });
-    expect(relays(ws0)).toEqual([{ t: 'advisor', from: 'advisor', a: PROPOSAL }]);
-    await say(revived, ws0, { t: 'advisor', a: { kind: 'veto', id: 1 } });
+    expect(relays(back)).toEqual([{ t: 'advisor', from: 'advisor', a: PROPOSAL }]);
+    await say(revived, back, { t: 'advisor', a: { kind: 'veto', id: 1 } });
     expect(relays(adv)).toEqual([{ t: 'advisor', from: 'human', a: { kind: 'veto', id: 1 } }]);
     await deliverClose(revived, adv);
-    expect(last(ws0)).toEqual({ t: 'advisors', present: [null, null] });
+    expect(last(back)).toEqual({ t: 'advisors', present: [null, null] });
   });
 
   it('after a deploy drops the seat\'s socket, its surviving advisor does not hold the seat: the revived room marks it gone', async () => {
-    const { state, room, ws0, ws1 } = await running({ mode: 'versus' });
+    const { state, room, ws0 } = await running({ mode: 'versus' });
     await advisorHello(room, 0, 'assist');
     evict();
     state.vanish(ws0);
     const revived = new MatchRoom(state, env, YIELD);
-    await say(revived, ws1, { t: 'ack', tick: 0 });
+    const back = await hello(revived, 1);
     expect((await persisted(state)).seats[0]?.connected).toBe(false);
-    expect(ofType(ws1, 'dropped').map((m) => m.seat)).toEqual([0]);
+    expect(ofType(back, 'dropped').map((m) => m.seat)).toEqual([0]);
   });
 
   it('an advisor counts toward the 8: two seats, two advisors and four in flight fill the room, and the ninth is closed 1008', async () => {
@@ -1676,7 +1745,7 @@ describe('bot seats and the paced config (N4a task 7, D5)', () => {
     expect(ofType(ws0, 'resume')).toHaveLength(1);
   });
 
-  it('evicted mid-wait, the watchdog alarm alone restarts the clock and the revived room releases the round', async () => {
+  it('evicted mid-wait, the watchdog alarm alone wakes the room, and once both are back it releases the round', async () => {
     const { state, ws0 } = await running({ mode: 'versus', pace: { kind: 'paced', roundTicks: 20, roundWallMs: 600_000 }, joinKind: 'bot' });
     await vi.advanceTimersByTimeAsync(25 * TICK_MS);
     expect(ofType(ws0, 'stall')).toEqual([{ t: 'stall', reason: 'round', seat: 1 }]);
@@ -1686,8 +1755,9 @@ describe('bot seats and the paced config (N4a task 7, D5)', () => {
     const revived = new MatchRoom(state, env, YIELD);
     vi.setSystemTime(at ?? 0);
     await deliverAlarm(revived, state.storage);
+    const [back0] = await comeBack(revived, 20);
     await vi.advanceTimersByTimeAsync(3 * TICK_MS);
-    expect(ofType(ws0, 'frame').at(-1)?.tick).toBeGreaterThanOrEqual(20);
+    expect(ofType(back0, 'frame').map((f) => f.tick)).toEqual([20, 21, 22]);
   });
 });
 
@@ -2027,19 +2097,19 @@ describe('hello.from (D6, snapshot S3)', () => {
     }
   });
 
-  it('6. after an eviction the revived room is behind the client\'s from: one empty part, then the re-minted ticks as frames', async () => {
+  it('6. after an eviction a player back at tick 30 is believed: the room fills up to it, answers one empty part, and goes on at 30 (GH-2958)', async () => {
     const { state, ws1 } = await running();
-    await step(30);   // 0..19 closed by filling; 20..29 are memory only
+    await step(30);   // memory only
     expect(ofType(ws1, 'frame').at(-1)?.tick).toBe(29);
     evict();
     const revived = new MatchRoom(state, env, YIELD);
     const back = await helloFrom(revived, 1, 30);
     expect(logOf(back)).toHaveLength(1);
     expect(logOf(back)[0]).toMatchObject({ frames: [], from: 30 });
+    const other = await helloFrom(revived, 0, 28);   // it had received two fewer: they are in its log
+    expect(framesOf(other)).toEqual([{ tick: 28, cmds: [] }, { tick: 29, cmds: [] }]);
     await step(12);
-    const ticks = ofType(back, 'frame').map((f) => f.tick);
-    expect(ticks[0]).toBe(20);   // the revived clock restarts at the last persisted batch
-    expect(ticks.length).toBeGreaterThan(8);
+    for (const ws of [back, other]) expect(ofType(ws, 'frame').map((f) => f.tick)).toEqual([...Array(12).keys()].map((i) => 30 + i));
   });
 
   it('7. an advisor\'s hello with from, and an ended room\'s replay with from', async () => {
@@ -2073,7 +2143,7 @@ describe('hello.from (D6, snapshot S3)', () => {
     await step(2400);
     const from = 1500;
     const keys = [...state.storage.batches.keys()];
-    expect(keys.length).toBeGreaterThanOrEqual(120);
+    expect(keys).toEqual([...Array(24).keys()].map((i) => i * 100));
     const readsOf = async (f?: number): Promise<{ delta: number; ws: FakeSocket }> => {
       const before = state.storage.rowsRead;
       const ws = await helloFrom(room, 1, f);
@@ -2082,7 +2152,7 @@ describe('hello.from (D6, snapshot S3)', () => {
     const whole = await readsOf();
     const trimmed = await readsOf(from);
     expect(whole.delta).toBe(keys.length);
-    expect(trimmed.delta).toBe(keys.filter((k) => k > from - BATCH_TICKS).length);
+    expect(trimmed.delta).toBe(9);   // 1500..2300: a row holds at most 100 frames
     expect(trimmed.delta).toBeLessThan(whole.delta / 2);
     expect(framesOf(trimmed.ws).map((f) => f.tick)[0]).toBe(from);
     expect(framesOf(trimmed.ws).map((f) => f.tick)).toEqual(framesOf(whole.ws).filter((f) => f.tick >= from).map((f) => f.tick));
@@ -2223,7 +2293,7 @@ describe('snapshot upload (snapshot S3)', () => {
     expect(row).toMatchObject({ frame_tick: 39, sha: await shaOf(39), digest: DIGEST });
     expect(new Uint8Array(row!.bytes)).toEqual(gz0);
     expect(new Uint8Array(row!.bytes)).not.toEqual(gz1);
-    expect(r.state.storage.rowsWritten - rows).toBe(1);
+    expect(r.state.storage.rowsWritten - rows).toBe(2);   // the frames up to it (GH-2958), then the snapshot
     expect(bookOf(r.room).ticks()).toEqual([]);
   }, 2_000);
 
@@ -2238,7 +2308,7 @@ describe('snapshot upload (snapshot S3)', () => {
     expect(r.state.storage.snapshotRow).toBeNull();
     await say(r.room, r.ws1, { t: 'hash', tick: 39, h: HASH });
     expect(r.state.storage.snapshotRow).toMatchObject({ frame_tick: 39, sha: await shaOf(39), digest: DIGEST });
-    expect(r.state.storage.rowsWritten - rows).toBe(1);
+    expect(r.state.storage.rowsWritten - rows).toBe(2);   // the frames up to it (GH-2958), then the snapshot
   }, 2_000);
 
   it('one seat only: 202, then no row after 200 more ticks; the book never exceeds two ticks', async () => {
@@ -2461,9 +2531,10 @@ describe('snapshot upload (snapshot S3)', () => {
       const revived = new MatchRoom(r.state, { ...env, DB: r.db } as Env, OPTS);
       await revived.fetch(new Request('https://room/state'));
       expect(r.state.storage.hasSnapshotTable).toBe(true);
-      await run(revived, [r.ws0, r.ws1], 45);
-      await say(revived, r.ws0, { t: 'hash', tick: 39, h: HASH });
-      await say(revived, r.ws1, { t: 'hash', tick: 39, h: HASH });
+      const [ws0, ws1] = await comeBack(revived);
+      await run(revived, [ws0, ws1], 45);
+      await say(revived, ws0, { t: 'hash', tick: 39, h: HASH });
+      await say(revived, ws1, { t: 'hash', tick: 39, h: HASH });
       await post(revived, 0, 39, await bodyFor(39));
       expect((await post(revived, 1, 39, await bodyFor(39))).status).toBe(201);
     }, 2_000);
@@ -2751,14 +2822,15 @@ describe('snapshot upload (snapshot S3)', () => {
       expect((await post(r.room, 0, 39, await bodyFor(39))).status).toBe(202);
       evict();
       const room2 = new MatchRoom(r.state, { ...env, DB: r.db } as Env, OPTS);
+      const [ws0, ws1] = await comeBack(room2, 45);
       expect((await post(room2, 1, 39, await bodyFor(39))).status).toBe(202);
-      await say(room2, r.ws0, { t: 'hash', tick: 39, h: HASH });
-      await say(room2, r.ws1, { t: 'hash', tick: 39, h: HASH });
+      await say(room2, ws0, { t: 'hash', tick: 39, h: HASH });
+      await say(room2, ws1, { t: 'hash', tick: 39, h: HASH });
       expect(r.state.storage.snapshotRow).toBeNull();
-      const live = { room: room2, ws0: r.ws0, ws1: r.ws1 };
+      const live = { room: room2, ws0, ws1 };
       await reach(live, 79);
-      await say(room2, r.ws0, { t: 'hash', tick: 79, h: HASH });
-      await say(room2, r.ws1, { t: 'hash', tick: 79, h: HASH });
+      await say(room2, ws0, { t: 'hash', tick: 79, h: HASH });
+      await say(room2, ws1, { t: 'hash', tick: 79, h: HASH });
       expect((await post(room2, 0, 79, await bodyFor(79))).status).toBe(202);
       expect((await post(room2, 1, 79, await bodyFor(79))).status).toBe(201);
       expect(r.state.storage.snapshotRow).toMatchObject({ frame_tick: 79, sha: await shaOf(79) });
@@ -3047,8 +3119,8 @@ describe('watch sockets (GH-954 W1)', () => {
     await say(revived, w, { t: 'surrender' });
     await say(revived, w, { t: 'advisor', a: { kind: 'text', text: 'hi' } });
     expect(w.closed).toBeNull();
-    expect(ws0.closed).toBeNull();
-    expect((await persisted(state)).status).toBe('running');
+    expect(ws0.closed?.code).toBe(RESTART_CLOSE_CODE);   // a seat is asked how far it had got (GH-2958); a watcher is not
+    expect((await persisted(state)).endedReason).toBeNull();
     expect(state.storage.rowsWritten).toBe(before);
   });
 
@@ -3233,9 +3305,19 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
     expect(rowsOf(raw, 'match_seat')[1]).toEqual({ code: CODE, started_at: expect.any(Number), seat: 1, member_id: null, kind: 'guest', side: 'kdf', bot_label: null });
   });
 
-  it('the_declared_bot_model_is_recorded_on_the_bot_seat only', async () => {
+  it('GH-2958 part 2 (the ruling of 23 Dec): a declared bot opposite a human writes no record, so the human leaves without a loss', async () => {
     const db = await accounts();
     const r = await start(db, { member: info('A'), joinKind: 'bot' });
+    await report(r, 0);
+    await close();
+    expect(rowsOf(db, 'match_record')).toEqual([]);
+    expect(rowsOf(db, 'match_seat')).toEqual([]);
+  });
+
+  // Both seats claim a bot (an arena room): recorded. A seat with a member is that member whatever it claimed.
+  it('the_declared_bot_model_is_recorded_on_the_bot_seat only', async () => {
+    const db = await accounts();
+    const r = await start(db, { member: info('A'), kind: 'bot', joinKind: 'bot' });
     await report(r, 0);
     await close();
     const rows = rowsOf(db, 'match_seat');
@@ -3249,7 +3331,7 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
       [{ id: 'claude-opus-5-5' }, 'id:claude-opus-5-5', 'BMODL2'],
     ] as const) {
       const db = await accounts();
-      const r = await start(db, { member: info('A'), joinKind: 'bot', joinBotModel: declared, code });
+      const r = await start(db, { member: info('A'), kind: 'bot', joinKind: 'bot', joinBotModel: declared, code });
       await report(r, 0);
       await close();
       const rows = rowsOf(db, 'match_seat');
@@ -3679,10 +3761,11 @@ describe('GH-2718: the chat kill switch', () => {
   // GH-2731 (N2): a reopen is stored as well as a close, so a later outage wake does not bring back a closed the operator lifted.
   it('close, outage wake, reopen, outage wake: the second wake keeps the reopen', async () => {
     const f = flagDb('closed');
-    const { state, ws0, ws1 } = await running({ db: f.db });
+    const { state } = await running({ db: f.db });
     evict();
     f.mode('throw');
     const first = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    const [ws0, ws1] = await comeBack(first);
     await talk(first, ws0, ws1);
     expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
     f.mode('ok');
@@ -3695,26 +3778,29 @@ describe('GH-2718: the chat kill switch', () => {
     evict();
     f.mode('throw');
     const second = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
-    await talk(second, ws0, ws1);
-    expect([heard(ws0).length, heard(ws1).length]).toEqual([before[0]! * 2, before[1]! * 2]);
+    const [last0, last1] = await comeBack(second);
+    await talk(second, last0, last1);
+    expect([heard(last0).length, heard(last1).length]).toEqual([before[0]!, before[1]!]);
   });
 
   // GH-2731 (N8): a room storage that fails to give the kept answer neither wedges the room nor fails its messages.
   it('a storage.get that rejects: the D1 answer still decides, and with D1 down too the room carries on open', async () => {
     const f = flagDb('closed');
-    const { state, ws0, ws1 } = await running({ db: f.db });
+    const { state } = await running({ db: f.db });
     evict();
     const get = state.storage.get.bind(state.storage) as (...a: unknown[]) => Promise<unknown>;
     (state.storage as unknown as { get: (...a: unknown[]) => Promise<unknown> }).get = (...a) =>
       a[0] === CHAT_FLAG_STORAGE_KEY ? Promise.reject(new Error('storage down')) : get(...a);
     const woken = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
+    const [ws0, ws1] = await comeBack(woken);
     await talk(woken, ws0, ws1);
     expect([heard(ws0), heard(ws1)]).toEqual([[], []]);
     evict();
     f.mode('throw');
     const again = new MatchRoom(state, { ...env, DB: f.db } as Env, YIELD);
-    await talk(again, ws0, ws1);
-    expect(heard(ws0).length).toBeGreaterThan(0);
+    const [next0, next1] = await comeBack(again);
+    await talk(again, next0, next1);
+    expect(heard(next0).length).toBeGreaterThan(0);
   });
 
   it('a burst of lines while a read is pending shares that one read', async () => {

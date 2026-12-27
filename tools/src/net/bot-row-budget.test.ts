@@ -8,8 +8,8 @@
 // It lives in tools/ because the desk does (R2): tools may import the worker
 // by relative path; the worker never imports tools. The bound is
 // `room-loop.test.ts`'s `bound()`, copied as arithmetic: a command frame closes
-// its batch (one row), a batch with none closes every 20 ticks (one a second),
-// and the watchdog re-arms every 5 s (0.2 a second).
+// its batch (one row), a batch with none closes every 100 ticks (one in
+// 5 s), and the watchdog re-arms every 5 s (0.2 a second).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsTransport, type AdvisorMsg, type Frame, type SocketLike } from '@lions/net';
 import type { Env } from '../../../packages/worker/src/d1';
@@ -163,7 +163,7 @@ async function botMatch(advisorSpeaks: boolean): Promise<Run> {
     refused,
   };
 }
-const bound = (b: { cmdFrames: number; seconds: number }): number => Math.max(b.cmdFrames, b.seconds) + 0.2 * b.seconds;
+const bound = (b: { cmdFrames: number; seconds: number }): number => b.cmdFrames + 0.4 * b.seconds;
 
 describe('Workers Free with a bot seat and an advisor (N4a task 7, R-N12, D4)', () => {
   it('a bot fed by the OrderDesk every tick, a human ordering once a second and an assist advisor speaking four times a second: rows <= the R-N12 bound and <= 2.2 a second; the advisor costs zero rows', async () => {

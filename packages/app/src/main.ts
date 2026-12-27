@@ -2555,9 +2555,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let roomEnding: MatchResult | null = null;
   if (room !== null && versusRoom && netConfig !== null) {
     room.setHooks({
-      onEnded: (reason, seat) => {
+      onEnded: (reason, seat, cause) => {
         console.info(`[net] match ended: ${reason}`);
-        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side);
+        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side, cause);
       },
     });
   }
@@ -8428,7 +8428,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
     // GH-2117: a replay sets `netEnd` too and mounts no line, with no versus kit: ask for the line first, so `rk()` is reached only in a room.
-    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
+    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null, versusRoom && (room?.loadingAgain() ?? false));
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {
