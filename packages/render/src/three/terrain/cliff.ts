@@ -194,7 +194,7 @@ export interface CliffSeed {
   /** Tiles from the seed to the nearest drop line. */
   readonly reach: number;
   readonly key: number;
-  /** A rim block set one bed down (`CLIFF_NOTCH_*`). */
+  /** A rim block set a little down (`CLIFF_NOTCH_*`). */
   readonly notch: boolean;
   /** The nearest drop, in levels (0 with none), and whether its stretch of the wall has collapsed (`cliffCollapsed`). */
   readonly drop: number;
@@ -234,6 +234,14 @@ export interface CliffContext {
   readonly lines: Map<number, CliffLine>;
   /** Whether a ledge is too thin to stand as one (`cliffThin`). */
   readonly thin: Map<CliffSeed, boolean>;
+  /** Each raw seed's level once no ledge lies in a pit (`cliffSettled`). */
+  readonly settled: Map<CliffSeed, number[]>;
+  /** What `cliffSettled` reads round each seed (`cliffWalk`). */
+  readonly walks: Map<CliffSeed, CliffWalk | null>;
+  /** A tile's seeds as rolled, guards and all (`cliffRolledSeeds`). */
+  readonly rolled: Map<number, readonly CliffSeed[]>;
+  /** The rolled seeds of a tile and of the cut tiles of its level round it, for `cliffSettled`'s walk. */
+  readonly around: Map<number, readonly CliffSeed[]>;
 }
 
 /** One seed of a drop line's run: where it stands along the line, the gap to the next, and how far its face is set back. */
@@ -294,7 +302,7 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
       }
     }
   }
-  return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map() } : null;
+  return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } : null;
 }
 
 /**
@@ -426,7 +434,8 @@ export function crownRockWeightAt(input: TerrainInput, surface: TerrainSurface, 
  *    height for `CLIFF_BED_STRETCH_TILES`, a plain top behind, and wide blocks. A drop of under two levels never collapses:
  *    a low rock must not read as a stair.
  *  - THE RIM. `CLIFF_NOTCH_SHARE` of the top blocks within `CLIFF_NOTCH_BEHIND` of the back of the ledges of a drop of two
- *    levels or more sit a bed or two down: a notch in the rim. Never in the back row, which meets the plain rock behind.
+ *    levels or more sit `CLIFF_NOTCH_MIN_LEVELS` to `CLIFF_NOTCH_MAX_LEVELS` down: a shallow notch in the rim. Never in
+ *    the back row, which meets the plain rock behind.
  * (Level ledges running the length of a wall were tried instead; in the game that read as a kerb of poured concrete.)
  */
 export const CLIFF_RUN_NARROW_MIN = 0.1;
@@ -468,11 +477,13 @@ export const CLIFF_BEDS_4: readonly number[] = [0, 0.2, 0.44, 0.7];
 export const CLIFF_BACK_SEEDS = 4;
 export const CLIFF_BACK_MIN = 0.05;
 export const CLIFF_BACK_MAX = 0.16;
-/** The rim's notches. */
+/** The rim's notches. A notch's top lies this far under the tile's, in levels: 17 to 28 cm. (A bed or two down, 0.35 to
+ *  0.7 m, was tried: with top blocks on three sides such a notch took neither the sun nor the sky, and from near it drew
+ *  as a black hole in the rim.) One with taller rock between it and the drop is a pit, and is filled (`cliffSettled`). */
 export const CLIFF_NOTCH_SHARE = 0.3;
 export const CLIFF_NOTCH_BEHIND = 0.25;
-export const CLIFF_NOTCH_LEVELS = 0.45;
-export const CLIFF_NOTCH_MIN_LEVELS = 0.15;
+export const CLIFF_NOTCH_MIN_LEVELS = 0.22;
+export const CLIFF_NOTCH_MAX_LEVELS = 0.36;
 /** What lies in a joint and at the back of a ledge: the theme's earth this far toward its rock (`ground.ts`). */
 export const CLIFF_EARTH_ROCK = 0.5;
 /**
@@ -909,10 +920,8 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   let tone = CLIFF_TOP;
   let notch = false;
   if (!stands && !ledge && nearDrop >= 2 && reach < Math.min(nearBand + CLIFF_NOTCH_BEHIND, CLIFF_LEDGE_REACH) && tileHash(key + 8111, 4201) < CLIFF_NOTCH_SHARE) {
-    // A notch in the rim: the block sits one bed down.
-    let plane = cliffBedPlane(top - CLIFF_NOTCH_LEVELS);
-    if (plane > top - CLIFF_NOTCH_MIN_LEVELS) plane = cliffBedPlane(top - 2 * CLIFF_NOTCH_LEVELS);
-    level = plane;
+    // A notch in the rim: the block's top lies a hand's breadth or two under the tile's, level like a ledge's.
+    level = top - (CLIFF_NOTCH_MIN_LEVELS + (CLIFF_NOTCH_MAX_LEVELS - CLIFF_NOTCH_MIN_LEVELS) * tileHash(key + 8219, 4219));
     ledge = true;
     notch = true;
   }
@@ -1078,6 +1087,176 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
 }
 
 /**
+ * NO LEDGE IN A PIT (GH-3187, run 9). A ledge's level is rolled for its own place in the band, and the band's depth changes
+ * along the wall, so here and there a ledge came out with taller rock between it and its drop: a pit a third of a metre to
+ * a metre deep that takes neither the sun nor the sky, and from near draws as a black hole in the top. So walk from the
+ * seed straight to its nearest drop line, `CLIFF_PIT_STEP` at a time: where a block on the way stands `CLIFF_PIT_LEVELS`
+ * or more over the ledge, the ledge is that rock (it takes the tallest such block's level, the tile's top at most). A
+ * bay's floor ends the walk: beyond it is the open ground. Guards are blocks like any other (`cliffRolledSeeds`).
+ */
+export const CLIFF_PIT_LEVELS = 0.25;
+export const CLIFF_PIT_STEP = 0.04;
+/** AND NO ALCOVE UNDER THE RIM. A ledge within `CLIFF_ALCOVE_UNDER` levels of the tile's top with taller rock within
+ *  `CLIFF_ALCOVE_FLANK` tiles of it on BOTH sides along the wall is a box open to the front alone: three walls shade it,
+ *  and it too drew black. It is filled to the lower of its two flanks. Read off the levels as rolled, both ways, so the
+ *  answer does not depend on which ledge is asked first. A step that runs on along the wall has one wall and stays. */
+export const CLIFF_ALCOVE_UNDER = 1;
+export const CLIFF_ALCOVE_FLANK = 0.25;
+/** A block that is filled can close in the one behind or beside it, so the filling goes in rounds, each reading the levels
+ *  of the round before: the answer is then the same whichever tile is built first, as a splice needs. Three rounds leave
+ *  no pit and no box on the four Tel Marum maps (two leave one of each); the fourth is a margin. */
+export const CLIFF_SETTLE_ROUNDS = 4;
+/** What `cliffSettled` reads round one seed, which no level changes: the blocks on its straight way to the drop, the blocks
+ *  within `CLIFF_ALCOVE_FLANK` on either side along the wall, and the plain rock that ends a side (its level, or -Infinity). */
+interface CliffWalk {
+  readonly way: readonly CliffSeed[];
+  readonly sides: readonly [readonly CliffSeed[], readonly CliffSeed[]];
+  readonly ends: readonly [number, number];
+}
+function cliffWalk(c: CliffContext, s: CliffSeed): CliffWalk | null {
+  const known = c.walks.get(s);
+  if (known !== undefined) return known;
+  const { width, height, levels } = c;
+  const x = s.tile % width;
+  const y = (s.tile - x) / width;
+  // The way to the nearest drop line, as `cliffSeedAt` measured the reach.
+  let best = Infinity;
+  let wx = 0;
+  let wz = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      if (s.top - (levels[ny * width + nx] as number) < CLIFF_MIN_DROP_LEVELS) continue;
+      const ddx = dx < 0 ? s.x - x : dx > 0 ? x + 1 - s.x : 0;
+      const ddz = dy < 0 ? s.z - y : dy > 0 ? y + 1 - s.z : 0;
+      const d = Math.hypot(ddx, ddz);
+      if (d < best) {
+        best = d;
+        wx = dx * ddx;
+        wz = dy * ddz;
+      }
+    }
+  }
+  if (!(best < Infinity) || best < 1e-9) {
+    c.walks.set(s, null);
+    return null;
+  }
+  let around = c.around.get(s.tile);
+  if (around === undefined) {
+    const all: CliffSeed[] = [];
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const nt = ny * width + nx;
+        if (c.mask[nt] === 0 || (levels[nt] as number) !== s.top) continue;
+        for (const q of cliffRolledSeeds(c, nx, ny)) all.push(q);
+      }
+    }
+    around = all;
+    c.around.set(s.tile, all);
+  }
+  const near = (px: number, pz: number): CliffSeed => {
+    let q: CliffSeed = s;
+    let qd = Infinity;
+    for (const o of around) {
+      const d = (o.x - px) * (o.x - px) + (o.z - pz) * (o.z - pz);
+      if (d < qd) {
+        qd = d;
+        q = o;
+      }
+    }
+    return q;
+  };
+  const way: CliffSeed[] = [];
+  for (let at = CLIFF_PIT_STEP; at < best; at += CLIFF_PIT_STEP) {
+    const q = near(s.x + (wx / best) * at, s.z + (wz / best) * at);
+    if (q === s) continue;
+    if (q.bay) break;
+    if (way[way.length - 1] !== q) way.push(q);
+  }
+  const sides: [CliffSeed[], CliffSeed[]] = [[], []];
+  const ends: [number, number] = [-Infinity, -Infinity];
+  for (let k = 0; k < 2; k++) {
+    const side = k === 0 ? 1 : -1;
+    const list = sides[k] as CliffSeed[];
+    for (let at = CLIFF_PIT_STEP; at <= CLIFF_ALCOVE_FLANK; at += CLIFF_PIT_STEP) {
+      const px = s.x - (side * wz * at) / best;
+      const pz = s.z + (side * wx * at) / best;
+      if (Math.floor(px) !== x || Math.floor(pz) !== y) {
+        if (px < 0 || pz < 0 || px >= width || pz >= height) break;
+        // Past the tile's own side: plain rock of this level, or any rock above it, is a wall; lower ground is open.
+        const nt = Math.floor(pz) * width + Math.floor(px);
+        const there = levels[nt] as number;
+        if (c.mask[nt] === 0 || there !== s.top) {
+          if (there >= s.top && (c.mask[nt] === 0 || there > s.top)) ends[k] = there;
+          break;
+        }
+      }
+      const q = near(px, pz);
+      if (q === s) continue;
+      if (q.bay) break;
+      if (list[list.length - 1] !== q) list.push(q);
+    }
+  }
+  const walk: CliffWalk = { way, sides, ends };
+  c.walks.set(s, walk);
+  return walk;
+}
+
+/** `s`'s level after `round` rounds of filling (`CLIFF_SETTLE_ROUNDS`); round 0 is the level as rolled. */
+function cliffSettledAt(c: CliffContext, s: CliffSeed, round: number): number {
+  if (round === 0 || s.bay || s.level >= s.top) return s.level;
+  let rounds = c.settled.get(s);
+  if (rounds === undefined) {
+    rounds = [];
+    c.settled.set(s, rounds);
+  }
+  const known = rounds[round - 1];
+  if (known !== undefined) return known;
+  let level = cliffSettledAt(c, s, round - 1);
+  const walk = level < s.top ? cliffWalk(c, s) : null;
+  if (walk !== null) {
+    let tallest = -Infinity;
+    for (const q of walk.way) tallest = Math.max(tallest, cliffSettledAt(c, q, round - 1));
+    if (tallest >= level + CLIFF_PIT_LEVELS) level = Math.min(s.top, tallest);
+    if (level < s.top && level > s.top - CLIFF_ALCOVE_UNDER) {
+      let lower = Infinity;
+      for (let k = 0; k < 2; k++) {
+        let wall = -Infinity;
+        for (const q of walk.sides[k] as readonly CliffSeed[]) {
+          const stands = cliffSettledAt(c, q, round - 1);
+          if (stands >= level + CLIFF_PIT_LEVELS) {
+            wall = stands;
+            break;
+          }
+        }
+        if (wall === -Infinity) wall = walk.ends[k] as number;
+        lower = Math.min(lower, wall);
+      }
+      if (lower > level) level = Math.min(s.top, lower);
+    }
+  }
+  rounds[round - 1] = level;
+  return level;
+}
+function cliffSettled(c: CliffContext, s: CliffSeed): number {
+  return cliffSettledAt(c, s, CLIFF_SETTLE_ROUNDS);
+}
+
+/** `s` at its settled level (`cliffSettled`): itself where that is its own. Rock raised to the tile's top is a top block. */
+function cliffSettle(c: CliffContext, s: CliffSeed): CliffSeed {
+  const level = cliffSettled(c, s);
+  if (level === s.level) return s;
+  if (level < s.top) return { ...s, level, notch: false };
+  return { ...s, level, ledge: false, notch: false, tone: CLIFF_TOP, plain: s.reach > CLIFF_JOINT_REACH || (s.drop >= 2 && !s.collapsed) };
+}
+
+/**
  * Every seed tile `(x, y)` owns: its own, and a SIDE GUARD for each bay of the cliff tile beside it along the face, where this
  * tile does not drop to the same side. The guard is the bay seed's mirror in the line between the two tiles, as rock, so the
  * bay's floor stops on that line and never runs in behind rock that has no drop of its own.
@@ -1085,6 +1264,16 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
 export function cliffSeeds(c: CliffContext, x: number, y: number): readonly CliffSeed[] {
   const tile = y * c.width + x;
   const cached = c.seeds.get(tile);
+  if (cached !== undefined) return cached;
+  const out = cliffRolledSeeds(c, x, y).map((s) => cliffSettle(c, s));
+  c.seeds.set(tile, out);
+  return out;
+}
+
+/** `cliffSeeds` as rolled, before any is filled (`cliffSettled`). */
+function cliffRolledSeeds(c: CliffContext, x: number, y: number): readonly CliffSeed[] {
+  const tile = y * c.width + x;
+  const cached = c.rolled.get(tile);
   if (cached !== undefined) return cached;
   const top = c.levels[tile] as number;
   const out = cliffRawSeeds(c, x, y).slice();
@@ -1108,7 +1297,7 @@ export function cliffSeeds(c: CliffContext, x: number, y: number): readonly Clif
       out.push(cliffSeedAt(c, x, y, gx, gz, s.key + 7_000_003, true));
     }
   }
-  c.seeds.set(tile, out);
+  c.rolled.set(tile, out);
   return out;
 }
 

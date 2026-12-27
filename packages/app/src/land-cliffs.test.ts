@@ -32,6 +32,7 @@ import {
   smoothWorldY,
   surfaceWorldY,
   smoothLevel,
+  type CliffSeed,
   type DecorPlacement,
   type TerrainInput,
 } from '@lions/render/terrain';
@@ -866,7 +867,7 @@ describe('GH-3187 land.cliffs on Tel Marum: the drawn cliff keeps the blocked ti
     expect(top3 / n).toBeGreaterThan(0.92);
   });
 
-  it('the rim: a few blocks just behind a tall ledge sit a bed or two down', () => {
+  it('the rim: a few blocks just behind a tall ledge sit a hand or two down, open to the drop', () => {
     let notches = 0;
     let rim = 0;
     const depths: number[] = [];
@@ -885,13 +886,15 @@ describe('GH-3187 land.cliffs on Tel Marum: the drawn cliff keeps the blocked ti
         expect(s.reach).toBeLessThan(0.82);
       }
     }
-    // A few: Tel Marum has about 130 top blocks at the rim of its tall walls, and one in five or so is a notch.
-    expect(notches).toBeGreaterThanOrEqual(12);
+    note(`[rim] ${notches} notches among ${rim} rim blocks, ${Math.min(...depths).toFixed(2)} to ${Math.max(...depths).toFixed(2)} of a level down`);
+    // A few: Tel Marum has about 130 top blocks at the rim of its tall walls. One in five or so was rolled a notch, and
+    // those with taller rock between them and the drop were filled (run 9: they drew as black holes in the rim).
+    expect(notches).toBeGreaterThanOrEqual(8);
     expect(notches).toBeLessThan(0.3 * rim);
-    // One bed or two down: 0.15 to 0.95 of a level (0.1 to 0.7 m), on a bedding plane.
+    // A hand or two down: 0.22 to 0.36 of a level (17 to 28 cm). A bed or two (0.15 to 0.95) took no light from near.
     for (const d of depths) {
-      expect(d).toBeGreaterThan(0.15);
-      expect(d).toBeLessThan(0.95);
+      expect(d).toBeGreaterThanOrEqual(0.22);
+      expect(d).toBeLessThanOrEqual(0.36);
     }
   });
 
@@ -1766,6 +1769,8 @@ let sliverBlocks = 0;
 let holdSamples = 0;
 /** Cut tiles the sight-line check looked through, over the four maps. */
 let sightTiles = 0;
+/** Ledges the pit check walked to their drop, over the four maps. */
+let ledgesWalked = 0;
 const SIGHT_TILES = 700;
 /** Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519. */
 let scrubPlants = 0;
@@ -2412,6 +2417,122 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(atTop / rockSamples).toBeGreaterThan(0.9);
   });
 
+  it('no ledge lies in a pit or in a box under the rim: none has taller rock between it and its drop, none has it on both sides', () => {
+    // Run 9's black holes in the rim. Literals: a wall is rock a quarter of a level (19 cm) or more over the ledge; the walk
+    // to the drop goes 0.04 of a tile a step; a box is a ledge within a level of its tile's top with a wall within a quarter
+    // of a tile on both sides along the face. A bay's floor is open ground, and ends a walk.
+    const WALL = 0.25;
+    const STEP = 0.04;
+    const FLANK = 0.25;
+    let walked = 0;
+    let pits = 0;
+    let boxes = 0;
+    const where: string[] = [];
+    for (let t = 0; t < width * height; t++) {
+      if (ctx.mask[t] === 0) continue;
+      const x = t % width;
+      const y = (t - x) / width;
+      const top = elevation[t] as number;
+      const round: CliffSeed[] = [];
+      const keys = new Set<number>();
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const nt = ny * width + nx;
+          if (ctx.mask[nt] === 0 || (elevation[nt] as number) !== top) continue;
+          for (const q of cliffSeeds(ctx, nx, ny)) {
+            if (q.tile !== nt || keys.has(q.key)) continue;
+            keys.add(q.key);
+            round.push(q);
+          }
+        }
+      }
+      const nearest = (px: number, pz: number): CliffSeed | null => {
+        let best: CliffSeed | null = null;
+        let bd = Infinity;
+        for (const q of round) {
+          const d = (q.x - px) * (q.x - px) + (q.z - pz) * (q.z - pz);
+          if (d < bd) {
+            bd = d;
+            best = q;
+          }
+        }
+        return best;
+      };
+      for (const s of round) {
+        if (s.tile !== t || s.bay || s.level >= top) continue;
+        // The straight way to the nearest drop line.
+        let reach = Infinity;
+        let wx = 0;
+        let wz = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            if (top - (elevation[ny * width + nx] as number) < 1) continue;
+            const ddx = dx < 0 ? s.x - x : dx > 0 ? x + 1 - s.x : 0;
+            const ddz = dy < 0 ? s.z - y : dy > 0 ? y + 1 - s.z : 0;
+            const d = Math.hypot(ddx, ddz);
+            if (d < reach) {
+              reach = d;
+              wx = dx * ddx;
+              wz = dy * ddz;
+            }
+          }
+        }
+        if (!(reach < Infinity) || reach < 1e-9) continue;
+        walked++;
+        let tallest = -Infinity;
+        for (let at = STEP; at < reach; at += STEP) {
+          const q = nearest(s.x + (wx / reach) * at, s.z + (wz / reach) * at);
+          if (q === null || q === s) continue;
+          if (q.bay) break;
+          tallest = Math.max(tallest, q.level);
+        }
+        if (tallest >= s.level + WALL) {
+          pits++;
+          if (where.length < 8) where.push(`pit ${s.x.toFixed(2)},${s.z.toFixed(2)} at ${s.level.toFixed(2)} behind ${tallest.toFixed(2)}`);
+        }
+        if (s.level <= top - 1) continue;
+        let walls = 0;
+        for (const side of [1, -1]) {
+          for (let at = STEP; at <= FLANK; at += STEP) {
+            const px = s.x - (side * wz * at) / reach;
+            const pz = s.z + (side * wx * at) / reach;
+            if (Math.floor(px) !== x || Math.floor(pz) !== y) {
+              // Past the tile's own side: rock of this level or more is a wall, lower ground is open.
+              if (px < 0 || pz < 0 || px >= width || pz >= height) break;
+              const nt = Math.floor(pz) * width + Math.floor(px);
+              if (ctx.mask[nt] === 0 || (elevation[nt] as number) !== top) {
+                if ((elevation[nt] as number) >= top && (ctx.mask[nt] === 0 || (elevation[nt] as number) > top)) walls++;
+                break;
+              }
+            }
+            const q = nearest(px, pz);
+            if (q === null || q === s) continue;
+            if (q.bay) break;
+            if (q.level >= s.level + WALL) {
+              walls++;
+              break;
+            }
+          }
+        }
+        if (walls === 2) {
+          boxes++;
+          if (where.length < 8) where.push(`box ${s.x.toFixed(2)},${s.z.toFixed(2)} at ${s.level.toFixed(2)}`);
+        }
+      }
+    }
+    note(`[faults ${id}] ${walked} ledges walked to their drop: ${pits} in a pit, ${boxes} in a box under the rim (${where.join('; ')})`);
+    ledgesWalked += walked;
+    expect(pits).toBe(0);
+    expect(boxes).toBe(0);
+  });
+
   it('the camera sees no hole in the cut rock: every sight line through a cut tile meets something drawn, at zoom 2.2 on a 2x screen', () => {
     // A software camera, its numbers literals: the game looks from the south-east at 30 degrees above the ground, so a point
     // lands at (x - z) / sqrt 2 across and y cos 30 - (x + z) sin 30 / sqrt 2 up. 200 px a world unit is zoom 2.2 at a device
@@ -2556,6 +2677,9 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
   });
   it('and the check beside standing ends had wall to read', () => {
     expect(holdSamples).toBeGreaterThanOrEqual(200);
+  });
+  it('and the pit check had ledges to walk', () => {
+    expect(ledgesWalked).toBeGreaterThanOrEqual(2000);
   });
   it('and the sight lines had cut tiles to pass through', () => {
     expect(sightTiles).toBeGreaterThanOrEqual(SIGHT_TILES);
