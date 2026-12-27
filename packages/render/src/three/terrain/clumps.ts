@@ -80,10 +80,19 @@ export const OUTCROP_R_MAX = 0.8;
  * cell of `TREE_GROUP_CELL` tiles a side, in `TREE_GROUP_P` of the cells: the cell's first candidate tile that is plain open
  * ground at least `TREE_GROUP_EDGE_TILES` from an edge feature, and clear of the map's protected tiles
  * (`TerrainInput.treeClear`), holds a tree, and one or two more stand `TREE_GROUP_R_MIN` to `TREE_GROUP_R_MAX` tiles from
- * it, close enough for their crowns to meet. A candidate lies in the middle
- * `TREE_GROUP_CORE` tiles of its cell, so the first trees of two groups stand 5.3 tiles apart at least and no two groups run
- * together: 1.9 tiles of open ground between them at the least. The species is the theme's own open-ground tree
- * (`OpenScatter.tree`) at the size a single tree of it has always had, so a swap of species is one word of data.
+ * it, a third of a turn apart give or take `TREE_GROUP_TURN_JITTER` between them. The species is the theme's own
+ * open-ground tree (`OpenScatter.tree`) at the size a single tree of it has always had, so a swap of species is one word of
+ * data.
+ *
+ * OLD TREES STAND APART (run 9): at 0.8 to 1.3 tiles two or three crowns melted into one mass on several trunks. Old
+ * olives in a grove stand 6 m and more apart, so no two trunks are nearer than `TREE_APART_TILES`: the trees of a group by
+ * these numbers (the far two are 2.7 tiles apart at the least), and a grove tile's tree is left out for a nearer one
+ * (`groveTreeKept` in `decor-place.ts`). `TREE_GROUP_R_MAX` keeps every tree of a group within two tiles of its first
+ * tree's tile, which the splice margin counts on (`decorSpliceRadiusFor`).
+ *
+ * NO RULE keeps two GROUPS apart, or a group off a grove: a group's ground is three tiles from a grove's, and on the four
+ * Tel Marum maps no two groups come within two tiles (`land-trees.test.ts` holds every pair of trunks on each). One was
+ * written and left out no tree on any of them, so it was taken out again; a map where two groups meet needs it.
  */
 export const TREE_GROUP_CELL = 7;
 export const TREE_GROUP_CORE = 2;
@@ -94,8 +103,13 @@ export const TREE_GROUP_TRIES = 3;
 export const TREE_GROUP_WIDE_TRIES = 16;
 export const TREE_GROUP_MIN = 2;
 export const TREE_GROUP_MAX = 3;
-export const TREE_GROUP_R_MIN = 0.8;
-export const TREE_GROUP_R_MAX = 1.3;
+export const TREE_GROUP_R_MIN = 2.02;
+export const TREE_GROUP_R_MAX = 2.15;
+export const TREE_GROUP_TURN_JITTER = 0.1;
+export const TREE_APART_TILES = 2;
+/** A grove tile whose tree is left out draws a wide bush and a round one this far from it, in tiles (`emitGroveShrub`). */
+export const GROVE_SHRUB_R_MIN = 0.25;
+export const GROVE_SHRUB_R_MAX = 0.4;
 export const TREE_GROUP_EDGE_TILES = 3;
 /**
  * The tree and bush models are flat fans (the olive 3.0 m wide and 1.1 m deep, the bushes 0.4 to 1.8 m wide and 0.1 to
