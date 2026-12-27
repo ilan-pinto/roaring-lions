@@ -6,7 +6,7 @@ import { versusAnchors } from './versus-seats';
 import { runFrames, seatWorldFor } from './frame-step';
 import { versusSpawns } from './versus-force';
 import { buildWorld } from './versus-world.test-helper';
-import { MATCH_CAP_TICKS, decideOnHashTick, forcesOf, goalsOf, hashTickOutcome, matchResult, outcomeOf, productionOf, reportOver, roomEndingOutcome, seatResultOf, unitCost, type LocalDecision, type OutcomeGoals, type OutcomeSim } from './outcome';
+import { MATCH_CAP_TICKS, decideOnHashTick, forcesOf, goalsOf, hashTickOutcome, matchResult, noResultOf, outcomeOf, productionOf, reportOver, roomEndingOutcome, seatResultOf, unitCost, type LocalDecision, type OutcomeGoals, type OutcomeSim } from './outcome';
 
 /** Type 0 is armed, type 1 is not (a drone, a truck), type 2 is armed and
  *  has no movement at all (speed 0), type 3 is an armed aircraft. All but
@@ -185,6 +185,20 @@ describe('roomEndingOutcome: the player who drops loses (2026-10-13)', () => {
   });
   it('a leave that names its seat is a surrender by that seat, whoever reads it', () => {
     for (const viewer of [0, 1] as const) expect(roomEndingOutcome('left', 0, viewer, sideOfSeat)).toEqual({ kind: 'won', side: 1, by: 'left' });
+  });
+});
+
+describe('noResultOf: a match that ended with nothing to show', () => {
+  it('a desync carries its tick, a void is a void, and an expired room is only CLOSED (a seat away for its own forfeit hears it too)', () => {
+    expect(noResultOf({ kind: 'desync', tick: 419 })).toEqual({ why: 'desync', tick: 419 });
+    expect(noResultOf({ kind: 'closed', reason: 'void' })).toEqual({ why: 'void' });
+    expect(noResultOf({ kind: 'closed', reason: 'expired' })).toEqual({ why: 'closed' });
+  });
+  it('every other status is not one: a live match, a pause, a result, a seat opened elsewhere', () => {
+    expect(noResultOf({ kind: 'live', behind: 0 })).toBeNull();
+    expect(noResultOf({ kind: 'stalled', reason: 'behind', seat: 1 })).toBeNull();
+    expect(noResultOf({ kind: 'paused', seat: 0, untilMs: 5 })).toBeNull();
+    for (const reason of ['left', 'surrender', 'forfeit', 'over', 'replaced', 'bad_ticket', 'build_mismatch']) expect(noResultOf({ kind: 'closed', reason }), reason).toBeNull();
   });
 });
 

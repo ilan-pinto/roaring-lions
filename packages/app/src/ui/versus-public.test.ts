@@ -464,6 +464,46 @@ describe('Found: the sound and the tab title', () => {
   });
 });
 
+describe('Find another opponent searches at once', () => {
+  it('no Set up, one member read, one socket, the ticks the player left', async () => {
+    const store = memoryStore();
+    store.setItem('lions.versus.public.prefs', JSON.stringify({ v: 1, sides: ['sarim'], maps: ['tel_marum'] }));
+    const member = vi.fn(async () => MEMBER);
+    const h = setup({ searchNow: true, member, storage: () => store });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-search')).toBeNull();
+    expect(h.sockets).toHaveLength(1);
+    h.sockets[0]!.open();
+    expect(h.sockets[0]!.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['sarim'], maps: ['tel_marum'] }]);
+    expect(member).toHaveBeenCalledTimes(1);
+    // Cancel is Set up, as in any search.
+    click(h.stage, '.rl-versus__public-cancel');
+    expect(q(h.stage, '.rl-versus__public-search')).not.toBeNull();
+    expect(h.openCount()).toBe(0);
+  });
+
+  it('a player who has played the day out is refused before any search, told when it opens, and not asked for again', async () => {
+    const h = setup({ searchNow: true });
+    await flush();
+    h.sockets[0]!.open();
+    h.sockets[0]!.say({ t: 'closed', reason: 'daily', until: h.now() + 3_600_000 });
+    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^You have played today's public matches\. Back at /);
+    expect(h.openCount()).toBe(0);
+    // The next "Find another opponent" of the day opens no socket at all.
+    const again = setup({ searchNow: true, now: h.now });
+    await flush();
+    expect(q(again.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^You have played today's public matches\./);
+    expect(again.sockets).toHaveLength(0);
+  });
+
+  it('a player signed out meanwhile is asked to sign in, with no socket', async () => {
+    const h = setup({ searchNow: true, member: null });
+    await flush();
+    expect(q(h.stage, '.rl-versus__public-signin')).not.toBeNull();
+    expect(h.sockets).toHaveLength(0);
+  });
+});
+
 describe('Found', () => {
   it('counts the 15 s down; Accept says accept; the map is not shown', async () => {
     const h = await searching();

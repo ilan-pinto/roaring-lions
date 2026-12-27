@@ -356,7 +356,8 @@ import { garrisonRoomShown } from './net/hover-garrison';
 import type { FlagView } from './net/flag-view';
 import type { PointsView } from './net/points-view';
 import type { AdvisorPanel } from './ui/advisor';
-import type { LocalDecision, MatchResult } from './net/outcome';
+import type { LocalDecision, MatchResult, NoResult } from './net/outcome';
+import { askSearch } from './net/search-ask';
 import { gradeOf, lightOverrideOf, timeOfDayOf } from './time-of-day';
 import { enginesOf } from './engines-flag';
 import { buildingFitOf } from './building-fit-flag';
@@ -8116,12 +8117,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     netEnd = (): void => {};
     replay.hooks.onEnd();
   };
-  const showMatchEnd = (result: MatchResult): void => {
-    if (netEnd !== null) return;
-    if (spectating) { endSpectate(matchDecided !== null ? 'result' : 'ended'); return; }
-    // The sim's own result is told to the room, which closes itself two
-    // minutes later (L-1); a result from the room's own ending owes nothing.
-    rk().reportOver(room, result, matchDecided, netConfig);
+  /** What every end of a match takes off the screen before its panel goes up. */
+  const clearForEnd = (): void => {
     pauseHandle?.close();
     pauseHandle = null;
     closeOpenDialog();
@@ -8130,16 +8127,43 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     netPoints?.hide();
     netFlags?.hide();
     advisorPanel?.onPresence(null);
+  };
+  /** The end panel's ways out, the same for a result and for a match with none: a public match goes back to searching at once. */
+  const endExits = () => ({
+    publicMatch: match.publicRoom === true,
+    again: () => {
+      if (match.publicRoom === true) askSearch();
+      req.navigate(match.publicRoom === true ? routes.versusPublic() : routes.versus());
+    },
+    menu: () => req.navigate(routes.menu()),
+    // GH-2911: a public match's Report, from the end panel too.
+    ...(openReport !== null ? { report: () => openReport(), reportState: reportSent } : {}),
+  });
+  /** The match ended with no result (a desync, a void, a closed room): the same panel says so, in place of the status line, which is taken
+   *  down for good (it would say the same thing under it, and a desync's line is otherwise repainted over the panel). */
+  const showNoResult = (why: NoResult): void => {
+    if (netEnd !== null || spectating) return;
+    clearForEnd();
+    netStatus?.dispose();
+    netEnd = rk().showNoResult(document.body, why, netConfig?.code ?? '', {
+      ...endExits(),
+      ...(why.why === 'desync' && fb.shown ? { problem: () => reportDesync(why.tick) } : {}),
+    });
+  };
+  const showMatchEnd = (result: MatchResult): void => {
+    if (netEnd !== null) return;
+    if (spectating) { endSpectate(matchDecided !== null ? 'result' : 'ended'); return; }
+    // The sim's own result is told to the room, which closes itself two
+    // minutes later (L-1); a result from the room's own ending owes nothing.
+    rk().reportOver(room, result, matchDecided, netConfig);
+    clearForEnd();
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
     // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
     const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
-      again: () => req.navigate(routes.versus()),
-      menu: () => req.navigate(routes.menu()),
+      ...endExits(),
       ...(kept !== null ? { replay: () => req.navigate(routes.replay()) } : {}),
-      // GH-2911: a public match's Report, from the end panel too.
-      ...(openReport !== null ? { report: () => openReport(), reportState: reportSent } : {}),
       // No frame runs after the tick that decided the match, so this is the
       // board both seats stopped on.
       score: { score: rk().scoreOf(sim), names: scoreNames },
@@ -8680,7 +8704,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     if (replay !== undefined && sim.tickCount >= replay.capTicks) endReplay();
     if (versusRoom) {
       const result = rk().matchResult(matchDecided?.result ?? null, roomEnding, ran === 0);
+      const none = result === null && ran === 0 ? rk().noResultOf(transport.status()) : null;
       if (result !== null) showMatchEnd(result);
+      else if (none !== null && !spectating) showNoResult(none);
       else if (spectate !== undefined && sim.tickCount >= spectate.capTicks) endSpectate('cap');
     }
   };

@@ -198,6 +198,8 @@ export interface VersusPublicDeps {
   reload(): void;
   /** Plays the sound of a found opponent (a shipped cue, through the game's one mixer: mute and volume hold). */
   foundSound(): void;
+  /** "Find another opponent" brought the player here: search at once, with the ticks they left, instead of drawing Set up. */
+  searchNow?: boolean;
   now?: () => number;
   plateUrl?: string;
   saveData?: () => boolean;
@@ -699,6 +701,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
       member = m;
       holdFor(m);
       if (m === null) signedOut();
+      // The member was read this moment, so this search needs no second read. A held cooldown or limit still shows Closed (`join`).
+      else if (deps.searchNow === true && feasible(prefs)) join();
       else setup(m);
     },
     () => {
