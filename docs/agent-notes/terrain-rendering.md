@@ -715,7 +715,7 @@ At dawn and dusk, rows of round dark blobs lay across `milh_flats` and `wadi_tar
 
 ## Plants in clumps (GH-3187 slice 2, 27 Dec 2026)
 
-A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. No shipped map carries the key yet, and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).
+A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. `tel_marum` and `tel_marum_1` carry the key, and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).
 
 **What changes on a clumped map** (`terrain/clumps.ts`, `decor-place.ts`; every branch is behind `DecorContext.edgeDist !== null`):
 - Grass rolls are scaled by `clumpGain` of the tile's distance to the nearest edge feature (a `^` ridge, a knoll, a grove, a boulder field, a bench of two levels): 3x within 1.5 tiles, 0.6x to 4, 0.15x beyond. The map's share of that gain is `CLUMP_GRASS_SHARE` (0.75) or less (`clumpGrassShare`), so no map rolls more grass than it does without clumps.
@@ -737,7 +737,7 @@ Measured on the four Tel Marum maps with the key written in (open-ground trees: 
 
 ## Cut cliffs (GH-3187 slice 3, 27 Dec 2026)
 
-A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jointed, bedded limestone (`terrain/cliff.ts`). No shipped map carries the key yet, and a map without it builds what it did before, to the byte. The sim's blocked tiles, elevation and sight are untouched: nothing is drawn outside a blocked tile or above its level, and a blocked tile never ramps down to open ground.
+A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jointed, bedded limestone (`terrain/cliff.ts`). `tel_marum` and `tel_marum_1` carry the key, and a map without it builds what it did before, to the byte. The sim's blocked tiles, elevation and sight are untouched: nothing is drawn outside a blocked tile or above its level, and a blocked tile never ramps down to open ground.
 
 **What is cut.** A cliff tile is a ridge terrace tile with a neighbour one level or more lower (`cliffContext`). Each is cut into the Voronoi cells of seeds; a cell is floor (open ground carried in), a ledge on a bedding plane, or top. `pushCliffTile` draws it, `cliffHeightAt` answers its height, and the rock tiles behind the edge stay plain.
 
@@ -775,7 +775,7 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 
 ## Calm ground (GH-3187 slice 4, 27 Dec 2026)
 
-`land.ground: "calm"` is the ground of the picture the lead approved on Tel Marum. No shipped map carries the key.
+`land.ground: "calm"` is the ground of the picture the lead approved on Tel Marum. `tel_marum` and `tel_marum_1` carry the key.
 
 - **It adds no ground system.** On High and Medium it is the shipped terrain2 ground with data differences: the open image is terrain2's fine gravel, the open tone is `limestone.6` (the highland's `dust.5` is darker and more saturated), the soil's tone is soft-edged (`soilSoft`, program key `-t2-soft`), and the earth (`mud.1`) is laid out by the land field (`landform`, program key `-t2-soft-land`). The app's `land-ground.ts` is the only place that sets any of it, keyed on the map's block: no map id, no theme id, no sandbox flag. A map without the key is handed back the same options object.
 - **The land field** (`terrain/land-field.ts`) is one 256 x 256 texture built once a mission from the `^` tiles alone, which no collapse changes. R is earth: full at a cliff's foot, gone 1.3 to 2.8 tiles out, 0.8 through a pass, and exactly 0 on the plain, so the program skips the earth image there. B is pockets on a rock top, in a band 0.35 to 2.3 tiles from its edge. The builders ask it the same questions on the CPU: loose stone lies in gravel only (`landGravelAt`, the scatter's chips) and a flat top holds a low shrub where a pocket is 0.3 or more (`landTopPocketAt`, 9 shrubs and 2 tufts on `tel_marum`; only with cut cliffs).
@@ -785,4 +785,5 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **A rain map** keeps its wet ground whole (terrain2 has no wetland tiles). The data gate allows the block on highland maps only.
 - **Not covered without a browser:** that `ThreeRenderer` hands the two options to `GroundMaterial` and binds the field as `uLand`. The picture tool refuses a page whose ground program key does not end with `--program=-t2-soft-land`. The menu's map pictures use the theme's tones, not the calm ones.
 - **Cost:** +10.6 MiB of ground textures on High and Medium (measured on the mock). The frame cost is the terrain2 ground's known +0.35 to +0.7 ms, inside the +0.85 ms ceiling the manager set for the whole look at play zoom on High; RL Old Mac measures it.
+- **On the node path (`&gpu=`, sandbox only) the calm ground is drawn without its earth, and says so.** The node twin of the ground (`mesh.node.ts`) has none of terrain2's height blend, soil or mottle (`GROUND_TERRAIN2_TERM`, true of every terrain2 map), so it cannot draw what stands on them: the soil's soft tone and the land field's earth at the cliffs' feet and in the rock's joints (`GROUND_LAND_TERM`). A land ground's twin is the terrain2 twin, statement for statement: the calm tones over the hex-tiled slot images, whole. The cliffs, the clumps, the small stones and the olive are geometry and batches and draw there as on legacy. **Until 28 Dec 2026 the land program's key was not on `legacyTwinSlot`'s list, so the node path hid a land map's ground altogether**; `mesh.node.anti-tile.test.ts` holds the adoption and the two named terms. Read from the code, not photographed: no node picture of a land map has been taken. Porting it means porting terrain2 to the twin first.
 

@@ -64,10 +64,11 @@ import { claimPort } from '../ui-review/port';
 const argv = process.argv.slice(2);
 const arg = (n: string, d: string): string => (argv.find((a) => a.startsWith(`--${n}=`)) ?? `--${n}=${d}`).slice(n.length + 3);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const here = path.resolve(HERE, '../../..');
+const REPO_ROOT = path.resolve(HERE, '../../..');
 /** The checkout the dev server is started from. */
-const root = path.resolve(arg('root', here));
-const out = path.resolve(arg('out', path.join(here, 'dist-land')));
+const root = path.resolve(arg('root', REPO_ROOT));
+/** A relative `--out` is read from the repo root, wherever the tool is run from (GH-2681); an absolute one is kept. */
+const out = path.resolve(REPO_ROOT, arg('out', 'dist-land'));
 const TAG = arg('tag', 'land');
 const QUERY = arg('query', '');
 const SAME_AS = arg('same-as', '');
@@ -125,7 +126,7 @@ const TODAY_TEXT = new Map<string, string>();
 for (const map of new Set(TODAY.map((a) => a.map))) {
   let text = '';
   try {
-    text = execFileSync('git', ['-C', here, 'show', `${TODAY_REV}:data/maps/${map}.json`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    text = execFileSync('git', ['-C', REPO_ROOT, 'show', `${TODAY_REV}:data/maps/${map}.json`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch {
     console.error(`land: --today-rev=${TODAY_REV} holds no data/maps/${map}.json`);
     process.exit(2);
