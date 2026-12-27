@@ -1,14 +1,15 @@
 // GH-3223: report only. `pnpm perf:affordable` prints, for every mission with resources, what `affordableSet` finds at
 // `target_minutes` and beside it at the time limit; `-- --mission=<id>` lists the orders. The MiB are the files'
 // pictures (`glb-pictures.ts`), not a reading of the game: `pnpm perf:memory` is that. It reads the files under
-// `assets/meshes/`; once missions load smaller copies (GH-3179), `mib` must read those instead.
-import { readdirSync, readFileSync } from 'node:fs';
+// `assets/meshes/`; once missions load smaller copies (GH-3179), pass `-- --meshes=assets/meshes-half`.
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MissionJson } from '@lions/sim';
 import { RIGGED_UNIT_MESHES, riggedUnitFiles, VEHICLE_UNIT_MESHES } from '../../../packages/app/src/mesh-catalogue';
 import { kdfUnlockGate } from '../../../packages/economy/src/store-input';
 import { affordableSet, type AffordableSet, type UnitRow } from './affordable-set';
+import { HALF_PICTURES, parseReportArgs, pictureFile, sourceLine } from './affordable-set-args';
 import { glbPictureBytes } from './glb-pictures';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -20,12 +21,24 @@ const units = readdirSync(path.join(REPO, 'data/units/kdf'))
   .map((f) => json<Unit>('data/units/kdf', f));
 const byId = new Map(units.map((u) => [u.id, u]));
 
+const exists = (p: string): boolean => existsSync(path.resolve(REPO, p));
+const args = parseReportArgs(process.argv.slice(2), (p) => exists(p) && statSync(path.resolve(REPO, p)).isDirectory());
+/** Types with a file the chosen folder has no copy of. */
+const readFull = new Set<string>();
+
 function mib(id: string): number {
   const files = id in VEHICLE_UNIT_MESHES ? [VEHICLE_UNIT_MESHES[id]] : id in RIGGED_UNIT_MESHES ? riggedUnitFiles(id, 'all') : [];
-  return files.reduce((n, f) => n + glbPictureBytes(readFileSync(path.join(REPO, 'assets/meshes', f))), 0) / (1024 * 1024);
+  return (
+    files.reduce((n, f) => {
+      const file = pictureFile(args.meshes, f, exists);
+      if (file !== `${args.meshes}/${f}`) readFull.add(id);
+      return n + glbPictureBytes(readFileSync(path.resolve(REPO, file)));
+    }, 0) /
+    (1024 * 1024)
+  );
 }
 
-const only = process.argv.find((a) => a.startsWith('--mission='))?.slice('--mission='.length);
+const only = args.mission;
 const missions = readdirSync(path.join(REPO, 'data/missions'))
   .filter((f) => f.endsWith('.json'))
   .map((f) => json<MissionJson & { target_minutes: number; time_limit_s: number }>('data/missions', f))
@@ -58,6 +71,7 @@ rows.sort((a, b) => b.target.netMiB - a.target.netMiB || a.id.localeCompare(b.id
 const cell = (r: AffordableSet, horizonS: number): string =>
   `+${r.netMiB.toFixed(0).padStart(3)} MiB  ${String(r.orders.length).padStart(2)} orders  ${String(r.spent).padStart(4)}/${String(r.budget).padEnd(4)}  last out ${String(Math.ceil(r.finishS)).padStart(3)}/${horizonS} s`;
 
+console.log(sourceLine(args.meshes, [...readFull], exists(HALF_PICTURES)));
 console.log('Standard, every income zone held from the start, one of each, nothing else bought. Picture MiB from the files:');
 console.log('an estimate over a fresh account, not a reading. spent/budget in logistics.\n');
 console.log(`${'mission'.padEnd(30)} ${'at target_minutes'.padEnd(58)} at the time limit`);
