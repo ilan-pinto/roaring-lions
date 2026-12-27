@@ -194,7 +194,7 @@ describe('T2b (P3-R13): a census hide holds against a per-frame writer', () => {
   const geo = new THREE.BufferGeometry();
   it('G1: a writer re-shows a census-hidden mesh, and the re-assert hides it again', () => {
     const root = new THREE.Group();
-    const xray = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'rl-xray-tube' }));
+    const xray = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'rl-xray-soil' }));
     root.add(xray);
     const hides: CensusHides = new Set();
     censusUnported(root, { hides });
@@ -221,7 +221,7 @@ describe('T2b (P3-R13): a census hide holds against a per-frame writer', () => {
   });
   it('G3: an object that left the scene is dropped from the set', () => {
     const root = new THREE.Group();
-    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'rl-xray-tube' }));
+    const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ name: 'rl-xray-soil' }));
     root.add(m);
     const hides: CensusHides = new Set();
     censusUnported(root, { hides });
