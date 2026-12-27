@@ -1910,7 +1910,12 @@ check failed), **2 the instrument failed** (bad argument, a boot that never
 finished, a readback that came back empty), **3** `--gate` with no budget for
 this capture environment.
 
-**Which missions.** All 27 missions are played on 48x48 maps, so map size separates nothing. The
+**Which missions.** (Since GH-3173, 24 Dec 2026, the walk is followed by a page of its own for `beit_sahwan_3_clearance`, the most any of the 49
+missions puts on the graphics card. It is read twice, for the card alone: `start`, as it opens, and `late`, once every unit type the
+mission loads and both fire-support aircraft have been in view and one building of every type has been seen close up and has fallen
+(`memory-late.ts`). Both are held to the mission's GPU ceiling. A page of its own because the browser's total grows by about 100 MiB a
+mission played in one tab, whichever it is, and the ceilings were measured over three. `--late` reads any missions so; the table of
+all 49 is in `docs/notes/gh3173-graphics-memory/`.) All 27 missions are played on 48x48 maps, so map size separates nothing. The
 default three are the top three of 27 by the GLB payload their roster,
 structures and decor plan (`meshPlanFor`): `qarn_hadid_3_clearance` 26.0 MiB on
 disk / 58 GLBs / 33 placed units, `umm_zeitoun_4_clearance` 24.5 / 59 / 39,
@@ -2014,7 +2019,7 @@ missions are within 9% on every row):
 |---|---|---|---|
 | **Decoded GLB textures (ImageBitmaps)** | **972** (70 bitmaps) | renderer process, CPU | GLTFLoader decodes every texture of every loaded GLB. **440 MiB** (30) are the CPU copies of textures also on the GPU; **532 MiB** (40) belong to templates never drawn -- building wrecks, buildables not yet fielded -- and were never uploaded at all. Menu: 184 MiB (12). |
 | **GLB textures on the GPU** | **587** (30) | GPU | almost all 2048x2048 RGBA8 at 21.3 MiB each with mips: building facades, vehicle and infantry bakes (base colour, normal, metal/rough). Menu: 245 (12). |
-| **Shadow map** | **128** | GPU | 4096x4096: a 64 MiB colour target AND a 64 MiB DEPTH24 renderbuffer. Same on the menu. |
+| **Shadow map** | **128** (80 since GH-3173) | GPU | 4096x4096: a 64 MiB colour target AND a 64 MiB depth texture. Nothing reads the colour one, so since GH-3173 it is one byte a texel, 16 MiB (`leanShadowMap`, `lighting.ts`). Same on the menu, at its own size. |
 | Screen-sized targets | ~41 + 48 est. | GPU | four 1400x900 composer/AO/SMAA targets (38.5) and two half-size depth renderbuffers (2.4), plus the ESTIMATED default framebuffer (`antialias: true`, 4x MSAA) at 48. About x4 at dpr 2. |
 | JS heap | 43 | JS | |
 | ArrayBuffers | 85 | JS | scene geometry 43, mesh templates 19 (the same arrays are also on the GPU: buffers 31.5 MiB) |
@@ -2035,7 +2040,7 @@ what a player's Activity Monitor would show.
 | 2 | **Do not decode textures nobody draws**: load building wrecks and unfielded buildables' GLBs on first use, or close their bitmaps and re-decode on demand | ~530 MiB process | medium: a first-wreck or first-build hitch; the wreck swap is under a shroud today | M |
 | 3 | **Halve GLB texture resolution in `encode:meshes`** (2048 -> 1024; the `art/` sources untouched) | GPU ~440 MiB, bitmaps ~730 MiB, menu ~185 + ~140 (not additive with 1 and 2: it shrinks what they free) | visual: a unit is 25-60 px on screen, but the garage viewer and the 600 px unit plates read the same GLBs; "models at max detail" means this is the lead's call. KTX2/Basis (GPU-compressed, keeps 2048) is the higher-effort variant with no CPU copy at all | M (L for KTX2) |
 | 4 | **A lighter menu scene host** (its own quality preset: 2048 shadow, no AO/SMAA, smaller textures -- or the plate by default) | up to ~0.8 GB process at the menu (the plate; the menu reads 1.43-1.47 GB, the board 0.61-0.65) | design: the live diorama was the lead's choice | S-M |
-| 5 | **Shadow map 4096 -> 2048 at `high`** | 96 MiB GPU, menu and mission alike | visual: softer shadow edges (`medium` already does this) | XS |
+| 5 | **Shadow map 4096 -> 2048 at `high`** | 96 MiB GPU (60 since GH-3173), menu and mission alike | visual: softer shadow edges (`medium` already does this) | XS |
 | 6 | `antialias: false` on the context (the composer's SMAA already antialiases) | ~34 MiB at 1x, ~140 at dpr 2 (the ledger's framebuffer estimate) | low; costs 0.5 ms p95 to keep (see above) | XS |
 | 7 | Drop geometry arrays from the JS heap after upload (`onUploadCallback`) | ~40-60 MiB JS | high: picking, bounds and cloning read those arrays | M |
 

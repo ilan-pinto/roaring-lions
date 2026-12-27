@@ -17,6 +17,9 @@ import { scarredMaterial } from '../../packages/render/src/three/units/building-
 import { loadBuildingMeshTemplate, type BuildingMeshTemplate } from '../../packages/render/src/three/units/mesh-building';
 import { FLAT_METAL_ROUGHNESS, imageKeyOf, SharedTextures } from '../../packages/render/src/three/units/shared-textures';
 
+/** three's `RGFormat`, as a literal. */
+const RGFormat = 1030;
+
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SOURCES = path.join(REPO, 'art', 'meshes', 'buildings');
 const SHIPPED = path.join(REPO, 'assets', 'meshes', 'buildings');
@@ -87,10 +90,12 @@ describe('the shipped loader on the real building files', () => {
       const { standing, ruin } = await standingAndRuin(new SharedTextures(), type);
       for (const m of [slotsOf(standing), slotsOf(ruin)]) {
         expect([m.roughnessMap, m.metalnessMap]).toEqual([null, null]);
-        // Literals: green 203 and blue 1 of 255, times the files' factors of 1.
-        expect(m.roughness).toBeCloseTo(0.7960784, 6);
+        // Literals: green 204 and blue 1 of 255, times the files' factors of 1.
+        expect(m.roughness).toBeCloseTo(0.8, 6);
         expect(m.metalness).toBeCloseTo(0.0039216, 6);
         expect(m.normalMap).not.toBeNull();
+        // Two bytes a texel, not four (`packNormalMaps`).
+        expect(m.normalMap?.format).toBe(RGFormat);
       }
     }
   );
@@ -101,14 +106,14 @@ describe('the shipped loader on the real building files', () => {
     expect(hasColdTextures(ruin.root)).toBe(true);
   });
 
-  it('a damaged three-map building is as rough as it was with the picture: 0.796 at every band', async () => {
-    // With the picture the file's factor was 1, so the scar's lerp toward 1 did nothing and the texel's 203/255 was the
+  it('a damaged three-map building is as rough as it was with the picture: 0.8 at every band', async () => {
+    // With the picture the file's factor was 1, so the scar's lerp toward 1 did nothing and the texel's 204/255 was the
     // roughness at every band. Red if the lerp runs on the number the picture became (0.842 at band 5, 0.903 at band 1).
     const { standing } = await standingAndRuin(new SharedTextures(), 'wall');
     const textured = standing.materials.find((m) => (m as unknown as Slots).map);
     expect(textured).toBeDefined();
     if (!textured) return;
-    for (const band of [5, 3, 1]) expect([band, Math.round(scarredMaterial(textured, band).roughness * 1e6)]).toEqual([band, 796078]);
+    for (const band of [5, 3, 1]) expect([band, Math.round(scarredMaterial(textured, band).roughness * 1e6)]).toEqual([band, 800000]);
   });
 
   it('names each picture by its own bytes in the file: the wall\'s base colour and normal map, and the flat one it drops', async () => {
