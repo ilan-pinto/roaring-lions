@@ -47,6 +47,7 @@
     "perf:cadence": "tsx src/perf/live-cadence.ts",
     "perf:census": "tsx src/perf/backend-curve-gate.ts --only=census --gate --gpu=swiftshader --repeat=2",
     "perf:memory": "tsx src/perf/memory.ts",
+    "perf:affordable": "tsx src/perf/affordable-set-report.ts",
     "perf:lowend": "tsx src/perf/low-end.ts",
     "perf:bloom-census": "tsx src/perf/bloom-census.ts",
     "perf:fx": "tsx src/perf/fx-cost.ts",
