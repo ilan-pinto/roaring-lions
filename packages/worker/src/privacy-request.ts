@@ -80,7 +80,7 @@ button { font: inherit; margin-top: 1.25rem; padding: .5rem 1.25rem; }
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (r.status === 201) { f.reset(); say('Sent. Your reference is ' + j.ref + '.'); }
         else if (r.status === 410) say('This form is closed for now. Please try again later.');
-        else if (r.status === 429) say('Too many requests from here today. Please try again later.');
+        else if (r.status === 429) say("We can't take more requests right now. Please try again later.");
         else say('It could not be sent (' + r.status + '). Please try again later.');
       });
     }).catch(function () { say('It could not be sent. Please check your connection and try again.'); }).then(function () { fs.disabled = false; });

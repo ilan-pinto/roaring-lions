@@ -149,12 +149,12 @@ const REFUSALS: Refusal[] = [
     state: async () => { await notes(500, "'r' || i, NULL"); await counter(d1.raw.db, 'feedback-all', '', 500); }, request: () => note(NOTE), status: 429, read: 8,
   },
   {
-    route: '/api/feedback', why: "the day's privacy requests are full",
-    state: async () => { await notes(30, 'NULL, NULL', 'privacy', 50_000); await counter(d1.raw.db, 'feedback-privacy', '', 30); }, request: () => note(PRIVACY), status: 429, read: 8,
+    route: '/api/feedback', why: "the day's privacy requests are full, the reserve for a first request of the day too",
+    state: async () => { await notes(100, 'NULL, NULL', 'privacy', 50_000); await counter(d1.raw.db, 'feedback-privacy', '', 30); await counter(d1.raw.db, 'feedback-privacy-first', '', 70); }, request: () => note(PRIVACY), status: 429, read: 8,
   },
   {
-    route: '/api/feedback', why: "the day's reports are full",
-    state: async () => { await notes(60, 'NULL, NULL', 'report', 50_000); await counter(d1.raw.db, 'feedback-report', '', 60); }, request: () => note(REPORT), status: 429, read: 8,
+    route: '/api/feedback', why: "the day's reports are full, the reserve for a first report of the day too",
+    state: async () => { await notes(120, 'NULL, NULL', 'report', 50_000); await counter(d1.raw.db, 'feedback-report', '', 60); await counter(d1.raw.db, 'feedback-report-first', '', 60); }, request: () => note(REPORT), status: 429, read: 8,
   },
   { route: '/api/feedback', why: "the address's day is full", state: () => fillAddress(d1.raw.db, 'feedback-ip', 10, () => note(NOTE)), request: () => note(NOTE), status: 429, read: 8 },
   { route: '/api/feedback', why: "the session's hour is full", state: () => notes(1000, `'${P}', '${S}'`), request: () => note(NAMED), status: 429, read: 32 },

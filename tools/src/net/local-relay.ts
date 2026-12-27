@@ -45,7 +45,8 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import type { DurableObjectNamespaceLike, Env } from '../../../packages/worker/src/d1';
 import { handleMatch } from '../../../packages/worker/src/match/routes';
-import { MatchRoom } from '../../../packages/worker/src/match/match-room';
+import { MatchRoom, type MatchRoomOptions } from '../../../packages/worker/src/match/match-room';
+import { ROOM_TTL_MS } from '../../../packages/worker/src/match/room-core';
 import { FakeSocket, FakeState, deliverAlarm, deliverClose } from '../../../packages/worker/src/match/fake-do';
 
 export interface LocalRelay {
@@ -96,6 +97,13 @@ function tally(t: Tally, data: string): void {
   const e = (t.byType[k] ??= { msgs: 0, bytes: 0 });
   e.msgs++;
   e.bytes += bytes;
+}
+
+/** The options every room of this relay is built with. GH-2958 part 2: a paced room's round waits may take all six hours
+ *  here, as before the hard end: the arena's models think for as long as they think, and nothing here is billed. A
+ *  deployed room gets no share of round waits (`DEPLOYED_CLOCK`). */
+export function relayRoomOptions(o: Pick<LocalRelayOptions, 'tickMs' | 'seedFor' | 'snapshotEveryTicks'>): MatchRoomOptions {
+  return { tickMs: o.tickMs, seed: o.seedFor, snapshotEveryTicks: o.snapshotEveryTicks, pacedWaitMs: ROOM_TTL_MS };
 }
 
 export interface LocalRelayOptions {
@@ -205,7 +213,7 @@ export async function serveLocalRelay(o: LocalRelayOptions & { ticketSecret: str
     let h = hosted.get(code);
     if (h === undefined) {
       const state = new FakeState();
-      h = { state, room: new MatchRoom(state, env, { tickMs: o.tickMs, seed: o.seedFor, snapshotEveryTicks: o.snapshotEveryTicks }), alarming: false, gate: Promise.resolve(), traffic: newTraffic() };
+      h = { state, room: new MatchRoom(state, env, relayRoomOptions(o)), alarming: false, gate: Promise.resolve(), traffic: newTraffic() };
       hosted.set(code, h);
     }
     return h;
