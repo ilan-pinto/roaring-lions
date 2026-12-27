@@ -3521,7 +3521,7 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.terrain2 === true ? { ...groundOpts, terrain2: true, soilSoft: opts.terrainTones.soilSoft === true, land: opts.terrainTones.landform !== undefined } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+      opts.terrain2 === true ? { ...groundOpts, terrain2: true, soilSoft: opts.terrainTones.soilSoft === true, land: opts.terrainTones.landform === true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
@@ -3804,12 +3804,6 @@ export class ThreeRenderer implements Renderer {
     if (this.groundMat.terrain2) {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
-    }
-    // MOCK (GH-3187, `&calmground`, round 2): the land ground's two tones, as linear light like the soil's.
-    const landform = opts.terrainTones.landform;
-    if (this.groundMat.land && landform !== undefined) {
-      (this.groundMat.uniforms.uStoneTone.value as THREE.Vector3).fromArray(hexToLinear(landform.stone));
-      (this.groundMat.uniforms.uPaleTone.value as THREE.Vector3).fromArray(hexToLinear(landform.pale));
     }
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))

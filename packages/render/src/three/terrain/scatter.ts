@@ -722,7 +722,7 @@ export function scatterTileEmitter(
           // MOCK (GH-3187, `&calmground`): half the flecks, each a small irregular chip one palette step from the ground.
           const calm = tones.calmScatter;
           // Round 2: with the land field the chips lie in gravel (a cliff's foot, a patch) and the worn ground between is bare.
-          const bare = calm !== undefined && tones.landform !== undefined && !landGravelAt(input, x, y);
+          const bare = calm !== undefined && tones.landform === true && !landGravelAt(input, x, y);
           const n = bare ? 0 : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);

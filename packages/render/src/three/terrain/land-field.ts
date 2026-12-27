@@ -1,20 +1,22 @@
 /**
- * MOCK (GH-3187, `&calmground`, round 2): the land field. One map-sized RGBA field that lays the open ground out in broad,
- * quiet areas and roughens a plateau's top, read by the mock ground program alone (`mesh.ts`, `terrain2BlendGlsl`'s `land`).
+ * MOCK (GH-3187, `&calmground`): the land field. One map-sized field that says where the open ground carries brown earth and
+ * where a plateau's top has earth in its joints, read by the mock ground program alone (`mesh.ts`, `terrain2BlendGlsl`'s
+ * `land`), once a pixel.
  *
- * The four channels, one byte each:
+ * Round 3 (the manager's list after the first real frame: "round 1's sand, no pale tone ... Brown earth, weak, only at the
+ * foot of the cliffs and in the pass, with soft edges"; "round 1's calm top, with small brown earth joints ... near the edges
+ * only. No large patches"). Two of the four bytes are in use:
  *
- *   R  the soil value, coded as the macro field is (128 neutral, `m = (byte - 128) / 127`). The mock program reads its red
- *      earth from here and not from the macro field: a broad noise (`LAND_BROAD_TILES` a cycle, where the macro's is 12) with
- *      the ground's own form added, so earth lies where water would leave it, at the low side of a step.
- *   G  stone, 0 to 1: grey rock coming through the open ground beside a cliff, strongest at its foot and gone within
- *      `LAND_STONE_REACH_MIN` to `LAND_STONE_REACH_MAX` tiles, in uneven tongues.
+ *   R  earth, 0 to 1: full at a cliff's foot and gone `LAND_EARTH_REACH_MIN` to `LAND_EARTH_REACH_MAX` tiles out, and
+ *      `LAND_PASS_SHARE` through a pass (open ground with a cliff close on two opposite sides); broken by a noise, and 0
+ *      everywhere else, so the plain is the open ground's own sand and the program skips the earth image there.
  *   B  pockets, 0 to 1, on a rock top only: where the top's rock hands weight to earth. The height blend then cuts the two on
- *      the rock image's own height, so the rock stands proud and the earth lies in its joints.
- *   A  pale, 0 to 1: worn ground on the rises, the soil value's other side.
+ *      the rock image's own height, so the rock stands proud and the earth lies in its joints. Small, and in a band along
+ *      the top's edge only.
+ *   G, A  0. (Round 2 drew grey stone through the ground beside a cliff and pale ground on the rises; both are gone.)
  *
  * Everything here is a pure function of the map's grids and of a world position, so a decor rule can ask the same question
- * the ground does (`landPocketAt`). Presentation only: nothing here is read by the sim.
+ * the ground does (`landTopPocketAt`). Presentation only: nothing here is read by the sim.
  */
 import { DECOR_RIDGE } from './shared';
 import { fbm2 } from './noise';
@@ -22,60 +24,54 @@ import type { TerrainInput } from './types';
 
 /** Texels a side, stretched over the map like the macro field (5.3 a tile on a 48-tile map). */
 export const LAND_SIZE = 256;
-/** One cycle of the broad noise, in tiles, and its octaves. */
-export const LAND_BROAD_TILES = 18;
-export const LAND_BROAD_OCTAVES = 2;
-/** The broad noise's share of the soil value, after it is stretched to fill -1 to 1. */
-export const LAND_BROAD_GAIN = 0.75;
-/** A tile's hollow: the mean level of the open tiles within this many tiles of it, less its own. Positive in a hollow. */
-export const LAND_HOLLOW_RADIUS = 3;
-/** The soil value a hollow one level deep adds (and a rise one level high takes away). */
-export const LAND_HOLLOW_GAIN = 0.9;
-/** Pale ground is `smoothstep(LO, HI, -m)` of the soil value m. */
-export const LAND_PALE_LO = 0.1;
-export const LAND_PALE_HI = 0.5;
-/** Stone reaches this far from a cliff's foot, in tiles, by a slow noise of `LAND_STONE_REACH_TILES` a cycle. */
-export const LAND_STONE_REACH_MIN = 0.9;
-export const LAND_STONE_REACH_MAX = 2.4;
-export const LAND_STONE_REACH_TILES = 7;
-/** Its strength at the foot, its fall-off's power, and the finer noise (tiles a cycle) that breaks it into tongues. */
-export const LAND_STONE_MAX = 0.85;
-export const LAND_STONE_POWER = 1.4;
-export const LAND_STONE_BREAK_TILES = 2.2;
-export const LAND_STONE_BREAK_FLOOR = 0.25;
+/** Earth reaches this far from a cliff's foot, in tiles, by a slow noise of `LAND_EARTH_REACH_TILES` a cycle. */
+export const LAND_EARTH_REACH_MIN = 1.3;
+export const LAND_EARTH_REACH_MAX = 2.8;
+export const LAND_EARTH_REACH_TILES = 7;
+/** A finer noise (tiles a cycle) thins it unevenly, never below this share. */
+export const LAND_EARTH_BREAK_TILES = 3.1;
+export const LAND_EARTH_BREAK_FLOOR = 0.55;
+/** Open ground is a pass where a cliff stands within this many tiles on two opposite sides; its earth is this share. */
+export const LAND_PASS_TILES = 8;
+export const LAND_PASS_SHARE = 0.8;
+/** How far the field looks for a cliff, in tiles. */
+export const LAND_CLIFF_REACH = 3;
 /** Pockets: `smoothstep(LO, HI, noise)` of a noise of `LAND_POCKET_TILES` a cycle, times `LAND_POCKET_MAX`. */
-export const LAND_POCKET_TILES = 1.4;
+export const LAND_POCKET_TILES = 0.9;
 export const LAND_POCKET_OCTAVES = 2;
-export const LAND_POCKET_LO = 0.1;
+export const LAND_POCKET_LO = 0.12;
 export const LAND_POCKET_HI = 0.45;
 export const LAND_POCKET_MAX = 0.5;
 /**
- * A pocket fades out towards a top's edge: none within `LAND_POCKET_EDGE_LO` of a tile that is not cliff, full strength from
- * `LAND_POCKET_EDGE_HI` (tiles). Earth at the rim and on the ledges matched the open ground beside it in the real frame,
- * and a blocked edge read as walkable.
+ * A pocket lies in a band along a top's edge. None within `LAND_POCKET_EDGE_LO` of a tile that is not cliff, full strength
+ * from `LAND_POCKET_EDGE_HI` (tiles): earth at the rim and on the ledges matched the open ground beside it in the real
+ * frame, and a blocked edge read as walkable. And none further in than `LAND_POCKET_IN_HI`, fading from `LAND_POCKET_IN_LO`:
+ * the middle of a top is calm rock.
  */
 export const LAND_POCKET_EDGE_LO = 0.35;
 export const LAND_POCKET_EDGE_HI = 0.85;
+export const LAND_POCKET_IN_LO = 1.5;
+export const LAND_POCKET_IN_HI = 2.3;
 /**
- * The mock program's own numbers (`mesh.ts`, `terrain2BlendGlsl`'s `land`). The earth's tone is mixed in at
- * `LAND_HOLLOW_TONE` of its weight on open ground, where it covers areas many tiles across and has to stay quiet, and at
- * `LAND_JOINT_TONE` in a rock top's joints, which are small. Stone through open ground takes the rock's tone at
- * `LAND_STONE_TONE` of its weight, and pale ground the pale tone at `LAND_PALE_TONE`. The program has its own key suffix.
+ * The mock program's own numbers (`mesh.ts`, `terrain2BlendGlsl`'s `land`). The earth image takes the ground over where the
+ * field is between `LAND_EARTH_CUT_LO` and `LAND_EARTH_CUT_HI`; the earth's tone is mixed in at `LAND_EARTH_TONE` of its
+ * weight on open ground ("weak"), most of it on the field's own soft value, and at `LAND_JOINT_TONE` in a rock top's joints,
+ * which are small. The program has its own key suffix.
  */
-export const LAND_HOLLOW_TONE = 0.55;
+export const LAND_EARTH_CUT_LO = 0.45;
+export const LAND_EARTH_CUT_HI = 0.9;
+export const LAND_EARTH_TONE = 0.4;
 export const LAND_JOINT_TONE = 0.5;
-export const LAND_STONE_TONE = 0.7;
-export const LAND_PALE_TONE = 0.3;
 export const LAND_KEY = '-land';
 /**
- * The stone flecks (`scatter.ts`'s calm chips) lie in gravel: on a tile within `LAND_GRAVEL_CLIFF_TILES` of a cliff's foot,
- * and in patches of a noise of `LAND_GRAVEL_TILES` a cycle where it is over `LAND_GRAVEL_CUT`. The worn ground between is bare.
+ * Loose stone on the plain (`decor-place.ts`'s chips and outcrops, `scatter.ts`'s calm flecks) lies in gravel: on a tile
+ * within `LAND_GRAVEL_CLIFF_TILES` of a cliff's foot, and in the few patches where a noise of `LAND_GRAVEL_TILES` a cycle is
+ * over `LAND_GRAVEL_CUT`. The plain between is bare.
  */
 export const LAND_GRAVEL_TILES = 9;
-export const LAND_GRAVEL_CUT = 0.18;
+export const LAND_GRAVEL_CUT = 0.3;
 export const LAND_GRAVEL_CLIFF_TILES = 2;
 const SEED_GRAVEL = 3217;
-const SEED_BROAD = 3187;
 const SEED_REACH = 3191;
 const SEED_BREAK = 3203;
 const SEED_POCKET = 3209;
@@ -98,31 +94,38 @@ function isCliff(input: TerrainInput, x: number, y: number): boolean {
   return input.blocked[t] !== 0 && input.decor !== undefined && input.decor !== null && input.decor[t] === DECOR_RIDGE;
 }
 
-/** Each open tile's hollow, in levels (0 on a blocked tile and on a map with no elevation). */
-export function landHollows(input: TerrainInput): Float32Array {
-  const { width, height, elevation, blocked } = input;
-  const out = new Float32Array(width * height);
-  if (!elevation) return out;
-  const R = LAND_HOLLOW_RADIUS;
+/**
+ * Each tile's pass share, 0 or 1: an open tile with a cliff within `LAND_PASS_TILES` tiles on two opposite sides (west and
+ * east along its row, or north and south along its column), then a 3 x 3 mean, so a pass's ends fade over a tile.
+ */
+export function landPasses(input: TerrainInput): Float32Array {
+  const { width, height } = input;
+  const raw = new Float32Array(width * height);
+  const sees = (x: number, y: number, dx: number, dy: number): boolean => {
+    for (let k = 1; k <= LAND_PASS_TILES; k++) if (isCliff(input, x + dx * k, y + dy * k)) return true;
+    return false;
+  };
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      const t = y * width + x;
-      if (blocked[t] !== 0) continue;
+      if (isCliff(input, x, y)) continue;
+      if ((sees(x, y, -1, 0) && sees(x, y, 1, 0)) || (sees(x, y, 0, -1) && sees(x, y, 0, 1))) raw[y * width + x] = 1;
+    }
+  }
+  const out = new Float32Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
       let sum = 0;
       let n = 0;
-      for (let dy = -R; dy <= R; dy++) {
-        const ny = y + dy;
-        if (ny < 0 || ny >= height) continue;
-        for (let dx = -R; dx <= R; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
           const nx = x + dx;
-          if (nx < 0 || nx >= width) continue;
-          const nt = ny * width + nx;
-          if (blocked[nt] !== 0) continue;
-          sum += elevation[nt] as number;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height || isCliff(input, nx, ny)) continue;
+          sum += raw[ny * width + nx] as number;
           n++;
         }
       }
-      out[t] = n > 0 ? sum / n - (elevation[t] as number) : 0;
+      out[y * width + x] = n > 0 ? sum / n : 0;
     }
   }
   return out;
@@ -145,7 +148,7 @@ function tileBilinear(grid: Float32Array, width: number, height: number, px: num
 
 /** Tiles from a world point to the nearest cliff tile's edge (0 inside one), or Infinity when none is within reach. */
 export function landCliffDistance(input: TerrainInput, px: number, pz: number): number {
-  const reach = Math.ceil(LAND_STONE_REACH_MAX);
+  const reach = LAND_CLIFF_REACH;
   const hx = Math.floor(px);
   const hz = Math.floor(pz);
   let best = Infinity;
@@ -163,15 +166,19 @@ export function landCliffDistance(input: TerrainInput, px: number, pz: number): 
   return best;
 }
 
-/** The stone share at a world point `dist` tiles from a cliff's foot. */
-export function landStoneAt(px: number, pz: number, dist: number): number {
-  if (!(dist < LAND_STONE_REACH_MAX)) return 0;
-  const slow = 0.5 + 0.5 * fbm2(px, pz, LAND_STONE_REACH_TILES, 2, SEED_REACH);
-  const reach = LAND_STONE_REACH_MIN + (LAND_STONE_REACH_MAX - LAND_STONE_REACH_MIN) * Math.min(1, Math.max(0, slow));
-  if (dist >= reach) return 0;
-  const fine = 0.5 + 0.5 * fbm2(px, pz, LAND_STONE_BREAK_TILES, 2, SEED_BREAK);
-  const broken = LAND_STONE_BREAK_FLOOR + (1 - LAND_STONE_BREAK_FLOOR) * Math.min(1, Math.max(0, fine * 1.6 - 0.3));
-  return LAND_STONE_MAX * Math.pow(1 - dist / reach, LAND_STONE_POWER) * broken;
+/**
+ * The earth share at a world point of open ground, `dist` tiles from a cliff's foot and `pass` (0 to 1) inside a pass: full
+ * at the foot, fading smoothly to nothing at the reach, which a slow noise moves; the pass's share where that is more; and
+ * the whole thinned unevenly by a finer noise. 0 beyond the reach and outside a pass, exactly.
+ */
+export function landEarthAt(px: number, pz: number, dist: number, pass: number): number {
+  const slow = 0.5 + 0.5 * fbm2(px, pz, LAND_EARTH_REACH_TILES, 2, SEED_REACH);
+  const reach = LAND_EARTH_REACH_MIN + (LAND_EARTH_REACH_MAX - LAND_EARTH_REACH_MIN) * Math.min(1, Math.max(0, slow));
+  const foot = dist < reach ? 1 - smoothstep(0, reach, dist) : 0;
+  const share = Math.max(foot, LAND_PASS_SHARE * pass);
+  if (share <= 0) return 0;
+  const fine = 0.5 + 0.5 * fbm2(px, pz, LAND_EARTH_BREAK_TILES, 2, SEED_BREAK);
+  return share * (LAND_EARTH_BREAK_FLOOR + (1 - LAND_EARTH_BREAK_FLOOR) * Math.min(1, Math.max(0, fine * 1.6 - 0.3)));
 }
 
 /** Whether the open tile `(x, y)` lies in gravel: beside a cliff's foot, or in a gravel patch. */
@@ -192,9 +199,10 @@ export function landPocketAt(px: number, pz: number): number {
 export function landTopEdgeDistance(input: TerrainInput, px: number, pz: number): number {
   const hx = Math.floor(px);
   const hz = Math.floor(pz);
+  const reach = LAND_CLIFF_REACH;
   let best = Infinity;
-  for (let dz = -1; dz <= 1; dz++) {
-    for (let dx = -1; dx <= 1; dx++) {
+  for (let dz = -reach; dz <= reach; dz++) {
+    for (let dx = -reach; dx <= reach; dx++) {
       const tx = hx + dx;
       const tz = hz + dz;
       if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || isCliff(input, tx, tz)) continue;
@@ -205,41 +213,27 @@ export function landTopEdgeDistance(input: TerrainInput, px: number, pz: number)
   return best;
 }
 
-/** The pocket share at a point of a rock top: `landPocketAt`, faded out towards the top's edge. */
+/** The pocket share at a point of a rock top: `landPocketAt` in a band along the top's edge, none at the rim or further in. */
 export function landTopPocketAt(input: TerrainInput, px: number, pz: number): number {
-  return landPocketAt(px, pz) * smoothstep(LAND_POCKET_EDGE_LO, LAND_POCKET_EDGE_HI, landTopEdgeDistance(input, px, pz));
+  const d = landTopEdgeDistance(input, px, pz);
+  if (!(d < LAND_POCKET_IN_HI)) return 0;
+  return landPocketAt(px, pz) * smoothstep(LAND_POCKET_EDGE_LO, LAND_POCKET_EDGE_HI, d) * (1 - smoothstep(LAND_POCKET_IN_LO, LAND_POCKET_IN_HI, d));
 }
 
 /**
- * The two moves the mock program makes on a ground top before the height blend, as plain arithmetic (the GLSL in `mesh.ts`
- * is its transcription): beside a cliff the open ground and its soil hand `stone` of their weight to rock, and on a rock top
- * the rock hands `pocket` of its weight to soil. The three weights keep their sum.
+ * The move the mock program makes on a rock top before the height blend, as plain arithmetic (the GLSL in `mesh.ts` is its
+ * transcription): the rock hands `pocket` of its weight to earth. The two weights keep their sum.
  */
-export function landMoves(open: number, rock: number, soil: number, stone: number, pocket: number): { open: number; rock: number; soil: number } {
+export function landMoves(rock: number, soil: number, pocket: number): { rock: number; soil: number } {
   const toSoil = rock * pocket;
-  return { open: open * (1 - stone), rock: rock - toSoil + (open + soil) * stone, soil: soil * (1 - stone) + toSoil };
+  return { rock: rock - toSoil, soil: soil + toSoil };
 }
 
-/**
- * Builds the land field for a map. The broad noise is stretched by its own largest magnitude over the map, as the macro
- * field is, so the soil's share does not depend on the luck of one map's noise.
- */
+/** Builds the land field for a map. */
 export function buildLandField(input: TerrainInput): LandField {
   const { width, height } = input;
   const size = LAND_SIZE;
-  const hollows = landHollows(input);
-  const broad = new Float32Array(size * size);
-  let maxAbs = 0;
-  for (let j = 0; j < size; j++) {
-    const pz = ((j + 0.5) / size) * height;
-    for (let i = 0; i < size; i++) {
-      const px = ((i + 0.5) / size) * width;
-      const v = fbm2(px, pz, LAND_BROAD_TILES, LAND_BROAD_OCTAVES, SEED_BROAD);
-      broad[j * size + i] = v;
-      maxAbs = Math.max(maxAbs, Math.abs(v));
-    }
-  }
-  const norm = maxAbs > 0 ? 1 / maxAbs : 0;
+  const passes = landPasses(input);
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
   for (let j = 0; j < size; j++) {
@@ -247,14 +241,11 @@ export function buildLandField(input: TerrainInput): LandField {
     for (let i = 0; i < size; i++) {
       const px = ((i + 0.5) / size) * width;
       const o = (j * size + i) * 4;
-      const m = Math.min(1, Math.max(-1, LAND_BROAD_GAIN * (broad[j * size + i] as number) * norm + LAND_HOLLOW_GAIN * tileBilinear(hollows, width, height, px, pz)));
       const tx = Math.min(width - 1, Math.floor(px));
       const tz = Math.min(height - 1, Math.floor(pz));
       const top = isCliff(input, tx, tz);
-      data[o] = Math.min(255, Math.max(0, Math.round(128 + 127 * m)));
-      data[o + 1] = top ? 0 : byte(landStoneAt(px, pz, landCliffDistance(input, px, pz)));
+      data[o] = top ? 0 : byte(landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz)));
       data[o + 2] = top ? byte(landTopPocketAt(input, px, pz)) : 0;
-      data[o + 3] = byte(smoothstep(LAND_PALE_LO, LAND_PALE_HI, -m));
     }
   }
   return { size, data };

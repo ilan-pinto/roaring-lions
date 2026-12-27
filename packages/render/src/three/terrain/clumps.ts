@@ -9,6 +9,7 @@
  *
  * Presentation only: decor never reaches the sim.
  */
+import { tileHash } from '../../tile-hash';
 import { DECOR_KNOLL, DECOR_RIDGE } from './shared';
 import type { TerrainInput } from './types';
 
@@ -63,6 +64,59 @@ export const OUTCROP_BLUNT_SCALE_MIN = 0.2;
 export const OUTCROP_BLUNT_SCALE_MAX = 0.38;
 export const OUTCROP_R_MIN = 0.45;
 export const OUTCROP_R_MAX = 0.8;
+
+/**
+ * Round 3 (the manager: "at least 12 trees in the play view, olives on the plain in loose groups of two or three"). On the
+ * plain a single tree roll draws nothing; the trees stand in groups, one at most to a cell of `TREE_GROUP_CELL` tiles a
+ * side, in `TREE_GROUP_P` of the cells: the cell's first candidate tile that is plain open ground at least
+ * `TREE_GROUP_EDGE_TILES` from an edge feature holds a tree, and one or two more stand `TREE_GROUP_R_MIN` to
+ * `TREE_GROUP_R_MAX` tiles from it (3.6 to 5.1 m: an olive's crown is about 4 m). A candidate lies in the middle
+ * `TREE_GROUP_CORE` tiles of its cell, so the first trees of two groups stand 5.3 tiles apart at least and no two groups run
+ * together: 1.9 tiles of open ground between them at the least. The species is the theme's own open-ground tree
+ * (`OpenScatter.tree`), so a swap is one word of data.
+ */
+export const TREE_GROUP_CELL = 7;
+export const TREE_GROUP_CORE = 2;
+export const TREE_GROUP_P = 0.9;
+export const TREE_GROUP_TRIES = 3;
+export const TREE_GROUP_MIN = 2;
+export const TREE_GROUP_MAX = 3;
+export const TREE_GROUP_R_MIN = 1.2;
+export const TREE_GROUP_R_MAX = 1.7;
+export const TREE_GROUP_EDGE_TILES = 3;
+
+/** The candidate tile `k` of the tree-group cell `(cx, cy)`. */
+export function treeGroupCandidate(cx: number, cy: number, k: number): readonly [number, number] {
+  return [
+    cx * TREE_GROUP_CELL + Math.floor((TREE_GROUP_CELL - TREE_GROUP_CORE) / 2) + Math.floor(tileHash(cx * 3 + k + 26209, cy + 26309) * TREE_GROUP_CORE),
+    cy * TREE_GROUP_CELL + Math.floor((TREE_GROUP_CELL - TREE_GROUP_CORE) / 2) + Math.floor(tileHash(cx + 26407, cy * 3 + k + 26501) * TREE_GROUP_CORE),
+  ];
+}
+
+/**
+ * Round 3 (the manager: "Stones: gathered in a few groups, the open plain nearly bare"). On the plain no single stone and no
+ * outcrop is rolled. Loose stone lies in groups, one at most to a cell of `STONE_GROUP_CELL` tiles a side, in
+ * `STONE_GROUP_P` of the cells, laid out like the tree groups on streams of their own: one low boulder (the outcrop's main
+ * stone, under 0.86 m) with `STONE_GROUP_MIN` to `STONE_GROUP_MAX` small stones within `STONE_GROUP_R_MAX` tiles of it, most
+ * of them close in. The foot of relief keeps its own stones.
+ */
+export const STONE_GROUP_CELL = 8;
+export const STONE_GROUP_P = 0.45;
+export const STONE_GROUP_TRIES = 3;
+export const STONE_GROUP_MIN = 4;
+export const STONE_GROUP_MAX = 7;
+export const STONE_GROUP_R_MIN = 0.3;
+export const STONE_GROUP_R_MAX = 1.1;
+export const STONE_GROUP_SCALE_MIN = 0.5;
+export const STONE_GROUP_SCALE_MAX = 1.1;
+
+/** The candidate tile `k` of the stone-group cell `(cx, cy)`. */
+export function stoneGroupCandidate(cx: number, cy: number, k: number): readonly [number, number] {
+  return [
+    cx * STONE_GROUP_CELL + Math.floor(tileHash(cx * 3 + k + 28001, cy + 28109) * STONE_GROUP_CELL),
+    cy * STONE_GROUP_CELL + Math.floor(tileHash(cx + 28201, cy * 3 + k + 28307) * STONE_GROUP_CELL),
+  ];
+}
 
 /** How much more (or less) likely a plant is at `dist` tiles from the nearest edge feature. */
 export function clumpGain(dist: number): number {
