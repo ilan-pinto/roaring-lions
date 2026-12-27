@@ -34,15 +34,16 @@ const ONE = (status: number, calls: number, st: number): Pin => ({ status: [stat
 
 /** Each read is run once on the world at its read caps; each write on a fresh world. */
 const PINS: Record<string, Pin> = {
-  'GET reach': ONE(200, 1, 1),
-  'GET summary': ONE(200, 2, 2),
+  // GH-3004: reach, summary, missions, loadouts and health each read the stored daily totals in one more.
+  'GET reach': ONE(200, 2, 2),
+  'GET summary': ONE(200, 3, 3),
   'GET per-day': ONE(200, 1, 1),
   'GET funnel': ONE(200, 2, 2),
   'GET missions': ONE(200, 3, 3),
   'GET testers': ONE(200, 2, 2),
   'GET accounts': ONE(200, 1, 1),
-  'GET loadouts': ONE(200, 1, 1),
-  'GET health': ONE(200, 4, 4),
+  'GET loadouts': ONE(200, 2, 2),
+  'GET health': ONE(200, 5, 5),
   'GET crashes': ONE(200, 3, 3), // the two reads, and where the newest reports end
   'GET timeline': ONE(200, 1, 1),
   'POST members/blank': ONE(200, 1, 1),
@@ -133,7 +134,7 @@ describe('the /stats/api query budget (GH-2273)', () => {
     const detail = JSON.parse((await full.run(FEEDBACK_ROWS.find((r) => r.key === 'GET feedback/:id') as StatsRow, 0)).body) as { timeline: unknown[] };
     expect(detail.timeline).toHaveLength(350);
     const acc = JSON.parse((await full.run(DASHBOARD_ROWS.find((r) => r.key === 'GET accounts') as StatsRow, 0)).body) as unknown[];
-    expect(acc).toHaveLength(500);
+    expect(acc).toHaveLength(501); // the page's 500, and the one that says there are more
     const find = JSON.parse((await full.run(ADMIN_ROWS.find((r) => r.key === 'GET members/find') as StatsRow, 0)).body) as { members: unknown[] };
     expect(find.members).toHaveLength(20);
   }, 30_000);

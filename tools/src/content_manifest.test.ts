@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { mapManifest, missionManifest } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
-import { MANIFEST_PATH, authoredTiles, contentManifestFailures, mapSummary, missionSummary, renderContentManifest } from '../content_manifest.mjs';
+import { MANIFEST_PATH, OBJECTIVES_PATH, authoredTiles, contentManifestFailures, mapSummary, missionSummary, renderContentManifest, renderObjectiveIds } from '../content_manifest.mjs';
 
 const ROOT = join(__dirname, '../..');
 const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
@@ -22,6 +22,17 @@ describe('the content manifest drift check', () => {
     const f = contentManifestFailures(ROOT, edited);
     expect(f).toHaveLength(1);
     expect(f[0]).toMatch(/stale against the data \(first difference at line \d+\); run `pnpm content:manifest -- --write`/);
+  });
+
+  it('goes red on a hand-edit of the Worker\'s objective ids, and on a mission left out of them (GH-3004)', () => {
+    const ids = readFileSync(join(ROOT, OBJECTIVES_PATH), 'utf8');
+    expect(renderObjectiveIds(ROOT)).toBe(ids);
+    for (const edited of [ids.replace('"survive_relief"', '"survive"'), ids.replace(/^ {2}beit_sahwan_breach: [^\n]*\n/m, '')]) {
+      expect(edited).not.toBe(ids);
+      const f = contentManifestFailures(ROOT, onDisk, edited);
+      expect(f).toHaveLength(1);
+      expect(f[0]).toMatch(/campaign-objectives\.ts.*first difference at line \d+/);
+    }
   });
 
   it('goes red on a missing loader line and on an added mission field', () => {
@@ -160,7 +171,8 @@ describe('the manifest of a copy of the data in which a map draws its plants in 
     expect(moved).toHaveLength(1);
     // The stale file is refused, naming the fix.
     writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
-    const stale = contentManifestFailures(copy, onDisk);
+    // The copy holds no objectives file; the missions are untouched, so the real one is current for it.
+    const stale = contentManifestFailures(copy, onDisk, readFileSync(join(ROOT, OBJECTIVES_PATH), 'utf8'));
     writeFileSync(file, was);
     expect(stale).toHaveLength(1);
     expect(stale[0]).toMatch(/stale against the data/);

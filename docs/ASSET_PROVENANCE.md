@@ -340,6 +340,7 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/desert_tree_{0,1,2}.glb` | Desert tree | Trunks from the desert-shrub `var1` and `var3` part-segmentation sources (Meshy); the crown is generated in Blender code | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy trunks; the crown is code | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/cedar_{0,1,2}.glb` | Lebanon cedar (Sur highland) | Ledger `cedar-libani` (`01a0f636` preview, `01a0f63b` remesh at 1,500), three scales of one base | Meshy CLI; Blender, `fit_meshy_cedar.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The Sur highland biome |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
+| `art/meshes/decor/terebinth_0.glb`<br>`art/src/terrain/highland/terebinth_0.blend` | Terebinth, the light one (GH-3187): 6.0 m, for Tel Marum; drawn by no map yet. The trunk and limbs are December's Meshy tree cut down; the crown is built by our script on the pattern of its leaves | Ledger `r3-terebinth` (`01a25222-8573-7749-8ec3-cc4ddf93a0fb`, image-to-3D), through the unshipped finish `art/src/terrain/real/terebinth_r3.blend` (GH-2049) | Meshy CLI; Blender, `fit_light_terebinth.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The light terebinth |
 
 #### Civilians, campaign board and effects
 
@@ -1104,6 +1105,26 @@ luminance mask separates the limestone chips from the earth between them, the
 chips are pulled to a warm neutral grey and the earth to terra rossa. Mean rgb
 162.3 / 135.1 / 116.8, declared in `GROUND_ALBEDOS` and measured by
 `tools/src/ground-albedo.test.ts`.
+
+## The light terebinth (GH-3187), 2026-12-27
+
+AI-generated, disclosed per `CONTRIBUTING.md`. No Meshy call and no download for this file: 0 credits. Its source is December's
+terebinth (`art/src/terrain/real/terebinth_r3.blend`, GH-2049 round 3, never shipped): Meshy image-to-3D
+`01a25222-8573-7749-8ec3-cc4ddf93a0fb` from the Meshy image `01a25222-34cf-70bc-85c9-ecd4d2c06706`, 30 credits in December, both in
+`art/meshy/ledger.jsonl` with their prompts. The raw download names itself `pygltflib@v1.16.5`; the shipped file carries that string.
+
+`tools/terrain/fit_light_terebinth.py` (Blender headless, the same bytes on every run) makes the light tree. The trunk and limbs are
+Meshy's, cut from 666 triangles to 278. The crown is not Meshy's leaves cut down: leaf cards go to shreds at this count. It is 24
+closed clumps and one closed core, each placed and sized by our script from where December's leaves are, with 198 leaf sprays on top.
+The three lowest clumps hang half a metre below the rest, so the fork and limbs show under the crown.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source task | height, crown | tris shipped |
+|---|---|---|---|
+| `terebinth_0` | `01a25222-8573-7749-8ec3-cc4ddf93a0fb` (meshy-6, 22,240 tris raw; 8,660 in the December finish) | 6.0 m, 3.46 x 3.72 m | 1,522 |
+
+No map, theme or decor family names it yet (the catalogue holds it in `HELD_MESH_FILES`): the map slice of GH-3187 does that. The reference photographs for the species were
+looked at only (GH-2049), never given to this script, traced or committed.
 
 ---
 

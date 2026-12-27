@@ -1065,6 +1065,16 @@
       "sources": [],
       "todo": "Supplied Meshy exports `rock_outcrop_var1..3`"
     },
+    "art/meshes/decor/terebinth_0.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a25222-8573-7749-8ec3-cc4ddf93a0fb",
+          "folder": "r3-terebinth-20261207-01a25222",
+          "generator": "pygltflib@v1.16.5"
+        }
+      ]
+    },
     "art/meshes/decor/tree_0.glb": {
       "verified": false,
       "sources": [],
