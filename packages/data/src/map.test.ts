@@ -162,6 +162,42 @@ describe('the backdrop block (GH-161)', () => {
   });
 });
 
+describe('the land block (GH-3187)', () => {
+  const land = (l: unknown): MapJson => ({ ...TINY, land: l as never });
+
+  it('is null on a map without one, and carries the parts it names (and only those) on a map with one', () => {
+    expect(parseMap(TINY).land).toBeNull();
+    expect(parseMap(land({ cliffs: 'blocks' })).land).toEqual({ cliffs: 'blocks' });
+    expect(parseMap(land({ plants: 'clumps', ground: 'calm' })).land).toEqual({ plants: 'clumps', ground: 'calm' });
+    expect(parseMap(land({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' })).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
+  });
+
+  it('refuses a block the renderer would silently ignore: no part, a part it does not know, a value it does not know', () => {
+    expect(() => parseMap(land({}))).toThrow(/land names no part/);
+    expect(() => parseMap(land([]))).toThrow(/land must be an object/);
+    expect(() => parseMap(land(null))).toThrow(/land must be an object/);
+    expect(() => parseMap(land({ cliffs: 'blocks', trees: 'terebinth' }))).toThrow(/land has no part 'trees'/);
+    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
+    expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
+    expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);
+  });
+
+  it('changes nothing the sim is given: every grid of a map with a block equals the same map without one', () => {
+    const plain = parseMap({ ...TINY, elevation: ['0012', '0012', '0000'] });
+    const drawn = parseMap({ ...TINY, elevation: ['0012', '0012', '0000'], land: { cliffs: 'blocks', plants: 'clumps', ground: 'calm' } });
+    const { land: drawnLand, ...drawnRest } = drawn;
+    const { land: plainLand, ...plainRest } = plain;
+    expect(drawnLand).not.toBeNull();
+    expect(plainLand).toBeNull();
+    expect(drawnRest).toEqual(plainRest);
+  });
+
+  it('is on no shipped map yet: each map gets its block after the lead has seen its own picture', () => {
+    const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
+    expect(withBlock).toEqual([]);
+  });
+});
+
 describe('the wind block (GH-984 N1)', () => {
   const wind = (w: Record<string, unknown>): MapJson => ({ ...TINY, wind: w as never });
 

@@ -48,6 +48,7 @@ import { join, dirname, relative, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { elevationFailures } from './validate_map_grid.mjs';
+import { landFailures } from './validate_land.mjs';
 import { townGateFailures } from './validate_world.mjs';
 import { regionBiomeFailures } from './validate_biome.mjs';
 import { briefingFailures } from './validate_briefing.mjs';
@@ -1878,6 +1879,7 @@ for (const file of jsonFilesIn(join(ROOT, 'data/maps'))) {
     });
   }
   failures.push(...elevationFailures(m, rel(file)));
+  failures.push(...landFailures(m, rel(file)));
   for (const [name, pt] of Object.entries(m.markers ?? {})) {
     if (pt[0] >= m.width || pt[1] >= m.height) {
       failures.push(`${rel(file)}: marker "${name}" (${pt[0]},${pt[1]}) out of bounds`);
