@@ -185,6 +185,12 @@ const WALL_SURFACE: Record<string, WallSurface> = {
   t_wall: 'panel',
   sandbag_wall: 'flat',
   sandbag_post: 'flat',
+  // GH-66 S2 (GH-73 B0): wire, pushed soil, a heap of rubble and a smooth precast barrier. None is coursed:
+  // the Jersey barrier is cast in one piece, so the T-wall's board-formed panel banding would be a lie.
+  concertina_wire: 'flat',
+  earth_berm: 'flat',
+  rubble_barricade: 'flat',
+  jersey_barrier: 'flat',
   // GH-1438 E2: gate steel, painted signal yellow: no laid course ('flat'), both orientations.
   compound_gate: 'flat',
   compound_gate_ns: 'flat',

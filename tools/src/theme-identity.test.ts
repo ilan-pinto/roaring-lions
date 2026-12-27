@@ -149,9 +149,15 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * reads one Mesh more. Checked by hashing the same fields with that one mesh taken off: all four old digests came back.
  *      arid, green and highland: 93d9f4057df4. Was 786ef6eb9c8c.
  *      wetland:                  497cd14ec67d. Was 1d69126e30ac.
+ * GH-3031 (the breach's stones): `scene` only, regenerated the same way. The stone batch adds its group and three instanced meshes
+ * under the debris group, all hidden until an opening is cut, so the census reads one Group and three Meshes more (Group 11, was 10;
+ * Mesh 41, was 38; on the wetland Mesh 42, was 39) and the visible mesh count and render orders did not move. Checked by hashing the
+ * same fields with that group and those three meshes taken off: all four of GH-3098's digests came back.
+ *      arid, green and highland: c255f8507ae3. Was 93d9f4057df4.
+ *      wetland:                  1ec02d14d1a7. Was 497cd14ec67d.
  * GH-1361 slice 2 (the glint on ripple rings, `high` on a rain map): the wetland's `program` (a fifth THEME_WET block and the terms in
  * the header and colour blocks) and its `scene` (the ground's three new uniform names), regenerated. Its `light` did not move.
- *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 7252dd73bcef. Was 497cd14ec67d.
+ *      wetland:                  program 6e87c8818148. Was 0ce466f4749b.   scene 532d7c1252c5. Was 1ec02d14d1a7.
  *      arid, green and highland: unchanged, all three lines.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';

@@ -53,7 +53,7 @@ import type { CursorName } from '../input/cursor';
 import { ORDER_SIGHT } from './order-sight';
 import { isMountCarrier, roleBadgeSvg, roleBucket } from './role';
 import { HALF_INK_CLASS, slowedSymbolSvg, symbolLabel, symbolSvg, type SymbolId } from './symbol';
-import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairResetByFire, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
+import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
@@ -74,8 +74,9 @@ import {
 import { formationCheckpointOf, formationMemberView, formationOfUnit, formationUnitFacts } from './formation-sim';
 import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
-import { auraChipKey, type WorksCardModel } from './works-model';
+import { auraChipKey, worksCardProgressText, type WorksCardModel } from './works-model';
 import { medicCardLine } from './medic-card';
+import { engineerChip, patientStepLine, repairerCardLine, repairResetCue } from './repair-card';
 import {
   beatDwellMs,
   clockText,
@@ -99,6 +100,7 @@ import {
 } from './hud-model';
 import {
   ORDERS,
+  breachButton,
   groupChips,
   hpTone,
   orderRow,
@@ -369,6 +371,10 @@ export interface HudDeps {
   orders?: OrderHandlers;
   /** Which order is armed and waiting for a click on the map, if any. */
   armedOrder?: () => OrderId | null;
+  /** The Breach button (GH-3031 slice 4), at the end of the order row: whether this boot offers it, whether the room
+   *  takes a breach, whether it is armed, and what a press does. Absent (every test that does not exercise it, and
+   *  every boot that does not offer the breach): the button never shows. */
+  breach?: { offered: () => boolean; open: () => boolean; armed: () => boolean; press: () => void };
   /** The formation row's buttons (GH-859 P1a), one handler per formation: the very objects the
    *  keys R/T/Y call, so a button and its key are one function (as `orders`). Absent in tests that
    *  do not exercise the row: the buttons then render and do nothing. */
@@ -540,6 +546,8 @@ export class Hud {
   private readonly sel: HTMLDivElement;
   private readonly orderBar: HTMLDivElement;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
+  /** GH-3031 slice 4: the Breach button, after the order row's own. Built once, repainted by `renderOrders`. */
+  private readonly breachBtn: HTMLButtonElement;
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
   private readonly formationTagEl: HTMLSpanElement;
@@ -971,6 +979,21 @@ export class Hud {
       // below explains why), so there is no rebuild to lose this listener to.
       this.tipDisposers.push(bindTip(b, () => this.orderTipHtml(spec), { host: this.strip }));
     }
+
+    // GH-3031 slice 4: the Breach button, last in the row. Hidden until `renderOrders` shows it (a boot that offers the
+    // breach, a selection that can). Its word alone: the breach has no approved mark yet.
+    this.breachBtn = document.createElement('button');
+    this.breachBtn.type = 'button';
+    this.breachBtn.className = 'rl-btn rl-order';
+    this.breachBtn.dataset.order = 'breach';
+    this.breachBtn.style.display = 'none';
+    this.breachBtn.addEventListener('click', () => {
+      // As the order row's: an inert button still calls its handler, which says why in the feed.
+      this.deps.breach?.press();
+      this.breachBtn.blur(); // keep the keyboard on the battlefield
+    });
+    this.orderBar.appendChild(this.breachBtn);
+    this.tipDisposers.push(bindTip(this.breachBtn, () => this.breachTipHtml(), { host: this.strip }));
 
     // GH-859 P1a: the formation row, led by its tag, above the order row. Built once, repainted only.
     this.formationBar = document.createElement('div');
@@ -2269,6 +2292,17 @@ export class Hud {
       const man = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
       return `<div class="rl-label">${t('hud.rescue.heading', { target: escapeHtml(man) })}</div><div class="rl-fire__click">${t('hud.rescue.click')}</div>`;
     }
+    // GH-2951: over an own damaged vehicle that no selected engineer or D9 can reach with a clear line (the lead's ruling: no wall or
+    // building between), the right-click does nothing, and the panel says why. The sim decides (`repairNoClearSpot`); a selection one of
+    // which can repair it draws the repair cursor instead, and says nothing here.
+    if (
+      this.deps.hoverCursor?.() !== 'repair' &&
+      isOwnSide(sim.state.side[hoverId], this.viewer) &&
+      sel.some((i) => sim.repairNoClearSpot(i, hoverId))
+    ) {
+      const hull = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
+      return `<div class="rl-fire__click rl-bad">${t('hud.repair.refused', { name: escapeHtml(hull) })}</div>`;
+    }
 
     const MAX_ROWS = 6;
     const rows: string[] = [];
@@ -2328,8 +2362,10 @@ export class Hud {
     const target = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
     // Pass C2/C4 (D4): a pinned target cannot shoot back -- the tutorial's
     // own lesson (`hud.hint.first.pins`), said where the shot is weighed.
-    const targetPinned =
-      sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
+    // GH-18 B3a: a prisoner is named as one instead, whatever his decaying suppression still says.
+    const targetPinned = sim.state.prisoner[hoverId] === 1
+      ? ` <span class="rl-info rl-fire__note">${t('unit.state.prisoner')}</span>`
+      : sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
         ? ` <span class="rl-hot rl-fire__note">${symbolSvg('pinned', STRIP_GLYPH_PX)} ${t('hud.fire.targetPinned')}</span>`
         : '';
     const head = `<div class="rl-label">${t('hud.fire.heading', { target: escapeHtml(target) })}${targetPinned}</div>`;
@@ -2471,7 +2507,7 @@ export class Hud {
           this.worksCardKey = key;
         } else {
           const pct = this.cluster.querySelector('.rl-card__hp');
-          if (pct) pct.textContent = t('hud.works.progress', { n: card.percent });
+          if (pct) pct.textContent = worksCardProgressText(card);
           const fill = this.cluster.querySelector<HTMLElement>('.rl-track > i');
           if (fill) fill.style.width = `${card.percent}%`;
           const btn = this.cluster.querySelector('[data-works-cancel]');
@@ -2577,8 +2613,10 @@ export class Hud {
       mountAboard: 0,
       riders: 0,
     };
+    let breachers = 0;
     for (const i of mine) {
       const type = sim.unitTypes[st.typeIdx[i]];
+      if (type.canBreach) breachers++;
       if (st.moving[i] === 1 || sim.waypointCount(i) > 0) facts.underway++;
       if (type.canSmoke) facts.smokers++;
       if (type.canEmbark) facts.riders++;
@@ -2628,6 +2666,27 @@ export class Hud {
       // instead, so the tooltip's "why inert" clause is never one tick stale
       // behind this repaint.
     }
+    // GH-3031 slice 4: the Breach button. Shown only where the boot offers the breach and somebody selected can.
+    const breach = this.deps.breach;
+    const view = breachButton({ offered: breach?.offered() ?? false, open: breach?.open() ?? false, breachers, armed: breach?.armed() ?? false });
+    if (view === null) {
+      this.breachBtn.style.display = 'none';
+    } else {
+      this.breachBtn.style.display = '';
+      this.breachBtn.dataset.armed = view.armed ? '1' : '0';
+      this.breachBtn.dataset.inert = view.inert ? '1' : '0';
+      if (view.inertReason !== undefined) this.breachBtn.dataset.inertReason = view.inertReason;
+      else delete this.breachBtn.dataset.inertReason;
+      this.breachBtn.textContent = t('order.breach');
+    }
+  }
+
+  /** The Breach button's tooltip: what a breach does and, while the room is closed to it, the line that says so
+   *  (read off the button at show time, as `orderTipHtml` does). */
+  private breachTipHtml(): string {
+    const reasonKey = this.breachBtn.dataset.inert === '1' ? this.breachBtn.dataset.inertReason : undefined;
+    const why = reasonKey !== undefined ? `<div class="rl-tip__blurb rl-dim">${t(reasonKey)}</div>` : '';
+    return `<div class="rl-tip__head"><span class="rl-tip__name">${t('order.breach')}</span></div><div class="rl-tip__blurb">${t('hud.order.tip.breach')}</div>${why}`;
   }
 
   /**
@@ -2806,6 +2865,8 @@ export class Hud {
     // the type-id lookup below, rather than in a second resolver.
     if (this.clusterTipQuiet) return null;
     if (typeId === 'pinned') return t('hud.pinned.explain');
+    // GH-18 B3a: the enemy card's "Prisoner", by the same delegation.
+    if (typeId === 'prisoner') return t('unit.state.prisoner.tip');
     // The single-unit card's "On loan" stamp: same delegation, same reason.
     if (typeId === 'onLoan') return t('hud.onLoan.tip');
     const chip = this.chipViews.find((c) => c.typeId === typeId);
@@ -2863,7 +2924,7 @@ export class Hud {
     return (
       `<div class="rl-card rl-card--works"><div class="rl-card__body">` +
       `<div class="rl-card__top"><span class="rl-card__name">${escapeHtml(card.name)}</span>` +
-      `<span class="rl-card__hp rl-dim">${t('hud.works.progress', { n: card.percent })}</span></div>` +
+      `<span class="rl-card__hp rl-dim">${worksCardProgressText(card)}</span></div>` +
       `<div class="rl-track"><i class="rl-fill-good" style="width:${card.percent}%"></i></div>` +
       `<button type="button" class="rl-btn rl-btn--danger" data-works-cancel="${s}">${t('hud.works.cancel', { n: card.refund })}</button>` +
       `</div></div>`
@@ -2930,12 +2991,16 @@ export class Hud {
     const pinned = st.pinned[id] === 1;
     // GH-1946: a man lying wounded is not broken: the sim flags him routed, and the card must not say he is running.
     const routed = st.routed[id] === 1 && !this.isDown(id);
-    const band = combatBand(supp, pinned, routed);
+    // GH-18 B3a: a prisoner is out of the fight, so his decaying suppression is nobody's business: no band, no "up in ~n s",
+    // no "may break", no meter and no corner mark. The word below says all of it.
+    const prisoner = st.prisoner[id] === 1;
+    const band = prisoner ? 'steady' : combatBand(supp, pinned, routed);
     const damage = vehicleDamage(st.mobilityKilled[id] === 1, st.firepowerKilled[id] === 1, st.mobilityDamaged[id] === 1);
-    const state = (cls: string, word: string, mark?: string, tip?: 'pinned'): string =>
+    const state = (cls: string, word: string, mark?: string, tip?: 'pinned' | 'prisoner'): string =>
       `<span class="rl-card__state ${cls}"${tip ? ` data-tip="${tip}" tabindex="0"` : ''}>${mark ?? ''}${mark ? ' ' : ''}${word}</span>`;
     const flags: string[] = [];
     const why: string[] = [];
+    if (prisoner) flags.push(state('rl-info', t('unit.state.prisoner'), undefined, 'prisoner'));
     if (band === 'broken') {
       flags.push(state('rl-bad-text', t('hud.state.broken'), symbolSvg('broken', STRIP_GLYPH_PX)));
       flags.push(`<span class="rl-dim">${t('hud.state.broken.why')}</span>`);
@@ -2969,12 +3034,23 @@ export class Hud {
     // GH-706: a stuck GROUND hull of ours counts down its crew's field fix, from
     // the sim's hashed clock at the sim's own rate (2 while an engineer
     // assists). `fieldFixRate` is 0 for an aircraft, so it never shows there.
+    // GH-10 S4: with an ordered repairer in place that rate is the job's (`fieldFixRate` 3), so this same line counts at it.
     const repairLeft = own && st.mobilityKilled[id] === 1 ? repairTicksLeft(st.fieldFixTicks[id], sim.fieldFixRate(id), FIELD_FIX_TICKS) : null;
+    // GH-10 S4: the ordered repair on this hull (`repairJobOf`, null with no repairer in place), and its crew's last hit (GH-2939,
+    // `repairCrewTicksSinceHit`: the worker or a stand-by in reach), which zeroes the clock as the hull's own does (§2.5): the cue answers both.
+    const job = own ? sim.repairJobOf(id) : null;
+    const resetCue = repairResetCue(sim.ticksSinceDamaged(id), job === null ? null : sim.repairCrewTicksSinceHit(id));
     if (repairLeft !== null) {
       flags.push(`<span class="rl-info">${t('hud.state.repairing', { left: clockText(repairLeft) })}</span>`);
       // GH-560 N-4: a hit, or a bounce that could have come through, zeroes the clock (the sim's
       // stepFieldFix). Say why the countdown is not moving, only while fire is what holds it.
-      if (repairResetByFire(sim.ticksSinceDamaged(id))) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+    }
+    // GH-10 S4: the job's next two steps, running gear then the gun, each its own countdown at the job's rate (card text, never a mark).
+    const stepLine = patientStepLine({ job });
+    if (stepLine !== null) {
+      flags.push(`<span class="rl-info">${t(stepLine.key, { left: clockText(stepLine.left) })}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
     }
     if (st.garrisonedIn[id] >= 0) {
       flags.push(`<span class="rl-live">${t('hud.card.inBuilding')}</span>`);
@@ -3009,9 +3085,30 @@ export class Hud {
         })
       : null;
     if (auraChip !== null) flags.push(`<span class="rl-good">${t(auraChip)}</span>`);
+    // GH-10 S4: an engineer (or a D9) at work on this hull, as the workshop's chip says the workshop is.
+    if (engineerChip(job)) flags.push(`<span class="rl-good">${t('hud.card.chip.engineer')}</span>`);
     // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
     const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
     if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
+    // GH-10 S4: a repairer with a job says what it is repairing and the step's time left, or why it waits (own units only; card text).
+    const repairTarget = own && type.repair !== null ? sim.repairTargetOf(id) : -1;
+    if (repairTarget >= 0) {
+      const line = repairerCardLine({
+        self: id,
+        selfMoving: st.moving[id] !== 0,
+        target: repairTarget,
+        // The type's display name, escaped as the card's own name is (`rl-card__name`).
+        hullName: escapeHtml(sim.unitTypes[st.typeIdx[repairTarget]].name),
+        job: sim.repairJobOf(repairTarget),
+        hullMoving: st.moving[repairTarget] !== 0 && st.mobilityKilled[repairTarget] === 0,
+        sinceHitCrew: sim.repairCrewTicksSinceHit(repairTarget),
+        sinceHitHull: sim.ticksSinceDamaged(repairTarget),
+      });
+      if (line !== null) {
+        const text = line.key === 'hud.repair.by' ? t(line.key, { name: line.params.name, left: clockText(line.params.left) }) : t(line.key, line.params);
+        flags.push(`<span class="${line.tone === 'warn' ? 'rl-warn' : line.tone === 'dim' ? 'rl-dim' : 'rl-info'}">${text}</span>`);
+      }
+    }
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =
@@ -3023,7 +3120,7 @@ export class Hud {
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
     // The meter (D2): shown from the first band up, never on a steady unit.
-    const meter = supp >= SHAKEN_FROM || pinned || routed ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
+    const meter = !prisoner && (supp >= SHAKEN_FROM || pinned || routed) ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
     // GH-707 P2: a down wounded's remaining bleed. Null (so nothing is drawn) for every other unit.
     const bleed = bleedView(sim, id);
     const bleedHtml = bleed === null ? '' : bleedRingHtml(bleed);
