@@ -94,6 +94,8 @@ const max1 = TARGETS.flatMap((f, i) =>
 );
 const max1Ok = report(max1, 'max tier, branch 1');
 const max2Ok = report(withRoster(unitsAtMaxTier(2, true), runTargets), 'max tier, branch 2');
+// GH-1384 slice 4: who owned a kept tier before it forked keeps today's values there, a roster neither uniform vector builds.
+const ownerOk = report(withRoster(unitsAtMaxTier('owner', true), runTargets), 'max tier, kept owner');
 // GH-1384 §6.2: a branch can move a target the envelope passed, and uniform vectors do not cover a
 // target that registers two or more branched units, so each such target also runs every MIXED
 // vector over the branched units it read.
@@ -106,6 +108,6 @@ TARGETS.forEach((f, i) => {
     mixedOk = report(Array.isArray(r) ? r : [r], label) && mixedOk;
   }
 });
-const ok = baseOk && max1Ok && max2Ok && mixedOk;
+const ok = baseOk && max1Ok && max2Ok && ownerOk && mixedOk;
 console.log(`(${((Date.now() - t0) / 1000).toFixed(1)}s)`);
 process.exit(ok ? 0 : 1);
