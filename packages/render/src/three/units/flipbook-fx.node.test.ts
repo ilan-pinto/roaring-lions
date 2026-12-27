@@ -300,13 +300,19 @@ async function spied(pass: 'smoke' | 'fire') {
     motion?: Parameters<typeof flipbookMotionOps>[1];
     alive?: unknown[];
     cover?: Parameters<typeof flipbookCoverOps>[1];
+    coverOut?: ReturnType<typeof flipbookCoverOps>;
     shade?: Parameters<typeof flipbookShadeOps>[1];
     streak?: Parameters<typeof flipbookStreakOps>[1];
   } = {};
   const spy: FlipbookMaths = {
     motionOps: ((op, i) => ((seen.motion = i as never), maths.flipbook.motionOps(op, i))) as typeof flipbookMotionOps,
     aliveOps: ((op, t, ty, fp) => ((seen.alive = [t, ty, fp]), maths.flipbook.aliveOps(op, t, ty, fp))) as typeof flipbookAliveOps,
-    coverOps: ((op, i) => ((seen.cover = i as never), maths.flipbook.coverOps(op, i))) as typeof flipbookCoverOps,
+    coverOps: ((op, i) => {
+      seen.cover = i as never;
+      const out = maths.flipbook.coverOps(op, i);
+      seen.coverOut = out as never;
+      return out;
+    }) as typeof flipbookCoverOps,
     shadeOps: ((op, i) => ((seen.shade = i as never), maths.flipbook.shadeOps(op, i))) as typeof flipbookShadeOps,
     streakOps: ((op, i) => ((seen.streak = i as never), maths.flipbook.streakOps(op, i))) as typeof flipbookStreakOps,
     softOps: maths.flipbook.softOps,
@@ -338,6 +344,25 @@ describe('G3: each input is wired to its legacy record (the graph\'s own inputs,
     expect(split(s.sun.x).components).toBe('x');
     expect(split(s.sun.y).node, 'uSun.y').toBe(b.uSun);
     expect(split(s.sun.y).components).toBe('y');
+  });
+
+  // GH-3199: the broken-up core, the thinning and the ember lumps are all in `flipbookShadeOps`, so what the twin owes them is what it hands over.
+  it.each(['smoke', 'fire'] as const)('%s pass: the fragment maths gets the cover it built (its noise b), the age, the seed and the uv (GH-3199)', async (pass) => {
+    const { mesh, seen } = await spied(pass);
+    await compileFx(mesh);
+    const { shade, cover, coverOut, motion } = seen;
+    expect(shade, 'the fragment maths ran').toBeDefined();
+    if (shade === undefined || cover === undefined || motion === undefined) return;
+    expect(shade.cover, 'the cover handed on is the one built, noise b and all').toBe(coverOut);
+    expect(shade.age, 'age').toBe(cover.age);
+    expect(shade.seed, 'seed').toBe(cover.seed);
+    expect(shade.uv, 'uv').toBe(cover.uv);
+    expect(shade.t, 't').toBe(cover.t);
+    // ... and those are the right nodes, not one wrong node handed to both: each is a varying over the vertex value it is named for.
+    const under = (n: unknown): unknown => (n as { node: { node: unknown } }).node.node;
+    expect(under(shade.age), 'age is the motion model\'s age in seconds').toBe(motion.age);
+    expect(under(shade.t), 't is the motion model\'s life fraction').toBe(motion.t);
+    expect((under(shade.seed) as { getAttributeName(): string }).getAttributeName(), 'seed').toBe('aSeed');
   });
 
   it('the fits and the billow noise reach the cover in their own components (uFireFit, uSmokeFit, uFireNoise, uSmokeNoise)', async () => {
