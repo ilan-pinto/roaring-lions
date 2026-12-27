@@ -946,6 +946,7 @@ describe('GH-3187 land.cliffs on Tel Marum: the drawn cliff keeps the blocked ti
   it('adds no more than 60,000 triangles to the ground, in the same one mesh', () => {
     const a = before.mesh.indices.length / 3;
     const b = after.mesh.indices.length / 3;
+    note(`[cost] the ground is ${a} triangles today and ${b} with the cliffs cut`);
     expect(b).toBeGreaterThan(a + 10000);
     expect(b).toBeLessThanOrEqual(a + 60000);
   });
@@ -1700,6 +1701,9 @@ let endStones = 0;
 /** And ledge blocks under 0.3 m across, and samples beside standing ends, for the same reason. */
 let sliverBlocks = 0;
 let holdSamples = 0;
+/** Cut tiles the sight-line check looked through, over the four maps. */
+let sightTiles = 0;
+const SIGHT_TILES = 700;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2272,6 +2276,140 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     // No stair: but for the bevels at a block's edges, an end tile's rock is all at one height.
     expect(atTop / rockSamples).toBeGreaterThan(0.9);
   });
+
+  it('the camera sees no hole in the cut rock: every sight line through a cut tile meets something drawn, at zoom 2.2 on a 2x screen', () => {
+    // A software camera, its numbers literals: the game looks from the south-east at 30 degrees above the ground, so a point
+    // lands at (x - z) / sqrt 2 across and y cos 30 - (x + z) sin 30 / sqrt 2 up. 200 px a world unit is zoom 2.2 at a device
+    // pixel ratio of 2 (a tile is 45.25 px along that axis at zoom 1). Every triangle of the ground near a cut tile is filled
+    // into a coverage picture, grown by a `grace` so two triangles that share an edge leave no crack of their own; then
+    // every pixel inside the tile's own outline (its square, from the lowest ground beside it up to its top) must be covered.
+    // The ground is drawn two-sided, so any triangle on the sight line counts. A sight line through the rock that meets
+    // nothing shows the dark behind the map: the black wedge between two faces that lean by different amounts.
+    // Twice: with half a pixel's grace nothing is open (no hole a pixel wide), and with a twentieth of a pixel's, which also
+    // counts a crack under a pixel wide wherever a pixel's centre falls in it, a few stray pixels and no line of them.
+    const PX = 200;
+    const R = Math.SQRT1_2;
+    const UP_Y = 0.8660254;
+    const UP_XZ = 0.5 * Math.SQRT1_2;
+    const sx = (px: number, pz: number): number => (px - pz) * R * PX;
+    const sy = (px: number, py: number, pz: number): number => (py * UP_Y - (px + pz) * UP_XZ) * PX;
+    const Pg = ground.mesh.positions;
+    const Ig = ground.mesh.indices;
+    const look = (grace: number): { tiles: number; open: number; worst: number; where: string[] } => {
+    let tiles = 0;
+    let open = 0;
+    let worst = 0;
+    const where: string[] = [];
+    for (let t = 0; t < width * height; t++) {
+      if (ctx.mask[t] === 0) continue;
+      const x = t % width;
+      const y = Math.floor(t / width);
+      const topY = (elevation[t] as number) * LEVEL;
+      // A sight line leaves the tile going north-west and down: 1.73 along the ground for each unit it falls, 1.22 a tile axis.
+      const reach = Math.ceil(topY * 1.2248) + 1;
+      if (x < reach || y < reach || x + 2 >= width || y + 2 >= height) continue;
+      let low = elevation[t] as number;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) low = Math.min(low, elevation[(y + dy) * width + x + dx] as number);
+      const lowY = low * LEVEL;
+      // The outline: the square's four corners at the two heights. Its hull on the screen is a hexagon, taken as the union of
+      // the two diamonds and the four posts between them, which is what the half-plane test below walks.
+      const corners: [number, number][] = [];
+      for (const [cx, cz] of [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] as [number, number][]) {
+        corners.push([sx(cx, cz), sy(cx, lowY, cz)], [sx(cx, cz), sy(cx, topY, cz)]);
+      }
+      // Hull by gift wrapping over eight points.
+      const hull: [number, number][] = [];
+      let at = corners.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a));
+      const first = at;
+      do {
+        hull.push(at);
+        let next = corners[0] as [number, number];
+        for (const q of corners) {
+          if (next === at) { next = q; continue; }
+          const cross = (next[0] - at[0]) * (q[1] - at[1]) - (next[1] - at[1]) * (q[0] - at[0]);
+          if (cross < -1e-9 || (Math.abs(cross) <= 1e-9 && Math.hypot(q[0] - at[0], q[1] - at[1]) > Math.hypot(next[0] - at[0], next[1] - at[1]))) next = q;
+        }
+        at = next;
+      } while (at !== first && hull.length < 9);
+      const x0 = Math.floor(Math.min(...hull.map((p) => p[0])));
+      const x1 = Math.ceil(Math.max(...hull.map((p) => p[0])));
+      const y0 = Math.floor(Math.min(...hull.map((p) => p[1])));
+      const y1 = Math.ceil(Math.max(...hull.map((p) => p[1])));
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const cover = new Uint8Array(w * h);
+      for (let ny = y - reach; ny <= y + 2; ny++) {
+        for (let nx = x - reach; nx <= x + 2; nx++) {
+          const n = ny * width + nx;
+          for (let k = ground.indexStart[n] as number; k < (ground.indexStart[n + 1] as number); k += 3) {
+            const a = Ig[k] as number;
+            const b = Ig[k + 1] as number;
+            const c = Ig[k + 2] as number;
+            const ax = sx(Pg[a * 3] as number, Pg[a * 3 + 2] as number) - x0;
+            const ay = sy(Pg[a * 3] as number, Pg[a * 3 + 1] as number, Pg[a * 3 + 2] as number) - y0;
+            const bx = sx(Pg[b * 3] as number, Pg[b * 3 + 2] as number) - x0;
+            const by = sy(Pg[b * 3] as number, Pg[b * 3 + 1] as number, Pg[b * 3 + 2] as number) - y0;
+            const cx = sx(Pg[c * 3] as number, Pg[c * 3 + 2] as number) - x0;
+            const cy = sy(Pg[c * 3] as number, Pg[c * 3 + 1] as number, Pg[c * 3 + 2] as number) - y0;
+            const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1));
+            const maxX = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1));
+            const minY = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1));
+            const maxY = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1));
+            if (minX > maxX || minY > maxY) continue;
+            const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            if (Math.abs(area2) < 1e-9) continue;
+            const sgn = area2 < 0 ? -1 : 1;
+            const la = Math.hypot(bx - ax, by - ay);
+            const lb = Math.hypot(cx - bx, cy - by);
+            const lc = Math.hypot(ax - cx, ay - cy);
+            for (let py = minY; py <= maxY; py++) {
+              for (let px = minX; px <= maxX; px++) {
+                const qx = px + 0.5;
+                const qy = py + 0.5;
+                // Signed distances to the three edges, in px; inside by the grace.
+                if (sgn * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) < -grace * la) continue;
+                if (sgn * ((cx - bx) * (qy - by) - (cy - by) * (qx - bx)) < -grace * lb) continue;
+                if (sgn * ((ax - cx) * (qy - cy) - (ay - cy) * (qx - cx)) < -grace * lc) continue;
+                cover[py * w + px] = 1;
+              }
+            }
+          }
+        }
+      }
+      let holes = 0;
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          if (cover[py * w + px] === 1) continue;
+          const qx = px + 0.5 + x0;
+          const qy = py + 0.5 + y0;
+          // Inside the hull by a pixel.
+          let inside = true;
+          for (let i = 0; i < hull.length && inside; i++) {
+            const p = hull[i] as [number, number];
+            const q = hull[(i + 1) % hull.length] as [number, number];
+            const d = ((q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+            if (d < 1) inside = false;
+          }
+          if (inside) holes++;
+        }
+      }
+      tiles++;
+      open += holes;
+      worst = Math.max(worst, holes);
+      if (holes > 0) where.push(`${x},${y}:${holes}`);
+    }
+    return { tiles, open, worst, where: where.sort((p, q) => Number(q.split(':')[1]) - Number(p.split(':')[1])).slice(0, 12) };
+    };
+    const wide = look(0.5);
+    const fine = look(0.05);
+    note(`[faults ${id}] sight lines through ${wide.tiles} cut tiles at 200 px a unit: ${wide.open} open pixels with half a pixel's grace (${wide.where.join(' ')}); ${fine.open} with a twentieth's, the worst tile ${fine.worst} (${fine.where.join(' ')})`);
+    sightTiles += wide.tiles;
+    expect(wide.open).toBe(0);
+    // Measured after the fix: 11, 11, 10 and 4 on the four maps (166, 76, 186 and 362 tiles), the worst tile 4. Before it
+    // Tel Marum alone had 21,469 with half a pixel's grace, 832 on one tile.
+    expect(fine.open).toBeLessThanOrEqual(20);
+    expect(fine.worst).toBeLessThanOrEqual(6);
+  }, 240_000);
 });
 
 describe('GH-3187 land.cliffs: the checks that count over the four maps had something to count', () => {
@@ -2283,5 +2421,8 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
   });
   it('and the check beside standing ends had wall to read', () => {
     expect(holdSamples).toBeGreaterThanOrEqual(200);
+  });
+  it('and the sight lines had cut tiles to pass through', () => {
+    expect(sightTiles).toBeGreaterThanOrEqual(SIGHT_TILES);
   });
 });
