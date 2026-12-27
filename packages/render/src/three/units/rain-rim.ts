@@ -59,11 +59,14 @@
  * clone carries its flavour in `userData.rlRimFlavour` (`rimFlavourOf`; absent is `'rain'`, so every rain clone is
  * built exactly as before), and the node twin reads its uniforms through it. The `unit-surface` debug layer turns both
  * flavours neutral and back; `setDuskRead` / `duskReadNow` are the dusk set's capture door.
+ *
+ * GH-3059 adds a third, `'rain-enemy'`: an ENEMY figure under rain, the same treatment with its own numbers (`weather.ts`'s
+ * `RAIN_ENEMY_*`), so the two sides can be set apart. `setRainEnemyRead` / `rainEnemyReadNow` are its capture door.
  */
 import * as THREE from 'three';
 import { paletteHex } from '../palette-hex';
 import { NUMBER_OPS, type Ops } from '../fog-ops';
-import { RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
+import { RAIN_ENEMY_CONTRAST, RAIN_ENEMY_EXPOSURE, RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_KEY, RAIN_KDF_RIM_POWER } from '../weather';
 import { DUSK_READ_CONTRAST, DUSK_READ_EXPOSURE, DUSK_READ_RIM_GAIN, DUSK_READ_RIM_KEY, DUSK_READ_RIM_POWER } from '../dusk-read';
 
 /** The program cache key of a rim clone (a constant: every figure shares one program). */
@@ -182,8 +185,8 @@ export interface RainRead {
   contrast: number;
 }
 
-/** Which shared uniform set a rim material reads: the KDF rain read, or the dusk figure read (GH-1403). */
-export type RimFlavour = 'rain' | 'dusk';
+/** Which shared uniform set a rim material reads: the KDF rain read, the enemy's (GH-3059), or the dusk figure read (GH-1403). */
+export type RimFlavour = 'rain' | 'rain-enemy' | 'dusk';
 /** The `userData` key carrying a rim material's flavour (absent: `'rain'`). */
 export const RIM_FLAVOUR_USERDATA_KEY = 'rlRimFlavour';
 
@@ -198,9 +201,10 @@ interface Wanted {
  *  whether the `unit-surface` debug layer has the pass on. The uniforms read `passOn ? wanted : neutral`. */
 const wanted: Record<RimFlavour, Wanted> = {
   rain: { gain: RAIN_KDF_RIM_GAIN, power: RAIN_KDF_RIM_POWER, exposure: RAIN_KDF_EXPOSURE, contrast: RAIN_KDF_CONTRAST },
+  'rain-enemy': { gain: RAIN_KDF_RIM_GAIN, power: RAIN_KDF_RIM_POWER, exposure: RAIN_ENEMY_EXPOSURE, contrast: RAIN_ENEMY_CONTRAST },
   dusk: { gain: DUSK_READ_RIM_GAIN, power: DUSK_READ_RIM_POWER, exposure: DUSK_READ_EXPOSURE, contrast: DUSK_READ_CONTRAST },
 };
-const RIM_KEY: Readonly<Record<RimFlavour, string>> = { rain: RAIN_KDF_RIM_KEY, dusk: DUSK_READ_RIM_KEY };
+const RIM_KEY: Readonly<Record<RimFlavour, string>> = { rain: RAIN_KDF_RIM_KEY, 'rain-enemy': RAIN_KDF_RIM_KEY, dusk: DUSK_READ_RIM_KEY };
 let passOn = true;
 const shared: Partial<Record<RimFlavour, RimUniforms>> = {};
 
@@ -222,7 +226,7 @@ export function rimUniforms(flavour: RimFlavour = 'rain'): RimUniforms {
 }
 
 function sync(): void {
-  for (const flavour of ['rain', 'dusk'] as const) {
+  for (const flavour of ['rain', 'rain-enemy', 'dusk'] as const) {
     const u = shared[flavour];
     if (!u) continue;
     const w = wanted[flavour];
@@ -256,6 +260,11 @@ export function setRainRead(p: RainRead): void {
   setRead('rain', p);
 }
 
+/** GH-3059: writes every knob of the ENEMY figure's rain read (`debugSetRainEnemyRead`, the capture tool's sweep). Same ranges. */
+export function setRainEnemyRead(p: RainRead): void {
+  setRead('rain-enemy', p);
+}
+
 /** GH-1403: writes every knob of the DUSK figure read (`debugSetDuskRead`, the capture tool's sweep). Same ranges. */
 export function setDuskRead(p: RainRead): void {
   setRead('dusk', p);
@@ -280,6 +289,11 @@ export function setRainRimGain(gain: number): void {
 /** Every treatment knob as the shaders read it now (effective: the `unit-surface` layer off reads gain 0, exposure and contrast 1). */
 export function rainReadNow(): RainRead {
   return readNow('rain');
+}
+
+/** GH-3059: the ENEMY rain read's knobs as the shaders read them now (effective, like `rainReadNow`). */
+export function rainEnemyReadNow(): RainRead {
+  return readNow('rain-enemy');
 }
 
 /** GH-1403: the DUSK read's knobs as the shaders read them now (effective, like `rainReadNow`). */
@@ -322,7 +336,8 @@ export function applyRainRim(mat: THREE.MeshStandardMaterial, flavour: RimFlavou
 
 /** The shared uniform set a rim material reads (`userData.rlRimFlavour`; absent, and any non-rim material, is `'rain'`). */
 export function rimFlavourOf(mat: { readonly userData: Record<string, unknown> }): RimFlavour {
-  return mat.userData[RIM_FLAVOUR_USERDATA_KEY] === 'dusk' ? 'dusk' : 'rain';
+  const f = mat.userData[RIM_FLAVOUR_USERDATA_KEY];
+  return f === 'dusk' || f === 'rain-enemy' ? f : 'rain';
 }
 
 /** True for a material `applyRainRim` made (or a clone of one). */

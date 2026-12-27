@@ -1176,7 +1176,8 @@ z0.35 to z2.5 because streaks are screen-pixel width (taste). No lattice rows, b
 4. **The reed agreement is the point contract, not strict** (`marshWaterAt` at a reed's point is under 0.5 at every reed; the control-C texel
    under it reads water at 56 of 897 reeds, 6.2%, bound 8%). A strict version needs a placer change, which moves P2's and P3's reed sets.
 5. **Not measured, found at the final review.** (a) Enemy and civilian readability under rain: the lift (now the rim) is KDF-only (G-5), so Sarim and
-   civilian figures on the wet road and in marsh water were never scored. (b) The control-C bake costs about 205 ms on `ein_qasab` under rain,
+   civilian figures on the wet road and in marsh water were never scored (scored 27 Dec, GH-3059; `RAIN_ENEMY_EXPOSURE` in `weather.ts` is the
+   proposal, for the lead). (b) The control-C bake costs about 205 ms on `ein_qasab` under rain,
    probably paid twice at boot, and again on a mid-mission road or ridge tile change (which forces a full bake); none of it is in the cost
    tables (they time a parked frame). (c) The mud spray: `updateVehicleAmbientFx` has no ground gate, so the spray fires on grass as well as
    road; what is open is whether `vehicle_mud`'s authored values (3-5 px, alpha <= 0.5, `mud.2`) are visible against dark wet ground, a data

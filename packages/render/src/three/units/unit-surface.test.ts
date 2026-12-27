@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { rainRimNow, setRainRimGain } from './rain-rim';
+import { rimFlavourOf, rainRimNow, setRainRimGain } from './rain-rim';
 import {
   figureRimFor,
   MR_MAP_ROUGHNESS_MEAN,
@@ -180,11 +180,12 @@ describe('the rain rim (GH-871 P4 PR 914)', () => {
   const rimOf = (base: THREE.Material, role = 'uniform'): THREE.Material =>
     surfaceMaterialFor(base, role, undefined, WET_SURFACE_PARAMS, true);
 
-  it('the shipped table has no rim switch, and only a KDF figure asks for the wet one', () => {
+  it('the shipped table has no rim switch; on the wet one a KDF and an enemy figure each take their own flavour, a civilian none', () => {
     expect('kdfRim' in SURFACE_PARAMS).toBe(false);
     expect(figureRimFor(SURFACE_PARAMS, 'kdf')).toBe(false);
     expect(figureRimFor(WET_SURFACE_PARAMS, 'kdf')).toBe('rain');
-    expect(figureRimFor(WET_SURFACE_PARAMS, 'enemy')).toBe(false);
+    expect(figureRimFor(WET_SURFACE_PARAMS, 'enemy')).toBe('rain-enemy');
+    expect(figureRimFor(SURFACE_PARAMS, 'enemy')).toBe(false);
     expect(figureRimFor(WET_SURFACE_PARAMS, 'civilian')).toBe(false);
   });
 
@@ -233,6 +234,19 @@ describe('the rain rim (GH-871 P4 PR 914)', () => {
       expect(surfaceMaterialFor(base, 'keffiyeh', undefined, WET_SURFACE_PARAMS, true)).toBe(got.rim);
       expect(surfaceMaterialFor(base, 'keffiyeh', undefined, WET_SURFACE_PARAMS, false)).toBe(got.wet);
     }
+  });
+
+  it('GH-3059: one base drawn by both sides under rain gives two clones, each on its own numbers', () => {
+    const base = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+    const kdf = surfaceMaterialFor(base, 'uniform', undefined, WET_SURFACE_PARAMS, 'rain');
+    const enemy = surfaceMaterialFor(base, 'uniform', undefined, WET_SURFACE_PARAMS, 'rain-enemy');
+    expect(enemy).not.toBe(kdf);
+    expect(surfaceMaterialFor(base, 'keffiyeh', undefined, WET_SURFACE_PARAMS, 'rain-enemy')).toBe(enemy);
+    expect(enemy.userData).toEqual({ rlRainRim: true, rlRimFlavour: 'rain-enemy' });
+    // `role-merge.ts` and the node twin read the flavour back through this.
+    expect([rimFlavourOf(enemy), rimFlavourOf(kdf)]).toEqual(['rain-enemy', 'rain']);
+    kdf.dispose();
+    enemy.dispose();
   });
 
   it('counts the live rim clones (the capture knob\'s "built")', () => {

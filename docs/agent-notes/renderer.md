@@ -469,7 +469,8 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   (`rl-unit-rain-rim`) and the memo key gains `/rim`; a dry renderer never builds one (programs, materials and the three shipped digests are
   today's). The wounded copy (`wounded-read.ts`) CHAINS the source's `onBeforeCompile` (`Material.clone` does not copy it), so a wounded KDF
   copy under rain keeps the rim and the floor and carries both program keys. The silhouette outline is a separate `MeshBasicMaterial` and
-  does not interact. Vehicles, enemy and civilian figures are not rimmed (`ugv_recon_dog` is catalogued `kdf` and is). The model
+  does not interact. Vehicles and civilian figures are not rimmed (`ugv_recon_dog` is catalogued `kdf` and is); an enemy figure takes the
+  `'rain-enemy'` flavour (next item but one). The model
   is `tools/src/wet-unit-rim.test.ts`; the flat lift's calibration test was removed with it.
 - **The KDF exposure and contrast (cheap-wet follow-up, readability; presentation only).** `RAIN_KDF_EXPOSURE` 6 and
   `RAIN_KDF_CONTRAST` 1.5 with the rim OFF (`RAIN_KDF_RIM_GAIN` 0; the lead's ruling of 1 Nov 2026, the subtler of 6 and 8) are two more
@@ -487,6 +488,12 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   so the mask follows each treatment's own frame and drops figure pixels within 10 levels of the ground: a ~5% smaller denominator for the
   treatments that leave the figure darkest), and **a squad that has moved cycles through six poses under repeated `frame(1, 0)`** (cause not
   found), so every treatment is six samples. Do not score a treatment with a detector shaped for it.
+- **The enemy's rain read (GH-3059; PROPOSED, the lead has not ruled).** An `'enemy'` figure under rain takes the same material in a third
+  flavour, `'rain-enemy'`: its own shared uniform set, `RAIN_ENEMY_EXPOSURE` 2.5 and `RAIN_ENEMY_CONTRAST` 1, rim off
+  (`ThreeRenderer.debugSetRainEnemyRead` / `debugRainEnemyRead()` are its door; the `unit-surface` layer turns it off and on with the rest).
+  Not the KDF's 6 and 1.5: enemy cloth is lighter, so those clip about half of it and draw white men. The numbers, today against 2.5
+  against 6, are in `weather.ts`. **It does little for two types**: on the wet road the ATGM cell reads 35 -> 34% and the RPG motorcycle
+  24 -> 34%, and the ATGM cell on grass drops from 65 to 50% (one figure each, zoom 2.5).
 - **The wet ground program tiers (cheap-wet follow-up).** `RenderQuality.rain.ground` (`full` high, `lite` medium, `minimal` low) picks
   a `WetProgram` (`terrain/mesh.ts`'s `WET_PROGRAM_TIERS`): the rim as the mask's derivative (`gradient`, P4) or a constant (`mask`) or
   off, the ripple code in or out, the roughness table (`full`) or the water's alone (`water`). Compile-time terms with their own

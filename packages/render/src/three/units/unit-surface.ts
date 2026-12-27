@@ -38,7 +38,8 @@
  * Fresnel rim (`rain-rim.ts`), a compile-time variant with its own program
  * key. It rides the same clone, memo and disposer as the roughness, and exists
  * only when the table asks for it, so a shipped renderer's clones are exactly
- * today's.
+ * today's. GH-3059: an ENEMY figure takes the same variant in the `'rain-enemy'` flavour (its own numbers, memo key
+ * `/rim-rain-enemy`); a civilian takes none.
  *
  * The DUSK FIGURE READ (GH-1403, `../dusk-read.ts`) is the same variant in its
  * other flavour: `DUSK_SURFACE_PARAMS` carries the switch `duskRead`, every
@@ -157,14 +158,14 @@ export const DUSK_SURFACE_PARAMS: SurfaceTable = {
 };
 
 /**
- * Which rim, if any, a figure of `faction` takes from `table`: `'rain'` for `'kdf'`
- * on a table that asks (the wet one); `'dusk'` for EVERY faction on the dusk read's
+ * Which rim, if any, a figure of `faction` takes from `table`: on a table that asks (the wet one), `'rain'` for `'kdf'`,
+ * `'rain-enemy'` for `'enemy'` (GH-3059) and none for a civilian; `'dusk'` for EVERY faction on the dusk read's
  * table (GH-1403; the mechanism is even-handed, its effect is not: see `../dusk-read.ts`); else
  * false. Vehicles never ask (their loader passes no rim), and the shipped table has
  * no switch.
  */
 export function figureRimFor(table: SurfaceTable, faction: string): RimFlavour | false {
-  if (table.kdfRim === true) return faction === 'kdf' ? 'rain' : false;
+  if (table.kdfRim === true) return faction === 'kdf' ? 'rain' : faction === 'enemy' ? 'rain-enemy' : false;
   if (table.duskRead === true) return 'dusk';
   return false;
 }
@@ -308,7 +309,7 @@ function untrack(entry: SurfaceEntry): void {
 const clones = new WeakMap<THREE.Material, Map<string, THREE.MeshStandardMaterial>>();
 
 /** `class/roughness/metalness`: the clone memo's key (the table is part of it).
- *  A rain rim clone appends `/rim`, a dusk one `/rim-dusk` (GH-1403: the two
+ *  A KDF rain clone appends `/rim`, another flavour `/rim-<flavour>` (`/rim-dusk`, GH-1403; `/rim-rain-enemy`, GH-3059: the
  *  tables share most classes' numbers, so the flavour must be in the key); an
  *  unrimmed one keeps today's key. A glint-class clone from a no-glint table
  *  appends `/noglint` (GH-1361) before the rim segment, and a barrel-tier one
@@ -316,7 +317,7 @@ const clones = new WeakMap<THREE.Material, Map<string, THREE.MeshStandardMateria
 function cacheKey(cls: SurfaceClass, p: SurfaceParams, rim: RimFlavour | false, env: boolean, glint = true, barrel = false): string {
   const plain = glint ? `${cls}/${p.roughness}/${p.metalness}` : `${cls}/${p.roughness}/${p.metalness}/noglint`;
   const base = barrel ? `${plain}/barrel` : plain;
-  const keyed = rim === 'rain' ? `${base}/rim` : rim === 'dusk' ? `${base}/rim-dusk` : base;
+  const keyed = rim === 'rain' ? `${base}/rim` : rim ? `${base}/rim-${rim}` : base;
   // An environment clone carries a class tag a plain one does not, so the two never share a memo slot.
   return env ? `${keyed}/env` : keyed;
 }
@@ -411,6 +412,13 @@ export function surfaceMaterialFor(
 export function rainRimCloneCount(): number {
   let n = 0;
   for (const ref of registry) if (ref.deref()?.rim === 'rain') n++;
+  return n;
+}
+
+/** GH-3059: number of live surface clones carrying the enemy's rain read (test seam, and `debugRainEnemyRead().built`). */
+export function rainEnemyCloneCount(): number {
+  let n = 0;
+  for (const ref of registry) if (ref.deref()?.rim === 'rain-enemy') n++;
   return n;
 }
 
