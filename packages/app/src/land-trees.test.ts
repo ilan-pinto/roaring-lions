@@ -1,6 +1,6 @@
 /**
  * GH-3187: a map's `land.trees`, `"olive"`, held on the four Tel Marum maps with the block written into their JSON here
- * (tel_marum's own file carries it; the first test pins that).
+ * (tel_marum's and tel_marum_1's own files carry it; the first test pins that).
  *
  * What it serves: the Sur hills grow old olives, not cedars, and the swap is a swap. Every tree stands
  * where the cedar stood, at the same turn and size; nothing else on the map moves; the model is fetched; its bark is grey.
@@ -65,9 +65,9 @@ const TREES = [
 const count = (decor: readonly DecorPlacement[], family: string): number => decor.filter((p) => p.family === family).length;
 
 describe('GH-3187 land.trees: no shipped map names a tree yet', () => {
-  it('tel_marum alone names a tree, the olive; every map without a block is handed the tones it was always handed', () => {
+  it('tel_marum and tel_marum_1 alone name a tree, the olive; every map without a block is handed the tones it was always handed', () => {
     const named = Object.entries(shipped).map(([id, json]) => [id, parseMap(json as MapJson).land?.trees] as const).filter(([, tree]) => tree !== undefined);
-    expect(named).toEqual([['tel_marum', 'olive']]);
+    expect(named).toEqual([['tel_marum', 'olive'], ['tel_marum_1', 'olive']]);
     for (const [id, json] of Object.entries(maps)) {
       const parsed = parseMap(json as MapJson);
       expect(parsed.land, id).toBeNull();

@@ -127,10 +127,10 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
     expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
   });
 
-  it('the checked-in manifest lists them for Tel Marum alone, the one map whose file carries the block: its camps and its 136 tiles', () => {
+  it('the checked-in manifest lists them for the two maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
     const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
     const lines = onDisk.split('\n').filter((l) => l.includes('"authored"'));
-    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum']);
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum', 'tel_marum_1']);
     // LITERALS again, read off the checked-in line itself and not through the generator.
     expect(lines[0]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
     const map = { ...JSON.parse(readFileSync(join(ROOT, 'data/maps/tel_marum.json'), 'utf8')), land: { plants: 'clumps' } };
@@ -144,9 +144,10 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
   });
 });
 
-// GH-3187: the same generator over a COPY of the data in which one map carries the block, since no shipped map does. It is
-// the only place the walk from a map to the missions and versus files that use it is run for real.
-describe('the manifest of a copy of the data in which a map draws its plants in clumps (GH-3187)', () => {
+// GH-3187: the same generator over a COPY of the data, in which a map that carries the block loses it. It is the only place
+// the walk from a map to the missions and versus files that use it is run for real, both ways: the line with the block is
+// the checked-in one, and the line without it is made here.
+describe('the manifest of a copy of the data in which a map stops drawing its plants in clumps (GH-3187)', () => {
   const copy = mkdtempSync(join(tmpdir(), 'rl-manifest-'));
   afterAll(() => rmSync(copy, { recursive: true, force: true }));
   mkdirSync(join(copy, 'packages/data/src'), { recursive: true });
@@ -154,29 +155,36 @@ describe('the manifest of a copy of the data in which a map draws its plants in 
   for (const d of ['data/maps', 'data/missions', 'data/versus']) cpSync(join(ROOT, d), join(copy, d), { recursive: true });
   const lineOf = (text: string, id: string): string => text.split('\n').find((l) => l.startsWith(`  ${id}: {"name"`)) ?? '';
 
-  it('is today\'s manifest to the byte before any block is written', () => {
+  it('is today\'s manifest to the byte before the copy is changed', () => {
     expect(renderContentManifest(copy)).toBe(onDisk);
   });
 
   it('lists a mission map\'s start and written positions on that map\'s line, and moves no other line', () => {
     const file = join(copy, 'data/maps/tel_marum_1.json');
     const was = readFileSync(file, 'utf8');
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
-    const text = renderContentManifest(copy);
-    writeFileSync(file, was);
+    const lineJson = (text: string): unknown => JSON.parse(lineOf(text, 'tel_marum_1').replace(/^ {2}tel_marum_1: /, '').replace(/,$/, ''));
+    // The map's file carries the block, so its line is the first thing to read: `renderContentManifest(copy)` is `onDisk`.
+    expect(JSON.parse(was).land.plants).toBe('clumps');
     // LITERALS from data/missions/tel_marum_1_recon.json: the start (24, 44); six of the force, one group of civilians and
     // six garrisons, floored: 13 positions, on 13 tiles.
-    expect(JSON.parse(lineOf(text, 'tel_marum_1').replace(/^ {2}tel_marum_1: /, '').replace(/,$/, ''))).toEqual({
+    expect(lineJson(renderContentManifest(copy))).toEqual({
       name: JSON.parse(was).name,
       authored: {
         starts: [[24, 44]],
         points: [[25, 6], [24, 13], [27, 16], [33, 16], [15, 19], [11, 22], [21, 24], [24, 42], [22, 43], [23, 43], [24, 44], [27, 44], [22, 45]],
       },
     });
+    // With the block taken out the line is the name alone, and no other line moves.
+    const bare = JSON.parse(was) as { land?: unknown; name: string };
+    delete bare.land;
+    writeFileSync(file, JSON.stringify(bare));
+    const text = renderContentManifest(copy);
+    writeFileSync(file, was);
+    expect(lineJson(text)).toEqual({ name: bare.name });
     const moved = text.split('\n').filter((l, i) => l !== onDisk.split('\n')[i]);
     expect(moved).toHaveLength(1);
     // The stale file is refused, naming the fix.
-    writeFileSync(file, JSON.stringify({ ...JSON.parse(was), land: { plants: 'clumps' } }));
+    writeFileSync(file, JSON.stringify(bare));
     // The copy holds no objectives file; the missions are untouched, so the real one is current for it.
     const stale = contentManifestFailures(copy, onDisk, readFileSync(join(ROOT, OBJECTIVES_PATH), 'utf8'));
     writeFileSync(file, was);
