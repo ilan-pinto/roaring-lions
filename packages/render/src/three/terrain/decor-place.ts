@@ -37,14 +37,18 @@ import {
   clumpGain,
   fanYaw,
   footStonePatch,
-  FOOT_SCRUB_P,
+  FOOT_SCRUB_STRETCH_CELLS,
+  FOOT_SCRUB_GROUP_SHARES,
+  FOOT_SCRUB_STEP_MIN,
+  FOOT_SCRUB_STEP_MAX,
+  FOOT_SCRUB_CLEAR,
+  FOOT_SCRUB_WIDE_SHARE,
   FOOT_SCRUB_OUT_MIN,
   FOOT_SCRUB_OUT_MAX,
   FOOT_SCRUB_MAIN_SCALE_MIN,
   FOOT_SCRUB_MAIN_SCALE_MAX,
   FOOT_SCRUB_SCALE_MIN,
   FOOT_SCRUB_SCALE_MAX,
-  FOOT_SCRUB_SIDE_MAX,
   CLUMP_NEAR_GAIN,
   CUSHION_MAX,
   CUSHION_MIN,
@@ -835,15 +839,27 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
   }
 }
 
-/** GH-3187 (`land.plants: "clumps"` with `land.cliffs`): oak scrub against the seen foot of a standing wall (`FOOT_SCRUB_*`). */
-function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: number, y: number, mid: number, key: number, line: number, out: DecorPlacement[]): void {
+/**
+ * GH-3187 (`land.plants: "clumps"` with `land.cliffs`): oak scrub against the seen foot of a standing wall, in groups of one
+ * to four with gaps (`FOOT_SCRUB_*`). A group belongs to a STRETCH of the wall, `FOOT_SCRUB_STRETCH_CELLS` cells long; this
+ * is called once for each cell, and emits the bushes of the stretch's group that stand in that cell.
+ */
+function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: number, y: number, cell: number, line: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
-  if (tileHash(key + 32003, line + 32117) >= FOOT_SCRUB_P) return;
-  const n = 1 + Math.floor(tileHash(key + 32203, line + 32309) * (FOOT_SCRUB_SIDE_MAX + 1));
+  const stretch = Math.floor(cell / FOOT_SCRUB_STRETCH_CELLS);
+  const key = stretch * 4 + flank;
+  const length = FOOT_SCRUB_STRETCH_CELLS * FAN_CELL;
+  const roll = tileHash(key + 32003, line + 32117);
+  let n = 1;
+  for (let share = FOOT_SCRUB_GROUP_SHARES[0] as number; n < FOOT_SCRUB_GROUP_SHARES.length && roll >= share; n++) share += FOOT_SCRUB_GROUP_SHARES[n] as number;
+  const step = FOOT_SCRUB_STEP_MIN + tileHash(key + 32203, line + 32309) * (FOOT_SCRUB_STEP_MAX - FOOT_SCRUB_STEP_MIN);
+  const span = (n - 1) * step;
+  // Anywhere in the stretch that leaves the clear ends: the gaps between groups are uneven, and two groups never touch.
+  const centre = stretch * length + FOOT_SCRUB_CLEAR + span / 2 + tileHash(key + 33203, line + 33311) * (length - span - 2 * FOOT_SCRUB_CLEAR);
   for (let k = 0; k < n; k++) {
+    const along = centre + (k - (n - 1) / 2) * step + (tileHash(key * 7 + k + 32603, line * 5 + k + 32707) - 0.5) * 0.08;
+    if (Math.floor(along / FAN_CELL) !== cell) continue;
     const outBy = FOOT_SCRUB_OUT_MIN + tileHash(key * 5 + k + 32401, line * 3 + k + 32503) * (FOOT_SCRUB_OUT_MAX - FOOT_SCRUB_OUT_MIN);
-    // The round ones stand to either side of the wide one, along the wall.
-    const along = mid + (k === 0 ? 0 : (k === 1 ? -1 : 1) * (0.3 + 0.25 * tileHash(key * 7 + k + 32603, line * 5 + k + 32707)));
     const px = flank === 0 ? x + 1 + outBy : along;
     const pz = flank === 0 ? along : y + 1 + outBy;
     if (px < 0 || pz < 0 || px >= input.width || pz >= input.height || !isOpenScatterAt(input, graph, px, pz)) continue;
@@ -851,16 +867,21 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
     const bx = flank === 0 ? x : Math.floor(along);
     const by = flank === 0 ? Math.floor(along) : y;
     const behind = by * input.width + bx;
-    if (cliff.mask[behind] === 0 || (cliff.levels[behind] as number) - (cliff.levels[Math.floor(pz) * input.width + Math.floor(px)] as number) < 2) continue;
+    const own = Math.floor(pz) * input.width + Math.floor(px);
+    if (cliff.mask[behind] === 0 || (cliff.levels[behind] as number) - (cliff.levels[own] as number) < 2) continue;
+    // In an inner corner the two walls' groups would meet as one of up to eight: the corner's tile is the other wall's.
+    if (flank === 1 && Math.floor(px) > 0 && cliff.mask[own - 1] !== 0 && (cliff.levels[own - 1] as number) - (cliff.levels[own] as number) >= 2) continue;
     const size = tileHash(key * 37 + k + 32801, line * 41 + k + 32909);
+    // The first is the wide bush; each other is one too half the time, else a round one.
+    const wide = k === 0 || tileHash(key * 43 + k + 33401, line * 47 + k + 33503) < FOOT_SCRUB_WIDE_SHARE;
     out.push({
       family: remapped(c, 'bush'),
-      variant: k === 0 ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
+      variant: wide ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
       x: px,
       z: pz,
       y: surfaceWorldY(surface, px, pz),
       yawTurns: fanYaw(tileHash(key * 29 + k + 33013, line * 31 + k + 33107)),
-      scale: k === 0 ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN),
+      scale: wide ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN),
     });
   }
 }
@@ -898,7 +919,7 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
       const heap = cliffHeld(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1) ? 0 : cliffCollapseHeap(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1, flank === 0 ? x + 0.5 : mid, flank === 0 ? mid : y + 0.5);
       const key = cell * 4 + flank;
       const line = flank === 0 ? x + 1 : y + 1;
-      if (c.edgeDist !== null && heap === 0 && top - (cliff.levels[ny * width + nx] as number) >= 2) emitFootScrub(c, cliff, flank, x, y, mid, key, line, out);
+      if (c.edgeDist !== null && heap === 0 && top - (cliff.levels[ny * width + nx] as number) >= 2) emitFootScrub(c, cliff, flank, x, y, cell, line, out);
       if (tileHash(key + 15013, line + 15107) >= (heap > 0 ? CLIFF_FAN_P_BROKEN + (1 - CLIFF_FAN_P_BROKEN) * heap : CLIFF_FAN_P_STEEP)) continue;
       const n = CLIFF_FAN_MIN + Math.floor(tileHash(key + 15217, line + 15331) * (CLIFF_FAN_MAX - CLIFF_FAN_MIN + 1)) + Math.round(heap * CLIFF_FAN_HEAP_EXTRA);
       for (let k = 0; k < n; k++) {

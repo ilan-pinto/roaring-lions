@@ -115,18 +115,30 @@ export function fanYaw(roll: number): number {
 }
 /**
  * Scrub at a wall's foot, where the play view sees it. Under a STANDING stretch of a cut wall (`land.cliffs`) of two levels
- * or more, on the two sides the camera sees, three stretches in five (`FOOT_SCRUB_P`) hold oak scrub against the face: the
- * wide bush at 1.2 to 1.6 m, `FOOT_SCRUB_OUT_MIN` to `FOOT_SCRUB_OUT_MAX` tiles out, half of them with a round one beside
- * it along the wall. Under a collapse the heap lies there and no scrub.
+ * or more, on the two sides the camera sees, oak scrub stands against the face in GROUPS: one group to every
+ * `FOOT_SCRUB_STRETCH_CELLS` cells of the wall (1.65 tiles), of one to four bushes (`FOOT_SCRUB_GROUP_SHARES`: how many groups
+ * hold one, two, three and four), `FOOT_SCRUB_STEP_MIN` to `FOOT_SCRUB_STEP_MAX` tiles apart along the wall and
+ * `FOOT_SCRUB_OUT_MIN` to `FOOT_SCRUB_OUT_MAX` out from it. The group stands anywhere in its stretch that leaves
+ * `FOOT_SCRUB_CLEAR` at each end, so two groups stand 0.64 of a tile apart or more and the gaps between them are uneven. The first bush is the wide one
+ * at 1.2 to 1.6 m; each other is a wide one too `FOOT_SCRUB_WIDE_SHARE` of the time, else a round one. Under a collapse the
+ * heap lies there and no scrub.
+ *
+ * (Before run 8 every cell of the wall rolled its own one or two bushes, three cells in five: an even row, a hedge. The
+ * shares keep that roll's number of plants on the four Tel Marum maps, 519: 2.85 to a stretch, a few of which an inner
+ * corner then drops, where the two walls' groups would meet.)
  */
-export const FOOT_SCRUB_P = 0.6;
+export const FOOT_SCRUB_STRETCH_CELLS = 3;
+export const FOOT_SCRUB_GROUP_SHARES: readonly number[] = [0.11, 0.23, 0.36, 0.3];
+export const FOOT_SCRUB_STEP_MIN = 0.2;
+export const FOOT_SCRUB_STEP_MAX = 0.3;
+export const FOOT_SCRUB_CLEAR = 0.36;
+export const FOOT_SCRUB_WIDE_SHARE = 0.5;
 export const FOOT_SCRUB_OUT_MIN = 0.22;
 export const FOOT_SCRUB_OUT_MAX = 0.4;
 export const FOOT_SCRUB_MAIN_SCALE_MIN = 1.3;
 export const FOOT_SCRUB_MAIN_SCALE_MAX = 1.8;
 export const FOOT_SCRUB_SCALE_MIN = 1.0;
 export const FOOT_SCRUB_SCALE_MAX = 1.5;
-export const FOOT_SCRUB_SIDE_MAX = 1;
 /**
  * At the foot of a CLIFF the outcrops and loose stones would lie one after another down the foot's two tiles, a dotted
  * line. They lie in patches: the foot is cut into squares `FOOT_STONE_PATCH_TILES` a side and `FOOT_STONE_PATCH_SHARE` of

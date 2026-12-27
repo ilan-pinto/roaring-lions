@@ -1767,6 +1767,9 @@ let holdSamples = 0;
 /** Cut tiles the sight-line check looked through, over the four maps. */
 let sightTiles = 0;
 const SIGHT_TILES = 700;
+/** Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519. */
+let scrubPlants = 0;
+const SCRUB_PLANTS = 519;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2201,6 +2204,75 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(perThree).toBeGreaterThanOrEqual(1);
   });
 
+  it('the scrub at a wall\'s foot stands in groups of one to four with gaps, not in a row', () => {
+    // Run 8's pictures had an even row of bushes along the cliffs' feet, a hedge: every 0.55 of a tile of wall rolled its own
+    // one or two. Read off the placements: bushes 0.6 of a tile apart or less are one group, round a corner too; the gaps
+    // are read along each wall line.
+    const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
+    const known = new Set([...compose({ cliffs: 'blocks' }, id as MapId).decor, ...compose({ plants: 'clumps' }, id as MapId).decor].map(key));
+    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)));
+    const lines = new Map<string, number[]>();
+    for (const p of scrub) {
+      const tx = Math.floor(p.x);
+      const ty = Math.floor(p.z);
+      const here = elevation[ty * width + tx] as number;
+      const west = tx > 0 && ctx.mask[ty * width + tx - 1] !== 0 && (elevation[ty * width + tx - 1] as number) - here >= 2 && p.x - tx >= 0.22 - 1e-9 && p.x - tx <= 0.4 + 1e-9;
+      const k = west ? `west of ${tx}` : `north of ${ty}`;
+      lines.set(k, [...(lines.get(k) ?? []), west ? p.z : p.x]);
+    }
+    const sizes = [0, 0, 0, 0, 0];
+    const gaps: number[] = [];
+    let longest = 0;
+    const group = scrub.map(() => -1);
+    for (let i = 0; i < scrub.length; i++) {
+      if (group[i] !== -1) continue;
+      const open = [i];
+      group[i] = i;
+      let run = 0;
+      while (open.length > 0) {
+        const at = scrub[open.pop() as number] as DecorPlacement;
+        run++;
+        for (let j = 0; j < scrub.length; j++) {
+          const q = scrub[j] as DecorPlacement;
+          if (group[j] !== -1 || Math.hypot(q.x - at.x, q.z - at.z) > 0.6) continue;
+          group[j] = i;
+          open.push(j);
+        }
+      }
+      longest = Math.max(longest, run);
+      sizes[Math.min(4, run)]++;
+    }
+    // The gaps, from the middle of one group to the middle of the next along a wall line.
+    for (const list of lines.values()) {
+      list.sort((a, b) => a - b);
+      const middles: number[] = [];
+      let from = 0;
+      for (let i = 1; i <= list.length; i++) {
+        if (i < list.length && (list[i] as number) - (list[i - 1] as number) <= 0.6) continue;
+        middles.push(((list[from] as number) + (list[i - 1] as number)) / 2);
+        from = i;
+      }
+      for (let i = 1; i < middles.length; i++) if ((middles[i] as number) - (middles[i - 1] as number) < 4) gaps.push((middles[i] as number) - (middles[i - 1] as number));
+    }
+    // The row stood on a grid of 0.55 of a tile, the length of wall one fan of stones belongs to.
+    const onGrid = gaps.filter((d) => Math.abs(d / 0.55 - Math.round(d / 0.55)) * 0.55 <= 0.04).length;
+    const groups = (sizes[1] as number) + (sizes[2] as number) + (sizes[3] as number) + (sizes[4] as number);
+    gaps.sort((a, b) => a - b);
+    const low = gaps[Math.floor(gaps.length * 0.1)] as number;
+    const high = gaps[Math.floor(gaps.length * 0.9)] as number;
+    note(`[faults ${id}] ${scrub.length} bushes at the cliffs' feet in ${groups} groups: ${sizes[1]} of one, ${sizes[2]} of two, ${sizes[3]} of three, ${sizes[4]} of four or more, the longest ${longest}; ${gaps.length} gaps under 4 tiles from middle to middle, a tenth under ${low.toFixed(2)} and a tenth over ${high.toFixed(2)}, ${onGrid} on the row's grid`);
+    scrubPlants += scrub.length;
+    expect(groups).toBeGreaterThanOrEqual(10);
+    expect(longest).toBeLessThanOrEqual(4);
+    // Groups, not single bushes at a spacing: a third of them or more hold two or more.
+    expect(((sizes[2] as number) + (sizes[3] as number) + (sizes[4] as number)) / groups).toBeGreaterThanOrEqual(0.33);
+    // And the gaps are uneven: the long ones are a third longer than the short ones or more, and they keep to no grid (a
+    // gap that fell anywhere would be within 0.04 of the grid one time in seven).
+    expect(gaps.length).toBeGreaterThanOrEqual(8);
+    expect(high / low).toBeGreaterThanOrEqual(1.3);
+    expect(onGrid / gaps.length).toBeLessThanOrEqual(0.4);
+  });
+
   it('a ground mark lies on the floor in front of a set-back face, and stays hidden in the rock', () => {
     // A mark's vertex stands 0.01 over the height it samples and its sag lift is capped at 0.08 (`MARK_EPSILON`,
     // `DECAL_LIFT_CAP`, restated). Under a blocked tile that height is the smooth field the open ground round it fills in.
@@ -2487,5 +2559,9 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
   });
   it('and the sight lines had cut tiles to pass through', () => {
     expect(sightTiles).toBeGreaterThanOrEqual(SIGHT_TILES);
+  });
+  it('and the grouped scrub is as many bushes as the row was, within a twentieth', () => {
+    expect(scrubPlants).toBeGreaterThanOrEqual(SCRUB_PLANTS * 0.95);
+    expect(scrubPlants).toBeLessThanOrEqual(SCRUB_PLANTS * 1.05);
   });
 });
