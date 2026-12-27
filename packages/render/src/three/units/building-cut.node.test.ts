@@ -822,6 +822,101 @@ describe('G3: the uniforms are the legacy records, by reference', () => {
   });
 });
 
+// GH-3031 (the player's breach): the door cut's own marks, soft soot patches on its outline and fresh stone where a stone broke, are
+// terms of the shared `holeLayersOps`, which G1 holds against the GLSL on numbers. The twin adds none of its own. What it owes them is
+// the right INPUTS, and nothing above holds those: G1 never builds a twin, and G2 only says every uniform is read SOMEWHERE, which a row
+// handed to the wrong slot still is. So the shared body is wrapped here and what the twin hands it is read back, slot by slot.
+describe('G7 (GH-3031): what the twin hands the shared fragment body', { timeout: 60_000 }, () => {
+  type Part = { node: unknown; components?: string; value?: unknown };
+  /** A swizzle's source and letter (`u.y` is a split of `u`). */
+  const part = (n: unknown): { of: unknown; letter: string | undefined } => ({ of: (n as Part).node, letter: (n as Part).components });
+  /** A constant's number, through any variable three wraps it in. */
+  const numberOf = (n: unknown): unknown => {
+    let x = n as Part;
+    while (x.value === undefined && x.node !== undefined) x = x.node as Part;
+    return x.value;
+  };
+
+  it('each hole row, the mark colours, the position, the face normal and the view arrive in the slots the door cut reads', async () => {
+    const l = legacy({ cut: false, holes: true });
+    const d = await deps();
+    const handed: BuildingFragmentInput<unknown>[] = [];
+    const fragmentOps = ((o, io, flow, f) => {
+      handed.push(f as BuildingFragmentInput<unknown>);
+      return d.maths.fragmentOps(o, io, flow, f);
+    }) as typeof buildingFragmentOps;
+    const t = createNodeBuildingMaterial({ ...d, maths: { ...d.maths, fragmentOps } }, l.material);
+    await compileGlsl(meshOf(t));
+    // ONE call: the colour and the mask are its two halves.
+    expect(handed).toHaveLength(1);
+    const f = handed[0] as BuildingFragmentInput<unknown>;
+    const b = boundOf(t);
+    const rec = l.holes!.uniforms;
+    expect(f.cut).toBeNull();
+    const h = f.holes!;
+
+    // The four rows of every hole: `c` (centre, half width), `a` (axis, seed), `s` (half height, SHAPE, SOOT, spall), `k` (cracks, bars).
+    // Each is x, y, z, w of the uniform over the legacy record's own vector of that row. The door cut is shape 3 in `s.y`; its soot
+    // reaches `s.z` tiles from the rectangle `c.w` by `s.x`; its patches and chips are hashed from the seed in `a.w`.
+    const rows = [
+      ['c', h.c, b.uRlHoleC, rec.uRlHoleC.value],
+      ['a', h.a, b.uRlHoleA, rec.uRlHoleA.value],
+      ['s', h.s, b.uRlHoleS, rec.uRlHoleS.value],
+      ['k', h.k, b.uRlHoleK, rec.uRlHoleK.value],
+    ] as const;
+    for (const [name, got, bound, legacyRows] of rows) {
+      expect(got, name).toHaveLength(6);
+      expect(bound, name).toHaveLength(6);
+      got.forEach((row, i) => {
+        const u = bound![i] as { value: unknown };
+        expect(u.value === legacyRows[i], `${name}[${i}] is not the legacy record's own vector`).toBe(true);
+        expect(row).toHaveLength(4);
+        row.forEach((comp, j) => {
+          expect(part(comp).of === u, `${name}[${i}][${j}] is not read from uRlHole${name.toUpperCase()}[${i}]`).toBe(true);
+          expect(part(comp).letter, `${name}[${i}][${j}]`).toBe('xyzw'[j]);
+        });
+      });
+    }
+    // The fixture really holds a door cut, so the walk above is over one: row 2 is shape 3.
+    expect((rec.uRlHoleS.value[2] as THREE.Vector4).y).toBe(3);
+    expect(h.n === b.uRlHoleN, 'the live count').toBe(true);
+
+    // The six mark colours. The door cut's soot is `halo` alone (its core is 0) and its fresh stone is `scar`.
+    const colours = [
+      ['lip', h.lip, b.uRlLip, rec.uRlLip.value],
+      ['scar', h.scar, b.uRlScar, rec.uRlScar.value],
+      ['rebar', h.rebar, b.uRlRebar, rec.uRlRebar.value],
+      ['halo', h.halo, b.uRlHalo, rec.uRlHalo.value],
+      ['crack', h.crack, b.uRlCrack, rec.uRlCrack.value],
+      ['interior', h.interior, b.uRlInterior, rec.uRlInterior.value],
+    ] as const;
+    for (const [name, got, bound, legacyColour] of colours) {
+      expect((bound as { value: unknown }).value === legacyColour, `${name} is not the legacy record's own colour`).toBe(true);
+      expect(got).toHaveLength(3);
+      got.forEach((comp, j) => {
+        expect(part(comp).of === bound, `${name}[${j}] is not read from its own uniform`).toBe(true);
+        expect(part(comp).letter, `${name}[${j}]`).toBe('xyz'[j]);
+      });
+    }
+
+    // Where the fragment is, and which way its face looks: x, y, z of ONE node each, in that order (the marks are drawn on the hole's
+    // own face only, `abs(dot(n, axis))`; a wall cut's axis is horizontal, so y and z swapped would put its marks on the roof).
+    const TSL = (await import('three/tsl')) as unknown as { positionWorld: unknown };
+    f.p.forEach((comp, j) => {
+      expect(part(comp).of === TSL.positionWorld, `p[${j}] is not the world position`).toBe(true);
+      expect(part(comp).letter, `p[${j}]`).toBe('xyz'[j]);
+    });
+    const face = part(f.n[0]).of;
+    expect(face === TSL.positionWorld, 'the face normal is not the position').toBe(false);
+    f.n.forEach((comp, j) => {
+      expect(part(comp).of === face, `n[${j}] is not the same face normal`).toBe(true);
+      expect(part(comp).letter, `n[${j}]`).toBe('xyz'[j]);
+    });
+    // The view, toward the camera: the literal the oracle uses.
+    expect(f.view.map(numberOf)).toEqual(VIEW);
+  });
+});
+
 describe('G4: the shadow takes the same mask (r186)', () => {
   type ShadowNodes = { colorNode: unknown };
   const shadowNodesOf = async (m: THREE.Material): Promise<ShadowNodes> => {
