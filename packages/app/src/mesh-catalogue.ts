@@ -611,6 +611,8 @@ export const HELD_MESH_FILES: Readonly<Record<string, string>> = {
   'officer_fires.glb': 'officer_fires (GH-298 Stage 5)',
   'officer_engineer.glb': 'officer_engineer (GH-298 Stage 5)',
   'vehicles/officer_armour.glb': 'officer_armour (GH-298 Stage 5)',
+  // The light terebinth: art only so far. No decor family, theme or map names it until GH-3187's map slice does.
+  'decor/terebinth_0.glb': 'the terebinth decor family (GH-3187, the map slice)',
 };
 
 /**
