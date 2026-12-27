@@ -6,19 +6,18 @@
  *  - frame-time percentiles by GPU family: the median of the samples' own p50 / p95 / p99, grouped by the family the client sent;
  *  - the median time to first frame.
  *
+ * Each figure is worked out in SQL, so what comes back is a bounded number of rows of bounded names.
  * Reads the newest stored events (`recent-events.ts`) through the same filter every other panel uses (`StatsFilter`: the window, the tester, dev traffic out). It stores
  * nothing and joins nothing: an event carries no IP, email or user agent to begin with.
  */
 import type { D1Like } from './d1';
 import type { StatsFilter } from './stats';
+import { crashHash, gpuFamilySql, OTHER } from './known-names';
+import { LIST_MAX } from './list-limits';
+import { inOrder, middleOf, placeOf } from './medians';
 import { recentEvents } from './recent-events';
+import { afterCursor, CRASHES_A_REQUEST, firstDay, hasTotals, isNumber, STORED, storedSums } from './stat-day';
 
-const median = (xs: number[]): number | null => {
-  if (xs.length === 0) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
-};
 const tenth = (n: number | null): number | null => (n === null ? null : Math.round(n * 10) / 10);
 
 function where(f: StatsFilter): { sql: string; args: unknown[] } {
@@ -32,33 +31,31 @@ function where(f: StatsFilter): { sql: string; args: unknown[] } {
   return { sql: parts.join(' AND '), args };
 }
 
-/** The most rows a panel reads; the page says so when it was reached. Each capped read takes the NEWEST rows (GH-2528),
- *  by `NEWEST_FIRST`. */
-export const HEALTH_ROW_CAP = 20_000;
+/** An error's class name and message are cut to these lengths. No one the game sends is longer. */
+const ERROR_NAME_MAX = 80;
+const MESSAGE_MAX = 200;
 
-/** Newest first: by the event's own `t`, the time the window filters on, so an old event that arrives late (an offline
- *  client) stays old; but never later than its receipt, because ingest stores the client's `t` as sent, and a clock set
- *  years ahead must not fill the cap for every window. Rows tied on that key at the cap's edge are kept in an order
- *  SQLite chooses. That order is unspecified behaviour, observed on
- *  SQLite 3.54.x (node:sqlite and the sqlite3 CLI), not checked on D1's own version. */
-const NEWEST_FIRST = 'ORDER BY MIN(t, received_at) DESC';
-
-interface PayloadRow {
-  session: string;
-  payload: string;
-}
-
-function parse(row: PayloadRow): Record<string, unknown> | null {
-  try {
-    const x = JSON.parse(row.payload) as unknown;
-    return typeof x === 'object' && x !== null ? (x as Record<string, unknown>) : null;
-  } catch {
-    return null; // a row ingest could never have written, but the panel must not 500 over it
-  }
-}
-
-export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_CAP) {
+/** GH-3004: the requests that hold a crash, a family's samples and the boots add up, so once there are stored days they are the
+ *  stored days and the events after them. The crashes are then listed by those requests, which cover the range. Sessions,
+ *  percentiles, medians and a crash's name and message are over the recent events. A crash counts once a request, however often
+ *  the request holds it, and a request counts for the first `CRASHES_A_REQUEST` it holds; a hash of another shape than the client's is not listed, and a graphics card is one of `GPU_FAMILIES`. */
+export async function fieldHealth(db: D1Like, f: StatsFilter) {
   const w = where(f);
+  const totals = await hasTotals(db, f);
+  const a = totals ? afterCursor(f) : w;
+  const both = [...w.args, ...a.args];
+  const day = totals ? [firstDay(f)] : [];
+  /** The recent events of a type that count for either: `r`, the recent figures count it; `a`, the totals have not
+   *  (a crash, a sample or a boot adds it to the stored days). `p` is null when the payload does not parse. `o` is storage
+   *  order as one number (the legacy table first, then the requests by id, at most 50 events in each); field-health-newest.test.ts pins it. */
+  const read = (type: string): string => `e AS MATERIALIZED (
+         SELECT session, CASE WHEN json_valid(payload) THEN payload END AS p, r, a, src * 1000000000000 + seq AS request, (src * 1000000000000 + seq) * 100 + pos AS o
+         FROM (SELECT *, (${w.sql}) AS r, (${a.sql}) AS a FROM ${recentEvents()}) WHERE (r OR a) AND type = '${type}')`;
+  const NONE = 'SELECT NULL AS name, 0 AS n WHERE 0';
+  const number = (field: string): string => isNumber('p', field);
+  const sorted = (x: string): string => `${inOrder(x)} AS ${x}`;
+  const middle = (x: string): string => `${middleOf(x)} AS ${x}`;
+
   const counts = await db
     .prepare(
       `SELECT COUNT(DISTINCT session) AS sessions,
@@ -70,78 +67,53 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
   const sessions = counts?.sessions ?? 0;
   const crashedSessions = counts?.crashed ?? 0;
 
-  // `o` numbers the rows in the order the scan meets them, the order this fold met them in before the read took the newest
-  // first: a crash shows the name and message of the first of its rows met, as it did (the hash is of the stack alone, so
-  // one hash can carry several messages). That order is storage order, named here (`src`, `seq`, `pos`: the legacy table
-  // first, then the batches by id); field-health-newest.test.ts pins it.
-  const errRows = await db
+  // A crash shows the name and message of the first of its rows in storage order (the hash is of the stack alone, so one
+  // hash can carry several messages): with one MIN in a grouped read, SQLite gives the other columns from that row.
+  const errors = await db
     .prepare(
-      `SELECT session, payload, o FROM (
-         SELECT session, payload, t, received_at, ROW_NUMBER() OVER (ORDER BY src, seq, pos) AS o
-         FROM ${recentEvents()} WHERE ${w.sql} AND type = 'client_error'
-       ) ${NEWEST_FIRST} LIMIT ?`
+      `WITH ${read('client_error')},
+       met AS (SELECT hash AS name, COUNT(DISTINCT CASE WHEN a THEN request END) AS n, COUNT(DISTINCT CASE WHEN r THEN session END) AS sessions, error, message, MIN(o) AS o
+               FROM (SELECT *, DENSE_RANK() OVER (PARTITION BY request ORDER BY first) AS place
+                     FROM (SELECT *, MIN(o) OVER (PARTITION BY request, hash) AS first
+                           FROM (SELECT ${crashHash("(p ->> '$.hash')")} AS hash, substr(json_extract(p, '$.name'), 1, ${ERROR_NAME_MAX}) AS error, substr(json_extract(p, '$.message'), 1, ${MESSAGE_MAX}) AS message, session, r, a, request, o FROM e)
+                           WHERE hash IS NOT NULL))
+               WHERE place <= ${CRASHES_A_REQUEST} GROUP BY hash),
+       listed AS (SELECT name, SUM(n) AS n, MAX(sessions) AS sessions, MAX(error) AS error, MAX(message) AS message
+                  FROM (SELECT name, n, sessions, error, message FROM met UNION ALL SELECT name, n, NULL, NULL, NULL FROM (${totals ? `SELECT u.key AS name, u.value AS n FROM stat_day s CROSS JOIN json_each(s.totals) u WHERE s.kind = 'crashes' AND s.name = '' AND ${STORED}` : NONE})) WHERE name <> '${OTHER}' GROUP BY name)
+       SELECT * FROM listed ORDER BY ${totals ? 'n DESC, sessions DESC' : 'sessions DESC, n DESC'}, name LIMIT ${LIST_MAX.errors + 1}`
     )
-    .bind(...w.args, cap)
-    .all<PayloadRow & { o: number }>();
-  const byHash = new Map<string, { hash: string; name: string; message: string; count: number; sessions: Set<string> }>();
-  for (const r of [...errRows.results].sort((x, y) => x.o - y.o)) {
-    const p = parse(r);
-    if (p === null || typeof p.hash !== 'string') continue;
-    let a = byHash.get(p.hash);
-    if (!a) {
-      a = { hash: p.hash, name: String(p.name ?? ''), message: String(p.message ?? ''), count: 0, sessions: new Set() };
-      byHash.set(p.hash, a);
-    }
-    a.count++;
-    a.sessions.add(r.session);
-  }
-  const topErrors = [...byHash.values()]
-    .sort((a, b) => b.sessions.size - a.sessions.size || b.count - a.count || a.hash.localeCompare(b.hash))
-    .slice(0, 10)
-    .map((a) => ({ hash: a.hash, name: a.name, message: a.message, count: a.count, sessions: a.sessions.size }));
+    .bind(...both, ...day)
+    .all<{ name: string; n: number; sessions: number | null; error: string | null; message: string | null }>();
+  const topErrors = errors.results.map((e) => ({ hash: e.name, name: e.error ?? '', message: e.message ?? '', count: e.n, sessions: e.sessions === null || e.sessions === 0 ? null : e.sessions }));
 
-  const perfRows = await db
-    .prepare(`SELECT session, payload FROM ${recentEvents()} WHERE ${w.sql} AND type = 'perf_sample' ${NEWEST_FIRST} LIMIT ?`)
-    .bind(...w.args, cap)
-    .all<PayloadRow>();
-  const fam = new Map<string, { p50: number[]; p95: number[]; p99: number[]; units: number[]; sessions: Set<string> }>();
-  for (const r of perfRows.results) {
-    const p = parse(r);
-    if (p === null || typeof p.p50 !== 'number' || typeof p.p95 !== 'number' || typeof p.p99 !== 'number') continue;
-    // The client sends the FAMILY (`gpuFamily`, `@lions/data`); an event without one is Unknown.
-    const key = typeof p.gpu === 'string' && p.gpu !== '' ? p.gpu : 'Unknown';
-    let a = fam.get(key);
-    if (!a) {
-      a = { p50: [], p95: [], p99: [], units: [], sessions: new Set() };
-      fam.set(key, a);
-    }
-    a.p50.push(p.p50);
-    a.p95.push(p.p95);
-    a.p99.push(p.p99);
-    if (typeof p.units === 'number') a.units.push(p.units);
-    a.sessions.add(r.session);
-  }
-  const frames = [...fam.entries()]
-    .map(([family, a]) => ({
-      family,
-      samples: a.p50.length,
-      sessions: a.sessions.size,
-      p50: tenth(median(a.p50)),
-      p95: tenth(median(a.p95)),
-      p99: tenth(median(a.p99)),
-      medianUnits: median(a.units),
-    }))
-    .sort((a, b) => b.samples - a.samples || a.family.localeCompare(b.family));
+  const perf = await db
+    .prepare(
+      `WITH ${read('perf_sample')},
+       x AS (SELECT ${gpuFamilySql("(p ->> '$.gpu')")} AS name, a, CASE WHEN r THEN session END AS session, CASE WHEN r THEN json_extract(p, '$.p50') END AS p50,
+                    CASE WHEN r THEN json_extract(p, '$.p95') END AS p95, CASE WHEN r THEN json_extract(p, '$.p99') END AS p99,
+                    CASE WHEN r AND ${number('units')} THEN json_extract(p, '$.units') END AS units
+             FROM e WHERE ${number('p50')} AND ${number('p95')} AND ${number('p99')}),
+       met AS (SELECT name, n, sessions, ${['p50', 'p95', 'p99', 'units'].map(middle).join(', ')}
+               FROM (SELECT name, SUM(a) AS n, COUNT(DISTINCT session) AS sessions, ${['p50', 'p95', 'p99', 'units'].map(sorted).join(', ')} FROM x GROUP BY name)),
+       stored AS (${totals ? `SELECT u.key AS name, u.value AS n FROM json_each(${storedSums('health')}, '$.families') u` : NONE})
+       SELECT name AS family, SUM(n) AS n, MAX(sessions) AS sessions, MAX(p50) AS p50, MAX(p95) AS p95, MAX(p99) AS p99, MAX(units) AS units
+       FROM (SELECT * FROM met UNION ALL SELECT name, n, NULL, NULL, NULL, NULL, NULL FROM stored) GROUP BY name`
+    )
+    .bind(...both, ...day)
+    .all<{ family: string; n: number; sessions: number | null; p50: number | null; p95: number | null; p99: number | null; units: number | null }>();
+  const frames = perf.results
+    .map((x) => ({ family: x.family, samples: x.n, sessions: x.sessions === 0 ? null : x.sessions, p50: tenth(x.p50), p95: tenth(x.p95), p99: tenth(x.p99), medianUnits: x.units }))
+    .sort((x, y) => y.samples - x.samples || x.family.localeCompare(y.family));
 
-  const bootRows = await db
-    .prepare(`SELECT session, payload FROM ${recentEvents()} WHERE ${w.sql} AND type = 'boot' ${NEWEST_FIRST} LIMIT ?`)
-    .bind(...w.args, cap)
-    .all<PayloadRow>();
-  const ttff: number[] = [];
-  for (const r of bootRows.results) {
-    const p = parse(r);
-    if (p !== null && typeof p.ttffMs === 'number') ttff.push(p.ttffMs);
-  }
+  const boot = await db
+    .prepare(
+      `WITH ${read('boot')}
+       SELECT TOTAL(a) + ${totals ? `COALESCE(${storedSums('health')} ->> '$.boots', 0)` : '0'} AS n,
+              ${middle('ms')}, ${placeOf('ms', 'MAX(0, (95 * json_array_length(ms) + 99) / 100 - 1)')} AS p95
+       FROM (SELECT TOTAL(a) AS a, ${sorted('ms')} FROM (SELECT a, CASE WHEN r THEN json_extract(p, '$.ttffMs') END AS ms FROM e WHERE ${number('ttffMs')}))`
+    )
+    .bind(...both, ...day)
+    .first<{ n: number; ms: number | null; p95: number | null }>();
 
   return {
     sessions,
@@ -149,7 +121,6 @@ export async function fieldHealth(db: D1Like, f: StatsFilter, cap = HEALTH_ROW_C
     crashFreeRate: sessions === 0 ? null : (sessions - crashedSessions) / sessions,
     topErrors,
     frames,
-    boot: { n: ttff.length, medianMs: median(ttff), p95Ms: ttff.length === 0 ? null : [...ttff].sort((a, b) => a - b)[Math.min(ttff.length - 1, Math.ceil(0.95 * ttff.length) - 1)] },
-    capped: errRows.results.length >= cap || perfRows.results.length >= cap || bootRows.results.length >= cap,
+    boot: { n: boot?.n ?? 0, medianMs: boot?.ms ?? null, p95Ms: boot?.p95 ?? null },
   };
 }

@@ -29,6 +29,7 @@ const L1 = '00000000-0000-4000-8000-000000000001';
 const INGEST = { maxEvents: 50, bodyMax: 64 * 1024, ip: 600, player: 600, global: 5000 };
 const FEEDBACK = { bodyMax: 448 * 1024, ip: 10, session: 10, player: 20, anonymous: 100, global: 500, attachmentsPerDay: 16 * 1024 * 1024 };
 const PRIVACY_PER_DAY = 30;
+const PRIVACY_RESERVE = 70;
 const CRASH = { bodyMax: 6144, launch: 10, ip: 20, all: 200 };
 
 beforeEach(() => {
@@ -142,6 +143,28 @@ describe('POST /api/events: exact D1 pins (GH-2272)', () => {
     h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'ingest-ip'").run(INGEST.ip);
     h.reset();
     await post(h);
+    pin(h.meter, 1, 1);
+    expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
+  });
+
+  it('a database past its line: 1 call, the same read, and nothing stored', async () => {
+    const h = setup();
+    seedRateDay(h.db, 'ingest-full', '', 320_000_000);
+    await post(h);
+    pin(h.meter, 1, 1);
+    expect([h.count('SELECT COUNT(*) AS n FROM event_batch'), h.count('SELECT COUNT(*) AS n FROM rate_day')]).toEqual([0, 1]);
+  });
+
+  // The node:sqlite double reports no size, so the test's write has no reading and adds no statement: the most a test flush runs
+  // is one more than this (the day's row takes the size), or two in one batch (the state and the row go).
+  it('the state kept and no row today: the flush that takes the day\'s test makes one call more than a flush does', async () => {
+    const h = setup();
+    h.db.raw.prepare("INSERT INTO flags (name, value, updated_at) VALUES ('telemetry', 'full', 1)").run();
+    await post(h);
+    pin(h.meter, 7, 8); // a full-size batch with an account event is 6 and 7
+    expect([h.count('SELECT COUNT(*) AS n FROM event_batch'), h.count("SELECT n FROM rate_day WHERE scope = 'ingest-full'")]).toEqual([1, 1]);
+    h.reset();
+    await post(h); // the day is closed to the next one
     pin(h.meter, 1, 1);
     expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
   });
@@ -370,9 +393,28 @@ describe('POST /api/feedback: exact D1 pins (GH-2272)', () => {
       expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy'")).toBe(PRIVACY_PER_DAY);
     });
 
-    it('the first one past it: 2 calls', async () => {
+    it('the first one past it, from an address with nothing sent today: the reserve takes it, 5 calls', async () => {
       const h = setup();
       asked(h, PRIVACY_PER_DAY);
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
+      pin(h.meter, 5, 5);
+      expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy'")).toBe(PRIVACY_PER_DAY);
+      expect(h.count("SELECT n FROM rate_day WHERE scope = 'feedback-privacy-first'")).toBe(1);
+    });
+
+    it('one past it from an address that sent a note today: no reserve, 2 calls', async () => {
+      const h = setup();
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(201);
+      h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'feedback-privacy'").run(PRIVACY_PER_DAY);
+      h.reset();
+      expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(429);
+      pin(h.meter, 2, 2);
+    });
+
+    it('the first one past it and past the reserve: 2 calls', async () => {
+      const h = setup();
+      asked(h, PRIVACY_PER_DAY);
+      seedRateDay(h.db, 'feedback-privacy-first', '', PRIVACY_RESERVE);
       expect((await post(h, { meta: PRIVACY, attach: false })).status).toBe(429);
       pin(h.meter, 2, 2);
     });

@@ -102,7 +102,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(2);
     expect(priv.tunnelXray.clock.strength[route]).toBeGreaterThan(0.9);
-    expect(priv.tunnelXray.figures.count).toBe(2);
+    expect(priv.tunnelXray.dots.count).toBe(2);
     expect(priv.tunnelXray.drawCalls).toBeGreaterThanOrEqual(3);
   });
 
@@ -110,7 +110,7 @@ describe('tunnel x-ray (GH-471)', () => {
     const { sim, route, priv, run } = world({ marker: false, fighters: 2 });
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
     expect(priv.tunnelXray.drawCalls).toBe(0);
   });
 
@@ -127,7 +127,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(260); // past the ~16 s the sim takes to forget
     expect(sim.tunnelContactLevel(0, route)).toBe(0);
     expect(priv.tunnelXray.clock.strength[route]).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
   });
 
   it('GH-681: a buried unit shows only to the side that identified its route -- never to the other seat', () => {
@@ -139,7 +139,7 @@ describe('tunnel x-ray (GH-471)', () => {
     run(60);
     expect(sim.tunnelContactLevel(0, route)).toBe(2);
     expect(sim.tunnelContactLevel(1, route)).toBe(0);
-    expect(priv.tunnelXray.figures.count).toBe(0);
+    expect(priv.tunnelXray.dots.count).toBe(0);
     expect(priv.tunnelXray.drawCalls).toBe(0);
   });
 
@@ -154,6 +154,39 @@ describe('tunnel x-ray (GH-471)', () => {
     const { route, priv, run } = world({ marker: true, fighters: 0 });
     run(5);
     expect(priv.buildTrailInput().routeLevel(route)).toBe(1);
+  });
+
+  it('GH-3098: the vent is a shaft exactly when the sim\'s is, and only on a route the seat has identified', () => {
+    const { sim, route, priv, run } = world({ marker: true, fighters: 0 });
+    const vent = vi.spyOn(priv.tunnelXray, 'setVentOpen');
+    run(5);
+    expect(sim.tnVentOpen[route]).toBe(1);
+    expect(vent).toHaveBeenLastCalledWith(route, true);
+    sim.tnVentOpen[route] = 0;
+    run(1);
+    expect(vent).toHaveBeenLastCalledWith(route, false);
+    const blind = world({ marker: false, fighters: 0 });
+    const never = vi.spyOn(blind.priv.tunnelXray, 'setVentOpen');
+    blind.run(5);
+    expect(never).not.toHaveBeenCalled();
+  });
+
+  it('GH-3098: the mission\'s time of day and weather reach the soil and what jumps on it', () => {
+    const sim = new Sim({ seed: 7, width: 16, height: 16, capacity: 8 });
+    const settingOf = (o: Partial<RendererOptions>): unknown => (new ThreeRenderer(sim, { ...makeOpts(), ...o }) as unknown as { tunnelXray: { setting: unknown } }).tunnelXray.setting;
+    expect(settingOf({})).toEqual({ light: 1, relief: 1.65, wet: false });
+    expect(settingOf({ timeOfDay: 'dusk', weather: 'rain' })).toEqual({ light: 0.4, relief: 2.6, wet: true });
+  });
+
+  it('GH-3098: the camera\'s zoom sets how wide a pixel is on the ground', () => {
+    const { renderer, priv, run } = world({ marker: true, fighters: 0 });
+    const px = (): number => (priv.tunnelXray as unknown as { marksMat: { uniforms: { uPx: { value: number } } } }).marksMat.uniforms.uPx.value;
+    renderer.camera.zoom = 1;
+    run(1);
+    const one = px();
+    renderer.camera.zoom = 2.5;
+    run(1);
+    expect(one / px()).toBeCloseTo(2.5, 9);
   });
 
   it('GH-943 P3 (T9): the bore and collars are queued for node adoption when they are built, once per build, and only then', () => {

@@ -1,5 +1,5 @@
-// GH-2478: /stats/api/testers reads furthest-won from a query grouped by tester and mission and filtered to the campaign
-// list in SQL, so the rows it returns are bounded by testers x campaign missions, not by every progress event ever sent.
+// GH-2478: /stats/api/testers reads furthest-won from a query grouped by tester and filtered to the campaign
+// list in SQL, so the rows it returns are bounded by the testers listed, not by every progress event ever sent.
 // The answer is unchanged, on literal players and events with literal expected values.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -44,15 +44,15 @@ describe('testers (GH-2478)', () => {
     ]);
   });
 
-  it('two statements; the progress read returns one row per (tester, campaign mission): ari recon, ari foothold, bea tutorial', async () => {
+  it('two statements; the progress read returns one row per tester who won a campaign mission: ari and bea', async () => {
     const r = recorded(seeded());
     await testers(r.db, all);
     expect(r.reads.length).toBe(2);
     const read = r.reads.find((x) => x.sql.includes('campaign_progress'));
-    expect(read?.rows).toBe(3);
+    expect(read?.rows).toBe(2);
   });
 
-  it('the SQL filter keeps every campaign mission: progress on each of the 49 returns 49 rows, the last of them furthest', async () => {
+  it('the SQL filter keeps every campaign mission: progress on each of the 49 is one row, the last of them furthest', async () => {
     // The list from the data file itself, read here, not from the code under test.
     const world = JSON.parse(readFileSync(new URL('../../../data/campaign/world.json', import.meta.url), 'utf8')) as {
       regions: { towns: { missions: string[] }[] }[];
@@ -66,6 +66,6 @@ describe('testers (GH-2478)', () => {
     const r = recorded(db);
     const [dee] = await testers(r.db, all);
     expect(dee?.furthestWon).toBe('wadi_halam_5_depot');
-    expect(r.reads.find((x) => x.sql.includes('campaign_progress'))?.rows).toBe(49);
+    expect(r.reads.find((x) => x.sql.includes('campaign_progress'))?.rows).toBe(1);
   });
 });
