@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-captures.ts -- --port=5191 --tag=<name> --out=<dir>
  *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
- *       [--ticks=4000] [--tod=dusk] [--tod-of=<map>:<tod>[;...]] [--medium=<views>] [--low=<views>] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
+ *       [--ticks=4000] [--tod=dusk] [--tod-of=<map>:<tod>[;...]] [--stage=no] [--medium=<views>] [--low=<views>] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
@@ -139,7 +139,7 @@ for (const map of new Set(TODAY.map((a) => a.map))) {
 /** `--tod=dusk` photographs the dusk land (`&tod=`, sandbox only). */
 const TOD = arg('tod', '');
 /** `--tod-of=<map>:<tod>[;<map>:<tod>]`: one map's own time of day, for a map whose mission plays at dusk, in a run whose
- *  other maps are day. It wins over `--tod` for that map, in the extra, preset and plain passes (not for `--map` itself).
+ *  other maps are day. It wins over `--tod` for that map, in the extra, preset, plain and today passes (not for `--map` itself).
  *  Each picture records the time of day its page was handed; nothing refuses a pass on it, so read the record. */
 const TOD_OF = new Map<string, string>();
 for (const v of arg('tod-of', '').split(';').filter((e) => e !== '')) {
@@ -521,44 +521,54 @@ async function placed(tag: string, s: Staged): Promise<void> {
 }
 
 // -- the run ----------------------------------------------------------------------------------------------------------------------
-const b = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high');
-const staged = await stage(b.page);
-console.log(`[stage] ${TAG}: ${JSON.stringify(staged)}`);
-if (staged.startTick !== 0) await fail(`${TAG}: the page was not frozen at tick 0 (it was at ${staged.startTick})`, 1);
-await placed(TAG, staged);
-if (SAME_AS !== '') {
-  const earlier = JSON.parse(readFileSync(SAME_AS, 'utf8')) as { staged: Staged };
-  if (JSON.stringify([earlier.staged.units, earlier.staged.tick]) !== JSON.stringify([staged.units, staged.tick])) {
-    await fail(`${TAG}: the units did not end where ${SAME_AS}'s ended, so this is not a picture of the same moment`, 1);
-  }
-}
+/** `--stage=no` skips the staged frame of `--map` (its play, wide and close pictures): a run of the extra passes alone. */
+const NO_STAGE = arg('stage', 'yes') === 'no';
+/** The GPU the pictures were drawn on: the staged page's, or the first extra page's when there is no staged frame. */
+let gpu = '';
+let stagedFrame: Staged | null = null;
 const shots: Record<string, string> = {};
 const facts: Record<string, unknown> = {};
-for (const v of VIEWS) {
-  await lm(b.page, (a, x) => {
-    const [z, cx, cy] = x as [number, number, number];
-    a.setView(z, cx, cy);
-    a.draw(8);
-  }, [v.zoom, v.at[0], v.at[1]]);
-  shots[v.id] = await shot(b.page, path.join(out, `${TAG}-${v.id}.png`));
-  // Nobody else of the other side may stand in this picture: each must be outside the canvas by a margin.
-  const seen = await lm(b.page, (a, x) => {
-    const [list, margin] = x as [{ id: number; type: string; x: number; y: number }[], number];
-    const inView: string[] = [];
-    for (const u of list) {
-      const p = a.screen(u.x, u.y);
-      if (p.x > -margin && p.x < window.innerWidth + margin && p.y > -margin && p.y < window.innerHeight + margin) inView.push(`${u.type} at ${u.x.toFixed(1)},${u.y.toFixed(1)}`);
+if (!NO_STAGE) {
+  const b = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high');
+  gpu = b.gpu;
+  const staged = await stage(b.page);
+  stagedFrame = staged;
+  console.log(`[stage] ${TAG}: ${JSON.stringify(staged)}`);
+  if (staged.startTick !== 0) await fail(`${TAG}: the page was not frozen at tick 0 (it was at ${staged.startTick})`, 1);
+  await placed(TAG, staged);
+  if (SAME_AS !== '') {
+    const earlier = JSON.parse(readFileSync(SAME_AS, 'utf8')) as { staged: Staged };
+    if (JSON.stringify([earlier.staged.units, earlier.staged.tick]) !== JSON.stringify([staged.units, staged.tick])) {
+      await fail(`${TAG}: the units did not end where ${SAME_AS}'s ended, so this is not a picture of the same moment`, 1);
     }
-    return inView;
-  }, [staged.away, AWAY_MARGIN_PX]);
-  if (seen.length > 0) await fail(`${TAG} ${v.id}: other units of the other side are in the picture: ${seen.join('; ')}`, 1);
-  facts[v.id] = await lm(b.page, (a) => a.facts());
-  console.log(`[facts] ${TAG} ${v.id}: ${JSON.stringify(facts[v.id])}`);
-  const key = String((facts[v.id] as { key?: unknown }).key ?? '');
-  if (PROGRAM !== '' && !key.endsWith(PROGRAM)) await fail(`${TAG} ${v.id}: the ground program is ...${key}, not ...${PROGRAM}`, 1);
+  }
+  for (const v of VIEWS) {
+    await lm(b.page, (a, x) => {
+      const [z, cx, cy] = x as [number, number, number];
+      a.setView(z, cx, cy);
+      a.draw(8);
+    }, [v.zoom, v.at[0], v.at[1]]);
+    shots[v.id] = await shot(b.page, path.join(out, `${TAG}-${v.id}.png`));
+    // Nobody else of the other side may stand in this picture: each must be outside the canvas by a margin.
+    const seen = await lm(b.page, (a, x) => {
+      const [list, margin] = x as [{ id: number; type: string; x: number; y: number }[], number];
+      const inView: string[] = [];
+      for (const u of list) {
+        const p = a.screen(u.x, u.y);
+        if (p.x > -margin && p.x < window.innerWidth + margin && p.y > -margin && p.y < window.innerHeight + margin) inView.push(`${u.type} at ${u.x.toFixed(1)},${u.y.toFixed(1)}`);
+      }
+      return inView;
+    }, [staged.away, AWAY_MARGIN_PX]);
+    if (seen.length > 0) await fail(`${TAG} ${v.id}: other units of the other side are in the picture: ${seen.join('; ')}`, 1);
+    facts[v.id] = await lm(b.page, (a) => a.facts());
+    console.log(`[facts] ${TAG} ${v.id}: ${JSON.stringify(facts[v.id])}`);
+    const key = String((facts[v.id] as { key?: unknown }).key ?? '');
+    if (PROGRAM !== '' && !key.endsWith(PROGRAM)) await fail(`${TAG} ${v.id}: the ground program is ...${key}, not ...${PROGRAM}`, 1);
+  }
+  if (b.errors.length > 0) await fail(`${TAG}: ${b.errors.length} console error(s): ${b.errors[0]}`, 1);
+  for (const w of b.warnings) console.log(`[warn] ${TAG}: ${w}`);
+  await b.page.close();
 }
-if (b.errors.length > 0) await fail(`${TAG}: ${b.errors.length} console error(s): ${b.errors[0]}`, 1);
-for (const w of b.warnings) console.log(`[warn] ${TAG}: ${w}`);
 
 // -- the other maps: land pictures at tick 0, one page at a time in the same browser ------------------------------------------------
 interface LandShot extends LandView {
@@ -602,9 +612,9 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
 }
 
 const also: LandShot[] = [];
-if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0 || PRESET_VIEWS.medium.length > 0 || PRESET_VIEWS.low.length > 0) await b.page.close();
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map);
+  if (gpu === '') gpu = o.gpu;
   let n = 0;
   for (const view of ALSO.filter((a) => a.map === map)) {
     const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-${++n}.png`));
@@ -684,7 +694,7 @@ try {
   for (const map of [...new Set(TODAY.map((a) => a.map))]) {
     const text = TODAY_TEXT.get(map) ?? '';
     let asked = 0;
-    const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map, async (page) => {
+    const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map, async (page) => {
       await page.route(new RegExp(`/data/maps/${map}\\.json(\\?|$)`), async (route) => {
         asked++;
         await route.fulfill({ status: 200, contentType: 'text/javascript', body: `export default ${text};\n` });
@@ -712,9 +722,9 @@ writeFileSync(
   file,
   JSON.stringify(
     {
-      conditions: { map: MAP, query: `${BASE}${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, root, preset: 'high', dpr: DPR, viewport: '1440x900', gpu: b.gpu, canvas: staged.canvas, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
+      conditions: { map: MAP, query: `${BASE}${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, root, preset: 'high', dpr: DPR, viewport: '1440x900', gpu, canvas: stagedFrame?.canvas ?? null, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
       views: VIEWS,
-      staged,
+      staged: stagedFrame,
       facts,
       shots,
       also,
