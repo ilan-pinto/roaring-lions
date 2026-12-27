@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-captures.ts -- --port=5191 --tag=<name> --out=<dir>
  *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
- *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
+ *       [--ticks=4000] [--tod=dusk] [--tod-of=<map>:<tod>[;...]] [--medium=<views>] [--low=<views>] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
@@ -138,6 +138,23 @@ for (const map of new Set(TODAY.map((a) => a.map))) {
 }
 /** `--tod=dusk` photographs the dusk land (`&tod=`, sandbox only). */
 const TOD = arg('tod', '');
+/** `--tod-of=<map>:<tod>[;<map>:<tod>]`: one map's own time of day, for a map whose mission plays at dusk, in a run whose
+ *  other maps are day. It wins over `--tod` for that map, in the extra, preset and plain passes (not for `--map` itself).
+ *  Each picture records the time of day its page was handed; nothing refuses a pass on it, so read the record. */
+const TOD_OF = new Map<string, string>();
+for (const v of arg('tod-of', '').split(';').filter((e) => e !== '')) {
+  const [map, tod] = v.split(':');
+  if (map === undefined || tod === undefined || !/^[a-z0-9_]+$/.test(map) || !/^[a-z]+$/.test(tod)) {
+    console.error(`land: --tod-of takes <map>:<tod> entries joined by ';', not "${v}"`);
+    process.exit(2);
+  }
+  TOD_OF.set(map, tod);
+}
+/** The `&tod=` part of a map's page: its own, or the run's. */
+function todQuery(map: string): string {
+  const tod = TOD_OF.get(map) ?? TOD;
+  return tod === '' ? '' : `&tod=${tod}`;
+}
 /** The most ticks the staging may take before the page is refused. */
 const TICKS = Number(arg('ticks', '4000'));
 const DPR = 2;
@@ -550,6 +567,8 @@ interface LandShot extends LandView {
   tick: number;
   /** The strength the page draws its open-ground image at (`uSandStrength`), read after the frame settled. */
   sand: number;
+  /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
+  tod: string;
 }
 /** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
 async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
@@ -575,7 +594,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       for (let i = 0; i < 8; i++) r.frame(1, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const p = r.renderer.properties.get(r.groundMat).currentProgram;
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1) };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day') };
     },
     [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
   );
@@ -585,7 +604,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
 const also: LandShot[] = [];
 if (ALSO.length > 0 || TODAY.length > 0 || PLAIN.length > 0 || PRESET_VIEWS.medium.length > 0 || PRESET_VIEWS.low.length > 0) await b.page.close();
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
-  const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map);
+  const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map);
   let n = 0;
   for (const view of ALSO.filter((a) => a.map === map)) {
     const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-${++n}.png`));
@@ -605,7 +624,7 @@ let presetRefused = '';
 for (const preset of ['medium', 'low'] as const) {
   for (const map of [...new Set(PRESET_VIEWS[preset].map((a) => a.map))]) {
     try {
-      const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, preset, map);
+      const o = await boot(`${todQuery(map)}${QUERY}`, preset, map);
       const shadowMap = await o.page.evaluate(() => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const scene = (window as any).__lions.renderer.scene;
@@ -643,7 +662,7 @@ let plainRefused = '';
 // Each plain map is tried by itself, and today's pictures after them whatever happened: one refused page loses only its own.
 for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
   try {
-    const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}${PLAIN_QUERY}`, 'high', map);
+    const o = await boot(`${todQuery(map)}${QUERY}${PLAIN_QUERY}`, 'high', map);
     let n = 0;
     for (const view of PLAIN.filter((a) => a.map === map)) {
       const seen = await landShot(o.page, view, path.join(out, `${TAG}-plain-${map}-${++n}.png`));
