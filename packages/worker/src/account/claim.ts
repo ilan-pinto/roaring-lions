@@ -72,7 +72,7 @@ import {
 import { challengeDifference, withChallengeFlags } from '@lions/economy/challenge-earn';
 import { coupons, world } from '@lions/data';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { brigadeBody, campaignWrite, conflictSlot, digestOf, readCampaign, stateOf, storedBrigade, storedLedger, STORAGE_BODY, STORAGE_STATUS } from './campaign';
 import { creditsFactsOf, creditsViewOf, isDeviceClaimTaken, revisionGuard, CREDITS_FACTS_SQL, type BrigadeState, type CreditsFacts } from './credit';
 import { seedPreview } from './credit-migrate';
@@ -535,5 +535,5 @@ export async function claim(ctx: AccountCtx): Promise<Response> {
       throw err;
     }
   }
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

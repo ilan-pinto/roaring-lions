@@ -7,7 +7,7 @@
  * `readLog`.
  */
 import {
-  canonicalOrder, cleanChat, FORFEIT_MS, isSnapshotTick, LOG_PART_CHARS, MAX_CMDS_PER_SEAT_PER_FRAME, matchCapTicksOf, maxLogCmdChars, PAUSE_MS, PAUSES_PER_SEAT, OVER_CLOSE_MS, snapshotEvery,
+  canonicalOrder, cleanChat, FORFEIT_MS, isSnapshotTick, REPLAY_ALLOWANCE_MS, LOG_PART_CHARS, MAX_CMDS_PER_SEAT_PER_FRAME, matchCapTicksOf, maxLogCmdChars, PAUSE_MS, PAUSES_PER_SEAT, OVER_CLOSE_MS, snapshotEvery,
   type ClientMsg, type EndedReason, type Faction, type Frame, type MatchConfig, type OverResult, type RecordReason, type Seat, type ServerMsg, type Stamped, type SeatState,
 } from '@lions/net';
 
@@ -86,6 +86,53 @@ export interface RoomState {
   roundClosedAtMs: number | null;
   /** The bot seat a round is waiting on, while it waits. */
   roundWait: Seat | null;
+  /** GH-2958 part 2: the wall time each seat has held the match stalled (`heldBy`), pauses excluded, since the start.
+   *  Persisted with the state whenever it is written, never a reason to write it, so an eviction can only lose the time
+   *  charged since the last write (the room's safe direction: a seat is never charged twice). */
+  stalledMs: [number, number];
+  /** The same time in `STALL_BUCKET_MS` buckets `[bucket, ms]`, oldest first, kept only while the rule has a window
+   *  (`StallRule.windowMs`), and only as far back as that window. */
+  stallBuckets: [[number, number][], [number, number][]];
+  /** When the clock last charged stalled time; null before the first tick and after a wake. */
+  stallChargedAtMs: number | null;
+  /** Why a `forfeit` ended the room: 'held' when it was the stall limit, null for a disconnect. */
+  forfeitCause: 'held' | null;
+  /** Whether each seat's battlefield has come up: true from its first ack of the match (from the ack that catches it up, if
+   *  its socket dropped before that). Until then it is on its first load (`beginMatch`), and nobody is told it is loading the
+   *  match AGAIN (`stallMsg`). Persisted with the state whenever it is written, never a reason to write it: a wake reads the
+   *  rest from the tick (`revive`). */
+  loaded: [boolean, boolean];
+  /** The tick each seat rejoined at, while it is still replaying the log up to it (0 on its first load, which its first ack
+   *  ends); null otherwise. Memory only: a woken room takes every seat as caught up (`revive`), so of these only a first
+   *  load outlives a wake. */
+  replayTo: [number | null, number | null];
+  /** The stalled time each seat's first load and replays have spent of `StallRule.replayMs`, the one allowance for the whole
+   *  match. Persisted with the state whenever it is written, like `stalledMs`. */
+  replayUsedMs: [number, number];
+  /** The frame slot (GH-2958 part 2): the seats held when the clock last left the room stalled, the time each has been
+   *  charged (before the allowance) since that tick, and when that tick was. A stall costs the other seat the whole slot
+   *  however early it ends, so each held seat is charged at least the slot at the next tick. Memory only. */
+  slotHeld: Seat[];
+  /** Whether each held seat was replaying (H1) when the slot began: what is left of the slot is its replay's too. */
+  slotReplaying: [boolean, boolean];
+  slotHeldMs: [number, number];
+  lastClockMs: number | null;
+  /** GH-2958 part 2 (the ruling of 23 Dec): when the room's present wait on each seat began, the first moment it was charged
+   *  (`chargeSeat`), through a drop and a pause alike; null while the room is not waiting on it. `BREAK_SILENT_MS` into it,
+   *  the wait is a break with its own `FORFEIT_MS` (`breakAtMs`). Memory only: a woken room takes every seat as caught up. */
+  waitSinceMs: [number | null, number | null];
+  /** Whether the other seat has been told (`dropped`) that this CONNECTED seat's wait became a break; a gone seat is told by
+   *  `seatGone`. Memory only. */
+  breakTold: [boolean, boolean];
+  /** A rejoining seat's replay (text 4): the tick it loads from (a snapshot's, or 0), the newest tick it has acked since,
+   *  and the whole percent the room last told (-1 before any). Memory only, like `replayTo`. */
+  replayFrom: [number, number];
+  replayAt: [number, number];
+  replayTold: [number, number];
+  /** Where a restarted room goes on from (GH-2958), until it mints its first new frame; null otherwise. The players may
+   *  have been sent frames past it that were not saved yet: how far each had got is asked for once, here (`fillTo`).
+   *  Persisted with the state, so a second restart before anybody is back still asks. */
+  wokeAt: number | null;
 }
 export type Effect =
   | { kind: 'send'; to: Seat | 'all'; msg: ServerMsg }
@@ -103,6 +150,40 @@ export type Effect =
 export { ACK_EVERY } from '@lions/net';
 export const STALL_BEHIND_TICKS = 40;
 export const STALL_SILENT_MS = 2000;
+
+/** GH-2958 part 2 (the lead's ruling, 23 Dec 2026): all the waits one seat causes in a match, breaks included, share two
+ *  minutes; whoever uses them up loses. Every wait counts from its first moment, a drop's too; a pause never counts.
+ *  Measured first (RL Old Mac, 23 Dec, 600 s a cell, one map): an honest seat on a poor network with one 10 s drop and one
+ *  5 s hitch held it 12.3-12.8 s at 1x, 6x and 20x CPU throttle, about 1 s of it from the poor network itself; on a harsh
+ *  network 36.4 s. */
+export const STALL_LIMIT_MS = 120_000;
+/** A wait on one seat that lasts this long is a break (the ruling: "a connection that goes silent counts as a break after
+ *  10 s"), with its own `FORFEIT_MS` from then, as a drop has from the drop. Silent means the room is waiting on the seat,
+ *  whatever else it sends. */
+export const BREAK_SILENT_MS = 10_000;
+/** Only the stalled time of the last `STALL_WINDOW_MS` counts; null counts the whole match (the ruling as it stands; a
+ *  window is the manager's proposal to the lead, so the rule is written for both and this one constant chooses). */
+export const STALL_WINDOW_MS: number | null = null;
+/** A window counts whole buckets only, so it reads up to one bucket LESS than the truth, never more. */
+export const STALL_BUCKET_MS = 10_000;
+/** The most one clock tick charges: the clock runs every 50 ms, and a longer gap is the room's own (an eviction, a stopped
+ *  clock), never the seat's, so it is not charged in full. */
+export const STALL_CHARGE_CAP_MS = 250;
+/** GH-2958 part 2, H1: a seat that rejoins (a reload, a reconnect) replays the log while the room waits on it, and that
+ *  wait is not charged, up to this much over the whole MATCH (`@lions/net`'s, which the battlefield names); past it, a
+ *  replay is charged like any stall, so reloading again and again cannot hold a match. The first load spends the same
+ *  allowance (`beginMatch`): the clock starts when both seats are ready, while each browser still loads the battlefield.
+ *  Sized from `net:rejoin-measure`, the worst reload a match allows: a reload at tick 28,800 with no snapshot (the full
+ *  log), the browser seat throttled 6x on the low preset, 23 Dec 2026. Gone 0.8 s, then held behind 60.9 s in one stall
+ *  (boot 6.6 s, replay 57.1 s at 505 ticks/s); the other seat frozen 61.0 s. One run. 60 s would be a coin toss for
+ *  that seat; 120 s covers it with twice the room. So one seat can hold the other at most 120 s (its first load and its
+ *  replays) + 120 s (the stall limit) in a match, and 3 x 90 s of pauses. A 20x seat replays far slower than that (under 48
+ *  ticks/s): it is not covered. */
+export { REPLAY_ALLOWANCE_MS };
+/** L5: the count reaches storage on its own every `STALL_WRITE_STEP_MS` of it, up to the limit (`persistKey`). */
+export const STALL_WRITE_STEP_MS = 10_000;
+export interface StallRule { limitMs: number; windowMs: number | null; replayMs: number }
+export const STALL_RULE: StallRule = { limitMs: STALL_LIMIT_MS, windowMs: STALL_WINDOW_MS, replayMs: REPLAY_ALLOWANCE_MS };
 /** The least gap between two chat messages from one seat. */
 export const CHAT_MIN_GAP_MS = 500;
 export const ROOM_TTL_MS = 6 * 3600 * 1000;
@@ -202,11 +283,48 @@ export function roomEndTick(config: MatchConfig): number {
   return matchCapTicksOf(config) + CAP_MARGIN_TICKS;
 }
 
+/** The clock's period in a deployed room, in ms (20 Hz). The local relay may run another (`MatchRoomOptions.tickMs`). */
+export const TICK_MS = 50;
+/** GH-2958 part 2 (the manager, 24 Dec 2026): how long a room may stay a lobby. A lobby is not a match: nothing is lost when
+ *  it ends, and the host makes another room. */
+export const LOBBY_MAX_MS = 30 * 60_000;
+/** Above everything the rules let both seats spend (`matchWallMs`): time that holds a match and that no seat is charged
+ *  for. A clock that runs late (it mints one tick a call and never catches up: 5% late over a 35-minute match is 1.4
+ *  minutes), a gap the stall charge caps at `STALL_CHARGE_CAP_MS`, both seats gone at once (a deploy drops every socket),
+ *  an eviction until the watchdog brings the clock back. */
+export const WALL_SLACK_MS = 10 * 60_000;
+/** What a room's end is measured in: its clock's period, and a paced room's share of round waits (`roundGate` waits are
+ *  charged to no one). */
+export interface RoomClock { readonly tickMs: number; readonly pacedWaitMs: number }
+/** A deployed room's: the 50 ms clock, and no share of round waits: no client of the deployed game makes a paced room, so
+ *  one there ends with a realtime room. The arena plays paced rooms on the local relay,
+ *  which raises the share to the TTL (`MatchRoomOptions.pacedWaitMs`), so its models think as long as before. */
+export const DEPLOYED_CLOCK: RoomClock = { tickMs: TICK_MS, pacedWaitMs: 0 };
+
+/** GH-2958 part 2 (the manager, 24 Dec 2026): the longest a started match may stay up, from its start. It is every minute the
+ *  rules give both seats together, so an honest match always ends on its own first: the minted ticks to the room's own end
+ *  (`roomEndTick`, at the clock's `tickMs` a tick), both seats' pauses, both seats' two minutes of waits (`STALL_LIMIT_MS`)
+ *  and of loading, the first load and reloads together (`REPLAY_ALLOWANCE_MS`), `WALL_SLACK_MS`, and in a paced room the
+ *  clock's `pacedWaitMs`. Past it the match is void: no result, and no seat named. */
+export function matchWallMs(config: MatchConfig, clock: RoomClock = DEPLOYED_CLOCK): number {
+  const waits = 2 * PAUSES_PER_SEAT * PAUSE_MS + 2 * STALL_LIMIT_MS + 2 * REPLAY_ALLOWANCE_MS + WALL_SLACK_MS;
+  return roomEndTick(config) * clock.tickMs + waits + (config.pace.kind === 'paced' ? clock.pacedWaitMs : 0);
+}
+
+/** When the room ends whatever its seats do: a lobby `LOBBY_MAX_MS` after it was made, a started match `matchWallMs` after
+ *  its start, and either no later than `ROOM_TTL_MS`. A match whose close is armed is left to its close (`OVER_CLOSE_MS`). */
+export function roomDeadlineMs(st: RoomState, clock: RoomClock = DEPLOYED_CLOCK): number {
+  const ttl = st.createdMs + ROOM_TTL_MS;
+  if (st.status === 'lobby') return Math.min(ttl, st.createdMs + LOBBY_MAX_MS);
+  if (st.closeAtMs !== null || st.config === null) return ttl;
+  return Math.min(ttl, (st.startedMs ?? st.createdMs) + matchWallMs(st.config, clock));
+}
+
 /** Hash ticks only one seat has reported, kept at most this many (forged ticks cannot grow the table). */
 const MAX_OPEN_HASHES = 16;
 
 export function createRoom(code: string, matchId: string, nowMs: number, map = '', factions: [Faction, Faction] = ['kdf', 'kdf']): RoomState {
-  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, frameTokens: [FRAME_BUDGET.burst, FRAME_BUDGET.burst], sustainTokens: [FRAME_SUSTAIN.burst, FRAME_SUSTAIN.burst], endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null };
+  return { code, matchId, createdMs: nowMs, status: 'lobby', config: null, seats: [null, null], tick: 0, pending: [], hashes: {}, lastHashTick: -1, stall: null, endedReason: null, pause: null, pausesLeft: [PAUSES_PER_SEAT, PAUSES_PER_SEAT], lastChatMs: [-1, -1], surrendered: null, map, factions, over: [-1, -1], overResults: [null, null], startedMs: null, recorded: false, closeAtMs: null, cmdTokens: [CMD_BUDGET.burst, CMD_BUDGET.burst], cmdTokensAtMs: [nowMs, nowMs], cmdChars: 0, frameTokens: [FRAME_BUDGET.burst, FRAME_BUDGET.burst], sustainTokens: [FRAME_SUSTAIN.burst, FRAME_SUSTAIN.burst], endedAtMs: null, doneRound: [-1, -1], roundClosedAtMs: null, roundWait: null, stalledMs: [0, 0], stallBuckets: [[], []], stallChargedAtMs: null, forfeitCause: null, loaded: [false, false], replayTo: [null, null], replayUsedMs: [0, 0], slotHeld: [], slotReplaying: [false, false], slotHeldMs: [0, 0], lastClockMs: null, waitSinceMs: [null, null], breakTold: [false, false], replayFrom: [0, 0], replayAt: [-1, -1], replayTold: [-1, -1], wokeAt: null };
 }
 
 /** Every way a room ends goes through here, so the end is dated (#559 H-1). */
@@ -227,6 +345,7 @@ export function lobbyMsg(st: RoomState, you: Seat): ServerMsg {
  *  a surrender names who surrendered. */
 export function endedMsg(st: RoomState): ServerMsg {
   const reason = st.endedReason;
+  if (reason === 'forfeit' && st.surrendered !== null && st.forfeitCause === 'held') return { t: 'ended', reason, seat: st.surrendered, cause: 'held' };
   if ((reason === 'surrender' || reason === 'forfeit' || reason === 'left') && st.surrendered !== null) return { t: 'ended', reason, seat: st.surrendered };
   // A surrender or a forfeit always names its seat; one that somehow does not reads as expired.
   return { t: 'ended', reason: reason === null || reason === 'surrender' || reason === 'forfeit' ? 'expired' : reason };
@@ -241,14 +360,35 @@ function forfeitApplies(st: RoomState): boolean {
   return (st.status === 'running' || st.status === 'stalled') && st.config?.mode === 'versus' && st.closeAtMs === null;
 }
 
-/** When the first disconnected seat forfeits, or null when no clock runs. */
+/** When `seat`'s present break began, its `FORFEIT_MS` running from there, or null when it has none (GH-2958 part 2, the
+ *  ruling of 23 Dec): a drop is a break from the drop, and a wait on the seat is one `BREAK_SILENT_MS` into it, whichever
+ *  came first, so going silent and then dropping cannot start the clock again. A future time for a wait not yet that old. */
+export function breakAtMs(st: RoomState, seat: Seat): number | null {
+  const s = st.seats[seat];
+  if (s === null) return null;
+  const wait = st.waitSinceMs[seat];
+  // A pause holds a wait's clock still (`endPause` moves it on by the pause), so no wait reaches its break during one.
+  const silent = wait === null || st.pause !== null ? null : wait + BREAK_SILENT_MS;
+  if (s.goneAtMs === null) return silent;
+  return silent === null ? s.goneAtMs : Math.min(s.goneAtMs, silent);
+}
+
+/** How long `seat` has before it loses, if the room keeps waiting on it: what is left of its break or of the match's two
+ *  minutes, whichever is less. What the other seat is shown (`dropped`). */
+function timeLeftMs(st: RoomState, seat: Seat, nowMs: number, rule: StallRule): number {
+  const at = breakAtMs(st, seat);
+  const pool = rule.limitMs - stalledFor(st, seat, nowMs, rule);
+  return Math.max(0, Math.min(at === null ? pool : at + FORFEIT_MS - nowMs, pool));
+}
+
+/** When the first seat on a break forfeits, or null when no clock runs. */
 export function forfeitDueAt(st: RoomState): number | null {
   if (!forfeitApplies(st)) return null;
   let at: number | null = null;
-  for (const s of st.seats) {
-    // `goneAtMs` is the one fact read: null exactly while connected (`seatJoin`).
-    if (s === null || s.goneAtMs === null) continue;
-    const due = s.goneAtMs + FORFEIT_MS;
+  for (const seat of [0, 1] as const) {
+    const from = breakAtMs(st, seat);
+    if (from === null) continue;
+    const due = from + FORFEIT_MS;
     if (at === null || due < at) at = due;
   }
   return at;
@@ -268,13 +408,14 @@ export function forfeitDueAt(st: RoomState): number | null {
 export function forfeitIfDue(st: RoomState, nowMs: number): Effect[] {
   const due = forfeitDueAt(st);
   if (due === null || nowMs < due) return [];
-  const gone = st.seats.filter((s): s is RoomSeat => s !== null && s.goneAtMs !== null)
-    .sort((a, b) => (a.goneAtMs ?? 0) - (b.goneAtMs ?? 0));
-  const [first, second] = gone;
+  const breaks = ([0, 1] as const).flatMap((seat) => { const at = breakAtMs(st, seat); return at === null ? [] : [{ seat, at }]; })
+    .sort((a, b) => a.at - b.at);
+  const [first, second] = breaks;
+  if (first === undefined) return [];
   st.stall = null;
   st.pause = null;
   st.pending = [];
-  if (second !== undefined && second.goneAtMs === first.goneAtMs) {
+  if (second !== undefined && second.at === first.at) {
     endRoom(st, 'void', nowMs);
     return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }];
   }
@@ -283,24 +424,164 @@ export function forfeitIfDue(st: RoomState, nowMs: number): Effect[] {
   return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'forfeit', seat: first.seat } }];
 }
 
-/** Each disconnected seat's forfeit clock, for `to`: what a rejoining seat is told. */
-function droppedMsgs(st: RoomState, nowMs: number): ServerMsg[] {
+/** The clock's reading of the breaks (GH-2958 part 2): a seat the room no longer waits on has no wait (and the other seat is
+ *  told it is back, if it was told of a break); a connected seat whose wait has lasted `BREAK_SILENT_MS` is on a break, and
+ *  the other seat is told once, with the time it has left. A pause changes neither: it does not stop a break's clock. */
+function trackBreaks(st: RoomState, nowMs: number, rule: StallRule): Effect[] {
+  if (st.pause !== null) return [];
+  const held = heldBy(st);
+  const out: Effect[] = [];
+  for (const seat of [0, 1] as const) {
+    const other: Seat = seat === 0 ? 1 : 0;
+    if (!held.includes(seat)) {
+      st.waitSinceMs[seat] = null;
+      if (st.breakTold[seat]) { st.breakTold[seat] = false; out.push({ kind: 'send', to: other, msg: { t: 'back', seat } }); }
+      continue;
+    }
+    const s = st.seats[seat];
+    const at = breakAtMs(st, seat);
+    if (s !== null && s.connected && !st.breakTold[seat] && at !== null && nowMs >= at) {
+      st.breakTold[seat] = true;
+      out.push({ kind: 'send', to: other, msg: { t: 'dropped', seat, remainingMs: timeLeftMs(st, seat, nowMs, rule) } });
+    }
+  }
+  return out;
+}
+
+/** The seats holding the match stalled now: none unless it is a versus match the forfeit can still end, stalled with no
+ *  pause in force. The seat the stall names, every other seat too far behind to run on its own, so the order `stallFor`
+ *  reads the seats in never decides who is charged, and every disconnected seat: the ruling of 23 Dec counts a break into
+ *  the two minutes too, from its first moment (a reconnect cancels only the break's own `FORFEIT_MS`). */
+export function heldBy(st: RoomState): Seat[] {
+  if (st.status !== 'stalled' || st.pause !== null || st.stall === null || !forfeitApplies(st)) return [];
+  const out: Seat[] = [];
+  for (const s of st.seats) {
+    if (s === null) continue;
+    // A seat that has reported the end has stopped running frames, as an honest client does: never charged.
+    if (st.over[s.seat] >= 0) continue;
+    // (A seat that runs past the other's reported end is never charged here: that is a contradiction, and the ack that
+    // shows it voids the match. Charging it let a forged report put the blame on the honest seat.)
+    if (!s.connected || s.seat === st.stall.seat || st.tick - 1 - s.lastAck >= STALL_BEHIND_TICKS) out.push(s.seat);
+  }
+  return out;
+}
+
+/** The clock's charge: the time since the last tick, capped (`STALL_CHARGE_CAP_MS`), to every seat holding the match. */
+export function chargeStalls(st: RoomState, nowMs: number, rule: StallRule = STALL_RULE): void {
+  const last = st.stallChargedAtMs;
+  st.stallChargedAtMs = nowMs;
+  if (last === null) return;
+  const dt = Math.min(Math.max(0, nowMs - last), STALL_CHARGE_CAP_MS);
+  if (dt === 0) return;
+  for (const seat of heldBy(st)) chargeSeat(st, seat, dt, nowMs, rule);
+}
+
+/** `ms` of holding to `seat`: the replay allowance first while it replays (H1), then the count. */
+function chargeSeat(st: RoomState, seat: Seat, ms: number, nowMs: number, rule: StallRule, replaying = st.replayTo[seat] !== null): void {
+  st.slotHeldMs[seat] += ms;
+  {
+    let charge = ms;
+    // A seat still replaying to the tick it rejoined at spends the match's replay allowance first (H1).
+    if (replaying) {
+      const free = Math.min(charge, Math.max(0, rule.replayMs - st.replayUsedMs[seat]));
+      st.replayUsedMs[seat] += free;
+      charge -= free;
+    }
+    if (charge === 0) return;
+    // The wait on this seat begins at its first charged moment (a replay inside the allowance is no wait).
+    if (st.waitSinceMs[seat] === null) st.waitSinceMs[seat] = nowMs - charge;
+    st.stalledMs[seat] += charge;
+    if (rule.windowMs === null) return;
+    const buckets = st.stallBuckets[seat];
+    const at = Math.floor(nowMs / STALL_BUCKET_MS);
+    const lastBucket = buckets[buckets.length - 1];
+    if (lastBucket !== undefined && lastBucket[0] === at) lastBucket[1] += charge;
+    else buckets.push([at, charge]);
+    // Only what the window can still count is kept.
+    const oldest = Math.ceil((nowMs - rule.windowMs) / STALL_BUCKET_MS);
+    while (buckets.length > 0 && (buckets[0]?.[0] ?? oldest) < oldest) buckets.shift();
+  }
+}
+
+/** The clock's floor: each seat the previous tick left holding the room is charged at least the whole slot since then
+ *  (capped like the clock's charge), whenever in it the stall ended. Then the slot starts again. */
+function chargeSlot(st: RoomState, nowMs: number, rule: StallRule): void {
+  const prev = st.lastClockMs;
+  st.lastClockMs = nowMs;
+  if (prev !== null && st.pause === null && forfeitApplies(st)) {
+    const slot = Math.min(Math.max(0, nowMs - prev), STALL_CHARGE_CAP_MS);
+    for (const seat of st.slotHeld) {
+      const s = st.seats[seat];
+      if (s === null || st.over[seat] >= 0) continue;
+      const short = slot - st.slotHeldMs[seat];
+      if (short > 0) chargeSeat(st, seat, short, nowMs, rule, st.slotReplaying[seat] || st.replayTo[seat] !== null);
+    }
+  }
+  st.slotHeld = [];
+  st.slotReplaying = [false, false];
+  st.slotHeldMs = [0, 0];
+}
+
+/** The stalled time that counts against `seat` now: the whole match, or the whole buckets inside the window. */
+export function stalledFor(st: RoomState, seat: Seat, nowMs: number, rule: StallRule = STALL_RULE): number {
+  if (rule.windowMs === null) return st.stalledMs[seat];
+  const oldest = Math.ceil((nowMs - rule.windowMs) / STALL_BUCKET_MS);
+  return st.stallBuckets[seat].reduce((n, [b, ms]) => (b >= oldest ? n + ms : n), 0);
+}
+
+/** A seat that has held the match for the limit loses by forfeit, as a disconnect does, naming it, with the cause 'held'.
+ *  Both at once (both held it the same time) names no loser and voids the match. */
+export function stallForfeitIfDue(st: RoomState, nowMs: number, rule: StallRule = STALL_RULE): Effect[] {
   if (!forfeitApplies(st)) return [];
-  return st.seats.flatMap((s) => (s !== null && s.goneAtMs !== null
-    ? [{ t: 'dropped', seat: s.seat, remainingMs: Math.max(0, s.goneAtMs + FORFEIT_MS - nowMs) } satisfies ServerMsg]
+  const over = ([0, 1] as const).filter((s) => st.seats[s] !== null && stalledFor(st, s, nowMs, rule) >= rule.limitMs);
+  const first = over[0];
+  if (first === undefined) return [];
+  st.stall = null;
+  st.pause = null;
+  st.pending = [];
+  if (over.length === 2) {
+    endRoom(st, 'void', nowMs);
+    return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }];
+  }
+  endRoom(st, 'forfeit', nowMs);
+  st.surrendered = first;
+  st.forfeitCause = 'held';
+  return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'forfeit', seat: first, cause: 'held' } }];
+}
+
+/** Each seat on a break, a drop or a wait told as one, with the time it has left: what a rejoining seat is told. */
+function droppedMsgs(st: RoomState, nowMs: number, rule: StallRule): ServerMsg[] {
+  if (!forfeitApplies(st)) return [];
+  return st.seats.flatMap((s) => (s !== null && (s.goneAtMs !== null || st.breakTold[s.seat])
+    ? [{ t: 'dropped', seat: s.seat, remainingMs: timeLeftMs(st, s.seat, nowMs, rule) } satisfies ServerMsg]
     : []));
 }
 
 /** A verified hello. A second hello for an occupied seat REPLACES it (the
  *  reconnect path, spec §3.5); `readLog` supplies the frames for it. */
-export function seatJoin(st: RoomState, seat: Seat, player: string, callsign: string, nowMs: number, readLog: () => Frame[] = () => [], from?: number): Effect[] {
+export function seatJoin(st: RoomState, seat: Seat, player: string, callsign: string, nowMs: number, readLog: () => Frame[] = () => [], from?: number, rule: StallRule = STALL_RULE): Effect[] {
   const prior = st.seats[seat];
+  // GH-2958 part 2 (H1): the stall up to now is charged as it stood; from now this seat replays the log to the current tick,
+  // and the room's wait for that comes out of the match's replay allowance (`chargeStalls`) until its ack reaches it.
+  if (prior && (st.status === 'running' || st.status === 'stalled')) {
+    if (st.status === 'stalled') chargeStalls(st, nowMs, rule);
+    st.replayTo[seat] = st.tick;
+    // Text 4: how far it has loaded is told from the tick it loads from (a snapshot's, or the start).
+    st.replayFrom[seat] = from ?? 0;
+    st.replayAt[seat] = (from ?? 0) - 1;
+    st.replayTold[seat] = -1;
+  }
+  // A rejoin cancels the break it ends, a drop's or a wait's (the lead's ruling, 2026-10-13, kept on 23 Dec): the time it
+  // held the match stays counted. The other seat was told of a wait's break; a drop's is answered by `back` below.
+  const toldWait = prior !== null && prior.connected && st.breakTold[seat];
+  st.waitSinceMs[seat] = null;
+  st.breakTold[seat] = false;
   st.seats[seat] = { seat, player, callsign, connected: true, ready: prior?.ready ?? false, lastAck: prior?.lastAck ?? -1, lastSeenMs: nowMs, nextSeq: prior?.nextSeq ?? 0, goneAtMs: null };
   const out: Effect[] = [];
   if (prior && prior.connected) out.push({ kind: 'close', seat });
   // A reconnect inside `FORFEIT_MS` cancels the forfeit completely (the
   // caller has already asked `forfeitIfDue`, so a later one ended the room).
-  if (prior && !prior.connected && prior.goneAtMs !== null && forfeitApplies(st)) out.push({ kind: 'send', to: 'all', msg: { t: 'back', seat } });
+  if ((toldWait || (prior && !prior.connected && prior.goneAtMs !== null)) && forfeitApplies(st)) out.push({ kind: 'send', to: 'all', msg: { t: 'back', seat } });
   // #559 L-1: a close armed by the lone-report rule (one `over`, the other seat
   // gone) is disarmed when that seat comes back: it is here to report its own
   // result now, and one seat's early `over` plus a one-second blip of the
@@ -313,8 +594,8 @@ export function seatJoin(st: RoomState, seat: Seat, player: string, callsign: st
     // The log makes the client live; a pause in force must be told again.
     if (st.pause !== null) out.push({ kind: 'send', to: seat, msg: pausedMsg(st, nowMs, st.pause) });
     // ...and so must the other seat's forfeit clock, if it is gone.
-    for (const msg of droppedMsgs(st, nowMs)) out.push({ kind: 'send', to: seat, msg });
-    out.push(...recheckStall(st, nowMs));
+    for (const msg of droppedMsgs(st, nowMs, rule)) out.push({ kind: 'send', to: seat, msg });
+    out.push(...recheckStall(st, nowMs, true, rule));
   }
   return out;
 }
@@ -342,6 +623,9 @@ export function pausedMsg(st: RoomState, nowMs: number, pause: { seat: Seat; unt
 
 /** A pause is a stall with a reason, ended by its owner or by the clock. */
 function endPause(st: RoomState, nowMs: number): Effect[] {
+  // GH-2958 part 2: a pause never counts, and a wait's clock stood still through it: the wait resumes where it was.
+  const paused = Math.max(0, nowMs - (st.pause === null ? nowMs : st.pause.untilMs - PAUSE_MS));
+  for (const w of [0, 1] as const) { const since = st.waitSinceMs[w]; if (since !== null) st.waitSinceMs[w] = since + paused; }
   st.pause = null;
   // A pause is not silence: every seat's clock of silence restarts now.
   for (const s of st.seats) if (s) s.lastSeenMs = nowMs;
@@ -351,18 +635,24 @@ function endPause(st: RoomState, nowMs: number): Effect[] {
   return [{ kind: 'send', to: 'all', msg: { t: 'resume' } }, ...recheckStall(st, nowMs)];
 }
 
-export function seatGone(st: RoomState, seat: Seat, nowMs: number): Effect[] {
+export function seatGone(st: RoomState, seat: Seat, nowMs: number, rule: StallRule = STALL_RULE): Effect[] {
   const s = st.seats[seat];
   if (!s) return [];
+  // GH-2958 part 2: the stall up to the drop is charged as it stood; from the drop this seat is on the disconnect clock.
+  if (s.connected && st.status === 'stalled') chargeStalls(st, nowMs, rule);
   // The first close dates the drop: a second one (a stray socket) does not restart the clock.
   if (s.connected || s.goneAtMs === null) s.goneAtMs = nowMs;
   s.connected = false;
+  st.breakTold[seat] = false;   // the drop is told below, with the same clock
+  // A replay a drop cuts short is over: the drop is a break, counted as one, and a reconnect starts a replay of its own.
+  st.replayTo[seat] = null;
+  st.replayTold[seat] = -1;
   s.lastSeenMs = nowMs;
   if (st.status === 'lobby') return [{ kind: 'send', to: 'all', msg: lobbyMsg(st, 0) }];
   armClose(st, nowMs);   // a seat that goes after the other reported the result
   const out: Effect[] = [];
-  if (forfeitApplies(st)) out.push({ kind: 'send', to: 'all', msg: { t: 'dropped', seat, remainingMs: Math.max(0, (s.goneAtMs ?? nowMs) + FORFEIT_MS - nowMs) } });
-  out.push(...recheckStall(st, nowMs));
+  if (forfeitApplies(st)) out.push({ kind: 'send', to: 'all', msg: { t: 'dropped', seat, remainingMs: timeLeftMs(st, seat, nowMs, rule) } });
+  out.push(...recheckStall(st, nowMs, true, rule));
   return out;
 }
 
@@ -410,15 +700,23 @@ export function publicNoShow(st: RoomState, nowMs: number): Effect[] {
   return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }, { kind: 'shut', seat: 0 }, { kind: 'shut', seat: 1 }];
 }
 
+/** The match starts now, by either way a room starts one. Silence is measured from here, not from the lobby, and each seat is
+ *  on its first load: its browser still loads the battlefield, and the room's wait for that comes out of the seat's one
+ *  allowance, as a reload's does, until its first ack. */
+function beginMatch(st: RoomState, nowMs: number, config: MatchConfig): Effect[] {
+  st.config = config;
+  st.status = 'running';
+  st.startedMs = nowMs;
+  st.replayTo = [0, 0];
+  for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
+  return [{ kind: 'send', to: 'all', msg: { t: 'start', config } }];
+}
+
 /** The face-off's end (§5.3): both seats have said `hello` and `faceoffAtMs + PUBLIC_FACEOFF_MS` has come, so the match
  *  starts as a Ready by both would start it. No seat sends anything: the lobby is read-only. */
 export function publicStart(st: RoomState, faceoffAtMs: number | undefined, nowMs: number, mintConfig: () => MatchConfig): Effect[] {
   if (st.status !== 'lobby' || faceoffAtMs === undefined || missingSeats(st).length > 0 || nowMs < faceoffAtMs + PUBLIC_FACEOFF_MS) return [];
-  st.config = mintConfig();
-  st.status = 'running';
-  st.startedMs = nowMs;
-  for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
-  return [{ kind: 'send', to: 'all', msg: { t: 'start', config: st.config } }];
+  return beginMatch(st, nowMs, mintConfig());
 }
 
 /** When a public lobby next needs the alarm: the face-off's end once both seats are in, else the no-show deadline. */
@@ -426,7 +724,7 @@ export function publicDueAt(st: RoomState, faceoffAtMs: number | undefined): num
   return missingSeats(st).length === 0 && faceoffAtMs !== undefined ? faceoffAtMs + PUBLIC_FACEOFF_MS : st.createdMs + PUBLIC_NO_SHOW_MS;
 }
 
-export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: number, mintConfig: () => MatchConfig): Effect[] {
+export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: number, mintConfig: () => MatchConfig, rule: StallRule = STALL_RULE): Effect[] {
   const s = st.seats[seat];
   if (!s) return [];
   s.lastSeenMs = nowMs;
@@ -449,12 +747,7 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       s.ready = true;
       const both = st.seats[0]?.ready && st.seats[1]?.ready && st.seats[0]?.connected && st.seats[1]?.connected;
       if (!both) return [{ kind: 'send', to: 'all', msg: lobbyMsg(st, 0) }];
-      st.config = mintConfig();
-      st.status = 'running';
-      st.startedMs = nowMs;
-      // Silence is measured from the start of the match, not from the lobby.
-      for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
-      return [{ kind: 'send', to: 'all', msg: { t: 'start', config: st.config } }];
+      return beginMatch(st, nowMs, mintConfig());
     }
     case 'cmd': {
       if (st.status !== 'running' && st.status !== 'stalled') return [{ kind: 'send', to: seat, msg: { t: 'error', code: 'not_running' } }];
@@ -479,10 +772,43 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       // GH-2595: never past the last minted tick, as hash, over and done are bounded by `st.tick`. Clamped, not refused: after
       // a revive an honest client may have run past the restored tick. Unclamped, an ack far ahead hid the seat from the behind stall.
       const acked = Math.min(msg.tick, st.tick - 1);
+      // GH-2958 part 2: the end contradicted. An honest sim decides on the same tick for both seats and stops there, so a
+      // seat that acks past the tick the other reported as the end means one of the two is lying (or reported another
+      // end), and the room cannot tell which: the match is void, as a wrong hash voids it. Read from the ack this seat
+      // sent, never from a `lastAck` a wake took as caught up (`revive`). Two agreeing reports arm the close, and then
+      // nothing voids (`forfeitApplies`).
+      const reportedEnd = st.over[seat === 0 ? 1 : 0];
+      if (reportedEnd >= 0 && acked > reportedEnd && forfeitApplies(st)) {
+        endRoom(st, 'void', nowMs);
+        st.stall = null;
+        st.pause = null;
+        st.pending = [];
+        return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }];
+      }
       if (acked > s.lastAck) s.lastAck = acked;
+      // H1: a replay ends when the seat has acked the tick it rejoined at; the stall up to this ack was still its replay's.
+      // The ack it sends, never `lastAck`: that keeps the seat's newest ack from before the rejoin, so a seat that reloaded
+      // just after acking the newest frame ended its replay at its first ack, and the rest of it was charged.
+      const replayTo = st.replayTo[seat];
+      if (replayTo !== null && acked > st.replayAt[seat]) st.replayAt[seat] = acked;
+      if (replayTo !== null && acked >= replayTo - 1) {
+        if (st.status === 'stalled') chargeStalls(st, nowMs, rule);
+        st.replayTo[seat] = null;
+        st.replayTold[seat] = -1;
+      }
+      if (st.replayTo[seat] === null) st.loaded[seat] = true;   // it runs the room's frames: its first load is over
       // An ack can only END a stall. Starting one is the clock's decision (and
       // seatGone's), so a healthy seat's ack never races ahead of the metronome.
-      return recheckStall(st, nowMs, false);
+      const out = recheckStall(st, nowMs, false, rule);
+      // Text 4: the room still waits on this seat's replay, which has loaded another `REPLAY_TOLD_STEP` percent.
+      if (out.length === 0 && st.status === 'stalled' && st.stall?.seat === seat && st.replayTo[seat] !== null && st.loaded[seat]) {
+        const pct = replayPct(st, seat);
+        if (pct >= st.replayTold[seat] + REPLAY_TOLD_STEP) {
+          st.replayTold[seat] = pct;
+          out.push({ kind: 'send', to: 'all', msg: { t: 'stall', reason: st.stall.reason, seat, replay: pct } });
+        }
+      }
+      return out;
     }
     case 'hash': {
       if (st.status !== 'running' && st.status !== 'stalled') return [];
@@ -527,10 +853,18 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
     }
     case 'pause': {
       if ((st.status !== 'running' && st.status !== 'stalled') || st.pause !== null || st.pausesLeft[seat] <= 0) return [];
+      // GH-2958 part 2: the stall up to the pause is charged as it stood; the pause charges nobody.
+      if (st.status === 'stalled') chargeStalls(st, nowMs, rule);
       st.pausesLeft[seat]--;
       st.pause = { seat, untilMs: nowMs + PAUSE_MS };
       st.status = 'stalled';
-      return [{ kind: 'send', to: 'all', msg: { t: 'paused', seat, remainingMs: PAUSE_MS, pausesLeft: [st.pausesLeft[0], st.pausesLeft[1]] } }];
+      const out: Effect[] = [{ kind: 'send', to: 'all', msg: { t: 'paused', seat, remainingMs: PAUSE_MS, pausesLeft: [st.pausesLeft[0], st.pausesLeft[1]] } }];
+      // A pause holds a wait's clock still (`endPause`), so a wait's break is not running through it: the other seat's
+      // countdown goes, and comes back from where it stood when the pause ends (`trackBreaks`). A drop's clock runs on.
+      for (const w of [0, 1] as const) {
+        if (st.breakTold[w]) { st.breakTold[w] = false; out.push({ kind: 'send', to: w === 0 ? 1 : 0, msg: { t: 'back', seat: w } }); }
+      }
+      return out;
     }
     case 'resume': {
       // Only the pauser ends it early; an ended room stays ended.
@@ -567,8 +901,21 @@ export function seatMessage(st: RoomState, seat: Seat, msg: ClientMsg, nowMs: nu
       // An honest sim decides only on a hash-window tick (decideOnHashTick); any other tick is a forgery
       // that the lone-report rule would otherwise turn into an unconfirmed claim (GH-1075 A3).
       if ((msg.tick + 1) % (st.config?.hashEveryTicks ?? 20) !== 0) return [];
+      // The stall up to now is charged as it stood; from now this seat is out of the charge (`heldBy`).
+      if (st.status === 'stalled') chargeStalls(st, nowMs, rule);
       st.over[seat] = msg.tick;
       st.overResults[seat] = msg.result ?? null;
+      // GH-2958 part 2: two reports that disagree, on the tick or on the result, can never be settled (honest sims decide the
+      // same end on the same tick), and neither seat runs on to show which is wrong: the match is void now, as a wrong hash
+      // voids it. A result an old client left out is not a disagreement.
+      const [r0, r1] = st.overResults;
+      if (st.over[0] >= 0 && st.over[1] >= 0 && (st.over[0] !== st.over[1] || (r0 !== null && r1 !== null && !sameResult(r0, r1)))) {
+        endRoom(st, 'void', nowMs);
+        st.stall = null;
+        st.pause = null;
+        st.pending = [];
+        return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }, { kind: 'shut', seat: 0 }, { kind: 'shut', seat: 1 }];
+      }
       armClose(st, nowMs);
       return [];
     }
@@ -613,24 +960,35 @@ export function roundGate(st: RoomState, nowMs: number): Seat | null {
 function stallFor(st: RoomState, nowMs: number): { reason: 'behind' | 'gone'; seat: Seat } | null {
   for (const s of st.seats) {
     if (!s) continue;
+    // A seat that has reported the end is not waited on while the other has not (GH-2958 part 2): it has stopped, as an
+    // honest client does, and is never charged (`heldBy`), so waiting on it held the other seat with no limit. The room
+    // runs on: an honest other seat stops at the same end by itself and reports it, and one that runs past it shows the
+    // end was not true (its ack voids the match). Both reported: nobody runs, and the room waits for its close.
+    if (st.over[s.seat] >= 0 && st.over[s.seat === 0 ? 1 : 0] < 0) continue;
     // Order matters: a seat that is both far behind and silent is reported as
     // 'behind' (the more specific cause); only a dead socket is always 'gone'.
     if (!s.connected) return { reason: 'gone', seat: s.seat };
     if (st.tick - 1 - s.lastAck >= STALL_BEHIND_TICKS) return { reason: 'behind', seat: s.seat };
-    // A round wait is not silence: a model thinking for 40 s sends nothing, and that is not a dead socket.
-    if (st.status === 'running' && st.roundWait === null && nowMs - s.lastSeenMs > STALL_SILENT_MS) return { reason: 'gone', seat: s.seat };
+    // A round wait is not silence: a model thinking for 40 s sends nothing, and that is not a dead socket. Nor is a first
+    // load: two seats still loading fall `behind` on the same tick, so neither is charged a moment before the other.
+    if (st.status === 'running' && st.roundWait === null && st.loaded[s.seat] && nowMs - s.lastSeenMs > STALL_SILENT_MS) return { reason: 'gone', seat: s.seat };
   }
   return null;
 }
 
-function recheckStall(st: RoomState, nowMs: number, mayStall = true): Effect[] {
+function recheckStall(st: RoomState, nowMs: number, mayStall = true, rule: StallRule = STALL_RULE): Effect[] {
   if (st.pause !== null) return [];   // a pause outranks every other reason to stop
   if (st.status !== 'running' && st.status !== 'stalled') return [];
+  // GH-2958 part 2: a stall that ends (or changes hands) between two clock ticks is charged up to now, to whoever held it,
+  // before anything changes: charged only on the clock, a stall an ack ended before the next tick was never charged at all.
+  if (st.status === 'stalled') chargeStalls(st, nowMs, rule);
   const want = stallFor(st, nowMs);
   if (want && st.status === 'running' && mayStall) {
     st.status = 'stalled';
     st.stall = want;
-    return [{ kind: 'send', to: 'all', msg: { t: 'stall', reason: want.reason, seat: want.seat } }];
+    // The stall is charged from now: one a drop starts between two clock ticks is not charged the slot before it.
+    st.stallChargedAtMs = nowMs;
+    return [{ kind: 'send', to: 'all', msg: stallMsg(st, want) }];
   }
   if (!want && st.status === 'stalled') {
     st.status = 'running';
@@ -641,9 +999,31 @@ function recheckStall(st: RoomState, nowMs: number, mayStall = true): Effect[] {
   }
   if (want && st.status === 'stalled' && (st.stall?.reason !== want.reason || st.stall.seat !== want.seat)) {
     st.stall = want;
-    return [{ kind: 'send', to: 'all', msg: { t: 'stall', reason: want.reason, seat: want.seat } }];
+    return [{ kind: 'send', to: 'all', msg: stallMsg(st, want) }];
   }
   return [];
+}
+
+/** Text 4 is told again each time a replay loads this many more percent: at most 20 messages a replay. */
+export const REPLAY_TOLD_STEP = 5;
+
+/** How far a rejoining seat has loaded the match again, in whole percent of the ticks from where it loads to where it
+ *  rejoined. */
+export function replayPct(st: RoomState, seat: Seat): number {
+  const to = st.replayTo[seat];
+  if (to === null) return 100;
+  const from = st.replayFrom[seat];
+  if (to <= from) return 100;
+  return Math.max(0, Math.min(100, Math.floor((100 * (st.replayAt[seat] + 1 - from)) / (to - from))));
+}
+
+/** A stall as the seats are told it: on a seat loading the match again, with how far it has got (text 4). One on its first
+ *  load, a dropped socket's return during it included, is told as any other wait: it loads nothing again. */
+function stallMsg(st: RoomState, want: { reason: 'behind' | 'gone'; seat: Seat }): ServerMsg {
+  if (st.replayTo[want.seat] === null || !st.loaded[want.seat]) return { t: 'stall', reason: want.reason, seat: want.seat };
+  const pct = replayPct(st, want.seat);
+  st.replayTold[want.seat] = pct;
+  return { t: 'stall', reason: want.reason, seat: want.seat, replay: pct };
 }
 
 /** What the DO persists the state for: the lifecycle, never the per-tick
@@ -659,7 +1039,12 @@ export function persistKey(st: RoomState): string {
   const status = st.status === 'stalled' ? 'running' : st.status;
   // The `over` reports and the armed close (L-1): two reports and one arming, each written once,
   // so the deadline survives an eviction; the two minutes' wait itself writes nothing.
-  return JSON.stringify([status, st.endedReason, st.config !== null, seats, st.pausesLeft, st.pause?.seat ?? null, st.surrendered, st.over, st.closeAtMs !== null, st.overResults, st.startedMs, st.recorded]);
+  // L5 (GH-2958 part 2): the stall count, in `STALL_WRITE_STEP_MS` steps up to the limit, so an eviction loses at most one
+  // step of it; past the limit the seat has forfeited (or, under a window, the steps stop and the count rides other writes).
+  const steps = st.stalledMs.map((ms) => Math.min(Math.floor(ms / STALL_WRITE_STEP_MS), Math.floor(STALL_LIMIT_MS / STALL_WRITE_STEP_MS)));
+  // ...and the replay allowance spent (H1), in the same steps up to the allowance, so an eviction gives back at most one.
+  const replaySteps = st.replayUsedMs.map((ms) => Math.min(Math.floor(ms / STALL_WRITE_STEP_MS), Math.floor(REPLAY_ALLOWANCE_MS / STALL_WRITE_STEP_MS)));
+  return JSON.stringify([status, st.endedReason, st.config !== null, seats, st.pausesLeft, st.pause?.seat ?? null, st.surrendered, st.over, st.closeAtMs !== null, st.overResults, st.startedMs, st.recorded, steps, replaySteps]);
 }
 
 /** The state as storage gave it back after an eviction, made live again.
@@ -715,6 +1100,29 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
   st.doneRound = [lastClosed, lastClosed];
   st.roundWait = null;
   st.roundClosedAtMs = null;
+  // GH-2958 part 2: the count as last written; a room stored before it starts at nothing. The clock's last charge is
+  // memory: a wake charges nothing for the time the room was asleep.
+  st.stalledMs = stored.stalledMs ?? [0, 0];
+  st.stallBuckets = stored.stallBuckets ?? [[], []];
+  st.stallChargedAtMs = null;
+  st.forfeitCause = stored.forfeitCause ?? null;
+  st.replayUsedMs = stored.replayUsedMs ?? [0, 0];
+  // Every seat wakes caught up, below, so no replay goes on; a first load does. The room mints at most `STALL_BEHIND_TICKS`
+  // past a seat that has acked nothing, so past that both are taken as loaded, whatever the last write said.
+  const past = tick > STALL_BEHIND_TICKS;
+  st.loaded = [past || (stored.loaded?.[0] ?? true), past || (stored.loaded?.[1] ?? true)];
+  const loading = (seat: Seat): 0 | null => (st.seats[seat]?.connected === true && !st.loaded[seat] ? 0 : null);
+  st.replayTo = [loading(0), loading(1)];
+  st.slotHeld = [];
+  st.slotReplaying = [false, false];
+  st.slotHeldMs = [0, 0];
+  st.lastClockMs = null;
+  st.waitSinceMs = [null, null];   // a woken room waits on nobody (every seat caught up, below); a drop's break is `goneAtMs`
+  st.breakTold = [false, false];
+  st.replayFrom = [0, 0];
+  st.replayAt = [-1, -1];
+  st.replayTold = [-1, -1];
+  const asked = (stored.wokeAt ?? null) !== null;
   for (const s of st.seats) {
     if (!s) continue;
     // GH-2595: caught up, exactly. A stored lastAck is never honestly past st.tick - 1, so `max` only ever kept a value
@@ -726,21 +1134,67 @@ export function revive(st: RoomState, tick: number, nowMs: number): void {
     const goneAt = (s as Partial<RoomSeat>).goneAtMs;
     s.goneAtMs = s.connected ? null : goneAt ?? nowMs;
   }
+  st.wokeAt = asked || ranOn(st, nowMs) ? st.tick : null;
 }
 
-/** The six-hour TTL, in any status but ended. The DO runs it at the start of
- *  EVERY handler as well as on the clock, because a lobby or an abandoned
- *  room has no clock running (N0 has no alarms). */
-export function expire(st: RoomState, nowMs: number): Effect[] {
-  if (st.status === 'ended' || nowMs - st.createdMs <= ROOM_TTL_MS) return [];
-  endRoom(st, 'expired', nowMs);
-  return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }];
+/** Whether a room just revived may have minted past its last write: the match ran, unpaused, waited on no missing seat, and
+ *  was not settled. A pause and a missing seat are both written as they happen, and no frame is minted under either; once
+ *  both results are in (`closeAtMs`) nobody runs another. */
+function ranOn(st: RoomState, nowMs: number): boolean {
+  return (st.status === 'running' || st.status === 'stalled') && st.pause === null && st.closeAtMs === null && stallFor(st, nowMs) === null;
 }
 
-/** Every 50 ms while the match lives. One frame per call when running. */
-export function clockTick(st: RoomState, nowMs: number): Effect[] {
+/** GH-2958: a player back after a restart says it lacks frame `from`. Every frame sent and not saved was EMPTY (R36), so the
+ *  room mints them again, empty, up to the newest any player had: an order is stamped only into a frame nobody has run, and
+ *  the log is what the players ran. Believed only until the first new frame, and only within `maxAhead` ticks of where the
+ *  room woke, the most it can have sent unsaved; any other `from` moves nothing. The seat is taken as caught up to what it
+ *  named (its acks of those frames went to the room that is gone), or a long stretch would hold it `behind` with no frame left to ack. */
+export function fillTo(st: RoomState, seat: Seat, from: number, maxAhead: number): Effect[] {
+  if (st.wokeAt === null || st.config === null || (st.status !== 'running' && st.status !== 'stalled')) return [];
+  if (from > st.wokeAt + maxAhead || from > roomEndTick(st.config)) return [];
+  const out: Effect[] = [];
+  while (st.tick < from) {
+    refillFrames(st);
+    const frame: Frame = { tick: st.tick++, cmds: [] };
+    out.push({ kind: 'frame', frame }, { kind: 'send', to: 'all', msg: { t: 'frame', tick: frame.tick, cmds: frame.cmds } });
+  }
+  const pace = pacedOf(st);
+  if (pace !== null) {
+    // As a wake does: a round these frames closed is released at once.
+    const closed = Math.floor(st.tick / pace.roundTicks) - 1;
+    st.doneRound = [Math.max(st.doneRound[0], closed), Math.max(st.doneRound[1], closed)];
+  }
+  const s = st.seats[seat];
+  if (s !== null && from - 1 > s.lastAck) s.lastAck = from - 1;
+  return out;
+}
+
+/** The room's hard end (`roomDeadlineMs`), in any status but ended: a lobby ends `expired`, a started match `void`. The DO
+ *  runs it at the start of EVERY handler as well as on the clock, and aims the alarm at it (`alarmFor`), because a lobby or
+ *  an abandoned room has no clock running. */
+export function expire(st: RoomState, nowMs: number, clock: RoomClock = DEPLOYED_CLOCK): Effect[] {
+  if (st.status === 'ended' || nowMs <= roomDeadlineMs(st, clock)) return [];
+  if (st.status === 'lobby' || st.config === null || st.closeAtMs !== null) {
+    endRoom(st, 'expired', nowMs);
+    return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }];
+  }
+  endRoom(st, 'void', nowMs);
+  st.stall = null;
+  st.pause = null;
+  st.pending = [];
+  return [{ kind: 'send', to: 'all', msg: { t: 'ended', reason: 'void' } }, { kind: 'shut', seat: 0 }, { kind: 'shut', seat: 1 }];
+}
+
+/** GH-3004: the pacing grid refills each seat's frame budget at tick `st.tick`; a seat with no token leaves its commands waiting. */
+function refillFrames(st: RoomState): void {
+  if (st.tick % FRAME_BUDGET.everyTicks === 0) for (const seat of [0, 1] as const) st.frameTokens[seat] = Math.min(FRAME_BUDGET.burst, st.frameTokens[seat] + 1);
+  if (st.tick % FRAME_SUSTAIN.everyTicks === 0) for (const seat of [0, 1] as const) st.sustainTokens[seat] = Math.min(FRAME_SUSTAIN.burst, st.sustainTokens[seat] + 1);
+}
+
+/** Every 50 ms while the match lives. One frame per call when running. `rule` is the stall limit (tests pass a window). */
+export function clockTick(st: RoomState, nowMs: number, rule: StallRule = STALL_RULE, clock: RoomClock = DEPLOYED_CLOCK): Effect[] {
   if (st.status === 'ended') return [];
-  const expired = expire(st, nowMs);
+  const expired = expire(st, nowMs, clock);
   if (expired.length > 0) return expired;
   if (st.status === 'lobby') return [];
   const closed = closeIfDue(st, nowMs);
@@ -748,12 +1202,22 @@ export function clockTick(st: RoomState, nowMs: number): Effect[] {
   // Before the pause: a pause must not shelter a dropped seat.
   const forfeited = forfeitIfDue(st, nowMs);
   if (forfeited.length > 0) return forfeited;
-  const out: Effect[] = [];
+  // GH-2958 part 2: the time since the last tick goes to whoever held the match through it, then the limit is read.
+  chargeStalls(st, nowMs, rule);
+  chargeSlot(st, nowMs, rule);
+  const held = stallForfeitIfDue(st, nowMs, rule);
+  if (held.length > 0) return held;
+  const out: Effect[] = trackBreaks(st, nowMs, rule);
   if (st.pause !== null) {
     if (nowMs < st.pause.untilMs) return out;
     out.push(...endPause(st, nowMs));   // the deadline: resume, and run this tick's frame
   }
   out.push(...recheckStall(st, nowMs));
+  // This tick's frame is not minted while the room stalls: the slot to the next tick is the held seats'.
+  if (st.status === 'stalled') {
+    st.slotHeld = heldBy(st);
+    st.slotReplaying = [st.replayTo[0] !== null, st.replayTo[1] !== null];
+  }
   if (st.status !== 'running') return out;
   // Paced: at a round boundary, wait for the bot seat(s) -- never a human.
   const waitOn = roundGate(st, nowMs);
@@ -775,9 +1239,8 @@ export function clockTick(st: RoomState, nowMs: number): Effect[] {
     st.pending = [];
     return [...out, { kind: 'send', to: 'all', msg: { t: 'ended', reason: 'expired' } }];
   }
-  // GH-3004: the pacing grid refills each seat's frame budget; a seat with no token leaves its commands waiting.
-  if (st.tick % FRAME_BUDGET.everyTicks === 0) for (const seat of [0, 1] as const) st.frameTokens[seat] = Math.min(FRAME_BUDGET.burst, st.frameTokens[seat] + 1);
-  if (st.tick % FRAME_SUSTAIN.everyTicks === 0) for (const seat of [0, 1] as const) st.sustainTokens[seat] = Math.min(FRAME_SUSTAIN.burst, st.sustainTokens[seat] + 1);
+  st.wokeAt = null;   // GH-2958: from this frame on the players have what this room mints, and nothing else is believed
+  refillFrames(st);
   const may = [st.frameTokens[0] >= 1 && st.sustainTokens[0] >= 1, st.frameTokens[1] >= 1 && st.sustainTokens[1] >= 1];
   // At most MAX_CMDS_PER_SEAT_PER_FRAME of each seat's commands (#559 F2); the
   // rest wait, in arrival order, for the next frames. GH-3004: a frame a seat
@@ -809,6 +1272,21 @@ export function clockTick(st: RoomState, nowMs: number): Effect[] {
   return out;
 }
 
+/** GH-2958 part 2 (the manager, 23 Dec): what each seat used of the match's two minutes (`waitedS`) and of its loading
+ *  allowance, its first load and its reloads together (`reloadS`), as numbers alone, so the first weeks after the release show whether real players come near either. Logged once, when a
+ *  versus match that started ends; no code, player, callsign or member goes with it. Null for any other room. */
+export function waitsAtEnd(st: RoomState): { waitedS: [number, number]; reloadS: [number, number]; limitS: number; reason: EndedReason | null; minutes: number } | null {
+  if (st.status !== 'ended' || st.config?.mode !== 'versus' || st.startedMs === null) return null;
+  const s = (ms: number): number => Math.round(ms / 100) / 10;
+  return {
+    waitedS: [s(st.stalledMs[0]), s(st.stalledMs[1])],
+    reloadS: [s(st.replayUsedMs[0]), s(st.replayUsedMs[1])],
+    limitS: STALL_LIMIT_MS / 1000,
+    reason: st.endedReason,
+    minutes: Math.round(((st.endedAtMs ?? st.startedMs) - st.startedMs) / 6_000) / 10,
+  };
+}
+
 /** What a finished match writes to the accounts database (GH-1075 A3). */
 export interface RecordDraft { startedAt: number; endedAt: number; reason: RecordReason; winnerSeat: Seat | null; ticks: number; agreed: boolean }
 
@@ -819,6 +1297,11 @@ const sameResult = (a: OverResult | null, b: OverResult | null): boolean => a !=
  *  room itself decided it with no settled report before it. */
 export function recordOf(st: RoomState): RecordDraft | null {
   if (st.status !== 'ended' || st.config?.mode !== 'versus' || st.startedMs === null || st.recorded) return null;
+  // GH-2958 part 2 (the ruling of 23 Dec): a seat that calls itself a bot opposite a human records no result, so the human
+  // can leave without a loss, and the room's uncharged wait for a bot (`roundGate`) wins nobody anything. A seat's kind is
+  // the client's own claim (GH-954 W1); the public queue refuses a bot outright.
+  const kinds = st.config.seats.map((x) => x.kind);
+  if (kinds.includes('bot') && kinds.includes('human')) return null;
   if (st.endedReason === 'void' || st.endedReason === 'expired') return null;
   const startedAt = st.startedMs;
   const endedAt = st.endedAtMs ?? st.startedMs;

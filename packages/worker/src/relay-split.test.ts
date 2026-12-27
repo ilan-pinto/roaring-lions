@@ -78,7 +78,7 @@ async function start(worker: V4Worker, registry: string, persist?: string): Prom
 }
 async function stop(mf: Miniflare): Promise<void> { live.delete(mf); await mf.dispose(); }
 
-interface Msg { t: string; tick?: number; config?: unknown; frames?: { tick: number }[]; reason?: string; code?: string; seats?: unknown[] }
+interface Msg { t: string; tick?: number; config?: unknown; cmds?: unknown[]; frames?: { tick: number; cmds: unknown[] }[]; reason?: string; code?: string; seats?: unknown[] }
 /** One seat's socket through the game Worker: records every message, acks every frame, and remembers its close. */
 class Seat {
   msgs: Msg[] = [];
@@ -104,6 +104,8 @@ class Seat {
   /** The highest frame tick this seat has been sent, live or in a log. */
   lastTick(): number { let t = -1; for (const m of this.msgs) { if (m.t === 'frame' && typeof m.tick === 'number') t = Math.max(t, m.tick); if (m.t === 'log') for (const f of m.frames ?? []) t = Math.max(t, f.tick); } return t; }
   types(): string[] { return this.msgs.map((m) => m.t); }
+  /** Every frame it was sent, in order, live or in a log. */
+  frames(): { tick: number; cmds: unknown[] }[] { return this.msgs.flatMap((m) => (m.t === 'log' ? m.frames ?? [] : m.t === 'frame' && typeof m.tick === 'number' ? [{ tick: m.tick, cmds: m.cmds ?? [] }] : [])); }
 }
 async function retry(what: string, fn: () => Promise<void>, ms = WAIT_MS): Promise<void> {
   const end = Date.now() + ms;
@@ -223,18 +225,35 @@ describe('GH-1397 T3: two Workers under Miniflare', () => {
     const relay = await start(relayWorker(SECRET), registry, persist);
     const game = await start(gameWorker(cutConfig(gameCfg, RELAY_NAME), {}), registry);
     const { code, host, guest, config } = await openMatch(game);
-    const before = Math.min(host.lastTick(), guest.lastTick());
     await stop(relay);
     await until('both sockets dropped', () => host.closed !== null && guest.closed !== null);
+    const had = [host.lastTick(), guest.lastTick()];
     await start(relayWorker(SECRET), registry, persist);   // the relay's new version, on the same storage
-    host.msgs = [];
+    // Each comes back as the game does, naming the first frame it lacks (GH-2958): nothing of this quiet stretch was saved.
     // The game process learns the relay's new address from the registry a moment later (a 503 until then).
-    await retry('the upgrade through the restarted relay', () => host.connect(game, code));
-    await until('the log', () => host.types().includes('log') || host.closed !== null);
-    expect(host.types()).not.toContain('ended');
-    expect(host.msgs.find((m) => m.t === 'log')?.config).toEqual(config);
-    expect(host.lastTick()).toBeGreaterThan(0);
-    expect(host.lastTick()).toBeLessThanOrEqual(before + 1);   // what was persisted, not more
+    for (const [i, seat] of [host, guest].entries()) {
+      seat.msgs = [];
+      await retry('the upgrade through the restarted relay', () => seat.connect(game, code, had[i] + 1));
+      await until('the log', () => seat.types().includes('log') || seat.closed !== null);
+      expect(seat.types()).not.toContain('ended');
+      expect(seat.msgs.find((m) => m.t === 'log')?.config).toEqual(config);
+    }
+    host.send({ t: 'cmd', seq: 0, cmd: { kind: 'halt', ids: [1] } });
+    const orderAt = (seat: Seat): number => seat.frames().find((f) => f.cmds.length > 0)?.tick ?? -1;
+    await until('the order at both', () => orderAt(host) >= 0 && orderAt(guest) >= 0);
+    expect(orderAt(host)).toBe(orderAt(guest));
+    expect(orderAt(host)).toBeGreaterThan(Math.max(...had));   // never in a frame somebody had already run
+    // Each goes on from its own last frame, with none missing and none twice.
+    for (const [i, seat] of [host, guest].entries()) {
+      const ticks = seat.frames().map((f) => f.tick);
+      expect(ticks).toEqual(ticks.map((_, k) => had[i] + 1 + k));
+    }
+    // A player who then reloads is given the same match: every tick from 0, and the order where both ran it.
+    const reloaded = new Seat(guest.ticket);
+    await reloaded.connect(game, code);
+    await until('the full log', () => reloaded.frames().length > 0);
+    expect(reloaded.frames().map((f) => f.tick)).toEqual(reloaded.frames().map((_, k) => k));
+    expect(orderAt(reloaded)).toBe(orderAt(host));
   }, 60_000);
 
   it('ticket parity (F9): the room in the relay verifies what the game Worker signed, and refuses another secret', async () => {
