@@ -1,8 +1,11 @@
 // GH-3196: the Free Play opposition on the wetland maps stands on ground it can stand on. The contact-range rule in `sandbox-anchors.ts` knows distances and
 // marker names, not the ground: on `ein_qasab` it put the enemy on the middle of the north causeway, five bodies in the marsh. Built with the real spawners.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyTerrain, parseMap, units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
+import { loadMap } from '@lions/data/content-lazy';
 import { DOMAIN_VEHICLE, FlowField, Sim } from '@lions/sim';
 import { standMapStructures } from './map-sim';
 import { versusAnchors } from './net/versus-seats';
@@ -16,6 +19,8 @@ type Play = 'kdf' | 'sarim';
 
 /** The opposition each Free Play fields with `&sur` and `&tunnel` on: literals, so a unit that is not placed is a unit short. */
 const BODIES: Record<Play, number> = { kdf: 20, sarim: 15 };
+/** The player's own force under the same flags, as literals too. */
+const OWN_BODIES: Record<Play, number> = { kdf: 16, sarim: 26 };
 
 /** What `FlowField.costAt` reads on a tile with no route to the goal. `@lions/sim` does not export the constant, so it is written out here; the first case below
  *  reads it back off a field that cannot reach, which is what keeps the route check able to fail. */
@@ -28,8 +33,9 @@ function shots(sim: Sim): number {
   return fired;
 }
 
-/** Stand the opposition of `play` at `hostile` on map `id`, and read where its bodies are. */
-function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) {
+/** Stand both forces of `play` on map `id`, the enemy at `hostile`, and read where the bodies of `side` are. Side 0 is the player's, at the map's friendly seat;
+ *  side 1 is the opposition. A vehicle's route is read to the OTHER side's seat. */
+function force(id: WetMap, play: Play, hostile: readonly [number, number], side: 0 | 1) {
   const parsed = parseMap(maps[id]);
   const rows = (maps[id] as unknown as { rows: string[] }).rows;
   const sim = new Sim({ seed: 20260727, width: parsed.width, height: parsed.height, capacity: 256 });
@@ -45,12 +51,12 @@ function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) 
   if (play === 'kdf') sandboxSpawns(sim, typeOf, anchors, extras);
   else sarimSandboxSpawns(sim, typeOf, anchors, { civ: false });
 
-  const [sx, sy] = anchors.friendly;
-  const toStart = new FlowField(sim.width, sim.height);
-  toStart.compute(sim.blockedVehicle, sim.elevation, sx, sy);
+  const [gx, gy] = side === 1 ? anchors.friendly : anchors.hostile;
+  const toOther = new FlowField(sim.width, sim.height);
+  toOther.compute(sim.blockedVehicle, sim.elevation, gx, gy);
   const out = { bodies: 0, onMarsh: 0, onBlocked: [] as string[], vehicles: 0, noRoute: [] as string[], shots: () => shots(sim) };
   for (let i = first; i < sim.entityCount; i++) {
-    if (sim.state.side[i] !== 1 || sim.state.alive[i] !== 1) continue;
+    if (sim.state.side[i] !== side || sim.state.alive[i] !== 1) continue;
     const x = sim.state.posX[i] >> 16;
     const y = sim.state.posY[i] >> 16;
     const tile = y * sim.width + x;
@@ -61,7 +67,7 @@ function opposition(id: WetMap, play: Play, hostile: readonly [number, number]) 
     if ((vehicle ? sim.blockedVehicle : sim.blocked)[tile] !== 0) out.onBlocked.push(`${type.id}@${x},${y}`);
     if (vehicle) {
       out.vehicles++;
-      if (toStart.costAt(tile) === UNREACHABLE) out.noRoute.push(`${type.id}@${x},${y}`);
+      if (toOther.costAt(tile) === UNREACHABLE) out.noRoute.push(`${type.id}@${x},${y}`);
     }
   }
   return out;
@@ -94,7 +100,7 @@ describe.each([
 
   for (const play of ['kdf', 'sarim'] as const) {
     it(`${play} Free Play: every unit is placed, none on marsh or a tile it cannot leave, vehicles can reach the player`, () => {
-      const got = opposition(id, play, sandboxAnchors(maps[id]).hostile);
+      const got = force(id, play, sandboxAnchors(maps[id]).hostile, 1);
       expect(got.bodies).toBe(BODIES[play]);
       expect(got.onMarsh).toBe(0);
       expect(got.onBlocked).toEqual([]);
@@ -102,10 +108,38 @@ describe.each([
       expect(got.noRoute).toEqual([]);
     });
 
+    // The player's own force too (second read, finding 1): a seat at the marsh's edge puts it in the reeds with the enemy clean.
+    it(`${play} Free Play: the player's own force is placed, none on marsh or a tile it cannot leave, vehicles can reach the enemy`, () => {
+      const got = force(id, play, sandboxAnchors(maps[id]).hostile, 0);
+      expect(got.bodies).toBe(OWN_BODIES[play]);
+      expect(got.onMarsh).toBe(0);
+      expect(got.onBlocked).toEqual([]);
+      expect(got.vehicles).toBeGreaterThan(0);
+      expect(got.noRoute).toEqual([]);
+    });
+
     it(`${play} Free Play opens quiet: nobody fires before an order`, () => {
-      expect(opposition(id, play, sandboxAnchors(maps[id]).hostile).shots()).toBe(0);
+      expect(force(id, play, sandboxAnchors(maps[id]).hostile, 1).shots()).toBe(0);
     });
   }
+});
+
+// Everything above calls `sandboxAnchors` itself. This holds that Free Play does too, with a map that carries its id: the table is read by id, and a call
+// without one falls through to the distance rule. `main.ts` cannot be booted by a unit test, so its two calls are held by what they say (second read, finding 3).
+describe('Free Play reads the seat table by the map\'s id (main.ts bootBattlefield)', () => {
+  const main = readFileSync(join(__dirname, 'main.ts'), 'utf8');
+
+  it('hands the loaded map itself, id and all, to both calls', () => {
+    expect(main).toMatch(/const baseMapJson: MapJson = mapLoaded;/);
+    expect(main).toMatch(/\? \{ \.\.\.baseMapJson, rows: sandboxDitchRows\(baseMapJson, sandboxAnchors\(baseMapJson\)\) \}\s*: baseMapJson;/);
+    expect(main).toMatch(/const anchors = versusWorld\?\.anchors \?\? sandboxAnchors\(mapJson\);/);
+    expect(main.match(/sandboxAnchors\(/g)).toHaveLength(2);
+  });
+
+  it.each(['ein_qasab', 'ein_qasab_3', 'jebel_matar'] as const)('%s, as the loader returns it, takes its named seat', async (id) => {
+    const loaded = await loadMap(id);
+    expect(sandboxAnchors(loaded)).toBe(SANDBOX_SEATS[id]);
+  });
 });
 
 describe('versus rooms do not read the new seat', () => {
