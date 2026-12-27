@@ -1116,6 +1116,7 @@ terebinth (`art/src/terrain/real/terebinth_r3.blend`, GH-2049 round 3, never shi
 `tools/terrain/fit_light_terebinth.py` (Blender headless, the same bytes on every run) makes the light tree. The trunk and limbs are
 Meshy's, cut from 666 triangles to 278. The crown is not Meshy's leaves cut down: leaf cards go to shreds at this count. It is 24
 closed clumps and one closed core, each placed and sized by our script from where December's leaves are, with 198 leaf sprays on top.
+The three lowest clumps hang half a metre below the rest, so the fork and limbs show under the crown.
 No texture: two roles, `trunk` and `foliage`, coloured by the theme.
 
 | File (`art/meshes/decor/`) | Source task | height, crown | tris shipped |

@@ -48,6 +48,7 @@ BARK_SAT = 0.30
 BARK_TRIS = 280
 CLUMPS = 24
 CORE = 0.8
+LOW, DROP, FLOOR, PULL = 3, 0.5, 0.45, 0.35  # clumps dropped, by how many metres, and how much of the core's lower half is kept
 SPRAY = 0.34  # metres, a spray's length
 REACH = 2.3  # a clump's half-axes, in standard deviations of its cluster
 LUMP = 0.13  # bump height, a share of the clump's mean half-axis
@@ -230,7 +231,9 @@ def clumps(pts, w):
         r = REACH * np.sqrt(val)
         r = np.maximum(r, 0.62 * r.max())  # never a flat plate: a clump is at least 0.62 as deep as it is wide
         bump = 1 + LUMP * (noise3(d * 2.3 + j * 7.1, SEED) + 0.5 * noise3(d * 4.9 + j * 3.3, SEED + 1))
-        out.append((((d * bump[:, None]) * r) @ vec.T + mid[j], f))
+        low = j in np.argsort(mid[:, 2])[:LOW]  # the lowest clumps hang `DROP` below the rest, so limbs show between them
+        at = mid[j] - low * np.array([*((mid[j] - mid.mean(0))[:2] * PULL), DROP])  # and `PULL` nearer the limbs, or they float
+        out.append((((d * bump[:, None]) * r) @ vec.T + at, f))
     return out
 
 
@@ -244,7 +247,9 @@ def core(pts):
     near = np.argmax((far / r[:, None]) @ d.T, axis=1)
     reach = np.array([np.percentile(r[near == k], 80) if (near == k).sum() > 8 else np.nan for k in range(len(d))])
     reach = np.where(np.isnan(reach), np.nanmedian(reach), reach)
-    return mid + d * (CORE * reach)[:, None], f
+    out = d * (CORE * reach)[:, None]
+    out[:, 2] = np.where(out[:, 2] < 0, out[:, 2] * FLOOR, out[:, 2])  # a flat underside: the heart stops above the low clumps
+    return mid + out, f
 
 
 def merged(parts):
@@ -305,6 +310,7 @@ def build(dump=None):
     leaf = f[~wood]
     lv = v[np.unique(leaf)]
     box = np.array([lv.min(0), lv.max(0)])
+    box[0, 2] -= DROP
     bpy.ops.wm.read_factory_settings(use_empty=True)
     trunk_v, trunk_f = bark(v, f[wood])
     trunk_v[:, 2] -= trunk_v[:, 2].min()
