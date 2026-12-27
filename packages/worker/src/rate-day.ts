@@ -85,15 +85,21 @@ export interface DayBudget {
   cap: number;
 }
 
-/** True when any of `budgets` is spent today, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
- *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
-export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+/** Today's count of each of `budgets`, in order, read in ONE statement (a primary-key read each) without counting. */
+export async function dayCounts(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<number[]> {
   const cols = budgets.map((_, i) => `(SELECT n FROM rate_day WHERE scope = ?${2 * i + 2} AND key = ?${2 * i + 3} AND day = ?1) AS c${i}`);
   const row = await db
     .prepare(`SELECT ${cols.join(', ')}`)
     .bind(dayOf(now), ...budgets.flatMap((b) => [b.scope, b.key]))
     .first<Record<string, number | null>>();
-  return budgets.some((b, i) => (row?.[`c${i}`] ?? 0) >= b.cap);
+  return budgets.map((_, i) => row?.[`c${i}`] ?? 0);
+}
+
+/** True when any of `budgets` is spent today, read in ONE statement (`dayCounts`). A route asks this first, so a request any of
+ *  them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
+export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  const n = await dayCounts(db, budgets, now);
+  return budgets.some((b, i) => (n[i] ?? 0) >= b.cap);
 }
 
 /** Counts one against each of `budgets`, in order, stopping at the first that is full: false then. */
