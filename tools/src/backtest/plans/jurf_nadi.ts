@@ -1,5 +1,6 @@
 // The scripted winning plans for Jurf Nadi (The Long Ground, Act IV town 1), one function per mission. Side-effect free: exports closures and constants, runs
 // nothing. `playtest.ts` runs `JURF_NADI_PLANS` down the ledger chain.
+import { fx } from '@lions/sim';
 import type { Plan } from '../playtest-run';
 import { M, aliveOf, chain, dbgRows, foeAt, posOf, when } from './jurf_nadi_util';
 
@@ -208,6 +209,25 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
       at(t, () => console.log(`DBG3 t=${t} sq=${rt.objectiveStatus('take_the_square')} wk=${rt.objectiveStatus('bring_the_workshop_down')} lane=${rt.objectiveStatus('keep_the_lane')} chief=${rt.objectiveStatus('the_charge_chief')} works=${works.map(([x, y]) => (sim.structureAt(x, y) >= 0 ? 1 : 0)).join('')} ${dbgRows(sim, [0, 1])}`));
 };
 
+/**
+ * III as the max-tier replay plays it (GH-1384): the plan above, plus one thing. With 6 Conduct gone (one house), one hit on the flagged main lane (5) is past the
+ * ceiling of ten, and the bought mortar fires into that lane on its own from its post; so from then it holds its fire (an ambush stance with a one tile trap). The
+ * replay is read on one seed, and without this every roster, upgraded or not, loses the mission that way on some seeds. The plain plan is untouched.
+ */
+export const jn3MaxTierPlan: Plan = (sim, rt, ids, at) => {
+  jn3Plan(sim, rt, ids, at);
+  for (let s = 1; s < 400; s += 5)
+    at(s, () => {
+      if (rt.roeScore > 94) return;
+      for (const g of aliveOf(sim, ids('mortar_team'))) {
+        const p = posOf(sim, g);
+        // Only a tube up on the north lane's east end: one still on the road is left to get there. Asked of the sim each time, as a later leg drops the stance.
+        if (p.y >= 10 || p.x >= 37 || sim.state.moving[g] === 1 || sim.ambushRadiusSqOf(g) !== 0) continue;
+        sim.queueCommand({ kind: 'setStance', ids: [g], stance: 'ambush', radius: fx.from(1) });
+      }
+    });
+};
+
 /** IV: the engineers take the three south routes (d, e, c) from the start line with the rifles beside them, then the two hamlet routes (b, a) with the rifles in front; the hull and the sniper work the yard from the spoil field, the blade and the demolition squad level the sixteen structures one order each once the garrison is quiet. */
 export const jn4Plan: Plan = (sim, rt, ids, at) => {
   const yah = ids('yahalom_squad');
@@ -385,6 +405,9 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
 };
 
 export const JURF_NADI_CHAIN = ['jurf_nadi_1_recon', 'jurf_nadi_2_foothold', 'jurf_nadi_3_clearance', 'jurf_nadi_4_subterranean'] as const;
+
+/** The plan the max-tier replay of a mission plays: the mission's own, unless a different one is written for it here. */
+export const maxTierPlan = (id: string, plan: Plan): Plan => (id === 'jurf_nadi_3_clearance' ? jn3MaxTierPlan : plan);
 
 export const JURF_NADI_PLANS: Record<(typeof JURF_NADI_CHAIN)[number], Plan> = {
   jurf_nadi_1_recon: jn1Plan,

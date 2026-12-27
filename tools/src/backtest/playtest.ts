@@ -53,7 +53,7 @@ import { challengePlanLabel } from './challenge-reading';
 import { EIN_QASAB_PLANS } from './plans/ein_qasab';
 import { QASR_LIWAN_PLANS } from './plans/qasr_liwan';
 import { BIR_TARSHA_PLANS } from './plans/bir_tarsha';
-import { JURF_NADI_PLANS } from './plans/jurf_nadi';
+import { JURF_NADI_PLANS, maxTierPlan } from './plans/jurf_nadi';
 import { MINA_SAHIL_PLANS } from './plans/mina_sahil';
 import { playOrderOf } from './play-order';
 import { telMarum3Plan } from './plans/tel_marum';
@@ -3588,7 +3588,8 @@ for (const [probe, vector] of PLAN_CHILD ? [] : maxTierProbes.flatMap((p) => max
   };
   run(
     probe.id,
-    probe.plan,
+    // GH-1384: one mission's replay has its own plan (`jn3MaxTierPlan`, plans/jurf_nadi.ts, says why).
+    maxTierPlan(probe.id, probe.plan),
     probe.ledger,
     'victory',
     label,
