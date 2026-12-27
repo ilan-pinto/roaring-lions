@@ -2,7 +2,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { STATS_HTML } from './stats-page';
-import { PAGE_CSP } from './security-headers';
+import { PLAYERS_LINE_CSS, PLAYERS_LINE_HTML, PLAYERS_LINE_JS } from './players-line';
 
 interface Row {
   day: string;
@@ -92,6 +92,25 @@ describe('players per day: which days are drawn', () => {
     p.dom.window.close();
   });
 
+  it('while telemetry is held back, no day from then on is said to be 0', async () => {
+    const held = { ...everything, held: { since: Date.UTC(2026, 11, 17, 9), size: null, failed: null } };
+    const p = await open([row('2026-12-15', 2, 1), row('2026-12-17', 1, 1)], { range: 'all', reach: held });
+    const none = (d: number) => `${d} Dec 2026|—|—|No figures for this day.`;
+    expect(p.walk()).toEqual(['15 Dec 2026|2|1|', '16 Dec 2026|0|0|', '17 Dec 2026|1|1|May be incomplete.', none(18), none(19), none(20)]);
+    p.dom.window.close();
+    // Held from midnight: the day before it is whole.
+    const midnight = await open([row('2026-12-15', 2, 1)], { range: 'all', reach: { ...held, held: { ...held.held, since: Date.UTC(2026, 11, 17) } } });
+    expect(midnight.walk().slice(1, 3)).toEqual(['16 Dec 2026|0|0|', none(17)]);
+    midnight.dom.window.close();
+  });
+
+  it('a day older than the 180 days events are kept is not said to be 0', async () => {
+    const p = await open([row('2026-06-20', 1, 0), row('2026-12-19', 1, 0)], { range: 'all' });
+    // 180 days before 20 December 15:00 is 23 June 15:00.
+    expect(p.walk().slice(0, 5)).toEqual(['20 Jun 2026|1|0|May be incomplete.', ...[21, 22, 23].map((d) => `${d} Jun 2026|—|—|No figures for this day.`), '24 Jun 2026|0|0|']);
+    p.dom.window.close();
+  });
+
   it('an empty range says so and draws nothing', async () => {
     for (const range of ['7d', '30d', 'all'] as const) {
       const p = await open([], { range });
@@ -116,8 +135,8 @@ describe('players per day: which days are drawn', () => {
     month.dom.window.close();
     const p = await open([row('1970-01-02', 1, 0), row('2026-12-19', 1, 0), row('2099-01-01', 9, 0)], { range: 'all' });
     const days = p.walk();
-    expect([days.length, days[0], days[399]]).toEqual([400, '16 Nov 2025|0|0|', '20 Dec 2026|0|0|So far today.']);
-    expect(p.$('pl-note').textContent).toBe('2 listed days are not on the chart, which ends today and shows at most 400 days.');
+    expect([days.length, days[0], days[399]]).toEqual([400, '16 Nov 2025|—|—|No figures for this day.', '20 Dec 2026|0|0|So far today.']);
+    expect(p.$('pl-note').textContent).toBe('Where the lines stop, the data does not cover the whole day. 2 listed days are not on the chart, which ends today and shows at most 400 days.');
     expect(p.doc.querySelectorAll('#perday td:first-child')).toHaveLength(3);
     p.dom.window.close();
   });
@@ -171,8 +190,9 @@ describe('players per day: reading it', () => {
     p.dom.window.close();
   });
 
-  it('fits the page\'s policy: nothing it draws is loaded from anywhere', () => {
-    expect(PAGE_CSP).toContain("script-src 'unsafe-inline'; style-src 'unsafe-inline'");
-    expect(STATS_HTML).not.toMatch(/<(?:script|img|link|iframe)[^>]*(?:src|href)=/);
+  it('the chart loads nothing: no address in its markup, its style or its script', () => {
+    const own = PLAYERS_LINE_CSS + PLAYERS_LINE_HTML + PLAYERS_LINE_JS;
+    expect(STATS_HTML).toContain(PLAYERS_LINE_JS.trim());
+    expect(own).not.toMatch(/url\(|@import|\b(?:src|href)\b|https?:|fetch|import\(/);
   });
 });

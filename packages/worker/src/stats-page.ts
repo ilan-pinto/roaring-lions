@@ -193,7 +193,7 @@ async function load(){
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');
   const maxDay=Math.max(1,...days.slice(-LISTS.days).map((d)=>d.new+d.returning));
   table($('perday'),['Day','New','Returning',''],days.slice(-LISTS.days).map((d)=>'<tr><td>'+esc(d.day)+'</td><td class="n">'+fmt(d.new,0)+'</td><td class="n">'+fmt(d.returning,0)+'</td><td style="width:40%"><div class="bar" style="width:'+(100*(d.new+d.returning)/maxDay)+'%"></div></td></tr>'));
-  drawPlayers(days.slice(-LISTS.days),range,rc?rc.events.before:undefined,Date.now());
+  drawPlayers(days.slice(-LISTS.days),range,rc,Date.now());
   const top=Math.max(1,fun.campaign[0]?.started||0);let worst=-1,worstAt=-1;
   fun.campaign.forEach((r,i)=>{if(i>0){const drop=fun.campaign[i-1].started-r.started;if(drop>worst){worst=drop;worstAt=i}}});
   table($('funnel'),['Mission','Started','Won','Reached'],fun.campaign.map((r,i)=>'<tr><td>'+esc(r.mission)+'</td><td class="n">'+fmt(r.started,0)+'</td><td class="n">'+fmt(r.won,0)+'</td><td style="width:35%"><div class="bar'+(i===worstAt?' drop':'')+'" style="width:'+(100*r.started/top)+'%"></div></td></tr>'));
