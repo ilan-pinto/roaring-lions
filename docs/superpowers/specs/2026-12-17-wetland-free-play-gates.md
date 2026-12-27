@@ -6,6 +6,11 @@ Written against origin/dev `21b7f377a` (confirmed with `git ls-remote` on 17 Dec
 available (the GitHub CLI is signed out on this machine), so the five gates below are the ones the brief named, checked
 against the repository, plus what the check turned up.
 
+**Update, 27 Dec (GH-3059).** The three maps draw their own oak, willow and shrub, and `ein_qasab` is listed; `ein_qasab_3` and
+`jebel_matar` stay off the list. Its fight has been timed against a dry map, and KDF, Sarim, militia and civilian figures have been read on
+wet ground: `docs/notes/gh3059-ein-qasab-free-play/README.md`. The bar for that reading is still the lead's to name. Free Play itself left
+the main menu on 18 Dec (GH-2751), so a card is seen in a development build only. The text below is as written on 17 Dec.
+
 ## 0. The answer in one table
 
 The three maps are `ein_qasab` (Reed Spring), `jebel_matar` (The Hill Farm) and `ein_qasab_3` (The Lower Causeway). All

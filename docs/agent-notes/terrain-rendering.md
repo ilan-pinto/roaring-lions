@@ -416,12 +416,12 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   oak/shrub foliage, so they were not taken. Side effects to watch in a capture: `fen.1` vs `scrub.1` (`cover[0]` vs
   `cover[1]`) is 4.85 (was 7.49), and the marsh floor vs the road `mud.1` is 7.74 (was 14.30); neither is pinned. The
   boulder tint `basalt.0` is 12.5 from `overcast.3` and 11.9 from `overcast.4`, each pinned above 10.
-- **Ein Qasab is held out of the Free Play list by `UNLISTED_MAP_IDS`** (`packages/app/src/ui/menu.ts`, a
-  `ReadonlySet` of `['ein_qasab']`; the picker's card loop skips it, so 35 of 36 maps are listed). It stays in
-  `SHIPPED_MAP_IDS` (the worker pin test forbids removal) and `/free-play/ein_qasab` and `?sandbox=ein_qasab` still
-  boot it (dev paths, by the lead's allowance); it is NOT a versus map. **Delete the entry when P3's art lands.**
-  A test pins the set to exactly `['ein_qasab']` and every entry to a shipped map. The `freePlay.map.ein_qasab` copy
-  was kept so P3 lists the card again with no copy to rewrite.
+- **Ein Qasab is a Free Play card since GH-3059** (its own oak, willow and shrub landed). `UNLISTED_MAP_IDS`
+  (`packages/app/src/ui/menu.ts`) now holds the town's other two maps, `ein_qasab_3` and `jebel_matar`: they are listed one
+  at a time, each after its own frame times and its own reading of how troops stand out on wet ground. The set hides the
+  CARD only: they stay in `SHIPPED_MAP_IDS` (the worker pin test forbids removal), and `/free-play/<id>` and
+  `?sandbox=<id>` boot them. None of the three is a versus map. `sandbox-menu.test.ts` pins the set and every entry to a
+  shipped map.
 
 ## The valley backdrop (Wadi Halam IV, GH-161)
 
