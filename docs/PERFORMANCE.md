@@ -2053,7 +2053,7 @@ its quiet, pressure, disk-profile and memory-dump readings, here and below, were
 - **So every process total taken from a Playwright walk includes those copies**: in the browser process, which
   grows with every mission, and in the page process (564 MiB against 273 after ten missions, about as high from the first mission on). That includes the service-worker readings
   under "The CI gate". Script and graphics memory, which the leak checks judge, read about the same both ways. No ceiling is changed here;
-  GH-3071 is what takes the copies out of the gate.
+  GH-3071 took the copies out of the gate.
 
 ```bash
 pnpm build && pnpm --filter @lions/tools exec tsx src/perf/tab-memory.ts --port=<n> --quiet-s=120 --pressure --out=<file>
