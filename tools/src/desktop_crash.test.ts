@@ -456,7 +456,10 @@ describe('main.mjs and build-local.mjs wire it as crash.mjs says', () => {
     expect(main).not.toMatch(/workers\.dev|CRASH_ENDPOINT|CRASH_ORIGIN|RL_DESKTOP_SMOKE_CRASH_SINK/);
     // crashPost is handed CRASH_URL and nothing else.
     expect(main.match(/crashPost\([^)]*\)/g)).toEqual(['crashPost(url, body)', 'crashPost(CRASH_URL, body)']);
-    expect(main.split('net.request(').length - 1).toBe(1);
+    // Two requests are made by name: the report's POST below, and the smoke run's net-log canary (GH-3198), which goes to a
+    // fixed address on this machine (desktop_net_log.test.ts holds it). A third is red.
+    expect(main.split('net.request(').length - 1).toBe(2);
+    expect(main).toContain('const canary = net.request(NET_LOG_CANARY);');
     expect(main).toMatch(/net\.request\(\{ method: 'POST', url, origin: ORIGIN, credentials: 'omit', useSessionCookies: false, redirect: 'error' \}\)/);
     expect(main).toContain("req.setHeader('user-agent', CRASH_USER_AGENT);");
     expect(CRASH_USER_AGENT).toBe('roaring-lions-desktop');

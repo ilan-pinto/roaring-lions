@@ -462,6 +462,11 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   restart; no process is left. Dispatching with `tamper` = `header` or `code` changes `app.asar` after packing and goes red by
   design. The smoke bundle draws in SwiftShader, so it proves starting, not speed and not the machine's own graphics driver. The
   SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
+- **Nothing outside the bundle (GH-3198).** The engine downloaded a spelling dictionary from `redirector.gvt1.com` as the app
+  started (seen on Linux). `main.mjs` now sets no spell-check language; turning the checker off on the window or the session did
+  not stop the download. The request filter only sees the page, so the smoke run also records Chromium's net log and fails on any
+  `http`, `https`, `ws`, `wss` or `ftp` address in it (a canary request to a closed local port proves the log saw something). It
+  reads requests: a name looked up with no request after it is not counted.
 - **macOS distribution: not built** (it needs a Mac and Apple credentials for signing).
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.
