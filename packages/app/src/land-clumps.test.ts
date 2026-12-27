@@ -410,6 +410,10 @@ describe('GH-3187 clumps: plants at the edges, the field clear, nothing but a tr
       // 0.7 m at most. Every tall one stands within a tile of the foot's own two.
       const tall = clumped[id].decor.filter((p) => p.family === 'bush' && open(p) && 0.9 * p.scale > 0.7 + 1e-9);
       expect(tall.length).toBeGreaterThanOrEqual(10);
+      // A clump is two or three bushes since the frame was timed (it was three or four: a bush is 445 triangles in three
+      // passes). Counted on 27 Dec: 39, 81, 54 and 33 tall ones; a clump of three or four would make a third more.
+      const counted: Record<string, number> = { tel_marum: 39, tel_marum_1: 81, tel_marum_2: 54, tel_marum_3: 33 };
+      expect(tall.length).toBeLessThanOrEqual(Math.ceil((counted[id] as number) * 1.1));
       for (const p of tall) expect(0.9 * p.scale).toBeGreaterThanOrEqual(0.99 - 1e-9);
       const main = tall.filter((p) => atFoot(m, p));
       expect(main.length).toBeGreaterThan(tall.length * 0.6);

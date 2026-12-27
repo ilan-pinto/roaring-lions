@@ -1428,6 +1428,47 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
   it('draws at most a fifth more objects than today', () => {
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
+
+  it('the small objects alone stay out of the shadow pass: nothing taller than 0.5 m, and no scrub, tree or boulder among them', () => {
+    // `small` is what keeps an object out of the sun's map and the AO pre-pass (`decor-mesh.ts`). No map draws one without the
+    // block. Model heights at scale 1 as in the rim test above: grass 0.40 m, bush 0.90 m, rock 0.552 m; a fallen slab lies
+    // flat, at scale 1 or under.
+    expect(today.decor.filter((p) => p.small === true).length).toBe(0);
+    const small = both.decor.filter((p) => p.small === true);
+    const count: Record<string, number> = {};
+    for (const p of small) {
+      count[p.family] = (count[p.family] ?? 0) + 1;
+      expect(['grass', 'bush', 'rock', 'slab']).toContain(p.family);
+      if (p.family === 'rock') expect(0.552 * p.scale).toBeLessThanOrEqual(0.34);
+      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      if (p.family === 'grass') expect(0.4 * p.scale).toBeLessThanOrEqual(0.5);
+      if (p.family === 'slab') expect(p.scale).toBeLessThanOrEqual(1);
+    }
+    // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
+    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
+    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
+    // And no more than the frame can pay for: 119 plants and 318 stones on this map since the rim's shares were cut (they
+    // were 0.035 and 0.05, and the rim alone drew 361 objects here).
+    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
+    expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(350);
+    // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
+    // and every object of the open ground that today's map draws too.
+    const todays = new Set(today.decor.map((p) => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`));
+    let tallBushes = 0;
+    let kept = 0;
+    for (const p of both.decor) {
+      const tall = (p.family === 'bush' && p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      if (tall) expect(p.small, `${p.family} at ${p.x},${p.z}`).toBeUndefined();
+      if (p.family === 'bush' && p.scale >= 1) tallBushes++;
+      if (todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) {
+        kept++;
+        expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
+      }
+    }
+    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes 0.9 m tall or more, ${kept} of today's objects`);
+    expect(tallBushes).toBeGreaterThanOrEqual(50);
+    expect(kept).toBeGreaterThanOrEqual(300);
+  });
 });
 
 describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a darker far rim, scrub at the seen foot, fans turned to the camera', () => {
@@ -1529,6 +1570,56 @@ describe('GH-3187 land.cliffs on Tel Marum: one rock tone, grain on the faces, a
     note(`[earth] ${earths} earth triangles on the cut tiles, ${over} of them over another piece of a top`);
     expect(earths).toBeGreaterThan(1000);
     expect(over).toBe(0);
+  });
+
+  it('the earth under a block is drawn after the top that covers it, so the covered part is not shaded', () => {
+    // The earth of the joints is the block's whole outline 0.04 of a level (0.0102 world units) under its top, and the top
+    // lies over all of it but the joints. A triangle is drawn in the order the index buffer holds it: with the top first the
+    // earth under it fails the depth test before the ground program shades it; with the earth first every pixel of a jointed
+    // block was shaded twice. Read off the mesh: where another piece of the tile lies within 0.02 OVER the middle of an earth
+    // triangle, one such piece comes earlier in the buffer. Literal: limestone.7, the highland's joint earth.
+    const EARTH = '117,98,74';
+    let covered = 0;
+    let late = 0;
+    for (const t of cliffTiles) {
+      const from = g.indexStart[t] as number;
+      const to = g.indexStart[t + 1] as number;
+      for (let k = from; k < to; k += 3) {
+        const a = I[k] as number;
+        const b = I[k + 1] as number;
+        const c = I[k + 2] as number;
+        if ((W[a] as number) >= 0 || rgb(a) !== EARTH || rgb(b) !== EARTH || rgb(c) !== EARTH) continue;
+        const mx = ((P[a * 3] as number) + (P[b * 3] as number) + (P[c * 3] as number)) / 3;
+        const my = ((P[a * 3 + 1] as number) + (P[b * 3 + 1] as number) + (P[c * 3 + 1] as number)) / 3;
+        const mz = ((P[a * 3 + 2] as number) + (P[b * 3 + 2] as number) + (P[c * 3 + 2] as number)) / 3;
+        let first = -1;
+        for (let m = from; m < to && first === -1; m += 3) {
+          const d = I[m] as number;
+          const e = I[m + 1] as number;
+          const f = I[m + 2] as number;
+          if ((W[d] as number) >= 0 || rgb(d) === EARTH) continue;
+          const dx = P[d * 3] as number, dz = P[d * 3 + 2] as number;
+          const ex = P[e * 3] as number, ez = P[e * 3 + 2] as number;
+          const fx = P[f * 3] as number, fz = P[f * 3 + 2] as number;
+          const den = (ez - fz) * (dx - fx) + (fx - ex) * (dz - fz);
+          if (Math.abs(den) < 1e-12) continue;
+          const w0 = ((ez - fz) * (mx - fx) + (fx - ex) * (mz - fz)) / den;
+          const w1 = ((fz - dz) * (mx - fx) + (dx - fx) * (mz - fz)) / den;
+          const w2 = 1 - w0 - w1;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          const h = w0 * (P[d * 3 + 1] as number) + w1 * (P[e * 3 + 1] as number) + w2 * (P[f * 3 + 1] as number);
+          if (h > my + 1e-4 && h < my + 0.02) first = m;
+        }
+        if (first === -1) continue;
+        covered++;
+        if (first > k) late++;
+      }
+    }
+    note(`[earth] ${covered} earth triangles lie under a piece of a top at their middle, ${late} of them drawn before it`);
+    expect(covered).toBeGreaterThan(1000);
+    // Two of 3,535 on Tel Marum are a bay's or a patch's earth under a neighbouring block of the same tile, which is cut
+    // later. One in a hundred at most; with the earth first it was every one.
+    expect(late).toBeLessThanOrEqual(covered / 100);
   });
 
   it('a face\'s rock image is laid twice as fine along the wall and five times as fine up it: grain that shows, in level streaks', () => {
@@ -1772,9 +1863,13 @@ let sightTiles = 0;
 /** Ledges the pit check walked to their drop, over the four maps. */
 let ledgesWalked = 0;
 const SIGHT_TILES = 700;
-/** Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519. */
+/**
+ * Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519, and so did the
+ * groups of one to four. The frame's cost on tel_marum_2 and tel_marum_3 (RL Old Mac, 27 Dec: +1.87 and +2.36 ms against a
+ * ceiling of +0.85) took the groups down to one to three, as many groups as before: 354 bushes, two thirds.
+ */
 let scrubPlants = 0;
-const SCRUB_PLANTS = 519;
+const SCRUB_PLANTS = 354;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2183,7 +2278,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
       let len = 0;
       for (let q = w.from; q <= w.to; q++) {
         const ft = (w.side === 0 ? q : w.line + 1) * width + (w.side === 0 ? w.line + 1 : q);
-        if (input.blocked[ft] === 0 && input.cover[ft] === 0 && (input.boulder === null || input.boulder === undefined || input.boulder[ft] === 0) && (input.decor === null || input.decor[ft] === 0)) len++;
+        // A foot tile in an inner corner is the OTHER wall's (the wall on its west side): the scrub rule gives it to that one, so
+        // that two groups never meet as one. It is not this wall's open foot.
+        const corner = w.side === 1 && q > 0 && ctx.mask[ft - 1] !== 0 && (elevation[ft - 1] as number) - (elevation[ft] as number) >= 2;
+        if (!corner && input.blocked[ft] === 0 && input.cover[ft] === 0 && (input.boulder === null || input.boulder === undefined || input.boulder[ft] === 0) && (input.decor === null || input.decor[ft] === 0)) len++;
       }
       if (len < 2) continue;
       long++;
@@ -2209,7 +2307,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(perThree).toBeGreaterThanOrEqual(1);
   });
 
-  it('the scrub at a wall\'s foot stands in groups of one to four with gaps, not in a row', () => {
+  it('the scrub at a wall\'s foot stands in groups of one to three with gaps, not in a row', () => {
     // Run 8's pictures had an even row of bushes along the cliffs' feet, a hedge: every 0.55 of a tile of wall rolled its own
     // one or two. Read off the placements: bushes 0.6 of a tile apart or less are one group, round a corner too; the gaps
     // are read along each wall line.
@@ -2268,7 +2366,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     note(`[faults ${id}] ${scrub.length} bushes at the cliffs' feet in ${groups} groups: ${sizes[1]} of one, ${sizes[2]} of two, ${sizes[3]} of three, ${sizes[4]} of four or more, the longest ${longest}; ${gaps.length} gaps under 4 tiles from middle to middle, a tenth under ${low.toFixed(2)} and a tenth over ${high.toFixed(2)}, ${onGrid} on the row's grid`);
     scrubPlants += scrub.length;
     expect(groups).toBeGreaterThanOrEqual(10);
-    expect(longest).toBeLessThanOrEqual(4);
+    expect(longest).toBeLessThanOrEqual(3);
     // Groups, not single bushes at a spacing: a third of them or more hold two or more.
     expect(((sizes[2] as number) + (sizes[3] as number) + (sizes[4] as number)) / groups).toBeGreaterThanOrEqual(0.33);
     // And the gaps are uneven: the long ones are a third longer than the short ones or more, and they keep to no grid (a
@@ -2684,7 +2782,7 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
   it('and the sight lines had cut tiles to pass through', () => {
     expect(sightTiles).toBeGreaterThanOrEqual(SIGHT_TILES);
   });
-  it('and the grouped scrub is as many bushes as the row was, within a twentieth', () => {
+  it('and the grouped scrub is two thirds of the bushes the row was, within a twentieth', () => {
     expect(scrubPlants).toBeGreaterThanOrEqual(SCRUB_PLANTS * 0.95);
     expect(scrubPlants).toBeLessThanOrEqual(SCRUB_PLANTS * 1.05);
   });

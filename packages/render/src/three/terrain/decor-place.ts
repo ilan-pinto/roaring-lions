@@ -126,6 +126,12 @@ export interface DecorPlacement {
   readonly y: number;
   readonly yawTurns: number;
   readonly scale: number;
+  /**
+   * GH-3187: an object too small to shade the ground at play zoom (a rim tuft, a stone of a fallen heap). It is drawn in
+   * the main pass as any other and kept out of the sun's shadow map and the AO pre-pass (`decor-mesh.ts`). Set by the
+   * `land` rules alone, so a map without the block carries none.
+   */
+  readonly small?: true;
 }
 
 export const VARIANTS_PER_FAMILY = 3;
@@ -683,11 +689,13 @@ export const CLIFF_RUBBLE_SLAB_SCALE_MAX = 1;
  * 0.14 m; else it stays bare rock. Every member stands within `CLIFF_RIM_SPREAD` of the place, on the top. Families the map
  * already draws: no new batch.
  * The two shares are small on purpose: with the foot's stones, the map must stay within a fifth more objects than today.
+ * They were 0.035 and 0.05 until the frame was timed (RL Old Mac, 27 Dec): tel_marum_3 has 768 cut tiles and drew 997 rim
+ * objects, each two to four pixels at play zoom. Every rim object is `small`: no shadow, no AO.
  */
 export const CLIFF_RIM_REACH = 0.9;
 export const CLIFF_RIM_PLACES = 8;
-export const CLIFF_RIM_PLANT_P = 0.035;
-export const CLIFF_RIM_GRAVEL_P = 0.05;
+export const CLIFF_RIM_PLANT_P = 0.02;
+export const CLIFF_RIM_GRAVEL_P = 0.028;
 export const CLIFF_RIM_SPREAD = 0.07;
 /** A rim object stands this far (tiles) from any lower block: a face leans back `CLIFF_BATTER` (0.06) at most and the top's
  *  bevel is `CLIFF_BEVEL` (0.05) wide. */
@@ -734,6 +742,7 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
         : asBush
           ? CLIFF_RIM_BUSH_SCALE_MIN + roll * (CLIFF_RIM_BUSH_SCALE_MAX - CLIFF_RIM_BUSH_SCALE_MIN)
           : openObjectScale('grass', roll),
+      small: true,
     });
   }
 }
@@ -765,6 +774,7 @@ function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlac
     y: surfaceWorldY(c.surface, px, pz),
     yawTurns: tileHash(x + 24809, y + 24907),
     scale: PLATEAU_SHRUB_SCALE_MIN + tileHash(x + 25013, y + 25111) * (PLATEAU_SHRUB_SCALE_MAX - PLATEAU_SHRUB_SCALE_MIN),
+    small: true,
   });
   if (tileHash(x + 25219, y + 25303) >= PLATEAU_SHRUB_GRASS_P) return;
   const turn = tileHash(x + 25409, y + 25523) * 2 * Math.PI;
@@ -778,6 +788,7 @@ function emitPlateauShrubs(c: DecorContext, x: number, y: number, out: DecorPlac
     y: surfaceWorldY(c.surface, gx, gz),
     yawTurns: tileHash(x + 25801, y + 25903),
     scale: openObjectScale('grass', tileHash(x + 26003, y + 26111)),
+    small: true,
   });
 }
 
@@ -799,6 +810,9 @@ export const PLATEAU_GROUP_PULL = 0.22;
 export const PLATEAU_ROCK_SHARE = 0.6;
 export const PLATEAU_STONE_SCALE_MIN = 0.3;
 export const PLATEAU_STONE_SCALE_MAX = 1.15;
+/** A top's stone at or under this scale is `small` (no shadow, `DecorPlacement.small`): 0.33 m for the tallest rock model,
+ *  as tall as the tallest stone of a fallen heap. The few large ones keep their shadow. */
+export const PLATEAU_SMALL_SCALE = 0.6;
 const PLATEAU_GROUP_SEED = 7151;
 
 function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
@@ -844,6 +858,7 @@ function emitPlateauStones(c: DecorContext, cliff: CliffContext, x: number, y: n
       y: seatedY(c, family, x, y, px, pz, scale),
       yawTurns: tileHash(x * 37 + k + 19913, y * 41 + k + 9901),
       scale,
+      ...(scale <= PLATEAU_SMALL_SCALE ? { small: true as const } : {}),
     });
   }
 }
@@ -967,6 +982,7 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
           scale: rock
             ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * ((atEnd ? CLIFF_END_ROCK_SCALE_MAX : CLIFF_RUBBLE_ROCK_SCALE_MAX) - CLIFF_RUBBLE_ROCK_SCALE_MIN)
             : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+          small: true,
         });
       }
     }

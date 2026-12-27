@@ -44,8 +44,8 @@ export const CUSHION_R_MAX = 0.85;
  * wide bush model (1.8 m across, 0.9 m tall at scale 1) with one or two of the round one against it, each under a metre. A
  * tree roll on the plain stays the single tree it was, of the species the theme names.
  */
-export const MAQUIS_MIN = 3;
-export const MAQUIS_MAX = 4;
+export const MAQUIS_MIN = 2;
+export const MAQUIS_MAX = 3;
 export const MAQUIS_WIDE_VARIANT = 1;
 export const MAQUIS_ROUND_VARIANT = 0;
 /** Clumps under a metre vanish at play zoom and the plain reads as empty. Oak scrub stands 1 to 3 m:
@@ -130,19 +130,21 @@ export function fanYaw(roll: number): number {
 /**
  * Scrub at a wall's foot, where the play view sees it. Under a STANDING stretch of a cut wall (`land.cliffs`) of two levels
  * or more, on the two sides the camera sees, oak scrub stands against the face in GROUPS: one group to every
- * `FOOT_SCRUB_STRETCH_CELLS` cells of the wall (1.65 tiles), of one to four bushes (`FOOT_SCRUB_GROUP_SHARES`: how many groups
- * hold one, two, three and four), `FOOT_SCRUB_STEP_MIN` to `FOOT_SCRUB_STEP_MAX` tiles apart along the wall and
+ * `FOOT_SCRUB_STRETCH_CELLS` cells of the wall (1.65 tiles), of one to three bushes (`FOOT_SCRUB_GROUP_SHARES`: how many groups
+ * hold one, two and three), `FOOT_SCRUB_STEP_MIN` to `FOOT_SCRUB_STEP_MAX` tiles apart along the wall and
  * `FOOT_SCRUB_OUT_MIN` to `FOOT_SCRUB_OUT_MAX` out from it. The group stands anywhere in its stretch that leaves
  * `FOOT_SCRUB_CLEAR` at each end, so two groups stand 0.64 of a tile apart or more and the gaps between them are uneven. The first bush is the wide one
  * at 1.2 to 1.6 m; each other is a wide one too `FOOT_SCRUB_WIDE_SHARE` of the time, else a round one. Under a collapse the
  * heap lies there and no scrub.
  *
- * (Before run 8 every cell of the wall rolled its own one or two bushes, three cells in five: an even row, a hedge. The
- * shares keep that roll's number of plants on the four Tel Marum maps, 519: 2.85 to a stretch, a few of which an inner
- * corner then drops, where the two walls' groups would meet.)
+ * (Before run 8 every cell of the wall rolled its own one or two bushes, three cells in five: an even row, a hedge, 519
+ * plants on the four Tel Marum maps. The groups first kept that number, 2.85 to a stretch in ones to fours. The frame's cost
+ * then took them to ones to threes, 1.9 to a stretch and 354 plants, with as many groups as before: a bush is 445 triangles
+ * in three passes, and no stretch of a wall's foot lost its group. An inner corner drops a few, where the two walls' groups
+ * would meet.)
  */
 export const FOOT_SCRUB_STRETCH_CELLS = 3;
-export const FOOT_SCRUB_GROUP_SHARES: readonly number[] = [0.11, 0.23, 0.36, 0.3];
+export const FOOT_SCRUB_GROUP_SHARES: readonly number[] = [0.35, 0.4, 0.25];
 export const FOOT_SCRUB_STEP_MIN = 0.2;
 export const FOOT_SCRUB_STEP_MAX = 0.3;
 export const FOOT_SCRUB_CLEAR = 0.36;

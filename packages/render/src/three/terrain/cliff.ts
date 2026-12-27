@@ -1975,11 +1975,6 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       poly[0].map((px, i) => cliffSeedHeight(c, s, x, y, px, poly[1][i] as number) - lower);
     const tone = byTone[cliffAsTop(c, s) ? CLIFF_TOP : s.tone] as readonly [number, number, number];
 
-    // The earth in the joints, under the top.
-    if (!sharp && joints) {
-      const under = q3 ?? whole;
-      fan(under[0], heightsOf(under, CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL), under[1], colors.earth);
-    }
     // Where the ground beyond a north or west side is lower no face shows, and the top would meet the ground past it at
     // nearly its own brightness. The top's last `cliffFarRim` tiles there are the darker rock.
     let body: readonly [readonly number[], readonly number[], readonly number[]] | null = topPoly;
@@ -2006,6 +2001,13 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       }
     }
     if (body !== null) fan(body[0], heightsOf(body, 0), body[1], tone);
+    // The earth in the joints, under the top: the block's whole outline a finger down. Drawn AFTER the top, which lies
+    // over all of it but the joints: the top has then written its depth, and the earth's pixels under it fail the depth
+    // test before they are shaded. Drawn first, every pixel of a jointed block was shaded twice by the ground program.
+    if (!sharp && joints) {
+      const under = q3 ?? whole;
+      fan(under[0], heightsOf(under, CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL), under[1], colors.earth);
+    }
 
     const rock = colors.face;
     /**
