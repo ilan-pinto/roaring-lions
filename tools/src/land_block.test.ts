@@ -37,7 +37,7 @@ const RIDGE = {
   rows: ['....^^^^', '....^^^^', '....^^^^', '........', '........', '........', '........', '........'],
   elevation: ['00002222', '00002222', '00002222', '00000000', '00000000', '00000000', '00000000', '00000000'],
 };
-const ALL = { cliffs: 'blocks', plants: 'clumps', ground: 'calm' };
+const ALL = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'terebinth' };
 /** `RIDGE` with one key left out altogether (not set to undefined). */
 const without = (key: keyof typeof RIDGE): object => Object.fromEntries(Object.entries(RIDGE).filter(([k]) => k !== key));
 
@@ -53,7 +53,8 @@ describe('the land block in map.schema.json', () => {
   it('refuses an empty block, an unknown part and an unknown value', () => {
     // Each is faulted AT the block and nowhere else: the same map without the block is accepted (the check above).
     expect(faults({ ...RIDGE, land: {} })).toEqual(['/land']);
-    expect(faults({ ...RIDGE, land: { ...ALL, trees: 'terebinth' } })).toEqual(['/land']);
+    expect(faults({ ...RIDGE, land: { ...ALL, water: 'ponds' } })).toEqual(['/land']);
+    expect(faults({ ...RIDGE, land: { trees: 'cedar' } })).toEqual(['/land/trees']);
     expect(faults({ ...RIDGE, land: { cliffs: 'steps' } })).toEqual(['/land/cliffs']);
     expect(faults({ ...RIDGE, land: { plants: true } })).toEqual(['/land/plants']);
     expect(faults({ ...RIDGE, land: { ground: 'calmer' } })).toEqual(['/land/ground']);

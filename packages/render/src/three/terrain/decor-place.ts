@@ -138,6 +138,9 @@ const DENSITY: Record<Exclude<DecorFamily, 'grass' | 'sand' | 'bush' | 'wet_gras
   // at the olive's 1.0 plus its twin, the mock photographed Qarn Hadid's
   // grove as one closed canopy rather than as trees.
   cedar: 0.6,
+  // GH-3187: the terebinth stands where the cedar did, at the cedar's own rate. It is taller (6.0 m) and its crown is as
+  // wide, so the cedar's reasoning holds: 0.6 a tile and no twin.
+  terebinth: 0.6,
   // The wetland's grove (GH-871): the cedar's reasoning, to the letter. 0.6 a
   // tile and NO twin, so an oak reads as a tree and not as a closed canopy.
   // (P2 draws the cedar's 5.4 m GLBs as the oak's stand-in; the oak's own
@@ -331,7 +334,7 @@ function remapped(c: DecorContext, family: DecorFamily): DecorFamily {
  *  photographed as one closed canopy rather than as trees (GH-322, see
  *  `DENSITY.cedar`); the wetland's oak (planned 5.0 m, cedar stand-in in P2)
  *  is the same case to the letter (spec 1.3, GH-871). */
-const NO_TWIN: ReadonlySet<GroveFamily> = new Set<GroveFamily>(['cedar', 'oak']);
+const NO_TWIN: ReadonlySet<GroveFamily> = new Set<GroveFamily>(['cedar', 'oak', 'terebinth']);
 
 /** What `buildRoadGraph` returns for an input with no `r` tile at all: no
  *  nodes, no edges, an all-`-1` `nodeAt`, an all-zero `solid`. Building the

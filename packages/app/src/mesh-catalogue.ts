@@ -65,6 +65,7 @@ export type DecorFamilyName =
   | 'tree'
   | 'desert_tree'
   | 'cedar'
+  | 'terebinth'
   | 'oak'
   | 'willow'
   | 'rock'
@@ -464,6 +465,11 @@ export const DECOR_MESHES: Readonly<Record<DecorFamilyName, readonly string[]>> 
   // GH-322: the Sur highland's Cedrus libani -- one Meshy base fitted to the
   // decor contract at 5.4 / 4.4 / 3.3 m (`tools/terrain/fit_meshy_cedar.py`).
   cedar: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
+  // GH-3187: Pistacia palaestina, the tree of the Sur hills. One 6.0 m model of 1,522 triangles with no texture
+  // (`tools/terrain/fit_light_terebinth.py`); a map's `land.trees` draws it where its theme draws the cedar. The placer
+  // rolls one of three variants for every tree, so the one model stands for all three; trees differ by turn and by the
+  // placer's own size roll (0.8 to 1.2: 4.8 to 7.2 m).
+  terebinth: ['decor/terebinth_0.glb', 'decor/terebinth_0.glb', 'decor/terebinth_0.glb'],
   // P2 stand-in (GH-871): P3 replaces with `decor/oak_<n>.glb`.
   oak: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
   // P2 stand-in (GH-871): P3 replaces with `decor/willow_<n>.glb`.
@@ -611,8 +617,6 @@ export const HELD_MESH_FILES: Readonly<Record<string, string>> = {
   'officer_fires.glb': 'officer_fires (GH-298 Stage 5)',
   'officer_engineer.glb': 'officer_engineer (GH-298 Stage 5)',
   'vehicles/officer_armour.glb': 'officer_armour (GH-298 Stage 5)',
-  // The light terebinth: art only so far. No decor family, theme or map names it until GH-3187's map slice does.
-  'decor/terebinth_0.glb': 'the terebinth decor family (GH-3187, the map slice)',
 };
 
 /**

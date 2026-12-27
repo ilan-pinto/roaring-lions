@@ -743,3 +743,15 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **The decor reads the same cutter** (`DecorContext.cliff`): fallen stone in fans and, under a collapse, heaps; plateau stones; rim plants and gravel; oak scrub against a standing wall's seen foot (clumped maps only). Scrub is placed only where the tile behind it is cut rock two levels or more over it, so none stands past a wall's end.
 - The plateau's shrub pockets are not in this slice: they need the calm-ground field (slice 4).
 - The test's measurement lines print only with `LAND_NOTES=1`.
+
+## A map's own tree (GH-3187, 27 Dec 2026)
+
+`land.trees: "terebinth"` draws the light terebinth (`decor/terebinth_0.glb`, 6.0 m, 1,522 triangles, no texture) wherever the map's theme draws its own tree. No shipped map carries the key.
+
+- **It is in the land block, not `grove`.** `grove` moves only the `o` tiles, and `tel_marum` has none: its trees are the open-ground pass's (`openScatter.tree`). `grove` is also inside the sim-epoch content pin, and the land block is not.
+- **One place decides it:** `terrainTonesFor` (`withLandTrees`). The mesh catalogue's fetch list and the menu's map pictures call the same function, so the model that is placed is the model that is fetched. A map's own `grove` still wins on its grove tiles.
+- **A swap and nothing else.** Every roll (place, turn, size, variant) is made before the family is named, so each terebinth stands exactly where the cedar stood. `land-trees.test.ts` holds that placement for placement on the four Tel Marum maps, alone and with the clumps and the cliffs.
+- **One model, listed three times.** The placer rolls one of three variants for every tree. Trees differ by turn and by the placer's size roll (0.8 to 1.2: 4.8 to 7.2 m).
+- **Tones:** leaves `scrub.1` like every highland foliage; bark `karst.3`, a grey (the theme's trunk ramp is orange-brown `dust`). A keyed family switches the whole `trunk` batch to instance colours, at no draw call.
+- It sways as a tree (`windClassOfKey` is a string switch with a shrub default: a new tree family must be added there by hand).
+

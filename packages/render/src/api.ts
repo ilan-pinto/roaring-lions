@@ -251,9 +251,10 @@ export interface OpenScatter {
  * `three/terrain/decor-place.ts` so `TerrainTones` -- which every backend
  * reads -- does not depend on a three-only module; `DecorFamily` imports it
  * back, so the two cannot drift. `cedar` is the Sur highland's Cedrus libani
- * (GH-322).
+ * (GH-322). `terebinth` is Pistacia palaestina (GH-3187), the tree that does grow
+ * on those hills: a map's `land.trees` draws it in the cedar's place.
  */
-export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow';
+export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow' | 'terebinth';
 
 /**
  * The ring(s) under an armed fire-support cursor (GH-113, S-F Task 1). `x`/`y`

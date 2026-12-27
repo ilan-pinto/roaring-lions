@@ -358,13 +358,50 @@ export const GROVE_SPECIES_FAMILY: Record<GroveSpecies, GroveFamily> = {
  * theme's bundle BY IDENTITY, so every map before the override existed is
  * handed exactly the object it always was.
  */
-export function terrainTonesFor(map: Pick<ParsedMap, 'terrain' | 'grove'> & Partial<Pick<ParsedMap, 'groundBlend'>>): TerrainTones {
+export function terrainTonesFor(map: Pick<ParsedMap, 'terrain' | 'grove'> & Partial<Pick<ParsedMap, 'groundBlend' | 'land'>>): TerrainTones {
   const base = TERRAIN_THEMES[map.terrain];
   // GH-1226: a map that opts out of the ground blend is handed its theme without it (presentation only; the sim never sees it).
-  const theme: TerrainTones = map.groundBlend === false && base.heightBlend !== undefined ? withoutHeightBlend(base) : base;
+  const blended: TerrainTones = map.groundBlend === false && base.heightBlend !== undefined ? withoutHeightBlend(base) : base;
+  // GH-3187: a map whose land block names a tree grows it where its theme grows its own.
+  const theme = map.land?.trees === undefined ? blended : withLandTrees(blended, LAND_TREE_FAMILY[map.land.trees]);
   if (map.grove === null) return theme;
   const groveFamily = GROVE_SPECIES_FAMILY[map.grove];
   return groveFamily === theme.groveFamily ? theme : { ...theme, groveFamily };
+}
+
+/** The `GroveFamily` a map's `land.trees` names. Total, so a tree added to the land block without a mesh family is a
+ *  compile error. */
+export const LAND_TREE_FAMILY: Record<NonNullable<NonNullable<ParsedMap['land']>['trees']>, GroveFamily> = {
+  terebinth: 'terebinth',
+};
+
+/**
+ * What a land tree is drawn in, keyed `<family>:<role>` like a theme's own `decorColors`. The terebinth: leaves on
+ * `scrub.1`, the tone every foliage family of the highland draws (`FOLIAGE_DECOR_COLORS`), and bark on `karst.3`, a grey
+ * of 0.13 saturation. Its bark is grey (December's bake read 0.10 to 0.20), and the theme's own trunk ramp is the
+ * orange-brown `dust`. `karst` is a ramp the highland already names (`paletteRamps`).
+ */
+export const LAND_TREE_COLORS: Record<GroveFamily, Readonly<Record<string, string>> | undefined> = {
+  tree: undefined,
+  desert_tree: undefined,
+  cedar: undefined,
+  oak: undefined,
+  willow: undefined,
+  terebinth: { 'terebinth:foliage': FOLIAGE, 'terebinth:trunk': paletteColor('karst.3') },
+};
+
+/**
+ * `t` with `family` standing wherever the theme stands its own tree: on grove tiles (a map's own `grove` override still
+ * wins, in `terrainTonesFor`) and on open ground. A new object: a map without `land.trees` never reaches this.
+ */
+function withLandTrees(t: TerrainTones, family: GroveFamily): TerrainTones {
+  const colors = LAND_TREE_COLORS[family];
+  return {
+    ...t,
+    groveFamily: family,
+    ...(t.openScatter === undefined ? {} : { openScatter: { ...t.openScatter, tree: family } }),
+    ...(colors === undefined ? {} : { decorColors: { ...t.decorColors, ...colors } }),
+  };
 }
 
 function withoutHeightBlend(t: TerrainTones): TerrainTones {

@@ -170,13 +170,15 @@ describe('the land block (GH-3187)', () => {
     expect(parseMap(land({ cliffs: 'blocks' })).land).toEqual({ cliffs: 'blocks' });
     expect(parseMap(land({ plants: 'clumps', ground: 'calm' })).land).toEqual({ plants: 'clumps', ground: 'calm' });
     expect(parseMap(land({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' })).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
+    expect(parseMap(land({ trees: 'terebinth' })).land).toEqual({ trees: 'terebinth' });
   });
 
   it('refuses a block the renderer would silently ignore: no part, a part it does not know, a value it does not know', () => {
     expect(() => parseMap(land({}))).toThrow(/land names no part/);
     expect(() => parseMap(land([]))).toThrow(/land must be an object/);
     expect(() => parseMap(land(null))).toThrow(/land must be an object/);
-    expect(() => parseMap(land({ cliffs: 'blocks', trees: 'terebinth' }))).toThrow(/land has no part 'trees'/);
+    expect(() => parseMap(land({ cliffs: 'blocks', water: 'ponds' }))).toThrow(/land has no part 'water'/);
+    expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'terebinth', got 'cedar'/);
     expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
     expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
     expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);
