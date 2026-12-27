@@ -886,6 +886,32 @@ describe('openRoom: the lobby\'s create and join (N1b task 6, R-B8)', () => {
     });
   }
 
+  // GH-3004: a create the day refuses says which limit, and when it ends (`Retry-After`); any other refusal stays `failed`.
+  for (const [body, reason, limit] of [[{ refused: 'mine', limit: 5 }, 'rooms_mine', 5], [{ refused: 'day' }, 'rooms_full', undefined], [{ refused: 'guests' }, 'rooms_guests', undefined]] as const) {
+    it(`a create answered 503 ${JSON.stringify(body)} rejects as ${reason}, with the limit and its end`, async () => {
+      const f = (async () => Response.json(body, { status: 503, headers: { 'retry-after': '3600' } })) as unknown as typeof fetch;
+      const before = Date.now();
+      const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RoomRefused);
+      const r = err as RoomRefused;
+      expect([r.reason, r.limit]).toEqual([reason, limit]);
+      expect(r.until).toBeGreaterThanOrEqual(before + 3_600_000);
+      expect(r.until).toBeLessThanOrEqual(Date.now() + 3_600_000);
+    });
+  }
+  for (const [label, res] of [
+    ['a text body', () => new Response('rooms are full for today', { status: 503, headers: { 'retry-after': '3600' } })],
+    ['no Retry-After', () => Response.json({ refused: 'mine', limit: 5 }, { status: 503 })],
+    ['another refusal word', () => Response.json({ refused: 'other' }, { status: 503, headers: { 'retry-after': '3600' } })],
+    ['a 500', () => Response.json({ refused: 'day' }, { status: 500, headers: { 'retry-after': '3600' } })],
+  ] as const) {
+    it(`a create answered with ${label} stays failed`, async () => {
+      const f = (async () => res()) as unknown as typeof fetch;
+      const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);
+      expect((err as RoomRefused).reason).toBe('failed');
+    });
+  }
+
   it('a fetch that throws (offline) rejects as failed', async () => {
     const f = (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch;
     const err = await openRoom({ kind: 'create', map: 'tel_marum', callsign: 'A' }, 'b', deps({ fetch: f })).catch((e: unknown) => e);

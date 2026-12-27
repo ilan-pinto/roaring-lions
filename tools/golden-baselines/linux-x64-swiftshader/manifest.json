@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5201c15ef153b184b67b093706b624f554d84ace",
-  "blessedAt": "2026-12-22T22:05:04.419Z",
-  "reason": "GH-2960 the dead fall from their pose; GH-2992 the minimap's steel frame",
+  "commit": "d9efba79a29d4f774dc6b238bb97a323a672afae",
+  "blessedAt": "2026-12-27T19:30:23.931Z",
+  "reason": "Save epoch 11 (PR 3226 to 3228): fog of war follows the hills, so relief, rubble, soft-smoke, aftermath and ragdoll draw different ground; PR 3216 (GH-3199) breaks up the fireball in soft-smoke. Looks approved by the lead.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d82a52d6e8819f12e98f35045a0e9e59db1d00098064f973d253aa7d4b9636a5"
+      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
     },
     "open-ground": {
       "tick": 60,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "afdcb33dd5d5f490691c60fc60867335f05e061fc05d8ff52068d83948fb89b3"
+      "sha256": "21c871c835b0cf977ef338b063e39ed22c68dffdb9e4caaf959f58bdd520f490"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "341f3224399bd3d064f986d0df3edd263142e20bed4d4bb0df25111b9a812a6e"
+      "sha256": "85770cac770e63d287a0b9ef7d65fdae81206cdc41b93345a1630f8c768157e3"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5fa75d13a2441cc96cbe240014249f8b92c0ffa4c2cadc2423edea659c4b56ae"
+      "sha256": "93cc2c75bd7fe4a771f88f6a8d44cf4fe06371460000f24e4fcbb0ecda1a8cd4"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6cf4d1ba2e7b0a9b29c74164554f162538b78a8f610713ea30504c47e4102d92"
+      "sha256": "9596721f2d2eeda65b16db3be8d83a4fdf6cedee61bf4eeeca0d71a2dd13cd5d"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9fc1a3f833ab370f54f7248c26686449e3669b93c27e46043ac3ba9d00cdb4e7"
+      "sha256": "7a5dbce81c3c0e6b0d7881b2e5416569ff5ae8f28a52d2c618a86ffadd89f918"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "777660bddf3d43773d8c208fc201d2b98adf872562d9a476c795016f8b1af38f"
+      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "042a83e7002b2209f1f0b47331998c15c09055a054b9fd699e85375c3241a6b7"
+      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f91b1685de9da1bb8b1074babca58ff2d1a99d8cefe2e81a35a6fd6d7f3f9c01"
+      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "010c00cda6f797352d04b89efbfbb58773a7e8cfd0b6dc89dba5c31314ae0e20"
+      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
     },
     "fog-floor": {
       "tick": 30,

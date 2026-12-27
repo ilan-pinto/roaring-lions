@@ -6,7 +6,7 @@
  * is faked to come back at alpha 77 (a smoke puff over the ground), and every alpha byte the renderer hands out must be 255 with the
  * colour bytes untouched.
  *
- * Falsify (run red, then put back): delete `opaqueAlpha(pixels)` in `photographGround` (the legacy spec goes red), or
+ * Falsify (run red, then put back): delete `opaqueAlpha(pixels)` in `groundPhotoImage` (the legacy spec goes red), or
  * `opaqueAlpha(raw.data)` in `photographGroundNode` (the node spec goes red).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -1,7 +1,7 @@
 /** Save slots (GH-1075 A2): the counts the caps read, the metadata `GET state` answers, and `GET slots/:id`. */
 import { canonicalSlot, parseSlot, type SaveSlot, type SlotMetaView } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { capGuard } from './coin';
 import { digestOf } from './campaign';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, PLAYER_SLOTS, SLOT_NAME_MAX, SYSTEM_SLOTS } from './config';
@@ -145,7 +145,7 @@ export async function putSlot(ctx: AccountCtx): Promise<Response> {
     const meta: SlotMetaView = { id, name, savedAt, build, origin, bytes, digest };
     return { statements, status: 200, response: { slot: meta } };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 export async function deleteSlot(ctx: AccountCtx): Promise<Response> {
@@ -168,5 +168,5 @@ export async function deleteSlot(ctx: AccountCtx): Promise<Response> {
       response: { ok: true },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

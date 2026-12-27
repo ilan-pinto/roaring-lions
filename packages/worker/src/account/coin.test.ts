@@ -57,6 +57,26 @@ describe('walletWrite', () => {
     expect(view.paid).toBe(0); // GH-1385: the view's paid half is 0 while purchases are closed
   });
 
+  it("the receipts are those among the member's newest 250 journal rows, oldest first", async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    await seedWalletMember(h.db, 'm2', T0);
+    const put = (member: string, detail: string, id: string) =>
+      h.db.prepare("INSERT INTO coin_journal (member_id, at, kind, free_delta, detail, op_id) VALUES (?1, ?2, 'unit', -5, ?3, ?4)").bind(member, T0, detail, id).run();
+    const receipt = (id: string) => JSON.stringify({ receipt: { kind: 'unit', id, at: T0, unitId: 'at_team', coins: { free: 5, paid: 0 } } });
+    await put('m1', receipt('older'), 'o1');
+    await put('m1', receipt('oldest-shown'), 'o2');
+    await put('m1', receipt('next'), 'o3');
+    // 248 rows with no receipt follow, and another member's rows between them, which count for nothing here.
+    for (let i = 0; i < 248; i++) {
+      await put('m1', '{"receipt":null}', `n${i}`);
+      await put('m2', receipt('not-mine'), `x${i}`);
+    }
+    expect((await receiptsOf(h.db, 'm1')).map((r) => r.id)).toEqual(['oldest-shown', 'next']);
+    await put('m1', '{"receipt":null}', 'one-more');
+    expect((await receiptsOf(h.db, 'm1')).map((r) => r.id)).toEqual(['next']);
+  });
+
   it('walletWrite puts the earn record and the lifetime record each in its own column (GH-1385)', async () => {
     const h = accountHarness({ now: T0 });
     await seedWalletMember(h.db, 'm1', T0);

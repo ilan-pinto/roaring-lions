@@ -39,6 +39,11 @@ export const PER_TILE_FACING: Readonly<Record<string, 'run' | 'authored'>> = {
   t_wall: 'run',
   sandbag_wall: 'run',
   sandbag_post: 'authored',
+  // GH-66 S2 (GH-73 B0): all four are long along x and follow their run.
+  concertina_wire: 'run',
+  earth_berm: 'run',
+  rubble_barricade: 'run',
+  jersey_barrier: 'run',
 };
 
 /** The yaw for one per-tile instance of `typeId`: its run's yaw, or 0 for a

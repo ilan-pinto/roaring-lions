@@ -1,22 +1,22 @@
 {
   "beit_sahwan_outskirts": {
     "program": "770e1d732910550af4113b91ad6f285e7b00f32edd6f731e4a11dc28a70130dd",
-    "scene": "181cec3cf0f509dc3282d5b8077e672cd875c33989fb9379bf05d77cbf156d9a",
+    "scene": "4abf3f71567f1d0517e2d3daf82ce4f8cc4f3f2f047c001ea1ad08a4c99586d1",
     "light": "9453d06f9c681dd794bb8d445897bafc980ef8ceafe4dfe36bc4cdba25f31465"
   },
   "wadi_halam_basin": {
     "program": "770e1d732910550af4113b91ad6f285e7b00f32edd6f731e4a11dc28a70130dd",
-    "scene": "181cec3cf0f509dc3282d5b8077e672cd875c33989fb9379bf05d77cbf156d9a",
+    "scene": "4abf3f71567f1d0517e2d3daf82ce4f8cc4f3f2f047c001ea1ad08a4c99586d1",
     "light": "e65f15a8268c45d273b6f43e766c4e5a316afb6f9fa07a65825a54d677ffe92b"
   },
   "tel_marum": {
     "program": "770e1d732910550af4113b91ad6f285e7b00f32edd6f731e4a11dc28a70130dd",
-    "scene": "181cec3cf0f509dc3282d5b8077e672cd875c33989fb9379bf05d77cbf156d9a",
+    "scene": "4abf3f71567f1d0517e2d3daf82ce4f8cc4f3f2f047c001ea1ad08a4c99586d1",
     "light": "0e3068ca202e6daaca9e9abc322a91c3e02c98558c47b27d86121932d2f5d745"
   },
   "wetland": {
     "program": "0ce466f4749bc380781cacfb8345ac9bc7b369eb5d71a4b6ad3e22e5f1708a6a",
-    "scene": "a59621553f5205902fc836f868bc2b46e54b0d324d923a367e5e73ce23b67852",
+    "scene": "35e24d243574999508583f03a803214d13bdc0b369bb66378136770ff2ba72c5",
     "light": "de5c90a2d67a505ac8bcb1f9d82fec3eb5adb70a31980f5bbbbb6b0784b7be17"
   }
 }

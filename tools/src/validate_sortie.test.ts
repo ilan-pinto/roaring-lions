@@ -63,12 +63,26 @@ describe('the unit schema accepts the draft F-35I and holds its new fields to th
     expect(validateUnit(w(0))).toBe(false);
     expect(validateUnit(w(1.5))).toBe(false);
     expect(validateUnit(w(1))).toBe(true);
+    expect(validateUnit(w(10000))).toBe(true);
+    expect(validateUnit(w(10001))).toBe(false);
   });
 });
 
 describe('sortieFailures: each rule has a file that breaks it, and the draft jet breaks none', () => {
   it('the draft F-35I passes', () => {
     expect(sortieFailures(jet(), 'jet.json')).toEqual([]);
+  });
+  it('R8: a magazine on a beam, on a kamikaze, or beside a reload_s (GH-3016)', () => {
+    const w = (jet().weapons as Json[])[0];
+    const plain = withoutKey(jet(), 'sortie');
+    expect(sortieFailures({ ...plain, weapons: [{ ...w, type: 'directed_energy' }] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[0\] "gbu_stick" .*a beam fires no rounds/)]);
+    expect(sortieFailures({ ...plain, abilities: ['kamikaze'] }, 'u.json')).toEqual([expect.stringMatching(/on a kamikaze/)]);
+    expect(sortieFailures({ ...plain, weapons: [{ ...w, reload_s: 5 }] }, 'u.json')).toEqual([expect.stringMatching(/"reload_s" -- nothing reloads/)]);
+    const gun = withoutKey(w, 'magazine');
+    expect(sortieFailures({ ...plain, weapons: [gun, w] }, 'u.json')).toEqual([]);
+    expect(sortieFailures({ ...plain, weapons: [gun, gun, w] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[2\] .*first two weapons fire/)]);
+    // The fields the rule reads are fine without a magazine.
+    expect(sortieFailures({ ...plain, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
   });
   it('R1: fixed_wing on a ground unit', () => {
     const f = sortieFailures(withMobility({ domain: 'ground' }), 'jet.json');

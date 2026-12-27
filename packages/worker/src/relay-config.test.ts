@@ -119,9 +119,12 @@ const globRe = (g: string): RegExp => new RegExp('^' + g.replace(/[.+?^${}()|[\]
 
 /** Modules that must never be in the relay: the game Worker's own surfaces. */
 const RELAY_FORBIDDEN = [/^packages\/worker\/src\/stats/, /^packages\/worker\/src\/account\/routes/, /feedback-/, /arena-results/, /^packages\/worker\/src\/index\.ts$/, /^packages\/(app|render)\//];
-/** The relay bundle's size ceiling, in bytes of the unminified Vite bundle: 194,673 when recorded (GH-1397),
- *  about 1.25x that. A deliberate growth raises it in the same commit, saying why. */
-export const RELAY_BUNDLE_MAX_BYTES = 245_000;
+/** The relay bundle's size ceiling, in bytes of the unminified Vite bundle. A deliberate growth raises it in the same commit,
+ *  saying why. Recorded 194,673 under a ceiling of 245,000 (GH-1397, about 1.25x). Re-recorded at 245,022 with save epoch 11
+ *  (GH-3031), under a ceiling of 275,000 (about 1.12x). The parts: dev stood at 240,779; the epoch-11 rules add 4,135, most of it
+ *  the snapshot schema's new columns, then `sim.ts`, `structures.ts`, `flowfield.ts` and the wire protocol, which left 86 bytes;
+ *  the player's breach adds 108, in `packages/net/src/protocol.ts` (the `repair` order and the fields `cleanCommand` carries). */
+export const RELAY_BUNDLE_MAX_BYTES = 275_000;
 
 /** F8: the closure is the room's, the bundle stays under its ceiling, and the watch paths cover the closure with no stale entry. */
 export function relayClosureProblems(modules: readonly string[], bytes: number, include: readonly string[] = RELAY_WATCH_INCLUDE, exclude: readonly string[] = RELAY_WATCH_EXCLUDE): string[] {
