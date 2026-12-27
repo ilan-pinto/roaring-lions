@@ -2,7 +2,7 @@
 // `calls` is the platform's count (a batch is one), `n` the per-statement count; both are pinned by literal, per database, and the
 // oracle is never recomputed by the test. A new query on any path turns its pin red, and so does a read of the telemetry `DB`.
 // The two databases sit behind SEPARATE meters, so a read moved from one to the other is red on both. The most any one request
-// costs is 8 calls (9 statements) on ACCOUNTS, a create whose room errors and refunds, against the Free plan's 50; neither meter
+// costs is 10 calls (11 statements) on ACCOUNTS, a create whose room errors and refunds (GH-3004's room switch read and the day's pre-read included), against the Free plan's 50; neither meter
 // may record `over`. The set of actions is tied to the route: the test below reads `routes.ts`'s one path regex and requires its
 // actions to be exactly `PINNED_ACTIONS`, so an action added there without pins here is red.
 // Worst case = a signed-in member whose sliding session refresh is due (the session SELECT, the refresh batch of two statements,
@@ -120,48 +120,48 @@ describe('GH-2274: the pinned actions are the route\'s actions', () => {
 });
 
 describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
-  it('a member whose session slide is due, a counted versus room, per-IP count active, rate rows present: 6 calls (7 queries) on ACCOUNTS, 0 on DB', async () => {
+  it('a member whose session slide is due, a counted versus room, per-IP count active, rate rows present: 9 calls (10 queries) on ACCOUNTS, 0 on DB', async () => {
     const w = await world();
     const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
     expect(r.status).toBe(201);
-    // session SELECT, slide batch (2 statements), member+profile SELECT, record SELECT, bump per-IP, bump total
-    expect(r.acc).toEqual([6, 7]);
+    // the room switch's flags read (GH-3004), session SELECT, slide batch (2 statements), member+profile SELECT, record SELECT, the day's pre-read (GH-3004), bump per-IP, bump total
+    expect(r.acc).toEqual([9, 10]);
     expect(r.db).toEqual([0, 0]);
   });
-  it('the same with a session not due for a slide: 5 calls (5 queries)', async () => {
+  it('the same with a session not due for a slide: 8 calls (8 queries)', async () => {
     const w = await world({ stale: false });
     const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([8, 8]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a guest (no cookie) versus room: the switch read, the day pre-read and the two bumps', async () => {
+    const w = await world({ member: false });
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS));
+    expect(r.status).toBe(201);
+    expect(r.acc).toEqual([4, 4]);
+    expect(r.db).toEqual([0, 0]);
+  });
+  it('a cookie whose session is gone: the switch read, the session SELECT alone, then the pre-read and the two bumps', async () => {
+    const w = await world();
+    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, `${SESSION_COOKIE}=not-a-live-token`));
     expect(r.status).toBe(201);
     expect(r.acc).toEqual([5, 5]);
     expect(r.db).toEqual([0, 0]);
   });
-  it('a guest (no cookie) versus room: the two bumps only', async () => {
-    const w = await world({ member: false });
-    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS));
-    expect(r.status).toBe(201);
-    expect(r.acc).toEqual([2, 2]);
-    expect(r.db).toEqual([0, 0]);
-  });
-  it('a cookie whose session is gone: the session SELECT alone, then the two bumps', async () => {
-    const w = await world();
-    const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, `${SESSION_COOKIE}=not-a-live-token`));
-    expect(r.status).toBe(201);
-    expect(r.acc).toEqual([3, 3]);
-    expect(r.db).toEqual([0, 0]);
-  });
-  it('with no per-IP count (no cf-connecting-ip) the room is one bump', async () => {
+  it('with no per-IP count (no cf-connecting-ip) the room is the switch read, the pre-read and one bump', async () => {
     const w = await world({ member: false });
     const req = new Request(`${ORIGIN}/api/match`, { method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body: JSON.stringify(VERSUS) });
     const r = await run(w, req);
     expect(r.status).toBe(201);
-    expect(r.acc).toEqual([1, 1]);
+    expect(r.acc).toEqual([3, 3]);
     expect(r.db).toEqual([0, 0]);
   });
-  it('a sandbox room is not counted: the seat reads only (member with a slide due: 4 calls, 5 queries)', async () => {
+  it('a sandbox room is counted as a versus room is: the switch read, the seat reads, the pre-read and the three bumps (member with a slide due: 9 calls, 10 queries)', async () => {
     const w = await world();
     const r = await run(w, send(`${ORIGIN}/api/match`, { ...VERSUS, mode: 'sandbox' }, w.cookie));
     expect(r.status).toBe(201);
-    expect(r.acc).toEqual([4, 5]);
+    expect(r.acc).toEqual([9, 10]);
     expect(r.db).toEqual([0, 0]);
   });
   it('ACCOUNTS unbound: 0 and 0, the room is made', async () => {
@@ -173,39 +173,39 @@ describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
   });
 
   describe('failure paths that touch D1', () => {
-    it('the cap refusal at the address count: 503, the seat reads then ONE bump (nothing to give back)', async () => {
+    it('the cap refusal at the address count: 503, the seat reads, the pre-read, then ONE bump (nothing to give back)', async () => {
       const w = await world({ env: { ROOM_DAY_IP_CAP: '1' } });
-      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
-      expect(r.status).toBe(503);
-      expect(r.acc).toEqual([5, 6]);
-      expect(r.db).toEqual([0, 0]);
-    });
-    it('the cap refusal at the day total: 503, the seat reads, two bumps and the address count given back', async () => {
-      const w = await world({ env: { ROOM_DAY_CAP: '1' } });
       const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
       expect(r.status).toBe(503);
       expect(r.acc).toEqual([7, 8]);
       expect(r.db).toEqual([0, 0]);
     });
-    it('the room answers an error: 502, the counts and the refund of both places (2 giveBacks)', async () => {
+    it('the cap refusal at the day total: 503, the seat reads and the pre-read alone, nothing written (GH-3004)', async () => {
+      const w = await world({ env: { ROOM_DAY_CAP: '1' } });
+      const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
+      expect(r.status).toBe(503);
+      expect(r.acc).toEqual([6, 7]);
+      expect(r.db).toEqual([0, 0]);
+    });
+    it('the room answers an error: 502, the counts and the refund of all three (3 giveBacks)', async () => {
       const w = await world({ rooms: { create: 500 } });
       const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
       expect(r.status).toBe(502);
-      expect(r.acc).toEqual([8, 9]);
+      expect(r.acc).toEqual([12, 13]);
       expect(r.db).toEqual([0, 0]);
     });
-    it('a room error on a sandbox room: nothing was counted and nothing is refunded', async () => {
+    it('a room error on a sandbox room: the counts and the refund of all three, as a versus room', async () => {
       const w = await world({ rooms: { create: 500 } });
       const r = await run(w, send(`${ORIGIN}/api/match`, { ...VERSUS, mode: 'sandbox' }, w.cookie));
       expect(r.status).toBe(502);
-      expect(r.acc).toEqual([4, 5]);
+      expect(r.acc).toEqual([12, 13]);
       expect(r.db).toEqual([0, 0]);
     });
-    it('CODE_ATTEMPTS (5) 409s: 503, the counts and ONE refund of both places, not one per attempt', async () => {
+    it('CODE_ATTEMPTS (5) 409s: 503, the counts and ONE refund of all three, not one per attempt', async () => {
       const w = await world({ rooms: { create: 'taken' } });
       const r = await run(w, send(`${ORIGIN}/api/match`, VERSUS, w.cookie));
       expect(r.status).toBe(503);
-      expect(r.acc).toEqual([8, 9]);
+      expect(r.acc).toEqual([12, 13]);
       expect(r.db).toEqual([0, 0]);
     });
     it('a failing accounts database seats a guest and admits the room: the errors are the calls that were made', async () => {
@@ -219,8 +219,8 @@ describe('GH-2274: /api/match create, the D1 calls on both databases', () => {
         const env = { ...w.env, ACCOUNTS: metered(broken, m) } as Env;
         const res = await handleMatch(send(`${ORIGIN}/api/match`, VERSUS, w.cookie), env, NOW);
         expect(res.status).toBe(201);
-        // the failed session read, then the two bumps: a seat failure costs one call and does not stop the count
-        expect([m.calls, m.n]).toEqual([3, 3]);
+        // the switch read, the failed session read, then the two bumps: a seat failure costs one call and does not stop the count
+        expect([m.calls, m.n]).toEqual([5, 5]);
         expect(m.over).toBe(0);
         expect([w.dbMeter.calls, w.dbMeter.n]).toEqual([0, 0]);
       } finally {

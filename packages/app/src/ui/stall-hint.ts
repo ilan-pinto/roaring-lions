@@ -67,7 +67,7 @@ export interface StallEvent {
 export function tickIsActive(events: readonly StallEvent[], missionEvents: readonly unknown[], viewer = 0): boolean {
   if (missionEvents.length > 0) return true;
   for (const e of events) {
-    if (e.kind === 'destroyed') return true;
+    if (e.kind === 'destroyed' || e.kind === 'surrendered') return true;
     if (e.kind === 'contact' && e.level === 'identified' && e.side !== undefined && isOwnSide(e.side, viewer)) return true;
   }
   return false;

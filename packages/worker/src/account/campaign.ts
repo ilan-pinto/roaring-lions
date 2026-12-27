@@ -21,13 +21,14 @@ import {
   type SlotMetaView,
 } from '@lions/economy';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { CAMPAIGN_BODY_MAX, CAMPAIGN_MAX_BYTES, SYSTEM_SLOTS } from './config';
 import { capGuard, walletView } from './coin';
 import { brigadeGuard, creditsViewOf, readBrigade, type BrigadeState } from './credit';
 import { readOrSeed, type Seed } from './credit-migrate';
 import { creditsOpen } from './member';
 import { accountJson, readAccountBody } from './http';
+import { overDayLimit } from './limits';
 import { OpReject, StorageUnreadable, validOpId } from './op';
 import type { AccountCtx } from './routes';
 import { requireSession, sessionJson } from './session';
@@ -311,6 +312,8 @@ export async function getState(ctx: AccountCtx): Promise<Response> {
   if (got instanceof Response) return got;
   const db = ctx.env.ACCOUNTS;
   if (db === undefined) return accountJson(503, { error: 'accounts are not configured' });
+  const over = await overDayLimit(db, 'acct-reads', got.session.memberId, ctx.now, got.setCookie);
+  if (over !== null) return over;
   try {
     return sessionJson(200, await stateOf(db, got.session.memberId), got.setCookie);
   } catch (err) {
@@ -388,5 +391,5 @@ export async function putCampaign(ctx: AccountCtx): Promise<Response> {
       response: { error: 'stale', campaign: camp === null ? null : await campaignViewOf(camp), conflict: c.answer },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

@@ -11,7 +11,8 @@ import {
   type SnapshotRow,
   type TypedCtor,
 } from './snapshot-schema';
-import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
+import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
+import { MAX_BARRIER_FOOT_COST } from './structures';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
 //
@@ -417,7 +418,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   rally: { officer: 'int' }, // GH-298 (officers S5): the officer is named in its own field, never in `ids`
   assaultOrder: { officer: 'int', squads: 'ids' },
   digIn: { officer: 'int' },
-  demolish: { ids: 'ids', structure: 'int' },
+  demolish: { ids: 'ids', structure: 'int', mode: { opt: ['breach'] } },
   chargeTunnel: { ids: 'ids', tunnel: 'int' },
   defuse: { ids: 'ids', device: 'int' },
   enterTunnel: { ids: 'ids', tunnel: 'int' },
@@ -425,15 +426,16 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   attack: { ids: 'ids', target: 'int' },
   rescue: { ids: 'ids', target: 'int' },
   tend: { ids: 'ids', target: 'int' },
+  repair: { ids: 'ids', target: 'int' },
   build: { side: 'int', unit: 'str', line: { opt: 'int' } },
   cancelBuild: { side: 'int', line: 'int', index: 'int' },
   setRally: { side: 'int', line: 'int', x: 'int', y: 'int' },
   clearRally: { side: 'int', line: 'int' },
   support: { side: 'int', support: FIRE_SUPPORT_KINDS, x: 'int', y: 'int' },
   priorityCall: { side: 'int', x: 'int', y: 'int' }, // GH-298 (officers S6)
-  construct: { ids: 'ids', structType: 'int', x: 'int', y: 'int' },
+  construct: { ids: 'ids', structType: 'int', x: 'int', y: 'int', dir: { opt: 'int' }, len: { opt: 'int' } },
   cancelConstruct: { site: 'int' },
-  raiseWorks: { side: 'int', works: 'str', x: 'int', y: 'int', ids: 'ids' },
+  raiseWorks: { side: 'int', works: 'str', x: 'int', y: 'int', ids: 'ids', dir: { opt: 'int' }, len: { opt: 'int' } },
   cancelWorks: { side: 'int', site: 'int' },
   setupReady: { side: 'int' },
   fortify: { side: 'int', kit: 'int', x: 'int', y: 'int' },
@@ -742,7 +744,11 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   if (height !== sim.height) throw new SnapshotRefused(`height ${height}, this world has ${sim.height}`);
   // `blockedVehicleMask` is `blocked` itself on a map with no boulders: writing
   // one world's columns onto the other's aliasing would corrupt `blocked`.
-  if (hasBoulders > 1 || (hasBoulders === 1) !== Boolean(self.hasBoulders)) {
+  // GH-66 S1 gap 3 (GH-73 B1): a source split by a wheeled barrier staked mid-mission (`splitVehicleMask`) restores onto a
+  // fresh target that is not split yet; the restore performs that split itself, just before the columns are written (below),
+  // and only when the stream's `barrierLive` says a barrier was raised. A split target and an unsplit source, or a source
+  // split by boulders the target was set up without, is a target not set up like the source: refused.
+  if (hasBoulders > 1 || (hasBoulders === 0 && Boolean(self.hasBoulders))) {
     throw new SnapshotRefused('boulders differ: the target world was not set up like the source');
   }
   // The runtime: present in both or in neither, and written by a build with this runtime table.
@@ -760,14 +766,27 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   // The stream's own tickCount must agree with the header, and is checked HERE, before the first
   // write: every column's length is the target's (checked again as each is read), so the scalar's
   // offset is known, and a mismatch leaves the target untouched.
-  let tickAt = r.pos;
-  for (const row of typedRows(state)) tickAt += 4 + typedOf(self, row).array.length * typedOf(self, row).codec.size;
-  for (const row of state) {
-    if (row.kind.t !== 'scalar') continue;
-    if (row.name === 'tickCount') break;
-    tickAt += typeof self[row.name] === 'boolean' ? 1 : 4;
+  const scalarAt = (name: string): number => {
+    let at = r.pos;
+    for (const row of typedRows(state)) at += 4 + typedOf(self, row).array.length * typedOf(self, row).codec.size;
+    for (const row of state) {
+      if (row.kind.t !== 'scalar') continue;
+      if (row.name === name) return at;
+      at += typeof self[row.name] === 'boolean' ? 1 : 4;
+    }
+    throw new Error(`no scalar row ${name}`);
+  };
+  if (simTick < 0 || r.i32At(scalarAt('tickCount')) !== simTick) throw new SnapshotRefused('tickCount disagrees with the header');
+  // The split the header asked for (gap 3 above), checked against the stream's own `barrierLive` and made now that every
+  // header check has passed. Not `splitVehicleMask`: that also moves living vehicles onto vehicle fields, and here the
+  // fields come from the snapshot. The column write below fills the new array.
+  const splitHere = hasBoulders === 1 && self.hasBoulders !== true;
+  if (splitHere) {
+    const at = scalarAt('barrierLive');
+    if (at >= bytes.length || bytes[at] !== 1) throw new SnapshotRefused('boulders differ: the target world was not set up like the source');
+    self.blockedVehicleMask = new Uint8Array(self.blocked as Uint8Array);
+    self.hasBoulders = true;
   }
-  if (simTick < 0 || r.i32At(tickAt) !== simTick) throw new SnapshotRefused('tickCount disagrees with the header');
   // A column that IS another column's array in this world (`blockedVehicleMask` is `blocked` on a
   // map with no boulders) is checked against what the first one wrote, not written over it: two
   // different byte strings for one array would otherwise be accepted, the second silently winning.
@@ -833,6 +852,70 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   for (let t = 0; t < barrierWheel.length; t++) {
     if (barrierWheel[t] > 1) throw new SnapshotRefused(`tile ${t}: barrier column ${barrierWheel[t]} is not 0 or 1`);
     if (barrierWheel[t] === 1 && self.barrierLive !== true) throw new SnapshotRefused(`tile ${t}: barrier column set with barrierLive false`);
+  }
+  // GH-73 B5: the foot-cost column is inside the data's range, and a costed tile needs the fold on (`addStructure` writes both
+  // together): a cost with `footCostLive` false would slow foot units while hash() and the fields ignored it.
+  const footCost = self.footCost as Uint8Array;
+  for (let t = 0; t < footCost.length; t++) {
+    if (footCost[t] > MAX_BARRIER_FOOT_COST) throw new SnapshotRefused(`tile ${t}: foot cost ${footCost[t]} is outside 0..${MAX_BARRIER_FOOT_COST}`);
+    if (footCost[t] !== 0 && self.footCostLive !== true) throw new SnapshotRefused(`tile ${t}: foot cost set with footCostLive false`);
+    // Only a wheeled barrier carries a cost, and it writes its `barrierWheel` tile in the same op.
+    if (footCost[t] !== 0 && barrierWheel[t] !== 1) throw new SnapshotRefused(`tile ${t}: foot cost set with no wheeled barrier on the tile`);
+  }
+  // A costed barrier is wheeled, so the vehicle mask split before the flag went on: a flag with the masks still one array would
+  // hand vehicles the foot fields (`fieldFor` shares them while there are no boulders), costs and all.
+  if (self.footCostLive === true && self.hasBoulders !== true) throw new SnapshotRefused('footCostLive set on a world whose vehicle mask never split');
+
+  // GH-73 (B1): the run columns and the seal anchors. A live row's run is a legal shape whose cursor is inside it, a run
+  // longer than one tile or any run at all needs the fold on (`applyConstruct` sets `runLive` with the first), and every
+  // anchor is a tile or -1: anything else would read past a run or a map while hash() said nothing.
+  const siteAlive = self.siteAlive as Uint8Array;
+  const siteDir = self.siteDir as Int8Array;
+  const siteLen = self.siteLen as Uint8Array;
+  const siteCursor = self.siteCursor as Uint8Array;
+  const siteType = self.siteType as Int16Array;
+  const structTypes = self.structureTypes as { buildable: { run: boolean; fw: number; fh: number } | null }[];
+  for (let k = 0; k < siteAlive.length; k++) {
+    if (siteAlive[k] === 0) continue;
+    const st = structTypes[siteType[k]];
+    if (st === undefined || st.buildable === null) throw new SnapshotRefused(`site ${k}: type ${siteType[k]} is not buildable`);
+    if (siteDir[k] < 0 || siteDir[k] > 3) throw new SnapshotRefused(`site ${k}: run direction ${siteDir[k]} is not 0..3`);
+    if (siteLen[k] < 1 || siteLen[k] > MAX_RUN_TILES || siteCursor[k] >= siteLen[k]) {
+      throw new SnapshotRefused(`site ${k}: run of ${siteLen[k]} at cursor ${siteCursor[k]} is not a legal run`);
+    }
+    if (!st.buildable.run && (siteLen[k] !== 1 || siteDir[k] !== 0 || siteCursor[k] !== 0)) throw new SnapshotRefused(`site ${k}: a footprint work with a run's shape`);
+    if (st.buildable.run && self.runLive !== true) throw new SnapshotRefused(`site ${k}: a run with runLive false`);
+    // Both ends of the run on the map: the seal bar and the stake index the far end directly (a run past the edge would wrap).
+    const dx = siteDir[k] === 0 ? 1 : siteDir[k] === 2 ? -1 : 0;
+    const dy = siteDir[k] === 1 ? 1 : siteDir[k] === 3 ? -1 : 0;
+    const x0 = (self.siteX as Int32Array)[k];
+    const y0 = (self.siteY as Int32Array)[k];
+    // ...and a footprint work's far corner too (`markSealBar` and the stake write its whole footprint).
+    const x1 = st.buildable.run ? x0 + dx * (siteLen[k] - 1) : x0 + st.buildable.fw - 1;
+    const y1 = st.buildable.run ? y0 + dy * (siteLen[k] - 1) : y0 + st.buildable.fh - 1;
+    if (x0 < 0 || y0 < 0 || x0 >= sim.width || y0 >= sim.height || x1 < 0 || y1 < 0 || x1 >= sim.width || y1 >= sim.height) {
+      throw new SnapshotRefused(`site ${k}: run from (${x0},${y0}) to (${x1},${y1}) leaves the map`);
+    }
+  }
+  // A free row holds no shape (`freeSite` zeroes it), and the run fold hashes whole columns.
+  for (let k = 0; k < siteAlive.length; k++) {
+    if (siteAlive[k] === 0 && (siteDir[k] !== 0 || siteLen[k] !== 0 || siteCursor[k] !== 0)) throw new SnapshotRefused(`site ${k}: a free row with a run's shape`);
+  }
+  // A vehicle mask this restore split (gap 3 above) is the target's own boulders plus the stream's blocked and barrier columns,
+  // tile for tile: a source split by boulders the target was not set up with is refused here, not carried as a foreign mask.
+  if (splitHere) {
+    const veh = self.blockedVehicleMask as Uint8Array;
+    const blk = self.blocked as Uint8Array;
+    const bld = self.boulder as Uint8Array;
+    for (let t = 0; t < veh.length; t++) {
+      if (veh[t] !== (blk[t] | bld[t] | barrierWheel[t])) throw new SnapshotRefused(`boulders differ: tile ${t} of the vehicle mask is not the target's ground`);
+    }
+  }
+  const anchorTiles = self.sealAnchorTile as Int32Array;
+  within('sealAnchorCount', anchorTiles.length / 2);
+  const cells = sim.width * sim.height;
+  for (let k = 0; k < anchorTiles.length; k++) {
+    if (anchorTiles[k] < -1 || anchorTiles[k] >= cells) throw new SnapshotRefused(`sealAnchorTile[${k}]: ${anchorTiles[k]} is not a tile or -1`);
   }
 
   // GH-1896: each side's aircraft-only clock is -1 or a tick the match has reached, and a set clock needs the rule on in the world it lands
@@ -909,6 +992,32 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
         if (col[k] !== rest) throw new SnapshotRefused(`${name}[${k}] is ${col[k]} with officerLive false`);
       }
     }
+  }
+  // GH-3016: weapon stores. The latch is a function of the registered types, which the target's own setup rebuilt, so it must agree with
+  // them: a count that is read while hash() ignores it would let two peers part unseen. A slot with a magazine holds 0 to its full
+  // load; every other slot (no magazine, no weapon, no unit) holds 0.
+  const stores = self.storesLeft as Int32Array;
+  const armed = self.unitTypes as { readonly weapons: readonly { readonly magazine: number }[] }[];
+  const wantStores = armed.some((t) => t.weapons.some((w) => w.magazine >= 0));
+  if ((self.storesLive === true) !== wantStores) throw new SnapshotRefused(`storesLive is ${String(self.storesLive)} and the registered types say ${wantStores}`);
+  for (let k = 0; k < stores.length; k++) {
+    const id = k >> 1;
+    const rounds = id < (self.count as number) ? (armed[typeIdx[id]].weapons[k & 1]?.magazine ?? 0) : 0;
+    const load = rounds > 0 ? rounds : 0;
+    if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
+  }
+  // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
+  // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two
+  // peers unseen (the officer columns' reason), and a world built without the option (`breachOpen`) refuses every breach
+  // order, so it can never have latched. A unit on a breach is alive or was (the order outlives nobody: stepDemolition skips
+  // the dead), so no order check is made on the dead.
+  const demoMode = self.demoMode as Uint8Array;
+  const breachLive = self.breachLive === true;
+  if (breachLive && self.breachOpen !== true) throw new SnapshotRefused('the snapshot holds a breach, this world does not take the order');
+  for (let i = 0; i < demoMode.length; i++) {
+    if (demoMode[i] > 2) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} is not 0, 1 or 2`);
+    if (demoMode[i] !== 0 && !breachLive) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} with breachLive false`);
+    if (demoMode[i] !== 0 && i >= (self.count as number)) throw new SnapshotRefused(`unit ${i}: a demolition mode past the unit count`);
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.

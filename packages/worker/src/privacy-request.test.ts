@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import worker from './index';
 import { handleFeedback } from './feedback-ingest';
@@ -99,30 +100,34 @@ describe('the privacy category on POST /api/feedback', () => {
 });
 
 describe('privacy requests have their own daily bucket (L3)', () => {
-  it('30 a day, then 429; feedback is unaffected, and privacy rows do not spend the anonymous or global buckets', async () => {
+  it('30 a day, then only an address\'s first of the day (it sent ten here); feedback is unaffected, and privacy rows do not spend the anonymous or global buckets', async () => {
     const h = setup();
-    const ins = h.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.0.0', 'privacy', 'privacy', 'Request: access', '{}', ?)`);
-    for (let i = 0; i < 30; i++) ins.run(NOW - 1000, NOW - 1000, NOW - 1000);
-    const res = await h.post();
-    expect(res.status).toBe(429);
+    const count = (db: typeof h.db, scope: string, n: number) =>
+      db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES (?, '', ?, ?)").run(scope, Math.floor(NOW / 86_400_000), n);
+    // three addresses' worth: one address may send ten of any sort a day
+    const thirty = async (s: typeof h) => {
+      for (let i = 0; i < 30; i++) expect((await s.post(META, `198.51.100.${Math.floor(i / 10)}`)).status).toBe(201);
+    };
+    await thirty(h);
+    expect((await h.post(META, '198.51.100.2')).status).toBe(429);
+    // past the 30, an address with nothing sent today still lands, out of the reserve
+    expect((await h.post(META, '198.51.100.3')).status).toBe(201);
+    expect((await h.post(META, '198.51.100.3')).status).toBe(429);
     // an ordinary anonymous note still lands: the 30 privacy rows are not in its bucket
     expect((await h.post({ ...META, source: 'menu', category: 'idea', text: 'more tanks', contact: undefined })).status).toBe(201);
     // 90 anonymous ordinary notes + 30 privacy rows would be 120 > 100 if privacy rows spent the anonymous bucket
     const an = setup();
-    const insA = an.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, player, updated_at) VALUES (?, ?, '0.0.0', ?, ?, 'x', '{}', ?, ?)`);
-    for (let i = 0; i < 90; i++) insA.run(NOW - 1000, NOW - 1000, 'menu', 'idea', null, NOW - 1000);
-    for (let i = 0; i < 30; i++) insA.run(NOW - 1000, NOW - 1000, 'privacy', 'privacy', null, NOW - 1000);
+    count(an.db, 'feedback-anon', 90);
+    await thirty(an);
     expect((await an.post({ ...META, source: 'menu', category: 'idea', text: 'more', contact: undefined }, '203.0.113.20')).status).toBe(201);
     // 480 named ordinary notes + 30 privacy rows would be 510 > 500 if privacy rows spent the global bucket
     const gl = setup();
-    const insG = gl.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, player, updated_at) VALUES (?, ?, '0.0.0', ?, ?, 'x', '{}', ?, ?)`);
-    for (let i = 0; i < 480; i++) insG.run(NOW - 1000, NOW - 1000, 'menu', 'idea', `0f8fad5b-d9cb-469f-a165-70867728${String(i).padStart(4, '0')}`, NOW - 1000);
-    for (let i = 0; i < 30; i++) insG.run(NOW - 1000, NOW - 1000, 'privacy', 'privacy', null, NOW - 1000);
+    count(gl.db, 'feedback-all', 480);
+    await thirty(gl);
     expect((await gl.post({ ...META, source: 'menu', category: 'idea', text: 'more', contact: undefined }, '203.0.113.21')).status).toBe(201);
     // and 500 ordinary notes do not block a privacy request
     const g = setup();
-    const ins2 = g.db.raw.prepare(`INSERT INTO feedback (received_at, t, build, source, category, text, context, updated_at) VALUES (?, ?, '0.0.0', 'menu', 'idea', 'x', '{}', ?)`);
-    for (let i = 0; i < 500; i++) ins2.run(NOW - 1000, NOW - 1000, NOW - 1000);
+    count(g.db, 'feedback-all', 500);
     expect((await g.post()).status).toBe(201);
   });
 });
@@ -299,6 +304,25 @@ describe('the pages and routes', () => {
     expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
     expect(res.headers.get('x-frame-options')).toBe('DENY');
     expect((await fetchPath('/privacy/request', { method: 'POST' })).status).toBe(405);
+  });
+
+  // Runs the page's own script, so a quote that breaks it is red too. The refusal text: approved by the lead, 23 Dec, word for word.
+  it('the form says what happened to a request: sent, closed, or refused by a limit', async () => {
+    const script = PRIVACY_REQUEST_HTML.split('<script>')[1]?.split('</script>')[0] ?? '';
+    const says = async (status: number): Promise<string> => {
+      const msg = { textContent: '' }, fs = { disabled: false };
+      let submit: (ev: { preventDefault(): void }) => void = () => { throw new Error('no submit handler'); };
+      const els: Record<string, object> = { f: { addEventListener: (_n: string, h: typeof submit) => { submit = h; }, reset: () => undefined }, msg, fs };
+      const document = { getElementById: (id: string) => els[id] ?? { value: 'x' } };
+      const fetch = async () => ({ status, json: async () => ({ ref: 'R1' }) });
+      runInNewContext(script, { document, fetch, FormData: class { set(): void { /* not read here */ } } });
+      submit({ preventDefault: () => undefined });
+      await expect.poll(() => fs.disabled).toBe(false);
+      return msg.textContent;
+    };
+    expect(await says(429)).toBe("We can't take more requests right now. Please try again later.");
+    expect(await says(410)).toBe('This form is closed for now. Please try again later.');
+    expect(await says(201)).toBe('Sent. Your reference is R1.');
   });
 
   it('GET /.well-known/security.txt serves RFC 9116 fields: the private advisory link and a future Expires', async () => {

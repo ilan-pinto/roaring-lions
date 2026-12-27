@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { BRACE_KNEELING, BRACE_NONE, Sim, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from './sim';
+import { encodeSim, restoreSim } from './snapshot';
 import { FOCUS_LOST_TICKS, FOCUS_REACH_SLACK, IDENTIFIED_AT, KNEEL_DROP_TICKS, LOST_AT } from './tuning';
 
 // Targeted fire (GH-420), Task 1: the `attack` command and the two columns it
@@ -1094,6 +1095,354 @@ describe('focus fix: the stored goal is the snapped one', () => {
     expect(sim.state.posX[buggy] >> 16).toBe(gx >> 16);
     expect(sim.state.posY[buggy] >> 16).toBe(gy >> 16);
     expect(sim.state.focusTarget[buggy]).toBe(man);
+  });
+});
+
+// GH-2978: the chase goal is snapped to a tile the chaser's mask leaves OPEN, not one it can REACH. In
+// `bir_tarsha_4_clearance` (seed 1, tick 1886) a Lavi and a Namer with an `attack` on the ATGM team behind the
+// east T-wall were sent to its own tile, (39.5, 23.5): open ground, but in the quadrant the wall seals from every
+// vehicle. Their field there is all DIR_NONE, so stepMovement's final-leg fallback drove them straight into the
+// wall, and they stood pressed against it, order live, for about 47 s until the plan re-ordered them
+// (`pnpm contact-stop:probe -- --missions=1`). `demolish`, `garrison` and the tunnel charge each guarded this trap;
+// the chase did not. The first test was written against that sim and failed on it.
+describe('focus: a chase whose target stands where the chaser cannot go (GH-2978)', () => {
+  it('a vehicle chasing a man inside a closed boulder ring is not left pressing on it with its leg live', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    // A closed ring, x 19..27 and y 12..20: the man's tile is open ground, and no wheel or track reaches it.
+    for (let x = 19; x <= 27; x++) for (const y of [12, 20]) sim.setBoulder(x, y, true);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) sim.setBoulder(x, y, true);
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(10.5), fx.from(16.5));
+    const man = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, man);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target: man });
+    // Boulders hide nothing, and the side keeps seeing him: the order stands for the whole run.
+    let stillFor = 0;
+    let lastX = sim.state.posX[buggy];
+    let lastY = sim.state.posY[buggy];
+    for (let t = 0; t < 30 * TICKS_PER_SECOND; t++) {
+      sim.identifyTo(0, man);
+      sim.tick();
+      const x = sim.state.posX[buggy];
+      const y = sim.state.posY[buggy];
+      stillFor = x === lastX && y === lastY ? stillFor + 1 : 0;
+      lastX = x;
+      lastY = y;
+    }
+    expect(sim.state.focusTarget[buggy]).toBe(man);
+    // The man is out of the buggy's 2-tile reach from anywhere outside the ring.
+    expect(Math.abs(fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[man])))).toBeGreaterThan(3);
+    // Stopped, or still getting somewhere: never a live leg that has not moved for 10 s.
+    expect({ moving: sim.state.moving[buggy], stillSeconds: stillFor / TICKS_PER_SECOND >= 10 }).not.toEqual({ moving: 1, stillSeconds: true });
+  });
+
+  // The lead's ruling (22 Dec 2026): it drives to the nearest spot it can reach, holds there, and engages if the
+  // target comes in range.
+  /** The closed ring of the test above, the chaser west of it and the target at its centre. `open` leaves gaps. */
+  function ringWorld(wall: 'boulder' | 'blocked' = 'boulder', corners = true) {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    const set = (x: number, y: number): void => (wall === 'boulder' ? sim.setBoulder(x, y, true) : sim.setBlocked(x, y, true));
+    for (let x = corners ? 19 : 20; x <= (corners ? 27 : 26); x++) for (const y of [12, 20]) set(x, y);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) set(x, y);
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(10.5), fx.from(16.5));
+    const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, target);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target });
+    const run = (seconds: number): SimEvent[] => runCollect(sim, seconds * TICKS_PER_SECOND, () => sim.identifyTo(0, target));
+    const tile = (): [number, number] => [sim.state.posX[buggy] >> 16, sim.state.posY[buggy] >> 16];
+    return { sim, buggy, target, run, tile };
+  }
+
+  it('it closes to the tile of its own ground nearest the target, holds there, and follows when the target moves', () => {
+    const { sim, buggy, target, run, tile } = ringWorld();
+    run(30);
+    // Four tiles are 5 from the target, one outside each side of the ring; the west one is nearest the chaser.
+    expect(tile()).toEqual([18, 16]);
+    expect(sim.state.moving[buggy]).toBe(0);
+    expect(sim.state.focusTarget[buggy]).toBe(target);
+    // The target steps one tile south: the tile below the ring is now 4 from it, and the chaser goes round.
+    sim.teleport(target, fx.from(23.5), fx.from(17.5));
+    run(60);
+    expect(tile()).toEqual([23, 21]);
+    expect(sim.state.moving[buggy]).toBe(0);
+    expect(sim.state.focusTarget[buggy]).toBe(target);
+    // The ring opens on its west side: there is a route, and the chase is a chase again.
+    sim.setBoulder(19, 16, false);
+    run(60);
+    const dx = fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[target]));
+    const dy = fx.toNumber(fx.sub(sim.state.posY[buggy], sim.state.posY[target]));
+    expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(2.5);
+  });
+
+  it('a chaser standing on a tile its own mask blocks takes no stand-in: that case is as it was', () => {
+    // No ring: one boulder, under the buggy. Its tile carries no label, so "its own ground" means nothing and
+    // the chase keeps the target's tile as its goal. It does not move, before this change or after it (a hull on
+    // a tile it may not stand on is stuck there, whatever its order): pinned so the stand-in does not reach it.
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(10.5), fx.from(16.5));
+    sim.setBoulder(10, 16, true);
+    const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(20.5), fx.from(16.5));
+    sim.identifyTo(0, target);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target });
+    runCollect(sim, 30 * TICKS_PER_SECOND, () => sim.identifyTo(0, target));
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    expect([inner.goalX[buggy] >> 16, inner.goalY[buggy] >> 16]).toEqual([20, 16]);
+    expect([sim.state.posX[buggy] >> 16, sim.state.posY[buggy] >> 16]).toEqual([10, 16]);
+  });
+
+  it('holding there, it engages a target that comes inside its reach', () => {
+    const { sim, buggy, target, run, tile } = ringWorld();
+    expect(firesBy(run(30), buggy)).toHaveLength(0);
+    expect(tile()).toEqual([18, 16]);
+    // Still inside the ring, now 1.5 tiles from the chaser: boulders stop wheels, not rounds.
+    sim.teleport(target, fx.from(20.0), fx.from(16.5));
+    const fires = firesBy(run(10), buggy);
+    expect(fires.length).toBeGreaterThan(0);
+    expect(fires.every((e) => e.target === target)).toBe(true);
+    expect(tile()).toEqual([18, 16]);
+  });
+
+  it('a gap only a corner-cutting diagonal could pass is not a way in: the labels step as the flow field does', () => {
+    const { sim, buggy, run, tile } = ringWorld('boulder', false);
+    run(30);
+    expect(tile()).toEqual([18, 16]);
+    expect(sim.state.moving[buggy]).toBe(0);
+  });
+
+  it('a wall of blocked tiles is read the same way (a vehicle on a map with no boulders shares the foot labels)', () => {
+    const { sim, buggy, target, run, tile } = ringWorld('blocked');
+    run(30);
+    expect(tile()).toEqual([18, 16]);
+    expect(sim.state.moving[buggy]).toBe(0);
+    expect(sim.state.focusTarget[buggy]).toBe(target);
+  });
+
+  it('a target it CAN reach is chased to its own tile: no stand-in is taken, and the chase closes', () => {
+    // The same ground with a gap in the ring from the start. Tick for tick the same world as one built without
+    // the ring's far side at all would not be a fair twin; the claims here are that the goal is the target's own
+    // tile on every tick it is under way, and that the chase closes.
+    const { sim, buggy, target } = ringWorld();
+    sim.setBoulder(19, 16, false);
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    const targetTile = [sim.state.posX[target] >> 16, sim.state.posY[target] >> 16];
+    let underWay = 0;
+    let elsewhere = 0;
+    for (let t = 0; t < 40 * TICKS_PER_SECOND; t++) {
+      sim.identifyTo(0, target);
+      sim.tick();
+      if (sim.state.moving[buggy] !== 1) continue;
+      underWay++;
+      if (inner.goalX[buggy] >> 16 !== targetTile[0] || inner.goalY[buggy] >> 16 !== targetTile[1]) elsewhere++;
+    }
+    expect(underWay).toBeGreaterThan(0);
+    expect(elsewhere).toBe(0);
+    const dx = fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[target]));
+    expect(Math.abs(dx)).toBeLessThanOrEqual(2.5);
+    expect(sim.state.moving[buggy]).toBe(0);
+  });
+
+  it('a snapshot cut on the way to the stand-in, and one cut while holding, restore to worlds that run on byte for byte', () => {
+    for (const cutAfter of [4, 30]) {
+      const live = ringWorld();
+      live.run(cutAfter);
+      const restored = ringWorld();
+      restoreSim(restored.sim, encodeSim(live.sim));
+      expect(restored.sim.hash(), `cut at ${cutAfter} s`).toBe(live.sim.hash());
+      // The target moves after the cut, so both worlds must work the stand-in out again.
+      live.sim.teleport(live.target, fx.from(23.5), fx.from(17.5));
+      restored.sim.teleport(restored.target, fx.from(23.5), fx.from(17.5));
+      for (let n = 0; n < 40 * TICKS_PER_SECOND; n++) {
+        live.sim.identifyTo(0, live.target);
+        restored.sim.identifyTo(0, restored.target);
+        live.sim.tick();
+        restored.sim.tick();
+        expect(restored.sim.hash(), `cut at ${cutAfter} s, tick +${n}`).toBe(live.sim.hash());
+      }
+      expect(restored.tile()).toEqual([23, 21]);
+      expect(encodeSim(restored.sim)).toEqual(encodeSim(live.sim));
+    }
+  }, 60_000);
+
+  // Both label sets: a boulder ring is read off the vehicle labels, a blocked-tile ring (no boulder on the map, so
+  // the vehicle mask IS the foot mask) off the foot labels.
+  it.each(['boulder', 'blocked'] as const)('a restore into a sim that had worked its labels out for OTHER ground does not keep them (%s ring)', (wall) => {
+    const live = ringWorld(wall);
+    live.run(4);
+    // The target sim has played 2 s on a ring with a gap, so its labels say there is a way in.
+    const used = ringWorld(wall);
+    if (wall === 'boulder') used.sim.setBoulder(19, 16, false);
+    else used.sim.setBlocked(19, 16, false);
+    used.run(2);
+    restoreSim(used.sim, encodeSim(live.sim));
+    expect(used.sim.hash()).toBe(live.sim.hash());
+    for (let n = 0; n < 30 * TICKS_PER_SECOND; n++) {
+      live.sim.identifyTo(0, live.target);
+      used.sim.identifyTo(0, used.target);
+      live.sim.tick();
+      used.sim.tick();
+      expect(used.sim.hash(), `tick +${n}`).toBe(live.sim.hash());
+    }
+    expect(used.tile()).toEqual([18, 16]);
+  }, 60_000);
+
+  it('a blocked-tile ring that opens after the labels were worked out is a way in from then on', () => {
+    const { sim, buggy, target, run, tile } = ringWorld('blocked');
+    run(30);
+    expect(tile()).toEqual([18, 16]);
+    sim.setBlocked(19, 16, false);
+    run(60);
+    const dx = fx.toNumber(fx.sub(sim.state.posX[buggy], sim.state.posX[target]));
+    const dy = fx.toNumber(fx.sub(sim.state.posY[buggy], sim.state.posY[target]));
+    expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(2.5);
+  });
+
+  it('a man chasing into a boulder ring walks in: boulders are his own ground, and he reads the foot labels', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    for (let x = 19; x <= 27; x++) for (const y of [12, 20]) sim.setBoulder(x, y, true);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) sim.setBoulder(x, y, true);
+    // A rifleman with the buggy's short gun, so "in reach" is 1.5 tiles and he has to go inside to get it.
+    const runner: UnitTypeJson = { ...RIFLES, id: 'f_runner', weapons: [{ id: 'runner_gun', ...GUN, range_tiles: 2, effective_range_tiles: 1.5 }] };
+    const me = sim.spawn(sim.addUnitType(runner), 0, fx.from(10.5), fx.from(16.5));
+    const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, target);
+    sim.queueCommand({ kind: 'attack', ids: [me], target });
+    // His goal is the target's own tile throughout, never a tile outside the ring.
+    const inner = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    let elsewhere = 0;
+    for (let t = 0; t < 60 * TICKS_PER_SECOND; t++) {
+      sim.identifyTo(0, target);
+      sim.tick();
+      if (sim.state.moving[me] === 1 && (inner.goalX[me] >> 16 !== 23 || inner.goalY[me] >> 16 !== 16)) elsewhere++;
+    }
+    expect(elsewhere).toBe(0);
+    const dx = fx.toNumber(fx.sub(sim.state.posX[me], sim.state.posX[target]));
+    const dy = fx.toNumber(fx.sub(sim.state.posY[me], sim.state.posY[target]));
+    expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(2);
+  });
+
+  it('a kneeling man ordered again onto the stand-in he was making for gets up and walks on', () => {
+    // Halted on the way he takes a knee, at rest short of a stand-in whose tile his old goal is already on. The
+    // same order again must start his leg: "the goal tile has not changed" is not "he is there".
+    // A blocked-tile ring, so there is no way in on foot either.
+    const { sim, target } = ringWorld('blocked');
+    // A hull on the map, far off, so separation is live in this world as it is in play.
+    const hull: UnitTypeJson = { ...BUGGY, id: 'f_hull', mobility: { speed_tiles_s: 1.0, footprint: { half_length_tiles: 1, half_width_tiles: 0.5 } } };
+    sim.spawn(sim.addUnitType(hull), 0, fx.from(50.5), fx.from(28.5));
+    const me = sim.spawn(sim.addUnitType(RIFLES), 0, fx.from(10.5), fx.from(14.5));
+    sim.queueCommand({ kind: 'attack', ids: [me], target });
+    const each = (): void => sim.identifyTo(0, target);
+    // On his way to (18, 16), the stand-in, he is halted: the goal he had stays written, and he takes a knee.
+    runCollect(sim, 4 * TICKS_PER_SECOND, each);
+    expect(sim.state.moving[me]).toBe(1);
+    sim.queueCommand({ kind: 'halt', ids: [me] });
+    runCollect(sim, 3 * TICKS_PER_SECOND, each);
+    expect(sim.state.focusTarget[me]).toBe(-1);
+    expect(sim.state.moving[me]).toBe(0);
+    expect(sim.state.brace[me]).toBe(BRACE_KNEELING);
+    expect(sim.state.posX[me] >> 16).toBeLessThan(18);
+    // The same order again: the stand-in is the tile his old goal is on, and he is at rest short of it.
+    sim.queueCommand({ kind: 'attack', ids: [me], target });
+    runCollect(sim, 15 * TICKS_PER_SECOND, each);
+    expect([sim.state.posX[me], sim.state.posY[me]]).toEqual([fx.from(18.5), fx.from(16.5)]);
+    expect(sim.state.moving[me]).toBe(0);
+  });
+
+  it('it holds at the centre of the stand-in whichever way it came in: from the north, down one column', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    for (let x = 19; x <= 27; x++) for (const y of [12, 20]) sim.setBoulder(x, y, true);
+    for (let y = 13; y <= 19; y++) for (const x of [19, 27]) sim.setBoulder(x, y, true);
+    // Due north of the target: of the four tiles 5 from it, (23, 11) is nearest the chaser, straight down x 23.5.
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(23.5), fx.from(3.5));
+    const target = sim.spawn(sim.addUnitType(POST), 1, fx.from(23.5), fx.from(16.5));
+    sim.identifyTo(0, target);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target });
+    runCollect(sim, 30 * TICKS_PER_SECOND, () => sim.identifyTo(0, target));
+    expect([sim.state.posX[buggy], sim.state.posY[buggy]]).toEqual([fx.from(23.5), fx.from(11.5)]);
+    expect(sim.state.moving[buggy]).toBe(0);
+  });
+
+  it('a target standing on a tile the chaser cannot enter: the stand-in is nearest the TARGET, and in reach of it', () => {
+    const sim = new Sim({ seed: 0x433, width: 64, height: 32, capacity: 16 });
+    // A boulder band three tiles thick, x 20..22, the whole height. The man stands in the middle of it (a boulder
+    // tile is open ground on foot); the buggy comes from the east. `snapOpenTile` answers the first open tile in
+    // its scan order, which is not the nearest to him and need not be on the buggy's side. The first version
+    // searched from that tile and rested at (23, 14), 2.83 tiles off: out of a 2-tile gun's range for good.
+    for (let y = 0; y < 32; y++) for (const x of [20, 21, 22]) sim.setBoulder(x, y, true);
+    const buggy = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(40.5), fx.from(16.5));
+    const man = sim.spawn(sim.addUnitType(POST), 1, fx.from(21.5), fx.from(16.5));
+    sim.identifyTo(0, man);
+    sim.queueCommand({ kind: 'attack', ids: [buggy], target: man });
+    const events = runCollect(sim, 60 * TICKS_PER_SECOND, () => sim.identifyTo(0, man));
+    // (23, 16) is the buggy's own tile nearest (21, 16): 2 tiles, against 2.24 for the tiles above and below it.
+    expect([sim.state.posX[buggy] >> 16, sim.state.posY[buggy] >> 16]).toEqual([23, 16]);
+    expect(sim.state.moving[buggy]).toBe(0);
+    expect(sim.state.focusTarget[buggy]).toBe(man);
+    expect(tiles(sim, buggy, man)).toBeLessThanOrEqual(2);
+    expect(firesBy(events, buggy).length).toBeGreaterThan(0);
+  });
+
+  // The search itself, on a hand-made label map: literals only, no sim behaviour in the oracle.
+  describe('the tile of its own ground nearest the target', () => {
+    interface Inner {
+      nearestOwnGround(labels: Int32Array, mine: number, gx: number, gy: number, i: number): number;
+      goalX: Int32Array;
+      goalY: Int32Array;
+    }
+    function scene(unit: [number, number], goal: [number, number], mine: readonly [number, number][], W = 16, H = W) {
+      const sim = new Sim({ seed: 1, width: W, height: H, capacity: 4 });
+      const id = sim.spawn(sim.addUnitType(BUGGY), 0, fx.from(unit[0] + 0.5), fx.from(unit[1] + 0.5));
+      const inner = sim as unknown as Inner;
+      inner.goalX[id] = fx.from(goal[0] + 0.5);
+      inner.goalY[id] = fx.from(goal[1] + 0.5);
+      const labels = new Int32Array(W * H).fill(2);
+      for (const [x, y] of mine) labels[y * W + x] = 1;
+      const at = (gx: number, gy: number): [number, number] => {
+        const r = inner.nearestOwnGround(labels, 1, gx, gy, id);
+        return [r % W, Math.floor(r / W)];
+      };
+      return { at };
+    }
+
+    it('is nearest in a straight line, not by ring: (4, 0) away, 16, beats (3, 3) away, 18, though its ring is later', () => {
+      expect(scene([15, 15], [15, 15], [[5, 5], [6, 2]]).at(2, 2)).toEqual([6, 2]);
+      // And the nearer one wins on the earlier ring too: (3, 0) away, 9, against (3, 3) away, 18.
+      expect(scene([15, 15], [15, 15], [[5, 5], [5, 2]]).at(2, 2)).toEqual([5, 2]);
+    });
+
+    it('between two equally near, takes the one nearer the unit', () => {
+      // (2, 6) and (6, 2) are both 4 from (2, 2). From (0, 7) the first is 5 away (squared) and the second 61.
+      expect(scene([0, 7], [15, 15], [[2, 6], [6, 2]]).at(2, 2)).toEqual([2, 6]);
+      expect(scene([7, 0], [15, 15], [[2, 6], [6, 2]]).at(2, 2)).toEqual([6, 2]);
+    });
+
+    it('between two equally near, keeps the goal the unit already holds, wherever the unit is', () => {
+      expect(scene([0, 7], [6, 2], [[2, 6], [6, 2]]).at(2, 2)).toEqual([6, 2]);
+      expect(scene([7, 0], [2, 6], [[2, 6], [6, 2]]).at(2, 2)).toEqual([2, 6]);
+      // A held goal that is farther does not win: nearest comes first.
+      expect(scene([0, 7], [9, 2], [[2, 6], [9, 2]]).at(2, 2)).toEqual([2, 6]);
+    });
+
+    it('a tie found on a LATER ring still counts: (5, 0) away and (3, 4) away are both 25', () => {
+      // (5, 6) is on ring 4 of (2, 2) and (7, 2) on ring 5. The unit stands beside the second, so the tie is its.
+      expect(scene([9, 2], [15, 15], [[5, 6], [7, 2]]).at(2, 2)).toEqual([7, 2]);
+      expect(scene([5, 9], [15, 15], [[5, 6], [7, 2]]).at(2, 2)).toEqual([5, 6]);
+    });
+
+    it('a ring that runs off the west edge does not come back in on the row above', () => {
+      // From (0, 5), ring 1's west column is x = -1. Unclipped, tile (-1, 5) is index 79, which is (15, 4).
+      expect(scene([8, 8], [15, 15], [[15, 4], [3, 5]]).at(0, 5)).toEqual([3, 5]);
+      // And off the east edge: from (15, 5), x = 16 on row 5 is index 96, which is (0, 6).
+      expect(scene([8, 8], [15, 15], [[0, 6], [12, 5]]).at(15, 5)).toEqual([12, 5]);
+    });
+
+    it('looks as far as the map is long, on its longer side', () => {
+      expect(scene([0, 0], [15, 15], [[15, 2]]).at(1, 2)).toEqual([15, 2]); // 14 out
+      expect(scene([0, 0], [31, 7], [[30, 2]], 32, 8).at(2, 2)).toEqual([30, 2]); // 28 out on a map 8 high
+      expect(scene([0, 0], [7, 31], [[2, 30]], 8, 32).at(2, 2)).toEqual([2, 30]); // and on a map 8 wide
+    });
+
+    it('with nothing of its own ground on the map, answers the tile the unit stands on', () => {
+      expect(scene([3, 9], [15, 15], []).at(2, 2)).toEqual([3, 9]);
+    });
   });
 });
 

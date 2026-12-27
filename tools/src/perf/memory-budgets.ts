@@ -180,7 +180,16 @@ export function judge(readings: readonly Reading[], b: MemoryBudget): Verdict[] 
   if (missions.length === 0 || afters.length !== missions.length) {
     return [{ ok: false, detail: `${missions.length} mission reading(s) and ${afters.length} after-leave reading(s): nothing to judge` }];
   }
+  for (const kind of ['start', 'late']) {
+    if (!readings.some((r) => r.label.startsWith(`${kind} `))) out.push({ ok: false, detail: `no "${kind}" reading: the heaviest mission was not read (GH-3173)` });
+  }
   for (const r of readings) {
+    // GH-3173: the graphics card only. The JS, process and bitmap ceilings were measured on the played reading, and `late` is a
+    // mission no player has all at once (one of every vehicle, one of every building down).
+    if (r.label.startsWith('start ') || r.label.startsWith('late ')) {
+      out.push({ ok: r.gpu.liveBytes <= b.mission.gpuMiB * MiB, detail: `${r.label}: GPU ledger ${f(r.gpu.liveBytes)} MiB <= ${b.mission.gpuMiB} (mission)` });
+      continue;
+    }
     if (r.label.startsWith('menu after ') && (b.menuAfterJsTotalMiB !== undefined || b.menuAfterProcessMiB !== undefined)) {
       const after = { ...b.menu, jsTotalMiB: b.menuAfterJsTotalMiB ?? b.menu.jsTotalMiB, processMiB: b.menuAfterProcessMiB ?? b.menu.processMiB };
       out.push(...ceilingChecks(r, after, 'menu after a mission'));
@@ -473,9 +482,10 @@ export const MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
  *          rounded up. menu 1038.76 -> 1299 (dev 1406, so lower); menu after a mission 1566.52 -> 1959 (dev: the menu's 1406),
  *          its own field so the first menu stays at 1299; board 680.23 -> 851, kept at the dev 810 by the seed rule; mission
  *          2428.86 -> 3037 (dev 2511). The menu-after and mission ceilings are the two LOOSER than dev, by the ruling.
- *   darwin the dev numbers, not re-measured on this basis: two Metal walks (M5 Pro, n=1 each, 21 and 22 Dec) read board 754 and 732 (dev
- *          662, which the dev-server walk on the same M5 Pro already reads 666 against); mission 2490 and menu after it 1681
- *          (dev 2880 and 1743), one walk. Not re-derived: not gated in CI.
+ *   darwin the dev numbers, none moved. Re-read on GH-3174 (27 Dec, M3 Pro, a7046a608, n=3, `docs/PERFORMANCE.md`), largest MiB,
+ *          `perf:memory` / uninspected: menu 1272 / 1211, board 670 / 683, mission 3018 / 2400, menu after a mission 2050 / 1401.
+ *          board 662 is crossed both ways, and is not raised until the 140 MiB over the 529.5 reading behind it is understood.
+ *          mission and menu after are over only by the inspected browser's download copies (GH-3180). Not gated in CI.
  * `memory-budgets.test.ts` recomputes every one of these from literals.
  */
 export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
@@ -496,7 +506,7 @@ export const PREVIEW_MEMORY_BUDGETS: Readonly<Record<string, MemoryBudget>> = {
     basis: 'preview',
     conditions:
       'darwin-arm64-metal: M3 Pro, ANGLE/Metal, 1400x900 @1x, production bundle (vite build + vite preview), JS/GPU/bitmaps min(dev ceiling, ' +
-      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (not re-measured on this basis), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
+      'GH-2070 production reading of 8 Dec x margin), process the dev numbers (re-read on GH-3174, none moved), margins JS x1.25 GPU x1.15 process x1.25 bitmaps x1.15; leak bounds the dev budget\'s',
     menu: { jsTotalMiB: 66, gpuMiB: 266, processMiB: 1743, bitmapsMiB: 16 },
     menuAfterJsTotalMiB: 68,
     board: { jsTotalMiB: 21, gpuMiB: 159, processMiB: 662, bitmapsMiB: 16 },

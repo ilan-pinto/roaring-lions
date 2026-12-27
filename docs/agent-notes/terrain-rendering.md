@@ -218,6 +218,19 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `decor-place.ts`'s `tree` family alone; its twin-tree tests are now the rule's only pin. Gate: `wind` is its own `DEBUG_LAYERS` entry and its own floor (406 px / 0.0284 on
   `quiet`, one-third-of-smallest-of-three; hiding it drives `uSwayAmp` to 0 and every foliage
   vertex snaps to rest at the frozen tick).
+- **The fog of war follows the ground (GH-3054; the lead, 22 Dec 2026: "Yes, on every map").** `hasSight` (`three/fog.ts`) makes the
+  same comparison as `Sim.losRay`, on the sim's integer grid, for the player and for the versus computer (`fog-tracker.ts`).
+  `fogReliefOf` is the one place that hands over the ground and the sim's two heights; never copy the numbers.
+  `tools/src/fog_height.test.ts` asks `Sim.canObserve`, tile by tile, on every shipped map. Not covered: smoke. **A gated scene on a hilly map needs a unit that can see its subject, or no fog**: the four `qarn_hadid` scenes
+  take the spectator's view (`QARN_CLEAR`, `qarn-scenes-lit.test.ts`), which draws the enemy too, so check who stands in the frame.
+- **A man in a building lifts the fog from his window (GH-3064).** Which tile he looks from, how many levels his floor lifts him and how
+  far he sees, a field work's bonus included, are `Sim.lookoutTile` and `Sim.lookoutOf`, handed over by `fogWindowOf`; never work them
+  out again. `Sim.canObserve` itself won't do: it says a pinned man sees nothing and it stops at smoke, and the fog does neither.
+  `tools/src/fog_window.test.ts` puts a man in every building of every shipped map and compares the whole map with `canObserve`. Before,
+  the fog looked from the middle of the house and about half of what the men saw was dark. Cost of one refresh (every 4th snapshot) with
+  300 units, in Node on an M3 Pro, 23 Dec 2026: `khan_rafid_2` with 124 of them inside 0.31 -> 0.61 ms, `long_crest` with 20 inside
+  0.40 -> 0.53 ms. One man in each of the 82 houses of `khan_rafid_2` and nobody else, sight 10: 0.46 ms, against 0.18 ms for the same
+  82 men beside their houses (medians of 200 after 60 to warm up; a single cold call reads about 3 ms).
 - **Dust haze lives inside the fog-of-war pass, spliced BEFORE the shroud mix, and only where
   depth < 1** (R-13, R-14; `three/haze.ts`, `three/fog-pass.ts`, `three/time-of-day.ts`). It
   mixes toward a SCENE-REFERRED tint — the fog pass runs on the composer's HalfFloat, pre-tone-map
@@ -321,7 +334,7 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   ORIGINAL family; only the `family` field written into the placement is renamed. Remapping before `openObjectScale`
   would make `wet_grass` miss `GRASS_SCALE_*` and the tuft would stand taller than the units it hides. The test is a
   rename-only one: a wet map's placements equal the same input without the remap, family name aside. `NO_TWIN` is
-  `{cedar, oak}` (the oak never places a grove twin, as the cedar never does; P2 draws the 5.4 m cedar stand-in for it, the planned 5.0 m oak is P3). The remap does not touch
+  `{cedar, oak}` (the oak never places a grove twin, as the cedar never does; its own GLBs, 5.0 / 4.2 / 3.4 m, since GH-3059). The remap does not touch
   `sand`, `rock`, `slab` or `boulder`.
 - **The marsh branch goes BEFORE the boulder branch, in `familyFor` and in `decorFamiliesFor`, and that order is
   load-bearing.** A `~` tile sets the boulder mask (the vehicle wall it shares with `b` and `d`), so a marsh that fell
@@ -393,6 +406,9 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   and the `TERRAIN_SLOT_TEXTURES.wetland` row; it never renames a family id or a table key.** Census with the stand-ins
   on `ein_qasab`: 1,416 placements, about 0.533 M triangles (reed 447, wet_grass 473, oak 68, shrub 176, willow 13,
   rock 135, boulder 64, slab 40). The 0.9 M ceiling is P3's measurement, with the real meshes.
+  **The stand-ins are gone (GH-3059, 27 Dec 2026).** Oak, willow and shrub draw their own GLBs from
+  `tools/terrain/fit_meshy_wet_trees.py`; the tints above did not move. `ein_qasab_3` places 869,989 triangles, 96.7% of the
+  ceiling (`tools/src/ein_qasab_3_marsh.test.ts`). `olive.0` was tried on the willow for a greyer green and turned it tan: keep `fen.0`.
 - **The tone history, so the next retint knows what was tried (S-6, 29 Oct).** `fen.0` `#75A659` -> **`#7F9F57`**
   (hue 98 -> 87, luma 150 -> 147, HSL S 0.302 -> 0.292); `fen.1` `#4B7135` -> **`#4F6732`**; the marsh floor `mud.3`
   (`#413327`, lit mean about `#342E23`, read as burnt holes) -> **`mud.2`** (`#584535`, luma 53 -> 72; `mud.3` itself

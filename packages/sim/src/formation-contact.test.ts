@@ -382,7 +382,7 @@ describe('halt: an aircraft that will answer the call is not left waiting', () =
   // G-6 re-derivation (Task 5): the slow aircraft used to be left flying with its queue, so it reached a checkpoint after the
   // halt and the test pinned that a late arrival is not held. The call now sends it on a sortie, and (fix round 1, Ruling 13)
   // the halt drops its queue with everyone's: it flies to the contact, comes home ten quiet seconds later and STOPS at the
-  // place it left, its checkpoint-1 slot, with fmLeg still 1. What stays here: it is out, never counted as waiting, and
+  // place the halt found it (M-3, GH-2323; before it, its checkpoint-1 slot), with fmLeg still 1. What stays here: it is out, never counted as waiting, and
   // never held by the group in contact. (The late arrival at a checkpoint in a group in contact, which pinned
   // `fmMarchHold`'s MARCH-only test, is now read in formation-calls.test.ts, on a poked Column (halt) row: the aircraft is given one waypoint by hand.)
   it('a slow aircraft is sent out by the call, is never counted as waiting, and stops at the place it left when it comes home', () => {
@@ -392,10 +392,15 @@ describe('halt: an aircraft that will answer the call is not left waiting', () =
     const p = priv(w.sim);
     tick(w, 5);
     hitFromNear(w, ids);
+    const stood = [p.posX[air], p.posY[air]];
+    const slot = [p.goalX[air], p.goalY[air]];
     tick(w);
     expect(p.fgState[0]).toBe(FM_CONTACT);
     expect([p.moving[air], p.fmDuty[air], p.fmLeg[air], p.wpCount[air]]).toEqual([1, 2, 1, 0]);
     const home = [p.fmHomeX[air], p.fmHomeY[air]];
+    // M-3 (GH-2323): home is where the halt found it, not the checkpoint slot it was flying to (the control: they differ)
+    expect(slot, 'still flying to its slot at the halt').not.toEqual(stood);
+    expect(home).toEqual(stood);
     let rested = -1;
     for (let t = 0; t < 1200 && rested < 0; t++) {
       tick(w);

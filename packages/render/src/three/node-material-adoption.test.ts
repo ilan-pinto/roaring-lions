@@ -49,10 +49,10 @@ const DECAL_PALETTE = {
   tread: '#806032',
   tyre: '#8C7659',
 };
-const XRAY_COLORS = { rim: '#6FE0FF', core: '#14150F', hot: '#FFF6D0', figure: '#D93A2B' };
+const XRAY_COLORS = { rim: '#F2E8D5', core: '#14150F', soil: '#584535', deep: '#2D241B', spoil: '#725944', dust: '#C29455', hot: '#FFF6D0', figure: '#D93A2B' };
 
 const mat = (o: { material: THREE.Material | THREE.Material[] }): THREE.Material => o.material as THREE.Material;
-const xrayMat = (x: TunnelXray, field: 'tubeMat' | 'collarMat' | 'figureMat' | 'beamMat'): THREE.Material =>
+const xrayMat = (x: TunnelXray, field: 'soilMat' | 'marksMat' | 'lifeMat' | 'dotsMat' | 'beamMat'): THREE.Material =>
   (x as unknown as Record<string, THREE.Material>)[field] as THREE.Material;
 
 /** Every P3 legacy ShaderMaterial, from its own constructor. The expected name and slot are literals. */
@@ -63,9 +63,10 @@ function realLegacyMaterials(): Array<{ name: string; slot: string; build: () =>
     { name: 'rl-zone-band', slot: 'zoneBand', build: () => createZoneBandMaterial() },
     { name: 'rl-supply-route', slot: 'supplyRoute', build: () => createSupplyRouteMaterial() },
     { name: 'rl-trail', slot: 'trail', build: () => mat(new TrailMesh(4, 4, '#6E7449').mesh) },
-    { name: 'rl-xray-tube', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'tubeMat') },
-    { name: 'rl-xray-collar', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'collarMat') },
-    { name: 'rl-xray-figure', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'figureMat') },
+    { name: 'rl-xray-soil', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'soilMat') },
+    { name: 'rl-xray-marks', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'marksMat') },
+    { name: 'rl-xray-life', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'lifeMat') },
+    { name: 'rl-xray-dots', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'dotsMat') },
     { name: 'rl-xray-beam', slot: 'xray', build: () => xrayMat(new TunnelXray(XRAY_COLORS), 'beamMat') },
     { name: 'rl-fx-particle', slot: 'particle', build: () => createParticleMaterial(true, false) },
     { name: 'rl-fx-particle-hot', slot: 'particle', build: () => createParticleMaterial(true, true) },
@@ -89,7 +90,7 @@ describe('G5: each P3 legacy name matches its slot, on the REAL legacy material'
     expect(legacyTwinSlot(m)).toBe(row.slot);
   });
   it('covers twenty names, the brief\'s list', () => {
-    expect(realLegacyMaterials()).toHaveLength(20);
+    expect(realLegacyMaterials()).toHaveLength(21);
   });
   it('an unnamed ShaderMaterial, and the stock text, have no slot', () => {
     expect(legacyTwinSlot(new THREE.ShaderMaterial())).toBeNull();

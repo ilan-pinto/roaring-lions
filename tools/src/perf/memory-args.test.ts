@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gateFor, parseArgs } from './memory-args';
+import { DEFAULT_MISSIONS, gateFor, HEAVIEST_MISSION, parseArgs } from './memory-args';
 import { DESKTOP_TAB_BUDGETS, MEMORY_BUDGETS, PREVIEW_MEMORY_BUDGETS, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
@@ -28,6 +28,18 @@ function reading(label: string, js: number, gpu: number, proc: number, bmp = 0):
 
 // GH-2905: `perf:memory --gate` judges a walk by the budget measured on its own --serve basis. Literal oracle: a walk whose menu
 // after a mission reads 1566.5 MiB of process (PR 2913's CI reading) passes the production budget (1959) and fails the dev one (1406).
+describe('GH-3173: the heaviest mission is read in a page of its own', () => {
+  const apart = (...argv: string[]): string[] => parseArgs(argv, '/repo').apart;
+  it('on the default walk and on every gated one, and it is not one of the walk', () => {
+    expect([apart(), apart('--gate'), apart('--gate', '--missions=a'), apart('--gate', '--sandbox=b')]).toEqual(Array(4).fill([HEAVIEST_MISSION]));
+    expect(DEFAULT_MISSIONS).toHaveLength(3);
+    expect(DEFAULT_MISSIONS).not.toContain(HEAVIEST_MISSION);
+  });
+  it('not on a sweep of chosen missions, nor under --desktop', () => {
+    expect([apart('--missions=a'), apart('--sandbox=b'), apart('--desktop', '--gate')]).toEqual([[], [], []]);
+  });
+});
+
 describe('perf:memory picks its budget by --serve (GH-2905)', () => {
   const walk = [
     reading('menu', 40.6, 242.4, 911.4),

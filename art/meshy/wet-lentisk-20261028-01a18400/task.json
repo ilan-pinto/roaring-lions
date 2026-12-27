@@ -1,0 +1,49 @@
+{
+  "request": {
+    "input_task_id": "01a183c0-404a-7532-9301-e23b3f740993",
+    "target_formats": [
+      "glb"
+    ],
+    "topology": "triangle",
+    "target_polycount": 600
+  },
+  "response": {
+    "id": "01a18400-510d-7627-babb-d32ff40cbd9f",
+    "type": "remesh",
+    "name": "",
+    "art_style": "",
+    "object_prompt": "",
+    "style_prompt": "",
+    "negative_prompt": "",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "text_style_prompt": "",
+    "image_style_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1793215975796,
+    "progress": 100,
+    "started_at": 1793215975860,
+    "finished_at": 1793216018513,
+    "expires_at": 1793475218513,
+    "task_error": null,
+    "model_url": "",
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a18400-510d-7627-babb-d32ff40cbd9f/output/model.glb?Expires=1793475218&Signature=kQVrvMbaQPqoCpv4hnIXstFm~2U4vE9ZBqMa9RF6oGRH~vsIcsdXfQG7aHw2bTcbTlYq~HOltLPDimBnCIAe8~wFwLmJ5-q~5tFBVBwKUFxQrD9LTkIlP95bA9~ss5BNSh2Houl0lE0oCKSjX1V7h9RrSPBV~n8wySsgsKC39EwlOW9KBr2tFNX2R8Q88h9R9Uzw7SAxM6ZWsS1twdeXBHYcaQEIROLOJkEzG3~GAcZne2uf-r4LGO2NMDG653HtLlbjnz0cnUgP7MrGdT0aJLFCWZAmxY0gQ4NjjBu8TVSq7t~snAv4OGRnTNxOrnK--XRkyt3Zz8oUl~g~I~DeFA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a18400-510d-7627-babb-d32ff40cbd9f/output/preview.png?Expires=1793475218&Signature=TS2xWgTG-wW7hXbNZP-rNCMjvaj6UZltC5TN6M5h7yC-UolTTVDFJCdpeTAfga-AAX~Z0zQWuVS7ifoDEnZj63BqVmCFNRe62UycjuhhHdTFTOtHtbnK6tI-IWhnBbQYVlj8x-UASTuIu460Bb7wEEQPoq0JAgN~qcu44eFeC5MsPlVAeX7D6vUphDja1yDPyTomaNKGbkY0PLQFWrKupUA81zC5ufLAhFAt8rNEo-O9r4uFvMpQLG-utbuC7gkb3Xuq0qG5kuY3LrurL4QBBe516jSukWy3THX-fDqdxCcidNHKLSlIzRD78LF1MBlZlQ5xKCd-URdW4XwF4W~CjA__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [
+      {
+        "base_color": "",
+        "normal": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a18400-510d-7627-babb-d32ff40cbd9f/output/texture_0_normal.png?Expires=1793475218&Signature=jOe2OvaM7ET9GuqR9e66Ws9Q3QChKKuZRc41fp~cxjrk5x6FS-Y2bsqV~WwmuEGB0tk0~zHC9hSU0xWcB7YVnJtl9SjIggq8-m0sQexRujeDitjDTB~ISB-siXlLvKbX2cjJctxbOm2ilUMymtoG5oHFUmacJb2v-a4Wfv~K02NAUx270T13MgAl1s4lI41AZamlZN-HAe7nlWX7RE6RQbNs8XVs1~hWi4-~dBoBUR9qETEBx~GZ7-agdMAHHL0nM7viOMFHVr4JZ-mgzYPUyxQasdVmhAaPxVks5JwO5jkMR3PvbSTsTTLRhiFGgh7wJnfx8y3wbEUwrEKSwyXsFw__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      }
+    ],
+    "consumed_credits": 5
+  },
+  "consumed_credits": 5,
+  "timestamps": {
+    "created_at": 1793215975796,
+    "started_at": 1793215975860,
+    "finished_at": 1793216018513
+  },
+  "usd_estimated": 0.1
+}

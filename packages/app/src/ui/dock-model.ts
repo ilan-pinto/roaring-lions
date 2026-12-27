@@ -492,7 +492,7 @@ export function rallyMarks(lines: readonly LineSnapshot[], focus: RallyFocus, no
 /** What one "Field works" tile shows. `ready` is the only state a click arms. */
 export interface WorksTileState {
   typeId: string;
-  state: 'ready' | 'locked' | 'unaffordable' | 'none_left' | 'needs_engineers' | 'no_line_slot';
+  state: 'ready' | 'locked' | 'unaffordable' | 'none_left' | 'needs_engineers' | 'needs_blade' | 'no_line_slot';
   left: number;
   max: number;
   logistics: number;
@@ -518,6 +518,9 @@ export function worksTileState(offer: WorksOffer, reason: WorksRefusal | null): 
       break;
     case 'needs_engineers':
       state = 'needs_engineers';
+      break;
+    case 'needs_blade':
+      state = 'needs_blade';
       break;
     case 'no_line_slot':
       state = 'no_line_slot';
