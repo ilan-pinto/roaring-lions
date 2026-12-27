@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @lions/tools exec tsx src/perf/land-captures.ts -- --port=5191 --tag=<name> --out=<dir>
  *       [--root=<another checkout>] [--query=<extra URL flags>] [--same-as=<an earlier run's json>] [--program=<suffix>]
- *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]]
+ *       [--ticks=4000] [--tod=dusk] [--close=<x>,<y>[,<zoom>]] [--also=<map>:<x>,<y>[,<zoom>][;<map>:...]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -20,6 +20,12 @@
  * THE VIEWS. `play`: zoom 1 on the cliff foot (33, 22), the approved picture's own view. `wide`: zoom 0.6 on (19, 27), which
  * shows the 48x48 map but its north-east side, where the rest of the other side waits (they stand 96 px or more outside
  * the frame), and the tips of its west and south corners.
+ *
+ * OTHER MAPS (`--also`). After tel_marum's pictures its page is closed and, in the SAME browser on the same dev server, each
+ * map named is booted in turn (`?sandbox=<map>&sur`, High, frozen) and photographed at each tile given: `<tag>-<map>-<n>.png`,
+ * zoom 1 unless one is given. Nothing is staged and no tick is stepped there: the page stays at tick 0, the task force stands
+ * where the sandbox put it and nobody has fired. These are pictures of the LAND of a map (its cut cliffs, its trees), not of
+ * a calm fight. The same refusals hold for them, but the units' ones.
  *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
@@ -55,6 +61,19 @@ if (CLOSE.length !== 0 && (CLOSE.length < 2 || CLOSE.length > 3 || CLOSE.some((v
   console.error('land: --close takes <x>,<y> or <x>,<y>,<zoom>');
   process.exit(2);
 }
+/** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
+const ALSO = arg('also', '')
+  .split(';')
+  .filter((v) => v !== '')
+  .map((v) => {
+    const [map, at] = v.split(':');
+    const n = (at ?? '').split(',').map(Number);
+    if (map === undefined || !/^[a-z0-9_]+$/.test(map) || n.length < 2 || n.length > 3 || n.some((k) => !Number.isFinite(k))) {
+      console.error(`land: --also takes <map>:<x>,<y>[,<zoom>] entries joined by ';', not "${v}"`);
+      process.exit(2);
+    }
+    return { map, x: n[0] as number, y: n[1] as number, zoom: n[2] ?? 1 };
+  });
 /** `--tod=dusk` photographs the dusk land (`&tod=`, sandbox only). */
 const TOD = arg('tod', '');
 /** The most ticks the staging may take before the page is refused. */
@@ -109,7 +128,7 @@ interface Booted {
   warnings: string[];
 }
 
-async function boot(query: string, preset: 'high' | 'medium' | 'low'): Promise<Booted> {
+async function boot(query: string, preset: 'high' | 'medium' | 'low', map: string = MAP): Promise<Booted> {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: DPR });
   await page.addInitScript(musicOffInitScript({}, { quality: preset }));
   await page.addInitScript('window.__name = (f) => f; window.__lionsFreezeLoop = true;');
@@ -125,7 +144,7 @@ async function boot(query: string, preset: 'high' | 'medium' | 'low'): Promise<B
       console.error(`[console error] ${m.text()}`);
     } else if (m.type() === 'warning' && m.text().startsWith('[lions]')) warnings.push(m.text());
   });
-  await page.goto(`http://localhost:${port}/?sandbox=${MAP}${BASE}${query}`, { waitUntil: 'load' });
+  await page.goto(`http://localhost:${port}/?sandbox=${map}${BASE}${query}`, { waitUntil: 'load' });
   await page.waitForFunction(() => !!(window as unknown as { __lions?: { renderer?: unknown } }).__lions?.renderer, null, { timeout: 180000 });
   await page.waitForTimeout(7000); // textures and GLBs land
   const gpu = await page.evaluate(() => {
@@ -460,6 +479,50 @@ for (const v of VIEWS) {
 }
 if (b.errors.length > 0) await fail(`${TAG}: ${b.errors.length} console error(s): ${b.errors[0]}`, 1);
 for (const w of b.warnings) console.log(`[warn] ${TAG}: ${w}`);
+
+// -- the other maps: land pictures at tick 0, one page at a time in the same browser ------------------------------------------------
+const also: { map: string; x: number; y: number; zoom: number; file: string; key: string; tick: number }[] = [];
+if (ALSO.length > 0) await b.page.close();
+for (const map of [...new Set(ALSO.map((a) => a.map))]) {
+  const o = await boot(`${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, 'high', map);
+  let n = 0;
+  for (const view of ALSO.filter((a) => a.map === map)) {
+    const seen = await o.page.evaluate(
+      ([zoom, x, y, frames, ms]) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const L = (window as any).__lions;
+        const r = L.renderer;
+        const canvas: HTMLCanvasElement = r.canvas;
+        const keep = new Set<Element>();
+        for (let e: Element | null = canvas; e; e = e.parentElement) keep.add(e);
+        for (const e of Array.from(document.body.querySelectorAll('*'))) {
+          if (!keep.has(e) && !e.contains(canvas) && e !== canvas) (e as HTMLElement).style.visibility = 'hidden';
+        }
+        canvas.style.visibility = 'visible';
+        r.setDebugLayerVisible('fog', false);
+        r.selection = [];
+        r.camera.x = x;
+        r.camera.y = y;
+        r.camera.zoom = zoom;
+        for (let f = 0; f < frames; f++) L.paint(1, ms);
+        const gl = canvas.getContext('webgl2') as WebGL2RenderingContext;
+        for (let i = 0; i < 8; i++) r.frame(1, 0);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        const p = r.renderer.properties.get(r.groundMat).currentProgram;
+        return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40) };
+      },
+      [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
+    );
+    if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
+    if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) await fail(`${TAG} ${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`, 1);
+    const file = await shot(o.page, path.join(out, `${TAG}-${map}-${++n}.png`));
+    also.push({ ...view, file, ...seen });
+    console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify({ ...view, ...seen })}`);
+  }
+  if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
+  for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
+  await o.page.close();
+}
 const file = path.join(out, `${TAG}.json`);
 writeFileSync(
   file,
@@ -470,6 +533,7 @@ writeFileSync(
       staged,
       facts,
       shots,
+      also,
     },
     null,
     2
