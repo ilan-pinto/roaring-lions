@@ -56,6 +56,7 @@
     "perf:cadence": "pnpm --filter @lions/tools perf:cadence",
     "perf:census": "pnpm --filter @lions/tools perf:census",
     "perf:memory": "pnpm --filter @lions/tools perf:memory",
+    "perf:affordable": "pnpm --filter @lions/tools perf:affordable",
     "perf:recompute": "pnpm --filter @lions/tools perf:recompute",
     "perf:flowfield": "pnpm --filter @lions/tools perf:flowfield",
     "perf:lowend": "pnpm --filter @lions/tools perf:lowend",
