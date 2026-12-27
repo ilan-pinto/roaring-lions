@@ -8,6 +8,8 @@
  *    which vehicle stutters.
  *  - what play adds that no vehicle brings: 70 MiB in 120 s of `wadi_halam_5_depot`, the most any mission measured. Nearly all of it is the pictures of
  *    ruins, which load at the first hit on a building type (GH-2190), so they cannot be counted here. A long fight can bring more, with or without this warm.
+ * No shipped mission reaches it since GH-3173 (all 48 with a vehicle draw every type, 28 Dec 2026). It holds for what a mission can load on top, a
+ * brigade's bought vehicles first (GH-3223).
  * The readings are in `docs/notes/gh3167-vehicle-warmup`.
  */
 const MIB = 1048576;
