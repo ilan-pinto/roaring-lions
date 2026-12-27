@@ -64,10 +64,10 @@ it('a sandbox room is counted, a seat ordering every tick is paced in rows, the 
   };
   const run = (ticks: number, orders: boolean): Promise<number> => runOn(room, ws0, ws1, ticks, orders);
 
-  expect(await run(60, false)).toBe(3);         // 3 s quiet: a batch a second
+  expect(await run(200, false)).toBe(2);        // 10 s quiet: a batch every 5 s
   await run(3000, true);                        // both of seat 0's budgets are spent here
   const paced = await run(600, true);           // 30 s of an order every tick, past them
-  // One order frame a second (30), each closing the batch a quiet second would close anyway, the watchdog's re-arms (6).
+  // One order frame a second (30), each closing its batch, and the watchdog's re-arms (6).
   expect(paced).toBeLessThanOrEqual(40);
   expect(paced).toBeGreaterThanOrEqual(30);
 

@@ -108,6 +108,31 @@ describe('accountLedgerStore', () => {
     expect(store.readLedger()).toEqual(ledger);
   });
 
+  it('GH-3131: settleVictory hands a pending start and its hold to the store, which queues the start, the campaign and the win in that order; the award is provisional as ever', () => {
+    const { store, storage } = make();
+    const id = worldMissionIds(world)[0] ?? '';
+    const ledger = { 'campaign.completed_missions': [id] };
+    const r = settleVictory(store, { ledger, account: null, win: { missionId: id, stars: 2, ledger }, world, at: 1, start: 'the-start', startPending: true, holdMs: 49_000 });
+    expect([r.write, r.total]).toEqual(['saved', 120]);
+    const q = readOutbox(storage, 'T');
+    expect(q[0]).toEqual({ kind: 'mission.start', opId: 'the-start', missionId: id });
+    expect(q[1]).toMatchObject({ kind: 'campaign', campaign: { ledger } });
+    expect(q[2]).toMatchObject({ kind: 'victory', missionId: id, start: 'the-start', holdMs: 49_000, campaign: null });
+    expect(q).toHaveLength(3);
+    expect(store.readLedger()).toEqual(ledger);
+    expect(store.readRoar().coins.free).toBe(120);
+    // An answered start hands on nothing: the queue is the one win, with no hold key at all.
+    const plain = make();
+    settleVictory(plain.store, { ledger, account: null, win: { missionId: id, stars: 2, ledger }, world, at: 1, start: 'the-start', startPending: false, holdMs: 0 });
+    const pq = readOutbox(plain.storage, 'T');
+    expect(pq.map((o) => o.kind)).toEqual(['victory']);
+    expect('holdMs' in (pq[0] as object)).toBe(false);
+    // A mission that pays no coins (the tutorial) queues a campaign write and never a start.
+    const tut = make();
+    settleVictory(tut.store, { ledger, account: null, win: null, world, at: 1, start: 'the-start', startPending: true, holdMs: 49_000 });
+    expect(readOutbox(tut.storage, 'T').map((o) => o.kind)).toEqual(['campaign']);
+  });
+
   it('GH-1395: a beaten challenge rides the victory op, and the provisional view pays its 10 once', () => {
     const { store, storage } = make();
     const id = worldMissionIds(world)[0] ?? '';

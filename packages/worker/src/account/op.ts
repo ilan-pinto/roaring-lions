@@ -38,6 +38,8 @@ export class StorageUnreadable extends OpReject {
 export interface OpAnswer {
   status: number;
   body: unknown;
+  /** Whole seconds for the answer's `retry-after` header: set by `budgetedOp` on a refusal by a day's count, and never stored. */
+  retryAfter?: number;
 }
 
 /**

@@ -204,7 +204,8 @@ describe('a reload rejoin (I-1)', () => {
     }
     // The room really did behind-stall on the rejoiner while it was still far behind...
     const heard0 = [...loop.received.values()][0];
-    expect(heard0).toContainEqual({ t: 'stall', reason: 'behind', seat: 1 });
+    // GH-2958 part 2 (text 4): a stall on a seat loading the match again says how far it has got.
+    expect(heard0).toContainEqual({ t: 'stall', reason: 'behind', seat: 1, replay: expect.any(Number) });
     expect(stalledFarBehind).toBeGreaterThan(10);
     // ...and the rejoiner caught up: at 12 a frame it gains 11 ticks a room
     // tick and needs ~90; at the floor it would gain 3 and need over 300.
