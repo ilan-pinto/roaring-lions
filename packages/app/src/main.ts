@@ -410,9 +410,10 @@ import { commanderPortraitUrl } from './portrait-catalogue';
 import { selectLedgerStore, type SelectedStore } from './account/select-store';
 import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
+import { carriesCampaign } from './account/outbox';
 import type { SpendFlow } from './account/spend-flow';
 import { creditControls, garageServerMode, serverControls } from './account/garage-server';
-import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
+import { floorMsOf, opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
 import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
@@ -3364,7 +3365,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     : undefined;
   // GH-1075 A2 (§0.10, Task 2.12): a campaign mission asks the server for its start nonce while the briefing is read, and keeps
   // the answer for this mission's lifetime; the victory sends it back (`VictoryRecord.start`). Not awaited: a slow or lost
-  // answer only means no coins are promised (the victory pays the floor or nothing), and the briefing says so.
+  // answer is asked for again (GH-3131), and the briefing says that no coins come only for one refused for good, or for a signed-out player.
   const noteOfflineCoins = (): void => {
     if (stage.querySelector('.rl-loading__offline-coins') !== null) return;
     const box = stage.querySelector('.rl-loading__box');
@@ -3383,7 +3384,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     missionId: mission?.id,
     client: accountSession?.client ?? null,
     onFailed: noteOfflineCoins,
+    // GH-3131: the start keeps one id, is asked again while the mission runs, and what is still unanswered at the win is
+    // queued ahead of it (the handle's `settle`, at the victory).
+    newId: () => crypto.randomUUID(),
+    schedule: (ms, fn) => {
+      const id = window.setTimeout(fn, ms);
+      return () => window.clearTimeout(id);
+    },
+    now: () => performance.now(),
+    ready: () => !isAccountStore(ledgerStore) || !ledgerStore.sync.ops().some(carriesCampaign),
+    signedOut: () => ['signedOut', 'foreign'].includes(syncHandle?.status() ?? ''),
+    floorMs: floorMsOf(mission?.id),
   });
+  onDispose(() => startHandle.dispose());
   // GH-2104: a replay is not briefed or deployed, the recorded run's pick is already in `deploySelection`: with no orders to read the
   // screen resolves at once (as a sandbox's and the tutorial's do).
   const briefing = replaying ? undefined : mission?.briefing;
@@ -3452,7 +3465,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
   // GH-1393: a resumed mission was briefed and deployed before it was saved: the screen stays up as the loading screen and answers itself.
   if (resumed !== null) loading.deployNow();
-  if (startHandle.failed) noteOfflineCoins(); // an answer that failed before the briefing was up
+  if (startHandle.failed) noteOfflineCoins(); // known before the briefing was up
   // The one teardown that cannot wait for this function to return.
   //
   // `loading.done()` parks on the player's click for as long as they care to
@@ -7029,6 +7042,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             const opsBefore = isAccountStore(ledgerStore) ? opIdsOf(ledgerStore.sync.ops()) : new Set<string>();
             // Read BEFORE the settle: the server holds the credits, so the settle writes no account (GH-1680 C5).
             const creditsServer = creditsOnServer(ledgerStore);
+            const started = startHandle.settle();
             coinsSettle = posture.settleVictory(ledgerStore, {
               ledger: updatedLedger,
               account: payout ? payout.account : null,
@@ -7038,7 +7052,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                   : null,
               world: parseWorld(world),
               at: Date.now(),
-              start: startHandle.start,
+              start: started.start,
+              startPending: started.pending,
+              holdMs: started.holdMs,
               credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
@@ -7048,7 +7064,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               eligible: isAccountStore(ledgerStore) && coinsSettle.write === 'saved' && !!missionId && mission.ledger.produces.length > 0,
               before: opsBefore,
               ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-              start: startHandle.start,
+              start: started.start,
               total: coinsSettle.total,
               balance: coinsSettle.balance,
             });
@@ -7061,7 +7077,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                     eligible: creditsServer && coinsSettle.write === 'saved',
                     before: opsBefore,
                     ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-                    start: startHandle.start,
+                    start: started.start,
                     paid: payout.paid,
                     balance: payout.account.balance,
                   });
