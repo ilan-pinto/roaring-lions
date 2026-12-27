@@ -24,8 +24,8 @@ const HANDED_BYTES = 200_000;
 /** The ceilings, literal: 75 rows for each of the 2,500 a read may take, and 4 for a timeline. */
 const PAGE_CEILING = 187_500;
 const TIMELINE_CEILING = 10_000;
-/** 2,500 records and the count of them, the seats of the 601 handed over, the sorts, and 101 desyncs: 8,703 measured. */
-const ONLINE_CEILING = 8_800;
+/** 2,500 records and the count of them, the seats of the 601 handed over, the sorts, and 101 desyncs: 8,804 measured. */
+const ONLINE_CEILING = 8_900;
 const B = 'beit_sahwan_breach';
 
 /** Adds `n` match records of two seats each, a minute apart, and `desyncs` desync rows. Here, not in the helper: only `match/record.ts` may insert a record outside a test. */

@@ -233,9 +233,9 @@ describe('GH-2958 part 2: the first load spends the allowance a reload does', ()
     seatJoin(st, 0, 'p0', 'Host', 0);
     seatJoin(st, 1, 'p1', 'Guest', 0);
     delete (st as Partial<RoomState>).loaded;
-    const woken = revive(st, 0, 1_000) ?? st;
-    for (const seat of [0, 1] as const) seatMessage(woken, seat, { t: 'ready' }, 1_000, () => VERSUS);
-    expect([woken.status, woken.loaded]).toEqual(['running', [false, false]]);
+    revive(st, 0, 1_000);
+    for (const seat of [0, 1] as const) seatMessage(st, seat, { t: 'ready' }, 1_000, () => VERSUS);
+    expect([st.status, st.loaded]).toEqual(['running', [false, false]]);
   });
 
   it('a room with a bot seat, realtime or paced: whichever seat loads slowly, the match plays on', () => {
