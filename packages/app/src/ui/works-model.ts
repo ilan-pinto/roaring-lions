@@ -7,7 +7,7 @@
 // the pad is an outline and a grid, the rings are dashed or dotted with NO
 // fill, so neither type carries a fill field and a test holds it.
 
-import type { MissionEvent, StructureType, WorksRefusal } from '@lions/sim';
+import type { MissionEvent, SealAnchorKind, StructureType, WorksRefusal } from '@lions/sim';
 import { CONTEST_RADIUS_SQ, DOMAIN_FOOT, DOMAIN_VEHICLE, REGEN_FRAC, fx, worksRefund } from '@lions/sim';
 import type { AuraRingView, PlacementPreview } from '@lions/render';
 import { t } from '../i18n/t';
@@ -53,6 +53,15 @@ export interface WorksPreview {
 /** `works.refuse.<code>`: every refusal the runtime can return has a line. */
 export function refusalKey(r: WorksRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot'): string {
   return `works.refuse.${r}`;
+}
+
+/** GH-73 (B3): the line for refusal `r` at a placement, naming the ground a seal would wall off when `sealKind` (asked
+ *  only for `seals_passage`) gives one: `kindOf` is the runtime's `sealCutKind` for that placement. Never a wave: the
+ *  runtime answers null for the enemy's approach, and the line is the plain seal one. */
+export function placementRefusalKey(r: WorksRefusal, kindOf: () => SealAnchorKind | null): string {
+  if (r !== 'seals_passage') return refusalKey(r);
+  const kind = kindOf();
+  return kind === null ? refusalKey(r) : `works.refuse.seal.${kind}`;
 }
 
 /**
@@ -130,6 +139,8 @@ export interface WorksCardModel {
   percent: number;
   /** Whole logistics a cancel gives back now. */
   refund: number;
+  /** GH-73 (B2): a run's tiles finished and its length, or null for a footprint work. */
+  tiles: { built: number; total: number } | null;
 }
 
 /** The works selection is one number: a structure row (>= 0), nothing (-1), or an UNSTAKED site
@@ -143,8 +154,31 @@ export function siteOfSelection(selection: number): number {
   return selection <= -2 ? -2 - selection : -1;
 }
 
-export function worksCardModel(name: string, progress: number, one: number, logistics: number): WorksCardModel {
-  return { name, percent: Math.min(100, Math.floor((progress * 100) / one)), refund: worksRefund(logistics, progress) };
+/** The card for a work at Q16.16 `progress` (of `one`) that cost `logistics`. A run tile (GH-73 B2) passes `run`: the run's
+ *  length, its tiles finished and what a cancel of the whole run gives back now (the runtime's `worksAt`); its percent is
+ *  the whole run's, the cursor tile's progress counted as a fraction of a tile. */
+export function worksCardModel(
+  name: string,
+  progress: number,
+  one: number,
+  logistics: number,
+  run: { tiles: number; built: number; refund: number } | null = null
+): WorksCardModel {
+  if (run === null) return { name, percent: Math.min(100, Math.floor((progress * 100) / one)), refund: worksRefund(logistics, progress), tiles: null };
+  const done = run.built * one + progress;
+  return {
+    name,
+    percent: Math.min(100, Math.floor((done * 100) / (run.tiles * one))),
+    refund: run.refund,
+    tiles: { built: run.built, total: run.tiles },
+  };
+}
+
+/** The card's progress line: "N% built", or for a run "B of N tiles built". */
+export function worksCardProgressText(card: WorksCardModel): string {
+  return card.tiles === null
+    ? t('hud.works.progress', { n: card.percent })
+    : t('hud.works.tiles', { built: card.tiles.built, n: card.tiles.total });
 }
 
 /** The feed line for a `works` mission event, or null. The type's display name is data and is

@@ -51,6 +51,7 @@ import {
   type MissionEvent,
   type MissionJson,
   type SimEvent,
+  type StructureType,
   type TunnelRouteJson,
   type UnitTypeJson,
 } from '@lions/sim';
@@ -62,7 +63,6 @@ import {
   BattleAudio,
   RAGDOLL_SHOWCASE_CAP,
   TERRAIN_DECOR,
-  isHostileSide,
   isOwnSide,
   ownsRoute,
   type AudioManifest,
@@ -109,11 +109,11 @@ import {
 // `content-wiring.test.ts` walks this file's static import graph and goes red if it reaches the JSON again.
 import { isMapId, loadMap, loadMaps, loadMission } from '@lions/data/content-lazy';
 import './ui/theme.css';
-import { siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
+import { placementRefusalKey, siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
 import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
-import { createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
+import { anyEnemyPinned, createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
 import { portraitIds, unitIcon, unitPlate } from './ui/portrait';
 import { mountBelowGround, type BelowGroundStrip } from './ui/below-ground';
 import { trackCloseup } from './ui/garage-closeup';
@@ -158,7 +158,7 @@ import { withGroundPhoto } from './ui/ground-photo';
 import { answered as promptAnswered, asked as promptAsked, ignored as promptIgnored, readPromptState, shouldAsk, writePromptState } from './feedback/prompt-policy';
 import { ReplayRecorder, replayStartPicks } from './feedback/replay';
 import { afterAction, promotionsBetween } from './ui/after-action';
-import { livingHostiles } from './ui/withdrew';
+import { livingHostiles, prisonersTaken } from './ui/withdrew';
 import { outcomeMoment, outcomeMomentOptions } from './ui/outcome-moment';
 import { beatCamera, beatFocus, beatPose, beatThenReport, hideForBeat, type BeatCamera } from './ui/outcome-beat';
 import type { SettingsDeps } from './ui/settings-panel';
@@ -263,6 +263,7 @@ import { formationClosedReason, formationsOpenIn, roomKindOf } from './net/versu
 import { formationRow } from './ui/formation-model';
 import { formationClassOfUnit, formationUnitFacts } from './ui/formation-sim';
 import { callCancelWorks, callWorks, type WorksSeat } from './input/works-call';
+import { planRun, runBuildSeconds, runFromDrag, type RunPlan } from './input/works-run';
 import { cursorAnimDriver } from './input/cursor-anim';
 import { prefersReducedMotion, prefersSaveData } from './ui/motion';
 import { firstLaunchIntro, introAvailable, replayIntro } from './ui/intro';
@@ -2868,6 +2869,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       works: wantWorks,
       layout: startLayout,
     });
+    // GH-18 B2 (the lead, 20 Dec, Q2): free play fights the computer, so the rule plays as it does in the campaign. It has
+    // no Conduct, so nothing is credited. Not the Sarim branch above: there the KDF is side 1, and the KDF never gives up
+    // (Q1). Never in a room (Q6): a room's world comes from `buildMatchWorld`, which never sets it.
+    if (!inRoom) sim.enableSurrender();
   }
 
   // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
@@ -3672,6 +3677,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       runtime = startMission(sim, resolvedMission, {
         // GH-1360 S3b: a shipped mission's starting force stands in the assembly layout (`start_layout`).
         startLayout: compileFormation(assemblyLayout as unknown as FormationJson),
+        // GH-18 B2 (the lead, 20 Dec, Q2): surrender is on in every campaign mission, the tutorial included.
+        surrender: true,
         typeIdOf: (id) => {
           const t = typeOf.get(id);
           if (t === undefined) throw new Error(`mission references unknown unit ${id}`);
@@ -4269,12 +4276,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           const type = sim.unitTypes[sim.state.typeIdx[i]];
           return isMountCarrier(type) && sim.passengerCount(i) < type.transportSlots;
         }),
-      enemyPinned: () => {
-        for (let i = 0; i < sim.entityCount; i++) {
-          if (isHostileSide(sim.state.side[i], me) && sim.state.alive[i] === 1 && sim.state.pinned[i] === 1) return true;
-        }
-        return false;
-      },
+      enemyPinned: () => anyEnemyPinned(sim.state, sim.entityCount, me),
     };
     const r = owedRule(firstUseHints, hintsSeen, ctx);
     return r ? { key: r.key, id: r.id, ...(r.keys ? { keys: r.keys } : {}) } : null;
@@ -4325,11 +4327,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       const site = siteOfSelection(st);
       if (site >= 0) {
         const u = worksRt?.unstakedWorksAtSite(site) ?? null;
-        return u === null ? null : worksCardModel(u.name, 0, ONE, u.logistics);
+        if (u === null) return null;
+        // GH-73 (B2): an unstaked run reads its tiles; `logistics` is already what a cancel of it gives back.
+        const sw = sim.works;
+        const run = sim.structureTypes[sw.type[site]].buildable?.run === true ? { tiles: sw.len[site], built: sw.cursor[site], refund: u.logistics } : null;
+        return worksCardModel(u.name, 0, ONE, u.logistics, run);
       }
       const w = worksRt?.worksAt(st) ?? null;
       if (w === null || w.done) return null;
-      return worksCardModel(w.name, sim.structures.progress[st], ONE, w.logistics);
+      return worksCardModel(w.name, sim.structures.progress[st], ONE, w.logistics, w.run);
     },
     // Through the order sink as a `cancelWorks` command (check, then send), never a direct
     // runtime call: the runtime runs it in `applyQueued` before the next tick.
@@ -4571,7 +4577,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       queueCommand: (cmd) => orderSink.queueCommand(cmd),
       validate: (cmd) => !ordersWait(room.status()) && validateCommand(cmd, myNetSeat, seatWorld),
       now: () => performance.now(),
-      describe: rk().describeCommand,
+      // GH-73 (B2): a demolish order on a barrier reads as a breach.
+      describe: (cmd) =>
+        rk().describeCommand(cmd, (st) => st >= 0 && st < sim.structures.alive.length && sim.structureTypes[sim.structures.typeIdx[st]]?.barrier === true),
       // The field's own ping (R-10): a minimap flash and a marker on the ground.
       ping: (x, y) => {
         if (x >= map.width || y >= map.height) return;
@@ -5259,6 +5267,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let worksRingKey = '';
   /** The cursor tooltip's lines for the armed work, rebuilt with the preview. */
   let worksTip: { text: string; bad: boolean }[] | null = null;
+  /** GH-73 (B2): the tile a left press went down on while a run type was armed (the run's origin), else null. */
+  let worksRunStart: { x: number; y: number } | null = null;
   // Free play's field works (`flags.works`: on in every KDF Free play since 18 Nov 2026, `freePlayDefaults`)
   // have no mission to raise a work through, so they get a runtime over a synthetic one
   // (`sandbox-works.ts`), held apart from `runtime` so no mission-only path wakes for it.
@@ -5464,6 +5474,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         armedSupport = kind === null || isWorksKind(kind) ? null : kind;
         armedWorks = isWorksKind(kind) ? kind.works : null;
         worksKey = '';
+        // GH-73 (B2): a run being dragged belongs to the work that was armed when the press went down; re-arming drops it.
+        worksRunStart = null;
         // The other half of the mutual exclusion in `orders.attackMove`: only
         // one armed mode can own the next click, and the one just asked for
         // wins.
@@ -5540,6 +5552,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     }
     return shape;
   };
+  /** GH-73 (B2): the sim's structure type of works `typeId` when it is laid as a run, else null. */
+  const runTypeOf = (typeId: string): StructureType | null => {
+    const type = sim.structureTypes.find((x) => x.id === typeId);
+    return type?.buildable?.run === true ? type : null;
+  };
+  /** GH-73 (B2): what the runtime would take of the run dragged from `start` to the pointer's tile, `typeId` armed. */
+  const planWorksRun = (typeId: string, start: { x: number; y: number }, to: { x: number; y: number }, builders: readonly number[]): RunPlan | null => {
+    if (!worksRt) return null;
+    const offer = worksRt.worksOffers().find((o) => o.typeId === typeId);
+    const shape = runFromDrag(start.x, start.y, to.x, to.y, offer?.left ?? 0);
+    const ids = builders.length > 0 ? builders : undefined;
+    return planRun(start.x, start.y, shape, (len) => worksRt.constructReason(typeId, start.x, start.y, ids, worksSide, shape.dir, len));
+  };
+  /** GH-73 (B2): the run tooltip's facts line: tiles laid, their total price, and the build time with the selected builders. */
+  const runFactsLine = (typeId: string, type: StructureType, tiles: number, builders: readonly number[]): string => {
+    const offer = worksRt?.worksOffers().find((o) => o.typeId === typeId);
+    const rates = builders.map((i) => sim.unitTypes[sim.state.typeIdx[i]].constructRate);
+    const seconds = runBuildSeconds(tiles, type.buildable?.buildStep ?? 0, rates, TICKS_PER_SECOND);
+    return t('works.run.facts', { n: tiles, logistics: (offer?.logistics ?? 0) * tiles, seconds });
+  };
   /** The tile under a canvas pixel, the footprint's top-left (drawn centred on the footprint). */
   const worksTileAt = (px: number, py: number): { x: number; y: number } => {
     const g = pointerPoint(pointerView, sim, px, py).ground;
@@ -5600,6 +5632,30 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       const tx = Math.floor(gx);
       const ty = Math.floor(gy);
       const builders = ownBuilders();
+      // GH-73 (B2): a run type previews the run dragged from the pressed tile (a run of one before the press), tile by tile.
+      const runType = runTypeOf(armedWorks);
+      if (runType !== null) {
+        const start = worksRunStart ?? { x: tx, y: ty };
+        const runKey = `run:${armedWorks}:${start.x}:${start.y}:${tx}:${ty}:${builders.join(',')}:${sim.tickCount >> 2}`;
+        if (runKey !== worksKey) {
+          worksKey = runKey;
+          const plan = planWorksRun(armedWorks, start, { x: tx, y: ty }, builders);
+          if (plan === null) {
+            clearWorksPreview();
+          } else {
+            renderer.placementPreview = { x: start.x, y: start.y, w: 1, h: 1, valid: plan.send > 0, tiles: plan.tiles };
+            renderer.auraRingPreview = [];
+            worksTip = [
+              ...(plan.why === null
+                ? []
+                : [{ text: t(placementRefusalKey(plan.why, () => worksRt.sealCutKind(armedWorks ?? '', start.x, start.y, plan.dir, plan.whyLen))), bad: true }]),
+              ...(plan.send > 0 ? [{ text: runFactsLine(armedWorks, runType, plan.send, builders), bad: false }] : []),
+            ];
+          }
+        }
+        hud.showWorksTip(worksTip, lastCursor.x, lastCursor.y);
+        return;
+      }
       // The selection is in the key: selecting or deselecting an engineer re-asks the runtime.
       // `tickCount >> 2` (5 Hz) refreshes funds, occupancy and an engineer's death without
       // per-frame work.
@@ -5612,11 +5668,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.auraRingPreview = [];
           worksTip = null;
         } else {
-          const pv = worksPreview(shape, tx, ty, worksRt.constructReason(armedWorks, tx, ty, builders));
+          const typeId = armedWorks;
+          const why = worksRt.constructReason(typeId, tx, ty, builders);
+          const pv = worksPreview(shape, tx, ty, why);
           renderer.placementPreview = pv.pad;
           renderer.auraRingPreview = pv.rings;
           worksTip = [
-            ...(pv.tooltipKey === null ? [] : [{ text: t(pv.tooltipKey), bad: true }]),
+            // GH-73 (B3): a seal names the ground it would wall off.
+            ...(why === null ? [] : [{ text: t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tx, ty))), bad: true }]),
             ...worksLegendKeys(shape).map((k) => ({ text: t(k), bad: false })),
           ];
         }
@@ -5857,7 +5916,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
 
   canvas.addEventListener('pointerdown', (ev) => {
-    if (ev.button === 0) dragStart = canvasXY(ev);
+    if (ev.button !== 0) return;
+    dragStart = canvasXY(ev);
+    // GH-73 (B2): an armed run type lays its run from the pressed tile; box select is suspended while it is armed.
+    worksRunStart = armedWorks !== null && runTypeOf(armedWorks) !== null ? worksTileAt(dragStart.x, dragStart.y) : null;
+    if (worksRunStart !== null) worksKey = '';
   });
   // Edge pan's own presence gate. `pointerleave` covers the ordinary case (the
   // mouse crosses back onto the HUD or off the window into the OS chrome);
@@ -5885,7 +5948,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     lastCursor.y = hp.y;
     altHeld = ev.altKey;
 
-    if (!dragStart) return;
+    if (!dragStart || worksRunStart !== null) return;
     const p = canvasXY(ev);
     const rect = canvas.getBoundingClientRect();
     dragBox.style.display = 'block';
@@ -5897,6 +5960,44 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   onWindow('pointerup', (ev) => {
     if (ev.button !== 0 || !dragStart) return;
     const p = canvasXY(ev);
+    // GH-73 (B2): the release lays the dragged run (a click, a run of one): one `raiseWorks` with its dir and the length of
+    // its longest valid prefix. Shift keeps the work armed for the next run.
+    const runStart = worksRunStart;
+    worksRunStart = null;
+    // A run the player disarmed (or swapped for another mode) while the button was down is dropped with the gesture: the
+    // box select stayed hidden for it, so it must not select either.
+    if (runStart !== null && (armedWorks === null || runTypeOf(armedWorks) === null || !worksRt)) {
+      worksKey = '';
+      dragStart = null;
+      dragBox.style.display = 'none';
+      return;
+    }
+    if (runStart !== null && armedWorks !== null && worksRt) {
+      const typeId = armedWorks;
+      const builders = ownBuilders();
+      const plan = planWorksRun(typeId, runStart, worksTileAt(p.x, p.y), builders);
+      const out = plan === null || plan.send < 1
+        ? { ok: false as const, why: plan?.why ?? null }
+        : callWorks(worksRt, cmdSink, typeId, runStart.x, runStart.y, builders, worksSide, { dir: plan.dir, len: plan.send });
+      if (out.ok) {
+        if (builders.length > 0) {
+          voice.hint({ hostile: false });
+          voice.observe({ kind: 'order', verb: 'move', ids: builders, x: runStart.x, y: runStart.y, append: false });
+        }
+        renderer.addOrderMarker(runStart.x + 0.5, runStart.y + 0.5);
+        if (!ev.shiftKey) production?.setArmed(null);
+      } else {
+        const why = out.why;
+        // The plan's refusal is asked of the prefix it refused; a refusal from the call itself, of the tiles it sent.
+        const tiles = plan === null ? 1 : plan.send < 1 ? plan.whyLen : plan.send;
+        if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, runStart.x, runStart.y, plan?.dir ?? 0, tiles))), 'mute');
+        audio.playCue(CRITICAL_CUES.uiDeny);
+      }
+      worksKey = '';
+      dragStart = null;
+      dragBox.style.display = 'none';
+      return;
+    }
     const moved = Math.hypot(p.x - dragStart.x, p.y - dragStart.y);
     if (moved < 6) {
       // F4: an armed Set rally spends this click: a rally where the runtime
@@ -5994,7 +6095,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.addOrderMarker(tile.x + 0.5, tile.y + 0.5);
           if (!ev.shiftKey) production?.setArmed(null);
         } else {
-          if (out.why !== null) hud.note(t(`works.refuse.${out.why}`), 'mute');
+          const why = out.why;
+          if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tile.x, tile.y))), 'mute');
           audio.playCue(CRITICAL_CUES.uiDeny);
         }
         worksKey = '';
@@ -7204,6 +7306,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
+              prisoners: prisonersTaken(sim.state, sim.entityCount, me),
               // GH-1680 C5: no static credit row when the live line below carries the credits.
               credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).

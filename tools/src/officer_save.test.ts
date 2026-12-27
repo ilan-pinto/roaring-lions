@@ -165,7 +165,7 @@ describe('officers S7: he stands clear of the force on every shipped mission tha
 describe('officers S7: a slot nobody fills, on a shipped mission', () => {
   it('keeps the runtime schema digest and the digest of the mission with no slot, so its saves still load', () => {
     const [none, offered] = [world(MISSION, null, undefined), world(MISSION, null)];
-    expect(runtimeSchemaDigestOf(offered.runtime)).toBe(65675699);
+    expect(runtimeSchemaDigestOf(offered.runtime)).toBe(3001543675); // REHEARSAL: was 65675699 until GH-18 (the surrender stack) added the `when: 'surrender'` row and a fourth digest bit; every shipped mission's runtime now carries it
     expect(offered.runtime.digest()).toBe(none.runtime.digest());
     expect(offered.sim.hash()).toBe(none.sim.hash());
   });

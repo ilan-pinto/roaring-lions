@@ -34,6 +34,7 @@ function wh5(over: Partial<AfterActionInputs> = {}): AfterActionInputs {
     log: log(),
     invoice: [{ label: 'Civic hall struck', cause: 'struck', count: 2, total: 10, ticks: [2400, 3100] }],
     withdrew: 6,
+    prisoners: 0,
     credits: { paid: 220, balance: 1460 },
     promotions: [{ name: 'Tzur', type: 'inf_squad', from: 2, to: 3 }],
     replacements: [{ name: 'Gefen', predecessor: 'Barzel' }],

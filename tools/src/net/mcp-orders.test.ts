@@ -169,7 +169,8 @@ describe('observe shows the economy, and only the seat\'s own (GH-954)', () => {
     expect(k.faction).toBe('kdf');
     expect(z.faction).toBe('sarim');
     expect(k.economy).toMatchObject({ purse: 1500, perMin: 0, population: { used: 22, cap: 40 } });
-    expect(z.economy).toMatchObject({ purse: 2400, population: { used: 32, cap: 56 } });
+    // Was 32: wadi_tarfan's own Sarim table (GH-2990) is the generic one without its last entry, a rocket battery (population 3).
+    expect(z.economy).toMatchObject({ purse: 2400, population: { used: 29, cap: 56 } });
     expect(k.economy.lines).toEqual([{ line: 0, alive: true, tile: expect.any(Array), building: null, progress: 0, secondsLeft: 0, contested: false, queued: [], rally: null }]);
     expect(k.economy.menu.find((m: { unit: string }) => m.unit === 'inf_squad')).toEqual({ unit: 'inf_squad', cost: 292, population: 1, buildSeconds: 15 });
     expect(z.economy.menu.find((m: { unit: string }) => m.unit === 'rocket_battery')).toMatchObject({ cost: 201, population: 3, buildSeconds: 40 });

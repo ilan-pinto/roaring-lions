@@ -50,7 +50,7 @@ export const REPLAY_ALLOWANCE_MS = 120_000;
 
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
-  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
+  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend', 'repair',
   'defuse', // GH-7 S3: appended, so no existing kind moves
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
@@ -252,6 +252,9 @@ export function cleanCommand(v: unknown): Command | null {
       if (c.x === undefined && c.y === undefined) return { kind, ids };
       return isInt(c.x) && isInt(c.y) ? { kind, ids, x: c.x, y: c.y } : null;
     case 'demolish':
+      // GH-3031: a breach (`mode`) is refused WHOLE until its room gate exists (S2). Dropping the field alone would turn the
+      // order into a plain demolition, which levels the building the sender meant to leave standing.
+      if (c.mode !== undefined) return null;
       return ids === null || !isInt(c.structure) ? null : { kind, ids, structure: c.structure };
     case 'garrison':
       // GH-972: `spread` rides the wire, or a versus seat's group order would be a plain one on every machine
@@ -278,6 +281,7 @@ export function cleanCommand(v: unknown): Command | null {
     case 'attack':
     case 'rescue':
     case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
+    case 'repair': // GH-10 S3: the ordered repair, the same shape: the repairers and the hull. Whether a room takes it is `validateCommand`'s.
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
@@ -353,9 +357,20 @@ export function cleanCommand(v: unknown): Command | null {
     case 'raiseWorks':
       // The player's field-works request, shaped like `build`; a versus room
       // drops it in `validateCommand` (no runtime prices it there).
-      return ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)
-        ? null
-        : { kind, side: c.side, works: c.works, x: c.x, y: c.y, ids };
+      // GH-73 (B1): a run's `dir` and `len` travel when present and integers, and are left off when absent, so a footprint
+      // work's request is the bytes it always was. A present field that is not an integer refuses the command.
+      if (ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)) return null;
+      if ((c.dir !== undefined && !isInt(c.dir)) || (c.len !== undefined && !isInt(c.len))) return null;
+      return {
+        kind,
+        side: c.side,
+        works: c.works,
+        x: c.x,
+        y: c.y,
+        ids,
+        ...(c.dir !== undefined ? { dir: c.dir } : {}),
+        ...(c.len !== undefined ? { len: c.len } : {}),
+      };
     case 'cancelWorks':
       return isInt(c.side) && isInt(c.site) ? { kind, side: c.side, site: c.site } : null;
     case 'setupReady':
