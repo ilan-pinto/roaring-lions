@@ -205,6 +205,10 @@ export interface VictoryRecord {
   roar: RoarWallet | null;
   win: VictoryWin | null;
   start: string | null;
+  /** GH-3131: the server has not answered `start` yet: a server-backed store queues it again, ahead of the win. Absent: answered. */
+  startPending?: boolean;
+  /** GH-3131: how long a server-backed store keeps the win behind its start's answer, in ms (`StartSettle.holdMs`). Absent: not at all. */
+  holdMs?: number;
   /** GH-1680 C0: the credit facts `creditsFor` was given, for a server-backed store to send with the win (absent from an
    *  older caller). The guest store ignores it: a guest's credits stay the local account's. */
   credit?: CreditFacts;

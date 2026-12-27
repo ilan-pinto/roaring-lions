@@ -1,0 +1,9 @@
+{
+  "units": [],
+  "rules": [
+    "Keeping an online match waiting for more than two minutes in total now loses it."
+  ],
+  "fixes": [
+    "An online match that is stuck, or still running long after its time limit, now ends by itself as \"Match void\", with no winner."
+  ]
+}

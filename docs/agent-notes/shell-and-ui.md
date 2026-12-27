@@ -523,6 +523,54 @@ binding.
   `pseudo`): on a dev server a reload without `?accounts` lands the device on the guest store. `main.ts` hands the profile these
   dependencies only when the sync handle and the account store exist; on an unclaimed binding the profile logs out and
   clears the device id itself.
+- **A write refused for the day says when, and the queue rests (GH-3131).** Every route that goes through `budgetedOp`
+  answers through `opJson` (`worker/account/budget.ts`): a refusal by a day's count is a 429 `limit` with `retry-after`,
+  the whole seconds to the next UTC day, as a read's day limit answers. The per-minute limiter's 429 carries no such
+  header, which is how the app tells the two apart (`isDayLimit`). The loop then sends nothing from its queue until that
+  time is up (`rest` in `sync.ts`): it looks at the clock every `REST_LOOK_MS` (5 minutes), rests a day at most
+  (`REST_MAX_MS`), and adds its own part of `REST_SPREAD_MS` so tabs told in the same second do not come back in the same
+  second. The rest is in memory only, so a reload asks once and is told again. It is no strike: the write is never filed
+  as refused. A barrier op (a Buy, a coupon) is not part of it; it answers `syncing` while the queue holds work, as before.
+- **A mission start is sent again, and the win waits behind it (GH-3131).** The app makes the start's id
+  (`requestMissionStart`'s `newId`) and keeps it. A start that could not be taken just then (no connection, 429, any 5xx, a
+  200 that does not name the start) is asked again during the mission on the queue's backoff, after a 500 five times in all.
+  One refused for the day, or answered 401, is not asked again, but still goes with the win.
+  While the queue still holds a campaign the start is not asked at all (`ready`): an earlier win there may be what opens this
+  mission, and the server decides the start's `scope` from the campaign it holds when it takes the start.
+  - **The queue's order is load-bearing.** At the win the handle's `settle()` says what the win takes. A win that must wait is
+    queued as three entries in one write: `mission.start` (only when unanswered), the win's `campaign`, then a `victory` with
+    `campaign: null`. So what the player won reaches the server at once and only the pay waits. Never put the start at the head
+    of the queue. A win that reaches the server before its start, or sooner than the mission's least time after it, is settled
+    unpaid for good (the same win sent again gets the stored answer). A win with an answered start and no hold is one entry
+    that carries its campaign, as before.
+  - **The start time is the server's own clock at acceptance, always.** No request carries a time, a duration or a
+    "refused at". A start taken late can only be later than the truth, which makes the least-time check harder, never easier.
+  - **The hold.** `holdMs` on a win is a LENGTH of time, never sent to the server: the mission's least time (`floorMsOf`, from
+    `data/accounts/min_win_seconds.json`) when the start was unanswered at the win, or what was left of it when the start was
+    answered late. The loop sends the win no sooner than `holdMs + HOLD_MARGIN_MS` after it first met the win at the head of
+    the queue, which is never before the start's answer. It is measured on `performance.now()` and kept in memory only, so
+    setting the device's clock changes nothing and a reload or an adopted queue begins it again: it can run long and never
+    short. A mission that ran less than its least time is not held; its win is unpaid either way, as before.
+  - **Who is signed in is read again** (`GET me`) before a late start and before a held win: both go long after the last look,
+    and a request names no member.
+  - **Boot sends what this tab's queue holds** (`bootAccount` kicks the loop after its refresh). Only a write did before, so a
+    queue left by a reload waited for the next one.
+  - **Signing out waits for no hold** (`letGo`): the win goes unpaid, and what is queued behind it is sent. "New campaign"
+    waits the hold out before it clears the server's credit record.
+  - **What the player sees** is only what was there: the debrief line opens on "Counting", says "Saved on this device, will
+    sync" while the win is queued or held, and is corrected to the server's figure. The briefing's "Offline: this mission will
+    not pay Roar coins." is now raised only for a start refused for good (a 4xx other than 429), a signed-in device with no client, or
+    a player who is not signed in (a 401, or a queue that knows it): that win stays queued and pays once the same member signs
+    in, though the debrief says only that it will sync.
+  - **Limits.** A start dropped as bad (400) or wedged (five counted answers, which 501 and 52x are) lets its win go, unpaid, as a win with no
+    start always did. A tab running an OLDER build that adopts such a queue drops the start entry it does not know and
+    sends the win early. A tab closed during the hold leaves the win to the next tab that adopts its queue, which happens on
+    that tab's next write once the queue's heartbeat is 60 s old. A write queued behind a held win waits with it.
+    A start is good for 7 days from its answer (`START_MAX_AGE_MS`), so a held win sent later than that is unpaid. The
+    campaign-complete bonus of a held win is read from the campaign the server holds, so it waits for a later win when that
+    campaign was refused. The session is not read again for a win that needed no hold.
+    A sign-out that the server then refuses has already let the held win go, unpaid. "New campaign" waits for a hold only: with
+    the queue in backoff or resting, or after a reload, the server's credit record is not cleared (as before GH-3131).
 - **The sync loop starts unverified** (I1): one `GET me` must name the cache's member before the first refresh or send.
   Another member signed in (a Steam redirect) means no state applied, no op sent, `onForeignMember` called. A store adopts
   its tab's outbox key only when it is that member's (or the old unowned shape).
@@ -1056,3 +1104,27 @@ Things a change will get wrong:
   (598 of 600 with a flush that counts three).
 - `ingest-size.test.ts` holds the rules with literal numbers. Its fixture builds a valid flush of an exact stored size from
   account events (bulk) and error events (the remainder), because 50 error events alone store under 16 KiB.
+
+## The `?fresh` landing asks on a player's host
+
+`shell/new-campaign.ts`'s `freshLanding` runs once at boot, before the router exists. Off a player's host (`playerHost`
+false: `pnpm dev`, tests, CI, every harness, `vite preview`) it is the silent form: the purge on any landing that is
+not a mission, and nothing on the way into one, where `fresh` stays on the address and means "run this one against an
+empty ledger".
+
+On a player's host (the deployed site or the desktop build) the flag changes nothing unasked:
+
+- With any of the three things a new campaign removes stored, it puts the menu's own "Start the campaign over?"
+  question (`askNewCampaign`) and purges only on a yes, on the way into a mission too. "Stored" is the ledger key or
+  the tutorial flag as stored, a per-campaign pay record in the account, or an account whose text is not JSON.
+- After a no, boot stops and the page loads again without the flag (`withoutFresh`), so accounts and the store are
+  chosen as they would have been with no flag.
+- With nothing stored it neither asks nor purges, so no stored byte changes (the silent purge writes a stored
+  account back as this build reads it).
+- The flag never stays on a player's address (`freshStays`), a mission's included: every mission there runs on the
+  store.
+- A boot that asked sends no `boot` telemetry time: the wait is the player's.
+
+The question is awaited before `new Router`, so no listener can navigate under it; do not move it below the router
+without closing it from there (`closeOpenDialog`). To see it locally the page must read as a player's host: a
+production build served under a host name that is not this machine's (tools and CI never do this).
