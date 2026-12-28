@@ -189,8 +189,12 @@ describe('G1: the reveal, the soil, the marks and the life, on numbers at litera
     const text = (k: XrayStyle): string => meshes[k].legacy.fragmentShader;
     const pins: Record<XrayStyle, string[]> = {
       soil: [
-        'clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o))', 'shown < 0.003', '1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3)',
+        'clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(s - o))', 'shownAt(vRoute, vS)', 'shown < 0.003', '1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3)',
         'dip * (1.0 - baked.g * 0.78 * (1.0 - mem * 0.5))', 'mix(1.0, clamp(cracked, 0.06, 1.45), shown)',
+        // GH-3299: the share where routes cross.
+        '1.0 - smoothstep(0.955, 1.0, abs(u01))', 'smoothstep(-0.75, -0.7, min(s, len - s))', 'exp(-4.0 * u01 * u01) * shown * step(0.003, shown)',
+        'weight(vOther.y, vOther.x, vPair.z, shownAt(vPair.x, vOther.x))', 'weight(vOther.w, vOther.z, vPair.w, shownAt(vPair.y, vOther.z))',
+        'weight(vMap.z, vS, vMap.w, shown) + 0.000001', 'pow(own, mine / (mine + others))',
       ],
       marks: [
         'clamp(st / 0.3, 0.0, 1.0) * step(d, f)', 'vKind < 0.5', 'exp(-pow((f - d) * 2.2, 2.0)) * fl', 'edge * 0.9 * exp(-pow(vP.x / 0.32, 2.0))', 'uHot * (1.0 + 1.4 * edge)', 'vKind < 1.5',
@@ -427,7 +431,7 @@ describe('G4: the node pipelines carry the x-ray\'s mechanism', () => {
 // R12: every other input, one gate each; the writers; the seam.
 
 describe('R12: each attribute, uniform and legacy field is wired', () => {
-  const ATTRS: Record<XrayStyle, string[]> = { soil: ['aS', 'aRoute', 'aMap'], marks: ['aS', 'aRoute', 'aKind', 'aP', 'aEnd'], life: ['aLife'], dots: ['aAlpha'], beam: [] };
+  const ATTRS: Record<XrayStyle, string[]> = { soil: ['aS', 'aRoute', 'aMap', 'aPair', 'aOther'], marks: ['aS', 'aRoute', 'aKind', 'aP', 'aEnd'], life: ['aLife'], dots: ['aAlpha'], beam: [] };
   const UNIFORMS: Record<XrayStyle, (keyof XrayTwinBound)[]> = {
     soil: [], marks: ['uCore', 'uSoil', 'uDeep', 'uSpoil', 'uHot', 'uToCam', 'uPx', 'uAmb'], life: ['uFig', 'uCore', 'uSpoil', 'uDust', 'uAmb'], dots: ['uFig'], beam: ['uRim', 'uHot', 'uA'],
   };
@@ -467,10 +471,20 @@ describe('R12: each attribute, uniform and legacy field is wired', () => {
     const uv = (/(nodeVarying\d+) = aMap;/.exec(vertex) as RegExpExecArray)[1];
     const read = /(nodeVar\d+) = texture\( nodeUniform\d+, nodeVar\d+ \)\.xy;/.exec(glsl);
     expect(read, 'the texture is not read').not.toBeNull();
-    expect(glsl).toContain(`vec3( ${uv}, 1.0 ) ).xy;`);
+    expect(glsl).toContain(`vec3( vec2( ${uv}.x, ${uv}.y ), 1.0 ) ).xy;`);
     const v = (read as RegExpExecArray)[1];
     expect(glsl).toContain(`${v}.x * 1.9921875`);
     expect(glsl).toContain(`${v}.y * 0.78`);
+  });
+
+  // GH-3299: the soil's texture is mipmapped, and a read inside a branch has no derivatives to pick the level by.
+  it('soil: the one branch is the discard, so the texture is read outside any', async () => {
+    const { meshes } = await adopted();
+    const { glsl } = await compileMesh(meshes.soil.mesh);
+    const main = glsl.slice(glsl.indexOf('void main()'));
+    const reads = main.split('\n').filter((line) => line.includes('texture( '));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatch(/^\tnodeVar\d+ = texture\( /);
   });
 
   it('life and dots: the instance places the square, and its own corners reach the fragment', async () => {

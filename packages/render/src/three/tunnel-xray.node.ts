@@ -5,6 +5,7 @@
  *
  *   soil    the baked light and cracks (`uMap`), softened by the route's memory, behind the reveal front; the ground is MULTIPLIED
  *           by it through the legacy material's own blend factors                                (`xrayRevealOps`, `xraySoilOps`)
+ *           and, where routes cross, each strip's share of it (GH-3299)                 (`xraySoilWeightOps`, `xraySoilShareOps`)
  *   marks   the shafts, their spoil and the discovery sweep's edge                               (`xrayRevealOps`, `xrayMarksOps`)
  *   life    the dots with the soil lifting under them, the pebbles and the dust, per instance `aLife`              (`xrayLifeOps`)
  *   dots    the dots again behind whatever stands in front                                                       (`xrayBehindOps`)
@@ -33,7 +34,17 @@ import type * as THREE from 'three';
 import type * as WEBGPU from 'three/webgpu';
 import { tslOps, type N, type Tsl } from './fog-pass.node';
 import type { Ops } from './fog-ops';
-import type { xrayBeamOps, xrayBehindOps, xrayLifeOps, xrayMarksOps, xrayRevealOps, xraySoilOps } from './tunnel-xray';
+import type {
+  xrayBeamOps,
+  xrayBehindOps,
+  xrayLifeOps,
+  xrayMarksOps,
+  xrayRevealOps,
+  xrayShownOps,
+  xraySoilOps,
+  xraySoilShareOps,
+  xraySoilWeightOps,
+} from './tunnel-xray';
 
 export type XrayStyle = 'soil' | 'marks' | 'life' | 'dots' | 'beam';
 
@@ -50,6 +61,9 @@ export const XRAY_STYLE_BY_NAME: Readonly<Record<string, XrayStyle>> = Object.fr
 export interface XrayMaths {
   readonly revealOps: typeof xrayRevealOps;
   readonly soilOps: typeof xraySoilOps;
+  readonly shownOps: typeof xrayShownOps;
+  readonly weightOps: typeof xraySoilWeightOps;
+  readonly shareOps: typeof xraySoilShareOps;
   readonly marksOps: typeof xrayMarksOps;
   readonly lifeOps: typeof xrayLifeOps;
   readonly behindOps: typeof xrayBehindOps;
@@ -123,15 +137,34 @@ export function createNodeXrayMaterial(deps: XrayTwinDeps, legacy: XrayLegacy, s
     const s = TSL.attribute('aS', 'float');
     // `routeState`: the route index is the vertex's `aRoute`, rounded, as the legacy loop's `int(route + 0.5)`.
     const r = TSL.int(TSL.attribute('aRoute', 'float').add(0.5));
-    const at = (key: ArrKey): N => (arr(key) as unknown as Indexed).element(r);
+    // One array node a key, however many routes a fragment asks about.
+    const arrays = new Map<ArrKey, N>();
+    const of = (key: ArrKey, index: N): N => {
+      let a = arrays.get(key);
+      if (a === undefined) arrays.set(key, (a = arr(key)));
+      return (a as unknown as Indexed).element(index);
+    };
+    const at = (key: ArrKey): N => of(key, r);
     const st = at('uStrength');
     const front = at('uFront');
     const rv = maths.revealOps(o, s, at('uOrigin'), front, style === 'marks' ? at('uFlash') : o.lit(0));
     if (style === 'soil') {
       const map = (bound.uMap = TSL.texture(need('uMap').value));
-      const baked = map.sample(TSL.attribute('aMap', 'vec2'));
+      const own = TSL.attribute('aMap', 'vec4');
+      const baked = map.sample(TSL.vec2(own.x, own.y));
       const lit = maths.soilOps(o, baked.x, baked.y, st, at('uMem'), rv.revealed);
-      out = { rgb: TSL.vec3(lit.rgb), a: lit.a, keep: lit.keep };
+      // GH-3299: what the routes crossing here count for. `aPair` names them (-1 for none) and their lengths.
+      const pair = TSL.attribute('aPair', 'vec4');
+      const other = TSL.attribute('aOther', 'vec4');
+      const crossing = (route: N, along: N, across: N, length: N): N => {
+        const q = TSL.int(o.max(route, o.lit(0)).add(0.5));
+        const there = maths.revealOps(o, along, of('uOrigin', q), of('uFront', q), o.lit(0));
+        const shown = maths.shownOps(o, of('uStrength', q), there.revealed);
+        return o.mul(maths.weightOps(o, across, along, length, shown), o.step(o.lit(-0.5), route));
+      };
+      const others = o.add(crossing(pair.x, other.x, other.y, pair.z), crossing(pair.y, other.z, other.w, pair.w));
+      const mine = maths.weightOps(o, own.z, s, own.w, maths.shownOps(o, st, rv.revealed));
+      out = { rgb: TSL.vec3(maths.shareOps(o, lit.rgb, mine, others)), a: lit.a, keep: lit.keep };
     } else {
       const p = TSL.attribute('aP', 'vec2');
       const end = TSL.attribute('aEnd', 'vec2');

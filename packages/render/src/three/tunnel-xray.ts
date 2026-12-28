@@ -56,6 +56,8 @@ export const XRAY_STEP = 0.25;
 const ROUND = 5;
 /** Vertices across the soil's strip, so it follows the ground it lies on. */
 const ACROSS = 9;
+/** How many rows apart the two sides of a corner's loop can lie (GH-3299, `trimLoops`). */
+const LOOP_ROWS = 32;
 /** The soil texture's texels a tile, and the widest row a route may take of it. */
 const SOIL_TEXELS = 24;
 const SOIL_MAX_WIDTH = 2048;
@@ -124,6 +126,35 @@ export function xraySoilOps<T>(o: Ops<T>, light: T, crack: T, st: T, mem: T, rev
   const cracked = o.mul(dip, o.sub(one, o.mul(o.mul(crack, o.lit(0.78)), o.sub(one, o.mul(mem, o.lit(0.5))))));
   const shown = xrayShownOps(o, st, revealed);
   return { rgb: o.mix(one, o.clamp(cracked, 0.06, 1.45), shown), a: one, keep: o.step(o.lit(0.003), shown) };
+}
+
+/** How many other routes a strip can share a crossing with. No shipped map needs more (`tunnel_soil_crossing.test.ts`). */
+export const XRAY_SOIL_SLOTS = 2;
+
+/**
+ * GH-3299: how much a route's strip counts where routes cross, at a point in its own frame (`u01` across, in half widths;
+ * `s` along), with `shown` of it up. Most along its middle, nothing over the strip's rim, where the bake has already faded to
+ * plain ground, and nothing while it is not found.
+ */
+export function xraySoilWeightOps<T>(o: Ops<T>, u01: T, s: T, length: T, shown: T): T {
+  const rim = o.sub(o.lit(1), o.smoothstep(o.lit(0.955), o.lit(1), o.abs(u01)));
+  const end = o.smoothstep(o.lit(-SOIL_RUN), o.lit(-0.7), o.min(s, o.sub(length, s)));
+  const middle = o.exp(o.sub(o.lit(0), o.mul(o.lit(4), o.mul(u01, u01))));
+  return o.mul(o.mul(rim, end), o.mul(middle, o.mul(shown, o.step(o.lit(0.003), shown))));
+}
+
+/**
+ * GH-3299: one strip's share of the ground where routes cross. Each strip multiplies the ground, so two dips over one spot
+ * would darken it twice. Instead each draws `own ^ (mine / all)`: the shares add to one, so the strips' product is a mean
+ * of their own values, between the lightest and the darkest of them and never under it. It needs nothing of the other
+ * strip's picture, only how much the other counts here. With no other counting it is this strip's own soil, untouched.
+ *
+ * It has no choice to make (no `select`): the node compiler turns one into a branch and moves the soil's texture read into
+ * it, where a mipmapped read picks the wrong level and the crossing draws a flat grey.
+ */
+export function xraySoilShareOps<T>(o: Ops<T>, own: T, mine: T, others: T): T {
+  const mineOrOnly = o.add(mine, o.lit(0.000001));
+  return o.pow(own, o.div(mineOrOnly, o.add(mineOrOnly, others)));
 }
 
 export interface XrayMarksIn<T> {
@@ -299,6 +330,8 @@ export class TunnelXray {
   /** The routes the soil's texture was baked for, and where each lies in it. */
   private bakedFor = '';
   private soilRows: SoilRow[] = [];
+  private crossed: SoilCrossing[] = [];
+  private crossedFor = '';
   private groundY: (x: number, y: number) => number = () => 0;
   private readonly beamFrom = new THREE.Vector3();
   private readonly beamTo = new THREE.Vector3();
@@ -368,23 +401,39 @@ export class TunnelXray {
       blendDstAlpha: THREE.OneFactor,
       uniforms: shared,
       vertexShader: /* glsl */ `
-        attribute float aS; attribute float aRoute; attribute vec2 aMap;
-        varying float vS; varying float vRoute; varying vec2 vMap;
-        void main() { vS = aS; vRoute = aRoute; vMap = aMap;
+        attribute float aS; attribute float aRoute; attribute vec4 aMap; attribute vec4 aPair; attribute vec4 aOther;
+        varying float vS; varying float vRoute; varying vec4 vMap; varying vec4 vPair; varying vec4 vOther;
+        void main() { vS = aS; vRoute = aRoute; vMap = aMap; vPair = aPair; vOther = aOther;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      // GH-3299: the end of \`main\` is \`xraySoilWeightOps\` and \`xraySoilShareOps\`, for strips that cross.
       fragmentShader: /* glsl */ `
         uniform sampler2D uMap;
         ${routeLookup}
-        varying float vS; varying float vRoute; varying vec2 vMap;
+        varying float vS; varying float vRoute; varying vec4 vMap; varying vec4 vPair; varying vec4 vOther;
+        float shownAt(float route, float s) {
+          float st; float o; float f; float fl; float mem;
+          routeState(route, st, o, f, fl, mem);
+          return clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(s - o));
+        }
+        float weight(float u01, float s, float len, float shown) {
+          float rim = 1.0 - smoothstep(0.955, 1.0, abs(u01));
+          float end = smoothstep(-${SOIL_RUN.toFixed(2)}, -0.7, min(s, len - s));
+          return rim * end * exp(-4.0 * u01 * u01) * shown * step(0.003, shown);
+        }
         void main() {
           float st; float o; float f; float fl; float mem;
           routeState(vRoute, st, o, f, fl, mem);
-          vec2 baked = texture2D(uMap, vMap).rg;
-          float shown = clamp(st / 0.3, 0.0, 1.0) * smoothstep(f + 0.4, f - 0.4, abs(vS - o));
+          vec2 baked = texture2D(uMap, vMap.xy).rg;
+          float shown = shownAt(vRoute, vS);
           if (shown < 0.003) discard;
           float dip = 1.0 + (baked.r * 1.9921875 - 1.0) * (1.0 - mem * 0.3);
           float cracked = dip * (1.0 - baked.g * 0.78 * (1.0 - mem * 0.5));
-          gl_FragColor = vec4(vec3(mix(1.0, clamp(cracked, 0.06, 1.45), shown)), 1.0);
+          float own = mix(1.0, clamp(cracked, 0.06, 1.45), shown);
+          float others = 0.0;
+          if (vPair.x > -0.5) others += weight(vOther.y, vOther.x, vPair.z, shownAt(vPair.x, vOther.x));
+          if (vPair.y > -0.5) others += weight(vOther.w, vOther.z, vPair.w, shownAt(vPair.y, vOther.z));
+          float mine = weight(vMap.z, vS, vMap.w, shown) + 0.000001;
+          gl_FragColor = vec4(vec3(pow(own, mine / (mine + others))), 1.0);
         }`,
     });
     this.marksMat = new THREE.ShaderMaterial({
@@ -580,6 +629,15 @@ export class TunnelXray {
     }
     const rows = this.soilRows;
     const soils = this.routes.map((rt, r) => stripGeometry(rt, r, groundY, rows[r]));
+    // Which strips cross is a fact of the plan, not of the ground, so a rebuild over fallen ground keeps it.
+    if (key !== this.crossedFor) {
+      this.crossed = soilCrossings(this.routes, soils);
+      this.crossedFor = key;
+    }
+    soils.forEach((g, r) => {
+      g.setAttribute('aPair', new THREE.BufferAttribute(this.crossed[r].pair, 4));
+      g.setAttribute('aOther', new THREE.BufferAttribute(this.crossed[r].other, 4));
+    });
     const marks: THREE.BufferGeometry[] = this.routes.map((rt, r) => sweepGeometry(rt, r, groundY));
     let at = marks.reduce((sum, g) => sum + g.getAttribute('position').count, 0);
     this.routes.forEach((rt, r) => {
@@ -848,8 +906,103 @@ function pointAt(rt: RouteGeom, s: number): [number, number] {
   return [rt.xy[i * 2] * (1 - w) + rt.xy[j * 2] * w + tx * past, rt.xy[i * 2 + 1] * (1 - w) + rt.xy[j * 2 + 1] * w + tz * past];
 }
 
-/** Rows of `across.length` vertices every step along a route and `run` past its ends, lying on the drawn ground. */
-function drape(rt: RouteGeom, r: number, run: number, across: readonly number[], groundY: (x: number, y: number) => number): { g: THREE.BufferGeometry; su: number[] } {
+/**
+ * Where the world point (x, z) lies in a route's own frame: arc length `s`, straight on past the ends, and `u` across it.
+ * The inverse of `drape`'s own placing.
+ */
+function routeFrame(rt: RouteGeom, x: number, z: number): [number, number] {
+  let s = (nearestSample(rt.xy, x, z) / Math.max(1, rt.xy.length / 2 - 1)) * rt.length;
+  for (let k = 0; k < 8; k++) {
+    const [px, pz] = pointAt(rt, s);
+    const [tx, tz] = tangentAt(rt, s);
+    s += Math.min(0.5, Math.max(-0.5, (x - px) * tx + (z - pz) * tz));
+  }
+  const [px, pz] = pointAt(rt, s);
+  const [tx, tz] = tangentAt(rt, s);
+  return [s, (z - pz) * tx - (x - px) * tz];
+}
+
+/** A route's centre line, boxed and grown by `by`: min x, min z, max x, max z. */
+function boundsOf(rt: RouteGeom, by: number): [number, number, number, number] {
+  const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < rt.xy.length; i += 2) {
+    box[0] = Math.min(box[0], rt.xy[i] - by);
+    box[1] = Math.min(box[1], rt.xy[i + 1] - by);
+    box[2] = Math.max(box[2], rt.xy[i] + by);
+    box[3] = Math.max(box[3], rt.xy[i + 1] + by);
+  }
+  return box;
+}
+
+/** Whether `a`'s strip reaches onto `b`'s anywhere. */
+function soilReaches(a: RouteGeom, b: RouteGeom): boolean {
+  const box = boundsOf(b, SOIL_HALF * 2 + SOIL_RUN);
+  const reach = boundsOf(a, SOIL_HALF + SOIL_RUN);
+  if (reach[0] > box[2] || reach[2] < box[0] || reach[1] > box[3] || reach[3] < box[1]) return false;
+  for (let s = -SOIL_RUN; s <= a.length + SOIL_RUN; s += XRAY_STEP) {
+    const [x, z] = pointAt(a, s);
+    const [tx, tz] = tangentAt(a, s);
+    for (let j = 0; j < ACROSS; j++) {
+      const u = ((j / (ACROSS - 1)) * 2 - 1) * SOIL_HALF;
+      const px = x - tz * u;
+      const pz = z + tx * u;
+      if (px < box[0] || px > box[2] || pz < box[1] || pz > box[3]) continue;
+      const [bs, bu] = routeFrame(b, px, pz);
+      if (Math.abs(bu) < SOIL_HALF && bs > -SOIL_RUN && bs < b.length + SOIL_RUN) return true;
+    }
+  }
+  return false;
+}
+
+/** For each route, the routes whose strips its own crosses or runs onto, at most `XRAY_SOIL_SLOTS` of them. */
+function soilPartners(routes: readonly RouteGeom[]): number[][] {
+  const partners = routes.map((): number[] => []);
+  for (let a = 0; a < routes.length; a++) {
+    for (let b = a + 1; b < routes.length; b++) {
+      if (!soilReaches(routes[a], routes[b]) && !soilReaches(routes[b], routes[a])) continue;
+      partners[a].push(b);
+      partners[b].push(a);
+    }
+  }
+  return partners.map((p) => p.slice(0, XRAY_SOIL_SLOTS));
+}
+
+/** Where segments ab and cd cross, on the ground, or null. */
+function crossingOf(a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2, d: THREE.Vector2): THREE.Vector2 | null {
+  const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+  const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? new THREE.Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) : null;
+}
+
+/**
+ * GH-3299: on the inside of a tight corner a strip's edge runs back over itself in a small loop, which lays the soil on itself
+ * and darkens it twice. Each such loop, in each of the `k` columns, is shrunk to the point where the edge crosses itself.
+ */
+function trimLoops(pos: Float32Array, rows: number, k: number, groundY: (x: number, y: number) => number): void {
+  for (let j = 0; j < k; j++) {
+    const line = Array.from({ length: rows }, (_, i) => new THREE.Vector2(pos[(i * k + j) * 3], pos[(i * k + j) * 3 + 2]));
+    for (let i = 0; i + 3 < rows; i++) {
+      for (let q = Math.min(rows - 2, i + LOOP_ROWS); q >= i + 2; q--) {
+        const at = crossingOf(line[i], line[i + 1], line[q], line[q + 1]);
+        if (at === null) continue;
+        for (let n = i + 1; n <= q; n++) {
+          line[n].copy(at);
+          pos.set([at.x, groundY(at.x, at.y) + 0.03, at.y], (n * k + j) * 3);
+        }
+        i = q;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Rows of `across.length` vertices every step along a route and `run` past its ends, lying on the drawn ground. With `trim`,
+ * the loops a tight corner makes are closed (`trimLoops`).
+ */
+function drape(rt: RouteGeom, r: number, run: number, across: readonly number[], groundY: (x: number, y: number) => number, trim = false): { g: THREE.BufferGeometry; su: number[] } {
   const rows = Math.max(2, Math.ceil((rt.length + run * 2) / XRAY_STEP) + 1);
   const k = across.length;
   const pos = new Float32Array(rows * k * 3);
@@ -870,6 +1023,7 @@ function drape(rt: RouteGeom, r: number, run: number, across: readonly number[],
       if (i > 0 && j > 0) idx.push(v - k - 1, v - k, v - 1, v - k, v, v - 1);
     }
   }
+  if (trim) trimLoops(pos, rows, k, groundY);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aS', new THREE.BufferAttribute(aS, 1));
@@ -878,16 +1032,49 @@ function drape(rt: RouteGeom, r: number, run: number, across: readonly number[],
   return { g, su };
 }
 
+/** One route's soil: its own place in the texture. */
 function stripGeometry(rt: RouteGeom, r: number, groundY: (x: number, y: number) => number, row: SoilRow): THREE.BufferGeometry {
   const across = Array.from({ length: ACROSS }, (_, j) => ((j / (ACROSS - 1)) * 2 - 1) * SOIL_HALF);
-  const { g, su } = drape(rt, r, SOIL_RUN, across, groundY);
-  const map = new Float32Array(su.length);
-  for (let i = 0; i < su.length; i += 2) {
-    map[i] = row.u + ((su[i] + SOIL_RUN) / (rt.length + SOIL_RUN * 2)) * row.du;
-    map[i + 1] = row.v + ((su[i + 1] + SOIL_HALF) / (SOIL_HALF * 2)) * row.dv;
+  const { g, su } = drape(rt, r, SOIL_RUN, across, groundY, true);
+  const n = su.length / 2;
+  // aMap: texture u, v; across in half widths; the route's own length.
+  const map = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const s = su[i * 2];
+    const u = su[i * 2 + 1];
+    map.set(
+      [row.u + ((s + SOIL_RUN) / (rt.length + SOIL_RUN * 2)) * row.du, row.v + ((u + SOIL_HALF) / (SOIL_HALF * 2)) * row.dv, u / SOIL_HALF, rt.length],
+      i * 4
+    );
   }
-  g.setAttribute('aMap', new THREE.BufferAttribute(map, 2));
+  g.setAttribute('aMap', new THREE.BufferAttribute(map, 4));
   return g;
+}
+
+/** A strip's crossings, a vertex at a time: `pair`, the crossing routes (-1 for none) and their lengths; `other`, arc length and across (half widths) in each crossing route's own frame. */
+interface SoilCrossing {
+  readonly pair: Float32Array;
+  readonly other: Float32Array;
+}
+
+function soilCrossings(routes: readonly RouteGeom[], soils: readonly THREE.BufferGeometry[]): SoilCrossing[] {
+  const partners = soilPartners(routes);
+  return soils.map((g, r) => {
+    const pos = g.getAttribute('position');
+    const pair = new Float32Array(pos.count * 4);
+    const other = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) {
+      for (let k = 0; k < XRAY_SOIL_SLOTS; k++) {
+        const q = partners[r][k];
+        pair[i * 4 + k] = q ?? -1;
+        pair[i * 4 + 2 + k] = q === undefined ? 0 : routes[q].length;
+        if (q === undefined) continue;
+        const [os, ou] = routeFrame(routes[q], pos.getX(i), pos.getZ(i));
+        other.set([os, Math.min(4, Math.max(-4, ou / SOIL_HALF))], i * 4 + k * 2);
+      }
+    }
+    return { pair, other };
+  });
 }
 
 function markAttrs(g: THREE.BufferGeometry, kind: number | Float32Array, p: Float32Array, open: number, turn: number): THREE.BufferGeometry {

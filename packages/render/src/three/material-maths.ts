@@ -73,7 +73,17 @@ import { cutHookOf } from './units/cut-material';
 import { holesHookOf } from './units/holed-material';
 import { CUT_FLOATS_PER_VOLUME, CUT_VOLUME_CAP } from './units/building-cutaway';
 import { HOLE_CAP } from './units/building-holes';
-import { xrayBeamOps, xrayBehindOps, xrayLifeOps, xrayMarksOps, xrayRevealOps, xraySoilOps } from './tunnel-xray';
+import {
+  xrayBeamOps,
+  xrayBehindOps,
+  xrayLifeOps,
+  xrayMarksOps,
+  xrayRevealOps,
+  xrayShownOps,
+  xraySoilOps,
+  xraySoilShareOps,
+  xraySoilWeightOps,
+} from './tunnel-xray';
 
 export const MATERIAL_MATHS: MaterialMaths = {
   marker: 'rl-material-maths',
@@ -157,7 +167,7 @@ export const MATERIAL_MATHS: MaterialMaths = {
   supplyRoute: { dashOps, alpha: SUPPLY_ROUTE_ALPHA },
   trail: null,
   // T9: the tunnel x-ray's soil, marks, life, dots and beam (`tunnel-xray.node.ts`).
-  xray: { revealOps: xrayRevealOps, soilOps: xraySoilOps, marksOps: xrayMarksOps, lifeOps: xrayLifeOps, behindOps: xrayBehindOps, beamOps: xrayBeamOps },
+  xray: { revealOps: xrayRevealOps, soilOps: xraySoilOps, shownOps: xrayShownOps, weightOps: xraySoilWeightOps, shareOps: xraySoilShareOps, marksOps: xrayMarksOps, lifeOps: xrayLifeOps, behindOps: xrayBehindOps, beamOps: xrayBeamOps },
   // T11: the simple FX families. The tracer and the flat-colour FX mesh need no maths.
   particle: { softOps: softParticleOps, sparksGain: HDR_GAINS.sparks, depthFadeOps: softParticleFadeOps },
   tracer: null,
