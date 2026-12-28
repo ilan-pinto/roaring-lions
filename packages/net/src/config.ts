@@ -284,6 +284,15 @@ export interface MatchConfig {
    *  room, byte for byte. Both machines build from the config, so a world built without it differs in the runtime digest
    *  from tick 0 (`matchDigest`). */
   fieldWorks?: true;
+  /** GH-3283 (the missile resupply design, section 6): the room plays the missile STOCK: a missile team carries what its data says and refills
+   *  at a carrier or a camp. Strictly `true` or absent, in a versus config only (`validateConfig`). Absent is missiles without limit, as every room
+   *  before it. CLOSED: no room mints it and `/create` does not read it, until a fairness read opens it. It travels here, and not as a constant of
+   *  the page, so both machines, a rejoin, a spectator and a replay build the same rule from the one config the room sent. */
+  missileStock?: true;
+}
+/** Whether a config plays the missile stock: `missileStock: true` and nothing else. The one reader every world asks. */
+export function missileStockRoom(c: Pick<MatchConfig, 'missileStock'>): boolean {
+  return c.missileStock === true;
 }
 
 /** The logistics each seat of a field-works room starts with (the lead's ruling, 18 Nov 2026), whole logistics. No income. */
@@ -633,6 +642,8 @@ export function validateConfig(v: unknown): MatchConfig | null {
     const seats = c.seats as [SeatConfig, SeatConfig];
     if (c.fieldWorks !== true || !fieldWorksAllowed({ mode: c.mode, winMode: c.winMode as WinMode | undefined, factions: [seats[0].faction, seats[1].faction] })) return null;
   }
+  // GH-3283: strictly `true`, and only in a versus config (a sandbox room fields no versus roster).
+  if (c.missileStock !== undefined && (c.missileStock !== true || c.mode !== 'versus')) return null;
   if (c.snapshotEveryTicks !== undefined) {
     const e = c.snapshotEveryTicks;
     if (!isInt(e) || e < 0 || e > SNAPSHOT_EVERY_TICKS_MAX || (e !== 0 && e % c.hashEveryTicks !== 0)) return null;
