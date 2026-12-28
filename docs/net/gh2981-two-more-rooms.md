@@ -11,7 +11,8 @@ Report only, 28 December 2026: no data is changed.
 - **The control reads even** (west 48.8%).
 - Set A is the set that picked these two rooms out, so counting it leans both totals toward what it found.
 - **The flag row does not read flag play.** Under this script no game is decided by the flag (0 of 576), so it
-  measures the fight from the flag room's start. The flag audit on GH-976 used `--script=massed` for that reason.
+  measures the fight from the flag room's start. The GH-976 flag audit used a stronger scripted
+  attacker; `--script=massed` is the repo's reduced stand-in for it, and was not read here.
 
 Both are KDF mirrors, read on dev 1676c8bc8 the way the drift check and `gh2981-even-rooms.md` play them: both
 seats attack-move, the room's own cap, the aircraft-only end rule, starts as shipped. Tel Marum annihilation, a
