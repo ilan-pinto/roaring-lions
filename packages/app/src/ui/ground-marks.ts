@@ -34,9 +34,21 @@ export interface GroundMarkInputs {
   zones: Readonly<Record<string, readonly number[]>>;
   /** In the order the briefing lists them (primaries first, stable). `zone` is an
    *  escort's destination (GH-3258); no other type is read by it. */
-  objectives: readonly (GlanceObjective & { target?: string; zone?: string })[];
+  objectives: readonly BriefingObjective[];
   flaggedZones?: readonly string[];
   zoneName?: (zoneId: string) => string | null;
+}
+
+/** One objective as the briefing reads it. */
+export type BriefingObjective = GlanceObjective & { target?: string; zone?: string };
+
+/** The mission's objectives as the briefing's glance card and ground marks read them: the seven fields and nothing else. One
+ *  function (GH-3258), because the list was written out inline in main.ts and left an escort's `zone` behind, so the briefing
+ *  could not mark where an escort goes whatever `groundMarks` did. */
+export function briefingObjectives(
+  objectives: readonly { type: string; primary: boolean; carries?: boolean; text?: string; seconds?: number; target?: string; zone?: string }[]
+): BriefingObjective[] {
+  return objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target, zone: o.zone }));
 }
 
 const rectOf = (z: readonly number[] | undefined): Rect | null =>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { groundMarks, type GroundMarkInputs } from './ground-marks';
+import { briefingObjectives, groundMarks, type GroundMarkInputs } from './ground-marks';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const json = (p: string): Record<string, unknown> => JSON.parse(readFileSync(ROOT + p, 'utf8'));
@@ -86,10 +86,10 @@ describe('groundMarks (GH-417)', () => {
 // it has to go. The two shipped escorts, straight from their data.
 describe('an escort\'s destination is marked like any other objective (GH-3258)', () => {
   function shipped(mission: string, map: string): GroundMarkInputs {
-    const m = json(`data/missions/${mission}.json`) as { map: { player_start: number[] }; objectives: GroundMarkInputs['objectives']; roe?: { flagged_zones?: string[] } };
+    const m = json(`data/missions/${mission}.json`) as { map: { player_start: number[] }; objectives: Parameters<typeof briefingObjectives>[0]; roe?: { flagged_zones?: string[] } };
     const zones = (json(`data/maps/${map}.json`) as { zones: Record<string, number[]> }).zones;
-    // In the order the briefing lists them: primaries first, stable (main.ts).
-    const objectives = [...m.objectives].sort((a, b) => Number(b.primary) - Number(a.primary));
+    // What main.ts hands the briefing: the fields `briefingObjectives` keeps, primaries first, stable.
+    const objectives = [...briefingObjectives(m.objectives)].sort((a, b) => Number(b.primary) - Number(a.primary));
     return { playerStart: m.map.player_start, zones, objectives, flaggedZones: m.roe?.flagged_zones };
   }
   const objectiveMarks = (i: GroundMarkInputs) => groundMarks(i).filter((k) => k.kind === 'objective');
@@ -119,6 +119,17 @@ describe('an escort\'s destination is marked like any other objective (GH-3258)'
     expect(marks).toEqual([
       { kind: 'objective', zone: 'quay', rect: { x: 20, y: 2, w: 6, h: 8 }, numbers: [1, 2], clocks: ['hold 2:00', '5:30 limit'], primary: true, refuge: false },
     ]);
+    // And listed the other way round: still one mark, on the escort's ground.
+    const escortFirst = groundMarks({
+      zones: { quay: [20, 2, 6, 8] },
+      objectives: [
+        { type: 'escort', primary: true, target: 'vip', zone: 'quay' },
+        { type: 'hold_for', primary: false, target: 'quay', seconds: 120 },
+      ],
+    });
+    expect(escortFirst).toEqual([
+      { kind: 'objective', zone: 'quay', rect: { x: 20, y: 2, w: 6, h: 8 }, numbers: [1, 2], clocks: ['hold 2:00'], primary: true, refuge: false },
+    ]);
   });
 
   it('marks nothing the mission does not name: the escorted tag is never ground, a zone the map lacks is no mark, and only an escort is read by its zone', () => {
@@ -127,8 +138,22 @@ describe('an escort\'s destination is marked like any other objective (GH-3258)'
     expect(tagAsZone.map((k) => (k.kind === 'objective' ? k.zone : k.kind))).toEqual(['quay']);
     expect(groundMarks({ zones: {}, objectives: [{ type: 'escort', primary: true, target: 'vip', zone: 'quay' }] })).toEqual([]);
     expect(groundMarks({ zones: { quay: [20, 2, 6, 8] }, objectives: [{ type: 'escort', primary: true, target: 'vip' }] })).toEqual([]);
+    // An escort with no zone and a zone that carries its tag's name: still nothing, the tag is not where it goes.
+    expect(groundMarks({ zones: { vip: [1, 1, 2, 2] }, objectives: [{ type: 'escort', primary: true, target: 'vip' }] })).toEqual([]);
     // Any other type is read by its target, as before: a stray `zone` on it marks nothing.
     expect(groundMarks({ zones: { quay: [20, 2, 6, 8] }, objectives: [{ type: 'eliminate_hvt', primary: true, target: 'hvt', zone: 'quay' }] })).toEqual([]);
+  });
+});
+
+describe('main.ts wiring (GH-3258)', () => {
+  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  it('hands the briefing the objectives through briefingObjectives, which keeps an escort\'s zone', () => {
+    expect(main).toContain('const glanceObjectives = briefingObjectives(m.objectives);');
+    // And the one list feeds both the glance card and the ground marks: no second, hand-written field list.
+    expect(main).not.toContain('seconds: o.seconds, target: o.target');
+    expect(briefingObjectives([{ type: 'escort', primary: true, target: 'vip', zone: 'quay', seconds: 330, text: 'x', carries: false }])).toEqual([
+      { type: 'escort', primary: true, carries: false, text: 'x', seconds: 330, target: 'vip', zone: 'quay' },
+    ]);
   });
 });
 
