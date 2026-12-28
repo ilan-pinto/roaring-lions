@@ -471,3 +471,27 @@ describe('reinforcements are the viewer\'s own (N3 Task 6)', () => {
     expect(zero.captions).toEqual([]);
   });
 });
+
+// GH-3300: a breach travels as a `demolish` in its breach mode, and the team answers "Breaching." in place of the
+// demolition line. No take is recorded (the ruling: the approved text, no new recording), so the caption carries it.
+describe('the breach answers "Breaching."', () => {
+  const breach = (id: number): PlayerIntent => ({ kind: 'demolish', ids: [id], structure: 9, mode: 'breach' });
+
+  it('captions the ruled line once, for a team of either voice', () => {
+    for (const id of [1, 5]) {
+      const r = rig();
+      r.rt.observe(breach(id));
+      r.flush();
+      expect(r.played.map((c) => c.key)).toEqual(['he.common.breach']);
+      expect(r.captions).toEqual([['voice.caption.breaching', PINNED_CAPTION_S]]);
+    }
+  });
+
+  it('leaves a demolition order its own line, with no caption of this one', () => {
+    const r = rig();
+    r.rt.observe({ kind: 'demolish', ids: [5], structure: 9 });
+    r.flush();
+    expect(r.played.map((c) => c.key)).toEqual(['he.engineer.task']);
+    expect(r.captions).toEqual([]);
+  });
+});
