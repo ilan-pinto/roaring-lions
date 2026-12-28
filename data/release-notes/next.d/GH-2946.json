@@ -1,6 +1,8 @@
 {
   "units": [],
-  "rules": [],
+  "rules": [
+    "A mission you saved part-way before this update can't be continued. Your campaign progress is safe."
+  ],
   "fixes": [
     "A blast no longer kills the people it has just wounded: they stay down, and you can still reach them."
   ]
