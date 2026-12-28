@@ -186,7 +186,7 @@ describe('players per day: reading it', () => {
     expect(p.doc.querySelector('img')).toBeNull();
     expect(p.doc.querySelector('#perday td')?.textContent).toBe('<img src=x onerror=alert(1)>');
     expect(p.$('players-line').innerHTML).not.toContain('onerror');
-    expect(p.asked.sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'per-day', 'reach', 'summary', 'testers']);
+    expect(p.asked.sort()).toEqual(['accounts', 'crashes', 'feedback/count', 'funnel', 'health', 'loadouts', 'missions', 'online', 'per-day', 'reach', 'summary', 'testers']);
     p.dom.window.close();
   });
 
