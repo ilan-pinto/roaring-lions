@@ -59,13 +59,13 @@
  * before fog became a post pass in 2026-09-14, and for the same reason: cheap, and the one ceiling that can never be
  * exceeded, however many routes a mission ever authors.
  *
- * ## The known cost is ported, not fixed
+ * ## Only the tiles a route crosses are looked at (GH-3329)
  *
- * CLAUDE.md already records `drawTrail` as O(width * height * routes) at
- * 5 Hz. `writeTrailInstances` below reproduces that exact shape --
- * `PixiRenderer.drawTrail`'s own per-tile route scan, `renderer.ts:1141-1166`
- * -- rather than a cheaper restructuring; this task ports the algorithm, it
- * does not resolve the scaling debt.
+ * Pixi's `drawTrail` looked at every tile of the map once per route, five
+ * times a second. A route never moves once the sim has it, so the tiles it
+ * crosses are listed once (`trailTilesOf`) and a redraw walks that list. The
+ * marks written, their order and their count are the old loop's:
+ * `trail-mesh.test.ts` keeps that loop as the reference.
  */
 import * as THREE from 'three';
 import { pushPolygon, hexToLinear, MARK_EPSILON } from './terrain/shared';
@@ -141,14 +141,55 @@ export function collapsedRouteLevel(alive: boolean, level: 0 | 1 | 2): 0 | 1 | 2
 }
 
 /**
+ * Every tile some route runs under, in the order a redraw writes them (row by
+ * row, left to right: the instance order, so which marks survive a full
+ * buffer, and which draws first, are what a walk of the whole map gives).
+ */
+export interface TrailTiles {
+  readonly routeCount: number;
+  /** Tile indices (`y * width + x`), ascending, each once. */
+  readonly tiles: Int32Array;
+  /** The routes under `tiles[i]` are `routes[first[i]]` up to, not including, `routes[first[i + 1]]`. */
+  readonly first: Int32Array;
+  readonly routes: Int32Array;
+}
+
+/**
+ * Lists them, by asking `tunnelUnderTile` (`Sim.tunnelUnderTile`) about every
+ * tile for every route: the walk a redraw used to make, made once. The caller
+ * keeps the list for as long as its battlefield has the same routes.
+ */
+export function trailTilesOf(
+  width: number,
+  height: number,
+  routeCount: number,
+  tunnelUnderTile: (route: number, x: number, y: number) => boolean
+): TrailTiles {
+  const tiles: number[] = [];
+  const first: number[] = [];
+  const routes: number[] = [];
+  for (let y = 0; routeCount > 0 && y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const before = routes.length;
+      for (let r = 0; r < routeCount; r++) if (tunnelUnderTile(r, x, y)) routes.push(r);
+      if (routes.length === before) continue;
+      tiles.push(y * width + x);
+      first.push(before);
+    }
+  }
+  first.push(routes.length);
+  return { routeCount, tiles: Int32Array.from(tiles), first: Int32Array.from(first), routes: Int32Array.from(routes) };
+}
+
+/**
  * Everything `writeTrailInstances` needs for one rebuild, in the same
  * "raw arrays plus predicate callbacks" shape `./fog.ts`'s `FogInput` uses
  * (its own `isLowProfile` is the precedent: a predicate the caller derives
  * from state this module has no reason to depend on directly).
  *
- * `routeLevel`, `tunnelUnderTile`, `seenByAnyone` and `seenByCarrier` are all
- * `Sim` reads in `ThreeRenderer`'s own caller (`Sim.tunnelContactLevel`/
- * `tnAlive`, `Sim.tunnelUnderTile`, `Sim.sideSeesTile`, `Sim.markerSeesTile`)
+ * `routeLevel`, `seenByAnyone` and `seenByCarrier` are all `Sim` reads in
+ * `ThreeRenderer`'s own caller (`Sim.tunnelContactLevel`/`tnAlive`,
+ * `Sim.sideSeesTile`, `Sim.markerSeesTile`)
  * -- kept out of this module's own signature so it stays testable with
  * plain arrays and closures, no `Sim` construction required, exactly like
  * `writeFogInstances`.
@@ -161,7 +202,8 @@ export interface TrailInstanceInput {
    *  own read, 0..255 (`./trail.ts`'s `SPOIL_DENSITY_MAX`, restated there
    *  rather than imported past `@lions/sim`'s public surface). */
   readonly trail: Uint8Array;
-  readonly routeCount: number;
+  /** The routes' tiles, listed once a battlefield (`trailTilesOf`). */
+  readonly route: TrailTiles;
   /**
    * Per-route contact level, ALREADY downgraded via `collapsedRouteLevel`
    * (above) for a collapsed route's residual-spoil-only state. The caller's
@@ -169,8 +211,6 @@ export interface TrailInstanceInput {
    * `Sim.tunnelContactLevel` both.
    */
   readonly routeLevel: (route: number) => 0 | 1 | 2;
-  /** `Sim.tunnelUnderTile(route, x, y)`. */
-  readonly tunnelUnderTile: (route: number, x: number, y: number) => boolean;
   /** `Sim.sideSeesTile(viewer, x, y)` -- ANY living unit of the viewer's side; gates the
    *  spoil rung (`./trail.ts`'s own doc comment: "anyone can see disturbed
    *  earth"). */
@@ -192,9 +232,9 @@ export interface TrailInstanceBuffers {
 }
 
 /**
- * `PixiRenderer.drawTrail`'s per-tile loop (`renderer.ts:1141-1166`), ported
- * line for line: for every tile, the strongest contact rung of any route
- * under it; if none, skip; otherwise gate each rung by the eyes that can
+ * `PixiRenderer.drawTrail`'s per-tile loop (`renderer.ts:1141-1166`), over the
+ * tiles a route crosses rather than the whole map: for each, the strongest
+ * contact rung of any route under it; if none, skip; otherwise gate each rung by the eyes that can
  * serve it (`trailTileAlpha`'s own split) and write an instance only when the
  * resulting alpha is non-zero. No `THREE.*` -- exercised directly with plain
  * arrays and closures, no `WebGLRenderer` needed.
@@ -203,17 +243,14 @@ export interface TrailInstanceBuffers {
  * own contract -- the caller sets `mesh.count` to it.
  */
 export function writeTrailInstances(input: TrailInstanceInput, out: TrailInstanceBuffers): number {
-  const { width, height, elevation, trail, routeCount, routeLevel, tunnelUnderTile, seenByAnyone, seenByCarrier } =
-    input;
+  const { width, height, elevation, trail, routeLevel, seenByAnyone, seenByCarrier } = input;
+  const { routeCount, tiles, first, routes } = input.route;
   const capacity = out.alphas.length;
   let count = 0;
   if (routeCount === 0) return 0;
 
   // Resolved once per call, not once per tile -- `PixiRenderer.drawTrail`'s
-  // own `level` array (`renderer.ts:1127-1135`). The per-tile scan below is
-  // already O(width * height * routeCount) (CLAUDE.md's "Known scaling
-  // debts" entry for `drawTrail`); re-deriving each route's level inside
-  // that inner loop would multiply the cost again for nothing.
+  // own `level` array (`renderer.ts:1127-1135`).
   const levels: (0 | 1 | 2)[] = new Array(routeCount);
   let any = false;
   for (let r = 0; r < routeCount; r++) {
@@ -222,32 +259,33 @@ export function writeTrailInstances(input: TrailInstanceInput, out: TrailInstanc
   }
   if (!any) return 0;
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const d = trail[y * width + x];
-      let lv: 0 | 1 | 2 = 0;
-      for (let r = 0; r < routeCount; r++) {
-        if (levels[r] === 0 || !tunnelUnderTile(r, x, y)) continue;
-        if (levels[r] > lv) lv = levels[r];
-      }
-      if (lv === 0) continue;
-      // The live gates, evaluated only for tiles the ladder already knows
-      // about, each rung asking only the eyes that can serve it --
-      // `./trail.ts`'s own doc comment has the full split.
-      const seenC = lv === 2 && seenByCarrier(x, y);
-      const seenA = d > 0 && seenByAnyone(x, y);
-      const alpha = trailTileAlpha(lv, d, seenA, seenC);
-      if (alpha === 0) continue;
-      if (count >= capacity) return count;
-      out.positions[count * 3] = x;
-      // MARK_EPSILON above the tile's own top, like every other mark or
-      // decal that would otherwise z-fight the terrain quad directly
-      // beneath it (`terrain/shared.ts`'s own doc comment on the constant).
-      out.positions[count * 3 + 1] = tileGroundWorldY(elevation, width, height, x, y) + MARK_EPSILON;
-      out.positions[count * 3 + 2] = y;
-      out.alphas[count] = alpha;
-      count++;
+  for (let i = 0; i < tiles.length; i++) {
+    let lv: 0 | 1 | 2 = 0;
+    for (let k = first[i]; k < first[i + 1]; k++) {
+      const level = levels[routes[k]];
+      if (level > lv) lv = level;
     }
+    if (lv === 0) continue;
+    const t = tiles[i];
+    const x = t % width;
+    const y = (t - x) / width;
+    const d = trail[t];
+    // The live gates, evaluated only for tiles the ladder already knows
+    // about, each rung asking only the eyes that can serve it --
+    // `./trail.ts`'s own doc comment has the full split.
+    const seenC = lv === 2 && seenByCarrier(x, y);
+    const seenA = d > 0 && seenByAnyone(x, y);
+    const alpha = trailTileAlpha(lv, d, seenA, seenC);
+    if (alpha === 0) continue;
+    if (count >= capacity) return count;
+    out.positions[count * 3] = x;
+    // MARK_EPSILON above the tile's own top, like every other mark or
+    // decal that would otherwise z-fight the terrain quad directly
+    // beneath it (`terrain/shared.ts`'s own doc comment on the constant).
+    out.positions[count * 3 + 1] = tileGroundWorldY(elevation, width, height, x, y) + MARK_EPSILON;
+    out.positions[count * 3 + 2] = y;
+    out.alphas[count] = alpha;
+    count++;
   }
   return count;
 }
