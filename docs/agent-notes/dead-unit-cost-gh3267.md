@@ -25,7 +25,7 @@ on every tick: determinism, the snapshot witnesses, and a world with deaths in i
 - The method against a world where the dead can really be left out is the first table: padded rows cost what real dead
   rows cost, within about 1%.
 - Conditions: Apple M3 Pro, 12 cores, Node 25.9.0, 28 Dec 2026. Three runs a case, three processes at once, not niced,
-  load 2.6 to 5.0. No other builder was running; one unrelated node process held one core throughout.
+  load 2.6 to 5.0. One other node process held one core throughout, possibly another builder's test run.
 - The counter was seen failing: four one-line mutations of `dead-slots.ts` (the dead counted as alive, the padding not
   taken off, later rows unread, side and type left behind) each turn `dead-slots.test.ts` red.
 - Limits: scripted winning plans, not people's play, so a person's dead counts will differ. One seed. Sim time only:
