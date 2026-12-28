@@ -127,10 +127,10 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
     expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
   });
 
-  it('the checked-in manifest lists them for the two maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
+  it('the checked-in manifest lists them for the four maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
     const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
     const lines = onDisk.split('\n').filter((l) => l.includes('"authored"'));
-    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum', 'tel_marum_1']);
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3']);
     // LITERALS again, read off the checked-in line itself and not through the generator.
     expect(lines[0]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
     const map = { ...JSON.parse(readFileSync(join(ROOT, 'data/maps/tel_marum.json'), 'utf8')), land: { plants: 'clumps' } };
