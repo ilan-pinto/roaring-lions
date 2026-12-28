@@ -57,8 +57,8 @@ gave the same shots, unit for unit, as the plain run, and with a stock no team e
 | Kornet cell (1,703 missiles) | 25% | 60% | 15% | 0% |
 
 This is the most important table here. **Seven of ten Spike missiles go at men or buildings.** (The count does not tell an
-ordered shot from the team's own choice.) That costs nothing while missiles are free. With a stock, a team left alone would empty itself on a militia cell and have nothing for the gun truck
-behind it, and the player would not have chosen that. Rule 4 exists for this reason.
+ordered shot from the team's own choice.) That costs nothing while missiles are free. With a stock, a team left alone would empty
+itself on a militia cell and have nothing for the gun truck behind it, and the player would not have chosen that. Rule 4 exists for this reason.
 
 ### 2.3 What trial stocks do
 
@@ -75,7 +75,7 @@ Same plans, same seeds, paired with today's runs. The plans were not rewritten: 
 | Stock 6, Spike only | 2 | none | 1 | 0.64 | 25% |
 | Stock 4, and supply points at 15 s a missile | 1 | none | 0 | 0.57 | 35% |
 | The same at 30 s a missile | 1 | none | 0 | 0.50 | 36% |
-| Stock 4, saving the last 2, no supply | 2 | none | 2 | 0.62 | few |
+| Stock 4, saving the last 2, no supply | 2 | none | 2 | 0.62 | 17% |
 | **Stock 4, saving the last 2, supply at 15 s (the proposal)** | **2** | **none** | **2** | **0.71** | **14%** |
 
 "None" is a change smaller than 0.01 units a run. The rows without a supply point show how many teams would have used their whole
@@ -87,7 +87,7 @@ What this says:
   stock is safe for difficulty, and its worth is in the choice it gives the player, not in the win rate. These plans know everything and
   were written with free missiles, so a person will feel it more than they do. No real-player reading exists.
 - **Saving the last two works.** Next to the same stock without it, the player's vehicle shots go from 0.57 to 0.71 a run, and
-  the teams that ever stand empty from 35% to 14%.
+  the teams that ever stand empty from 35% to 14%. It is still a third below today's 1.07: a stock does take missiles away.
 - **Supply points are close enough.** Without a single order for it, 54% of Spike teams spent some time by one, 29% by a carrier, and got
   back 0.6 missiles each. A player who means to will do better.
 - **15 seconds or 30 hardly differs** in these plans (0.56 missiles back against 0.36), so take the real reload time.
