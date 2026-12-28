@@ -321,6 +321,7 @@ import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
 import { withTerrain2 } from './terrain2-flag';
+import { withLandGround } from './land-ground';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -2959,8 +2960,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     preset: req.settings.get().video.quality,
   });
   if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
+  // GH-3187: a map's `land.ground: "calm"`. A map without it is handed back the same object.
+  const landGroundChoice = withLandGround(terrain2Choice.options, map, { preset: req.settings.get().video.quality, timeOfDay: tod.value }, params);
+  if (landGroundChoice.warning) console.warn(`[lions] ${landGroundChoice.warning}`);
   const opts: RendererOptions = {
-    ...terrain2Choice.options,
+    ...landGroundChoice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),
@@ -8743,7 +8747,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       modalOpen: isDialogOpen() || pauseHandle !== null,
       nowMs: performance.now(),
     });
-    renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1));
+    // `live`: this is the running loop (GH-3168). The boot frame above and the console's step and paint are not.
+    renderer.frame(alpha, lastFrameMs * (pose?.timeScale ?? 1), true);
 
     updateHover();
   };

@@ -96,9 +96,10 @@ export class ChunkedMeshLayer {
    * `opts.perFrame` paces a splice (GH-1819, cut C): at most that many touched chunks are cut now, in the order
    * `orderChunksByPriority` gives (the chunks holding a `priority` tile, the collapsed footprint, first), and the rest wait in
    * `pending`, to be cut by `advance`, one call a frame. A waiting chunk keeps its OLD mesh (already uploaded) until it is cut,
-   * so a collapse is exact in the chunk that holds the footprint on the frame it falls and at most `touched - 1` frames late in
-   * the others. A later update merges its chunks into the queue, and every chunk is cut from the LATEST source. Absent
-   * `perFrame`, everything touched is cut now.
+   * so with `perFrame: 1` a collapse is exact in the chunk that holds the footprint on the frame it falls and at most
+   * `touched - 1` frames late in the others; with `perFrame: 0` (what the renderer passes, GH-3100) the update cuts nothing and
+   * the footprint's chunk is the first `advance` cuts. A later update's chunks go BEHIND the ones already waiting, and every
+   * chunk is cut from the LATEST source. Absent `perFrame`, everything touched is cut now.
    */
   update(from: TiledMeshData | ChunkSource, dirty: Uint8Array | null, opts: { priority?: Uint8Array | null; perFrame?: number } = {}): number {
     const source = 'cut' in from ? from : chunkSourceOfTiled(from, srgbToLinearByte);
@@ -126,7 +127,9 @@ export class ChunkedMeshLayer {
       return this.meshes.length;
     }
     const ordered = orderChunksByPriority(grid, chunksTouching(grid, dirty), opts.priority ?? null);
-    const queue = [...ordered, ...this.pending.filter((c) => !ordered.includes(c))];
+    // Oldest first (GH-3100): the chunks already waiting keep their places and this update's go behind them, its footprint
+    // leading its own. A chunk touched again stays where it was and is cut once, from the latest source.
+    const queue = [...this.pending, ...ordered.filter((c) => !this.pending.includes(c))];
     const now = Math.min(queue.length, opts.perFrame ?? Infinity);
     for (const c of queue.slice(0, now)) this.cutChunk(source, grid, c);
     this.pending = queue.slice(now);

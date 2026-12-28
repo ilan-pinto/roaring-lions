@@ -304,9 +304,12 @@ export class DebrisPool {
 
   /**
    * Throws `plans` with their LINEAR colours, at the current frame and sim clocks. Returns how many were placed:
-   * a piece with no free slot (every slot of every shape still live) is dropped, never a live one stolen.
+   * a piece with no free slot (every slot of every shape still live) is dropped, never a live one stolen, unless
+   * `evictOldest` (a building's collapse, GH-3088): then it replaces the oldest live piece, one this call placed excepted.
    */
-  spawn(plans: readonly DebrisPlan[], colors: readonly THREE.Color[], simSpawnMs?: number, material: DebrisMaterial = 'masonry'): number {
+  spawn(
+    plans: readonly DebrisPlan[], colors: readonly THREE.Color[], simSpawnMs?: number, material: DebrisMaterial = 'masonry', evictOldest = false
+  ): number {
     if (this.shapes.length === 0) return 0;
     const allowed = DEBRIS_SHAPES_FOR[material];
     // `simSpawnMs` dates the pieces (their fade) on the sim clock; absent, now. A showcase dates its rubble 0.
@@ -324,6 +327,27 @@ export class DebrisPool {
         this.write(s, slot, plans[k], colors[k] ?? colors[0], now, sim);
         done = true;
         placed++;
+      }
+      // GH-3088: a collapse must always land its pieces. With every slot live, it takes the OLDEST piece (the soonest to
+      // fade, any shape the material allows), never one this call placed. A hit's few pieces never do (they are dropped).
+      if (!done && evictOldest) {
+        let best = -1;
+        let bestShape = -1;
+        let bestEnd = sim + DEBRIS_FADE_START_MS + DEBRIS_FADE_MS;
+        for (const si of allowed) {
+          const fa = this.shapes[si].freeAt;
+          for (let i = 0; i < fa.length; i++) {
+            if (fa[i] < bestEnd) {
+              bestEnd = fa[i];
+              best = i;
+              bestShape = si;
+            }
+          }
+        }
+        if (best >= 0) {
+          this.write(this.shapes[bestShape], best, plans[k], colors[k] ?? colors[0], now, sim);
+          placed++;
+        }
       }
     }
     this.syncVisible();

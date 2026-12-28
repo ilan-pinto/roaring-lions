@@ -77,7 +77,9 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   `relief` 5, and `aftermath` 4 (`decals`, `roads`, `macro`, `scatter`); relief read
   (2026-10-15) added `slope-light` and `height-contours` to both `relief` and
   `aftermath`, the only gated frames with relief (both read sub-threshold pixels there,
-  so magnitude floors carry them). **`macro`,
+  so magnitude floors carry them). GH-3187 (28 Dec 2026) took `scatter` OUT of `relief`: `tel_marum`'s
+  land block leaves almost no grain mesh in that frame (134 px against a floor of 1375), and the floor
+  was not lowered to fit; `quiet`, `open-ground` and `aftermath` still gate the layer. **`macro`,
   `roads` and `decals` are new, and `scorch` is gone** (removed, not aliased, R-17:
   `decals` hides both pools). Hiding `ground-albedo` zeroes only the slot
   strengths. The scatter TONE backdrop hides `ground-albedo` AND `macro`, because

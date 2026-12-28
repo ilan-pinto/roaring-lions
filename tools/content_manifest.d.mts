@@ -3,7 +3,8 @@
 export const MANIFEST_PATH: string;
 export const OBJECTIVES_PATH: string;
 export function renderObjectiveIds(root: string): string;
-export function mapSummary(map: unknown): Record<string, unknown>;
+export function mapSummary(map: unknown, users?: readonly unknown[]): Record<string, unknown>;
+export function authoredTiles(files: readonly unknown[]): { starts: [number, number][]; points: [number, number][] };
 export function missionSummary(mission: unknown): Record<string, unknown>;
 export function renderContentManifest(root: string): string;
 export function contentManifestFailures(root: string, onDisk?: string, objectives?: string): string[];

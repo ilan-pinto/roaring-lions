@@ -41,7 +41,8 @@ import {
   ANTI_TILE_SKEW_Y,
   ANTI_TILE_SLOT_SALT,
 } from './anti-tile';
-import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_NO_HEIGHT, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_TONE } from './terrain2';
+import { LAND_EARTH_CUT_HI, LAND_EARTH_CUT_LO, LAND_EARTH_TONE, LAND_JOINT_TONE, LAND_KEY } from './land-field';
+import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_KEY_SUFFIX, T2_NO_HEIGHT, T2_SOIL_LO, T2_SOIL_HI, T2_SOIL_SOFT_HI, T2_SOIL_SOFT_LO, T2_SOIL_SOFT_KEY, T2_SOIL_SOFT_SHARE, T2_SOIL_TONE } from './terrain2';
 import {
   RELIEF_ALBEDO_GLSL,
   RELIEF_FRAGMENT_GLSL,
@@ -444,6 +445,16 @@ export const GROUND_ALBEDOS = {
  *  `assets/textures/`, which is how `ThreeRenderer` resolves a URL back to
  *  its mean and repeat. */
 export type GroundAlbedoId = keyof typeof GROUND_ALBEDOS;
+
+/**
+ * The strength the open ground's image is drawn at (GH-3187): its own `gain` times the tones' `openGrain`, a share from 0
+ * (the flat tone) to 1 (the image as made). Absent, or anything that is not a number, is 1, so a map that says nothing
+ * draws the bit it always drew. Above 1 is refused as 1: the gain is the image's own ceiling, set against its minification.
+ */
+export function openImageStrength(gain: number, openGrain: number | undefined): number {
+  if (typeof openGrain !== 'number' || !Number.isFinite(openGrain)) return gain;
+  return gain * Math.min(1, Math.max(0, openGrain));
+}
 
 /** `GROUND_ALBEDOS[id].mean` as the 0..1 `THREE.Vector3` the uniform wants.
  *  A fresh vector per call: uniforms are mutable, and handing two materials
@@ -1065,13 +1076,30 @@ vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) 
 }
 `;
 
+/**
+ * GH-3187 (`land.ground`): the land field's sampler (`land-field.ts`). Compiled only into a
+ * `GroundMaterial({ terrain2: true, soilSoft: true, land: true })`, after `TERRAIN2_HEADER_GLSL`.
+ */
+export const LAND_HEADER_GLSL = 'uniform sampler2D uLand;\n';
+
+/** The three places a soft terrain2 blend reads its soil mask from the macro field, whole, as the land program replaces them. */
+const SOIL_READ_SKIP = `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;\n`;
+const SOIL_READ_CUT = `float rlSoilM = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;\n`;
+const SOIL_READ_WIDE = `float rlSoilWide = rlW0 * smoothstep(${T2_SOIL_SOFT_LO.toFixed(3)}, ${T2_SOIL_SOFT_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;\n`;
+/** The open slot's two taps (today's image and the mottle), as `terrain2BlendGlsl` writes them: unconditional. */
+const OPEN_TAPS =
+  'vec4 rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean, 0.0);\n' +
+  'vec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n' +
+  'rlSandH.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);\n' +
+  `rlSandH.a = (rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)};\n`;
+
 /** The terrain2 prelude: the uv derivatives, the controls and the macro read early, and the six raw weights the taps skip on. */
 const TERRAIN2_PRELUDE =
   'vec2 rlGuvDx = dFdx(vGroundUv);\nvec2 rlGuvDy = dFdy(vGroundUv);\n' +
   'vec4 rlAtA = texture2D(uControlA, vRlWorldXZ / uMapSize);\n' +
   'vec4 rlAtB = texture2D(uControlB, vRlWorldXZ / uMapSize);\n' +
   'float rlAtTop = step(vWallAlbedo, -0.5);\n' +
-  `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;\n` +
+  SOIL_READ_SKIP +
   'float rlAtW[6] = float[6](rlAtTop * rlAtA.r * (1.0 - rlAtSoil), rlAtTop * rlAtA.g + (1.0 - rlAtTop) * max(vWallAlbedo, 0.0), ' +
   'rlAtTop * rlAtA.b, rlAtTop * rlAtA.a, rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\n';
 
@@ -1127,7 +1155,7 @@ function spliceOnce(src: string, from: string, to: string, what: string): string
  * `TERRAIN2_WEIGHTS`, the road takes the soil weight down like the others, the soil's tone is mixed in, and its texture term joins
  * the albedo sum. Every anchor must be found exactly once.
  */
-export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
+export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = false, land = false): string {
   let out = blend;
   PLAIN_TAPS.forEach(([local, stem], slot) => {
     const plain = `vec3 ${local} = texture2D(u${stem}, vGroundUv / u${stem}Tiles).rgb / u${stem}Mean;`;
@@ -1163,6 +1191,65 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL): string {
     'road tone'
   );
   out = spliceOnce(out, '  + rlW4 * (rlF4 - 1.0)\n', '  + rlW4 * (rlF4 - 1.0)\n  + rlW5 * (rlF5 - 1.0)\n', 'albedo sum');
+  if (soilSoft) {
+    // GH-3187 (`land.ground`): the soil's TONE follows a smooth mask of the same macro value, taken before the height
+    // blend cuts the patch's edge, so the colour fades in over about two tiles while the two images still meet on a broken
+    // line. `T2_SOIL_SOFT_SHARE` of the tone rides the smooth mask; the rest stays on the cut edge.
+    out = spliceOnce(
+      out,
+      'float rlW5 = rlW0 * rlSoilM;\n',
+      `float rlSoilWide = rlW0 * smoothstep(${T2_SOIL_SOFT_LO.toFixed(3)}, ${T2_SOIL_SOFT_HI.toFixed(3)}, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;\nfloat rlW5 = rlW0 * rlSoilM;\n`,
+      'soil split'
+    );
+    out = spliceOnce(
+      out,
+      `${T2_SOIL_TONE.toFixed(3)} * rlW5);`,
+      `${T2_SOIL_TONE.toFixed(3)} * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}));`,
+      'soil tone weight'
+    );
+  }
+  if (land) {
+    if (!soilSoft) throw new Error('terrain2BlendGlsl: the land field needs the soft soil tone');
+    // GH-3187 (`land.ground`): the land field (`land-field.ts`), read ONCE a pixel. Five changes.
+    //  1. The read, early, beside the controls': it feeds the taps' skip weights and everything below.
+    out = spliceOnce(out, 'float rlAtTop = step(vWallAlbedo, -0.5);\n', 'float rlAtTop = step(vWallAlbedo, -0.5);\nvec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);\n', 'land read');
+    //  2. The three soil masks are the field's earth value and no smoothstep of the macro field (three texture reads fewer).
+    //     The smooth mask is the value itself (a tone, no image). The cut mask is its upper part, where the earth IMAGE takes
+    //     the ground over: it is 0 up to `LAND_EARTH_CUT_LO`. So the skip weight is a step at that value, and the earth image
+    //     is tapped only where it has weight: not on the plain, and not on the faded outer half of the earth at a cliff's
+    //     foot, which is the tone alone. (The skip weight was the value itself, and the image was read for nothing there.)
+    out = spliceOnce(out, SOIL_READ_SKIP, `float rlAtSoil = step(${LAND_EARTH_CUT_LO.toFixed(3)}, rlAtLand.r) * rlAtTop;\n`, 'skip mask');
+    out = spliceOnce(out, SOIL_READ_CUT, `float rlSoilM = smoothstep(${LAND_EARTH_CUT_LO.toFixed(3)}, ${LAND_EARTH_CUT_HI.toFixed(3)}, rlAtLand.r) * rlTop;\n`, 'cut mask');
+    out = spliceOnce(out, SOIL_READ_WIDE, 'float rlSoilWide = rlW0 * rlAtLand.r * rlTop;\n', 'smooth mask');
+    //  3. A rock top's pockets: the earth image is tapped there, and before the height blend the rock hands the pocket's
+    //     share of its weight to earth (`landMoves`). The blend then cuts the two on the rock image's own height, so the
+    //     earth lies in the rock's joints.
+    out = spliceOnce(
+      out,
+      'rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\n',
+      'rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\nrlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;\n',
+      'skip weights'
+    );
+    out = spliceOnce(
+      out,
+      'rlW0 = rlW0 * (1.0 - rlSoilM);\n',
+      'rlW0 = rlW0 * (1.0 - rlSoilM);\nfloat rlPocket = rlW1 * rlAtLand.b * rlTop;\nrlW1 -= rlPocket;\nrlW5 += rlPocket;\n',
+      'land moves'
+    );
+    //  4. The earth's tone: weak on open ground, most of it on the field's own soft value, and fuller in a rock top's
+    //     joints, which are small (`rlA.g` is 1 on a rock top).
+    out = spliceOnce(
+      out,
+      `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, ${T2_SOIL_TONE.toFixed(3)} * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}));`,
+      `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(${LAND_EARTH_TONE.toFixed(3)} * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}), ${LAND_JOINT_TONE.toFixed(3)} * rlW5, rlTop * rlA.g));`,
+      'land tones'
+    );
+    //  5. A saving: the open slot's two taps are skipped where no open ground is drawn (a rock top, a wall). Both carry
+    //     explicit gradients, so the branch is legal; skipped, the slot reads as the others do when they are.
+    out = spliceOnce(out, OPEN_TAPS, 'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtTop * rlAtA.r > 0.0) {\nvec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n' +
+      'rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean * mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength), ' +
+      `(rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)});\n}\n`, 'open taps');
+  }
   return out;
 }
 
@@ -1573,6 +1660,24 @@ function glitterUniforms(): Record<string, THREE.IUniform> {
  * replacing it, so a constant cannot collapse two genuinely different
  * programs -- a shadow-casting variant, a different light count -- into one.)
  */
+/** GH-3187 (`land.ground`): the land field (an empty pixel until `ThreeRenderer` binds the map's). Added to the record
+ *  only on a land ground. */
+function landUniforms(): Record<string, THREE.IUniform> {
+  return {
+    uLand: { value: neutralLand() },
+  };
+}
+
+/** One texel of a land field that asks for nothing: no earth and no pocket. */
+function neutralLand(): THREE.DataTexture {
+  return asGroundData(new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType));
+}
+
+/** A land field (`land-field.ts`) as a texture: RGBA bytes, filtered like the macro field. */
+export function landTexture(field: { readonly size: number; readonly data: Uint8Array }): THREE.DataTexture {
+  return asGroundData(new THREE.DataTexture(uploadable(field.data), field.size, field.size, THREE.RGBAFormat, THREE.UnsignedByteType));
+}
+
 export class GroundMaterial extends THREE.MeshStandardMaterial {
   readonly uniforms: Record<string, THREE.IUniform>;
   /** True for a wet ground (GH-871 P4): `THEME_WET` is defined, the wet
@@ -1597,8 +1702,14 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
   /** SPIKE (`&terrain2`): the CC0 ground with height (`terrain2.ts`); it carries the soil slot's uniforms and implies the hex
    *  tiling. Fixed at construction (its uniforms exist only then). False is today's program, byte for byte. */
   readonly terrain2: boolean;
+  /** GH-3187 (`land.ground`): the soil's tone on the smooth mask (`terrain2BlendGlsl`'s `soilSoft`). A terrain2 ground only;
+   *  false is the terrain2 program byte for byte. */
+  readonly soilSoft: boolean;
+  /** GH-3187 (`land.ground`): the land field (`land-field.ts`). A soft terrain2 ground only; false is the soft
+   *  program byte for byte. */
+  readonly land: boolean;
 
-  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean; terrain2?: boolean } = {}) {
+  constructor(options: { wet?: boolean; wetProgram?: WetProgram; antiTile?: boolean; terrain2?: boolean; soilSoft?: boolean; land?: boolean } = {}) {
     // DoubleSide: a heightfield patch turns its back on this camera past
     // ~3.2 levels per tile of slope; measured 0 back faces on every shipped
     // map, but qarn_hadid clears the threshold by a dot product of 0.00001.
@@ -1616,8 +1727,11 @@ export class GroundMaterial extends THREE.MeshStandardMaterial {
     if (this.wet && options.wetProgram !== undefined) this.wetProgram = options.wetProgram;
     this.antiTileOn = options.antiTile === true;
     this.terrain2 = options.terrain2 === true;
+    this.soilSoft = this.terrain2 && options.soilSoft === true;
+    this.land = this.soilSoft && options.land === true;
     this.uniforms = this.wet ? { ...groundUniforms(), ...wetUniforms(), ...(this.wetProgram.glitter ? glitterUniforms() : {}) } : groundUniforms();
     if (this.terrain2) Object.assign(this.uniforms, terrain2Uniforms());
+    if (this.land) Object.assign(this.uniforms, landUniforms());
     if (this.wet) this.defines = { ...(this.defines ?? {}), [THEME_WET_DEFINE]: '' };
     this.onBeforeCompile = (shader) => {
       for (const [name, uniform] of Object.entries(this.uniforms)) shader.uniforms[name] = uniform;
@@ -1642,10 +1756,12 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
       const prog = this.wetProgram;
       const anti = this.antiTileOn;
       const t2 = this.terrain2;
+      const soft = this.soilSoft;
+      const land = this.land;
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
+          `#include <common>\n${GROUND_VARYINGS_GLSL}${anti || t2 ? ANTI_TILE_HEADER_GLSL : ''}${t2 ? TERRAIN2_HEADER_GLSL : ''}${land ? LAND_HEADER_GLSL : ''}\n${RELIEF_FRAGMENT_GLSL}${wet ? wetBlock(wetHeaderGlsl(prog)) : ''}`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -1653,7 +1769,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
         )
         .replace(
           '#include <color_fragment>',
-          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl() : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
+          `#include <color_fragment>\n${t2 ? terrain2BlendGlsl(GROUND_BLEND_GLSL, soft, land) : anti ? antiTileBlendGlsl(GROUND_BLEND_GLSL, this.antiTileSkip) : GROUND_BLEND_GLSL}\n${RELIEF_ALBEDO_GLSL}${wet ? wetBlock(wetColorGlsl(prog)) : ''}`
         );
       if (wet) {
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -1880,7 +1996,7 @@ vRlWorldN = normalize(mat3(modelMatrix) * objectNormal);`
 
   override customProgramCacheKey(): string {
     // SPIKE (`&antitile`): its own suffix, so a hex-tiled program never shares a cache entry with today's; off, the key is unchanged.
-    const anti = this.terrain2 ? T2_KEY_SUFFIX : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
+    const anti = this.terrain2 ? T2_KEY_SUFFIX + (this.soilSoft ? T2_SOIL_SOFT_KEY : '') + (this.land ? LAND_KEY : '') : this.antiTileOn ? ANTI_TILE_KEY_SUFFIX + (this.antiTileSkip ? '' : '-full') : '';
     if (!this.wet) return `rl-ground${anti}`;
     return (sameWetProgram(this.wetProgram, FULL_WET_PROGRAM) ? 'rl-ground-wet' : `rl-ground-wet-${wetProgramId(this.wetProgram)}`) + anti;
   }

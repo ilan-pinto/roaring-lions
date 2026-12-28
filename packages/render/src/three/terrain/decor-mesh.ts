@@ -215,6 +215,12 @@ const TAU = Math.PI * 2;
  * would have carried (instance colour multiplies material colour). +0 draw
  * calls. A batch with no keyed family is built exactly as before, with no
  * instance-colour attribute at all.
+ *
+ * SMALL OBJECTS (GH-3187, `DecorPlacement.small`): a placement so marked goes into a second batch of its role,
+ * `decor-<role>-small`, with the role's own material, that casts no shadow and stays out of the AO pre-pass
+ * (`userData.rlAoExempt`): a stone 14 cm tall throws a shadow two pixels long at play zoom, and drawing it into the sun's
+ * map costs what drawing it on screen does. It still RECEIVES shadows. A list with no small placement builds exactly the
+ * batches it did, so every map without a `land` block is untouched.
  */
 export function buildDecorMesh(
   placements: readonly DecorPlacement[],
@@ -225,6 +231,25 @@ export function buildDecorMesh(
 ): THREE.Group {
   const group = new THREE.Group();
   group.name = 'decor';
+  const large = placements.some((p) => p.small === true) ? placements.filter((p) => p.small !== true) : placements;
+  addDecorBatches(group, large, set, sway, decorColors, wet, false);
+  if (large !== placements) addDecorBatches(group, placements.filter((p) => p.small === true), set, sway, decorColors, wet, true);
+  return group;
+}
+
+/** The name ending of a batch of small objects (`buildDecorMesh`). */
+export const DECOR_SMALL_SUFFIX = '-small';
+
+/** One batch per role of `placements` into `group`; `small` builds the batches that cast no shadow. */
+function addDecorBatches(
+  group: THREE.Group,
+  placements: readonly DecorPlacement[],
+  set: DecorGeometrySet,
+  sway: SwayUniforms | undefined,
+  decorColors: Readonly<Record<string, string>> | undefined,
+  wet: boolean,
+  small: boolean
+): void {
 
   // Pass 1: which parts are actually referenced, and how big each role's
   // batch must be. BatchedMesh is sized up front and cannot grow.
@@ -247,7 +272,7 @@ export function buildDecorMesh(
     }
     live.push(p);
   }
-  if (live.length === 0) return group;
+  if (live.length === 0) return;
   if (sway !== undefined) for (const [key, parts] of used) addNatureAttribute(key, parts);
 
   const byRole = new Map<
@@ -304,7 +329,7 @@ export function buildDecorMesh(
         ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk')
         : rampMaterial(ramp)
     );
-    mesh.name = `decor-${role}`;
+    mesh.name = `decor-${role}${small ? DECOR_SMALL_SUFFIX : ''}`;
     const tinted = tintsForRole(decorColors, role, acc.parts);
     let roleTone: THREE.Color | null = null;
     if (tinted !== null) {
@@ -315,8 +340,9 @@ export function buildDecorMesh(
     // takes a building's shadow across it; foliage is no different -- a tree
     // that took no shadow would be the one object on the map lit from
     // everywhere.
-    mesh.castShadow = true;
+    mesh.castShadow = !small;
     mesh.receiveShadow = true;
+    if (small) mesh.userData.rlAoExempt = true;
     // One geometry id per PART, not per key -- a key may legitimately hold
     // several same-role parts (a rock-cluster family exported as multiple
     // rock sub-meshes under one family/variant), and collapsing them to one
@@ -361,7 +387,6 @@ export function buildDecorMesh(
     // Culled and sorted once per view, not once per pass (`batch-cull.ts`).
     group.add(memoizeBatchCulling(mesh));
   }
-  return group;
 }
 
 /** The `decorColors` entries that apply to `role`'s batch, by family, as

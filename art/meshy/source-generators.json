@@ -1020,6 +1020,36 @@
       "sources": [],
       "todo": "Supplied Meshy exports `foliage_grass_tuft_va..` (three of four)"
     },
+    "art/meshes/decor/oak_0.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183b9-28d1-76be-849f-fd923668f816",
+          "folder": "wet-oak-a-20261028-01a183b9",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/oak_1.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183bb-dcd2-729f-a13a-4624af6b2281",
+          "folder": "wet-oak-b-20261028-01a183bb",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/oak_2.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183b9-28d1-76be-849f-fd923668f816",
+          "folder": "wet-oak-a-20261028-01a183b9",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
     "art/meshes/decor/rock_0.glb": {
       "verified": false,
       "sources": [],
@@ -1050,6 +1080,36 @@
       "sources": [],
       "todo": "Supplied Meshy exports `sand_gravel_patch_var..`"
     },
+    "art/meshes/decor/shrub_0.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/shrub_1.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/shrub_2.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
     "art/meshes/decor/slab_0.glb": {
       "verified": false,
       "sources": [],
@@ -1079,6 +1139,36 @@
       "verified": false,
       "sources": [],
       "todo": "Supplied Meshy image-to-3D exports in `terrain object/olive tree/` (task ids not recorded)"
+    },
+    "art/meshes/decor/willow_0.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/willow_1.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
+    },
+    "art/meshes/decor/willow_2.glb": {
+      "verified": true,
+      "sources": [
+        {
+          "task": "01a183c0-404a-7532-9301-e23b3f740993",
+          "folder": "wet-lentisk-20261028-01a183c0",
+          "generator": "meshy-scene"
+        }
+      ]
     },
     "art/meshes/demo_squad.glb": {
       "verified": false,

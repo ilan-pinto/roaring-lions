@@ -824,7 +824,10 @@ describe('BASELINES layerChecks', () => {
         byLayer.set(check.layer, [...(byLayer.get(check.layer) ?? []), id]);
       }
     }
-    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet', 'relief']);
+    // GH-3187: `relief` no longer declares scatter. Its map's calm ground leaves almost no grain mesh in the frame (134 px
+    // against a floor of 1375), and the floor was not lowered to fit. Scatter still has three maps: `quiet` and
+    // `open-ground` are arid, `aftermath` is the highland's.
+    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet']);
     expect(byLayer.get('decor')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     expect(byLayer.get('ground-albedo')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     // Only two scenarios frame a building at all; `open-ground` and `relief`
@@ -959,7 +962,7 @@ describe('BASELINES layerChecks', () => {
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
         // ramp is smooth -- so the pixel floor is 0 and the magnitude carries it.
         haze: { px: 4, mean: 0.3875 },
-        scatter: { px: 4344, mean: 0.4536 },
+        // No scatter row: the check left this scenario with GH-3187 (see `baseline.ts`).
         decor: { px: 52587, mean: 4.7771 },
         'ground-albedo': { px: 8, mean: 1.9043 },
         vignette: { px: 59402, mean: 3.4137 },

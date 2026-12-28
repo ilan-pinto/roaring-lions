@@ -1,0 +1,36 @@
+// The data gate's rules for a map's `land` block (GH-3187).
+//
+// The schema checks the block's shape (which parts, which values). This module holds the rules a schema cannot: which
+// themes may carry a block, and what a part needs from the rest of the map. It is its own module, like
+// validate_map_grid.mjs, because validate_data.mjs runs its whole sweep at import time and a test cannot import it.
+//
+// A block that asks for something the map cannot draw is refused here and not skipped at run time: a switch that
+// draws nothing reads, in a picture, exactly like a switch that was never set.
+
+/** The themes a `land` block is legal on. Twin of `LAND_THEMES` in packages/data/src/map.ts, held equal by
+ *  tools/src/land_block.test.ts (this script runs with no build step and cannot import the package). */
+export const LAND_THEMES = ['highland'];
+
+export function landFailures(m, label) {
+  const out = [];
+  const land = m.land;
+  if (land === undefined) return out;
+  if (typeof land !== 'object' || land === null || Array.isArray(land)) return out; // the schema's failure, reported there
+  const theme = m.terrain ?? 'arid';
+  if (!LAND_THEMES.includes(theme)) {
+    out.push(
+      `${label}: a land block is legal on terrain ${LAND_THEMES.map((t) => `"${t}"`).join(', ')} only, ` +
+        `but this map's terrain is "${theme}" (its look needs that theme's own tones first)`
+    );
+  }
+  if (land.cliffs !== undefined) {
+    const rows = Array.isArray(m.rows) ? m.rows : [];
+    if (!rows.some((row) => typeof row === 'string' && row.includes('^'))) {
+      out.push(`${label}: land.cliffs is set but the map has no "^" tile, so there is no cliff to cut`);
+    }
+    if (!Array.isArray(m.elevation)) {
+      out.push(`${label}: land.cliffs is set but the map has no elevation grid, so no "^" tile stands above its neighbours`);
+    }
+  }
+  return out;
+}
