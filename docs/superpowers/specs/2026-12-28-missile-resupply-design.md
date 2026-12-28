@@ -35,17 +35,19 @@ gave the same shots, unit for unit, as the plain run, and with a stock no team e
 | Spike team (`at_team`, player) | 1,364 | 27% | 4.1 | 23 | 48% | 39% | 30% | 21% |
 | Kornet cell (`atgm_cell`, enemy) | 1,260 | 32% | 1.4 | 15 | 18% | 8% | 5% | 0.6% |
 | Anti-aircraft team (`manpad_team`, enemy) | 270 | 100% | 0 | 0 | | | | |
-| Spike NLOS team (`at_nlos_team`, player) | 0 | | | | | | | |
+| Spike NLOS team (`at_nlos_team`, player) | 0 | see below | | | | | | |
 
 - The Spike team is in 38 of the 48 missions as the plans play them, the Kornet cell in 26. In 18 missions the busiest Spike team
   fires four or more in at least half the seeds. For the Kornet cell that is 2 missions.
 - **The Spike team is a player problem, the Kornet cell is hardly one.** But the Kornet number is a floor. The plans know where
   the cells are and kill them early. Cells that lived three minutes or more fired no more than the others (mean 0.9), so what
-  holds the number down is having no target, not only an early death. @@CTL@@
+  holds the number down is having no target, not only an early death. In the 63 runs where the player gives few or
+  no orders (one seed), the 50 cells fired 0.2 each and never more than three.
 - **The anti-aircraft team's zero is not a finding about its stock.** In its eight missions the plans fly a small recon drone,
   one transport helicopter and one gunship, and none gave it a shot. These plans cannot tell us what a stock would do to it.
-- **The Spike NLOS team is in no mission.** It is a garage unit (price 5,500) that a player can build at a camp once bought.
-  There is nothing to measure, so its number is a judgement.
+- **The Spike NLOS team is in no mission file.** It is a garage unit (price 5,500) that a player can field once bought. The playtest
+  replays one mission with it bought (`umm_zeitoun_4_clearance`, one seed). It fired two missiles there. That is one sample, so its
+  number is a judgement.
 
 ### 2.2 What the missiles are fired at
 
@@ -54,17 +56,43 @@ gave the same shots, unit for unit, as the plain run, and with a stock no team e
 | Spike team (5,535 missiles) | 48% | 28% | 22% | 2% |
 | Kornet cell (1,703 missiles) | 25% | 60% | 15% | 0% |
 
-This is the most important table here. **Seven of ten Spike missiles are fired, unasked, at men or buildings.** That costs nothing
-while missiles are free. With a stock, a team left alone would empty itself on a militia cell and have nothing for the gun truck
+This is the most important table here. **Seven of ten Spike missiles go at men or buildings.** (The count does not tell an
+ordered shot from the team's own choice.) That costs nothing while missiles are free. With a stock, a team left alone would empty itself on a militia cell and have nothing for the gun truck
 behind it, and the player would not have chosen that. Rule 4 exists for this reason.
 
 ### 2.3 What trial stocks do
 
 Same plans, same seeds, paired with today's runs. The plans were not rewritten: nobody in them walks to a carrier on purpose.
 
-@@TABLE@@
+| Trial | Lost runs of 1,440 | Units lost a run, change | Runs with fewer stars | Spike missiles at vehicles, a run | Spike teams ever empty |
+|---|---:|---:|---:|---:|---:|
+| Today, no limit | 1 | | | 1.07 | 0% |
+| Stock 2, both sides | 1 | none | 1 | 0.26 | 59% |
+| Stock 3, both sides | 2 | none | 1 | 0.37 | 48% |
+| Stock 4, both sides | 1 | none | 0 | 0.47 | 39% |
+| Stock 6, both sides | 1 | none | 0 | 0.64 | 25% |
+| Stock 4, Spike only | 2 | +0.02 | 1 | 0.47 | 39% |
+| Stock 6, Spike only | 2 | none | 1 | 0.64 | 25% |
+| Stock 4, and supply points at 15 s a missile | 1 | none | 0 | 0.57 | 35% |
+| The same at 30 s a missile | 1 | none | 0 | 0.50 | 36% |
+| Stock 4, saving the last 2, no supply | 2 | none | 2 | 0.62 | few |
+| **Stock 4, saving the last 2, supply at 15 s (the proposal)** | **2** | **none** | **2** | **0.71** | **14%** |
 
-@@READING@@
+"None" is a change smaller than 0.01 units a run. The rows without a supply point show how many teams would have used their whole
+stock, from section 2.4. The supply trials covered the player's side only; the trial enemy had no supply point.
+
+What this says:
+
+- **A stock does not decide missions, at any size tried.** Even two missiles a team loses no more than one extra run in 1,440. So a
+  stock is safe for difficulty, and its worth is in the choice it gives the player, not in the win rate. These plans know everything and
+  were written with free missiles, so a person will feel it more than they do. No real-player reading exists.
+- **Saving the last two works.** Next to the same stock without it, the player's vehicle shots go from 0.57 to 0.71 a run, and
+  the teams that ever stand empty from 35% to 14%.
+- **Supply points are close enough.** Without a single order for it, 54% of Spike teams spent some time by one, 29% by a carrier, and got
+  back 0.6 missiles each. A player who means to will do better.
+- **15 seconds or 30 hardly differs** in these plans (0.56 missiles back against 0.36), so take the real reload time.
+- **One lost seed is still a red gate.** The proposal loses `wadi_halam_5_depot` on seed 18, which is won today. `pnpm playtest`
+  refuses that, so the last slice has to re-script that plan or show why the seed turned.
 
 ### 2.4 When a team would run dry
 
@@ -77,8 +105,8 @@ Same plans, same seeds, paired with today's runs. The plans were not rewritten: 
 | 8 | 20% | 192 s | 122 s | 4.5 |
 
 With four missiles, the teams that run dry have about two and a half minutes left. A full restock takes 70 seconds (10 quiet, then
-4 x 15) and a Spike team walks 0.7 tiles a second, so a trip of 20 tiles each way does not fit but a carrier 5 tiles back does.
-That is the choice the rule should create: keep a carrier near the missile team.
+4 x 15) and a Spike team walks 0.7 tiles a second. So a full restock from a carrier 20 tiles back costs about two minutes, most of what
+is left, and from one 5 tiles back about 85 seconds. That is the choice the rule should create: keep a carrier near the missile team.
 
 ## 3. Real-world numbers
 
@@ -90,7 +118,7 @@ Pages marked *read* were opened and hold the figure. The others were seen only a
 | Spike LR: ready to fire, and reload | 30 s and 15 s | [missilery.info](https://en.missilery.info/node/1160) (read), [Wikipedia, Spike](https://en.wikipedia.org/wiki/Spike_(missile)) (read) |
 | Kornet: one missile in its launch tube | 29 kg, a two-person crew | [Wikipedia, Kornet](https://en.wikipedia.org/wiki/9M133_Kornet) (read), [weaponsystems.net](https://weaponsystems.net/system/1062-BB06%20-%20AT-14%20Spriggan) (read) |
 | Kornet: a vehicle carries the reloads | Kvartet turret: 4 ready and 5 more; the BMP-3 carrier reloads from 16 | [Wikipedia, Kornet](https://en.wikipedia.org/wiki/9M133_Kornet) (read) |
-| Spike NLOS: one missile | about 70 kg | [FlightGlobal](https://www.flightglobal.com/fixed-wing/2021/10/rafael-aims-to-push-spike-nlos-missile-range-to-27nm/) (search result only) |
+| Spike NLOS: one missile | about 70 kg | [FlightGlobal](https://flightglobal.com/rafael-unveils-new-long-range-spike-missile/90609.article) (search result only) |
 | Spike NLOS: a light vehicle launcher | 8 missiles, 1,350 kg | [Janes](https://www.janes.com/defence-intelligence-insights/defence-news/rafael-launches-spike-nlos-from-tomcar-buggy) (search result only) |
 | Stinger: missile, and with its launcher | 10.1 kg and 15.2 kg | [Wikipedia, Stinger](https://en.wikipedia.org/wiki/FIM-92_Stinger) (read) |
 | Stinger: a team's basic load | 4 complete weapons and 2 spare missiles | [US Army FM 44-18](https://www.globalsecurity.org/military/library/policy/army/fm/44-18/Ch2.htm) (search result only) |
@@ -105,7 +133,7 @@ supply point" is a fair reading of practice, and "it never runs out" is a game s
 |---|---:|---|
 | `at_team` (Spike) | **4** | Twice what two people really carry. Two in five teams would feel it. At 6, one in four; at 8 it is nearly decoration. Not below 3, because the section 5.7 standoff case scores three missiles a cell |
 | `atgm_cell` (Kornet) | **4** | The same number, so the player has one rule to learn. One cell in twelve would use its fourth |
-| `at_nlos_team` (Spike NLOS) | **4** | A judgement, not a measurement: no mission fields it. A 70 kg missile argues for fewer, its 2 shots a minute argue that 4 last long |
+| `at_nlos_team` (Spike NLOS) | **4** | A judgement: one sample, two missiles fired. A 70 kg missile argues for fewer, its 2 shots a minute argue that 4 last long |
 | `manpad_team` | **none for now** | Nothing measured can judge it (2.1). Decide it with the player's own foot anti-aircraft team, whose design (`2026-12-20-foot-aa-missile-team-design.md`) also sets no stock |
 
 Out of scope, as ruled: helicopters and jets (GH-57 has its own rearm), guns, mortars, rockets and the Lavi's active protection, which
@@ -194,9 +222,9 @@ Details a builder will need:
 | **Saves** | A mission saved half way is refused with today's "older version" message. The campaign, coins and roster are untouched. After the change, a save keeps each team's count and clock | `old-mission-saves` fixtures |
 | **Replays** | Old recordings are refused by the epoch, as at every rule change | The same |
 | **Cost curve** | **Blind to this.** `validate_balance.py` prices the rate of fire and never reads a magazine, so the check stays green whatever the stock. No price changes in this version; the curve should print a line for a finite stock so the blindness is visible | `pnpm validate:data`, by eye |
-| **Section 5.7 targets** | @@BAL@@ | `pnpm balance` |
+| **Section 5.7 targets** | None at four, or at three: run with each trial stock, all printed readings of the gate came out the same as today. The standoff case scores three missiles a cell, and the hit-chance case is per shot. The gate can see a stock: on 60 seeds of the standoff case, two missiles a cell cut the exchange from +376 to +87 and one fails it (-95). So three is the floor | `pnpm balance` |
 | **Versus fairness** | None while closed. Large if opened (section 6) | `pnpm versus:probe`, only when the lead opens it |
-| **Missions** | @@MIS@@ | `pnpm playtest`, 30 seeds |
+| **Missions** | Small: 341 of 1,440 runs play out differently, one more is lost and two end with fewer stars (section 2.3) | `pnpm playtest`, 30 seeds |
 | **Credits** | Paid only for improvement within a campaign; `LADDER_CREDITS` moves only if a plan's stars or losses move | `pnpm playtest` |
 
 The four invariants hold. The clock counts simulation ticks, all numbers are whole, there is no new random draw, and the app only
@@ -228,7 +256,7 @@ Each has a recommendation, which is also what gets built if the answer is "as re
 |---|---|---|---|
 | Q1 | How many missiles does each team carry? | **Four each** for the Spike, Kornet and Spike NLOS teams | Six: gentler, one Spike team in four feels it. Three: harsher, the lowest the section 5.7 case allows |
 | Q2 | Does the anti-aircraft team get a stock now? | **No.** Decide it with the player's own foot anti-aircraft team | Give it four now, unmeasured |
-| Q3 | Should a team save its last two missiles for vehicles and aircraft? | **Yes.** Seven of ten Spike missiles go at men and buildings today, unasked | No: simpler, but teams empty themselves before the player notices |
+| Q3 | Should a team save its last two missiles for vehicles and aircraft? | **Yes.** Seven of ten Spike missiles go at men and buildings today | No: simpler, but teams empty themselves before the player notices |
 | Q4 | Who hands out missiles? | **A standing Namer, Eitan or Kipod, the camp, the forward camp and the workshop.** No new unit | Buildings only: 23 of the 37 missions would then have nowhere to restock at the start, and 20 not even after building. Or a new supply truck: new art and a new thing to lose |
 | Q5 | Is a restock free, and is a carrier's supply endless? | **Yes to both** in the first version. Time and standing still are the price, as with repair | About 20 logistics a missile, as the Iron Dome design charges |
 | Q6 | How fast? | **One missile every 15 seconds after 10 quiet seconds**, the real Spike reload time | 30 seconds, the workshop's repair step |
