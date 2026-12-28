@@ -1841,8 +1841,9 @@ one leaves the building. It is refused during set-up and dropped in a versus roo
 - Done: `deviceDefused`, no blast.
 - The order ends with death, a rout, `move` or `attackMove`, `halt`, `setStance`, `attack`, `demolish`, `chargeTunnel`,
   `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the device being gone.
-- Two orders do not end it: `repair` (the one `defuse` type has no `repair`), and a Shift-appended move to a team that is
-  still walking, which queues behind. A team at work stands still, so a Shift-appended move replaces its order.
+- An accepted `repair` order ends it too (GH-3277); a refused one does not. No shipped type has both `defuse` and `repair`.
+- A Shift-appended move to a team that is still walking does not end it: it queues behind. A team at work stands still,
+  so a Shift-appended move replaces its order.
 
 **The ledger.** Side 0 identifying a tagged device adds the tag to `intel.marked_positions`; a device whose tag is already
 there starts identified for side 0. A `locate` objective counts units, not devices.

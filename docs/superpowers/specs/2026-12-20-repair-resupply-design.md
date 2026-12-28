@@ -1,8 +1,8 @@
 # Deliberate repair and resupply (design)
 
 Status: **S1 to S4 BUILT.** The lead accepted D1 to D14 on 20 Dec 2026. The order, the job, the app and the GDD clause
-are on `dev` (read at 1676c8bc8, 28 Dec), and versus is closed (D9). Not on `dev`: S5's report-only probe (GH-2823). No
-resupply ships (D11). Where the build differs from the text below:
+are on `dev` (read at 1676c8bc8, 28 Dec), and versus is closed (D9). S5's report-only probe (GH-2823) is on a branch for
+`dev`. No resupply ships (D11). Where the build differs from the text below:
 - A repair needs a **clear line**, with no building, wall, ridge or wheel barrier between, and so does the passive assist
   (the lead's ruling of 22 Dec).
 - A repairer works from **anywhere adjacent** with that line, not only from a flank; the walk may also go to an end of the
