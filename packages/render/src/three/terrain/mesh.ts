@@ -444,6 +444,18 @@ export function openImageStrength(gain: number, openGrain: number | undefined): 
   return gain * Math.min(1, Math.max(0, openGrain));
 }
 
+/**
+ * The strength a ground slot's image is drawn at, from its own `gain` and the tones (GH-3187): the open slot (`sand`) by
+ * `openGrain` and the rock slot by `rockGrain`, each by `openImageStrength`'s rule; every other slot at its gain. The rock
+ * slot's one strength is the rock top's and the cliff face's alike. The mottle is not asked here: its strength is its own
+ * constant.
+ */
+export function slotImageStrength(slot: string, gain: number, tones: { readonly openGrain?: number; readonly rockGrain?: number }): number {
+  if (slot === 'sand') return openImageStrength(gain, tones.openGrain);
+  if (slot === 'rock') return openImageStrength(gain, tones.rockGrain);
+  return gain;
+}
+
 /** `GROUND_ALBEDOS[id].mean` as the 0..1 `THREE.Vector3` the uniform wants.
  *  A fresh vector per call: uniforms are mutable, and handing two materials
  *  the same object would make one's write the other's. */

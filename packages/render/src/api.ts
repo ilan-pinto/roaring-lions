@@ -152,6 +152,12 @@ export interface TerrainTones {
    */
   openGrain?: number;
   /**
+   * GH-3187: the same share for the ROCK image (`uRockStrength`), which a rock top and a cliff's face both draw. Absent is
+   * 1. The app sets it with `openGrain`, for the same reason: on today's ground program a cut cliff's flat top showed the
+   * highland rock image at full strength, and its stones read as laid flagstones.
+   */
+  rockGrain?: number;
+  /**
    * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
    * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
    * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,

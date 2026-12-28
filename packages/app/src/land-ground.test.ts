@@ -115,14 +115,18 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect(g.terrainTones.soilSoft).toBeUndefined();
       // Today's open image at HALF its strength under these colours (a literal): at full strength it read as paving.
       expect(g.terrainTones.openGrain, preset).toBe(0.5);
+      // And today's rock image, which a cut cliff's flat top showed as laid flagstones (a literal).
+      expect(g.terrainTones.rockGrain, preset).toBe(0.5);
     }
   });
 
   it('only today\'s program is told to draw its open image fainter: not the calm program, not a map with no calm ground', () => {
-    for (const preset of ['high', 'medium'] as Preset[]) expect('openGrain' in boot({ ground: 'calm' }, preset).choice.options.terrainTones, preset).toBe(false);
-    for (const preset of ['high', 'medium', 'low'] as Preset[]) {
-      expect('openGrain' in boot(null, preset).choice.options.terrainTones, preset).toBe(false);
-      expect('openGrain' in boot({ cliffs: 'blocks', plants: 'clumps' }, preset).choice.options.terrainTones, preset).toBe(false);
+    for (const key of ['openGrain', 'rockGrain']) {
+      for (const preset of ['high', 'medium'] as Preset[]) expect(key in boot({ ground: 'calm' }, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+      for (const preset of ['high', 'medium', 'low'] as Preset[]) {
+        expect(key in boot(null, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+        expect(key in boot({ cliffs: 'blocks', plants: 'clumps' }, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+      }
     }
   });
 

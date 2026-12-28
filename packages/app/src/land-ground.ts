@@ -56,6 +56,12 @@ export function rampStep(key: string, steps: number): string {
  * calm ground's 7.9 and today's 9.1 on tel_marum). The deviation is linear in the strength, so half is the calm level.
  */
 export const CALM_GROUND_PLAIN_GRAIN = 0.5;
+/**
+ * The same for the rock image, there and only there. The tops of the cut cliffs are wide and flat, and today's highland
+ * rock image at full strength drew them as laid flagstones (the pictures of 27 Dec 2026: most of the frame on
+ * tel_marum_3). The cliff's face draws the same image at the same strength; its joints are in its shape, not in its image.
+ */
+export const CALM_GROUND_PLAIN_ROCK_GRAIN = 0.5;
 
 export interface LandGroundChoice {
   readonly options: RendererOptions;
@@ -89,7 +95,7 @@ export function withLandGround(
   };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN };
+  const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN };
   if (!program) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
   const t2 = applyTerrain2(options);
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');
