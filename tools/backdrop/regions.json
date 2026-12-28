@@ -89,8 +89,7 @@
       "region": "Hula valley and Agamon, winter",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1)"
+      "valley": "ns"
     },
     "ein_qasab_3": {
       "region": "Hula valley and Agamon, winter",

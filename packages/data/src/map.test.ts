@@ -156,10 +156,10 @@ describe('the backdrop block (GH-161)', () => {
     expect(() => parseMap(bad({ pieces: [{ id: 'bd_wall_far_a', at: [0, 8], rot: 0, ys: 2 }] }))).toThrow(/ys/);
   });
 
-  it('is on the five Wadi Halam maps, the Ein Qasab town\u2019s two later maps and the green tile study (GH-161, GH-912, GH-3272), and no other shipped map', () => {
+  it('is on the five Wadi Halam maps, the Ein Qasab town\u2019s three and the green tile study (GH-161, GH-912, GH-3272), and no other shipped map', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).backdrop !== null).map(([id]) => id);
     expect(withBlock).toEqual([
-      'ein_qasab_3', 'jebel_matar', 'tile_green',
+      'ein_qasab', 'ein_qasab_3', 'jebel_matar', 'tile_green',
       'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5',
     ]);
   });

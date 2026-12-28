@@ -106,7 +106,7 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 | `deir_amun` | sandy coastal plain at an incised wadi's bend, date-palm groves | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
 | `deir_amun_2` | an incised wadi's banks and kurkar bluffs on the coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
 | `deir_amun_3` | an incised wadi's banks and kurkar bluffs on the coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |
-| `ein_qasab` | Hula valley and Agamon, winter | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
+| `ein_qasab` | Hula valley and Agamon, winter | `wadi_halam_kit` | ns | shipped |
 | `ein_qasab_3` | Hula valley and Agamon, winter | `wadi_halam_kit` | ns | shipped |
 | `jebel_matar` | Naftali ridge or western Golan hill farm, winter rain | `wadi_halam_kit` | ns | shipped |
 | `jurf_nadi` | the camp quarter north of Beit Sahwan: dense low-rise quarter on a sandy coastal plain | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5) |
