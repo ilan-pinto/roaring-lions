@@ -15422,6 +15422,8 @@ export class Sim {
    * nothing written, when there is none: it then keeps today's behaviour (wait at the door, order kept).
    */
   private redirectSpread(i: number, s: number): boolean {
+    // GH-3331: a team bound for a carrier is not moved on to another house. Only a save made before that can ask.
+    if (this.boardGoal[i] >= 0) return false;
     const side = this.side[i];
     let best = -1;
     let bestD = 0;

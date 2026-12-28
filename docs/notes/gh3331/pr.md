@@ -16,18 +16,19 @@ when its carrier drove past the door.
   `load`. The house also stops holding a seat for that team.
 - **A team aboard refuses `garrison`** (`canGarrisonOrder`): it is held by its carrier until unloaded, and it takes no
   seat in a group's share-out. **A choice for the lead:** the other rule would be "get out and walk in".
-- The arrival step drops a house goal on a team that is aboard, or at the door and bound for a carrier. No order makes
-  that state now; a save made before this can.
+- The arrival step drops a house goal on a team that is aboard, or at the door and bound for a carrier, and a group
+  order no longer moves a team bound for a carrier on to another house. No order makes those states now; a save made
+  before this can.
 
 `garrison` and `load` have no Shift form. The Shift orders that meet them are moves, covered on both sides.
 
 ## Checks
 
 - `carrier-after-house.test.ts` (shipped rifle squad, Namer, Yanshuf, house): both directions, single and group, with a
-  Shift move, a refused load, a team already inside, a team aboard, a seat freed, and three saves in the old states.
-- Ten red on the GH-3320 head. Eight mutations, each red: each of the four code parts taken out, `garrison` keeping the
+  Shift move, a refused load, a team already inside, a team aboard, a seat freed, and four saves in the old states.
+- Eleven red on the GH-3320 head. Nine mutations, each red: each of the five code parts taken out, `garrison` keeping the
   carrier, and the house dropped in the wrong place (two ways).
-- Typecheck, lint, `validate:data`; determinism three times; 6,111 tests (sim, net, release notes, epoch); playtest
+- Typecheck, lint, `validate:data`; determinism three times; 6,112 tests (sim, net, release notes, epoch); playtest
   output identical to GH-3320's.
 
 ## Saves and the epoch

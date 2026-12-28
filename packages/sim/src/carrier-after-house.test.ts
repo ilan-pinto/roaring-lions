@@ -216,6 +216,27 @@ describe('what stays as it was (GH-3331)', () => {
     aboardOnly(s);
   });
 
+  it('a group-order save with both goals and the old house full: the team is not moved on to another house', () => {
+    const make = () => {
+      const s = scene(3);
+      s.sim.addStructure(s.houseType, [12 * W + HOUSE[0]]);
+      return s;
+    };
+    const a = make();
+    step(a.sim, { kind: 'garrison', ids: a.ids.slice(0, 2), structure: a.house });
+    run(a.sim, 600);
+    expect(a.ids.slice(0, 2).map((i) => col(a.sim, 'garrisonedIn', i)), 'premise: the house is full').toEqual([a.house, a.house]);
+    const late = a.ids[2];
+    step(a.sim, { kind: 'load', ids: [late], carrier: a.carrier });
+    (internals(a.sim).garrisonGoal as Int32Array)[late] = a.house;
+    (internals(a.sim).spreadGoal as Uint8Array)[late] = 1;
+    const b = make();
+    restoreSim(b.sim, encodeSim(a.sim));
+    expect(b.sim.hash()).toBe(a.sim.hash());
+    run(b.sim, 600);
+    expect([...where(b.sim, [late]), col(b.sim, 'garrisonGoal', late)]).toEqual([[-1, b.carrier], -1]);
+  });
+
   it('a save with a house goal on a team aboard: the carrier drives past the door and the team rides on', () => {
     const s = restored(8.5, ON_THE_WAY, true);
     step(s.sim, { kind: 'move', ids: [s.carrier], x: at(20.5), y: at(8.5) });
