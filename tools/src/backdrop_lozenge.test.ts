@@ -70,6 +70,9 @@ function intrusions(map: ReturnType<typeof parseMap>, spec: BackdropSpec): Intru
   ];
 }
 
+/** GH-3308: the maps on the limestone hills. */
+const HILLS: ReadonlySet<string> = new Set(['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']);
+
 const withBlocks = Object.entries(maps as Record<string, MapJson>).filter(([, m]) => m.backdrop !== undefined);
 
 describe('the backdrop never covers the playable lozenge', () => {
@@ -124,6 +127,21 @@ describe('the backdrop never covers the playable lozenge', () => {
     expect(intrusions(map, inward).some((b) => b.kind === 'inside')).toBe(true);
   });
 
+  // Each of these maps ends in a ridge at its front edge. The distance its slopes stand back is needed, not decoration: at the edge
+  // the same slopes cover the map.
+  for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3'] as const) {
+    it(`${id}: is red with its front slopes moved up to the edge (GH-3308)`, () => {
+      const map = parseMap(maps[id] as MapJson);
+      const spec = map.backdrop as BackdropSpec;
+      const atEdge: BackdropSpec = {
+        ...spec,
+        pieces: spec.pieces.map((p) => (p.rot >= 180 && p.id.startsWith('bd_slope_near') ? { ...p, at: [Math.min(p.at[0], map.width), Math.min(p.at[1], map.height)] as [number, number] } : p)),
+      };
+      expect(atEdge.pieces).not.toEqual(spec.pieces);
+      expect(intrusions(map, atEdge).length).toBeGreaterThan(0);
+    });
+  }
+
   it('is red when ONLY the LOD1 twin intrudes (the minimum-zoom mesh is checked too)', () => {
     const map = parseMap(maps.wadi_halam_4 as MapJson);
     const spec = map.backdrop as BackdropSpec;
@@ -152,7 +170,7 @@ describe('every piece id a map names is in the shipped kit', () => {
       for (const p of spec.pieces) expect(own.pieces.has(p.id), `${id}: piece ${p.id}`).toBe(true);
       expect(['bd_olive', 'bd_olive_tree'].filter((o) => own.pieces.has(o))).toHaveLength(1);
       const onDisk = JSON.parse(readFileSync(new URL(`../../data/maps/${id}.json`, import.meta.url), 'utf8')) as MapJson;
-      expect(onDisk.backdrop?.kit).toBe(id === 'umm_zeitoun_4' ? 'limestone_hills_kit' : 'wadi_halam_kit');
+      expect(onDisk.backdrop?.kit).toBe(HILLS.has(id) ? 'limestone_hills_kit' : 'wadi_halam_kit');
     });
   }
 });

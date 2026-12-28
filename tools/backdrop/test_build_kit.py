@@ -182,6 +182,22 @@ class Pieces(unittest.TestCase):
         self.assertNotEqual(a.gm.pos.tobytes(), b.gm.pos.tobytes())
 
 
+class FrontBack(unittest.TestCase):
+    """GH-3308: a map's own distances for its front slopes, or a refusal, never a silent zero."""
+
+    def test_only_the_named_slots_move(self):
+        import layout as L
+        plain, moved = L.layout_hills(), L.layout_hills(front_back={"east": [0, 1.5, 0]})
+        diff = [(a, b) for a, b in zip(plain, moved) if a != b]
+        self.assertEqual([(a["at"], b["at"], b["rot"]) for a, b in diff], [([48.0, 24.0], [49.5, 24.0], 180)])
+
+    def test_a_wrong_side_count_or_distance_is_refused(self):
+        import layout as L
+        for bad in ({"west": [0, 0, 0]}, {"east": [0, 0]}, {"south": [0, 0, 3.25]}, {"east": [-0.25, 0, 0]}):
+            with self.assertRaises(ValueError, msg=bad):
+                L.layout_hills(front_back=bad)
+
+
 class Hills(unittest.TestCase):
     """GH-3308: the limestone hills are the valley's own low pieces in another country's colours."""
 

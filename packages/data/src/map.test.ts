@@ -124,6 +124,9 @@ describe('the marsh symbol', () => {
   });
 });
 
+/** The maps on the limestone hills (GH-3308): Tel Marum's four join in step 3. */
+const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
+
 describe('the backdrop block (GH-161)', () => {
   const BLOCK = {
     valley: 'ns',
@@ -163,11 +166,11 @@ describe('the backdrop block (GH-161)', () => {
     expect(parseMap({ ...TINY, backdrop: BLOCK }).backdrop).not.toHaveProperty('fog_edge');
   });
 
-  it('is on Wadi Halam IV, the Ein Qasab town\u2019s two new maps (GH-912) and Umm Zeitoun IV (GH-3308), and no other shipped map', () => {
+  it('is on Wadi Halam IV, the Ein Qasab town\u2019s two new maps (GH-912) and the seven hill maps (GH-3308), and no other shipped map', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).backdrop !== null).map(([id]) => id);
-    expect(withBlock).toEqual(['ein_qasab_3', 'jebel_matar', 'umm_zeitoun_4', 'wadi_halam_4']);
+    expect(withBlock).toEqual(['ein_qasab_3', 'jebel_matar', ...HILLS, 'wadi_halam_4']);
     // the softer fog edge is set map by map: the three that drew a valley first keep the one-tile fade
-    expect(withBlock.filter((id) => parseMap((maps as Record<string, MapJson>)[id]).backdrop?.fog_edge !== undefined)).toEqual(['umm_zeitoun_4']);
+    expect(withBlock.filter((id) => parseMap((maps as Record<string, MapJson>)[id]).backdrop?.fog_edge !== undefined)).toEqual(HILLS);
   });
 });
 

@@ -125,13 +125,19 @@ HILLS_FAR_YS = (1.1, 0.85, 1.2, 0.9, 1.25, 1.0, 1.1)
 HILLS_NEAR_YS = 0.93
 #: a terrace on a far side stands this far back (tiles): its tread overlaps the map by half a tile and must stay buried
 HILLS_TERRACE_BACK = 0.52
+#: the furthest a front slope may stand back from the edge (tiles): past this the bare floor in between reads as a trench
+FRONT_BACK_MAX = 3.0
 
 
-def layout_hills(w=48, h=48, seed=7):
+def layout_hills(w=48, h=48, seed=7, front_back=None):
     """GH-3308: low limestone hills on all four sides (the lead's second mock, GH-3273). Behind the map (west and north) the
     slopes keep their height and vary by slot, with a row of terraces on them; in front (east and south) they lie lower,
     where the coverage check (`tools/src/backdrop_lozenge.test.ts`) keeps them under the camera's line. Seed 7 is the approved list; another
-    seed turns the heights round and may swap the two slope shapes, so two maps do not share one skyline."""
+    seed turns the heights round and may swap the two slope shapes, so two maps do not share one skyline.
+
+    `front_back` is the map's own: `{"east": [...], "south": [...]}`, tiles each front slope stands back from the edge, slot by
+    slot (none: 0). A ridge that ends at the map's edge beside low ground lifts the slope there over the camera's line, and the
+    way out is to move that slope back: the valley floor fills the gap, and the coverage check stays as it is."""
     if w % 16 or h % 16 or w < 48 or h < 48:
         raise ValueError("layout_hills: the slot grammar needs both sides a multiple of 16 tiles and at least 48 (got %dx%d)" % (w, h))
     P = []
@@ -143,6 +149,12 @@ def layout_hills(w=48, h=48, seed=7):
         P.append({"id": pid, "at": [float(at[0]), float(at[1])], "rot": rot, "mirror": False, "ys": ys})
 
     nz, nx = h // 16, w // 16
+    back = {"east": [0.0] * nz, "south": [0.0] * nx}
+    for side, tiles in (front_back or {}).items():
+        if side not in back or len(tiles) != len(back[side]) or any(not 0 <= t <= FRONT_BACK_MAX for t in tiles):
+            raise ValueError("layout_hills: front_back[%r] must be %s, one distance a slot, each 0 to %g tiles (got %r)"
+                             % (side, " or ".join("%s x%d" % (k, len(v)) for k, v in back.items()), FRONT_BACK_MAX, tiles))
+        back[side] = tiles
     for k in range(max(nz, nx)):
         c = 8 + 16 * k
         if k < nz:
@@ -150,9 +162,9 @@ def layout_hills(w=48, h=48, seed=7):
         if k < nx:
             add("bd_slope_near_" + shape(k + 1), (c, 0), 90, ys(nz + k))
         if k < nz:
-            add("bd_slope_near_" + shape(k + 1), (w, c), 180, HILLS_NEAR_YS)
+            add("bd_slope_near_" + shape(k + 1), (w + back["east"][k], c), 180, HILLS_NEAR_YS)
         if k < nx:
-            add("bd_slope_near_" + shape(k), (c, h), 270, HILLS_NEAR_YS)
+            add("bd_slope_near_" + shape(k), (c, h + back["south"][k]), 270, HILLS_NEAR_YS)
     add("bd_slope_corner", (0, 0), 0, ys(nz + nx))
     add("bd_slope_corner", (w, h), 180)
     add("bd_slope_corner", (0, h), 270)

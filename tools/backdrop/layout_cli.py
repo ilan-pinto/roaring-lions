@@ -24,6 +24,7 @@ floor at load.
 import argparse
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,17 +89,20 @@ def resolve_kit(kit_id, valley):
     return row
 
 
-def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit", fog_edge=None):
-    """The block for a `w` x `h` map. `fog_edge` (tiles) is the map's own where it has one, else the kit row's, else none."""
+def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit", fog_edge=None, front_back=None):
+    """The block for a `w` x `h` map. `fog_edge` (tiles) is the map's own where it has one, else the kit row's, else none.
+    `front_back` is the region row's: how far each front slope stands back from the edge (the hills only)."""
     import numpy as np
     import layout as L
     import pieces as P
     kit_row = resolve_kit(kit, valley)
     hills = kit_row.get("layout") == "hills"
+    if front_back and not hills:
+        refuse("front_back is the hills' own (tools/backdrop/regions.json): kit %r lays out a valley" % kit)
     pr = P.PROFILE
     profile = lambda d: float(np.interp(d, pr.d, pr.y))  # noqa: E731
     try:
-        pieces = L.layout_hills(w, h, seed=seed) if hills else L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
+        pieces = L.layout_hills(w, h, seed=seed, front_back=front_back) if hills else L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
     except ValueError as e:
         refuse(str(e))
     out = []
@@ -126,7 +130,7 @@ def fresh_for(m, kit=None, valley=None, region=None, seed=None):
     valley = valley or old.get("valley") or region.get("valley")
     if not valley:
         refuse("%s: its row in tools/backdrop/regions.json gives no valley axis (null); name one with --valley" % m["id"])
-    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7) if seed is None else seed, kit, old.get("fog_edge"))
+    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7) if seed is None else seed, kit, old.get("fog_edge"), region.get("front_back"))
 
 
 def diff_summary(old, new):
@@ -142,11 +146,12 @@ def diff_summary(old, new):
 def check(paths):
     """Report, per map with a block, whether the block is the grammar's output. Returns the exit code."""
     code = 0
+    rows = read_json(REGIONS)["maps"]
     for path in paths:
         m = read_json(path)
         if "backdrop" not in m:
             continue
-        fresh = fresh_for(m)
+        fresh = fresh_for(m, region=rows.get(m["id"]))
         if fresh == m["backdrop"]:
             print("%s: the grammar's output (%d pieces)" % (m["id"], len(fresh["pieces"])))
         else:
@@ -156,22 +161,26 @@ def check(paths):
 
 
 def write(path, m, block):
-    # keep the file's key order: the block goes after `terrain`/`grove` (or where it already was)
-    new = {}
-    placed = False
-    for k, v in m.items():
-        if k == "backdrop":
-            new[k] = block
-            placed = True
-        else:
-            new[k] = v
-        if not placed and k in ("terrain", "grove") and "backdrop" not in m:
-            new["backdrop"] = block
-            placed = True
-    if not placed:
-        new["backdrop"] = block
+    """Put `block` into the map file and leave every other byte alone: the files are not all formatted alike, and a whole
+    file written out again is a diff nobody can read. A fresh block goes after `terrain`; an old one is replaced in place."""
+    with open(path) as fh:
+        text = fh.read()
+    old = re.search(r'^( +)"backdrop": ', text, re.M)
+    after = old or re.search(r'^( +)"(?:terrain|height)": [^\n]*,\n(?! +"terrain")', text, re.M)
+    if after is None:
+        refuse("%s: no one-key-a-line `terrain` or `height` to put the block after" % m["id"])
+    pad = after.group(1)
+    body = json.dumps(block, indent=len(pad)).replace("\n", "\n" + pad)
+    if old:
+        end = old.end() + json.JSONDecoder().raw_decode(text[old.end():])[1]
+        text = text[:old.end()] + body + text[end:]
+    else:
+        text = text[:after.end()] + pad + '"backdrop": ' + body + ",\n" + text[after.end():]
+    want = {**m, "backdrop": block}
+    if json.loads(text) != want:
+        refuse("%s: the block did not go in cleanly; nothing was written" % m["id"])
     with open(path, "w") as fh:
-        fh.write(json.dumps(new, indent=2) + "\n")
+        fh.write(text)
 
 
 def main():
