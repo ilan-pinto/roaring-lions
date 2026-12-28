@@ -268,9 +268,18 @@ describe('what the grenade, the mortar bomb and the air strike draw (GH-3275, th
     expect(reach + own).toBeLessThanOrEqual(grenade());
   });
 
-  it("the mortar bomb's lobes still leave at the jets' floor of 3.5", () => {
-    const lobe = jetsBody(emitterFlipbook('shell_impact'), undefined, munitionRow('mortar').jets!.body).find((l) => l.scale_from === 'fireball')!;
-    expect(lobe.velocity.radial).toEqual([3.5, 3.5]);
+  // GH-3292 (the manager, 28 Dec): the approved 1.26 m is the whole fire, so the mortar bomb's thrown lobes are slowed
+  // to 2.3 t/s. Mutations: `jets_radial_min` removed from shell_impact's lobes; `jetsBody` ignoring it.
+  const jetLobes = (emitterId: string) =>
+    jetsBody(emitterFlipbook(emitterId), undefined, munitionRow('mortar').jets!.body).find((l) => l.scale_from === 'fireball')!;
+  it("the mortar bomb's lobes leave at 2.3 tiles a second", () => {
+    expect(jetLobes('shell_impact').velocity.radial).toEqual([2.3, 2.3]);
+  });
+
+  // The called barrage is the `mortar` class too, and does not change.
+  it("the called barrage's lobes, and the air strike's, still leave at the jets' floor of 3.5", () => {
+    expect(jetLobes('barrage_impact').velocity.radial).toEqual([3.5, 3.5]);
+    expect(jetLobes('air_strike_impact').velocity.radial).toEqual([3.5, 3.5]);
   });
 });
 
