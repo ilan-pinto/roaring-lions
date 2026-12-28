@@ -2,7 +2,7 @@
 // the units its pick takes away, in every language.
 import { describe, expect, it } from 'vitest';
 import { DOCTRINE_IDS, validateConfig, type MatchConfig } from '@lions/net';
-import { doctrines } from '@lions/data';
+import { resolvedDoctrineOf } from './doctrine-prepass';
 import { doctrineCards, doctrineName, type DoctrineCard } from './doctrine-card';
 import { economyStreamConfig } from './net/economy-stream.test-helper';
 import { buildMatchWorld, matchUnitInfo } from './net/match-world';
@@ -61,7 +61,7 @@ describe('the cards a faction is offered', () => {
     it.each([0, 1] as const)('side %i: the menu, every price and the unit limit', (side) => {
       const c: DoctrineCard = cards[side];
       const menu = picked.doctrineBySide[side].menu;
-      const baseMenu = doctrines[FACTIONS[side]].menu;
+      const baseMenu = base.doctrineBySide[side].menu;
       expect([...c.givesUp].sort()).toEqual(baseMenu.filter((u) => !menu.includes(u)).sort());
       expect(c.gets.map((g) => g.unit)).toEqual(menu.filter((u) => !baseMenu.includes(u)));
       for (const g of c.gets) expect(charged(g.unit, side)?.logistics, g.unit).toBe(g.logistics);
@@ -98,7 +98,7 @@ describe.each(Object.keys(CATALOGUES))('the "You give up" sentence in %s', (lang
       expect(STEMS[lang][unit], `${lang} has no stem for ${unit}`).toBeDefined();
       expect(sentence).toContain(STEMS[lang][unit].toLowerCase());
     }
-    for (const unit of doctrines[faction].menu) {
+    for (const unit of resolvedDoctrineOf(faction, null).menu) {
       const stem = STEMS[lang][unit];
       if (card.givesUp.includes(unit) || stem === undefined) continue;
       expect(sentence).not.toContain(stem.toLowerCase());

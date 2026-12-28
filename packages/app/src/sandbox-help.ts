@@ -164,7 +164,7 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
   {
     name: 'doctrine',
     // GH-3305. A value param like `side`, behind `DOCTRINES_OPEN` (`sandboxDoctrineOf`): the picker offers it only while that is on.
-    blurb: 'kdf_armour | kdf_airmobile | kdf_urban — Free play with that doctrine\'s camp menu, prices and unit limit (KDF side only; ignored while doctrines are switched off)',
+    blurb: 'kdf_armour | kdf_airmobile | kdf_urban — Free play with that doctrine\'s camp menu, prices and unit limit (KDF side only; ignored while the doctrine pick is switched off)',
   },
   {
     name: 'layout',
@@ -370,7 +370,7 @@ export function sandboxSideOf(params: URLSearchParams, freePlay: boolean): { val
 export function sandboxDoctrineOf(params: URLSearchParams, freePlay: boolean, side: SandboxSide, open: boolean = DOCTRINES_OPEN): { value: string | null; warning?: string } {
   const raw = params.get('doctrine');
   if (raw === null) return { value: null };
-  if (!open) return { value: null, warning: `&doctrine=${raw} is ignored: doctrines are switched off` };
+  if (!open) return { value: null, warning: `&doctrine=${raw} is ignored: the doctrine pick is switched off` };
   if (!freePlay) return { value: null, warning: `&doctrine=${raw} is ignored: only Free play takes a doctrine from the address` };
   if (side !== 'kdf') return { value: null, warning: `&doctrine=${raw} is ignored: only the KDF side of Free play builds` };
   if (!isDoctrineId('kdf', raw)) return { value: null, warning: `&doctrine=${raw} is not a KDF doctrine` };
