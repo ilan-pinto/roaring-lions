@@ -17,6 +17,8 @@ import { localizedMapManifest } from '../place-text';
 import { symbolLabel } from './symbol';
 import { footBack, screenFoot } from './foot';
 import { CAMPAIGN_MESHES, dracoDecoderPath, meshUrl } from '../mesh-catalogue';
+import { DOCTRINES_OPEN } from '@lions/net';
+import { doctrineCards } from '../doctrine-card';
 import { SANDBOX_FLAGS, SANDBOX_SIDES, type SandboxFlagName, type SandboxSide } from '../sandbox-help';
 import { routes } from '../shell/links';
 import { freePlayOpen } from '../shell/demo-cut';
@@ -540,7 +542,12 @@ export function showCampaign(stage: HTMLElement, opts: CampaignOptions): Dispose
  *  is on the entry chunk). A card whose map is not in it -- every card, when the
  *  maps would not load -- reads and launches exactly the same without its
  *  picture, as it does where there is no canvas. */
-export function showSandbox(stage: HTMLElement, previews: Readonly<Record<string, MapJson>> = {}): Disposer {
+export function showSandbox(
+  stage: HTMLElement,
+  previews: Readonly<Record<string, MapJson>> = {},
+  /** GH-3305: tests set it; the app leaves it to `DOCTRINES_OPEN` (false). */
+  opts: { doctrinesOpen?: boolean } = {},
+): Disposer {
   const wrap = document.createElement('div');
   wrap.className = 'rl-menu';
 
@@ -601,6 +608,22 @@ export function showSandbox(stage: HTMLElement, previews: Readonly<Record<string
     defaults.push({ el: line, kdfOnly: f.kdfOnly === true });
   }
   wrap.appendChild(sides);
+
+  // --- the doctrine (GH-3305), behind the same switch as the rooms' cards ----
+  // A KDF Free play's build menu under a doctrine (`&doctrine=`). "—" is none: today's menu.
+  let doctrine: { box: HTMLElement; select: HTMLSelectElement } | null = null;
+  if (opts.doctrinesOpen ?? DOCTRINES_OPEN) {
+    const box = document.createElement('label');
+    box.className = 'rl-sandbox__doctrine';
+    const label = document.createElement('span');
+    label.className = 'rl-versus__label';
+    label.textContent = t('versus.room.doctrine.heading');
+    const select = document.createElement('select');
+    select.append(new Option('—', ''), ...doctrineCards('kdf').map((c) => new Option(t(c.labelKey), c.id)));
+    box.append(label, select);
+    wrap.appendChild(box);
+    doctrine = { box, select };
+  }
 
   // --- the options --------------------------------------------------------
   // Behind a closed "Options" disclosure, one quiet line ABOVE the maps
@@ -710,8 +733,11 @@ export function showSandbox(stage: HTMLElement, previews: Readonly<Record<string
     }
     const on: Partial<Record<SandboxFlagName, boolean>> = {};
     for (const b of boxes) on[b.name] = b.input.checked;
-    for (const l of links) l.a.href = routes.sandbox(l.id, on, side);
+    if (doctrine !== null) doctrine.box.hidden = sarim;
+    const picked = doctrine === null || doctrine.select.value === '' ? null : doctrine.select.value;
+    for (const l of links) l.a.href = routes.sandbox(l.id, on, side, picked);
   };
+  doctrine?.select.addEventListener('change', refresh);
   for (const b of boxes) b.input.addEventListener('change', refresh);
   for (const r of sideRadios) r.input.addEventListener('change', refresh);
   refresh();

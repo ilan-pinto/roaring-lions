@@ -37,9 +37,10 @@ function href(path: string, query?: URLSearchParams): string {
  *  GH-1381: a Sarim pick ends with `side=sarim` (a value, after the flags) and
  *  carries no `kdfOnly` flag, which that side drops (`sideFlags`); the KDF, the
  *  default, writes no `side` at all, so every KDF link is the one it always was. */
-function flagQuery(on: Partial<Record<SandboxFlagName, boolean>> | undefined, side: SandboxSide = 'kdf'): string {
+function flagQuery(on: Partial<Record<SandboxFlagName, boolean>> | undefined, side: SandboxSide = 'kdf', doctrine: string | null = null): string {
   const names = on ? SANDBOX_FLAGS.filter((f) => on[f.name] === true && !(side === 'sarim' && f.kdfOnly === true)).map((f) => f.name) : [];
-  const parts = side === 'sarim' ? [...names, 'side=sarim'] : names;
+  // GH-3305: a doctrine is a KDF pick, so the Sarim side's link never carries one.
+  const parts = side === 'sarim' ? [...names, 'side=sarim'] : doctrine === null ? names : [...names, `doctrine=${encodeURIComponent(doctrine)}`];
   return parts.length > 0 ? `?${parts.join('&')}` : '';
 }
 
@@ -48,8 +49,8 @@ export const routes = {
   campaign: (): string => href('/campaign'),
   brigade: (): string => href('/brigade'),
   freePlay: (): string => href('/free-play'),
-  sandbox: (map: string, on?: Partial<Record<SandboxFlagName, boolean>>, side?: SandboxSide): string =>
-    `${href(`/free-play/${encodeURIComponent(map)}`)}${flagQuery(on, side)}`,
+  sandbox: (map: string, on?: Partial<Record<SandboxFlagName, boolean>>, side?: SandboxSide, doctrine?: string | null): string =>
+    `${href(`/free-play/${encodeURIComponent(map)}`)}${flagQuery(on, side, doctrine)}`,
   mission: (id: string, opts: { tutorial?: boolean; fresh?: boolean; resume?: boolean } = {}): string => {
     const q = new URLSearchParams();
     if (opts.resume) q.set('resume', '1');

@@ -5,10 +5,41 @@
 // and the runtime is held apart from the battlefield's own `runtime`, so no mission-only path
 // (the strip, the end screen, the debrief, the ledger) wakes up for it.
 
-import type { MissionJson, Sim } from '@lions/sim';
+import type { MissionContext, MissionJson, Sim } from '@lions/sim';
+import { priceUnder, resolvedDoctrineOf } from './doctrine-prepass';
 import type { SandboxAnchors } from './sandbox-anchors';
 import { SANDBOX_WORKS_KDF } from './sandbox-force';
 import { openTileFor } from './sandbox-place';
+
+/**
+ * What a `&works` sandbox's dock lists and its runtime charges (GH-277), and under `&doctrine=` (GH-3305) that doctrine's
+ * menu, prices and unit limit instead: with no pick, every KDF unit the sandbox loads a model for, at its JSON cost,
+ * ungated (a sandbox has no campaign).
+ */
+export function sandboxBuildMenu<T extends { readonly id: string; readonly faction: string; readonly role: string; readonly cost: { logistics: number } }>(
+  all: readonly T[],
+  loaded: ReadonlySet<string>,
+  pick: string | null,
+): { units: T[]; unitInfo: NonNullable<MissionContext['unitInfo']>; popCap: number | null; extraIds: readonly string[] } {
+  const doctrine = pick === null ? null : resolvedDoctrineOf('kdf', pick);
+  const book = new Map(all.map((u) => [u.id, u]));
+  const priced = (u: T): T => (doctrine === null ? u : { ...u, cost: { ...u.cost, logistics: priceUnder(doctrine, u.id, u.cost.logistics) } });
+  const list = doctrine === null
+    // GH-707 P2: not the wounded -- the dock draws a tile for every unit it is handed, and a casualty is no one's to build.
+    ? all.filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && loaded.has(u.id))
+    : doctrine.menu.flatMap((id) => { const u = book.get(id); return u === undefined ? [] : [priced(u)]; });
+  return {
+    units: list,
+    unitInfo: (id) => {
+      const u = book.get(id);
+      if (u === undefined || u.faction !== 'kdf' || (doctrine === null ? !loaded.has(id) : !doctrine.menu.includes(id))) return null;
+      const cost = priced(u).cost as { logistics: number; build_time_s?: number; population?: number };
+      return { logistics: cost.logistics, buildTimeS: cost.build_time_s ?? 20, population: cost.population ?? 1, role: u.role };
+    },
+    popCap: doctrine?.popCap ?? null,
+    extraIds: doctrine === null ? [] : doctrine.menu,
+  };
+}
 
 /** The logistics a `&works` sandbox starts with: enough for every offer twice over. */
 export const SANDBOX_WORKS_LOGISTICS = 5000;

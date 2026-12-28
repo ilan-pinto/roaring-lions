@@ -9507,10 +9507,10 @@ fieldset.rl-versus__maps {
   border: 2px solid var(--panel-frame); /* px-ok */
   cursor: pointer;
 }
-.rl-doctrine__card[data-picked] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--well)); }
+.rl-doctrine__card[data-picked] { border-color: var(--selected); background: color-mix(in srgb, var(--selected) 12%, var(--well)); }
 .rl-doctrine__card[data-locked] { cursor: default; }
 .rl-doctrine__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); }
-.rl-doctrine__radio { display: flex; align-items: center; gap: var(--s2); font-weight: 700; text-transform: uppercase; }
+.rl-doctrine__radio { display: flex; align-items: center; gap: var(--s2); font-weight: 600; text-transform: uppercase; }
 .rl-doctrine__dot {
   width: 0.9em;
   height: 0.9em;
@@ -9520,7 +9520,7 @@ fieldset.rl-versus__maps {
 .rl-doctrine__radio[aria-checked="true"] .rl-doctrine__dot { background: var(--ink); box-shadow: inset 0 0 0 2px var(--well); /* px-ok */ }
 .rl-doctrine__picked {
   padding: 0 var(--s2);
-  border: 1px solid var(--accent); /* px-ok */
+  border: 1px solid var(--selected); /* px-ok */
   font-size: var(--t-s);
   text-transform: uppercase;
 }

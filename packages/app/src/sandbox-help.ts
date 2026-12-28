@@ -16,6 +16,7 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
+import { DOCTRINES_OPEN, isDoctrineId } from '@lions/net';
 import { WHATS_NEW_FLAG } from './whats-new-flag';
 
 export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
@@ -159,6 +160,11 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     // GH-1381. A value param like `tod`, not a SANDBOX_FLAGS boolean: it names one of two sides. Free play only
     // (`sandboxSideOf`): a mission is always the KDF's, and a room's sides come from its config.
     blurb: 'kdf | sarim — the side you command in Free play (GH-1381; default kdf): sarim fields the versus Sarim force against the versus KDF force; a mission or a room ignores it',
+  },
+  {
+    name: 'doctrine',
+    // GH-3305. A value param like `side`, behind `DOCTRINES_OPEN` (`sandboxDoctrineOf`): the picker offers it only while that is on.
+    blurb: 'kdf_armour | kdf_airmobile | kdf_urban — Free play with that doctrine\'s camp menu, prices and unit limit (KDF side only; ignored while doctrines are switched off)',
   },
   {
     name: 'layout',
@@ -355,6 +361,20 @@ export function sandboxSideOf(params: URLSearchParams, freePlay: boolean): { val
   if (!freePlay) return { value: 'kdf', warning: `&side=${raw} is ignored: only Free play picks a side` };
   if (raw === 'kdf' || raw === 'sarim') return { value: raw };
   return { value: 'kdf', warning: `&side=${raw} is not a side (kdf | sarim); playing the KDF` };
+}
+
+/**
+ * Which doctrine a Free play boot builds from (GH-3305), from `&doctrine=`. Free play on the KDF side only: that is the only
+ * Free play with a build menu. Behind the same switch as the rooms (`DOCTRINES_OPEN`); anywhere else it is ignored and said so.
+ */
+export function sandboxDoctrineOf(params: URLSearchParams, freePlay: boolean, side: SandboxSide, open: boolean = DOCTRINES_OPEN): { value: string | null; warning?: string } {
+  const raw = params.get('doctrine');
+  if (raw === null) return { value: null };
+  if (!open) return { value: null, warning: `&doctrine=${raw} is ignored: doctrines are switched off` };
+  if (!freePlay) return { value: null, warning: `&doctrine=${raw} is ignored: only Free play takes a doctrine from the address` };
+  if (side !== 'kdf') return { value: null, warning: `&doctrine=${raw} is ignored: only the KDF side of Free play builds` };
+  if (!isDoctrineId('kdf', raw)) return { value: null, warning: `&doctrine=${raw} is not a KDF doctrine` };
+  return { value: raw };
 }
 
 /** GH-1360 S4: where a Free play force stands at the start. `assembly` is the default (`startLayout`, as a mission's starting force does); `table` keeps

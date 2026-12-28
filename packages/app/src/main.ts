@@ -110,7 +110,7 @@ import {
 import { isMapId, loadMap, loadMaps, loadMission } from '@lions/data/content-lazy';
 import './ui/theme.css';
 import { siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
-import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
+import { sandboxBuildMenu, sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
 import { createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
@@ -2135,7 +2135,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, layout: startLayout, capacity: simCapacity, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, capacity: simCapacity, doctrine: sandboxDoctrine, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -3008,7 +3008,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
-        : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
+        : withWoundedTypes(
+            new Set([...sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), ...sandboxBuildMenu(Object.values(units), new Set(), sandboxDoctrine).extraIds]),
+            woundsOf,
+          );
   // Only the roster's languages decode (N16). The roster is the one the mesh
   // plan already trusts; a unit it misses still plays -- as `missing` -- and
   // the dev note names the key. Set here, before the deploy gate's click, so
@@ -4795,10 +4798,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     req.navigate(routes.campaign());
     return null;
   };
-  // GH-3305: the pause menu names this side's doctrine pick; no match without one, and no mission, shows a line.
-  const pickedDoctrine = doctrineName(versusWorld?.doctrineBySide[me].id ?? null);
   const pauseMenuDeps = (): PauseDeps => ({
-    ...(pickedDoctrine !== undefined ? { doctrine: pickedDoctrine } : {}),
+    // GH-3305: the pause menu names this side's doctrine pick; no match without one, and no mission, shows a line.
+    doctrine: doctrineName(versusWorld?.doctrineBySide[me].id ?? null),
     objectives: liveObjectives,
     paysCredits,
     onResume: resume,
@@ -5243,6 +5245,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let sandboxWorksRt: MissionRuntime | null = null;
   /** The unit types the `&works` sandbox loads a model for: its dock's menu (GH-277 forward camp). */
   const sandboxDockIds = sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks });
+  /** The `&works` dock and what its runtime charges (`sandboxBuildMenu`), under `&doctrine=` that doctrine's. */
+  const sandboxMenu = sandboxBuildMenu(Object.values(units), sandboxDockIds, sandboxDoctrine);
   if (wantWorks && !mission && versusWorld === null && !inRoom) {
     sandboxWorksRt = startMission(
       sim,
@@ -5254,18 +5258,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         typeIdOf: (id) => typeOf.get(id) ?? 0,
         markers: map.markers,
         zones: map.zones,
-        // GH-277 forward camp: a `&works` sandbox builds a unit from the line a forward camp opens. Every KDF unit the
-        // sandbox loads a model for is on the menu at its JSON cost, ungated (a sandbox has no campaign).
-        unitInfo: (id) => {
-          const u = (units as Record<string, (typeof units)[keyof typeof units] | undefined>)[id];
-          if (!u || u.faction !== 'kdf' || !sandboxDockIds.has(id)) return null;
-          return {
-            logistics: u.cost.logistics,
-            buildTimeS: 'build_time_s' in u.cost ? u.cost.build_time_s : 20,
-            population: 'population' in u.cost ? u.cost.population : 1,
-            role: u.role,
-          };
-        },
+        // GH-277 forward camp: a `&works` sandbox builds a unit from the line a forward camp opens (`sandboxBuildMenu`).
+        unitInfo: sandboxMenu.unitInfo,
+        ...(sandboxMenu.popCap !== null ? { popCaps: [sandboxMenu.popCap, null] as const } : {}),
       },
       renderer
     );
@@ -5352,7 +5347,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       units: (dockRt === roomWorksDock
         ? []
         : dockRt === sandboxWorksRt
-        ? Object.values(units).filter((u) => u.faction === 'kdf' && u.role !== 'wounded' && sandboxDockIds.has(u.id))
+        ? sandboxMenu.units
         : roomMenu !== null
           ? roomMenu.map((id) => roomBook?.get(id) ?? (units as Record<string, (typeof units)[keyof typeof units]>)[id])
           // GH-707 P2: not the wounded -- the dock draws a tile for every unit it is handed, and a
