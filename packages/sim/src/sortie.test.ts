@@ -727,6 +727,10 @@ describe('it always comes down (GH-3261)', () => {
     // Rock everywhere but every fourth tile: no three by three is clear.
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (x % 4 !== 0 || y % 4 !== 0) sim.setBlocked(x, y, true);
     dry(sim, id);
+    until(sim, 60, () => want(sim, id) === REARM);
+    const [gx, gy] = goal(sim, id).map(Math.floor);
+    expect([gx % 4, gy % 4], 'it makes for an open one from the start').toEqual([0, 0]);
+    expect(far([gx + 0.5, gy + 0.5], at(sim, id))).toBeLessThan(3);
     expect(until(sim, 700, () => state(sim, id) === LANDED)).toBeGreaterThan(0);
     const [x, y] = at(sim, id);
     expect([Math.floor(x) % 4, Math.floor(y) % 4]).toEqual([0, 0]);
