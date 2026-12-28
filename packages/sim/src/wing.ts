@@ -11,14 +11,20 @@ import { fx, HALF, ONE, QUARTER_TURN, THREE_QUARTER_TURN, HALF_TURN, type Fx } f
 /** Angle units (65536 to a turn) in one radian, to the nearest whole: 65536 / (2 x pi). */
 const ANGLE_PER_RADIAN = 10430;
 
-/** The turning circle's radius: the step over the turn, in tiles. Integer divide by the tree's idiom (`fixed.ts`), rounded up. The product
- *  stays exact: a step is under a tile and a half a tick, so it is below 2^31. */
+/** The widest turning circle the loader takes, 12 tiles (a quarter of the smallest shipped map), and the tightest, this many ticks' flight.
+ *  Outside them the rule breaks: a circle more than half the map across has no room to come about (searched: some legs never end), and one of
+ *  a step or two is a spin. They also keep every square below inside an int32. */
+export const WING_RADIUS_MAX = 12 * ONE;
+export const WING_RADIUS_STEPS = 4;
+
+/** The turning circle's radius: the step over the turn, in tiles, rounded up. Integer divide by the tree's idiom (`fixed.ts`). It wraps
+ *  only for a step over 3 tiles, and no answer passes the loader's two bounds for one of those: four such steps are over 12 tiles. */
 export function wingRadius(stepPerTick: Fx, turnPerTick: Fx): Fx {
   const n = stepPerTick * ANGLE_PER_RADIAN + turnPerTick - 1;
   return ((n - (n % turnPerTick)) / turnPerTick) | 0;
 }
 
-/** Squared length by the sim's own rule (`distSqFx`): eight bits a side, so 96 x 96 tiles stay far inside an int32. */
+/** Squared length by the sim's own rule (`distSqFx`): eight bits a side. Asked only of lengths under `WING_RADIUS_MAX` a side. */
 function lenSq(dx: Fx, dy: Fx): Fx {
   const x = dx >> 8;
   const y = dy >> 8;
@@ -50,7 +56,10 @@ export function wingShort(x: Fx, y: Fx, heading: Fx, radius: Fx, hiX: Fx, hiY: F
 function insideTurn(x: Fx, y: Fx, heading: Fx, s: number, gx: Fx, gy: Fx, radius: Fx): boolean {
   const cx = fx.sub(x, s * fx.mul(radius, fx.sin(heading)));
   const cy = fx.add(y, s * fx.mul(radius, fx.cos(heading)));
-  return lenSq(gx - cx, gy - cy) < fx.mul(radius, radius);
+  const dx = gx - cx;
+  const dy = gy - cy;
+  if (dx > radius || dx < -radius || dy > radius || dy < -radius) return false; // and a goal across the map is never squared
+  return lenSq(dx, dy) < fx.mul(radius, radius);
 }
 
 /** Which way to turn for the goal, 1 or -1: the short way, unless the goal is inside that circle or that turn leaves the map and the long way

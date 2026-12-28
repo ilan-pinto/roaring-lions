@@ -93,6 +93,11 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
     expect(sortieFailures(noRate, 'jet.json').some((m) => /turn_rate_deg_s/.test(m))).toBe(true);
     expect(sortieFailures(withMobility({ turn_rate_deg_s: 0 }), 'jet.json').some((m) => /turn_rate_deg_s/.test(m))).toBe(true);
   });
+  it('R2b: a turning circle over 12 tiles, or under four ticks of flight', () => {
+    const circle = (patch: Json): boolean => sortieFailures(withMobility(patch), 'jet.json').some((m) => /turning circle/.test(m));
+    expect([27, 280].map((r) => circle({ turn_rate_deg_s: r }))).toEqual([false, false]);
+    expect([26, 288].map((r) => circle({ turn_rate_deg_s: r }))).toEqual([true, true]);
+  });
   it('R3: a fixed-wing weapon that can target air, wherever it sits in the list', () => {
     const w = (jet().weapons as Json[])[0];
     const f = sortieFailures({ ...jet(), weapons: [w, { ...w, id: 'aam', can_target: ['air'] }] }, 'jet.json');

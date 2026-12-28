@@ -295,7 +295,7 @@ import {
   DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
-import { wingRadius, wingShort, wingTurnWay } from './wing';
+import { WING_RADIUS_MAX, WING_RADIUS_STEPS, wingRadius, wingShort, wingTurnWay } from './wing';
 
 /** GH-698: unloadAir's spread, the LZ and its 8 neighbours in (distance, tile
  *  index) order: the centre, the four edge neighbours, the four corners. */
@@ -1540,6 +1540,10 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     if (type.stepPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.speed_tiles_s above 0, got ${json.mobility.speed_tiles_s}`);
     if (turnPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.turn_rate_deg_s above 0, got ${turnDeg}`);
     type.wingRadius = wingRadius(type.stepPerTick, type.turnPerTick);
+    // The flight rule holds for a circle that is many steps round and fits a map several times over (see `WING_RADIUS_MAX`).
+    if (type.wingRadius > WING_RADIUS_MAX || type.wingRadius < WING_RADIUS_STEPS * type.stepPerTick) {
+      throw new Error(`unit ${json.id}: a fixed-wing unit's turning circle (mobility.speed_tiles_s over turn_rate_deg_s) must be ${WING_RADIUS_STEPS} ticks' flight to ${WING_RADIUS_MAX / ONE} tiles in radius`);
+    }
   }
   return type;
 }
@@ -8550,7 +8554,8 @@ export class Sim {
           // world that never ordered a repair touches nothing.
           if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
-            if (this.focusTarget[id] >= 0) {
+            // GH-3260: a wing cannot stop because its fire order went: it flies its run out (a halt stops it, below).
+            if (this.focusTarget[id] >= 0 && !this.isWing(id)) {
               this.moving[id] = 0;
               this.fieldRef[id] = -1;
             }
@@ -8924,7 +8929,8 @@ export class Sim {
           // has `moving` 1 and stands, and has no stop to refuse. Nor is it only "moved on the last tick": a hull
           // whose step was refused for a tick in the middle of a refused halt is under way still. A standing
           // hull's accepted stop is never re-opened; one that has since driven off it is under way like any other.
-          if (!this.sepClearing(id)) {
+          // GH-3260: nor is a wing stopped by an order to fire: `stepFocus` gives it its goal, or it keeps the one it has.
+          if (!this.sepClearing(id) && !this.isWing(id)) {
             if (underWay && this.sepIsHull(id) && this.sepMayRefuse(id)) {
               this.sepThru[id] = SEP_THRU_HOLD;
             }
@@ -9012,6 +9018,12 @@ export class Sim {
 
   // ---------------------------------------------------------------- detection
 
+  /** GH-3260: a fixed-wing aircraft (`mobility.flight`). It cannot stop in the air, so nothing that ends an order may just write `moving` 0
+   *  for it, as everything may for a unit that stands: only a halt (or a held stance) and the end of its own leg stop it. */
+  private isWing(i: number): boolean {
+    return this.unitTypes[this.typeIdx[i]].fixedWing;
+  }
+
   /** Actually displacing this tick — not merely under a move order. An
    *  attack-mover halted to fight counts as stationary for stance, target
    *  motion, and signature purposes. */
@@ -9030,7 +9042,8 @@ export class Sim {
     // how hard he is to hit.
     // GH-2990: a hull whose stop was refused is on the move, whatever `engaging` says: it fires, is fired on and is
     // seen as a mover until its stop is accepted.
-    if (this.unitTypes[this.typeIdx[i]].fixedWing) return this.moving[i] === 1; // GH-3260: it fires on the run, whatever `engaging` says
+    // GH-3260: a wing fires on the run, whatever `engaging` says, and one whose leg has just ended with another to come has not stopped.
+    if (this.isWing(i)) return this.moving[i] === 1 || this.displaced[i] === 1;
     return this.moving[i] === 1 && (this.sepOwes(i) || !(this.attackMove[i] === 1 && this.engaging[i] === 1));
   }
 
@@ -11124,7 +11137,7 @@ export class Sim {
       // Nowhere to run from: hold. No goal is written; `moving` 0 is what
       // keeps it still. sweepOrder goes with attackMove, as in the flight
       // branch, so a wave unit that rallies here does not resume a sweep.
-      this.moving[i] = 0;
+      if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies the leg it is on
       this.fieldRef[i] = -1;
       this.attackMove[i] = 0;
       this.sweepOrder[i] = 0;
@@ -16307,7 +16320,7 @@ export class Sim {
         }
       }
       // GH-2990: a hull clearing the hull it stands in finishes first (the skip below); its order ends when it is clear.
-      const wing = this.unitTypes[this.typeIdx[i]].fixedWing;
+      const wing = this.isWing(i);
       if (ended && !this.sepClearing(i)) {
         this.focusTarget[i] = -1;
         this.focusLost[i] = 0;
@@ -16322,7 +16335,7 @@ export class Sim {
         this.garrisonedIn[i] >= 0 ||
         this.carriedBy[i] >= 0 ||
         this.tunnelIn[i] >= 0 ||
-        this.pinned[i] === 1 ||
+        (this.pinned[i] === 1 && !wing) || // GH-3260: nothing pins an aircraft that cannot stop
         this.routed[i] === 1 ||
         this.prisoner[i] === 1 ||
         this.mobilityKilled[i] === 1 ||
@@ -18959,7 +18972,8 @@ export class Sim {
       this.sweepOrder[j] = 0;
       // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
       // its order is over either way, and the clearing stops it when it is clear.
-      if (!this.sepClearing(j)) {
+      // GH-3260: and a wing flies its run out, as `stepFocus` lets it.
+      if (!this.sepClearing(j) && !this.isWing(j)) {
         this.moving[j] = 0;
         this.fieldRef[j] = -1;
       }
@@ -19022,7 +19036,7 @@ export class Sim {
         if (this.routed[i] === 1) {
           // The fire lifted: rally where they stand and await orders.
           this.routed[i] = 0;
-          this.moving[i] = 0;
+          if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies its flight out
           this.fieldRef[i] = -1;
           this.pendingEvents.push({ kind: 'rallied', tick: this.tickCount, entity: i });
         }

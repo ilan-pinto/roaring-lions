@@ -312,6 +312,143 @@ describe('it never stops to fight (GH-3260)', () => {
     expectWing(fly(d.sim, d.id, 20, 48), 'pinned');
     expect(d.sim.state.pinned[d.id]).toBe(1);
   });
+
+  it('an attack order given while it is pinned is flown', () => {
+    const d = duel(WING_GUNJET, 6.5, 30.5);
+    send(d.sim, d.id, 40.5, 40.5);
+    d.sim.tick();
+    d.sim.debugSuppress(d.id, fx.fromInt(4000));
+    for (let t = 0; t < 3; t++) d.sim.tick();
+    expect(d.sim.state.pinned[d.id]).toBe(1);
+    d.sim.queueCommand({ kind: 'attack', ids: [d.id], target: d.foe });
+    let nearest = 99;
+    expectWing(fly(d.sim, d.id, 100, 48, (x, y) => (nearest = Math.min(nearest, Math.hypot(x - 30.5, y - 24.5)))), 'pinned, then ordered');
+    expect(nearest).toBeLessThan(1);
+  });
+
+  it('an attack order it cannot fight, guns knocked out, is dropped and it flies on where it was going', () => {
+    const d = duel(WING_GUNJET, 6.5, 30.5);
+    send(d.sim, d.id, 24.5, 40.5);
+    for (let t = 0; t < 5; t++) d.sim.tick();
+    (d.sim as unknown as { firepowerKilled: Uint8Array }).firepowerKilled[d.id] = 1;
+    d.sim.queueCommand({ kind: 'attack', ids: [d.id], target: d.foe });
+    expectWing(fly(d.sim, d.id, 400, 48), 'no guns');
+    expect(d.sim.state.focusTarget[d.id]).toBe(-1);
+    expect(Math.hypot(at(d.sim, d.id)[0] - 24.5, at(d.sim, d.id)[1] - 40.5)).toBeLessThan(0.3);
+  });
+
+  it('a target whose spot has been searched is no goal: it holds the one it has', () => {
+    const d = duel(WING_GUNJET, 6.5, 30.5);
+    d.sim.queueCommand({ kind: 'attack', ids: [d.id], target: d.foe });
+    for (let t = 0; t < 5; t++) d.sim.tick();
+    const mem = d.sim as unknown as { lastSeenValid: Uint8Array; lastSeenX: Int32Array; goalX: Int32Array; stepFocus(): void };
+    mem.lastSeenValid[d.foe] = 0;
+    mem.lastSeenX[d.foe] = fx.from(1.5);
+    mem.stepFocus();
+    expect(fx.toNumber(mem.goalX[d.id])).toBe(30.5);
+  });
+
+  it('any other order takes the fire order and leaves it flying, smoke and an order for others alike; a halt stops it', () => {
+    for (const kind of ['smoke', 'garrison', 'halt'] as const) {
+      const d = duel(WING_GUNJET, 6.5, 30.5);
+      const house = d.sim.addStructureType({ id: 'ww_house', name: 'House', hp_per_tile: 600, garrison_slots: 4, rubble_cover: 2 });
+      const s = d.sim.addStructure(house, [20 + 40 * 48]);
+      d.sim.queueCommand({ kind: 'attack', ids: [d.id], target: d.foe });
+      for (let t = 0; t < 20; t++) d.sim.tick();
+      if (kind === 'smoke') d.sim.queueCommand({ kind, ids: [d.id], x: fx.from(12.5), y: fx.from(24.5) });
+      else if (kind === 'garrison') d.sim.queueCommand({ kind, ids: [d.id], structure: s });
+      else d.sim.queueCommand({ kind, ids: [d.id] });
+      const f = fly(d.sim, d.id, 400, 48);
+      expect(d.sim.state.focusTarget[d.id], kind).toBe(-1);
+      if (kind === 'halt') expect(f.ticks).toBe(1);
+      else {
+        expectWing(f, kind);
+        expect(at(d.sim, d.id)[0], kind).toBeGreaterThanOrEqual(30.5);
+      }
+    }
+  });
+
+  it('when its target gives himself up it flies its run out', () => {
+    const sim = new Sim({ seed: 0x18, width: 48, height: 48, capacity: 8 });
+    sim.enableSurrender();
+    const man: UnitTypeJson = {
+      id: 'ww_man', role: 'infantry', hull: { hp: 6000, armor: { front: 10, side: 10, rear: 10 } }, mobility: { speed_tiles_s: 0.9 },
+      sensors: { optics: 1, sight_tiles: 1, signature: 0.6 },
+      weapons: [{ id: 'ww_rifle', type: 'small_arms', range_tiles: 1, accuracy: 0.6, penetration: 8, damage: 1, rof_per_min: 60 }],
+    };
+    // A gun of one tile's reach, so that it has not fired on him yet when he gives up: fire keeps a man from it.
+    const jet = sim.spawn(sim.addUnitType({ ...WING_GUNJET, weapons: [{ ...(WING_GUNJET.weapons ?? [])[0], range_tiles: 1, effective_range_tiles: 1 }] }), 0, fx.from(4.5), fx.from(24.5));
+    const cell = sim.spawn(sim.addUnitType(man), 1, fx.from(34.5), fx.from(24.5));
+    sim.spawn(sim.addUnitType({ ...man, id: 'ww_captor', weapons: [], sensors: { optics: 1, sight_tiles: 8, signature: 0.6 } }), 0, fx.from(35.5), fx.from(24.5));
+    let shock = 0;
+    for (; shock < 400 && sim.state.routed[cell] === 0; shock++) {
+      sim.debugSuppress(cell, fx.fromInt(50));
+      sim.tick();
+      if (shock === 170) {
+        sim.queueCommand({ kind: 'reveal', side: 0, x: fx.from(34.5), y: fx.from(24.5) });
+        sim.queueCommand({ kind: 'attack', ids: [jet], target: cell });
+      }
+    }
+    let gaveUp = false;
+    let stood = 0;
+    for (let t = 0; t < 300 && !(gaveUp && sim.state.moving[jet] === 0); t++) {
+      const p = sim.state.posX[jet];
+      for (const e of sim.tick()) if (e.kind === 'surrendered') gaveUp = true;
+      if (sim.state.moving[jet] === 1 && sim.state.posX[jet] === p) stood++;
+    }
+    expect(gaveUp).toBe(true);
+    expect(stood).toBe(0);
+    expect(sim.state.focusTarget[jet]).toBe(-1);
+    expect(at(sim, jet)[0]).toBeGreaterThan(34);
+  });
+
+  it('broken, it flies away and flies its flight out when the fire lifts; broken by nobody it knows of, it flies on', () => {
+    for (const known of [true, false]) {
+      const d = duel(WING_JET, 24.5, known ? 34.5 : 47.5, known ? 24.5 : 0.5);
+      const inner = d.sim as unknown as { contact: Int32Array };
+      send(d.sim, d.id, 4.5, 40.5);
+      for (let t = 0; t < 2; t++) d.sim.tick();
+      if (!known) inner.contact.fill(0);
+      (d.sim as unknown as { startRout(i: number): void }).startRout(d.id);
+      d.sim.state.routed[d.id] = 1;
+      d.sim.state.pinned[d.id] = 1;
+      expect(d.sim.state.moving[d.id]).toBe(1);
+      const f = fly(d.sim, d.id, 400, 48);
+      expect(f.stood).toBe(0);
+      expect(f.ticks).toBeGreaterThan(5);
+      expect(d.sim.state.routed[d.id]).toBe(0);
+    }
+  });
+});
+
+describe('a random search for a flight that never ends (GH-3260)', () => {
+  // Two edge rules that passed every test above were found this way to loop for ever, once in 37,000 flights. Before changing `wing.ts`, raise
+  // this to 200,000 (about six minutes).
+  const FLIGHTS = 4000;
+  it('any wing the loader takes, from anywhere to anywhere: at most two turns over the straight line', { timeout: 600_000 }, () => {
+    let q = 4242;
+    const rnd = (): number => ((q = (Math.imul(q, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
+    let flown = 0;
+    for (let k = 0; k < FLIGHTS; k++) {
+      const size = [48, 48, 80, 128][Math.floor(rnd() * 4)];
+      const radius = 1 + rnd() * 10.4;
+      const speed = 1 + rnd() * (radius * 4.7 - 1); // tiles a second: under a quarter of the circle's radius a tick
+      const rate = (speed * 180) / (radius * Math.PI);
+      const p = (): number => (rnd() < 0.5 ? (rnd() < 0.5 ? 0.5 : size - 0.5) : 0.5 + rnd() * (size - 1));
+      const [x, y, gx, gy, nose] = [p(), p(), p(), p(), rnd() * 360];
+      const { sim, id } = field({ ...WING_JET, mobility: { ...WING_JET.mobility, speed_tiles_s: speed, turn_rate_deg_s: rate } }, x, y, nose, size);
+      send(sim, id, gx, gy);
+      const limit = Math.hypot(gx - x, gy - y) / (speed / 20) + (2 * 7200) / rate + 2;
+      let t = 0;
+      do {
+        sim.tick();
+        t++;
+      } while (sim.state.moving[id] === 1 && t <= limit);
+      expect(t, `size ${size} speed ${speed} rate ${rate}: ${x},${y} nose ${nose} to ${gx},${gy}`).toBeLessThanOrEqual(limit);
+      flown++;
+    }
+    expect(flown).toBe(FLIGHTS);
+  });
 });
 
 describe('what may be a wing (GH-3260)', () => {
@@ -323,10 +460,16 @@ describe('what may be a wing (GH-3260)', () => {
     expect(load({ mobility: { ...mob, flight: 'glider' } })).toThrow(/mobility.flight/);
     expect(load({ mobility: { ...mob, domain: 'ground' } })).toThrow(/domain/);
     expect(load({ mobility: { ...mob, halts_to_fire: true } })).toThrow(/halts_to_fire/);
-    expect(load({ mobility: { speed_tiles_s: 5.5, domain: 'air', flight: 'fixed_wing' } })).toThrow(/turn_rate_deg_s/);
-    expect(load({ mobility: { ...mob, turn_rate_deg_s: 0 } })).toThrow(/turn_rate_deg_s/);
+    expect(load({ mobility: { speed_tiles_s: 5.5, domain: 'air', flight: 'fixed_wing' } })).toThrow(/needs its own mobility.turn_rate_deg_s/);
+    expect(load({ mobility: { ...mob, turn_rate_deg_s: 0 } })).toThrow(/turn_rate_deg_s above 0/);
     expect(load({ mobility: { ...mob, speed_tiles_s: 0 } })).toThrow(/speed_tiles_s/);
     expect(load({ hull: { ...WING_JET.hull, transport_slots: 2 } })).toThrow(/transport_slots/);
+    // The turning circle in tiles is 57.3 x speed / rate: 11.7 and 12.1 of the 12 allowed; 4.09 and 3.98 ticks' flight of the 4 asked.
+    expect(load({ mobility: { ...mob, turn_rate_deg_s: 27 } })).not.toThrow();
+    expect(load({ mobility: { ...mob, turn_rate_deg_s: 26 } })).toThrow(/turning circle/);
+    expect(load({ mobility: { ...mob, turn_rate_deg_s: 280 } })).not.toThrow();
+    expect(load({ mobility: { ...mob, turn_rate_deg_s: 288 } })).toThrow(/turning circle/);
+    expect(load({ mobility: { ...mob, speed_tiles_s: 200, turn_rate_deg_s: 0.2 } })).toThrow(/turning circle/); // past an int32
     expect(load({ abilities: ['kamikaze'], weapons: [] })).toThrow(/kamikaze/);
   });
 });
@@ -339,7 +482,9 @@ describe('every other way it is given somewhere to go (GH-3260)', () => {
     let least = 99;
     let most = 0;
     let still = 0;
+    const moves = sim as unknown as { isEffectivelyMoving(i: number): boolean };
     for (let t = 0; t < 1200; t++) {
+      if (t > 0) expect(moves.isEffectivelyMoving(id)).toBe(true); // between two legs too: it has not stopped
       const [x, y] = at(sim, id);
       const h = sim.state.facing[id];
       sim.tick();

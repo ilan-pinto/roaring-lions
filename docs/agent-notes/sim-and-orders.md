@@ -1522,11 +1522,17 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **The edge.** It aims half a turning circle in from the edges. An edge holds it as it holds a rotor (`clampX`), so put down nose to one it slows
   there until its nose is round. Do not make it slide along the edge at full speed: the ground that covers undoes the choice of turn, and it
   looped for ever; a rule that then chose by the nose alone passed the grid tests and still looped, once in 37,000 random flights. Repeat
-  that search (random size, speed, turn rate, start and goal, half of them on an edge) before changing `wing.ts`: as built, none of 184,465
-  flights looped, the worst took 1.9 turns more than the straight line, and none went backwards.
-- **A fire order** (`stepFocus`) never stops it and ends none of its legs: it flies over the target, comes about and flies over again. When the target
-  dies, is lost, or its own weapons are gone or empty, the order goes and the run it is on is its last.
-- **At the end of a leg it stands in the air**, after a move, a halt or a formation call, until GH-3261 gives it somewhere to land.
+  that search before changing `wing.ts`: it is `wing.test.ts`'s "random search", 4,000 flights a run, any wing the loader takes, maps of 48 to 128.
+- **The turning circle is bounded**, four ticks' flight to 12 tiles in radius (`WING_RADIUS_MAX`; the loader and the validator's R2b). A circle
+  more than half the map across has no room to come about, and some of its legs never end.
+- **Nothing but a halt, a held stance or the end of its own leg stops it.** Code that ends an order writes `moving = 0`, which is right for every
+  unit that can stand and wrong for this one, so each such place that can reach an aircraft asks `isWing` first: an `attack` order (pinned or
+  not), any order that takes a fire order away, a target that surrenders, a rout and its rally. A NEW one must ask too.
+- **A fire order** ends none of its legs: it flies over the target, comes about and flies over again. When the target dies, is lost or gives
+  itself up, or its own weapons are gone or empty, the order goes and the run it is on is its last.
+- **What a player will notice.** A goal within its turning circle and already behind it counts as reached at once, so a click just behind it
+  does nothing. At the end of a leg (a move, a halt, a formation call) it stands in the air until GH-3261 gives it somewhere to land. Held at a
+  formation checkpoint it circles there. It fires in any direction, behind it too: no rule ties a wing's weapon to its nose.
 
 ## A goal just past a parked hull: drive round (GH-2962)
 

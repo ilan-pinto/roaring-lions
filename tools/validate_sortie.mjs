@@ -2,7 +2,7 @@
 // aircraft that flies one pass, lands and rearms). Its own module because validate_data.mjs runs its whole sweep at import time and exits,
 // so a test cannot import it. The sim reads a weapon's `magazine` (GH-3016) and `flight` (GH-3260), and not `sortie` yet (GH-3261); until it does,
 // this is that block's only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) and the
-// fixed-wing ones (R1, R2, R4, R4b) are the sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot. R3 is
+// fixed-wing ones (R1, R2, R2b, R4, R4b) are the sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot. R3 is
 // the roster's rule alone (GDD section 10): the engine flies an armed-for-air wing as readily.
 
 /** The rules, as `<file>: <unit> ...` lines. `unit` is one parsed unit file. */
@@ -21,6 +21,13 @@ export function sortieFailures(unit, file) {
     // R2: its turn radius is speed / turn rate; the engine's default turn rate would make it a number nobody chose.
     if (!(typeof unit.mobility?.turn_rate_deg_s === 'number' && unit.mobility.turn_rate_deg_s > 0)) {
       out.push(`${file}: ${id} is fixed_wing and authors no positive "mobility.turn_rate_deg_s" -- its turn radius is speed over turn rate, so the rate must be chosen`);
+    }
+    // R2b: the flight rule holds for a circle of these sizes (`packages/sim/src/wing.ts`, WING_RADIUS_MAX and WING_RADIUS_STEPS).
+    else if (typeof unit.mobility?.speed_tiles_s === 'number') {
+      const radius = (unit.mobility.speed_tiles_s * 180) / (unit.mobility.turn_rate_deg_s * Math.PI);
+      if (radius > 12 || radius < (4 * unit.mobility.speed_tiles_s) / 20) {
+        out.push(`${file}: ${id} is fixed_wing and its turning circle, speed over turn rate, is ${radius.toFixed(2)} tiles in radius -- it must be 12 at most and at least 4 ticks' flight`);
+      }
     }
     // R3: a strike aircraft, not an air-superiority one (GDD section 10): no weapon of it can target aircraft.
     weapons.forEach((w, i) => {
