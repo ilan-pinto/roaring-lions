@@ -471,6 +471,13 @@ describe('what may be a wing (GH-3260)', () => {
     expect(load({ mobility: { ...mob, turn_rate_deg_s: 288 } })).toThrow(/turning circle/);
     expect(load({ mobility: { ...mob, speed_tiles_s: 200, turn_rate_deg_s: 0.2 } })).toThrow(/turning circle/); // past an int32
     expect(load({ abilities: ['kamikaze'], weapons: [] })).toThrow(/kamikaze/);
+    // Used in passing, and done standing still.
+    expect(load({ abilities: ['smoke', 'mark_target', 'mark_tunnel'] })).not.toThrow();
+    for (const a of ['garrison', 'breach', 'defuse', 'repair', 'demolish', 'dig_tunnel', 'tunnel_charge', 'construct', 'rescue']) {
+      expect(load({ abilities: [a] }), a).toThrow(new RegExp(`the ${a} ability`));
+    }
+    expect(load({ hull: { ...WING_JET.hull, can_embark: true } })).toThrow(/not on foot/);
+    expect(load({ role: 'infantry' })).toThrow(/not on foot/);
   });
 });
 
@@ -550,6 +557,35 @@ describe('every other way it is given somewhere to go (GH-3260)', () => {
     expect(calls).toEqual(['strike', 'return']);
     expect(outAt).toBeGreaterThan(0);
     expect(backAt).toBeGreaterThan(outAt);
+  });
+
+  it('a formation that halts on contact does not halt a jet with its bombs gone: it flies the leg it is on', () => {
+    const sim = new Sim({ seed: 5, width: 48, height: 24, capacity: 16 });
+    const jet = sim.addUnitType(WING_JET);
+    const tank = sim.addUnitType({ ...WING_HULK, id: 'ww_tank', sensors: { optics: 2, sight_tiles: 12, signature: 1 }, weapons: [{ id: 'ww_mg', type: 'hmg', range_tiles: 8, accuracy: 0.6, penetration: 20, damage: 4, rof_per_min: 120 }] });
+    const foe = sim.addUnitType(WING_HULK);
+    sim.addFormationType({ ...attackHoldingAir(), id: 'attack', contact: { ...attackHoldingAir().contact, drill: 'halt' } } as FormationJson);
+    const ids = [tank, tank, tank, jet].map((t, k) => sim.spawn(t, 0, fx.from(6.5), fx.from(8.5 + 2 * k)));
+    sim.state.storesLeft[ids[3] * 2] = 0;
+    // In sight and in reach from the start, so that the contact comes while the jet is on its way to the first checkpoint, 8 tiles on.
+    sim.spawn(foe, 1, fx.from(12.5), fx.from(16.5));
+    sim.queueCommand({ kind: 'reveal', side: 0, x: fx.from(12.5), y: fx.from(16.5) });
+    sim.queueCommand({ kind: 'attackMove', ids, x: fx.from(40.5), y: fx.from(12.5), formation: 'attack' });
+    const inner = sim as unknown as { fgState: Uint8Array; wpCount: Uint8Array };
+    let contactAt = -1;
+    let flewOn = 0;
+    for (let t = 0; t < 1500; t++) {
+      const was = [...at(sim, ids[3])];
+      const fired = sim.tick().some((e) => e.kind === 'fire');
+      if (contactAt < 0 && fired) contactAt = t;
+      const now = at(sim, ids[3]);
+      if (contactAt >= 0 && t > contactAt && sim.state.moving[ids[3]] === 1 && (now[0] !== was[0] || now[1] !== was[1])) flewOn++;
+      if (contactAt >= 0 && t > contactAt + 2 && sim.state.moving[ids[3]] === 0) break;
+    }
+    expect(contactAt).toBeGreaterThanOrEqual(0);
+    expect(sim.state.moving[ids[0]]).toBe(0); // the drill halted the tanks
+    expect(inner.wpCount[ids[3]]).toBe(0);
+    expect(flewOn).toBeGreaterThan(3);
   });
 
   it('in a set-up it is held at the line like any unit, and flies on at the bell', () => {

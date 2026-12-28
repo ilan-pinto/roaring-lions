@@ -1548,7 +1548,10 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   return type;
 }
 
-/** GH-3260: `mobility.flight`. The rules are `tools/validate_sortie.mjs`'s (R1, R2, R4, R4b), said here too so that no type reaches the flight
+/** GH-3260: the abilities a wing may have, those used in passing. Every other one is a job a unit stops for, and a wing cannot stop. */
+const WING_ABILITIES: readonly string[] = ['smoke', 'mark_target', 'mark_tunnel', 'call_strike'];
+
+/** GH-3260: `mobility.flight`. The rules are `tools/validate_sortie.mjs`'s (R1, R2, R2b, R4 to R4c), said here too so that no type reaches the flight
  *  code that could not fly by it: a wing is an aircraft with a turn rate somebody chose, no seats, no halt to fire and no dive of its own. */
 function fixedWingFromJson(json: UnitTypeJson, isAir: boolean, isKamikaze: boolean): boolean {
   const f = json.mobility.flight ?? 'rotary';
@@ -1559,6 +1562,11 @@ function fixedWingFromJson(json: UnitTypeJson, isAir: boolean, isKamikaze: boole
   if (json.mobility.turn_rate_deg_s === undefined) throw new Error(`${where}: a fixed-wing unit needs its own mobility.turn_rate_deg_s (its turning circle is speed over turn rate)`);
   if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a fixed-wing unit takes no hull.transport_slots (a carrier hovers to land)`);
   if (json.mobility.halts_to_fire === true) throw new Error(`${where}: a fixed-wing unit cannot have mobility.halts_to_fire`);
+  const job = (json.abilities ?? []).find((a) => a !== 'kamikaze' && !WING_ABILITIES.includes(a));
+  if (job !== undefined) throw new Error(`${where}: a fixed-wing unit cannot have the ${job} ability (it is done standing still)`);
+  if (json.rescue !== undefined || json.hull.can_embark === true || json.hull.wounds !== undefined || FOOT_ROLES.has(json.role ?? '')) {
+    throw new Error(`${where}: a fixed-wing unit is not on foot: no rescue, hull.can_embark, hull.wounds or foot role`);
+  }
   if (isKamikaze || json.swarm !== undefined) throw new Error(`${where}: a fixed-wing unit is no kamikaze and no swarm (a dive steers by its own rule)`);
   return true;
 }
@@ -8159,9 +8167,10 @@ export class Sim {
             this.fmHomeX[i] = this.posX[i];
             this.fmHomeY[i] = this.posY[i];
           }
-          if ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i)) {
+          if (ut.fixedWing || ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i))) {
             // It answers the call, so it is not halted; but a halted group has no march to rejoin (Ruling 13): its queue goes
-            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there.
+            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there. A wing that does not answer (GH-3260:
+            // its bombs are gone) cannot halt either: it flies the leg it is on and no further.
             this.wpCount[i] = 0;
             continue;
           }

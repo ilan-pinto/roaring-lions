@@ -12,7 +12,7 @@ import { fx, HALF, ONE, QUARTER_TURN, THREE_QUARTER_TURN, HALF_TURN, type Fx } f
 const ANGLE_PER_RADIAN = 10430;
 
 /** The widest turning circle the loader takes, 12 tiles (a quarter of the smallest shipped map), and the tightest, this many ticks' flight.
- *  Outside them the rule breaks: a circle more than half the map across has no room to come about (searched: some legs never end), and one of
+ *  Outside them the rule breaks: a radius of more than half the map has no room to come about (searched: some legs never end), and one of
  *  a step or two is a spin. They also keep every square below inside an int32. */
 export const WING_RADIUS_MAX = 12 * ONE;
 export const WING_RADIUS_STEPS = 4;

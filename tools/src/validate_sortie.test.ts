@@ -98,6 +98,13 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
     expect([27, 280].map((r) => circle({ turn_rate_deg_s: r }))).toEqual([false, false]);
     expect([26, 288].map((r) => circle({ turn_rate_deg_s: r }))).toEqual([true, true]);
   });
+  it('R4c: a job done standing still, or anything of a man on foot, on a wing', () => {
+    const bad = (patch: Json): boolean => sortieFailures({ ...jet(), ...patch }, 'jet.json').some((m) => /standing still|not on foot/.test(m));
+    expect(bad({ abilities: ['smoke', 'mark_target'] })).toBe(false);
+    for (const a of ['garrison', 'repair', 'demolish', 'rescue', 'resupply']) expect(bad({ abilities: [a] }), a).toBe(true);
+    expect(bad({ hull: { ...(jet().hull as Json), can_embark: true } })).toBe(true);
+    expect(bad({ role: 'infantry' })).toBe(true);
+  });
   it('R3: a fixed-wing weapon that can target air, wherever it sits in the list', () => {
     const w = (jet().weapons as Json[])[0];
     const f = sortieFailures({ ...jet(), weapons: [w, { ...w, id: 'aam', can_target: ['air'] }] }, 'jet.json');
