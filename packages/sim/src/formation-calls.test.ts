@@ -399,15 +399,8 @@ describe('the quiet return', () => {
     untilReturn(a);
     expect(a.ids.filter((id) => p.fmDuty[id] === DUTY.ret)).toEqual([a.heli, a.drone]);
   });
-  /** The helicopter mobility-killed out on its sortie at tick 150, with the component table's own writes (`mobility_kill`:
-   *  stuck, the mobility and air machines on), so the forced landing brings it down where it is. The drone flies on. */
-  function downedOut(): Attack {
-    const a = called();
-    while (a.w.sim.tickCount < 150) tick(a.w);
-    bringDown(a);
-    return a;
-  }
-  /** The component table's own `mobility_kill` writes on the helicopter, at the tick it is called on. */
+  /** The component table's own `mobility_kill` writes on the helicopter, at the tick it is called on: stuck, not hurt, with
+   *  the mobility and air machines on, so the forced landing brings it down where it is. */
   function bringDown(a: Attack): void {
     const m = a.w.sim as unknown as { mobilityKilled: Uint8Array; fieldFixTicks: Int32Array; fieldRef: Int32Array; mobLive: boolean; airLive: boolean };
     m.mobilityKilled[a.heli] = 1;
@@ -417,34 +410,91 @@ describe('the quiet return', () => {
     m.mobLive = true;
     m.airLive = true;
   }
-  it('an aircraft downed while out is not sent home (GH-2415): no return for it, its duty released, the row no longer counts it away', () => {
-    // mutation: the mobilityKilled skip dropped from fmRecall (dev's code): the helicopter gets a `return` at 317, duty RETURN,
-    // moving 1 to fmHome, and fgAway stays 2 (1 once the drone is home, for good)
-    const a = downedOut();
+  const airState = (w: World, id: number): number => (w.sim as unknown as { airState: Uint8Array }).airState[id];
+  // The sortie of `called`: both leave on tick 118, stop over the point at 297, are sent home at 317 and are home by 426.
+  const PHASES = [
+    { when: 'on its way out', at: 200, duty: DUTY.out, moving: 1, sentHome: false },
+    { when: 'waiting over the point', at: 305, duty: DUTY.out, moving: 0, sentHome: false },
+    { when: 'on its way home', at: 350, duty: DUTY.ret, moving: 1, sentHome: true },
+  ] as const;
+  it.each(PHASES)('an aircraft brought down $when leaves its group on the next tick (GH-2415, GH-3254): no duty, not away, no event, and the drone flies its sortie to the end', ({ at: when, duty, moving, sentHome }) => {
+    // mutation: the line dropped from stepAirCarriers (dev's code): brought down out, it is sent home at 317 with a `return`
+    // and is RETURN for good; brought down on its way home it is RETURN for good; fgAway never comes back to 0, and the
+    // card reads "Answering a call" to the end of the mission
+    const a = called();
     const { w, heli, drone } = a;
     const p = priv(w.sim);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0]], 'both out when the helicopter goes down').toEqual([DUTY.out, DUTY.out, 2]);
-    untilReturn(a);
-    expect(w.sim.tickCount).toBe(318); // the return went out on tick 317, as with both flying
-    expect(calls(w).filter((c) => c.call === 'return')).toEqual([{ tick: 317, entity: drone, call: 'return' }]);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0], p.fgCalled[0]]).toEqual([DUTY.none, DUTY.ret, 1, 0]);
-    expect([p.moving[heli], (w.sim as unknown as { fmGroup: Int32Array }).fmGroup[heli]], 'stays down, still a member').toEqual([0, 0]);
+    while (w.sim.tickCount < when) tick(w);
+    expect([p.fmDuty[heli], p.moving[heli], p.fgAway[0], p.fgMembers[0]], 'the control: where its sortie stands').toEqual([duty, moving, 2, 9]);
+    const events = calls(w).length;
+    bringDown(a);
+    tick(w);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.none, -1, 1, 8]);
+    expect([p.fmHomeX[heli], p.fmHomeY[heli], p.fmLeg[heli]]).toEqual([0, 0, 0]);
+    expect(calls(w).length, 'leaving is silent: no formation call event').toBe(events);
+    expect(p.fmDuty[drone], 'the drone is where it was in its own sortie').toBe(duty);
     expect(counted(w, 0)).toBe(true);
-    // the drone home: nobody away, the helicopter still on no duty and not moving
-    while (p.fmDuty[drone] === DUTY.ret && w.sim.tickCount < 800) tick(w);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0], p.moving[heli]]).toEqual([DUTY.none, DUTY.none, 0, 0]);
-    expect(calls(w).filter((c) => c.call === 'return' && c.entity === heli)).toHaveLength(0);
+    const spot = [p.posX[heli], p.posY[heli]];
+    while (w.sim.tickCount < 440) tick(w);
+    expect([p.fmDuty[drone], p.fgAway[0], p.fgMembers[0], p.fgCalled[0]]).toEqual([DUTY.none, 0, 8, 0]);
+    expect(counted(w, 0)).toBe(true);
+    // it is alive, on the ground where it came down, and nothing sent it home after it went down
+    expect([w.sim.state.alive[heli], p.moving[heli], p.posX[heli], p.posY[heli]]).toEqual([1, 0, ...spot]);
+    expect(airState(w, heli), 'down, no longer airborne').not.toBe(0);
+    expect(calls(w).filter((c) => c.call === 'return')).toEqual(
+      sentHome
+        ? [
+            { tick: 317, entity: heli, call: 'return' },
+            { tick: 317, entity: drone, call: 'return' },
+          ]
+        : [{ tick: 317, entity: drone, call: 'return' }],
+    );
   });
-  it('and a later contact does not call it out again (the release leans on fmCanBeCalled leaving a downed aircraft out, GH-2297)', () => {
-    // mutation: GH-2297's `mobilityKilled` test dropped from fmCanBeCalled: the released helicopter (duty NONE, landed) answers the
-    // second call with a `strike`, and every later contact-and-quiet cycle calls and releases it again
-    const a = downedOut();
+  it('one brought down on the tick before the recall has left before the recall looks: it is not sent home', () => {
+    // mutation: the rule run after the march step and not in the air step before it: the recall on tick 317 still finds
+    // it out, sends it home with a `return`, and only then does it leave
+    const a = called();
+    const { w, heli, drone } = a;
+    const p = priv(w.sim);
+    while (w.sim.tickCount < 317) tick(w);
+    expect([p.fmDuty[heli], p.fmDuty[drone], calls(w).filter((c) => c.call === 'return').length], 'the control: both out, the recall is this coming tick').toEqual([DUTY.out, DUTY.out, 0]);
+    bringDown(a);
+    tick(w);
+    expect(calls(w).filter((c) => c.call === 'return')).toEqual([{ tick: 317, entity: drone, call: 'return' }]);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fmDuty[drone], p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.none, -1, DUTY.ret, 1, 8]);
+  });
+  it('fire on one brought down on its way out does not hold the others out: the drone is recalled when the group itself is quiet', () => {
+    // mutation: the release kept it a member (duty NONE, fgAway down, fmGroup kept): every round that lands beside it is the
+    // group's contact, the quiet clock starts again, and the drone is recalled on tick 699, not 317
+    const a = called();
+    const { w, heli, drone } = a;
+    const p = priv(w.sim);
+    while (w.sim.tickCount < 200) tick(w);
+    expect([p.fmDuty[heli], p.moving[heli]], 'on its way out when it goes down').toEqual([DUTY.out, 1]);
+    bringDown(a);
+    // an enemy nobody in the group can see or reach, 26 tiles behind it; his rounds land beside the helicopter where it lies
+    const foe = spawnAt(w, w.inf, 1, 45, 45);
+    let landed = 0;
+    for (let t = 0; t < 800 && calls(w).filter((c) => c.call === 'return').length === 0; t++) {
+      if (w.sim.tickCount >= 210 && w.sim.tickCount <= 500 && w.sim.tickCount % 20 === 0) {
+        w.sim.debugSplash(p.posX[heli], p.posY[heli], fx.fromInt(1), 0, fx.from(0.2), foe, -1);
+        landed++;
+      }
+      tick(w);
+    }
+    expect(landed, 'the control: five rounds landed on it before the recall, the last 17 ticks before').toBe(5);
+    expect(w.sim.state.alive[heli]).toBe(1);
+    expect(calls(w).filter((c) => c.call === 'return')).toEqual([{ tick: 317, entity: drone, call: 'return' }]);
+  });
+  it('a later contact does not call it: it is no longer the group\'s, and the drone answers alone', () => {
+    const a = called();
     const { w, heli, drone, tank } = a;
     const p = priv(w.sim);
-    untilReturn(a);
-    while (p.fmDuty[drone] === DUTY.ret && w.sim.tickCount < 800) tick(w);
-    expect(p.fgCalled[0]).toBe(0);
-    // a second post, seven tiles east of the lead tank: the drone answers, the downed helicopter does not
+    while (w.sim.tickCount < 200) tick(w);
+    bringDown(a);
+    while (w.sim.tickCount < 440) tick(w);
+    expect([p.fmDuty[drone], p.fgCalled[0]], 'the drone is home and the call is over').toEqual([DUTY.none, 0]);
+    // a second post, seven tiles east of the lead tank
     spawnAt(w, w.weak, 1, tileOf(p.posX[tank]) + 7, tileOf(p.posY[tank]));
     for (let t = 0; t < 200 && calls(w).filter((c) => c.call === 'spot').length < 2; t++) tick(w);
     expect(calls(w).filter((c) => c.call === 'strike' || c.call === 'spot').map((c) => [c.entity, c.call])).toEqual([
@@ -452,74 +502,66 @@ describe('the quiet return', () => {
       [drone, 'spot'],
       [drone, 'spot'],
     ]);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0]]).toEqual([DUTY.none, DUTY.out, 1]);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fmDuty[drone], p.fgAway[0]]).toEqual([DUTY.none, -1, DUTY.out, 1]);
+    expect(counted(w, 0)).toBe(true);
   });
-  it('one downed while out keeps its duty until the recall: the landing releases only an aircraft on its way home (GH-3254)', () => {
-    // mutation: the landing's release widened to any duty: the helicopter is released on the tick after it goes down, 166
-    // ticks before the recall, and a waiting aircraft would leave the row's count of those waiting wrong
-    const a = downedOut();
-    const p = priv(a.w.sim);
-    tick(a.w, 5);
-    expect((a.w.sim as unknown as { airState: Uint8Array }).airState[a.heli], 'it has come down, or is coming down').not.toBe(0);
-    expect([p.fmDuty[a.heli], p.fmDuty[a.drone], p.fgAway[0]]).toEqual([DUTY.out, DUTY.out, 2]);
-    expect(counted(a.w, 0)).toBe(true);
-    // nor one waiting at a checkpoint, which the dress counts (a poke: nothing waits in a group in contact)
-    p.fmDuty[a.heli] = DUTY.wait;
-    p.fgAway[0] = 1;
-    tick(a.w, 3);
-    expect([p.fmDuty[a.heli], p.fgAway[0]]).toEqual([DUTY.wait, 1]);
-  });
-  it('one already down and still returning, as a save made before this rule can hold, is released on the next tick (GH-3254)', () => {
-    // mutation: the release moved inside the airborne branch, beside the forced landing: a landed aircraft never passes it,
-    // and this one stays RETURN with the row counting it away
+  it('one brought down while waiting at a checkpoint stays a member, as one on no duty does (M-5): only a call takes it out', () => {
+    // mutation: the duty test widened to any duty: the waiting aircraft leaves the group, and the dress loses one it counts
     const a = called();
-    const { w, heli, drone } = a;
+    const { w, heli } = a;
+    const p = priv(w.sim);
+    while (w.sim.tickCount < 200) tick(w);
+    bringDown(a);
+    // a poke: nothing waits in a group in contact
+    p.fmDuty[heli] = DUTY.wait;
+    p.fgAway[0] = 1;
+    tick(w, 3);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.wait, 0, 1, 9]);
+  });
+  it('one already down and still on its call, as a save made before this rule can hold, leaves on the next tick', () => {
+    // mutation: the line moved inside the airborne branch, beside the forced landing: a landed aircraft never passes it, and
+    // this one stays RETURN with the row counting it away
+    const a = called();
+    const { w, heli } = a;
     const p = priv(w.sim);
     untilReturn(a);
     tick(w, 10);
     bringDown(a);
     tick(w, 60);
-    expect((w.sim as unknown as { airState: Uint8Array }).airState[heli], 'it is down, no longer airborne').not.toBe(0);
-    expect([p.fmDuty[heli], p.fgAway[0]]).toEqual([DUTY.none, p.fmDuty[drone] === DUTY.ret ? 1 : 0]);
-    // the state such a save holds: down, on RETURN, counted away
+    expect(airState(w, heli), 'it is down, no longer airborne').not.toBe(0);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fgMembers[0]]).toEqual([DUTY.none, -1, 8]);
+    // the state such a save holds: down, a member, on RETURN, counted away
+    (w.sim as unknown as { fmGroup: Int16Array }).fmGroup[heli] = 0;
+    p.fgMembers[0]++;
     p.fmDuty[heli] = DUTY.ret;
     p.fgAway[0]++;
     const away = p.fgAway[0];
     tick(w);
-    expect([p.fmDuty[heli], p.fgAway[0]]).toEqual([DUTY.none, away - 1]);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.none, -1, away - 1, 8]);
     expect(counted(w, 0)).toBe(true);
   });
-  it('an aircraft downed on its way home gives up its duty where it lies (GH-3254), the row no longer counts it away, and a later contact does not call it', () => {
-    // mutation: the release dropped from the forced landing (GH-2415's code): the helicopter is duty RETURN for good, fgAway
-    // stays 2 (1 once the drone is home, and never 0), and the card reads "Answering a call" to the end of the mission
+  it('with no ground to come down on it hovers, and has left its group all the same', () => {
+    // mutation: the line moved into the forced landing after its "nowhere to come down" exit: it hovers on its call for good
     const a = called();
-    const { w, heli, drone, tank } = a;
+    const { w, heli } = a;
     const p = priv(w.sim);
-    untilReturn(a);
-    expect(w.sim.tickCount).toBe(318); // both recalled on tick 317
-    tick(w, 10);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0], p.moving[heli]], 'both on their way home when the helicopter goes down').toEqual([DUTY.ret, DUTY.ret, 2, 1]);
-    const events = calls(w).length;
+    tick(w, 80);
     bringDown(a);
-    tick(w, 2);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0]]).toEqual([DUTY.none, DUTY.ret, 1]);
-    expect([p.moving[heli], (w.sim as unknown as { fmGroup: Int32Array }).fmGroup[heli]], 'down, still a member').toEqual([0, 0]);
-    expect(calls(w).length, 'the release is silent: no formation call event').toBe(events);
-    expect(counted(w, 0)).toBe(true);
-    // the drone home: nobody away
-    while (p.fmDuty[drone] === DUTY.ret && w.sim.tickCount < 800) tick(w);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0], p.moving[heli], p.fgCalled[0]]).toEqual([DUTY.none, DUTY.none, 0, 0, 0]);
-    expect(counted(w, 0)).toBe(true);
-    // a second post, seven tiles east of the lead tank: the drone answers, the downed helicopter does not
-    spawnAt(w, w.weak, 1, tileOf(p.posX[tank]) + 7, tileOf(p.posY[tank]));
-    for (let t = 0; t < 200 && calls(w).filter((c) => c.call === 'spot').length < 2; t++) tick(w);
-    expect(calls(w).filter((c) => c.call === 'strike' || c.call === 'spot').map((c) => [c.entity, c.call])).toEqual([
-      [heli, 'strike'],
-      [drone, 'spot'],
-      [drone, 'spot'],
-    ]);
-    expect([p.fmDuty[heli], p.fmDuty[drone], p.fgAway[0]]).toEqual([DUTY.none, DUTY.out, 1]);
-    expect(counted(w, 0)).toBe(true);
+    (w.sim as unknown as { blocked: Uint8Array }).blocked.fill(1);
+    tick(w);
+    expect(airState(w, heli), 'the control: it did not come down').toBe(0);
+    expect([p.fmDuty[heli], w.sim.formationGroupOf(heli), p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.none, -1, 1, 8]);
+  });
+  it('the last of a row brought down on its call frees the row', () => {
+    const a = called();
+    const { w, ids, heli } = a;
+    const p = priv(w.sim);
+    w.sim.queueCommand({ kind: 'move', ids: ids.filter((i) => i !== heli), x: at(24), y: at(40) } as never);
+    tick(w);
+    expect([p.fgLive[0], p.fgMembers[0], p.fgAway[0]], 'the control: it is alone in its row, away').toEqual([1, 1, 1]);
+    bringDown(a);
+    tick(w);
+    expect([p.fgLive[0], p.fgMembers[0], p.fgAway[0], p.fgCalled[0]]).toEqual([0, 0, 0, 0]);
   });
 });
 
