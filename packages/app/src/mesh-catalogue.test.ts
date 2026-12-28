@@ -531,12 +531,16 @@ describe('mesh catalogue: decor families', () => {
     // The saving has to be real: beit_sahwan_outskirts is arid with no knoll
     // or ridge, so it must not download a cedar, a slab or the olive; and
     // tel_marum is highland with no grove and no cover, so it fetches its
-    // open-ground pass (cedar, boulder, bush, rock) but neither sand -- the
-    // theme keeps none -- nor any grove species but its own. If this ever
+    // open-ground pass (its tree, boulder, bush, rock) but neither sand -- the
+    // theme keeps none -- nor any grove species but its own. Its tree is the
+    // old olive its `land` block names (GH-3187), so the cedar its theme
+    // would grow is not fetched either. If this ever
     // passes trivially (every map wanting every family) the whole decor half
     // of the change is dead weight and should be deleted rather than kept.
     const planned = decorFamiliesFor(parseMap(maps.tel_marum));
-    expect([...planned].sort()).toEqual(['boulder', 'bush', 'cedar', 'grass', 'rock', 'slab']);
+    expect([...planned].sort()).toEqual(['boulder', 'bush', 'grass', 'old_olive', 'rock', 'slab']);
+    // A highland map with no block still fetches the cedar.
+    expect([...decorFamiliesFor(parseMap(maps.tel_marum_2))].sort()).toContain('cedar');
   });
 });
 
@@ -562,7 +566,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
     // to it and missing here is a missing key -- both fail `pnpm typecheck`.
     const NAMES = {
       grass: 0, sand: 0, bush: 0, wet_grass: 0, shrub: 0, reed: 0, tree: 0, desert_tree: 0,
-      cedar: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
+      cedar: 0, old_olive: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
     } satisfies Record<DecorFamilyName, 0>;
     expect(Object.keys(DECOR_MESHES).sort()).toEqual(Object.keys(NAMES).sort());
     for (const f of ['oak', 'willow', 'shrub', 'reed', 'wet_grass'] as const) {
@@ -591,6 +595,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
       tree: 3,
       desert_tree: 3,
       cedar: 3,
+      old_olive: 3,
       oak: 3,
       willow: 3,
       shrub: 3,

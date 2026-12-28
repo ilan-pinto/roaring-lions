@@ -174,17 +174,24 @@ describe("'open' and the pepper", () => {
   });
 });
 
-describe('the account age gate (24 hours from created_at)', () => {
-  const go = async (o: { createdAt: number; lastSeenDay: number }) => {
+describe('a new account at the upgrade', () => {
+  const go = async (o: { createdAt: number; lastSeenDay: number }, locked = false) => {
     const w = world();
     await setFlag(w.db, 'testers');
     const id = await seedMember(w.db, 1, o);
-    return refused(await w.ask(await cookieFor(w.db, id, T0)));
+    await seedIdentity(w.db, id, 'google', 'sub-12345');
+    if (locked) await w.lock(GOOGLE, T0 + DAY);
+    const reason = await refused(await w.ask(await cookieFor(w.db, id, T0)));
+    return { reason, seen: w.seen.length };
   };
-  it('refuses a member made 23 hours ago and admits one made 25 hours ago, whatever the day it was last seen', async () => {
-    const today = Math.floor(T0 / DAY);
-    expect(await go({ createdAt: T0 - 23 * 3_600_000, lastSeenDay: 1 })).toBe('new');          // an old last_seen would admit it
-    expect(await go({ createdAt: T0 - 25 * 3_600_000, lastSeenDay: today })).toBeNull();       // a last_seen of today would refuse it
+  const today = Math.floor(T0 / DAY);
+  it('a member made a second ago is let in, as one made 25 hours ago is, whatever the day it was last seen', async () => {
+    for (const createdAt of [T0 - 1000, T0 - 25 * 3_600_000]) for (const lastSeenDay of [1, today]) {
+      expect(await go({ createdAt, lastSeenDay }), `${T0 - createdAt} ${lastSeenDay}`).toEqual({ reason: null, seen: 1 });
+    }
+  });
+  it('a member made a second ago whose identity is locked is closed{locked}, and no object is reached', async () => {
+    expect(await go({ createdAt: T0 - 1000, lastSeenDay: today }, true)).toEqual({ reason: 'locked', seen: 0 });
   });
 });
 

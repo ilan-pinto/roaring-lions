@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { asarHeaderHash } from '../desktop/asar-integrity.mjs';
 import { parseDesktopFlags } from '../desktop/flags.mjs';
-import { type LaunchReading, judge, refusalLine, tamperAsar } from '../desktop/launch-verdict.mjs';
+import { type LaunchReading, type SpoiledCopy, changedHash, judge, refusalLine, refusalOf, tamperAsar } from '../desktop/launch-verdict.mjs';
 
 const ROOT = new URL('../../', import.meta.url);
 const read = (rel: string): string => readFileSync(new URL(rel, ROOT), 'utf8');
@@ -59,6 +59,12 @@ describe('tamperAsar: app.asar really is changed after packing', () => {
     expect(() => tamperAsar(Buffer.from('not an asar at all'), 'header')).toThrow('not an asar');
     expect(() => tamperAsar(asar, 'none')).toThrow('unknown mode');
   });
+  it('changedHash is the hash of the changed part as it is now, not the recorded one', () => {
+    expect(changedHash(tamperAsar(asar, 'code'), 'code')).toBe(sha(Buffer.from('// gH-1: a main process.\nprocess.exit(0);\n')));
+    const header = tamperAsar(asar, 'header');
+    expect(changedHash(header, 'header')).toBe(sha(header.subarray(16, 16 + header.readUInt32LE(12))));
+    expect(changedHash(header, 'header')).not.toBe(changedHash(asar, 'header'));
+  });
 });
 
 /** A reading of a good run, as the Windows job should produce it. */
@@ -69,16 +75,17 @@ function good(): LaunchReading {
     renderer: 'ANGLE (SwiftShader)',
     policy: { noNodeInPage: true, permissionsDenied: true, externalOnlyAllowListed: true, navigationRefused: true, offline: true },
     networkAttempts: [],
+    outsideRequests: [],
+    textInput: true,
     consoleErrors: [],
     mission,
     save: { phase: 'write', value: 'rl-abc', pass: true },
   });
+  const refused = (hash: string): SpoiledCopy => ({ ready: null, ended: 'exit 1', refusal: `Integrity check failed (${hash})`, hash });
   return {
-    tamper: 'none',
     platform: 'win32',
-    ready: { smoke: false },
+    ready: { smoke: false, page: { href: 'app://roaring-lions.local/', title: 'Roaring Lions', menu: true } },
     shippedPrintedSmoke: false,
-    refusal: null,
     ended: { shipped: 'done', write: 'exit 0', read: 'exit 0' },
     integrity: [
       { label: 'shipped', error: null },
@@ -86,7 +93,13 @@ function good(): LaunchReading {
     ],
     write: smoke({ booted: true, tickBefore: 0, tickAfter: 40, units: 9 }),
     read: smoke(null),
+    startLog: { write: { outside: [], error: null }, read: { outside: [], error: null } },
     saveFiles: 6,
+    spoiled: {
+      web: { ready: { smoke: false, page: { href: 'chrome-error://chromewebdata/', title: '', menu: false } }, ended: 'done', refusal: null, hash: null },
+      code: refused('c0de'),
+      header: refused('4ead'),
+    },
     leftovers: [],
     token: 'rl-abc',
   };
@@ -109,6 +122,10 @@ describe('judge: every reading has an input that turns it red', () => {
   });
   it.each<[string, (r: LaunchReading) => void, string]>([
     ['no ready line', (r) => (r.ready = null), 'no RL_DESKTOP_READY'],
+    ['the ready line names no page', (r) => (r.ready = { smoke: false }), 'the shipped bundle: the loaded page could not be read'],
+    ['an error page printed the ready line', (r) => (r.ready = { smoke: false, page: { href: 'chrome-error://chromewebdata/', title: '', menu: false } }), 'the shipped bundle: loaded "chrome-error://chromewebdata/"'],
+    ['a page that is not the game\'s', (r) => (r.ready = { smoke: false, page: { href: 'app://roaring-lions.local/', title: 'Not found', menu: true } }), 'the page\'s title is "Not found"'],
+    ['the game\'s page with nothing drawn', (r) => (r.ready = { smoke: false, page: { href: 'app://roaring-lions.local/', title: 'Roaring Lions', menu: false } }), 'the game did not draw its menu'],
     ['the shipped bundle is a smoke bundle', (r) => (r.ready = { smoke: true }), 'reported itself as a smoke bundle'],
     ['the shipped bundle ran the smoke', (r) => (r.shippedPrintedSmoke = true), 'ran the smoke check'],
     ['the .exe lacks the asar hash', (r) => (r.integrity[0].error = 'would refuse to start'), 'shipped: would refuse'],
@@ -121,6 +138,9 @@ describe('judge: every reading has an input that turns it red', () => {
     ['a link off the allow-list', policyOff('write', 'externalOnlyAllowListed'), 'safety reading externalOnlyAllowListed'],
     ['a navigation allowed', policyOff('read', 'navigationRefused'), 'after restart: safety reading navigationRefused'],
     ['a request left the bundle', set('write', 'networkAttempts', ['https://x.test/']), 'requests left the bundle'],
+    ['the engine asked for something', set('write', 'outsideRequests', ['https://dictionaries.test/en.bdic']), 'asked for something outside the bundle: ["https://dictionaries.test/en.bdic"]'],
+    ['the net log was not read', set('read', 'outsideRequests', null), 'after restart: asked for something outside the bundle'],
+    ['typing does not work', set('write', 'textInput', false), 'text could not be typed'],
     ['a console error', set('read', 'consoleErrors', ['boom']), 'after restart: console errors'],
     ['the mission did not tick', set('write', 'mission', { booted: true, tickBefore: 40, tickAfter: 40, units: 9 }), 'the mission did not boot'],
     ['the mission has no units', set('write', 'mission', { booted: true, tickBefore: 0, tickAfter: 40, units: 0 }), 'the mission did not boot'],
@@ -129,33 +149,55 @@ describe('judge: every reading has an input that turns it red', () => {
     ['no save folder on disk', (r) => (r.saveFiles = 0), 'no local storage files'],
     ['the program hung after its line', (r) => (r.ended.write = 'timeout'), 'first run: the program did not end by itself with exit 0 (timeout)'],
     ['the restart never ran', (r) => delete r.ended.read, 'after restart: the program did not end by itself'],
+    ['the engine asked for something as it started', (r) => (r.startLog.write = { outside: ['https://x.test/a'], error: null }), 'first run: the log from the program\'s first moment: ["https://x.test/a"]'],
+    ['the start log could not be read', (r) => (r.startLog.read = { outside: null, error: 'ENOENT' }), 'after restart: the log from the program\'s first moment: "ENOENT"'],
+    ['the start log was never read', (r) => delete r.startLog.read, 'after restart: the log from the program\'s first moment: null'],
+    ['the copy without web files was not started', (r) => delete r.spoiled.web, 'the copy with spoiled web: it was never started'],
+    ['the changed code was not refused', (r) => (r.spoiled.code = { ready: { smoke: false }, ended: 'done', refusal: null, hash: 'c0de' }), 'the copy with spoiled code: THE CHANGED PACKAGE STARTED'],
+    ['the changed header was not tried on Windows', (r) => delete r.spoiled.header, 'the copy with spoiled header: it was never started'],
     ['a process left behind', (r) => (r.leftovers = ['4242']), 'processes left behind: 4242'],
   ])('%s', (_name, break_, message) => {
     const r = good();
     break_(r);
     expect(judge(r).join('\n')).toContain(message);
   });
-  it('a tamper run is red whether the changed package was refused or started', () => {
-    const refused = { ...good(), tamper: 'header', ready: null, refusal: 'Integrity check failed', ended: { shipped: 'exit 1' } };
-    expect(judge(refused)).toEqual(['tamper=header: the changed package did not start (exit 1), as it must not: Integrity check failed']);
-    const started = { ...good(), tamper: 'code' };
-    expect(judge(started)).toEqual(['tamper=code: THE CHANGED PACKAGE STARTED. The integrity check did not stop it.']);
+});
+
+describe('refusalOf: a spoiled copy counts as refused only for the reason it was spoiled', () => {
+  const HASH = 'ab'.repeat(32);
+  const integrity = `ASAR Integrity Violation: got a hash mismatch (${HASH} vs ${'cd'.repeat(32)})`;
+  const page = (href: string, title: string, menu: boolean): SpoiledCopy => ({ ready: { smoke: false, page: { href, title, menu } }, ended: 'done', refusal: null, hash: null });
+  const changed = (over: Partial<SpoiledCopy>): SpoiledCopy => ({ ready: null, ended: 'exit 1', refusal: integrity, hash: HASH, ...over });
+  it.each<[string, string, SpoiledCopy, string]>([
+    ['web: the engine\'s error page', 'web', page('chrome-error://chromewebdata/', '', false), 'loaded "chrome-error://chromewebdata/", not the game\'s own page'],
+    ['web: a "not found" answer', 'web', page('app://roaring-lions.local/', '', false), 'the page\'s title is ""'],
+    ['code: the changed file\'s hash', 'code', changed({}), 'got a hash mismatch (abab'],
+    ['header: Electron\'s fatal line', 'header', changed({ ended: 'exit 2147483651', refusal: `Integrity check failed for asar archive entry 'x' (cd vs ${HASH}, 9 bytes)` }), 'it ended (exit 2147483651): Integrity check failed'],
+  ])('refused, %s', (_name, kind, copy, why) => {
+    const r = refusalOf(kind, copy);
+    expect(r.refused).toBe(true);
+    expect(r.why).toContain(why);
   });
-  it.each<[string, string | undefined, string | null, string]>([
-    ['a hang', 'timeout', null, 'nothing in the output names integrity'],
-    ['a hang that mentions it', 'timeout', 'Integrity check failed', 'the program did not end by itself'],
-    ['a program that could not be started', 'could not start: ENOENT', null, 'nothing in the output names integrity'],
-    ['an unrelated crash', 'exit 3', null, 'nothing in the output names integrity'],
-    ['no launch at all', undefined, null, '(never started)'],
-  ])('a tamper run claims no refusal from %s', (_name, shipped, refusal, message) => {
-    const [line] = judge({ ...good(), tamper: 'header', ready: null, refusal, ended: { shipped } });
-    expect(line).toContain('NOT PROVEN');
-    expect(line).toContain(message);
-    expect(line).not.toContain('as it must not');
+  it.each<[string, string, SpoiledCopy | undefined, string]>([
+    ['web: never started', 'web', undefined, 'never started'],
+    ['web: it shows the game', 'web', page('app://roaring-lions.local/', 'Roaring Lions', true), 'IT PASSED AS THE GAME'],
+    ['web: no ready line', 'web', { ready: null, ended: 'exit 3', refusal: null, hash: null }, 'no ready line (exit 3)'],
+    ['web: a page that could not be asked', 'web', { ready: { smoke: false, page: null }, ended: 'done', refusal: null, hash: null }, 'does not come from the missing files'],
+    ['web: the game\'s page, only slow', 'web', page('app://roaring-lions.local/', 'Roaring Lions', false), 'does not come from the missing files'],
+    ['code: it started', 'code', changed({ ready: { smoke: false } }), 'THE CHANGED PACKAGE STARTED'],
+    ['code: a hang', 'code', changed({ ended: 'timeout' }), 'did not end by itself (timeout)'],
+    ['code: it could not be started', 'code', changed({ ended: 'could not start: EBUSY', refusal: null }), 'did not end by itself (could not start: EBUSY)'],
+    ['code: an unrelated crash', 'code', changed({ ended: 'exit 3', refusal: null }), 'nothing in its output names integrity'],
+    ['code: an integrity failure of something else', 'code', changed({ refusal: `ASAR Integrity Violation: got a hash mismatch (${'ee'.repeat(32)} vs ${'cd'.repeat(32)})` }), 'does not name the changed code'],
+  ])('not refused, %s', (_name, kind, copy, why) => {
+    const r = refusalOf(kind, copy);
+    expect(r.refused).toBe(false);
+    expect(r.why).toContain(why);
   });
-  it('finds the line that names the integrity failure', () => {
-    expect(refusalLine('a\n[1:FATAL:archive.cc] Integrity check failed for asar archive\nb')).toBe('[1:FATAL:archive.cc] Integrity check failed for asar archive');
-    expect(refusalLine('a\nb')).toBeNull();
+  it('finds the line that names the integrity failure, the one with the hash first', () => {
+    expect(refusalLine('a\n[1:FATAL:x.cc] Integrity check failed for asar archive\nb', HASH)).toBe('[1:FATAL:x.cc] Integrity check failed for asar archive');
+    expect(refusalLine(`integrity level: low\n${integrity}\nb`, HASH)).toBe(integrity);
+    expect(refusalLine('a\nb', HASH)).toBeNull();
   });
 });
 
@@ -177,9 +219,7 @@ describe('desktop.yml: the Windows launch is started by hand and nothing else', 
     expect(at).toBeGreaterThan(0);
     const step = job.slice(at, end);
     expect(step).not.toMatch(/continue-on-error|\|\| true|^\s*if:/m);
-    expect(step).toContain('run: node tools/desktop/launch-check.mjs --app=dist-desktop/roaring-lions-win32-x64.zip --smoke=dist-desktop/roaring-lions-win32-x64-smoke.zip --out=desktop-launch --tamper="$TAMPER"');
-    // The input reaches the script through the environment, never spliced into the command.
-    expect(step).toContain("TAMPER: ${{ inputs.tamper || 'none' }}");
+    expect(step).toContain('run: node tools/desktop/launch-check.mjs --app=dist-desktop/roaring-lions-win32-x64.zip --smoke=dist-desktop/roaring-lions-win32-x64-smoke.zip --out=desktop-launch');
     expect(job).not.toMatch(/continue-on-error: true\n(?:(?! {6}- ).*\n)*.*launch-check/);
   });
   it('both zips it starts are made in the same run, by dispatch-only steps or before them', () => {
@@ -199,10 +239,22 @@ describe('desktop.yml: the Windows launch is started by hand and nothing else', 
     expect(branch).not.toMatch(/launch\(/);
     expect(branch).toContain('process.exit(0)');
   });
-  it('main.mjs writes the save marker to disk before it goes on, and fails the run when it does not read back', () => {
+  it('main.mjs ends the writing run by closing the window, with nothing flushed for it, and fails the run when the marker does not read back', () => {
     const main = read('tools/desktop/main.mjs');
-    expect(main).toContain('session.defaultSession.flushStorageData();');
+    expect(main).not.toMatch(/flushStorageData|flushStore/);
+    expect(main).toMatch(/if \(result\.pass && save\?\.phase === 'write'\) \{[^}]*\}\\n`\);\n {4}win\.close\(\);\n {4}return;\n {2}\}\n {2}smokeExit\(result\);/);
+    expect(main).toContain("app.on('window-all-closed', () => app.quit());");
     expect(main).toContain('return { phase, value, pass: value === token };');
-    expect(main).toContain('(save === null || save.pass),');
+    expect(main).toContain('(save === null || save.pass) &&');
+  });
+  it('main.mjs asks the page itself what it is, and both launch checks judge that', () => {
+    const main = read('tools/desktop/main.mjs');
+    expect(main).toContain('return { href: location.href, title: document.title, menu: menu() };');
+    // The menu's entries carry that class, and the card a failed start shows does not.
+    expect(main).toContain("document.querySelector('#stage .rl-menu__item')");
+    expect(read('packages/app/src/ui/menu.ts')).toContain("a.className = 'rl-btn rl-menu__item';");
+    expect(read('packages/app/src/ui/boot-failure.ts')).not.toContain('rl-menu__item');
+    expect(main).toMatch(/const page = await readPage\(win\);\n {4}const ready = \{ page, /);
+    expect(read('tools/desktop/build-local.mjs')).toMatch(/const wrongPage = pageFailures\(ready\);\n {2}if \(wrongPage\.length > 0 \|\| /);
   });
 });
