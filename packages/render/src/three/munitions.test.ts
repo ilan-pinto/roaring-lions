@@ -44,6 +44,9 @@ import {
 } from './munitions';
 import { FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 import { jetsBody } from './ejecta-jets';
+import { AIR_STRIKE_IMPACT_POWER } from './support-air';
+import { SHELL_PROFILES } from './units/shells';
+import type { FlipbookLayerSpec } from '../vfx/emitters';
 
 const UNITS_DIR = new URL('../../../../data/units/', import.meta.url);
 
@@ -223,25 +226,82 @@ describe('only heavy artillery (and, since GH-1930, the tank gun) draws its row 
   });
 });
 
-describe('the fireball order: grenade < mortar < heavy < strike (check d)', () => {
-  // Each class's range of drawn fireballs over the weapons that fire it, the strike at the sim's own splash.
+/** The fire radius, tiles, at 200 ms that an emitter draws at a landing's strength, jets reshaping and all. */
+function drawnFire(emitterId: string, power: number, cls: MunitionClassId): number {
+  const jets = munitionRow(cls).jets;
+  const layers = emitterFlipbook(emitterId);
+  const fire = (jets ? jetsBody(layers, undefined, jets.body) : layers)[0];
+  expect(fire.type, emitterId).toBe('fire');
+  return flipbookFireRadius(fire.scale.base + (fire.scale.per_power ?? 0) * power, 200, fire.duration_ms[0]);
+}
+function emitterFlipbook(id: string): FlipbookLayerSpec[] {
+  return (JSON.parse(readFileSync(new URL(`../../../../data/vfx/${id}.json`, import.meta.url), 'utf8')) as { flipbook: FlipbookLayerSpec[] }).flipbook;
+}
+
+describe('what the grenade, the mortar bomb and the air strike draw (GH-3275, the lead, 28 Dec)', () => {
+  const grenade = () => drawnFire('shell_impact', SHELL_PROFILES.grenade.impactPower, 'grenade');
+  const mortar = () => drawnFire('shell_impact', SHELL_PROFILES.mortar.impactPower, 'mortar');
+  const strike = () => drawnFire('air_strike_impact', AIR_STRIKE_IMPACT_POWER, 'air_strike');
+
+  // Mutations: shell_impact's fire scale base back to 0.8 (both red); per_power back to 1.4 (mortar red).
+  it('the three approved radii: 0.24, 0.42 and 1.37 tiles', () => {
+    expect(grenade()).toBeCloseTo(0.24, 2);
+    expect(mortar()).toBeCloseTo(0.42, 2);
+    expect(strike()).toBeCloseTo(1.37, 2);
+  });
+
+  // The rows' `fireball_f` is not drawn for these classes; it has to say what is, at the class's reference splash.
+  it('their rows say the drawn size', () => {
+    expect(munitionFireballTiles(munitionRow('grenade'), 1.2)).toBeCloseTo(0.24, 2);
+    expect(munitionFireballTiles(munitionRow('mortar'), 2.0)).toBeCloseTo(0.42, 2);
+  });
+
+  // The thrown lobes: sideways travel by 200 ms under the fire's drag of 4 a second, plus their own radius.
+  // Mutation: the lobes' sideways speed back to 1.4 tiles a second.
+  it("the grenade's thrown fire lobes stay inside its ball at 200 ms", () => {
+    const layers = emitterFlipbook('shell_impact');
+    const fire = layers[0].scale.base + (layers[0].scale.per_power ?? 0) * SHELL_PROFILES.grenade.impactPower;
+    const lobes = layers.filter((l) => l.scale_from === 'fireball');
+    expect(lobes.length).toBe(1);
+    const reach = (lobes[0].velocity.radial[1] * (1 - Math.exp(-4 * 0.2))) / 4;
+    const own = flipbookFireRadius(lobes[0].scale.base * fire, 200, lobes[0].duration_ms[0]);
+    expect(reach + own).toBeLessThanOrEqual(grenade());
+  });
+
+  it("the mortar bomb's lobes still leave at the jets' floor of 3.5", () => {
+    const lobe = jetsBody(emitterFlipbook('shell_impact'), undefined, munitionRow('mortar').jets!.body).find((l) => l.scale_from === 'fireball')!;
+    expect(lobe.velocity.radial).toEqual([3.5, 3.5]);
+  });
+});
+
+describe('the fireball order, on what is drawn (check d)', () => {
+  /** A class that draws its own row: `f x S` over the weapons that fire it. */
   function range(cls: MunitionClassId): [number, number] {
     const sizes = rosterWeapons()
       .filter(hasReach)
       .map((w) => munitionOf(w))
       .filter((m) => m !== null && m.cls === cls)
       .map((m) => munitionFireballTiles(munitionRow(m!.cls), m!.splash));
-    if (cls === 'air_strike') sizes.push(munitionFireballTiles(munitionRow(cls), fx.toNumber(FIRE_SUPPORT[0].splash)));
     expect(sizes.length, cls).toBeGreaterThan(0);
     return [Math.min(...sizes), Math.max(...sizes)];
   }
-  it('every class fireball is larger than the class below it', () => {
-    const order: MunitionClassId[] = ['grenade', 'mortar', 'heavy_artillery', 'air_strike'];
-    for (let i = 1; i < order.length; i++) {
-      const [, lowMax] = range(order[i - 1]);
-      const [highMin] = range(order[i]);
-      expect(lowMax, `${order[i - 1]} < ${order[i]}`).toBeLessThan(highMin);
-    }
+  const grenade = () => drawnFire('shell_impact', SHELL_PROFILES.grenade.impactPower, 'grenade');
+  const mortar = () => drawnFire('shell_impact', SHELL_PROFILES.mortar.impactPower, 'mortar');
+  const strike = () => drawnFire('air_strike_impact', AIR_STRIKE_IMPACT_POWER, 'air_strike');
+
+  it('grenade < mortar bomb < every heavy round, and the strike is above the mortar bomb', () => {
+    expect(grenade()).toBeLessThan(mortar());
+    expect(mortar()).toBeLessThan(range('heavy_artillery')[0]);
+    expect(mortar()).toBeLessThan(strike());
+  });
+
+  // The kept exception (GH-3275; tools/src/realism/exceptions.json): the strike stays at 1.37 tiles, so a Grad's
+  // fireball (1.50) is wider than it. When either size moves, delete this and put the strike back in the order.
+  it('the one break in the order: the Grad is wider than the strike', () => {
+    const [shell155, grad] = range('heavy_artillery');
+    expect([shell155, grad]).toEqual([expect.closeTo(1.2, 2), expect.closeTo(1.5, 2)]);
+    expect(shell155).toBeLessThan(strike());
+    expect(grad).toBeGreaterThan(strike());
   });
 });
 
