@@ -3,22 +3,30 @@
  *
  * The frame loop re-arms itself before its body, so one bad sim or render step used to repeat on every frame: the picture
  * stopped, the error was raised sixty times a second, and nothing told the player. The first throw now ends the mission on
- * this page: it is reported once, no step runs again, play is held, a room is left, and a card says so.
+ * this page: it is reported once, no step runs again, play is held, and a card says so.
+ *
+ * Missions and free play only. A match (online, or against the computer), a spectated game and a replay are left exactly
+ * as they were: leaving a room on an error makes it a surrender, which is a decision not yet taken.
  *
  * The sim is not touched and not saved. A step that threw may have left it half-updated, so it must never be written out.
  */
 export interface MissionStopDeps {
+  /** False where this does not apply (`errorStopCovers`): a throw then passes straight through, and nothing here runs. */
+  readonly covers: boolean;
   /** The error, once. */
   report(err: unknown): void;
   /** Cancel the frame loop: nothing is stepped or drawn again. */
   stopFrames(): void;
   /** Speed 0, menus and dialogs closed, the mix held. */
   holdPlay(): void;
-  /** Leave an online room the way the screen's disposer does, so the other player is not kept waiting. */
-  leaveRoom(): void;
   showCard(): void;
   /** The battlefield is already torn down: there is nothing left to hold or to show a card over. */
   disposed(): boolean;
+}
+
+/** A mission or free play, run on this machine alone. */
+export function errorStopCovers(screen: { online: boolean; versus: boolean; watching: boolean }): boolean {
+  return !screen.online && !screen.versus && !screen.watching;
 }
 
 export interface MissionStop {
@@ -44,6 +52,10 @@ export function missionStop(deps: MissionStopDeps): MissionStop {
     },
     run(step: () => void): void {
       if (stopped) return;
+      if (!deps.covers) {
+        step();
+        return;
+      }
       try {
         step();
       } catch (err) {
@@ -52,7 +64,6 @@ export function missionStop(deps: MissionStopDeps): MissionStop {
         attempt(() => deps.stopFrames());
         if (deps.disposed()) return;
         attempt(() => deps.holdPlay());
-        attempt(() => deps.leaveRoom());
         attempt(() => deps.showCard());
       }
     },

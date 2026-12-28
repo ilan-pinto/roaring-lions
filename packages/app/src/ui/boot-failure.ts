@@ -20,11 +20,10 @@
 //                graphics context away (K-16). Chosen by the caller that heard
 //                it, never inferred from an error.
 //   stopped    -- the game threw mid-mission (GH-3313, `mission-stop.ts`).
-//   stoppedMatch -- the same in a match, where the seat has also left it.
 import { t } from '../i18n/t';
 import { symbolLabel } from './symbol';
 
-export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted' | 'stopped' | 'stoppedMatch';
+export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted' | 'stopped';
 
 /** The text of an error, its name included -- three's `HttpError` carries its
  *  class only in `name`. Never shown to the player. */
@@ -166,7 +165,7 @@ export function mountInterrupted(
   host: HTMLElement,
   home: string,
   reload?: () => void,
-  kind: 'interrupted' | 'stopped' | 'stoppedMatch' = 'interrupted',
+  kind: 'interrupted' | 'stopped' = 'interrupted',
 ): HTMLElement {
   const scrim = document.createElement('div');
   scrim.className = 'rl-boot-scrim';
