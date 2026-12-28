@@ -16851,7 +16851,7 @@ export class ThreeRenderer implements Renderer {
         shape.z,
       ];
       this.overlayBatch.ellipseRing(anchor, rightR, upR, 4, halo, k.alpha * 0.5);
-      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(st.side[p.target], this.viewer)], k.alpha);
+      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(this.ringSideOf(p.target), this.viewer)], k.alpha);
     }
   }
 
@@ -17469,6 +17469,15 @@ export class ThreeRenderer implements Renderer {
     return fx.toNumber(type.weapons[0].effectiveRange) > 0;
   }
 
+  /**
+   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
+   * every frame, so a mission loaded from a save is right from its first one.
+   */
+  private ringSideOf(i: number): number {
+    return this.sim.state.prisoner[i] === 1 ? 2 : this.sim.state.side[i];
+  }
+
   /** GH-346: one observed hostile's contact mark (`units/contact-marks.ts`),
    *  over its head with a dark halo under it; `unknown` while only suspected. */
   private pushContactMark(
@@ -17723,13 +17732,15 @@ export class ThreeRenderer implements Renderer {
       // has already skipped any hostile the player does not observe.
       // GH-707: a man DOWN (or stabilised) wears the wounded ring instead of the faint team ring.
       // Not while carried (his body is hidden) and not in a building (no ground to stand it on).
+      // GH-3245: a prisoner's rings are the neutral's, and no mark stands over him (`ringSideOf`).
+      const ringSide = this.ringSideOf(i);
       let woundRung = false;
       if (!this.woundedReadHidden && inside < 0 && st.carriedBy[i] < 0) {
         const read = bleedFractionOf(this.sim, i);
-        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
+        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, ringSide, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
-      if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
+      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, ringSide, this.teamRing, 1);
+      if (isHostileSide(ringSide, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a
       // unit standing on it. The old flat billboard ellipse -- renderer.ts:
@@ -17740,7 +17751,7 @@ export class ThreeRenderer implements Renderer {
       // (VR-34): it used to take the control group's colour, or tracer lime
       // with no group, so a unit's "selected" changed colour the moment it
       // stepped into a building. The group is still told by the badge.
-      const ringSlot = colorSlot(side, this.viewer);
+      const ringSlot = colorSlot(ringSide, this.viewer);
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
       if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
