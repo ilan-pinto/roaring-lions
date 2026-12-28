@@ -150,6 +150,9 @@ describe('GH-3290: what did not change', () => {
   it('the reach is 2 tiles to a tile centre: at 2.19 nothing falls, order or no order', () => {
     const a = bay({ tile: FAR });
     expect(play(a.sim, 300).fell).toEqual([]);
+    // With the order: nothing during the job, and nothing in the 150 ticks after it either (the team holds out of reach).
+    const b = bay({ tile: FAR });
+    expect(play(b.sim, 750, { 0: repair(b, [b.team]) })).toEqual({ fell: [], hits: 0, repaired: ['gear@599', 'done@600'] });
   });
 
   it('an ordered demolition still works, and ends the repair', () => {
