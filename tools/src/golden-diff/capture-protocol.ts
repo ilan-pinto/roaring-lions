@@ -862,8 +862,8 @@ export const DUSK_SCENARIO: Scenario = {
   targetTick: QUIET_SCENARIO.targetTick,
 };
 
-/** GH-2656 (part of GH-161): the valley backdrop, which no scenario looked at. `wadi_halam_4` is the one Wadi Halam map whose JSON
- *  carries a `backdrop` block (`wadi_halam_basin` has none, and `ein_qasab_3` and `jebel_matar` are wetland maps); its `valley` is
+/** GH-2656 (part of GH-161): the valley backdrop, which no scenario looked at. `wadi_halam_4` was the first map whose JSON
+ *  carries a `backdrop` block (GH-3272 gave the other Wadi Halam maps theirs, the same piece list); its `valley` is
  *  `ns`, so the walls stand beyond the west and east edges, and the west wall carries 22 of the 46 pieces, its terrace run included.
  *  `civ_refuge` (3,24) sits three tiles in from that edge, beside the sandbox force's own anchor (`kdf_crossing`, 9,21), so the rim
  *  there is seen ground, not the never-seen floor. At zoom 1 (above `LOD1_BELOW_ZOOM`, so the full kit) the frame holds the feet of

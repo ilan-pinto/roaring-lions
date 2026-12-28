@@ -76,27 +76,37 @@ describe('the backdrop never covers the playable lozenge', () => {
     });
   }
 
-  it('is red when a shipped piece is pushed 2 tiles inward (west wall, then south slope)', () => {
-    const map = parseMap(maps.wadi_halam_4 as MapJson);
-    const spec = map.backdrop as BackdropSpec;
-    // Push the first west wall 2 tiles toward the map centre (+x), and a south slope 2 tiles up (-z).
-    const west = spec.pieces.findIndex((p) => p.id.startsWith('bd_wall_far') && p.rot === 0);
-    const south = spec.pieces.findIndex((p) => p.id.startsWith('bd_slope_near') && p.rot === 270);
-    expect(west).toBeGreaterThanOrEqual(0);
-    expect(south).toBeGreaterThanOrEqual(0);
-    for (const [k, dx, dz, kind] of [
-      [west, 2, 0, 'inside'],
-      [south, 0, -2, 'hard'],
-    ] as const) {
-      const pushed: BackdropSpec = {
-        ...spec,
-        pieces: spec.pieces.map((p, i) => (i === k ? { ...p, at: [p.at[0] + dx, p.at[1] + dz] as [number, number] } : p)),
-      };
-      const bad = intrusions(map, pushed);
-      expect(bad.length, `${spec.pieces[k].id} pushed (${dx}, ${dz})`).toBeGreaterThan(0);
-      expect(bad.some((b) => b.kind === kind || (kind === 'hard' && b.kind === 'design')), `a ${kind} intrusion`).toBe(true);
-    }
-  });
+  // GH-3272: on EVERY map with a block, since each has its own rim: a check that can go red on Wadi Halam IV alone says nothing of the rest.
+  for (const [id, json] of withBlocks) {
+    it(`${id}: is red when a shipped piece is pushed 2 tiles inward (west wall, then south slope)`, () => {
+      const map = parseMap(json);
+      const spec = map.backdrop as BackdropSpec;
+      // Push the first west wall 2 tiles toward the map centre (+x), and a south slope 2 tiles up (-z).
+      const west = spec.pieces.findIndex((p) => p.id.startsWith('bd_wall_far') && p.rot === 0);
+      const south = spec.pieces.findIndex((p) => p.id.startsWith('bd_slope_near') && p.rot === 270);
+      expect(west).toBeGreaterThanOrEqual(0);
+      expect(south).toBeGreaterThanOrEqual(0);
+      for (const [k, dx, dz, kind] of [
+        [west, 2, 0, 'inside'],
+        [south, 0, -2, 'hard'],
+      ] as const) {
+        const pushed: BackdropSpec = {
+          ...spec,
+          pieces: spec.pieces.map((p, i) => (i === k ? { ...p, at: [p.at[0] + dx, p.at[1] + dz] as [number, number] } : p)),
+        };
+        const bad = intrusions(map, pushed);
+        expect(bad.length, `${spec.pieces[k].id} pushed (${dx}, ${dz})`).toBeGreaterThan(0);
+        expect(bad.some((b) => b.kind === kind || (kind === 'hard' && b.kind === 'design')), `a ${kind} intrusion`).toBe(true);
+      }
+    });
+
+    it(`${id}: the placed kit stays under the 250,000-triangle cap (GH-3272)`, () => {
+      const map = parseMap(json);
+      const { placed } = placeKit(map.backdrop as BackdropSpec, kit, rimOf(map), map.width, map.height);
+      expect(placed.triangles).toBeGreaterThan(100_000);
+      expect(placed.triangles).toBeLessThanOrEqual(250_000);
+    });
+  }
 
   it('is red when ONLY the LOD1 twin intrudes (the minimum-zoom mesh is checked too)', () => {
     const map = parseMap(maps.wadi_halam_4 as MapJson);

@@ -460,8 +460,8 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
     expect(HALAM_BACKDROP_SCENARIO).toMatchObject({ sandboxMap: 'wadi_halam_4', cameraMarker: 'civ_refuge', zoom: 1, targetTick: 100 });
     expect(json.backdrop?.valley).toBe('ns');
     expect(marker).toEqual([3, 24]);
-    // The other Wadi Halam maps draw the skirt: no block, so the `backdrop` toggle has nothing to switch (it returns 0).
-    for (const id of ['wadi_halam_basin', 'wadi_halam_5']) expect((maps[id as keyof typeof maps] as { backdrop?: unknown }).backdrop, id).toBeUndefined();
+    // A map with no block draws the skirt, so the `backdrop` toggle has nothing to switch there (it returns 0). (Was two Wadi Halam maps, until GH-3272.)
+    for (const id of ['tile_scrub', 'tile_road']) expect((maps[id as keyof typeof maps] as { backdrop?: unknown }).backdrop, id).toBeUndefined();
   });
 
   it('frames the feet of the west wall and the rim beside it', () => {
@@ -490,7 +490,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
   // RED FIRST, with no pixels (GH-2656): the `backdrop` toggle (`ThreeRenderer.setDebugLayerVisible`) returns 0 objects, and so moves
   // 0 px, unless BOTH the renderer was given the map's block (`opts.backdrop`) AND the kit was loaded (`this.backdrop`). The oracle for
   // each is the app's own boot code, called on the scenario's own map: `rendererOptionsFor` builds the first, and `meshPlanFor` ->
-  // `meshManifestFor` decides whether `loadBackdropKit` runs at all. Pointing the scenario at `wadi_halam_basin` (no block) fails both.
+  // `meshManifestFor` decides whether `loadBackdropKit` runs at all. Pointing the scenario at `tile_scrub` (no block) fails both.
   it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
     const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
     expect(opts.backdrop?.pieces.length).toBe(46);

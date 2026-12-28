@@ -135,7 +135,7 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 | `tel_marum_1` | Upper Galilee and the south Lebanon border massif | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tel_marum_2` | Upper Galilee and the south Lebanon border massif | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `tel_marum_3` | Hermon foothills (the high massif) | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
-| `tile_green` | none: a ground-texture study (green theme) | `wadi_halam_kit` | ns | S3, batch A (kit K1), tile maps last (D4) |
+| `tile_green` | none: a ground-texture study (green theme) | `wadi_halam_kit` | ns | shipped |
 | `tile_knoll` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
 | `tile_orchard` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
 | `tile_road` | none: a ground-texture study (arid theme) | `coastal_plain_kit` | - | S6, batch C (kit K2, not built yet: S5), tile maps last (D4) |
@@ -145,11 +145,11 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 | `umm_zeitoun_2` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `umm_zeitoun_3` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
 | `umm_zeitoun_4` | olive-terrace basins of Upper Galilee and south Lebanon | `wadi_halam_kit` | ns | S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6) |
-| `wadi_halam_2` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
-| `wadi_halam_3` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
+| `wadi_halam_2` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | shipped |
+| `wadi_halam_3` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | shipped |
 | `wadi_halam_4` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | shipped |
-| `wadi_halam_5` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
-| `wadi_halam_basin` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | S3, batch A (kit K1) |
+| `wadi_halam_5` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | shipped |
+| `wadi_halam_basin` | Yarmouk and south Golan pasture, winter-spring | `wadi_halam_kit` | ns | shipped |
 | `wadi_tarfan` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S8 (kit K3 'escarpment', built after K2's batch is seen, D2) |
 | `wadi_tarfan_l` | a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley | `escarpment_kit` | - | S7 then S8 (96x96: kit K3, thinned to hold the placed cap, D5) |
 

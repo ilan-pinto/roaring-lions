@@ -297,8 +297,7 @@
       "region": "none: a ground-texture study (green theme)",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3 (tutorial_ground, tile_*: generic)",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1), tile maps last (D4)"
+      "valley": "ns"
     },
     "tile_knoll": {
       "region": "none: a ground-texture study (arid theme)",
@@ -367,15 +366,13 @@
       "region": "Yarmouk and south Golan pasture, winter-spring",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1)"
+      "valley": "ns"
     },
     "wadi_halam_3": {
       "region": "Yarmouk and south Golan pasture, winter-spring",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1)"
+      "valley": "ns"
     },
     "wadi_halam_4": {
       "region": "Yarmouk and south Golan pasture, winter-spring",
@@ -387,15 +384,13 @@
       "region": "Yarmouk and south Golan pasture, winter-spring",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1)"
+      "valley": "ns"
     },
     "wadi_halam_basin": {
       "region": "Yarmouk and south Golan pasture, winter-spring",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
       "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S3, batch A (kit K1)"
+      "valley": "ns"
     },
     "wadi_tarfan": {
       "region": "a Negev or Arava desert wadi; the fords run diagonally, so no ns or ew valley",

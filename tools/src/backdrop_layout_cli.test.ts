@@ -46,7 +46,7 @@ describe('--check', () => {
     expect(r.out).toMatch(/^wadi_halam_4: the grammar's output \(46 pieces\)$/m);
     expect(r.out).toMatch(/^ein_qasab_3: HAND-EDITED, differs in pieces/m);
     // the census is not vacuous: every map with a block is named
-    expect(r.out.trim().split('\n')).toHaveLength(3);
+    expect(r.out.trim().split('\n')).toHaveLength(8); // 3 before GH-3272's five
   });
 });
 
