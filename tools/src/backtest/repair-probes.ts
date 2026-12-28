@@ -1,6 +1,6 @@
 // GH-10 S5: the report-only repair probe (the repair design, docs/superpowers/specs/2026-12-20-repair-resupply-design.md §7), beside
-// `garrison-probes.ts`. NOT a gate: no row has a band, nothing in CI runs it, and `pnpm balance` stays blind to repair (no backtest
-// scenario issues a `repair` order). Run: pnpm repair:probe   [--only=a0|a|b|c|b2|c2|d] [--seeds=N]
+// `garrison-probes.ts`. NOT a gate: no row has a band, CI runs none of its rows (only its test, which asks whether the instrument
+// sees what it claims), and `pnpm balance` stays blind to repair (no backtest scenario issues a `repair` order). Run: pnpm repair:probe   [--only=a0|a|b|c|b2|c2|d] [--seeds=N]
 //
 // Every row runs 60 seeds and prints the build it ran on.
 //  a0. The bay with NO repairer: a stuck, gun-out Lavi at 30% left alone, the baseline the other rows read against (its crew's own
@@ -8,7 +8,9 @@
 //  a.  The same Lavi with a demo squad ordered onto it six tiles off: seconds from the order to sound (stuck and slowed both gone),
 //      armed (gun back) and at the job's hp ceiling, and to the job's `done`. The design expects about 90 s for the three steps.
 //  b.  The same with the Lavi hit every 8 s: no component step may complete.
-//  c.  The same with the REPAIRER hit every 8 s instead: neither a component step nor the job's hp rate may run.
+//  c.  The same with the REPAIRER hit every 8 s instead: no component step may complete. The job's hp rate is held for 10 s after
+//      each hit (`REGEN_DELAY_TICKS`), so it runs only in a gap longer than that: one missed round leaves 16 s, and the hull gains
+//      a little over (a0)'s regen in it.
 //  b2, c2. Rows (b) and (c) with the hull starting SLOWED and gun-out instead of stuck. A stuck hull never leaves STUCK under fire, so
 //      (b) and (c) only ever run the crew field fix's clock; these two run the job's own GEAR and GUN clocks (`stepRepairJob`).
 //  d.  The §5.7 urban town at 2:1 (`urbanAssault`, its seeds), with a hurt Lavi (slowed, gun-out, 40%) behind the line that goes in
@@ -54,7 +56,7 @@ export const HARASSER: UnitTypeJson = {
   ],
 } as unknown as UnitTypeJson;
 
-/** The demo squad as shipped, or with its `repair` block's ceiling replaced (the (d) D4 arm, and the probe's own falsification). */
+/** The demo squad as shipped, or with its `repair` block's ceiling replaced (the probe's own falsification; row (d)'s D4 arm is gone, see the header). */
 export function demoWith(over: { hp_cap?: number; hp_per_s?: number; component_s?: number } = {}): UnitTypeJson {
   const d = units.demo_squad as unknown as UnitTypeJson & { repair: { component_s: number; hp_per_s: number; hp_cap: number } };
   return { ...d, repair: { ...d.repair, ...over } } as UnitTypeJson;

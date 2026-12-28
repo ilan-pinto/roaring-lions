@@ -1,5 +1,5 @@
 // GH-10 S5: the repair probe's own checks. These ask whether the INSTRUMENT can see what it claims to (a repair rate, a hit every 8 s,
-// the three arms of row (d)), never whether the sim's numbers are good: the probe is report-only and has no band, and nothing here
+// the two arms of row (d)), never whether the sim's numbers are good: the probe is report-only and has no band, and nothing here
 // pins a time or a win rate. One seed a row, so the file stays cheap. A red here says the probe's PREMISE is gone (a row no longer
 // sets up what it claims to measure), never that a repair number is wrong: re-read the probe before touching the sim.
 import { describe, expect, it } from 'vitest';
