@@ -230,7 +230,7 @@ import {
   reinforceTrigger,
   removedNotice,
   ledgerSavedNotice,
-  triggerLabel,
+  triggerNotice,
   unknownSandboxMapNotice,
   writeCivilianLines,
 } from './ui/mission-notice';
@@ -593,7 +593,7 @@ function describeMissionEvent(
       // A labelled `reinforce` is the alert layer's: it says the label once,
       // with where the units arrive (WP-P5, `ui/alerts.ts`).
       if (reinforceTrigger(mission, e.id) !== null) return null;
-      const label = triggerLabel(mission, e.id);
+      const label = triggerNotice(mission, e);
       return label === null ? null : [escapeHtml(label), 'warn'];
     }
     case 'wave':

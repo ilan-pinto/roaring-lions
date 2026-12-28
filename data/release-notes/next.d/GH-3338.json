@@ -1,0 +1,1 @@
+{ "units": [], "rules": [], "fixes": ["A mission no longer reports a move by an enemy group that has already been wiped out."] }

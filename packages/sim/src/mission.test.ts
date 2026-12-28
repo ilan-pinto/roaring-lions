@@ -9370,3 +9370,87 @@ describe('E6: fires_on_civilians on a placement', () => {
     expect(() => cfWorld({ starting_force: [rider] })).toThrow(/starting_force cf_kdf passenger cf_kdf carries fires_on_civilians/);
   });
 });
+
+// GH-3338: a trigger that orders a group says nothing when that group is already gone. It still fires.
+describe('a trigger over nobody (GH-3338)', () => {
+  type Do = NonNullable<MissionJson['triggers']>[number]['do'];
+  const ORDERS: readonly [string, Do][] = [
+    ['commit', { kind: 'commit', group: 'reserve', to: 'gate' }],
+    ['withdraw_to', { kind: 'withdraw_to', group: 'reserve', to: 'gate' }],
+    ['dismount', { kind: 'dismount', group: 'reserve' }],
+    ['abduct', { kind: 'abduct', group: 'reserve', captives: 'people', to: 'gate', zone: 'exit' }],
+  ];
+  const build = (order: Do): World =>
+    makeWorld(
+      baseMission({
+        // Not `destroy_all`: killing the group would win the mission before its trigger could fire.
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
+        starting_force: [{ unit: 'm_squad', count: 1, at: [2, 2] }],
+        enemy: { garrison: [{ unit: 'm_squad', count: 2, at: [24, 5], group: 'reserve' }] },
+        civilians: { groups: [{ unit: 'm_civ', count: 1, at: [3, 9], group: 'people' }] },
+        triggers: [{ id: 'push', label: 'The reserve moves', say: { speaker: 'idit', text: 'They are moving.' }, on: { kind: 'timer_s', value: 2 }, do: order }],
+      }),
+      { markers: { gate: [20, 8] }, zones: { exit: [18, 6, 6, 6] } },
+    );
+  const reserve = (w: World): number[] => [...Array(w.sim.entityCount).keys()].filter((i) => w.sim.state.side[i] === 1);
+  /** Runs past the trigger and gives what it told the player. */
+  const told = (w: World) => {
+    const evs = w.step(3 * TICKS_PER_SECOND).mission;
+    return { trigger: evs.filter((e) => e.kind === 'trigger'), said: evs.filter((e) => e.kind === 'say') };
+  };
+
+  for (const [name, order] of ORDERS) {
+    it(`${name}: with the whole group dead it fires, marked, and speaks no line`, () => {
+      const w = build(order);
+      for (const id of reserve(w)) w.sim.debugKill(id);
+      const got = told(w);
+      expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push', nobody: true }]);
+      expect(got.said).toEqual([]);
+    });
+
+    it(`${name}: with one man left the message and the line show`, () => {
+      const w = build(order);
+      w.sim.debugKill(reserve(w)[0]);
+      const got = told(w);
+      expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push' }]);
+      expect(got.said).toHaveLength(1);
+    });
+  }
+
+  /** A prisoner is alive on the map and takes no order. */
+  const capture = (w: World, id: number): void => {
+    (w.sim as unknown as { prisoner: Uint8Array }).prisoner[id] = 1;
+  };
+
+  it('a group left only as prisoners cannot be ordered: the order says nothing', () => {
+    const w = build(ORDERS[1][1]);
+    w.sim.debugKill(reserve(w)[0]);
+    capture(w, reserve(w)[1]);
+    expect(told(w).said).toEqual([]);
+  });
+
+  // A `remove` line speaks for everyone taken at that moment, and a crowd the player walked out is `alive` 0 too.
+  it('a remove is not an order: it speaks even with its whole group off the field', () => {
+    const w = build({ kind: 'remove', group: 'reserve' });
+    for (const id of reserve(w)) w.sim.debugKill(id);
+    const got = told(w);
+    expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push' }]);
+    expect(got.said).toHaveLength(1);
+  });
+
+  it('a group that has not arrived yet is not gone: it speaks', () => {
+    const w = build({ kind: 'commit', group: 'later', to: 'gate' });
+    const got = told(w);
+    expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push' }]);
+    expect(got.said).toHaveLength(1);
+  });
+
+  it('a trigger that brings units speaks whatever became of anyone', () => {
+    // `group` names the dead on purpose: the KIND decides that this trigger brings units, not the field.
+    const w = build({ kind: 'spawn', group: 'reserve', units: [{ unit: 'm_squad', count: 1, at: [22, 2] }] });
+    for (const id of reserve(w)) w.sim.debugKill(id);
+    const got = told(w);
+    expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push' }]);
+    expect(got.said).toHaveLength(1);
+  });
+});

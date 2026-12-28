@@ -323,6 +323,17 @@ export function triggerLabel(
 }
 
 /**
+ * The line a fired trigger writes in the feed: its authored label, or null when it has none, or when the runtime marked
+ * it `nobody` (GH-3338: the group it orders is already gone, so there is nothing to report).
+ */
+export function triggerNotice(
+  mission: Parameters<typeof triggerLabel>[0],
+  event: { id: string; nobody?: true }
+): string | null {
+  return event.nobody === true ? null : triggerLabel(mission, event.id);
+}
+
+/**
  * An `alertsForTick` line (`alerts.ts`), worded for the feed. That model hands
  * back a catalogue key and its params and never calls `t()` -- its own header
  * says why -- so this is where the key is resolved, and where the authored

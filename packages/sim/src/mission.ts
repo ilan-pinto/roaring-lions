@@ -653,7 +653,9 @@ export type ObjectiveStatus = 'active' | 'complete' | 'failed';
 
 export type MissionEvent =
   | { kind: 'objective'; tick: number; id: string; status: ObjectiveStatus }
-  | { kind: 'trigger'; tick: number; id: string }
+  /** `nobody` (GH-3338): the trigger fired, but it is an order to a group that is already gone, so the player is
+   *  told nothing: no message, and no `say` follows. Absent otherwise. Whatever waits on the trigger still sees it. */
+  | { kind: 'trigger'; tick: number; id: string; nobody?: true }
   | { kind: 'wave'; tick: number; count: number }
   | { kind: 'roe'; tick: number; penalty: number; reason: string; score: number }
   /**
@@ -5456,6 +5458,18 @@ export class MissionRuntime {
     return true;
   }
 
+  /** GH-3338: whether this is an order to a group that is already gone: it had members, and none is left alive and able
+   *  to carry it out (men down or taken prisoner cannot). A buried or an out-of-zone member is left: the group is there,
+   *  whatever the order does with it. A group with no member yet is not gone (a wave's, or an `abduct` escort a later
+   *  `spawn` raises, which still leads its captives). Orders only: `spawn` and `reinforce` bring units, and a `remove`
+   *  is done TO people, its line speaking for everyone taken at that moment (Mina Sahil II, Beit Sahwan IV), where a
+   *  group the player walked out reads as `alive` 0 like a dead one. */
+  private ordersTheGone(d: NonNullable<MissionJson['triggers']>[number]['do']): boolean {
+    if (d.kind !== 'commit' && d.kind !== 'withdraw_to' && d.kind !== 'dismount' && d.kind !== 'abduct') return false;
+    const members = this.groups.get(d.group ?? '') ?? [];
+    return members.length > 0 && !members.some((id) => this.sim.state.alive[id] === 1 && !this.sim.outOfFight(id));
+  }
+
   private stepTriggers(tick: number, out: MissionEvent[], simEvents: readonly SimEvent[]): void {
     const triggers = this.mission.triggers ?? [];
     for (let i = 0; i < triggers.length; i++) {
@@ -5504,8 +5518,9 @@ export class MissionRuntime {
       }
       if (!fire) continue;
       this.firedTriggers[i] = true;
-      out.push({ kind: 'trigger', tick, id: t.id ?? `trigger_${i}` });
-      if (t.say) out.push({ kind: 'say', tick, speaker: t.say.speaker, text: t.say.text });
+      const gone = this.ordersTheGone(t.do);
+      out.push({ kind: 'trigger', tick, id: t.id ?? `trigger_${i}`, ...(gone ? { nobody: true as const } : {}) });
+      if (t.say && !gone) out.push({ kind: 'say', tick, speaker: t.say.speaker, text: t.say.text });
 
       if (t.do.kind === 'commit' || t.do.kind === 'withdraw_to') {
         // Living AND on the surface: the sim would refuse the buried ids

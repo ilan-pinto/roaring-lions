@@ -17,6 +17,7 @@ import {
   removedNotice,
   ledgerSavedNotice,
   triggerLabel,
+  triggerNotice,
   unknownSandboxMapNotice,
   writeCivilianLines,
   type CivilianFeedEntry,
@@ -293,4 +294,13 @@ describe('ledgerSavedNotice (pass K)', () => {
     expect(no).toMatch(/Allow this site to store data/);
     expect(noTone).toBe('bad');
   });
+});
+
+// GH-3338: a trigger the runtime marked `nobody` writes no line, whatever its label says.
+describe('triggerNotice', () => {
+  const mission = { triggers: [{ id: 'hunt', label: 'Enemy scouts hunt the drone' }] };
+
+  it('reads the label of a fired trigger', () => expect(triggerNotice(mission, { id: 'hunt' })).toBe('Enemy scouts hunt the drone'));
+
+  it('writes nothing when nobody of the group is left', () => expect(triggerNotice(mission, { id: 'hunt', nobody: true })).toBeNull());
 });

@@ -175,7 +175,10 @@ characters (`briefingBeats`); a tutorial `title` is ≤60, `teach` ≤240, `nudg
 ≤ 48 characters with no full stop (`mission.schema.json`) -- what the player
 reads in the feed when it fires. An unlabelled trigger shows nothing, `remove`
 triggers are silent, and `validate:data` refuses a shipped non-`remove`
-trigger without one.
+trigger without one. A trigger that orders a group (`commit`, `withdraw_to`,
+`dismount`, `abduct`) still fires when the group is already gone, but shows
+neither its `label` nor its `say` (GH-3338): write both about that group alone,
+and give any wider announcement its own trigger.
 
 ## The two voices and the villain
 
