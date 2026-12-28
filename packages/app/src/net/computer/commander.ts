@@ -59,6 +59,32 @@
  *      comparisons; no new tuned number. With it on, task 4 (the guard) is off: the army massed at home is the defending group, and a guard that never
  *      marches could never add to the edge the seat waits for.
  *
+ * THE FLAG (GH-3296), ON in a flag room and nowhere else: it runs only when the view carries the flag board (`view.flags`, the board both players read:
+ * where each flag ground is and how each raid stands; the units on them stay behind the fog). A flag is won by STANDING in the enemy's flag ground, alone,
+ * for the room's hold time, and lost the same way, so every part of the task is about who stands where. Decided after the scout, before everything else:
+ *   F1. THE GUARD. One ground unit stands in the seat's own flag ground, so no raid's count can run while it lives: the unit already standing idle there,
+ *      else one idle at home is sent with a `move`. Which one is the level's (`flagGuard`). `armoured` (Hard, and the seat with no level): the cheapest whose
+ *      hull only an anti-armour weapon can pierce (front armour above `SOFT_PENETRATION_CEILING`), armed or not, so a raiding armed jeep cannot shoot it off
+ *      the flag; with none at home, the cheapest. `cheapest` (Easy and Medium): the cheapest whatever its hull, the unit the fight misses least. Ties to the
+ *      lower id. (Measured, GH-3296, 64 games a reading in the four flag rooms. Against the commander with its raid, flags lost with the guard an 8x8: 0; the
+ *      D9: 1; the mortar team: 7; a rifle squad: 14; an AT team: 15. Against the rush script, which never raids, Medium's options won 29 with the mortar
+ *      team held back, as many as with no flag task, 19 with the 8x8 and 12 with the D9.) Kept from the
+ *      march, the defence and the sweep; replaced when it is lost; never a seat's only unit.
+ *   F2. THE ANSWER. While the board shows the enemy on the seat's flag ground (`raiding`: its count runs; `contested`: the guard is still on it), every idle
+ *      unit at home attack-moves on the flag ground, with the sweep, before task 1 can send it elsewhere. If the count runs and nobody is idle at home, the
+ *      able ground unit nearest the flag is called back with a `move`, one unit, until the board reads `open` again.
+ *   F3. THE RAIDER. At its first decision the seat picks the fastest ground unit idle at home (ties to the cheaper, then the lower id; only while another is
+ *      left for the march) and sends it ROUND the fight, not through it: first, with a `move`, to the flank corner (its own camp's column, the enemy camp's
+ *      row: the corner of the two camps' rectangle, so a point of the map both players can name), then, the first time it stands idle again, to the enemy
+ *      flag ground. It is sent there again whenever it stands idle short of it, kept out of every other task, and never replaced: after it, the flag is the
+ *      march's. (Measured, GH-3296: sent straight at the flag it met the enemy's whole force on the line between the camps and never arrived in 128 games.)
+ *      `flagRaid` is the level's: `round` as above (Hard, and the seat with no level), `straight` with no corner (Medium), `none` with no raider (Easy).
+ *      Sent round by every level, the raider beat both flag-blind scripted plans of the ladder in 240 games of 240, Easy's included.
+ *   F4. THE HOLD. A ground unit standing idle in the enemy flag ground stays there: neither the march nor the sweep orders it away.
+ *   F5. THE GOAL. With nothing in sight, the march (task 5) and the seat's sweep go to the enemy flag ground, where in any other room they go to the enemy
+ *      camp. With a contact in sight they aim as the level says, as in any room.
+ * Only a ground unit is ever guard, raider or holder: in a set-up room an aircraft neither holds nor contests a flag. No new tuned number.
+ *
  * `CommanderOptions` switch tasks 1 to 3 off one at a time. They exist for the scenarios of the tests ("removing it changes the result"), and the
  * default is all on.
  */
@@ -66,7 +92,7 @@ import { fx, TICKS_PER_SECOND, type Command } from '@lions/sim';
 import { units } from '@lions/data';
 import { REALTIME_EVERY_TICKS, RUSH_HOME_TILES, rush } from './policy';
 import type { SideView } from './view';
-import { antiArmourPenetrationOf, classOf, costOf, frontArmourOf, roleOf, speedOf } from './composition';
+import { antiArmourPenetrationOf, classOf, costOf, frontArmourOf, roleOf, speedOf, SOFT_PENETRATION_CEILING } from './composition';
 
 /** The radius, in tiles, around the seat's own camp inside which a contact is a threat. HOLD FOR LEAD: it is the script's existing home radius, not a tuned value. */
 export const DEFEND_TILES = RUSH_HOME_TILES;
@@ -89,9 +115,17 @@ export interface PolicyResult {
   keep: ReadonlySet<number>;
   /** GH-2059: where the seat's straggler sweep aims too (`aimOf`), so a level's target choice holds for every order the seat gives, not only the march. Absent: `contacts`, as before. */
   target?: MarchTarget;
+  /** GH-3296: the tile the seat's sweep goes to when nothing is in sight (a flag room: the enemy flag ground). Absent: the enemy camp, as before. */
+  goal?: readonly [number, number];
 }
 
 export type CommanderPolicy = (view: SideView, ctx: CommanderContext) => PolicyResult;
+
+/** GH-3296: whom the seat posts on its own flag ground (F1). */
+export type FlagGuard = 'none' | 'cheapest' | 'armoured';
+
+/** GH-3296: how the seat raids the enemy flag (F3). */
+export type FlagRaid = 'none' | 'straight' | 'round';
 
 export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?: boolean; guard?: boolean; /** Zones on, but the idle units are not sent to take any (they still hold what they stand in). */ takeZones?: boolean;
   /** Slice 2, OFF unless asked for (it did not pay in the probe, GH-1391): send a fast, cheaper unit to look at the enemy camp. */
@@ -119,6 +153,14 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
   group?: boolean;
   /** With `group`: the legs run at `groupSlack` times the slowest unit's pace (default 1: in step; above 1 the fast units may lead a little). */
   groupSlack?: number;
+  /** GH-3296: the flag task (F1 to F5). ON unless switched off; it runs only in a room whose view carries the flag board. */
+  flag?: boolean;
+  /** GH-3296: the guard (F1). `armoured` (the default) is the cheapest ground unit whose hull only an anti-armour weapon can pierce, `cheapest` the cheapest ground unit whatever its hull, `none` posts nobody. */
+  flagGuard?: FlagGuard;
+  /** GH-3296: the raider (F3). `round` (the default) goes by the flank corner, `straight` goes at the enemy flag ground from the start, `none` sends nobody. */
+  flagRaid?: FlagRaid;
+  /** With the flag task on: its goal (F5), off for a test or a reading. Default: on. */
+  flagGoal?: boolean;
   /** With `retreat`: a group walks home only when the foe is worth MORE than `retreatRatio` times it (default 1: any worse; above 1: clearly worse only, so it does not shuttle home and back under fire). */
   retreatRatio?: number;
 }
@@ -248,6 +290,16 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const slack = o.groupSlack ?? 1;
   const retreatRatio = o.retreatRatio ?? 1;
   const groupOn = o.group === true;
+  const flagOn = o.flag !== false;
+  const flagRaid: FlagRaid = o.flagRaid ?? 'round';
+  const flagGuard: FlagGuard = o.flagGuard ?? 'armoured';
+  /** GH-3296. The unit sent to stand in the seat's own flag ground; the raider, chosen once; the unit called back to a raid. */
+  let flagGuardId: number | null = null;
+  let raiderId: number | null = null;
+  let raidDecided = false;
+  let recalledId: number | null = null;
+  /** The raider has been given its first order (to the flank corner). */
+  let raiderOut = false;
   /** GH-1626: the tick the group's clock started (the first decision with units to send), the slowest speed in it (tiles/s), and the faster units still being walked out with it. */
   let groupStart: number | null = null;
   let pace = 0;
@@ -327,6 +379,112 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       }
     }
 
+    // F. THE FLAG (GH-3296): only where the view carries the flag board. In every other room `flagBoard` is undefined and nothing here runs.
+    const flagBoard = flagOn ? view.flags : undefined;
+    /** The units the flag task holds this decision: the retreat does not walk them home. */
+    const flagMen = new Set<number>();
+    let goal: [number, number] | undefined;
+    if (flagBoard !== undefined) {
+      type Unit = SideView['units'][number];
+      const mineAt = flagBoard.mine.at;
+      const theirsAt = flagBoard.theirs.at;
+      const mineTo = centre(mineAt);
+      const theirsTo = centre(theirsAt);
+      if (o.flagGoal !== false) goal = theirsTo;
+      const { state: raidOnMine } = flagBoard.mine;
+      const byId = new Map(view.units.map((u) => [u.id, u]));
+      /** Can be sent to stand on a flag ground: a ground unit that is able, has legs, and is not in a carrier, a building or a tunnel. */
+      const walker = (u: Unit): boolean => !u.flags.includes('aircraft') && able(u.flags) && speedOf(u.type) > 0 && !u.flags.some((f) => f === 'carried' || f === 'garrisoned' || f === 'buried');
+      const idle = (u: Unit): boolean => u.flags.includes('idle');
+      const hold = (id: number): void => { keep.add(id); flagMen.add(id); };
+      /** A `move` to a flag ground. GH-3156: not repeated while the unit's last order is still waiting at the desk. */
+      const send = (u: Unit, to: readonly [number, number]): void => {
+        if (ctx.unsent?.has(u.id) === true) return;
+        commands.push({ kind: 'move', ids: [u.id], x: tileCentre(to[0]), y: tileCentre(to[1]) });
+      };
+      const atHomeFree = (): Unit[] => view.units.filter((u) => idle(u) && walker(u) && home(u) && !taken.has(u.id) && !keep.has(u.id));
+      /** Ties, everywhere below: the cheaper unit, then the lower id. */
+      const tieTo = (a: Unit, b: Unit): boolean => costOf(a.type) < costOf(b.type) || (costOf(a.type) === costOf(b.type) && a.id < b.id);
+
+      // The unit called back to a raid is the flag task's until the board reads open again.
+      const called = recalledId === null ? undefined : byId.get(recalledId);
+      if (called === undefined || !walker(called) || raidOnMine === 'open') recalledId = null;
+      else hold(called.id);
+
+      // F1. THE GUARD: one unit in the seat's own flag ground.
+      if (flagGuard !== 'none' && view.units.length >= 2) {
+        const was = flagGuardId === null ? undefined : byId.get(flagGuardId);
+        if (was === undefined || !walker(was)) flagGuardId = null;
+        if (flagGuardId === null) {
+          let pick: Unit | null = view.units.find((u) => idle(u) && walker(u) && inside(mineAt, u.tile) && !keep.has(u.id)) ?? null;
+          if (pick === null) {
+            const pool = atHomeFree();
+            const hard = flagGuard === 'armoured' ? pool.filter((u) => frontArmourOf(u.type) > SOFT_PENETRATION_CEILING) : [];
+            for (const u of hard.length > 0 ? hard : pool) {
+              if (pick === null || tieTo(u, pick)) pick = u;
+            }
+          }
+          if (pick !== null) flagGuardId = pick.id;
+        }
+        const post = flagGuardId === null ? undefined : byId.get(flagGuardId);
+        if (post !== undefined) {
+          hold(post.id);
+          if (idle(post) && !inside(mineAt, post.tile)) send(post, mineTo);
+        }
+      }
+
+      // F2. THE ANSWER: the enemy is on the seat's flag ground.
+      if (raidOnMine === 'raiding' || raidOnMine === 'contested') {
+        const ids = idleHome();
+        if (ids.length > 0) {
+          commands.push(...march(ids, mineTo, true));
+          for (const id of ids) taken.add(id);
+        } else if (raidOnMine === 'raiding' && recalledId === null) {
+          // The count runs and nobody is at hand: one unit is called back, the nearest that can stand on the ground.
+          let near: Unit | null = null;
+          for (const u of view.units) {
+            if (!walker(u) || keep.has(u.id) || u.id === raiderId) continue;
+            if (near === null || dist(u.tile, mineTo) < dist(near.tile, mineTo) || (dist(u.tile, mineTo) === dist(near.tile, mineTo) && u.id < near.id)) near = u;
+          }
+          if (near !== null) {
+            recalledId = near.id;
+            hold(near.id);
+            commands.push({ kind: 'move', ids: [near.id], x: tileCentre(mineTo[0]), y: tileCentre(mineTo[1]) });
+          }
+        } else if (called !== undefined && recalledId !== null && idle(called) && !inside(mineAt, called.tile)) {
+          send(called, mineTo); // it stopped short
+        }
+      }
+
+      // F3. THE RAIDER: chosen once, at the first decision with a force.
+      if (flagRaid !== 'none' && !raidDecided && started !== null) {
+        raidDecided = true;
+        const pool = atHomeFree();
+        if (pool.length >= 2) {
+          let pick = pool[0];
+          for (const u of pool) if (speedOf(u.type) > speedOf(pick.type) || (speedOf(u.type) === speedOf(pick.type) && tieTo(u, pick))) pick = u;
+          raiderId = pick.id;
+        }
+      }
+      const raider = raiderId === null ? undefined : byId.get(raiderId);
+      if (raider !== undefined && walker(raider)) {
+        hold(raider.id);
+        // Its first order is to the flank corner, every later one to the flag ground: it turns the first time it stands idle again (at the
+        // corner, or wherever it stopped if the corner cannot be reached).
+        if (idle(raider) && ctx.unsent?.has(raider.id) !== true) {
+          if (flagRaid === 'round' && !raiderOut) {
+            raiderOut = true;
+            send(raider, [view.camp[0], view.enemyCamp[1]]);
+          } else if (!inside(theirsAt, raider.tile)) send(raider, theirsTo);
+        }
+      }
+
+      // F4. THE HOLD: whoever stands idle in the enemy flag ground stays in it.
+      for (const u of view.units) if (idle(u) && walker(u) && inside(theirsAt, u.tile) && !taken.has(u.id)) hold(u.id);
+    }
+    /** F5. The view the march reads: in a flag room the enemy flag ground stands where the enemy camp does. The very same object in any other room. */
+    const marchView: SideView = goal === undefined ? view : { ...view, enemyCamp: goal };
+
     // 0b. RETREAT: a group worth less than the foe in its face walks home, regroups there, and is let go again.
     if (retreatOn) {
       const worth = (type: string, hp: number): number => costOf(type) * hp;
@@ -343,7 +501,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       }
       // A contact at the camp ends the retreat: whoever is home defends it.
       if (view.contacts.some((c) => dist(c.tile, view.camp) <= DEFEND_TILES)) { retreating.clear(); lastTile.clear(); }
-      const field = view.units.filter((u) => !cannotWalk(u) && u.id !== scoutId && !retreating.has(u.id) && !home(u));
+      const field = view.units.filter((u) => !cannotWalk(u) && u.id !== scoutId && !retreating.has(u.id) && !home(u) && !flagMen.has(u.id));
       const engaged = field.filter((u) => view.contacts.some((c) => dist(c.tile, u.tile) <= RUSH_HOME_TILES));
       if (engaged.length > 0) {
         const own = engaged.reduce((a, u) => a + worth(u.type, u.hp), 0);
@@ -380,7 +538,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
     // 4. THE GUARD (decided first so tasks 2 and 5 leave it where it stands; task 1 may still send it out)
     const guard = new Set<number>();
     if (guardOn && view.economy !== undefined) {
-      for (const u of view.units) if (!first.has(u.id) && u.flags.includes('idle') && able(u.flags) && home(u)) guard.add(u.id);
+      for (const u of view.units) if (!first.has(u.id) && u.flags.includes('idle') && able(u.flags) && home(u) && !taken.has(u.id)) guard.add(u.id);
     }
 
     // 1. DEFEND
@@ -482,7 +640,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
     if (groupOn) {
       // GH-1626: the force advances at its slowest unit's pace. Each faster unit is walked out in short legs, never further from where it started than the slowest could
       // have come by the next decision, so it stays with the slow ones instead of arriving alone (or waiting at home while they walk into a fight without it).
-      const to = marchPointOf(view, aimOf(view, targetMode));
+      const to = marchPointOf(marchView, aimOf(view, targetMode));
       const goers = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id) && u.flags.includes('idle') && able(u.flags) && home(u) && speedOf(u.type) > 0);
       if (groupStart === null && goers.length > 0) {
         groupStart = view.tick;
@@ -517,7 +675,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       for (const l of legs) commands.push(...march(l.ids, l.to, false));
     }
     const free = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id));
-    commands.push(...(rush({ ...view, units: free, contacts: aimOf(view, targetMode) }) as Command[]));
-    return { commands, keep, ...(targetMode === 'contacts' ? {} : { target: targetMode }) };
+    commands.push(...(rush({ ...marchView, units: free, contacts: aimOf(view, targetMode) }) as Command[]));
+    return { commands, keep, ...(targetMode === 'contacts' ? {} : { target: targetMode }), ...(goal === undefined ? {} : { goal }) };
   };
 }

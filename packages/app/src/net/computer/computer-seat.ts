@@ -20,7 +20,7 @@ import { FogTracker } from './fog-tracker';
 import { OrderDesk } from './order-desk';
 import { REALTIME_EVERY_TICKS, rush } from './policy';
 import { sideView, type SideView } from './view';
-import { aimOf, type CommanderPolicy } from './commander';
+import { aimOf, type CommanderPolicy, type PolicyResult } from './commander';
 import { zoneFacts } from './zones';
 
 /** A script the seat can run in place: it answers at once. (`rush` and `passive` do; a slow or external policy is the arena's.) */
@@ -73,6 +73,15 @@ export function sweepStragglers(view: SideView, ordered: readonly Command[], kee
     out.push({ kind: 'attackMove', ids: ids.slice(i, i + MAX_IDS_PER_COMMAND), x: fx.from(tx + 0.5), y: fx.from(ty + 0.5), sweep: true });
   }
   return out;
+}
+
+/**
+ * The view the seat's sweep aims by, from what the commander decided: a level's aim (GH-2059, `target`) in place of the contacts, and a goal
+ * (GH-3296, a flag room: the enemy flag ground) in place of the enemy camp. With neither it is the very view it was given.
+ */
+export function sweepViewOf(view: SideView, decided: Pick<PolicyResult, 'target' | 'goal'>): SideView {
+  const based: SideView = decided.goal === undefined ? view : { ...view, enemyCamp: [decided.goal[0], decided.goal[1]] };
+  return decided.target === undefined ? based : { ...based, contacts: aimOf(view, decided.target) };
 }
 
 const isMove = (c: Command): c is Extract<Command, { kind: 'move' | 'attackMove' }> => c.kind === 'move' || c.kind === 'attackMove';
@@ -144,12 +153,11 @@ export class ComputerSeat {
     if (this.decidesAt(tick)) {
       this.decisions++;
       const view = sideView(world, this.o.side, fog, null);
-      const decided = this.o.commander === undefined
-        ? { commands: this.policy(view), keep: new Set<number>() as ReadonlySet<number> }
+      const decided: PolicyResult = this.o.commander === undefined
+        ? { commands: this.policy(view), keep: new Set<number>() }
         : this.o.commander(view, { zones: zoneFacts(world, this.o.side), unsent: new Set(this.backlog.flatMap((c) => ('ids' in c ? [...c.ids] : []))) });
       for (const cmd of decided.commands) this.give(cmd);
-      const aimed = 'target' in decided && decided.target !== undefined ? { ...view, contacts: aimOf(view, decided.target) } : view;
-      for (const cmd of sweepStragglers(aimed, decided.commands, decided.keep)) this.give(cmd);
+      for (const cmd of sweepStragglers(sweepViewOf(view, decided), decided.commands, decided.keep)) this.give(cmd);
     }
     while (this.backlog.length > 0) {
       const taken = this.desk.submit(this.backlog[0], tick);

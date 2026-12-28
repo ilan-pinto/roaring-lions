@@ -200,7 +200,8 @@ export const ORDER_DIGEST_EMPTY = 0x811c9dc5;
 
 /** Plays one game of a cell on one seed. Never throws for a cell: a refusal or an error is a record. */
 export type CommanderKind = 'rush' | 'silent' | 'slice1' | 'slice2' | 'slice3' | 'slice4';
-export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions } = {}): GameRecord {
+/** `opponent` (GH-3296, the scenario tests): the other seat plays the commander with these options, in place of the cell's baseline. */
+export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions; opponent?: CommanderOptions } = {}): GameRecord {
   const t0 = Date.now();
   const base: GameRecord = {
     cell, seed, commanderFaction: commanderFaction(cell), status: 'played', ticks: 0, capTicks: 0, winner: 'undecided', by: '',
@@ -266,9 +267,12 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     const commander: SeatLike = o.commander === 'silent'
       ? new PassiveSeat()
       : new ComputerSeat({ seat: cell.commanderSeat, side: commanderSide, ...(o.commander === 'slice1' || o.commander === 'slice2' || o.commander === 'slice3' || o.commander === 'slice4' ? { commander: watching(o.commander === 'slice1' ? createCommander({ scout: false, counter: false, ...o.options }) : o.commander === 'slice2' ? createCommander({ scout: true, counter: true, ...o.options }) : o.commander === 'slice3' ? createCommander({ scout: false, counter: false, retreat: true, ...o.options }) : createCommander({ scout: false, counter: false, mass: true, ...o.options })) } : {}) });
-    const other: SeatLike = cell.baseline === 'passive'
-      ? new PassiveSeat()
-      : new ComputerSeat({ seat: (1 - cell.commanderSeat) as Seat, side: config.seats[1 - cell.commanderSeat].side });
+    const otherSeat = (1 - cell.commanderSeat) as Seat;
+    const other: SeatLike = o.opponent !== undefined
+      ? new ComputerSeat({ seat: otherSeat, side: config.seats[otherSeat].side, commander: createCommander({ scout: false, counter: false, ...o.opponent }) })
+      : cell.baseline === 'passive'
+        ? new PassiveSeat()
+        : new ComputerSeat({ seat: otherSeat, side: config.seats[otherSeat].side });
     const seats: [SeatLike, SeatLike] = cell.commanderSeat === 0 ? [commander, other] : [other, commander];
     /** The commander, as the instrument watches it: what its own view shows it each decision (never fed back). */
     function watching(inner: CommanderPolicy): CommanderPolicy {
@@ -528,6 +532,8 @@ async function main(argv: readonly string[]): Promise<void> {
   const resume = argv.includes('--resume');
   const commander = (argOf('commander', argv) ?? 'rush') as CommanderKind;
   const options = argOf('options', argv) === undefined ? undefined : (JSON.parse(argOf('options', argv) as string) as CommanderOptions);
+  // GH-3296: `--opponent=<json>` seats the commander with these options at the other end too, in place of the cell's baseline (the record still names the cell).
+  const opponent = argOf('opponent', argv) === undefined ? undefined : (JSON.parse(argOf('opponent', argv) as string) as CommanderOptions);
   const seats = argOf('seats', argv)?.split(',').map(Number) as Seat[] | undefined;
   const cells = cellsOf({ maps, modes, baselines, ...(seats ? { seats } : {}) });
   mkdirSync(out, { recursive: true });
@@ -541,7 +547,7 @@ async function main(argv: readonly string[]): Promise<void> {
     for (const cell of cells) for (let s = 0; s < seeds; s++) {
       if (k++ % n !== i) continue;
       if (done > 0) { done--; continue; }
-      appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options }))}\n`);
+      appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options, ...(opponent === undefined ? {} : { opponent }) }))}\n`);
     }
     return;
   }
@@ -553,7 +559,7 @@ async function main(argv: readonly string[]): Promise<void> {
     })));
   } else {
     const file = join(out, 'games.0.jsonl');
-    for (const cell of cells) for (let s = 0; s < seeds; s++) appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options }))}\n`);
+    for (const cell of cells) for (let s = 0; s < seeds; s++) appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options, ...(opponent === undefined ? {} : { opponent }) }))}\n`);
   }
   const records: GameRecord[] = [];
   for (const f of readdirSync(out).filter((n) => /^games\.\d+\.jsonl$/.test(n))) {

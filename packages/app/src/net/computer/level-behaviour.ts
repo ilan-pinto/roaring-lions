@@ -13,11 +13,15 @@
  * a Sarim gun truck (2.0 tiles/s against the Kornet team's 0.7) razed a camp alone, 35 s into a Wadi Tarfan Large camp room, at every level. The looser the
  * level, the further its fast units may lead (`groupSlack`), and Hard walks home only from a foe worth `retreatRatio` times it.
  *
+ * GH-3296: in a flag room every level guards its flag, answers a raid on it and marches on the enemy flag ground. What differs is the raid (`flagRaid`):
+ * Easy sends no raider, Medium sends one straight at the flag (it meets whatever stands between the camps), Hard sends one round the fight; and the guard
+ * (`flagGuard`): Easy and Medium post their cheapest ground unit, which a raiding armed jeep can shoot off the flag, Hard its cheapest armoured one.
+ *
  * Every one of them reads the same fog-honest `SideView` the commander always read: a level never sees more, it only decides differently. Absent a
  * level (the arena, the probes) the options are `{}`: today's commander, byte for byte. The sim never learns a level exists.
  */
 import type { ComputerLevelId } from '@lions/data';
-import type { CommanderOptions, MarchTarget } from './commander';
+import type { CommanderOptions, FlagGuard, FlagRaid, MarchTarget } from './commander';
 
 export interface LevelBehaviour {
   scout: boolean;
@@ -29,17 +33,21 @@ export interface LevelBehaviour {
   groupSlack: number;
   /** `CommanderOptions.retreatRatio`. */
   retreatRatio: number;
+  /** GH-3296, a flag room only: the raid on the enemy flag (`CommanderOptions.flagRaid`). */
+  flagRaid: FlagRaid;
+  /** GH-3296, a flag room only: the guard on the seat's own flag (`CommanderOptions.flagGuard`). */
+  flagGuard: FlagGuard;
 }
 
 export const LEVEL_BEHAVIOUR: Readonly<Record<ComputerLevelId, LevelBehaviour>> = {
-  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1 },
-  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1 },
-  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3 },
+  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, flagRaid: 'none', flagGuard: 'cheapest' },
+  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'straight', flagGuard: 'cheapest' },
+  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, flagRaid: 'round', flagGuard: 'armoured' },
 };
 
 /** The commander's options for a level; `{}` (today's) for none. */
 export function commanderOptionsOf(level: ComputerLevelId | undefined): CommanderOptions {
   if (level === undefined) return {};
   const b = LEVEL_BEHAVIOUR[level];
-  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio };
+  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio, flagRaid: b.flagRaid, flagGuard: b.flagGuard };
 }

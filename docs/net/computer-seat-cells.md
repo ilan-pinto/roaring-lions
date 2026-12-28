@@ -97,3 +97,40 @@ The stall rule now counts an idle, able unit only when it stands beyond the comm
 What the table does not say, and the 18 Nov doc already did: in all six newly opened cells the match mostly runs to the clock (`time` decided 38 of 48 on Tel Marum KDF, 48 of 48 on Wadi Tarfan (large) KDF and Sarim, 46 and 42 on Wadi Tarfan). The seat does not stall there; it also does not win the economy on its own. The table opens the cells, it does not say the seat plays them well.
 
 Falsification of the rule (`commander-open-cells.test.ts`): the old any-idle rule restored (1 red), away stalls not counted (2), seat 0 games counted (1), games not played ignored (1). Of the table (`open-cells.test.ts`): a cell dropped (2), a mode removed (2), a bogus mode listed (2), a closed cell listed (3).
+
+## The flag rooms after GH-3296 (28 Dec 2026)
+
+The table above is the reading before the commander knew the flag: 128 flag games, none decided by the flag. This is the same reading after it (same four rooms, same seeds, the commander at seat 1 with no level, against `passive` and `rush`; 8 seeds a baseline on Milh Flats (large) and Rujm Sawda, 24 on the two Wadi Tarfans; `--commander=slice1 --modes=flag --seats=1`).
+
+| | before | after |
+|---|---|---|
+| decided by the flag | 0 | 55 |
+| decided by annihilation | 121 | 51 |
+| decided on time (the 30 minute cap) | 5, and 2 draws | 22 |
+| the commander wins | 46 | 75 |
+| of them against `rush` (64 games) | 34 | 64 (55 by the flag, 9 by annihilation) |
+| of them against `passive` (64 games) | 12 | 11 |
+| stopped playing (idle, away from home) | 0 | 0 |
+| idle at home or away | 0 | 128 |
+
+What the table does not say:
+
+- **Every flag win is against `rush`, which marches out and leaves its flag.** `passive` stands on its own flag, so no count can run and the room is still decided by the fight. Nothing here measures a player who plays the flag.
+- **The idle column reads 128 of 128 because the guard stands on the seat's own flag for the whole game.** That is the held guard at home of the 20 Nov ruling, not a stall; the rule's own column is 0.
+- **A raider that holds the enemy flag stands idle away from home for the 45 s of the hold** (the longest stretch read was 940 ticks; the stall line is 1,200). A flag room with a longer hold, or a hold that is contested for a minute, would read as the away stall. The probe does not exempt a flag ground as it exempts a held income zone; that is left as it is, and said here.
+- **More games run to the cap against `passive`** (22, was 5): the guard is an armed unit at home, so losing the field force no longer ends the room by annihilation.
+- In every room that is not a flag room the seat's orders did not change by a byte: the probe now records a digest of every order with its tick (`orderDigest`), and 336 games (224 with the probe's commander at both seats in annihilation, points and camp on every map, 112 with Hard's options) give the same digest, length and winner before and after.
+
+### By level (`pnpm computer:ladder -- --cells=<map>:mirror:flag`, the four rooms, 10 seeds, 40 games a figure)
+
+The ladder's default run does not play flag rooms, and its orders there are unchanged. On the flag rooms, computer wins:
+
+| plan | Easy before / after | Medium before / after | Hard before / after |
+|---|---|---|---|
+| passive | 0% / 0% | 10% / 2.5% | 20% / 22.5% |
+| rush | 0% / 2.5% | 10% / 2.5% | 30% / 100% |
+| sensible | 0% / 0% | 10% / 7.5% | 50% / 100% |
+
+- The three plans do not know the flag exists. Sent round the fight by every level, the raider beat `rush` and `sensible` in 240 games of 240, Easy's included, so the raid is the level's: Easy sends none, Medium sends one straight at the flag (it met the enemy force and arrived in none of 128 probe games), Hard sends one round.
+- Medium reads 5 wins of 120 where it read 12. At this size that is not separable from chance; it is also what a raider spent for nothing would cost. The ladder's order gate, run on these four cells, fails on "Medium not above Easy by 5 points" against two plans. It passed before.
+- The guard is the level's too. 64 games a reading, the commander against the commander with its raid: flags lost with an 8x8 on guard 0, the D9 1, a mortar team 7, a rifle squad 14, an AT team 15. Against `rush`, Medium's options won 29 with the mortar team held back (29 with no flag task), 19 with the 8x8, 12 with the D9. Hard posts the cheapest armoured unit; Easy and Medium the cheapest unit.
