@@ -731,6 +731,21 @@ describe('it always comes down (GH-3261)', () => {
     const [x, y] = at(sim, id);
     expect([Math.floor(x) % 4, Math.floor(y) % 4]).toEqual([0, 0]);
   });
+
+  it('its pad built over on the way in, and no clear one left anywhere: the open tile nearest it, never on a wall', () => {
+    for (const all of [false, true]) {
+      const { sim, id } = field({ x: 40.5, y: 24.5, deg: 180, camp: [4, 23] });
+      dry(sim, id);
+      until(sim, 60, () => want(sim, id) === REARM);
+      const pad = goal(sim, id).map(Math.floor);
+      for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) if (all || x % 4 !== (pad[0] + 2) % 4 || y % 4 !== (pad[1] + 2) % 4) sim.setBlocked(x, y, true);
+      expect(until(sim, 900, () => state(sim, id) === LANDED), `${all}`).toBeGreaterThan(0);
+      const [x, y] = at(sim, id).map(Math.floor);
+      // With not one open tile on the map there is nowhere better: down where it was going.
+      if (all) expect([x, y]).toEqual(pad);
+      else expect([sim.blocked[y * 48 + x], Math.max(Math.abs(x - pad[0]), Math.abs(y - pad[1]))]).toEqual([0, 2]);
+    }
+  });
 });
 
 describe('on the ground (GH-3261)', () => {

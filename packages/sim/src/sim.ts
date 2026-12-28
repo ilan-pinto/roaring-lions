@@ -14818,7 +14818,8 @@ export class Sim {
 
   /** One tick of a wing's leg home: `flyWing` brings it round onto a straight run to its pad (`wingLandWay`), and with its nose on the pad and the
    *  glide's length left it starts down, slowing from this very tick. Too near when its nose comes on, it flies over and comes round again. A pad
-   *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first; with none, it comes down where it was going. */
+   *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first. With none it comes down where it was going, or, that tile
+   *  built over, on the open one nearest it: an open tile is not given up again, so it cannot be sent on for ever. */
   private runIn(i: number): void {
     const type = this.unitTypes[this.typeIdx[i]];
     const step = this.baseStep(i);
@@ -14834,8 +14835,15 @@ export class Sim {
     const da = fx.angleDiff(nose, this.facing[i]);
     if (da > type.turnPerTick || da < -type.turnPerTick) return;
     if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      const gx = fx.toInt(this.goalX[i]);
+      const gy = fx.toInt(this.goalY[i]);
       this.findPad(i, this.goalX[i], this.goalY[i]);
-      if (this.footprintClear(this.snapX, this.snapY, i, true)) {
+      let on = this.footprintClear(this.snapX, this.snapY, i, true);
+      if (!on && this.blocked[gy * this.width + gx] !== 0) {
+        this.snapOpenTile(gx, gy, this.blocked);
+        on = this.blocked[this.snapY * this.width + this.snapX] === 0;
+      }
+      if (on) {
         this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
         return;
       }

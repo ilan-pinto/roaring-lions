@@ -12,7 +12,7 @@ import { fx, HALF, ONE, QUARTER_TURN, THREE_QUARTER_TURN, HALF_TURN, type Fx } f
 const ANGLE_PER_RADIAN = 10430;
 
 /** The widest turning circle the loader takes, 12 tiles (a quarter of the smallest shipped map), and the tightest, this many ticks' flight.
- *  Outside them the rule breaks: a radius of more than half the map has no room to come about (searched: some legs never end), and one of
+ *  Outside them the rule breaks: a radius of more than half the map has no room to come about (searched: some legs never end, and on a map 32 across some landings from 8 tiles), and one of
  *  a step or two is a spin. They also keep every square below inside an int32. */
 export const WING_RADIUS_MAX = 12 * ONE;
 export const WING_RADIUS_STEPS = 4;
@@ -93,8 +93,8 @@ function runsIn(x: Fx, y: Fx, heading: Fx, s: number, gx: Fx, gy: Fx, radius: Fx
 
 /** Which way to turn to come in to land on the goal with a straight run of `reach` before it: 1, -1, or 0 to fly straight on. The short way if it
  *  leaves that run inside the map, else the long way if it does. When neither does it flies on: past the goal and away from it both runs grow,
- *  and from `reach` out one is always long enough. With no room left ahead it turns away from the edge, whichever way its nose leaves it by less:
- *  that is asked of the nose alone, so each tick of the turn makes the next choose the same. Asked of the goal, the choice flipped every tick at
+ *  and from `reach` out one is always long enough. With no room left ahead it turns away from the edge, whichever way its nose leaves it by less
+ *  (the short way on a tie): that is asked of the nose, so each tick of the turn makes the next choose the same. Asked of the goal, the choice flipped every tick at
  *  a wall and it hung there (44 of 5,980 random flights). */
 export function wingLandWay(x: Fx, y: Fx, heading: Fx, gx: Fx, gy: Fx, radius: Fx, turn: Fx, reach: Fx, room: Fx, hiX: Fx, hiY: Fx): number {
   const half = turn >> 1;
