@@ -15651,6 +15651,14 @@ export class Sim {
       // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
       const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
       if (!type.canDemolish && !breaching) continue;
+      // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
+      // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
+      // was no longer pinned. Any count on him is thrown away, as a pinned man's is.
+      if (this.prisoner[i] === 1) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -18728,6 +18736,7 @@ export class Sim {
       if (
         rate === 2 ||
         this.moving[j] !== 0 ||
+        this.prisoner[j] === 1 || // GH-3255: a prisoner lends no hand, however near he stands
         this.carriedBy[j] >= 0 ||
         this.garrisonedIn[j] >= 0 ||
         this.tunnelIn[j] >= 0 ||
