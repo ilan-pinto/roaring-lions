@@ -33,10 +33,20 @@ export interface ObjectiveView {
   outside?: number;
 }
 
-/** The objective types whose `seconds` is a deadline the mission is LOST on
- *  when it expires -- the failable three. `hold_for`/`survive_until` clocks
- *  are the opposite kind: running out is how they complete. */
-export const DEADLINE_TYPES: ReadonlySet<string> = new Set(['raze', 'collapse', 'evacuate_before']);
+/** The objective types whose `seconds` is a deadline: the objective FAILS when it
+ *  expires, and a primary one loses the mission. `hold_for`/`survive_until` clocks
+ *  are the opposite kind: running out is how they complete.
+ *
+ *  THE ONE LIST (GH-3257). The briefing (`briefing-glance.ts`), the strip, the
+ *  one-minute warning (`mission-failure.ts`) and the stall hint all read this set;
+ *  `hud-model.test.ts` fails if a second one is written anywhere in the app.
+ *
+ *  An `escort` (GH-3189) is the one type here that usually has NO deadline: its
+ *  `seconds` is optional, and without it the sim reports no `ticksLeft` and the
+ *  mission JSON carries no `seconds`. Every reader already asks for the clock as
+ *  well as the type, so such an escort is no deadline anywhere; the stall hint,
+ *  which asks for the type alone, asks for the escort's clock too. */
+export const DEADLINE_TYPES: ReadonlySet<string> = new Set(['raze', 'collapse', 'evacuate_before', 'escort']);
 
 export interface MissionView {
   name: string;
