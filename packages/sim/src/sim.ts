@@ -15728,6 +15728,13 @@ export class Sim {
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
         // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
+      } else if (this.repairTarget[i] >= 0) {
+        // GH-3290: a team on an ordered repair sets no charge on its own initiative; `best` stays -1, so charges it was counting
+        // when the order came are dropped below. In place on its hull it stands still, which is all the search asks of a
+        // demolisher, and the engineer squad and the D9 (both jobs on one type) levelled the house beside the tank they were
+        // mending, the repair running on meanwhile. The job's end, or any order that takes the team off it, writes -1 here and
+        // the team is a demolisher holding station again. An ordered demolition never reaches this branch: `demolish` ends the
+        // repair, and `beginRepair` ends a demolition order.
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
