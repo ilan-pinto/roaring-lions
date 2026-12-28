@@ -209,13 +209,40 @@ describe('the raider: the cases at the edges', () => {
   });
 });
 
-describe('the raid by level: none, straight at the flag, or round the fight', () => {
-  it('the level table: Easy sends no raider, Medium one straight at the flag, Hard one round; Easy and Medium post the cheapest guard, Hard an armoured one; no level plays as Hard does', () => {
-    expect([LEVEL_BEHAVIOUR.easy.flagRaid, LEVEL_BEHAVIOUR.medium.flagRaid, LEVEL_BEHAVIOUR.hard.flagRaid]).toEqual(['none', 'straight', 'round']);
+describe('the raid by level: none, round the fight late, or round the fight at once', () => {
+  it('the level table: Easy sends no raider, Medium one round from 255 s on the room clock, Hard one round at once; Easy and Medium post the cheapest guard, Hard an armoured one; no level plays as Hard does', () => {
+    expect([LEVEL_BEHAVIOUR.easy.flagRaid, LEVEL_BEHAVIOUR.medium.flagRaid, LEVEL_BEHAVIOUR.hard.flagRaid]).toEqual(['none', 'round', 'round']);
+    expect([LEVEL_BEHAVIOUR.easy.flagRaidFromSeconds, LEVEL_BEHAVIOUR.medium.flagRaidFromSeconds, LEVEL_BEHAVIOUR.hard.flagRaidFromSeconds]).toEqual([0, 255, 0]);
     expect([commanderOptionsOf('easy').flagGuard, commanderOptionsOf('medium').flagGuard, commanderOptionsOf('hard').flagGuard]).toEqual(['cheapest', 'cheapest', 'armoured']);
-    expect([commanderOptionsOf('easy').flagRaid, commanderOptionsOf('medium').flagRaid, commanderOptionsOf('hard').flagRaid]).toEqual(['none', 'straight', 'round']);
+    expect([commanderOptionsOf('easy').flagRaid, commanderOptionsOf('medium').flagRaid, commanderOptionsOf('hard').flagRaid]).toEqual(['none', 'round', 'round']);
+    expect([commanderOptionsOf('easy').flagRaidFromSeconds, commanderOptionsOf('medium').flagRaidFromSeconds, commanderOptionsOf('hard').flagRaidFromSeconds]).toEqual([0, 255, 0]);
     expect(commanderOptionsOf(undefined)).toEqual({});
     expect(moves(commander()(view({ units: force() }), ctx()))).toEqual([{ ids: [2], to: MINE_CENTRE }, { ids: [4], to: FLANK }]);
+  });
+
+  it('a raider that leaves later: chosen at the first decision and kept at home, ordered nowhere and left out of the march, until the room clock reads its time', () => {
+    // 255 s on the room clock is tick 5,100 at 20 ticks a second.
+    const c = commander({ flagRaidFromSeconds: 255 });
+    const first = c(view({ units: force() }), ctx());
+    expect(moves(first)).toEqual([{ ids: [2], to: MINE_CENTRE }]); // the guard goes; the jeep is not sent
+    expect(first.keep.has(4)).toBe(true);
+    expect(marches(first).some((m) => m.ids.includes(4))).toBe(false);
+    const waiting = (): UnitLine[] => [unit(1, 'mbt_lavi', [20, 20], ['moving']), unit(2, 'apc_eitan', [42, 42]), unit(4, 'jeep_shoded', [37, 36])];
+    // Tick 300 is where a delay read in ticks, not seconds, would let it go; tick 5,000 is 250 s.
+    for (const tick of [300, 5000]) {
+      const r = c(view({ tick, units: waiting() }), ctx());
+      expect([moves(r), r.keep.has(4), marches(r).some((m) => m.ids.includes(4))], `tick ${tick}`).toEqual([[], true, false]);
+    }
+    expect(moves(c(view({ tick: 5100, units: waiting() }), ctx()))).toEqual([{ ids: [4], to: FLANK }]); // its time: the corner first, as at once
+    expect(moves(c(view({ tick: 5200, units: [...waiting().slice(0, 2), unit(4, 'jeep_shoded', [37, 10])] }), ctx()))).toEqual([{ ids: [4], to: THEIRS_CENTRE }]);
+  });
+
+  it('a raider sent straight waits for its time too', () => {
+    const c = commander({ flagRaid: 'straight', flagRaidFromSeconds: 255 });
+    expect(moves(c(view({ units: force() }), ctx()))).toEqual([{ ids: [2], to: MINE_CENTRE }]);
+    const waiting: UnitLine[] = [unit(1, 'mbt_lavi', [20, 20], ['moving']), unit(2, 'apc_eitan', [42, 42]), unit(4, 'jeep_shoded', [37, 36])];
+    expect(moves(c(view({ tick: 5000, units: waiting }), ctx()))).toEqual([]);
+    expect(moves(c(view({ tick: 5100, units: waiting }), ctx()))).toEqual([{ ids: [4], to: THEIRS_CENTRE }]);
   });
 
   it('straight: the raider\'s first order is the enemy flag ground itself, and it is sent there again when it stops short', () => {

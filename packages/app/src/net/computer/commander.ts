@@ -161,6 +161,8 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
   flagGuard?: FlagGuard;
   /** GH-3296: the raider (F3). `round` (the default) goes by the flank corner, `straight` goes at the enemy flag ground from the start, `none` sends nobody. */
   flagRaid?: FlagRaid;
+  /** GH-3296: the room clock, in seconds, before which the raider is not sent. It is chosen at the first decision all the same, and kept at home till then. Default 0: it leaves at once. */
+  flagRaidFromSeconds?: number;
   /** With the flag task on: its goal (F5), off for a test or a reading. Default: on. */
   flagGoal?: boolean;
   /** With `retreat`: a group walks home only when the foe is worth MORE than `retreatRatio` times it (default 1: any worse; above 1: clearly worse only, so it does not shuttle home and back under fire). */
@@ -297,6 +299,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const groupOn = o.group === true;
   const flagOn = o.flag !== false;
   const flagRaid: FlagRaid = o.flagRaid ?? 'round';
+  const flagRaidFromTick = (o.flagRaidFromSeconds ?? 0) * TICKS_PER_SECOND;
   const flagGuard: FlagGuard = o.flagGuard ?? 'armoured';
   /** GH-3296. The unit sent to stand in the seat's own flag ground; the raider, chosen once; the units answering a raid on that ground. */
   let flagGuardId: number | null = null;
@@ -484,7 +487,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
         hold(raider.id);
         // Its first order is to the flank corner, every later one to the flag ground: it turns the first time it stands idle again (at the
         // corner, or wherever it stopped if the corner cannot be reached).
-        if (idle(raider) && ctx.unsent?.has(raider.id) !== true) {
+        if (idle(raider) && ctx.unsent?.has(raider.id) !== true && view.tick >= flagRaidFromTick) {
           if (flagRaid === 'round' && !raiderOut) {
             raiderOut = true;
             send(raider, [view.camp[0], view.enemyCamp[1]]);

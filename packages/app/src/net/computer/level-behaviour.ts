@@ -35,19 +35,21 @@ export interface LevelBehaviour {
   retreatRatio: number;
   /** GH-3296, a flag room only: the raid on the enemy flag (`CommanderOptions.flagRaid`). */
   flagRaid: FlagRaid;
+  /** GH-3296, a flag room only: the room clock, in seconds, before which the raider is not sent (`CommanderOptions.flagRaidFromSeconds`). */
+  flagRaidFromSeconds: number;
   /** GH-3296, a flag room only: the guard on the seat's own flag (`CommanderOptions.flagGuard`). */
   flagGuard: FlagGuard;
 }
 
 export const LEVEL_BEHAVIOUR: Readonly<Record<ComputerLevelId, LevelBehaviour>> = {
-  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, flagRaid: 'none', flagGuard: 'cheapest' },
-  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'straight', flagGuard: 'cheapest' },
-  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, flagRaid: 'round', flagGuard: 'armoured' },
+  easy: { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, flagRaid: 'none', flagRaidFromSeconds: 0, flagGuard: 'cheapest' },
+  medium: { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'round', flagRaidFromSeconds: 255, flagGuard: 'cheapest' },
+  hard: { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, flagRaid: 'round', flagRaidFromSeconds: 0, flagGuard: 'armoured' },
 };
 
 /** The commander's options for a level; `{}` (today's) for none. */
 export function commanderOptionsOf(level: ComputerLevelId | undefined): CommanderOptions {
   if (level === undefined) return {};
   const b = LEVEL_BEHAVIOUR[level];
-  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio, flagRaid: b.flagRaid, flagGuard: b.flagGuard };
+  return { scout: b.scout, retreat: b.retreat, target: b.target, group: b.group, groupSlack: b.groupSlack, retreatRatio: b.retreatRatio, flagRaid: b.flagRaid, flagRaidFromSeconds: b.flagRaidFromSeconds, flagGuard: b.flagGuard };
 }
