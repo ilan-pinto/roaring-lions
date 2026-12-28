@@ -255,7 +255,7 @@ import {
 import { ANIMATED_CURSORS, type CursorName } from './input/cursor';
 import { cursorAt, pointerPoint, simBreachWorld, simIntentWorld, type PointerView } from './input/pointer';
 import { breachHoverLine, breachTeamSelected, resolveBreachOrder } from './input/breach';
-import { breachesSeenEmptied, type BreachSight } from './ui/breach-lines';
+import { breachesSeenEmptied, createBreachWatch, type BreachSight } from './ui/breach-lines';
 import { aimFootprint, callSupport, supportAim } from './input/support-call';
 import { callRally, canRally } from './input/rally-call';
 import { beginPatrol, patrolClick, patrolPointOk, type PatrolDraft } from './input/patrol';
@@ -3970,6 +3970,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // prints its line and sends nothing even if the button were ever shown there.
   const breachRoomOpen = breachOpenIn(netConfig?.mode);
   const breachWorld = simBreachWorld(sim, me, (wx, wy) => renderer.isVisible(wx, wy));
+  const breachInterrupted = createBreachWatch(sim, me);
   const breachSight: BreachSight = {
     viewer: me,
     side: (id) => sim.state.side[id],
@@ -7018,6 +7019,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     if (!tickQuiet) voice.onTick(events);
     // GH-3300: the enemy thrown out of a breached building, said only where this screen's fog shows him.
     if (!tickQuiet) for (let n = breachesSeenEmptied(events, breachSight); n > 0; n--) hud.note(t('intent.breach.farSide'), 'warn', { tier: 'important' });
+    // GH-3300: asked every tick, so a stretch of quiet catch-up ticks does not leave it a stale clock to compare with.
+    const interrupted = breachInterrupted();
+    if (interrupted > 0 && !tickQuiet) hud.note(t('intent.breach.interrupted'), 'warn', { tier: 'important' });
     // PA-25: a Free Play sandbox has no runtime, and the alert layer below
     // used to run only beside one -- so a sandbox fight left the feed empty.
     // The sim half of the layer needs nothing a mission has; the one mission

@@ -1,10 +1,10 @@
-// GH-3300: the breach's one line read off the tick's events (the lead's ruling of 23 Dec 2026). The men thrown out are
-// the enemy's, so it is said only where this screen's own fog shows one of them: a line about men nobody can see would
-// tell the player where they went. Pure and read-only: no DOM, no sim.
+// GH-3300: the two breach lines read off the sim as it ticks (the lead's ruling of 23 Dec 2026). Read-only: no DOM, and
+// nothing here writes to the sim.
 //
-// The ruling's other line, "breach interrupted — the team starts again", is not here. The sim drops a breach's clock
-// both when the order survives (a pinned or shoved team) and when it ends (a new order, a rout), and publishes neither
-// the order nor its mode.
+// "coming out the far side": the men thrown out are the enemy's, so it is said only where this screen's own fog shows
+// one of them. A line about men nobody can see would tell the player where they went.
+//
+// "breach interrupted": a team of this screen's whose clock was running has lost it and still holds the order.
 import { isOwnSide } from '@lions/render';
 import type { SimEvent } from '@lions/sim';
 
@@ -32,4 +32,34 @@ export function breachesSeenEmptied(events: readonly SimEvent[], sight: BreachSi
     if (seen) n++;
   }
   return n;
+}
+
+export interface BreachClocks {
+  readonly entityCount: number;
+  readonly state: { readonly side: ArrayLike<number>; readonly demoTarget: ArrayLike<number> };
+  breachOrderOf(id: number): number;
+}
+
+/**
+ * Call once after every sim tick, quiet or not: it returns how many of `viewer`'s breaches were interrupted on that tick.
+ * One is interrupted when its clock ran on a building last tick, is stopped now, and `breachOrderOf` still names that
+ * building. So a halt, another order, a rout, a death and the charge firing say nothing, and a team held down says it
+ * once: it is not counted again until its clock has run again.
+ */
+export function createBreachWatch(world: BreachClocks, viewer: number): () => number {
+  /** Unit id to the building its breach clock was running on at the last call. */
+  const running = new Map<number, number>();
+  return () => {
+    let cut = 0;
+    for (let id = 0; id < world.entityCount; id++) {
+      if (!isOwnSide(world.state.side[id], viewer)) continue;
+      // `demoTarget` is the building a clock is running on, -1 when none is. Automatic demolition runs one too.
+      const on = world.state.demoTarget[id];
+      const order = world.breachOrderOf(id);
+      if (on < 0 && running.get(id) === order) cut++;
+      if (on >= 0 && order === on) running.set(id, on);
+      else running.delete(id);
+    }
+    return cut;
+  };
 }
