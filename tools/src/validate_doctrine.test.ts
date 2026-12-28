@@ -78,10 +78,15 @@ describe('the shipped doctrines', () => {
     expect(doctrineFailures(shipped, unitsById)).toEqual([]);
   });
 
-  it("Sarim's menu is VERSUS_SARIM's types plus recoilless_team, and nothing else (LD3)", () => {
+  it("Sarim's menu is all twelve (the lead, 22 Dec 2026): VERSUS_SARIM's types, recoilless_team, then the six Ashwar and Rif ones; no charge_squad", () => {
     const versus = typesOf(VERSUS_SARIM);
     expect(versus).not.toContain('recoilless_team'); // else "plus" would add nothing
-    expect([...byFaction('sarim').menu].sort()).toEqual([...versus, 'recoilless_team'].sort());
+    const added = ['technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor'];
+    const menu = byFaction('sarim').menu;
+    // Today's six keep their places, so no index shifts; the six are appended after them.
+    expect(menu.slice(0, 6).sort()).toEqual([...versus, 'recoilless_team'].sort());
+    expect(menu.slice(6)).toEqual(added);
+    expect(menu).not.toContain('charge_squad'); // the lead, 19 Nov 2026
   });
 
   it("KDF's menu is VERSUS_KDF's types plus yahalom_squad and inf_medic_squad (LD3; ruled 15 Oct, lead, #681; the medic team 3 Nov 2026, GH-707)", () => {
@@ -328,13 +333,13 @@ describe('the shipped doctrine picks', () => {
     const roster = new Set(versusRoster().map((u) => u.id));
     let n = 0;
     for (const { doc } of shippedPicks) {
-      for (const id of (opOf(doc as Pick, 'menu_add').units as string[])) {
+      for (const id of (doc as Pick).ops.filter((o) => o.op === 'menu_add').flatMap((o) => o.units as string[])) {
         n++;
         expect(roster.has(id), id).toBe(true);
         expect(VERSUS_HELD_UNITS.has(id), id).toBe(false);
       }
     }
-    expect(n).toBe(10);
+    expect(n).toBe(5); // the KDF picks' five: all of Sarim's roster is on its base menu (GH-3051)
   });
 
   it("the validator's resolvePick reads every pick as @lions/data's resolveDoctrine does", () => {
@@ -388,14 +393,14 @@ describe('doctrinePickFailures, one data mutation per rule', () => {
     has(mutate('kdf_armour', (p) => { (opOf(p, 'menu_remove').units as string[]).push('apc_kipod'); }), 'P4', 'is not on the kdf base menu');
     has(mutate('kdf_armour', (p) => { (opOf(p, 'menu_add').units as string[]).push('mortar_team'); }), 'P4', 'is already on the kdf base menu');
     has(mutate('kdf_armour', (p) => { (opOf(p, 'menu_add').units as string[]).push('technical'); }), 'P4', 'on a KDF pick');
-    has(mutate('sarim_raid', (p) => { (opOf(p, 'menu_add').units as string[]).push('sniper_team'); }), 'P4', 'on a Sarim pick');
+    has(mutate('sarim_raid', (p) => { p.ops.splice(1, 0, { op: 'menu_add', units: ['sniper_team'] }); }), 'P4', 'on a Sarim pick');
     has(mutate('kdf_armour', (p) => { (opOf(p, 'menu_add').units as string[]).push('loiter_drone'); }), 'P4', 'LD3');
     has(mutate('kdf_airmobile', (p) => { (opOf(p, 'menu_add').units as string[]).push('heli_peten_gunship'); }), 'P4', 'Store special');
   });
 
   it('P5: a pick that removes nothing, and one that adds nothing', () => {
     has(mutate('sarim_standoff', (p) => { p.ops = p.ops.filter((o) => o.op !== 'menu_remove'); }), 'P5', 'removes no base unit');
-    has(mutate('sarim_standoff', (p) => { p.ops = p.ops.filter((o) => o.op !== 'menu_add' && o.unit !== 'mortar_crew'); }), 'P5', 'adds no unit');
+    has(mutate('kdf_urban', (p) => { p.ops = p.ops.filter((o) => o.op !== 'menu_add' && o.unit !== 'breach_team' && o.unit !== 'demo_squad'); }), 'P5', 'adds no unit');
   });
 
   it('P7: a price for a unit off the resolved menu, and one moved past 10%', () => {
@@ -407,7 +412,7 @@ describe('doctrinePickFailures, one data mutation per rule', () => {
 
   it('P8: a cap off the neutral rule, and a missing cap where the rule moves it', () => {
     has(mutate('kdf_armour', (p) => { opOf(p, 'set_pop_cap').value = 43; }), 'P8', 'is not the neutral cap 42');
-    has(mutate('sarim_raid', (p) => { p.ops = p.ops.filter((o) => o.op !== 'set_pop_cap'); }), 'P8', "cap 56 (the base's, no set_pop_cap) is not the neutral cap 44");
+    has(mutate('sarim_raid', (p) => { p.ops = p.ops.filter((o) => o.op !== 'set_pop_cap'); }), 'P8', "cap 56 (the base's, no set_pop_cap) is not the neutral cap 49");
   });
 
   it('P9 (slice 1 half): a signature shared by two picks, and a signature that is a shipped formation', () => {
@@ -447,14 +452,24 @@ describe('T5: no doctrine is a superset of another (P6)', () => {
     ]);
   });
 
-  it('the shipped six: each holds a unit no other menu of its faction does', () => {
-    for (const f of ['kdf', 'sarim'] as const) {
-      const menus = Object.values(doctrinePicks).filter((p) => p.extends === f).map((p) => resolveDoctrine(dataDoctrines[f], p).menu);
-      expect(menus).toHaveLength(3);
-      for (const m of menus) {
-        const others = [dataDoctrines[f].menu, ...menus.filter((x) => x !== m)];
-        expect(m.some((u) => others.every((o) => !o.includes(u)))).toBe(true);
-      }
+  const menusOf = (f: 'kdf' | 'sarim') => Object.values(doctrinePicks).filter((p) => p.extends === f).map((p) => resolveDoctrine(dataDoctrines[f], p).menu);
+
+  it('the shipped KDF three: each holds a unit no other KDF menu does', () => {
+    const menus = menusOf('kdf');
+    expect(menus).toHaveLength(3);
+    for (const m of menus) {
+      const others = [dataDoctrines.kdf.menu, ...menus.filter((x) => x !== m)];
+      expect(m.some((u) => others.every((o) => !o.includes(u)))).toBe(true);
+    }
+  });
+
+  it('the shipped Sarim three only remove (GH-3051): each is a part of the base, and none contains another', () => {
+    const menus = menusOf('sarim');
+    expect(menus).toHaveLength(3);
+    for (const m of menus) {
+      expect(m.every((u) => dataDoctrines.sarim.menu.includes(u))).toBe(true);
+      expect(m.length).toBeLessThan(dataDoctrines.sarim.menu.length);
+      for (const other of menus) if (other !== m) expect(other.some((u) => !m.includes(u))).toBe(true);
     }
   });
 });
