@@ -59,6 +59,7 @@ interface Priv {
   wreckHoldLeftMs: Map<number, number>;
   imageDecoder: ((b: Blob) => Promise<ImageBitmap>) | undefined;
   glRenderer: unknown;
+  nodeBackend: unknown;
   updateBuildingMeshes(): void;
   refreshBuildingDamage(s: number): void;
   stepTiledUploads(): void;
@@ -87,15 +88,16 @@ function recorder(): { gl: unknown; calls: { kind: string; dst: THREE.Texture }[
 }
 
 /** One building of each type, standing, each with a ruin whose one picture is still encoded (as a ruin's own bake ships). */
-function rig(types: readonly string[], size = 2048, legacy = true) {
+function rig(types: readonly string[], size = 2048, boot: 'legacy' | 'node' | 'node-no-tiles' = 'legacy') {
   const sim = new Sim({ seed: 1, width: 8, height: 8, capacity: 1 });
   const r = new ThreeRenderer(sim, makeOpts());
   const p = r as unknown as Priv;
   const closes = vi.fn();
   p.imageDecoder = vi.fn(async () => ({ width: size, height: size, close: closes }) as unknown as ImageBitmap);
   const rec = recorder();
-  // A node boot (`&gpu=`) has no legacy GL renderer.
-  p.glRenderer = legacy ? rec.gl : null;
+  // A node boot (`&gpu=`) has no legacy GL renderer; its backend says how a tile is sent (GH-3302), or null for a lost device.
+  p.glRenderer = boot === 'legacy' ? rec.gl : null;
+  if (boot !== 'legacy') p.nodeBackend = { ...(boot === 'node' ? { tiles: () => (rec.context.lost ? null : rec.gl) } : {}), dispose: () => {} };
   const built = types.map((id, i) => {
     const s = sim.addStructure(sim.addStructureType({ id, hp_per_tile: 50, height_px: 11, color: 'dust.1' }), [i * 9]);
     p.buildingMeshIdleTemplates.set(id, { root: new THREE.Group(), materials: [], geometries: [] });
@@ -255,7 +257,7 @@ describe('a ruin whose own picture is uploaded in tiles', () => {
     expect(calls.map((c) => c.dst)).toEqual([hall.tex, house.tex, house.tex, house.tex]);
   });
 
-  it('leaves a small picture and a node boot to three, with no hold', async () => {
+  it('leaves a small picture, and a node backend that cannot send tiles, to three, with no hold', async () => {
     const small = rig(['house'], 512);
     small.sim.structures.alive[small.built[0].s] = 0;
     small.p.updateBuildingMeshes();
@@ -263,12 +265,53 @@ describe('a ruin whose own picture is uploaded in tiles', () => {
     small.p.updateBuildingMeshes();
     expect([small.p.uploadingWreckTypes.size, ruined(small.p, small.built[0].s), small.calls.length]).toEqual([0, true, 0]);
 
-    const node = rig(['house'], 2048, false);
+    const node = rig(['house'], 2048, 'node-no-tiles');
     node.sim.structures.alive[node.built[0].s] = 0;
     node.p.updateBuildingMeshes();
     await flush();
     node.p.updateBuildingMeshes();
     expect([node.p.uploadingWreckTypes.size, ruined(node.p, node.built[0].s)]).toEqual([0, true]);
+  });
+
+  // GH-3302. Red before it: a node boot queued nothing, so the ruin stood up on the frame after the decode and three sent it whole.
+  it('a node boot: the same hold, one step a frame through the backend, and the ruin only when the picture is whole', async () => {
+    const { sim, r, p, built, calls, closes } = rig(['house'], 2048, 'node');
+    const { s, tex } = built[0];
+    sim.structures.alive[s] = 0;
+    p.updateBuildingMeshes();
+    await flush();
+    expect(p.uploadingWreckTypes.get('house')).toEqual([tex]);
+    for (let frame = 1; frame <= 16; frame++) {
+      p.stepTiledUploads();
+      p.updateBuildingMeshes();
+      expect([frame, calls.length, ruined(p, s), standing(p, s)]).toEqual([frame, frame, false, true]);
+    }
+    expect(closes).not.toHaveBeenCalled();
+    p.stepTiledUploads();
+    p.updateBuildingMeshes();
+    expect(calls.map((c) => c.kind)).toEqual(['init', ...Array<string>(16).fill('copy')]);
+    expect([ruined(p, s), standing(p, s)]).toEqual([true, false]);
+    expect((r as unknown as { tiledUploadStats(): unknown }).tiledUploadStats()).toEqual({ queued: 0, pictures: 1, steps: 17, finished: 1, rushed: 0 });
+  });
+
+  it('a node boot: a lost device mid-way gives the picture back to three, whole, and holds nothing', async () => {
+    for (const how of ['the next step', 'a capture'] as const) {
+      const { sim, r, p, built, calls, context } = rig(['house'], 2048, 'node');
+      const { s, tex } = built[0];
+      sim.structures.hp[s] = sim.structures.maxHp[s] - 1;
+      p.refreshBuildingDamage(s);
+      await flush();
+      for (let frame = 0; frame < 3; frame++) p.stepTiledUploads();
+      const version = tex.version;
+      context.lost = true;
+      if (how === 'the next step') p.stepTiledUploads();
+      else await r.wrecksReady();
+      const stats = (r as unknown as { tiledUploadStats(): { queued: number; finished: number } }).tiledUploadStats();
+      expect([calls.length, stats.queued, stats.finished, p.uploadingWreckTypes.size, tex.version], how).toEqual([3, 0, 0, 0, version + 1]);
+      sim.structures.alive[s] = 0;
+      p.updateBuildingMeshes();
+      expect(ruined(p, s), how).toBe(true);
+    }
   });
 
   it('wrecksReady leaves nothing in the queue: a capture never waits on frames', async () => {

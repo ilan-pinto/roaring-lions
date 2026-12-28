@@ -38,6 +38,7 @@ import type { FlipbookMaths } from '../units/flipbook-fx.node';
 import type { SmokeScreenMaths } from '../smoke-mesh.node';
 import type { BeamMaths } from '../units/beam-batch.node';
 import type { RotorMaths } from '../units/swarm-batch.node';
+import type { TileUploader } from '../units/tiled-upload';
 import type { BackdropMaths } from '../terrain/backdrop.node';
 import type { UnitMaths } from '../units/unit-material.node';
 import type { OutlineMaths } from '../units/silhouette.node';
@@ -273,6 +274,11 @@ export interface RenderBackend {
    * carry `grassField`. Optional: the test doubles leave it out, and then no field is built.
    */
   readonly grassField?: GrassFieldKit;
+  /**
+   * GH-3302: what the tiled upload (`units/tiled-upload.ts`) sends a picture with on this backend, or null while the device is lost.
+   * Optional: the test doubles leave it out, and then a picture goes up whole at its first draw, as three sends it.
+   */
+  readonly tiles?: () => TileUploader | null;
   dispose(): void;
 }
 
