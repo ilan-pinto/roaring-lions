@@ -245,7 +245,7 @@ export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['c
 /** The themes a `land` block is legal on: the look was made for the Sur highland's limestone, and every other theme needs its
  *  own tones first. The data gate enforces it (`tools/validate_land.mjs` keeps a twin, held equal by
  *  `tools/src/land_block.test.ts`); `parseMap` does not read it, as it does not read `THEME_SYMBOLS`. */
-export const LAND_THEMES: readonly TerrainTheme[] = ['highland'];
+export const LAND_THEMES: readonly TerrainTheme[] = ['highland', 'arid']; // 'arid': GH-3248, the coastal-plain MOCK only
 
 export interface ParsedMap {
   /** How the land is drawn, or null (as it has always been). Presentation only -- read by the app and the renderer, never

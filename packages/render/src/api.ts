@@ -168,6 +168,16 @@ export interface TerrainTones {
    * `soilSoft`: a terrain2 ground fades the soil patch's TONE over the macro field's own band and not on the height-cut edge.
    */
   landform?: true;
+  /**
+   * GH-3248 (MOCK, the coastal plain); only the app's `land-ground.ts` sets these four. `landFields`: the land field lays out
+   * field soil in patches and dust near buildings (`TerrainInput.landFields`). `earthStrength`: how much of the theme's
+   * `earth` tone the land program mixes over open ground at the field's strongest (default `LAND_EARTH_TONE`).
+   * `landDust` and `landDustStrength`: the dust's tone (a resolved colour) and its share at a wall.
+   */
+  landFields?: true;
+  earthStrength?: number;
+  landDust?: string;
+  landDustStrength?: number;
   calmScatter?: readonly [string, string];
   soilSoft?: true;
   /**

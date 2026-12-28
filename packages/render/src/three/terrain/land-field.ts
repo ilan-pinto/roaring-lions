@@ -14,7 +14,13 @@
  *   B  pockets, 0 to 1, on a rock top only: where the top's rock hands weight to earth. The height blend then cuts the two on
  *      the rock image's own height, so the rock stands proud and the earth lies in its joints. Small, and in a band along
  *      the top's edge only.
- *   G, A  0.
+ *   G  dust, 0 to 1, only with `TerrainInput.landFields` (GH-3248, the coastal-plain MOCK): grey concrete dust on the open
+ *      ground within `LAND_DUST_REACH` tiles of a building. 0 on every other map.
+ *   A  0.
+ *
+ * With `landFields` R means something else on open ground: the red-brown field soil of the plain, in large soft-edged
+ * patches (`landFieldAt`), never within `LAND_FIELD_HOUSE_LO` tiles of a building; a cliff's foot gets no earth (kurkar
+ * crumbles into sand) and a rock top no pockets.
  *
  * It reads the map's cliffs alone (blocked `^` tiles), which no building collapse changes, so it is built once a mission.
  * Everything here is a pure function of the map's grids and of a world position, so a decor rule can ask the same question
@@ -73,6 +79,24 @@ export const LAND_KEY = '-land';
 export const LAND_GRAVEL_TILES = 9;
 export const LAND_GRAVEL_CUT = 0.3;
 export const LAND_GRAVEL_CLIFF_TILES = 2;
+/**
+ * GH-3248, the coastal-plain MOCK (`TerrainInput.landFields`). Field soil lies where a noise of `LAND_FIELD_TILES` a cycle is
+ * over `LAND_FIELD_LO`, full from `LAND_FIELD_HI`: about a third of the open ground, in patches some 8 tiles across with an
+ * edge about a tile wide. None within `LAND_FIELD_HOUSE_LO` tiles of a building, full from `LAND_FIELD_HOUSE_HI`. Dust lies
+ * against a building and is gone `LAND_DUST_REACH` tiles out, thinned by a noise of `LAND_DUST_BREAK_TILES` a cycle, never
+ * below `LAND_DUST_BREAK_FLOOR`. How far the field looks for a building: `LAND_HOUSE_REACH` tiles.
+ */
+export const LAND_FIELD_TILES = 16;
+export const LAND_FIELD_LO = 0.02;
+export const LAND_FIELD_HI = 0.2;
+export const LAND_FIELD_HOUSE_LO = 2;
+export const LAND_FIELD_HOUSE_HI = 4;
+export const LAND_DUST_REACH = 2;
+export const LAND_DUST_BREAK_TILES = 2.3;
+export const LAND_DUST_BREAK_FLOOR = 0.6;
+export const LAND_HOUSE_REACH = 4;
+const SEED_FIELD = 3221;
+const SEED_DUST = 3229;
 const SEED_GRAVEL = 3217;
 const SEED_REACH = 3191;
 const SEED_BREAK = 3203;
@@ -94,6 +118,50 @@ function isCliff(input: TerrainInput, x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= input.width || y >= input.height) return false;
   const t = y * input.width + x;
   return input.blocked[t] !== 0 && input.decor !== undefined && input.decor !== null && input.decor[t] === DECOR_RIDGE;
+}
+
+/** True on a blocked tile that is not a cliff: a building (a `b`, `d` or `~` tile is on the other mask and is not one). */
+function isHouse(input: TerrainInput, x: number, y: number): boolean {
+  if (x < 0 || y < 0 || x >= input.width || y >= input.height) return false;
+  return input.blocked[y * input.width + x] !== 0 && !isCliff(input, x, y);
+}
+
+/** Tiles from a world point to the nearest building tile's edge (0 inside one), or Infinity when none is within reach. */
+export function landHouseDistance(input: TerrainInput, px: number, pz: number): number {
+  const reach = LAND_HOUSE_REACH;
+  const hx = Math.floor(px);
+  const hz = Math.floor(pz);
+  let best = Infinity;
+  for (let dz = -reach; dz <= reach; dz++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const tx = hx + dx;
+      const tz = hz + dz;
+      if (!isHouse(input, tx, tz)) continue;
+      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** The field-soil share at a world point of open ground, `house` tiles from the nearest building: 0 to 1. */
+export function landFieldAt(px: number, pz: number, house: number): number {
+  const away = smoothstep(LAND_FIELD_HOUSE_LO, LAND_FIELD_HOUSE_HI, house);
+  if (away <= 0) return 0;
+  return away * smoothstep(LAND_FIELD_LO, LAND_FIELD_HI, fbm2(px, pz, LAND_FIELD_TILES, 2, SEED_FIELD));
+}
+
+/** Whether a world point lies on a field patch's edge: the patch noise inside its soft band. Reads no grid, so no collapse moves it. */
+export function landFieldEdgeAt(px: number, pz: number): boolean {
+  const share = smoothstep(LAND_FIELD_LO, LAND_FIELD_HI, fbm2(px, pz, LAND_FIELD_TILES, 2, SEED_FIELD));
+  return share > 0.1 && share < 0.9;
+}
+
+/** The dust share at a world point of open ground, `house` tiles from the nearest building: 0 to 1, 0 from the reach on. */
+export function landDustAt(px: number, pz: number, house: number): number {
+  if (!(house < LAND_DUST_REACH)) return 0;
+  const fine = 0.5 + 0.5 * fbm2(px, pz, LAND_DUST_BREAK_TILES, 2, SEED_DUST);
+  return (1 - smoothstep(0, LAND_DUST_REACH, house)) * (LAND_DUST_BREAK_FLOOR + (1 - LAND_DUST_BREAK_FLOOR) * Math.min(1, Math.max(0, fine)));
 }
 
 /**
@@ -235,7 +303,8 @@ export function landMoves(rock: number, soil: number, pocket: number): { rock: n
 export function buildLandField(input: TerrainInput): LandField {
   const { width, height } = input;
   const size = LAND_SIZE;
-  const passes = landPasses(input);
+  const fields = input.landFields === true;
+  const passes = fields ? new Float32Array(0) : landPasses(input);
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
   for (let j = 0; j < size; j++) {
@@ -246,6 +315,14 @@ export function buildLandField(input: TerrainInput): LandField {
       const tx = Math.min(width - 1, Math.floor(px));
       const tz = Math.min(height - 1, Math.floor(pz));
       const top = isCliff(input, tx, tz);
+      if (fields) {
+        // GH-3248 (mock): field soil and house dust on ground that is neither cliff nor building; nothing else.
+        if (top || isHouse(input, tx, tz)) continue;
+        const house = landHouseDistance(input, px, pz);
+        data[o] = byte(landFieldAt(px, pz, house));
+        data[o + 1] = byte(landDustAt(px, pz, house));
+        continue;
+      }
       data[o] = top ? 0 : byte(landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz)));
       data[o + 2] = top ? byte(landTopPocketAt(input, px, pz)) : 0;
     }

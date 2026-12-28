@@ -63,6 +63,31 @@ export const CALM_GROUND_PLAIN_GRAIN = 0.5;
  */
 export const CALM_GROUND_PLAIN_ROCK_GRAIN = 0.5;
 
+/**
+ * GH-3248, a MOCK for the lead (nothing here ships): the calm ground of the sandy southern coastal plain, drawn on an ARID
+ * map that carries the block (the mock branch lets `beit_sahwan_outskirts` and `beit_sahwan_2` carry one). Keys the manager
+ * accepted on 28 Dec 2026, all existing palette keys: pale sand, its slow drift, red-brown field soil (hamra) in soft
+ * patches at `earthStrength`, grey concrete dust within two tiles of a building at `dustStrength`, buff kurkar (lit top,
+ * face and shade), straw-dry grass tufts, and a paler haze. `&hamra=<0..1>` (sandbox pictures only) sets the field soil's
+ * strength, so the fall-back `COAST_EARTH_STRENGTH_FALLBACK` can be shot beside it.
+ * A shipping version would not key on the theme: it would be a `land.ground` value of its own.
+ */
+export const COAST_GROUND = {
+  open: 'limestone.2',
+  macro: ['limestone.1', 'limestone.4'],
+  earth: 'terracotta.1',
+  flecks: ['limestone.3', 'limestone.1'],
+  dust: 'karst.1',
+  rockLit: 'dust.1',
+  rock: 'dust.3',
+  tuft: 'limestone.5',
+  haze: 'limestone.1',
+} as const;
+export const COAST_EARTH_STRENGTH = 0.7;
+export const COAST_EARTH_STRENGTH_FALLBACK = 0.55;
+export const COAST_DUST_STRENGTH = 0.5;
+export const COAST_THEME = 'arid';
+
 export interface LandGroundChoice {
   readonly options: RendererOptions;
   /** What was drawn: the land program (High, Medium), today's program with the calm tones, or nothing of it. */
@@ -76,7 +101,7 @@ export interface LandGroundChoice {
  */
 export function withLandGround(
   options: RendererOptions,
-  map: Pick<ParsedMap, 'land'>,
+  map: Pick<ParsedMap, 'land'> & { terrain?: ParsedMap['terrain'] },
   at: { preset: string; timeOfDay?: string },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
@@ -85,14 +110,33 @@ export function withLandGround(
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
-  const tones = {
-    ...options.terrainTones,
-    open: tone(CALM_GROUND_OPEN),
-    macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
-    earth: tone(CALM_GROUND_EARTH),
-    calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
-    landform: true as const,
-  };
+  const coast = map.terrain === COAST_THEME;
+  const hamra = Number(params.get('hamra') ?? Number.NaN);
+  const tones = coast
+    ? {
+        ...options.terrainTones,
+        open: tone(COAST_GROUND.open),
+        macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
+        earth: tone(COAST_GROUND.earth),
+        calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,
+        rock: tone(COAST_GROUND.rock),
+        rockLit: tone(COAST_GROUND.rockLit),
+        haze: tone(COAST_GROUND.haze),
+        decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
+        landform: true as const,
+        landFields: true as const,
+        earthStrength: hamra >= 0 && hamra <= 1 ? hamra : COAST_EARTH_STRENGTH,
+        landDust: tone(COAST_GROUND.dust),
+        landDustStrength: COAST_DUST_STRENGTH,
+      }
+    : {
+        ...options.terrainTones,
+        open: tone(CALM_GROUND_OPEN),
+        macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
+        earth: tone(CALM_GROUND_EARTH),
+        calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
+        landform: true as const,
+      };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
   const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN };

@@ -9,7 +9,7 @@
 
 /** The themes a `land` block is legal on. Twin of `LAND_THEMES` in packages/data/src/map.ts, held equal by
  *  tools/src/land_block.test.ts (this script runs with no build step and cannot import the package). */
-export const LAND_THEMES = ['highland'];
+export const LAND_THEMES = ['highland', 'arid']; // 'arid': GH-3248, the coastal-plain MOCK only
 
 export function landFailures(m, label) {
   const out = [];

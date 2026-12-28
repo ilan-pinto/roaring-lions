@@ -182,7 +182,10 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       expect(land.uniforms[u], u).toBeUndefined();
       expect(land.src).not.toContain(u);
     }
-    expect(LAND_HEADER_GLSL).toBe('uniform sampler2D uLand;\n');
+    // GH-3248 (mock): three more uniforms, the earth's strength and the dust's tone and share; their defaults draw the highland as before.
+    expect(LAND_HEADER_GLSL).toBe('uniform sampler2D uLand;\nuniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;\n');
+    expect(landMat.uniforms.uLandEarthTone.value).toBe(0.55);
+    expect(landMat.uniforms.uLandDust.value).toBe(0);
     expect(land.src).toContain(LAND_HEADER_GLSL);
     expect(soft.src).not.toContain('uLand');
     // Until the renderer binds a map's field, the one bound asks for nothing: no earth and no pocket.
@@ -197,6 +200,7 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     const b = land.src.split('\n');
     expect(b.filter((line) => !a.includes(line))).toEqual([
       'uniform sampler2D uLand;',
+      'uniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;',
       'vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);',
       'float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;',
       'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;',
@@ -210,7 +214,8 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       'rlW1 -= rlPocket;',
       'rlW5 += rlPocket;',
       'vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);',
-      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(uLandEarthTone * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uLandDustTone, uLandDust * rlAtLand.g * rlTop * (1.0 - rlRoadSurf));',
     ]);
     expect(a.filter((line) => !b.includes(line))).toEqual([
       'float rlAtSoil = smoothstep(0.150, 0.450, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;',

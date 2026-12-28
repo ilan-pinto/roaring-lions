@@ -1068,7 +1068,7 @@ vec4 rlAntiTile4(sampler2D tex, vec2 uv, vec2 dx, vec2 dy, vec3 mean, int salt) 
  * GH-3187 (`land.ground`): the land field's sampler (`land-field.ts`). Compiled only into a
  * `GroundMaterial({ terrain2: true, soilSoft: true, land: true })`, after `TERRAIN2_HEADER_GLSL`.
  */
-export const LAND_HEADER_GLSL = 'uniform sampler2D uLand;\n';
+export const LAND_HEADER_GLSL = 'uniform sampler2D uLand;\nuniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;\n';
 
 /** The three places a soft terrain2 blend reads its soil mask from the macro field, whole, as the land program replaces them. */
 const SOIL_READ_SKIP = `float rlAtSoil = smoothstep(${T2_SOIL_LO.toFixed(3)}, ${T2_SOIL_HI.toFixed(3)}, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;\n`;
@@ -1232,7 +1232,9 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
     out = spliceOnce(
       out,
       `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, ${T2_SOIL_TONE.toFixed(3)} * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}));`,
-      `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(${LAND_EARTH_TONE.toFixed(3)} * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}), ${LAND_JOINT_TONE.toFixed(3)} * rlW5, rlTop * rlA.g));`,
+      `diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(uLandEarthTone * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), ${T2_SOIL_SOFT_SHARE.toFixed(3)}), ${LAND_JOINT_TONE.toFixed(3)} * rlW5, rlTop * rlA.g));\n` +
+        // GH-3248 (mock): dust near buildings, the field's G; 0 on every map but a coastal-plain one, where nothing is mixed.
+        'diffuseColor.rgb = mix(diffuseColor.rgb, uLandDustTone, uLandDust * rlAtLand.g * rlTop * (1.0 - rlRoadSurf));',
       'land tones'
     );
     //  5. A saving: the open slot's two taps are skipped where no open ground is drawn (a rock top, a wall). Both carry
@@ -1602,6 +1604,9 @@ function wetUniforms(): Record<string, THREE.IUniform> {
 function landUniforms(): Record<string, THREE.IUniform> {
   return {
     uLand: { value: neutralLand() },
+    uLandEarthTone: { value: LAND_EARTH_TONE },
+    uLandDustTone: { value: new THREE.Vector3(1, 1, 1) },
+    uLandDust: { value: 0 },
   };
 }
 

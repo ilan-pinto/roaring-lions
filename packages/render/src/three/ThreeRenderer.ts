@@ -4069,6 +4069,13 @@ export class ThreeRenderer implements Renderer {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
     }
+    // GH-3248 (mock): a coastal-plain land ground's own earth strength and its dust near buildings; absent, the defaults.
+    if (this.groundMat.land) {
+      const t = opts.terrainTones;
+      if (t.earthStrength !== undefined) this.groundMat.uniforms.uLandEarthTone.value = t.earthStrength;
+      if (t.landDust !== undefined) (this.groundMat.uniforms.uLandDustTone.value as THREE.Vector3).fromArray(hexToLinear(t.landDust));
+      this.groundMat.uniforms.uLandDust.value = t.landDustStrength ?? 0;
+    }
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
@@ -19577,6 +19584,7 @@ export function composeTerrainFrom(
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
+    ...(tones.landFields === true ? { landFields: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
