@@ -1148,10 +1148,24 @@ stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and l
   under every combat state and under "aboard", and over APS, a formation and "moving".
 - **An enemy's count is never shown**, on its card or its chip.
 - **Only a unit's first two weapons have stores** (`STORES_SLOTS`); the loader refuses a magazine on a later one.
-- **The missile resupply work (GH-3284) builds on this line.** A low stock and a restock clock are new members of
-  `RoundsState` and one optional field on `RoundsFact`; the header of `rounds-card.ts` says where. Its design asks for
-  red at zero; VR-03 keeps the enemy red off the player's own units, so that colour is a question for that work.
-- The six strings (`hud.rounds.*`) are English drafts until the lead approves them.
+- **A low stock (GH-3284)** is the same line in the warning ink, `data-rounds="low"`, once the count is at or under the
+  weapon's `holdLast`, with a note after it ("last 2 kept for vehicles and aircraft"). A weapon that keeps none is never low.
+- **The restock clock (GH-3284)** is a line of its own (`restockCardLine`), so the approved count line never changes. It says
+  what `sim.restockState` and `sim.restockTicksLeft` answer and works nothing out: "next round in 9 s", or why it waits
+  (moving, just fired, under fire). A team out of every supply point's reach is told how to restock only when it has nothing
+  left. The `RESTOCK_*` codes are COPIED, since `@lions/sim` does not export them; `rounds-card.test.ts` reads each against
+  `sim.ts` and goes red on a seventh.
+- **A carrier whose aura restocks** says so on its carry line, beside its seats. A camp or a workshop has no card, so it says
+  nothing: the team beside it does.
+- **The feed (GH-3284)** has two minor lines, `alert.roundsOut` and `alert.roundsFull`. A team in a fight beside a carrier
+  fires each round as it gets it, and the sim raises `storesEmpty` every time, so `AlertState.roundsOut` remembers who was
+  told: one line until the team is full again. A unit with a weapon that never runs out is never "out". The state is not in a
+  mission save, so a team that was empty when the game was saved is not told "full again" after a load.
+- **An attack order to an empty team** carries a note (`intent.attack.noRounds`), unless the rest of the selection's order
+  already has one.
+- The lead approved the six GH-3264 strings (`hud.rounds.count`, `.count2`, `.empty`, `.named`, `.namedEmpty`, `.emptyUnits`)
+  on 28 Dec 2026. The ten GH-3284 strings (`hud.rounds.kept`, `.next`, `.waitMoving`, `.waitFired`, `.waitHit`, `.restockAt`,
+  `hud.card.restocks`, `alert.roundsOut`, `alert.roundsFull`, `intent.attack.noRounds`) are drafts: HOLD FOR LEAD.
 
 **Seen in the game, one run (28 Dec 2026, commit 554ef405d).** A production build, `?sandbox=beit_sahwan_outskirts`,
 High, headless Chromium on ANGLE Metal (Apple M5 Pro), DPR 2, music off. No shipped unit has a magazine, so the capture
