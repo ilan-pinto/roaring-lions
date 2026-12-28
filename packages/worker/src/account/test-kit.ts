@@ -235,10 +235,10 @@ export async function seedFullMember(db: D1Like, now: number): Promise<{ memberI
   for (const code of ['SHARED', 'SOLO']) {
     await run("INSERT INTO match_record VALUES (?1, 1000, 2000, 'm', 'x', NULL, 'k', 'ended', 0, 10, 'b', 1)", code);
   }
-  await run("INSERT INTO match_seat VALUES ('SHARED',1000,0,'m1','member','kdf',NULL)");
-  await run("INSERT INTO match_seat VALUES ('SHARED',1000,1,'n1','member','sarim',NULL)");
-  await run("INSERT INTO match_seat VALUES ('SOLO',1000,0,'m1','member','kdf',NULL)");
-  await run("INSERT INTO match_seat VALUES ('SOLO',1000,1,NULL,'bot','sarim','easy')");
+  await run("INSERT INTO match_seat VALUES ('SHARED',1000,0,'m1','member','kdf',NULL, NULL)");
+  await run("INSERT INTO match_seat VALUES ('SHARED',1000,1,'n1','member','sarim',NULL, NULL)");
+  await run("INSERT INTO match_seat VALUES ('SOLO',1000,0,'m1','member','kdf',NULL, NULL)");
+  await run("INSERT INTO match_seat VALUES ('SOLO',1000,1,NULL,'bot','sarim','easy', NULL)");
   const s = await createSession(db, 'm1', now);
   await db.batch(s.statements);
   return { memberId: 'm1', idHash, cookie: `${SESSION_COOKIE}=${s.token}` };

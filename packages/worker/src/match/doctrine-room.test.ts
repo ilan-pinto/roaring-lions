@@ -6,10 +6,12 @@
  * built with `doctrinesOpen: true`, the option a test (or the local relay) uses where a deployed room uses the constant.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DOCTRINE_IDS, DOCTRINES_OPEN, botDoctrine, isDoctrineId, type MatchConfig, type Seat, type ServerMsg } from '@lions/net';
+import { DOCTRINE_IDS, DOCTRINES_OPEN, OVER_CLOSE_MS, botDoctrine, isDoctrineId, type MatchConfig, type Seat, type ServerMsg } from '@lions/net';
 import type { Env } from '../d1';
 import { FakeState, deliverAlarm, openSocket, type FakeSocket } from './fake-do';
-import { MatchRoom } from './match-room';
+import { ACCOUNTS_MIGRATIONS, seedWalletMember } from '../account/test-kit';
+import { openTestD1 } from '../test-d1';
+import { MatchRoom, TICK_MS } from './match-room';
 import { signTicket } from './ticket';
 
 const NOW = 1_790_000_000_000;
@@ -37,11 +39,11 @@ const createBody = (extra: Record<string, unknown> = {}): Record<string, unknown
   ({ code: CODE, matchId: CODE, mode: 'versus', map: 'tel_marum', matchup: 'kdf', build: BUILD, player: 'p-host', callsign: 'Host', ...extra });
 const joinBody = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ player: 'p-guest', callsign: 'Guest', ...extra });
 
-interface Opts { open?: boolean; state?: FakeState; create?: Record<string, unknown>; join?: Record<string, unknown> | null }
+interface Opts { open?: boolean; state?: FakeState; create?: Record<string, unknown>; join?: Record<string, unknown> | null; accounts?: ReturnType<typeof openTestD1> }
 /** A room created (and, unless `join: null`, joined) through the routes the Worker uses. The host is KDF, the guest Sarim. */
 async function lobby(o: Opts = {}): Promise<{ state: FakeState; room: MatchRoom; created: Response; joined: Response | null }> {
   const state = o.state ?? new FakeState();
-  const room = new MatchRoom(state, env, { ...YIELD, seed: () => SEED, ...(o.open ? { doctrinesOpen: true } : {}) });
+  const room = new MatchRoom(state, o.accounts ? ({ ...env, ACCOUNTS: o.accounts } as unknown as Env) : env, { ...YIELD, seed: () => SEED, ...(o.open ? { doctrinesOpen: true } : {}) });
   const created = await room.fetch(post('/create', createBody(o.create)));
   const joined = o.join === null || created.status !== 200 ? null : await room.fetch(post('/join', joinBody(o.join)));
   return { state, room, created, joined };
@@ -282,5 +284,25 @@ describe('GH-3050: a public room never carries a doctrine (it has no Ready step 
     const config = startOf(ws0);
     expect(config).toBeDefined();
     expect(JSON.stringify(config)).not.toContain('doctrine');
+  });
+});
+
+describe('GH-3305: the match record keeps each side\'s pick', () => {
+  it('writes the pick the room minted on each seat', async () => {
+    const accounts = openTestD1({ dir: ACCOUNTS_MIGRATIONS, foreignKeys: true });
+    await seedWalletMember(accounts, 'A', NOW);
+    const member = { memberId: 'A', publicId: 'PUBA', name: 'A', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } };
+    const { room, ws0, ws1 } = await seated({ open: true, accounts, create: { doctrine: 'kdf_armour', member }, join: { doctrine: 'sarim_raid' } });
+    await say(room, ws0, { t: 'ready' });
+    await say(room, ws1, { t: 'ready' });
+    // Past the first hash window (tick 19), both report the same result, and the room closes and writes.
+    await vi.advanceTimersByTimeAsync(21 * TICK_MS);
+    for (const ws of [ws0, ws1]) await say(room, ws, { t: 'hash', tick: 19, h: 1 });
+    for (const ws of [ws0, ws1]) await say(room, ws, { t: 'over', tick: 19, result: { winner: 0, by: 'annihilation' } });
+    await vi.advanceTimersByTimeAsync(OVER_CLOSE_MS + TICK_MS);
+    expect(accounts.raw.prepare('SELECT seat, doctrine FROM match_seat ORDER BY seat').all()).toEqual([
+      { seat: 0, doctrine: 'kdf_armour' },
+      { seat: 1, doctrine: 'sarim_raid' },
+    ]);
   });
 });

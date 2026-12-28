@@ -88,7 +88,7 @@ FROM member_identity WHERE member_id = ?1 ORDER BY created_at`,
     table: 'match_seat', key: 'member_id',
     deleteSql: "UPDATE match_seat SET member_id = NULL, kind = 'deleted' WHERE member_id = ?1",
     exportSql: `SELECT r.code, r.started_at, r.ended_at, r.map, r.matchup, r.win_mode, r.kit, r.reason, r.winner_seat,
-  r.ticks, r.build, r.agreed, s.seat, s.side
+  r.ticks, r.build, r.agreed, s.seat, s.side, s.doctrine
 FROM match_seat s JOIN match_record r ON r.code = s.code AND r.started_at = s.started_at
 WHERE s.member_id = ?1 ORDER BY r.started_at`,
   },

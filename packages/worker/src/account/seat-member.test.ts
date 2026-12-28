@@ -14,7 +14,7 @@ describe('memberRecord (GH-1075 A3)', () => {
     const rec = (code: string, winner: number | null, agreed: number) =>
       run("INSERT INTO match_record VALUES (?1, 1000, 2000, 'm', 'x', NULL, 'k', 'annihilation', ?2, 10, 'b', ?3)", code, winner, agreed);
     const seat = (code: string, s: number, member: string | null, kind: string, label: string | null = null) =>
-      run("INSERT INTO match_seat VALUES (?1, 1000, ?2, ?3, ?4, 'kdf', ?5)", code, s, member, kind, label);
+      run("INSERT INTO match_seat VALUES (?1, 1000, ?2, ?3, ?4, 'kdf', ?5, NULL)", code, s, member, kind, label);
     // won v member B
     await rec('R1', 0, 1); await seat('R1', 0, 'A', 'member'); await seat('R1', 1, 'B', 'member');
     // won v guest

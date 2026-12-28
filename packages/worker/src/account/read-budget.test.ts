@@ -28,8 +28,8 @@ const FULL_ROWS = (db: import('node:sqlite').DatabaseSync): void => {
     db.prepare("INSERT INTO coin_journal (member_id, at, kind, free_delta, detail, op_id) VALUES ('m1', ?, 'earn', ?, '{\"source\":\"mission\"}', ?)").run(i + 1, i % 2 === 0 ? 1 : -1, `full-${i}`);
     const code = `C${String(i).padStart(4, '0')}`;
     db.prepare("INSERT INTO match_record VALUES (?, ?, ?, 'm', 'x', NULL, 'k', 'ended', 0, 10, 'b', 1)").run(code, 1000 + i, 2000 + i);
-    db.prepare("INSERT INTO match_seat VALUES (?, ?, 0, 'm1', 'member', 'kdf', NULL)").run(code, 1000 + i);
-    db.prepare("INSERT INTO match_seat VALUES (?, ?, 1, NULL, 'bot', 'sarim', 'easy')").run(code, 1000 + i);
+    db.prepare("INSERT INTO match_seat VALUES (?, ?, 0, 'm1', 'member', 'kdf', NULL, NULL)").run(code, 1000 + i);
+    db.prepare("INSERT INTO match_seat VALUES (?, ?, 1, NULL, 'bot', 'sarim', 'easy', NULL)").run(code, 1000 + i);
   }
 };
 

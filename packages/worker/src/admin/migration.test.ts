@@ -108,7 +108,7 @@ describe('0009_queue_lock: the admin_action rebuild and queue_lock (GH-2877)', (
   it('copies every admin_action row byte for byte with its id, widens the action and mode CHECKs, and keeps what they refused', () => {
     const db = new DatabaseSync(':memory:');
     db.exec('PRAGMA foreign_keys = ON');
-    expect(migrations.slice(8)).toEqual(['0009_queue_lock.sql']);
+    expect(migrations.slice(8)).toEqual(['0009_queue_lock.sql', '0011_match_doctrine.sql']);
     for (const f of migrations.slice(0, 8)) apply(db, f);
     db.exec("INSERT INTO member VALUES ('adm','ADMIN111','ha','ua',1,1), ('m1','PUB12345','h1','u1',1,1)");
     const ins = db.prepare('INSERT INTO admin_action (id, at, admin_id, member_id, action, mode, delta, before, after, reason, op_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');

@@ -3230,7 +3230,7 @@ describe('the room writes the record (GH-1075 A3 Task 3.4)', () => {
     const dump = JSON.stringify([bound, rowsOf(raw, 'match_record'), rowsOf(raw, 'match_seat')]);
     expect(bound.length).toBeGreaterThan(8);
     for (const secret of [CALL, PLAYER, token, 'abcdef0123456789']) expect(dump).not.toContain(secret);
-    expect(rowsOf(raw, 'match_seat')[1]).toEqual({ code: CODE, started_at: expect.any(Number), seat: 1, member_id: null, kind: 'guest', side: 'kdf', bot_label: null });
+    expect(rowsOf(raw, 'match_seat')[1]).toEqual({ code: CODE, started_at: expect.any(Number), seat: 1, member_id: null, kind: 'guest', side: 'kdf', bot_label: null, doctrine: null });
   });
 
   it('the_declared_bot_model_is_recorded_on_the_bot_seat only', async () => {

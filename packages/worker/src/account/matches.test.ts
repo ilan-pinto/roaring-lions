@@ -16,7 +16,7 @@ async function setup(foreignKeys = true) {
 async function seed(db: D1Like, code: string, startedAt: number, s0: Seat, s1: Seat, winner: number | null, agreed = 1): Promise<void> {
   await db.prepare("INSERT INTO match_record VALUES (?1, ?2, ?3, 'm', 'x', NULL, 'k', 'annihilation', ?4, 10, 'b', ?5)").bind(code, startedAt, startedAt + 1000, winner, agreed).run();
   for (const [i, s] of [s0, s1].entries()) {
-    await db.prepare("INSERT INTO match_seat VALUES (?1, ?2, ?3, ?4, ?5, 'kdf', ?6)").bind(code, startedAt, i, s.m, s.kind, s.label ?? null).run();
+    await db.prepare("INSERT INTO match_seat VALUES (?1, ?2, ?3, ?4, ?5, 'kdf', ?6, NULL)").bind(code, startedAt, i, s.m, s.kind, s.label ?? null).run();
   }
 }
 const mem = (m: string): Seat => ({ m, kind: 'member' });

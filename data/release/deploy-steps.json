@@ -30,6 +30,11 @@
       "issue": "GH-2877",
       "when": "deferred",
       "text": "Set the secret `QUEUE_LOCK_PEPPER` on the GAME Worker only (never the relay), a long random value of its own, apart from `RATING_PEPPER` and `TICKET_SECRET` (`npx wrangler secret put QUEUE_LOCK_PEPPER`). With it unset, no identity lock can be made or read: the lock admin on /stats/members answers 503, and `flags.casual` = 'open' reads as 'testers' (the /stats switch refuses to write open). Rotating it drops every lock at once, which is the stated recovery. Do this before opening the queue to anyone but testers, and before locking anyone."
+    },
+    {
+      "id": "gh3305-d1-0011",
+      "issue": "GH-3305",
+      "text": "Apply migration 0011 (`packages/worker/migrations-accounts/0011_match_doctrine.sql`: a nullable column `match_seat.doctrine`, a shipped doctrine id or NULL) to the PRODUCTION accounts D1 (`roaring-lions-accounts`) BEFORE this promotion merges and deploys, after every earlier accounts migration (`npx wrangler d1 migrations apply roaring-lions-accounts --remote`; dry-run it with `--local` first). It must come first: the match record write and the account export name the column, so without it no match is recorded and an export fails."
     }
   ]
 }

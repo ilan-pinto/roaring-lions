@@ -155,3 +155,17 @@ describe('writeMatchRecord (GH-1075 A3 Task 3.4)', () => {
     }
   });
 });
+
+describe('the doctrine pick (GH-3305)', () => {
+  it('is kept on the seat that made it, member or not, and a seat without one has none', async () => {
+    const db = await world();
+    expect(await writeMatchRecord(db, NOW, input([{ ...member('A'), doctrine: 'kdf_armour' }, { ...guest(), doctrine: 'sarim_raid' }]))).toBe('written');
+    expect(await writeMatchRecord(db, NOW, input([member('A'), guest()], { code: 'GHJKMN' }))).toBe('written');
+    expect(db.raw.prepare('SELECT code, seat, doctrine FROM match_seat ORDER BY code, seat').all()).toEqual([
+      { code: 'ABCDEF', seat: 0, doctrine: 'kdf_armour' },
+      { code: 'ABCDEF', seat: 1, doctrine: 'sarim_raid' },
+      { code: 'GHJKMN', seat: 0, doctrine: null },
+      { code: 'GHJKMN', seat: 1, doctrine: null },
+    ]);
+  });
+});

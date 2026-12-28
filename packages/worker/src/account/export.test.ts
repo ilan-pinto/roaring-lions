@@ -21,6 +21,14 @@ describe('GET export', () => {
     expect(body.tables.match_seat?.length).toBe(2);
   });
 
+  it("carries the doctrine a member's seat picked (GH-3305)", async () => {
+    const h = accountHarness({ now: NOW });
+    const { cookie } = await seedFullMember(h.db, NOW);
+    await h.db.prepare("UPDATE match_seat SET doctrine = 'kdf_armour' WHERE member_id = 'm1'").run();
+    const body = (await (await h.call('GET', '/api/account/export', { cookie })).json()) as { tables: Record<string, Record<string, unknown>[]> };
+    expect(body.tables.match_seat?.map((r) => r.doctrine)).toContain('kdf_armour');
+  });
+
   it('F6: the export carries tester status and when it began, and never who added it', async () => {
     const h = accountHarness({ now: NOW });
     const { cookie } = await seedFullMember(h.db, NOW);
