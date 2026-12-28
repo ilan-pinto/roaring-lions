@@ -7487,7 +7487,7 @@ export class Sim {
       // centroid is the only thing that fixes which way the ranks face,
       // so an appended leg has to be measured from the end of the leg
       // before it and not from a unit still standing on the start line.
-      const queued = cmd.append === true && this.moving[id] === 1;
+      const queued = cmd.append === true && (this.moving[id] === 1 || this.defuseHolds(id));
       const n = this.wpCount[id];
       const fromX = queued
         ? n > 0
@@ -7771,7 +7771,8 @@ export class Sim {
       }
       // Appending to a unit already under way queues the point instead of
       // overriding it: that is how a player draws a route round a block.
-      if (cmd.append === true && this.moving[id] === 1) {
+      // GH-3289: so does a team standing at the device its `defuse` order names, which is not done with that order.
+      if (cmd.append === true && (this.moving[id] === 1 || this.defuseHolds(id))) {
         const n = this.wpCount[id];
         if (n < MAX_WAYPOINTS) {
           const k = id * MAX_WAYPOINTS + n;
@@ -15993,8 +15994,7 @@ export class Sim {
       if (d < 0) continue;
       // The order ends with the team, or with the device (set off, or cleared by another team).
       if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
-        this.defuseOrder[i] = -1;
-        this.defuseTicks[i] = 0;
+        this.defuseEnds(i);
         continue;
       }
       const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
@@ -16014,9 +16014,25 @@ export class Sim {
       if (++this.defuseTicks[i] >= this.unitTypes[this.typeIdx[i]].defuseTicks) {
         this.dvAlive[d] = 0;
         this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
-        this.defuseOrder[i] = -1;
-        this.defuseTicks[i] = 0;
+        this.defuseEnds(i);
       }
+    }
+  }
+
+  /** GH-3289: whether i is within reach of the device its `defuse` order names: there, working it or waiting to. */
+  private defuseHolds(i: number): boolean {
+    const d = this.defuseOrder[i];
+    return d >= 0 && distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i])) <= DEFUSE_RANGE_SQ;
+  }
+
+  /** GH-3289: unit i's `defuse` order is over (done, or its device gone). A team standing with legs queued behind it sets off
+   *  on the first; one still walking in finishes that walk and takes them as any mover does. A dead team takes nothing. */
+  private defuseEnds(i: number): void {
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
+    if (this.alive[i] === 1 && this.moving[i] === 0 && this.wpCount[i] > 0) {
+      this.moving[i] = 1;
+      this.advanceLeg(i);
     }
   }
 
@@ -17936,6 +17952,12 @@ export class Sim {
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
     this.sepEndPass(i);
+    // GH-3289: a team that has come to its device keeps what Shift added behind the order; `defuseEnds` takes it.
+    if (this.defuseHolds(i)) {
+      this.moving[i] = 0;
+      this.fieldRef[i] = -1;
+      return;
+    }
     if (this.fmLive && this.fmGroup[i] >= 0) {
       // GH-859 P1b (Ruling 12): a member away on a call stops where it was sent and never takes its queue.
       const duty = this.fmDuty[i];

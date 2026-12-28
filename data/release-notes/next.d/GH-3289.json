@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Yahalom Engineers given a move with Shift while defusing now finish the job and then walk the move, instead of standing still."
+  ]
+}
