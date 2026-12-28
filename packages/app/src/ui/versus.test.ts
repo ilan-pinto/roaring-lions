@@ -2030,6 +2030,15 @@ describe('the doctrine cards in the room (GH-3305, GH-1383 slice 4)', () => {
     expect(invite()).toBeNull();
   });
 
+  it('keep the focus on the moved invite while the room repaints', async () => {
+    const { stage, says } = await lobby();
+    const mint = stage.querySelector<HTMLButtonElement>('.rl-versus__advisor-mint')!;
+    mint.focus();
+    expect(document.activeElement).toBe(mint);
+    says(withPick(undefined, 'sarim_raid'));
+    expect(document.activeElement).toBe(mint);
+  });
+
   it('a room with no cards keeps its panels, its invite and Ready where they are', async () => {
     const { stage, ready } = await lobby({ open: false });
     expect(stage.querySelector('.rl-versus__ready-row')).toBeNull();
