@@ -390,7 +390,7 @@
             "fixed_wing"
           ],
           "default": "rotary",
-          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). The sim reads it (GH-3260, `Sim.flyWing`), and its loader refuses what the validator refuses. A leg ends once the unit has passed its goal within its turning circle. No shipped unit has it."
+          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, a `sortie` block (without one it would hang in the air where its orders end), no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). The sim reads it (GH-3260, `Sim.flyWing`), and its loader refuses what the validator refuses, but for the missing `sortie` and the aircraft rule. A leg ends once the unit has passed its goal within its turning circle. No shipped unit has it."
         },
         "weight": {
           "type": "object",

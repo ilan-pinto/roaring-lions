@@ -1552,10 +1552,15 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   spawned. With its camp gone: the living camp of its side nearest to it when it turns for home, else where the exit stood. A camp is what the map
   gives the side (`produces_for`) or a finished production work it owns (the forward camp, GH-277): ask `isCampOf`, never `stProducesFor` alone. A side that has
   had a camp and has none left arms nobody (`campOf`): the clock stands until one is up; a side that never had one arms them where they spawned.
-- **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. A pad is re-read once, when its leg
-  ends. It never waits in the air for one, so it cannot circle.
-- **The descent carries it** from where its leg ended to the pad (`glideIn`), for `AIR_LAND_TICKS` or for as long as its own speed needs. Its position
-  is not its pad while it does, so who holds a pad is asked through `padTile`; do not read `posX` for it.
+- **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. The pad is re-read when it is
+  about to start down. It never waits in the air for one, so it cannot circle.
+- **A wing comes in nose first** (the manager's ruling on GH-3261, after the physics review: it used to pass over its pad, stop dead and turn round on
+  it). `wingLandWay` steers its leg home onto a straight run to the pad: turning at full rate, the straight it is left with once its nose is on is the tangent from
+  the pad to its turning circle, and that length does not change on the way round, so it is asked before the turn. The short way if it leaves the
+  glide's length, else the long way, else straight on, over the pad and away, until one does. `runIn` starts it down with its nose on the pad and the
+  glide's length to go (`glideReach`: 20.5 steps, 5.6 tiles at 5.5 a second, 12 at most), slowing evenly over `AIR_LAND_TICKS`.
+- **A helicopter** ends its leg over its pad and comes down there. Either way its position is not its pad all the way down, so who holds a pad is asked
+  through `padTile`; do not read `posX` for it.
 - **Orders.** In the air with nothing left to drop it takes none (`sortieDeaf`): each would start its way home again, and clicks could keep it up
   for ever. Recalled with bombs left it obeys. Coming down it ignores them, as any aircraft. On the ground a move is held until it is armed: one
   appended joins it (`underWay`), a halt or a held stance calls it off, and a chase goes with its attack order (`sortieUnhold`): that order lapses like any

@@ -77,3 +77,36 @@ export function wingTurnWay(x: Fx, y: Fx, heading: Fx, gx: Fx, gy: Fx, radius: F
   if (long === 0 && !insideTurn(x, y, heading - s * half, -s, gx, gy, radius)) return -s;
   return long < short ? -s : s;
 }
+
+/** Would a turn in direction `s`, flown until the nose is on the goal, leave it at least `reach` away? The straight run left then is the tangent
+ *  from the goal to the circle, whose square is the goal's squared distance to the centre less the radius squared, and it stays what it is all
+ *  the way round. The centre is read half a tick's turn on, as in `wingTurnWay`. */
+function runsIn(x: Fx, y: Fx, heading: Fx, s: number, gx: Fx, gy: Fx, radius: Fx, reach: Fx): boolean {
+  const cx = fx.sub(x, s * fx.mul(radius, fx.sin(heading)));
+  const cy = fx.add(y, s * fx.mul(radius, fx.cos(heading)));
+  const dx = gx - cx;
+  const dy = gy - cy;
+  const far = fx.add(radius, reach);
+  if (dx > far || dx < -far || dy > far || dy < -far) return true; // and a goal across the map is never squared
+  return lenSq(dx, dy) >= fx.add(fx.mul(radius, radius), fx.mul(reach, reach));
+}
+
+/** Which way to turn to come in to land on the goal with a straight run of `reach` before it: 1, -1, or 0 to fly straight on. The short way if it
+ *  leaves that run inside the map, else the long way if it does. When neither does it flies on: past the goal and away from it both runs grow,
+ *  and from `reach` out one is always long enough. With no room left ahead it turns away from the edge, whichever way its nose leaves it by less:
+ *  that is asked of the nose alone, so each tick of the turn makes the next choose the same. Asked of the goal, the choice flipped every tick at
+ *  a wall and it hung there (44 of 5,980 random flights). */
+export function wingLandWay(x: Fx, y: Fx, heading: Fx, gx: Fx, gy: Fx, radius: Fx, turn: Fx, reach: Fx, room: Fx, hiX: Fx, hiY: Fx): number {
+  const half = turn >> 1;
+  const da = fx.angleDiff(fx.atan2(gy - y, gx - x), heading);
+  const s = da < 0 ? -1 : 1;
+  const arc = da < 0 ? -da : da;
+  const near = runsIn(x, y, heading + s * half, s, gx, gy, radius, reach);
+  if (near && wingTurnOut(x, y, heading, s, arc, radius, hiX, hiY) === 0) return s;
+  const wide = runsIn(x, y, heading - s * half, -s, gx, gy, radius, reach);
+  if (wide && wingTurnOut(x, y, heading, -s, ONE - arc, radius, hiX, hiY) === 0) return -s;
+  const left = wingTurnOut(x, y, heading, 1, HALF_TURN, room, hiX, hiY);
+  const right = wingTurnOut(x, y, heading, -1, HALF_TURN, room, hiX, hiY);
+  if (left === 0 || right === 0) return 0;
+  return left === right ? s : left < right ? 1 : -1;
+}

@@ -470,23 +470,42 @@ describe('it always comes down (GH-3261)', () => {
       dry(sim, id);
       const what = `${k}: ${size} at ${x},${y} nose ${deg} home ${hx},${hy} speed ${speed} turn ${turn} egress ${type.sortie.egress_tiles}`;
       let last = at(sim, id);
+      let was = sim.state.facing[id];
       let longest = 0;
       let stood = 0;
       let held = 0;
-      // The way there and back at its speed, two whole turns and the descent.
-      const limit = Math.ceil(((size * 1.5 + 14) / speed + 720 / turn) * 20) + 80;
+      // The way there and back at its speed, coming round twice for a straight run in, and the glide.
+      const limit = Math.ceil(((size * 1.5 + 40) / speed + 1080 / turn) * 20) + 80;
+      let glide: { nose: number; way: number; v: number } | null = null;
       const t = until(sim, limit, () => state(sim, id) === LANDED, () => {
         const now = at(sim, id);
         const d = far(last, now);
         longest = Math.max(longest, d);
+        if (state(sim, id) === LANDING) {
+          const nose = sim.state.facing[id];
+          if (glide === null) {
+            const [gx, gy] = goal(sim, id);
+            const way = Math.atan2(gy - now[1], gx - now[0]) / (2 * Math.PI);
+            expect(Math.abs((((nose / 65536 - way) % 1) + 1.5) % 1 - 0.5) * 360, `${what}: nose off its pad`).toBeLessThan(0.7);
+            expect(Math.abs((((nose - was) & 0xffff) ^ 0x8000) - 0x8000) * (360 / 65536), `${what}: swung round as it started down`).toBeLessThan(turn / 20 + 0.02);
+          }
+          if (glide === null) glide = { nose, way: far(now, goal(sim, id)) + d, v: d };
+          expect(nose, `${what}: turned as it came down`).toBe(glide.nose);
+          expect(d, `${what}: sped up as it came down`).toBeLessThan(glide.v + 0.0005);
+          glide.v = d;
+        }
         // At the very edge, nose to the wall, the edge holds it until the nose is round (GH-3260); nowhere else.
         if (d === 0 && state(sim, id) === AIRBORNE) {
           if (now.some((v) => v <= 0.501 || v >= size - 0.501)) held++;
           else stood++;
         }
         last = now;
+        was = sim.state.facing[id];
       });
       expect(t, `${what}: never came down in ${limit} ticks`).toBeGreaterThan(0);
+      const steps = ((glide as { way: number } | null)?.way ?? 0) / (speed / 20);
+      expect(steps, `${what}: started down too near`).toBeGreaterThan(17.4);
+      expect(steps, `${what}: started down too far out`).toBeLessThan(20.6);
       expect(longest, `${what}: jumped`).toBeLessThan(speed / 20 + 0.003);
       expect(stood, `${what}: stood in the air`).toBe(0);
       expect(held, `${what}: held at the edge`).toBeLessThan((0.13 * 360 * 20) / turn + 1);
@@ -508,10 +527,13 @@ describe('it always comes down (GH-3261)', () => {
     [sim.state.posX[enemy], sim.state.posY[enemy]] = goal(sim, id).map((v) => fx.from(v));
     sim.state.airState[enemy] = LANDED;
     sim.state.airTimer[enemy] = 0;
+    sim.state.airWant[enemy] = NONE; // it was on its own way home: it has landed, and stays
+    sim.state.moving[enemy] = 0;
     const taken = at(sim, enemy);
     expect(until(sim, 700, () => state(sim, id) === LANDED && state(sim, other) === LANDED)).toBeGreaterThan(0);
     const [a, b] = [at(sim, id), at(sim, other)];
     const apart = (p: number[], q: number[]): number => Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1]));
+    expect(at(sim, enemy), 'the control: it stayed').toEqual(taken);
     expect(apart(a, b)).toBeGreaterThan(2);
     expect(apart(a, taken)).toBeGreaterThan(2);
     expect(apart(b, taken)).toBeGreaterThan(2);
@@ -534,6 +556,42 @@ describe('it always comes down (GH-3261)', () => {
     expect(asked.lzTaken(40, 40, other)).toBe(false);
   });
 
+  it('a helicopter whose pad was taken comes down on the next one, its nose coming round to the way it goes', () => {
+    const { sim, id } = field({ type: SORTIE_ROTOR, x: 30.5, y: 24.5, deg: 180, camp: [4, 23] });
+    const other = sim.spawn(0, 0, fx.from(44.5), fx.from(44.5), 0);
+    dry(sim, id);
+    until(sim, 60, () => want(sim, id) === REARM);
+    [sim.state.posX[other], sim.state.posY[other]] = goal(sim, id).map((v) => fx.from(v));
+    sim.state.airState[other] = LANDED;
+    sim.state.airTimer[other] = 0;
+    until(sim, 600, () => state(sim, id) === LANDING);
+    const [from, pad, nose] = [at(sim, id), goal(sim, id), sim.state.facing[id]];
+    expect(far(from, pad)).toBeGreaterThan(2);
+    const off = (deg: number): number => Math.abs((((deg - (Math.atan2(pad[1] - from[1], pad[0] - from[0]) * 180) / Math.PI) % 360) + 540) % 360 - 180);
+    expect(off((nose * 360) / 65536), 'the control: its nose is not on it yet').toBeGreaterThan(20);
+    expect(until(sim, 200, () => state(sim, id) === LANDED)).toBeGreaterThan(0);
+    expect(off((sim.state.facing[id] * 360) / 65536)).toBeLessThan(3);
+    expect(at(sim, id)).toEqual(pad);
+  });
+
+  it('a helicopter with a long way to the next pad comes down no faster than it flies', () => {
+    const { sim, id } = field({ type: SORTIE_ROTOR, x: 30.5, y: 24.5, deg: 180, camp: [4, 23] });
+    dry(sim, id);
+    until(sim, 60, () => want(sim, id) === REARM);
+    // The ground round its home is built over while it flies: the nearest pad is 8 tiles back.
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 11; x++) sim.setBlocked(x, y, true);
+    until(sim, 600, () => state(sim, id) === LANDING);
+    expect(far(at(sim, id), goal(sim, id))).toBeGreaterThan(7);
+    let last = at(sim, id);
+    let fastest = 0;
+    expect(until(sim, 400, () => state(sim, id) === LANDED, () => {
+      fastest = Math.max(fastest, far(last, at(sim, id)));
+      last = at(sim, id);
+    })).toBeGreaterThan(0);
+    expect(fastest).toBeLessThan(3 / 20 + 0.003);
+    expect(at(sim, id)).toEqual(goal(sim, id));
+  });
+
   it('with no pad near its home it comes down on a clear one near itself', () => {
     const { sim, id } = field({ type: { ...SORTIE_JET, sortie: { rearm_s: 10, egress_tiles: 0 } }, x: 36.5, y: 24.5, camp: [4, 23] });
     for (let y = 0; y < 48; y++) for (let x = 0; x < 28; x++) sim.setBlocked(x, y, true);
@@ -553,7 +611,7 @@ describe('it always comes down (GH-3261)', () => {
       dry(sim, id);
       until(sim, 2000, () => state(sim, id) === LANDING);
       const [pad, over] = [goal(sim, id).map(Math.floor), at(sim, id).map(Math.floor)];
-      if (Math.max(Math.abs(pad[0] - over[0]), Math.abs(pad[1] - over[1])) < 4) continue;
+      if (Math.max(Math.abs(pad[0] - over[0]), Math.abs(pad[1] - over[1])) < 3) continue;
       seen++;
       const asked = sim as unknown as { lzGroundHeld(x: number, y: number, self: number): boolean; lzTaken(x: number, y: number, self: number): boolean };
       for (const who of [mine, theirs]) {
@@ -564,32 +622,104 @@ describe('it always comes down (GH-3261)', () => {
     expect(seen).toBeGreaterThan(2);
   });
 
-  it('a wide turner glides in from farther out, no faster than it flies, its nose on its pad', () => {
-    let longGlides = 0;
-    for (let k = 0; k < 96; k++) {
-      const [deg, x] = [(k % 24) * 15, 34.5 + 4 * Math.floor(k / 24)];
-      const { sim, id } = field({ type: { ...SORTIE_JET, mobility: { ...SORTIE_JET.mobility, speed_tiles_s: 4, turn_rate_deg_s: 24 } }, size: 96, x, y: 48.5, deg, camp: [30, 47] });
-      dry(sim, id);
-      expect(until(sim, 2000, () => state(sim, id) === LANDING)).toBeGreaterThan(0);
-      const pad = goal(sim, id);
-      const from = at(sim, id);
-      const way = (Math.atan2(pad[1] - from[1], pad[0] - from[0]) * 65536) / (2 * Math.PI);
-      const off = (): number => Math.abs((((sim.state.facing[id] - way) % 65536) + 98304) % 65536 - 32768) / DEG;
-      const before = off();
-      let last = from;
-      let longest = 0;
-      const ticks = until(sim, 400, () => state(sim, id) === LANDED, () => {
-        longest = Math.max(longest, far(last, at(sim, id)));
-        last = at(sim, id);
-      });
-      if (ticks > 41) longGlides++;
-      expect(longest, `${x} ${deg}: too fast`).toBeLessThan(0.203);
-      expect(at(sim, id)).toEqual(pad);
-      if (far(from, pad) < 1) continue;
-      // It turns at most 1.2 degrees a tick, so in a short descent it may not get all the way round.
-      expect(off(), `${x} ${deg}: nose off its way`).toBeLessThan(Math.max(4, before + 4 - ticks * 1.2));
+  it('comes in nose first: down from 5.6 tiles out, slowing evenly to a stand on its pad, its nose never moving (GH-3261)', () => {
+    const { sim, id } = field({ x: 40.5, y: 24.5, deg: 180, camp: [4, 23] });
+    dry(sim, id);
+    expect(until(sim, 400, () => state(sim, id) === LANDING)).toBeGreaterThan(0);
+    const pad = goal(sim, id);
+    // The first of its forty ticks is flown already.
+    const left = far(at(sim, id), pad);
+    expect(left).toBeGreaterThan(5.0);
+    expect(left).toBeLessThan(5.4);
+    const nose = sim.state.facing[id];
+    const way = Math.atan2(pad[1] - at(sim, id)[1], pad[0] - at(sim, id)[0]) * (32768 / Math.PI);
+    expect(Math.abs(((nose - way + 98304) % 65536) - 32768) / DEG, 'its nose is on its pad').toBeLessThan(0.5);
+    const steps: number[] = [];
+    let last = at(sim, id);
+    const ticks = until(sim, 60, () => state(sim, id) === LANDED, () => {
+      steps.push(far(last, at(sim, id)));
+      last = at(sim, id);
+      expect(sim.state.facing[id]).toBe(nose);
+    });
+    expect(ticks).toBe(39);
+    expect(at(sim, id)).toEqual(pad);
+    expect(steps[0]).toBeGreaterThan(0.25); // from its flight, 0.275 a tick, not from a stand
+    for (let k = 1; k < steps.length; k++) {
+      expect(steps[k - 1] - steps[k], `tick ${k}: one even brake`).toBeGreaterThan(0.006);
+      expect(steps[k - 1] - steps[k], `tick ${k}: one even brake`).toBeLessThan(0.0078);
     }
-    expect(longGlides).toBeGreaterThan(3);
+    expect(steps[38]).toBeLessThan(0.0078);
+  });
+
+  it('over its home, or close by, it flies out and comes round for the same straight run', () => {
+    let seen = 0;
+    for (const type of [SORTIE_JET, { ...SORTIE_JET, mobility: { ...SORTIE_JET.mobility, speed_tiles_s: 4, turn_rate_deg_s: 24 } }]) {
+      const step = (type.mobility?.speed_tiles_s ?? 0) / 20;
+      for (let k = 0; k < 72; k++) {
+        const { sim, id } = field({ type: { ...type, sortie: { rearm_s: 10, egress_tiles: 0 } }, size: 96, x: 46.5 + 4 * (k % 3), y: 48.5, deg: Math.floor(k / 3) * 15, camp: [48, 47] });
+        dry(sim, id);
+        expect(until(sim, 1500, () => state(sim, id) === LANDING), `${step} ${k}`).toBeGreaterThan(0);
+        const nose = sim.state.facing[id];
+        expect(far(at(sim, id), goal(sim, id)) / step, `${step} ${k}`).toBeGreaterThan(16.4);
+        expect(until(sim, 60, () => state(sim, id) === LANDED)).toBe(39);
+        expect([sim.state.facing[id], ...at(sim, id)]).toEqual([nose, ...goal(sim, id)]);
+        seen++;
+      }
+    }
+    expect(seen).toBe(144);
+  });
+
+  it('a slowed one starts down from nearer, a very fast one from 12 tiles, and one stopped on its way flies on', () => {
+    const down = (speed: number, turn: number, o: { slow?: boolean; stop?: boolean }): { from: number; first: number; still: number } => {
+      const type = { ...SORTIE_JET, mobility: { ...SORTIE_JET.mobility, speed_tiles_s: speed, turn_rate_deg_s: turn }, sortie: { rearm_s: 10, egress_tiles: 0 } };
+      const { sim, id } = field({ type, size: 96, x: 52.5, y: 40.5, deg: 0, camp: [48, 47] });
+      const inner = sim as unknown as { mobilityDamaged: Uint8Array };
+      if (o.slow) inner.mobilityDamaged[id] = 1;
+      dry(sim, id);
+      let last = at(sim, id);
+      let first = 0;
+      let still = 0;
+      const t = until(sim, 2000, () => state(sim, id) === LANDING, () => {
+        first = far(last, at(sim, id));
+        last = at(sim, id);
+        if (state(sim, id) === AIRBORNE && sim.state.moving[id] === 0) still++;
+        if (o.stop && sim.tickCount === 30) sim.state.moving[id] = 0;
+      });
+      expect(t).toBeGreaterThan(0);
+      return { from: far(last, goal(sim, id)) + first, first, still };
+    };
+    const slow = down(5.5, 90, { slow: true });
+    const pace = slow.from / 20; // its glide is about 20 of its own steps
+    expect(pace).toBeLessThan(0.2); // not the 0.275 of a whole one
+    expect(slow.first).toBeGreaterThan(pace * 0.9);
+    const fast = down(20, 100, {});
+    expect(fast.from).toBeGreaterThan(8.9);
+    expect(fast.from).toBeLessThan(12.02);
+    // Slowed, it turns in a tighter circle, and knows it: as wide as a whole one's, it would fly on first and be down 17 ticks later.
+    const { sim, id } = field({ type: { ...SORTIE_JET, sortie: { rearm_s: 10, egress_tiles: 0 } }, size: 96, x: 52.5, y: 48.5, deg: 75, camp: [48, 47] });
+    (sim as unknown as { mobilityDamaged: Uint8Array }).mobilityDamaged[id] = 1;
+    dry(sim, id);
+    expect(until(sim, 62, () => state(sim, id) === LANDING)).toBeGreaterThan(0);
+    const stopped = down(5.5, 90, { stop: true });
+    expect(stopped.from).toBeGreaterThan(4.7);
+    // Its leg is one leg until it starts down: flying over the pad does not end it.
+    expect([slow.still, fast.still, stopped.still]).toEqual([0, 0, 0]);
+  });
+
+  it('at a wall or in a corner it turns one way until it is off it, and lands', () => {
+    // Four of the 44 in 5,980 random flights that hung there for ever while the turn was chosen by the pad: from the corner, or along the wall.
+    for (const [size, x, y, deg, hx, hy, speed, turn] of [
+      [48, 47.5, 46.6, 3, 43, 41, 8, 218.3],
+      [48, 47.5, 47.5, 62, 43, 40, 11.5, 173.4],
+      [48, 0.81, 47.5, 93, 25, 40, 14.9, 81.3],
+      [64, 63.5, 63.5, 358, 60, 62, 7.6, 150.2],
+    ]) {
+      const type = { ...SORTIE_JET, mobility: { ...SORTIE_JET.mobility, speed_tiles_s: speed, turn_rate_deg_s: turn }, sortie: { rearm_s: 10, egress_tiles: 0 } };
+      const { sim, id } = field({ type, size, x, y, deg, camp: [hx, hy] });
+      dry(sim, id);
+      expect(until(sim, 400, () => state(sim, id) === LANDED), `${size} from ${x},${y}`).toBeGreaterThan(0);
+      expect(at(sim, id)).toEqual(goal(sim, id));
+    }
   });
 
   it('with no pad anywhere near its home or itself it comes down on the nearest open tile', () => {

@@ -298,7 +298,7 @@ import {
   DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
-import { WING_RADIUS_MAX, WING_RADIUS_STEPS, wingRadius, wingShort, wingTurnWay } from './wing';
+import { WING_RADIUS_MAX, WING_RADIUS_STEPS, wingLandWay, wingRadius, wingShort, wingTurnWay } from './wing';
 
 /** GH-698: unloadAir's spread, the LZ and its 8 neighbours in (distance, tile
  *  index) order: the centre, the four edge neighbours, the four corners. */
@@ -1574,6 +1574,8 @@ function sortieFromJson(json: UnitTypeJson, isAir: boolean): { rearmTicks: numbe
   return { rearmTicks: fx.toInt(fx.mul(fx.from(s.rearm_s), fx.fromInt(TICKS_PER_SECOND))), egress: fx.from(egress) };
 }
 
+/** GH-3261: how many steps short of its glide's full length a wing may still start down. It then sets off that much slower than it flew. */
+const WING_RUN_SLACK = 3;
 /** GH-3260: the abilities a wing may have, those used in passing. Every other one is a job a unit stops for, and a wing cannot stop. */
 const WING_ABILITIES: readonly string[] = ['smoke', 'mark_target', 'mark_tunnel', 'call_strike'];
 
@@ -14691,9 +14693,10 @@ export class Sim {
   private stepSortie(i: number): void {
     if (this.routed[i] === 1 || this.setupActive) return;
     if (this.homewardWant(i)) {
-      if (this.moving[i] === 1) return;
-      if (this.airWant[i] === AIR_WANT_EGRESS) this.flyHome(i);
-      else this.touchDown(i);
+      if (this.airWant[i] === AIR_WANT_EGRESS) {
+        if (this.moving[i] === 0) this.flyHome(i);
+      } else if (this.isWing(i)) this.runIn(i);
+      else if (this.moving[i] === 0) this.touchDown(i);
       return;
     }
     // The recall is this same line: a halt, or the end of its orders, leaves it with nowhere to go.
@@ -14790,12 +14793,9 @@ export class Sim {
     this.snapOpenTile(fx.toInt(this.posX[i]), fx.toInt(this.posY[i]), this.blocked);
   }
 
-  /** Its leg home has ended: it comes down on its pad, or on another if that one is no longer clear. A wing's leg ends up to a turning circle short of
-   *  its goal, so the descent carries it the rest of the way (`glideIn`), and lasts long enough never to be faster than its flight. */
+  /** A helicopter's leg home has ended over its pad: it comes down on it, or on another if that one is no longer clear (`glideIn` takes it there). */
   private touchDown(i: number): void {
-    const tx = fx.toInt(this.goalX[i]);
-    const ty = fx.toInt(this.goalY[i]);
-    if (!this.footprintClear(tx, ty, i, true)) {
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
       this.findPad(i, this.goalX[i], this.goalY[i]);
       this.goalX[i] = fx.add(fx.fromInt(this.snapX), HALF);
       this.goalY[i] = fx.add(fx.fromInt(this.snapY), HALF);
@@ -14810,12 +14810,59 @@ export class Sim {
     this.airTimer[i] = fx.clamp(ticks, AIR_LAND_TICKS, 0xffff);
   }
 
-  /** One tick of the descent: an even share of what is left of the way to its pad, the last one ending on it, the nose coming round as it can. */
+  /** How far from its pad a wing starts down: what it covers slowing evenly from its flight to a stand in `AIR_LAND_TICKS` (5.6 tiles at 5.5 a
+   *  second). One so fast that this is more than the widest turning circle starts there, and slows harder at first. */
+  private glideReach(step: Fx): Fx {
+    return fx.min((step * (AIR_LAND_TICKS + 1)) >> 1, WING_RADIUS_MAX);
+  }
+
+  /** One tick of a wing's leg home: `flyWing` brings it round onto a straight run to its pad (`wingLandWay`), and with its nose on the pad and the
+   *  glide's length left it starts down, slowing from this very tick. Too near when its nose comes on, it flies over and comes round again. A pad
+   *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first; with none, it comes down where it was going. */
+  private runIn(i: number): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const step = this.baseStep(i);
+    const reach = this.glideReach(step);
+    const dx = fx.sub(this.goalX[i], this.posX[i]);
+    const dy = fx.sub(this.goalY[i], this.posY[i]);
+    this.moving[i] = 1;
+    if (dx > reach || dx < -reach || dy > reach || dy < -reach) return;
+    const sq = distSqFx(dx, dy);
+    const least = fx.sub(reach, WING_RUN_SLACK * step);
+    if (sq > fx.mul(reach, reach) || sq < fx.mul(least, least)) return;
+    const nose = fx.atan2(dy, dx);
+    const da = fx.angleDiff(nose, this.facing[i]);
+    if (da > type.turnPerTick || da < -type.turnPerTick) return;
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      this.findPad(i, this.goalX[i], this.goalY[i]);
+      if (this.footprintClear(this.snapX, this.snapY, i, true)) {
+        this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
+        return;
+      }
+    }
+    this.airState[i] = AIR_LANDING;
+    this.wpCount[i] = 0;
+    this.fieldRef[i] = -1;
+    this.moving[i] = 0;
+    this.facing[i] = nose;
+    this.airTimer[i] = AIR_LAND_TICKS;
+    this.glideIn(i);
+    this.airTimer[i]--;
+  }
+
+  /** One tick of the descent, the last one ending on its pad. A wing slows evenly to a stand, its nose where it was when it started down. A helicopter
+   *  takes an even share of what is left of the way, its nose coming round as it can. */
   private glideIn(i: number): void {
     const dx = fx.sub(this.goalX[i], this.posX[i]);
     const dy = fx.sub(this.goalY[i], this.posY[i]);
     if (dx === 0 && dy === 0) return;
     const t = this.airTimer[i];
+    if (this.isWing(i)) {
+      // Speeds of t, t - 1, .. 1 parts: with t ticks left this one is t parts of the t (t + 1) / 2 still to go.
+      this.posX[i] = fx.add(this.posX[i], (2 * dx - ((2 * dx) % (t + 1))) / (t + 1));
+      this.posY[i] = fx.add(this.posY[i], (2 * dy - ((2 * dy) % (t + 1))) / (t + 1));
+      return;
+    }
     this.posX[i] = fx.add(this.posX[i], (dx - (dx % t)) / t);
     this.posY[i] = fx.add(this.posY[i], (dy - (dy % t)) / t);
     const turn = this.unitTypes[this.typeIdx[i]].turnPerTick;
@@ -17694,6 +17741,8 @@ export class Sim {
    * It also ends there when flying on would leave it no room to turn about before the map's edge, so a goal at the edge is reached with the
    * way back open. Under a fire order no leg ends: it comes round for another pass until the order does (`stepFocus`).
    *
+   * Going home to land (GH-3261) it comes round onto a straight run to its pad instead (`wingLandWay`), and the leg ends in `runIn`.
+   *
    * At the edge itself (it was put there nose to it, or flew over a target there) the edge holds it as it holds any aircraft: only the part of
    * its step along the edge counts, so it slows there until its nose is round. In a set-up it holds at its region's line, as every unit does.
    */
@@ -17707,7 +17756,9 @@ export class Sim {
     const hiX = this.clampX(FX_MAX);
     const hiY = this.clampY(FX_MAX);
     // Aimed half a turning circle in from the edges, so that it passes a goal at the edge with room to turn and never flies into a corner.
-    const inset = HALF + (radius >> 1);
+    // To land it aims at the pad itself: it comes to a stand on it.
+    const lands = this.airWant[i] === AIR_WANT_REARM;
+    const inset = lands ? 0 : HALF + (radius >> 1);
     const gx = fx.clamp(this.goalX[i], inset, fx.sub(fx.fromInt(this.width), inset));
     const gy = fx.clamp(this.goalY[i], inset, fx.sub(fx.fromInt(this.height), inset));
 
@@ -17716,6 +17767,10 @@ export class Sim {
       const da = fx.angleDiff(fx.atan2(fx.sub(gy, py), fx.sub(gx, px)), h0);
       if (da <= type.turnPerTick && da >= -type.turnPerTick) {
         h = (h0 + da) & 0xffff;
+      } else if (lands) {
+        const round = step === type.stepPerTick ? radius : wingRadius(step, type.turnPerTick); // a slowed one turns tighter
+        const reach = fx.sub(this.glideReach(step), (WING_RUN_SLACK - 1) * step);
+        h = (h0 + wingLandWay(px, py, h0, gx, gy, round, type.turnPerTick, reach, fx.add(round, step), hiX, hiY) * type.turnPerTick) & 0xffff;
       } else {
         h = (h0 + wingTurnWay(px, py, h0, gx, gy, radius, type.turnPerTick, hiX, hiY) * type.turnPerTick) & 0xffff;
       }
@@ -17734,7 +17789,7 @@ export class Sim {
     this.posX[i] = nx;
     this.posY[i] = ny;
 
-    if (this.focusTarget[i] >= 0) return;
+    if (this.focusTarget[i] >= 0 || lands) return;
     const dx = fx.sub(gx, nx);
     const dy = fx.sub(gy, ny);
     if (distSqFx(fx.sub(this.goalX[i], nx), fx.sub(this.goalY[i], ny)) > wingReachSq(type)) return;

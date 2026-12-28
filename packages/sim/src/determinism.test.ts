@@ -2391,9 +2391,9 @@ describe('determinism of a fixed-wing world (700-tick replay, GH-3260)', () => {
 // started; the jet is ordered out again while it is armed, and its camp is lost while it is out, so its second wait never ends. A second jet is delivered meanwhile. The test reads
 // those, so a rule that breaks fails here and not only on the number.
 //
-// SORTIE_WORLD_PIN: born 2026-12-28 (GH-3261), read from the first run. It moves when the sortie rule or its fold changes; say why in the commit
+// SORTIE_WORLD_PIN: born 2026-12-28 (GH-3261), read from the first run; 1993748379 before the jet came in nose first. It moves when the sortie rule or its fold changes; say why in the commit
 // that moves it.
-const SORTIE_WORLD_PIN = 1993748379;
+const SORTIE_WORLD_PIN = 1626161153;
 
 describe('determinism of a sortie world (1400-tick replay, GH-3261)', () => {
   const replay = (): { hash: number; jet: string[]; rotor: string[]; bombs: number[] } => {
@@ -2415,7 +2415,7 @@ describe('determinism of a sortie world (1400-tick replay, GH-3261)', () => {
     const a = replay();
     expect(replay()).toEqual(a);
     // state/want: lifting off, flying, straight on 6 tiles, home, gliding in, armed for 200 ticks (ordered out after 100), and again. The last stays.
-    expect(a.jet).toEqual(['0 3/3', '20 0/0', '107 0/5', '129 0/6', '280 1/6', '320 2/6', '420 2/7', '520 3/3', '540 0/0', '638 0/5', '660 0/6', '822 1/6', '862 2/6']);
+    expect(a.jet).toEqual(['0 3/3', '20 0/0', '107 0/5', '129 0/6', '260 1/6', '299 2/6', '420 2/7', '499 3/3', '519 0/0', '656 0/5', '678 0/6', '818 1/6', '857 2/6']);
     expect(a.rotor).toEqual(['0 0/0', '148 0/5', '188 0/6', '363 1/6', '403 2/6', '603 2/0']);
     expect(a.bombs).toEqual([0, 2]);
   });

@@ -74,15 +74,16 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
   });
   it('R8: a magazine on a beam, on a kamikaze, or beside a reload_s (GH-3016)', () => {
     const w = (jet().weapons as Json[])[0];
-    const plain = withoutKey(jet(), 'sortie');
+    // A helicopter: a wing without a sortie breaks R9.
+    const plain = { ...withoutKey(jet(), 'sortie'), mobility: { speed_tiles_s: 3, domain: 'air' } };
     expect(sortieFailures({ ...plain, weapons: [{ ...w, type: 'directed_energy' }] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[0\] "gbu_stick" .*a beam fires no rounds/)]);
-    expect(sortieFailures({ ...plain, mobility: { speed_tiles_s: 3, domain: 'air' }, abilities: ['kamikaze'] }, 'u.json')).toEqual([expect.stringMatching(/on a kamikaze/)]);
+    expect(sortieFailures({ ...plain, abilities: ['kamikaze'] }, 'u.json')).toEqual([expect.stringMatching(/on a kamikaze/)]);
     expect(sortieFailures({ ...plain, weapons: [{ ...w, reload_s: 5 }] }, 'u.json')).toEqual([expect.stringMatching(/"reload_s" -- nothing reloads/)]);
     const gun = withoutKey(w, 'magazine');
     expect(sortieFailures({ ...plain, weapons: [gun, w] }, 'u.json')).toEqual([]);
     expect(sortieFailures({ ...plain, weapons: [gun, gun, w] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[2\] .*first two weapons fire/)]);
     // The fields the rule reads are fine without a magazine.
-    expect(sortieFailures({ ...plain, mobility: { speed_tiles_s: 3, domain: 'air' }, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
+    expect(sortieFailures({ ...plain, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
   });
   it('R1: fixed_wing on a ground unit', () => {
     const f = sortieFailures(withMobility({ domain: 'ground' }), 'jet.json');
@@ -117,6 +118,11 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
   it('R4: fixed_wing with seats, or that halts to fire', () => {
     expect(sortieFailures({ ...jet(), hull: { ...(jet().hull as Json), transport_slots: 4 }, sortie: undefined }, 'jet.json').some((m) => /transport_slots/.test(m))).toBe(true);
     expect(sortieFailures(withMobility({ halts_to_fire: true }), 'jet.json').some((m) => /halts_to_fire/.test(m))).toBe(true);
+  });
+  it('R9: fixed_wing with no sortie: it would hang in the air where its orders end (GH-3261)', () => {
+    expect(sortieFailures(withoutKey(jet(), 'sortie'), 'jet.json')).toEqual([expect.stringMatching(/fixed_wing and has no "sortie" block/)]);
+    // A helicopter hovers, so it may do without.
+    expect(sortieFailures({ ...withoutKey(jet(), 'sortie'), mobility: { speed_tiles_s: 3, domain: 'air' } }, 'heli.json')).toEqual([]);
   });
   it('R5: a sortie on a ground unit', () => {
     const ground = { ...jet(), mobility: { speed_tiles_s: 1, domain: 'ground' } };

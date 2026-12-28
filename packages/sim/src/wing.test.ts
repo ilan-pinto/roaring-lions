@@ -4,6 +4,7 @@ import type { FormationJson } from './formation-template';
 import { attackHoldingAir } from './golden-worlds.test-helper';
 import { Sim, type UnitTypeJson } from './sim';
 import { encodeSim, restoreSim } from './snapshot';
+import { wingLandWay } from './wing';
 import { WING_GUNJET, WING_HULK, WING_JET, WING_ROTOR, runWingWorld, wingWorld } from './wing-world.test-helper';
 
 /**
@@ -629,5 +630,31 @@ describe('the wing world (GH-3260)', () => {
       runWingWorld(b, 200);
       expect(b.sim.hash(), `cut at ${cut}`).toBe(a.sim.hash());
     }
+  });
+});
+
+describe('the turn onto a straight run in to land (GH-3261)', () => {
+  // A turning circle of 3.5 tiles, a run of 5; 819 is 4.5 degrees a tick.
+  const way = (x: number, y: number, deg: number, gx: number, gy: number, o: { size?: number; radius?: number } = {}): number => {
+    const hi = fx.from((o.size ?? 96) - 0.5);
+    const radius = o.radius ?? 3.5;
+    return wingLandWay(fx.from(x), fx.from(y), Math.round((deg * 65536) / 360) & 0xffff, fx.from(gx), fx.from(gy), fx.from(radius), 819, fx.from(5), fx.from(radius + 0.3), hi, hi);
+  };
+  it('takes the short way when that leaves the run, else the long way, else flies on', () => {
+    // Heading +x. A pad 20 tiles off to the left (+y) or the right.
+    expect([way(48, 48, 0, 48, 68), way(48, 48, 0, 48, 28)]).toEqual([1, -1]);
+    // 6 tiles square to the left: inside the short turn's circle, 8.8 tiles of run after the long one.
+    expect([way(48, 48, 0, 48, 54), way(48, 48, 0, 48, 42)]).toEqual([-1, 1]);
+    // Close by, neither way leaves 5 tiles.
+    expect([way(48, 48, 0, 50, 48.5), way(48, 48, 0, 46, 48.5)]).toEqual([0, 0]);
+    // Behind it, once it is 6 tiles past.
+    expect(way(48, 48, 0, 42, 48.2)).toBe(1);
+  });
+  it('with no room to fly on it turns away from the wall, wherever the pad is', () => {
+    for (const gy of [44.5, 51.5]) expect([way(95.4, 48, 10, 93.5, gy), way(95.4, 48, 350, 93.5, gy)], `${gy}`).toEqual([1, -1]);
+  });
+  it('a pad right across a map larger than any shipped is far enough, not a number that wrapped', () => {
+    // 198 tiles, squared, wraps below nothing in the fixed point: it would read as too near and fly on.
+    for (const deg of [0, 90]) expect(way(30, 30, deg, 170, 170, { size: 200 }), `${deg}`).toBe(deg === 0 ? 1 : -1);
   });
 });
