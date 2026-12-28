@@ -181,6 +181,13 @@ describe('hintTarget and stallHintLine', () => {
     expect(hintTarget(rows)?.id).toBe('convoy');
   });
 
+  it('passes over the other three deadline types with or without a clock, as before', () => {
+    for (const type of ['raze', 'collapse', 'evacuate_before']) {
+      expect(hintTarget([row({ id: 'd', type }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+      expect(hintTarget([row({ id: 'd', type, ticksLeft: 4000 }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+    }
+  });
+
   it('carries no objective text, so nothing reaches innerHTML unescaped', () => {
     expect(stallHintLine(row({ id: 'o', text: '<b>Rock & roll</b>' }))).not.toContain('Rock');
   });
