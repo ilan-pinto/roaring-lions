@@ -3989,6 +3989,7 @@ export class MissionRuntime {
           group === undefined ? { unit: done.unit, count: 1 } : { unit: done.unit, count: 1, group },
           line.side,
           line.anchor >= 0 ? this.sim.structureExit(line.anchor) : undefined,
+          true,
           true
         );
         if (ids.length === 0) {
@@ -4238,6 +4239,52 @@ export class MissionRuntime {
     const h = this.sim.height;
     const mask = this.sim.blockedVehicle;
     if (x < 0 || y < 0 || x >= w || y >= h || mask[y * w + x] === 0) return;
+    const best = this.nearestOpenTile(mask, x, y);
+    if (best >= 0) {
+      this.rearX[side] = best % w;
+      this.rearY[side] = (best - (best % w)) / w;
+    }
+  }
+
+  /** 1 on the largest stretch of ground open in `mask`, joined edge to edge (a flow field never cuts a corner, so that is
+   *  what a unit can drive); the first in tile order among equals. */
+  private mainGround(mask: Uint8Array): Uint8Array {
+    const w = this.sim.width;
+    const n = mask.length;
+    const region = new Int32Array(n).fill(-1);
+    const queue = new Int32Array(n);
+    let best = -1;
+    let bestSize = 0;
+    for (let start = 0; start < n; start++) {
+      if (mask[start] !== 0 || region[start] >= 0) continue;
+      region[start] = start;
+      queue[0] = start;
+      let tail = 1;
+      for (let head = 0; head < tail; head++) {
+        const t = queue[head];
+        const x = t % w;
+        for (const u of [x > 0 ? t - 1 : -1, x < w - 1 ? t + 1 : -1, t - w, t + w]) {
+          if (u < 0 || u >= n || mask[u] !== 0 || region[u] >= 0) continue;
+          region[u] = start;
+          queue[tail++] = u;
+        }
+      }
+      if (tail > bestSize) {
+        bestSize = tail;
+        best = start;
+      }
+    }
+    const out = new Uint8Array(n);
+    for (let t = 0; t < n; t++) if (region[t] === best && best >= 0) out[t] = 1;
+    return out;
+  }
+
+  /** The tile open in `mask` nearest (x, y) by straight-line distance, the lowest tile index among equals; -1 when the
+   *  map has none. `openRear`'s rule, shared with a finished unit whose tile is closed to it (GH-3309), which also
+   *  passes `only`: the tiles it may take. */
+  private nearestOpenTile(mask: Uint8Array, x: number, y: number, only?: Uint8Array): number {
+    const w = this.sim.width;
+    const h = this.sim.height;
     const maxR = w > h ? w : h;
     let best = -1;
     let bestD = 0;
@@ -4250,6 +4297,7 @@ export class MissionRuntime {
           if (tx < 0 || tx >= w || mask[ty * w + tx] !== 0) continue;
           const d = (tx - x) * (tx - x) + (ty - y) * (ty - y);
           const t = ty * w + tx;
+          if (only !== undefined && only[t] === 0) continue;
           // Rings are not in index order, so a tie compares the index itself.
           if (best < 0 || d < bestD || (d === bestD && t < best)) {
             best = t;
@@ -4258,10 +4306,7 @@ export class MissionRuntime {
         }
       }
     }
-    if (best >= 0) {
-      this.rearX[side] = best % w;
-      this.rearY[side] = (best - (best % w)) / w;
-    }
+    return best;
   }
 
   /** Copy the last `corridorCut` span into `store`, or null when it found none. */
@@ -4324,7 +4369,7 @@ export class MissionRuntime {
    * own tile. Residual risk accepted: an overflowing garrison waits outside,
    * and nothing checks that the tile it waits on is passable.
    */
-  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number): void {
+  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number, shift?: Map<number, number>): void {
     // GH-1360 S1: a wheeled or tracked body is also refused a boulder tile (`blocked | boulder`), the wall it
     // would otherwise be born inside. Air flies over a boulder, so only the vehicle move domain reads that mask.
     const own = this.sim.unitTypes[this.ctx.typeIdOf(unitId)];
@@ -4339,6 +4384,14 @@ export class MissionRuntime {
         );
       }
       if (mask[ty * this.sim.width + tx] !== 0) {
+        // GH-3309: play can close a deploy tile (a work over `player_start`, a camp exit on a boulder), and that must not
+        // stop the mission. The body takes the nearest tile it can stand on and drive away from; authored placements
+        // stay strict.
+        const near = shift === undefined ? -1 : this.nearestOpenTile(mask, tx, ty, this.mainGround(mask));
+        if (near >= 0) {
+          shift?.set(k, near);
+          continue;
+        }
         throw new Error(
           `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
             `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
@@ -4700,7 +4753,14 @@ export class MissionRuntime {
     }
   }
 
-  private spawnPlacement(p: PlacementJson, side: number, origin?: readonly [Fx, Fx], soft = false): number[] {
+  private spawnPlacement(
+    p: PlacementJson,
+    side: number,
+    origin?: readonly [Fx, Fx],
+    soft = false,
+    /** A production deploy: a body whose tile is closed to it moves to the nearest open one (GH-3309). */
+    shiftBlocked = false
+  ): number[] {
     // A runtime spawn (wave, spawn/reinforce trigger, production deploy) at the sim's entity
     // capacity is skipped per PLACEMENT (whole, never half-placed), rather than thrown. A wave with no body
     // spawned raises no wave event and no say; a spawn/reinforce trigger still shows its own label.
@@ -4775,8 +4835,9 @@ export class MissionRuntime {
     // the declared tile, and they come back up at the vent — surface clearance
     // where they were authored proves nothing. Everything else must land on
     // ground it can move off.
+    const shifted = shiftBlocked ? new Map<number, number>() : undefined;
     if (p.stance?.kind !== 'garrison' && tunnelIdx < 0) {
-      this.assertGroundClear(p.unit, bx, by, drawn.length);
+      this.assertGroundClear(p.unit, bx, by, drawn.length, shifted);
     }
 
     // GH-1438 E6: only an enemy placement fires on civilians. `start()` refuses the flag on every player and civilian
@@ -4791,7 +4852,15 @@ export class MissionRuntime {
       const ox = (k % 3) * SPREAD;
       const oy = ((k - (k % 3)) / 3) * SPREAD;
       const origin = drawn[k];
-      const id = this.sim.spawn(typeIdx, side, fx.add(bx, ox), fx.add(by, oy), facing, origin?.veterancy ?? 0);
+      let x = fx.add(bx, ox);
+      let y = fx.add(by, oy);
+      const moved = shifted?.get(k);
+      if (moved !== undefined) {
+        const col = moved % this.sim.width;
+        x = fx.add(fx.fromInt(col), HALF);
+        y = fx.add(fx.fromInt((moved - col) / this.sim.width), HALF);
+      }
+      const id = this.sim.spawn(typeIdx, side, x, y, facing, origin?.veterancy ?? 0);
       ids.push(id);
       if (origin !== null) this.entityRoster.set(id, origin);
       // Each carrier gets the declared load, not a share of it.

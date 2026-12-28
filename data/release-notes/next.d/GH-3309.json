@@ -1,0 +1,1 @@
+{ "units": [], "rules": [], "fixes": ["A mission no longer stops when a unit you built has no room where it should appear, such as under a field work: it takes the nearest open ground."] }
