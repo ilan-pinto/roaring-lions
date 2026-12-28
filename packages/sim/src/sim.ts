@@ -7786,10 +7786,11 @@ export class Sim {
           if (placed !== null && !looseId) written.push(id);
         }
         // N3 Task 9: an appended leg is a new order too -- the patrol ends, and the
-        // unit walks its current leg and then the appended route. (This fast-path
-        // never reached the stance reset below, so a hold or ambush, which never
-        // has `moving` 1, could not notice; a patroller nearly always does.)
+        // unit walks its current leg and then the appended route.
         this.dropPatrol(id);
+        // GH-3306: and any order overrides a held stance. A mover never holds one, but a team standing at its job can
+        // (`setStance` leaves a charge and a demolition live), and it would walk its legs still in ambush.
+        this.stance[id] = 0;
         continue;
       }
       // (A passenger never reached here: the guard above turned it away —

@@ -14,7 +14,7 @@ import type { StructureTypeJson } from './structures';
 
 const at = (n: number): number => fx.from(n);
 /** The state the sim has no public read for. */
-const col = (sim: Sim, name: 'stAlive' | 'tnAlive' | 'garrisonedIn' | 'carriedBy' | 'boardGoal' | 'routed' | 'stHp', i: number): number => (internals(sim)[name] as Int32Array)[i];
+const col = (sim: Sim, name: 'stAlive' | 'tnAlive' | 'garrisonedIn' | 'carriedBy' | 'boardGoal' | 'routed' | 'stHp' | 'stance', i: number): number => (internals(sim)[name] as Int32Array)[i];
 const unitType = (json: unknown): UnitTypeJson => json as UnitTypeJson;
 const structureType = (id: keyof typeof structuresJson.types): StructureTypeJson => structuresJson.types[id] as unknown as StructureTypeJson;
 
@@ -385,5 +385,27 @@ describe('a D9 leaving a finished job (GH-3306)', () => {
     expect(r.done).toBeGreaterThan(0);
     inOrder(r);
     expect(col(job.sim, 'stHp', beside)).toBe(whole);
+  });
+});
+
+// `setStance` leaves a tunnel charge and a demolition live, so a working team can be put in ambush (the job orders themselves
+// end an earlier one). A Shift move is queued, not fresh, and must still end it. Mutation: the clear dropped from the append path.
+describe.each(JOBS.filter(([name]) => name.startsWith('tunnel') || name.startsWith('demolish')))('an ambush stance ends with a Shift move: %s', (_name, make) => {
+  const ambush = (job: Job): Command => ({ kind: 'setStance', ids: [job.unit], stance: 'ambush' });
+  const stance = (job: Job): number => (internals(job.sim).stance as Uint8Array)[job.unit];
+
+  it('ambush set on the working team, then a Shift move: it ends at once, and the legs are walked without it', () => {
+    const job = make();
+    job.sim.queueCommand(job.order);
+    for (let i = 0; i < 600 && !job.working(); i++) job.sim.tick();
+    job.sim.queueCommand(ambush(job));
+    job.sim.tick();
+    expect([stance(job), job.working()], 'premise: in ambush, still at work').toEqual([1, true]);
+    shift(job);
+    job.sim.tick();
+    expect(stance(job)).toBe(0);
+    const r = walk(job, TICKS);
+    expect(r.done).toBeGreaterThan(0);
+    inOrder(r);
   });
 });
