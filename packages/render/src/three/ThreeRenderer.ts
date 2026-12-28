@@ -5479,7 +5479,9 @@ export class ThreeRenderer implements Renderer {
     if (this.bloodOn) {
       bloodNow.value = presentationSimMs(this.sim.tickCount, alpha) / 1000;
       this.bloodSpatter?.step(Math.min(dtMs / 1000, 0.1), 1);
-      this.bloodMarks?.step(dtMs / 1000);
+      // The smaller of the game's time and the frame's. A physics fall stands still in a pause and a hidden tab, so its wait must
+      // too; a clip fall runs on frame time, so many ticks in one frame (a rejoin) must not use its ten seconds up either.
+      this.bloodMarks?.step(Math.min(this.frameSimDtSeconds ?? 0, dtMs / 1000));
     }
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -12407,7 +12409,8 @@ export class ThreeRenderer implements Renderer {
       // a removed unit leaves none: the blast is the whole of its end.
       // GH-18 B3b: a prisoner sent to the rear (`rearSent`) leaves alive too: he fades as the evacuated do, still in the
       // huddle he last played, never the death topple (design GH-2794 section 8.1). GH-3103: whoever leaves alive takes his
-      // wound with him, so the pool he lay in dries early.
+      // wound with him, so a pool kept in his name dries early. No man has one today (a wounded man cannot surrender, civilians
+      // never bleed, and a rescue dries its pool by its event, in `onEvents`): this holds the rule if that changes.
       if (departs) {
         if (this.bloodOn) this.bloodRescued(id);
         this.meshDeparting.push(beginMeshEvac(entity, this.adoptQueue));

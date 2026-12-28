@@ -192,7 +192,7 @@ describe('which way a wounded man leaves decides whether his pool fades (GH-3103
     { why: 'admitted at an aid post', event: { kind: 'woundAdmitted', entity: 7 }, rescued: true },
     { why: 'released from the field hold to his squad', event: { kind: 'woundRejoined', entity: 7 }, rescued: true },
     { why: 'taken off the board by a script', event: { kind: 'removed', entity: 7 }, rescued: false },
-    { why: 'lost when the post he was admitted at fell', event: { kind: 'woundLost', entity: 7 }, rescued: false },
+    { why: 'lost when the post he was admitted at fell (his admission has already dried the pool)', event: { kind: 'woundLost', entity: 7 }, rescued: false },
     { why: 'shot dead where he lay', event: { kind: 'destroyed', entity: 7 }, rescued: false },
     { why: 'stabilised by a medic (still on the ground)', event: { kind: 'woundStabilised', entity: 7 }, rescued: false },
     { why: 'went down wounded (the start, not the end)', event: { kind: 'woundedDown', entity: 7 }, rescued: false },
