@@ -83,7 +83,7 @@ import { contentManifestFailures } from './content_manifest.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
-import { sortieFailures } from './validate_sortie.mjs';
+import { sortieFailures, stagedSortieFailures } from './validate_sortie.mjs';
 import { repairFailures } from './validate_repair.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
@@ -321,6 +321,10 @@ if (
     device: ajv.compile(schemas.device),
   };
   checked += validateDir(join(ROOT, 'data/units'), validators.unit, 'unit.schema');
+  // GH-3262: staged units (priced, no art yet) are not under data/units, so they get the schema and the sortie rules here.
+  const STAGED_UNITS = join(ROOT, 'docs/campaign/special_units');
+  checked += validateDir(STAGED_UNITS, validators.unit, 'unit.schema');
+  failures.push(...stagedSortieFailures(STAGED_UNITS, ROOT).failures);
   checked += validateDir(join(ROOT, 'data/missions'), validators.mission, 'mission.schema');
   checked += validateDir(join(ROOT, 'data/vfx'), validators.vfx, 'vfx_emitter.schema', [], ['munitions.json']);
   checked += validateFile(join(ROOT, 'data/vfx/munitions.json'), validators.vfxMunitions, 'vfx_munitions.schema');

@@ -1,12 +1,13 @@
 // GH-57 S1: the fixed-wing and sortie rules `validate:data` holds a unit file to (`tools/validate_sortie.mjs`), and the unit schema's
 // new fields (`mobility.flight`, `sortie`, a weapon's `magazine`). The jet below is the draft in `docs/design/f35-strike.md` section 2.3:
 // no shipped unit declares any of this yet, so these fixtures are the only content the rules see, and each rule has a file that breaks it.
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
-import { sortieFailures } from '../validate_sortie.mjs';
+import { sortieFailures, stagedSortieFailures } from '../validate_sortie.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (f: string): object => JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', f), 'utf8')) as object;
@@ -136,5 +137,47 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
       }
     }
     expect(seen).toBeGreaterThan(40);
+  });
+});
+
+// GH-3262: a staged unit is not under data/units, so `validate:data` walks the staged directories with the same rules.
+describe('the staged unit files get the sortie rules too (GH-3262)', () => {
+  const STAGED = join(ROOT, 'docs', 'campaign', 'special_units');
+  const JET = join('docs', 'campaign', 'special_units', 'gh57', 'jet_adir.json');
+  const staged = (): Json => JSON.parse(readFileSync(join(ROOT, JET), 'utf8')) as Json;
+
+  it('the walk reads the staged F-35I and every staged file passes', () => {
+    const r = stagedSortieFailures(STAGED, ROOT);
+    expect(r.files).toContain(JET);
+    expect(r.failures).toEqual([]);
+  });
+
+  it('the staged F-35I is a valid unit file that declares flight and a sortie', () => {
+    expect(validateUnit(staged())).toBe(true);
+    expect((staged().mobility as Json).flight).toBe('fixed_wing');
+    expect(staged().sortie).toEqual({ rearm_s: 40, egress_tiles: 10 });
+  });
+
+  it('a broken copy with a second weapon that can hit aircraft is refused, by the walk', () => {
+    const u = staged();
+    const [bomb] = u.weapons as Json[];
+    const broken = { ...u, weapons: [bomb, { ...bomb, id: 'aam', can_target: ['air'] }] };
+    // The schema allows two weapons: only the sortie rules can refuse it.
+    expect(validateUnit(broken)).toBe(true);
+    const root = mkdtempSync(join(tmpdir(), 'rl-staged-'));
+    try {
+      mkdirSync(join(root, 'set'));
+      writeFileSync(join(root, 'set', 'jet_adir.json'), JSON.stringify(broken));
+      expect(stagedSortieFailures(root, root).failures).toEqual([expect.stringMatching(/weapons\[1\] "aam" can target "air"/)]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('validate_data.mjs checks the staged directory against the schema and runs the walk', () => {
+    const src = readFileSync(join(ROOT, 'tools', 'validate_data.mjs'), 'utf8');
+    expect(src).toContain("const STAGED_UNITS = join(ROOT, 'docs/campaign/special_units');");
+    expect(src).toContain("validateDir(STAGED_UNITS, validators.unit, 'unit.schema')");
+    expect(src).toContain('failures.push(...stagedSortieFailures(STAGED_UNITS, ROOT).failures);');
   });
 });
