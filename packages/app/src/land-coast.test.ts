@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMap, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { rendererOptionsFor } from './renderer-options';
+import { quantise, quantisePalette } from '@lions/render/terrain';
 import { mixHex, withLandGround } from './land-ground';
 
 function tones(query = '', timeOfDay?: string): NonNullable<ReturnType<typeof withLandGround>['options']['terrainTones']> {
@@ -27,6 +28,18 @@ describe('GH-3248 (mock, round 2): the coastal plain\'s tones', () => {
     expect(tones('sand=2').open).toBe('#D9C7A7');
     // At dusk each key is one step down its ramp: limestone.3 and limestone.4.
     expect(tones('', 'dusk').open).toBe('#C0AB8B');
+  });
+
+  it('the mixed sand is DRAWN: the ground snaps colours to its palette, and the mix is in it', () => {
+    // Run 13 drew plain limestone.2 where the mix was handed over: the handed tone was pinned, the drawn one was not.
+    // Falsify: drop `paletteExtra` from the coast tones: the first line reads #D9C7A7.
+    for (const [query, tod, drawn] of [['', undefined, '#D1BE9E'], ['', 'dusk', '#C0AB8B'], ['sand=3', undefined, '#C8B494'], ['sand=2', undefined, '#D9C7A7']] as const) {
+      const t = tones(query, tod);
+      expect(quantise(t.open, quantisePalette(t))).toBe(drawn);
+    }
+    // Only the mix adds a colour; a key alone leaves the palette as it is.
+    expect(tones('sand=3').paletteExtra).toBeUndefined();
+    expect(quantise('#D1BE9E', quantisePalette({}))).toBe('#D9C7A7');
   });
 
   it('kurkar is limestone.3 lit and limestone.5 in shade, the field soil terracotta.2 at 0.55, the dust karst.1 at 0.85', () => {

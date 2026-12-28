@@ -67,10 +67,12 @@ const themePalettes = new Map<string, readonly string[]>();
  *  loops pay one Map lookup per call rather than a rebuild. An unknown ramp
  *  name throws -- a typo here would otherwise quantise a whole biome onto
  *  the shared palette and look merely "a bit off". */
-export function quantisePalette(tones: Pick<TerrainTones, 'paletteRamps'>): readonly string[] {
-  const names = tones.paletteRamps;
-  if (names === undefined || names.length === 0) return SHARED_PALETTE_HEXES;
-  const key = names.join(',');
+export function quantisePalette(tones: Pick<TerrainTones, 'paletteRamps' | 'paletteExtra'>): readonly string[] {
+  const names = tones.paletteRamps ?? [];
+  // GH-3248 (mock): colours the app adds by value, after the ramps'.
+  const added = tones.paletteExtra ?? [];
+  if (names.length === 0 && added.length === 0) return SHARED_PALETTE_HEXES;
+  const key = `${names.join(',')}|${added.join(',')}`;
   const cached = themePalettes.get(key);
   if (cached) return cached;
   const extra = names.flatMap((name) => {
@@ -78,7 +80,7 @@ export function quantisePalette(tones: Pick<TerrainTones, 'paletteRamps'>): read
     if (!ramp) throw new Error(`quantisePalette: unknown palette ramp "${name}"`);
     return ramp.theme_only === true ? ramp.colors : [];
   });
-  const built = [...SHARED_PALETTE_HEXES, ...extra];
+  const built = [...SHARED_PALETTE_HEXES, ...extra, ...added];
   themePalettes.set(key, built);
   return built;
 }

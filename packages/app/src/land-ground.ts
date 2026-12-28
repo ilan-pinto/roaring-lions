@@ -80,7 +80,9 @@ export const CALM_GROUND_PLAIN_ROCK_GRAIN = 0.5;
  *    and the next key, `limestone.3`, is today's own and draws a little under today's on this program (the palette has no
  *    key between the two). So the sand is the two keys mixed half and half (`open` is a pair): a NEW VALUE, for the lead
  *    as a number with the picture, never a palette key. `&sand=3` (sandbox pictures only) draws `limestone.3` alone and
- *    `&sand=2` round 1's `limestone.2`, so the choice can be shot side by side. The slow drift pulls the hue towards
+ *    `&sand=2` round 1's `limestone.2`, so the choice can be shot side by side. RUN 13 FOUND: the ground snaps every
+ *    colour to the palette, so the mix drew as plain `limestone.2`, and `limestone.3` draws as bright as today's sand
+ *    (L* 69.5 against 69.1). The mix now rides in `paletteExtra` so that it is drawn. The slow drift pulls the hue towards
  *    `limestone.2` and the ochre `dust.1`, the renderer's own default pair, where round 1 pulled towards two pale buffs;
  *  - the kurkar `limestone.3` lit and `limestone.5` in shade (the ochre `dust.1` / `dust.3` read as clay), and
  *    `beit_sahwan_2` cuts its cliffs;
@@ -136,11 +138,14 @@ export function withLandGround(
   const coast = map.terrain === COAST_THEME;
   const hamra = Number(params.get('hamra') ?? Number.NaN);
   const sand = params.get('sand');
+  const coastMixed = sand !== '2' && sand !== '3';
   const coastOpen = sand === '2' ? tone(COAST_GROUND.open[0]) : sand === '3' ? tone(COAST_GROUND.open[1]) : mixHex(tone(COAST_GROUND.open[0]), tone(COAST_GROUND.open[1]));
   const tones = coast
     ? {
         ...options.terrainTones,
         open: coastOpen,
+        // The mix is no palette colour: without this the ground snaps it to limestone.2 (run 13 drew exactly round 1's sand).
+        ...(coastMixed ? { paletteExtra: [coastOpen] } : {}),
         macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
         earth: tone(COAST_GROUND.earth),
         calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,

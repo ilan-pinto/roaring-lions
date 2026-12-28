@@ -112,6 +112,13 @@ export interface TerrainTones {
    */
   paletteRamps?: readonly string[];
   /**
+   * GH-3248 (MOCK only; only the app's `land-ground.ts` sets it): resolved colours added to the palette the ground is
+   * snapped to, so that a value the palette does not hold can be DRAWN and shown to the lead. Without it the ground snaps
+   * such a value to its nearest palette colour (run 13: the sand's half-and-half mix drew as plain `limestone.2`).
+   * A shipping version would add a palette key instead.
+   */
+  paletteExtra?: readonly string[];
+  /**
    * Per-family decor tints, keyed `<family>:<role>` (e.g. `cedar:foliage`),
    * each an already-resolved hex. A keyed family's instances in that role's
    * batch draw this tone instead of the role's ramp tone, through

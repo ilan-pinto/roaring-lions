@@ -89,12 +89,14 @@ export const LAND_GRAVEL_CLIFF_TILES = 2;
 export const LAND_FIELD_TILES = 16;
 export const LAND_FIELD_LO = 0.02;
 export const LAND_FIELD_HI = 0.2;
-export const LAND_FIELD_HOUSE_LO = 2;
-export const LAND_FIELD_HOUSE_HI = 4;
+// Round 2, after run 13: 4 and 6 (were 2 and 4). A patch between houses read as a spill or a track; fields now lie outside
+// the built-up ground.
+export const LAND_FIELD_HOUSE_LO = 4;
+export const LAND_FIELD_HOUSE_HI = 6;
 export const LAND_DUST_REACH = 2;
 export const LAND_DUST_BREAK_TILES = 2.3;
 export const LAND_DUST_BREAK_FLOOR = 0.6;
-export const LAND_HOUSE_REACH = 4;
+export const LAND_HOUSE_REACH = 6;
 /** Round 2: no field soil on a camp's ground (`TerrainInput.treeClear`'s second bit), and it is back in full this many tiles
  *  out. Run 12's assembly area lay on the biggest field, so the force stood on the darkest ground of the map. */
 export const LAND_FIELD_CAMP_TILES = 2;
