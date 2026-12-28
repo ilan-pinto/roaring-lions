@@ -7952,6 +7952,13 @@ export class Sim {
     return pace;
   }
 
+  /** The one way a call ends (GH-3323): member `id` of row `g`, OUT or RETURN, is on no duty and the row counts one fewer
+   *  away. It stays in the group; `fmForget` calls this for one that leaves it as well. */
+  private fmEndCall(id: number, g: number): void {
+    this.fmDuty[id] = FM_DUTY_NONE;
+    if (this.fgAway[g] > 0) this.fgAway[g]--;
+  }
+
   /** The one exit from a formation (GH-859 P1a): membership, rest facing and arrival stance go, and a
    *  row whose last member leaves is freed (every column back to zero). Callers guard on `fmLive`. */
   private fmForget(id: number): void {
@@ -7969,9 +7976,8 @@ export class Sim {
       if (this.fgAtCp[g] > 0) this.fgAtCp[g]--;
       // The dress clock counts while someone waits: with nobody left waiting it starts again from the next arrival.
       if (this.fgAtCp[g] === 0) this.fgDress[g] = 0;
-    } else if (duty >= FM_DUTY_OUT) {
-      if (this.fgAway[g] > 0) this.fgAway[g]--;
     }
+    if (duty >= FM_DUTY_OUT) this.fmEndCall(id, g);
     this.fmGroup[id] = -1;
     if (this.fgMembers[g] > 0) this.fgMembers[g]--;
     if (this.fgMembers[g] === 0) {
@@ -8106,10 +8112,7 @@ export class Sim {
           // A member on its way home from a call is halted where it stands and is no longer away: a halted group has
           // no march for it to rejoin. One that is OUT keeps its job (a medic's rescue is its own, `stepMedics` walks
           // it on) and loses its queue like every ground member.
-          if (this.fmDuty[i] === FM_DUTY_RETURN) {
-            this.fmDuty[i] = FM_DUTY_NONE;
-            if (this.fgAway[g] > 0) this.fgAway[g]--;
-          }
+          if (this.fmDuty[i] === FM_DUTY_RETURN) this.fmEndCall(i, g);
           // M-3 (GH-2323): a member out on a call comes home to where the halt stopped the row, the spot it stood on
           // now, as every halted member stays where it stands; the march slot it was bound for is gone with the march.
           if (this.fmDuty[i] === FM_DUTY_OUT) {
@@ -14498,8 +14501,11 @@ export class Sim {
    * `unload` empties it on landing like any other; otherwise the riders stay
    * aboard and an `unload` order lets them out (LANDED unloads at once). On a
    * map with no foot-open tile at all it keeps hovering. No rng, no allocation.
+   * GH-3323: one away on a formation call leaves its group here, before the hover: it can never come home to be counted
+   * back. One downed on the march stays a member (M-5, GH-2297): nothing counts it as away.
    */
   private forcedLanding(car: number): void {
+    if (this.fmLive && this.fmDuty[car] >= FM_DUTY_OUT) this.fmForget(car);
     const w = this.width;
     const h = this.height;
     let tx = fx.toInt(this.posX[car]);
@@ -17948,8 +17954,7 @@ export class Sim {
       // the ordinary logic below takes it on to the checkpoint it was heading to.
       if (duty === FM_DUTY_RETURN) {
         const g = this.fmGroup[i];
-        this.fmDuty[i] = FM_DUTY_NONE;
-        if (this.fgAway[g] > 0) this.fgAway[g]--;
+        this.fmEndCall(i, g);
         this.attackMove[i] = this.formationTypes[this.fgType[g]].verb === FM_VERB_ATTACK ? 1 : 0;
       }
       // Ruling 6: a formation member at an intermediate checkpoint may be held for the dress.

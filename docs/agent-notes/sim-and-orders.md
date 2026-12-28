@@ -217,6 +217,8 @@ diagnosis `_coord/formations-p1a/t6/s4-diagnosis.md` and its `t6/*.txt` tables.
   - the `attack` and `rescue` branches, for the ids they ACCEPT (a refused order changes nothing, GH-420);
   - `destroy` (death), `removeFromPlay`, `stepUpkeep`'s rout, `seat` (boarding), `enterStructure` (garrisoning),
     `putInTunnel` (below ground);
+  - `forcedLanding`, for an aircraft knocked down while it is away on a call (GH-3323). One knocked down on the march
+    stays a member (M-5, below): nothing counts it as away;
   - `downInPlace`, `evacuateAboard`, `admitAboard`: defensive. With shipped content they are unreachable (a
     civilian is class none, `seat` is the only writer of `carriedBy` and already forgets), so a test cannot fail
     them and they are not listed as tested exits. Each carries a comment saying so.
@@ -550,7 +552,9 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   RETURN 3), `fmHomeX`, `fmHomeY`; all state, appended after `fgMembers` behind a second marker word `0x464d0002`.
   `fmForget` is still the one way out and now also unwinds: WAIT -> `fgAtCp--` (and the dress clock when it falls
   to zero), OUT/RETURN -> `fgAway--`, then clears `fmDuty`, `fmLeg`, `fmHome`; a freed row zeroes all fourteen. A
-  player order to a member on a sortie is the manual override: it takes him out of the group.
+  player order to a member on a sortie is the manual override: it takes him out of the group. `fmEndCall` (GH-3323) is
+  the one place OUT/RETURN is unwound: `fmForget` calls it, and so do the two ends that keep the member (home again in
+  `finishLeg`, and a halt drill on one coming home).
 - **Pins, in order** (each in its own commit, "Was <n>."): snapshot format 3512584427 -> 128788725 (the 14 rows);
   `FORMATION_WORLD_PIN` 2129900778 -> 16150840 (the new marker word and 14 zero columns fold into any `fmLive`
   world; the plan's "unchanged in T2" was wrong) -> 332225713 (march) -> 39544183 (contact) -> 3138870583 (calls) ->

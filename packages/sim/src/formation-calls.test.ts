@@ -438,6 +438,63 @@ describe('a player order takes a member on a sortie out of the group', () => {
   });
 });
 
+describe('an aircraft knocked down on a call is no longer away (GH-3323)', () => {
+  /** The component table's own writes on a mobility kill (as `downed` below makes them), and no damage: it is stuck, not dead. */
+  function knockDown(w: World, id: number): void {
+    const m = w.sim as unknown as { mobilityKilled: Uint8Array; fieldFixTicks: Int32Array; fieldRef: Int32Array; mobLive: boolean; airLive: boolean };
+    m.mobilityKilled[id] = 1;
+    m.fieldFixTicks[id] = 0;
+    m.fieldRef[id] = -1;
+    priv(w.sim).moving[id] = 0;
+    m.mobLive = true;
+    m.airLive = true;
+  }
+  // The sortie of `called`: it leaves at tick 118, stops over the point at 297, is sent home at 317 and arrives at 425.
+  const CASES = [
+    { when: 'on the way out', at: 200, duty: DUTY.out, moving: 1, returns: 0 },
+    { when: 'waiting over the point', at: 305, duty: DUTY.out, moving: 0, returns: 0 },
+    { when: 'on the way back', at: 350, duty: DUTY.ret, moving: 1, returns: 1 },
+  ] as const;
+  it.each(CASES)('$when: it leaves the group, the drone is still away, and the count comes back to zero', ({ at: when, duty, moving, returns }) => {
+    const { w, heli, drone } = called();
+    const p = priv(w.sim);
+    while (w.sim.tickCount < when) tick(w);
+    expect([p.fmDuty[heli], p.moving[heli], p.fgAway[0], p.fgMembers[0]]).toEqual([duty, moving, 2, 9]); // the control
+    knockDown(w, heli);
+    tick(w);
+    expect([p.fgAway[0], p.fgMembers[0], w.sim.formationGroupOf(heli), p.fmDuty[heli]]).toEqual([1, 8, -1, DUTY.none]);
+    expect([p.fmHomeX[heli], p.fmHomeY[heli], p.fmLeg[heli]]).toEqual([0, 0, 0]);
+    expect(w.sim.formationDutyOf(drone)).toBe(duty);
+    const spot = [p.posX[heli], p.posY[heli]];
+    while (w.sim.tickCount < 440) tick(w); // the drone is home by 426
+    expect([p.fmDuty[drone], p.fgAway[0], p.fgMembers[0]]).toEqual([DUTY.none, 0, 8]);
+    // it is alive on the ground where it came down, and nobody announced it coming home
+    expect([w.sim.state.alive[heli], p.posX[heli], p.posY[heli]]).toEqual([1, ...spot]);
+    expect(calls(w).filter((c) => c.entity === heli && c.call === 'return')).toHaveLength(returns);
+  });
+  it('with no ground to come down on it hovers, and is not away either', () => {
+    const { w, heli } = called();
+    const p = priv(w.sim);
+    const inner = w.sim as unknown as { blocked: Uint8Array; airState: Uint8Array };
+    tick(w, 80);
+    knockDown(w, heli);
+    inner.blocked.fill(1);
+    tick(w);
+    expect(inner.airState[heli], 'the control: it did not come down').toBe(0);
+    expect([p.fgAway[0], p.fgMembers[0], w.sim.formationGroupOf(heli)]).toEqual([1, 8, -1]);
+  });
+  it('the last of a row knocked down on a call frees the row', () => {
+    const { w, ids, heli } = called();
+    const p = priv(w.sim);
+    w.sim.queueCommand({ kind: 'move', ids: ids.filter((i) => i !== heli), x: at(24), y: at(40) } as never);
+    tick(w);
+    expect([p.fgLive[0], p.fgMembers[0], p.fgAway[0]]).toEqual([1, 1, 1]);
+    knockDown(w, heli);
+    tick(w);
+    expect([p.fgLive[0], p.fgMembers[0], p.fgAway[0], p.fgCalled[0]]).toEqual([0, 0, 0, 0]);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // The medic. A Column of two four-man squads and a one-man squad, with a medic and an ambulance behind them, all on their own
 // tiles at the south edge and ordered up the lane to (24, 20). A splash with no shooter (`by` -1: it is not contact, so the
