@@ -40,7 +40,7 @@ describe('what a missile went at', () => {
 
 describe('which teams are counted', () => {
   it('every unit on the ground that carries a missile is one of them, so a new team cannot be left out quietly', () => {
-    const carriers = Object.values(units).filter((u) => (u.mobility as { domain?: string }).domain !== 'air' && (u.weapons as { type: string }[] | undefined)?.some((w) => w.type === 'atgm'));
+    const carriers = Object.values(units).filter((u) => (u.mobility as { domain?: string }).domain !== 'air' && (u as { weapons?: { type: string }[] }).weapons?.some((w) => w.type === 'atgm'));
     expect(carriers.map((u) => u.id).sort()).toEqual([...MISSILE_TEAMS].sort());
   });
 });
