@@ -17,6 +17,7 @@ import { hexToLinear } from './terrain/shared';
 import { paletteHex } from './palette-hex';
 import buildingHitDust from '../../../../data/vfx/building_hit_dust.json';
 import missileImpact from '../../../../data/vfx/missile_impact.json';
+import mbtLaviJson from '../../../../data/units/kdf/mbt_lavi.json';
 import type { EmitterSpec } from '../vfx/emitters';
 
 vi.mock('three', async (importOriginal) => {
@@ -103,6 +104,7 @@ interface Priv {
   holeRoot(s: number): unknown;
   surfaceAlong(...args: unknown[]): unknown;
   cutBuildingHole(...args: unknown[]): void;
+  cutClassHole(...args: unknown[]): void;
   spawnCollapseDebris(structure: number, fly: boolean): number;
   missileFx: { missiles: unknown[] };
   spawnMissileImpactFx(l: Record<string, unknown>): void;
@@ -126,9 +128,9 @@ function world(type: UnitTypeJson, room: Room = {}): { sim: Sim; r: ThreeRendere
   return { sim, r, p, shooter: shooterId, house };
 }
 
-function fireAt(shooterId: number, house: number, weaponId: string, tick = 5): SimEvent {
+function fireAt(shooterId: number, house: number, weaponId: string, tick = 5, willHit = true): SimEvent {
   return {
-    kind: 'fire', tick, shooter: shooterId, target: -1, structure: house, weaponId, pHit: 0, roll: 0, willHit: true,
+    kind: 'fire', tick, shooter: shooterId, target: -1, structure: house, weaponId, pHit: 0, roll: 0, willHit,
     breakdown: { accuracy: 0, rangeFalloff: 0, coverMod: 0, motionMod: 0, stanceMod: 0 },
   } as unknown as SimEvent;
 }
@@ -835,4 +837,85 @@ describe('a missile that hits a building bursts at the hit point on the wall, 30
       r.dispose();
     });
   }
+});
+
+/** Two weapons behind one shooter id, which is all a `structureHit` names. */
+const squadOf = (id: string, ...guns: Record<string, unknown>[]): UnitTypeJson => ({
+  ...shooter(id, guns[0] ?? RIFLE_GUN),
+  weapons: guns.flatMap((g) => shooter(id, g).weapons ?? []),
+});
+const RIFLE_GUN = { id: 'rifles', type: 'small_arms', penetration: 8 };
+/** An RPG and rifles in one squad. */
+const MIXED = squadOf('t_mixed', { id: 'rpg7', type: 'rpg', penetration: 300 }, RIFLE_GUN);
+
+// GH-3297: the sim's `fire` says whether the round will hit (`willHit`), and a round that misses a building damages nothing
+// (splash reaches units only), so no `structureHit` is ever its own. Recorded, it was claimed by the same shooter's next one.
+describe('a round that misses a building is not claimed by the next hit on it (GH-3297)', () => {
+  interface Seen { cuts: number; bursts: number; pieces: number; puffs: number; owed: number }
+  /** `events`, one `onEvents` a list, every bolt and missile flown out, and what the building got. */
+  function seen(type: UnitTypeJson, events: (s: number, house: number) => SimEvent[][]): Seen {
+    const { sim, r, p, shooter: s, house } = world(type);
+    // Where every hit's hole goes through (this fixture draws no building mesh to cut).
+    const cut = vi.spyOn(p, 'cutClassHole');
+    const burst = vi.spyOn(p, 'spawnBuildingHitFx');
+    const puff = vi.spyOn(p, 'spawnFacePuff');
+    for (const list of events(s, house)) r.onEvents(list);
+    sim.tickCount = 1000; // the sim has finished every tick that resolves a round: a missile may land
+    landBolts(r);
+    for (let i = 0; i < 400 && p.missileFx.missiles.length > 0; i++) r.frame(1, 50);
+    expect(p.missileFx.missiles).toHaveLength(0);
+    const out = { cuts: cut.mock.calls.length, bursts: burst.mock.calls.length, pieces: p.debris!.liveCount, puffs: faceDraws(puff).length, owed: p.pendingStructShots.length };
+    r.dispose();
+    return out;
+  }
+  const PUFF_ONLY: Seen = { cuts: 0, bursts: 0, pieces: 0, puffs: 1, owed: 0 };
+
+  // The shipped Lavi: its `gun_120` misses, its `coax_mg` hits eight ticks later.
+  it("the Lavi's missed gun_120, then its coax_mg hits: the machine gun's puff, no burst and no hole", () => {
+    expect(
+      seen(mbtLaviJson as unknown as UnitTypeJson, (s, h) => [
+        [fireAt(s, h, 'gun_120', 5, false)],
+        [fireAt(s, h, 'coax_mg', 12), hit(s, h, 13)],
+      ]),
+    ).toEqual(PUFF_ONLY);
+  });
+
+  it("a squad's RPG misses, then its rifles hit: the rifles' puff, no burst and no hole", () => {
+    expect(
+      seen(MIXED, (s, h) => [
+        [fireAt(s, h, 'rpg7', 5, false)],
+        [fireAt(s, h, 'rifles', 12), hit(s, h, 13)],
+      ]),
+    ).toEqual(PUFF_ONLY);
+  });
+
+  it('a tank round that hits after one that missed is still its own: one burst, one hole', () => {
+    const got = seen(mbtLaviJson as unknown as UnitTypeJson, (s, h) => [
+      [fireAt(s, h, 'gun_120', 5, false)],
+      [fireAt(s, h, 'gun_120', 25), hit(s, h, 26)],
+    ]);
+    expect([got.cuts, got.bursts, got.owed]).toEqual([1, 1, 0]);
+    expect(got.pieces).toBeGreaterThan(0);
+  });
+
+  // An indirect round is matched too (it holes the roof), about 33 ticks after its fire at this range.
+  it('a mortar bomb that misses cuts no roof when the same squad hits the building with its rifles', () => {
+    const squad = squadOf('t_mortar', { id: 'mortar_60', type: 'mortar', penetration: 30 }, RIFLE_GUN);
+    const events = (landed: boolean) => (s: number, h: number): SimEvent[][] => [
+      [fireAt(s, h, 'mortar_60', 5, landed)],
+      [fireAt(s, h, 'rifles', 37), hit(s, h, 38)],
+    ];
+    // The premise, so the ticks cannot drift into an empty test: a bomb that lands is matched to a hit on tick 38.
+    expect(seen(squad, events(true))).toMatchObject({ cuts: 1, owed: 0 });
+    expect(seen(squad, events(false))).toEqual(PUFF_ONLY);
+  });
+
+  it('a missile that hits late, after one that missed, is still matched (GH-1957)', () => {
+    const got = seen(MIXED, (s, h) => [
+      [fireAt(s, h, 'rpg7', 38, false)],
+      [fireAt(s, h, 'rpg7', 40)],
+      [hit(s, h, 75)],
+    ]);
+    expect([got.cuts, got.owed]).toEqual([1, 0]);
+  });
 });

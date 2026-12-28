@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "After a missed tank round or rocket, the next rifle or machine-gun hit on a building no longer blows the missed round's hole in the wall."
+  ]
+}
