@@ -113,7 +113,7 @@ export const RAIN_KDF_EXPOSURE = 6;
 export const RAIN_KDF_CONTRAST = 1.5;
 
 /**
- * The ENEMY figure's rain exposure and contrast (GH-3059; PROPOSED, the lead has not ruled): the same treatment in its own
+ * The ENEMY figure's rain exposure and contrast (GH-3059; approved by the lead, 28 Dec 2026): the same treatment in its own
  * numbers. The rulings of 31 Oct and 1 Nov name KDF figures; the enemy's readability was left as an open item (rain spec, section
  * 14.6, item 5a), and read on 27 Dec 2026 it is the weak spot. Civilians take none of it.
  *

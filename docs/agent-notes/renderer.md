@@ -488,7 +488,7 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   so the mask follows each treatment's own frame and drops figure pixels within 10 levels of the ground: a ~5% smaller denominator for the
   treatments that leave the figure darkest), and **a squad that has moved cycles through six poses under repeated `frame(1, 0)`** (cause not
   found), so every treatment is six samples. Do not score a treatment with a detector shaped for it.
-- **The enemy's rain read (GH-3059; PROPOSED, the lead has not ruled).** An `'enemy'` figure under rain takes the same material in a third
+- **The enemy's rain read (GH-3059; approved by the lead, 28 Dec 2026).** An `'enemy'` figure under rain takes the same material in a third
   flavour, `'rain-enemy'`: its own shared uniform set, `RAIN_ENEMY_EXPOSURE` 2.5 and `RAIN_ENEMY_CONTRAST` 1, rim off
   (`ThreeRenderer.debugSetRainEnemyRead` / `debugRainEnemyRead()` are its door; the `unit-surface` layer turns it off and on with the rest).
   Not the KDF's 6 and 1.5: enemy cloth is lighter, so those clip about half of it and draw white men. The numbers, today against 2.5
