@@ -591,7 +591,10 @@ interface LandShot extends LandView {
   /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
   tod: string;
   /** GH-3248: every living unit inside the picture, with its place in the PICTURE's pixels (`px`, `py`), so a unit's
-   *  brightness step from the ground it stands on can be measured on today's picture and on the mock's at the same spot. */
+   *  brightness step from the ground it stands on can be measured on today's picture and on the mock's at the same spot.
+   *  LISTED IS NOT DRAWN: hiding the `fog` layer lifts the shroud and nothing else, so a unit of the other side that no
+   *  own unit sees is in this list and absent from the picture (run 12 measured bare sand at both Sarim squads of Beit
+   *  Sahwan). Only the staged frame, which walks a squad of the other side up to the own force, shows one. */
   units: { type: string; side: number; x: number; y: number; px: number; py: number }[];
   /** GH-3248: one frame of this view, counted: draw calls, triangles, and what the renderer holds. */
   facts: { calls: number; triangles: number; textures: number; geometries: number; groundTextureBytes: number };
