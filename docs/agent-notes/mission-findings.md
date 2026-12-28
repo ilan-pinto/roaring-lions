@@ -399,6 +399,22 @@ it had before (pinned by literals recorded on `main` before the change, `mission
 - **Older gap, closed (GH-1439 follow-up, PR 1495):** the validator's "needs a tag on a starting_force placement" now accepts a tag carried only by a
   `passengers` entry, as the runtime does (`tools/validate_objectives.mjs`, the `tagged` filter). Held by `tools/src/validate_objectives.test.ts`,
   "an escort whose tag only a passenger carries": dropping the passengers clause turns three of its cases red.
+- **A deadline (GH-3189).** An escort with an `until` may carry `seconds`, a deadline from mission start: still incomplete on the tick the
+  mission clock reaches it (`tick >= seconds x 20`), it fails; one that completes on that very tick completes, as a raze does. It is read
+  off `sim.tickCount` each tick, the clock a save restores, so it stores nothing: no column, no hash word, no snapshot row, and a resumed
+  mission fails on the same tick (`mission.test.ts`, "an escort with a deadline"). A loss still fails the escort on the tick of the loss.
+  The saves say the same: until the deadline a save is byte for byte the save of the mission whose escort has none.
+  `objectiveList` gives the row its `ticksLeft`. **The app is not done, and the first mission to use the field must finish it:**
+  the two `DEADLINE_TYPES` sets (`ui/hud-model.ts`, `ui/briefing-glance.ts`) do not name `escort`, so the briefing and the ground
+  marks would label the deadline "hold 5:30", the "avoid" row would leave it out, the strip would never pick it as the urgent
+  deadline or warn at one minute, and `holdClock` shows its count only when it is the first timed row. **That mission also needs
+  an epoch decision:** adding `seconds` to a shipped escort changes how an old save of that mission plays (it can fail on resume),
+  and only the epoch refuses an old save. Load checks: the runtime and the schema refuse
+  `seconds` with no `until` (R8). `validate:data` alone holds the two timing rules: `time_limit_s` clears a PRIMARY escort's deadline by
+  60 s (`validate_time_limit.mjs`, the rule every primary clock has: a deadline exactly 60 s short of the limit passes), and the deadline
+  is not before a waited objective can finish (`validate_objectives.mjs`: a `survive_until`, `hold_for` or `capture` cannot complete before
+  its own clock, authored or default; every other type sets no floor). The three defaults are a copy of the runtime's, pinned by playing
+  them (`tools/src/escort_contract.test.ts`). No shipped mission uses the field; Mina Sahil IV is its first user, as a separate change.
 
 
 ## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)
