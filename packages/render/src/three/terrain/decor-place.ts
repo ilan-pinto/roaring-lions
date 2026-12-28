@@ -31,7 +31,7 @@ import {
 import { buildTerrainSurface, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
-import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
+import { cliffBedBreakNear, cliffBedded, cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
   clumpGain,
@@ -654,6 +654,10 @@ export const CLIFF_FAN_P_BROKEN = 0.65;
 export const CLIFF_FAN_P_STEEP = 0.08;
 /** Two to four stones to a fan and five more at most under a collapse since the frame was timed (27 Dec); it was three to
  *  six and seven. */
+/** The trial's bedded rib (`TerrainInput.ribs: 'beds'`): a stretch of its foot within half a tile of a break of its lower
+ *  ledge holds a fan this often, of this many stones more. Stones of the fan's own sizes: nothing new is placed. */
+export const CLIFF_BED_FAN_P = 0.7;
+export const CLIFF_BED_FAN_EXTRA = 2;
 export const CLIFF_FAN_MIN = 2;
 export const CLIFF_FAN_MAX = 4;
 /** A collapse's middle holds this many stones more a fan, and a steep stretch's fan lies within this share of the reach. */
@@ -927,6 +931,8 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
   const { width, height } = input;
   const top = cliff.levels[y * width + x] as number;
   const end = cliffStands(cliff, x, y);
+  // The trial's bedded rib (`cliffBedded`) has no collapse: stone has fallen where its lower ledge breaks.
+  const bedded = cliffBedded(cliff, x, y);
   // The tile's own level is one block now: the rim rolls at `CLIFF_RIM_PLACES` places of the tile, each that stands on it. A
   // bay is a wedge at most 0.4 m deep: nothing stands in one.
   for (const s of [...cliffSeeds(cliff, x, y)]) {
@@ -952,12 +958,13 @@ function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: num
       if (mid < from || mid >= from + 1) continue;
       // Under a collapse the stone is heaped, most in its middle: more cells hold a fan, of more stones, lying further out.
       // None where lower ground round the corner holds the face up (`cliffHeld`): nothing has fallen there.
-      const heap = cliffHeld(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1) ? 0 : cliffCollapseHeap(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1, flank === 0 ? x + 0.5 : mid, flank === 0 ? mid : y + 0.5);
+      const heap = bedded || cliffHeld(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1) ? 0 : cliffCollapseHeap(cliff, x, y, flank === 0 ? 1 : 0, flank === 0 ? 0 : 1, flank === 0 ? x + 0.5 : mid, flank === 0 ? mid : y + 0.5);
       const key = cell * 4 + flank;
       const line = flank === 0 ? x + 1 : y + 1;
       if (c.edgeDist !== null && heap === 0 && top - (cliff.levels[ny * width + nx] as number) >= 2) emitFootScrub(c, cliff, flank, x, y, cell, line, out);
-      if (tileHash(key + 15013, line + 15107) >= (heap > 0 ? CLIFF_FAN_P_BROKEN + (1 - CLIFF_FAN_P_BROKEN) * heap : CLIFF_FAN_P_STEEP)) continue;
-      const n = CLIFF_FAN_MIN + Math.floor(tileHash(key + 15217, line + 15331) * (CLIFF_FAN_MAX - CLIFF_FAN_MIN + 1)) + Math.round(heap * CLIFF_FAN_HEAP_EXTRA);
+      const broken = bedded && cliffBedBreakNear(cliff, x, y, mid);
+      if (tileHash(key + 15013, line + 15107) >= (broken ? CLIFF_BED_FAN_P : heap > 0 ? CLIFF_FAN_P_BROKEN + (1 - CLIFF_FAN_P_BROKEN) * heap : CLIFF_FAN_P_STEEP)) continue;
+      const n = CLIFF_FAN_MIN + Math.floor(tileHash(key + 15217, line + 15331) * (CLIFF_FAN_MAX - CLIFF_FAN_MIN + 1)) + Math.round(heap * CLIFF_FAN_HEAP_EXTRA) + (broken ? CLIFF_BED_FAN_EXTRA : 0);
       for (let k = 0; k < n; k++) {
         const reach = tileHash(key * 7 + k + 15601, line * 3 + k + 15727);
         const piled = heap > 0 && !end && tileHash(key * 13 + k + 16603, line * 17 + k + 16703) < CLIFF_HEAP_PILE_SHARE;

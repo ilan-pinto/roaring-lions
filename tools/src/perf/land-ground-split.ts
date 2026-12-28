@@ -63,11 +63,9 @@ type Edit = readonly [from: string, to: string];
 const HEX2: Edit = ['vec4 rlT2 = textureGrad(tex, uv + vec2(rlAtHash(rlV2.x + rlSu, rlV2.y), rlAtHash(rlV2.x, rlV2.y + rlSv)), dx, dy);', 'vec4 rlT2 = rlT1;'];
 const HEX3: Edit = ['vec4 rlT3 = textureGrad(tex, uv + vec2(rlAtHash(rlV3.x + rlSu, rlV3.y), rlAtHash(rlV3.x, rlV3.y + rlSv)), dx, dy);', 'vec4 rlT3 = rlT1;'];
 const NO_ROCK: Edit = ['if (rlAtW[1] > 0.0) rlRockH', 'if (false) rlRockH'];
-const NO_SCRUB: Edit = ['if (rlAtW[2] > 0.0) rlScrubH', 'if (false) rlScrubH'];
-const NO_GROVE: Edit = ['if (rlAtW[3] > 0.0) rlGroveH', 'if (false) rlGroveH'];
-const NO_KNOLL: Edit = ['if (rlAtW[4] > 0.0) rlKnollH', 'if (false) rlKnollH'];
-const NO_SOIL: Edit = ['if (rlAtW[5] > 0.0) rlSoilH', 'if (false) rlSoilH'];
-const NO_OPEN: Edit = ['if (rlAtTop * rlAtA.r > 0.0) {', 'if (false) {'];
+// The earth, cover scrub, a grove's floor and a knoll read no image of their own since 28 Dec 2026 (`terrain2BlendGlsl`,
+// splices 6 and 7), so the parts `no-soil` and `no-small` that measured them are gone: their anchors are not in the program.
+const NO_OPEN: Edit = ['if (rlAtTop * (rlAtA.r + rlAtA.b + rlAtA.a + rlAtB.r) > 0.0) {', 'if (false) {'];
 const NO_MOTTLE: Edit = [
   'vec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);',
   'vec4 rlMot = vec4(uMottleMean, 0.5);',
@@ -76,16 +74,14 @@ const ONE_CTL_A: Edit = ['vec4 rlA = texture2D(uControlA, rlCtlUv);', 'vec4 rlA 
 const ONE_CTL_B: Edit = ['vec4 rlB = texture2D(uControlB, rlCtlUv);', 'vec4 rlB = rlAtB;'];
 const NO_HEIGHT_BLEND: Edit = ['if (rlT2BSum > 0.0) {', 'if (false) {'];
 const NO_ROAD: Edit = ['if (rlB.g < 1.0) {', 'if (false) {'];
-const NO_TAPS: readonly Edit[] = [NO_ROCK, NO_SCRUB, NO_GROVE, NO_KNOLL, NO_SOIL, NO_OPEN];
+const NO_TAPS: readonly Edit[] = [NO_ROCK, NO_OPEN];
 const VARIANTS: readonly { name: string; what: string; edits: readonly Edit[] }[] = [
   { name: 'ship', what: 'the shipped land program', edits: [] },
   { name: 'ship-again', what: 'THE CONTROL: the shipped program, no edit, compiled anew under another key', edits: [] },
   { name: 'hex1', what: 'every hex-tiled slot reads one patch, not three', edits: [HEX2, HEX3] },
-  { name: 'no-soil', what: 'the earth image is never read', edits: [NO_SOIL] },
   { name: 'no-rock', what: 'the rock image is never read', edits: [NO_ROCK] },
-  { name: 'no-small', what: 'the scrub, grove and knoll images are never read', edits: [NO_SCRUB, NO_GROVE, NO_KNOLL] },
   { name: 'no-mottle', what: 'the open ground reads its own image without the under-image', edits: [NO_MOTTLE] },
-  { name: 'no-open', what: 'the open ground reads neither of its two images', edits: [NO_OPEN] },
+  { name: 'no-open', what: 'neither of the open ground\'s two images is read (the earth and the covers lose their grain too)', edits: [NO_OPEN] },
   { name: 'no-taps', what: 'no slot image is read at all (controls, field, blend maths and road only)', edits: NO_TAPS },
   { name: 'one-ctl', what: 'the two control maps are read once a pixel, not twice', edits: [ONE_CTL_A, ONE_CTL_B] },
   { name: 'no-hblend', what: 'the height blend\'s result is not used (its two loops fall away)', edits: [NO_HEIGHT_BLEND] },

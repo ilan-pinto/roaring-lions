@@ -1088,6 +1088,15 @@ const SOIL_TAP =
 /** The soil slot's texture factor, as `TERRAIN2_WEIGHTS` writes it. */
 const SOIL_FACTOR = 'vec3 rlF5 = mix(vec3(1.0), rlSoil, uSoilStrength);\n';
 
+/** GH-3187: the slots a land ground draws with the open ground's grain and no image of their own (`terrain2BlendGlsl`, splice 7). */
+export const LAND_GRAIN_SLOTS: readonly (readonly [string, number])[] = [
+  ['Scrub', 2],
+  ['Grove', 3],
+  ['Knoll', 4],
+];
+/** Where a land ground reads the open ground's two images: on a top where open ground or one of `LAND_GRAIN_SLOTS` is drawn. */
+const LAND_OPEN_GRAIN_DRAWN = 'rlAtTop * (rlAtA.r + rlAtA.b + rlAtA.a + rlAtB.r)';
+
 /** The terrain2 prelude: the uv derivatives, the controls and the macro read early, and the six raw weights the taps skip on. */
 const TERRAIN2_PRELUDE =
   'vec2 rlGuvDx = dFdx(vGroundUv);\nvec2 rlGuvDy = dFdy(vGroundUv);\n' +
@@ -1239,7 +1248,7 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
     );
     //  5. A saving: the open slot's two taps are skipped where no open ground is drawn (a rock top, a wall). Both carry
     //     explicit gradients, so the branch is legal; skipped, the slot reads as the others do when they are.
-    out = spliceOnce(out, OPEN_TAPS, 'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtTop * rlAtA.r > 0.0) {\nvec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n' +
+    out = spliceOnce(out, OPEN_TAPS, `vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);\nif (${LAND_OPEN_GRAIN_DRAWN} > 0.0) {\nvec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n` +
       'rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean * mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength), ' +
       `(rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)});\n}\n`, 'open taps');
     //  6. A saving (28 Dec 2026): the earth has no image of its own. It is drawn with the grain of the ground it lies on,
@@ -1251,6 +1260,24 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
     //     (`withLandGround`), so `uSoil` stays the white pixel it was made with.
     out = spliceOnce(out, SOIL_TAP, `vec4 rlSoilH = vec4(1.0, 1.0, 1.0, ${T2_NO_HEIGHT.toFixed(3)});`, 'earth tap');
     out = spliceOnce(out, SOIL_FACTOR, 'vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);\n', 'earth grain');
+    //  7. A saving (28 Dec 2026, the grain route): cover scrub, a grove's floor and a knoll have no image of their own
+    //     either. Each is drawn with the open ground's grain (`rlF0`: the open image over its under-image, at the open
+    //     ground's strength) under its own tone, which is a vertex colour and is untouched, and stands at the neutral
+    //     height, so the height blend cuts its edge on the open ground's relief as it does the earth's. The three were
+    //     hex-tiled, nine reads a pixel where a cover is drawn: 0.43 and 0.41 ms of a 3.9 and 4.5 ms ground draw on
+    //     tel_marum_2 and tel_marum_3 (`land-ground-split.ts`, part `no-small`), measured with the images left out. So
+    //     the open ground's two taps (splice 5) run wherever open ground OR one of the three is drawn
+    //     (`LAND_OPEN_GRAIN_DRAWN`). The knoll's image is still the ROAD's grain (`uKnoll` in the road block), so the app
+    //     still hands it over; the scrub's and the grove's it does not (`withLandGround`).
+    for (const [stem, slot] of LAND_GRAIN_SLOTS) {
+      out = spliceOnce(
+        out,
+        `vec4 rl${stem}H = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtW[${slot}] > 0.0) rl${stem}H = rlAntiTile4(u${stem}, vGroundUv / u${stem}Tiles, rlGuvDx / u${stem}Tiles, rlGuvDy / u${stem}Tiles, u${stem}Mean, ${slot});`,
+        `vec4 rl${stem}H = vec4(1.0, 1.0, 1.0, ${T2_NO_HEIGHT.toFixed(3)});`,
+        `${stem} tap`
+      );
+      out = spliceOnce(out, `vec3 rlF${slot} = mix(vec3(1.0), rl${stem}, u${stem}Strength);\n`, `vec3 rlF${slot} = rlF0;\n`, `${stem} grain`);
+    }
   }
   return out;
 }

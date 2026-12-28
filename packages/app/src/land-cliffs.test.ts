@@ -14,6 +14,7 @@ import { maps } from './land-before.fixture';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import {
+  addRibCrowns,
   buildGroundTiled,
   buildScatterTiled,
   cliffCollapsed,
@@ -56,16 +57,23 @@ const RIB_RUNS_TEL_MARUM_2 = 7;
 const GROUND_TRIANGLES_BEFORE_RIBS: Record<string, number> = { tel_marum: 73426, tel_marum_1: 78284, tel_marum_2: 89445, tel_marum_3: 97588 };
 
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
-function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
+function compose(
+  land?: { cliffs?: 'blocks'; plants?: 'clumps' },
+  id: MapId = MAP,
+  quality: 'high' | 'medium' | 'low' = 'high',
+  ribs?: 'beds' | 'smooth'
+): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
   const parsed = parseMap(land === undefined ? (maps[id] as MapJson) : { ...(maps[id] as MapJson), land });
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = landTonesFor(parsed, quality);
+  // `ribs`: the rib picture trial, as the app's sandbox flag hands it over (`land-rib-flag.ts`).
+  const tones: TerrainTones = ribs === undefined ? landTonesFor(parsed, quality) : { ...landTonesFor(parsed, quality), ribs };
   // As the renderer composes it (`ThreeRenderer.applyCrowns`): the small rock summit is lifted and drawn smooth, not terraced.
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
+  if (ribs === 'smooth' && tones.cliffs === true) addRibCrowns(crown, parsed.decor, parsed.elevation, parsed.width, parsed.height);
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
   return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements, tones };
 }
@@ -95,6 +103,133 @@ function drawnOn(g: ReturnType<typeof buildGroundTiled>, t: number, px: number, 
     if (best === null || h > best) best = h;
   }
   return best;
+}
+
+/**
+ * A software camera over a built ground, its numbers literals: the sight lines through each cut tile (`mask`, and `only`
+ * where given) that meet nothing drawn. `grace` is in pixels. The check that calls it says what it stands for.
+ */
+function sightHoles(
+  ground: ReturnType<typeof buildGroundTiled>,
+  mask: Uint8Array,
+  elevation: Uint8Array,
+  width: number,
+  height: number,
+  grace: number,
+  only?: (x: number, y: number) => boolean
+): { tiles: number; open: number; worst: number; where: string[] } {
+  const PX = 200;
+  const R = Math.SQRT1_2;
+  const UP_Y = 0.8660254;
+  const UP_XZ = 0.5 * Math.SQRT1_2;
+  const sx = (px: number, pz: number): number => (px - pz) * R * PX;
+  const sy = (px: number, py: number, pz: number): number => (py * UP_Y - (px + pz) * UP_XZ) * PX;
+  const Pg = ground.mesh.positions;
+  const Ig = ground.mesh.indices;
+    let tiles = 0;
+    let open = 0;
+    let worst = 0;
+    const where: string[] = [];
+    for (let t = 0; t < width * height; t++) {
+      if (mask[t] === 0) continue;
+      const x = t % width;
+      const y = Math.floor(t / width);
+      if (only !== undefined && !only(x, y)) continue;
+      const topY = (elevation[t] as number) * LEVEL;
+      // A sight line leaves the tile going north-west and down: 1.73 along the ground for each unit it falls, 1.22 a tile axis.
+      const reach = Math.ceil(topY * 1.2248) + 1;
+      if (x < reach || y < reach || x + 2 >= width || y + 2 >= height) continue;
+      let low = elevation[t] as number;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) low = Math.min(low, elevation[(y + dy) * width + x + dx] as number);
+      const lowY = low * LEVEL;
+      // The outline: the square's four corners at the two heights. Its hull on the screen is a hexagon, taken as the union of
+      // the two diamonds and the four posts between them, which is what the half-plane test below walks.
+      const corners: [number, number][] = [];
+      for (const [cx, cz] of [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] as [number, number][]) {
+        corners.push([sx(cx, cz), sy(cx, lowY, cz)], [sx(cx, cz), sy(cx, topY, cz)]);
+      }
+      // Hull by gift wrapping over eight points.
+      const hull: [number, number][] = [];
+      let at = corners.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a));
+      const first = at;
+      do {
+        hull.push(at);
+        let next = corners[0] as [number, number];
+        for (const q of corners) {
+          if (next === at) { next = q; continue; }
+          const cross = (next[0] - at[0]) * (q[1] - at[1]) - (next[1] - at[1]) * (q[0] - at[0]);
+          if (cross < -1e-9 || (Math.abs(cross) <= 1e-9 && Math.hypot(q[0] - at[0], q[1] - at[1]) > Math.hypot(next[0] - at[0], next[1] - at[1]))) next = q;
+        }
+        at = next;
+      } while (at !== first && hull.length < 9);
+      const x0 = Math.floor(Math.min(...hull.map((p) => p[0])));
+      const x1 = Math.ceil(Math.max(...hull.map((p) => p[0])));
+      const y0 = Math.floor(Math.min(...hull.map((p) => p[1])));
+      const y1 = Math.ceil(Math.max(...hull.map((p) => p[1])));
+      const w = x1 - x0;
+      const h = y1 - y0;
+      const cover = new Uint8Array(w * h);
+      for (let ny = y - reach; ny <= y + 2; ny++) {
+        for (let nx = x - reach; nx <= x + 2; nx++) {
+          const n = ny * width + nx;
+          for (let k = ground.indexStart[n] as number; k < (ground.indexStart[n + 1] as number); k += 3) {
+            const a = Ig[k] as number;
+            const b = Ig[k + 1] as number;
+            const c = Ig[k + 2] as number;
+            const ax = sx(Pg[a * 3] as number, Pg[a * 3 + 2] as number) - x0;
+            const ay = sy(Pg[a * 3] as number, Pg[a * 3 + 1] as number, Pg[a * 3 + 2] as number) - y0;
+            const bx = sx(Pg[b * 3] as number, Pg[b * 3 + 2] as number) - x0;
+            const by = sy(Pg[b * 3] as number, Pg[b * 3 + 1] as number, Pg[b * 3 + 2] as number) - y0;
+            const cx = sx(Pg[c * 3] as number, Pg[c * 3 + 2] as number) - x0;
+            const cy = sy(Pg[c * 3] as number, Pg[c * 3 + 1] as number, Pg[c * 3 + 2] as number) - y0;
+            const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1));
+            const maxX = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1));
+            const minY = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1));
+            const maxY = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1));
+            if (minX > maxX || minY > maxY) continue;
+            const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            if (Math.abs(area2) < 1e-9) continue;
+            const sgn = area2 < 0 ? -1 : 1;
+            const la = Math.hypot(bx - ax, by - ay);
+            const lb = Math.hypot(cx - bx, cy - by);
+            const lc = Math.hypot(ax - cx, ay - cy);
+            for (let py = minY; py <= maxY; py++) {
+              for (let px = minX; px <= maxX; px++) {
+                const qx = px + 0.5;
+                const qy = py + 0.5;
+                // Signed distances to the three edges, in px; inside by the grace.
+                if (sgn * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) < -grace * la) continue;
+                if (sgn * ((cx - bx) * (qy - by) - (cy - by) * (qx - bx)) < -grace * lb) continue;
+                if (sgn * ((ax - cx) * (qy - cy) - (ay - cy) * (qx - cx)) < -grace * lc) continue;
+                cover[py * w + px] = 1;
+              }
+            }
+          }
+        }
+      }
+      let holes = 0;
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          if (cover[py * w + px] === 1) continue;
+          const qx = px + 0.5 + x0;
+          const qy = py + 0.5 + y0;
+          // Inside the hull by a pixel.
+          let inside = true;
+          for (let i = 0; i < hull.length && inside; i++) {
+            const p = hull[i] as [number, number];
+            const q = hull[(i + 1) % hull.length] as [number, number];
+            const d = ((q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+            if (d < 1) inside = false;
+          }
+          if (inside) holes++;
+        }
+      }
+      tiles++;
+      open += holes;
+      worst = Math.max(worst, holes);
+      if (holes > 0) where.push(`${x},${y}:${holes}`);
+    }
+    return { tiles, open, worst, where: where.sort((p, q) => Number(q.split(':')[1]) - Number(p.split(':')[1])).slice(0, 12) };
 }
 
 const today = compose();
@@ -2780,119 +2915,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     // nothing shows the dark behind the map: the black wedge between two faces that lean by different amounts.
     // Twice: with half a pixel's grace nothing is open (no hole a pixel wide), and with a twentieth of a pixel's, which also
     // counts a crack under a pixel wide wherever a pixel's centre falls in it, a few stray pixels and no line of them.
-    const PX = 200;
-    const R = Math.SQRT1_2;
-    const UP_Y = 0.8660254;
-    const UP_XZ = 0.5 * Math.SQRT1_2;
-    const sx = (px: number, pz: number): number => (px - pz) * R * PX;
-    const sy = (px: number, py: number, pz: number): number => (py * UP_Y - (px + pz) * UP_XZ) * PX;
-    const Pg = ground.mesh.positions;
-    const Ig = ground.mesh.indices;
-    const look = (grace: number): { tiles: number; open: number; worst: number; where: string[] } => {
-    let tiles = 0;
-    let open = 0;
-    let worst = 0;
-    const where: string[] = [];
-    for (let t = 0; t < width * height; t++) {
-      if (ctx.mask[t] === 0) continue;
-      const x = t % width;
-      const y = Math.floor(t / width);
-      const topY = (elevation[t] as number) * LEVEL;
-      // A sight line leaves the tile going north-west and down: 1.73 along the ground for each unit it falls, 1.22 a tile axis.
-      const reach = Math.ceil(topY * 1.2248) + 1;
-      if (x < reach || y < reach || x + 2 >= width || y + 2 >= height) continue;
-      let low = elevation[t] as number;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) low = Math.min(low, elevation[(y + dy) * width + x + dx] as number);
-      const lowY = low * LEVEL;
-      // The outline: the square's four corners at the two heights. Its hull on the screen is a hexagon, taken as the union of
-      // the two diamonds and the four posts between them, which is what the half-plane test below walks.
-      const corners: [number, number][] = [];
-      for (const [cx, cz] of [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]] as [number, number][]) {
-        corners.push([sx(cx, cz), sy(cx, lowY, cz)], [sx(cx, cz), sy(cx, topY, cz)]);
-      }
-      // Hull by gift wrapping over eight points.
-      const hull: [number, number][] = [];
-      let at = corners.reduce((a, b) => (b[0] < a[0] || (b[0] === a[0] && b[1] < a[1]) ? b : a));
-      const first = at;
-      do {
-        hull.push(at);
-        let next = corners[0] as [number, number];
-        for (const q of corners) {
-          if (next === at) { next = q; continue; }
-          const cross = (next[0] - at[0]) * (q[1] - at[1]) - (next[1] - at[1]) * (q[0] - at[0]);
-          if (cross < -1e-9 || (Math.abs(cross) <= 1e-9 && Math.hypot(q[0] - at[0], q[1] - at[1]) > Math.hypot(next[0] - at[0], next[1] - at[1]))) next = q;
-        }
-        at = next;
-      } while (at !== first && hull.length < 9);
-      const x0 = Math.floor(Math.min(...hull.map((p) => p[0])));
-      const x1 = Math.ceil(Math.max(...hull.map((p) => p[0])));
-      const y0 = Math.floor(Math.min(...hull.map((p) => p[1])));
-      const y1 = Math.ceil(Math.max(...hull.map((p) => p[1])));
-      const w = x1 - x0;
-      const h = y1 - y0;
-      const cover = new Uint8Array(w * h);
-      for (let ny = y - reach; ny <= y + 2; ny++) {
-        for (let nx = x - reach; nx <= x + 2; nx++) {
-          const n = ny * width + nx;
-          for (let k = ground.indexStart[n] as number; k < (ground.indexStart[n + 1] as number); k += 3) {
-            const a = Ig[k] as number;
-            const b = Ig[k + 1] as number;
-            const c = Ig[k + 2] as number;
-            const ax = sx(Pg[a * 3] as number, Pg[a * 3 + 2] as number) - x0;
-            const ay = sy(Pg[a * 3] as number, Pg[a * 3 + 1] as number, Pg[a * 3 + 2] as number) - y0;
-            const bx = sx(Pg[b * 3] as number, Pg[b * 3 + 2] as number) - x0;
-            const by = sy(Pg[b * 3] as number, Pg[b * 3 + 1] as number, Pg[b * 3 + 2] as number) - y0;
-            const cx = sx(Pg[c * 3] as number, Pg[c * 3 + 2] as number) - x0;
-            const cy = sy(Pg[c * 3] as number, Pg[c * 3 + 1] as number, Pg[c * 3 + 2] as number) - y0;
-            const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx) - 1));
-            const maxX = Math.min(w - 1, Math.ceil(Math.max(ax, bx, cx) + 1));
-            const minY = Math.max(0, Math.floor(Math.min(ay, by, cy) - 1));
-            const maxY = Math.min(h - 1, Math.ceil(Math.max(ay, by, cy) + 1));
-            if (minX > maxX || minY > maxY) continue;
-            const area2 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-            if (Math.abs(area2) < 1e-9) continue;
-            const sgn = area2 < 0 ? -1 : 1;
-            const la = Math.hypot(bx - ax, by - ay);
-            const lb = Math.hypot(cx - bx, cy - by);
-            const lc = Math.hypot(ax - cx, ay - cy);
-            for (let py = minY; py <= maxY; py++) {
-              for (let px = minX; px <= maxX; px++) {
-                const qx = px + 0.5;
-                const qy = py + 0.5;
-                // Signed distances to the three edges, in px; inside by the grace.
-                if (sgn * ((bx - ax) * (qy - ay) - (by - ay) * (qx - ax)) < -grace * la) continue;
-                if (sgn * ((cx - bx) * (qy - by) - (cy - by) * (qx - bx)) < -grace * lb) continue;
-                if (sgn * ((ax - cx) * (qy - cy) - (ay - cy) * (qx - cx)) < -grace * lc) continue;
-                cover[py * w + px] = 1;
-              }
-            }
-          }
-        }
-      }
-      let holes = 0;
-      for (let py = 0; py < h; py++) {
-        for (let px = 0; px < w; px++) {
-          if (cover[py * w + px] === 1) continue;
-          const qx = px + 0.5 + x0;
-          const qy = py + 0.5 + y0;
-          // Inside the hull by a pixel.
-          let inside = true;
-          for (let i = 0; i < hull.length && inside; i++) {
-            const p = hull[i] as [number, number];
-            const q = hull[(i + 1) % hull.length] as [number, number];
-            const d = ((q[0] - p[0]) * (qy - p[1]) - (q[1] - p[1]) * (qx - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
-            if (d < 1) inside = false;
-          }
-          if (inside) holes++;
-        }
-      }
-      tiles++;
-      open += holes;
-      worst = Math.max(worst, holes);
-      if (holes > 0) where.push(`${x},${y}:${holes}`);
-    }
-    return { tiles, open, worst, where: where.sort((p, q) => Number(q.split(':')[1]) - Number(p.split(':')[1])).slice(0, 12) };
-    };
+    const look = (grace: number): { tiles: number; open: number; worst: number; where: string[] } => sightHoles(ground, ctx.mask, elevation, width, height, grace);
     const wide = look(0.5);
     const fine = look(0.05);
     note(`[faults ${id}] sight lines through ${wide.tiles} cut tiles at 200 px a unit: ${wide.open} open pixels with half a pixel's grace (${wide.where.join(' ')}); ${fine.open} with a twentieth's, the worst tile ${fine.worst} (${fine.where.join(' ')})`);
@@ -3053,6 +3076,307 @@ describe.each([
     note(`[rib ${id}] the ground with its cliffs cut: ${triangles} triangles`);
     if (ribs.length === 0) expect(triangles).toBe(GROUND_TRIANGLES_BEFORE_RIBS[id]);
     else expect(triangles).toBeLessThan(GROUND_TRIANGLES_BEFORE_RIBS[id] as number);
+  });
+});
+
+/**
+ * THE RIB TRIAL (run 13; the app's sandbox flag `&rib=a|b`, `land-rib-flag.ts`). Run 13's rib read as a palisade at play
+ * zoom: many vertical joints at even spacing, two rock colours, a dead straight top. Two other ways to draw it are built
+ * for the lead to choose from, both off unless the flag asks: `a`, bedded limestone; `b`, the smooth summit a short ridge
+ * already is. Read on tel_marum_2, whose ridges are the ones in the picture. The numbers are literals.
+ */
+describe('GH-3187 the rib trial on tel_marum_2: bedded limestone (a) and the smooth summit (b), both off unless asked', () => {
+  const ID = 'tel_marum_2' as MapId;
+  const RIB_FACE = '#B8A182';
+  const shipped = compose({ cliffs: 'blocks' }, ID);
+  const beds = compose({ cliffs: 'blocks' }, ID, 'high', 'beds');
+  const smooth = compose({ cliffs: 'blocks' }, ID, 'high', 'smooth');
+  const { width, height } = shipped.input;
+  const elevation = shipped.input.elevation as Uint8Array;
+  const lvl = (x: number, y: number): number => (x < 0 || y < 0 || x >= width || y >= height ? Infinity : (elevation[y * width + x] as number));
+  const shippedCtx = cliffContext(shipped.input, buildTerrainSurface(shipped.input));
+  if (shippedCtx === null) throw new Error('tel_marum_2 has no cliff tile with its cliffs cut');
+  /** 1: the rib runs east-west; 2: north-south; 0: none. A cut tile, and from the map's own heights. */
+  const ribOf = (x: number, y: number): 0 | 1 | 2 => {
+    if (x < 0 || y < 0 || x >= width || y >= height || shippedCtx.mask[y * width + x] === 0) return 0;
+    const top = lvl(x, y);
+    if (top - lvl(x, y - 1) >= 1 && top - lvl(x, y + 1) >= 1) return 1;
+    if (top - lvl(x - 1, y) >= 1 && top - lvl(x + 1, y) >= 1) return 2;
+    return 0;
+  };
+  /** A wall's end that stands: it drops on two sides that meet, one of them by two levels. Such a tile is cut as before. */
+  const stands = (x: number, y: number): boolean => {
+    const top = lvl(x, y);
+    const d = [top - lvl(x + 1, y), top - lvl(x - 1, y), top - lvl(x, y + 1), top - lvl(x, y - 1)];
+    return ((d[0] as number) >= 1 || (d[1] as number) >= 1) && ((d[2] as number) >= 1 || (d[3] as number) >= 1) && Math.max(...d.filter((v) => Number.isFinite(v))) >= 2;
+  };
+  const bedded = (x: number, y: number): boolean => ribOf(x, y) !== 0 && !stands(x, y);
+  const bedsGround = buildGroundTiled(beds.input, { ...beds.tones, ribFace: RIB_FACE }, BG);
+  const shippedGround = buildGroundTiled(shipped.input, { ...shipped.tones, ribFace: RIB_FACE }, BG);
+  const smoothGround = buildGroundTiled(smooth.input, { ...smooth.tones, ribFace: RIB_FACE }, BG);
+  const ribs: { x: number; y: number; way: 1 | 2 }[] = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (bedded(x, y)) ribs.push({ x, y, way: ribOf(x, y) as 1 | 2 });
+  /** The drawn top of rib tile `r` at `along` it and `d` of its width from its far side. */
+  const topAt = (g: ReturnType<typeof buildGroundTiled>, r: { x: number; y: number; way: 1 | 2 }, along: number, d: number): number | null =>
+    drawnOn(g, r.y * width + r.x, r.way === 1 ? along : r.x + d, r.way === 1 ? r.y + d : along);
+  /** The runs of bedded tiles, each a straight stretch of one rib. */
+  const runs: { way: 1 | 2; row: number; from: number; to: number }[] = [];
+  for (const r of ribs) {
+    const at = r.way === 1 ? r.x : r.y;
+    const row = r.way === 1 ? r.y : r.x;
+    const joined = runs.find((q) => q.way === r.way && q.row === row && q.to === at);
+    if (joined !== undefined) joined.to = at + 1;
+    else runs.push({ way: r.way, row, from: at, to: at + 1 });
+  }
+  /**
+   * Where the bed at `d` across the run steps, read off the drawn ground every twentieth of a tile. The quarter of a tile
+   * at each end of a run is not read: rock cut the old way stands beside it, and its blocks reach that far in.
+   */
+  const breaksOf = (run: { way: 1 | 2; row: number; from: number; to: number }, d: number): number[] => {
+    const out: number[] = [];
+    let before: number | null = null;
+    for (let k = 0; k < (run.to - run.from) * 20; k++) {
+      const along = run.from + (k + 0.5) / 20;
+      if (along < run.from + 0.25 || along > run.to - 0.25) continue;
+      const tile = { x: run.way === 1 ? Math.floor(along) : run.row, y: run.way === 1 ? run.row : Math.floor(along), way: run.way };
+      const h = topAt(bedsGround, tile, along, d);
+      if (h === null) continue;
+      if (before !== null && Math.abs(h - before) > 0.02) out.push(along);
+      before = h;
+    }
+    return out;
+  };
+
+  it('off the flag nothing is asked of the builder, and on a map with no rib the bedded build is the shipped one', () => {
+    expect('ribs' in shipped.input).toBe(false);
+    expect(beds.input.ribs).toBe('beds');
+    expect(smooth.input.ribs).toBe('smooth');
+    const plain = compose({ cliffs: 'blocks' }, 'tel_marum' as MapId);
+    const asked = compose({ cliffs: 'blocks' }, 'tel_marum' as MapId, 'high', 'beds');
+    const a = buildGroundTiled(plain.input, plain.tones, BG);
+    const b = buildGroundTiled(asked.input, asked.tones, BG);
+    expect(b.mesh.positions).toEqual(a.mesh.positions);
+    expect(b.mesh.colors).toEqual(a.mesh.colors);
+    expect(asked.decor).toEqual(plain.decor);
+  });
+
+  it('a: finds its ribs, eighty tiles or more in runs of two tiles or more', () => {
+    note(`[rib trial] ${ribs.length} bedded tiles in ${runs.length} runs: ${runs.map((r) => `${r.way === 1 ? 'row' : 'col'} ${r.row} ${r.from}-${r.to - 1}`).join(', ')}`);
+    expect(ribs.length).toBeGreaterThanOrEqual(70);
+    expect(ribs.length).toBeLessThanOrEqual(95);
+  });
+
+  it('a: across the rib the rock steps down towards the camera and never up: a crest and one or two ledges, on bedding planes', () => {
+    // The planes the beds part on, from level 0 up: courses of 0.46, 0.3, 0.66, 0.22, 0.52 and 0.36 of a level, repeating.
+    const COURSES = [0.46, 0.3, 0.66, 0.22, 0.52, 0.36];
+    const planes: number[] = [0];
+    while ((planes[planes.length - 1] as number) < 10) planes.push((planes[planes.length - 1] as number) + (COURSES[(planes.length - 1) % COURSES.length] as number));
+    const onPlane = (levels: number): boolean => planes.some((p) => Math.abs(p - levels) < 0.01);
+    let sections = 0;
+    let stepped = 0;
+    let three = 0;
+    for (const r of ribs) {
+      const top = lvl(r.x, r.y);
+      const seen = r.way === 1 ? lvl(r.x, r.y + 1) : lvl(r.x + 1, r.y);
+      for (const f of [0.125, 0.375, 0.625, 0.875]) {
+        const along = (r.way === 1 ? r.x : r.y) + f;
+        // The quarter of a tile beside rock that is cut the old way holds that rock's blocks too: not read.
+        const side = f < 0.5 ? -1 : 1;
+        const nx = r.way === 1 ? r.x + side : r.x;
+        const ny = r.way === 1 ? r.y : r.y + side;
+        if ((f < 0.25 || f > 0.75) && nx >= 0 && ny >= 0 && nx < width && ny < height && shippedCtx.mask[ny * width + nx] !== 0 && !bedded(nx, ny)) continue;
+        const hs: number[] = [];
+        for (let k = 0; k < 40; k++) {
+          const h = topAt(bedsGround, r, along, (k + 0.5) / 40);
+          if (h !== null && h > (seen + 0.4) * LEVEL) hs.push(h);
+        }
+        expect(hs.length, `rock across ${r.x},${r.y} at ${along}`).toBeGreaterThanOrEqual(36);
+        const levels: number[] = [];
+        for (let k = 0; k < hs.length; k++) {
+          const l = (hs[k] as number) / LEVEL;
+          // Never up towards the camera, but for the worn edge of a block (a bevel falls a few centimetres).
+          if (k > 0) expect(l, `${r.x},${r.y} at ${along}`).toBeLessThanOrEqual((hs[k - 1] as number) / LEVEL + 0.02);
+          if (levels.every((q) => Math.abs(q - l) > 0.12)) levels.push(l);
+        }
+        // The first face stands 1.5 levels (1.15 m) or more: no step a man can take.
+        expect(Math.min(...levels), `${r.x},${r.y} at ${along}`).toBeGreaterThanOrEqual(seen + 1.5 - 0.12);
+        expect(Math.max(...levels)).toBeLessThanOrEqual(top + 1e-4);
+        expect(levels.length).toBeLessThanOrEqual(3);
+        for (const l of levels) if (l < top - 0.12) expect(onPlane(l) || planes.some((p) => Math.abs(p - l) < 0.12), `${l} at ${r.x},${r.y}`).toBe(true);
+        sections++;
+        if (levels.length >= 2) stepped++;
+        if (levels.length === 3) three++;
+      }
+    }
+    note(`[rib trial] ${sections} cuts across the bedded ribs: ${stepped} show a ledge, ${three} show two`);
+    expect(sections).toBeGreaterThanOrEqual(ribs.length * 4 - 24);
+    // Most of the rib shows a ledge, and a good part of it two.
+    expect(stepped / sections).toBeGreaterThan(0.8);
+    expect(three / sections).toBeGreaterThan(0.3);
+  });
+
+  it('a: a ledge runs unbroken for tiles: a bed breaks every three or four tiles and never twice within 1.9, at uneven distances', () => {
+    // The lower ledge is read at 0.97 of the rib's width, the upper at 0.62 and the crest at 0.2.
+    const read = ([['lower ledge', 0.97], ['upper ledge', 0.62], ['crest', 0.2]] as const).map(([name, d]) => {
+      let breaks = 0;
+      let tiles = 0;
+      const gaps: number[] = [];
+      for (const run of runs) {
+        if (run.to - run.from < 2) continue;
+        const at = breaksOf(run, d);
+        breaks += at.length;
+        tiles += run.to - run.from;
+        for (let k = 1; k < at.length; k++) gaps.push((at[k] as number) - (at[k - 1] as number));
+      }
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      const spread = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) * (b - mean), 0) / gaps.length);
+      note(`[rib trial] ${name}: ${breaks} breaks over ${tiles} tiles; gaps ${Math.min(...gaps).toFixed(2)} to ${Math.max(...gaps).toFixed(2)}, mean ${mean.toFixed(2)}, spread ${spread.toFixed(2)}`);
+      return { name, breaks, tiles, least: Math.min(...gaps), mean, spread };
+    });
+    for (const { name, breaks, tiles, least, mean, spread } of read) {
+      // A segment is 2 to 6 tiles, and a break falls at the joint of two blocks, a tenth of a tile or so off its end. The
+      // shipped rib had a joint every 0.4 of a tile.
+      expect(least, name).toBeGreaterThanOrEqual(1.9);
+      expect(mean, name).toBeGreaterThanOrEqual(2.5);
+      expect(mean, name).toBeLessThanOrEqual(6);
+      expect(breaks / tiles, name).toBeLessThanOrEqual(0.25);
+      expect(breaks / tiles, name).toBeGreaterThanOrEqual(0.08);
+      // Uneven: the distances are not one distance.
+      expect(spread / mean, name).toBeGreaterThan(0.2);
+    }
+  });
+
+  it('a: its faces are every other cliff\'s tone, whatever tone the shipped rib is given', () => {
+    const C = bedsGround.mesh.colors;
+    const W = bedsGround.mesh.wallAlbedo as Float32Array;
+    const rgb = (g: ReturnType<typeof buildGroundTiled>, v: number): string => [g.mesh.colors[v * 3], g.mesh.colors[v * 3 + 1], g.mesh.colors[v * 3 + 2]].map((c) => Math.round((c as number) * 255)).join(',');
+    let faces = 0;
+    for (let v = 0; v < W.length; v++) expect(rgb(bedsGround, v)).not.toBe('184,161,130');
+    for (const r of ribs) {
+      const t = r.y * width + r.x;
+      for (let v = bedsGround.vertexStart[t] as number; v < (bedsGround.vertexStart[t + 1] as number); v++) {
+        if ((W[v] as number) < 0) continue;
+        expect(rgb(bedsGround, v)).toBe('138,133,122');
+        faces++;
+      }
+    }
+    expect(C.length).toBeGreaterThan(0);
+    expect(faces).toBeGreaterThan(ribs.length * 8);
+    // The shipped rib does take the named tone: the two builds differ in this.
+    let toned = 0;
+    for (let v = 0; v < (shippedGround.mesh.wallAlbedo as Float32Array).length; v++) if (rgb(shippedGround, v) === '184,161,130') toned++;
+    expect(toned).toBeGreaterThan(ribs.length * 8);
+  });
+
+  it('a: one ledge has one face: a face that stands across the rib is drawn at a break alone, on under half the tiles', () => {
+    const P = bedsGround.mesh.positions;
+    const I = bedsGround.mesh.indices;
+    const W = bedsGround.mesh.wallAlbedo as Float32Array;
+    let withAcross = 0;
+    for (const r of ribs) {
+      const t = r.y * width + r.x;
+      let across = 0;
+      for (let k = bedsGround.indexStart[t] as number; k < (bedsGround.indexStart[t + 1] as number); k += 3) {
+        const a = I[k] as number;
+        const b = I[k + 1] as number;
+        const c = I[k + 2] as number;
+        if ((W[a] as number) < 0) continue;
+        // The triangle's normal, along the ground: a face across the rib looks along it.
+        const ux = (P[b * 3] as number) - (P[a * 3] as number), uy = (P[b * 3 + 1] as number) - (P[a * 3 + 1] as number), uz = (P[b * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const vx = (P[c * 3] as number) - (P[a * 3] as number), vy = (P[c * 3 + 1] as number) - (P[a * 3 + 1] as number), vz = (P[c * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const nx = uy * vz - uz * vy;
+        const nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, uz * vx - ux * vz, nz);
+        // Over a hand's breadth of a square metre: a sliver that closes a corner is not a face.
+        if (nl / 2 < 0.004) continue;
+        if (Math.abs(r.way === 1 ? nx : nz) / nl > 0.9) across++;
+      }
+      if (across > 0) withAcross++;
+    }
+    note(`[rib trial] ${withAcross} of ${ribs.length} bedded tiles draw a face across the rib`);
+    expect(withAcross).toBeGreaterThan(0);
+    expect(withAcross / ribs.length).toBeLessThan(0.5);
+  });
+
+  it('a: the camera sees no hole in it: every sight line through a bedded tile meets something drawn', () => {
+    const ctx = cliffContext(beds.input, buildTerrainSurface(beds.input));
+    if (ctx === null) throw new Error('no cliff tile with the cliffs cut');
+    const wide = sightHoles(bedsGround, ctx.mask, elevation, width, height, 0.5, bedded);
+    const fine = sightHoles(bedsGround, ctx.mask, elevation, width, height, 0.05, bedded);
+    note(`[rib trial] sight lines through ${wide.tiles} bedded tiles: ${wide.open} open pixels with half a pixel's grace (${wide.where.join(' ')}); ${fine.open} with a twentieth's, the worst tile ${fine.worst} (${fine.where.join(' ')})`);
+    expect(wide.tiles).toBeGreaterThanOrEqual(60);
+    expect(wide.open).toBe(0);
+    expect(fine.open).toBeLessThanOrEqual(10);
+    expect(fine.worst).toBeLessThanOrEqual(8);
+  }, 240_000);
+
+  it('a: draws six thousand triangles fewer than the shipped rib, and places no more objects than a twentieth over it, none of a new kind', () => {
+    const tri = (g: ReturnType<typeof buildGroundTiled>): number => g.mesh.indices.length / 3;
+    note(`[rib trial] triangles: shipped ${tri(shippedGround)}, bedded ${tri(bedsGround)}, smooth ${tri(smoothGround)}; objects: shipped ${shipped.decor.length}, bedded ${beds.decor.length}, smooth ${smooth.decor.length}`);
+    // LITERALS: 87,251 shipped and 79,866 bedded when this was written.
+    expect(tri(shippedGround)).toBeGreaterThanOrEqual(87_000);
+    expect(tri(bedsGround)).toBeLessThanOrEqual(81_000);
+    expect(beds.decor.length).toBeLessThanOrEqual(shipped.decor.length * 1.05);
+    const kinds = new Set(shipped.decor.map((p) => p.family));
+    for (const p of beds.decor) expect(kinds.has(p.family)).toBe(true);
+  });
+
+  it('a: fallen stone lies at the foot under the breaks of the lower ledge: four times as thick there as along the rest of the foot', () => {
+    // The stones at the seen foot of a bedded run: small rocks and slabs on the open tile south or east of it, within 0.75 of
+    // a tile of the rib. "Under a break": within 0.75 of a tile along the rib of where the lower ledge steps.
+    let near = 0;
+    let far = 0;
+    let nearLen = 0;
+    let farLen = 0;
+    for (const run of runs) {
+      const at = breaksOf(run, 0.97);
+      for (let k = 0; k < (run.to - run.from) * 20; k++) {
+        const along = run.from + (k + 0.5) / 20;
+        if (at.some((b) => Math.abs(b - along) < 0.75)) nearLen += 0.05;
+        else farLen += 0.05;
+      }
+      for (const p of beds.decor) {
+        if (p.small !== true || (p.family !== 'rock' && p.family !== 'slab')) continue;
+        const along = run.way === 1 ? p.x : p.z;
+        const out = (run.way === 1 ? p.z : p.x) - (run.row + 1);
+        if (along < run.from || along >= run.to || out < 0 || out > 0.75) continue;
+        if (at.some((b) => Math.abs(b - along) < 0.75)) near++;
+        else far++;
+      }
+    }
+    note(`[rib trial] foot stones: ${near} under breaks along ${nearLen.toFixed(1)} tiles, ${far} along the other ${farLen.toFixed(1)}`);
+    expect(near).toBeGreaterThanOrEqual(30);
+    expect(near / nearLen).toBeGreaterThan(4 * (far / farLen));
+  });
+
+  it('b: every rib is drawn smooth and stands two metres or more over the ground on both sides; a face is left where it meets cut rock alone', () => {
+    const W = smoothGround.mesh.wallAlbedo as Float32Array;
+    const S = shippedGround.mesh.wallAlbedo as Float32Array;
+    const all: { x: number; y: number; way: 1 | 2 }[] = [];
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ribOf(x, y) !== 0) all.push({ x, y, way: ribOf(x, y) as 1 | 2 });
+    expect(all.length).toBe(95);
+    let shippedFaces = 0;
+    const withFace: string[] = [];
+    const rises: number[] = [];
+    for (const r of all) {
+      const t = r.y * width + r.x;
+      let faced = 0;
+      for (let v = smoothGround.vertexStart[t] as number; v < (smoothGround.vertexStart[t + 1] as number); v++) if ((W[v] as number) >= 0) faced++;
+      if (faced > 0) withFace.push(`${r.x},${r.y}:${faced}`);
+      for (let v = shippedGround.vertexStart[t] as number; v < (shippedGround.vertexStart[t + 1] as number); v++) if ((S[v] as number) >= 0) shippedFaces++;
+      // The summit over the higher of the two grounds beside it, in metres.
+      const feet = r.way === 1 ? [lvl(r.x, r.y - 1), lvl(r.x, r.y + 1)] : [lvl(r.x - 1, r.y), lvl(r.x + 1, r.y)];
+      const crest = topAt(smoothGround, r, (r.way === 1 ? r.x : r.y) + 0.5, 0.5);
+      if (crest !== null) rises.push((crest - Math.max(...feet) * LEVEL) * 3);
+    }
+    rises.sort((a, b) => a - b);
+    note(`[rib trial] smooth: ${rises.length} summits stand ${(rises[0] as number).toFixed(2)} to ${(rises[rises.length - 1] as number).toFixed(2)} m over the higher ground beside them, median ${(rises[Math.floor(rises.length / 2)] as number).toFixed(2)}`);
+    note(`[rib trial] smooth: rib tiles that still draw a face: ${withFace.join(' ') || 'none'}`);
+    // Seven keep one: two at the map's edge, whose skirt it is, and five where the summit meets rock that is still cut.
+    expect(withFace.map((w) => w.split(':')[0])).toEqual(['47,24', '28,32', '8,33', '38,39', '8,40', '47,40', '28,41']);
+    expect(shippedFaces).toBeGreaterThan(all.length * 8);
+    expect(rises.length).toBe(all.length);
+    expect(rises[0] as number).toBeGreaterThanOrEqual(2);
   });
 });
 

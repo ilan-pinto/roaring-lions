@@ -826,7 +826,7 @@ import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
-import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
+import { addRibCrowns, crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
@@ -2498,7 +2498,7 @@ export class ThreeRenderer implements Renderer {
     const decor = this.retained.decor;
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true, ...(this.opts.terrainTones.ribs !== undefined ? { ribs: this.opts.terrainTones.ribs } : {}) };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -9464,6 +9464,8 @@ export class ThreeRenderer implements Renderer {
     const levels = this.crownRawLevels;
     if (decor && levels) {
       const mask = crownMask(decor, this.sim.blocked, levels, this.sim.width, this.sim.height);
+      // GH-3187, a picture trial (`&rib=b`): every rib of a map that cuts its cliffs is a crown too.
+      if (this.opts.terrainTones.cliffs === true && this.opts.terrainTones.ribs === 'smooth') addRibCrowns(mask, decor, levels, this.sim.width, this.sim.height);
       this.crown = crownIsEmpty(mask) ? null : mask;
     } else {
       this.crown = null;
@@ -19580,6 +19582,8 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3187, a picture trial: how a rib is drawn; no key at all without the sandbox flag.
+    ...(tones.cliffs === true && tones.ribs !== undefined ? { ribs: tones.ribs } : {}),
     // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.

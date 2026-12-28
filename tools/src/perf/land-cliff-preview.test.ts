@@ -3,7 +3,7 @@
  *
  *   LAND_CLIFF_PREVIEW=tel_marum_2:20,28,48,44 LAND_CLIFF_PREVIEW_OUT=/abs/path.ppm \
  *     node_modules/.bin/vitest run tools/src/perf/land-cliff-preview.test.ts --disable-console-intercept
- *       [LAND_CLIFF_PREVIEW_ZOOM=2] [LAND_CLIFF_PREVIEW_LAND=today]
+ *       [LAND_CLIFF_PREVIEW_ZOOM=2] [LAND_CLIFF_PREVIEW_LAND=today] [LAND_CLIFF_PREVIEW_RIBS=beds|smooth]
  *
  * A TOOL IN A TEST FILE, skipped unless `LAND_CLIFF_PREVIEW` is set (`land-census.test.ts` says why). It asserts nothing.
  * It builds the ground mesh the renderer builds (`buildGroundTiled`), and draws the triangles of the tiles `x0,y0` to
@@ -20,13 +20,15 @@ import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '../../../packages/render/src/three/ThreeRenderer';
-import { buildGroundTiled, crownMask, liftCrowns, type TerrainInput } from '../../../packages/render/src/three/terrain';
+import { addRibCrowns, buildGroundTiled, crownMask, liftCrowns, type TerrainInput } from '../../../packages/render/src/three/terrain';
 import { landTonesFor } from '../../../packages/app/src/renderer-options';
 
 const ASKED = process.env.LAND_CLIFF_PREVIEW;
 const OUT = process.env.LAND_CLIFF_PREVIEW_OUT;
 const ZOOM = Number(process.env.LAND_CLIFF_PREVIEW_ZOOM ?? '2');
 const TODAY = process.env.LAND_CLIFF_PREVIEW_LAND === 'today';
+/** The rib trial (`TerrainTones.ribs`): `beds` or `smooth`; absent, the rib as shipped. */
+const RIBS = process.env.LAND_CLIFF_PREVIEW_RIBS === 'beds' ? ('beds' as const) : process.env.LAND_CLIFF_PREVIEW_RIBS === 'smooth' ? ('smooth' as const) : undefined;
 /** The day sun, as `lighting.ts` has it (restated: this file must not import three). */
 const SUN = [-0.406, 0.819, 0.406] as const;
 const AMBIENT = 0.38;
@@ -46,8 +48,9 @@ describe.skipIf(ASKED === undefined || OUT === undefined)('GH-3187 cut rock, pre
     const typeIdx = new Map<string, number>();
     for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
     for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-    const tones = landTonesFor(parsed, 'high');
+    const tones = { ...landTonesFor(parsed, 'high'), ...(RIBS !== undefined && !TODAY ? { ribs: RIBS } : {}) };
     const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
+    if (tones.ribs === 'smooth') addRibCrowns(crown, parsed.decor, parsed.elevation, parsed.width, parsed.height);
     const bg = paletteColor('shadow.1');
     const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, bg, crown, false);
     const input = built.composed.input as TerrainInput;
