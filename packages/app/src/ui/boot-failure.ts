@@ -53,6 +53,8 @@ export interface ErrorCard {
   next: string;
   /** Offer a "reload" control -- only where trying again can help. */
   reload: boolean;
+  /** One thing the player may choose to do here, ahead of the ways out. */
+  action?: { label: string; run: () => void };
 }
 
 export function bootFailureCard(kind: BootFailureKind): ErrorCard {
@@ -94,6 +96,15 @@ export function mountErrorCard(host: HTMLElement, card: ErrorCard, home: string,
 
   const row = document.createElement('div');
   row.className = 'rl-boot-error__actions';
+  if (card.action) {
+    const act = document.createElement('button');
+    act.type = 'button';
+    act.className = 'rl-btn rl-boot-error__action';
+    act.textContent = card.action.label;
+    const { run } = card.action;
+    act.addEventListener('click', () => run());
+    row.appendChild(act);
+  }
   if (card.reload) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -155,21 +166,35 @@ export function watchContextLoss(canvas: HTMLCanvasElement, onLost: () => void):
   return () => canvas.removeEventListener('webglcontextlost', listener);
 }
 
+/** GH-3314: the "interrupted" card once the mission has been written as a saved game. */
+export function lostSavedCard(): ErrorCard {
+  return { ...bootFailureCard('interrupted'), next: t('boot.failed.interrupted.saved') };
+}
+
+/** GH-3314: ...and when the one slot holds mission `name`'s save: nothing is written unless `replace` is pressed. */
+export function lostAskCard(name: string, replace: () => void): ErrorCard {
+  return {
+    ...bootFailureCard('interrupted'),
+    next: t('boot.failed.interrupted.ask', { name }),
+    action: { label: t('boot.failed.interrupted.replace'), run: replace },
+  };
+}
+
 /**
  * The "interrupted" card laid over a running mission: a scrim on the body (the
  * HUD lives there, outside the router's stage), the same card as any boot
  * failure, with Reload and the main menu. Returns the scrim, which the
- * mission's disposer removes. `kind` is which of the mid-mission cards it is.
+ * mission's disposer removes. `card` is which of the mid-mission cards it is.
  */
 export function mountInterrupted(
   host: HTMLElement,
   home: string,
   reload?: () => void,
-  kind: 'interrupted' | 'stopped' = 'interrupted',
+  card: 'interrupted' | 'stopped' | ErrorCard = 'interrupted',
 ): HTMLElement {
   const scrim = document.createElement('div');
   scrim.className = 'rl-boot-scrim';
-  mountErrorCard(scrim, bootFailureCard(kind), home, reload);
+  mountErrorCard(scrim, typeof card === 'string' ? bootFailureCard(card) : card, home, reload);
   host.appendChild(scrim);
   return scrim;
 }
