@@ -66,12 +66,29 @@ and 3 tiles outside it, fog off; about 2 is just visible.
 **Memory is not a blocker once GH-3179 is in.** With it, read with the kit as it is and everything seen: Qarn Hadid III 735.4 MiB without the valley and
 764.3 with it; Umm Zeitoun IV 697.7 and 726.5.
 
-Memory: `pnpm perf:memory -- --late`, production build, 1400x900 at 1x, Metal, one run each. The frame time was not measured.
+Memory: `pnpm perf:memory -- --late`, production build, 1400x900 at 1x, Metal, one run each.
+
+### Frame time
+
+| Setting | West edge, zoom 1 | Fully zoomed out |
+|---|---|---|
+| High | 15.9 ms today, **+0.18** | 15.5 ms today, **+0.48** |
+| Medium | 12.3 ms today, **+0.26** | 14.6 ms today, **about +0.4** |
+| Low | 9.9 ms today, **+0.23** | 12.0 ms today, **+0.47** |
+
+Good to about 0.05 ms, except Medium zoomed out, where one run was unsteady (about 0.2). Today against itself reads 0.05 or less everywhere.
+
+- **At the edge** the trees are most of the cost (0.1 to 0.2 ms). The hills and houses add about 0.1 on top.
+- **Zoomed out** about 0.3 ms is the valley's floor, which fills the black corners of today's picture. Trees add about 0.1.
+- **The two fades** cost nothing that could be measured.
+
+Umm Zeitoun IV, free play, fog of war on, 2880x1800, Metal on an Apple M3 Pro, tick 0, no units moving. Today and the mock open side by side in one
+browser and timed in turns: 2 runs of 12 rounds of 30 frames. Mean of the differences.
 
 ## If the answer is yes
 
 1. **Wadi Halam IV uses the same kit** and must stay green, so the hill colours need their own picture file or a switch, not a repaint of the kit.
-2. **The softer fog edge would also reach Wadi Halam IV** unless it is set per map. It reads no extra picture, so its cost should be small.
+2. **The softer fog edge would also reach Wadi Halam IV** unless it is set per map. It reads no extra picture, and its cost could not be measured.
 3. **The stone terrace walls** would need new work on the kit's terrace pieces.
 4. **Tel Marum is left out for now:** GH-3187 is changing the ground there.
 
