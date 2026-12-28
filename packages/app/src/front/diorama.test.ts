@@ -6,6 +6,7 @@ import { maps } from '@lions/data/content';
 // renderer for projection, but a test may hold data to project.ts's own maths.
 import { screenToWorldFlat, worldToScreen } from '@lions/render/project';
 import { hasUnitMesh } from '../mesh-catalogue';
+import { rendererOptionsFor } from '../renderer-options';
 import { QUALITY_PRESETS } from '@lions/render';
 import { buildDioramaWorld, dioramaSceneOptions, facingFromDeg, hostQuality, loadDioramaSceneOptions } from './diorama';
 import { REF_LAYER, hostZoom } from './framing';
@@ -136,6 +137,20 @@ describe('dioramaSceneOptions', () => {
     expect(o.camera).toEqual({ x: 27, y: 22 });
     expect(o.zoomFor(1920, 1080)).toBeCloseTo(1.6, 10);
     expect(o.meshes.vehicles.map((v) => v.id).sort()).toEqual(['apc_eitan', 'mbt_lavi']);
+  });
+
+  it('GH-3325: the backdrop draws its map without the land block the file carries', () => {
+    // The check can fail: the file does carry a block, and the mission's options for it differ from the bare map's.
+    const json = mapOf(menuDiorama.map) as MapJson;
+    expect(json.land).toBeDefined();
+    const bare = { ...json };
+    delete bare.land;
+    const s = { colorVision: 'default', quality: 'medium' } as const;
+    expect(rendererOptionsFor(parseMap(json), s, '/').terrainTones.clumps).toBe(true);
+    // Falsify: hand `rendererOptionsFor` `w.map` as it is: `clumps` is true and the tones are the block's.
+    const o = dioramaSceneOptions(menuDiorama, { colorVision: 'default', quality: 'high' }, '/', mapOf);
+    expect('clumps' in o.renderer.terrainTones).toBe(false);
+    expect(o.renderer.terrainTones).toEqual(rendererOptionsFor(parseMap(bare), s, '/').terrainTones);
   });
 });
 

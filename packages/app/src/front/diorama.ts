@@ -164,7 +164,10 @@ export function dioramaSceneOptions(d: DioramaJson, s: RendererSettings, base: s
   return {
     sim: w.sim,
     renderer: {
-      ...rendererOptionsFor(w.map, { ...s, quality: hostQuality(s.quality) }, base),
+      // GH-3325: the menu's map now carries a `land` block. The backdrop draws it as it always has, the block left out: a
+      // mission adds the block's ground in its own boot (`withLandGround`), which this door does not run, so the block
+      // here would gather the plants and leave the ground as it was. The plate (`pnpm plate:host`) is this picture.
+      ...rendererOptionsFor({ ...w.map, land: null }, { ...s, quality: hostQuality(s.quality) }, base),
       maxPixelRatio: HOST_PROFILE.maxPixelRatio,
       maxTextureSize: HOST_PROFILE.maxTextureSize,
     },

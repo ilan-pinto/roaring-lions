@@ -3,9 +3,10 @@
  * same `onBeforeCompile` seam as `mesh.anti-tile.test.ts` (whose frozen flag-off digests also cover this change: a plain
  * `GroundMaterial` must still compile the pre-spike program). Each spec names its one-line falsification.
  */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { GroundMaterial, LAND_GRAIN_SLOTS, LAND_HEADER_GLSL, TERRAIN2_HEADER_GLSL, terrain2BlendGlsl } from './mesh';
+import { GroundMaterial, LAND_GRAIN_SLOTS, LAND_HEADER_GLSL, TERRAIN2_HEADER_GLSL, setLandTones, terrain2BlendGlsl } from './mesh';
 import { landMoves } from './land-field';
 import { buildMacroField } from './control-map';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_NO_HEIGHT, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
@@ -182,7 +183,25 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       expect(land.uniforms[u], u).toBeUndefined();
       expect(land.src).not.toContain(u);
     }
-    expect(LAND_HEADER_GLSL).toBe('uniform sampler2D uLand;\n');
+    // GH-3325: three more uniforms, the earth's strength and the dust's tone and share; their defaults draw the highland as before.
+    expect(LAND_HEADER_GLSL).toBe('uniform sampler2D uLand;\nuniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;\n');
+    expect(landMat.uniforms.uLandEarthTone.value).toBe(0.55);
+    expect(landMat.uniforms.uLandDust.value).toBe(0);
+    // The coastal plain's tones reach the program through one function, which the renderer calls on a land ground only.
+    // Falsify, one line each in `setLandTones`: write `LAND_EARTH_TONE` whatever was asked (0.3 reads 0.55); skip the dust's
+    // tone (the vector stays white); write the share whether or not a tone came (the last line reads 0.4).
+    const coast = new GroundMaterial({ terrain2: true, soilSoft: true, land: true });
+    setLandTones(coast.uniforms, { earthStrength: 0.3, landDust: '#808080', landDustStrength: 0.85 });
+    expect(coast.uniforms.uLandEarthTone.value).toBe(0.3);
+    expect(coast.uniforms.uLandDust.value).toBe(0.85);
+    // #808080 is 128/255 in sRGB, 0.2158 in linear light.
+    for (const c of (coast.uniforms.uLandDustTone.value as THREE.Vector3).toArray()) expect(c).toBeCloseTo(0.2158, 3);
+    // Asked for nothing (the highland): the defaults again, and no dust even if a share came without a tone.
+    setLandTones(coast.uniforms, { landDustStrength: 0.4 });
+    expect(coast.uniforms.uLandEarthTone.value).toBe(0.55);
+    expect(coast.uniforms.uLandDust.value).toBe(0);
+    const renderer = readFileSync(new URL('../ThreeRenderer.ts', import.meta.url), 'utf8');
+    expect(renderer.split('if (this.groundMat.land) setLandTones(this.groundMat.uniforms, opts.terrainTones);')).toHaveLength(2);
     expect(land.src).toContain(LAND_HEADER_GLSL);
     expect(soft.src).not.toContain('uLand');
     // Until the renderer binds a map's field, the one bound asks for nothing: no earth and no pocket.
@@ -197,6 +216,7 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     const b = land.src.split('\n');
     expect(b.filter((line) => !a.includes(line))).toEqual([
       'uniform sampler2D uLand;',
+      'uniform float uLandEarthTone; uniform vec3 uLandDustTone; uniform float uLandDust;',
       'vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);',
       'float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;',
       'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;',
@@ -216,7 +236,8 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       'rlW1 -= rlPocket;',
       'rlW5 += rlPocket;',
       'vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);',
-      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(uLandEarthTone * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uLandDustTone, uLandDust * rlAtLand.g * rlTop * (1.0 - rlRoadSurf));',
     ]);
     expect(a.filter((line) => !b.includes(line))).toEqual([
       'float rlAtSoil = smoothstep(0.150, 0.450, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;',

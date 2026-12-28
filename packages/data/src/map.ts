@@ -233,19 +233,24 @@ export interface MapLand {
   cliffs?: 'blocks';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
-  /** Quieter open ground, with earth at the cliffs' feet. */
-  ground?: 'calm';
+  /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
+   *  field soil in patches and dust near buildings (GH-3325). */
+  ground?: 'calm' | 'coast';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
 }
 
-/** Each `land` key and the values it takes today (one each). `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm'], trees: ['olive'] } as const;
+/** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
+export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
 
-/** The themes a `land` block is legal on: the look was made for the Sur highland's limestone, and every other theme needs its
- *  own tones first. The data gate enforces it (`tools/validate_land.mjs` keeps a twin, held equal by
- *  `tools/src/land_block.test.ts`); `parseMap` does not read it, as it does not read `THEME_SYMBOLS`. */
-export const LAND_THEMES: readonly TerrainTheme[] = ['highland'];
+/** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
+ *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme
+ *  needs its own tones first. On a theme whose ground is not the highland's, a block must name that ground (the cut cliffs
+ *  and the clumps are drawn in its tones) and may not name `trees` (the theme keeps its own tree). The data gate enforces
+ *  all of it (`tools/validate_land.mjs` keeps a twin, held equal by `tools/src/land_block.test.ts`); `parseMap` does not
+ *  read it, as it does not read `THEME_SYMBOLS`. */
+export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, NonNullable<MapLand['ground']>>>> = { highland: 'calm', arid: 'coast' };
+export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 
 export interface ParsedMap {
   /** How the land is drawn, or null (as it has always been). Presentation only -- read by the app and the renderer, never

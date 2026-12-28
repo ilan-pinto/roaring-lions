@@ -358,6 +358,7 @@ import {
   toGeometry,
   vertexColorMaterial,
   GroundMaterial,
+  setLandTones,
   type WetProgram,
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
@@ -4070,6 +4071,8 @@ export class ThreeRenderer implements Renderer {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
     }
+    // GH-3325: a coastal-plain land ground's own earth strength and its dust near buildings; absent, the defaults.
+    if (this.groundMat.land) setLandTones(this.groundMat.uniforms, opts.terrainTones);
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
@@ -19603,6 +19606,7 @@ export function composeTerrainFrom(
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
+    ...(tones.landFields === true ? { landFields: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

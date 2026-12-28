@@ -1391,7 +1391,7 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // grove tile's draws a low shrub in its place: the tile is still cover, and still reads as growth.
   // And a grove tile on a camp's ground (`TerrainInput.treeClear`, its second bit) draws the shrub too: no crown over a
   // force where it forms up.
-  if (input.clumps === true && family === grove && (onCamp(input, t) || !groveTreeKept(c, x, y))) {
+  if (input.clumps === true && input.landFields !== true && family === grove && (onCamp(input, t) || !groveTreeKept(c, x, y))) {
     emitGroveShrub(c, x, y, out);
     return;
   }
@@ -1664,7 +1664,10 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   const band = openTreeBand(input, s, x, y);
   const { foot, treeP, roll } = band;
   // GH-3187 (clumps): the plain's trees and loose stones stand in groups, on streams no other pass reads.
-  if (c.edgeDist !== null && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
+  // GH-3325 (the coastal plain): today's tree stays where it stands (the ruling on GH-3248, 28 Dec 2026), so no tree is grouped,
+  // dropped or turned into scrub there; the scrub and the stones still gather.
+  const treesStay = input.landFields === true;
+  if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
   if (c.edgeDist !== null && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
   const chipP = foot ? s.chipFoothill : s.chipPlain;
@@ -1675,7 +1678,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   let scale: number;
   if (band.tree) {
     // GH-3187 (clumps): at the foot of relief the roll is a clump of low evergreen bush and no tree.
-    if (c.edgeDist !== null && foot) {
+    if (c.edgeDist !== null && !treesStay && foot) {
       const n = MAQUIS_MIN + Math.floor(tileHash(x + 21001, y + 21101) * (MAQUIS_MAX - MAQUIS_MIN + 1));
       for (let k = 0; k < n; k++) {
         const a = tileHash(x * 7 + k + 21211, y * 5 + k + 21313) * TAU;
@@ -1699,7 +1702,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
       return;
     }
     // GH-3187 (clumps): no single tree on the plain; the groups above are its trees.
-    if (c.edgeDist !== null) return;
+    if (c.edgeDist !== null && !treesStay) return;
     family = s.tree;
     scale = 0.85 + scaleRoll * 0.3;
   } else if (roll < treeP + boulderP) {

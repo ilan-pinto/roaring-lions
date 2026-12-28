@@ -1,5 +1,5 @@
 /**
- * GH-3187: a map's `land.ground: "calm"`, the third part of its land block.
+ * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text) or `"coast"` (GH-3325, further down).
  *
  * What the player is to see (the picture the lead approved on Tel Marum): a quiet, less saturated open ground with fine
  * stones where the cobble image was, so a unit stands out from it; weak brown earth at the foot of the cliffs and in the pass;
@@ -20,9 +20,9 @@
  * lightness of the theme's own `dust.5`. A tone between two palette steps cannot be drawn (the ground build snaps every tone
  * to the nearest palette colour), so "a step darker" is the ramp's next key.
  *
- * Keyed on the map's block and on nothing else: no map id, no theme id (the data gate allows the block on highland maps only,
- * `tools/validate_land.mjs`). A map without `land.ground` is handed back the SAME options object, so its boot is today's to
- * the bit. Presentation only: nothing here reaches the sim.
+ * Keyed on the map's block and on nothing else: no map id, no theme id (the data gate says which themes may carry which
+ * ground, `tools/validate_land.mjs`: `calm` the highland, `coast` the arid plain, GH-3325 below). A map without `land.ground`
+ * is handed back the SAME options object, so its boot is today's to the bit. Presentation only: nothing here reaches the sim.
  */
 import type { RendererOptions } from '@lions/render';
 import { paletteColor, type ParsedMap } from '@lions/data';
@@ -63,6 +63,42 @@ export const CALM_GROUND_PLAIN_GRAIN = 0.5;
  */
 export const CALM_GROUND_PLAIN_ROCK_GRAIN = 0.5;
 
+/**
+ * GH-3325: a map's `land.ground: "coast"`, the calm ground of the sandy southern coastal plain (the lead approved it on
+ * Beit Sahwan on 28 Dec 2026, GH-3248). It is the same program as the calm ground above, with its own keys:
+ *  - pale sand (`sand.0`: `limestone.2` and `limestone.3` half and half, a palette entry of its own because the ground
+ *    build snaps every tone to the palette, and `limestone.2` alone drew near white and read as snow or salt);
+ *  - a slow drift towards `limestone.2` and the ochre `dust.1`, the arid ground's own pair;
+ *  - red-brown field soil (hamra) in large soft patches outside the built-up ground, at `COAST_EARTH_STRENGTH`
+ *    (`terracotta.1` read salmon-pink);
+ *  - grey concrete dust within two tiles of a building, at `COAST_DUST_STRENGTH` (at 0.5 it did not read);
+ *  - buff kurkar, `limestone.3` lit and `limestone.5` in shade (the ochre `dust.1` / `dust.3` read as clay);
+ *  - straw-dry grass tufts and a paler haze;
+ *  - the map's own edge in the sand's tone and not the rock's.
+ * The field soil and the dust are laid out by the land field (`TerrainTones.landFields`), and today's trees stay where
+ * they stand. The data gate allows this value on arid maps only (`tools/validate_land.mjs`); nothing here reads a theme.
+ */
+export const COAST_GROUND = {
+  open: 'sand.0',
+  macro: ['limestone.2', 'dust.1'],
+  earth: 'terracotta.2',
+  flecks: ['limestone.4', 'limestone.2'],
+  dust: 'karst.1',
+  rockLit: 'limestone.3',
+  rock: 'limestone.5',
+  tuft: 'limestone.5',
+  haze: 'limestone.1',
+} as const;
+/** The sand's own palette ramp, which the coast ground names so that the ground build may snap to it (`theme_only`). */
+export const COAST_GROUND_RAMP = 'sand';
+/**
+ * The sand at dusk. `sand` has one entry, so it has no next step down: the dusk sand is `limestone.4`, the step below the
+ * darker of the two keys the sand was mixed from. Every other coast key steps down its own ramp, as the calm ground's do.
+ */
+export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
+export const COAST_EARTH_STRENGTH = 0.55;
+export const COAST_DUST_STRENGTH = 0.85;
+
 export interface LandGroundChoice {
   readonly options: RendererOptions;
   /** What was drawn: the land program (High, Medium), today's program with the calm tones, or nothing of it. */
@@ -81,18 +117,39 @@ export function withLandGround(
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
-  if (map.land?.ground !== 'calm') return { options, ground: 'none' };
+  const asked = map.land?.ground;
+  if (asked !== 'calm' && asked !== 'coast') return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
-  const tones = {
-    ...options.terrainTones,
-    open: tone(CALM_GROUND_OPEN),
-    macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
-    earth: tone(CALM_GROUND_EARTH),
-    calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
-    landform: true as const,
-  };
+  const coast = asked === 'coast';
+  const tones = coast
+    ? {
+        ...options.terrainTones,
+        open: color(dusk ? COAST_GROUND_OPEN_DUSK : COAST_GROUND.open),
+        // The sand is on a ramp of its own that no theme's shared set holds: unnamed, the ground build snaps it to limestone.2.
+        paletteRamps: [...(options.terrainTones.paletteRamps ?? []), COAST_GROUND_RAMP],
+        macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
+        earth: tone(COAST_GROUND.earth),
+        calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,
+        rock: tone(COAST_GROUND.rock),
+        rockLit: tone(COAST_GROUND.rockLit),
+        haze: tone(COAST_GROUND.haze),
+        decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
+        landform: true as const,
+        landFields: true as const,
+        earthStrength: COAST_EARTH_STRENGTH,
+        landDust: tone(COAST_GROUND.dust),
+        landDustStrength: COAST_DUST_STRENGTH,
+      }
+    : {
+        ...options.terrainTones,
+        open: tone(CALM_GROUND_OPEN),
+        macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
+        earth: tone(CALM_GROUND_EARTH),
+        calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
+        landform: true as const,
+      };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
   const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN };
