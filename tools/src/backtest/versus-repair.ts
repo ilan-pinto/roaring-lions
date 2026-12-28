@@ -45,7 +45,9 @@ export const REPAIR_SAFE_TILES = 10;
 const ONE = 65536;
 
 export interface RepairRead {
-  /** Jobs the sim accepted. */
+  /** Times the rule gave the order: the vehicle halted and the D9 sent. Each one changes the game, whether a job starts or not. */
+  ordered: number;
+  /** Jobs the sim took up. An order can end without one: the D9 killed in the tick it was ordered. */
   started: number;
   /** Jobs that ended with the hull whole (`repaired`, step `done`, by that D9). */
   finished: number;
@@ -87,7 +89,7 @@ export class RepairPlan implements ProbeLayer {
   private send: (c: Command) => void = () => {
     throw new Error('versus repair: the plan was never started');
   };
-  private readonly counts = { started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, hpRaw: 0 };
+  private readonly counts = { ordered: 0, started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, hpRaw: 0 };
 
   /** `rule: false` is the inertness CONTROL: the block is back and nobody orders it. */
   constructor(private readonly rule: boolean = true) {}
@@ -126,6 +128,7 @@ export class RepairPlan implements ProbeLayer {
       if (hull < 0) continue;
       this.send({ kind: 'halt', ids: [hull] });
       this.send({ kind: 'repair', ids: [d9], target: hull });
+      this.counts.ordered++;
       this.held.add(d9).add(hull);
       this.jobs.set(d9, { d9, hull, started: false, released: false, done: false, lastHp: sim.state.hp[hull] });
     }
@@ -291,14 +294,14 @@ export interface CellRead {
 export function readCell(closed: CellFile, open: CellFile): CellRead {
   if (closed.cell !== open.cell || closed.open || !open.open) throw new Error(`versus repair: not the two arms of one cell (${closed.cell}, ${open.cell})`);
   if (closed.games.length !== open.games.length || closed.games.some((g, i) => g.seed !== open.games[i].seed)) throw new Error(`versus repair: ${closed.cell}: the arms played different seeds`);
-  const repair: RepairRead = { started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, running: 0, hp: 0 };
+  const repair: RepairRead = { ordered: 0, started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, running: 0, hp: 0 };
   const flips = { toEast: 0, toWest: 0, draw: 0 };
   closed.games.forEach((c, i) => {
     const o = open.games[i];
     if (o.repair === undefined) throw new Error(`versus repair: ${closed.cell}: an open game carries no repair counts`);
     for (const k of Object.keys(repair) as (keyof RepairRead)[]) repair[k] += o.repair[k];
-    // With no job the rule changed nothing, so the two games must be the same game.
-    if (o.repair.started === 0 && (o.winner !== c.winner || o.ticks !== c.ticks || o.by !== c.by)) throw new Error(`versus repair: ${closed.cell} seed ${c.seed}: no repair started, yet the arms differ`);
+    // With no order the rule changed nothing, so the two games must be the same game.
+    if (o.repair.ordered === 0 && (o.winner !== c.winner || o.ticks !== c.ticks || o.by !== c.by)) throw new Error(`versus repair: ${closed.cell} seed ${c.seed}: no repair ordered, yet the arms differ`);
     if (c.winner === o.winner) return;
     if (c.winner === null || o.winner === null) flips.draw++;
     else if (o.winner === 1) flips.toEast++;
@@ -323,14 +326,14 @@ const bar = (w: readonly number[], n: number): string => (within(Math.max(w[0], 
 /** The report's tables, in markdown. A faction cell is read by END here and by FACTION in the pooled table. */
 export function table(reads: readonly CellRead[]): string {
   const out = [
-    '| Cell (west/east) | Closed west / east % | Bar | Open west / east % | Bar | Winner moved W→E / E→W / draw | Length s closed / open | Repairs started / finished / interrupted (called off, lost, other) / running | Parts | Hull points | Read |',
+    '| Cell (west/east) | Closed west / east % | Bar | Open west / east % | Bar | Winner moved W→E / E→W / draw | Length s closed / open | Repairs ordered / started / finished / interrupted (called off, lost, other) / running | Parts | Hull points | Read |',
     '|---|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const r of reads) {
     const x = r.repair;
     const verdict = x.finished === 0 ? 'no sample' : r.beyondChance ? 'moved' : 'no move beyond chance';
     out.push(
-      `| ${r.cell} | ${share(r.closed, r.n)} | ${bar(r.closed, r.n)} | ${share(r.open, r.n)} | ${x.finished === 0 ? 'no sample' : bar(r.open, r.n)} | ${r.flips.toEast} / ${r.flips.toWest} / ${r.flips.draw} | ${r.seconds[0]} / ${r.seconds[1]} | ${x.started} / ${x.finished} / ${x.released + x.lost + x.other} (${x.released}, ${x.lost}, ${x.other}) / ${x.running} | ${x.parts} | ${x.hp} | ${verdict} |`,
+      `| ${r.cell} | ${share(r.closed, r.n)} | ${bar(r.closed, r.n)} | ${share(r.open, r.n)} | ${x.finished === 0 ? 'no sample' : bar(r.open, r.n)} | ${r.flips.toEast} / ${r.flips.toWest} / ${r.flips.draw} | ${r.seconds[0]} / ${r.seconds[1]} | ${x.ordered} / ${x.started} / ${x.finished} / ${x.released + x.lost + x.other} (${x.released}, ${x.lost}, ${x.other}) / ${x.running} | ${x.parts} | ${x.hp} | ${verdict} |`,
     );
   }
   const pooled = new Map<string, { n: number; closed: [number, number, number]; open: [number, number, number]; finished: number }>();

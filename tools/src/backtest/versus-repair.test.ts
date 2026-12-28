@@ -64,6 +64,14 @@ describe('the repair arm (GH-3191)', () => {
     expect(g.repair?.hp).toBeGreaterThan(0);
   });
 
+  it('an order the D9 dies before taking up is still an order, though no repair starts', () => {
+    // The D9 is killed in the tick the rule orders it: the vehicle has already been halted, so this game is not the closed one.
+    const c = cell('milh_flats', 'camp', 'kdf/kdf');
+    const open = playCell(c, seedOf(90026), true);
+    expect(open.repair).toMatchObject({ ordered: 1, started: 0 });
+    expect(open.ticks).not.toBe(playCell(c, seedOf(90026), false).ticks);
+  });
+
   it('giving the block back changes nothing until somebody orders the repair', () => {
     // A game the rule would change (2540 ticks closed, 2720 open), so a plan that ran it anyway goes red here.
     const c = cell('wadi_tarfan', 'camp', 'kdf/kdf');
@@ -76,19 +84,19 @@ const game = (seed: number, winner: 0 | 1 | null, ticks: number, repair?: Partia
   winner,
   by: 'annihilation',
   ticks,
-  ...(repair ? { repair: { started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, running: 0, hp: 0, ...repair } } : {}),
+  ...(repair ? { repair: { ordered: 0, started: 0, finished: 0, parts: 0, released: 0, lost: 0, other: 0, running: 0, hp: 0, ...repair } } : {}),
 });
 const file = (open: boolean, games: CellGame[]): CellFile => ({ cell: 'm annihilation kdf/kdf', open, games });
 
 describe('the repair table (GH-3191)', () => {
   it('counts the winners that moved each way', () => {
-    const r = readCell(file(false, [game(1, 0, 20), game(2, 1, 20)]), file(true, [game(1, 1, 20, { started: 1, finished: 1 }), game(2, 1, 20, {})]));
+    const r = readCell(file(false, [game(1, 0, 20), game(2, 1, 20)]), file(true, [game(1, 1, 20, { ordered: 1, started: 1, finished: 1 }), game(2, 1, 20, {})]));
     expect([r.closed, r.open, r.flips]).toEqual([[1, 1, 0], [0, 2, 0], { toEast: 1, toWest: 0, draw: 0 }]);
     expect(r.beyondChance).toBe(false);
   });
 
   it('a cell with no finished repair is no sample, never fair', () => {
-    const r = readCell(file(false, [game(1, 0, 20), game(2, 1, 20)]), file(true, [game(1, 0, 20, { started: 1, released: 1 }), game(2, 1, 20, {})]));
+    const r = readCell(file(false, [game(1, 0, 20), game(2, 1, 20)]), file(true, [game(1, 0, 20, { ordered: 1, started: 1, released: 1 }), game(2, 1, 20, {})]));
     const row = table([r]).split('\n')[2];
     expect(row).toContain('| within | 50.0 / 50.0 | no sample |');
     expect(row).toMatch(/\| no sample \|$/);
@@ -96,6 +104,7 @@ describe('the repair table (GH-3191)', () => {
 
   it('refuses arms on different seeds, and a game that differs with no repair started', () => {
     expect(() => readCell(file(false, [game(1, 0, 20)]), file(true, [game(2, 0, 20, {})]))).toThrow(/different seeds/);
-    expect(() => readCell(file(false, [game(1, 0, 20)]), file(true, [game(1, 1, 20, {})]))).toThrow(/no repair started/);
+    expect(() => readCell(file(false, [game(1, 0, 20)]), file(true, [game(1, 1, 20, {})]))).toThrow(/no repair ordered/);
+    expect(() => readCell(file(false, [game(1, 0, 20)]), file(true, [game(1, 1, 20, { ordered: 1 })]))).not.toThrow();
   });
 });
