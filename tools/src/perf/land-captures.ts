@@ -536,7 +536,8 @@ async function placed(tag: string, s: Staged): Promise<void> {
  * GH-3248: `--walk=<map>:<x>,<y>[;...]`. On EVERY page of that map (the mock's, today's, each preset, the alt), before its
  * pictures, the first Sarim rifle squad of the other side walks to that tile, beside the own force, so that a unit of the
  * other side an own unit SEES is in the picture (run 12 had none: a unit nobody sees is not drawn). Nobody can fire: every
- * living unit's firepower is switched off first (`debugDisableFirepower`), and the squad goes by a `move` Command. The page
+ * living unit's firepower is switched off first (`debugDisableFirepower`), the types that dive whatever their firepower
+ * (`DIVERS`) are removed at tick 0 (`debugKill`), and the squad goes by a `move` Command. The page
  * then stands at a tick above 0, the same on every page of the map (the sim is deterministic and no picture reads back into
  * it): a page that ends at another tick or place is refused.
  */
@@ -558,6 +559,10 @@ interface Walked {
   hp0: number;
   /** Tiles from the squad to the nearest living own unit on the ground. */
   nearestOwn: number;
+  /** Units of the other side removed at tick 0 because they dive whatever their firepower (`DIVERS`). */
+  removed: number;
+  /** Units that lived after that removal and died on the way; -1 when none died but some health was lost. */
+  hurt: number;
   error: string;
 }
 const walks = new Map<string, Walked>();
@@ -567,7 +572,7 @@ async function walkIn(page: Page, map: string, tag: string): Promise<number> {
   const mark = WALK.get(map);
   if (mark === undefined) return 0;
   const got: Walked = await page.evaluate(
-    ([mark, maxTicks]) => {
+    ([mark, maxTicks, divers]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const L = (window as any).__lions;
       const sim = L.sim;
@@ -579,9 +584,25 @@ async function walkIn(page: Page, map: string, tag: string): Promise<number> {
       const ownSide = st.side[(own[0] ?? { id: 0 }).id] as number;
       let squad = -1;
       for (let i = 0; i < sim.entityCount && squad < 0; i++) if (st.alive[i] === 1 && st.side[i] !== ownSide && typeOf(i) === 'sarim_rifles') squad = i;
-      const none = { tick: sim.tickCount as number, arrived: -1, at: [0, 0] as [number, number], hp: 0, hp0: 0, nearestOwn: -1 };
+      const none = { tick: sim.tickCount as number, arrived: -1, at: [0, 0] as [number, number], hp: 0, hp0: 0, nearestOwn: -1, removed: 0, hurt: 0 };
       if (squad < 0) return { ...none, error: 'no living sarim_rifles of the other side on this map' };
-      for (let i = 0; i < sim.entityCount; i++) if (st.alive[i] === 1) sim.debugDisableFirepower(i);
+      // The types that dive on a target whatever their firepower are removed at tick 0, as the staged frame removes them.
+      // Run 13 had none of this: a Lavi burned on one map and a Namer was hit on the other, in every picture.
+      let removed = 0;
+      for (let i = 0; i < sim.entityCount; i++) {
+        if (st.alive[i] !== 1) continue;
+        if (st.side[i] !== ownSide && divers.includes(typeOf(i))) {
+          sim.debugKill(i);
+          removed++;
+        } else sim.debugDisableFirepower(i);
+      }
+      const living: number[] = [];
+      let hpAll0 = 0;
+      for (let i = 0; i < sim.entityCount; i++) {
+        if (st.alive[i] !== 1) continue;
+        living.push(i);
+        hpAll0 += st.hp[i] as number;
+      }
       const hp0 = st.hp[squad] as number;
       sim.queueCommand({ kind: 'move', ids: [squad], x: Math.round(mark[0] * FX), y: Math.round(mark[1] * FX) });
       const start = sim.tickCount as number;
@@ -601,9 +622,17 @@ async function walkIn(page: Page, map: string, tag: string): Promise<number> {
       const at = pos(squad);
       let nearestOwn = Infinity;
       for (const u of own) if (st.alive[u.id] === 1) nearestOwn = Math.min(nearestOwn, Math.hypot(pos(u.id)[0] - at[0], pos(u.id)[1] - at[1]));
-      return { tick: sim.tickCount as number, arrived, at, hp: st.alive[squad] === 1 ? (st.hp[squad] as number) : 0, hp0, nearestOwn, error: '' };
+      // Every unit that lived after the removal must still live with the health it had: nobody was hit on the way.
+      let hpAll = 0;
+      let hurt = 0;
+      for (const i of living) {
+        if (st.alive[i] !== 1) hurt++;
+        else hpAll += st.hp[i] as number;
+      }
+      if (hurt === 0 && hpAll !== hpAll0) hurt = -1;
+      return { tick: sim.tickCount as number, arrived, at, hp: st.alive[squad] === 1 ? (st.hp[squad] as number) : 0, hp0, nearestOwn, removed, hurt, error: '' };
     },
-    [mark, TICKS] as const
+    [mark, TICKS, DIVERS] as const
   );
   console.log(`[walk] ${TAG} ${tag} ${map}: ${JSON.stringify(got)}`);
   // A walk that went wrong does not stop the pictures (the land is still worth them): it is said here and in the record,
@@ -615,7 +644,9 @@ async function walkIn(page: Page, map: string, tag: string): Promise<number> {
         ? `the squad did not reach ${mark.join(',')} within ${TICKS} ticks (it stands at ${got.at.join(',')})`
         : got.hp !== got.hp0
           ? `the squad was hurt on the way (${got.hp} of ${got.hp0})`
-          : !(got.nearestOwn <= WALK_SEEN_TILES)
+          : got.hurt !== 0
+            ? `${got.hurt > 0 ? `${got.hurt} unit(s) died` : 'a unit lost health'} while the squad walked: the frame is not calm`
+            : !(got.nearestOwn <= WALK_SEEN_TILES)
             ? `the squad stands ${got.nearestOwn.toFixed(1)} tiles from the nearest own unit, over ${WALK_SEEN_TILES}: it may not be seen, so not drawn`
             : '';
   if (wrong !== '') {
