@@ -362,7 +362,6 @@ import {
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
   albedoMean,
-  slotImageStrength,
   slotUniforms,
   controlTexturePair,
   controlTextureC,
@@ -374,6 +373,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { slotImageStrength } from './terrain/slot-strength';
 import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
