@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { DOCTRINE_IDS, validateConfig, type MatchConfig } from '@lions/net';
 import { doctrines } from '@lions/data';
-import { doctrineCards, type DoctrineCard } from './doctrine-card';
+import { doctrineCards, doctrineName, type DoctrineCard } from './doctrine-card';
 import { economyStreamConfig } from './net/economy-stream.test-helper';
 import { buildMatchWorld, matchUnitInfo } from './net/match-world';
 import en from './i18n/en.json';
@@ -30,6 +30,11 @@ describe('the cards a faction is offered', () => {
     expect(doctrineCards('kdf').map((c) => c.id)).toEqual(['kdf_armour', 'kdf_airmobile', 'kdf_urban']);
     expect(doctrineCards('sarim').map((c) => c.id)).toEqual(['sarim_standoff', 'sarim_raid', 'sarim_militia']);
     for (const f of FACTIONS) expect(doctrineCards(f).map((c) => c.id).sort()).toEqual([...DOCTRINE_IDS[f]].sort());
+  });
+
+  it('a pick has its approved name, and no pick has none', () => {
+    expect(doctrineName('sarim_raid')).toBe('Raid');
+    expect(doctrineName(null)).toBeUndefined();
   });
 
   // The literal oracle: one card, typed from the mock the lead picked.
@@ -69,6 +74,8 @@ describe('the cards a faction is offered', () => {
       expect(c.prices.filter((p) => !menu.includes(p.unit))).toEqual([]);
       for (const u of c.givesUp) expect(charged(u, side), u).toBeNull();
       expect(c.limit).toEqual({ was: base.doctrineBySide[side].popCap, now: picked.doctrineBySide[side].popCap });
+      // ...and it is the cap the running match counts to, which the dock's unit count shows.
+      expect(picked.runtime?.populationView(side)?.cap).toBe(c.limit.now);
     });
   });
 });

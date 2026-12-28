@@ -124,6 +124,8 @@ export interface PauseDeps {
   /** A line under the title, as text -- in a room, "No pauses left: the
    *  match keeps running" when this seat's pause was not taken. */
   pauseNote?: string;
+  /** GH-3305: the name of the doctrine this seat picked, drawn under the title. Absent in every match without a pick. */
+  doctrine?: string;
   settings: SettingsDeps;
   build: string;
   /** Is this physical keydown currently bound to a pan action? Fix round 1:
@@ -185,6 +187,15 @@ export function pauseMenu(host: HTMLElement, deps: PauseDeps): { close: Disposer
     note.className = 'rl-pause__note';
     note.textContent = deps.pauseNote;
     p.body.appendChild(note);
+  }
+
+  if (deps.doctrine !== undefined) {
+    const line = document.createElement('p');
+    line.className = 'rl-pause__doctrine';
+    const name = document.createElement('b');
+    name.textContent = deps.doctrine;
+    line.append(t('versus.room.doctrine.heading'), ' ', name);
+    p.body.appendChild(line);
   }
 
   // --- tabs: Objectives | Settings ---------------------------------------

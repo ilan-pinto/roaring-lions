@@ -185,6 +185,7 @@ import { leaveCopy, leaveHref } from './ui/leave-copy';
 import { closeTip } from './ui/tooltip';
 import { objectiveStatusShout } from './ui/objective-status';
 import { pauseMenu, type PauseDeps, type SaveOutcome } from './ui/pause';
+import { doctrineName } from './doctrine-card';
 import { advance as advanceClock, type Clock } from './shell/clock';
 import { applySettings, loadSettings, saveSettings, settingsBus, type Settings } from './settings';
 import { anyArmed, bindingsFrom, escapeTarget, heldAction, isAction, isTextEntry, keyLabel, overridesOf, passesThroughModal, resolveKey, shouldYieldSpace, supportKeyTarget, unloadPress } from './input/keymap';
@@ -4794,7 +4795,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     req.navigate(routes.campaign());
     return null;
   };
+  // GH-3305: the pause menu names this side's doctrine pick; no match without one, and no mission, shows a line.
+  const pickedDoctrine = doctrineName(versusWorld?.doctrineBySide[me].id ?? null);
   const pauseMenuDeps = (): PauseDeps => ({
+    ...(pickedDoctrine !== undefined ? { doctrine: pickedDoctrine } : {}),
     objectives: liveObjectives,
     paysCredits,
     onResume: resume,

@@ -4,6 +4,7 @@
 import { DOCTRINE_IDS, type Faction } from '@lions/net';
 import { doctrinePicks, units } from '@lions/data';
 import { priceUnder, resolvedDoctrineOf } from './doctrine-prepass';
+import { t } from './i18n/t';
 
 export interface DoctrineCard {
   readonly id: string;
@@ -26,6 +27,11 @@ const ORDER: Readonly<Record<Faction, readonly string[]>> = {
 };
 
 const logisticsOf = (id: string): number => (units as unknown as Readonly<Record<string, { cost: { logistics: number } }>>)[id].cost.logistics;
+
+/** What the pause menu calls a side's pick, or undefined with none. */
+export function doctrineName(id: string | null): string | undefined {
+  return id === null ? undefined : t(doctrinePicks[id].label);
+}
 
 export function doctrineCards(faction: Faction): readonly DoctrineCard[] {
   const base = resolvedDoctrineOf(faction, null);

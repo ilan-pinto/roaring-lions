@@ -861,3 +861,15 @@ describe('pauseMenu: Save and quit', () => {
     expect(line.textContent).toBe('Saving…'); // not overwritten: the menu was gone
   });
 });
+
+describe('the doctrine you picked (GH-3305)', () => {
+  it('is named under the title, in the lead\'s words', () => {
+    pauseMenu(document.body, { ...deps(), doctrine: 'Armour' });
+    expect(document.querySelector('.rl-pause__doctrine')!.textContent).toBe('Your doctrine Armour');
+  });
+
+  it('adds nothing when there is no pick', () => {
+    pauseMenu(document.body, deps());
+    expect(document.querySelector('.rl-pause__doctrine')).toBeNull();
+  });
+});
