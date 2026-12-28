@@ -2,7 +2,7 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "The top bar always shows the time left on the objective you are working on.",
+    "For a timed objective, the top bar now always shows the time left.",
     "The briefing map marks where an escort has to arrive."
   ]
 }
