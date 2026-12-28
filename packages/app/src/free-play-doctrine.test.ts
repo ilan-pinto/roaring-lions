@@ -2,6 +2,9 @@
 // GH-3305: Free play's doctrine switch (`&doctrine=<id>`, design 2026-11-17-doctrines-design.md §3): the flag, the menu a
 // Free play dock then lists, and the picker's control. All behind `DOCTRINES_OPEN`.
 import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { units } from '@lions/data';
 import { sandboxDoctrineOf } from './sandbox-help';
 import { bootFlags } from './boot-flags';
@@ -106,5 +109,21 @@ describe('the Free play picker', () => {
     sarim.dispatchEvent(new Event('change', { bubbles: true }));
     expect(stage.querySelector<HTMLElement>('.rl-sandbox__doctrine')!.hidden).toBe(true);
     expect(href()).not.toContain('doctrine=');
+  });
+});
+
+// `main.ts` boots a whole battlefield and has no unit seam, so what it does with the pick is read from its source, as
+// `content-wiring.test.ts` reads it.
+describe('main.ts uses the pick', () => {
+  const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'main.ts'), 'utf8');
+  it.each([
+    ['loads the meshes of the units the pick adds', 'sandboxBuildMenu(Object.values(units), new Set(), sandboxDoctrine).extraIds'],
+    ['hands the runtime the pick\'s prices', 'unitInfo: sandboxMenu.unitInfo,'],
+    ['hands the runtime the pick\'s unit limit', 'popCaps: [sandboxMenu.popCap, null] as const'],
+    ['lists the pick\'s units in the dock', '? sandboxMenu.units'],
+    ['shows no campaign lock on a pick\'s menu, whose full limit must read as full', 'unlock: roomMenu !== null || sandboxDoctrine !== null ? undefined : kdfUnlockGate(u, boughtUnits),'],
+    ['names your doctrine in the pause menu', 'doctrine: doctrineName(versusWorld?.doctrineBySide[me].id ?? null)'],
+  ])('%s', (_name, line) => {
+    expect(main.split(line)).toHaveLength(2);
   });
 });

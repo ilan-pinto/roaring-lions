@@ -305,4 +305,38 @@ describe('GH-3305: the match record keeps each side\'s pick', () => {
       { seat: 1, doctrine: 'sarim_raid' },
     ]);
   });
+
+  /** The record of a match whose room picked for seat 1, read after `wake` had its say. */
+  async function computerRecord(wake: (state: FakeState, accounts: ReturnType<typeof openTestD1>) => MatchRoom | null) {
+    const accounts = openTestD1({ dir: ACCOUNTS_MIGRATIONS, foreignKeys: true });
+    await seedWalletMember(accounts, 'A', NOW);
+    const member = { memberId: 'A', publicId: 'PUBA', name: 'A', showRecord: false, record: { won: 0, lost: 0, drawn: 0 } };
+    const { state, room, ws0, ws1 } = await seated({ open: true, accounts, create: { doctrine: 'kdf_armour', member }, join: { kind: 'bot' } });
+    await say(room, ws1, { t: 'ready' });
+    await say(room, ws0, { t: 'ready' });
+    await vi.advanceTimersByTimeAsync(21 * TICK_MS);
+    // The wake comes before the checksums: the room does not store the last one it compared, so a record needs one after it.
+    const last = wake(state, accounts) ?? room;
+    for (const ws of [ws0, ws1]) await say(last, ws, { t: 'hash', tick: 19, h: 1 });
+    for (const ws of [ws0, ws1]) await say(last, ws, { t: 'over', tick: 19, result: { winner: 0, by: 'annihilation' } });
+    await vi.advanceTimersByTimeAsync(OVER_CLOSE_MS + TICK_MS);
+    return accounts.raw.prepare('SELECT seat, doctrine FROM match_seat ORDER BY seat').all();
+  }
+  const asPlayed = [
+    { seat: 0, doctrine: 'kdf_armour' },
+    { seat: 1, doctrine: botDoctrine('sarim', SEED, 1) },
+  ];
+
+  it('writes the pick the room made for a computer seat', async () => {
+    expect(await computerRecord(() => null)).toEqual(asPlayed);
+  });
+
+  it('writes what the match was played with, even if the switch changes before the record is written', async () => {
+    // An eviction and a wake with the switch off. The first room's clock goes with it: only one instance ever runs.
+    const woken = (state: FakeState, accounts: ReturnType<typeof openTestD1>) => {
+      vi.clearAllTimers();
+      return new MatchRoom(state, { ...env, ACCOUNTS: accounts } as unknown as Env, { ...YIELD, seed: () => SEED });
+    };
+    expect(await computerRecord(woken)).toEqual(asPlayed);
+  });
 });

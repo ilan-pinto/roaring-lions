@@ -5393,8 +5393,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             // The same gate `unitInfo` above hands `MissionRuntime`, so the tile's
             // lock sentence (`gateSentence`, via `dock-model.ts`'s `tileState`) can
             // never disagree with what the runtime is actually enforcing. A room's doctrine
-            // menu IS the gate (N3 P-7): its runtime hands no unlock, so neither does the tile.
-            unlock: roomMenu !== null ? undefined : kdfUnlockGate(u, boughtUnits),
+            // menu IS the gate (N3 P-7): its runtime hands no unlock, so neither does the tile. So is Free play's doctrine
+            // menu (GH-3305): it has a unit limit, and a gate here would read a full limit as a campaign lock.
+            unlock: roomMenu !== null || sandboxDoctrine !== null ? undefined : kdfUnlockGate(u, boughtUnits),
           };
         }),
       runtime: dockRt,

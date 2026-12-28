@@ -793,7 +793,7 @@ export class MatchRoom {
     if (draft === null) return;
     st.recorded = true;
     await this.saveIfChanged();
-    const seat = (i: 0 | 1): RecordSeat => ({ memberId: meta.members[i]?.memberId ?? null, claimedBot: meta.kinds[i] === 'bot', botModel: meta.botModels[i], side: st.factions[i], doctrine: this.seatDoctrine(st, i) });
+    const seat = (i: 0 | 1): RecordSeat => ({ memberId: meta.members[i]?.memberId ?? null, claimedBot: meta.kinds[i] === 'bot', botModel: meta.botModels[i], side: st.factions[i], doctrine: st.config?.seats[i].doctrine ?? null });
     try {
       await writeMatchRecord(db, Date.now(), {
         code: st.code, draft, map: st.map, matchup: `${st.factions[0]}-${st.factions[1]}`, winMode: meta.winMode ?? null, kit: meta.kit, build: meta.build,

@@ -1337,7 +1337,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
           : them.kind === 'bot' ? { kind: 'computer' }
           : { kind: 'friend', name: (r.labels[theirSeat] ?? seatLabel(them, them.kind ?? 'human')).text, picked: them.doctrine !== undefined },
       });
-      const unpicked = me?.doctrine === undefined && !pressed;
+      const unpicked = me?.doctrine === undefined && !pressed && r.phase === 'lobby';
       doctrine.why.hidden = !unpicked;
       if (unpicked) {
         ready.setAttribute('aria-disabled', 'true');

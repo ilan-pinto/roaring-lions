@@ -2032,6 +2032,16 @@ describe('the doctrine cards in the room (GH-3305, GH-1383 slice 4)', () => {
     expect(fake.ready).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['the room expires', (h: ReturnType<typeof fakeTransport>['fake']['hooks']) => h.onEnded?.('expired')],
+    ['the builds do not match', (h: ReturnType<typeof fakeTransport>['fake']['hooks']) => h.onError?.('build_mismatch')],
+  ])('stops asking for a pick once %s', async (_name, end) => {
+    const { fake, why } = await lobby();
+    expect(why()!.hidden).toBe(false);
+    end(fake.hooks);
+    expect(why()!.hidden).toBe(true);
+  });
+
   it('a pick can change until you are Ready, and not after', async () => {
     const { fake, ready, says, pickCard } = await lobby();
     says(withPick('kdf_armour'));
