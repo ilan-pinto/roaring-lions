@@ -181,6 +181,12 @@ export interface TerrainTones {
   calmScatter?: readonly [string, string];
   soilSoft?: true;
   /**
+   * GH-3187: the tone of every face of a RIB of cut rock (a `^` cliff one tile wide, `terrain/cliff.ts` `cliffRib`). Absent,
+   * a rib's faces are every other cut face's tone. The app sets it with the calm ground: a rib is nearly all face, and in
+   * the grey of the tops its faces read as a dark fence across the pale ground.
+   */
+  ribFace?: string;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.

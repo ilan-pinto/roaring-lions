@@ -21,6 +21,7 @@ import {
   cliffFloorY,
   cliffHeightAt,
   cliffMarkY,
+  cliffRib,
   cliffSeeds,
   cliffTile,
   crownEdgeMask,
@@ -47,6 +48,12 @@ const MAP = 'tel_marum' as MapId;
 const BG = paletteColor('shadow.1');
 /** One elevation level in world units (`WORLD_PER_LEVEL`), restated: 0.7655 m at 3 m a tile. */
 const LEVEL = 0.255155;
+/** One metre in world units, at 3 m a tile. */
+const M3 = 1 / 3;
+/** The ribs of six tiles or more on tel_marum_2, read off the map: rows 24, 25, 32, 33, 39, 40 and 41 each hold one. */
+const RIB_RUNS_TEL_MARUM_2 = 7;
+/** The ground's triangles with the cliffs cut, before a rib was cut as one body (measured on the commit before). */
+const GROUND_TRIANGLES_BEFORE_RIBS: Record<string, number> = { tel_marum: 73426, tel_marum_1: 78284, tel_marum_2: 89445, tel_marum_3: 97588 };
 
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
 function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
@@ -2132,16 +2139,28 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(deepest).toBeLessThan(0.5);
   });
 
-  it('a side wall is not one flat face: every seen wall of two tiles or more shows two fronts a tile or more', () => {
+  it('a side wall is not one flat face: every seen wall of two tiles or more shows two fronts a tile or more, and a rib\'s shows one or more', () => {
     // A front: a stretch of the face in one plane. Between two the face steps or turns (its depth along the wall bends by 0.004
     // of a tile in 0.025: a turn of 9 degrees, or a step of 1.2 cm).
+    // A RIB's wall (half its tiles or more drop on the far side too) is cut into fewer, wider blocks on purpose (run 12: two
+    // fronts a tile on a ridge one tile wide read as a row of posts), so its bar is one front a tile.
     let least = Infinity;
+    let leastRib = Infinity;
     let counted = 0;
     for (let k = 0; k < walls.length; k++) {
       const w = walls[k] as Wall;
       const f = profiles[k] as number[];
       const len = w.to - w.from + 1;
       if (len < 2) continue;
+      let far = 0;
+      for (let q = w.from; q <= w.to; q++) {
+        const x = w.side === 0 ? w.line : q;
+        const y = w.side === 0 ? q : w.line;
+        const fx = w.side === 0 ? x - 1 : x;
+        const fy = w.side === 0 ? y : y - 1;
+        if (fx >= 0 && fy >= 0 && (elevation[y * width + x] as number) - (elevation[fy * width + fx] as number) >= 1) far++;
+      }
+      const rib = far * 2 >= len;
       let steps = 1;
       let last = -9;
       for (let i = 2; i < f.length; i++) {
@@ -2151,11 +2170,15 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         }
       }
       counted++;
-      least = Math.min(least, steps / len);
+      if (rib) leastRib = Math.min(leastRib, steps / len);
+      else least = Math.min(least, steps / len);
     }
-    note(`[faults ${id}] ${counted} walls of two tiles or more; the fewest fronts ${least.toFixed(2)} a tile`);
+    note(`[faults ${id}] ${counted} walls of two tiles or more; the fewest fronts ${least.toFixed(2)} a tile, on a rib ${leastRib.toFixed(2)}`);
     expect(counted).toBeGreaterThanOrEqual(3);
     expect(least).toBeGreaterThanOrEqual(2);
+    expect(leastRib).toBeGreaterThanOrEqual(1);
+    // tel_marum_2 is the map with ribs to read.
+    if (id === 'tel_marum_2') expect(leastRib).toBeLessThan(Infinity);
   });
 
   it('no hole where a cut tile meets open ground: on an east or south line what it draws reaches down to that ground, on a north or west line up to it', () => {
@@ -2882,7 +2905,161 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
   }, 240_000);
 });
 
+/**
+ * A RIB (run 12): a cliff one tile wide, dropping on two opposite sides. Each side cut it for itself, into two rows of
+ * blocks with their own ledges and set-backs, and tel_marum_2's long ridges read as rows of fence posts. A rib is cut as
+ * one body. The ribs are found here from the map's own heights, never asked of the code under test.
+ */
+let ribSections = 0;
+describe.each([
+  ['tel_marum', 0],
+  // Row 17's one-tile ridge is a smooth summit (a crown), never cut: no rib.
+  ['tel_marum_1', 0],
+  ['tel_marum_2', 95],
+  ['tel_marum_3', 5],
+] as const)('GH-3187 land.cliffs on %s: a ridge one tile wide is one rib of rock, not a row of posts', (id, RIBS) => {
+  const RIB_FACE = '#B8A182';
+  const { input, tones } = compose({ cliffs: 'blocks' }, id as MapId);
+  const { width, height } = input;
+  const surface = buildTerrainSurface(input);
+  const ctx = cliffContext(input, surface);
+  if (ctx === null) throw new Error(`${id} has no cliff tile with its cliffs cut`);
+  const g = buildGroundTiled(input, { ...tones, ribFace: RIB_FACE }, BG);
+  const plainFaces = buildGroundTiled(input, tones, BG);
+  const elevation = input.elevation as Uint8Array;
+  const lvl = (x: number, y: number): number => (x < 0 || y < 0 || x >= width || y >= height ? Infinity : (elevation[y * width + x] as number));
+  /** 1: the rib runs east-west (it drops north and south); 2: north-south; 0: no rib. */
+  const ribOf = (x: number, y: number): 0 | 1 | 2 => {
+    if (ctx.mask[y * width + x] === 0) return 0;
+    const top = lvl(x, y);
+    if (top - lvl(x, y - 1) >= 1 && top - lvl(x, y + 1) >= 1) return 1;
+    if (top - lvl(x - 1, y) >= 1 && top - lvl(x + 1, y) >= 1) return 2;
+    return 0;
+  };
+  const ribs: { x: number; y: number; way: 1 | 2 }[] = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (ribOf(x, y) !== 0) ribs.push({ x, y, way: ribOf(x, y) as 1 | 2 });
+  /** One cut across the rib at `along`: the share of its width that is rock, and the highest and lowest rock top. */
+  const section = (r: { x: number; y: number; way: 1 | 2 }, along: number): { wide: number; lo: number; hi: number } => {
+    const top = lvl(r.x, r.y);
+    const feet = r.way === 1 ? [lvl(r.x, r.y - 1), lvl(r.x, r.y + 1)] : [lvl(r.x - 1, r.y), lvl(r.x + 1, r.y)];
+    const need = (Math.max(...feet.filter((f) => f < top)) + 0.4) * LEVEL;
+    let rock = 0;
+    let lo = Infinity;
+    let hi = -Infinity;
+    const N = 40;
+    for (let k = 0; k < N; k++) {
+      const d = (k + 0.5) / N;
+      const h = drawnOn(g, r.y * width + r.x, r.way === 1 ? along : r.x + d, r.way === 1 ? r.y + d : along);
+      if (h === null || h < need) continue;
+      rock++;
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    return { wide: rock / N, lo, hi };
+  };
+  const sections = ribs.flatMap((r) => [0.125, 0.375, 0.625, 0.875].map((f) => ({ r, s: section(r, (r.way === 1 ? r.x : r.y) + f) })));
+  ribSections += sections.length;
+
+  it('finds them: every cut tile that drops on two opposite sides, and the builder agrees tile for tile', () => {
+    expect(ribs.length).toBe(RIBS);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) expect(cliffRib(ctx, x, y)).toBe(ribOf(x, y));
+  });
+
+  it('the top is one bed across the rib: the two sides\' blocks lie within 0.25 m of each other on nine cuts in ten', () => {
+    if (ribs.length === 0) return;
+    const spread = sections.filter(({ s }) => s.wide > 0).map(({ s }) => (s.hi - s.lo) / M3).sort((a, b) => a - b);
+    const p90 = spread[Math.floor(spread.length * 0.9)] as number;
+    note(`[rib ${id}] ${sections.length} cuts across ${ribs.length} rib tiles; the top's spread across one cut: median ${(spread[spread.length >> 1] as number).toFixed(2)} m, nine in ten under ${p90.toFixed(2)} m, the most ${(spread[spread.length - 1] as number).toFixed(2)} m`);
+    expect(p90).toBeLessThanOrEqual(0.25);
+  });
+
+  it('it keeps its width: rock over a third of the tile on every cut, and over half of it on nine cuts in ten', () => {
+    if (ribs.length === 0) return;
+    const wide = sections.map(({ s }) => s.wide).sort((a, b) => a - b);
+    note(`[rib ${id}] the rock's share of the rib's width: the least ${(wide[0] as number).toFixed(2)}, a tenth under ${(wide[Math.floor(wide.length * 0.1)] as number).toFixed(2)}, median ${(wide[wide.length >> 1] as number).toFixed(2)}`);
+    expect(wide[0] as number).toBeGreaterThanOrEqual(0.34);
+    expect(wide[Math.floor(wide.length * 0.1)] as number).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('fewer and wider blocks: a rib tile is cut into six rock blocks at the most on average, where it was eight (thirteen on tel_marum_3)', () => {
+    if (ribs.length === 0) return;
+    let blocks = 0;
+    for (const r of ribs) blocks += cliffSeeds(ctx, r.x, r.y).filter((b) => !b.bay).length;
+    note(`[rib ${id}] ${(blocks / ribs.length).toFixed(2)} rock blocks a rib tile`);
+    expect(blocks / ribs.length).toBeLessThanOrEqual(6);
+  });
+
+  it('the top rises and falls along it in beds: a rib of six tiles or more lies on two to four levels, none more than 0.7 m under the tile\'s own', () => {
+    // A run of rib tiles in one row or column, of one level.
+    const runs = new Map<string, { r: { x: number; y: number; way: 1 | 2 }; s: { wide: number; lo: number; hi: number } }[]>();
+    for (const e of sections) {
+      const key = `${e.r.way}:${e.r.way === 1 ? e.r.y : e.r.x}:${lvl(e.r.x, e.r.y)}`;
+      runs.set(key, [...(runs.get(key) ?? []), e]);
+    }
+    let long = 0;
+    for (const [key, list] of runs) {
+      if (list.length < 24) continue;
+      long++;
+      const top = lvl((list[0] as (typeof list)[number]).r.x, (list[0] as (typeof list)[number]).r.y) * LEVEL;
+      // How far under the tile's own top each cut's highest rock lies, in metres; two within 0.12 m are one bed (a block's
+      // top is tilted a few degrees).
+      const under = list.filter(({ s }) => s.wide > 0).map(({ s }) => (top - s.hi) / M3).sort((a, b) => a - b);
+      const beds: number[] = [];
+      for (const u of under) if (beds.length === 0 || u - (beds[beds.length - 1] as number) > 0.12) beds.push(u);
+      note(`[rib ${id}] the rib ${key}: ${list.length / 4} tiles, its top ${beds.map((b) => b.toFixed(2)).join(', ')} m under the tile's own`);
+      expect(beds.length).toBeGreaterThanOrEqual(2);
+      expect(beds.length).toBeLessThanOrEqual(4);
+      expect(under[under.length - 1] as number).toBeLessThanOrEqual(0.7);
+    }
+    note(`[rib ${id}] ${long} ribs of six tiles or more`);
+    expect(long).toBe(id === 'tel_marum_2' ? RIB_RUNS_TEL_MARUM_2 : 0);
+  });
+
+  it('its faces are the tone the app names, every other cut tile\'s are untouched, and with no tone named nothing moves', () => {
+    const C = g.mesh.colors;
+    const W = g.mesh.wallAlbedo as Float32Array;
+    const rgb = (v: number): string => [C[v * 3], C[v * 3 + 1], C[v * 3 + 2]].map((c) => Math.round((c as number) * 255)).join(',');
+    let ribFaces = 0;
+    let ribToned = 0;
+    let otherFaces = 0;
+    for (let t = 0; t < width * height; t++) {
+      const rib = ctx.mask[t] !== 0 && ribOf(t % width, Math.floor(t / width)) !== 0;
+      for (let v = g.vertexStart[t] as number; v < (g.vertexStart[t + 1] as number); v++) {
+        // limestone.4, on a rib alone: its faces, and the caps and cheeks that close them (drawn as tops).
+        if (rgb(v) === '184,161,130') {
+          expect(rib).toBe(true);
+          ribToned++;
+        }
+        if (ctx.mask[t] === 0 || (W[v] as number) < 0) continue;
+        // Every face of a rib; karst.2, the top's own tone, on every other cut tile's.
+        expect(rgb(v)).toBe(rib ? '184,161,130' : '138,133,122');
+        if (rib) ribFaces++;
+        else otherFaces++;
+      }
+    }
+    expect(otherFaces).toBeGreaterThan(1000);
+    if (ribs.length > 0) expect(ribFaces).toBeGreaterThan(ribs.length * 8);
+    else expect(ribToned).toBe(0);
+    // The same build but for the colour of those vertices.
+    expect(plainFaces.mesh.positions).toEqual(g.mesh.positions);
+    const D = plainFaces.mesh.colors;
+    let moved = 0;
+    for (let v = 0; v < W.length; v++) if (D[v * 3] !== C[v * 3] || D[v * 3 + 1] !== C[v * 3 + 1] || D[v * 3 + 2] !== C[v * 3 + 2]) moved++;
+    expect(moved).toBe(ribToned);
+  });
+
+  it('draws fewer triangles than the two rows of posts did, and on a map with no rib exactly as many', () => {
+    const triangles = g.mesh.indices.length / 3;
+    note(`[rib ${id}] the ground with its cliffs cut: ${triangles} triangles`);
+    if (ribs.length === 0) expect(triangles).toBe(GROUND_TRIANGLES_BEFORE_RIBS[id]);
+    else expect(triangles).toBeLessThan(GROUND_TRIANGLES_BEFORE_RIBS[id] as number);
+  });
+});
+
 describe('GH-3187 land.cliffs: the checks that count over the four maps had something to count', () => {
+  it('and the rib checks had ribs to cut across', () => {
+    expect(ribSections).toBe(4 * (95 + 5));
+  });
   it('over the four Tel Marum maps', () => {
     expect(endStones).toBeGreaterThanOrEqual(10);
   });
