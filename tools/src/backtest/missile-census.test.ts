@@ -6,6 +6,7 @@ import { units } from '@lions/data';
 import {
   checkStock,
   countedRuns,
+  MISSILE_TEAMS,
   outcomesOf,
   report,
   targetClassOf,
@@ -29,6 +30,13 @@ describe('what a missile went at', () => {
     expect(targetClassOf({ isAir: true, wheeled: true })).toBe('aircraft');
     expect(targetClassOf({ isAir: false, wheeled: true })).toBe('vehicle');
     expect(targetClassOf({ isAir: false, wheeled: false })).toBe('men');
+  });
+});
+
+describe('which teams are counted', () => {
+  it('every unit on the ground that carries a missile is one of them, so a new team cannot be left out quietly', () => {
+    const carriers = Object.values(units).filter((u) => (u.mobility as { domain?: string }).domain !== 'air' && (u.weapons as { type: string }[] | undefined)?.some((w) => w.type === 'atgm'));
+    expect(carriers.map((u) => u.id).sort()).toEqual([...MISSILE_TEAMS].sort());
   });
 });
 

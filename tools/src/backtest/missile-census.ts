@@ -261,7 +261,9 @@ async function child(seed: number, stock: number | undefined, to: string): Promi
     const grew = runLog.length - logAtStart;
     if (grew > 1) throw new Error(`missile-census: ${grew} records for one tapped run of ${currentId}; the pairing is lost`);
     if (grew === 1) {
-      if (runLog[runLog.length - 1].id !== currentId) throw new Error(`missile-census: the tapped run is ${currentId}, its record ${runLog[runLog.length - 1].id}; the pairing is lost`);
+      const r = runLog[runLog.length - 1];
+      if (r.id !== currentId) throw new Error(`missile-census: the tapped run is ${currentId}, its record ${r.id}; the pairing is lost`);
+      if (r.endTick !== current.tickCount) throw new Error(`missile-census: ${currentId} ended at tick ${current.tickCount}, its record at ${r.endTick}; the pairing is lost`);
       tapped.push({ id: currentId, record: runLog.length - 1, teams: teamsOf(current, watch.of(current)) });
     }
   };
