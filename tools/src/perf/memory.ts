@@ -582,7 +582,10 @@ async function main(): Promise<number> {
         });
       await playMission(own.page, 5, args.sliceS);
       readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0, order));
-      fullFetched.push(...fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], since, base));
+      const full = fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], since, base);
+      // Said for every walk, judged or not: a report run has no verdict line to carry it.
+      console.log(`[${TAG}] ${order.label} ${id}: ${full.length} full-size unit file(s) fetched by the mission${full.length ? `: ${full.slice(0, 4).join(', ')}` : ''}`);
+      fullFetched.push(...full);
       await own.close();
     }
     if (errors.length > 0) {
