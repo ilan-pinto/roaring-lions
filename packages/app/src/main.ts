@@ -218,6 +218,7 @@ import { escapeHtml } from './ui/escape-html';
 import { watchSmallScreen } from './ui/small-screen';
 import { watchNoGpu } from './ui/no-gpu';
 import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInterrupted, watchContextLoss } from './ui/boot-failure';
+import { missionStop, reportUncaught } from './mission-stop';
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
@@ -3905,6 +3906,39 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // accumulator is fed, never the tick itself (invariant 1 — the sim is 20 Hz
   // whatever this says, and a replay at 2x produces the same state hash).
   let gameSpeed = 1;
+  // GH-3313: a sim or render step that throws ends the mission on this page (`mission-stop.ts`): the loop stops, play is
+  // held, a room is left, and the boot-failure card says so. The closures name things built further down; they run only
+  // from the frame loop or a room's frame, after all of it exists.
+  let missionErrorCard: HTMLElement | null = null;
+  const missionError = missionStop({
+    report: (err) => reportUncaught(err),
+    stopFrames: () => cancelAnimationFrame(rafId),
+    holdPlay: () => {
+      gameSpeed = 0;
+      closeOpenDialog();
+      pauseHandle?.close();
+      pauseHandle = null;
+      audio.setPaused(true);
+      hud.paintSpeed();
+    },
+    // In a match the seat leaves now, not when the player clicks: the room hears the same `bye` the disposer would send, and
+    // that disposer's own close is then a no-op. Single-player's transport has nothing to close.
+    leaveRoom: () => transport.close(),
+    showCard: () => {
+      // A lost graphics context already has its card up: one card, not two.
+      if (contextCard !== null) return;
+      const inMatch = versusRoom && netSeat !== null && !spectating;
+      // A match this seat has left has nothing to reload into, so its Reload opens the game on the versus screen.
+      missionErrorCard = inMatch
+        ? mountInterrupted(document.body, routes.menu(), () => window.location.assign(routes.versus()), 'stoppedMatch')
+        : mountInterrupted(document.body, routes.menu(), undefined, 'stopped');
+    },
+    disposed: () => disposed,
+  });
+  onDispose(() => {
+    missionErrorCard?.remove();
+    missionErrorCard = null;
+  });
   // PA-07: the held beat between the mission's end and the report. While it
   // is set the tick accumulator is held (the mission has ended; the sim is
   // never slowed and never ticked by the beat), the renderer's presentation
@@ -4948,6 +4982,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   });
   const pause = (): void => {
     if (watching) return;
+    // GH-3313: nothing to pause once a mission has stopped, and no menu over its card.
+    if (missionError.stopped) return;
     if (room !== null) {
       roomPause(room);
       return;
@@ -5563,7 +5599,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // a loss.
   let contextCard: HTMLElement | null = null;
   const unwatchContext = watchContextLoss(canvas, () => {
-    if (disposed) return;
+    if (disposed || missionError.stopped) return;
     console.error('[lions] the graphics context was lost mid-mission');
     gameSpeed = 0;
     contextCard = mountInterrupted(document.body, routes.menu());
@@ -8580,6 +8616,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   };
   const loop = (): void => {
     rafId = requestAnimationFrame(loop);
+    missionError.run(frameBody);
+  };
+  const frameBody = (): void => {
     // GH-943 P0: the harness's frame-loop freeze (`frame-freeze.ts`). The loop keeps re-arming through the NATIVE rAF, runs no
     // tick and draws no frame, and holds the clock so nothing is owed when the flag comes down. Never set by the game.
     if (frameLoopFrozen()) {
@@ -8760,7 +8799,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   if (room !== null && netSeat !== null && !spectating && replay === undefined) {
     const hiddenFrames = new HiddenFrames(
       () => document.visibilityState === 'hidden' && netEnd === null,
-      () => runRoomFrames(performance.now(), true),
+      () => missionError.run(() => runRoomFrames(performance.now(), true)),
     );
     room.setHooks({ onFrame: () => hiddenFrames.onFrame() });
     onDispose(() => hiddenFrames.dispose());

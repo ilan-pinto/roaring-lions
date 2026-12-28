@@ -53,7 +53,8 @@ describe('main.ts wires the hidden-tab driver (GH-2958)', () => {
 
   it('runs only while the tab is hidden and the match on this screen is not over, and runs the batch quiet', () => {
     expect(wiring).toContain("() => document.visibilityState === 'hidden' && netEnd === null,");
-    expect(wiring).toContain('() => runRoomFrames(performance.now(), true),');
+    // GH-3313: the same quiet batch, through the mission's error stop.
+    expect(wiring).toContain('() => missionError.run(() => runRoomFrames(performance.now(), true)),');
     expect(wiring).toContain('room.setHooks({ onFrame: () => hiddenFrames.onFrame() });');
   });
 

@@ -19,10 +19,12 @@
 //   interrupted -- the picture stopped mid-mission: the browser took the
 //                graphics context away (K-16). Chosen by the caller that heard
 //                it, never inferred from an error.
+//   stopped    -- the game threw mid-mission (GH-3313, `mission-stop.ts`).
+//   stoppedMatch -- the same in a match, where the seat has also left it.
 import { t } from '../i18n/t';
 import { symbolLabel } from './symbol';
 
-export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted';
+export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted' | 'stopped' | 'stoppedMatch';
 
 /** The text of an error, its name included -- three's `HttpError` carries its
  *  class only in `name`. Never shown to the player. */
@@ -158,12 +160,17 @@ export function watchContextLoss(canvas: HTMLCanvasElement, onLost: () => void):
  * The "interrupted" card laid over a running mission: a scrim on the body (the
  * HUD lives there, outside the router's stage), the same card as any boot
  * failure, with Reload and the main menu. Returns the scrim, which the
- * mission's disposer removes.
+ * mission's disposer removes. `kind` is which of the mid-mission cards it is.
  */
-export function mountInterrupted(host: HTMLElement, home: string, reload?: () => void): HTMLElement {
+export function mountInterrupted(
+  host: HTMLElement,
+  home: string,
+  reload?: () => void,
+  kind: 'interrupted' | 'stopped' | 'stoppedMatch' = 'interrupted',
+): HTMLElement {
   const scrim = document.createElement('div');
   scrim.className = 'rl-boot-scrim';
-  mountErrorCard(scrim, bootFailureCard('interrupted'), home, reload);
+  mountErrorCard(scrim, bootFailureCard(kind), home, reload);
   host.appendChild(scrim);
   return scrim;
 }
