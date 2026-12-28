@@ -63,6 +63,7 @@ describe('every shipped weapon is on a step (GH-3088)', () => {
     expect(at('chain_gun_30')).toBe('light_he');
     expect(at('zu23_twin')).toBe('light_he');
     expect(at('gl_40')).toBe('light_he');
+    expect(at('bomblet_dive')).toBe('light_he'); // GH-3298: a 0.5-tile grenade, though it arrives on a drone
     expect(at('kornet')).toBe('warhead');
     expect(at('gun_120')).toBe('warhead');
     expect(at('howitzer_155')).toBe('warhead');

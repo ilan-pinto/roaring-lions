@@ -965,9 +965,8 @@ describe('weapons on the warhead step throw the same masonry off a wall (GH-3298
     expect([...new Set(warheads.filter((w) => !atTheFace.includes(w)).map((w) => w.id))].sort()).toEqual(['charges', 'dpicm_155', 'grad_122', 'howitzer_155', 'mortar_60', 'mortar_82', 'vest']);
   });
 
-  it('every missile and RPG throws 20; the tank round keeps its own 22-piece breach, the drone bomblet its one', () => {
+  it('every missile and RPG throws 20; the tank round keeps its own 22-piece breach', () => {
     expect(Object.fromEntries(atTheFace.map((w) => [key(w), thrown(w).length]))).toEqual({
-      'bomblet_dive 0.5': 1, // a grenade-sized diver: its class row and splash size it
       gun_120: 22, // its class's `breach` row (GH-3088)
       'hellfire 0.8': 20, kornet: 20, manpad: 20, 'rpg 0.9': 20, rpg7: 20, spg9: 20, spike_atgm: 20,
       'warhead 1.2': 20, 'warhead 1.3': 20, zaron_missile: 20,
@@ -985,5 +984,21 @@ describe('weapons on the warhead step throw the same masonry off a wall (GH-3298
     (p as unknown as { spawnDebris(m: unknown, x: number, y: number): number }).spawnDebris({ cls: 'direct_he', splash: 0.9 }, 10, 10);
     expect(p.debris!.liveCount).toBe(10);
     r.dispose();
+  });
+});
+
+describe('a swarm drone’s bomblet bursts on a building at the light step (GH-3298)', () => {
+  it('no wall burst of a missile’s, the small dust, one burst per 10 ticks: it is a 0.5-tile grenade', () => {
+    const swarm = JSON.parse(readFileSync(new URL('../../../../data/units/enemy/drone_swarm.json', import.meta.url), 'utf8')) as { weapons: { id: string; type: string; splash_tiles: number }[] };
+    const d = swarm.weapons.find((w) => w.id === 'bomblet_dive')!;
+    const { r, p, shooter: s, house } = world(shooter('t_roster', { id: d.id, type: d.type, range_tiles: 30, effective_range_tiles: 20, accuracy: 0.9, penetration: 10, damage: 60, rof_per_min: 6, splash_tiles: d.splash_tiles } as never));
+    r.onEvents([fireAt(s, house, d.id)]);
+    expect(p.pendingStructShots).toHaveLength(1);
+    const shot = p.pendingStructShots[0] as never as { dustMul?: number; wallBurst?: unknown; minTicks?: number; munition: { cls: string; splash: number } };
+    expect(shot.wallBurst).toBeUndefined();
+    expect(shot.minTicks).toBe(10);
+    expect(shot.dustMul).toBeCloseTo(0.2847, 4);
+    expect(shot.munition.cls).toBe('direct_he');
+    expect(shot.munition.splash).toBeCloseTo(1.3 * 0.2847, 3);
   });
 });

@@ -12,14 +12,31 @@ the 20 of the same step's other missiles and RPGs. Reach was already equal (it f
 `spawnBuildingHitFx`: a `direct_he` or `missile_he` round throws its class row at the reference size times the step's
 scale. The drawn ring, ground bursts and the light step (30 mm, 40 mm) are unchanged. No data change.
 
-## One point to confirm
+## The tank round
 
-The acceptance says weapons of one step throw the same number. Two warhead-step rounds are left different on purpose:
+`gun_120` keeps **22**, its class's own `breach` row from GH-3088 (the factory manager's ruling on the issue).
 
-- `gun_120` throws **22**, its class's own `breach` row, set and reviewed in GH-3088. Making it 20 is one number
-  (`tank_gun.breach.back`) and its pinned tests.
-- `bomblet_dive` (the drone swarm's diver, a 0.5-tile grenade) throws **1**. It is listed on the warhead step, which looks
-  wrong for its size; moving it to `light_he` would be a data change, not made here.
+## The swarm's bomblet moves to `light_he` (its own commit)
+
+`bomblet_dive` is a 0.5-tile grenade and was listed on the warhead step. One line in `data/vfx/munitions.json`. It changes
+only what a building hit looks like:
+
+| On a building hit | before (`warhead`) | after (`light_he`) |
+|---|---|---|
+| Fireball and flash on the wall | a `missile_he` wall burst: 0.5-tile ball, light 2.6 over 3.5 tiles | none |
+| Dust at the face | full size (1), a missile's drift | 0.285 |
+| Hole | pitted, 0.06 x 0.06 tile, soot 0.15, no cracks | ragged, 0.07 x 0.07, spall 0.2, soot 0.25, 2 cracks |
+| Masonry | 1 piece | 2 pieces |
+| Bursts at one building | at most one every 4 ticks | one every 10; a held-back hit puffs |
+| Crater | none | none |
+| Sound | unchanged (no sound reads the step) | unchanged |
+
+Unchanged: the diver's own arrival burst and its drawn ring (the `grenade` row at its 0.5 splash), every hit on a unit or
+the ground, and the sim. The hole is slightly larger and now cracked, because `light_he` rounds draw the `direct_he`
+hole (as the 40 mm already does).
+
+**Join with GH-3292** (builder-j, smaller fireballs): the diver's arrival burst is the `grenade` class, so GH-3292's
+smaller grenade ball applies to it too. Both branches edit `data/vfx/munitions.json`, in different keys.
 
 ## Checks
 
@@ -27,6 +44,8 @@ The acceptance says weapons of one step throw the same number. Two warhead-step 
   (Hellfire 8, RPG 10, the attack drone's warhead 17). Counts and each piece's velocity are compared.
 - Mutations, each red: missiles keep their splash (2 tests); RPGs keep their splash (2); the light step not scaled (5);
   every class at reference size (1); ground bursts at reference size (1); a wrong weapon on a sheet row (1).
+- The bomblet: its step is pinned, and its building record (no wall burst, small dust, 10 ticks). Back on `warhead`,
+  both are red.
 - `packages/render`: 8,112 tests with the release-note and sheet specs. Typecheck, lint, `validate:data` pass.
 
 ## The picture (for RL Old Mac; not taken)

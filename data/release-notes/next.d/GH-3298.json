@@ -2,6 +2,7 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "A Hellfire and a motorcycle RPG now knock as much masonry off a building as other missiles and RPGs."
+    "A Hellfire and a motorcycle RPG now knock as much masonry off a building as other missiles and RPGs.",
+    "A swarm drone's bomblet now hits a building like a grenade, with no missile-sized flash."
   ]
 }
