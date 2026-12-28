@@ -1128,3 +1128,34 @@ On a player's host (the deployed site or the desktop build) the flag changes not
 The question is awaited before `new Router`, so no listener can navigate under it; do not move it below the router
 without closing it from there (`closeOpenDialog`). To see it locally the page must read as a player's host: a
 production build served under a host name that is not this machine's (tools and CI never do this).
+
+## Rounds left, on the card and the chip (GH-3264)
+
+A weapon may carry a `magazine` since GH-3016. The unit card and the group's chip say how many rounds are left, from the
+sim's own stores: `state.storesLeft[id * 2 + slot]` beside `unitTypes[..].weapons[slot].magazine` (-1 is the unlimited
+stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and lines, with no DOM and no `Sim`.
+
+- **No shipped unit has a magazine**, so no shipped card or chip shows a line. `rounds-hud.test.ts` reads the whole
+  roster and has a control (the Spike team given four rounds).
+- **The card** has one line a weapon with a magazine, in the condition line beside APS. A unit with one weapon says
+  "Rounds 3 of 4". A unit with more names the weapon, also when only one of them can run out.
+- **Empty is said in words** ("No rounds left (0 of 4)"), in the warning ink, with `data-rounds="empty"` on the line.
+  Do not make it a colour alone.
+- **The chip** sums its units a weapon slot ("Rounds 5 of 12", or two sums for a type with two magazines) and counts
+  units with a weapon at zero beside the sum ("· 1 empty"), because a sum hides one empty unit among full ones. It sits
+  under every combat state and under "aboard", and over APS, a formation and "moving".
+- **An enemy's count is never shown**, on its card or its chip.
+- **Only a unit's first two weapons have stores** (`STORES_SLOTS`); the loader refuses a magazine on a later one.
+- **The missile resupply work (GH-3284) builds on this line.** A low stock and a restock clock are new members of
+  `RoundsState` and one optional field on `RoundsFact`; the header of `rounds-card.ts` says where. Its design asks for
+  red at zero; VR-03 keeps the enemy red off the player's own units, so that colour is a question for that work.
+- The six strings (`hud.rounds.*`) are English drafts until the lead approves them.
+
+**Seen in the game, one run (28 Dec 2026, commit 554ef405d).** A production build, `?sandbox=beit_sahwan_outskirts`,
+High, headless Chromium on ANGLE Metal (Apple M5 Pro), DPR 2, music off. No shipped unit has a magazine, so the capture
+script gave the Spike team one in the page (4 rounds) and the Lavi two (40 and 8), and wrote `storesLeft` for each
+picture; nothing in the build was changed. At 1440x900 and at 1280x720 alike: the Spike team's line is one line and is
+not cut at 4, 1 and 0 of 4; the cluster stays inside the window. The Lavi's two named lines beside its APS line wrap the
+condition line onto a second line, and its chip ("Rounds 12 of 40 · 0 of 8 · 1 empty") wraps too; neither is cut. Not
+seen: two units of one type summed on a chip (the sandbox fields one Spike team), any language but English, and
+`?pseudo`.
