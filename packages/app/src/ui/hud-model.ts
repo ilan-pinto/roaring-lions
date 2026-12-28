@@ -113,10 +113,18 @@ export interface HoldClock {
  */
 export function holdClock(m: MissionView | null): HoldClock | null {
   const timed = m?.objectives.find((o) => o.status === 'active' && o.ticksLeft !== undefined);
-  if (!timed || timed.ticksLeft === undefined) return null;
+  return countOf(timed, m?.result);
+}
+
+/** The count of ONE objective, ready to draw, or null when it is not active or
+ *  not timed. The big clock draws the first timed row's (`holdClock`); the
+ *  strip draws the one of the objective it shows (`stripObjectives`, GH-3258).
+ *  One function, so the two cannot word the same count differently. */
+function countOf(timed: ObjectiveView | null | undefined, result: MissionView['result'] | undefined): HoldClock | null {
+  if (!timed || timed.status !== 'active' || timed.ticksLeft === undefined) return null;
   // A lost mission freezes every clock where it stood, and a frozen count
   // reads as a stuck game (Umm Zeitoun II, 3 Oct 2026). Say it is over.
-  if (m?.result === 'defeat') return { id: timed.id, text: t('hud.clock.failed'), tone: 'bad', contested: false };
+  if (result === 'defeat') return { id: timed.id, text: t('hud.clock.failed'), tone: 'bad', contested: false };
   const secs = Math.ceil(timed.ticksLeft / TICKS_PER_SECOND);
   const why =
     timed.paused === 'contested'
@@ -176,10 +184,17 @@ export function roeTone(roe: number): 'good' | 'warn' | 'bad' {
 export interface StripObjectives {
   /** The one objective the strip has room for. */
   primary: ObjectiveView | null;
+  /** That objective's OWN count, stamped inline beside it; null when it is not
+   *  timed or not active. Never another row's (GH-3258): the strip used to
+   *  stamp the first timed row's count only when that row was this objective,
+   *  so a deadline in hand had no count while an earlier row (Tel Marum I's
+   *  optional screen, listed before its evacuation) was still counting. */
+  clock: HoldClock | null;
   /** A second line the strip makes room for: the most urgent active FAILABLE
    *  primary with a clock, when it is not the primary already shown. Null
    *  when there is none, or when the shown primary is itself that deadline
-   *  (its clock is then stamped inline instead). */
+   *  (its clock is then stamped inline instead, `clock`). With `clock` this is
+   *  every running count the strip shows: the one in hand and ONE other. */
   deadline: StripDeadline | null;
   /** Active primaries the strip is NOT showing -- neither as the primary
    *  nor as the deadline. Zero when the strip is telling the whole story. */
@@ -239,6 +254,7 @@ export function stripObjectives(m: MissionView): StripObjectives {
   const shown = new Set([primary?.id, deadline?.objective.id]);
   return {
     primary,
+    clock: countOf(primary, m.result),
     deadline,
     primaryOpen: active.filter((o) => !shown.has(o.id)).length,
     secondaryOpen: m.objectives.filter((o) => !o.primary && o.status === 'active').length,

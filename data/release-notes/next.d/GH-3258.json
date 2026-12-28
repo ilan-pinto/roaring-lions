@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "The top bar always shows the time left on the objective you are working on.",
+    "The briefing map marks where an escort has to arrive."
+  ]
+}

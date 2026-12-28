@@ -81,3 +81,54 @@ describe('groundMarks (GH-417)', () => {
     }
   });
 });
+
+// GH-3258: an escort names its ground in `zone` (its `target` is the tag of who is escorted), so the briefing never marked where
+// it has to go. The two shipped escorts, straight from their data.
+describe('an escort\'s destination is marked like any other objective (GH-3258)', () => {
+  function shipped(mission: string, map: string): GroundMarkInputs {
+    const m = json(`data/missions/${mission}.json`) as { map: { player_start: number[] }; objectives: GroundMarkInputs['objectives']; roe?: { flagged_zones?: string[] } };
+    const zones = (json(`data/maps/${map}.json`) as { zones: Record<string, number[]> }).zones;
+    // In the order the briefing lists them: primaries first, stable (main.ts).
+    const objectives = [...m.objectives].sort((a, b) => Number(b.primary) - Number(a.primary));
+    return { playerStart: m.map.player_start, zones, objectives, flaggedZones: m.roe?.flagged_zones };
+  }
+  const objectiveMarks = (i: GroundMarkInputs) => groundMarks(i).filter((k) => k.kind === 'objective');
+
+  it('Bir Tarsha IV: the far gate is objective 1, beside the works its other two objectives share', () => {
+    expect(objectiveMarks(shipped('bir_tarsha_4_clearance', 'bir_tarsha_4'))).toEqual([
+      { kind: 'objective', zone: 'far_gate', rect: { x: 38, y: 22, w: 9, h: 8 }, numbers: [1], clocks: [], primary: true, refuge: false },
+      { kind: 'objective', zone: 'fence_works', rect: { x: 10, y: 20, w: 27, h: 10 }, numbers: [2, 3], clocks: ['6:30 limit'], primary: true, refuge: false },
+    ]);
+  });
+
+  it('Mina Sahil IV: the ground behind the Line is objective 1, and the refuge keeps its own mark', () => {
+    expect(objectiveMarks(shipped('mina_sahil_4_clearance', 'mina_sahil_4'))).toEqual([
+      { kind: 'objective', zone: 'behind_line', rect: { x: 26, y: 0, w: 22, h: 48 }, numbers: [1], clocks: [], primary: true, refuge: false },
+      { kind: 'objective', zone: 'line_refuge', rect: { x: 28, y: 1, w: 5, h: 5 }, numbers: [3, 5], clocks: ['5:30 limit'], primary: true, refuge: true },
+    ]);
+  });
+
+  it('carries the escort\'s deadline, as a limit, and shares a mark with another objective on the same ground', () => {
+    const marks = groundMarks({
+      zones: { quay: [20, 2, 6, 8] },
+      objectives: [
+        { type: 'hold_for', primary: true, target: 'quay', seconds: 120 },
+        { type: 'escort', primary: true, target: 'vip', zone: 'quay', seconds: 330 },
+      ],
+    });
+    expect(marks).toEqual([
+      { kind: 'objective', zone: 'quay', rect: { x: 20, y: 2, w: 6, h: 8 }, numbers: [1, 2], clocks: ['hold 2:00', '5:30 limit'], primary: true, refuge: false },
+    ]);
+  });
+
+  it('marks nothing the mission does not name: the escorted tag is never ground, a zone the map lacks is no mark, and only an escort is read by its zone', () => {
+    // A zone that happens to carry the tag's name is NOT where the escort goes.
+    const tagAsZone = groundMarks({ zones: { vip: [1, 1, 2, 2], quay: [20, 2, 6, 8] }, objectives: [{ type: 'escort', primary: true, target: 'vip', zone: 'quay' }] });
+    expect(tagAsZone.map((k) => (k.kind === 'objective' ? k.zone : k.kind))).toEqual(['quay']);
+    expect(groundMarks({ zones: {}, objectives: [{ type: 'escort', primary: true, target: 'vip', zone: 'quay' }] })).toEqual([]);
+    expect(groundMarks({ zones: { quay: [20, 2, 6, 8] }, objectives: [{ type: 'escort', primary: true, target: 'vip' }] })).toEqual([]);
+    // Any other type is read by its target, as before: a stray `zone` on it marks nothing.
+    expect(groundMarks({ zones: { quay: [20, 2, 6, 8] }, objectives: [{ type: 'eliminate_hvt', primary: true, target: 'hvt', zone: 'quay' }] })).toEqual([]);
+  });
+});
+

@@ -522,3 +522,50 @@ describe('the types with a deadline: one list (GH-3257)', () => {
   });
 });
 
+// GH-3258: the strip stamped a count beside its objective only when that objective was the FIRST active timed row. A deadline
+// in hand lost its count for as long as an earlier row (a timed secondary) was still counting.
+describe('the strip counts the objective in hand, whatever row comes before it (GH-3258)', () => {
+  const S = TICKS_PER_SECOND;
+  const screen = obj({ id: 'screen', type: 'survive_until', primary: false, text: 'Stay in the field', ticksLeft: 172 * S });
+  const evac = (over: Partial<ObjectiveView> = {}): ObjectiveView =>
+    obj({ id: 'evac', type: 'evacuate_before', text: 'Get them out', ticksLeft: 232 * S, ...over });
+
+  it('a timed secondary listed first does not take the count from the primary in hand', () => {
+    const s = stripObjectives(mission([screen, evac()]));
+    expect(s.primary?.id).toBe('evac');
+    expect(s.clock).toEqual({ id: 'evac', text: '3:52', tone: '', contested: false });
+    // The big centre clock is still the first timed row's, as before.
+    expect(holdClock(mission([screen, evac()]))?.id).toBe('screen');
+  });
+
+  it('says why a paused count is paused, and runs amber under a minute, as the big clock does', () => {
+    const hold = (over: Partial<ObjectiveView>) => stripObjectives(mission([screen, obj({ id: 'hold', type: 'hold_for', ticksLeft: 160 * S, ...over })])).clock;
+    expect(hold({ paused: 'contested' })).toEqual({ id: 'hold', text: '2:40  CONTESTED', tone: 'bad', contested: true });
+    expect(hold({ paused: 'unheld' })).toEqual({ id: 'hold', text: '2:40  NOBODY HOLDING', tone: 'warn', contested: false });
+    expect(hold({ paused: 'unheld', outside: 2 })?.text).toBe(holdClock(mission([obj({ ticksLeft: 160 * S, paused: 'unheld', outside: 2 })]))?.text);
+    expect(hold({ ticksLeft: 60 * S })?.tone).toBe('warn');
+    expect(hold({ ticksLeft: 61 * S })?.tone).toBe('');
+  });
+
+  it('has no count for an objective in hand that is not timed, or not active', () => {
+    expect(stripObjectives(mission([screen, obj({ id: 'find', type: 'locate' })])).clock).toBeNull();
+    expect(stripObjectives(mission([evac({ status: 'complete' })])).clock).toBeNull();
+    expect(stripObjectives(mission([obj({ primary: false, ticksLeft: 90 * S })])).clock).toBeNull(); // no primary at all
+  });
+
+  it('a lost mission says so in place of the frozen count', () => {
+    expect(stripObjectives(mission([screen, evac()], { result: 'defeat' })).clock).toEqual({ id: 'evac', text: 'MISSION FAILED', tone: 'bad', contested: false });
+  });
+
+  it('one other running count at most: the most urgent deadline that is not the one in hand, and never the same objective twice', () => {
+    const raze = (id: string, secs: number) => obj({ id, type: 'raze', text: id, ticksLeft: secs * S });
+    const s = stripObjectives(mission([screen, evac(), raze('a', 200), raze('b', 90), raze('c', 120)]));
+    expect(s.clock?.id).toBe('evac');
+    expect(s.deadline?.objective.id).toBe('b');
+    expect(s.deadline?.text).toBe('1:30');
+    // The deadline in hand runs out LAST here and still has the inline count, not the second line.
+    const last = stripObjectives(mission([screen, evac({ ticksLeft: 400 * S }), raze('a', 200)]));
+    expect([last.clock?.id, last.deadline?.objective.id]).toEqual(['evac', 'a']);
+  });
+});
+

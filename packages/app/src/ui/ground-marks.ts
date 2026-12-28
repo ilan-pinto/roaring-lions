@@ -32,8 +32,9 @@ export interface Rect {
 export interface GroundMarkInputs {
   playerStart?: readonly number[];
   zones: Readonly<Record<string, readonly number[]>>;
-  /** In the order the briefing lists them (primaries first, stable). */
-  objectives: readonly (GlanceObjective & { target?: string })[];
+  /** In the order the briefing lists them (primaries first, stable). `zone` is an
+   *  escort's destination (GH-3258); no other type is read by it. */
+  objectives: readonly (GlanceObjective & { target?: string; zone?: string })[];
   flaggedZones?: readonly string[];
   zoneName?: (zoneId: string) => string | null;
 }
@@ -45,12 +46,16 @@ export function groundMarks(m: GroundMarkInputs): GroundMark[] {
   const marks: GroundMark[] = [];
   const byZone = new Map<string, Extract<GroundMark, { kind: 'objective' }>>();
   m.objectives.forEach((o, i) => {
-    if (o.target === undefined) return;
-    const rect = rectOf(m.zones[o.target]);
+    // The ground an objective is about: its `target`, except an escort's, whose `target` is the TAG of who is escorted and
+    // whose ground is `zone`, where they have to arrive (GH-3258; the sim reads it the same way, `objectiveList`'s `zone`).
+    // The escort's own text names that ground ("through to the far gate"), so marking it reveals nothing.
+    const ground = o.type === 'escort' ? o.zone : o.target;
+    if (ground === undefined) return;
+    const rect = rectOf(m.zones[ground]);
     if (rect === null) return; // a tag, not ground: never pinned (see header)
     const clock = objectiveClock(o);
     const evac = o.type === 'evacuate_before';
-    const at = byZone.get(o.target);
+    const at = byZone.get(ground);
     if (at) {
       at.numbers.push(i + 1);
       if (clock !== null && !at.clocks.includes(clock)) at.clocks.push(clock);
@@ -58,8 +63,8 @@ export function groundMarks(m: GroundMarkInputs): GroundMark[] {
       at.refuge &&= evac;
       return;
     }
-    const mark = { kind: 'objective' as const, zone: o.target, rect, numbers: [i + 1], clocks: clock !== null ? [clock] : [], primary: o.primary, refuge: evac };
-    byZone.set(o.target, mark);
+    const mark = { kind: 'objective' as const, zone: ground, rect, numbers: [i + 1], clocks: clock !== null ? [clock] : [], primary: o.primary, refuge: evac };
+    byZone.set(ground, mark);
     marks.push(mark);
   });
   for (const z of m.flaggedZones ?? []) {

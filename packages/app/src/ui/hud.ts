@@ -1839,16 +1839,14 @@ export class Hud {
           `<span data-tip="conduct" tabindex="0"><b class="rl-${roeTone(m.roe)}" data-roe>${m.roe}</b> <span class="rl-dim">${t('hud.strip.conduct')}</span></span>`
         );
       }
-      const { primary, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
-      const hold = this.shown('clock') ? holdClock(m) : null;
+      const { primary, clock, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
+      const hold = this.shown('clock') ? clock : null;
       if (primary && this.shown('objective')) {
-        // The clock is stamped inline ONLY when it belongs to this objective.
-        // A hold running on a secondary while the strip shows a primary would
-        // otherwise read as the primary's own timer.
-        const inline =
-          hold && hold.id === primary.id
-            ? ` <b class="${textToneClass(hold.tone)}">${hold.text}</b>`
-            : '';
+        // The count stamped inline is this objective's OWN (GH-3258), never
+        // another row's: a hold running on a secondary while the strip shows
+        // a primary would otherwise read as the primary's own timer, and a
+        // timed secondary listed first must not take the primary's count away.
+        const inline = hold ? ` <b class="${textToneClass(hold.tone)}">${hold.text}</b>` : '';
         const tone =
           primary.status === 'complete' ? 'rl-good' : primary.status === 'failed' ? 'rl-bad-text' : '';
         // `tabindex="0"`: the row is reachable by Tab, so a keyboard or

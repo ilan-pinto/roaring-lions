@@ -240,6 +240,25 @@ describe('top strip', () => {
     expect(r.host.querySelector('.rl-clock')!.textContent).toBe('1:30');
   });
 
+  // GH-3258: the count beside the objective in hand is that objective's own, whatever row is listed before it. Tel Marum I
+  // lists its optional screen before its evacuation; the strip showed the evacuation with no count while the screen ran.
+  it('stamps the count of the objective in hand when an earlier row is still counting', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'screen', type: 'survive_until', text: 'Stay in the field', primary: false, status: 'active', ticksLeft: 172 * 20 },
+          { id: 'evac', type: 'evacuate_before', text: 'Get them out', primary: true, status: 'active', ticksLeft: 232 * 20 },
+        ],
+      })
+    );
+    const row = r.host.querySelector('[data-obj="evac"]');
+    expect(row?.textContent).toContain('Get them out');
+    expect(row?.querySelector('b')?.textContent).toBe('3:52');
+    expect(r.host.querySelectorAll('.rl-strip__deadline')).toHaveLength(0);
+    expect(r.strip()).not.toContain('2:52'); // the screen's own count is the big clock's, not the strip's
+    expect(r.host.querySelector('.rl-clock')!.textContent).toBe('2:52');
+  });
+
   it('marks a failed primary with the readable red, not the fill-only one', () => {
     const r = rig(
       mission({
