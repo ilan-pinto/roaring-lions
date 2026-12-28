@@ -133,6 +133,11 @@ jobs:
       # test also scans every tracked tools/**/*.py for a home-path literal,
       # and (GH-2470) for an art/blend path built without the helper.
       - run: python3 tools/test_blend_source_root.py
+      # GH-3315: the art pipeline's own Python tests that no other gate runs (the sun rig, the infantry kit's tables and
+      # texels, the card and wetland art). No Blender, nothing rendered. scipy is theirs alone, so it is installed here
+      # and not in requirements-ci.txt. tools/src/ci/python-tests.test.ts is red on a test_*.py that nothing runs.
+      - run: pip install -r tools/ci/requirements-py-tests.txt
+      - run: pnpm test:py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
