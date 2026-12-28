@@ -188,3 +188,19 @@ describe('the flag: a guard and an answer keep a raider\'s count from running', 
     expect([hard.by, hard.ticks]).toEqual(['annihilation', 7900]);
   }, 240_000);
 });
+
+describe('the flag: a raider that leaves later takes the flag later', () => {
+  // Medium's options, as literals: with the rest of its table, a raider round the fight from 255 s on the room clock and the cheapest unit on guard.
+  // The other end is `rush`. [map, seed, the tick the flag falls to the late raider, the tick it falls to one that leaves at once].
+  const late = { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'round', flagRaidFromSeconds: 255, flagGuard: 'cheapest' } as const;
+  const games: [string, number, number, number][] = [['rujm_sawda', 0, 7360, 5260], ['rujm_sawda', 2, 7360, 5260], ['wadi_tarfan', 1, 6680, 4980], ['wadi_tarfan', 3, 6680, 4980]];
+
+  it('the same room is won by the flag both ways, 1,700 to 2,100 ticks apart', () => {
+    for (const [map, n, lateTick, atOnceTick] of games) {
+      const a = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: late });
+      expect([a.winner, a.by, a.ticks], `${map} seed ${n}, from 255 s`).toEqual(['commander', 'objective/flag', lateTick]);
+      const b = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { ...late, flagRaidFromSeconds: 0 } });
+      expect([b.winner, b.by, b.ticks], `${map} seed ${n}, at once`).toEqual(['commander', 'objective/flag', atOnceTick]);
+    }
+  }, 400_000);
+});

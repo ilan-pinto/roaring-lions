@@ -14,7 +14,8 @@
  * level, the further its fast units may lead (`groupSlack`), and Hard walks home only from a foe worth `retreatRatio` times it.
  *
  * GH-3296: in a flag room every level guards its flag, answers a raid on it and marches on the enemy flag ground. What differs is the raid (`flagRaid`):
- * Easy sends no raider, Medium sends one straight at the flag (it meets whatever stands between the camps), Hard sends one round the fight; and the guard
+ * Easy sends no raider, Hard sends one round the fight at once, Medium sends one round the fight from 255 s on the room clock (`flagRaidFromSeconds`:
+ * 75 s after the bell of a flag room, half the play of a median room; a raider sent straight never arrived, one sent round at once won every game); and the guard
  * (`flagGuard`): Easy and Medium post their cheapest ground unit, which a raiding armed jeep can shoot off the flag, Hard its cheapest armoured one.
  *
  * Every one of them reads the same fog-honest `SideView` the commander always read: a level never sees more, it only decides differently. Absent a

@@ -80,8 +80,11 @@
  *      row: the corner of the two camps' rectangle, so a point of the map both players can name), then, the first time it stands idle again, to the enemy
  *      flag ground. It is sent there again whenever it stands idle short of it, kept out of every other task, and never replaced: after it, the flag is the
  *      march's. (Measured, GH-3296: sent straight at the flag it met the enemy's whole force on the line between the camps and never arrived in 128 games.)
- *      `flagRaid` is the level's: `round` as above (Hard, and the seat with no level), `straight` with no corner (Medium), `none` with no raider (Easy).
- *      Sent round by every level, the raider beat both flag-blind scripted plans of the ladder in 240 games of 240, Easy's included.
+ *      `flagRaid` is the level's: `round` as above (Hard, Medium, and the seat with no level), `none` with no raider (Easy); `straight`, with no corner, is
+ *      left as a switch for a reading. Sent round at once by every level, the raider beat both flag-blind scripted plans of the ladder in 240 games of 240,
+ *      Easy's included, so Medium's leaves LATER (`flagRaidFromSeconds`, the manager's ruling of 28 Dec 2026): it is chosen at the first decision all the
+ *      same and kept at home until the room clock reads 255 s, which is 75 s after the bell of the four flag rooms, half the 148 s the median room played
+ *      after it (6,570 ticks, 128 games before the task). On the ladder's flag cells Medium then reads between Easy and Hard against two plans of three.
  *   F4. THE HOLD. A ground unit standing idle in the enemy flag ground stays there: neither the march nor the sweep orders it away.
  *   F5. THE GOAL. With nothing in sight, the march (task 5) and the seat's sweep go to the enemy flag ground, where in any other room they go to the enemy
  *      camp. With a contact in sight they aim as the level says, as in any room.

@@ -127,12 +127,14 @@ The ladder's default run does not play flag rooms, and its orders there are unch
 
 | plan | Easy before / after | Medium before / after | Hard before / after |
 |---|---|---|---|
-| passive | 0% / 0% | 10% / 2.5% | 20% / 22.5% |
-| rush | 0% / 2.5% | 10% / 2.5% | 30% / 100% |
-| sensible | 0% / 0% | 10% / 7.5% | 50% / 100% |
+| passive | 0% / 0% | 10% / 5% | 20% / 22.5% |
+| rush | 0% / 2.5% | 10% / 72.5% | 30% / 100% |
+| sensible | 0% / 0% | 10% / 85% | 50% / 100% |
 
-- The three plans do not know the flag exists. Sent round the fight by every level, the raider beat `rush` and `sensible` in 240 games of 240, Easy's included, so the raid is the level's: Easy sends none, Medium sends one straight at the flag (it met the enemy force and arrived in none of 128 probe games), Hard sends one round.
-- Medium reads 5 wins of 120 where it read 12. At this size that is not separable from chance; it is also what a raider spent for nothing would cost. The ladder's order gate, run on these four cells, fails on "Medium not above Easy by 5 points" against two plans. It passed before.
+- The three plans do not know the flag exists. Sent round the fight at once by every level, the raider beat `rush` and `sensible` in 240 games of 240, Easy's included, so the raid is the level's: Easy sends none, Hard sends one round at once, Medium sends one round from 255 s on the room clock.
+- Medium was tried three ways (the manager's ruling of 28 Dec 2026 chose the third). A raider sent straight at the flag met the enemy force and arrived in none of 128 probe games, and Medium read 2.5% / 2.5% / 7.5%: a unit spent for nothing. A raider round at once is Hard's, and won every game. A raider round that leaves at 255 s (75 s after the bell: half the 148 s the median room played after it, from the 128 games before the task) reads 5% / 72.5% / 85%: between Easy and Hard against `rush` and `sensible`. One delay was tried, not a sweep.
+- The ladder's order gate, run on these four cells, still fails on one line: against `passive` Medium's 5% is not more than 5 points above Easy's 0%. `passive` stands on its own flag, so no level's raid decides anything there.
+- Medium against Medium (128 games, the seat table below) is decided by the flag in 81 games, 39 to seat 0 and 42 to seat 1: two late raiders, each arriving at a flag guarded by the cheapest unit.
 - The guard is the level's too. 64 games a reading, the commander against the commander with its raid, read before the answer below was by two: flags lost with an 8x8 on guard 0, the D9 1, a mortar team 7, a rifle squad 14, an AT team 15. Against `rush`, Medium's options won 29 with the mortar team held back (29 with no flag task), 19 with the 8x8, 12 with the D9. Hard posts the cheapest armoured unit; Easy and Medium the cheapest unit.
 
 ### A contest is answered by two (the manager's ruling, 28 Dec 2026)
@@ -141,7 +143,7 @@ An enemy on the seat's flag ground was answered by every idle unit at home or, w
 
 - Against `passive` and `rush` this changes no order: neither ever stands on the seat's flag. The 128-game table above reads the same to the digest.
 - Against the commander with its raid (64 games a reading, the seat sending no raider of its own), flags lost: armoured guard 0, cheapest guard 3 (it was 7 with one unit called), no guard at all 17.
-- The ladder table above is the same to the game.
+- The ladder's flag-cell table, read on this change alone (before Medium's raid was moved), was the same to the game.
 
 ### By seat
 
@@ -155,11 +157,11 @@ The commander against itself, both ends on the same options (`--opponent`), the 
 |---|---|---|---|
 | no level | 69 of 127 (54.3%) | 68 of 128 (53.1%) | 0 |
 | Easy | 48 of 128 (37.5%) | 73 of 128 (57.0%) | 0 |
-| Medium | 59 of 128 (46.1%) | 64 of 127 (50.4%) | 0 |
+| Medium | 59 of 128 (46.1%) | 68 of 127 (53.5%) | 81 (39 to seat 0, 42 to seat 1) |
 | Hard | 62 of 128 (48.4%) | 69 of 128 (53.9%) | 15 (9 to seat 0, 6 to seat 1) |
-| all four | 238 of 511 (46.6%) | 274 of 511 (53.6%) | 15 of 512 |
+| all four | 238 of 511 (46.6%) | 278 of 511 (54.4%) | 96 of 512 |
 
-- Pooled, seat 1 stood 3.4 points under even before the task and stands 3.6 over with it. 512 games tell a share to about 2.2 points (one standard error), so neither figure is separable from even. The move between them, 7 points, is about 2.2 standard errors, and most of it is Easy's: without Easy the two read 49.6% and 52.5%.
+- Pooled, seat 1 stood 3.4 points under even before the task and stands 4.4 over with it. 512 games tell a share to about 2.2 points (one standard error), so the first is not separable from even and the second is two standard errors from it. The move between them, 7.8 points, is about 2.5 standard errors, and most of it is Easy's: without Easy the two read 49.6% and 53.5%.
 - One level's 128 games tell a share to about 4.4 points. Easy's 37.5% before the task is the one figure well outside that; with the task it reads 57.0%. Nothing in the task names a seat: the flank corner, the flag grounds and every tie-break are the same under the map's half-turn.
 - By map the lean is larger and was there before (Wadi Tarfan, no level, task off: 28 to 20 for seat 0; Wadi Tarfan (large): 16 to 31). GH-976 carries the fairness work; this does not touch it.
-- **Between two seats that both play the flag, the flag decides few games**: none of 384 below Hard, 15 of 128 on Hard. Each guard stops the other's raider. The 55 of 128 above is against a plan that leaves its flag.
+- **Between two seats that both play the flag, what the flag decides is the level's**: nothing with no level or on Easy (256 games: an armoured guard, or no raider), 15 of 128 on Hard (each armoured guard mostly stops the other's raider), 81 of 128 on Medium (a late raider against the cheapest guard). The 55 of 128 above is against a plan that leaves its flag.
