@@ -279,6 +279,10 @@ export function groundTileEmitter(
   const faceSouthHex = quantise(composite(background, tones.rock, FACE_ALPHA_SOUTH), quantisePalette(tones));
   const faceEastColor = hexToUnit(faceEastHex);
   const faceSouthColor = hexToUnit(faceSouthHex);
+  // GH-3248 (MOCK): on the coastal plain the map's own east and south edge, where the tile is open ground, is the sand's
+  // tone and not the rock's: a rock-toned band the length of the map read as a second ridge.
+  const edgeEastColor = tones.landFields === true ? hexToUnit(quantise(composite(background, tones.open, FACE_ALPHA_EAST), quantisePalette(tones))) : faceEastColor;
+  const edgeSouthColor = tones.landFields === true ? hexToUnit(quantise(composite(background, tones.open, FACE_ALPHA_SOUTH), quantisePalette(tones))) : faceSouthColor;
 
   // GH-3187, cut cliffs: null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
   // branch below. Every tone is the theme's own rock, lit rock or earth; the faces take the scene's light from their own normals.
@@ -454,7 +458,7 @@ export function groundTileEmitter(
         x,
         y,
         0,
-        faceEastColor,
+        x === input.width - 1 && !ridgeAt(x, y) ? edgeEastColor : faceEastColor,
         ridgeAt(x, y) || ridgeAt(x + 1, y) ? 1 : 0
       );
     }
@@ -470,7 +474,7 @@ export function groundTileEmitter(
         x,
         y,
         1,
-        faceSouthColor,
+        y === input.height - 1 && !ridgeAt(x, y) ? edgeSouthColor : faceSouthColor,
         ridgeAt(x, y) || ridgeAt(x, y + 1) ? 1 : 0
       );
     }

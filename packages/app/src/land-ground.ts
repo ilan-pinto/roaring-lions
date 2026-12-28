@@ -74,21 +74,42 @@ export const CALM_GROUND_PLAIN_ROCK_GRAIN = 0.5;
  * strength, so the fall-back `COAST_EARTH_STRENGTH_FALLBACK` can be shot beside it.
  * A shipping version would not key on the theme: it would be a `land.ground` value of its own.
  */
+/**
+ * ROUND 2 (the manager on run 12's pictures, 28 Dec 2026):
+ *  - the sand darker and warmer, between today's and round 1's: `limestone.2` drew near white and read as snow or salt,
+ *    and the next key, `limestone.3`, is today's own and draws a little under today's on this program (the palette has no
+ *    key between the two). So the sand is the two keys mixed half and half (`open` is a pair): a NEW VALUE, for the lead
+ *    as a number with the picture, never a palette key. `&sand=3` (sandbox pictures only) draws `limestone.3` alone and
+ *    `&sand=2` round 1's `limestone.2`, so the choice can be shot side by side. The slow drift pulls the hue towards
+ *    `limestone.2` and the ochre `dust.1`, the renderer's own default pair, where round 1 pulled towards two pale buffs;
+ *  - the kurkar `limestone.3` lit and `limestone.5` in shade (the ochre `dust.1` / `dust.3` read as clay), and
+ *    `beit_sahwan_2` cuts its cliffs;
+ *  - the field soil `terracotta.2` at 0.55: darker and browner (`terracotta.1` at 0.7 and at 0.55 read salmon-pink);
+ *  - the dust at 0.85 (at 0.5 it did not read at all);
+ *  - the map's own edge takes the sand's tone, not the rock's (`edge`).
+ */
 export const COAST_GROUND = {
-  open: 'limestone.2',
-  macro: ['limestone.1', 'limestone.4'],
-  earth: 'terracotta.1',
-  flecks: ['limestone.3', 'limestone.1'],
+  open: ['limestone.2', 'limestone.3'],
+  macro: ['limestone.2', 'dust.1'],
+  earth: 'terracotta.2',
+  flecks: ['limestone.4', 'limestone.2'],
   dust: 'karst.1',
-  rockLit: 'dust.1',
-  rock: 'dust.3',
+  rockLit: 'limestone.3',
+  rock: 'limestone.5',
   tuft: 'limestone.5',
   haze: 'limestone.1',
 } as const;
-export const COAST_EARTH_STRENGTH = 0.7;
-export const COAST_EARTH_STRENGTH_FALLBACK = 0.55;
-export const COAST_DUST_STRENGTH = 0.5;
+export const COAST_EARTH_STRENGTH = 0.55;
+/** Round 1's strength, kept so `&hamra=0.7` names what was shot then. */
+export const COAST_EARTH_STRENGTH_ROUND_1 = 0.7;
+export const COAST_DUST_STRENGTH = 0.85;
 export const COAST_THEME = 'arid';
+
+/** Two resolved colours mixed half and half, channel by channel as written (GH-3248, the mock's sand). */
+export function mixHex(a: string, b: string): string {
+  const at = (hex: string, i: number): number => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return `#${[0, 1, 2].map((i) => Math.round((at(a, i) + at(b, i)) / 2).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
 
 export interface LandGroundChoice {
   readonly options: RendererOptions;
@@ -114,10 +135,12 @@ export function withLandGround(
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = map.terrain === COAST_THEME;
   const hamra = Number(params.get('hamra') ?? Number.NaN);
+  const sand = params.get('sand');
+  const coastOpen = sand === '2' ? tone(COAST_GROUND.open[0]) : sand === '3' ? tone(COAST_GROUND.open[1]) : mixHex(tone(COAST_GROUND.open[0]), tone(COAST_GROUND.open[1]));
   const tones = coast
     ? {
         ...options.terrainTones,
-        open: tone(COAST_GROUND.open),
+        open: coastOpen,
         macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
         earth: tone(COAST_GROUND.earth),
         calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,

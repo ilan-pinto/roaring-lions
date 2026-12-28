@@ -69,6 +69,38 @@ describe('GH-3248 (mock): the coastal plain\'s land field', () => {
     expect(landDustAt(5.5, 5.5, Infinity)).toBe(0);
   });
 
+  it('no field soil on a camp\'s ground, and the same soil as before three tiles from it', () => {
+    // A camp's ground (the second bit of `treeClear`) on tiles 4..15 x 4..15 of an empty plain.
+    const clear = new Uint8Array(W * W);
+    for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) clear[y * W + x] = 3;
+    const free = buildLandField(input({ landFields: true }));
+    const camp = buildLandField(input({ landFields: true, treeClear: clear }));
+    let onCampBefore = 0;
+    let far = 0;
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) {
+        const inCamp = x >= 4 && x < 16 && y >= 4 && y < 16;
+        const away = x < 1 || x >= 19 || y < 1 || y >= 19;
+        for (const [px, pz] of [[x + 0.25, y + 0.25], [x + 0.75, y + 0.75]] as const) {
+          if (inCamp) {
+            onCampBefore = Math.max(onCampBefore, at(free, px, pz, 0));
+            // Falsify: drop the `* smoothstep(0, LAND_FIELD_CAMP_TILES, landCampDistance(...))` factor in `buildLandField`.
+            expect(at(camp, px, pz, 0)).toBe(0);
+          } else if (away) {
+            expect(at(camp, px, pz, 0)).toBe(at(free, px, pz, 0));
+            far = Math.max(far, at(camp, px, pz, 0));
+          }
+        }
+      }
+    }
+    // The check can fail: without the camp there IS field soil on those tiles, and there is soil elsewhere with it.
+    expect(onCampBefore).toBeGreaterThan(128);
+    expect(far).toBeGreaterThan(128);
+    // A mask with the first bit alone (a tree's reach, no camp) moves nothing.
+    const reach = buildLandField(input({ landFields: true, treeClear: clear.map((v) => (v === 0 ? 0 : 1)) }));
+    expect(Buffer.from(reach.data).equals(Buffer.from(free.data))).toBe(true);
+  });
+
   it('the field writes soil to R and dust to G on open ground only, and no pocket; without the option G stays 0', () => {
     const f = buildLandField(town());
     // Beside the building: dust, and no field soil.

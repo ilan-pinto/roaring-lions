@@ -95,6 +95,9 @@ export const LAND_DUST_REACH = 2;
 export const LAND_DUST_BREAK_TILES = 2.3;
 export const LAND_DUST_BREAK_FLOOR = 0.6;
 export const LAND_HOUSE_REACH = 4;
+/** Round 2: no field soil on a camp's ground (`TerrainInput.treeClear`'s second bit), and it is back in full this many tiles
+ *  out. Run 12's assembly area lay on the biggest field, so the force stood on the darkest ground of the map. */
+export const LAND_FIELD_CAMP_TILES = 2;
 const SEED_FIELD = 3221;
 const SEED_DUST = 3229;
 const SEED_GRAVEL = 3217;
@@ -137,6 +140,27 @@ export function landHouseDistance(input: TerrainInput, px: number, pz: number): 
       const tx = hx + dx;
       const tz = hz + dz;
       if (!isHouse(input, tx, tz)) continue;
+      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** Tiles from a world point to the nearest tile of a camp's ground (0 on one), or Infinity when none is within
+ *  `LAND_FIELD_CAMP_TILES` or the map names no camp. */
+export function landCampDistance(input: TerrainInput, px: number, pz: number): number {
+  const clear = input.treeClear;
+  if (clear === undefined || clear === null) return Infinity;
+  const reach = LAND_FIELD_CAMP_TILES;
+  const hx = Math.floor(px);
+  const hz = Math.floor(pz);
+  let best = Infinity;
+  for (let dz = -reach; dz <= reach; dz++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const tx = hx + dx;
+      const tz = hz + dz;
+      if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || ((clear[tz * input.width + tx] as number) & 2) === 0) continue;
       const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
       if (d < best) best = d;
     }
@@ -319,7 +343,7 @@ export function buildLandField(input: TerrainInput): LandField {
         // GH-3248 (mock): field soil and house dust on ground that is neither cliff nor building; nothing else.
         if (top || isHouse(input, tx, tz)) continue;
         const house = landHouseDistance(input, px, pz);
-        data[o] = byte(landFieldAt(px, pz, house));
+        data[o] = byte(landFieldAt(px, pz, house) * smoothstep(0, LAND_FIELD_CAMP_TILES, landCampDistance(input, px, pz)));
         data[o + 1] = byte(landDustAt(px, pz, house));
         continue;
       }

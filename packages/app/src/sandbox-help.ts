@@ -284,6 +284,16 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
   },
   {
+    name: 'hamra',
+    // GH-3248, the coastal-plain MOCK only (this branch never merges). Not a SANDBOX_FLAGS entry: a picture switch.
+    blurb: 'MOCK (GH-3248): =<0..1> sets the field soil\'s strength on a coastal-plain mock map (default 0.55)',
+  },
+  {
+    name: 'sand',
+    // GH-3248, the coastal-plain MOCK only. Not a SANDBOX_FLAGS entry: a picture switch.
+    blurb: 'MOCK (GH-3248): =2 or =3 draws the sand as limestone.2 or limestone.3 alone on a coastal-plain mock map (default: the two mixed)',
+  },
+  {
     name: 'fitbuildings',
     // Lead ruling 7 Oct. Not a SANDBOX_FLAGS entry: it works on a mission
     // too, and it is a value flag like `tod`. `building-fit-flag.ts` reads it.

@@ -5,6 +5,7 @@
   "height": 48,
   "terrain": "arid",
  "land": {
+  "cliffs": "blocks",
   "plants": "clumps",
   "ground": "calm"
  },
