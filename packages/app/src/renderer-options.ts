@@ -15,10 +15,11 @@
  * locally, `'/<repo>/'` on GitHub Pages) every asset URL is built from.
  */
 import { paletteColor, paletteTeamColors, variantAwareResolver, type ParsedMap } from '@lions/data';
-import { QUALITY_PRESETS, type RendererOptions } from '@lions/render';
+import { QUALITY_PRESETS, type RendererOptions, type TerrainTones } from '@lions/render';
 import { dracoDecoderPath } from './mesh-catalogue';
 import type { ColorVision, Quality } from './settings';
 import { TERRAIN_GROUND_TEXTURE, TERRAIN_SLOT_TEXTURES, TERRAIN_WEATHER, TERRAIN_WIND, terrainTonesFor } from './terrain-themes';
+import { authoredFor, treeClearMask } from './tree-clear';
 
 /** The slice of the player's settings a `RendererOptions` is built from.
  *  Named rather than passed as the whole `Settings` object so a caller with
@@ -40,6 +41,26 @@ export interface RendererSettings {
  * arguments, the same reason `map` and `s` are parameters instead of module
  * state.
  */
+/**
+ * GH-3187: the map's tones with what its `land` block asks for. A map with no block is handed `terrainTonesFor`'s own
+ * object, by identity; `plants: "clumps"` adds the switch and the mask that keeps the clumps' trees off the fight
+ * (`tree-clear.ts`), and `cliffs: "blocks"` adds the cliff cutter's switch. Keyed on the block, never on a map id or a
+ * theme.
+ */
+export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): TerrainTones {
+  const tones = terrainTonesFor(map);
+  const clumps = map.land?.plants === 'clumps';
+  const cliffs = map.land?.cliffs === 'blocks';
+  if (!clumps && !cliffs) return tones;
+  return {
+    ...tones,
+    ...(clumps ? { clumps: true as const, treeClear: treeClearMask(map, authoredFor(map.id)) } : {}),
+    ...(cliffs ? { cliffs: true as const } : {}),
+    // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
+    ...(quality === 'high' ? {} : { landDetail: quality }),
+  };
+}
+
 export function rendererOptionsFor(map: ParsedMap, s: RendererSettings, base: string): RendererOptions {
   return {
     ...(s.blood === true ? { blood: true } : {}),
@@ -58,8 +79,8 @@ export function rendererOptionsFor(map: ParsedMap, s: RendererSettings, base: st
       paletteColor('group.g8'),
       paletteColor('group.g9'),
     ],
-    // The theme's bundle, by identity unless the map overrides its grove.
-    terrainTones: terrainTonesFor(map),
+    // The theme's bundle, by identity unless the map overrides its grove or carries a `land` block.
+    terrainTones: landTonesFor(map, s.quality),
     // PROTOTYPE (Wadi Halam look): valley walls beyond the edge.
     ...(map.backdrop ? { backdrop: map.backdrop } : {}),
     tracerColors: [paletteColor('vfx.tracer'), paletteColor('vfx.ember')],

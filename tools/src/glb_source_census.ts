@@ -138,6 +138,7 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-world', match: /^art\/meshes\/campaign\/sahar_basin\.glb$/, kind: 'generator', source: 'tools/campaign/export_meshy_world.py', evidence: 'export_meshy_world.py OUT_DEFAULT; art/src/campaign/sahar_basin.blend is tools/render_campaign_map.py\'s August board scene' },
   { id: 'meshy-decor', match: /^art\/meshes\/decor\/(boulder|bush|desert_tree|grass|rock|sand|slab|tree)_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_decor.py', evidence: 'export_meshy_decor.py "Writes ... art/meshes/decor/<family>_<variant>.glb", FAMILY_TARGET', scriptBuildsSuffix: /_[0-2]$/ },
   { id: 'meshy-cedar', match: /^art\/meshes\/decor\/cedar_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/fit_meshy_cedar.py', evidence: 'fit_meshy_cedar.py "OUTPUT: art/meshes/decor/cedar_{0,1,2}.glb"', scriptBuildsSuffix: /_[0-2]$/ },
+  { id: 'code-olive', match: /^art\/meshes\/decor\/olive_0\.glb$/, kind: 'generator', source: 'tools/terrain/build_olive.py', evidence: 'build_olive.py "OUTPUT: `art/meshes/decor/olive_0.glb` and `art/src/terrain/highland/olive_0.blend`"; built by code, no source model' },
   { id: 'meshy-ditch', match: /^art\/meshes\/decor\/ditch_0\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_ditch.py', evidence: 'export_meshy_ditch.py OUT_DIR, art/meshes/decor/ditch_0.glb' },
   {
     id: 'meshy-props',

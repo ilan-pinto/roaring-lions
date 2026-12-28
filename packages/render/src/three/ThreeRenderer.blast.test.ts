@@ -48,6 +48,10 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { terrainSurfaceFrom } from './terrain/surface';
 import { decalGroundY } from './ground-height';
+import { cliffContext, cliffFloorY } from './terrain/cliff';
+import type { TerrainSurface } from './terrain/surface';
+import { parseMap, applyTerrain, type MapJson } from '../../../data/src/index';
+import { maps } from '../../../data/src/content';
 import { SHOWCASE_CLEAR_TILES } from './decal-showcase';
 import { isAoOccluder } from './post-chain';
 import { STAMP_SPACING_TILES } from './vehicle-tracks';
@@ -896,6 +900,57 @@ describe('the ground remembers (spec §3.3)', () => {
     const pos = (priv.decalsPersistent as unknown as { mesh: THREE.Mesh }).mesh.geometry.getAttribute('position');
     for (let v = 0; v < PERSISTENT_GRID * PERSISTENT_GRID; v++) expect(pos.getY(v)).toBeCloseTo(expected[v * 3 + 1], 5);
     r.dispose();
+  });
+  // GH-3187: on a map whose land block cuts its cliffs, a wall's face may stand back from its tile's line with the open
+  // ground carried in to it. A mark's vertex over that floor takes the floor's height (the field under a blocked tile
+  // lies under it, so a crater stopped on the tile's line). Tel Marum's own grid, through the renderer's one sampler.
+  it('a mark lies on the floor in front of a set-back cliff face, on a map that cuts its cliffs and on no other (GH-3187)', () => {
+    const parsed = parseMap((maps as Record<string, MapJson>).tel_marum);
+    const boot = (cliffs: boolean): { r: ThreeRenderer; sample: (x: number, z: number) => number; surface: TerrainSurface; sim: Sim } => {
+      const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 8 });
+      applyTerrain(parsed, sim);
+      const r = new ThreeRenderer(sim, { ...makeOpts(), terrainTones: cliffs ? { ...TONES, cliffs: true } : TONES });
+      r.setDecor(parsed.decor);
+      r.setElevation(parsed.elevation);
+      const inner = r as unknown as { decalSampleY(x: number, z: number): number; retained: { elevation: TerrainSurface | null } };
+      return { r, sample: (x, z) => inner.decalSampleY(x, z), surface: inner.retained.elevation as TerrainSurface, sim };
+    };
+    const cut = boot(true);
+    const plain = boot(false);
+    const input = { width: parsed.width, height: parsed.height, decor: parsed.decor, elevation: parsed.elevation, blocked: cut.sim.blocked, cover: cut.sim.cover, cliffs: true as const };
+    const cliff = cliffContext(input, cut.surface);
+    expect(cliff).not.toBeNull();
+    if (cliff === null) return;
+    let floors = 0;
+    let raised = 0;
+    for (let t = 0; t < parsed.width * parsed.height; t++) {
+      if (cliff.mask[t] === 0) continue;
+      const x = t % parsed.width;
+      const y = (t - x) / parsed.width;
+      for (let j = 0; j < 6; j++) {
+        for (let i = 0; i < 6; i++) {
+          const px = x + (i + 0.5) / 6;
+          const pz = y + (j + 0.5) / 6;
+          const under = decalGroundY(plain.surface, parsed.width, parsed.height, px, pz);
+          // A map that does not cut its cliffs: the field under the tile, as before.
+          expect(plain.sample(px, pz)).toBe(under);
+          const floor = cliffFloorY(cliff, px, pz);
+          if (floor === null) {
+            // Rock: never over the field.
+            expect(cut.sample(px, pz)).toBeLessThanOrEqual(under);
+            continue;
+          }
+          floors++;
+          expect(cut.sample(px, pz)).toBe(floor);
+          if (floor > under + 0.01) raised++;
+        }
+      }
+    }
+    // Counted on Tel Marum: over a thousand floor samples, most of them over the field a mark used to take.
+    expect(floors).toBeGreaterThan(600);
+    expect(raised / floors).toBeGreaterThan(0.5);
+    cut.r.dispose();
+    plain.r.dispose();
   });
   it('lays tread behind a tracked vehicle and tyre behind a wheeled one, into the fading pool', () => {
     const { r, priv } = harness();
