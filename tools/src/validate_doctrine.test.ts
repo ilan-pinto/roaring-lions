@@ -458,3 +458,84 @@ describe('T5: no doctrine is a superset of another (P6)', () => {
     }
   });
 });
+
+// --- GH-3051: a side whose base menu lists its whole roster -------------------------------------
+// All 12 Sarim units are on the camp menu (the lead, 22 Dec 2026), so a Sarim pick has nothing left to add. P5's "adds at least one"
+// and P6's pick-inside-base half are dropped for such a side alone; every input here is literal.
+const WHOLE_SARIM = [
+  'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team',
+  'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor',
+];
+const removeOnly: Record<string, Record<string, unknown>[]> = {
+  sarim_militia: [
+    { op: 'menu_remove', units: ['manpad_team', 'rocket_battery'] },
+    { op: 'set_pop_cap', value: 49 },
+    { op: 'set_price', unit: 'militia_cell', logistics: 270 },
+  ],
+  sarim_raid: [
+    { op: 'menu_remove', units: ['rocket_battery', 'atgm_cell'] },
+    { op: 'set_pop_cap', value: 49 },
+    { op: 'set_price', unit: 'technical', logistics: 320 },
+  ],
+  sarim_standoff: [
+    { op: 'menu_remove', units: ['gun_truck'] },
+    { op: 'set_pop_cap', value: 57 },
+    { op: 'set_price', unit: 'atgm_cell', logistics: 225 },
+  ],
+};
+/** The shipped bases with Sarim's menu replaced by `menu`, and the three Sarim picks by the remove-only ones, edited by `edit`. */
+const wholeRoster = (menu: string[] = WHOLE_SARIM, edit: (ops: Record<string, Record<string, unknown>[]>) => void = () => undefined): string[] => {
+  const bases = shipped.map(({ file, doc }) => ({ file, doc: (doc as { id: string }).id === 'sarim' ? { ...(doc as object), menu } : doc }));
+  const ops = clone(removeOnly);
+  edit(ops);
+  const p = picksCopy().map(({ file, doc }) => ({ file, doc: ops[doc.id] ? { ...doc, ops: ops[doc.id] } : doc }));
+  return pickFails(p, bases);
+};
+const at = (id: string): string => `data/doctrines/picks/${id}.json`;
+
+describe('GH-3051: the side whose base menu holds its whole roster', () => {
+  it('passes with picks that only remove and cut a price: charge_squad, digger_crew, the held swarm, the wounded and loiter_drone are no part of it', () => {
+    expect(wholeRoster()).toEqual([]);
+  });
+
+  it('does not loosen the KDF side: a KDF pick that adds nothing is refused, price cut or not', () => {
+    const out = mutate('kdf_armour', (p) => {
+      p.ops = p.ops.filter((o) => o.op !== 'menu_add' && o.unit !== 'apc_kipod');
+    });
+    expect(out).toContain(`${at('kdf_armour')}: P5 adds no unit -- a pick gets something`);
+  });
+
+  it('turns off when one unit of the roster is left off the base menu', () => {
+    const out = wholeRoster(WHOLE_SARIM.filter((u) => u !== 'paramotor'), (ops) => {
+      for (const o of Object.values(ops)) o[1].value = 56;
+    });
+    expect(out).toContain(`${at('sarim_raid')}: P5 adds no unit -- a pick gets something`);
+    expect(out).toContain("sarim base: P6 its menu contains all of sarim_raid's -- no doctrine is a superset of another");
+  });
+
+  it('still wants a pick to get something: no addition and no price cut is refused', () => {
+    const out = wholeRoster(WHOLE_SARIM, (ops) => {
+      ops.sarim_standoff = [ops.sarim_standoff[0], ops.sarim_standoff[1], { op: 'set_price', unit: 'atgm_cell', logistics: 245 }];
+    });
+    expect(out).toEqual([`${at('sarim_standoff')}: P5 adds no unit and cuts no price -- a pick gets something`]);
+  });
+
+  it('still wants a pick to give something up, and no pick to contain the base', () => {
+    const out = wholeRoster(WHOLE_SARIM, (ops) => {
+      ops.sarim_standoff = [{ op: 'set_price', unit: 'atgm_cell', logistics: 225 }];
+    });
+    expect(out).toContain(`${at('sarim_standoff')}: P5 removes no base unit -- a pick gives something up`);
+    expect(out).toContain(`${at('sarim_standoff')}: P6 its menu contains all of sarim's -- no doctrine is a superset of another`);
+  });
+
+  it('still refuses a Sarim pick that contains another', () => {
+    const out = wholeRoster(WHOLE_SARIM, (ops) => {
+      ops.sarim_standoff[0] = { op: 'menu_remove', units: ['rocket_battery'] };
+      ops.sarim_standoff[1] = { op: 'set_pop_cap', value: 49 };
+    });
+    expect(out.filter((l) => l.includes('P6'))).toEqual([
+      `${at('sarim_standoff')}: P6 its menu contains all of sarim_militia's -- no doctrine is a superset of another`,
+      `${at('sarim_standoff')}: P6 its menu contains all of sarim_raid's -- no doctrine is a superset of another`,
+    ]);
+  });
+});
