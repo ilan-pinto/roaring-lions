@@ -12,6 +12,8 @@ Read on 28 Dec 2026 on `origin/dev` `1676c8bc8` (v0.142.0). Report only: no rule
 - **Why: nobody of ours is there.** Of 1,316 rallies of fighting enemy teams, 1,253 (95%) were quiet with no man of ours
   within 4 tiles, and 63 came under fire. In none was every condition met, so the rule did what it says.
 - **The plans never go after a routed unit.** This is a fact about scripted attack-move plans, not about players.
+- **A plan that does go after him takes prisoners**: 218 of 903 chased teams surrendered, at a price in our own units.
+  At the first mission the price is most of the force. See "A player who tries".
 - **About half of the routs the design counted were casualties.** A `wounded_sarim` on the ground is side 1 and on
   foot, so the sim routs and rallies him. He can never surrender. He is 45.6% of all enemy foot routs.
 
@@ -45,7 +47,7 @@ No winning plan shows one. The nearest thing this reading has: a rally that was 
 after the unit might have turned into a surrender. It happens first in campaign order at `beit_sahwan_breach` (the first
 mission; median 8 of its 9 rallies, on all 30 seeds). 17 of 48 missions have one on at least half the seeds.
 
-Whether a player can reach the unit in time was **not** measured.
+Whether a man sent after him arrives in time is the next section but two.
 
 ## The four closest to a star edge
 
@@ -126,6 +128,73 @@ prisoner sent to the rear, killed or held. "Nobody near" is a rally that was qui
 | wadi_halam_4_village | 0 (0 to 0) | 0 (0 to 0) | 0 (0 to 0) | 0 (0 to 0) | 0 (0 to 0) | 0 | 0 (0 to 0) | 94 (88 to 94) | 94 (88 to 94) | 2 / 2 |
 | wadi_halam_5_depot | 1 (0 to 1) | 0 (0 to 1) | 1 (0 to 1) | 0 (0 to 0) | 0 (0 to 1) | 6 | 0 (0 to 1) | 100 (94 to 100) | 100 (94 to 100) | 2 / 2 |
 
+## A player who tries
+
+A second reading, asked for after the first: the same winning plans with one change. When an enemy fighting team breaks,
+the nearest of our free foot teams within 10 tiles is sent after it with a plain move (which holds fire), and sent again
+as it flees. Everything else in the plan stays. An order the plan gives that man waits; when the rout ends he gets it, or
+goes back to what he was doing. 30 seeds, the four missions named for it and one with few broken teams
+(`bir_tarsha_2_foothold`), one mission chased at a time.
+
+**Yes, he can.** 1,000 fighting teams broke, 903 were chased (97 had no free man within 10, 77 of them at
+`beit_sahwan_breach`), and 218 of those surrendered, 142 of them to the man sent.
+
+| Mission | Broke | Chased | Surrendered: at 2 tiles / at the rally | Seeds with a surrender, of 30 | Our losses, plain (mean) | Extra losses chasing (mean; seeds with more) | Units carried out, plain / chasing (median) | Won, plain / chasing |
+|---|---|---|---|---|---|---|---|---|
+| beit_sahwan_breach | 435 | 358 | 29 / 27 | 26 | 3.2 | +3.6 (29) | 5 / 1 | 30 / 30 |
+| qasr_liwan_3_buildup | 262 | 260 | 28 / 32 | 28 | 1.3 | +2.5 (27) | 20 / 18 | 30 / 30 |
+| qasr_liwan_4_clearance | 144 | 141 | 27 / 11 | 20 | 0.5 | +1.5 (25) | 24 / 22 | 30 / 30 |
+| mina_sahil_1_buildup | 98 | 97 | 56 / 5 | 28 | 1.6 | +0.5 (11) | 10 / 9 | 30 / 29 |
+| bir_tarsha_2_foothold | 61 | 47 | 2 / 1 | 2 | 0.5 | +0.8 (15) | 8 / 7 | 30 / 30 |
+
+"Extra losses" is chasing minus plain on the same seed: teams and vehicles destroyed. "Carried out" is the playtest's
+`roster out`.
+
+**At `beit_sahwan_breach` chasing all but wipes the force out.** The mission fields nine units and no relief joins in
+these plans. The chasing runs lose eight of them in 16 of 30. They are still won, because what is left to do is hold
+for five minutes and get two families in: that is a clock running out, not a force still fighting.
+
+**The one lost run** is `mina_sahil_1_buildup`, seed 17, won by the plain plan and lost when chasing: the firing line was
+not levelled inside its six and a half minutes (`raze_line`).
+
+**What became of the 903 chased:**
+
+| Fate | Teams | Share |
+|---|---|---|
+| Surrendered | 218 | 24% |
+| Rallied: the man sent was pinned, routed or down | 225 | 25% |
+| Died before he could give up | 197 | 22% |
+| Rallied: the man sent was on his feet and still too far | 193 | 21% |
+| Rallied: the man sent had been killed | 39 | 4% |
+| Rallied: he had been fired on in the last 2 seconds | 23 | 3% |
+| Still routed when the mission ended | 8 | 1% |
+
+**What the prisoners paid.** Nothing on four of the five: Conduct was already 100 and cannot pass it. On
+`bir_tarsha_2_foothold` three surrenders paid 6 and one prisoner killed cost 5. Stars fell in 2 of 150 runs and rose in
+none. Of 221 prisoners (chased or not) 30 were sent to the rear, 5 were killed and 186 were still held at the end: going
+to the rear needs a guard within 2 tiles for 10 seconds in all, and this rule walks the man back to his post.
+
+**The one number.** The question was what to change if hardly anyone surrendered. A quarter did, so that case did not
+arise, and the two largest failures (the man pinned, the enemy dying first) are none of the three numbers. What can be
+said about the three:
+
+- **The 2 seconds** hardly matter: 23 of 903.
+- **The distance** is the only change that could be estimated. At the moment of the rally, 29 of the 193 late men were
+  within 6 tiles, 85 within 8 and 163 within 10, so a rally reach of 6 tiles in place of 4 would add about 29 surrenders
+  (218 to 247) and 8 tiles about 85 (to 303). This is from where the men stood, not from a run with the number changed.
+  It counts only the man sent, and assumes he still had the enemy identified.
+- **Speed cannot be ranked against it.** The late men walked at their top speed (a median 0.9 tiles a second; only 9 of
+  193 walked less than half what that allows), 61 of the 193 could not have reached 4 tiles in the time even in a
+  straight line, and 97 ended further off than they started. How far the enemy moved was not recorded. In one traced
+  chase the man set off 4 tiles away, walked 11 round an obstacle and ended 10 away.
+
+Nothing was changed.
+
+**What this rule is not.** It takes the nearest man in a straight line, sends him alone, does not suppress first or stop
+him under fire, and does not leave him to guard. A careful player may lose fewer men and take more prisoners; a careless
+one, the reverse. The run ends with the chased mission, so what the extra losses cost later missions was not measured. By
+the first table two other missions break more often than `mina_sahil_1_buildup`; the four named for this were run.
+
 ## Questions for the lead
 
 1. No scripted plan meets a surrender, and in 95% of fighting-team rallies no man of ours is within 4 tiles. Is that
@@ -133,8 +202,8 @@ prisoner sent to the rear, killed or held. "Nobody near" is a rally that was qui
 2. Should a casualty rout and rally at all? On seed 424242, 51 of 101 casualty routs ended more than 0.1 tile from where
    they began (at most 0.58), counting every run of that seed. That is a one-off reading, not produced by the tool here.
    Changing it is a sim change.
-3. Do you want one more reading before any change: a scripted man sent after each rout, to see how often he arrives in
-   time?
+3. Chasing costs 0.5 to 3.6 more of our units a mission and, where Conduct is already 100, pays nothing. At
+   `beit_sahwan_breach` that leaves a median of one unit of nine. Is that the trade you want?
 
 ## Method
 
@@ -150,14 +219,29 @@ for s in 424242 $(seq 1 29); do echo "on $s"; echo "off $s"; done | xargs -P 4 -
 pnpm -s exec tsx src/backtest/surrender-read.ts report /tmp/sr
 ```
 
+The chase reading uses `chase.ts` (the rule) with the same counter; `chase:<mission>` stops after that mission.
+
+```bash
+cd tools
+mkdir -p /tmp/cr
+for s in 424242 $(seq 1 29); do for a in on chase:beit_sahwan_breach chase:qasr_liwan_3_buildup chase:qasr_liwan_4_clearance chase:mina_sahil_1_buildup chase:bir_tarsha_2_foothold; do echo "$a $s"; done; done | xargs -P 2 -n 2 sh -c 'PT_SEED=$2 pnpm -s exec tsx src/backtest/surrender-read.ts run "$1" "/tmp/cr/$(echo "$1" | tr : -)-$2.json" >/dev/null 2>&1' sr
+pnpm -s exec tsx src/backtest/surrender-read.ts chase-report /tmp/cr
+```
+
+The plain runs of this second pass match the first reading's rows on all 1,440 (the added loss count aside).
+
 In this mode `playtest.ts` prints many FAILED lines of its own (controls a seed child skips, pins written for seed
 424242); they are not part of the reading. A plan that is lost shows in the report.
 
 Conditions: Apple M3 Pro, 12 cores, Node 25.9.0, other work running (load about 7 to 9). The run is deterministic; load
-changes only its length (60 campaigns, 439 s on two processes).
+changes only its length (60 campaigns, 439 s on two processes; the chase pass, 180 campaigns, 543 s on two at nice 10,
+load about 6 to 8).
 
 Limits: one winning plan a mission; chained ledgers as `playtest.ts` carries them; no real player. With surrender off the
 sim writes down no hostile fire, so the off arm cannot say why a rally was not a surrender. The test world covers the
 counter's "cannot surrender" and "unidentified" answers, but not its "carried" and "indoors" splits.
+
+The rule's check is `chase.test.ts`: six enemy cells whose chases are fixed by the set-up (taken; too far off to send;
+taken only by following him; the man too slow, pinned, killed).
 
 The counter's check is `surrender-count.test.ts`: nine enemy cells and a casualty, each with a fate fixed by the set-up.

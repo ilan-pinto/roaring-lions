@@ -1,18 +1,23 @@
 // The surrender reading (GH-3266): how often enemies give up on every mission's winning plan, with the rule on and
 // off on the same seeds. REPORT-ONLY. It changes no rule, number or mission.
 //
-//   PT_SEED=<n> pnpm exec tsx src/backtest/surrender-read.ts run <on|off> <out.json>
+//   PT_SEED=<n> pnpm exec tsx src/backtest/surrender-read.ts run <on|off|chase:<mission>> <out.json>
+//   pnpm exec tsx src/backtest/surrender-read.ts chase-report <dir>   (on-<seed>.json and chase-<mission>-<seed>.json)
 //   pnpm exec tsx src/backtest/surrender-read.ts report <dir>     (the dir of on-<seed>.json / off-<seed>.json files)
 //
 // `run` is one campaign on one seed: it plays `playtest.ts` as the plan sweep's child does (every winning plan down
 // its own chained ledgers, no controls), watching each run with `SurrenderCounter`. `off` stubs the sim's one enable
 // call (`surrenderOff`), so the plans, ledgers and seeds are the same and only the rule is missing.
+//
+// `chase:<mission>` is the plain plan with one change in that one mission (`Chaser`): a man is sent after each broken
+// fighting team. The run ends once that mission's winning plan has played, so everything before it is the plain run.
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { Sim, type SimEvent } from '@lions/sim';
 import { world } from '@lions/data';
 import { missions } from '@lions/data/content';
 import { worldMissionIds } from '../../../packages/economy/src';
 import { parseWorld } from '../../../packages/app/src/campaign';
+import { Chaser, type ChaseTally } from './chase';
 import { SurrenderCounter, surrenderOff, type SurrenderCounts } from './surrender-count';
 import { isMain } from '../../is-main.mjs';
 
@@ -23,6 +28,7 @@ interface Row {
   roe: number;
   floor: number;
   counts: SurrenderCounts;
+  chase?: ChaseTally;
 }
 
 /** The ★★ line: `fail_below + 20`, or 70 where the mission declares no floor (`grade.ts`). */
@@ -31,7 +37,9 @@ const starFloor = (id: string): number => {
   return below === undefined ? 70 : below + 20;
 };
 
-async function run(arm: 'on' | 'off', out: string): Promise<void> {
+async function run(arm: string, out: string): Promise<void> {
+  const target = arm.startsWith('chase:') ? arm.slice(6) : undefined;
+  if (target !== undefined && !(target in missions)) throw new Error(`no mission ${target}`);
   if (process.env.PT_SEED === undefined) throw new Error('PT_SEED names the seed');
   Object.assign(process.env, { PT_PLAN_CHILD: '1', PT_SWEEP_WORKERS: '0' });
   if (arm === 'off') surrenderOff();
@@ -46,34 +54,43 @@ async function run(arm: 'on' | 'off', out: string): Promise<void> {
   // A run is one Sim. It is paired with the line it left when the next one starts (as `flowfield-peak.ts` does, and for
   // its reason: `playtest.ts` pops some report-only lines again, so a position in `runLog` names no run).
   const rows: Row[] = [];
-  let current: { sim: Sim; id: string; counter: SurrenderCounter; logAtStart: number } | undefined;
+  let current: { sim: Sim; id: string; counter: SurrenderCounter; chaser: Chaser | undefined; logAtStart: number } | undefined;
+  const write = (): void => writeFileSync(out, JSON.stringify({ arm, seed: Number(process.env.PT_SEED), rows }));
   let runs = 0;
   const close = (): void => {
     if (current === undefined) return;
-    const { id, counter, logAtStart, sim } = current;
+    const { id, counter, chaser, logAtStart, sim } = current;
+    chaser?.stop();
     const grew = runLog.length - logAtStart;
     if (grew > 1) throw new Error(`surrender-read: ${grew} lines for one run of ${id}`);
-    if (sim.surrenderEnabled !== (arm === 'on')) throw new Error(`surrender-read: surrender is ${sim.surrenderEnabled ? 'on' : 'off'} in the ${arm} arm (${id})`);
+    if (sim.surrenderEnabled !== (arm !== 'off')) throw new Error(`surrender-read: surrender is ${sim.surrenderEnabled ? 'on' : 'off'} in the ${arm} arm (${id})`);
     runs++;
     if (grew === 0) return;
     const r = runLog[runLog.length - 1];
     if (r.id !== id) throw new Error(`surrender-read: the run is ${id}, its line ${r.id}`);
     // A mission's own winning plan: the line `playtest.ts` grades it by.
     if (r.label !== r.id || r.expect !== 'victory' || rows.some((x) => x.id === r.id)) return;
-    rows.push({ id: r.id, result: r.result, stars: r.stars, roe: r.roe, floor: starFloor(r.id), counts: counter.counts() });
+    rows.push({ id: r.id, result: r.result, stars: r.stars, roe: r.roe, floor: starFloor(r.id), counts: counter.counts(), ...(chaser ? { chase: chaser.tally } : {}) });
+    if (r.id === target) {
+      write();
+      process.exit(0);
+    }
   };
   tapMissionEvents((mevs, rt, sim) => {
     if (current?.sim !== sim) {
       close();
       const id = (rt as unknown as { mission: { id: string } }).mission.id;
-      current = { sim, id, counter: new SurrenderCounter(), logAtStart: runLog.length };
+      const chaser = id === target ? new Chaser(sim) : undefined;
+      current = { sim, id, chaser, counter: new SurrenderCounter((e, how, by) => chaser?.routEnded(e, how, by)), logAtStart: runLog.length };
     }
     current.counter.observe(sim, events.get(sim) ?? [], mevs);
+    current.chaser?.step(events.get(sim) ?? []);
   });
   await import('./playtest');
   close();
   if (runs === 0 || rows.length === 0) throw new Error('surrender-read: no run was watched');
-  writeFileSync(out, JSON.stringify({ arm, seed: Number(process.env.PT_SEED), rows }));
+  if (target !== undefined && !rows.some((r) => r.id === target)) throw new Error(`surrender-read: ${target} never played`);
+  write();
   // A plan lost on this seed makes `playtest.ts` set exit 1; for a reading that is a row, not a failure.
   process.exitCode = 0;
 }
@@ -179,11 +196,60 @@ function report(dir: string): void {
   }
 }
 
+function chaseReport(dir: string): void {
+  const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  const load = (f: string): { seed: number; rows: Row[] } => JSON.parse(readFileSync(`${dir}/${f}`, 'utf8')) as { seed: number; rows: Row[] };
+  const plain = new Map(files.filter((f) => f.startsWith('on-')).map(load).map((d) => [d.seed, new Map(d.rows.map((r) => [r.id, r]))]));
+  const chased = new Map<string, Map<number, Row>>();
+  for (const f of files.filter((x) => x.startsWith('chase-'))) {
+    const d = load(f);
+    const r = d.rows.find((x) => x.chase !== undefined);
+    if (r === undefined) throw new Error(`${f}: no chased mission`);
+    if (!chased.has(r.id)) chased.set(r.id, new Map());
+    chased.get(r.id)!.set(d.seed, r);
+  }
+  const ids = worldMissionIds(parseWorld(world)).filter((id) => chased.has(id));
+  const table = (head: string, lines: (id: string, a: Row[], b: Row[]) => string): void => {
+    console.log(head);
+    for (const id of ids) {
+      const seeds = [...chased.get(id)!.keys()].sort((x, y) => x - y);
+      const a = seeds.map((s) => chased.get(id)!.get(s)!);
+      const b = seeds.map((s) => {
+        const r = plain.get(s)?.get(id);
+        if (r === undefined) throw new Error(`${id}: no plain run for seed ${s}`);
+        return r;
+      });
+      console.log(lines(id, a, b));
+    }
+  };
+  const sum = (v: number[]): number => v.reduce((a, b) => a + b, 0);
+  const of = (a: Row[], f: (t: ChaseTally) => number): number => sum(a.map((r) => f(r.chase!)));
+  table('\n## Chased teams, summed over the seeds\n\n| Mission | Seeds | Broke | Chased | No free man within 10 | Surrender at 2 | Surrender at rally | By the man sent | Seeds with a surrender |\n|---|---|---|---|---|---|---|---|---|', (id, a) =>
+    `| ${id} | ${a.length} | ${sum(a.map((r) => r.counts.routs))} | ${of(a, (t) => t.chased)} | ${of(a, (t) => t.notChased)} | ${of(a, (t) => t.close)} | ${of(a, (t) => t.atRally)} | ${of(a, (t) => t.takenByChaser)} | ${a.filter((r) => r.counts.surrenderClose + r.counts.surrenderRally > 0).length} |`);
+  table('\n## What became of the rest of the chased\n\n| Mission | Rallied: man still too far | Rallied: man pinned | Rallied: man killed | Rallied: fired on | Rallied: not identified | Rallied: cannot surrender | Rallied: all met | Enemy killed first | Still routed at the end |\n|---|---|---|---|---|---|---|---|---|---|', (id, a) =>
+    `| ${id} | ${of(a, (t) => t.tooFar)} | ${of(a, (t) => t.chaserPinned)} | ${of(a, (t) => t.chaserDead)} | ${of(a, (t) => t.underFire)} | ${of(a, (t) => t.unidentified)} | ${of(a, (t) => t.held)} | ${of(a, (t) => t.allMet)} | ${of(a, (t) => t.killedFirst)} | ${of(a, (t) => t.stillRouted)} |`);
+  table('\n## Against the plain plan: median over seeds (lowest to highest)\n\n| Mission | Our losses, plain | Our losses, chasing | Won, plain / chasing | Conduct, plain | Conduct, chasing | Stars, plain / chasing | Prisoners to rear / killed, chasing |\n|---|---|---|---|---|---|---|---|', (id, a, b) =>
+    `| ${id} | ${spread(b.map((r) => r.counts.ourLosses))} | ${spread(a.map((r) => r.counts.ourLosses))} | ${b.filter((r) => r.result === 'victory').length} / ${a.filter((r) => r.result === 'victory').length} | ${spread(b.map((r) => r.roe))} | ${spread(a.map((r) => r.roe))} | ${median(b.map((r) => r.stars))} / ${median(a.map((r) => r.stars))} | ${sum(a.map((r) => r.counts.rear))} / ${sum(a.map((r) => r.counts.prisonersKilled))} |`);
+  const routs = ids.flatMap((id) => [...chased.get(id)!.values()].flatMap((r) => r.chase!.routs));
+  const mid = (v: number[]): string => (v.length === 0 ? '-' : median(v).toFixed(1));
+  console.log('\n## How long a chase lasts and how far it gets (medians over all chased teams)\n\n| End | Teams | Seconds from breaking | Tiles off when sent | Tiles off at the end | Tiles the man walked | His walking speed, t/s | His top speed, t/s |\n|---|---|---|---|---|---|---|---|');
+  for (const end of ['close', 'rally', 'tooFar', 'pinned', 'dead', 'died', 'underFire'] as const) {
+    const g = routs.filter((r) => r.end === end);
+    console.log(`| ${end} | ${g.length} | ${mid(g.map((r) => r.seconds))} | ${mid(g.map((r) => r.from))} | ${mid(g.map((r) => r.to))} | ${mid(g.map((r) => r.walked))} | ${mid(g.filter((r) => r.seconds > 0).map((r) => r.walked / r.seconds))} | ${mid(g.map((r) => r.top))} |`);
+  }
+  const far = routs.filter((r) => r.end === 'tooFar');
+  const within = (d: number): number => far.filter((r) => r.to <= d).length;
+  console.log(`\nToo far at the rally: ${far.length}. Within 6 tiles then in ${within(6)}, within 8 in ${within(8)}, within 10 in ${within(10)}.`);
+  console.log(`Walked less than half what his top speed allows in the time: ${far.filter((r) => r.walked < (r.top * r.seconds) / 2).length}. Could not have reached 4 tiles even at top speed in a straight line: ${far.filter((r) => r.from - 4 > r.top * r.seconds).length}.`);
+  console.log(`Walked at least the gap he had to close (tiles off when sent, less 4) and was still too far: ${far.filter((r) => r.walked >= r.from - 4).length}. Ended further off than he started: ${far.filter((r) => r.to > r.from).length}.`);
+}
+
 async function main(): Promise<void> {
   const [cmd, a, b] = process.argv.slice(2);
-  if (cmd === 'run' && (a === 'on' || a === 'off') && b !== undefined) await run(a, b);
+  if (cmd === 'run' && (a === 'on' || a === 'off' || a?.startsWith('chase:')) && b !== undefined) await run(a, b);
   else if (cmd === 'report' && a !== undefined) report(a);
-  else throw new Error('usage: surrender-read.ts run <on|off> <out.json> | report <dir>');
+  else if (cmd === 'chase-report' && a !== undefined) chaseReport(a);
+  else throw new Error('usage: surrender-read.ts run <on|off|chase:mission> <out.json> | report <dir> | chase-report <dir>');
 }
 
 if (isMain(import.meta.url, process.argv[1])) await main();

@@ -40,6 +40,8 @@ function mission(): MissionJson {
       { unit: BLIND.id, count: 1, at: [13, ROWS[6]] },
       { unit: JEEP.id, count: 1, at: [13, ROWS[7]] },
       { unit: SW_CAPTOR.id, count: 1, at: [13, ROWS[8]] },
+      // A casualty of ours, far from everything: killing it is not a second loss.
+      { unit: BODY.id, count: 1, at: [40, 90] },
     ],
     enemy: { garrison: ROWS.map((y, i) => ({ unit: i === 9 ? BODY.id : SW_CELL.id, count: 1, at: [16, y] })) },
   };
@@ -57,7 +59,7 @@ function play(): SurrenderCounts {
   });
   rt.start();
   const st = sim.state;
-  const [capA, capB, , gunner, , , , capI, ...cells] = Array.from({ length: 18 }, (_, i) => i);
+  const [capA, capB, , gunner, , , jeep, capI, ownBody, ...cells] = Array.from({ length: 19 }, (_, i) => i);
   const [a, b, , d, e, f, g] = cells;
   sim.exemptFromSurrender(f);
   const broke = new Set<number>();
@@ -83,6 +85,8 @@ function play(): SurrenderCounts {
       if (st.moving[capB] === 0 && st.posX[capB] > fx.from(11)) sim.queueCommand({ kind: 'move', ids: [capB], x: fx.from(4), y: st.posY[b] });
       if (st.focusTarget[gunner] !== b) sim.queueCommand({ kind: 'attack', ids: [gunner], target: b });
     }
+    // H's vehicle and I's man, long after they have played their parts: the two losses on our side.
+    if (t === 1500) for (const id of [jeep, capI, ownBody]) sim.debugKill(id);
     const evs = sim.tick();
     counter.observe(sim, evs, rt.step(evs));
   }
@@ -121,6 +125,7 @@ describe('the surrender counter (GH-3266)', () => {
       rallyUnidentified: 1,
       rallyHeld: 1,
       rallyAllMet: 0,
+      ourLosses: 2,
       conductTaken: 2,
       conductKilled: 5,
     });

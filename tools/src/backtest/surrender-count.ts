@@ -43,6 +43,8 @@ export interface SurrenderCounts {
   rallyNoCaptor: number;
   rallyUnidentified: number;
   rallyAllMet: number;
+  /** Units of ours destroyed (teams and vehicles; a casualty on the ground is not counted again). */
+  ourLosses: number;
   /** Conduct actually gained for prisoners (after the shared cap), and lost for killing one. */
   conductTaken: number;
   conductKilled: number;
@@ -90,12 +92,18 @@ interface Rout {
 }
 const newRout = (): Rout => ({ soft2: false, soft4: false, captor2: false, captor4: false, pinned: false, indoors: false, carried: false });
 
+/** How one rout ended, as the counter saw it. */
+export type RoutEnd = 'close' | 'rally' | 'rallyHeld' | 'rallyUnderFire' | 'rallyNoCaptor' | 'rallyUnidentified' | 'rallyAllMet' | 'died';
+
 export class SurrenderCounter {
+  /** `onEnd` hears each rout end as it happens, with the captor for a surrender (else -1). */
+  constructor(private readonly onEnd: (id: number, how: RoutEnd, by: number) => void = () => {}) {}
+
   private readonly c: SurrenderCounts = {
     casualties: 0, casualtyRouts: 0, casualtyRallies: 0, enemyFoot: 0, routs: 0, rallies: 0, routDeaths: 0, routedAtEnd: 0, surrenderClose: 0, surrenderRally: 0, rear: 0,
     prisonersKilled: 0, prisonersHeldAtEnd: 0, within2: 0, within4: 0, captor2: 0, captor4: 0, soft4Pinned: 0, soft4Indoors: 0,
     soft4Carried: 0, soft4Vehicles: 0, rallyHeld: 0, rallyUnderFire: 0, rallyNoCaptor: 0, rallyUnidentified: 0,
-    rallyAllMet: 0, conductTaken: 0, conductKilled: 0,
+    rallyAllMet: 0, ourLosses: 0, conductTaken: 0, conductKilled: 0,
   };
   private readonly seen = new Set<number>();
   private readonly bodies = new Set<number>();
@@ -116,6 +124,7 @@ export class SurrenderCounter {
       }
     }
     for (const e of events) {
+      if (e.kind === 'destroyed' && st.side[e.entity] === 0 && !typeOf(sim, e.entity).isWounded) this.c.ourLosses++;
       if ((e.kind === 'routed' || e.kind === 'rallied') && this.bodies.has(e.entity)) {
         if (e.kind === 'routed') this.c.casualtyRouts++;
         else this.c.casualtyRallies++;
@@ -127,18 +136,22 @@ export class SurrenderCounter {
         const rout = this.broken.get(e.entity);
         if (rout === undefined) continue;
         this.c.rallies++;
-        this.c[this.whyNot(sim, e.entity)]++;
+        const why = this.whyNot(sim, e.entity);
+        this.c[why]++;
         this.close(e.entity, rout);
+        this.onEnd(e.entity, why, -1);
       } else if (e.kind === 'surrendered') {
         // The sim only takes a surrender with the captor within 4 tiles, so the squares stay small.
         const dx = fx.sub(st.posX[e.by], st.posX[e.entity]);
         const dy = fx.sub(st.posY[e.by], st.posY[e.entity]);
-        if (fx.mul(dx, dx) + fx.mul(dy, dy) <= REACH_2_SQ) this.c.surrenderClose++;
+        const close = fx.mul(dx, dx) + fx.mul(dy, dy) <= REACH_2_SQ;
+        if (close) this.c.surrenderClose++;
         else this.c.surrenderRally++;
         this.measureReach(sim, e.entity);
         const rout = this.broken.get(e.entity);
         if (rout !== undefined) this.close(e.entity, rout);
         this.prisoners.add(e.entity);
+        this.onEnd(e.entity, close ? 'close' : 'rally', e.by);
       } else if (e.kind === 'prisonerTaken') {
         this.c.rear++;
         this.prisoners.delete(e.entity);
@@ -149,6 +162,7 @@ export class SurrenderCounter {
           if (rout === undefined) continue;
           this.c.routDeaths++;
           this.close(e.entity, rout);
+          this.onEnd(e.entity, 'died', -1);
         }
       }
     }
