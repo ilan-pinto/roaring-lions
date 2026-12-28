@@ -5,7 +5,7 @@
  * diamond edge the mock photographed on Milh Flats.
  */
 import { describe, it, expect } from 'vitest';
-import { crownMask, liftCrowns, unterraceCrowns, CROWN_LIFT_LEVELS } from './crown';
+import { crownMask, drawnRidges, liftCrowns, lowerHumps, ridgeHumps, unterraceCrowns, CROWN_LIFT_LEVELS } from './crown';
 import { surfaceWeightsAt } from './control-map';
 import { DECOR_RIDGE } from './shared';
 import type { TerrainInput } from './types';
@@ -109,5 +109,100 @@ describe('the control map blends a crown across its edge', () => {
   });
   it('the middle of a crown tile is all rock', () => {
     expect(surfaceWeightsAt(input(false), 3.5, 3.5).rock).toBeCloseTo(1, 6);
+  });
+});
+
+describe('ridgeHumps (GH-3187): a ridge one tile wide, standing on open ground, is a hump', () => {
+  /** A west-east ridge of `^` along row 4, columns 1 to 7, at `own`; the ground north of it at `north`, the rest at `south`. */
+  function ridge(own: number, north: number, south: number): { decor: Uint8Array; levels: Uint8Array } {
+    const decor = new Uint8Array(W * H);
+    const levels = new Uint8Array(W * H).fill(south);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < W; x++) levels[at(x, y)] = north;
+    for (let x = 1; x <= 7; x++) {
+      decor[at(x, 4)] = DECOR_RIDGE;
+      levels[at(x, 4)] = own;
+    }
+    return { decor, levels };
+  }
+
+  it('marks every tile of the run, with the lower ground beside it', () => {
+    const { decor, levels } = ridge(5, 3, 1);
+    const found = ridgeHumps(null, decor, levels, W, H);
+    expect(found?.count).toBe(7);
+    for (let x = 1; x <= 7; x++) {
+      expect(found?.humps.mask[at(x, 4)]).toBe(1);
+      expect(found?.beside[at(x, 4)]).toBe(1);
+    }
+    expect(found?.humps.mask[at(0, 4)]).toBe(0);
+    expect(found?.humps.mask[at(4, 3)]).toBe(0);
+  });
+
+  it('the summit is the tile\'s own level and two, or four and a half over the higher side where that is more', () => {
+    // 6 over a higher side of 3: own + 2 = 8 beats 3 + 4.5.
+    expect(ridgeHumps(null, ...Object.values(ridge(6, 3, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(8);
+    // 3 over a higher side of 2: 2 + 4.5 = 6.5 beats own + 2 = 5. A ridge a level over its ground still stands about 3 m.
+    expect(ridgeHumps(null, ...Object.values(ridge(3, 2, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(6.5);
+    // And it is not clamped to the grid's 9: a ridge at 9 over ground at 6 stands at 11.
+    expect(ridgeHumps(null, ...Object.values(ridge(9, 6, 6)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(11);
+  });
+
+  it('a ridge two tiles wide is no hump, nor one with ground as high on one side', () => {
+    const wide = ridge(5, 3, 1);
+    for (let x = 1; x <= 7; x++) {
+      wide.decor[at(x, 5)] = DECOR_RIDGE;
+      wide.levels[at(x, 5)] = 5;
+    }
+    expect(ridgeHumps(null, wide.decor, wide.levels, W, H)).toBeNull();
+    const ledge = ridge(5, 5, 1);
+    expect(ridgeHumps(null, ledge.decor, ledge.levels, W, H)).toBeNull();
+  });
+
+  it('a spine on a plateau, with lower rock on both sides, is no hump: it has no ground to come down to', () => {
+    const { decor, levels } = ridge(5, 3, 3);
+    for (let x = 1; x <= 7; x++) {
+      decor[at(x, 3)] = DECOR_RIDGE;
+      decor[at(x, 5)] = DECOR_RIDGE;
+    }
+    expect(ridgeHumps(null, decor, levels, W, H)).toBeNull();
+    // Rock on one side alone is enough to leave it cut.
+    const one = ridge(5, 3, 3);
+    for (let x = 1; x <= 7; x++) one.decor[at(x, 3)] = DECOR_RIDGE;
+    expect(ridgeHumps(null, one.decor, one.levels, W, H)).toBeNull();
+  });
+
+  it('a tile the crown already marks stays a crown, and a flat map has none', () => {
+    const { decor, levels } = ridge(5, 3, 1);
+    const crown = new Uint8Array(W * H);
+    crown[at(4, 4)] = 1;
+    const found = ridgeHumps(crown, decor, levels, W, H);
+    expect(found?.count).toBe(6);
+    expect(found?.humps.mask[at(4, 4)]).toBe(0);
+    expect(ridgeHumps(null, decor, null, W, H)).toBeNull();
+  });
+
+  it('lowerHumps puts the lower ground\'s level under each hump and writes neither input', () => {
+    const { decor, levels } = ridge(5, 3, 1);
+    const before = Uint8Array.from(levels);
+    const found = ridgeHumps(null, decor, levels, W, H);
+    const lowered = lowerHumps(levels, found as NonNullable<typeof found>);
+    expect(lowered[at(4, 4)]).toBe(1);
+    expect(lowered[at(4, 3)]).toBe(3);
+    expect(lowered[at(0, 4)]).toBe(1);
+    expect(Array.from(levels)).toEqual(Array.from(before));
+  });
+
+  it('drawnRidges asks only a map that cuts its cliffs, and answers the same arrays with the same object', () => {
+    const { decor, levels } = ridge(5, 3, 1);
+    expect(drawnRidges(false, decor, levels, null, W, H)).toBeNull();
+    expect(drawnRidges(true, null, levels, null, W, H)).toBeNull();
+    expect(drawnRidges(true, decor, null, null, W, H)).toBeNull();
+    const a = drawnRidges(true, decor, levels, null, W, H);
+    expect(a?.count).toBe(7);
+    expect(a?.levels[at(4, 4)]).toBe(1);
+    expect(drawnRidges(true, decor, levels, null, W, H)).toBe(a);
+    // Another crown is another answer.
+    const crown = new Uint8Array(W * H);
+    crown[at(4, 4)] = 1;
+    expect(drawnRidges(true, decor, levels, crown, W, H)?.count).toBe(6);
   });
 });

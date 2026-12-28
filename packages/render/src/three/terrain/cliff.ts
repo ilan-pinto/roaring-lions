@@ -38,7 +38,7 @@
 import { tileHash } from '../../tile-hash';
 import { fbm2 } from './noise';
 import { DECOR_RIDGE, DECOR_ROAD, WORLD_PER_LEVEL } from './shared';
-import { isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
+import { humpAt, isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
 
@@ -1597,6 +1597,42 @@ const EDGE_JOINT = 4;
  * the first to the second, ascending. That ground is drawn in `SURFACE_SUBDIVISIONS` straight pieces a tile, so a straight
  * run beside it differs from it the most at one of these.
  */
+/**
+ * How far the open ground beside a tile line stands, as DRAWN, over the field at a point of that line: the ground is drawn
+ * on the straight piece between the two knots round the point, which lies off the curved field by the piece's sagitta. 0 at
+ * a knot. `alongX`: the line runs west-east.
+ */
+function drawnOverField(surface: TerrainSurface, x: number, z: number, alongX: boolean): number {
+  const v = alongX ? x : z;
+  const k = Math.floor(v * SURFACE_SUBDIVISIONS + 1e-9);
+  const f = v * SURFACE_SUBDIVISIONS - k;
+  if (f < 1e-9) return 0;
+  const v0 = k / SURFACE_SUBDIVISIONS;
+  const v1 = (k + 1) / SURFACE_SUBDIVISIONS;
+  const g0 = alongX ? smoothLevel(surface, v0, z) : smoothLevel(surface, x, v0);
+  const g1 = alongX ? smoothLevel(surface, v1, z) : smoothLevel(surface, x, v1);
+  return (g0 + (g1 - g0) * f - smoothLevel(surface, x, z)) * WORLD_PER_LEVEL;
+}
+
+/**
+ * BESIDE A HUMP (a one-tile ridge, `surface.ts`), an end of a floor's edge on a far line is closed against the ground as
+ * DRAWN there, where that stands over the field by more than this (world units: 0.03 mm, the least gap
+ * `land-cliffs.test.ts` calls a hole). Such an end lies between two of the ground's knots on ground that bends sharply
+ * along the line: the ground round the end of a ridge, where the standing block that ends a hump's run is cut with a floor
+ * whose corner lay 2 mm under the ground drawn beyond it (tel_marum_2, tile 9,41).
+ *
+ * Only beside a hump, so a map with none is cut exactly as before (its mesh is byte-equal). The same reading at every far
+ * edge moves risers on the other Tel Marum maps by under a millimetre: a change for those maps' own review, not this one.
+ */
+const CLIFF_CHORD_MIN = 1e-4;
+
+/** True where one of tile `(x, y)`'s eight neighbours is drawn as a hump. */
+function humpBeside(surface: TerrainSurface, x: number, y: number): boolean {
+  if (surface.humps === undefined) return false;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx !== 0 || dy !== 0) && humpAt(surface, x + dx, y + dy)) return true;
+  return false;
+}
+
 export function cliffKnotsBetween(ax: number, az: number, bx: number, bz: number): number[] {
   const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
   const a = alongX ? ax : az;
@@ -1875,6 +1911,15 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         la = ra - CLIFF_FOOT_SINK_LEVELS * WORLD_PER_LEVEL - dip;
         lb = rb - CLIFF_FOOT_SINK_LEVELS * WORLD_PER_LEVEL - dip;
         curved[i] = 1;
+        // Beside a hump, a rise on a far line closes the edge against the ground as it is drawn, at its ends too
+        // (`CLIFF_CHORD_MIN`).
+        if (!seen && humpBeside(surface, x, y)) {
+          const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
+          const overA = drawnOverField(surface, ax, az, alongX);
+          const overB = drawnOverField(surface, bx, bz, alongX);
+          if (overA > CLIFF_CHORD_MIN) ra += overA;
+          if (overB > CLIFF_CHORD_MIN) rb += overB;
+        }
       }
       acrossA[i] = ra;
       acrossB[i] = rb;

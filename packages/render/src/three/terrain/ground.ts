@@ -57,6 +57,10 @@ import { DECOR_MARSH, DECOR_RIDGE, DECOR_ROAD, hexToUnit, levelAt, pushPolygon, 
 import {
   buildTerrainSurface,
   hasWall,
+  HUMP_SUBDIVISIONS,
+  humpAt,
+  humpNormal,
+  humpRiseAt,
   isTerrace,
   smoothLevel,
   smoothLightNormal,
@@ -396,8 +400,10 @@ export function groundTileEmitter(
       const homeRock = input.decor !== null && input.decor[ti] === DECOR_RIDGE;
       const groundColor = homeRock ? shoreOpen : toneColor;
       const rockColor = cliffShared.top;
+      // A hump is rock wherever it stands over the ground: the wandering edge is for its foot line alone, or it would lay
+      // stripes of earth up a face a few metres tall.
       pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor, (px, pz) =>
-        mixTones(groundColor, rockColor, crownRockWeightAt(input, surface, px, pz, homeRock))
+        humpRiseAt(surface, px, pz) > 0 ? rockColor : mixTones(groundColor, rockColor, crownRockWeightAt(input, surface, px, pz, homeRock))
       );
     } else if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
       // A shoreline tile: the same patch a hillside tile is (a flat map's is
@@ -507,16 +513,38 @@ function pushSmoothTile(
   color: readonly [number, number, number],
   colorAt?: (px: number, pz: number) => readonly [number, number, number]
 ): void {
-  const n = SURFACE_SUBDIVISIONS;
+  // GH-3187: a one-tile ridge's hump is drawn finer (`HUMP_SUBDIVISIONS`) and lights with its own tilt (`humpNormal`); the
+  // field's light normal knows nothing of it.
+  const hump = humpAt(surface, x, y);
+  const n = hump ? HUMP_SUBDIVISIONS : SURFACE_SUBDIVISIONS;
   const base = positions.length / 3;
+  // The tile beside a hump draws their shared edge in `SURFACE_SUBDIVISIONS` straight pieces. Where that tile is not a hump
+  // itself, the hump's in-between vertices are put ON those pieces, or the two meshes would part by the curve's sagitta.
+  const step = HUMP_SUBDIVISIONS / SURFACE_SUBDIVISIONS;
+  const plainWest = hump && !humpAt(surface, x - 1, y);
+  const plainEast = hump && !humpAt(surface, x + 1, y);
+  const plainNorth = hump && !humpAt(surface, x, y - 1);
+  const plainSouth = hump && !humpAt(surface, x, y + 1);
   for (let j = 0; j <= n; j++) {
     const pz = y + j / n;
     for (let i = 0; i <= n; i++) {
       const px = x + i / n;
-      positions.push(px, smoothLevel(surface, px, pz) * WORLD_PER_LEVEL, pz);
+      let level: number;
+      if (((i === 0 && plainWest) || (i === n && plainEast)) && j % step !== 0) {
+        const lo = y + (j - (j % step)) / n;
+        const f = (j % step) / step;
+        level = smoothLevel(surface, px, lo) * (1 - f) + smoothLevel(surface, px, lo + step / n) * f;
+      } else if (((j === 0 && plainNorth) || (j === n && plainSouth)) && i % step !== 0) {
+        const lo = x + (i - (i % step)) / n;
+        const f = (i % step) / step;
+        level = smoothLevel(surface, lo, pz) * (1 - f) + smoothLevel(surface, lo + step / n, pz) * f;
+      } else {
+        level = smoothLevel(surface, px, pz);
+      }
+      positions.push(px, level * WORLD_PER_LEVEL, pz);
       const c = colorAt ? colorAt(px, pz) : color;
       colors.push(c[0], c[1], c[2]);
-      const nrm = smoothLightNormal(surface, px, pz);
+      const nrm = hump ? humpNormal(surface, px, pz, x, y) : smoothLightNormal(surface, px, pz);
       normals.push(nrm[0], nrm[1], nrm[2]);
       // Every vertex an interpolated patch emits is a TOP: rock is the `^`
       // ridge and a ridge is a terrace that never reaches this function.

@@ -63,6 +63,15 @@ export interface MeshData {
 }
 
 /** Everything a terrain builder is allowed to read. */
+/**
+ * GH-3187: the map's one-tile ridges as humps. `mask` is 1 on each such tile; `top` is the hump's summit there in LEVELS
+ * (read on `mask` tiles only).
+ */
+export interface RidgeHumps {
+  readonly mask: Uint8Array;
+  readonly top: Float32Array;
+}
+
 export interface TerrainInput {
   width: number;
   height: number;
@@ -89,6 +98,12 @@ export interface TerrainInput {
    * or null means no crown, so every fixture that omits it is unchanged.
    */
   crown?: Uint8Array | null;
+  /**
+   * GH-3187: ridges one tile wide drawn as a HUMP inside their own tile (`crown.ts` `ridgeHumps`, `surface.ts`). Absent or
+   * null on every map that has none, so every fixture that omits it is unchanged. `blocked` has these tiles cleared, as it
+   * has a crown's, and `elevation` holds the ground level beside the ridge there, not the ridge's own.
+   */
+  humps?: RidgeHumps | null;
   /**
    * Which family a grove tile draws -- `TerrainTones.groveFamily`, passed
    * through by `composeTerrain`.

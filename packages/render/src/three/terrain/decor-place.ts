@@ -922,6 +922,99 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
   }
 }
 
+/**
+ * GH-3187: what stands at the foot of a HUMP (a ridge one tile wide, `surface.ts`): oak scrub and small stones along the two
+ * feet the camera sees (east and south), as at a cut wall's foot, but INSIDE the ridge's own tile. A cut wall's stones lie
+ * on the open tile beside it; a hump's flank begins at the tile line and rises inside the tile, so everything here stands
+ * on that flank's lowest part, `HUMP_FOOT_IN_MIN` to `HUMP_FOOT_IN_MAX` of a tile in (0.1 to 0.4 m), and no plant or stone
+ * of the ridge has its foot on ground a unit crosses.
+ *
+ * A foot is dressed only where open ground lies beyond it: none against a standing block, a building, a road or the rim.
+ *
+ * The scrub stands in GROUPS with gaps, never in a row (run 8's hedge): a group belongs to a STRETCH of the foot
+ * `HUMP_FOOT_STRETCH_TILES` long, `HUMP_FOOT_SCRUB_P` of the stretches hold one, of one to `HUMP_FOOT_SCRUB_MAX` bushes (the
+ * wide one first, as at a wall) a wall's own step apart, and it keeps `FOOT_SCRUB_CLEAR` from the stretch's ends, so two
+ * groups are 0.72 of a tile apart or more. Each tile emits the bushes of its stretch's group that stand in it.
+ * `HUMP_FOOT_STONE_P` of the feet hold one to `HUMP_FOOT_STONE_MAX` stones no taller than a cut wall's end's. The Low
+ * preset draws no scrub and Medium the first bush of each group, as at a wall's foot (`TerrainInput.landDetail`).
+ */
+export const HUMP_FOOT_IN_MIN = 0.035;
+export const HUMP_FOOT_IN_MAX = 0.13;
+export const HUMP_FOOT_STRETCH_TILES = 2;
+export const HUMP_FOOT_SCRUB_P = 0.8;
+export const HUMP_FOOT_SCRUB_MAX = 3;
+/** Smaller than a wall's (`FOOT_SCRUB_MAIN_SCALE_*`): the bush stands on the flank, and its canopy must not reach far past
+ *  the tile line. */
+export const HUMP_FOOT_SCRUB_SCALE_MIN = 0.9;
+export const HUMP_FOOT_SCRUB_SCALE_MAX = 1.4;
+export const HUMP_FOOT_STONE_P = 0.55;
+export const HUMP_FOOT_STONE_MAX = 3;
+
+function emitHumpFoot(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { input, surface, graph } = c;
+  const { width, height } = input;
+  const humps = input.humps;
+  if (!humps) return;
+  for (let flank = 0; flank < 2; flank++) {
+    const nx = flank === 0 ? x + 1 : x;
+    const ny = flank === 0 ? y : y + 1;
+    if (nx >= width || ny >= height) continue;
+    // The ridge runs on that way, or what lies there is not open ground: no foot to dress.
+    if (humps.mask[ny * width + nx] !== 0 || !isOpenScatterAt(input, graph, nx + 0.5, ny + 0.5)) continue;
+    const key = (y * width + x) * 2 + flank;
+    // Where a thing `along` the foot and `inBy` inside the tile stands.
+    const at = (along: number, inBy: number): { px: number; pz: number } => (flank === 0 ? { px: x + 1 - inBy, pz: y + along } : { px: x + along, pz: y + 1 - inBy });
+    const inset = (roll: number): number => HUMP_FOOT_IN_MIN + roll * (HUMP_FOOT_IN_MAX - HUMP_FOOT_IN_MIN);
+    // The stretch of this foot the tile lies in, and the line the foot runs on: one group to a stretch.
+    const from = flank === 0 ? y : x;
+    const line = flank === 0 ? x : y;
+    const stretch = Math.floor(from / HUMP_FOOT_STRETCH_TILES);
+    const group = stretch * 2 + flank;
+    if (c.edgeDist !== null && input.landDetail !== 'low' && tileHash(group + 34003, line + 34109) < HUMP_FOOT_SCRUB_P) {
+      const n = 1 + Math.floor(tileHash(group + 34201, line + 34301) * HUMP_FOOT_SCRUB_MAX);
+      const step = FOOT_SCRUB_STEP_MIN + tileHash(group + 34403, line + 34501) * (FOOT_SCRUB_STEP_MAX - FOOT_SCRUB_STEP_MIN);
+      const span = (n - 1) * step;
+      const centre = stretch * HUMP_FOOT_STRETCH_TILES + FOOT_SCRUB_CLEAR + span / 2 + tileHash(group + 34603, line + 34703) * (HUMP_FOOT_STRETCH_TILES - span - 2 * FOOT_SCRUB_CLEAR);
+      for (let k = 0; k < n; k++) {
+        // Medium keeps the group's first bush, the wide one.
+        if (input.landDetail === 'medium' && k !== 0) continue;
+        const along = centre + (k - (n - 1) / 2) * step;
+        if (Math.floor(along) !== from) continue;
+        const p = at(along - from, inset(tileHash(group * 5 + k + 34801, line * 3 + k + 34903)));
+        const wide = k === 0 || tileHash(group * 7 + k + 35003, line * 5 + k + 35101) < FOOT_SCRUB_WIDE_SHARE;
+        out.push({
+          family: remapped(c, 'bush'),
+          variant: wide ? MAQUIS_WIDE_VARIANT : MAQUIS_ROUND_VARIANT,
+          x: p.px,
+          z: p.pz,
+          y: surfaceWorldY(surface, p.px, p.pz),
+          yawTurns: fanYaw(tileHash(group * 11 + k + 35201, line * 7 + k + 35303)),
+          scale: HUMP_FOOT_SCRUB_SCALE_MIN + tileHash(group * 13 + k + 35401, line * 11 + k + 35507) * (HUMP_FOOT_SCRUB_SCALE_MAX - HUMP_FOOT_SCRUB_SCALE_MIN),
+        });
+      }
+    }
+    if (tileHash(key + 36007, 36101) >= HUMP_FOOT_STONE_P) continue;
+    const stones = 1 + Math.floor(tileHash(key + 36209, 36307) * HUMP_FOOT_STONE_MAX);
+    for (let k = 0; k < stones; k++) {
+      const p = at(0.05 + 0.9 * tileHash(key * 3 + k + 36401, 36503 + k), inset(tileHash(key * 17 + k + 36607, 36709 + k)));
+      const rock = tileHash(key * 19 + k + 36803, 36901 + k) < CLIFF_RUBBLE_ROCK_SHARE;
+      const roll = tileHash(key * 23 + k + 37003, 37103 + k);
+      out.push({
+        family: rock ? 'rock' : 'slab',
+        variant: Math.floor(tileHash(key * 29 + k + 37201, 37307 + k) * VARIANTS_PER_FAMILY),
+        x: p.px,
+        z: p.pz,
+        y: surfaceWorldY(surface, p.px, p.pz),
+        yawTurns: tileHash(key * 31 + k + 37409, 37501 + k),
+        scale: rock
+          ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_END_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
+          : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
+        small: true,
+      });
+    }
+  }
+}
+
 function emitCliffRubble(c: DecorContext, cliff: CliffContext, x: number, y: number, out: DecorPlacement[]): void {
   const { input, surface, graph } = c;
   const { width, height } = input;
@@ -1244,6 +1337,12 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // Mirrors `scatter.ts`'s own `if (blocked) { if (decorHere ===
   // DECOR_RIDGE) { ... } }` shape for its ridge grain.
   if (blocked[t] !== 0 && d !== DECOR_RIDGE) return;
+  // GH-3187: a one-tile ridge drawn as a hump keeps no slab (it would lie on a face a few metres tall): scrub and small
+  // stones stand along its seen foot, inside its own tile.
+  if (input.humps && input.humps.mask[t] !== 0) {
+    emitHumpFoot(c, x, y, out);
+    return;
+  }
   const cv = cover[t];
   const isBoulder = boulder ? boulder[t] !== 0 : false;
   const family = familyFor(d, cv, isBoulder, grove);

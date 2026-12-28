@@ -90,9 +90,9 @@
  * `vehicle` golden scenarios are expected to read 0 px / 0.0000 across this
  * change while `relief` moves wholesale.
  */
-import { boxBlur } from './noise';
+import { boxBlur, fbm2 } from './noise';
 import { WORLD_PER_LEVEL } from './shared';
-import type { TerrainInput } from './types';
+import type { RidgeHumps, TerrainInput } from './types';
 
 /** Never mutated, never indexed -- `buildTerrainSurface` reads `blocked` and
  *  `elevation` only, so `terrainSurfaceFrom` fills `TerrainInput`'s other
@@ -343,6 +343,123 @@ export interface TerrainSurface {
   /** True when there is no elevation grid at all. Every query returns 0 and
    *  `ground.ts` draws the pre-existing flat quad per tile. */
   readonly flat: boolean;
+  /** GH-3187: the map's one-tile ridges drawn as humps (`humpRise`). Absent on a map with none. */
+  readonly humps?: RidgeHumps;
+}
+
+/**
+ * GH-3187: a ridge ONE TILE WIDE is drawn as a HUMP that stays inside its own tile.
+ *
+ * A crown summit (`crown.ts`) is a lifted sample of the Catmull-Rom field, so its slope runs to the CENTRES of the tiles
+ * beside it: half of each open tile next to a ridge drawn that way is hillside, a vehicle parked there stands tilted and
+ * its selection ring climbs the ridge (run 14). A hump is the other way round. Its tile leaves the smoothing source as a
+ * terrace does, so the field under it is the open ground's own and the ground beside it stays level to the tile line; and
+ * the ridge is a RISE added on top of that field, inside the tile only:
+ *
+ *     level = field + (top - field) * profile(d / HUMP_HALF_TILES) * sag
+ *
+ * `d` is the distance to the nearest tile that is not a hump (a true distance, capped at half a tile), so the rise is
+ * exactly 0 along every edge the tile shares with open ground, with a standing block of cut rock or with the map's rim,
+ * and two hump tiles in a row carry one continuous crest. It is a function of the point alone, like the field: two tiles
+ * that share an edge read the same height there, and a tile that is not a hump reads the field to the bit.
+ */
+/** A hump reaches its summit this far from the nearest tile that is not one: the middle of a ridge one tile wide. */
+export const HUMP_HALF_TILES = 0.5;
+/**
+ * A hump tile is drawn in this many pieces a side, twice an open tile's `SURFACE_SUBDIVISIONS`: at 4 a flank has ONE vertex
+ * between its foot and its crest, so every hump is a slab with a chamfered top, and at 8 it has three and its section is a
+ * curve. Along an edge shared with a tile that is not a hump the extra vertices lie on the straight piece the neighbour
+ * draws there (`ground.ts` `pushSmoothTile`), so no crack opens.
+ */
+export const HUMP_SUBDIVISIONS = 8;
+/** `profile(t) = 1 - (1 - t) ^ shape`: steep at the foot and rounding over to the crest. At 2 the flank stands at 0.44,
+ *  0.75 and 0.94 of the summit a quarter, a half and three quarters of the way in: a 3.8 m hump is 2.9 m tall 0.75 m from
+ *  its foot. Too steep to read as ground a vehicle climbs, and round enough to read as land. */
+export const HUMP_SHAPE = 2;
+/** And no two stretches of a flank are one surface: `shape` is `HUMP_SHAPE * 2 ^ (HUMP_SHAPE_SWING * noise)`, 1.3 to 3 on
+ *  a `HUMP_SHAPE_PERIOD`-tile noise, which stands the flank's middle at 0.6 to 0.88 of the summit. */
+export const HUMP_SHAPE_SWING = 0.6;
+export const HUMP_SHAPE_PERIOD = 0.8;
+/** Nor is the crest a ruled line: the rise falls by up to this share along it, on a `HUMP_SAG_PERIOD`-tile noise. */
+export const HUMP_SAG = 0.16;
+export const HUMP_SAG_PERIOD = 2.3;
+const HUMP_SAG_SEED = 318701;
+const HUMP_SHAPE_SEED = 318733;
+/** Summed noise sits near its middle: stretched by this and clamped to `[-1, 1]`, as the crown's edge wander is. */
+const HUMP_NOISE_GAIN = 1.6;
+
+function humpNoise(x: number, z: number, period: number, seed: number): number {
+  const v = fbm2(x, z, period, 2, seed) * HUMP_NOISE_GAIN;
+  return v < -1 ? -1 : v > 1 ? 1 : v;
+}
+
+/** True where tile `(tx, ty)` is drawn as a hump. */
+export function humpAt(s: TerrainSurface, tx: number, ty: number): boolean {
+  const h = s.humps;
+  if (h === undefined || tx < 0 || ty < 0 || tx >= s.width || ty >= s.height) return false;
+  return h.mask[ty * s.width + tx] !== 0;
+}
+
+/** The summit level at `(x, z)`: the hump tiles' own tops, interpolated between their centres. A tile that is not a hump
+ *  has no say, so a crest holds its height to its last tile. `-Infinity` where no hump tile is in reach. */
+function humpTopAt(s: TerrainSurface, h: RidgeHumps, x: number, z: number): number {
+  const u = x - 0.5;
+  const v = z - 0.5;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const fu = u - i;
+  const fv = v - j;
+  let sum = 0;
+  let weight = 0;
+  for (let b = 0; b < 2; b++) {
+    const ty = j + b;
+    if (ty < 0 || ty >= s.height) continue;
+    for (let a = 0; a < 2; a++) {
+      const tx = i + a;
+      if (tx < 0 || tx >= s.width) continue;
+      const t = ty * s.width + tx;
+      if (h.mask[t] === 0) continue;
+      const w = (a === 0 ? 1 - fu : fu) * (b === 0 ? 1 - fv : fv);
+      sum += w * (h.top[t] as number);
+      weight += w;
+    }
+  }
+  return weight > 1e-9 ? sum / weight : -Infinity;
+}
+
+/** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 outside a hump tile. */
+function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): number {
+  const tx = Math.floor(x);
+  const ty = Math.floor(z);
+  if (tx < 0 || ty < 0 || tx >= s.width || ty >= s.height || h.mask[ty * s.width + tx] === 0) return 0;
+  let d = HUMP_HALF_TILES;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = tx + dx;
+      const ny = ty + dy;
+      // Off the map is not a hump either: a ridge that runs to the rim comes down to it.
+      if (nx >= 0 && ny >= 0 && nx < s.width && ny < s.height && h.mask[ny * s.width + nx] !== 0) continue;
+      const ox = dx < 0 ? x - tx : dx > 0 ? tx + 1 - x : 0;
+      const oz = dy < 0 ? z - ty : dy > 0 ? ty + 1 - z : 0;
+      const dist = Math.hypot(ox, oz);
+      if (dist < d) d = dist;
+    }
+  }
+  if (d <= 0) return 0;
+  const rise = humpTopAt(s, h, x, z) - base;
+  if (!(rise > 0)) return 0;
+  const t = d / HUMP_HALF_TILES;
+  const shape = HUMP_SHAPE * Math.pow(2, HUMP_SHAPE_SWING * humpNoise(x, z, HUMP_SHAPE_PERIOD, HUMP_SHAPE_SEED));
+  const sag = 1 - HUMP_SAG * (0.5 + 0.5 * humpNoise(x, z, HUMP_SAG_PERIOD, HUMP_SAG_SEED));
+  return rise * (1 - Math.pow(1 - t, shape)) * sag;
+}
+
+/** How far the drawn ground at `(x, z)` stands over the field as part of a hump, in levels: 0 off a hump, and 0 along a
+ *  hump's foot. What the ground's colour asks: a point with a rise is the ridge's rock. */
+export function humpRiseAt(s: TerrainSurface, x: number, z: number): number {
+  if (s.flat || s.humps === undefined) return 0;
+  return humpRise(s, s.humps, x, z, fieldLevel(s, x, z));
 }
 
 function isAllZero(a: Uint8Array): boolean {
@@ -398,6 +515,13 @@ function fieldAt(s: TerrainSurface, x: number, y: number): number {
  */
 export function smoothLevel(s: TerrainSurface, x: number, z: number): number {
   if (s.flat) return 0;
+  const base = fieldLevel(s, x, z);
+  // GH-3187: a one-tile ridge stands on the field as a hump inside its own tile (`humpRise`); 0 everywhere else.
+  return s.humps === undefined ? base : base + humpRise(s, s.humps, x, z, base);
+}
+
+/** The Catmull-Rom field alone at `(x, z)`, in levels: `smoothLevel` without a hump's rise. */
+function fieldLevel(s: TerrainSurface, x: number, z: number): number {
   // Samples live at tile CENTRES, so tile index i sits at world x = i + 0.5.
   const u = x - 0.5;
   const v = z - 0.5;
@@ -485,6 +609,31 @@ export function smoothNormal(s: TerrainSurface, x: number, z: number): [number, 
  */
 export function smoothLightNormal(s: TerrainSurface, x: number, z: number): [number, number, number] {
   return normalOfField(s, s.lightField, x, z);
+}
+
+/**
+ * GH-3187: the normal a HUMP tile's own vertices light with: the drawn hump's own tilt at `(x, z)`, read off `smoothLevel`
+ * by differences taken inside hump tiles only. `smoothLightNormal` reads the field, which knows nothing of the rise; and a
+ * vertex on the hump's foot line must light as the flank it starts, not as the level ground it meets, so a sample that
+ * would fall on a tile that is not a hump is left out and the difference is one-sided there. Across the line between two
+ * hump tiles it is two-sided, so a crest lights as one.
+ */
+export function humpNormal(s: TerrainSurface, x: number, z: number, tx: number, ty: number): [number, number, number] {
+  const e = 1 / 64;
+  // A point on the tile's own east or south line belongs to the next tile by `floor`: sample from just inside.
+  const px = Math.min(Math.max(x, tx + 1e-4), tx + 1 - 1e-4);
+  const pz = Math.min(Math.max(z, ty + 1e-4), ty + 1 - 1e-4);
+  const inside = (qx: number, qz: number): boolean => humpAt(s, Math.floor(qx), Math.floor(qz));
+  const x0 = inside(px - e, pz) ? px - e : px;
+  const x1 = inside(px + e, pz) ? px + e : px;
+  const z0 = inside(px, pz - e) ? pz - e : pz;
+  const z1 = inside(px, pz + e) ? pz + e : pz;
+  const dLdx = x1 > x0 ? (smoothLevel(s, x1, pz) - smoothLevel(s, x0, pz)) / (x1 - x0) : 0;
+  const dLdz = z1 > z0 ? (smoothLevel(s, px, z1) - smoothLevel(s, px, z0)) / (z1 - z0) : 0;
+  const nx = -dLdx * WORLD_PER_LEVEL;
+  const nz = -dLdz * WORLD_PER_LEVEL;
+  const len = Math.hypot(nx, 1, nz);
+  return [nx / len, 1 / len, nz / len];
 }
 
 function sampleOf(s: TerrainSurface, field: Float32Array, x: number, y: number): number {
@@ -728,8 +877,10 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
   // filled one, from the mean of those filled neighbours. Bounded by the
   // map's own diameter, and it exits as soon as a pass fills nothing --
   // an all-terrace map leaves every tile at its own authored level.
+  // GH-3187: a hump's tile is filled the same way (`humpRise` stands on what the open ground beside it gives the field).
+  const humps = input.humps ?? null;
   const filled = new Uint8Array(n);
-  for (let i = 0; i < n; i++) filled[i] = terrace[i] === 0 ? 1 : 0;
+  for (let i = 0; i < n; i++) filled[i] = terrace[i] === 0 && !(humps !== null && humps.mask[i] !== 0) ? 1 : 0;
   for (let pass = 0; pass < width + height; pass++) {
     let changed = 0;
     const next = new Float32Array(field);
@@ -767,7 +918,7 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
     filled.set(nextFilled);
   }
 
-  return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false };
+  return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false, ...(humps !== null ? { humps } : {}) };
 }
 
 /**
@@ -784,7 +935,9 @@ export function terrainSurfaceFrom(
   elevation: Uint8Array | null,
   blocked: Uint8Array,
   width: number,
-  height: number
+  height: number,
+  /** GH-3187: the map's one-tile ridges as humps (`TerrainInput.humps`), or null for none. */
+  humps: RidgeHumps | null = null
 ): TerrainSurface {
   return buildTerrainSurface({
     width,
@@ -793,5 +946,6 @@ export function terrainSurfaceFrom(
     elevation,
     blocked,
     cover: EMPTY_BYTES,
+    ...(humps !== null ? { humps } : {}),
   });
 }

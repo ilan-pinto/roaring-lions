@@ -1983,9 +1983,13 @@ const SIGHT_TILES = 700;
  * Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519, and so did the
  * groups of one to four. The frame's cost on tel_marum_2 and tel_marum_3 (RL Old Mac, 27 Dec: +1.87 and +2.36 ms against a
  * ceiling of +0.85) took the groups down to one to three, as many groups as before: 354 bushes, two thirds.
+ *
+ * tel_marum_2's 95 ridge tiles one tile wide are no longer cut walls but humps of the ground (`ridgeHumps`): the scrub at
+ * their feet is the hump's own (69 bushes, held in `land-humps.test.ts`) and is not counted here, which leaves 262 at the
+ * walls that are still cut. 331 in all, where 354 stood.
  */
 let scrubPlants = 0;
-const SCRUB_PLANTS = 354;
+const SCRUB_PLANTS = 262;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2227,7 +2231,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         const near = cliffTile(ctx, x, y).near;
         for (let k = 0; k < 40; k++) {
           const s = (dx !== 0 ? y : x) + (k + 0.5) / 40;
-          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * 1e-4 : s, dx !== 0 ? s : line + out * 1e-4, false);
+          // A one-tile ridge drawn as a hump stands at the ground ON the line and climbs steeply from it (1.5 mm in the first
+          // 0.3 mm), so its ground is read a thousand times nearer the line than open ground's.
+          const reach = input.humps && input.humps.mask[ny * width + nx] !== 0 ? 1e-7 : 1e-4;
+          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * reach : s, dx !== 0 ? s : line + out * reach, false);
           if (beyond === null) continue;
           // On a far line only a floor is read: rock there stands over the ground, and the side of a leaning face is not
           // an edge of the tile.
@@ -2429,7 +2436,9 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     // are read along each wall line.
     const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
     const known = new Set([...compose({ cliffs: 'blocks' }, id as MapId).decor, ...compose({ plants: 'clumps' }, id as MapId).decor].map(key));
-    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)));
+    // The scrub at the foot of a one-tile ridge's hump is not a wall's: `land-humps.test.ts` holds its groups.
+    const onHump = (p: DecorPlacement): boolean => input.humps !== undefined && input.humps !== null && input.humps.mask[Math.floor(p.z) * width + Math.floor(p.x)] !== 0;
+    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)) && !onHump(p));
     const lines = new Map<string, number[]>();
     for (const p of scrub) {
       const tx = Math.floor(p.x);

@@ -826,7 +826,7 @@ import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
-import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
+import { crownIsEmpty, crownMask, drawnRidges, liftCrowns, unterraceCrowns, type DrawnRidges } from './terrain/crown';
 import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
@@ -2498,7 +2498,8 @@ export class ThreeRenderer implements Renderer {
     const decor = this.retained.decor;
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      // The levels the cliffs were cut from: under a hump, the ground's beside it (`drawnRidges`).
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -7900,7 +7901,7 @@ export class ThreeRenderer implements Renderer {
         if (this.decalGround !== null) {
           this.decalGround = {
             ...this.decalGround,
-            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown()) },
+            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown(), this.drawnRidges()) },
           };
         }
         {
@@ -9447,6 +9448,12 @@ export class ThreeRenderer implements Renderer {
     return this.crownHidden ? null : this.crown;
   }
 
+  /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
+   *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
+  private drawnRidges(): DrawnRidges | null {
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height);
+  }
+
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
    *  levels. Needs both the decor and the elevation; the sim's `blocked`
    *  (a crown touches no other blocked tile) is set by `applyTerrain` before
@@ -9480,11 +9487,14 @@ export class ThreeRenderer implements Renderer {
    */
   private refreshSurface(): void {
     const crown = this.drawnCrown();
+    const ridges = this.drawnRidges();
+    const blocked = crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked;
     this.retained.elevation = terrainSurfaceFrom(
-      this.retained.elevationLevels,
-      crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked,
+      ridges !== null ? ridges.levels : this.retained.elevationLevels,
+      ridges !== null ? unterraceCrowns(blocked, ridges.humps.mask) : blocked,
       this.sim.width,
-      this.sim.height
+      this.sim.height,
+      ridges !== null ? ridges.humps : null
     );
     // S-F F2 C3: the route is draped on the drawn surface, so a new surface
     // (a collapse turning a pad into hillside) re-drapes it next overlay pass.
@@ -18745,7 +18755,8 @@ export class ThreeRenderer implements Renderer {
       this.opts.weather === 'rain',
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
-      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
+      this.crown
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -19510,9 +19521,11 @@ export interface ComposedTerrainBuild {
  * spaced map-wide under a cap (`prop-place.ts`).
  */
 /** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
-function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
+function crownDrawMask(sim: Sim, crown: Uint8Array | null, ridges: DrawnRidges | null = null): Uint8Array {
   const mask = drawBlockedMask(sim);
-  return crown ? unterraceCrowns(mask, crown) : mask;
+  const open = crown ? unterraceCrowns(mask, crown) : mask;
+  // GH-3187: a one-tile ridge drawn as a hump leaves the draw mask too (`terrain/crown.ts` `drawnRidges`).
+  return ridges !== null ? unterraceCrowns(open, ridges.humps.mask) : open;
 }
 
 export function composeTerrainFrom(
@@ -19540,18 +19553,31 @@ export function composeTerrainFrom(
    * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
    * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
    */
-  retain: 'whole' | 'chunks' = 'whole'
+  retain: 'whole' | 'chunks' = 'whole',
+  /**
+   * GH-3187: the map's crown summits whether drawn or not (`crown` is null while the `crown` debug layer is hidden): a
+   * summit is never a one-tile ridge's hump. Left out, they are `crown`, or with no `crown` read off the grid here, which
+   * is then the raw one.
+   */
+  summits?: Uint8Array | null
 ): ComposedTerrainBuild {
+  // GH-3187: a map that cuts its cliffs draws a ridge one tile wide as a hump inside its own tile. Decided here, from the
+  // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
+  const cut = tones.cliffs === true;
+  const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
     decor,
-    elevation,
+    // Under a hump the level is the ground's beside it (`lowerHumps`): the same array on every build of these inputs.
+    elevation: ridges !== null ? ridges.levels : elevation,
     // The DRAW mask, not the sim's: a live low-profile structure (fence,
     // compound wall) stands on the ground rather than covering it, so its
     // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
-    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`).
-    blocked: crownDrawMask(sim, crown),
+    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`), and so does a hump.
+    blocked: crownDrawMask(sim, crown, ridges),
+    ...(ridges !== null ? { humps: ridges.humps } : {}),
     // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
     crown,
     cover: sim.cover,
