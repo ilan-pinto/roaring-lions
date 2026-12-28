@@ -20,3 +20,14 @@ The same hills, trees and houses in the same places, with these differences:
 - The houses are plain blocks with no windows or doors, and stand alone where a real village is dense.
 - There are no stone terrace walls and no dark oaks yet.
 - The terraces by the front edges are painted on, not stepped.
+
+# Step 2: Qarn Hadid I to III and Umm Zeitoun I to III
+
+After is `55f42d758`. Same setup as above. `step2/0-all-six-zoomed-out.jpg` shows the six together; `step2/1-` to `6-` are one
+map each, today beside the hills: zoomed out, then the west, north, east and south edges.
+
+- Each map has its own order of hill heights. The pieces are the same five, so the six skylines are relatives, not strangers.
+- On all six, one or more front slopes stand 0.25 to 2.25 tiles back from the edge, because a ridge of the map ends there and the
+  slope would cover playable ground. The valley floor fills the gap. On Umm Zeitoun and Umm Zeitoun III it shows a faint green
+  tint there, seen best with the fog off.
+- Rock ridges that reach the front edge used to show a dark cut side. The hills now meet them at the top.
