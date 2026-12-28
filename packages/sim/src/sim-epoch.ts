@@ -264,6 +264,10 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 747294806 } as const;
+// Epoch 11, fingerprint 328643195: all twelve Sarim units on the versus camp menu (GH-3051, the lead's ruling of 22 Dec 2026). `data/doctrines/sarim.json`
+// gains six ids at the end of its menu and the three Sarim picks are redrawn on it. A versus room, the offline skirmish and the store's list read the
+// doctrine files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 11
+// and the fingerprint follows the data (747294806 -> 328643195).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 328643195 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
