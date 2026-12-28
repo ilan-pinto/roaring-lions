@@ -22,8 +22,10 @@ export type CasualMap = (typeof CASUAL_MAPS)[number];
  *  steps it, and the app's Find an opponent screen holds a refused search for at most its top rung. */
 export const QUEUE_COOLDOWN_LADDER_MS: readonly number[] = [60_000, 120_000, 240_000, 480_000, 900_000];
 
-/** What a queue socket may be told it is closed for. `signin`, `switch`, `new` and `unavailable` are said by the Worker at the
- *  upgrade, with no object reached. `unavailable` is a D1 read that failed or timed out: the join is refused, never admitted. */
+/** What a queue socket may be told it is closed for. `signin`, `switch`, `locked`, `cap`, `daily` and `unavailable` may be said by
+ *  the Worker at the upgrade, with no object reached; the object says `locked`, `cap` and `daily` too. `unavailable` is a D1 read
+ *  that failed or timed out: the join is refused, never admitted. `new` is no longer sent: a member may join whatever the account's
+ *  age (GH-3241). It stays so that every page can read it. */
 export type QueueClosedReason =
   | 'signin' | 'switch' | 'new' | 'unavailable'
   | 'cap' | 'full' | 'build' | 'cooldown' | 'daily' | 'busy' | 'locked' | 'idle'
