@@ -43,6 +43,15 @@ Outside it: `fireBreach` (the walk-in condition gains `this.wpCount[j] === 0`, a
 `withdrawFromStructure` (`this.wpCount[i] = 0` removed), `stepTunnelCharge`, `stepDefuse`, `finishLeg`, the move handler.
 **No repair code is touched.**
 
+## Joining GH-3277 and GH-3290
+
+Both are open: neither is on `dev` at `1676c8bc8`, and GH-3290's branch (`claude/gh3290-repair-near-building`,
+`4f8d50a22`) is not on origin yet, so nothing here was tried against either. The rule to keep: **a job that ends by
+itself (done, or its target gone) clears its order and then calls `releaseQueue(i)`**. A player's order that takes a team
+off a job deals with the queue itself, so it calls nothing. `defuseHolds` and `defuseEnds` no longer exist (`jobHolds`
+and `releaseQueue` replace them). In `stepDemolition`, keep the `gone && this.releaseQueue(i)` block ahead of any
+automatic charge or blade.
+
 ## Determinism and saves
 
 - No golden hash moves: `pnpm test:determinism` passed three times, 204 tests each, with no pin edited.
@@ -51,12 +60,14 @@ Outside it: `fireBreach` (the walk-in condition gains `this.wpCount[j] === 0`, a
 ## Checks
 
 - `pnpm playtest` output is byte-identical to the base (`f97046031`), all 2,044 lines.
-- `pnpm typecheck` 0, `pnpm lint` 0, `pnpm validate:data` passes, `packages/sim/src`: 4,111 tests with the release-note spec.
+- `pnpm typecheck` 0, `pnpm lint` 0, `pnpm validate:data` passes, `packages/sim/src`: 4,113 tests with the release-note spec.
 - `job-queue.test.ts`: four shipped teams (Yahalom, D9, Combat Engineers, Shiryonan carrier) through one table of cases.
   Red first: 15 of the first 24 failed on the base.
 - A `sim-guard` review found the first version could set a team walking old legs from inside a building, aboard a carrier or
   while routed, broke the source guard in `player-breach.test.ts`, and let a D9 bite a neighbouring house as it left. Each
   now has a test that failed first.
+- A second `sim-guard` read closed those and found one more: an ambush set on a team at work survived the Shift move, so
+  the legs were walked in ambush. A queued move now ends a held stance, as any order does (two tests, red first).
 
 One-line mutations, each run over `job-queue`, `devices-defuse`, `player-breach`, `breach`, `demolition`,
 `placed-charge` and `tunnels`, each red:
@@ -76,6 +87,7 @@ One-line mutations, each run over `job-queue`, `devices-defuse`, `player-breach`
 | breach: no release when another hand takes the wall / nobody inside / wall breached / stopped team | 2 / 1 / 2 / 2 |
 | breach: walks in despite the legs / never walks in | 2 / 5 |
 | placed charge: the retreat empties the queue | 2 |
+| append: a queued move leaves the stance | 2 |
 
 ## Behaviour to know about
 
@@ -85,6 +97,9 @@ One-line mutations, each run over `job-queue`, `devices-defuse`, `player-breach`
 
 ## Seen, not changed (out of scope)
 
+- `garrison` and `load` keep a unit's job order. So if the house falls before the team gets in, or the team is unloaded
+  later, `jobFree` is true again and legs queued before are walked (on `dev` the team stands). The fix is for those two
+  orders to drop the job.
 - A rout or a `garrison` order leaves an old queue.
 - No route line is drawn while a team works.
 - `demolish` does not clear an older `chargeOrder`. No shipped unit has both abilities.
