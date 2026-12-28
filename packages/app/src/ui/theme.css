@@ -9463,6 +9463,95 @@ fieldset.rl-versus__maps {
 .rl-versus__kit-name {
   color: var(--ink);
 }
+/* GH-3305: the doctrine cards (layout A, GH-3268). The pick reads by the frame, the filled dot and the word; removed units
+   by a cross and a line through the name; added ones by a plus. */
+.rl-doctrine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--panel-frame); /* px-ok */
+}
+.rl-doctrine__title,
+.rl-doctrine__lead,
+.rl-doctrine__part-title,
+.rl-doctrine__sentence,
+.rl-doctrine__blurb,
+.rl-doctrine__other,
+.rl-doctrine__limit,
+.rl-doctrine__units,
+.rl-doctrine__prices {
+  margin: 0;
+}
+.rl-doctrine__title { font-size: var(--t-l); text-transform: uppercase; letter-spacing: var(--track-title); }
+.rl-doctrine__lead,
+.rl-doctrine__blurb,
+.rl-doctrine__sentence { font-size: var(--t-s); color: var(--ink-mute); }
+.rl-doctrine__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  align-items: stretch;
+}
+.rl-doctrine__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  background: var(--well);
+  border: 2px solid var(--panel-frame); /* px-ok */
+  cursor: pointer;
+}
+.rl-doctrine__card[data-picked] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--well)); }
+.rl-doctrine__card[data-locked] { cursor: default; }
+.rl-doctrine__head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); }
+.rl-doctrine__radio { display: flex; align-items: center; gap: var(--s2); font-weight: 700; text-transform: uppercase; }
+.rl-doctrine__dot {
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 50%; /* px-ok */
+  border: 2px solid var(--ink); /* px-ok */
+}
+.rl-doctrine__radio[aria-checked="true"] .rl-doctrine__dot { background: var(--ink); box-shadow: inset 0 0 0 2px var(--well); /* px-ok */ }
+.rl-doctrine__picked {
+  padding: 0 var(--s2);
+  border: 1px solid var(--accent); /* px-ok */
+  font-size: var(--t-s);
+  text-transform: uppercase;
+}
+.rl-doctrine__picked[hidden],
+.rl-doctrine__other[hidden] { display: none; }
+.rl-doctrine__body,
+.rl-doctrine__part { display: flex; flex-direction: column; gap: var(--s2); }
+.rl-doctrine__part-title {
+  font-size: var(--t-s);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--panel-rule); /* px-ok */
+}
+.rl-doctrine__gives .rl-doctrine__part-title { color: var(--bad-text); }
+.rl-doctrine__gets .rl-doctrine__part-title { color: var(--good); }
+.rl-doctrine__units,
+.rl-doctrine__prices { list-style: none; padding: 0; display: flex; flex-direction: column; gap: var(--s1); font-size: var(--t-s); }
+.rl-doctrine__unit { display: flex; align-items: center; gap: var(--s2); }
+.rl-doctrine__icon { width: 2rem; height: 1.5rem; object-fit: contain; }
+.rl-doctrine__gives .rl-doctrine__unit-name { text-decoration: line-through; color: var(--ink-mute); }
+.rl-doctrine__price { margin-inline-start: auto; }
+.rl-doctrine__row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s2); font-size: var(--t-s); }
+.rl-doctrine__was,
+.rl-doctrine__word { color: var(--ink-mute); }
+.rl-doctrine__other {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px dashed var(--panel-frame); /* px-ok */
+  font-size: var(--t-s);
+}
+@media (max-width: 47.5rem) {
+  .rl-doctrine__cards { grid-template-columns: minmax(0, 1fr); }
+}
+
 .rl-versus__chat:empty {
   display: none;
 }
