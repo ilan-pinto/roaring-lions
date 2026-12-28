@@ -58,6 +58,7 @@ import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
 import { MAGAZINE_WORLD_TICKS, magazineWorld, runMagazineWorld } from './magazine-world.test-helper';
+import { WING_WORLD_TICKS, runWingWorld, wingWorld } from './wing-world.test-helper';
 import { BREACH_WORLD_TICKS, breachWorld } from './breach-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
 import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
@@ -2337,6 +2338,48 @@ describe('determinism of a magazine world (500-tick replay, GH-3016)', () => {
 
   it('the pinned hash', () => {
     expect(replay().hash).toBe(MAGAZINE_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// WING_WORLD_PIN (GH-3260): a NEW pin, not a moved one. No other replay in this file registers a `mobility.flight: "fixed_wing"` type, so none
+// flies by `flyWing`; this is the replay that sees it. It folds no column of its own (the flight is worked out each tick from the position, the
+// heading and the goal, which hash() has always read). The world is `wing-world.test-helper.ts`'s, 700 ticks: a jet bombs a hulk in passing,
+// ends its run past it, goes to a corner and home again; a second one is ordered onto the hulk and makes pass after pass; a rotor of the same
+// numbers halts and hovers beside them. The test reads where each was, so a jet that stops, circles or pivots fails here and not only on the number.
+//
+// WING_WORLD_PIN: born 2026-12-28 (GH-3260), read from the first run. It moves when the flight rule changes; say why in the commit that moves it.
+const WING_WORLD_PIN = 3542786070;
+
+describe('determinism of a fixed-wing world (700-tick replay, GH-3260)', () => {
+  const replay = (): { hash: number; bombs: number[]; stood: number[]; jetAt: number[][] } => {
+    const w = wingWorld();
+    const bombs: number[] = [];
+    const jetAt: number[][] = [];
+    const stood = [0, 0, 0];
+    let was: number[] = [];
+    runWingWorld(w, WING_WORLD_TICKS, (t, events) => {
+      for (const e of events) if (e.kind === 'fire' && e.weaponId === 'ww_bomb') bombs.push(t);
+      const now = [w.jet, w.gunjet, w.rotor].map((i) => w.sim.state.posX[i] * 0x400000 + w.sim.state.posY[i]);
+      if (t >= 10) now.forEach((p, k) => (stood[k] += p === was[k] ? 1 : 0));
+      was = now;
+      if (t === 299 || t === 449 || t === 699) jetAt.push([w.sim.state.posX[w.jet] >> 16, w.sim.state.posY[w.jet] >> 16]);
+    });
+    return { hash: w.sim.hash(), bombs, stood, jetAt };
+  };
+  it('two runs agree; two bombs on one pass, past the target, to the corner and home', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // 60 a minute is 20 ticks between bombs.
+    expect(a.bombs).toEqual([48, 68]);
+    expect(a.jetAt).toEqual([[40, 24], [45, 44], [5, 24]]);
+    // The jet under a fire order never stands; the rotor hovers from its first halt on.
+    expect(a.stood[1]).toBe(0);
+    expect(a.stood[2]).toBeGreaterThan(600);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(WING_WORLD_PIN);
   });
 });
 

@@ -1510,6 +1510,24 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
   a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
 
+## Fixed-wing flight (GH-3260, GH-57 E2)
+
+- **The rule.** `mobility.flight: "fixed_wing"` (air only) flies by `Sim.flyWing`, in place of the whole of `stepMovement`: turn toward the goal by
+  at most `turnPerTick`, then a full step along `facing`. No halt for a target, no pivot (`turnToward` returns at once for it, so aiming and a
+  formation's rest facing do nothing), no reverse, no pin or rout slowdown, no flow field. No shipped unit has it.
+- **It saves nothing.** The turn is chosen afresh each tick from position, heading and goal (`wing.ts`), so there is no column, no snapshot row and
+  no latch in hash(): the type is the latch. `WING_WORLD_PIN` is the replay that sees it.
+- **Why it cannot circle for ever.** A goal inside one turning circle is outside the other, so `wingTurnWay` turns the other way. The leg ends when
+  the goal is no longer ahead and within the turning circle plus a step (`wingReachSq`), or, that near, when flying on would leave no room to turn.
+- **The edge.** It aims half a turning circle in from the edges. An edge holds it as it holds a rotor (`clampX`), so put down nose to one it slows
+  there until its nose is round. Do not make it slide along the edge at full speed: the ground that covers undoes the choice of turn, and it
+  looped for ever; a rule that then chose by the nose alone passed the grid tests and still looped, once in 37,000 random flights. Repeat
+  that search (random size, speed, turn rate, start and goal, half of them on an edge) before changing `wing.ts`: as built, none of 184,465
+  flights looped, the worst took 1.9 turns more than the straight line, and none went backwards.
+- **A fire order** (`stepFocus`) never stops it and ends none of its legs: it flies over the target, comes about and flies over again. When the target
+  dies, is lost, or its own weapons are gone or empty, the order goes and the run it is on is its last.
+- **At the end of a leg it stands in the air**, after a move, a halt or a formation call, until GH-3261 gives it somewhere to land.
+
 ## A goal just past a parked hull: drive round (GH-2962)
 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary

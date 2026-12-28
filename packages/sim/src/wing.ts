@@ -1,0 +1,70 @@
+// The geometry of fixed-wing flight (GH-3260, GH-57 E2; docs/design/f35-strike.md 2.4): which way an aircraft that cannot stop, spin or
+// reverse turns to reach a point. Pure integer functions over raw Q16.16 values, no state and no random draw: `Sim.flyWing` is the only
+// caller. Nothing here is saved. The choice is made afresh every tick from the position, the heading and the goal, all three already hashed.
+//
+// Two facts carry it. An aircraft turning at its full rate flies a circle, so a goal INSIDE that circle can never be turned onto: it goes
+// round it for ever. And its two circles, left and right, touch only at the aircraft, so a goal inside one is outside the other: turning the
+// other way always gets there.
+
+import { fx, HALF, ONE, QUARTER_TURN, THREE_QUARTER_TURN, HALF_TURN, type Fx } from './fixed';
+
+/** Angle units (65536 to a turn) in one radian, to the nearest whole: 65536 / (2 x pi). */
+const ANGLE_PER_RADIAN = 10430;
+
+/** The turning circle's radius: the step over the turn, in tiles. Integer divide by the tree's idiom (`fixed.ts`), rounded up. The product
+ *  stays exact: a step is under a tile and a half a tick, so it is below 2^31. */
+export function wingRadius(stepPerTick: Fx, turnPerTick: Fx): Fx {
+  const n = stepPerTick * ANGLE_PER_RADIAN + turnPerTick - 1;
+  return ((n - (n % turnPerTick)) / turnPerTick) | 0;
+}
+
+/** Squared length by the sim's own rule (`distSqFx`): eight bits a side, so 96 x 96 tiles stay far inside an int32. */
+function lenSq(dx: Fx, dy: Fx): Fx {
+  const x = dx >> 8;
+  const y = dy >> 8;
+  return (x * x + y * y) | 0;
+}
+
+/** How far past the map's edge (half a tile in from the border, as `clampX`) a turn of `arc` in direction `s` (1 or -1) from (x, y) at
+ *  `heading` would carry it, 0 when it stays inside. A circle reaches farthest toward each edge where it runs along it, so only the four
+ *  headings along the edges are asked, and only those the turn passes through. */
+export function wingTurnOut(x: Fx, y: Fx, heading: Fx, s: number, arc: Fx, radius: Fx, hiX: Fx, hiY: Fx): Fx {
+  const cx = fx.sub(x, s * fx.mul(radius, fx.sin(heading)));
+  const cy = fx.add(y, s * fx.mul(radius, fx.cos(heading)));
+  let out = 0;
+  // Heading 0 is +x, a quarter turn is +y. At heading h the circle is at centre + s * radius * (sin h, -cos h).
+  if (((s * -heading) & 0xffff) <= arc) out = fx.max(out, s > 0 ? HALF - (cy - radius) : cy + radius - hiY);
+  if (((s * (QUARTER_TURN - heading)) & 0xffff) <= arc) out = fx.max(out, s > 0 ? cx + radius - hiX : HALF - (cx - radius));
+  if (((s * (HALF_TURN - heading)) & 0xffff) <= arc) out = fx.max(out, s > 0 ? cy + radius - hiY : HALF - (cy - radius));
+  if (((s * (THREE_QUARTER_TURN - heading)) & 0xffff) <= arc) out = fx.max(out, s > 0 ? HALF - (cx - radius) : cx + radius - hiX);
+  return out;
+}
+
+/** How short of room it is to turn about: how far out the better of its two half turns would carry it, 0 when one of them fits. */
+export function wingShort(x: Fx, y: Fx, heading: Fx, radius: Fx, hiX: Fx, hiY: Fx): Fx {
+  const a = wingTurnOut(x, y, heading, 1, HALF_TURN, radius, hiX, hiY);
+  return a === 0 ? 0 : fx.min(a, wingTurnOut(x, y, heading, -1, HALF_TURN, radius, hiX, hiY));
+}
+
+/** Is the goal inside the circle it would fly turning in direction `s`? */
+function insideTurn(x: Fx, y: Fx, heading: Fx, s: number, gx: Fx, gy: Fx, radius: Fx): boolean {
+  const cx = fx.sub(x, s * fx.mul(radius, fx.sin(heading)));
+  const cy = fx.add(y, s * fx.mul(radius, fx.cos(heading)));
+  return lenSq(gx - cx, gy - cy) < fx.mul(radius, radius);
+}
+
+/** Which way to turn for the goal, 1 or -1: the short way, unless the goal is inside that circle or that turn leaves the map and the long way
+ *  does neither; when neither way is clean, the one that leaves the map by less. `turn` is one tick's turn: the circle is flown in steps, a
+ *  many-sided figure whose centre lies square to the nose half a tick's turn from now, and read from there the centre stays put as it goes
+ *  round. Read from the nose as it is, the centre wanders by half a step, and a goal on the rim is inside one tick and outside the next. */
+export function wingTurnWay(x: Fx, y: Fx, heading: Fx, gx: Fx, gy: Fx, radius: Fx, turn: Fx, hiX: Fx, hiY: Fx): number {
+  const half = turn >> 1;
+  const da = fx.angleDiff(fx.atan2(gy - y, gx - x), heading);
+  const s = da < 0 ? -1 : 1;
+  const arc = da < 0 ? -da : da;
+  const short = wingTurnOut(x, y, heading, s, arc, radius, hiX, hiY);
+  if (short === 0 && !insideTurn(x, y, heading + s * half, s, gx, gy, radius)) return s;
+  const long = wingTurnOut(x, y, heading, -s, ONE - arc, radius, hiX, hiY);
+  if (long === 0 && !insideTurn(x, y, heading - s * half, -s, gx, gy, radius)) return -s;
+  return long < short ? -s : s;
+}

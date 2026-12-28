@@ -295,6 +295,7 @@ import {
   DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
+import { wingRadius, wingShort, wingTurnWay } from './wing';
 
 /** GH-698: unloadAir's spread, the LZ and its 8 neighbours in (distance, tile
  *  index) order: the centre, the four edge neighbours, the four corners. */
@@ -453,6 +454,9 @@ export interface UnitTypeJson {
     speed_tiles_s: number;
     turn_rate_deg_s?: number;
     domain?: string;
+    /** GH-3260: how an aircraft flies, `rotary` (absent: it hovers) or `fixed_wing`. Schema-constrained;
+     *  typed loosely for the same JSON-widening reason as `domain`. See `UnitType.fixedWing`. */
+    flight?: string;
     /** Rides on wheels or tracks, so a boulder field stops it. Absent means
      *  `!FOOT_ROLES.has(role)` — see UnitType.wheeled for why role alone is
      *  not enough and this field has to exist. */
@@ -828,6 +832,11 @@ export interface UnitType {
    * means mechanically.
    */
   isAir: boolean;
+  /** GH-3260 (GH-57 E2): flies as a wing does. It moves along its heading at its full step, turns at its own rate, and never stops
+   *  for a target, turns on the spot or goes to ground: `flyWing`, in place of the whole of `stepMovement`. False for every shipped type. */
+  fixedWing: boolean;
+  /** GH-3260: the radius of its turning circle, tiles; 0 for anything else. */
+  wingRadius: Fx;
   /**
    * Rides on wheels or tracks: a boulder field (`b`) is a wall to it, and
    * open ground to everything else.
@@ -1413,6 +1422,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     throw new Error(`unit ${json.id}: a kamikaze fires no rounds, so its weapon takes no magazine`);
   }
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
+  const fixedWing = fixedWingFromJson(json, isAir, isKamikaze);
   const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
@@ -1434,6 +1444,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     ),
     isKamikaze,
     isAir,
+    fixedWing,
+    wingRadius: 0, // below, once the step is known
     wheeled,
     fmClass: formationClassOf(json, wheeled),
     fmCall: isAir ? aircraftCallOf(json) : FM_CALL_STAY,
@@ -1523,7 +1535,28 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
     if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
   }
+  if (fixedWing) {
+    // Both would round to nothing long before a schema bound stops them: a wing that takes no step hangs, one that cannot turn never comes back.
+    if (type.stepPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.speed_tiles_s above 0, got ${json.mobility.speed_tiles_s}`);
+    if (turnPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.turn_rate_deg_s above 0, got ${turnDeg}`);
+    type.wingRadius = wingRadius(type.stepPerTick, type.turnPerTick);
+  }
   return type;
+}
+
+/** GH-3260: `mobility.flight`. The rules are `tools/validate_sortie.mjs`'s (R1, R2, R4, R4b), said here too so that no type reaches the flight
+ *  code that could not fly by it: a wing is an aircraft with a turn rate somebody chose, no seats, no halt to fire and no dive of its own. */
+function fixedWingFromJson(json: UnitTypeJson, isAir: boolean, isKamikaze: boolean): boolean {
+  const f = json.mobility.flight ?? 'rotary';
+  if (f === 'rotary') return false;
+  const where = `unit ${json.id}`;
+  if (f !== 'fixed_wing') throw new Error(`${where}: mobility.flight must be rotary or fixed_wing, got ${f}`);
+  if (!isAir) throw new Error(`${where}: a fixed-wing unit needs mobility.domain air`);
+  if (json.mobility.turn_rate_deg_s === undefined) throw new Error(`${where}: a fixed-wing unit needs its own mobility.turn_rate_deg_s (its turning circle is speed over turn rate)`);
+  if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a fixed-wing unit takes no hull.transport_slots (a carrier hovers to land)`);
+  if (json.mobility.halts_to_fire === true) throw new Error(`${where}: a fixed-wing unit cannot have mobility.halts_to_fire`);
+  if (isKamikaze || json.swarm !== undefined) throw new Error(`${where}: a fixed-wing unit is no kamikaze and no swarm (a dive steers by its own rule)`);
+  return true;
 }
 
 /**
@@ -2295,6 +2328,12 @@ function distSqFx(dx: Fx, dy: Fx): Fx {
   const x = dx >> 8;
   const y = dy >> 8;
   return (x * x + y * y) | 0;
+}
+
+/** GH-3260: how near a wing must pass a point to have reached it, squared: its turning circle and one step (see `Sim.flyWing`). */
+function wingReachSq(type: UnitType): Fx {
+  const r = fx.add(type.wingRadius, type.stepPerTick);
+  return fx.mul(r, r);
 }
 
 /** Vehicle-separation diagnostics for tools (GH-421): see `Sim.sepDiag`. */
@@ -8991,6 +9030,7 @@ export class Sim {
     // how hard he is to hit.
     // GH-2990: a hull whose stop was refused is on the move, whatever `engaging` says: it fires, is fired on and is
     // seen as a mover until its stop is accepted.
+    if (this.unitTypes[this.typeIdx[i]].fixedWing) return this.moving[i] === 1; // GH-3260: it fires on the run, whatever `engaging` says
     return this.moving[i] === 1 && (this.sepOwes(i) || !(this.attackMove[i] === 1 && this.engaging[i] === 1));
   }
 
@@ -11143,6 +11183,7 @@ export class Sim {
   /** Rotate `id` toward `desired` at its turn rate. */
   private turnToward(id: number, desired: Fx): void {
     const type = this.unitTypes[this.typeIdx[id]];
+    if (type.fixedWing) return; // GH-3260: a wing turns only as it flies (`flyWing`), never on the spot to aim or to face its slot
     const da = fx.angleDiff(desired, this.facing[id]);
     const cap = type.turnPerTick;
     const step = fx.clamp(da, -cap, cap);
@@ -16266,11 +16307,13 @@ export class Sim {
         }
       }
       // GH-2990: a hull clearing the hull it stands in finishes first (the skip below); its order ends when it is clear.
+      const wing = this.unitTypes[this.typeIdx[i]].fixedWing;
       if (ended && !this.sepClearing(i)) {
         this.focusTarget[i] = -1;
         this.focusLost[i] = 0;
         this.attackMove[i] = 1;
         this.sweepOrder[i] = 0;
+        if (wing) continue; // GH-3260: it cannot stop here: it flies its run out to where the target was, and that ends the leg
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -16291,6 +16334,23 @@ export class Sim {
       // from here it would step out of reach, chase back in and start its count again, with no end. At most
       // SEP_THRU_TICKS; then it is at rest and the code below takes it up as it always has.
       if (this.sepClearing(i)) continue;
+      if (wing) {
+        // GH-3260: a wing never stops for its target. While the order stands it is flown over it, turned round and flown over it again
+        // (`flyWing` ends no leg under a fire order). Guns gone or empty, there is no next pass: the order is dropped and the run it is on is
+        // its last. With no memory to fly at (a sweeper searched the spot) it holds the goal it has.
+        if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
+          this.focusTarget[i] = -1;
+          this.focusLost[i] = 0;
+          continue;
+        }
+        if (this.lastSeenValid[k] !== 0) {
+          this.goalX[i] = this.lastSeenX[k];
+          this.goalY[i] = this.lastSeenY[k];
+          this.fieldRef[i] = -1; // it flies straight and follows no field
+          this.moving[i] = 1;
+        }
+        continue;
+      }
       if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
         // Its guns are gone, or empty (GH-3016): the order stands (the target may still die, or
         // be lost, and hand it back), but it is not walked a step closer to
@@ -16614,7 +16674,10 @@ export class Sim {
       }
       const side = this.side[i];
 
-      // Anything we are standing on has been searched.
+      // Anything we are standing on has been searched. A wing passes a point within its turning circle and cannot come closer at will
+      // (GH-3260), so that far is searched too: a memory between the two would be flown at, and never reached, for ever.
+      const wingType = this.unitTypes[this.typeIdx[i]];
+      const searchedSq = wingType.fixedWing ? fx.max(SWEEP_ARRIVE_SQ, wingReachSq(wingType)) : SWEEP_ARRIVE_SQ;
       for (let t = 0; t < this.count; t++) {
         const k = side * cap + t;
         if (this.lastSeenValid[k] === 0) continue;
@@ -16622,7 +16685,7 @@ export class Sim {
           fx.sub(this.lastSeenX[k], this.posX[i]),
           fx.sub(this.lastSeenY[k], this.posY[i])
         );
-        if (d <= SWEEP_ARRIVE_SQ) this.lastSeenValid[k] = 0;
+        if (d <= searchedSq) this.lastSeenValid[k] = 0;
       }
 
       // Then walk to the nearest position still worth checking.
@@ -16892,6 +16955,12 @@ export class Sim {
       // autonomous setter could -- a rout from long pinning is one -- and he crawls only by
       // stepWounded's own step.
       if (this.woundLive && this.woundState[i] !== WOUND_NONE) continue;
+      // GH-3260: a wing flies by its own rule and none of what follows is about it: no halt to fight, no crawl under fire, no field, no
+      // wall, no hull to steer round.
+      if (this.unitTypes[this.typeIdx[i]].fixedWing) {
+        this.flyWing(i, tight, region);
+        continue;
+      }
       // GH-2990: a hull whose leg would have ended inside a standing hull clears it first. Ahead of the halt to
       // fire below, so a clearing attack-mover that holds a target is not frozen where it stands.
       let pass = this.sepThru[i];
@@ -17272,6 +17341,69 @@ export class Sim {
         this.sepThru[i] = 0;
       }
     }
+  }
+
+  /**
+   * GH-3260 (GH-57 E2): one tick of a fixed-wing aircraft under way. It turns toward its goal by at most its own rate and then flies its whole
+   * step along its nose: it never slows, stands, spins or reverses. `wingTurnWay` picks the side, so a goal inside its turning circle is
+   * swung round to and not circled.
+   *
+   * Its leg ends when it has PASSED the goal (the goal is no longer ahead) within its turning circle, one step wider because the circle is
+   * flown in steps: whatever it was given to reach, turning at full rate brings it by the goal at least that close, so no leg lasts for ever.
+   * It also ends there when flying on would leave it no room to turn about before the map's edge, so a goal at the edge is reached with the
+   * way back open. Under a fire order no leg ends: it comes round for another pass until the order does (`stepFocus`).
+   *
+   * At the edge itself (it was put there nose to it, or flew over a target there) the edge holds it as it holds any aircraft: only the part of
+   * its step along the edge counts, so it slows there until its nose is round. In a set-up it holds at its region's line, as every unit does.
+   */
+  private flyWing(i: number, tight: boolean, region: Int8Array): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const h0 = this.facing[i];
+    const step = this.baseStep(i);
+    const radius = type.wingRadius;
+    const hiX = this.clampX(FX_MAX);
+    const hiY = this.clampY(FX_MAX);
+    // Aimed half a turning circle in from the edges, so that it passes a goal at the edge with room to turn and never flies into a corner.
+    const inset = HALF + (radius >> 1);
+    const gx = fx.clamp(this.goalX[i], inset, fx.sub(fx.fromInt(this.width), inset));
+    const gy = fx.clamp(this.goalY[i], inset, fx.sub(fx.fromInt(this.height), inset));
+
+    let h = h0;
+    if (gx !== px || gy !== py) {
+      const da = fx.angleDiff(fx.atan2(fx.sub(gy, py), fx.sub(gx, px)), h0);
+      if (da <= type.turnPerTick && da >= -type.turnPerTick) {
+        h = (h0 + da) & 0xffff;
+      } else {
+        h = (h0 + wingTurnWay(px, py, h0, gx, gy, radius, type.turnPerTick, hiX, hiY) * type.turnPerTick) & 0xffff;
+      }
+    }
+    const ux = fx.cos(h);
+    const uy = fx.sin(h);
+    let nx = this.clampX(fx.add(px, fx.mul(ux, step)));
+    let ny = this.clampY(fx.add(py, fx.mul(uy, step)));
+    const sd = this.side[i];
+    if (tight && sd <= 1 && region[(ny >> 16) * this.width + (nx >> 16)] !== sd) {
+      nx = px;
+      ny = py;
+    }
+    if (nx !== px || ny !== py) this.displaced[i] = 1;
+    this.facing[i] = h;
+    this.posX[i] = nx;
+    this.posY[i] = ny;
+
+    if (this.focusTarget[i] >= 0) return;
+    const dx = fx.sub(gx, nx);
+    const dy = fx.sub(gy, ny);
+    if (distSqFx(fx.sub(this.goalX[i], nx), fx.sub(this.goalY[i], ny)) > wingReachSq(type)) return;
+    const passed = fx.add(fx.mul(dx, ux), fx.mul(dy, uy)) <= 0;
+    if (!passed) {
+      const room = fx.add(radius, step); // a step to spare: this is asked after the step that would use it up
+      const short = wingShort(nx, ny, h, room, hiX, hiY);
+      if (short === 0 || short <= wingShort(px, py, h0, room, hiX, hiY)) return;
+    }
+    this.finishLeg(i);
   }
 
   /** GH-421: a participant is a living, surface, un-boarded, un-garrisoned, ground unit with a footprint. */

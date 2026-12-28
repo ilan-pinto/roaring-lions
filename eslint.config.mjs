@@ -237,6 +237,7 @@ export default defineConfig(
       'packages/sim/src/turret-world.test-helper.ts',
       'packages/sim/src/device-world.test-helper.ts',
       'packages/sim/src/magazine-world.test-helper.ts',
+      'packages/sim/src/wing-world.test-helper.ts',
       'packages/sim/src/officer-world.test-helper.ts',
       'packages/sim/src/officer-runtime-world.test-helper.ts',
       'packages/sim/src/splash-wounded-world.test-helper.ts',
