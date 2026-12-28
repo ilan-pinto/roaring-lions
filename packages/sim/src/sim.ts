@@ -8170,8 +8170,9 @@ export class Sim {
           if (ut.fixedWing || ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i))) {
             // It answers the call, so it is not halted; but a halted group has no march to rejoin (Ruling 13): its queue goes
             // with everyone's, and it flies to the call, comes home to `fmHome` and stops there. A wing that does not answer (GH-3260:
-            // its bombs are gone) cannot halt either: it flies the leg it is on and no further.
+            // its bombs are gone) cannot halt either: it flies the leg it is on and no further, nor hunts at the end of it.
             this.wpCount[i] = 0;
+            if (ut.fixedWing) this.sweepOrder[i] = 0;
             continue;
           }
           this.haltUnit(i);
@@ -8193,7 +8194,7 @@ export class Sim {
 
   /** Whether group member `i` is an aircraft the formation's contact call sends out (Ruling 12): `strike` or `spot`
    *  by its type, in an element that is on call for contact, and free to take an order (not coming down). The halt
-   *  drill leaves exactly these flying, because the call is about to give them somewhere to go. A `strike` with every
+   *  drill leaves these flying (and a wing, which cannot halt), because the call is about to give them somewhere to go. A `strike` with every
    *  weapon dry (GH-3016) has nothing to strike with and stays with the group. */
   private fmAnswersCall(tpl: CompiledFormation, i: number): boolean {
     if (this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE && this.allDry(i)) return false;

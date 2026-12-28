@@ -477,6 +477,8 @@ describe('what may be a wing (GH-3260)', () => {
       expect(load({ abilities: [a] }), a).toThrow(new RegExp(`the ${a} ability`));
     }
     expect(load({ hull: { ...WING_JET.hull, can_embark: true } })).toThrow(/not on foot/);
+    expect(load({ hull: { ...WING_JET.hull, wounds: { type: 'x' } } } as unknown as Partial<UnitTypeJson>)).toThrow(/not on foot/);
+    expect(load({ rescue: {} } as unknown as Partial<UnitTypeJson>)).toThrow(/not on foot/);
     expect(load({ role: 'infantry' })).toThrow(/not on foot/);
   });
 });
@@ -570,8 +572,8 @@ describe('every other way it is given somewhere to go (GH-3260)', () => {
     // In sight and in reach from the start, so that the contact comes while the jet is on its way to the first checkpoint, 8 tiles on.
     sim.spawn(foe, 1, fx.from(12.5), fx.from(16.5));
     sim.queueCommand({ kind: 'reveal', side: 0, x: fx.from(12.5), y: fx.from(16.5) });
-    sim.queueCommand({ kind: 'attackMove', ids, x: fx.from(40.5), y: fx.from(12.5), formation: 'attack' });
-    const inner = sim as unknown as { fgState: Uint8Array; wpCount: Uint8Array };
+    sim.queueCommand({ kind: 'attackMove', ids, x: fx.from(40.5), y: fx.from(12.5), formation: 'attack', sweep: true });
+    const inner = sim as unknown as { wpCount: Uint8Array; sweepOrder: Uint8Array };
     let contactAt = -1;
     let flewOn = 0;
     for (let t = 0; t < 1500; t++) {
@@ -585,6 +587,7 @@ describe('every other way it is given somewhere to go (GH-3260)', () => {
     expect(contactAt).toBeGreaterThanOrEqual(0);
     expect(sim.state.moving[ids[0]]).toBe(0); // the drill halted the tanks
     expect(inner.wpCount[ids[3]]).toBe(0);
+    expect(inner.sweepOrder[ids[3]]).toBe(0);
     expect(flewOn).toBeGreaterThan(3);
   });
 

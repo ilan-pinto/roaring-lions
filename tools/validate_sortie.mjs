@@ -44,10 +44,11 @@ export function sortieFailures(unit, file) {
     if (unit.mobility?.halts_to_fire === true) out.push(`${file}: ${id} is fixed_wing and declares "mobility.halts_to_fire": true -- it fires on the run`);
     // R4c: a job is done standing still, and a wing cannot stand (`WING_ABILITIES` and the foot rules in sim.ts).
     for (const a of unit.abilities ?? []) {
-      if (!['smoke', 'mark_target', 'mark_tunnel', 'call_strike', 'kamikaze'].includes(a)) {
-        out.push(`${file}: ${id} is fixed_wing and has the "${a}" ability -- it is done standing still`);
+      if (!['smoke', 'mark_target', 'mark_tunnel', 'call_strike'].includes(a)) {
+        out.push(`${file}: ${id} is fixed_wing and has the "${a}" ability -- ${a === 'kamikaze' ? 'a dive steers by its own rule' : 'it is done standing still'}`);
       }
     }
+    if (unit.swarm !== undefined) out.push(`${file}: ${id} is fixed_wing and has a "swarm" block -- a dive steers by its own rule`);
     if (unit.rescue !== undefined || unit.hull?.can_embark === true || unit.hull?.wounds !== undefined || FOOT_ROLES.includes(unit.role)) {
       out.push(`${file}: ${id} is fixed_wing and has a "rescue" block, "hull.can_embark", "hull.wounds" or a foot role -- it is not on foot`);
     }

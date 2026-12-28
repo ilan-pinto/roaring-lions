@@ -1528,7 +1528,8 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Nothing but a halt, a held stance or the end of its own leg stops it.** Code that ends an order writes `moving = 0`, which is right for every
   unit that can stand and wrong for this one, so each such place that can reach an aircraft asks `isWing` first: an `attack` order (pinned or
   not), any order that takes a fire order away, a target that surrenders, a rout and its rally, a formation's halt drill. A NEW one must ask too. The jobs done
-  standing still (garrison, demolish, repair, rescue and the rest) are refused on a wing by the loader and the validator (`WING_ABILITIES`).
+  standing still (garrison, demolish, repair, rescue and the rest) are refused on a wing by the loader and the validator (`WING_ABILITIES`),
+  and so is anything of a man on foot (`rescue`, `hull.wounds`, `hull.can_embark`, a foot role).
 - **A fire order** ends none of its legs: it flies over the target, comes about and flies over again. When the target dies, is lost or gives
   itself up, or its own weapons are gone or empty, the order goes and the run it is on is its last.
 - **What a player will notice.** A goal within its turning circle and already behind it counts as reached at once, so a click just behind it

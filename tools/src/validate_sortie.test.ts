@@ -76,13 +76,13 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
     const w = (jet().weapons as Json[])[0];
     const plain = withoutKey(jet(), 'sortie');
     expect(sortieFailures({ ...plain, weapons: [{ ...w, type: 'directed_energy' }] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[0\] "gbu_stick" .*a beam fires no rounds/)]);
-    expect(sortieFailures({ ...plain, abilities: ['kamikaze'] }, 'u.json')).toEqual([expect.stringMatching(/on a kamikaze/)]);
+    expect(sortieFailures({ ...plain, mobility: { speed_tiles_s: 3, domain: 'air' }, abilities: ['kamikaze'] }, 'u.json')).toEqual([expect.stringMatching(/on a kamikaze/)]);
     expect(sortieFailures({ ...plain, weapons: [{ ...w, reload_s: 5 }] }, 'u.json')).toEqual([expect.stringMatching(/"reload_s" -- nothing reloads/)]);
     const gun = withoutKey(w, 'magazine');
     expect(sortieFailures({ ...plain, weapons: [gun, w] }, 'u.json')).toEqual([]);
     expect(sortieFailures({ ...plain, weapons: [gun, gun, w] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[2\] .*first two weapons fire/)]);
     // The fields the rule reads are fine without a magazine.
-    expect(sortieFailures({ ...plain, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
+    expect(sortieFailures({ ...plain, mobility: { speed_tiles_s: 3, domain: 'air' }, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
   });
   it('R1: fixed_wing on a ground unit', () => {
     const f = sortieFailures(withMobility({ domain: 'ground' }), 'jet.json');
@@ -99,10 +99,13 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
     expect([26, 288].map((r) => circle({ turn_rate_deg_s: r }))).toEqual([true, true]);
   });
   it('R4c: a job done standing still, or anything of a man on foot, on a wing', () => {
-    const bad = (patch: Json): boolean => sortieFailures({ ...jet(), ...patch }, 'jet.json').some((m) => /standing still|not on foot/.test(m));
+    const bad = (patch: Json): boolean => sortieFailures({ ...jet(), ...patch }, 'jet.json').some((m) => /standing still|not on foot|dive steers/.test(m));
     expect(bad({ abilities: ['smoke', 'mark_target'] })).toBe(false);
-    for (const a of ['garrison', 'repair', 'demolish', 'rescue', 'resupply']) expect(bad({ abilities: [a] }), a).toBe(true);
+    for (const a of ['garrison', 'repair', 'demolish', 'rescue', 'resupply', 'kamikaze']) expect(bad({ abilities: [a] }), a).toBe(true);
     expect(bad({ hull: { ...(jet().hull as Json), can_embark: true } })).toBe(true);
+    expect(bad({ hull: { ...(jet().hull as Json), wounds: {} } })).toBe(true);
+    expect(bad({ rescue: {} })).toBe(true);
+    expect(bad({ swarm: {} })).toBe(true);
     expect(bad({ role: 'infantry' })).toBe(true);
   });
   it('R3: a fixed-wing weapon that can target air, wherever it sits in the list', () => {
