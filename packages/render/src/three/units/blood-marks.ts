@@ -171,7 +171,7 @@ export class BloodMarks {
     if (serial >= 0) this.smalls.push({ serial, endSec: nowSec + SMALL_LIFE_SEC, hurried: false });
   }
 
-  /** Once a frame: ages the lies (dropping the cleared and the stuck) and stamps any waiting pool whose tile is now in sight. */
+  /** Once a frame, with the time the GAME moved (0 in a pause): ages the lies (dropping the cleared and the stuck) and stamps any waiting pool whose tile is now in sight. */
   step(dtSec: number): void {
     for (const [key, lie] of this.lies) {
       lie.wait += dtSec;
@@ -193,8 +193,8 @@ export class BloodMarks {
  * The sim events that mean a wounded man was RESCUED (GH-707): carried to an evacuation point (`woundEvacuated`), admitted at an aid post
  * (`woundAdmitted`), or released from the field hold to rejoin his squad (`woundRejoined`). His `removed` flag is NOT that signal: a script's
  * `remove` trigger, an abduction and the two rescue ends all leave `removed` 1 with `evacuated` false, so only the event says why he went.
- * A man lost at a fallen post (`woundLost`), shot dead (`destroyed`), removed by a script (`removed`) or stabilised on the spot
- * (`woundStabilised`) is NOT rescued: his pool stays and ages as any other.
+ * A man shot dead (`destroyed`), removed by a script (`removed`) or stabilised on the spot (`woundStabilised`) is NOT rescued: his
+ * pool stays and ages as any other. A man lost at a fallen post (`woundLost`) was admitted there first, so his pool is already fading.
  */
 export const RESCUE_EVENT_KINDS: readonly string[] = ['woundEvacuated', 'woundAdmitted', 'woundRejoined'];
 
