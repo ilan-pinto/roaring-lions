@@ -17,7 +17,9 @@ work, limited to ground missile stocks. This note starts from section 5 of that 
 5. **An empty team goes quiet and stays where it is.** It is not lost: it can walk to a supply point or be picked up.
 6. **The enemy plays by the same count.** A Kornet cell restocks only beside a militia weapons workshop. Away from one, four
    missiles are all it has.
-7. **Nothing is bought and no new order is needed.** The player moves the team to a carrier, or a carrier to the team.
+7. **A team that will not shoot does not walk on.** On an attack-move, a team that is empty, or is saving its last two and sees only
+   men, stops where it would have stopped to fire. It holds there until told otherwise.
+8. **Nothing is bought and no new order is needed.** The player moves the team to a carrier, or a carrier to the team.
 
 Everything below says why, what it costs and how to build it. The questions for the lead are in section 11.
 
@@ -88,8 +90,8 @@ What this says:
   were written with free missiles, so a person will feel it more than they do. No real-player reading exists.
 - **Saving the last two works.** Next to the same stock without it, the player's vehicle shots go from 0.57 to 0.71 a run, and
   the teams that ever stand empty from 35% to 14%. It is still a third below today's 1.07: a stock does take missiles away.
-- **Supply points are close enough.** Without a single order for it, 54% of Spike teams spent some time by one, 29% by a carrier, and got
-  back 0.6 missiles each. A player who means to will do better.
+- **Supply points are close enough.** Without a single order for it, a Spike team got back 0.6 missiles on average. (54% spent some time
+  by a supply point, but that includes standing next to a carrier at the start.) A player who means to will do better.
 - **15 seconds or 30 hardly differs** in these plans (0.56 missiles back against 0.36), so take the real reload time.
 - **One lost seed is still a red gate.** The proposal loses `wadi_halam_5_depot` on seed 18, which is won today. `pnpm playtest`
   refuses that, so the last slice has to re-script that plan or show why the seed turned.
@@ -118,8 +120,8 @@ Pages marked *read* were opened and hold the figure. The others were seen only a
 | Spike LR: ready to fire, and reload | 30 s and 15 s | [missilery.info](https://en.missilery.info/node/1160) (read), [Wikipedia, Spike](https://en.wikipedia.org/wiki/Spike_(missile)) (read) |
 | Kornet: one missile in its launch tube | 29 kg, a two-person crew | [Wikipedia, Kornet](https://en.wikipedia.org/wiki/9M133_Kornet) (read), [weaponsystems.net](https://weaponsystems.net/system/1062-BB06%20-%20AT-14%20Spriggan) (read) |
 | Kornet: a vehicle carries the reloads | Kvartet turret: 4 ready and 5 more; the BMP-3 carrier reloads from 16 | [Wikipedia, Kornet](https://en.wikipedia.org/wiki/9M133_Kornet) (read) |
-| Spike NLOS: one missile | about 70 kg | [FlightGlobal](https://flightglobal.com/rafael-unveils-new-long-range-spike-missile/90609.article) (search result only) |
-| Spike NLOS: a light vehicle launcher | 8 missiles, 1,350 kg | [Janes](https://www.janes.com/defence-intelligence-insights/defence-news/rafael-launches-spike-nlos-from-tomcar-buggy) (search result only) |
+| Spike NLOS: one missile | about 70 kg | [FlightGlobal](https://flightglobal.com/rafael-unveils-new-long-range-spike-missile/90609.article) (read) |
+| Spike NLOS: a light vehicle launcher | 8 missiles, 1,350 kg | [Janes](https://www.janes.com/defence-intelligence-insights/defence-news/rafael-launches-spike-nlos-from-tomcar-buggy) (read) |
 | Stinger: missile, and with its launcher | 10.1 kg and 15.2 kg | [Wikipedia, Stinger](https://en.wikipedia.org/wiki/FIM-92_Stinger) (read) |
 | Stinger: a team's basic load | 4 complete weapons and 2 spare missiles | [US Army FM 44-18](https://www.globalsecurity.org/military/library/policy/army/fm/44-18/Ch2.htm) (search result only) |
 
@@ -161,8 +163,8 @@ An enemy cell's count is not shown. The player learns it by watching it stop.
 
 ## 6. In a mission, in the sandbox and online
 
-**In a mission.** Every one of the 37 missions whose files name the Spike team has a supply point from the start: 36 field a Namer or
-an Eitan, and the other one (`jurf_nadi_2_foothold`) has a camp. 14 of the 37 start with a camp. So no mission file has to change. No
+**In a mission.** 37 mission files name the Spike team, and each has a supply point: 36 name a Namer or an Eitan in the starting
+force, and the other one (`jurf_nadi_2_foothold`) has a camp. A 38th, `jurf_nadi_3_clearance`, receives the team from the campaign roster and has a camp too. 14 of the 37 start with a camp. So no mission file has to change. No
 time limit, objective or trigger reads missiles.
 
 **In the sandbox (Free Play).** The same rule. The default force has a Spike team, two Namers and an Eitan, so it can be tried at once.
@@ -197,6 +199,7 @@ has more than a dozen Kornet cells against two Spike teams, so a stock cuts one 
 | Which side a plain camp serves | `aidSideOf` (GH-707): its owner, else the side it produces for | The aura pass skips structures without an owner, so `restock_s` asks `aidSideOf` instead. The camp stays unowned, so it does not become a target |
 | Quiet for 10 s | `REGEN_DELAY_TICKS` (200), `lastFired`, `lastDamagedTick` | Nothing |
 | Saving the last two | `selectTarget`, `selectStructureTarget`, the ordered-target rule (GH-420) | A weapon field, `hold_last`, read only on the unit's own choice |
+| Not walking on (rule 7) | The halt an attack-mover makes when its target is in effective range (`engaging`) | A team holding its fire for stock reasons still counts such an enemy for the halt. Without this it finds no target and walks on, as the trial tool's teams did |
 | The card line | `selection.chip.aps`, the repair countdown | New strings in `en.json` |
 | Closing it online | `withoutTend`, `withoutRepair` | `withoutMissileStock` |
 
@@ -209,19 +212,20 @@ Details a builder will need:
 - **The `resupply` ability stays unread.** It is in the schema's list and no unit has it. The effect field says who supplies, so the
   ability would be a second switch for one thing.
 - **Not `reload_s`.** The loader refuses `reload_s` beside a magazine and should go on doing so: that would refill anywhere.
-- **Turning on an effect on the carriers** means they are walked by the unit-aura pass every 10 ticks. It is one loop over units a carrier,
-  and the medic already runs it in every mission.
+- **Turning on an effect on the carriers** switches on the field-works fold of the hash (`fwLive`) and the unit-aura pass in any world that
+  spawns one. All 48 missions field the medic, whose own effect already does both. It is new for the sandbox. The cost is one loop
+  over units a carrier, every 10 ticks.
 
 ## 9. What changes in the rules, the saves and the numbers
 
 | | Effect | What reads it |
 |---|---|---|
 | **State** | Two new columns: the restock rate covering a unit, and its clock. Both are saved | The snapshot schema and `pnpm snapshot:witness` |
-| **Hash** | Both fold behind the existing `storesLive` switch, which is set only when a type with a magazine is registered. The engine slice moves no golden pin and adds one new pinned world that restocks. The data slice moves the shipped-mission digests, on purpose | `pnpm test:determinism`, `runtime_digest_shipped.test.ts` |
+| **Hash** | Both fold behind the existing `storesLive` switch, which is set only when a type with a magazine is registered. The engine slice moves no golden pin and adds one new pinned world that restocks. The data slice moves no golden pin either, because `determinism.test.ts` reads no shipped unit file. It moves the shipped-mission digests, on purpose | `pnpm test:determinism`, `runtime_digest_shipped.test.ts` |
 | **Epoch** | New saved columns refuse older saves, so the epoch goes up by one (12, if 11 ships first). Bundle it with other epoch 12 work, so players lose a mission in progress once | `pnpm epoch:close` |
 | **Saves** | A mission saved half way is refused with today's "older version" message. The campaign, coins and roster are untouched. After the change, a save keeps each team's count and clock | `old-mission-saves` fixtures |
 | **Replays** | Old recordings are refused by the epoch, as at every rule change | The same |
-| **Cost curve** | **Blind to this.** `validate_balance.py` prices the rate of fire and never reads a magazine, so the check stays green whatever the stock. No price changes in this version; the curve should print a line for a finite stock so the blindness is visible | `pnpm validate:data`, by eye |
+| **Cost curve** | **Blind to this.** `validate_balance.py` prices the rate of fire and never reads a magazine, so the check stays green whatever the stock. The 20 Dec design expected a re-fit; the check cannot do one, so this version keeps today's prices (question 9); the curve should print a line for a finite stock so the blindness is visible | `pnpm validate:data`, by eye |
 | **Section 5.7 targets** | None at four, or at three: run with each trial stock, all printed readings of the gate came out the same as today. The standoff case scores three missiles a cell, and the hit-chance case is per shot. The gate can see a stock: on 60 seeds of the standoff case, two missiles a cell cut the exchange from +376 to +87 and one fails it (-95). So three is the floor | `pnpm balance` |
 | **Versus fairness** | None while closed. Large if opened (section 6) | `pnpm versus:probe`, only when the lead opens it |
 | **Missions** | Small: 341 of 1,440 runs play out differently, one more is lost and two end with fewer stars (section 2.3) | `pnpm playtest`, 30 seeds |
@@ -233,7 +237,8 @@ intended change and it is why the data slice, not the engine slice, moves the sh
 
 ## 10. Build slices
 
-In this order, one PR each. Risk classes are the code factory's.
+In this order, one PR each. Risk classes are the code factory's table (R1 app, R3 content, R4 simulation), not the labels the repair
+design used.
 
 | Slice | What | Class | Days | Must show |
 |---|---|---|---:|---|
@@ -262,3 +267,4 @@ Each has a recommendation, which is also what gets built if the answer is "as re
 | Q6 | How fast? | **One missile every 15 seconds after 10 quiet seconds**, the real Spike reload time | 30 seconds, the workshop's repair step |
 | Q7 | Do enemy Kornet cells get the same limit? | **Yes**, restocking only by a militia weapons workshop, and holding their post when empty | Leave them endless: safer for difficulty, but one rule for each side |
 | Q8 | Online rooms? | **Closed** until a fairness probe | Open with the rest: moves fairness hard against Sarim |
+| Q9 | Do the teams get cheaper, now that they can run out? | **Not in the first version.** The price check cannot see a stock, and the trial moved almost no results. Look again after real play | Cut the price of all three by hand, about 10%: a guess, inside the check's 18% band |
