@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { GroundMaterial } from './mesh';
 import { MATERIAL_MATHS } from '../material-maths';
-import { buildNodeGround, GROUND_TERRAIN2_TERM, type NodeGround } from './mesh.node';
+import { buildNodeGround, GROUND_LAND_TERM, GROUND_TERRAIN2_TERM, type NodeGround } from './mesh.node';
 import { assertNoImplicitSampleInConditional } from '../sample-uniformity';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
 import { legacyTwinSlot } from '../node-material-adoption';
@@ -188,6 +188,51 @@ describe('a terrain2 owner on the node path (SPIKE)', () => {
     expect(mainOf(frag).match(/\btextureGrad\(/g)).toHaveLength(16);
     expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_TERRAIN2_TERM]);
     expect(legacyTwinSlot(owner)).toBe('ground');
+  });
+});
+
+describe("a land map's ground on the node path (GH-3187)", () => {
+  const land = (): GroundMaterial => new GroundMaterial({ terrain2: true, soilSoft: true, land: true });
+
+  it('is adopted as the ground, under both of its keys: off the list the node path hides it and the map has no ground', () => {
+    // Falsify: drop `key === 'rl-ground-t2-soft-land'` from `legacyTwinSlot`: the slot reads null.
+    expect(land().customProgramCacheKey()).toBe('rl-ground-t2-soft-land');
+    expect(legacyTwinSlot(land())).toBe('ground');
+    const soft = new GroundMaterial({ terrain2: true, soilSoft: true });
+    expect(soft.customProgramCacheKey()).toBe('rl-ground-t2-soft');
+    expect(legacyTwinSlot(soft)).toBe('ground');
+  });
+
+  it('draws the terrain2 twin, statement for statement, and reads nothing of the land field', async () => {
+    // Falsify: read `owner.land` anywhere in the graph (say `if (owner.land) colour = colour.mul(0.9)`): the two mains differ.
+    const t2 = await compile(new GroundMaterial({ terrain2: true }));
+    const built = await compile(land());
+    expect(mainOf(built.frag)).toBe(mainOf(t2.frag));
+    expect(built.vert).toBe(t2.vert);
+    expect(mainOf(built.frag).match(/\btextureGrad\(/g)).toHaveLength(16);
+    expect(built.frag).not.toMatch(/uLand/);
+    expect(built.used.map((u) => u.name)).toEqual(t2.used.map((u) => u.name));
+  });
+
+  it('names the land terms as unported beside the terrain2 terms, and the census reports the ground as partial', async () => {
+    // Falsify: drop the land term from `unported` in `buildNodeGround`.
+    const { mesh } = await compile(land());
+    expect((mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_TERRAIN2_TERM, GROUND_LAND_TERM]);
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    expect(censusUnported(scene).filter((r) => r.kind === 'partial')).toHaveLength(2);
+    // A terrain2 owner that is not a land owner names the terrain2 terms alone.
+    const t2 = await compile(new GroundMaterial({ terrain2: true }));
+    expect((t2.mesh.material as THREE.Material).userData.rlUnportedTerms).toEqual([GROUND_TERRAIN2_TERM]);
+    // Its keys stay off the ported list: the legacy scene must not count this ground as one node draws whole.
+    expect(PORTED_MATERIAL_KEYS.has('rl-ground-t2-soft-land')).toBe(false);
+    expect(PORTED_MATERIAL_KEYS.has('rl-ground-t2-soft')).toBe(false);
+  });
+
+  it('compiles on WGSL with no implicit sample in a conditional', async () => {
+    const wgsl = await compileWgsl(land());
+    expect(wgsl.match(/\btextureSampleGrad\(/g)).toHaveLength(16);
+    expect(() => assertNoImplicitSampleInConditional(wgsl)).not.toThrow();
   });
 });
 

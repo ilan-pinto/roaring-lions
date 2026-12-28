@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "10d7003102be67b37344a52553b0b4f774b4dfc8",
-  "blessedAt": "2026-12-27T07:14:13.769Z",
-  "reason": "GH-3098: a found tunnel is drawn as sunken, cracked ground instead of the blue corridor; the lead approved the five pictures on 27 Dec 2026",
+  "commit": "554cb0a15c8149596cb7675c2097ebdd866567a4",
+  "blessedAt": "2026-12-27T22:35:04.062Z",
+  "reason": "GH-3173 (PR 3233, less graphics memory): these six scenes moved faintly, inside their limits; re-read so the headroom is full again. Look approved by the lead.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "21c871c835b0cf977ef338b063e39ed22c68dffdb9e4caaf959f58bdd520f490"
+      "sha256": "737ea6bd56c6f24603bbd65e4d433da437d329c5d558d0514a165381696c0817"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "85770cac770e63d287a0b9ef7d65fdae81206cdc41b93345a1630f8c768157e3"
+      "sha256": "df10ba37793a76bbf4f0be72f5f9368f267615825f2748c30e0c4873a65bb22a"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "93cc2c75bd7fe4a771f88f6a8d44cf4fe06371460000f24e4fcbb0ecda1a8cd4"
+      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9596721f2d2eeda65b16db3be8d83a4fdf6cedee61bf4eeeca0d71a2dd13cd5d"
+      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9fc1a3f833ab370f54f7248c26686449e3669b93c27e46043ac3ba9d00cdb4e7"
+      "sha256": "d2f740e892e831c28c694adf661e1f9d3b061b0fa36b8cc93aa18287942ec409"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "777660bddf3d43773d8c208fc201d2b98adf872562d9a476c795016f8b1af38f"
+      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "042a83e7002b2209f1f0b47331998c15c09055a054b9fd699e85375c3241a6b7"
+      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f91b1685de9da1bb8b1074babca58ff2d1a99d8cefe2e81a35a6fd6d7f3f9c01"
+      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "010c00cda6f797352d04b89efbfbb58773a7e8cfd0b6dc89dba5c31314ae0e20"
+      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2fa3f70a697ad4f7f0665968afe30c5dc798b4057fd99d7eb4d5a380b1c12173"
+      "sha256": "72fa10054550b9159b139f2d85402e235c52b149aac56f90391d2430149e0558"
     }
   }
 }

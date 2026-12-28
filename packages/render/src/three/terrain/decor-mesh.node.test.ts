@@ -22,6 +22,7 @@ import { createFoliageTwinFactory, nodeDisturbBindings, nodeFoliageBindings, typ
 import { MATERIAL_MATHS } from '../material-maths';
 import { UNPORTED_TERMS_KEY, censusUnported } from '../backend/unported';
 import { legacyTwinSlot } from '../node-material-adoption';
+import { isAoOccluder } from '../ao-occluder';
 
 type W = typeof import('three/webgpu');
 
@@ -286,6 +287,63 @@ describe('the twin as the census and the adoption see it', () => {
     expect(wet).toContain('( 3.0 - 1.0 )');
     expect(dry).not.toContain('( 3.0 - 1.0 )');
     expect(wet).toContain('* 2.2 )');
+  });
+});
+
+describe('a land map on the node path (GH-3187): small objects and the old olive', () => {
+  it("a small batch draws through its role's own twin, casts no shadow and stays out of the node AO pre-pass", async () => {
+    // Falsify: drop `mesh.userData.rlAoExempt = true` from `addDecorBatches`: the small batch is an occluder again. And:
+    // write `mesh.castShadow = true` there: the small batch is in the sun's map again.
+    const W = await import('three/webgpu');
+    const TSL = await import('three/tsl');
+    const parts = new Map([
+      ['bush_0', [{ role: 'foliage' as const, geometry: new THREE.BoxGeometry() }, { role: 'trunk' as const, geometry: new THREE.BoxGeometry() }]],
+    ]);
+    const sway: SwayUniforms = { time: { value: 0 }, amp: { value: 1 }, wind: makeWindUniforms(), disturb: makeDisturbUniforms() };
+    const group = buildDecorMesh(
+      [
+        { family: 'bush', variant: 0, x: 2, z: 3, y: 0, yawTurns: 0, scale: 1 },
+        { family: 'bush', variant: 0, x: 5, z: 1, y: 0, yawTurns: 0, scale: 0.4, small: true },
+      ],
+      { parts },
+      sway
+    );
+    const by = new Map(group.children.map((c) => [c.name, c as THREE.BatchedMesh]));
+    expect([...by.keys()].sort()).toEqual(['decor-foliage', 'decor-foliage-small', 'decor-trunk', 'decor-trunk-small']);
+    const factory = createFoliageTwinFactory({ W, TSL, maths: MATERIAL_MATHS.foliage });
+    for (const role of ['foliage', 'trunk']) {
+      const large = by.get(`decor-${role}`) as THREE.BatchedMesh;
+      const small = by.get(`decor-${role}-small`) as THREE.BatchedMesh;
+      // A second material object of the role's own program, bound to the same sway record: the adoption makes it a twin
+      // of the same kind as the large batch's, with nothing unported.
+      const largeMat = large.material as SwayingFoliageMaterial;
+      const smallMat = small.material as SwayingFoliageMaterial;
+      expect(smallMat.customProgramCacheKey(), role).toBe(largeMat.customProgramCacheKey());
+      expect(legacyTwinSlot(smallMat), role).toBe('foliage');
+      const twin = factory(smallMat);
+      expect(twin.name, role).toBe(factory(largeMat).name);
+      expect(twin.name, role).toBe(`rl-node-material-${role}-sway`);
+      expect((twin.userData as Record<string, unknown>)[UNPORTED_TERMS_KEY], role).toBeUndefined();
+      expect(nodeFoliageBindings(twin), role).not.toBeNull();
+      // The shadow pass and the AO pre-pass read the MESH, on node as on legacy (`post-chain.node.ts` is handed `isAoOccluder`).
+      expect(small.castShadow, role).toBe(false);
+      expect(large.castShadow, role).toBe(true);
+      expect(isAoOccluder(small), role).toBe(false);
+      expect(isAoOccluder(large), role).toBe(true);
+    }
+  });
+
+  it("the old olive leans as a tree: its class is baked into the geometry's nature attribute, which is all the twin reads", () => {
+    // Falsify: drop `case 'old_olive':` from `windClassOfKey` (`wind.ts`): the olive's class reads the shrub's.
+    const classOf = (family: 'old_olive' | 'cedar' | 'bush'): number => {
+      const parts = new Map([[`${family}_0`, [{ role: 'foliage' as const, geometry: new THREE.BoxGeometry() }]]]);
+      const sway: SwayUniforms = { time: { value: 0 }, amp: { value: 1 }, wind: makeWindUniforms(), disturb: makeDisturbUniforms() };
+      const group = buildDecorMesh([{ family, variant: 0, x: 1, z: 1, y: 0, yawTurns: 0, scale: 1 }], { parts }, sway);
+      const nature = (group.children[0] as THREE.BatchedMesh).geometry.getAttribute(MATERIAL_MATHS.foliage.natureAttribute);
+      return nature.getY(0);
+    };
+    expect(classOf('old_olive')).toBe(classOf('cedar'));
+    expect(classOf('old_olive')).not.toBe(classOf('bush'));
   });
 });
 

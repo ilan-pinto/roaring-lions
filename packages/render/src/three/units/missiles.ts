@@ -194,6 +194,11 @@ export interface MissileModel {
   structure?: number;
   /** GH-1957: what its landing owes the building (the hole, the burst), set by the hit that resolved it. */
   onLand?: () => void;
+  /** GH-3088: the tick of the `structureHit` that resolved it, so its landing draws its burst at that hit's point on the wall. */
+  hitTick?: number;
+  /** GH-3088: the class and size of the wall burst its landing draws at the face (a missile the munitions table does not map, a
+   *  Kornet or a Spike, takes `missile_he`'s), set by the hit that resolved it. */
+  wallBurst?: Munition;
 }
 
 export interface TargetTrack {
@@ -219,6 +224,11 @@ export interface MissileLanding {
   atStructure?: boolean;
   /** GH-1957: copied from the missile (a real landing only); the caller runs it after the impact. */
   onLand?: () => void;
+  /** GH-3088: copied from the missile with `atStructure`: the building, who fired, and the tick of the hit that resolved it. */
+  structure?: number;
+  shooter?: number;
+  hitTick?: number;
+  wallBurst?: Munition;
 }
 
 /** A cheap, deterministic 32-bit hash mixing two integers into [0, 1). */
@@ -477,7 +487,13 @@ export function stepMissiles(
     if (m.t + dt >= m.duration && simTick > m.resolveTick) {
       const landing = landingFor(m, 1, 1);
       if (m.munition !== undefined) landing.munition = m.munition;
-      if (m.atStructure === true) landing.atStructure = true;
+      if (m.atStructure === true) {
+        landing.atStructure = true;
+        if (m.structure !== undefined) landing.structure = m.structure;
+        landing.shooter = m.shooter;
+        if (m.hitTick !== undefined) landing.hitTick = m.hitTick;
+        if (m.wallBurst !== undefined) landing.wallBurst = m.wallBurst;
+      }
       if (m.onLand !== undefined) landing.onLand = m.onLand;
       landings.push(landing);
       // dropped: not copied forward
