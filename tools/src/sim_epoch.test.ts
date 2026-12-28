@@ -21,7 +21,7 @@
  * a medic) moves no pin and no tuning export, so the epoch had nothing to make it ask, and a mid-mission save from before it resumed into
  * other rules: `prepareResume` computes `contentChanged` and nothing reads it. So the fingerprint also folds every JSON file the sim plays
  * a mission from (`SIM_CONTENT_DIRS`), parsed and written canonically (a reformat or a key reorder is not a change), with the text a
- * player reads stripped from the missions and the presentation-only `backdrop` block stripped from the maps (`contentPin`). A data PR
+ * player reads stripped from the missions and the presentation-only `backdrop` and `land` blocks stripped from the maps (`contentPin`). A data PR
  * therefore turns this test red until it edits `SIM_EPOCH_RECORD`, and the next test requires a HISTORY LINE in `sim-epoch.ts` naming the
  * new fingerprint, which is where the author says whether the epoch moves (the data changes play: saves made before it are refused) or
  * stays (it does not). That is the CI gate GH-2208 asked for; the alternative, refusing every save whose content digest differs, was not
@@ -82,11 +82,16 @@ function stripMissionText(v: unknown): unknown {
   if (typeof v !== 'object' || v === null) return v;
   return Object.fromEntries(Object.entries(v).filter(([k, x]) => !(MISSION_TEXT_KEYS.has(k) && typeof x === 'string')).map(([k, x]) => [k, stripMissionText(x)]));
 }
-/** What the pin reads of one file: its parsed JSON, minus the text (missions) or the backdrop (maps). */
+/** A map's top-level blocks that say how it is DRAWN and that `parseMap` hands to the app and the renderer only: the valley
+ *  `backdrop` (GH-161) and the `land` block (GH-3187: cliffs, plants, ground, trees). Neither reaches `applyTerrain` or the sim, so
+ *  turning one on for a map changes no play and must not ask for a sim-epoch history line. `terrain`, `grove` and `wind` are
+ *  presentation too and stay in the pin, as they always were: this set is not "everything drawn", only what was added since. */
+const MAP_DRAWN_BLOCKS = new Set(['backdrop', 'land']);
+/** What the pin reads of one file: its parsed JSON, minus the text (missions) or the drawn-only blocks (maps). */
 export function contentOf(rel: string, json: unknown): unknown {
   if (rel.startsWith('data/missions/')) return stripMissionText(json);
   if (rel.startsWith('data/maps/') && typeof json === 'object' && json !== null && !Array.isArray(json)) {
-    return Object.fromEntries(Object.entries(json).filter(([k]) => k !== 'backdrop'));
+    return Object.fromEntries(Object.entries(json).filter(([k]) => !MAP_DRAWN_BLOCKS.has(k)));
   }
   return json;
 }
@@ -168,6 +173,17 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     const map = Object.keys(files).find((k) => k.startsWith('data/maps/') && (files[k] as { backdrop?: unknown }).backdrop !== undefined) ?? '';
     expect(map, 'a shipped map with a backdrop block').not.toBe('');
     expect(contentPin({ ...files, [map]: { ...(files[map] as object), backdrop: { kit: 'other', pieces: [] } } })).toBe(base);
+    // Nor is a map's land block (GH-3187): Tel Marum drawn with cut cliffs plays as Tel Marum. Its ridge tiles are play.
+    const marum = 'data/maps/tel_marum.json';
+    const tm = files[marum] as { rows: string[]; land?: object };
+    // The file carries its block now, so the two ways it could move the pin: the block taken out, and another block.
+    expect(tm.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    const bare: { rows: string[]; land?: object } = { ...tm };
+    delete bare.land;
+    expect(contentPin({ ...files, [marum]: bare })).toBe(base);
+    expect(contentPin({ ...files, [marum]: { ...tm, land: { cliffs: 'blocks' } } })).toBe(base);
+    expect(tm.rows[0]).toContain('^');
+    expect(contentPin({ ...files, [marum]: { ...tm, rows: [tm.rows[0].replace('^', '.'), ...tm.rows.slice(1)] } })).not.toBe(base);
     // ...but what a trigger does, and a new file, are.
     const mt = structuredClone(files[mission]) as { triggers: { on: unknown }[] };
     mt.triggers[0].on = { kind: 'never' };

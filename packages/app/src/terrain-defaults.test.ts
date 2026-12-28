@@ -20,6 +20,8 @@
  * deliberate change to how arid maps draw). Green maps keep `origin/main`'s
  * pins, by the lead's ruling that green keeps its foliage. The highland pins
  * were first recorded for GH-871 from the tree at b5e8f0be.
+ * `tel_marum` and `tel_marum_1` were recorded again for GH-3187 (28 Dec 2026): their `land` block draws cut cliffs,
+ * plants in clumps and the old olive, a deliberate change to how those two maps draw. No other entry moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map
