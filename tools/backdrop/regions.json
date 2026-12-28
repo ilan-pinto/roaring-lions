@@ -205,23 +205,23 @@
     "qarn_hadid": {
       "region": "the Litani gorge and the Beaufort ridge",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "qarn_hadid_2": {
       "region": "the Litani gorge and the Beaufort ridge",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "qarn_hadid_3": {
       "region": "a Jabal Amel terraced village",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "qasr_liwan": {
       "region": "the Marj's city on the coast road north of Beit Sahwan: sandy coastal plain",
@@ -268,30 +268,30 @@
     "tel_marum": {
       "region": "Upper Galilee and the south Lebanon border massif",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 3, after GH-3187 puts its land in"
     },
     "tel_marum_1": {
       "region": "Upper Galilee and the south Lebanon border massif",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 3, after GH-3187 puts its land in"
     },
     "tel_marum_2": {
       "region": "Upper Galilee and the south Lebanon border massif",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 3, after GH-3187 puts its land in"
     },
     "tel_marum_3": {
       "region": "Hermon foothills (the high massif)",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 3, after GH-3187 puts its land in"
     },
     "tile_green": {
       "region": "none: a ground-texture study (green theme)",
@@ -338,30 +338,29 @@
     "umm_zeitoun": {
       "region": "olive-terrace basins of Upper Galilee and south Lebanon",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "umm_zeitoun_2": {
       "region": "olive-terrace basins of Upper Galilee and south Lebanon",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "umm_zeitoun_3": {
       "region": "olive-terrace basins of Upper Galilee and south Lebanon",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
+      "kit": "limestone_hills_kit",
       "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "pending": "GH-3308 step 2"
     },
     "umm_zeitoun_4": {
       "region": "olive-terrace basins of Upper Galilee and south Lebanon",
       "source": ".claude/skills/levant-terrain/references/game-mapping.md section 3",
-      "kit": "wadi_halam_kit",
-      "valley": "ns",
-      "pending": "S4, batch B (kit K1 with a terra rossa floor), after the umm_zeitoun_4 mock (D6)"
+      "kit": "limestone_hills_kit",
+      "valley": "ns"
     },
     "wadi_halam_2": {
       "region": "Yarmouk and south Golan pasture, winter-spring",

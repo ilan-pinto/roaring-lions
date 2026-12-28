@@ -346,8 +346,8 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
     setOutputMaths: (maths) => {
       outputMaths = maths;
     },
-    setFog: (table, hazeLow, maths) => {
-      kit.fog = createFogStageFactory(table, hazeLow, maths);
+    setFog: (table, hazeLow, maths, offMapEdge) => {
+      kit.fog = createFogStageFactory(table, hazeLow, maths, offMapEdge);
     },
     configure: (config) => build(config),
     softDepthOn: (quality) => nodeSoftDepthOn(quality, softDepthCopyable),

@@ -72,8 +72,11 @@ def plan(pieces, atlas_px=K.ATLAS_PX):
     return pos, used, k, sizes
 
 
-def bake(pieces, atlas_px=K.ATLAS_PX, verbose=True):
+def bake(pieces, atlas_px=K.ATLAS_PX, verbose=True, recolour=None, patch=olive_patch):
     """Shade every piece, lay every chart out, fill the atlas.
+
+    `recolour(rgb, piece name)` moves the painted colours for a kit of another country (`hills.recolour`), `patch()` is
+    the 48 x 48 patch the trees and houses read; without them the atlas is the Wadi Halam kit's, byte for byte.
 
     A piece is one or more charts (rectangles of its parameter plane, each at its own texel
     density), so the foot of a wall can carry 2x the texels of the slope above it. Returns
@@ -101,6 +104,8 @@ def bake(pieces, atlas_px=K.ATLAS_PX, verbose=True):
             cols = (sv - p.M.s[0]) / p.M.h
             rows = (vv - p.M.t[0]) / p.M.h
             tile = K.bilinear(p.rgb, rows, cols)
+            if recolour is not None:
+                tile = recolour(tile, p.name)
             if rot:
                 # the chart is stored turned a quarter: chart x runs down the atlas
                 atlas[y0 - PAD:y0 + w + PAD, x0 - PAD:x0 + h + PAD] = tile.transpose(1, 0, 2)
@@ -108,5 +113,5 @@ def bake(pieces, atlas_px=K.ATLAS_PX, verbose=True):
                 atlas[y0 - PAD:y0 + h + PAD, x0 - PAD:x0 + w + PAD] = tile
             c.x0, c.y0, c.w, c.h, c.rot = x0, y0, w, h, bool(rot)
     ox, oy, _ = pos["__olive"]
-    atlas[oy:oy + 48, ox:ox + 48] = olive_patch()
+    atlas[oy:oy + 48, ox:ox + 48] = patch()
     return atlas, {"scale": k, "rows_used": used, "olive_chart": (ox, oy, 48, 48)}

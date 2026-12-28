@@ -74,6 +74,8 @@ export interface BackdropSpec {
   readonly seed: number;
   /** The kit GLB's id (`wadi_halam_kit`): `art/meshes/backdrop/<kit>.glb`. */
   readonly kit: string;
+  /** GH-3308: tiles past the map's edge over which the fog's edge value runs into the backdrop's own; absent, the one-tile step. */
+  readonly fog_edge?: number;
   /** The explicit piece list, written by `pnpm backdrop:layout` and then hand-edited. */
   readonly pieces: readonly BackdropPiece[];
 }
@@ -135,6 +137,15 @@ export interface BackdropFloorTones {
   readonly ground: readonly string[];
   readonly patch: readonly string[];
   readonly patchShare: number;
+  /** GH-3308: the first `tiles` past the map take `tone`, a palette key, by up to `share` at the very edge, so the ground of the map
+   *  and the ground beyond it meet in one colour. The floor and the kit take it, the trees do not. Absent: no such band. */
+  readonly join?: BackdropJoin;
+}
+
+export interface BackdropJoin {
+  readonly tone: string;
+  readonly share: number;
+  readonly tiles: number;
 }
 
 /** The pasture the lead approved on Wadi Halam IV: every theme that names no floor of its own (green, wetland). */
@@ -288,7 +299,8 @@ export function floorGrid(spec: Pick<BackdropSpec, 'seed'>, rim: RimHeight, w: n
 export function placeKit(spec: BackdropSpec, source: KitSource, rim: RimHeight, w: number, h: number): { grid: FloorGrid; placed: PlacedKit } {
   const grid = floorGrid(spec, rim, w, h);
   // Full height out to FADE_FROM of the margin, none where the fade completes (FADE_TO): see `TAPERED_PIECES`.
-  const taper: Taper = (x, z) => 1 - smooth(grid.M * FADE_FROM, grid.M * FADE_TO, Math.hypot(Math.max(-x, x - w, 0), Math.max(-z, z - h, 0)));
+  const taper: Taper = (x, z, nearOnly) =>
+    1 - smooth(grid.M * FADE_FROM, grid.M * FADE_TO, nearOnly ? Math.hypot(Math.max(x - w, 0), Math.max(z - h, 0)) : Math.hypot(Math.max(-x, x - w, 0), Math.max(-z, z - h, 0)));
   const placed = assembleKit(spec, source, floorSurface(grid.heights, grid.x0, grid.z0, grid.nx, grid.nz), (x, z) => nearCap(rim, w, h, x, z), taper);
   return { grid, placed };
 }
@@ -387,7 +399,7 @@ export function buildBackdrop(
   const bakeMs = performance.now() - t0 - assembleMs;
 
   const floorMat = new THREE.MeshStandardMaterial({ map: floorMap, roughness: 1, metalness: 0 });
-  fadeToBackground(floorMat, w, h, M, background);
+  fadeToBackground(floorMat, w, h, M, background, floor?.join);
   const ground = new THREE.Mesh(geometry, floorMat);
   ground.name = 'backdrop-ground';
   ground.renderOrder = WORLD_RENDER_ORDER;
@@ -414,7 +426,7 @@ export function buildBackdrop(
   kitGeo.setIndex(new THREE.BufferAttribute(placed.indices, 1));
   // One material per mesh, one atlas between them (the olive instances draw through the second).
   const kitMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
-  fadeToBackground(kitMat, w, h, M, background);
+  fadeToBackground(kitMat, w, h, M, background, floor?.join);
   const kitMesh = new THREE.Mesh(kitGeo, kitMat);
   kitMesh.name = 'backdrop-kit';
   kitMesh.renderOrder = WORLD_RENDER_ORDER;
@@ -533,7 +545,48 @@ export interface BackdropFadeRecord {
   readonly bg: { readonly value: THREE.Vector3 };
   readonly size: { readonly value: THREE.Vector2 };
   readonly fade: { readonly value: THREE.Vector2 };
+  /** GH-3308: the join band, `uBdJoin` (the linear tone, and its share at the edge in w) and `uBdJoinTiles` (its width). Only on a
+   *  material that carries one. */
+  readonly join?: { readonly value: THREE.Vector4 };
+  readonly joinTiles?: { readonly value: number };
 }
+
+/** What `backdropJoinOps` reads: the fragment's world x and z, the map's size, the band, and the UNLIT albedo. */
+export interface BackdropJoinInputs<T> {
+  readonly x: T;
+  readonly z: T;
+  readonly sizeX: T;
+  readonly sizeZ: T;
+  readonly tiles: T;
+  readonly share: T;
+  readonly albedo: readonly [T, T, T];
+  readonly tone: readonly [T, T, T];
+}
+
+/** The linear brightness at which the band keeps its tone as it is; a darker or a lighter texel moves it a quarter as much. */
+const JOIN_MID_LUMA = 0.12;
+
+/**
+ * GH-3308: the join band, on the ALBEDO, before lighting: `w = share * (1 - smoothstep(0, tiles, length(out)))` toward the tone,
+ * which keeps a quarter of the texel's own light and shade (`clamp(0.75 + 0.25 * luma / JOIN_MID_LUMA, 0.6, 1.25)`) so the band is
+ * ground and not paint. Written once, for the node twin; `JOIN_GLSL` keeps its own text, like the fade's.
+ */
+export function backdropJoinOps<T>(o: Ops<T>, p: BackdropJoinInputs<T>): readonly [T, T, T] {
+  const zero = o.lit(0);
+  const beyond = (v: T, size: T): T => o.max(zero, o.max(o.sub(zero, v), o.sub(v, size)));
+  const luma = o.add(o.add(o.mul(p.albedo[0], o.lit(0.2126)), o.mul(p.albedo[1], o.lit(0.7152))), o.mul(p.albedo[2], o.lit(0.0722)));
+  const shade = o.clamp(o.add(o.lit(0.75), o.mul(luma, o.lit(0.25 / JOIN_MID_LUMA))), 0.6, 1.25);
+  const w = o.mul(p.share, o.sub(o.lit(1), o.smoothstep(zero, p.tiles, o.length2(beyond(p.x, p.sizeX), beyond(p.z, p.sizeZ)))));
+  const one = (k: 0 | 1 | 2): T => o.mix(p.albedo[k], o.mul(p.tone[k], shade), w);
+  return [one(0), one(1), one(2)];
+}
+
+const JOIN_GLSL = `
+  {
+    vec2 bdPast = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));
+    float bdShade = clamp(0.75 + ${(0.25 / JOIN_MID_LUMA).toFixed(6)} * dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.6, 1.25);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uBdJoin.rgb * bdShade, uBdJoin.a * (1.0 - smoothstep(0.0, uBdJoinTiles, length(bdPast))));
+  }`;
 
 /** What `backdropFadeOps` reads: the fragment's world x and z, the three uniforms, and the LIT colour. */
 export interface BackdropFadeInputs<T> {
@@ -567,7 +620,7 @@ export function backdropFadeOps<T>(o: Ops<T>, p: BackdropFadeInputs<T>): { reado
  * fragment shader and in linear light (the colour pass is HalfFloat,
  * tone-mapped later), so the edge is exactly the background and never a step.
  */
-function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string): void {
+function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string, join?: BackdropJoin): void {
   const bg = hexToLinear(background);
   // GH-943 P3 (T10): the three uniforms as a RECORD on the material, made up front (they used to be made inside the compile hook), so the
   // node twin reads the same objects the shader below binds. Vectors by reference; nothing writes them after this.
@@ -575,6 +628,7 @@ function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number,
     bg: { value: new THREE.Vector3(bg[0], bg[1], bg[2]) },
     size: { value: new THREE.Vector2(w, h) },
     fade: { value: new THREE.Vector2(M * FADE_FROM, M * FADE_TO) },
+    ...(join === undefined ? {} : { join: { value: new THREE.Vector4(...hexToLinear(paletteHex(join.tone)), join.share) }, joinTiles: { value: join.tiles } }),
   };
   mat.userData[BACKDROP_FADE_KEY] = record;
   mat.onBeforeCompile = (shader) => {
@@ -590,7 +644,16 @@ function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number,
         '#include <dithering_fragment>',
         '#include <dithering_fragment>\n  {\n    vec2 bdOut = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));\n    float bdF = smoothstep(uBdFade.x, uBdFade.y, length(bdOut));\n    gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);\n  }'
       );
+    if (record.join === undefined || record.joinTiles === undefined) return;
+    shader.uniforms.uBdJoin = record.join;
+    shader.uniforms.uBdJoinTiles = record.joinTiles;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('uniform vec2 uBdFade;', 'uniform vec2 uBdFade;\nuniform vec4 uBdJoin;\nuniform float uBdJoinTiles;')
+      .replace('#include <map_fragment>', '#include <map_fragment>' + JOIN_GLSL);
   };
+  // GH-3308: the define is what tells the two sources apart under the one hook key below (three keys a program by its defines too),
+  // so a material with no band compiles exactly the text it always did.
+  if (join !== undefined) mat.defines = { ...mat.defines, RL_BD_JOIN: '' };
   // GH-943 P3 (T1): a constant key, so the census and the twin table name the hook (`rl-backdrop-fade`, the `backdrop` slot) rather
   // than the mesh. All five materials share the one hook source, so three already keyed them as one program: no program moves.
   mat.customProgramCacheKey = () => BACKDROP_HOOK_KEY;

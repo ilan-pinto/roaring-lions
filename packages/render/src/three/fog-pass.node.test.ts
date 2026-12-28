@@ -32,7 +32,7 @@ interface Built {
 }
 
 /** Compiles the fog stage to GLSL through three's own builder. `webgpuDepth` makes the renderer report the 0..1 depth convention. */
-async function build(opts: { hazeLow?: number; webgpuDepth?: boolean } = {}): Promise<Built> {
+async function build(opts: { hazeLow?: number; webgpuDepth?: boolean; offMapEdge?: number } = {}): Promise<Built> {
   const W = await import('three/webgpu');
   const T = await import('three/tsl');
   const r = new W.WebGPURenderer({ forceWebGL: true });
@@ -43,7 +43,7 @@ async function build(opts: { hazeLow?: number; webgpuDepth?: boolean } = {}): Pr
   const depth = T.texture(new THREE.DepthTexture(4, 4));
   const scenePass = { getTextureNode: (n: string) => (n === 'depth' ? depth : input) };
   const camera = new THREE.OrthographicCamera();
-  const stage = buildFogStage({ input, scenePass, TSL: T, scene: new THREE.Scene(), camera } as never, fog.uniforms, opts.hazeLow ?? HAZE_LOW, MATHS);
+  const stage = buildFogStage({ input, scenePass, TSL: T, scene: new THREE.Scene(), camera } as never, fog.uniforms, opts.hazeLow ?? HAZE_LOW, MATHS, opts.offMapEdge);
   const mat = new W.NodeMaterial();
   mat.fragmentNode = stage.node as never;
   // The typings hide the builder's working members; this is the slice the test reads.
@@ -163,6 +163,14 @@ describe('the node graph, compiled to GLSL by three\'s own builder', () => {
     expect(shipped).toContain('( 0.06 * clamp(');
     expect(rain).toContain('( 0.1 * clamp(');
     expect(rain).not.toContain('( 0.06 * clamp(');
+  });
+
+  it('the softer off-map edge is compiled in only where a map names one (GH-3308)', async () => {
+    const text = (g: string): string => g.replace(/(nodeUniform|nodeVar|node_|NodeBuffer_|buffer)\d+/g, '$1');
+    const bare = (await build()).glsl;
+    expect(text((await build({ offMapEdge: 0 })).glsl)).toBe(text(bare));
+    expect(bare).not.toContain('smoothstep( 0.0, 8.0,');
+    expect((await build({ offMapEdge: 8 })).glsl).toContain('smoothstep( 0.0, 8.0,');
   });
 
   it('depth goes through getViewPosition: on WebGPU the raw 0..1 depth is clip z, never remapped by depth * 2 - 1', async () => {

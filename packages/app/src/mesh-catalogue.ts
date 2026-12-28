@@ -535,13 +535,14 @@ export const CAMPAIGN_MESHES: Readonly<Record<string, string>> = {
 
 /**
  * The valley backdrop kits (GH-161), keyed by the kit id a map's
- * `backdrop.kit` names. One GLB per kit: 19 pieces, one baked atlas, under the
+ * `backdrop.kit` names. One GLB per kit: its pieces, one baked atlas, under the
  * `TEXTURED_BACKDROP_KITS` exemption (`terrain/textured-backdrop.ts`). Fetched
  * only on a map whose JSON carries a `backdrop` block -- every other map loads
  * nothing here.
  */
 export const BACKDROP_MESHES: Readonly<Record<string, string>> = {
   wadi_halam_kit: 'backdrop/wadi_halam_kit.glb',
+  limestone_hills_kit: 'backdrop/limestone_hills_kit.glb',
 };
 
 /**

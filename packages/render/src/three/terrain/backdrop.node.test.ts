@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { NUMBER_OPS } from '../fog-ops';
 import { MATERIAL_MATHS } from '../material-maths';
-import { backdropFadeOps, BACKDROP_FADE_KEY as LEGACY_KEY, buildBackdrop, disposeBackdrop, type BackdropSpec, type LoadedBackdropKit } from './backdrop';
+import { backdropFadeOps, backdropJoinOps, BACKDROP_FADE_KEY as LEGACY_KEY, buildBackdrop, disposeBackdrop, PASTURE_FLOOR, type BackdropFloorTones, type BackdropSpec, type LoadedBackdropKit } from './backdrop';
 import { BACKDROP_BOUND_KEY, BACKDROP_FADE_KEY, createNodeBackdropMaterial, NODE_BACKDROP_MATERIAL_NAME, type BackdropTwinBound } from './backdrop.node';
 import { adoptMaterials, createTwinCache, legacyTwinSlot, NULL_P3_SLOTS } from '../node-material-adoption';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
@@ -63,6 +63,23 @@ describe('G1: the fade on numbers (literals)', () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 
+describe('GH-3308: the join band on numbers (literals)', () => {
+  const TONE: [number, number, number] = [0.2, 0.1, 0.05];
+  const join = (x: number, z: number, albedo: [number, number, number]) => backdropJoinOps(NUMBER_OPS, { x, z, sizeX: 48, sizeZ: 32, tiles: 5, share: 0.85, albedo, tone: TONE });
+  it('at the edge, 85% of the tone at the texel\'s own shade; five tiles out, nothing', () => {
+    // a mid texel (luma 0.12) keeps the tone as it is: 0.15 * 0.12 + 0.85 * 0.2
+    join(48, 10, [0.12, 0.12, 0.12]).forEach((v, i) => expect(v).toBeCloseTo(0.15 * 0.12 + 0.85 * TONE[i], 9));
+    expect(join(53, 10, [0.3, 0.2, 0.1])).toEqual([0.3, 0.2, 0.1]);
+    expect(join(-5, 10, [0.3, 0.2, 0.1])).toEqual([0.3, 0.2, 0.1]);
+    // half way (smoothstep 0.5): half the share
+    expect(join(50.5, 10, [0.12, 0.12, 0.12])[0]).toBeCloseTo(0.575 * 0.12 + 0.425 * 0.2, 9);
+  });
+  it('keeps a quarter of the light and shade, between 0.6 and 1.25 of the tone', () => {
+    expect(join(48, 10, [0, 0, 0])[0]).toBeCloseTo(0.85 * 0.2 * 0.75, 9);
+    expect(join(48, 10, [1, 1, 1])[0]).toBeCloseTo(0.15 + 0.85 * 0.2 * 1.25, 9);
+  });
+});
+
 // The kit fixture reads the shipped GLB through `import.meta.url`, which jsdom's URL breaks; the fade does not depend on the kit's geometry.
 const kitSource = { pieces: new Map() } as unknown as LoadedBackdropKit['source'];
 const SPEC: BackdropSpec = { valley: 'ns', crest: 48, seed: 7, kit: 'wadi_halam_kit', pieces: [] };
@@ -101,10 +118,10 @@ async function compile(mesh: THREE.Mesh): Promise<Compiled> {
   return { glsl: builder.fragmentShader, vertex: builder.vertexShader, used: new Set<unknown>(builder.uniforms.fragment.map((u) => u.node)) };
 }
 
-async function legacyMaterial(): Promise<THREE.MeshStandardMaterial> {
+async function legacyMaterial(floor?: BackdropFloorTones, mesh = 'backdrop-kit'): Promise<THREE.MeshStandardMaterial> {
   const rim = () => 0;
-  const b = buildBackdrop(SPEC, loadedKit(), rim, 48, 32, '#33261a');
-  const m = (b.group.getObjectByName('backdrop-kit') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  const b = buildBackdrop(SPEC, loadedKit(), rim, 48, 32, '#33261a', floor);
+  const m = (b.group.getObjectByName(mesh) as THREE.Mesh).material as THREE.MeshStandardMaterial;
   return m;
 }
 
@@ -196,6 +213,43 @@ describe('the twin graph', () => {
     expect((instanced as RegExpExecArray).index).toBeLessThan((worldI as RegExpExecArray).index);
     // A plain mesh has no instance step.
     expect(p.vertex).not.toMatch(/positionLocal = \( nodeVar\d+ \* vec4\( positionLocal/);
+  });
+});
+
+describe('GH-3308: the join band, on both sides', () => {
+  const JOINED: BackdropFloorTones = { ...PASTURE_FLOOR, join: { tone: 'dust.5', share: 0.85, tiles: 5 } };
+  const source = (m: THREE.MeshStandardMaterial): { fragmentShader: string; uniforms: Record<string, { value: unknown }> } => {
+    const s = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '#include <common>\n#include <begin_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>\n#include <lights_fragment_begin>\n#include <dithering_fragment>' };
+    m.onBeforeCompile(s as never, null as never);
+    return s;
+  };
+  it('a floor that names none compiles what it always did, with no define; one that names it differs by the band and the define', async () => {
+    const plain = await legacyMaterial();
+    const joined = await legacyMaterial(JOINED);
+    expect(plain.defines ?? {}).not.toHaveProperty('RL_BD_JOIN');
+    expect(source(plain).fragmentShader).not.toContain('uBdJoin');
+    expect(joined.defines).toHaveProperty('RL_BD_JOIN');
+    const s = source(joined);
+    // after the map is read and before anything is lit: an albedo term
+    expect(s.fragmentShader).toMatch(/#include <map_fragment>\s*\{[^]*diffuseColor\.rgb = mix\(diffuseColor\.rgb, uBdJoin\.rgb \* bdShade/);
+    // dust.5 (#806032) in linear light, and the share
+    const v = (s.uniforms.uBdJoin.value as THREE.Vector4).toArray();
+    [0.21586, 0.1170, 0.0319, 0.85].forEach((want, i) => expect(v[i]).toBeCloseTo(want, 3));
+    expect(s.uniforms.uBdJoinTiles.value).toBe(5);
+    // the floor takes it too
+    expect((await legacyMaterial(JOINED, 'backdrop-ground')).defines).toHaveProperty('RL_BD_JOIN');
+  });
+  it('the twin takes it as its colour, before lighting, over the same uniforms; without one its colour node stays null', async () => {
+    const legacy = await legacyMaterial(JOINED);
+    const t = (await twinOf(legacy)) as THREE.Material & { colorNode: unknown };
+    expect(t.colorNode).not.toBeNull();
+    const { glsl, used } = await compile(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), t));
+    for (const [name, node] of Object.entries(boundOf(t))) expect(used.has(node), `${name} is bound but the graph never reads it`).toBe(true);
+    expect(Object.keys(boundOf(t))).toContain('uBdJoinTiles');
+    const rec = legacy.userData[LEGACY_KEY] as { join: { value: THREE.Vector4 } };
+    expect((boundOf(t) as unknown as Record<string, { value: unknown }>).uBdJoin.value).toBe(rec.join.value);
+    expect(glsl.indexOf('DiffuseColor = ')).toBeGreaterThanOrEqual(0);
+    expect(glsl).toMatch(/clamp\( \( 0\.75 \+/);
   });
 });
 

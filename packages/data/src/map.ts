@@ -168,6 +168,7 @@ export interface MapBackdropJson {
   crest: number;
   seed: number;
   kit: string;
+  fog_edge?: number;
   pieces: MapBackdropPieceJson[];
 }
 
@@ -182,7 +183,7 @@ export interface MapBackdropPiece {
   lift?: number;
 }
 
-/** `map.schema.json`'s `backdrop` block: the explicit piece list of a Wadi Halam valley backdrop (GH-161), written
+/** `map.schema.json`'s `backdrop` block: the explicit piece list of a valley backdrop (GH-161), written
  *  by `pnpm backdrop:layout` and then hand-edited. Presentation only. */
 export interface MapBackdrop {
   valley: 'ns' | 'ew';
@@ -190,6 +191,8 @@ export interface MapBackdrop {
   seed: number;
   /** The kit GLB's id, `art/meshes/backdrop/<kit>.glb`. */
   kit: string;
+  /** GH-3308: tiles past the edge over which the fog runs into the backdrop (0.5-16); absent, the one-tile fade. */
+  fog_edge?: number;
   pieces: MapBackdropPiece[];
 }
 
@@ -423,6 +426,7 @@ function parseBackdrop(json: MapJson): MapBackdrop | null {
   };
   if (b.valley !== 'ns' && b.valley !== 'ew') bad(`valley must be 'ns' or 'ew', got '${b.valley}'`);
   if (typeof b.kit !== 'string' || b.kit.length === 0) bad('kit must name a kit');
+  if (b.fog_edge !== undefined && !(b.fog_edge >= 0.5 && b.fog_edge <= 16)) bad(`fog_edge must be 0.5-16 tiles, got ${b.fog_edge}`);
   if (!Array.isArray(b.pieces) || b.pieces.length === 0) bad('pieces must be a non-empty list');
   const pieces = b.pieces.map((p, i): MapBackdropPiece => {
     if (typeof p.id !== 'string') bad(`pieces[${i}] has no id`);
@@ -436,7 +440,7 @@ function parseBackdrop(json: MapJson): MapBackdrop | null {
     if (p.lift !== undefined) out.lift = p.lift;
     return out;
   });
-  return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, pieces };
+  return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, ...(b.fog_edge === undefined ? {} : { fog_edge: b.fog_edge }), pieces };
 }
 
 function parseLand(json: MapJson): MapLand | null {

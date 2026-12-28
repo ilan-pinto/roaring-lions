@@ -1,7 +1,10 @@
 """Build the Wadi Halam backdrop kit: masters, game meshes, the atlas, the .blend.
 
     blender -b -P tools/backdrop/build_kit.py -- \
-        --out /path/to/wadi_halam_kit.blend [--atlas-png /path/atlas.png] [--stats /path/stats.json]
+        --out /path/to/wadi_halam_kit.blend [--atlas-png /path/atlas.png] [--stats /path/stats.json] [--kit limestone_hills_kit]
+
+Two kits come out of this one script (GH-3308). `wadi_halam_kit` is the whole piece list. `limestone_hills_kit` is `hills.py`: five
+of the same land pieces in limestone and terra rossa on a 1024 atlas, with its own olive and a flat-roofed house beside the hip one.
 
 Lane B (GH-161). Every piece is designed individually and authored offline, by
 script: the runtime places finished pieces and never generates a wall. All
@@ -28,6 +31,7 @@ import kitlib as K
 import pieces as P
 import bake as B
 import olive as O
+import hills as HL
 
 # house pads and the like: (name, s, t) on the local frame of each piece
 ANCHORS = {
@@ -46,6 +50,7 @@ def parse():
     ap.add_argument("--atlas-png")
     ap.add_argument("--stats")
     ap.add_argument("--only", nargs="*", default=[])
+    ap.add_argument("--kit", choices=("wadi_halam_kit", "limestone_hills_kit"), default="wadi_halam_kit")
     return ap.parse_args(argv)
 
 
@@ -95,17 +100,29 @@ def build_olive(bpy, atlas_chart):
                 "width_m": [float(np.ptp(verts[:, 0])), float(np.ptp(verts[:, 1]))]}
 
 
-def build_house(bpy, atlas_chart):
-    """The placeholder hamlet house, in metres: a 3 m box, walls 2.7 m, a hip roof peaking 1.2 m above (14 triangles).
-    Its UVs sit on the three flat swatches of the olive patch (`bake.HOUSE_SWATCH_CENTRES`): lit wall, shaded wall,
-    roof. The runtime plants one per `anchor_house_*`, scaled by 0.85-1.35 and turned, into the kit's merged mesh."""
-    r, H, o, apex = 1.5, 2.7, 1.74, 2.7 + 1.2
+HOUSE_APEX_M = 2.7 + 1.2
+#: the hills' atlas edge: five pieces at 1024 pack at the density the Wadi Halam kit's eighteen do at 2048
+HILLS_ATLAS_PX = 1024
+
+
+def house_box(apex):
+    """The placeholder house's 13 vertices and 14 triangles `(a, b, c, swatch)`, the roof peaking at `apex` metres."""
+    r, H, o = 1.5, 2.7, 1.74
     v = [(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0), (-r, -r, H), (r, -r, H), (r, r, H), (-r, r, H),
          (-o, -o, H), (o, -o, H), (o, o, H), (-o, o, H), (0, 0, apex)]
     # (a, b, c, swatch): counter-clockwise seen from outside
     tris = [(0, 1, 5, 0), (0, 5, 4, 0), (1, 2, 6, 1), (1, 6, 5, 1), (2, 3, 7, 0), (2, 7, 6, 0), (3, 0, 4, 1), (3, 4, 7, 1),
             (8, 9, 12, 2), (9, 10, 12, 2), (10, 11, 12, 2), (11, 8, 12, 2),
             (8, 10, 9, 1), (8, 11, 10, 1)]
+    return v, tris
+
+
+def build_house(bpy, atlas_chart):
+    """The placeholder hamlet house, in metres: a 3 m box, walls 2.7 m, a hip roof peaking 1.2 m above (14 triangles).
+    Its UVs sit on the three flat swatches of the olive patch (`bake.HOUSE_SWATCH_CENTRES`): lit wall, shaded wall,
+    roof. The runtime plants one per `anchor_house_*`, scaled by 0.85-1.35 and turned, into the kit's merged mesh."""
+    apex = HOUSE_APEX_M
+    v, tris = house_box(apex)
     me = bpy.data.meshes.new("bd_house")
     me.from_pydata(v, [], [t[:3] for t in tris])
     me.update()
@@ -120,17 +137,54 @@ def build_house(bpy, atlas_chart):
     return me, {"tris": len(tris), "height_m": apex}
 
 
+def swatch_mesh(bpy, name, verts, tris, swatches, chart, atlas_px, normals=None):
+    """A small mesh whose every triangle reads one flat swatch of the hills' patch."""
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([list(map(float, v)) for v in verts], [], [list(t) for t in tris])
+    me.update()
+    uv = np.array([[HL.swatch_uv(chart, s, atlas_px)] * 3 for s in swatches])
+    me.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.reshape(-1, 2).ravel())
+    me.polygons.foreach_set("use_smooth", [normals is not None] * len(me.polygons))
+    if normals is not None:
+        me.normals_split_custom_set([normals[i] for t in tris for i in t])
+    me.update()
+    return me
+
+
+def build_hills_olive(bpy, chart, atlas_px):
+    """The hills' olive: `olive_tree.json` (GLB axes: x, up, z) at HL.TREE_SCALE, in Blender's (x, -z, up)."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "olive_tree.json")) as f:
+        parts = json.load(f)["parts"]
+    verts, normals, tris, sw = [], [], [], []
+    for part in parts:
+        base = len(verts)
+        verts += [(HL.TREE_SCALE * v[0], -HL.TREE_SCALE * v[2], HL.TREE_SCALE * v[1]) for v in part["v"]]
+        normals += [(n[0], -n[2], n[1]) for n in part["n"]]
+        tris += [[base + i for i in t] for t in part["tri"]]
+        sw += ["crown" if part["role"] == "foliage" else "bark"] * len(part["tri"])
+    return swatch_mesh(bpy, "bd_olive_tree", verts, tris, sw, chart, atlas_px, normals), {"tris": len(tris), "height_m": max(v[2] for v in verts)}
+
+
+def build_hills_house(bpy, name, chart, atlas_px, flat):
+    """`build_house`'s box; `flat` lowers the hip to a slab in the lit wall's stone (most houses of the region)."""
+    v, tris = house_box(HL.FLAT_ROOF_M if flat else HOUSE_APEX_M)
+    kinds = ("wall", "shade", "wall" if flat else "tile")
+    return swatch_mesh(bpy, name, v, [t[:3] for t in tris], [kinds[t[3]] for t in tris], chart, atlas_px), {"tris": len(tris), "height_m": v[-1][2]}
+
+
 def main():
     args = parse()
+    hills = args.kit == "limestone_hills_kit"
+    atlas_px = K.ATLAS_PX if not hills else HILLS_ATLAS_PX
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
     t0 = time.time()
-    pcs = P.all_pieces()
+    pcs = [p for p in P.all_pieces() if not hills or p.name in HL.LAND]
     if args.only:
         pcs = [p for p in pcs if p.name in args.only]
     for p in pcs:
         p.build()
-    atlas, binfo = B.bake(pcs)
+    atlas, binfo = B.bake(pcs, atlas_px, recolour=HL.recolour, patch=HL.patch) if hills else B.bake(pcs)
     print("masters + bake: %.1fs" % (time.time() - t0))
 
     scene = bpy.context.scene
@@ -138,14 +192,14 @@ def main():
     scene.unit_settings.scale_length = 1.0
 
     # --- the atlas and the one material
-    img = bpy.data.images.new("wadi_halam_atlas", K.ATLAS_PX, K.ATLAS_PX, alpha=False)
+    img = bpy.data.images.new("limestone_hills_atlas" if hills else "wadi_halam_atlas", atlas_px, atlas_px, alpha=False)
     img.colorspace_settings.name = "sRGB"
     img.alpha_mode = "NONE"
-    rgba = np.ones((K.ATLAS_PX, K.ATLAS_PX, 4), dtype=np.float32)
+    rgba = np.ones((atlas_px, atlas_px, 4), dtype=np.float32)
     rgba[..., :3] = np.flipud(atlas).astype(np.float32)
     img.pixels.foreach_set(rgba.ravel())
     img.update()
-    chk = np.empty(K.ATLAS_PX * K.ATLAS_PX * 4, dtype=np.float32)
+    chk = np.empty(atlas_px * atlas_px * 4, dtype=np.float32)
     img.pixels.foreach_get(chk)
     if abs(float(chk.reshape(-1, 4)[:, :3].mean()) - float(rgba[..., :3].mean())) > 1e-3:
         raise RuntimeError("atlas pixels did not take")
@@ -154,7 +208,7 @@ def main():
         img.file_format = "PNG"
         img.save()
     img.pack()
-    mat = bpy.data.materials.new("wadi_halam_kit")
+    mat = bpy.data.materials.new(args.kit)
     mat.use_nodes = True
     nt = mat.node_tree
     bsdf = nt.nodes["Principled BSDF"]
@@ -167,14 +221,14 @@ def main():
     if "Specular IOR Level" in bsdf.inputs:
         bsdf.inputs["Specular IOR Level"].default_value = 0.0
 
-    stats = {"pieces": {}, "atlas": {"px": K.ATLAS_PX, "density_scale": binfo["scale"], "rows_used": binfo["rows_used"]}}
-    root = bpy.data.collections.new("wadi_halam_kit")
+    stats = {"pieces": {}, "atlas": {"px": atlas_px, "density_scale": binfo["scale"], "rows_used": binfo["rows_used"]}}
+    root = bpy.data.collections.new(args.kit)
     scene.collection.children.link(root)
 
     for p in pcs:
         col = bpy.data.collections.new("piece:" + p.name)
         root.children.link(col)
-        me0 = mesh_from_grid(bpy, p.name, p.gm.pos, p.gm.tris, K.corner_uv(p.gm, p.charts))
+        me0 = mesh_from_grid(bpy, p.name, p.gm.pos, p.gm.tris, K.corner_uv(p.gm, p.charts, atlas_px))
         me0.materials.append(mat)
         ob0 = bpy.data.objects.new(p.name, me0)
         ob0["rl_piece"] = p.name
@@ -182,7 +236,7 @@ def main():
         col.objects.link(ob0)
         # LOD1: ~35% of LOD0 over the same parameter plane, chart breaks and seams kept as vertices
         gm1 = p.lod1()
-        me1 = mesh_from_grid(bpy, p.name + "_lod1", gm1.pos, gm1.tris, K.corner_uv(gm1, p.charts))
+        me1 = mesh_from_grid(bpy, p.name + "_lod1", gm1.pos, gm1.tris, K.corner_uv(gm1, p.charts, atlas_px))
         me1.materials.append(mat)
         ob1 = bpy.data.objects.new(p.name + "_lod1", me1)
         ob1["rl_piece"] = p.name
@@ -234,14 +288,32 @@ def main():
             rec["near_envelope_max_h_over_t"] = round(float(ratio.max()), 4)
         if p.name.startswith("bd_terrace"):
             rec["olives"] = P.olive_positions(p, 45, 3.6, 1.25)
+            if hills:
+                rec["olives"] = HL.clear_of_houses(rec["olives"], out_anchors)
             ob0["rl_olives"] = json.dumps([[round(q[0], 3), round(q[2], 3), round(-q[1], 3)] for q in rec["olives"]])
         stats["pieces"][p.name] = rec
         print("%-18s LOD0 %5d / cap %5d   LOD1 %5d (%2.0f%%)  master %.2f M tris   %s tex/tile"
               % (p.name, p.gm.tri_count, p.cap, gm1.tri_count, 100.0 * gm1.tri_count / p.gm.tri_count, p.M.tri_count / 1e6,
                  "/".join("%.0f" % (c.k * 3.0) for c in p.charts)))
 
+    # --- the hills' own tree and two houses (GH-3308)
+    if hills:
+        for name, (me, info), cap in (
+                ("bd_olive_tree", build_hills_olive(bpy, binfo["olive_chart"], atlas_px), 300),
+                ("bd_house", build_hills_house(bpy, "bd_house", binfo["olive_chart"], atlas_px, False), 16),
+                ("bd_house_flat", build_hills_house(bpy, "bd_house_flat", binfo["olive_chart"], atlas_px, True), 16)):
+            me.materials.append(mat)
+            ob = bpy.data.objects.new(name, me)
+            ob["rl_piece"] = name
+            ob["rl_textured"] = True
+            col = bpy.data.collections.new("piece:" + name)
+            root.children.link(col)
+            col.objects.link(ob)
+            stats["pieces"][name] = {"tris_lod0": info["tris"], "cap": cap, "height_m": round(info["height_m"], 2)}
+            print("%-18s tris %d / cap %d, %.2f m tall" % (name, info["tris"], cap, info["height_m"]))
+
     # --- the olive
-    if not args.only or "bd_olive" in args.only:
+    if not hills and (not args.only or "bd_olive" in args.only):
         me, oinfo = build_olive(bpy, binfo["olive_chart"])
         me.materials.append(mat)
         ob = bpy.data.objects.new("bd_olive", me)
@@ -254,7 +326,7 @@ def main():
         print("bd_olive           tris %d / cap 64  (source %s)" % (oinfo["tris"], oinfo["source_tris"]))
 
     # --- the placeholder house (baked into the kit; one per anchor_house_*)
-    if not args.only or "bd_house" in args.only:
+    if not hills and (not args.only or "bd_house" in args.only):
         me, hinfo = build_house(bpy, binfo["olive_chart"])
         me.materials.append(mat)
         ob = bpy.data.objects.new("bd_house", me)

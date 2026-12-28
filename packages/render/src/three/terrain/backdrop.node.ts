@@ -14,6 +14,7 @@
  *
  * `xz` is `positionWorld`, which in r186 is built from the INSTANCED local position, so the olives read each instance's world
  * position (the legacy hook's `modelMatrix * instanceMatrix * position`). The LOD1 swap is a mesh choice, not this material's.
+ * GH-3308: where the legacy material carries a join band, `colorNode` is that band over three's own `materialColor`; elsewhere it stays null.
  * There is no envMap (the kit sets `envMapIntensity: 0`; the class table gives the backdrop none).
  *
  * **The uniforms stay a record.** The legacy material carries `userData.rlBackdropFade` (`uBdBg`, `uBdSize`, `uBdFade`), made up front
@@ -26,11 +27,12 @@ import type * as WEBGPU from 'three/webgpu';
 import { tslOps, type N, type Tsl } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import { mirrorLegacyFields } from '../twin-identity';
-import type { backdropFadeOps } from './backdrop';
+import type { backdropFadeOps, backdropJoinOps } from './backdrop';
 
 /** The shared fade maths, INJECTED (see the header): `material-maths.ts`'s `backdrop` slot. */
 export interface BackdropMaths {
   readonly fadeOps: typeof backdropFadeOps;
+  readonly joinOps: typeof backdropJoinOps;
 }
 
 /** The slice of the legacy record the twin reads (`BackdropFadeRecord`, `terrain/backdrop.ts`). */
@@ -38,6 +40,8 @@ export interface BackdropFadeUniforms {
   readonly bg: { readonly value: THREE.Vector3 };
   readonly size: { readonly value: THREE.Vector2 };
   readonly fade: { readonly value: THREE.Vector2 };
+  readonly join?: { readonly value: THREE.Vector4 };
+  readonly joinTiles?: { readonly value: number };
 }
 
 /** The `userData` key the legacy material carries its record under. A COPY of `backdrop.ts`'s `BACKDROP_FADE_KEY` (a value import would
@@ -58,12 +62,17 @@ export interface BackdropTwinBound {
   readonly uBdBg: N;
   readonly uBdSize: N;
   readonly uBdFade: N;
+  /** GH-3308: only on a floor or kit material whose theme names a join band. */
+  readonly uBdJoin?: N;
+  readonly uBdJoinTiles?: N;
 }
 
 /** The TSL names this twin uses beyond `Tsl`: three's lit-output variable and the instanced world position. */
 interface BackdropTsl extends Tsl {
   readonly output: N;
   readonly positionWorld: N;
+  /** `material.color` times `material.map`: what three's own diffuse is when `colorNode` is null. */
+  readonly materialColor: N;
 }
 
 export function createNodeBackdropMaterial(deps: BackdropTwinDeps, legacy: THREE.MeshStandardMaterial): WEBGPU.MeshStandardNodeMaterial {
@@ -97,7 +106,25 @@ export function createNodeBackdropMaterial(deps: BackdropTwinDeps, legacy: THREE
   });
   // The OUTPUT term: after lighting (and fog), as the legacy hook after `dithering_fragment`. Alpha is the lit alpha.
   m.outputNode = T.vec4(...faded.rgb, lit.w) as never;
-  const bound: BackdropTwinBound = { uBdBg, uBdSize, uBdFade };
+  let bound: BackdropTwinBound = { uBdBg, uBdSize, uBdFade };
+  if (rec.join !== undefined && rec.joinTiles !== undefined) {
+    // GH-3308: the join band is an ALBEDO term, where the legacy hook sits (after `map_fragment`), so it is lit like the ground it meets.
+    const uBdJoin = T.uniform(rec.join.value);
+    const uBdJoinTiles = T.uniform(rec.joinTiles.value);
+    const albedo = T.materialColor;
+    const joined = maths.joinOps(o, {
+      x: wp.x,
+      z: wp.z,
+      sizeX: uBdSize.x,
+      sizeZ: uBdSize.y,
+      tiles: uBdJoinTiles,
+      share: uBdJoin.w,
+      albedo: [albedo.x, albedo.y, albedo.z],
+      tone: [uBdJoin.x, uBdJoin.y, uBdJoin.z],
+    });
+    m.colorNode = T.vec4(...joined, 1) as never;
+    bound = { ...bound, uBdJoin, uBdJoinTiles };
+  }
   m.userData[BACKDROP_BOUND_KEY] = bound;
   return m;
 }

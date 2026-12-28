@@ -1,17 +1,17 @@
 """Export the Wadi Halam backdrop kit from its game-res .blend to one GLB.
 
     blender -b art/src/backdrop/wadi_halam_kit.blend -P tools/backdrop/export_kit.py -- \
-        --out art/meshes/backdrop/wadi_halam_kit.glb
+        --out art/meshes/backdrop/wadi_halam_kit.glb [--kit limestone_hills_kit]
 
 Lane B (GH-161). The .blend is what `build_kit.py` wrote (LOD0 and LOD1 game meshes, one material,
-one 2048x2048 atlas, anchor empties). The GLB carries LOD0 and LOD1 (`rl_lod` 1; the olive and the house have none): the
+one 2048x2048 atlas, anchor empties). The GLB carries LOD0 and LOD1 (`rl_lod` 1; the registry's `no_lod1` names the pieces with none): the
 minimum-zoom cost run missed its budget, so LOD1 ships, swapped in below zoom 0.6 (kit-spec section 1a).
 One material, one image, one texture; every mesh node is `rl_textured` and names its piece in `rl_piece`; the terrace nodes
 carry their olive positions (`rl_olives`) and the anchors (`rl_anchors`) as JSON strings, in GLB-local
 metres (x, up, z), so a placement needs no sidecar.
 
 The exporter REFUSES (exit 1, nothing written) a piece over its triangle cap, a second material or
-image, an atlas that is not 2048x2048, a mesh with no `rl_piece` or one outside the closed piece
+image, an atlas that is not its registry row's size (2048x2048; the limestone hills 1024x1024), a mesh with no `rl_piece` or one outside the closed piece
 list, an LOD1 over 40% of its LOD0 or a piece without one, a piece with a texture-less material, and
 a GLB that comes back with other than 1 material / 1 image / 1 texture. `tools/validate_mesh_assets.py`'s
 `check_backdrop_meshes` re-checks the contract from the GLB bytes in CI.
@@ -42,12 +42,27 @@ HOUSE_CAP = 16
 PIECE_CAPS["bd_house"] = HOUSE_CAP
 #: pieces with no LOD1 twin: the instanced olive and the placeholder house
 NO_LOD1 = ("bd_olive", "bd_house")
+ATLAS_PX = K.ATLAS_PX
+
+
+def use_kit(kit):
+    """GH-3308: another kit's piece list, LOD1 rule and atlas edge, from its registry row. A land piece keeps `pieces.py`'s cap."""
+    global PIECE_CAPS, NO_LOD1, ATLAS_PX
+    if kit == "wadi_halam_kit":
+        return
+    with open(os.path.join(HERE, "kits.json")) as fh:
+        row = json.load(fh)["kits"][kit]
+    drift = sorted(p for p, cap in row["pieces"].items() if PIECE_CAPS.get(p, cap) != cap)
+    if drift:
+        refuse("%s: the registry's cap differs from the piece's own for %s" % (kit, drift))
+    PIECE_CAPS, NO_LOD1, ATLAS_PX = dict(row["pieces"]), tuple(row["no_lod1"]), row["atlas_px"]
 
 
 def parse():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--kit", default="wadi_halam_kit")
     return ap.parse_args(argv)
 
 
@@ -69,8 +84,8 @@ def check_blend():
     imgs = [i for i in bpy.data.images if i.name != "Render Result"]
     if len(imgs) != 1:
         refuse("%d images in the .blend, the kit has exactly one" % len(imgs))
-    if tuple(imgs[0].size) != (K.ATLAS_PX, K.ATLAS_PX):
-        refuse("atlas is %s, expected %dx%d" % (tuple(imgs[0].size), K.ATLAS_PX, K.ATLAS_PX))
+    if tuple(imgs[0].size) != (ATLAS_PX, ATLAS_PX):
+        refuse("atlas is %s, expected %dx%d" % (tuple(imgs[0].size), ATLAS_PX, ATLAS_PX))
     out = []
     seen = set()
     lod1 = {}
@@ -131,6 +146,7 @@ def read_glb_json(path):
 
 def main():
     args = parse()
+    use_kit(args.kit)
     meshes = check_blend()
     mat = bpy.data.materials[0]
     bsdf = mat.node_tree.nodes["Principled BSDF"]

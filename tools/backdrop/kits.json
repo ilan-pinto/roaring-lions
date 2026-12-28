@@ -1,5 +1,5 @@
 {
-  "$comment": "GH-1402 S1: the one table of backdrop kits (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, section 3 item 1). `pnpm backdrop:layout` reads it; tools/src/backdrop_kits.test.ts pins every other copy against it (TEXTURED_BACKDROP_KITS and KIT_PIECES in packages/render/src/three/terrain/textured-backdrop.ts, TEXTURED_BACKDROP_EXEMPT, BACKDROP_PIECES and BACKDROP_ATLAS_PX in tools/validate_mesh_assets.py, BACKDROP_MESHES in packages/app/src/mesh-catalogue.ts) and the census (backdrop_census.test.ts) takes its kit names from here. A kit with `built: false` is ruled (D2) but has no GLB: the layout tool refuses it. `grammar`: the valley axes the slot grammar can lay out for it. `pieces`: the closed piece list with each piece's triangle cap; `no_lod1`: the pieces that ship no LOD1 twin. `pnpm validate:meshes` (check_backdrop_meshes) reads every built kit's row from here: its pieces, caps, LOD1 rule and atlas edge, and TEXTURED_BACKDROP_EXEMPT is the built textured kits (GH-1402 S2).",
+  "$comment": "GH-1402 S1: the one table of backdrop kits (docs/superpowers/specs/2026-12-01-map-backdrops-design.md, section 3 item 1). `pnpm backdrop:layout` reads it; tools/src/backdrop_kits.test.ts pins every other copy against it (TEXTURED_BACKDROP_KITS and KIT_PIECES in packages/render/src/three/terrain/textured-backdrop.ts, TEXTURED_BACKDROP_EXEMPT, BACKDROP_PIECES and BACKDROP_ATLAS_PX in tools/validate_mesh_assets.py, BACKDROP_MESHES in packages/app/src/mesh-catalogue.ts) and the census (backdrop_census.test.ts) takes its kit names from here. A kit with `built: false` is ruled (D2) but has no GLB: the layout tool refuses it. `grammar`: the valley axes the slot grammar can lay out for it. `pieces`: the closed piece list with each piece's triangle cap; `no_lod1`: the pieces that ship no LOD1 twin. `pnpm validate:meshes` (check_backdrop_meshes) reads every built kit's row from here: its pieces, caps, LOD1 rule and atlas edge, and TEXTURED_BACKDROP_EXEMPT is the built textured kits (GH-1402 S2). `layout` (GH-3308): the slot grammar that lays the kit out, `valley` (absent: far walls west and north, near slopes east and south) or `hills` (low slopes on all four sides); `fog_edge`: the `backdrop.fog_edge` a fresh block of the kit starts with.",
   "kits": {
     "wadi_halam_kit": {
       "label": "K1 valley",
@@ -36,6 +36,34 @@
         "bd_scree_c": 1000,
         "bd_olive": 64,
         "bd_house": 16
+      }
+    },
+    "limestone_hills_kit": {
+      "label": "K4 limestone hills",
+      "built": true,
+      "grammar": [
+        "ns"
+      ],
+      "layout": "hills",
+      "fog_edge": 8,
+      "glb": "art/meshes/backdrop/limestone_hills_kit.glb",
+      "shipped": "backdrop/limestone_hills_kit.glb",
+      "textured": true,
+      "atlas_px": 1024,
+      "no_lod1": [
+        "bd_olive_tree",
+        "bd_house",
+        "bd_house_flat"
+      ],
+      "pieces": {
+        "bd_slope_near_a": 5000,
+        "bd_slope_near_b": 5000,
+        "bd_slope_corner": 6000,
+        "bd_terrace_a": 2500,
+        "bd_terrace_b": 2500,
+        "bd_olive_tree": 300,
+        "bd_house": 16,
+        "bd_house_flat": 16
       }
     },
     "coastal_plain_kit": {

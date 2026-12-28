@@ -236,6 +236,22 @@ describe('with a kit loaded', () => {
     r.dispose();
   });
 
+  // GH-3308: the softer fog edge is the map's own, compiled into its fog; every other map asks for nothing (`fog-pass.test.ts` holds
+  // that an absent option is the shipped source).
+  it('asks the fog for a softer edge only where the block names one', () => {
+    const ask = (b?: BackdropSpec, rain: { hazeLow: number } | null = null): unknown => {
+      const { r } = make(b);
+      const got = (r as unknown as { fogOptions(x: { hazeLow: number } | null): unknown }).fogOptions(rain);
+      r.dispose();
+      return got;
+    };
+    expect(ask()).toBeUndefined();
+    expect(ask(SPEC)).toBeUndefined();
+    expect(ask({ ...SPEC, fog_edge: 8 })).toEqual({ offMapEdge: 8 });
+    expect(ask({ ...SPEC, fog_edge: 8 }, { hazeLow: 0.1 })).toEqual({ hazeLow: 0.1, offMapEdge: 8 });
+    expect(ask(SPEC, { hazeLow: 0.1 })).toEqual({ hazeLow: 0.1 });
+  });
+
   it('the backdrop layer puts today\'s frame back, and the valley again', () => {
     const { r, p } = withKit();
     expect(r.setDebugLayerVisible('backdrop', false)).toBe(1);

@@ -10,7 +10,8 @@ output or has been edited by hand.
 The kit comes from the registry, `tools/backdrop/kits.json` (one table; `tools/src/backdrop_kits.test.ts` pins every
 other copy against it): `--kit=<id>`, else the map's own block's kit, else the kit its row in the region table
 (`tools/backdrop/regions.json`) names. A kit that is ruled but not built yet is refused, and so is a valley the kit's
-grammar cannot lay out. Only an `ns` valley has a grammar so far, on any square-ish map whose sides are multiples of 16
+grammar cannot lay out. A kit's row also says WHICH grammar (`layout`: `valley`, or `hills`, GH-3308) and the softer
+fog edge a fresh block starts with (`fog_edge`, written into the block, then the map's own to change). Only an `ns` valley has a grammar so far, on any square-ish map whose sides are multiples of 16
 tiles (48, 80, 96). The `y` pairs of the render-2 mock are not written: the runtime bakes every vertex height from the
 floor at load.
 
@@ -87,15 +88,17 @@ def resolve_kit(kit_id, valley):
     return row
 
 
-def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
+def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit", fog_edge=None):
+    """The block for a `w` x `h` map. `fog_edge` (tiles) is the map's own where it has one, else the kit row's, else none."""
     import numpy as np
     import layout as L
     import pieces as P
-    resolve_kit(kit, valley)
+    kit_row = resolve_kit(kit, valley)
+    hills = kit_row.get("layout") == "hills"
     pr = P.PROFILE
     profile = lambda d: float(np.interp(d, pr.d, pr.y))  # noqa: E731
     try:
-        pieces = L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
+        pieces = L.layout_hills(w, h, seed=seed) if hills else L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
     except ValueError as e:
         refuse(str(e))
     out = []
@@ -109,10 +112,11 @@ def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
             # the layout works in metres (the kit's authoring unit); the map file, like `at`, in tiles
             row["lift"] = round(pl["lift"] / K.M_PER_TILE, 3)
         out.append(row)
-    return {"valley": valley, "crest": crest, "seed": seed, "kit": kit, "pieces": out}
+    edge = kit_row.get("fog_edge") if fog_edge is None else fog_edge
+    return {"valley": valley, "crest": crest, "seed": seed, "kit": kit, **({} if edge is None else {"fog_edge": edge}), "pieces": out}
 
 
-def fresh_for(m, kit=None, valley=None, region=None):
+def fresh_for(m, kit=None, valley=None, region=None, seed=None):
     """The grammar's block for map JSON `m`: its own block's parameters where it has one, else its region row's."""
     old = m.get("backdrop") or {}
     region = region or {}
@@ -122,12 +126,12 @@ def fresh_for(m, kit=None, valley=None, region=None):
     valley = valley or old.get("valley") or region.get("valley")
     if not valley:
         refuse("%s: its row in tools/backdrop/regions.json gives no valley axis (null); name one with --valley" % m["id"])
-    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7), kit)
+    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7) if seed is None else seed, kit, old.get("fog_edge"))
 
 
 def diff_summary(old, new):
     """One line naming what differs between a committed block and a fresh one."""
-    out = [k for k in ("valley", "crest", "seed", "kit") if old.get(k) != new.get(k)]
+    out = [k for k in ("valley", "crest", "seed", "kit", "fog_edge") if old.get(k) != new.get(k)]
     a, b = old.get("pieces", []), new.get("pieces", [])
     if a != b:
         changed = sum(1 for x, y in zip(a, b) if x != y) + abs(len(a) - len(b))
@@ -177,6 +181,7 @@ def main():
     ap.add_argument("--file", help="a map JSON path instead of --map (the tests' copies)")
     ap.add_argument("--kit", help="a kit id from tools/backdrop/kits.json (default: the block's, else the region row's)")
     ap.add_argument("--valley", choices=("ns", "ew"), help="the valley axis (default: the block's, else the region row's)")
+    ap.add_argument("--seed", type=int, help="the layout's seed (default: the block's, else 7)")
     ap.add_argument("--write", action="store_true", help="write the block into the map file (refuses an existing block)")
     ap.add_argument("--force", action="store_true", help="with --write: overwrite an existing block, hand edits included")
     ap.add_argument("--check", action="store_true", help="report whether each committed block equals a fresh layout")
@@ -184,8 +189,8 @@ def main():
     if args.force and not args.write:
         refuse("--force only means something with --write")
     if args.check:
-        if args.write or args.kit or args.valley:
-            refuse("--check compares a block with its own parameters; it takes no --write, --kit or --valley")
+        if args.write or args.kit or args.valley or args.seed is not None:
+            refuse("--check compares a block with its own parameters; it takes no --write, --kit, --valley or --seed")
         if args.map or args.file:
             paths = [args.file or os.path.join(MAPS, args.map + ".json")]
         else:
@@ -200,7 +205,7 @@ def main():
         fresh = fresh_for(m, args.kit, args.valley, region)
         why = "it is the grammar's output" if fresh == m["backdrop"] else "it is HAND-EDITED (%s)" % diff_summary(m["backdrop"], fresh)
         refuse("%s already carries a backdrop block, and %s; --write --force overwrites it" % (m["id"], why))
-    block = fresh_for(m, args.kit, args.valley, region)
+    block = fresh_for(m, args.kit, args.valley, region, args.seed)
     if not args.write:
         print(json.dumps(block, indent=2))
         return

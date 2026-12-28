@@ -39,7 +39,7 @@ only. Nothing here changes the game.
 | Ground images | desert_sand_tile (mean `#CBA76F`), green_basin, highland_v2 (terra rossa between grey chips), wetland_open, plus slot tiles for rock, scrub, grove and knoll |
 | Light | `day` with the sun at 54.97° elevation; `dawn` at 22°; `dusk` at 18°; `night` is drawn as dusk. Sun keys: limestone.0 (day), limestone.1 (dawn), dust.0 (dusk). Sky key water.0 (gunmetal.1 at dusk). Ground bounce dust.4. Rain weather on wetland only |
 | Haze (theme) | arid dust.0 · green limestone.1 · highland karst.0 · wetland overcast.1 |
-| Backdrop | one kit, `wadi_halam_kit`, with olive and house batches. Used by Wadi Halam IV, Ein Qasab III and Jebel Matar |
+| Backdrop | two kits, each with olives and houses. `wadi_halam_kit` (a green walled valley): Wadi Halam IV, Ein Qasab III and Jebel Matar. `limestone_hills_kit` (low limestone hills, terra rossa terraces): Umm Zeitoun IV |
 
 **Campaign geography** (`world.json`):
 - **the Marj Strip:** "a dense enclave between the sea and Kedem's coastal plain. No
@@ -179,7 +179,7 @@ assets.
 ### G4. No terrace risers or dry-stone walls on hill slopes
 
 - **What is wrong.** Open elevation steps draw as smooth Catmull-Rom slopes. Only blocked
-  tiles are terraces, and only the Wadi Halam backdrop kit shows real terraces.
+  tiles are terraces, and only the backdrop kits show real terraces.
 - **Real reference.** Terraces and dry walls are the hill-country signature. They are
   dry-laid, dominant since classical times, and up to 60% of the land by a weakly sourced
   survey [S80]. In Lebanon many are abandoned under garrigue [S54].

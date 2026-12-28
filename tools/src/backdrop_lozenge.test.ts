@@ -3,7 +3,7 @@
  * any zoom, on every shipped map that carries a `backdrop` block.
  *
  * What is checked is the PLACED kit: the shipped GLB's own bytes
- * (`art/meshes/backdrop/wadi_halam_kit.glb`), the map's committed piece list,
+ * (`art/meshes/backdrop/<its kit>.glb`), the map's committed piece list,
  * the real elevation grid through the renderer's own ground surface, and the
  * renderer's own floor -- `placeKit`, the call `buildBackdrop` draws from. Not
  * a model of it.
@@ -34,6 +34,22 @@ import { lozengeIntrusions, OLIVE_TOP, type Intrusion } from '../../packages/ren
 import { readKitFixture } from '../../packages/render/src/three/terrain/backdrop-kit-fixture';
 
 const kit = readKitFixture();
+/** Every kit a shipped map names, each read from its own GLB (GH-3308). */
+const kitOf = new Map([['wadi_halam_kit', kit]]);
+function sourceOf(id: string): typeof kit {
+  let k = kitOf.get(id);
+  if (k === undefined) kitOf.set(id, (k = readKitFixture(`art/meshes/backdrop/${id}.glb`)));
+  return k;
+}
+/** The kit's own tree above its foot, at scale 1: never less than the first kit's 3.25 m olive. */
+function oliveTop(k: typeof kit): number {
+  let top = OLIVE_TOP;
+  for (const name of ['bd_olive', 'bd_olive_tree']) {
+    const p = k.pieces.get(name)?.positions ?? [];
+    for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]);
+  }
+  return top;
+}
 
 function rimOf(map: ReturnType<typeof parseMap>): (x: number, z: number) => number {
   const surf = terrainSurfaceFrom(map.elevation, map.blocked, map.width, map.height);
@@ -44,10 +60,11 @@ function rimOf(map: ReturnType<typeof parseMap>): (x: number, z: number) => numb
 
 /** The kit at full detail AND its LOD1 twins (what is drawn below zoom 0.6): both must clear the lozenge. */
 function intrusions(map: ReturnType<typeof parseMap>, spec: BackdropSpec): Intrusion[] {
-  const { placed } = placeKit(spec, kit, rimOf(map), map.width, map.height);
+  const k = sourceOf(spec.kit);
+  const { placed } = placeKit(spec, k, rimOf(map), map.width, map.height);
   const rim = rimOf(map);
   return [
-    ...lozengeIntrusions(placed, rim, map.width, map.height),
+    ...lozengeIntrusions(placed, rim, map.width, map.height, undefined, oliveTop(k)),
     // The LOD1 twin is the kit mesh only: the olives, houses and props are the same instances at every zoom, checked above.
     ...lozengeIntrusions({ ...placed, positions: placed.lod1.positions, olives: [], houses: [], props: new Map() }, rim, map.width, map.height),
   ];
@@ -98,6 +115,15 @@ describe('the backdrop never covers the playable lozenge', () => {
     }
   });
 
+  it('is red on the hills when the front slopes stand at full height or a hill moves inward (GH-3308)', () => {
+    const map = parseMap(maps.umm_zeitoun_4 as MapJson);
+    const spec = map.backdrop as BackdropSpec;
+    const front = { ...spec, pieces: spec.pieces.map((p) => (p.rot >= 180 && p.id.startsWith('bd_slope_near') ? { ...p, ys: 1 } : p)) };
+    expect(intrusions(map, front).some((b) => b.kind === 'design')).toBe(true);
+    const inward = { ...spec, pieces: spec.pieces.map((p, i) => (i === 0 ? { ...p, at: [p.at[0] + 2, p.at[1]] as [number, number] } : p)) };
+    expect(intrusions(map, inward).some((b) => b.kind === 'inside')).toBe(true);
+  });
+
   it('is red when ONLY the LOD1 twin intrudes (the minimum-zoom mesh is checked too)', () => {
     const map = parseMap(maps.wadi_halam_4 as MapJson);
     const spec = map.backdrop as BackdropSpec;
@@ -122,10 +148,11 @@ describe('every piece id a map names is in the shipped kit', () => {
     it(`${id}`, () => {
       const map = parseMap(json);
       const spec = map.backdrop as BackdropSpec;
-      for (const p of spec.pieces) expect(kit.pieces.has(p.id), `${id}: piece ${p.id}`).toBe(true);
-      expect(kit.pieces.has('bd_olive')).toBe(true);
+      const own = sourceOf(spec.kit);
+      for (const p of spec.pieces) expect(own.pieces.has(p.id), `${id}: piece ${p.id}`).toBe(true);
+      expect(['bd_olive', 'bd_olive_tree'].filter((o) => own.pieces.has(o))).toHaveLength(1);
       const onDisk = JSON.parse(readFileSync(new URL(`../../data/maps/${id}.json`, import.meta.url), 'utf8')) as MapJson;
-      expect(onDisk.backdrop?.kit).toBe('wadi_halam_kit');
+      expect(onDisk.backdrop?.kit).toBe(id === 'umm_zeitoun_4' ? 'limestone_hills_kit' : 'wadi_halam_kit');
     });
   }
 });

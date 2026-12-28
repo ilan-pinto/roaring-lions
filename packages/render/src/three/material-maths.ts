@@ -29,7 +29,7 @@ import { groundBlend, heightBiased, macroDecode, macroFactor, rescaleWeights, ro
 import { NATURE_ATTRIBUTE } from './terrain/decor-mesh';
 import { disturbBendOps, disturbSlotPushOps, DISTURB_MAX } from './terrain/disturb';
 import { foliageLeanOps } from './terrain/wind';
-import { backdropFadeOps } from './terrain/backdrop';
+import { backdropFadeOps, backdropJoinOps } from './terrain/backdrop';
 import { DECAL_LIGHTS_KEY, DECAL_POLYGON_OFFSET_FACTOR, DECAL_POLYGON_OFFSET_UNITS, DECAL_WET_DEFINE } from './decal-pool';
 import {
   craterGradOps,
@@ -134,7 +134,7 @@ export const MATERIAL_MATHS: MaterialMaths = {
   // T6: the garrison banner's swing (`units/garrison-banner.ts`), one body for the numbers and the node twin.
   banner: { bannerSwayOps },
   // T10: the valley backdrop's distance fade (`terrain/backdrop.node.ts`).
-  backdrop: { fadeOps: backdropFadeOps },
+  backdrop: { fadeOps: backdropFadeOps, joinOps: backdropJoinOps },
   // T7: the decal kinds, the road under them, the albedo ratio and the crater rim (`decal-pool.node.ts`).
   decal: {
     kindOps: decalKindOps,

@@ -46,10 +46,11 @@ export const OLIVE_TOP = 3.25 / 3;
 export const HOUSE_TOP = 1.45;
 
 /**
+ * @param oliveTop GH-3308: the kit's own tree above its foot at scale 1, in tiles, where it is not `OLIVE_TOP`'s.
  * @param propTops GH-1402: each prop's crown above its foot at scale 1, in tiles (the caller reads it off the prop's mesh: K2's
  *   eucalyptus is 18 m, its sabra 1.9). A placed prop with no entry THROWS: a prop is never skipped.
  */
-export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, h: number, propTops: ReadonlyMap<string, number> = new Map()): Intrusion[] {
+export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, h: number, propTops: ReadonlyMap<string, number> = new Map(), oliveTop = OLIVE_TOP): Intrusion[] {
   const out: Intrusion[] = [];
   const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
   const test = (what: Intrusion['what'], x: number, y: number, z: number): void => {
@@ -71,7 +72,7 @@ export function lozengeIntrusions(placed: PlacedKit, rim: RimHeight, w: number, 
   };
   const p = placed.positions;
   for (let k = 0; k < p.length; k += 3) test('kit', p[k], p[k + 1], p[k + 2]);
-  for (const o of placed.olives) test('olive', o.x, o.y + OLIVE_TOP * o.scaleY, o.z);
+  for (const o of placed.olives) test('olive', o.x, o.y + oliveTop * o.scaleY, o.z);
   for (const hs of placed.houses) test('house', hs.x, hs.y + HOUSE_TOP * hs.tall, hs.z);
   for (const [name, list] of placed.props) {
     if (list.length === 0) continue;

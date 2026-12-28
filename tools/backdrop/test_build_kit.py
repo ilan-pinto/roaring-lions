@@ -23,6 +23,7 @@ import bake as B
 import layout as L
 import olive as O
 import rim as R
+import hills as HL
 
 # Reference values printed by the renderer's OWN `tileHash`, `valueNoise2` and `fbm2`
 # (packages/render/src/tile-hash.ts, terrain/noise.ts) under node, 2026-10-28.
@@ -179,6 +180,52 @@ class Pieces(unittest.TestCase):
         a.build()
         b.build()
         self.assertNotEqual(a.gm.pos.tobytes(), b.gm.pos.tobytes())
+
+
+class Hills(unittest.TestCase):
+    """GH-3308: the limestone hills are the valley's own low pieces in another country's colours."""
+
+    def test_grey_limestone_stays_as_painted(self):
+        for g in (0.2, 0.5, 0.8):
+            px = np.array([[g, g, g * 0.95]])
+            np.testing.assert_array_equal(HL.recolour(px, "bd_slope_near_a"), px)
+
+    def test_pasture_green_turns_to_stony_earth_with_a_little_scrub(self):
+        green = np.array([[0.36, 0.50, 0.20]])    # the painting's own grass
+        for piece in ("bd_slope_near_a", "bd_terrace_a"):
+            r, g, b = HL.recolour(green, piece)[0]
+            self.assertGreater(r, g, piece)
+            self.assertGreater(g, b, piece)
+        # a tread is redder than a slope at the same light: terra rossa lies in the terraces
+        mid = np.array([[0.30, 0.42, 0.15]])
+        slope, tread = (HL.recolour(mid, p)[0] for p in ("bd_slope_near_a", "bd_terrace_a"))
+        self.assertGreater((tread[0] - tread[2]) - (slope[0] - slope[2]), 0.05)
+
+    def test_a_whole_piece_keeps_its_light_and_shade(self):
+        p = next(x for x in P.all_pieces() if x.name == "bd_terrace_a").build()
+        p.rgb = P.apply_edges(p, P.SHADERS[P.shader_for(p.name)](p.M, p.f, p.seed))
+        out = HL.recolour(p.rgb, p.name)
+        w = np.array([0.2126, 0.7152, 0.0722])
+        self.assertGreater(np.corrcoef((p.rgb @ w).ravel(), (out @ w).ravel())[0, 1], 0.6)
+        self.assertGreater(float(np.mean(out[..., 0] > out[..., 1])), 0.95, "no green field is left")
+        self.assertLess(float(np.mean(p.rgb[..., 0] > p.rgb[..., 1])), 0.8, "the painting itself is greener: the check can fail")
+
+    def test_patch_swatches_are_flat_palette_colours(self):
+        px = HL.patch()
+        for name, (key, cx, cy) in HL.SWATCHES.items():
+            np.testing.assert_allclose(px[int(cy) - 6:int(cy) + 6, int(cx) - 4:int(cx) + 4], np.broadcast_to(K.key_rgb(key), (12, 8, 3)), err_msg=name)
+
+    def test_five_pieces_pack_at_1024_as_sharp_as_the_first_kit(self):
+        import build_kit as BK
+        pcs = [x.build() for x in P.all_pieces() if x.name in HL.LAND]
+        self.assertEqual(len(pcs), 5)
+        _pos, used, k, _sizes = B.plan(pcs, BK.HILLS_ATLAS_PX)
+        self.assertLessEqual(used, 1024)
+        self.assertGreaterEqual(k, 0.89, "the Wadi Halam kit packs at 0.90 on 2048")
+
+    def test_trees_keep_clear_of_the_houses(self):
+        house = [{"name": "anchor_house_0", "local": [0.0, 0.0, 1.0]}, {"name": "anchor_path", "local": [9.0, 0.0, 0.0]}]
+        self.assertEqual(HL.clear_of_houses([[3.7, 0, 0], [3.8, 0, 0], [9.0, 0, 0]], house), [[3.8, 0, 0], [9.0, 0, 0]])
 
 
 class SecondPass(unittest.TestCase):

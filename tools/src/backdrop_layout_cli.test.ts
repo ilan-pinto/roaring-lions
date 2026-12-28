@@ -46,7 +46,8 @@ describe('--check', () => {
     expect(r.out).toMatch(/^wadi_halam_4: the grammar's output \(46 pieces\)$/m);
     expect(r.out).toMatch(/^ein_qasab_3: HAND-EDITED, differs in pieces/m);
     // the census is not vacuous: every map with a block is named
-    expect(r.out.trim().split('\n')).toHaveLength(3);
+    expect(r.out).toMatch(/^umm_zeitoun_4: the grammar's output \(28 pieces\)$/m);
+    expect(r.out.trim().split('\n')).toHaveLength(4);
   });
 });
 
@@ -109,5 +110,36 @@ describe('the grammar on 80 and 96 tile maps (print only)', () => {
       expect(Math.max(...northTerraces)).toBe(n - 4);
       expect(p.filter((x) => x.id === 'bd_taper').map((x) => x.at)).toEqual([[0, n + 8], [n + 8, 0]]);
     }
+  });
+});
+
+describe('the hills grammar (GH-3308)', () => {
+  const block = (...args: string[]): { kit: string; fog_edge?: number; seed: number; pieces: { id: string; at: number[]; rot: number; ys?: number }[] } => {
+    const r = cli(...args);
+    expect(r.code, r.err).toBe(0);
+    return JSON.parse(r.out) as ReturnType<typeof block>;
+  };
+  it('lays low slopes on all four sides, corners included, with terraces behind the map only', SLOW, () => {
+    const b = block('--map', 'umm_zeitoun_4');
+    expect([b.kit, b.fog_edge, b.pieces.length]).toEqual(['limestone_hills_kit', 8, 28]);
+    const on = (id: string, rot: number): number => b.pieces.filter((p) => p.id.startsWith(id) && p.rot === rot).length;
+    expect([0, 90, 180, 270].map((r) => on('bd_slope_near', r))).toEqual([3, 3, 3, 3]);
+    expect([0, 90, 180, 270].map((r) => on('bd_slope_corner', r))).toEqual([1, 1, 1, 1]);
+    expect([0, 90, 180, 270].map((r) => on('bd_terrace', r))).toEqual([6, 6, 0, 0]);
+    // the lead's list, in its literals: the heights behind the map, and the one height in front
+    expect(b.pieces.filter((p) => p.rot === 0 && p.id.startsWith('bd_slope_near')).map((p) => p.ys)).toEqual([1.1, 0.85, 1.2]);
+    expect(b.pieces.filter((p) => p.rot === 180 && p.id.startsWith('bd_slope_near')).map((p) => p.ys)).toEqual([0.93, 0.93, 0.93]);
+  });
+  it('gives another seed another skyline from the same heights, and the valley kit no fog edge', SLOW, () => {
+    const far = (seed: string): (number | undefined)[] => block('--map', 'umm_zeitoun_4', '--seed', seed).pieces.filter((p) => p.id.startsWith('bd_slope_near') && p.rot < 180).map((p) => p.ys);
+    expect(far('8')).not.toEqual(far('7'));
+    expect(far('7')).toEqual(far('14'));
+    expect(block('--map', 'wadi_halam_4')).not.toHaveProperty('fog_edge');
+  });
+  it("keeps a map's own fog edge: --check reads the block's, not the kit's", SLOW, () => {
+    const m = readMap('umm_zeitoun_4');
+    const p = copy('uz4_edge', { ...m, backdrop: { ...m.backdrop, fog_edge: 5 } as MapFile['backdrop'] });
+    const r = cli('--check', '--file', p);
+    expect([r.code, r.out.trim()]).toEqual([0, "umm_zeitoun_4: the grammar's output (28 pieces)"]);
   });
 });

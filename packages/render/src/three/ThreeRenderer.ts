@@ -809,7 +809,7 @@ import { FlipbookFx, flipbookSupersedes } from './units/flipbook-fx';
 import { ejectaJets, ejectaJetSpawns, ejectaSurgeSpawns, jetsBody } from './ejecta-jets';
 import { NodeSoftDepthCopy, SoftDepthSnapshot } from './soft-depth';
 import { FogOfWarPass } from './fog-pass';
-import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike } from './fog-spec';
+import { FOG_OFFMAP_FADE_TILES, FogUniforms, type FogPassLike, type FogPassOptions } from './fog-spec';
 import { fogDim, fogFloored } from './fog-ops';
 import { AO_MATHS, BLOOM_MATHS, OUTPUT_MATHS, READBACK_MATHS } from './output-maths';
 import {
@@ -4391,10 +4391,10 @@ export class ThreeRenderer implements Renderer {
       // GH-943 P1 (T4): the fog's uniform table is the legacy pass's own record (`FogUniforms`), so every `fogPass` site below
       // (reveal, haze, shimmer, focus, the debug layers) is the same code on both backends; the node fog stage reads the table.
       const rain = this.rainSettings;
-      const fog = new FogUniforms(this.shroud.texture, this.sim.width, this.sim.height, rain === null ? undefined : { hazeLow: rain.hazeLow });
+      const fog = new FogUniforms(this.shroud.texture, this.sim.width, this.sim.height, this.fogOptions(rain));
       this.fogPass = fog;
       if (this.viewAll) fog.uniforms.uRevealAll.value = 1;
-      this.nodeBackend.setFog(fog.uniforms, fog.hazeLow, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, fogFloored, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: SHADOW_WORLD_PER_LEVEL });
+      this.nodeBackend.setFog(fog.uniforms, fog.hazeLow, { hazeForward: HAZE_FORWARD, hazeAmountOps, shimmerOffsetOps, fogDim, fogFloored, offMapFadeTiles: FOG_OFFMAP_FADE_TILES, shimmerMaxSites: SHIMMER_MAX_SITES, worldPerLevel: SHADOW_WORLD_PER_LEVEL }, fog.offMapEdge);
       this.nodeBackend.setOutputMaths(OUTPUT_MATHS);
       this.applyBackdropFog();
       this.applyHaze();
@@ -17411,7 +17411,7 @@ export class ThreeRenderer implements Renderer {
       this.shroud.texture,
       this.sim.width,
       this.sim.height,
-      rain === null ? undefined : { hazeLow: rain.hazeLow }
+      this.fogOptions(rain)
     );
   }
 
@@ -18426,6 +18426,13 @@ export class ThreeRenderer implements Renderer {
     this.queueNodeAdoption(this.backdrop.group);
     this.skirtMesh.visible = !this.backdropShown;
     this.applyBackdropFog();
+  }
+
+  /** The fog's compile-time options: a raining map's low haze, and the softer edge a map's `backdrop` names (GH-3308). */
+  private fogOptions(rain: { readonly hazeLow: number } | null): FogPassOptions | undefined {
+    const edge = this.opts.backdrop?.fog_edge;
+    if (rain === null && edge === undefined) return undefined;
+    return { ...(rain === null ? {} : { hazeLow: rain.hazeLow }), ...(edge === undefined ? {} : { offMapEdge: edge }) };
   }
 
   private applyBackdropFog(): void {

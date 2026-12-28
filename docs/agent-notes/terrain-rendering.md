@@ -436,7 +436,7 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   A test pins the set to exactly `['ein_qasab']` and every entry to a shipped map. The `freePlay.map.ein_qasab` copy
   was kept so P3 lists the card again with no copy to rewrite.
 
-## The valley backdrop (Wadi Halam IV, GH-161)
+## The valley backdrop (GH-161; the limestone hills, GH-3308)
 
 Record: `_coord/wadi-halam-look/` (proposal, kit spec, render-2 notes). Code: `packages/render/src/three/terrain/backdrop*.ts`.
 
@@ -449,6 +449,19 @@ Record: `_coord/wadi-halam-look/` (proposal, kit spec, render-2 notes). Code: `p
 - **Cost at minimum zoom is triangles.** About 7 ns per rendered triangle there (the tiler), so LOD1 below zoom 0.6 (`LOD1_BELOW_ZOOM`, by zoom band, never distance) and half the olives (`OLIVE_SHARE_AT_MIN_ZOOM`) are what keep it near budget. `tools/src/wadi-look/parts.ts` splits a frame by part; `cost.ts` is the A/B with paired rounds; `cold.ts` boots fresh browsers with and without the kit (its request aborted).
 - **Instruments.** `capture.ts` (before/after, `--lozenge` pixel witness with a `control` shot for the page's own noise: ambient dust differs between any two captures), `cost.ts`, `parts.ts`. Own port, Metal, music off.
 - **Rebuilding the kit:** `blender -b -P tools/backdrop/build_kit.py -- --out art/src/backdrop/wadi_halam_kit.blend`, then `blender -b art/src/backdrop/wadi_halam_kit.blend -P tools/backdrop/export_kit.py -- --out art/meshes/backdrop/wadi_halam_kit.glb`, then `pnpm encode:meshes`. The atlas is byte-identical run to run (md5 `bf2af79f...` since the house swatches).
+
+### The limestone hills (GH-3308)
+
+`limestone_hills_kit` is five of the valley's own low pieces in another country's colours, for the hill maps (the lead's second mock, GH-3273). Everything it added is off for a map that does not ask for it. `tools/src/backdrop_identity.test.ts` pins what the three `wadi_halam_kit` maps draw, taken before the change.
+
+- **The colours are in the kit's own atlas** (`tools/backdrop/hills.py`): saturated texels take a limestone, terra rossa or dry-scrub tone by their own light, and grey rock stays. A colour change in the shader would have been one program for both kits, and one mistake away from Wadi Halam.
+- **The atlas is 1024, and as sharp as the first kit's 2048** (density 0.898 against 0.90): five pieces pack where eighteen did.
+- **The softer fog edge is the map's** (`backdrop.fog_edge`, tiles). It is a compile-time constant of the fog program, like `hazeLow`, so a map without one compiles the source it always did. It acts only while the backdrop is on.
+- **The join band is the theme's** (`backdropFloor.join`, highland only): one earth tone over the first five tiles past the edge, on the albedo, under a define that exists only where the band does.
+- **A slope behind the map keeps its height; one in front tapers** (`FAR_SLOPES`). The rule is keyed on the piece and where it stands, so Wadi Halam's far pieces, which are walls, never meet it.
+- **The front slopes stand at 0.93** (`HILLS_NEAR_YS`): the most the coverage check passes on Umm Zeitoun IV and Qarn Hadid.
+- **Cost has no room left.** High, Apple M3 Pro, 2880x1800: +0.50 ms zoomed out (the limit is 0.5) and +0.25 ms at the edge (limit 0.3), medians of the quiet runs. Zoomed out, about 0.35 ms is having ground there at all, where the screen was the clear colour. A 62-triangle far copy of the olive saved 0.06 ms and read as little palms: tried, looked at, dropped.
+- **Rebuilding it:** the three commands above with `-- --kit limestone_hills_kit`, and its own paths. The olive comes from `tools/backdrop/olive_tree.json`, which `make_olive_tree.py` wrote once: a decimator may change between Blender versions, a kit build must not.
 
 ## The wetland's procedural art (GH-871 P3)
 

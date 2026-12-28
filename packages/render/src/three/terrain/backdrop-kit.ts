@@ -41,7 +41,7 @@
  * vertex is added to the exported normal, to first order.
  */
 import { tileHash } from '../../tile-hash';
-import { HOUSE_PIECE, KIT_PIECES, UNPLACED_PIECES } from './textured-backdrop';
+import { FLAT_HOUSE_PIECE, HOUSE_PIECE, UNPLACED_PIECES } from './textured-backdrop';
 
 /** One placement of a kit piece, as a map's `backdrop.pieces` carries it. */
 export interface BackdropPiece {
@@ -144,7 +144,12 @@ export interface PlacedHouse {
   readonly size: number;
   /** Body height as a multiple of `size`'s unit house (see `backdrop.ts`). */
   readonly tall: number;
+  /** GH-3308: under the flat roof (only on a kit that carries `bd_house_flat`). */
+  readonly flat?: true;
 }
+
+/** GH-3308: how many of a kit's houses stand under its flat roof, where it has one: most houses of a Galilee or south Lebanon village. */
+export const FLAT_ROOF_SHARE = 0.8;
 
 /** Placed geometry, merged into one mesh's arrays. */
 export interface PlacedMesh {
@@ -178,8 +183,15 @@ export const LOD1_BELOW_ZOOM = 0.6;
  */
 export const TAPERED_PIECES: ReadonlySet<string> = new Set(['bd_slope_near_a', 'bd_slope_near_b', 'bd_slope_corner', 'bd_outer_corner']);
 
-/** 1 where a point is at full height, falling to 0 where the ground has finished fading into the background. */
-export type Taper = (x: number, z: number) => number;
+/**
+ * GH-3308: a slope standing on a FAR side (its inner edge on the map's west or north edge) is seen from the front, like a wall, so
+ * it keeps its height: only what it overshoots past the near edges tapers. The Wadi Halam layout stands no slope there.
+ */
+const FAR_SLOPES: ReadonlySet<string> = new Set(['bd_slope_near_a', 'bd_slope_near_b', 'bd_slope_corner']);
+
+/** 1 where a point is at full height, falling to 0 where the ground has finished fading into the background; `nearOnly` measures
+ *  the distance past the near edges (east and south) alone. */
+export type Taper = (x: number, z: number, nearOnly: boolean) => number;
 
 /** The legal Y-scale range (kit-spec section 2). */
 export const YS_MIN = 0.75;
@@ -197,7 +209,8 @@ interface Transform {
 
 /** The height factor of a placement's piece at `(x, z)`: the taper for a near-side piece, else 1. */
 function heightFactor(pl: BackdropPiece, taper: Taper | undefined, x: number, z: number): number {
-  return taper !== undefined && TAPERED_PIECES.has(pl.id) ? taper(x, z) : 1;
+  if (taper === undefined || !TAPERED_PIECES.has(pl.id)) return 1;
+  return taper(x, z, FAR_SLOPES.has(pl.id) && (pl.at[0] <= 0 || pl.at[1] <= 0));
 }
 
 function transformOf(pl: BackdropPiece): Transform {
@@ -236,7 +249,7 @@ function mergePieces(spec: PlacementSpec, kit: KitSource, floor: FloorSurface, p
   let ni = 0;
   for (const pl of spec.pieces) {
     const src = kit.pieces.get(pl.id);
-    if (src === undefined || UNPLACED_PIECES.has(pl.id) || !(pl.id in KIT_PIECES)) throw new Error(`backdrop: no kit piece "${pl.id}"`);
+    if (src === undefined || UNPLACED_PIECES.has(pl.id)) throw new Error(`backdrop: no kit piece "${pl.id}"`);
     const g = pick(src);
     nv += g.positions.length / 3;
     ni += g.index.length;
@@ -365,6 +378,7 @@ export function assembleKit(
   const olives: PlacedOlive[] = [];
   const houses: PlacedHouse[] = [];
   const props = new Map<string, PlacedOlive[]>();
+  const flatRoofs = kit.pieces.has(FLAT_HOUSE_PIECE);
   for (const pl of spec.pieces) {
     const src = kit.pieces.get(pl.id) as KitPieceSource;
     // GH-1402: the props, placed by the olives' rule, each on its OWN running count and salts (a seed from its name), so the
@@ -396,7 +410,7 @@ export function assembleKit(
       const tall = 0.9 * size;
       // The roof peaks about 0.45 of the body above it; keep the whole house under the near-side cap.
       if (y + tall * 1.5 > houseLimit(x, z)) continue;
-      houses.push({ x, y, z, yaw: (tileHash(k, 3) - 0.5) * 1.2 - (pl.rot * Math.PI) / 180, size, tall });
+      houses.push({ x, y, z, yaw: (tileHash(k, 3) - 0.5) * 1.2 - (pl.rot * Math.PI) / 180, size, tall, ...(flatRoofs && tileHash(k, 41) < FLAT_ROOF_SHARE ? { flat: true } : {}) });
     }
   }
   // Thin by a fixed hash order, so the first half of the list is a spatially even half of the trees: the renderer draws
@@ -404,14 +418,21 @@ export function assembleKit(
   olives.sort((a, b) => tileHash(Math.round(a.x * 64), Math.round(a.z * 64)) - tileHash(Math.round(b.x * 64), Math.round(b.z * 64)));
   for (const list of props.values()) list.sort((a, b) => tileHash(Math.round(a.x * 64), Math.round(a.z * 64)) - tileHash(Math.round(b.x * 64), Math.round(b.z * 64)));
   // The hamlet houses are part of the kit's mesh (no draw call of their own): planted, scaled and turned, into both.
-  const house = kit.pieces.get(HOUSE_PIECE);
-  const withHouses = house && houses.length > 0 ? (m: PlacedMesh): PlacedMesh => concatMeshes(m, plantHouses(house, houses)) : (m: PlacedMesh): PlacedMesh => m;
+  const withHouses = (m: PlacedMesh): PlacedMesh => {
+    let out = m;
+    for (const [piece, flat] of [[HOUSE_PIECE, undefined], [FLAT_HOUSE_PIECE, true]] as const) {
+      const src = kit.pieces.get(piece);
+      const list = houses.filter((o) => o.flat === flat);
+      if (src && list.length > 0) out = concatMeshes(out, plantHouses(src, list));
+    }
+    return out;
+  };
   const mainH = withHouses(main);
   const lod1H = lod1 === main ? mainH : withHouses(lod1);
   return { ...mainH, olives, props, houses, pieces: spec.pieces.length, lod1: lod1H };
 }
 
-/** GH-1402: the props' own salts (the olives use 5, 17 and 23; the houses 3 and 9). */
+/** GH-1402: the props' own salts (the olives use 5, 17 and 23; the houses 3, 9 and 41). */
 const PROP_SALT_YAW = 29;
 const PROP_SALT_SCALE = 31;
 const PROP_SALT_TALL = 37;

@@ -293,3 +293,34 @@ describe('floorSurface', () => {
     expect(out[0]).not.toBeCloseTo(61.875, 1);
   });
 });
+
+describe('the limestone hills (GH-3308): switched on by the kit and the placement, never by a map', () => {
+  const hills = readKitFixture('art/meshes/backdrop/limestone_hills_kit.glb');
+  // full distance: half height; past the near edges alone: full height
+  const taper = (_x: number, _z: number, nearOnly: boolean): number => (nearOnly ? 1 : 0.5);
+  const top = (id: string, at: [number, number], rot: 0 | 90 | 180 | 270): number => placePoint({ id, at, rot }, flat(0), [-20, 2, 0], taper)[1] + FOOT_BURY;
+
+  it('a slope behind the map (its edge on the west or north rim) keeps its height; one in front tapers, and so does the other kit\'s corner', () => {
+    expect(top('bd_slope_near_a', [0, 8], 0)).toBeCloseTo(2, 9);
+    expect(top('bd_slope_near_b', [8, 0], 90)).toBeCloseTo(2, 9);
+    expect(top('bd_slope_corner', [0, 48], 270)).toBeCloseTo(2, 9);
+    expect(top('bd_slope_near_a', [48, 8], 180)).toBeCloseTo(1, 9);
+    expect(top('bd_slope_corner', [48, 48], 180)).toBeCloseTo(1, 9);
+    expect(top('bd_outer_corner', [0, 64], 0)).toBeCloseTo(1, 9);
+    expect(top('bd_wall_far_a', [0, 8], 0)).toBeCloseTo(2, 9);
+  });
+
+  it('most houses stand under a flat roof where the kit carries one, and none where it does not', () => {
+    const pieces: BackdropPiece[] = Array.from({ length: 24 }, (_, k) => ({ id: 'bd_terrace_a', at: [-0.52, 4 + 8 * (k % 6)], rot: ([0, 90, 180, 270] as const)[k >> 3] ?? 0 }));
+    const a = assembleKit({ pieces }, hills, flat(0));
+    const flats = a.houses.filter((h) => h.flat).length;
+    expect(a.houses.length).toBe(48);
+    expect(flats / a.houses.length).toBeGreaterThan(0.65);
+    expect(flats / a.houses.length).toBeLessThan(0.95);
+    // both kinds are in the mesh, the same 14 triangles each
+    const bare = assembleKit({ pieces }, hills, flat(0), () => -Infinity);
+    expect(bare.houses.length).toBe(0);
+    expect(a.triangles - bare.triangles).toBe(48 * 14);
+    expect(assembleKit({ pieces }, kit, flat(0)).houses.some((h) => h.flat)).toBe(false);
+  });
+});

@@ -46,6 +46,7 @@ import {
   FOG_OFFMAP_FADE_TILES,
   createFogUniformTable,
   hazeLowOf,
+  offMapEdgeOf,
   writeCamera,
   writeFocus,
   writeHaze,
@@ -106,7 +107,10 @@ void main() {
  * `uHazeFar` defaults to 0 and `uHazeRef` to far below any authored level,
  * so no ground counts as low.
  */
-function fragmentSource(hazeLow: number): string {
+function fragmentSource(hazeLow: number, offMapEdge: number): string {
+  // GH-3308: a map may ask for a softer edge than FOG_OFFMAP_FADE_TILES (its `backdrop.fog_edge`): the shroud's value at the border runs
+  // into the backdrop's over that many tiles, so ground in sight does not stop at a line. Compiled in, so every other map keeps its source.
+  const soft = offMapEdge > 0;
   return /* glsl */ `
 uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
@@ -175,14 +179,14 @@ void main() {
   // never-seen over FOG_OFFMAP_FADE_TILES, exactly as it does when the pass
   // is left alone.
   v = mix(v, 1.0, uRevealAll);
-  vec2 outUv = max(vec2(0.0), max(-tex, tex - vec2(1.0)));
+${soft ? '  float rlEdgeV = v;\n' : ''}  vec2 outUv = max(vec2(0.0), max(-tex, tex - vec2(1.0)));
   v *= 1.0 - clamp(length(outUv * uMapSize) / ${FOG_OFFMAP_FADE_TILES.toFixed(1)}, 0.0, 1.0);
   // A valley backdrop (terrain/backdrop.ts) fades off-map ground to
   // uOffMapSeen instead of never-seen: v(1-r) above plus seen*r here is
   // v(1-r) + seen*r. uOffMapSeen is 0 on every other map, where the added
   // term is an exact +0.0 and the frame is bit-identical to before.
   v += uOffMapSeen * clamp(length(outUv * uMapSize) / ${FOG_OFFMAP_FADE_TILES.toFixed(1)}, 0.0, 1.0);
-  float dim = v < 0.5 ? mix(uNeverSeen, uExplored, v * 2.0) : mix(uExplored, 0.0, (v - 0.5) * 2.0);
+${soft ? `  if (uOffMapSeen > 0.0) v = mix(rlEdgeV, uOffMapSeen, smoothstep(0.0, ${offMapEdge.toFixed(4)}, length(outUv * uMapSize)));\n` : ''}  float dim = v < 0.5 ? mix(uNeverSeen, uExplored, v * 2.0) : mix(uExplored, 0.0, (v - 0.5) * 2.0);
   float lum = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
   vec3 shrouded = lum * uTint * uTintGain;
   vec3 mixed = mix(color.rgb, shrouded, dim);
@@ -200,6 +204,8 @@ export class FogOfWarPass extends Pass implements FogPassLike {
 
   /** The low-lying haze's strength, as compiled into this pass's source. */
   readonly hazeLow: number;
+  /** GH-3308: the softer edge's width in tiles, as compiled in; 0 on a map that asks for none. */
+  readonly offMapEdge: number;
 
   /**
    * `options.hazeLow` is a compile-time constant of the program, not a
@@ -210,11 +216,12 @@ export class FogOfWarPass extends Pass implements FogPassLike {
   constructor(shroud: THREE.Texture, mapWidth: number, mapHeight: number, options?: FogPassOptions) {
     super();
     this.hazeLow = hazeLowOf(options);
+    this.offMapEdge = offMapEdgeOf(options);
     this.uniforms = createFogUniformTable(shroud, mapWidth, mapHeight);
     this.material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: VERTEX,
-      fragmentShader: fragmentSource(this.hazeLow),
+      fragmentShader: fragmentSource(this.hazeLow, this.offMapEdge),
       depthTest: false,
       depthWrite: false,
     });
