@@ -1,6 +1,6 @@
 # PR texts for the blood stack and the enemy in the rain, 28 Dec 2026
 
-Order: GH-3179 first, then 1, 2, 3. Number 4 stands apart and waits for the lead. All are on dev 1676c8bc8 (v0.142.0).
+Order: GH-3179 first, then 1, 2, 3. Number 4 stands apart; the lead approved its look and line, and it waits only for the release. All are on dev 1676c8bc8 (v0.142.0).
 1, 2 and 3 are stacked: each branch holds the ones before it, so open the next PR once the one before is in dev.
 
 ---
@@ -29,7 +29,11 @@ takes the smaller of the game's time and the frame's. A reader who had not seen 
 Low; Medium was too noisy to tell (6.7 against 7.8). 23 Dec, commit f7fe7a759, Apple M3 Pro, Metal, three runs each.
 
 **For the merge**
-- Blood is on by default, so gated scenes with fallen soldiers (`aftermath`) can move. The scenes were not read here.
+- **The gated `aftermath` picture may move.** Blood adds a kind of ground mark and three colours to the one shader that draws every ground
+  mark, and `aftermath` is a picture of ground marks. No soldier is in that frame and every other kind of mark keeps its own colour, so any
+  change should be rounding, not blood. If red or a pool shows there, that is a fault: do not bless it. `ragdoll` should not show blood
+  either (its bodies are drawn for show and never pass the blood code). `combat` has real deaths and will show blood; it is report-only.
+  Read from the code: no scene was captured on this branch. Bless from CI, after looking.
 - `docs/legal/terms-of-use-draft.md`, line 147, still says "without blood or gore". That stops being true when this ships.
 - Whichever of this stack and `claude/gh3136-photo-no-fx` lands second adds the drops to that branch's list of things the minimap picture
   hides: `...(this.bloodSpatter === null ? [] : [this.bloodSpatter.mesh]),`. The rings' line next to it stays.
@@ -53,6 +57,8 @@ Closes GH-3103
 - result: all passed; 225s; HEAD 1b14239e40d6a8be871cf198a679859632ccc8f5
 
 Twin check with `--base=origin/dev`: pass. `npx vitest run packages/render`: files 500 passed | 1 skipped (501); tests 8131 passed | 8 skipped (8139).
+
+Those runs were on the head before the last commit, which changes only `docs/legal/age-rating-questionnaire-draft.md`.
 
 ### Domain skills consulted
 
@@ -113,6 +119,8 @@ Closes GH-3117
 - result: all passed; 156s; HEAD 569181abab9cb370beef75bf9afc0fe0be8e1055
 
 Twin check with `--base=origin/dev`: pass. `npx vitest run packages/render`: files 501 passed | 1 skipped (502); tests 8141 passed | 8 skipped (8149).
+
+Those runs were on the head before the last commit, which changes only `docs/legal/age-rating-questionnaire-draft.md`.
 
 ### Domain skills consulted
 
@@ -177,6 +185,8 @@ Closes: none (case 1 of 2). Part of GH-3167
 
 Twin check with `--base=origin/dev`: pass. `npx vitest run packages/render`: files 504 passed | 1 skipped (505); tests 8163 passed | 8 skipped (8171).
 
+Those runs were on the head before the last commit, which changes only `docs/legal/age-rating-questionnaire-draft.md`.
+
 ### Domain skills consulted
 
 None: no art, terrain or effect change; this is when a picture goes to the GPU.
@@ -200,17 +210,19 @@ None.
 
 ---
 
-## 4. `claude/gh3059-enemy-rain-read` (WAITS FOR THE LEAD: the look and the line)
+## 4. `claude/gh3059-enemy-rain-read` (look and line approved by the lead, 28 Dec)
 
-**Title:** render(GH-3059): enemy soldiers are easier to see in the rain. HOLD FOR LEAD: look and copy
+**Title:** render(GH-3059): enemy soldiers are easier to see in the rain.
 
 ### Summary
 
 In the rain only our own soldiers were brightened. Enemies on the wet road and in the marsh were hard to tell from the ground: 12 to 25% of a
 figure stood out clearly, against 54 to 63% on a dry road. Enemy soldiers now get the same treatment with numbers of their own (2.5 times
-brighter, against 6 for ours), which reads 56 to 66% there. Ours, civilians, vehicles and every dry map are unchanged.
+brighter, against 6 for ours), which reads 56 to 66% there. Ours, civilians, vehicles and every dry map are unchanged. The lead approved the look on 28 Dec (GH-3059).
 
-**Pictures:** `docs/review/GH-3059-enemy-rain-sheet.jpg` on `claude/gh3059-pr-text` (132de9d18), today beside the proposal.
+Two types still read below that: the ATGM cell on a wet road, and the RPG motorcycle.
+
+**Pictures:** `docs/review/GH-3059-enemy-rain-sheet.jpg` on `claude/gh3059-pr-text` (132de9d18), before beside after.
 
 **WebGPU:** each side's cloth keeps its own numbers there too. The twin check asked, a test now shows it, and one comment that gave an
 outdated reason is corrected. No picture was taken on WebGPU.
@@ -223,14 +235,14 @@ Closes: none (one part of the rain maps' list). Part of GH-3059
 
 `pnpm factory:verify`:
 
-- validate:data: pass (2s)
-- lint: pass (48s)
-- tests:colocated: pass (4s)
-- tests:readers: pass (19s)
-- typecheck: pass (51s)
+- validate:data: pass (1s)
+- lint: pass (31s)
+- tests:colocated: pass (2s)
+- tests:readers: pass (12s)
+- typecheck: pass (39s)
 - release-notes: pass
 - falsification: pass
-- result: all passed; 124s; HEAD 99061485e329176d30015512d2afe8450c672e7e
+- result: all passed; 86s; HEAD dbffcf4eb446cc7834103bc8c590b4707e878f3b
 
 Twin check with `--base=origin/dev`: pass. `npx vitest run packages/render`: files 495 passed | 1 skipped (496); tests 8069 passed | 8 skipped (8077).
 
@@ -245,7 +257,8 @@ numbers for everyone. The new WebGPU test also catches two of the seven.
 
 ### Release notes
 
-`data/release-notes/next.d/GH-3059.json`, PROPOSED, not approved: "Enemy soldiers are easier to see in the rain."
+`data/release-notes/next.d/GH-3059.json`, approved by the lead on 28 Dec: "Enemy soldiers are easier to see in the rain, most of all on wet
+roads and in the marsh."
 
 ### Art and AI disclosure
 
@@ -254,4 +267,3 @@ None.
 ### Test plan
 
 - [ ] CI
-- [ ] The lead picks the look from the sheet and approves the line
