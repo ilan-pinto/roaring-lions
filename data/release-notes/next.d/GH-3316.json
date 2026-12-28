@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "In a versus match, a ground unit fielded after the 60 seconds are up no longer cancels an aircraft-only defeat."
+  ]
+}

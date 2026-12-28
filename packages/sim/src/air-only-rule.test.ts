@@ -132,6 +132,79 @@ describe('the aircraft-only clock', () => {
   });
 });
 
+// GH-3316: the app reads the rule on hash ticks, so a loss must still be there up to 19 ticks after the grace ran out, whatever the side fields in between.
+describe('a side that has lost stays lost (GH-3316)', () => {
+  const reinforce = (w: ReturnType<typeof world>): number => w.sim.spawn(w.ground, 0, fx.from(4.5), fx.from(2.5));
+
+  it.each([GRACE, GRACE + 1])('a ground unit fielded at tick %i, after the grace, does not clear the loss', (at) => {
+    const w = world();
+    run(w.sim, at);
+    expect(w.sim.airOnlyLost(0), 'premise: lost').toBe(true);
+    reinforce(w);
+    run(w.sim, 1);
+    expect(w.sim.airOnlyLost(0)).toBe(true);
+    run(w.sim, 19);
+    expect(w.sim.airOnlyLost(0)).toBe(true);
+  });
+
+  it('a ground unit fielded on the last tick of the grace still clears the clock, and the side is not lost later', () => {
+    const w = world();
+    run(w.sim, GRACE - 1);
+    expect(w.sim.airOnlyLost(0), 'premise: not yet lost').toBe(false);
+    reinforce(w);
+    run(w.sim, 1);
+    expect(w.sim.airOnlyLost(0)).toBe(false);
+    run(w.sim, GRACE * 2);
+    expect(w.sim.airOnlyLost(0)).toBe(false);
+  });
+
+  it('the last aircraft falling after the loss does not clear it either', () => {
+    const w = world();
+    run(w.sim, GRACE);
+    for (const a of w.a0) w.sim.debugKill(a);
+    run(w.sim, 1);
+    expect(w.sim.airOnlyLost(0)).toBe(true);
+  });
+
+  it('side 1’s loss stays too', () => {
+    const w = world({ ground0: 1 });
+    run(w.sim, 100);
+    w.sim.debugKill(w.e1);
+    w.sim.spawn(w.air, 1, fx.from(29.5), fx.from(8.5));
+    run(w.sim, GRACE);
+    expect([w.sim.airOnlyLost(0), w.sim.airOnlyLost(1)], 'premise').toEqual([false, true]);
+    w.sim.spawn(w.ground, 1, fx.from(28.5), fx.from(6.5));
+    run(w.sim, 20);
+    expect([w.sim.airOnlyLost(0), w.sim.airOnlyLost(1)]).toEqual([false, true]);
+  });
+
+  it('the other side is read on its own clock: each latches when its own grace ends', () => {
+    const w = world();
+    run(w.sim, 100);
+    w.sim.debugKill(w.e1);
+    w.sim.spawn(w.air, 1, fx.from(29.5), fx.from(8.5));
+    run(w.sim, GRACE - 100);
+    expect([w.sim.airOnlyLost(0), w.sim.airOnlyLost(1)]).toEqual([true, false]);
+    reinforce(w);
+    w.sim.spawn(w.ground, 1, fx.from(28.5), fx.from(6.5)); // side 1 is still inside its grace: this clears its clock, and nothing of side 0's
+    run(w.sim, GRACE);
+    expect([w.sim.airOnlyLost(0), w.sim.airOnlyLost(1)]).toEqual([true, false]);
+  });
+
+  it('a seat rejoined from a snapshot after the loss reads it the same, and hashes the same after a reinforcement', () => {
+    const a = world();
+    run(a.sim, GRACE + 5);
+    const b = world();
+    restoreSim(b.sim, encodeSim(a.sim));
+    reinforce(a);
+    reinforce(b);
+    run(a.sim, 15);
+    run(b.sim, 15);
+    expect([a.sim.airOnlyLost(0), b.sim.airOnlyLost(0)]).toEqual([true, true]);
+    expect(b.sim.hash()).toBe(a.sim.hash());
+  });
+});
+
 describe('the hash and the snapshot', () => {
   it('the rule folds into hash() only while on: a rule-off world and a rule-on world with the same units differ, and two rule-off worlds agree', () => {
     const off1 = world({ grace: 0 });

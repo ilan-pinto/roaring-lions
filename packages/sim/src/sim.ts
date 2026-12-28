@@ -2885,10 +2885,10 @@ export class Sim {
   private civFireLive = false;
   /** GH-1896 (the lead's ruling of 30 Nov 2026): the aircraft-only end rule's grace, in ticks; 0 is OFF, which every world is until a
    *  versus annihilation room switches it on (`setAirOnlyRule`). A side whose every living unit is an aircraft (`UnitType.isAir`, the
-   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit anywhere in the window resets it. Config, set once. */
+   *  authored `mobility.domain`) for this long has lost (`airOnlyLost`); a ground unit inside the window resets it, none after it. Config, set once. */
   private airOnlyGrace = 0;
   /** GH-1896: per side, the tick its living units first were all aircraft (at least one alive), -1 while it holds a ground unit or has
-   *  none. Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
+   *  none -- and, once the side has lost, left as it was (GH-3316). Written by `stepAirOnly` only while the rule is on; hashed and snapshotted only then (the deferred fold), so no other world moves. */
   private readonly airOnlySince = new Int32Array(2).fill(-1);
   // --- GH-7 S1: mission-declared explosive devices (`devices.ts`). A table of its own, never units, every column
   // folded into hash() only behind `devLive`, so a world that places no device keeps its digest.
@@ -6618,8 +6618,8 @@ export class Sim {
 
   /**
    * GH-1896: whether `side` has had only aircraft alive for the whole grace and so has lost by the aircraft-only rule. False with the rule
-   * off, for a side that holds (or has just fielded) a ground unit, and for a side with no unit at all (that is a wipe, and the existing
-   * rule reads it). Read-only, from hashed state.
+   * off, for a side that fielded a ground unit inside the grace, and for a side that had no unit at all before the grace ran out (that
+   * is a wipe, and the existing rule reads it). Once true it stays true (GH-3316). Read-only, from hashed state.
    */
   airOnlyLost(side: 0 | 1): boolean {
     if (this.airOnlyGrace === 0) return false;
@@ -6643,8 +6643,10 @@ export class Sim {
         if (s === 0) air0 = true; else air1 = true;
       } else if (s === 0) ground0 = true; else ground1 = true;
     }
-    this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
-    this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
+    // GH-3316: a lost side stays lost. Its clock is left where it is once `airOnlyLost` can be read (`tickCount` is not yet
+    // this tick's), so nothing fielded or lost afterwards clears it: the app reads it on hash ticks only, up to 19 ticks later.
+    if (!this.airOnlyLost(0)) this.airOnlySince[0] = air0 && !ground0 ? (this.airOnlySince[0] >= 0 ? this.airOnlySince[0] : this.tickCount) : -1;
+    if (!this.airOnlyLost(1)) this.airOnlySince[1] = air1 && !ground1 ? (this.airOnlySince[1] >= 0 ? this.airOnlySince[1] : this.tickCount) : -1;
   }
 
   /**
