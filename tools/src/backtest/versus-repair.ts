@@ -284,10 +284,25 @@ export interface CellRead {
   open: [number, number, number];
   /** Seeds whose winner moved west to east, east to west, or to or from a draw. */
   flips: { toEast: number; toWest: number; draw: number };
-  /** True when the east-west flips lean one way by more than twice their own square root (a sign test at about 95%). */
+  /** The exact two-sided sign test on the east-west flips: how often a fair coin would lean at least this far. */
+  p: number;
+  /** `p` below 0.05. Across 32 cells about one or two pass this by luck alone. */
   beyondChance: boolean;
   seconds: [number, number];
   repair: RepairRead;
+}
+
+/** The exact two-sided sign test: the chance that `a + b` fair coins split at least as unevenly as `a` to `b`. */
+function signTest(a: number, b: number): number {
+  const n = a + b;
+  if (n === 0) return 1;
+  let term = 0.5 ** n;
+  let tail = 0;
+  for (let k = 0; k <= Math.min(a, b); k++) {
+    tail += term;
+    term *= (n - k) / (k + 1);
+  }
+  return Math.min(1, 2 * tail);
 }
 
 /** One cell, the two arms read seed against seed. Throws when the files cannot be compared. */
@@ -314,7 +329,8 @@ export function readCell(closed: CellFile, open: CellFile): CellRead {
     closed: winsOf(closed.games),
     open: winsOf(open.games),
     flips,
-    beyondChance: Math.abs(flips.toEast - flips.toWest) > 2 * Math.sqrt(flips.toEast + flips.toWest),
+    p: signTest(flips.toEast, flips.toWest),
+    beyondChance: signTest(flips.toEast, flips.toWest) < 0.05,
     seconds: [mean(closed.games), mean(open.games)],
     repair,
   };
@@ -326,14 +342,14 @@ const bar = (w: readonly number[], n: number): string => (within(Math.max(w[0], 
 /** The report's tables, in markdown. A faction cell is read by END here and by FACTION in the pooled table. */
 export function table(reads: readonly CellRead[]): string {
   const out = [
-    '| Cell (west/east) | Closed west / east % | Bar | Open west / east % | Bar | Winner moved W→E / E→W / draw | Length s closed / open | Repairs ordered / started / finished / interrupted (called off, lost, other) / running | Parts | Hull points | Read |',
-    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| Cell (west/east) | Closed west / east % | Bar | Open west / east % | Bar | Winner moved W→E / E→W / draw | p | Length s closed / open | Repairs ordered / started / finished / interrupted (called off, lost, other) / running | Parts | Hull points | Read |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const r of reads) {
     const x = r.repair;
     const verdict = x.finished === 0 ? 'no sample' : r.beyondChance ? 'moved' : 'no move beyond chance';
     out.push(
-      `| ${r.cell} | ${share(r.closed, r.n)} | ${bar(r.closed, r.n)} | ${share(r.open, r.n)} | ${x.finished === 0 ? 'no sample' : bar(r.open, r.n)} | ${r.flips.toEast} / ${r.flips.toWest} / ${r.flips.draw} | ${r.seconds[0]} / ${r.seconds[1]} | ${x.ordered} / ${x.started} / ${x.finished} / ${x.released + x.lost + x.other} (${x.released}, ${x.lost}, ${x.other}) / ${x.running} | ${x.parts} | ${x.hp} | ${verdict} |`,
+      `| ${r.cell} | ${share(r.closed, r.n)} | ${bar(r.closed, r.n)} | ${share(r.open, r.n)} | ${x.finished === 0 ? 'no sample' : bar(r.open, r.n)} | ${r.flips.toEast} / ${r.flips.toWest} / ${r.flips.draw} | ${r.p < 0.001 ? '<0.001' : r.p.toFixed(3)} | ${r.seconds[0]} / ${r.seconds[1]} | ${x.ordered} / ${x.started} / ${x.finished} / ${x.released + x.lost + x.other} (${x.released}, ${x.lost}, ${x.other}) / ${x.running} | ${x.parts} | ${x.hp} | ${verdict} |`,
     );
   }
   const pooled = new Map<string, { n: number; closed: [number, number, number]; open: [number, number, number]; finished: number }>();

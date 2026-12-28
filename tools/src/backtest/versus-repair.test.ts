@@ -95,6 +95,16 @@ describe('the repair table (GH-3191)', () => {
     expect(r.beyondChance).toBe(false);
   });
 
+  it('calls a shift beyond chance only on an exact two-sided sign test', () => {
+    // n winners all moved east: five is 1 in 16 by luck (0.0625), six is 1 in 32 (0.031).
+    const moved = (n: number) => {
+      const seeds = Array.from({ length: n }, (_, i) => i);
+      return readCell(file(false, seeds.map((i) => game(i, 0, 20))), file(true, seeds.map((i) => game(i, 1, 20, { ordered: 1 }))));
+    };
+    expect([moved(5).p, moved(5).beyondChance]).toEqual([0.0625, false]);
+    expect([moved(6).p, moved(6).beyondChance]).toEqual([0.03125, true]);
+  });
+
   it('a cell with no finished repair is no sample, never fair', () => {
     const r = readCell(file(false, [game(1, 0, 20), game(2, 1, 20)]), file(true, [game(1, 0, 20, { ordered: 1, started: 1, released: 1 }), game(2, 1, 20, {})]));
     const row = table([r]).split('\n')[2];
