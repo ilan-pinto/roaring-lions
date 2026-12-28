@@ -15861,7 +15861,11 @@ export class ThreeRenderer implements Renderer {
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    // GH-3298: a wall's pieces are the STEP's, not the weapon's game splash (`dustMul` is the step's scale): a missile or an
+    // RPG throws its class row at the reference size, so one with a short `splash_tiles` (a Hellfire) throws no less than one
+    // with none. The drawn ring and a ground burst stay on the splash.
+    const stepSized = m.cls === 'direct_he' || m.cls === 'missile_he';
+    const t = debrisThrowFor(row.debris, stepSized ? row.reference_splash_tiles * dustMul : m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];

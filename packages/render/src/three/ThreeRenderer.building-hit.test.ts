@@ -5,6 +5,7 @@
  * Harness: the faked `WebGLRenderer` of `ThreeRenderer.versus-leaks.test.ts` (fog starts all-unseen and nothing
  * calls `frame()`, so a tile is in sight only where a test writes 2 into the fog grid).
  */
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { planDebris } from './units/debris-flight';
@@ -917,5 +918,72 @@ describe('a round that misses a building is not claimed by the next hit on it (G
       [hit(s, h, 75)],
     ]);
     expect([got.cuts, got.owed]).toEqual([1, 0]);
+  });
+});
+
+// GH-3298: a wall's pieces are sized by the weapon's STEP, not by the splash it has in the game. Before, a Hellfire knocked 8
+// pieces off a building and the motorcycle's RPG 10, against the 20 of every other warhead: the two with a game splash value
+// were shrunk by it. Every shipped weapon on the warhead step is read off the unit JSON, so a new one cannot slip past.
+describe('weapons on the warhead step throw the same masonry off a wall (GH-3298)', () => {
+  interface Weapon { id: string; type: string; splash_tiles?: number }
+  const UNITS = new URL('../../../../data/units/', import.meta.url);
+  /** One entry for each weapon and splash: an id two units share with different reaches (the drones' `warhead`) is two. */
+  const roster = new Map<string, Weapon>();
+  const key = (w: Weapon): string => (w.splash_tiles === undefined ? w.id : `${w.id} ${w.splash_tiles}`);
+  const read = (dir: URL): void => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.isDirectory()) read(new URL(`${ent.name}/`, dir));
+      else if (ent.name.endsWith('.json')) for (const w of (JSON.parse(readFileSync(new URL(ent.name, dir), 'utf8')) as { weapons?: Weapon[] }).weapons ?? []) roster.set(key(w), w);
+    }
+  };
+  read(UNITS);
+  const warheads = [...roster.values()].filter((w) => (MUNITIONS.structure_hits.weapons as Record<string, string>)[w.id] === 'warhead');
+  /** The classes whose direct round throws masonry from the hit face, as authored `type`s (`HIT_FACE_CLASSES`). */
+  const atTheFace = warheads.filter((w) => ['apfsds', 'autocannon', 'atgm', 'rpg', 'heat', 'he'].includes(w.type));
+
+  /** The velocity of every piece a hit by `w` throws: how many, how far and which way. */
+  function thrown(w: Weapon): string[] {
+    const { sim, r, p, shooter: s, house } = world(shooter('t_roster', { id: w.id, type: w.type, penetration: 120, ...(w.splash_tiles !== undefined ? { splash_tiles: w.splash_tiles } : {}) }));
+    r.onEvents([fireAt(s, house, w.id), hit(s, house)]);
+    sim.tickCount = 1000; // the sim has finished the tick that resolves the round: a missile may land
+    landBolts(r);
+    for (let i = 0; i < 600 && p.missileFx.missiles.length > 0; i++) r.frame(1, 50);
+    expect(p.missileFx.missiles).toHaveLength(0);
+    const out: string[] = [];
+    for (let shape = 0; shape < 3; shape++) {
+      for (let i = 0; i < 32; i++) {
+        const slot = p.debris!.slot(shape, i);
+        if (slot.t[3] === 0 && slot.p0[0] === 0) continue;
+        out.push([slot.v0[0], slot.v0[1], slot.v0[2]].map((v) => v.toFixed(4)).join(' '));
+      }
+    }
+    r.dispose();
+    return out.sort();
+  }
+
+  it('the rest of the step throws nothing at the face: the indirect rounds (their landing draws its own) and the charges', () => {
+    expect([...new Set(warheads.filter((w) => !atTheFace.includes(w)).map((w) => w.id))].sort()).toEqual(['charges', 'dpicm_155', 'grad_122', 'howitzer_155', 'mortar_60', 'mortar_82', 'vest']);
+  });
+
+  it('every missile and RPG throws 20; the tank round keeps its own 22-piece breach, the drone bomblet its one', () => {
+    expect(Object.fromEntries(atTheFace.map((w) => [key(w), thrown(w).length]))).toEqual({
+      'bomblet_dive 0.5': 1, // a grenade-sized diver: its class row and splash size it
+      gun_120: 22, // its class's `breach` row (GH-3088)
+      'hellfire 0.8': 20, kornet: 20, manpad: 20, 'rpg 0.9': 20, rpg7: 20, spg9: 20, spike_atgm: 20,
+      'warhead 1.2': 20, 'warhead 1.3': 20, zaron_missile: 20,
+    });
+  });
+
+  it('and as far: the same hit throws the same pieces the same way, whichever of them fired', () => {
+    const reference = thrown(roster.get('kornet')!);
+    expect(reference).toHaveLength(20);
+    for (const w of atTheFace) if (w.id !== 'gun_120' && w.id !== 'bomblet_dive') expect(thrown(w), w.id).toEqual(reference);
+  });
+
+  it('a ground burst is still sized by the splash: the motorcycle RPG lands 10 pieces', () => {
+    const { r, p } = world(LAVI);
+    (p as unknown as { spawnDebris(m: unknown, x: number, y: number): number }).spawnDebris({ cls: 'direct_he', splash: 0.9 }, 10, 10);
+    expect(p.debris!.liveCount).toBe(10);
+    r.dispose();
   });
 });
