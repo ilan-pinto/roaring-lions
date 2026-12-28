@@ -2726,6 +2726,28 @@ Every mission with no orders, late reading, MiB (64-148 saved each):
 | `tel_marum_2_foothold` | 470.8 | 382.8 |
 | `tel_marum_1_recon` | 461.1 | 389.1 |
 
+### GH-3179 on dev after GH-3173 and GH-3180 (28 Dec 2026)
+
+The two sections above were read on GH-3173's branch. Brought onto dev, where the walk is driven over the DevTools protocol by default
+(`--inspector=off`) and Playwright only with `--inspector=on`, the ordered readings count a mission's full-size unit files from the page's own
+resource timing (a request listener needs the Network domain, which the default walk never enables). The control: the menu scene shows full-size
+units, so its own fetches must show (6 here). Two headless runs on ANGLE/Metal (the renderer string reads M5 Pro), 1400x900 @1x, `high`, production
+bundle, graphics ledger in MiB:
+
+| Reading | Missions load half pictures, `--inspector=off`, report run | Missions set to load FULL pictures, `--inspector=on --gate` |
+|---|---|---|
+| `late beit_sahwan_3_clearance` | 703.6 | 1,011.6 (PASS, 3.4 under) |
+| `orders mina_sahil_1_buildup` | 811.1 | 1,313.5 (FAIL) |
+| `mixed mina_sahil_1_buildup` | 821.7 | 1,335.6 (FAIL) |
+| Full-size unit files fetched by the two ordered missions | 0 and 0 | 29 and 31 (FAIL: 60) |
+
+- **The gate is red on a build without the saving** (exit 1), on the ledger of both ordered readings and on the fetch check. The first column is
+  the figures of 26 Dec (811.1 and 821.7).
+- **Not read:** the real build through `--inspector=on --gate` (the path a Mac is judged on), and anything on CI's renderer.
+- The full-pictures run also failed two process totals that the pictures setting does not reach: `board` 717.9 against 662 (read before any
+  mission) and `menu after khan_rafid_3_clearance` 1,974.9 against 1,743 (the kind GH-3174 records on a Mac). Neither limit was touched; neither
+  was read on dev the same day, so their cause is not established here.
+
 ### What this does not measure
 
 - **A real player's process total.** Headless Chromium, one tab, no
