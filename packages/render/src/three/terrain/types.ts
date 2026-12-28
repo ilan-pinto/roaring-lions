@@ -134,6 +134,13 @@ export interface TerrainInput {
    */
   cliffs?: true;
   /**
+   * GH-3187, a PICTURE TRIAL (run 13; the app's sandbox flag `&rib=a|b` alone sets it): how a ridge one tile wide is drawn.
+   * `'beds'`: cut as bedded limestone (`cliff.ts` `cliffBedded`). `'smooth'`: drawn as a smooth summit, by the crown's rule
+   * (`crown.ts` `addRibCrowns`; the renderer reads this one off the tones, before the surface is built). Absent: the rib
+   * as shipped.
+   */
+  ribs?: 'beds' | 'smooth';
+  /**
    * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
    * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
    * a wall's foot; `low` places no scrub there and nothing on the rims (`decor-place.ts`). Counted on the three Tel Marum

@@ -199,6 +199,9 @@ export interface CliffSeed {
   /** The nearest drop, in levels (0 with none), and whether its stretch of the wall has collapsed (`cliffCollapsed`). */
   readonly drop: number;
   readonly collapsed: boolean;
+  /** A bed of a bedded rib (`cliffBedSeeds`, a picture trial): level and never thin. The number is where its own face
+   *  stands across the rib (`cliffBedFront`): two beds of one height and one front are one ledge, with no joint. */
+  readonly bed?: number;
 }
 
 /** One block's share of one tile: a convex polygon in the ground's own winding, and what lies across each edge. */
@@ -224,6 +227,8 @@ export interface CliffContext {
   readonly height: number;
   /** 1 on every tile this module draws. */
   readonly mask: Uint8Array;
+  /** A picture trial (`TerrainInput.ribs: 'beds'`): a rib is cut as bedded limestone (`cliffBedded`). */
+  readonly beds: boolean;
   readonly levels: Uint8Array;
   readonly surface: TerrainSurface;
   /** Each tile's seeds before the guards its neighbours' bays add (`cliffSeeds`), and after. */
@@ -304,7 +309,7 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
       }
     }
   }
-  return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } : null;
+  return any ? { width, height, mask, beds: input.ribs === 'beds', levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } : null;
 }
 
 /**
@@ -653,6 +658,181 @@ export function cliffRib(c: CliffContext, x: number, y: number): 0 | 1 | 2 {
   return 0;
 }
 
+/**
+ * A PICTURE TRIAL (run 13, `TerrainInput.ribs: 'beds'`; off unless the app's sandbox flag `&rib=a` asks): the rib as BEDDED
+ * limestone. Run 13's rib read as a palisade at play zoom, for three reasons: many vertical joints at even spacing, two
+ * rock colours, and a dead straight top. Here a rib tile has no face blocks at all. It is cut ACROSS into three rows that
+ * run along it (`cliffBedSeeds`): the crest, and on the side the camera sees (south or east) an upper and a lower ledge.
+ *  - A row keeps one level for a whole SEGMENT of the rib, `CLIFF_BED_SEGMENT_MIN` to `_MAX` tiles long and uneven, and
+ *    each row has segments of its own (`cliffBedSegment`), so the breaks of one bed do not line up with the next one's.
+ *  - Two blocks of one row at one level show no joint (the emitter), and a row's face stands on one line within a
+ *    segment (`cliffBedFront`), so a ledge runs unbroken for 2 to 6 tiles: its edge is one line and its face one plane.
+ *    The only vertical breaks are the segments' ends, where a row steps by a bed or more and its face moves in or out.
+ *  - Every level is a bedding plane (`cliffBedPlane`), so the lines along the rib are the beds.
+ *  - Its faces take the tone of every other cliff's.
+ * The first face is never under `CLIFF_BED_FIRST_LEVELS` (1.15 m): a lower one reads as a step a man can take (a broken
+ * stretch's own least face is 1.3 levels). A standing end (`cliffStands`) is cut as before, at the tile's top, beside a
+ * tile whose own beds run up to it. The far side (north or west) is one plumb face, which the camera never sees.
+ */
+export const CLIFF_BED_SEGMENT_MIN = 2;
+export const CLIFF_BED_SEGMENT_MAX = 6;
+export const CLIFF_BED_FIRST_LEVELS = 1.5;
+/** The lower ledge lies under this share of the seen drop and the upper over it (`cliffBedLevels`). */
+export const CLIFF_BED_SPLIT = 0.55;
+/** A ledge stands this much under the bed behind it at the least: less would be a line, not a ledge. */
+export const CLIFF_BED_LEAST_STEP = 0.3;
+/** Two segments in five have the crest a bed down (`CLIFF_BED_CREST_SAG` levels at the most), so the top line steps too. */
+export const CLIFF_BED_CREST_LOW_SHARE = 0.4;
+export const CLIFF_BED_CREST_SAG = 0.75;
+/** Where each row's own face stands, as a share of the rib's width from its far side (0) to the side the camera sees (1):
+ *  the crest's and the upper ledge's, each moved in or out by up to its swing, a segment of its own row at a time. The
+ *  lower ledge's face is the tile's own side. Its length is the number of rows. */
+export const CLIFF_BED_ROWS: readonly number[] = [0.44, 0.79, 1];
+export const CLIFF_BED_FRONT_SWING: readonly number[] = [0.05, 0.03, 0];
+/** Where the upper ledge's blocks are rolled from; the crest's and the lower ledge's lie as far beyond their faces. */
+export const CLIFF_BED_MID = 0.66;
+export const CLIFF_BED_SEEDS_PER_TILE = 2;
+export const CLIFF_BED_ALONG_JITTER = 0.1;
+
+/** Whether tile `(x, y)` is cut as a bedded rib: the trial is on, it is a rib, and it is no standing end. */
+export function cliffBedded(c: CliffContext, x: number, y: number): boolean {
+  return c.beds && cliffRib(c, x, y) !== 0 && !cliffStands(c, x, y);
+}
+
+/**
+ * The segment of row `r` (`CLIFF_BED_ROWS`) of a bedded rib that `along` lies in: its index, counted from the map's edge,
+ * and where it starts and ends. A segment is `CLIFF_BED_SEGMENT_MIN` to `_MAX` tiles long.
+ */
+export function cliffBedSegment(along: number, row: number, way: 1 | 2, r: number): { readonly index: number; readonly from: number; readonly to: number } {
+  const line = (row * 2 + way) * CLIFF_BED_ROWS.length + r;
+  // The first break lies up to one segment before the map's edge, so the first segment is cut short like any other.
+  let from = -CLIFF_BED_SEGMENT_MAX * tileHash(line + 8101, 8209);
+  for (let k = 0; ; k++) {
+    const to = from + CLIFF_BED_SEGMENT_MIN + (CLIFF_BED_SEGMENT_MAX - CLIFF_BED_SEGMENT_MIN) * tileHash(k + 8311, line + 8423);
+    if (along < to) return { index: k, from, to };
+    from = to;
+  }
+}
+
+/** The bedding planes from `lo` to `hi`, both in LEVELS, lowest first (`CLIFF_COURSES`, from level 0 up). */
+export function cliffBedPlanesIn(lo: number, hi: number): number[] {
+  let cycle = 0;
+  for (const t of CLIFF_COURSES) cycle += t;
+  const out: number[] = [];
+  let at = Math.floor(lo / cycle) * cycle;
+  while (at <= hi + 1e-9) {
+    for (const t of [0, ...CLIFF_COURSES.slice(0, -1)]) {
+      at += t;
+      if (at >= lo - 1e-9 && at <= hi + 1e-9) out.push(at);
+    }
+    at += CLIFF_COURSES[CLIFF_COURSES.length - 1] as number;
+  }
+  return out;
+}
+
+/**
+ * The three rows of a bedded rib at `along` it, in LEVELS: `[crest, upper ledge, lower ledge]`. `top` is the tile's level
+ * and `seen` the ground's on the side the camera sees.
+ *
+ * Each row picks its own bed by its own segment's roll, from a band that no other row's roll moves, so a row steps at its
+ * own segments' ends and nowhere else. The crest is the tile's top, or in two segments in five the highest bed
+ * `CLIFF_BED_LEAST_STEP` to `CLIFF_BED_CREST_SAG` under it. The ledges lie between `CLIFF_BED_FIRST_LEVELS` over the seen
+ * ground and `CLIFF_BED_LEAST_STEP` under the low crest: the lower in the part of that under `CLIFF_BED_SPLIT` of the drop
+ * and the upper in the part over it, `CLIFF_BED_LEAST_STEP` between the two parts. With room for one ledge only it is the
+ * lower, and the upper row is crest; with room for none the whole rib is crest.
+ */
+export function cliffBedLevels(top: number, seen: number, along: number, row: number, way: 1 | 2): readonly [number, number, number] {
+  const roll = (r: number): number => tileHash(cliffBedSegment(along, row, way, r).index * CLIFF_BED_ROWS.length + r + 8501, row * 2 + way + 8623);
+  const pick = (band: readonly number[], r: number): number => band[Math.min(band.length - 1, Math.floor(roll(r) * band.length))] as number;
+  const sag = cliffBedPlanesIn(top - CLIFF_BED_CREST_SAG, top - CLIFF_BED_LEAST_STEP);
+  const low = sag.length > 0 ? (sag[sag.length - 1] as number) : top;
+  const crest = roll(0) < CLIFF_BED_CREST_LOW_SHARE ? low : top;
+  const floor = seen + CLIFF_BED_FIRST_LEVELS;
+  const cap = low - CLIFF_BED_LEAST_STEP;
+  const split = seen + (top - seen) * CLIFF_BED_SPLIT;
+  const lower = cliffBedPlanesIn(floor, Math.min(cap, split - CLIFF_BED_LEAST_STEP / 2));
+  const upper = cliffBedPlanesIn(Math.max(floor, split + CLIFF_BED_LEAST_STEP / 2), cap);
+  if (lower.length > 0 && upper.length > 0) return [crest, pick(upper, 1), pick(lower, 2)];
+  if (lower.length > 0) return [crest, crest, pick(lower, 2)];
+  if (upper.length > 0) return [crest, crest, pick(upper, 2)];
+  return [crest, crest, crest];
+}
+
+/** Where the face of row `r` of a bedded rib stands at `along`, as a share of the rib's width from its far side. */
+export function cliffBedFront(along: number, row: number, way: 1 | 2, r: number): number {
+  const swing = CLIFF_BED_FRONT_SWING[r] as number;
+  if (swing === 0) return CLIFF_BED_ROWS[r] as number;
+  return (CLIFF_BED_ROWS[r] as number) + (tileHash(cliffBedSegment(along, row, way, r).index * CLIFF_BED_ROWS.length + r + 8707, row * 2 + way + 8803) - 0.5) * 2 * swing;
+}
+
+/** Whether the lower ledge of the bedded rib through `(x, y)` steps within half a tile of `along`: stone has fallen there. */
+export function cliffBedBreakNear(c: CliffContext, x: number, y: number, along: number): boolean {
+  const way = cliffRib(c, x, y);
+  if (way === 0) return false;
+  const tile = y * c.width + x;
+  const top = c.levels[tile] as number;
+  const seen = c.levels[way === 1 ? tile + c.width : tile + 1] as number;
+  const row = way === 1 ? y : x;
+  const last = CLIFF_BED_ROWS.length - 1;
+  const seg = cliffBedSegment(along, row, way, last);
+  const steps = (at: number): boolean =>
+    Math.abs(at - along) < 0.5 && cliffBedLevels(top, seen, at - 1e-6, row, way)[last] !== cliffBedLevels(top, seen, at + 1e-6, row, way)[last];
+  return steps(seg.from) || steps(seg.to);
+}
+
+/** The seeds of a bedded rib tile (`cliffBedded`): `CLIFF_BED_SEEDS_PER_TILE` to a row, every row of `CLIFF_BED_ROWS`. */
+function cliffBedSeeds(c: CliffContext, x: number, y: number): CliffSeed[] {
+  const { width, levels } = c;
+  const tile = y * width + x;
+  const top = levels[tile] as number;
+  const way = cliffRib(c, x, y) as 1 | 2;
+  const row = way === 1 ? y : x;
+  const from = way === 1 ? x : y;
+  const far = levels[way === 1 ? tile - width : tile - 1] as number;
+  const seen = levels[way === 1 ? tile + width : tile + 1] as number;
+  const out: CliffSeed[] = [];
+  for (let k = 0; k < CLIFF_BED_SEEDS_PER_TILE; k++) {
+    // One place along the rib for the three rows, so the lines between them run along it and never zigzag.
+    const along = from + (k + 0.5) / CLIFF_BED_SEEDS_PER_TILE + (tileHash(tile * CLIFF_BED_SEEDS_PER_TILE + k + 8901, 9007) - 0.5) * 2 * CLIFF_BED_ALONG_JITTER;
+    const beds = cliffBedLevels(top, seen, along, row, way);
+    // A row's face stands half way between its blocks and the next row's: the upper ledge's lie on one line, the crest's
+    // behind the crest's face by as much as that line is in front of it, the lower ledge's likewise beyond the upper's face.
+    const crestFront = cliffBedFront(along, row, way, 0);
+    const upperFront = cliffBedFront(along, row, way, 1);
+    const places = [2 * crestFront - CLIFF_BED_MID, CLIFF_BED_MID, 2 * upperFront - CLIFF_BED_MID];
+    const fronts = [crestFront, upperFront, 1];
+    for (let r = 0; r < CLIFF_BED_ROWS.length; r++) {
+      const v = places[r] as number;
+      const px = way === 1 ? along : x + v;
+      const pz = way === 1 ? y + v : along;
+      const level = beds[r] as number;
+      out.push({
+        x: px,
+        z: pz,
+        tile,
+        top,
+        reach: Math.min(v, 1 - v),
+        key: (tile * CLIFF_BED_SEEDS_PER_TILE + k) * CLIFF_BED_ROWS.length + r + 11_000_027,
+        bay: false,
+        bayDx: 0,
+        bayDy: 0,
+        level,
+        floor: -Infinity,
+        tx: 0,
+        tz: 0,
+        tone: CLIFF_TOP,
+        ledge: level < top,
+        plain: level === top,
+        notch: false,
+        drop: top - (r === 0 ? Math.max(far, seen) : seen),
+        collapsed: false,
+        bed: fronts[r] as number,
+      });
+    }
+  }
+  return out;
+}
+
 /** The level of a rib's top at `along` it (tiles), in LEVELS: a bedding plane at or under `top`. `row` is the rib's own row or column. */
 export function cliffRibLevel(top: number, along: number, row: number, way: 1 | 2): number {
   const u = along / CLIFF_RIB_SWELL_TILES;
@@ -701,6 +881,8 @@ export function cliffBayDepth(along: number, line: number): number {
  */
 export function cliffBayAt(c: CliffContext, x: number, y: number, dx: number, dy: number, along: number, line: number): number {
   if (dx !== 0 && dy !== 0) return cliffBayDepth(along, line);
+  // A bedded rib's faces are its beds' own: none is set back.
+  if (cliffBedded(c, x, y)) return 0;
   const top = c.levels[y * c.width + x] as number;
   const drops = (nx: number, ny: number): boolean => nx >= 0 && ny >= 0 && nx < c.width && ny < c.height && top - (c.levels[ny * c.width + nx] as number) >= CLIFF_MIN_DROP_LEVELS;
   const f = along - Math.floor(along);
@@ -999,6 +1181,12 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
   const tile = y * c.width + x;
   const cached = c.raw.get(tile);
   if (cached !== undefined) return cached;
+  // The trial's bedded rib has its own seeds and no other (`cliffBedded`).
+  if (cliffBedded(c, x, y)) {
+    const beds = cliffBedSeeds(c, x, y);
+    c.raw.set(tile, beds);
+    return beds;
+  }
   const out: CliffSeed[] = [];
   const add = (px: number, pz: number, key: number): void => {
     for (const s of out) if (Math.hypot(s.x - px, s.z - pz) < CLIFF_SEED_GAP) return;
@@ -1270,7 +1458,7 @@ function cliffWalk(c: CliffContext, s: CliffSeed): CliffWalk | null {
 
 /** `s`'s level after `round` rounds of filling (`CLIFF_SETTLE_ROUNDS`); round 0 is the level as rolled. */
 function cliffSettledAt(c: CliffContext, s: CliffSeed, round: number): number {
-  if (round === 0 || s.bay || s.level >= s.top) return s.level;
+  if (round === 0 || s.bay || s.bed !== undefined || s.level >= s.top) return s.level;
   let rounds = c.settled.get(s);
   if (rounds === undefined) {
     rounds = [];
@@ -1404,6 +1592,8 @@ export const CLIFF_LEDGE_LEAST = 0.4 / 3;
  * block reaches agrees.
  */
 export function cliffThin(c: CliffContext, s: CliffSeed): boolean {
+  // A bed of a bedded rib is a ledge by design, however narrow.
+  if (s.bed !== undefined) return false;
   const cached = c.thin.get(s);
   if (cached !== undefined) return cached;
   const x0 = s.tile % c.width;
@@ -1546,6 +1736,19 @@ export function cliffTile(c: CliffContext, x: number, y: number): CliffTile {
       poly = clip(poly[0], poly[1], poly[2], ax, az, (q.x * q.x + q.z * q.z - s.x * s.x - s.z * s.z) / 2, b);
     }
     if (poly === null || area(poly[0], poly[1]) < 1e-12) continue;
+    // A bedded rib's blocks stand on a grid, so four of them meet at one point and the clip leaves an edge of no length
+    // there, towards the block across the corner. It is dropped: the two edges that are left meet at the corner.
+    if (s.bed !== undefined) {
+      const n = poly[0].length;
+      const keep: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const j = i + 1 === n ? 0 : i + 1;
+        if (Math.hypot((poly[0][j] as number) - (poly[0][i] as number), (poly[1][j] as number) - (poly[1][i] as number)) > 1e-9) keep.push(i);
+      }
+      if (keep.length < 3) continue;
+      const whole: [number[], number[], number[]] = poly;
+      poly = [keep.map((i) => whole[0][i] as number), keep.map((i) => whole[1][i] as number), keep.map((i) => whole[2][i] as number)];
+    }
     parts.push({ seed: s, xs: poly[0], zs: poly[1], tags: poly[2] });
   }
   const built: CliffTile = { near, parts };
@@ -1817,6 +2020,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     // How high what lies across each edge stands at the edge's two ends, in world units.
     const acrossA = new Float64Array(n).fill(-Infinity);
     const acrossB = new Float64Array(n).fill(-Infinity);
+    // The trial's bedded rib: 1 where the block across the edge is another bed of this one's height. The two are one
+    // ledge: no joint between them, and their faces lean alike, so neither shows a side at the other's end.
     let joints = false;
     for (let i = 0; i < n; i++) {
       const j = i + 1 === n ? 0 : i + 1;
@@ -1861,6 +2066,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
           kind[i] = EDGE_BACK;
           inset[i] = CLIFF_LEDGE_BACK;
           joints = true;
+        } else if (s.bed !== undefined && q.bed !== undefined) {
+          // Two beds of one height: nothing is cut between them. One ledge is one face, and a bed is drawn sharp.
         } else if (!(cliffAsTop(c, s) && cliffAsTop(c, q))) {
           kind[i] = EDGE_JOINT;
           // The pair's own roll, so both blocks cut the same joint.
@@ -1967,6 +2174,10 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       }
     }
 
+    // A bed's faces stand plumb, as a limestone ledge's do: two beds of one height then stand in one plane whatever lies
+    // at their feet, where a face that leans by its own height parted from the next one wherever the ledge in front steps.
+    if (s.bed !== undefined) batter.fill(0);
+
     // No cut takes more than `CLIFF_CUT_SHARE` of either edge beside it. Then every cut meets those two edges and no other, two
     // cuts never cross, and the block less its faces' lean is covered exactly: no sliver of a hole between a face and a joint.
     for (let i = 0; i < n; i++) {
@@ -2022,7 +2233,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     // A block too small for its own bevels is drawn sharp: its polygon as it is.
     const edgeOf = (poly: readonly [readonly number[], readonly number[], readonly number[]] | null, i: number): number =>
       poly === null ? -1 : poly[2].indexOf(i);
-    let sharp = (drops && (q1 === null || q2 === null)) || (joints && q2 === null);
+    // A bed is drawn sharp: a ledge's edge is a clean arris, and with no bevel two beds meet at a corner with nothing to close.
+    let sharp = s.bed !== undefined || (drops && (q1 === null || q2 === null)) || (joints && q2 === null);
     for (let i = 0; i < n && !sharp; i++) if (kind[i] === EDGE_DROP && (edgeOf(q1, i) < 0 || edgeOf(q2, i) < 0)) sharp = true;
     if (sharp) {
       q1 = null;
@@ -2071,7 +2283,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
 
     // A rib's faces are one tone, its own (`CliffColors.ribFace`). Its bevels stay the top's: an edge in the face's lighter
     // tone would outline every block.
-    const rock = cliffRib(c, x, y) !== 0 ? colors.ribFace : colors.face;
+    const rock = cliffRib(c, x, y) !== 0 && !c.beds ? colors.ribFace : colors.face;
     /**
      * The side of the block at one end of the leaning face on edge `i`: a triangle on the edge beside it (`adj`, which runs
      * to or from corner `other`), from the face's foot at `(vx, vz)` up to the face's top corner `(tx, tz)` and back along

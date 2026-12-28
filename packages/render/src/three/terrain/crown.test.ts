@@ -5,7 +5,7 @@
  * diamond edge the mock photographed on Milh Flats.
  */
 import { describe, it, expect } from 'vitest';
-import { crownMask, liftCrowns, unterraceCrowns, CROWN_LIFT_LEVELS } from './crown';
+import { addRibCrowns, crownMask, liftCrowns, unterraceCrowns, CROWN_LIFT_LEVELS } from './crown';
 import { surfaceWeightsAt } from './control-map';
 import { DECOR_RIDGE } from './shared';
 import type { TerrainInput } from './types';
@@ -66,6 +66,66 @@ describe('crownMask: a summit, not just a small cluster', () => {
     expect(blocked[at(3, 3)]).toBe(1);
     const high = new Uint8Array(levels).fill(8);
     expect(liftCrowns(high, m)[at(3, 3)]).toBe(9);
+  });
+});
+
+/**
+ * THE RIB TRIAL's second way (GH-3187, `&rib=b`): a ridge one tile wide is drawn as a crown is, whatever its length. The
+ * grids are literals: `R` a ridge tile at level 3, `.` open ground at level 1, `r` a ridge tile at level 1.
+ */
+describe('addRibCrowns: a ridge one tile wide joins the crowns, a wider one does not', () => {
+  const grid = (rows: readonly string[]): { decor: Uint8Array; levels: Uint8Array; width: number; height: number } => {
+    const width = (rows[0] as string).length;
+    const decor = new Uint8Array(width * rows.length);
+    const levels = new Uint8Array(width * rows.length).fill(1);
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === 'R' || ch === 'r') decor[y * width + x] = DECOR_RIDGE;
+      if (ch === 'R') levels[y * width + x] = 3;
+    }));
+    return { decor, levels, width, height: rows.length };
+  };
+  const marked = (mask: Uint8Array, width: number): string[] => {
+    const out: string[] = [];
+    mask.forEach((v, t) => { if (v !== 0) out.push(`${t % width},${Math.floor(t / width)}`); });
+    return out;
+  };
+
+  it('a ridge of fourteen tiles in a row, too long for a crown, is added whole', () => {
+    const g = grid(['................', '.RRRRRRRRRRRRRR.', '................']);
+    const mask = crownMask(g.decor, g.decor.map((d) => (d === DECOR_RIDGE ? 1 : 0)), g.levels, g.width, g.height);
+    expect(marked(mask, g.width)).toEqual([]);
+    expect(addRibCrowns(mask, g.decor, g.levels, g.width, g.height)).toBe(14);
+    expect(marked(mask, g.width).length).toBe(14);
+  });
+
+  it('a ridge that runs north to south is added too', () => {
+    const g = grid(['...', '.R.', '.R.', '.R.', '...']);
+    const mask = new Uint8Array(g.decor.length);
+    expect(addRibCrowns(mask, g.decor, g.levels, g.width, g.height)).toBe(3);
+    expect(marked(mask, g.width)).toEqual(['1,1', '1,2', '1,3']);
+  });
+
+  it('a ridge two tiles wide is not: neither of its rows drops on both sides', () => {
+    const g = grid(['........', '.RRRRRR.', '.RRRRRR.', '........']);
+    const mask = new Uint8Array(g.decor.length);
+    expect(addRibCrowns(mask, g.decor, g.levels, g.width, g.height)).toBe(0);
+    expect(marked(mask, g.width)).toEqual([]);
+  });
+
+  it('a ridge that stands no higher than the ground beside it is not, and a tile already a crown is not counted twice', () => {
+    const flat = grid(['.....', '.rrr.', '.....']);
+    expect(addRibCrowns(new Uint8Array(flat.decor.length), flat.decor, flat.levels, flat.width, flat.height)).toBe(0);
+    const g = grid(['.....', '.RRR.', '.....']);
+    const mask = new Uint8Array(g.decor.length);
+    mask[1 * g.width + 2] = 1;
+    expect(addRibCrowns(mask, g.decor, g.levels, g.width, g.height)).toBe(2);
+  });
+
+  it('a map with no elevation has no rib', () => {
+    const g = grid(['.....', '.RRR.', '.....']);
+    const mask = new Uint8Array(g.decor.length);
+    expect(addRibCrowns(mask, g.decor, null, g.width, g.height)).toBe(0);
+    expect(marked(mask, g.width)).toEqual([]);
   });
 });
 
