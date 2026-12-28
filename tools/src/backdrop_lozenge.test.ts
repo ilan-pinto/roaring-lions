@@ -129,7 +129,7 @@ describe('the backdrop never covers the playable lozenge', () => {
 
 // GH-3272: the five Wadi Halam missions are played in a row, and Ein Qasab beside them. The FAR side (rot 0 and 90) is the skyline.
 describe('no two of these missions share a skyline (GH-3272)', () => {
-  const MISSION_MAPS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5'] as const;
+  const MISSION_MAPS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'ein_qasab'] as const;
   const far = (id: string): BackdropSpec['pieces'] => ((maps as Record<string, MapJson>)[id].backdrop as unknown as BackdropSpec).pieces.filter((p) => p.rot === 0 || p.rot === 90);
   /** What is seen against the sky: where the side valley cuts in, the walls' height, and each crest's place, variant and height. */
   const skyline = (id: string): string[] =>
