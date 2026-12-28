@@ -15256,10 +15256,13 @@ export class Sim {
   // machine could resolve differently. See docs/agent-notes/sim-and-orders.md.
   // ---------------------------------------------------------------------------------------------
 
-  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison). */
+  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison, not aboard). */
   private canGarrisonOrder(id: number): boolean {
     if (id < 0 || id >= this.count) return false;
     if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) return false;
+    // GH-3331: a team aboard is held by its carrier until it is unloaded. Taken, the order let it enter the house as the
+    // carrier passed the door, and it was inside and aboard at once.
+    if (this.carriedBy[id] >= 0) return false;
     return this.unitTypes[this.typeIdx[id]].canGarrison;
   }
 
@@ -15461,6 +15464,7 @@ export class Sim {
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.dropJob(id); // GH-3320
+    this.garrisonGoal[id] = -1; // GH-3331: the house it was sent to is dropped, as `garrison` drops a pending `load`
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -15584,6 +15588,17 @@ export class Sim {
       }
       const type = this.structureTypes[this.stTypeIdx[s]];
       const atDoor = this.structDistSq(s, this.posX[i], this.posY[i]) <= GARRISON_ENTER_RANGE_SQ;
+      // GH-3331: no order leaves a house goal on a team aboard, or bound for a carrier. A save made before that can.
+      if (this.carriedBy[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+        continue;
+      }
+      if (atDoor && this.boardGoal[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        continue;
+      }
       // GH-3057 (the lead's ruling, 22 Dec 2026; design GH-3032 rule A): a man is refused at the door of a house in
       // which a living man of the other side is seated. A LIVE scan, not the cached ledger (`enterStructure` never
       // updates it): this loop runs by ascending id and a man who gets in is seated at once, so when two enemies reach
