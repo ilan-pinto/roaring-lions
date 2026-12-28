@@ -534,7 +534,10 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`. An OUT
   aircraft that has been mobility-killed is not sent (GH-2415): no `return` event, duty NONE and `fgAway--`, the halt
   drill's release of a RETURN member. It stays in the row, as a downed ground hull does, and is not called out again:
-  that leans on `fmCanBeCalled` leaving a downed aircraft out (GH-2297), which a test pins.
+  that leans on `fmCanBeCalled` leaving a downed aircraft out (GH-2297), which a test pins. One brought down later, on
+  its way home (duty RETURN), is released the same way where it comes down (GH-3254): arriving is all that ends a
+  return, and it never arrives. The release is in `stepAirCarriers`, whatever the air state, for a RETURN member only:
+  one downed while OUT keeps its duty until the recall above, and one waiting at a checkpoint is the dress's to count.
   `finishLeg` on a RETURN member sets duty NONE, `fgAway--` and `attackMove` = the formation's verb, then runs the
   ordinary march logic. A medic is not recalled: he comes home through `medicIdle` (rescue done, not routed, nobody
   carried) or from `stepMedics`' idle pick. Residual: a contact while the only aircraft are RETURN raises the bit on

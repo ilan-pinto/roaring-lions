@@ -14384,6 +14384,16 @@ export class Sim {
     if (!this.airLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || !this.unitTypes[this.typeIdx[i]].isAir) continue;
+      // GH-3254: one brought down on its way home from a formation's call will never arrive, and arriving is all that
+      // ends that duty. Its return ends where it comes down, released as the quiet recall releases one brought down
+      // while out (GH-2415): no duty, no longer away, still a member, and no event. Whatever its air state: the landing
+      // below can find nowhere to set down, and a save made before this rule can hold one already down and still
+      // returning. The duty test makes it a once-only write.
+      if (this.mobilityKilled[i] === 1 && this.fmDuty[i] === FM_DUTY_RETURN) {
+        const g = this.fmGroup[i]; // a duty is only ever held in a group: `fmForget` clears both
+        this.fmDuty[i] = FM_DUTY_NONE;
+        if (this.fgAway[g] > 0) this.fgAway[g]--;
+      }
       let st = this.airState[i];
       if (st === AIR_AIRBORNE) {
         // A hull that cannot move never reaches an LZ, so it would hover for
