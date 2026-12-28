@@ -81,5 +81,8 @@ describe('the environment class table', () => {
     expect(envClassOfDecorMesh('decor-sand')).toBe('ground');
     expect(envSpecFor(envClassOfDecorMesh('decor-sand')).receives).toBe(false);
     for (const n of ['decor-foliage', 'decor-trunk', 'decor-rock']) expect(envClassOfDecorMesh(n), n).toBe('prop');
+    // GH-3187: a role's batch of small objects is the role's class.
+    expect(envClassOfDecorMesh('decor-sand-small')).toBe('ground');
+    for (const n of ['decor-foliage-small', 'decor-trunk-small', 'decor-rock-small']) expect(envClassOfDecorMesh(n), n).toBe('prop');
   });
 });

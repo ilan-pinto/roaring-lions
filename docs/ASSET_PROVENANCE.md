@@ -345,6 +345,7 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/shrub_{0,1,2}.glb`<br>`art/src/terrain/wetland/shrub_{0,1,2}.blend` | Lentisk shrub (rain maps, GH-3059) | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
 | `art/meshes/decor/willow_{0,1,2}.glb`<br>`art/src/terrain/wetland/willow_{0,1,2}.blend` | White willow (rain maps, GH-3059): built by our script, only the rough outline of its leaf lobes from Meshy | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
+| `art/meshes/decor/olive_0.glb`<br>`art/src/terrain/highland/olive_0.blend` | Olive, the old one for Tel Marum (GH-3187): 5.0 m tall, a wide low crown 5.0 m across in four leaf masses with gaps between them, on a short, massive, twisted trunk; drawn by no map yet. Not today's olive (`tree_*.glb`), which is untouched | None: no model imported, no Meshy call, 0 credits | Blender, code (`tools/terrain/build_olive.py`) | No: built by code, no generative art tool | ARR, project original | The Tel Marum olive |
 
 #### Civilians, campaign board and effects
 
@@ -1133,6 +1134,58 @@ luminance mask separates the limestone chips from the earth between them, the
 chips are pulled to a warm neutral grey and the earth to terra rossa. Mean rgb
 162.3 / 135.1 / 116.8, declared in `GROUND_ALBEDOS` and measured by
 `tools/src/ground-albedo.test.ts`.
+
+## The light terebinth (GH-3187), 2026-12-27
+
+**Not shipped.** The lead chose the olive for Tel Marum, and the light terebinth left the repository with its value in the land
+block: `art/meshes/decor/terebinth_0.glb`, its encoded copy and `art/src/terrain/highland/terebinth_0.blend`. This section stays
+as the record of how it was made. Its script, `tools/terrain/fit_light_terebinth.py`, stays too: the olive's builder imports its
+helpers, and it makes the tree again from December's source, which is still here.
+
+AI-generated, disclosed per `CONTRIBUTING.md`. No Meshy call and no download for this file: 0 credits. Its source is December's
+terebinth (`art/src/terrain/real/terebinth_r3.blend`, GH-2049 round 3, never shipped): Meshy image-to-3D
+`01a25222-8573-7749-8ec3-cc4ddf93a0fb` from the Meshy image `01a25222-34cf-70bc-85c9-ecd4d2c06706`, 30 credits in December, both in
+`art/meshy/ledger.jsonl` with their prompts. The raw download names itself `pygltflib@v1.16.5`; the shipped file carries that string.
+
+`tools/terrain/fit_light_terebinth.py` (Blender headless, the same bytes on every run) makes the light tree. The trunk and limbs are
+Meshy's, cut from 666 triangles to 278. The crown is not Meshy's leaves cut down: leaf cards go to shreds at this count. It is 24
+closed clumps and one closed core, each placed and sized by our script from where December's leaves are, with 198 leaf sprays on top.
+The three lowest clumps hang half a metre below the rest, so the fork and limbs show under the crown.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source task | height, crown | tris shipped |
+|---|---|---|---|
+| `terebinth_0` | `01a25222-8573-7749-8ec3-cc4ddf93a0fb` (meshy-6, 22,240 tris raw; 8,660 in the December finish) | 6.0 m, 3.46 x 3.72 m | 1,522 |
+
+No decor family names it now, and no map draws it. The reference photographs for the species were
+looked at only (GH-2049), never given to this script, traced or committed.
+
+## The Tel Marum olive (GH-3187), 2026-12-27
+
+Not AI-generated. `tools/terrain/build_olive.py` (Blender headless, the same bytes on every run) builds the whole tree from numbers in the
+script: no model is imported, no Meshy call is made, nothing is downloaded. 0 credits.
+
+The lead asked for it on GH-3187 in place of the light terebinth, which read as round, dense and too green on the map, and because today's
+olive is torn up close. So: a trunk 1.23 m across at its flared, ribbed foot and 0.79 m below the fork, with four flutes that turn half
+a circle as it climbs; it parts at 1.2 m into three thick limbs, with one short branch; four rounded leaf masses, three in an uneven ring
+and one inside it to one side, their tops within 0.65 m of each other, from 2.3 m up; 40 leaf sprays (small closed eight-sided solids sunk
+into the masses) step their outlines. Every piece is a closed surface, every limb and branch starts inside other wood, and every leaf lump
+has wood ending inside it or grows into one that has (`tools/src/olive_art.test.ts` checks all three from the file). Four builds in the
+day: flat pads on thin limbs (an acacia), one closed dome, three separate clusters (balls on sticks), and this one, the dome opened; the
+manager's photographs (below) and rulings set the shape.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source | height, crown | tris shipped |
+|---|---|---|---|
+| `olive_0` | the script alone | 5.0 m, 5.00 x 4.81 m, leaves from 2.31 m up | 1,522 |
+
+The decor family `old_olive` names it, and a map's `land.trees: "olive"` draws it; `tel_marum` carries the key. Today's olive
+(`tree_{0,1,2}.glb`) and the terebinth files are unchanged. Reference photographs, links only (the manager
+looked at them; nothing was downloaded, traced, given to the script or committed):
+https://commons.wikimedia.org/wiki/File:An_ancient_Roman_olive_tree_in_Tel_Rumeida_in_the_city_of_Hebron,_Palestine.jpg ,
+https://commons.wikimedia.org/wiki/File:An_olive_tree_on_the_Jericho_Mountains_in_Palestine.jpg ,
+https://commons.wikimedia.org/w/index.php?search=old+olive+tree&title=Special%3AMediaSearch&type=image and
+https://www.kkl-jnf.org/our_work/ecotourism/touring-holy-land/trees/olive/ .
 
 ---
 

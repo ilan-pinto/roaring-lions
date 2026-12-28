@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "d9efba79a29d4f774dc6b238bb97a323a672afae",
-  "blessedAt": "2026-12-27T19:30:23.931Z",
-  "reason": "Save epoch 11 (PR 3226 to 3228): fog of war follows the hills, so relief, rubble, soft-smoke, aftermath and ragdoll draw different ground; PR 3216 (GH-3199) breaks up the fireball in soft-smoke. Looks approved by the lead.",
+  "commit": "78c40f8d3e53fcad7a67c3259cfc71657f4b465c",
+  "blessedAt": "2026-12-28T00:15:57.644Z",
+  "reason": "GH-3187 (PR 3234): Tel Marum's new land, cut limestone cliffs, calm ground, olives and scrub. Look approved by the lead.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "21c871c835b0cf977ef338b063e39ed22c68dffdb9e4caaf959f58bdd520f490"
+      "sha256": "737ea6bd56c6f24603bbd65e4d433da437d329c5d558d0514a165381696c0817"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "85770cac770e63d287a0b9ef7d65fdae81206cdc41b93345a1630f8c768157e3"
+      "sha256": "df10ba37793a76bbf4f0be72f5f9368f267615825f2748c30e0c4873a65bb22a"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "93cc2c75bd7fe4a771f88f6a8d44cf4fe06371460000f24e4fcbb0ecda1a8cd4"
+      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9596721f2d2eeda65b16db3be8d83a4fdf6cedee61bf4eeeca0d71a2dd13cd5d"
+      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7a5dbce81c3c0e6b0d7881b2e5416569ff5ae8f28a52d2c618a86ffadd89f918"
+      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
     },
     "aftermath": {
       "tick": 300,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2fa3f70a697ad4f7f0665968afe30c5dc798b4057fd99d7eb4d5a380b1c12173"
+      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
     }
   }
 }

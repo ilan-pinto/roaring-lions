@@ -457,11 +457,21 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   dispatch; only a dispatch keeps the zip (one day).
 - **Starting it on Windows (GH-3193): `desktop.yml`'s `windows-launch` job, on a dispatch only.** `tools/desktop/launch-check.mjs`
   unpacks the shipped zip and a smoke zip (`--smoke-zip`) on a Windows runner and requires: the shipped bundle prints
-  `RL_DESKTOP_READY`; each `.exe` carries its `app.asar`'s hash; the smoke bundle boots First Light offline with WebGL2 (the
-  driver is recorded), the four safety readings and no console error; a marker written into the save folder is read back after a
-  restart; no process is left. Dispatching with `tamper` = `header` or `code` changes `app.asar` after packing and goes red by
-  design. The smoke bundle draws in SwiftShader, so it proves starting, not speed and not the machine's own graphics driver. The
-  SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
+  `RL_DESKTOP_READY` and its page is the game's own, with the menu drawn (an error page prints the line too); each `.exe` carries
+  its `app.asar`'s hash; the smoke bundle boots First Light offline with WebGL2 (the driver is recorded), the four safety readings
+  and no console error; a marker written just before the window is closed, as a player closes it, is read back after a restart; no
+  process is left. In the same run three spoiled copies must be refused (GH-3224): one without its web files, one with changed code
+  in `app.asar`, one with a changed header. A refusal counts only for the reason the copy was spoiled: the page says it is not the
+  game's, or Electron's integrity message holds the hash of the changed part. The smoke bundle draws in SwiftShader, so it proves
+  starting, not speed and not the machine's own graphics driver. The SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
+- **Nothing outside the bundle (GH-3198).** The engine downloaded a spelling dictionary from `redirector.gvt1.com` as the app
+  started (seen on Linux). `main.mjs` now sets no spell-check language; turning the checker off on the window or the session did
+  not stop the download. The request filter only sees the page, so the smoke run also records Chromium's net log and fails on any
+  `http`, `https`, `ws`, `wss` or `ftp` address in it (a canary request to a closed local port proves the log saw something). That log
+  starts once the app is ready, so the packager and the launch check also have the engine keep one from the process's first moment
+  (`--log-net-log`), read up to the canary (GH-3224). Neither shows Node's own `http`, `https`, `net` or `fetch`:
+  `desktop_net_log.test.ts` refuses any import or call of them in the files that go into `app.asar`. The check
+  reads requests: a name looked up with no request after it is not counted.
 - **macOS distribution: not built** (it needs a Mac and Apple credentials for signing).
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
   integrity-checked.

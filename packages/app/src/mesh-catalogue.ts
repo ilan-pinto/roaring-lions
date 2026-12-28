@@ -65,6 +65,7 @@ export type DecorFamilyName =
   | 'tree'
   | 'desert_tree'
   | 'cedar'
+  | 'old_olive'
   | 'oak'
   | 'willow'
   | 'rock'
@@ -469,6 +470,13 @@ export const DECOR_MESHES: Readonly<Record<DecorFamilyName, readonly string[]>> 
   // GH-322: the Sur highland's Cedrus libani -- one Meshy base fitted to the
   // decor contract at 5.4 / 4.4 / 3.3 m (`tools/terrain/fit_meshy_cedar.py`).
   cedar: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
+  // GH-3187: the old olive of the Sur hills, the tree the lead chose for Tel Marum (`land.trees: "olive"`). One model
+  // built by code (`tools/terrain/build_olive.py`): 5.0 m tall, a crown 5.0 by 4.8 m in separate leaf masses from 2.3 m
+  // up, 1,522 triangles, no texture. A map's `land.trees` draws it where its theme draws the cedar. The placer rolls one
+  // of three variants for every tree, so the one file stands for all three (no extra draw call); trees differ by turn
+  // and by the placer's own size roll (0.8 to 1.2). The family
+  // is not `olive`, which is the grove species that names today's small tree (`GROVE_SPECIES_FAMILY`).
+  old_olive: ['decor/olive_0.glb', 'decor/olive_0.glb', 'decor/olive_0.glb'],
   // The rain maps' trees (GH-3059, `tools/terrain/fit_meshy_wet_trees.py`): the Tabor oak at 5.0 / 4.2 / 3.4 m.
   oak: ['decor/oak_0.glb', 'decor/oak_1.glb', 'decor/oak_2.glb'],
   // The white willow, 4.6 / 3.8 / 3.0 m.

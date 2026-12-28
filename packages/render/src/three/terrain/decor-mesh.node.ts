@@ -34,6 +34,13 @@
  * `Float32Array`s in their render update, because the record's `a.value` and `b.value` are replaced after construction; the loop
  * bound is the preset's slot budget (`DisturbUniformSet.slots`). The sets are shared by every twin of one record.
  *
+ * **A land map's plants (GH-3187) need nothing more here, and that is held by `decor-mesh.node.test.ts`.** Two things changed on
+ * the legacy side. (1) Small objects (`DecorPlacement.small`) go into a second batch of their role, `decor-<role>-small`, that casts
+ * no shadow and is out of the AO pre-pass. It draws with a second material of the role's own program, bound to the same sway record,
+ * so the adoption makes it a twin of the same kind as the large batch's, and the shadow pass and the node AO pre-pass read the
+ * mesh's `castShadow` and `userData.rlAoExempt` as legacy does. (2) The old olive (`old_olive`) is a tree to the wind (`wind.ts`'s `windClassOfKey`): the class is baked into the
+ * geometry's nature attribute by the legacy build, and that attribute is all this graph reads of it. Nothing of either is unported.
+ *
  * Imports the backend's own addon-free modules and TYPES of the legacy files: the maths arrives as values (`FoliageMaths`), or the
  * node chunk would statically load the ThreeRenderer chunk (`MATERIAL_MATHS_MARKER`, `tools/src/perf/bundle-census.ts`).
  *

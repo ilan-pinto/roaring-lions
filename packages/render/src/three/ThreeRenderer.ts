@@ -362,10 +362,12 @@ import {
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
   albedoMean,
+  openImageStrength,
   slotUniforms,
   controlTexturePair,
   controlTextureC,
   macroTexture,
+  landTexture,
   GROUND_ALBEDOS,
   GROUND_SLOTS,
   srgbToLinearByte,
@@ -377,6 +379,7 @@ import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
 import { buildTerrainSurface, isTerrace, terrainSurfaceFrom, type TerrainSurface } from './terrain/surface';
+import { cliffContext, type CliffContext } from './terrain/cliff';
 import {
   buildControlMap,
   buildMacroField,
@@ -388,6 +391,7 @@ import {
   snapshotControlInputs,
   type ControlInputs,
 } from './terrain/control-map';
+import { buildLandField } from './terrain/land-field';
 import { ROAD_GRAIN_GAIN, buildRoadGraph } from './terrain/road-graph';
 import { hexToLinear } from './terrain/shared';
 import { DEFAULT_WIND, windGust, windHeading } from './terrain/wind';
@@ -418,7 +422,7 @@ import {
   type SwayUniforms,
 } from './terrain/decor-mesh';
 import {
-  DECOR_SPLICE_RADIUS_TILES,
+  decorSpliceRadiusFor,
   SCATTER_DENSITY,
   buildDecorPlacements,
   changedDecorTiles,
@@ -1886,6 +1890,9 @@ export class ThreeRenderer implements Renderer {
    *  constructor: it depends on the map's size alone, never on the terrain,
    *  so no rebuild has anything to change in it. */
   private readonly macroTex: THREE.DataTexture;
+  /** GH-3187: the land field's texture (`terrain/land-field.ts`), bound as `uLand` on a land ground and null on every other.
+   *  Built at the first terrain build, once: it reads the map's cliffs, which no collapse changes. */
+  private landTex: THREE.DataTexture | null = null;
   /** The minimap's photograph of this map's ground, kept so the answer is
    *  computed once per map rather than once per caller -- see
    *  `captureGroundAlbedo`. Dropped whenever the terrain is rebuilt, so a
@@ -2190,7 +2197,9 @@ export class ThreeRenderer implements Renderer {
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
           // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
-          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : albedo.gain;
+          // GH-3187: the open slot's gain times the tones' `openGrain` (absent: 1, the image as made).
+          this.groundMat.uniforms[u.strength].value =
+            slot === 'mottle' ? T2_MOTTLE_GAIN : slot === 'sand' ? openImageStrength(albedo.gain, this.opts.terrainTones.openGrain) : albedo.gain;
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;
@@ -2503,7 +2512,22 @@ export class ThreeRenderer implements Renderer {
    *  edge-clamped field rather than 0 (so a rim mark no longer dives by up to
    *  0.38 wu). Before a surface exists it falls back to `groundWorldY`. */
   private readonly decalSampleY = (x: number, z: number): number =>
-    decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z);
+    decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.cliffForMarks());
+  /** GH-3187: the cut cliffs a ground mark's height reads (`decalGroundY`), on a map whose land block cuts them; null on
+   *  every other. Cut again only when the drawn surface or the decor grid is a new one (a structure falling makes a new
+   *  surface: the floor in front of a face beside it is then the hillside's). */
+  private cliffMarks: { surface: TerrainSurface; decor: Uint8Array; cliff: CliffContext | null } | null = null;
+  private cliffForMarks(): CliffContext | null {
+    if (this.opts.terrainTones.cliffs !== true) return null;
+    const surface = this.retained.elevation;
+    const decor = this.retained.decor;
+    if (surface === null || decor === null) return null;
+    if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
+    }
+    return this.cliffMarks.cliff;
+  }
   /** What `decalBaseTone` reads -- the last terrain build's own input
    *  (draw mask, decor, tones) and road graph. `null` until the first build;
    *  a stamp before it divides by the map's open tone, which is what every
@@ -3784,7 +3808,11 @@ export class ThreeRenderer implements Renderer {
     // SPIKE (`&terrain2`): the CC0 ground with height, which implies the hex tiling.
     const groundOpts = opts.weather === 'rain' ? { wet: true, wetProgram: WET_PROGRAM_TIERS[rainQualityOf(opts.quality).ground] } : {};
     this.groundMat = new GroundMaterial(
-      opts.terrain2 === true ? { ...groundOpts, terrain2: true } : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
+      opts.terrain2 === true
+        ? opts.terrainTones.soilSoft === true
+          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true }
+          : { ...groundOpts, terrain2: true }
+        : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
     if (opts.wind !== undefined) {
       const w = windHeading(opts.wind.side, opts.wind.skewDeg, opts.wind.strength);
@@ -5004,6 +5032,8 @@ export class ThreeRenderer implements Renderer {
     this.controlMap = null;
     this.terrainState = null;
     this.macroTex.dispose();
+    this.landTex?.dispose();
+    this.landTex = null;
     // Mesh units: every `MeshUnitEntity` is added and removed
     // dynamically across a mission (`updateMeshUnits`), so each one gets an explicit `scene.remove` here as
     // well as its `.dispose()`, so the scene graph does not keep a torn-down
@@ -17114,7 +17144,7 @@ export class ThreeRenderer implements Renderer {
         shape.z,
       ];
       this.overlayBatch.ellipseRing(anchor, rightR, upR, 4, halo, k.alpha * 0.5);
-      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(st.side[p.target], this.viewer)], k.alpha);
+      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(this.ringSideOf(p.target), this.viewer)], k.alpha);
     }
   }
 
@@ -17732,6 +17762,15 @@ export class ThreeRenderer implements Renderer {
     return fx.toNumber(type.weapons[0].effectiveRange) > 0;
   }
 
+  /**
+   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
+   * every frame, so a mission loaded from a save is right from its first one.
+   */
+  private ringSideOf(i: number): number {
+    return this.sim.state.prisoner[i] === 1 ? 2 : this.sim.state.side[i];
+  }
+
   /** GH-346: one observed hostile's contact mark (`units/contact-marks.ts`),
    *  over its head with a dark halo under it; `unknown` while only suspected. */
   private pushContactMark(
@@ -17986,13 +18025,15 @@ export class ThreeRenderer implements Renderer {
       // has already skipped any hostile the player does not observe.
       // GH-707: a man DOWN (or stabilised) wears the wounded ring instead of the faint team ring.
       // Not while carried (his body is hidden) and not in a building (no ground to stand it on).
+      // GH-3245: a prisoner's rings are the neutral's, and no mark stands over him (`ringSideOf`).
+      const ringSide = this.ringSideOf(i);
       let woundRung = false;
       if (!this.woundedReadHidden && inside < 0 && st.carriedBy[i] < 0) {
         const read = bleedFractionOf(this.sim, i);
-        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
+        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, ringSide, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
-      if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
+      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, ringSide, this.teamRing, 1);
+      if (isHostileSide(ringSide, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a
       // unit standing on it. The old flat billboard ellipse -- renderer.ts:
@@ -18003,7 +18044,7 @@ export class ThreeRenderer implements Renderer {
       // (VR-34): it used to take the control group's colour, or tracer lime
       // with no group, so a unit's "selected" changed colour the moment it
       // stepped into a building. The group is still told by the badge.
-      const ringSlot = colorSlot(side, this.viewer);
+      const ringSlot = colorSlot(ringSide, this.viewer);
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
       if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
@@ -19036,6 +19077,11 @@ export class ThreeRenderer implements Renderer {
     // map's calls compute what they always did; on a wet map, dropping it from
     // any one leaves C unbuilt, stale or wrongly reused.
     const surface = build.state.surface;
+    // GH-3187: a land ground's field, built at the first terrain build and never again (it reads the cliffs alone).
+    if (this.groundMat.land && this.landTex === null) {
+      this.landTex = landTexture(buildLandField(composed.input));
+      this.groundMat.uniforms.uLand.value = this.landTex;
+    }
     const controlReused =
       this.controlTex !== null &&
       this.decalGround !== null &&
@@ -19630,7 +19676,7 @@ export interface ComposedTerrain {
 /**
  * The decor placements for `input`, spliced from `prev` around `changed` (the
  * terrain diff) where it can: `changed` plus anything only decor reads (the
- * boulder mask), grown by `DECOR_SPLICE_RADIUS_TILES` -- wider than the
+ * boulder mask), grown by `decorSpliceRadiusFor(input)` -- wider than the
  * ground's margin, because a clump member lands up to a tile from the tile
  * that seeds it. Nothing changed is the last build's placements, the same
  * array; a `prev` placed from another density or theme is a full placement.
@@ -19651,7 +19697,7 @@ function spliceDecor(
     if (own[t] !== 0) any = true;
   }
   if (!any) return prev;
-  const dirty = spliceMask(own, input.width, input.height, DECOR_SPLICE_RADIUS_TILES);
+  const dirty = spliceMask(own, input.width, input.height, decorSpliceRadiusFor(input));
   return spliceDecorPlacements(prev, dirty, input, surface, SCATTER_DENSITY);
 }
 
@@ -19816,6 +19862,14 @@ export function composeTerrainFrom(
     waterside: tones.waterside,
     // GH-871 P4: set under rain only, so a dry input has no `wet` key at all.
     ...(wet ? { wet: true as const } : {}),
+    // GH-3187: plants in clumps and their trees' keep-clear mask; no key at all on a map without `land.plants`.
+    ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
+    // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
+    ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
+    ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
+    // GH-3187: and its ground laid out by the land field.
+    ...(tones.landform === true ? { landform: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

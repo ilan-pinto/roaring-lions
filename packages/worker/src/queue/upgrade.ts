@@ -12,13 +12,16 @@
  * `WebSocketPair` itself, sends `{t:'closed', reason}` (and `until` for a cap) and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
  * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 6 statements here (the session
  * 1, plus 2 for its sliding refresh when due; the flag 1; the member's identity rows 1 (GH-2877); eligibility 1), against the 7 the design allows.
+ *
+ * A member may join whatever the account's age (GH-3241, the lead's ruling). The reason `new` stays in the wire's list so that every
+ * page still reads it; nothing here sends it.
  */
 import { QUEUE_WS_PATH } from '@lions/net';
 import type { Env } from '../d1';
 import { originAllowed } from '../origin';
 import { resolveSession } from '../account/session';
 import { ipBudgetAddress } from '../rate-day';
-import { ACCOUNT_MIN_AGE_MS, readEligibility } from './eligibility';
+import { readEligibility } from './eligibility';
 import { readCasualMode } from './casual-mode';
 import { lockKeysOf } from './lock-key';
 import { CASUAL_QUEUE_NAME } from './contract';
@@ -84,10 +87,9 @@ export async function handleQueue(req: Request, env: Env, now: number, io: Queue
       const nets = await netKeysOf(TICKET_SECRET, req.headers.get('cf-connecting-ip'), now);
       const who = await readEligibility(ACCOUNTS, got.session.memberId, lockKeys, now, nets);
       if (who === null) return 'signin';
-      // A non-tester under `testers` gets the closed queue's own answer, whatever the account's age: the reply says no list exists.
+      // A non-tester under `testers` gets the closed queue's own answer: the reply says no list exists.
       // Under `open` the list gates no one (it is KEPT: set back to `testers` it gates again with no deploy).
       if (mode === 'testers' && !who.tester) return 'switch';
-      if (now - who.createdAt < ACCOUNT_MIN_AGE_MS) return 'new';
       if (who.locked) return 'locked';
       // GH-2892: the day's public places are spent, so the object is never reached. AFTER the switch and the tester clause (a non-tester
       // learns nothing of the queue's day) and read in the eligibility statement, so it costs no statement.
