@@ -1825,7 +1825,8 @@ goal, ordered target, formation, a medic's or repairer's job and a defuse of ano
 order stays. The team ordered to defuse this device walks on. It happens once per side and device.
 
 **Going off** (`stepDevices`, directly after `stepMovement`; devices in index order, the lowest-id eligible unit).
-- Not the owner's side, civilians, aircraft, units below ground, garrisoned or carried, or a wounded man down.
+- Not the owner's side, civilians, aircraft, units below ground, garrisoned or carried, or a wounded man down. A ground
+  carrier is a unit itself and does set one off, whoever is aboard.
 - The trigger reports contact to its formation first (`fmPend`), so a dead lead unit still halts the group.
 - A soft unit takes the damage whole. A hull rolls against the lowest of its three arcs, on the device's stream, and the
   component roll is on that stream too; a bounce restarts the regen delay and suppresses.
@@ -1839,19 +1840,21 @@ one leaves the building. It is refused during set-up and dropped in a versus roo
 - `stepDefuse` runs after `stepTunnelCharge`. The clock counts only while the side has identified the device and the team is
   within 1 tile, not pinned and not displaced; anything else puts it back to 0. 15 s unless the type authors `defuse_time_s`.
 - Done: `deviceDefused`, no blast.
-- The order ends with death, a rout, `move` or `attackMove`, `halt`, `setStance`, `attack`, `demolish`, `chargeTunnel`,
-  `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the device being gone.
+- The order ends with death, a rout, giving up, `move` or `attackMove`, `halt`, `setStance`, `attack`, `demolish`,
+  `chargeTunnel`, `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the
+  device being gone.
 - An accepted `repair` order ends it too (GH-3277); a refused one does not. No shipped type has both `defuse` and `repair`.
-- A Shift-appended move to a team that is still walking does not end it: it queues behind. A team at work stands still,
-  so a Shift-appended move replaces its order.
+- A Shift-appended move to a team that is still walking does not end it: it queues behind, and that leg is never walked
+  today (open, GH-3289). A team at work stands still, so a Shift-appended move replaces its order.
 
 **The ledger.** Side 0 identifying a tagged device adds the tag to `intel.marked_positions`; a device whose tag is already
 there starts identified for side 0. A `locate` objective counts units, not devices.
 
 **The app.** A suspected device draws a suspicion marker, a found one a marker with its trigger ring. With a `defuse` team selected, a right-click on a found device orders it; on a suspected one the click keeps its
 usual meaning and says to find it first. The defuse shows a progress ring, and both outcomes reach the feed. Not built: a
-Defuse button on the order row (GH-2884), a device cause in the loss feed, and the device's hull roll in the debug roll
-overlay. A device does not damage structures.
+Defuse button on the order row (GH-2884), a device cause in the loss feed, the device's hull roll in the debug roll
+overlay, shooting a found device until it goes off and a dozer clearing one by driving through (design 6.3), and the
+buried-charge blast art (GH-2887, held). A device does not damage structures.
 
 **Tests.** `devices.test.ts`, `devices-spotting.test.ts`, `devices-defuse.test.ts`, `devices-wounded.test.ts`,
 `officer-device.test.ts`; `DEVICE_WORLD_PIN` in `determinism.test.ts`. The device world's resume witness runs in

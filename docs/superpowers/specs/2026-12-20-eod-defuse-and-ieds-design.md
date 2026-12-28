@@ -7,8 +7,8 @@ Status: **BUILT.** The lead accepted D1 to D14 on 20 Dec 2026, and slices S1 to 
   ordered target, formation, and a medic's or repairer's job are dropped. A demolish or tunnel-charge order stays.
 - A defuse team walks to the device's own tile or a neighbour (6.1).
 - Garrisoning, boarding or going below ground **ends** the order; 6.2 had the clock reset.
-- A Shift-appended move to a team still walking queues behind and does not cancel the defuse (6.1 says any later move does).
-  A `repair` order does not cancel it either.
+- A Shift-appended move to a team still walking queues behind and does not cancel the defuse (6.1 says any later move does),
+  and that leg is never walked today (open, GH-3289).
 - Men the blast wounds survive that blast, and a soft trigger whose type has wounded men draws from its own unit stream.
 - The validator also refuses a device on a garrisonable building's exit tile or near the officer's start, and a type a
   defuse team could set off on its stopping tick.
