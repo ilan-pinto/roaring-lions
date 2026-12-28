@@ -9957,6 +9957,11 @@ fieldset.rl-versus__maps {
   stroke: var(--info);
   stroke-width: 0.25;
 }
+/* Ground drawn as the one side a unit can cross (GH-3258): a line carries the whole mark, so it is heavier than a box's side. */
+.rl-ground__zone--edge {
+  fill: none;
+  stroke-width: 0.4;
+}
 .rl-ground__zone--nofire {
   stroke: var(--bad);
   stroke-width: 0.25;

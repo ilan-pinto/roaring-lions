@@ -51,6 +51,35 @@ export function briefingObjectives(
   return objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target, zone: o.zone }));
 }
 
+/** One side of a mark, in tile units, and which way the mark's ground lies from it. */
+export interface CrossingEdge {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  inside: 'north' | 'east' | 'south' | 'west';
+}
+
+/** The one side of a mark a unit can cross, or null (GH-3258). A side that lies on the map's border is the map's edge, not a
+ *  line anyone crosses; when three of the four do, the box drawn round the ground is the map's own frame plus one line, and
+ *  that line is all the mark says (Mina Sahil IV's ground behind the Line is the east half of the map). Three exactly: a strip
+ *  across the map has two sides to cross and a corner has two, and each still reads as a box; the whole map has none. */
+export function crossingEdge(r: Rect, mapWidth: number, mapHeight: number): CrossingEdge | null {
+  const west = r.x <= 0;
+  const north = r.y <= 0;
+  const east = r.x + r.w >= mapWidth;
+  const south = r.y + r.h >= mapHeight;
+  if (Number(west) + Number(north) + Number(east) + Number(south) !== 3) return null;
+  const x0 = Math.max(0, r.x);
+  const y0 = Math.max(0, r.y);
+  const x1 = Math.min(mapWidth, r.x + r.w);
+  const y1 = Math.min(mapHeight, r.y + r.h);
+  if (!west) return { x1: x0, y1: y0, x2: x0, y2: y1, inside: 'east' };
+  if (!east) return { x1, y1: y0, x2: x1, y2: y1, inside: 'west' };
+  if (!north) return { x1: x0, y1: y0, x2: x1, y2: y0, inside: 'south' };
+  return { x1: x0, y1, x2: x1, y2: y1, inside: 'north' };
+}
+
 const rectOf = (z: readonly number[] | undefined): Rect | null =>
   z !== undefined && z.length >= 4 ? { x: z[0], y: z[1], w: z[2], h: z[3] } : null;
 

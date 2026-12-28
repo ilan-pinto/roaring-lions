@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { briefingObjectives, groundMarks, type GroundMarkInputs } from './ground-marks';
+import { briefingObjectives, crossingEdge, groundMarks, type GroundMarkInputs } from './ground-marks';
 
 const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
 const json = (p: string): Record<string, unknown> => JSON.parse(readFileSync(ROOT + p, 'utf8'));
@@ -157,3 +157,47 @@ describe('main.ts wiring (GH-3258)', () => {
   });
 });
 
+
+// GH-3258: Mina Sahil IV's escort goes to the ground behind the Line, which is the whole east half of the map. Drawn as a box,
+// three of its sides lie on the map's own border and its label sits in the far corner, so half the map is lit and nothing is
+// said. The one side a unit can cross is the Line: that side alone is the mark.
+describe('a mark that runs off the map on three sides is drawn as the one side a unit can cross (GH-3258)', () => {
+  it('Mina Sahil IV: the ground behind the Line is the Line, top to bottom, with the ground to its east', () => {
+    expect(crossingEdge({ x: 26, y: 0, w: 22, h: 48 }, 48, 48)).toEqual({ x1: 26, y1: 0, x2: 26, y2: 48, inside: 'east' });
+  });
+
+  it('whichever side is the open one', () => {
+    expect(crossingEdge({ x: 0, y: 0, w: 20, h: 48 }, 48, 48)).toEqual({ x1: 20, y1: 0, x2: 20, y2: 48, inside: 'west' });
+    expect(crossingEdge({ x: 0, y: 30, w: 48, h: 18 }, 48, 48)).toEqual({ x1: 0, y1: 30, x2: 48, y2: 30, inside: 'south' });
+    expect(crossingEdge({ x: 0, y: 0, w: 64, h: 12 }, 64, 40)).toEqual({ x1: 0, y1: 12, x2: 64, y2: 12, inside: 'north' });
+  });
+
+  it('keeps the box for ground with more than one side to cross, and for the whole map', () => {
+    expect(crossingEdge({ x: 38, y: 22, w: 9, h: 8 }, 48, 48)).toBeNull(); // Bir Tarsha IV's far gate: one tile short of the border
+    expect(crossingEdge({ x: 0, y: 24, w: 48, h: 6 }, 48, 48)).toBeNull(); // Bir Tarsha V's fence road: a strip, two sides open
+    expect(crossingEdge({ x: 0, y: 44, w: 10, h: 4 }, 48, 48)).toBeNull(); // Ein Qasab I's refuge: a corner
+    expect(crossingEdge({ x: 41, y: 6, w: 7, h: 6 }, 48, 48)).toBeNull(); // Qarn Hadid III's clinic: one side on the border
+    expect(crossingEdge({ x: 26, y: 0, w: 21, h: 48 }, 48, 48)).toBeNull(); // one tile short of the east border: that side can be crossed
+    expect(crossingEdge({ x: 1, y: 0, w: 47, h: 47 }, 48, 48)).toBeNull(); // and one tile short on the west and the south
+    expect(crossingEdge({ x: 26, y: 1, w: 22, h: 47 }, 48, 48)).toBeNull(); // and on the north
+    expect(crossingEdge({ x: 0, y: 0, w: 48, h: 48 }, 48, 48)).toBeNull();
+  });
+
+  // The census, so the rule's reach is known: of every objective mark on every shipped mission, this one alone changes.
+  it('on the shipped missions it is Mina Sahil IV alone', () => {
+    const files = readdirSync(ROOT + 'data/missions').filter((f) => f.endsWith('.json'));
+    const hit: string[] = [];
+    let seen = 0;
+    for (const f of files) {
+      const m = json(`data/missions/${f}`) as { map: { file: string }; objectives: Parameters<typeof briefingObjectives>[0] };
+      const map = json(`data/maps/${m.map.file}.json`) as { rows: string[]; zones?: Record<string, number[]> };
+      for (const k of groundMarks({ zones: map.zones ?? {}, objectives: briefingObjectives(m.objectives) })) {
+        if (k.kind !== 'objective') continue;
+        seen++;
+        if (crossingEdge(k.rect, map.rows[0].length, map.rows.length) !== null) hit.push(`${f}: ${k.zone}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(80);
+    expect(hit).toEqual(['mina_sahil_4_clearance.json: behind_line']);
+  });
+});
