@@ -62,6 +62,7 @@ import { civFireFailures } from './validate_civ_fire.mjs';
 import { triggerZoneFailures } from './validate_trigger_zone.mjs';
 import { tutorialPredicateRefFailures } from './validate_tutorial_refs.mjs';
 import { abductFailures } from './validate_abduct.mjs';
+import { placedSymbolAt, standableTiles } from './validate_structure_size.mjs';
 import { popCapFailures } from './validate_pop_cap.mjs';
 import { incomeFailures } from './validate_income.mjs';
 import { objectiveFailures, razeZoneFailures } from './validate_objectives.mjs';
@@ -737,14 +738,7 @@ const garrisonableSymbols = new Set(
         const b = p.stance.building;
         let sym = b && map.rows?.[Math.floor(b[1])]?.[Math.floor(b[0])];
         if ((!sym || !garrisonableSymbols.has(sym)) && b) {
-          const [bx, by] = b;
-          const placed = (mi.structures ?? []).find((s) => {
-            if (!s?.type || !Array.isArray(s.at)) return false;
-            const [px, py] = s.at;
-            const [pw, ph] = s.size ?? [1, 1];
-            return bx >= px && bx < px + pw && by >= py && by < py + ph;
-          });
-          const placedSym = placed && structureCatalogue.types[placed.type]?.symbol;
+          const placedSym = placedSymbolAt(b, mi, structureCatalogue);
           if (placedSym) sym = placedSym;
         }
         if (!sym || !garrisonableSymbols.has(sym)) {
@@ -790,30 +784,9 @@ const garrisonableSymbols = new Set(
           // is takeable by infantry and is not this defect.
           const rect = map.zones?.[o.target];
           if (rect) {
-            const [zx, zy, zw, zh] = rect;
-            let passable = 0;
-            for (let y = zy; y < zy + zh; y++) {
-              for (let x = zx; x < zx + zw; x++) {
-                const sym = map.rows?.[y]?.[x];
-                if (sym === undefined) continue;
-                if (sym === '^' || structureSymbols.has(sym)) continue;
-                passable += 1;
-              }
-            }
-            // Mission-placed bodies stand on ground the rows still call open
-            // -- `raiseMissionStructures` again -- so a zone whose only open
-            // tiles are covered by a placed wall or fence is the same defect.
-            for (const placed of mi.structures ?? []) {
-              if (!placed?.type || !Array.isArray(placed.at)) continue;
-              const [px, py] = placed.at;
-              const [pw, ph] = placed.size ?? [1, 1];
-              for (let y = Math.max(py, zy); y < Math.min(py + ph, zy + zh); y++) {
-                for (let x = Math.max(px, zx); x < Math.min(px + pw, zx + zw); x++) {
-                  const sym = map.rows?.[y]?.[x];
-                  if (sym !== undefined && sym !== '^' && !structureSymbols.has(sym)) passable -= 1;
-                }
-              }
-            }
+            // Mission-placed bodies count too: a zone whose only open tiles are covered by a placed wall or fence is
+            // the same defect (tools/validate_structure_size.mjs).
+            const passable = standableTiles(rect, mi, map, structureSymbols);
             if (passable <= 0) {
               failures.push(
                 `${rel(file)}: ${o.type} "${o.id}" zone "${o.target}" has no tile a unit can stand on ` +
