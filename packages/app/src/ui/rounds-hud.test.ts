@@ -391,7 +391,7 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     w.sim.state.storesLeft[w.far * 2] = 1;
     expect(w.line(w.far)).toEqual([]);
     w.sim.state.storesLeft[w.far * 2] = 0;
-    expect(w.cond(w.far)).toBe('No rounds left (0 of 4) · restocks beside a parked carrier or the camp');
+    expect(w.cond(w.far)).toBe('No rounds left (0 of 4) · restocks beside a parked Namer, Eitan or Kipod, or at the camp or workshop');
   });
 
   it('an empty team in a house beside a parked carrier: the house is the reason, and outside the clock runs', () => {

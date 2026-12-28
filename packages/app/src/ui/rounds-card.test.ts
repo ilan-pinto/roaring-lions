@@ -146,7 +146,7 @@ describe('restockCardLine: where the sim says the next round stands', () => {
   });
 
   it('with no supply point: how to restock, for a team with nothing left, and nothing for one that can still fire', () => {
-    expect(say1(RESTOCK_NO_SUPPLY, 0, true)).toBe('restocks beside a parked carrier or the camp');
+    expect(say1(RESTOCK_NO_SUPPLY, 0, true)).toBe('restocks beside a parked Namer, Eitan or Kipod, or at the camp or workshop');
     expect(say1(RESTOCK_NO_SUPPLY, 0, false)).toBeNull();
     // Inside a building the sim restocks nobody, so a carrier parked at the door does not help: the building is the reason.
     expect(say1(RESTOCK_NO_SUPPLY, 0, true, true)).toBe("can't restock inside a building");
