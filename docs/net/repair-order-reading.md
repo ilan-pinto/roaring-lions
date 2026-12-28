@@ -5,8 +5,8 @@ The lead ruled it closed until a probe read it (D9, 20 December); this is that r
 
 ## Recommendation: keep it closed for now
 
-Nothing measured speaks against opening it. No room went from inside the 60 to 40 bar to outside it, and the
-two rooms that moved beyond chance both moved toward even. But the rooms that matter most were hardly read.
+Nothing measured speaks against opening it: no room went from inside the 60 to 40 bar to outside it, and no
+shift in who wins is large enough to count as a finding. But the rooms that matter most were hardly read.
 Against Sarim only the KDF gets the order, and there a repair finished in **19 of 1,920 games**. This says
 little about a player who pulls a damaged tank back to the D9, which the rule below never does.
 
@@ -32,8 +32,14 @@ was used (19 games in 120 against 8), on seeds outside this report's, before any
 - Each room plays the probe's existing game for it: placed forces for a mirror annihilation, the skirmish
   economy for an annihilation against Sarim, the mode arm for a win mode.
 - The D9 alone gets its block back. The demo squad stays stripped, and the passive field assist is in both arms.
-- The closed arm is the shipped probe game with nothing added (a test holds it). The table builder refuses a
-  seed that differs between the arms although no order was given.
+- The closed arm is the probe's existing game with the room's own values (a test holds that nothing is added).
+  The plain command reproduces it with `--cap=<the room's match cap in seconds>` and `--air-only` for a mirror
+  annihilation, `--cap` and `--economy` against Sarim, and `--mode=<camp|points|flag>` for a win mode. Six rooms,
+  one or more of each kind, 1,152 games, were compared with that command seed for seed: none differed. (The
+  command's defaults are a 10 minute cap and no aircraft-only rule, so they are not this table.)
+- The table builder refuses a seed that differs between the arms although no order was given.
+- The open arm measures the **whole rule**: the vehicle standing still and the D9 leaving the march, as well as
+  the repair itself.
 
 ## What it found
 
@@ -43,14 +49,20 @@ was used (19 games in 120 against 8), on seeds outside this report's, before any
 | Mirror rooms | 4,224 | 1,124 | 574 | 267 |
 | Against Sarim | 1,920 | 73 | 19 | 11 |
 
-- **Moved beyond chance:** Rujm Sawda annihilation mirror (west 40.1% to 50.0%, p = 0.001) and Milh Flats
-  points mirror (west 43.8% to 52.1%, p = 0.020). Both became more even. With 32 rooms, one or two would pass
-  p < 0.05 by luck alone, so only the first is strong on its own.
+- **Two rooms are marked "moved"** by the table's paired sign test: Rujm Sawda annihilation mirror (west 40.1%
+  to 50.0%, p = 0.001) and Milh Flats points mirror (west 43.8% to 52.1%, p = 0.020). **Do not count either as
+  a finding.** Both had a closed arm well off even on these seeds. The test assumes a changed game is as likely
+  to flip either way; if the room is really near even, a rule that only reshuffled games would already flip more
+  of them toward the side that was behind, and the same test then gives about 0.03 and 0.12. Rujm Sawda read 52%
+  west before (`gh2981-even-rooms.md`, 300 games), and Milh Flats points 47.6% (2,400 games). With 32 rooms, one
+  or two pass p < 0.05 by luck.
+- The test was tightened after the first table was read: a shortcut had also marked a 5 against 0 shift.
 - **No sample (no repair finished) in 7 rooms**, three of them against Sarim. They are not called fair.
 - An order with no finished repair can still change a game, because the vehicle stops and waits
   (Beit Sahwan annihilation: 15 orders, none finished, 8 winners changed).
-- **Outside the bar with the order closed, and so not caused by it:** Beit Sahwan annihilation mirror
-  (west 64.6%) and Wadi Tarfan flag mirror (east 61.5%), on these seeds. Not looked into here.
+- **Outside the bar with the order closed, and so not caused by it:** Beit Sahwan annihilation mirror (west
+  64.6% here; `gh2981-even-rooms.md` already has it at 59 to 61% west) and Wadi Tarfan flag mirror (east 61.5%
+  here; the same file read it at 47.5% west on 1,000 games, older data). Not looked into here.
 - Why it is rare: a damaged vehicle is usually still near an armed enemy, the D9 moves at 0.6 tiles a second,
   a part takes 30 seconds, and many of these games end in two or three minutes.
 
