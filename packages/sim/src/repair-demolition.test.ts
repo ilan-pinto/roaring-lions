@@ -1,4 +1,5 @@
-// GH-3290: a team on an ordered repair sets no charge on its own initiative.
+// GH-3290: a team on an ordered repair sets no charge on its own initiative, and none after the job until an order sends it somewhere
+// or designates a building: a repair order holds a demolisher exactly as a breach's end does (the manager's ruling, 28 Dec 2026).
 //
 // What dev did (seen with the first five specs below, before the fix): a repairer that is also a demolisher (the shipped `demo_squad` and
 // `dozer_d9`), in place on its hull and so standing still, was a demolisher holding station to `stepDemolition`. Any building whose
@@ -6,12 +7,14 @@
 // camp or works, a house with friends inside), came down: 100 ticks after the team stopped for a charge team, 40 for a blade. A neutral
 // house and an enemy's alike. The repair did NOT stop: the hull's gear step still ended at tick 599 and the job at 600. Not on the walk
 // (a moving team sets no charge), and not from 2.19 tiles.
+// With the job-only fix that came first, the house then fell 100 ticks after the job's `done` (tick 699), or 100 ticks after a halt.
 //
 // Every expected number is a literal with its arithmetic beside it. The world is `repair.test.ts`'s bay: a Lavi at (20.5, 15.5) facing
 // east, slowed (so the job is one 30 s gear step, 600 ticks), and a repairer on its north flank point, (20.28, 16.32).
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type SimEvent, type UnitTypeJson } from './sim';
+import { encodeSim, restoreSim } from './snapshot';
 import type { StructureTypeJson } from './structures';
 
 const W = 48;
@@ -33,20 +36,26 @@ const BLADE: UnitTypeJson = {
   mobility: { speed_tiles_s: 1, wheeled: true, footprint: { half_length_tiles: 1.14, half_width_tiles: 0.73 } },
   demolition_time_s: 2, demolition_method: 'blade',
 };
+/** The engineer squad as shipped: it can breach too. */
+const BREACHER: UnitTypeJson = { ...SAPPER, id: 'rd_breacher', abilities: ['demolish', 'breach', 'repair'] };
 const SHACK: StructureTypeJson = { id: 'rd_shack', hp_per_tile: 100 };
+
+/** A house men can hold: what a breach is for. */
+const HOUSE: StructureTypeJson = { id: 'rd_house', hp_per_tile: 100, garrison_slots: 4 };
+const CELL: UnitTypeJson = { ...SAPPER, id: 'rd_cell', role: 'infantry', abilities: ['garrison'], repair: undefined };
 
 /** North of the sapper's flank point: tile centre (20.5, 17.5), sqrt(0.22^2 + 1.18^2) = 1.20 tiles off. Inside the 2-tile reach. */
 const NEAR: readonly [number, number] = [20, 17];
 /** One tile further: centre (20.5, 18.5), sqrt(0.22^2 + 2.18^2) = 2.19 tiles off. Outside it. */
 const FAR: readonly [number, number] = [20, 18];
 
-interface Opts { unit?: UnitTypeJson; at?: readonly [number, number]; tile?: readonly [number, number]; owner?: number }
+interface Opts { unit?: UnitTypeJson; at?: readonly [number, number]; tile?: readonly [number, number]; owner?: number; breach?: boolean; house?: boolean }
 
 function bay(opts: Opts = {}) {
-  const sim = new Sim({ seed: 10, width: W, height: 32, capacity: 32 });
+  const sim = new Sim({ seed: 10, width: W, height: 32, capacity: 32, ...(opts.breach ? { breach: true } : {}) });
   const lavi = sim.addUnitType(LAVI);
   const type = sim.addUnitType(opts.unit ?? SAPPER);
-  const shackType = sim.addStructureType(SHACK);
+  const shackType = sim.addStructureType(opts.house ? HOUSE : SHACK);
   const tile = opts.tile ?? NEAR;
   const shack = sim.addStructure(shackType, [tile[1] * W + tile[0]], opts.owner === undefined ? undefined : { owner: opts.owner });
   const hull = sim.spawn(lavi, 0, fx.from(20.5), fx.from(15.5), 0);
@@ -167,25 +176,153 @@ describe('GH-3290: what did not change', () => {
     expect(w.sim.state.mobilityDamaged[w.hull]).toBe(1); // nobody finished the gear
   });
 
-  it('when the job ends the team has no order, and the automatic rule is its own again: the house falls 100 ticks on', () => {
-    const w = bay();
-    const seen = play(w.sim, 750, { 0: repair(w, [w.team]) });
-    // `done` at tick 600 is the tick the job ends, and the first tick of charges: the 100th is tick 699.
-    expect(seen).toEqual({ fell: [`${w.shack} by ${w.team}@699`], hits: 0, repaired: ['gear@599', 'done@600'] });
-  });
-
-  it('a halt takes the team off its job, and the same rule applies from that tick: halted at 150, the house falls at 249', () => {
-    const w = bay();
-    const seen = play(w.sim, 400, { 0: repair(w, [w.team]), 150: () => w.sim.queueCommand({ kind: 'halt', ids: [w.team] }) });
-    expect(seen).toEqual({ fell: [`${w.shack} by ${w.team}@249`], hits: 0, repaired: [] });
-    expect(w.sim.repairTargetOf(w.team)).toBe(-1);
-  });
-
   it('a refused repair (a sound hull) changes nothing: the team has no job, and the house falls at tick 99', () => {
     const w = bay();
     w.sim.state.mobilityDamaged[w.hull] = 0; // sound and at full hp: `repairGate` refuses
     const seen = play(w.sim, 150, { 0: repair(w, [w.team]) });
     expect(w.sim.repairTargetOf(w.team)).toBe(-1);
     expect(seen.fell).toEqual([`${w.shack} by ${w.team}@99`]);
+  });
+});
+
+describe('GH-3290: after the repair the team is held, as after a breach', () => {
+  it('the job ends and the house still stands 400 ticks later: no charge is counted once the job is done', () => {
+    const w = bay();
+    const seen = play(w.sim, 1000, { 0: repair(w, [w.team]) });
+    // Before the hold the house fell at tick 699: `done` at 600 was the first of 100 ticks of charges.
+    expect(seen).toEqual({ fell: [], hits: 0, repaired: ['gear@599', 'done@600'] });
+    expect(w.sim.demolitionProgress(w.team)).toBe(0);
+    expect(w.sim.repairTargetOf(w.team)).toBe(-1);
+  });
+
+  it('a blade is held the same way: no bite in the 400 ticks after its job', () => {
+    const w = bay({ unit: BLADE, at: [22.9, 15.5], tile: [24, 16] });
+    expect(play(w.sim, 1000, { 0: repair(w, [w.team]) })).toEqual({ fell: [], hits: 0, repaired: ['gear@599', 'done@600'] });
+  });
+
+  it('a halt, a held stance and a fire order keep the hold (before: halted at 150, the house fell at 249)', () => {
+    // An armed squad that sees 8 tiles, for the fire order, and a target for it: an unarmed enemy cell 1.6 tiles east.
+    const ARMED: UnitTypeJson = {
+      ...SAPPER, id: 'rd_armed', sensors: { optics: 1, sight_tiles: 8, signature: 1 },
+      weapons: [{ id: 'rd_rifle', type: 'small_arms', range_tiles: 5, accuracy: 0.9, damage: 12, suppression: 4, rof_per_min: 120, penetration: 5 }],
+    };
+    for (const order of ['halt', 'stance', 'attack'] as const) {
+      const w = bay({ unit: ARMED });
+      const foe = w.sim.spawn(w.sim.addUnitType({ ...CELL, hull: { hp: 20000, armor: { front: 10, side: 10, rear: 10 } } }), 1, fx.from(21.9), fx.from(16.32));
+      let accepted = false;
+      const seen = play(w.sim, 500, {
+        0: repair(w, [w.team]),
+        150: () => {
+          if (order === 'halt') w.sim.queueCommand({ kind: 'halt', ids: [w.team] });
+          if (order === 'stance') w.sim.queueCommand({ kind: 'setStance', ids: [w.team], stance: 'hold' });
+          if (order === 'attack') {
+            accepted = w.sim.canFocus(w.team, foe);
+            w.sim.queueCommand({ kind: 'attack', ids: [w.team], target: foe });
+          }
+        },
+      });
+      expect(seen.fell, order).toEqual([]);
+      // Each order did take the team off its job: the hold is what spares the house, not the job.
+      expect(w.sim.repairTargetOf(w.team), order).toBe(-1);
+      expect(seen.repaired, order).toEqual([]);
+      if (order === 'attack') expect(accepted).toBe(true);
+    }
+  });
+
+  it('an ordered demolition works at once after the job: ordered at tick 650, the house is down at 750', () => {
+    const w = bay();
+    const seen = play(w.sim, 800, {
+      0: repair(w, [w.team]),
+      650: () => w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.shack }),
+    });
+    // As during the job: one tick turning toward the house, then 100 ticks of charges. 650 + 100.
+    expect(seen.fell).toEqual([`${w.shack} by ${w.team}@750`]);
+  });
+
+  it('an order that sends the team somewhere releases it: moved beside a second house, it levels that one and not the first', () => {
+    const w = bay();
+    const second = w.sim.addStructure(w.shackType, [17 * W + 26]); // centre (26.5, 17.5)
+    const seen = play(w.sim, 1000, {
+      0: repair(w, [w.team]),
+      650: () => w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(26.28), y: fx.from(16.32) }),
+    });
+    // 6 tiles at 0.05 a tick is 120 ticks of walk, then 100 of charges: not before 650 + 120 + 99 = 869.
+    expect(seen.fell.length).toBe(1);
+    const [, who, tick] = /^(\d+ by \d+)@(\d+)$/.exec(seen.fell[0]) ?? [];
+    expect(who).toBe(`${second} by ${w.team}`);
+    expect(Number(tick)).toBeGreaterThanOrEqual(869);
+    expect(Number(tick)).toBeLessThanOrEqual(899); // and no later than 30 ticks of slack for the stop
+    expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
+  });
+
+  it('a team that cannot demolish is not touched: its repair runs, and the world keeps no demolition mode', () => {
+    const w = bay({ unit: { ...SAPPER, id: 'rd_fitter', abilities: ['repair'] } });
+    const seen = play(w.sim, 700, { 0: repair(w, [w.team]) });
+    expect(seen).toEqual({ fell: [], hits: 0, repaired: ['gear@599', 'done@600'] });
+    expect((w.sim as unknown as { breachLive: boolean }).breachLive).toBe(false);
+  });
+
+  it('the hold is saved: a snapshot taken after the job restores into a fresh world, with the same hash, and the house stands on', () => {
+    const w = bay();
+    play(w.sim, 650, { 0: repair(w, [w.team]) });
+    const twin = bay();
+    restoreSim(twin.sim, encodeSim(w.sim, {})); // a world built WITHOUT the breach option: the hold is not a breach
+    expect(twin.sim.hash()).toBe(w.sim.hash());
+    expect(play(twin.sim, 300).fell).toEqual([]);
+    expect(twin.sim.hash()).toBe((play(w.sim, 300), w.sim.hash()));
+  });
+});
+
+describe('GH-3290: a repair order keeps a breach\'s hold', () => {
+  /** A breach ordered on an empty house (one with seats: a breach is refused on any other) ends at the wall with no charge, and the
+   *  squad is held (GH-3031). */
+  const breachAt = (w: ReturnType<typeof bay>) => () => w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.shack, mode: 'breach' });
+
+  it('the control: a squad whose breach ended is held, with no repair in the story', () => {
+    const w = bay({ unit: BREACHER, breach: true, house: true });
+    expect(play(w.sim, 400, { 0: breachAt(w) }).fell).toEqual([]);
+    // And without the breach order the same squad levels the house at tick 99.
+    const plain = bay({ unit: BREACHER, breach: true, house: true });
+    expect(play(plain.sim, 400).fell).toEqual([`${plain.shack} by ${plain.team}@99`]);
+  });
+
+  it('held after a breach, then ordered to repair: the house stands through the job and 400 ticks past it', () => {
+    const w = bay({ unit: BREACHER, breach: true, house: true });
+    const seen = play(w.sim, 1020, { 0: breachAt(w), 20: repair(w, [w.team]) });
+    expect(seen).toEqual({ fell: [], hits: 0, repaired: ['gear@619', 'done@620'] });
+  });
+
+  it('a repair order on a squad in the middle of a breach ends the breach with no charge, and holds it', () => {
+    // An enemy cell inside makes the breach a real one: 5 s (100 ticks) at the wall, from the order at tick 40.
+    const story = (withRepair: boolean): string[] => {
+      const w = bay({ unit: BREACHER, breach: true, house: true });
+      const cell = w.sim.spawn(w.sim.addUnitType(CELL), 1, fx.from(20.5), fx.from(18.6));
+      const ev: string[] = [];
+      for (let t = 0; t < 1100; t++) {
+        if (t === 0) w.sim.queueCommand({ kind: 'garrison', ids: [cell], structure: w.shack });
+        if (t === 40) {
+          expect(w.sim.state.garrisonedIn[cell]).toBe(w.shack);
+          breachAt(w)();
+        }
+        if (withRepair && t === 50) repair(w, [w.team])();
+        for (const e of w.sim.tick()) if (e.kind === 'structureBreached' || e.kind === 'structureDestroyed') ev.push(`${e.kind}@${e.tick}`);
+      }
+      return ev;
+    };
+    // The control: one tick turning toward the house, then 100 at the wall (40 + 100), and the house stands after it.
+    expect(story(false)).toEqual(['structureBreached@140']);
+    expect(story(true)).toEqual([]);
+  });
+
+  it('the breach is over on the tick the repair order lands, for a breacher that cannot demolish too: mode 0 on the walk, not when it next stands', () => {
+    // A team that breaches and repairs but does not demolish, 6.7 tiles south of the house: still walking to its breach at tick 5.
+    const w = bay({ unit: { ...SAPPER, id: 'rd_breach_fitter', abilities: ['breach', 'repair'] }, at: [20.28, 24.0], breach: true, house: true });
+    const mode = (): number => (w.sim as unknown as { demoMode: Uint8Array }).demoMode[w.team];
+    const read: number[] = [];
+    play(w.sim, 12, { 0: breachAt(w), 4: () => read.push(mode()), 5: repair(w, [w.team]), 6: () => read.push(mode()), 11: () => read.push(mode()) });
+    // On its breach at tick 4; off it from the order's own tick, with nothing held (it has no automatic demolition to be held off).
+    expect(read).toEqual([1, 0, 0]);
+    expect(w.sim.repairTargetOf(w.team)).toBe(w.hull);
+    expect(w.sim.state.moving[w.team]).toBe(1); // still on the walk: stepDemolition has had no standing tick to end it on
   });
 });

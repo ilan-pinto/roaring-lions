@@ -2320,8 +2320,9 @@ const DET_SCAN = new WeakMap<object, DetectionScan>();
 const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
-/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt`, a
- *  held stance and a fire order keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
+/** A demolisher that has breached, or whose breach ended, or that took a repair order (GH-3290, `repairHolds`): no automatic
+ *  demolition until an order sends it somewhere. `halt`, a held stance and a fire order keep the hold (design section 8,
+ *  trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
@@ -3346,7 +3347,8 @@ export class Sim {
   private readonly humanHeldBySide = new Uint8Array(3);
   /** GH-3031: this world takes breach orders (`SimConfig.breach`). */
   private readonly breachOpen: boolean;
-  /** GH-3031: set by the first accepted breach order; every breach read and the hash fold sit behind it. */
+  /** GH-3031: set by the first accepted breach order, and (GH-3290) by the first repair order a demolisher takes, which
+   *  holds it in the same mode: "the `demoMode` column is in use". Every read of the column and the hash fold sit behind it. */
   private breachLive = false;
 
   constructor(config: SimConfig) {
@@ -10902,6 +10904,25 @@ export class Sim {
     if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
   }
 
+  /**
+   * GH-3290 (the manager's ruling, 28 Dec 2026): an accepted `repair` reached unit `id`. A breach it was on is over with no
+   * charge, as under `halt`, and a demolisher is HELD off the automatic demolition from this tick: through the job, and
+   * after it until an order sends it somewhere (`breachOrderEnds`) or designates a building (`demolish` writes the mode).
+   * A player who asked for a repair did not ask for the house beside the tank to fall, during the job or five seconds
+   * after it. A squad already held since a breach stays held (the order used to release it). The hold is the breach's own
+   * mode, so `halt`, a held stance and a fire order keep it, exactly as after a breach.
+   *
+   * It latches `breachLive`, whose meaning is "the `demoMode` column is in use": the hash folds the column from here, so
+   * the hold is never unhashed state. Only a demolisher latches it; the repair world's engineers cannot demolish, and its
+   * pin does not move.
+   */
+  private repairHolds(id: number): void {
+    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreach(id);
+    if (!this.unitTypes[this.typeIdx[id]].canDemolish) return;
+    this.demoMode[id] = DEMO_MODE_BREACHED;
+    this.breachLive = true;
+  }
+
   /** GH-3031: is a living man of another fighting side inside structure `s`? */
   private enemyInside(s: number, side: number): boolean {
     if (this.stOccupants[s] === 0) return false;
@@ -15728,13 +15749,9 @@ export class Sim {
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
         // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
-      } else if (this.repairTarget[i] >= 0) {
-        // GH-3290: a team on an ordered repair sets no charge on its own initiative; `best` stays -1, so charges it was counting
-        // when the order came are dropped below. In place on its hull it stands still, which is all the search asks of a
-        // demolisher, and the engineer squad and the D9 (both jobs on one type) levelled the house beside the tank they were
-        // mending, the repair running on meanwhile. The job's end, or any order that takes the team off it, writes -1 here and
-        // the team is a demolisher holding station again. An ordered demolition never reaches this branch: `demolish` ends the
-        // repair, and `beginRepair` ends a demolition order.
+        // GH-3290: a repair order holds a demolisher the same way (`repairHolds`), through the job and after it: in place on
+        // its hull it stands still, which is all the search below asks, and the engineer squad and the D9 levelled the house
+        // beside the tank they were mending. Charges it was counting when the order came are dropped below.
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
@@ -18272,7 +18289,7 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
-    this.breachOrderEnds(id); // GH-3031 x GH-10 (rehearsal): the repair order takes a breach team off its breach, as every other clear does
+    this.repairHolds(id); // GH-3290: off its breach, and held; a repair is not an order that sends a demolisher somewhere
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.moving[id] = 0;
