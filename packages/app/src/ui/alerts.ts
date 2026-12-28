@@ -222,9 +222,10 @@ export interface AlertState {
   /** GH-707: has a man of ours gone down this mission yet. The FIRST is `important`, so the jump key
    *  takes the player to him; every later one is `minor`. */
   readonly manDownRaised: boolean;
-  /** GH-3284: units of ours the feed has said have no rounds left, until they are full again. A round handed over beside a supply point
-   *  may be fired at once, which empties the unit again every few seconds: that is one line, not one a round. */
-  readonly roundsOut: ReadonlySet<number>;
+  /** GH-3284: units of ours the feed has said have no rounds left, until they are full again; the value is whether running out again
+   *  would be news. It is false while a unit fires each round as it is handed over beside a supply point (that is one line, not one a
+   *  round) and true once it has held two rounds or more since. */
+  readonly roundsOut: ReadonlyMap<number, boolean>;
 }
 
 /**
@@ -242,7 +243,7 @@ export interface AlertState {
 export const UNDER_FIRE_COOLDOWN_TICKS = 100;
 
 export function initAlertState(): AlertState {
-  return { lastUnderFire: new Map(), wavesSeen: new Set(), lastPinned: -Infinity, tunnelsAnnounced: new Set(), zones: new Map(), cuts: new Map(), zoneCued: new Map(), linesPaused: [], lineCued: new Map(), lastManDown: new Map(), manDownRaised: false, roundsOut: new Set() };
+  return { lastUnderFire: new Map(), wavesSeen: new Set(), lastPinned: -Infinity, tunnelsAnnounced: new Set(), zones: new Map(), cuts: new Map(), zoneCued: new Map(), linesPaused: [], lineCued: new Map(), lastManDown: new Map(), manDownRaised: false, roundsOut: new Map() };
 }
 
 /** Five seconds at 20 Hz. A squad that loses several men in one burst says "man down" ONCE
@@ -641,18 +642,22 @@ export function alertsForTick(
       continue;
     }
     if (e.kind === 'storesEmpty') {
-      if (!roundsOut.has(e.entity) && !lostEntities.has(e.entity) && isOwnSide(world.sideOf(e.entity), viewer) && world.roundsSpent?.(e.entity) === true) {
-        roundsOut = new Set(roundsOut).add(e.entity);
+      if (roundsOut.get(e.entity) !== false && !lostEntities.has(e.entity) && isOwnSide(world.sideOf(e.entity), viewer) && world.roundsSpent?.(e.entity) === true) {
+        roundsOut = new Map(roundsOut).set(e.entity, false);
         roundsOutOwn.push(e.entity);
       }
       continue;
     }
     if (e.kind === 'restocked') {
-      if (roundsOut.has(e.entity) && !lostEntities.has(e.entity) && world.roundsFull?.(e.entity) === true) {
-        const rest = new Set(roundsOut);
-        rest.delete(e.entity);
-        roundsOut = rest;
-        roundsFullOwn.push(e.entity);
+      if (roundsOut.has(e.entity) && !lostEntities.has(e.entity)) {
+        if (world.roundsFull?.(e.entity) === true) {
+          const rest = new Map(roundsOut);
+          rest.delete(e.entity);
+          roundsOut = rest;
+          roundsFullOwn.push(e.entity);
+        } else if (e.left > 1 && roundsOut.get(e.entity) === false) {
+          roundsOut = new Map(roundsOut).set(e.entity, true);
+        }
       }
       continue;
     }
@@ -943,7 +948,8 @@ export function alertsForTick(
   // GH-10 S4: an engineer's repair step done is good news of the same weight as the crew's own fix.
   if (repairedGearOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGear', repairedGearOwn, world, 'minor', 'good'));
   if (repairedGunOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGun', repairedGunOwn, world, 'minor', 'good'));
-  // GH-3284: once when a unit fires its last round and once when it is full again; the rounds in between are the card's.
+  // GH-3284: when a unit fires its last round and when it is full again (`AlertState.roundsOut` says when a repeat is news); the rounds
+  // in between are the card's.
   if (roundsOutOwn.length > 0) alerts.push(ownStateAlert('rounds', 'alert.roundsOut', roundsOutOwn, world, 'minor', 'warn'));
   if (roundsFullOwn.length > 0) alerts.push(ownStateAlert('rounds', 'alert.roundsFull', roundsFullOwn, world, 'minor', 'good'));
   // GH-471: routes found this tick, one line with a count (several routes in

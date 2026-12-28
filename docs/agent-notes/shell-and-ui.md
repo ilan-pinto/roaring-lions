@@ -1153,18 +1153,18 @@ stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and l
 - **The restock clock (GH-3284)** is a line of its own (`restockCardLine`), so the approved count line never changes. It says
   what `sim.restockState` and `sim.restockTicksLeft` answer and works nothing out: "next round in 9 s", or why it waits
   (moving, just fired, under fire). A team out of every supply point's reach is told how to restock only when it has nothing
-  left. The `RESTOCK_*` codes are COPIED, since `@lions/sim` does not export them; `rounds-card.test.ts` reads each against
+  left, and one inside a building that the building is the reason (the sim restocks nobody indoors). The `RESTOCK_*` codes are COPIED, since `@lions/sim` does not export them; `rounds-card.test.ts` reads each against
   `sim.ts` and goes red on a seventh.
 - **A carrier whose aura restocks** says so on its carry line, beside its seats. A camp or a workshop has no card, so it says
   nothing: the team beside it does.
 - **The feed (GH-3284)** has two minor lines, `alert.roundsOut` and `alert.roundsFull`. A team in a fight beside a carrier
   fires each round as it gets it, and the sim raises `storesEmpty` every time, so `AlertState.roundsOut` remembers who was
-  told: one line until the team is full again. A unit with a weapon that never runs out is never "out". The state is not in a
-  mission save, so a team that was empty when the game was saved is not told "full again" after a load.
-- **An attack order to an empty team** carries a note (`intent.attack.noRounds`), unless the rest of the selection's order
+  told, and a second run-out is news only once the team has held two rounds or more since. A unit with a weapon that never runs out is never "out". The state is not in a
+  mission save, so after a load a team that was empty is not told "full again", and may be told "no rounds left" once more.
+- **A click on an enemy with an empty team selected** carries a note (`intent.attack.noRounds`), unless the rest of the selection's order
   already has one.
 - The lead approved the six GH-3264 strings (`hud.rounds.count`, `.count2`, `.empty`, `.named`, `.namedEmpty`, `.emptyUnits`)
-  on 28 Dec 2026. The ten GH-3284 strings (`hud.rounds.kept`, `.next`, `.waitMoving`, `.waitFired`, `.waitHit`, `.restockAt`,
+  on 28 Dec 2026. The eleven GH-3284 strings (`hud.rounds.kept`, `.next`, `.waitMoving`, `.waitFired`, `.waitHit`, `.restockAt`, `.notInside`,
   `hud.card.restocks`, `alert.roundsOut`, `alert.roundsFull`, `intent.attack.noRounds`) are drafts: HOLD FOR LEAD.
 
 **Seen in the game, one run (28 Dec 2026, commit 554ef405d).** A production build, `?sandbox=beit_sahwan_outskirts`,

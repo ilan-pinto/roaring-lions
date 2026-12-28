@@ -1807,6 +1807,7 @@
   "hud.rounds.waitFired": "restock waiting: just fired",
   "hud.rounds.waitHit": "restock waiting: under fire",
   "hud.rounds.restockAt": "restocks beside a parked carrier or the camp",
+  "hud.rounds.notInside": "can't restock inside a building",
   "hud.card.restocks": "restocks missile teams when parked",
   "hud.card.weapon": "{weapon} — {effective}/{range} tiles",
   "hud.card.weaponPen": "{n}mm pen",

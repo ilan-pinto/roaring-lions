@@ -3213,7 +3213,7 @@ export class Hud {
         flags.push(`<span class="${line.state === 'stocked' ? 'rl-info' : 'rl-warn'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
         if (line.note !== undefined) flags.push(`<span class="rl-dim">${t(line.note.key, line.note.params)}</span>`);
       }
-      const restock = restockCardLine(sim.restockState(id), sim.restockTicksLeft(id), roundsSpent(type.weapons, st.storesLeft, id));
+      const restock = restockCardLine(sim.restockState(id), sim.restockTicksLeft(id), roundsSpent(type.weapons, st.storesLeft, id), st.garrisonedIn[id] >= 0);
       if (restock !== null) flags.push(`<span class="rl-${restock.tone}" data-restock="${restock.tone}">${t(restock.key, restock.params)}</span>`);
     }
     const wp = sim.waypointCount(id);

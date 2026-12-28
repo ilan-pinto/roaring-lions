@@ -98,10 +98,10 @@ export interface RestockLine {
 
 /**
  * What the sim says of the unit's next round, or null for nothing to say. `code` is `Sim.restockState`, `ticksLeft` is
- * `Sim.restockTicksLeft`, `spent` is `roundsSpent`. A team out of every supply point's reach is told how to restock only once it has
+ * `Sim.restockTicksLeft`, `spent` is `roundsSpent`, `inside` is whether it is in a building, where the sim restocks nobody. A team out of every supply point's reach is told how to restock only once it has
  * nothing left: before that it is simply a team in the field, and the card would nag it from its first shot.
  */
-export function restockCardLine(code: number, ticksLeft: number, spent: boolean): RestockLine | null {
+export function restockCardLine(code: number, ticksLeft: number, spent: boolean, inside = false): RestockLine | null {
   switch (code) {
     case RESTOCK_COUNTING:
       return { key: 'hud.rounds.next', params: { s: Math.ceil(ticksLeft / TICKS_PER_SECOND) }, tone: 'info' };
@@ -112,7 +112,7 @@ export function restockCardLine(code: number, ticksLeft: number, spent: boolean)
     case RESTOCK_HIT:
       return { key: 'hud.rounds.waitHit', params: {}, tone: 'warn' };
     case RESTOCK_NO_SUPPLY:
-      return spent ? { key: 'hud.rounds.restockAt', params: {}, tone: 'dim' } : null;
+      return spent ? { key: inside ? 'hud.rounds.notInside' : 'hud.rounds.restockAt', params: {}, tone: 'dim' } : null;
     default:
       return null;
   }

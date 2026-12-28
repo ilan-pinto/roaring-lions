@@ -376,6 +376,23 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     expect(w.cond(w.far)).toBe('No rounds left (0 of 4) · restocks beside a parked carrier or the camp');
   });
 
+  it('an empty team in a house beside a parked carrier: the house is the reason, and outside the clock runs', () => {
+    const w = depot();
+    const inside = w.sim.addUnitType({ ...TEAM, id: 'rl_inside', abilities: ['garrison'] });
+    const house = w.sim.addStructureType({ id: 'rl_house', name: 'House', hp_per_tile: 3000, garrison_slots: 2, rubble_cover: 1 });
+    const s = w.sim.addStructure(house, [5 * 48 + 5]);
+    const id = w.sim.spawn(inside, 0, at(4), at(5));
+    w.sim.state.storesLeft[id * 2] = 0;
+    run(w.sim, 20);
+    expect(w.line(id)[0]).toMatch(/^next round in \d s$/);
+    w.sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
+    for (let i = 0; i < 200 && w.sim.state.garrisonedIn[id] < 0; i++) w.sim.tick();
+    expect(w.sim.state.garrisonedIn[id]).toBe(s);
+    run(w.sim, 5);
+    w.sim.state.storesLeft[id * 2] = 0;
+    expect(w.line(id)).toEqual(["can't restock inside a building"]);
+  });
+
   it('an empty team in a world with no supply point at all is not told to go to one', () => {
     const w = field();
     w.sim.state.storesLeft[w.crew * 2] = 0;

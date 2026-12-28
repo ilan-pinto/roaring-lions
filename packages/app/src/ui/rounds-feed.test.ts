@@ -73,6 +73,32 @@ describe('a team that fires its last round, and is full again (GH-3284)', () => 
     expect(lines.map((x) => x.text)).toEqual(['<b>no rounds left</b> — Spike team · in view']);
   });
 
+  it('a team that took three rounds back, left, and fired them is told again; its first fill is still "full again"', () => {
+    const w = world();
+    const first = w.sim.spawn(w.hulkT, 1, at(11), at(4));
+    expect(w.run(200)).toHaveLength(1);
+    w.sim.debugKill(first);
+    // A magazine of two is full at two, so this one is filled to one short of a bigger load.
+    const big = w.sim.addUnitType({ ...TEAM, id: 'rf_big', weapons: [{ ...MISSILE, magazine: 4 }] });
+    const team = w.sim.spawn(big, 0, at(5), at(4));
+    const second = w.sim.spawn(w.hulkT, 1, at(12), at(4));
+    w.sim.debugKill(w.team);
+    expect(w.run(400).map((x) => x.text)).toEqual(['<b>no rounds left</b> — rf_big · in view']);
+    w.sim.debugKill(second);
+    let left = 0;
+    for (let i = 0; i < 700 && left < 3; i++) {
+      const lines = w.run(1, (events) => {
+        for (const e of events) if (e.kind === 'restocked' && e.entity === team) left = e.left;
+      });
+      expect(lines).toEqual([]);
+    }
+    expect(left).toBe(3);
+    const third = w.sim.spawn(w.hulkT, 1, at(12), at(4));
+    expect(w.run(400).map((x) => x.text)).toEqual(['<b>no rounds left</b> — rf_big · in view']);
+    w.sim.debugKill(third);
+    expect(w.run(900).map((x) => x.text)).toEqual(['<b>full again</b> — rf_big · in view']);
+  });
+
   it('a team topped up without having run dry is not news', () => {
     const w = world();
     w.sim.state.storesLeft[w.team * 2] = 1;
@@ -89,6 +115,14 @@ describe('a team that fires its last round, and is full again (GH-3284)', () => 
     let emptied = 0;
     expect(w.run(300, (events) => (emptied += events.filter((e) => e.kind === 'storesEmpty' && e.entity === truck).length))).toEqual([]);
     expect(emptied).toBe(1);
+  });
+
+  it('the other seat hears of its own team', () => {
+    const w = world(1);
+    w.sim.debugKill(w.team);
+    w.sim.spawn(w.teamT, 1, at(30), at(12));
+    w.sim.spawn(w.hulkT, 0, at(37), at(12));
+    expect(w.run(200).map((x) => x.text)).toEqual(['<b>no rounds left</b> — Spike team · in view']);
   });
 
   it('an enemy team that runs dry is never told', () => {
