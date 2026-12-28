@@ -141,7 +141,7 @@ describe('GH-3050: a pick reaches the world by SIDE, never by seat', () => {
 });
 
 describe('GH-3050 T6: a room with both seats picked, recorded, written, read and replayed', () => {
-  const match = playEconomyMatch({ doctrines: PICKS });
+  const match = playEconomyMatch({ picks: PICKS });
   const parse = (text: string): ReplayFile => parseReplay(text, { build: SCRIPT_BUILD, doctrinesOpen: OPEN });
   const clone = (f: ReplayFile): ReplayFile => parse(serializeReplay(f));
 
