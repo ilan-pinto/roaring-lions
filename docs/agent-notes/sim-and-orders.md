@@ -1802,3 +1802,46 @@ works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to 
 - **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
   chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
   radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.
+
+## Foot jobs when foot teams have bodies (GH-3322, 28 Dec 2026)
+
+Slice S5c of the unit-spacing design (GH-3293) gives every foot type a circle in `mobility.footprint`, so foot teams take part
+in GH-421's separation. These are the rules that needed first; with no foot body in shipped data they are dead in play.
+Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As built (GH-3322)".
+
+- **A job whose reach is inside contact needs a rule of its own, or it never finishes.** B+ ends a leg whose goal a body
+  covers; a job that sends its walk again every tick then restarts the valve's count for good. Three kinds of answer exist,
+  and a new foot job must take one:
+  1. a **pair exemption** (`sepExempt`) where the two must meet: boarder and carrier, medic and casualty, a kamikaze team
+     and its target (`kamDivesOn`);
+  2. a **range leg** (`footJobLeg`, read with `rangeGoal` in `stepMovement`) where the job must get within a reach of a
+     place: the leg waits at contact and the valve lets it through. A medic's walks, a defuse, an ordered repair, a tunnel
+     mouth, a kamikaze's run-in, a builder not yet in reach of his site (`siteInReach`: any tile of the footprint).
+     Circles only, with ONE hull case: a D9 on its way to a work, out of reach and blocked by a foot team
+     (`hullBuilderAtFoot`). Its walk is sent once, so B+ left it standing for good with its order set. Against another
+     hull nothing changes, so a hull-only world never reads it; and in mid-pass round a parked hull (`sepLast` >= 2)
+     it is not a range leg (that drops the pass's count on every step and the D9 never stops): the team only does not
+     end the walk there (`footInWay` in `bplus`). **A civilian with a body is
+     always one** (`side` 2), and an order to one under way does not close his valve again: his walks are a rule's, sent
+     again from OUTSIDE the sim (`CivilianFlight` on every stop, the abduct follow every ten ticks). **Any new rule
+     that re-sends a walk to a foot unit needs the same thought**: a fresh order zeroes `sepWait`, so a rule that
+     re-orders faster than `SEP_VALVE_TICKS` (40) holds its unit behind any parked body for good;
+  3. **the job accepts being held off**: a sweep counts a last-seen spot searched when a standing body covers it
+     (`sepGoalCovered` in `stepSweep`). A sweep must NOT be a range leg: every sweeper of a side has the same spot, and
+     six of them ended on one point.
+- **Repair** treats a foot repairer with a circle as a body (`repairBody`, `repairPoint`'s `own`, `repairFlankTaken`,
+  `repairHeldByOther`): its point is its radius further out, and a flank a foot team stands on ranks as taken. With a
+  circle a Demo Squad comes into reach about 10 ticks sooner on a clear hull (reach is from its body, not its centre). A
+  D9 with a foot team on both flanks waits with its order, as it does behind another vehicle (GH-2951).
+- **What still rests overlapped**: workers of one job at its reach line (medics after a hand-over, a second repairer, a
+  third builder), each less than with no bodies and none growing. The probes behind every number are in
+  `tools/src/foot_jobs.test.ts` (shipped types given their circle in the test, with dev's tick as a literal in each row).
+- **Walks probed and found sound** (feet off against on, the sim-guard read of 28 Dec): capture of a zone with a body
+  on it (same tick), boarding a landed or a called Yanshuf (1 / 4 / 6 squads: 205 / 228 / 260 against 205 / 218 / 237),
+  a Namer and a garrison door with a body beside them (up to 54 ticks more), a prisoner's taking (the captor's walk
+  only; a Namer between costs 42), a wave and a commit onto a held point (first shot 3 to 30 ticks later). **Not probed**:
+  an officer's order, resupply and workshop auras, formation checkpoints, `escort` objectives. A group sent to the
+  centre of a small hold zone mostly stands OUTSIDE it with bodies on (2 of 6 inside a 3 x 3); one inside still counts.
+- **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
+  a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
+  (camp exits) is where heaps are made, so it should know.

@@ -394,6 +394,241 @@ describe('pair exemption: a medic and his casualty (GH-1360 §3.3 item 3)', () =
   });
 });
 
+describe('pair exemption: a kamikaze team and the body it dives on (GH-3322)', () => {
+  /** A two-man charge team: a circle of r 0.35, 2 tiles/s, sees 7 tiles, one vest. */
+  const CHARGE: UnitTypeJson = {
+    id: 'fs5c_charge', role: 'infantry', abilities: ['kamikaze'], hull: { hp: 190, armor: { front: 0, side: 0, rear: 0 } },
+    mobility: { speed_tiles_s: 2, footprint: { half_length_tiles: 0.35, half_width_tiles: 0.35 } },
+    sensors: { optics: 1, sight_tiles: 7, signature: 0.5 },
+    weapons: [{ id: 'fs5c_vest', type: 'demolition', range_tiles: 1.1, effective_range_tiles: 1.1, accuracy: 1, penetration: 120, damage: 420, splash_tiles: 1.6, suppression: 90, rof_per_min: 60, can_target: ['ground'] }],
+  };
+  /** An unarmed hull with a Namer's body: its tail is 1.22 tiles behind its centre, exactly the strike reach (KAMIKAZE_STRIKE_SQ 1.5). */
+  const NAMER: UnitTypeJson = { ...CARRIER, id: 'fs5c_target', sensors: { optics: 1, sight_tiles: 2, signature: 1 }, mobility: { ...CARRIER.mobility, footprint: { half_length_tiles: 1.22, half_width_tiles: 0.69 } } };
+  const dive = (fromX: number, extra?: (sim: Sim, ct: number) => void): { gone: number; held: number; d: number } => {
+    const sim = new Sim({ seed: 9, width: 40, height: 20, capacity: 8 });
+    const ht = sim.addUnitType(NAMER);
+    const ct = sim.addUnitType(CHARGE);
+    const hull = sim.spawn(ht, 0, f(20.5), f(10.5), EAST);
+    const team = sim.spawn(ct, 1, f(fromX), f(10.5), EAST);
+    extra?.(sim, ct);
+    let gone = -1;
+    let held = 0;
+    for (let tick = 1; tick <= 600 && gone < 0; tick++) {
+      sim.tick();
+      if (sim.state.alive[team] === 0) gone = tick;
+      else if (raw(sim).sepLast[team] !== 0) held++;
+    }
+    return { gone, held, d: dist(sim, team, hull) / 65536 };
+  };
+  it('at the tail and at the nose it runs straight in to its strike reach and goes off: never held', () => {
+    // Contact at either end is 0.53 + 0.69 + 0.35 = 1.57 tiles, outside the 1.22 reach: without the exemption the team
+    // stops there, its leg ends at contact, the run-in is sent again next tick, and it never goes off.
+    const tail = dive(13.5);
+    const nose = dive(27.5);
+    expect([tail.held, nose.held]).toEqual([0, 0]);
+    expect(tail.gone).toBeGreaterThan(0);
+    expect(nose.gone).toBe(tail.gone); // 7 tiles either way
+    expect(tail.d).toBeLessThanOrEqual(1.2248); // sqrt(1.5)
+    expect(tail.d).toBeGreaterThan(1.1);
+  });
+  it('a body standing where it would go off does not stop it for good: the run-in is a range leg and the valve lets it through', () => {
+    // The target is a man on foot (r 0.45) and a prisoner of the team's own side kneels 0.6 west of him, on the team's
+    // road: the team's circle placed at its goal (the target's centre) overlaps the prisoner, so B+ would end the leg at
+    // contact with him, 1.3 tiles from the target and outside the 1.22 reach -- and the run-in is sent again every tick.
+    const sim = new Sim({ seed: 9, width: 40, height: 20, capacity: 8 });
+    const tt = sim.addUnitType(team('fs5c_bystander', 0.45));
+    const ct = sim.addUnitType(CHARGE);
+    const target = sim.spawn(tt, 0, f(20.5), f(10.5), EAST);
+    const mate = sim.spawn(ct, 1, f(19.9), f(10.5), EAST);
+    (sim as unknown as { prisoner: Uint8Array }).prisoner[mate] = 1;
+    const team1 = sim.spawn(ct, 1, f(13.5), f(10.5), EAST);
+    let gone = -1;
+    let held = 0;
+    for (let tick = 1; tick <= 600 && gone < 0; tick++) {
+      sim.tick();
+      if (sim.state.alive[team1] === 0) gone = tick;
+      else if (raw(sim).sepLast[team1] !== 0) held++;
+    }
+    expect(held).toBeGreaterThan(0); // it WAS held at the prisoner: he is not the body it dives on
+    expect(gone).toBeGreaterThan(0);
+    expect(sim.state.alive[target]).toBe(0);
+  });
+  it('its walk is a range leg only while it has a body to dive on: sent somewhere with no target it stops at contact like any team', () => {
+    const sim = new Sim({ seed: 9, width: 40, height: 20, capacity: 8 });
+    const team1 = sim.spawn(sim.addUnitType(CHARGE), 1, f(13.5), f(10.5), EAST);
+    const r = sim as unknown as { curTarget: Int32Array; footJobLeg(i: number): boolean };
+    expect(r.curTarget[team1]).toBe(-1);
+    expect(r.footJobLeg(team1)).toBe(false);
+    r.curTarget[team1] = 0;
+    expect(r.footJobLeg(team1)).toBe(true);
+  });
+  it('only a kamikaze: a rifle team whose target is the body in front of it is not exempt from it', () => {
+    const sim = new Sim({ seed: 9, width: 40, height: 20, capacity: 8 });
+    const rt = sim.addUnitType(team('fs5c_rifles', 0.45));
+    const ct = sim.addUnitType(CHARGE);
+    const hull = sim.spawn(sim.addUnitType(NAMER), 0, f(20.5), f(10.5), EAST);
+    const rifles = sim.spawn(rt, 1, f(13.5), f(10.5), EAST);
+    const charge = sim.spawn(ct, 1, f(13.5), f(12.5), EAST);
+    const r = sim as unknown as { curTarget: Int32Array; sepExempt(i: number, j: number): boolean };
+    r.curTarget[rifles] = hull;
+    r.curTarget[charge] = hull;
+    expect([r.sepExempt(rifles, hull), r.sepExempt(hull, rifles)]).toEqual([false, false]);
+    expect([r.sepExempt(charge, hull), r.sepExempt(hull, charge)]).toEqual([true, true]);
+    expect(r.sepExempt(charge, rifles)).toBe(false);
+  });
+  it('the exemption is the pair, not the team: a second team of its own side standing in its road still holds it, and the valve lets it by', () => {
+    // A team-mate parked at (17.5, 10.5) on the way to the tail: contact at 0.7. The diver is held there (it is not exempt
+    // from HIM), waits out the valve as any range leg does, and still goes off -- later than the clear run.
+    const clear = dive(13.5);
+    const blocked = dive(13.5, (sim, ct) => {
+      const mate = sim.spawn(ct, 1, f(17.5), f(10.5), EAST);
+      (sim as unknown as { prisoner: Uint8Array }).prisoner[mate] = 1; // a prisoner never dives, so he stands (GH-18)
+    });
+    expect(blocked.held).toBeGreaterThan(0);
+    expect(blocked.gone).toBeGreaterThan(clear.gone);
+  });
+});
+
+describe('a foot team\'s walk to a job is a range leg; a hull\'s is not (GH-3322)', () => {
+  interface Jobs {
+    footJobLeg(i: number): boolean;
+    sepGoalCovered(i: number): boolean;
+    defuseOrder: Int32Array;
+    repairTarget: Int32Array;
+    tunnelGoal: Int32Array;
+    buildSite: Int32Array;
+    sweepOrder: Uint8Array;
+    medState: Uint8Array;
+    boardGoal: Int32Array;
+    goalX: Int32Array;
+    goalY: Int32Array;
+  }
+  const jobs = (sim: Sim): Jobs => sim as unknown as Jobs;
+  const pair = (): { sim: Sim; foot: number; hull: number } => {
+    const sim = new Sim({ seed: 3, width: 30, height: 20, capacity: 8 });
+    const foot = sim.spawn(sim.addUnitType(team('fs5c_worker', 0.4)), 0, f(5.5), f(5.5), EAST);
+    const hull = sim.spawn(sim.addUnitType(CARRIER), 0, f(5.5), f(10.5), EAST);
+    return { sim, foot, hull };
+  };
+  it.each([
+    ['a defuse', (j: Jobs, i: number): void => {
+        j.defuseOrder[i] = 0;
+      }],
+    ['an ordered repair', (j: Jobs, i: number): void => {
+        j.repairTarget[i] = 0;
+      }],
+    ['a tunnel mouth', (j: Jobs, i: number): void => {
+        j.tunnelGoal[i] = 0;
+      }],
+    ['a tunnel vent', (j: Jobs, i: number): void => {
+        j.tunnelGoal[i] = -2;
+      }],
+    ['a medic walking to a casualty', (j: Jobs, i: number): void => {
+        j.medState[i] = 1;
+      }],
+    ['a medic delivering', (j: Jobs, i: number): void => {
+        j.medState[i] = 4;
+      }],
+  ] as const)('%s: the circle\'s leg is one, the hull\'s is not', (_name, set) => {
+    const { sim, foot, hull } = pair();
+    expect([jobs(sim).footJobLeg(foot), jobs(sim).footJobLeg(hull)]).toEqual([false, false]); // no job, no range leg
+    set(jobs(sim), foot);
+    set(jobs(sim), hull);
+    expect([jobs(sim).footJobLeg(foot), jobs(sim).footJobLeg(hull)]).toEqual([true, false]);
+  });
+  it('a sweep is not one, for either', () => {
+    const { sim, foot, hull } = pair();
+    jobs(sim).sweepOrder[foot] = 1;
+    jobs(sim).sweepOrder[hull] = 1;
+    expect([jobs(sim).footJobLeg(foot), jobs(sim).footJobLeg(hull)]).toEqual([false, false]);
+  });
+
+  describe('sepGoalCovered: does a STANDING body cover a foot team\'s goal', () => {
+    const scene = (): { sim: Sim; foot: number; other: number; hull: number; ft: number } => {
+      const sim = new Sim({ seed: 3, width: 30, height: 20, capacity: 8 });
+      const ft = sim.addUnitType(team('fs5c_sweeper', 0.4));
+      const foot = sim.spawn(ft, 0, f(5.5), f(5.5), EAST);
+      const other = sim.spawn(ft, 0, f(12.5), f(5.5), EAST); // stands 7 tiles east
+      const hull = sim.spawn(sim.addUnitType(CARRIER), 0, f(12.5), f(12.5), EAST);
+      return { sim, foot, other, hull, ft };
+    };
+    const aim = (sim: Sim, i: number, x: number, y: number): void => {
+      jobs(sim).goalX[i] = f(x);
+      jobs(sim).goalY[i] = f(y);
+    };
+    it('yes under a standing circle and under a standing hull; no on open ground and no at contact', () => {
+      const { sim, foot } = scene();
+      aim(sim, foot, 12.5, 5.5); // on the other team
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(true);
+      aim(sim, foot, 11.75, 5.5); // 0.75 from it: inside 0.4 + 0.4
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(true);
+      aim(sim, foot, 11.65, 5.5); // 0.85 from it: clear
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(false);
+      aim(sim, foot, 13.2, 12.5); // on the hull's axis
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(true);
+      aim(sim, foot, 12.5, 13.5); // 1.0 off its axis: clear of 0.5 + 0.4
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(false);
+      aim(sim, foot, 20.5, 5.5); // open ground
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(false);
+    });
+    it('a body on the MOVE covers nothing, nor does one this team is exempt from; and a hull is never asked', () => {
+      const { sim, foot, other, hull } = scene();
+      aim(sim, foot, 12.5, 5.5);
+      go(sim, other, 25.5, 5.5);
+      sim.tick();
+      expect(sim.state.moving[other]).toBe(1);
+      aim(sim, foot, sim.state.posX[other] / 65536, 5.5); // right on the mover
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(false);
+      aim(sim, foot, 13.2, 12.5);
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(true);
+      jobs(sim).boardGoal[foot] = hull; // boarding it: exempt
+      expect(jobs(sim).sepGoalCovered(foot)).toBe(false);
+      jobs(sim).boardGoal[foot] = -1;
+      aim(sim, hull, 5.5, 5.5); // the hull's own goal on the standing team: GH-421's legs are not this rule's
+      expect(jobs(sim).sepGoalCovered(hull)).toBe(false);
+    });
+  });
+});
+
+describe('a civilian with a body: his walk is a range leg, and an order to one under way keeps the valve\'s count (GH-3322)', () => {
+  // A civilian walks only where a RULE sends him: the flight to a refuge (sent again on every stop) and the captives'
+  // follow (sent again every ten ticks). 30 is a count the valve has reached (it opens at 40); a free step pays one off.
+  const civWorld = (): { sim: Sim; walking: number; stopped: number; soldier: number; bodiless: number; car: number } => {
+    const sim = new Sim({ seed: 3, width: 30, height: 20, capacity: 8 });
+    const body = sim.addUnitType(team('fs_civ', 0.25));
+    const none = sim.addUnitType({ ...team('fs_civ_none', 0.25), mobility: { speed_tiles_s: 1 } });
+    const walking = sim.spawn(body, 2, f(5.5), f(3.5), EAST);
+    const stopped = sim.spawn(body, 2, f(5.5), f(6.5), EAST);
+    const soldier = sim.spawn(body, 0, f(5.5), f(9.5), EAST);
+    const bodiless = sim.spawn(none, 2, f(5.5), f(12.5), EAST);
+    const car = sim.spawn(sim.addUnitType(CARRIER), 2, f(5.5), f(16.5), EAST);
+    return { sim, walking, stopped, soldier, bodiless, car };
+  };
+  it('the leg of a civilian with a body is a range leg; a soldier\'s with no job is not', () => {
+    const { sim, walking, soldier } = civWorld();
+    const r = sim as unknown as { footJobLeg(i: number): boolean };
+    expect([r.footJobLeg(walking), r.footJobLeg(soldier)]).toEqual([true, false]);
+  });
+  it('an order to one under way keeps the count; one who stood, a soldier, a civilian with no body and a civilian HULL start it closed', () => {
+    const { sim, walking, stopped, soldier, bodiless, car } = civWorld();
+    go(sim, walking, 20.5, 3.5);
+    go(sim, soldier, 20.5, 9.5);
+    go(sim, bodiless, 20.5, 12.5);
+    go(sim, car, 20.5, 16.5);
+    sim.tick();
+    sim.tick();
+    for (const id of [walking, stopped, soldier, bodiless, car]) raw(sim).sepWait[id] = 30;
+    go(sim, walking, 21.5, 3.5);
+    go(sim, stopped, 21.5, 6.5);
+    go(sim, soldier, 21.5, 9.5);
+    go(sim, bodiless, 21.5, 12.5);
+    go(sim, car, 21.5, 16.5);
+    sim.tick();
+    // 29: kept, and this tick's free step paid one off. The others were closed by the order (0).
+    expect([walking, stopped, soldier, bodiless, car].map((id) => raw(sim).sepWait[id])).toEqual([29, 0, 0, 0, 0]);
+  });
+});
+
 describe('pair exemption: a medic and a squad he has given up on (GH-1946 slice 2)', () => {
   // The tend job remembers a squad it gave up walking to in the medic's IDLE `medTarget` (so it is not re-picked for ever). That memory is not work:
   // the pair is exempt only while the medic is on the job (a medic and his casualty, or his patient), never for a remembered squad.

@@ -305,6 +305,9 @@ const AIR_SPREAD_DY = [0, -1, 0, 0, 1, -1, -1, 1, 1] as const;
 const FIELD_FIX_ASSIST_RADIUS_SQ = fx.fromInt(FIELD_FIX_ASSIST_RADIUS * FIELD_FIX_ASSIST_RADIUS);
 /** GH-10 S2: centres further apart than this on an axis (Q16.16 tiles, 8) are never repair-adjacent; `repairAdjacent`'s broad phase. */
 const REPAIR_NEAR = fx.fromInt(8);
+/** GH-3322: centres further apart than this on an axis cannot be a goal covered by a body (the longest hull reaches 1.9
+ *  tiles from its position, the widest circle 0.5). Not tuning: a reject bound, like REPAIR_NEAR. */
+const SEP_COVER_NEAR = fx.fromInt(4);
 
 export const TICKS_PER_SECOND = 20;
 /** Tick length in Q16.16 seconds (65536 / 20, rounded). Time IS the tick
@@ -7796,8 +7799,14 @@ export class Sim {
       // (Buried units were already dropped where the ids expanded, above
       // the append fast-path — the earth's refusal is not per-branch.)
       this.wpCount[id] = 0; // a fresh order replaces the whole path
-      this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
-      this.sepLast[id] = 0;
+      // GH-421: a fresh order starts with a closed valve. GH-3322: but not a civilian's on foot (a circle) who is under way.
+      // His walks are a RULE's (the flight to a refuge, the captives' follow), sent again while they run, every ten
+      // ticks for a captive: closed each time, the valve never opened and a parked hull on the way held him for good.
+      const body = this.unitTypes[this.typeIdx[id]];
+      if (this.side[id] !== 2 || this.moving[id] === 0 || body.sepHalfWid <= 0 || body.sepHalfLen > body.sepHalfWid) {
+        this.sepWait[id] = 0;
+        this.sepLast[id] = 0;
+      }
       if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
@@ -16614,7 +16623,10 @@ export class Sim {
       }
       const side = this.side[i];
 
-      // Anything we are standing on has been searched.
+      // Anything we are standing on has been searched. GH-3322: so has the spot this sweeper walked to and was stopped
+      // short of by a body standing on it (its own side's hull, parked over the place the enemy was last seen): with
+      // bodies it cannot stand within SWEEP_ARRIVE of that spot, and it would walk at it again every tick for good.
+      let covered = -1; // not asked yet; `sepGoalCovered` walks every unit, so it is asked once, and only when needed
       for (let t = 0; t < this.count; t++) {
         const k = side * cap + t;
         if (this.lastSeenValid[k] === 0) continue;
@@ -16623,6 +16635,10 @@ export class Sim {
           fx.sub(this.lastSeenY[k], this.posY[i])
         );
         if (d <= SWEEP_ARRIVE_SQ) this.lastSeenValid[k] = 0;
+        else if (this.lastSeenX[k] === this.goalX[i] && this.lastSeenY[k] === this.goalY[i]) {
+          if (covered < 0) covered = this.sepGoalCovered(i) ? 1 : 0;
+          if (covered === 1) this.lastSeenValid[k] = 0;
+        }
       }
 
       // Then walk to the nearest position still worth checking.
@@ -17034,12 +17050,17 @@ export class Sim {
         let last = this.sepLast[i];
         // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
         // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
+        // GH-3322: a hull on its way to a field work, out of reach of it and blocked by a foot team (never true with no
+        // foot body on the map).
+        const footInWay = bj >= 0 && this.hullBuilderAtFoot(i, bj);
         const rangeGoal =
           this.demolishOrder[i] >= 0 ||
           this.focusTarget[i] >= 0 ||
           this.garrisonGoal[i] >= 0 ||
           this.boardGoal[i] >= 0 ||
-          this.chargeOrder[i] >= 0;
+          this.chargeOrder[i] >= 0 ||
+          this.footJobLeg(i) ||
+          (footInWay && last < 2); // not in mid-pass: a range leg drops the pass's count
         // GH-2962: a pass belongs to the goal it was made for (`sepPassMark`). Any new goal, whoever wrote it, and any
         // range order drops it with its count.
         const mark = this.sepPassMark(i);
@@ -17087,6 +17108,7 @@ export class Sim {
           // places them again.
           const bplus =
             !rangeGoal &&
+            !footInWay && // in mid-pass too: the team does not end the builder's walk, it waits for the valve
             (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) &&
             this.sepAtContact(i, bj, jStill) &&
             !(wait >= SEP_PASS_TICKS && (this.sepEndGuarded(i) || this.buildSite[i] >= 0) && this.sepInside(i));
@@ -17320,22 +17342,117 @@ export class Sim {
     else hullCapsule(x, y, facing, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
   }
 
-  /**
-   * GH-1360 §3.3 item 3, the pair exemptions, checked at the top of the narrow phase: a boarder and the carrier it
-   * is boarding (either way round), a medic and the casualty it is working on (either way round), and a rider for
-   * the tick it came out of a carrier (against every body). None of these can be a pair of participants until a
-   * foot type declares a footprint: no shipped type with one can embark, none is a medic, and none is a casualty.
-   */
   /** GH-1946: is `m` a medic WORKING on `t` (any job but idle)? An idle medic's `medTarget` holds the squad it gave up on (the tend give-up memory),
    *  which must not keep the pair exempt from separation: a squad he abandoned is an ordinary body again. */
   private medWorksOn(m: number, t: number): boolean {
     return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
   }
 
+  /** GH-3322: is `a` a kamikaze team diving on `b`? Its strike reach (KAMIKAZE_STRIKE) is measured centre to centre and is
+   *  INSIDE contact at a hull's nose or tail (a Namer: 1.22 against 1.22 + 0.35), so a team that stopped at the body it
+   *  dives on would never go off. `curTarget` is the dive's own pick (`stepKamikaze`), a hashed column. */
+  private kamDivesOn(a: number, b: number): boolean {
+    return this.curTarget[a] === b && this.unitTypes[this.typeIdx[a]].isKamikaze;
+  }
+
+  /**
+   * GH-3322: is foot team `i` walking to a job that ends in a reach test of its own -- a medic's walks (to a casualty, to
+   * the hand-over, a drag, a tend), a defuse, an ordered repair, a tunnel mouth, a kamikaze's run-in, a field-work site
+   * it is not yet in reach of? Such a leg is a range goal, as a garrison, board, demolish and attack leg already is: B+
+   * does not end it where a body covers the goal, it waits at contact and the valve lets it through. Without this the
+   * jobs that send their walk again every tick restart the valve's count each time and stand for good (a second medic
+   * behind the one who has just handed over, a casualty beside a parked hull), and the ones that send it once are left
+   * short of their reach with the order dead (two of three teams ordered into one tunnel mouth).
+   * A builder is one only until he is in reach of his site (of any tile of its footprint, the reach the work itself
+   * counts him by): from there B+ ends his leg again, so three builders of one site do not end on one tile.
+   * A CIVILIAN's walk is always one: he walks only where a rule sends him (the flight to a refuge, behind his captors),
+   * and the rule sends the walk again when it ends. Ended at contact with a hull parked across the refuge, six people
+   * stood outside the evacuation zone for good; and captives queued behind one another stayed further from their escort
+   * than its pacing waits for.
+   * A SWEEP is not one at all: every sweeper of a side walks to the same last-seen spot, and as range legs they would
+   * all end on it; `stepSweep` counts a covered spot as searched instead.
+   * A circle only: a HULL's legs are GH-421's, unchanged. Reads hashed columns only.
+   */
+  private footJobLeg(i: number): boolean {
+    const t = this.unitTypes[this.typeIdx[i]];
+    if (t.sepHalfLen > t.sepHalfWid) return false;
+    const m = this.medState[i];
+    const site = this.buildSite[i];
+    return (
+      this.defuseOrder[i] >= 0 ||
+      this.repairTarget[i] >= 0 ||
+      this.tunnelGoal[i] !== -1 ||
+      (site >= 0 && !this.siteInReach(i, site)) ||
+      this.side[i] === 2 || // a civilian: every walk of his is a rule's (to a refuge, behind his captors)
+      m !== MED_IDLE || // a medic's job state; an order of the player's puts him back to idle first (`medicIdle`)
+      (t.isKamikaze && this.curTarget[i] >= 0)
+    );
+  }
+
+  /** GH-3322: is `i` within build reach of site `site` -- of any tile of its footprint, as `tryStake` and
+   *  `stepConstruction` count a builder (`inBuildRange` is a run's: its one cursor tile). */
+  private siteInReach(i: number, site: number): boolean {
+    const b = this.structureTypes[this.siteType[site]].buildable;
+    return this.siteDistSq(site, b === null ? 1 : b.fw, b === null ? 1 : b.fh, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ;
+  }
+
+  /**
+   * GH-3322: is `i` a HULL on its way to a field work it is not yet in reach of, blocked this step by foot team `j`? A
+   * hull's build walk is sent once and ends on its approach tile. A team standing on that tile, or on the way to it,
+   * ended the leg at contact out of reach, and nothing sent it again: the D9 stood for good with its order set, even
+   * after the team had left. Against a CIRCLE such a leg is a range leg, as a foot builder's is (`footJobLeg`): it waits
+   * and the valve lets it by. Against another hull nothing changes (GH-421, GH-2990), so a world with no foot body
+   * never reads true here. In mid-pass round a parked hull (`sepLast` >= 2) `stepMovement` does not make the leg a
+   * range leg: that drops the pass with its count, and a D9 blocked by a team on each step of its pass then never
+   * filled the count that ends it, and shuffled without end. There the team only does not END the walk (no B+): the
+   * D9 waits, keeps its pass, and the valve lets it by.
+   */
+  private hullBuilderAtFoot(i: number, j: number): boolean {
+    const site = this.buildSite[i];
+    if (site < 0) return false;
+    const t = this.unitTypes[this.typeIdx[i]];
+    const tj = this.unitTypes[this.typeIdx[j]];
+    if (t.sepHalfLen <= t.sepHalfWid || tj.sepHalfWid <= 0 || tj.sepHalfLen > tj.sepHalfWid) return false;
+    return !this.siteInReach(i, site);
+  }
+
+  /**
+   * GH-3322: does a standing body cover foot team `i`'s goal -- would `i`'s circle, placed at its goal, overlap a
+   * stationary participant? B+'s own test (`sepAtContact`), asked of every body and not of the one that blocked this
+   * tick's step. Read by `stepSweep` alone, for a stopped sweeper whose goal is a last-seen spot it is not on. False for
+   * a hull (GH-421's legs are unchanged) and in a world with no bodies. Writes the capsule scratch at 0 and 10 before
+   * it reads it; allocates nothing.
+   */
+  private sepGoalCovered(i: number): boolean {
+    if (!this.sepLive || !this.sepParticipates(i)) return false;
+    const ti = this.unitTypes[this.typeIdx[i]];
+    if (ti.sepHalfLen > ti.sepHalfWid) return false;
+    const gx = this.goalX[i];
+    const gy = this.goalY[i];
+    for (let j = 0; j < this.count; j++) {
+      if (j === i || !this.sepParticipates(j) || this.sepMoves(j) || this.sepExempt(i, j)) continue;
+      const dx = this.posX[j] - gx;
+      const dy = this.posY[j] - gy;
+      if (dx > SEP_COVER_NEAR || dx < -SEP_COVER_NEAR || dy > SEP_COVER_NEAR || dy < -SEP_COVER_NEAR) continue;
+      this.sepPlace(gx, gy, this.facing[i], ti, 0);
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 10);
+      if (this.sepCapOverlaps(true)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1360 §3.3 item 3, the pair exemptions, checked at the top of the narrow phase: a boarder and the carrier it
+   * is boarding (either way round), a medic and the casualty it is working on (either way round), a rider for the
+   * tick it came out of a carrier (against every body), and (GH-3322) a kamikaze team and the body it dives on
+   * (`kamDivesOn`).
+   */
   private sepExempt(i: number, j: number): boolean {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
+      this.kamDivesOn(i, j) ||
+      this.kamDivesOn(j, i) ||
       this.medWorksOn(i, j) ||
       this.medWorksOn(j, i) ||
       this.sepOff[i] === 1 ||
@@ -18279,14 +18396,15 @@ export class Sim {
    *  a point of radius 0. */
   private repairBody(i: number, o: number): Fx {
     const t = this.unitTypes[this.typeIdx[i]];
-    if (t.moveDomain === DOMAIN_VEHICLE) this.sepPlace(this.posX[i], this.posY[i], this.facing[i], t, o);
+    // GH-3322: a foot team that declares a circle is a body here too, as it is to separation; one with none is a point.
+    if (t.moveDomain === DOMAIN_VEHICLE || t.sepHalfWid > 0) this.sepPlace(this.posX[i], this.posY[i], this.facing[i], t, o);
     else pointBody(this.posX[i], this.posY[i], 0, this.sepCap, o);
     return this.sepCap[o + 4];
   }
 
   /**
    * GH-10 S2 (D6): is repairer `r` adjacent to hull `p` -- the gap between `p`'s footprint capsule and `r`'s body (its capsule for a
-   * vehicle, its centre on foot) at most REPAIR_GAP. Compared as squares (`bodyGapSq`, no root). Centres more than 8 tiles apart on an axis
+   * vehicle or a foot team with a circle, GH-3322; its centre for one with no body) at most REPAIR_GAP. Compared as squares (`bodyGapSq`, no root). Centres more than 8 tiles apart on an axis
    * are never adjacent (the widest footprint pair is under 4 tiles), which also keeps the squares inside Q16.16.
    */
   private repairAdjacent(r: number, p: number): boolean {
@@ -18458,10 +18576,10 @@ export class Sim {
 
   /**
    * GH-10 S2 (D6): repairer `r`'s point on hull `p`, walked to (`medicGoTo`) when `go`. The flanks first: the footprint's centre (the
-   * hull's position moved `sepCentre` along its facing) offset along the side normal by the hull's half-width, plus `r`'s own (0 on foot),
-   * plus REPAIR_FLANK_CLEAR. A flank whose tile `r` cannot stand on yields to the other. A VEHICLE repairer (a D9) is a separation body,
-   * so a flank another ground vehicle stands on would hold it short of reach for good: an open flank with no other vehicle on it beats an
-   * open one with one (`repairFlankTaken`). A foot repairer is a point and is never held off.
+   * hull's position moved `sepCentre` along its facing) offset along the side normal by the hull's half-width, plus `r`'s own (its half-width; 0 with no body),
+   * plus REPAIR_FLANK_CLEAR. A flank whose tile `r` cannot stand on yields to the other. A repairer that is a separation body (a D9; GH-3322: a
+   * foot team with a circle) would be held short of reach for good by a flank another body stands on: an open flank with no other body
+   * on it beats an open one with one (`repairFlankTaken`). A repairer with no body is a point and is never held off.
    *
    * GH-2939: with both flanks closed (a hull in a one-tile alley) the two ends of the footprint on its axis, at the same clearance past
    * `sepHalfLen` (the capsule's tip), ranked the same way. Before, the nearer closed flank went to `medicGoTo`, whose snap to open ground
@@ -18476,7 +18594,7 @@ export class Sim {
     const s = fx.sin(this.facing[p]);
     const cx = fx.add(this.posX[p], fx.mul(c, tp.sepCentre));
     const cy = fx.add(this.posY[p], fx.mul(s, tp.sepCentre));
-    const own = tr.moveDomain === DOMAIN_VEHICLE ? tr.sepHalfWid : 0;
+    const own = tr.sepHalfWid; // 0 for a body-less repairer; GH-3322: a foot team's radius, as a D9's half-width
     const off = tp.sepHalfWid + own + REPAIR_FLANK_CLEAR;
     if (this.repairPick(r, p, fx.sub(cx, fx.mul(s, off)), fx.add(cy, fx.mul(c, off)), fx.add(cx, fx.mul(s, off)), fx.sub(cy, fx.mul(c, off)), own, go)) {
       return true;
@@ -18486,7 +18604,7 @@ export class Sim {
   }
 
   /** GH-10 S2 (D6): of two points A and B on hull `p`, the one repairer `r` takes, walked to when `go`; false when neither tile is open to
-   *  it. Rank each: 2 open and free, 1 open (a vehicle on it, read only for a vehicle repairer), 0 closed. The higher rank wins; a tie goes
+   *  it. Rank each: 2 open and free, 1 open (a body on it, read only for a repairer that is a body), 0 closed. The higher rank wins; a tie goes
    *  to the nearer, and an exact tie to A. */
   private repairPick(r: number, p: number, ax: Fx, ay: Fx, bx: Fx, by: Fx, own: Fx, go: boolean): boolean {
     const tr = this.unitTypes[this.typeIdx[r]];
@@ -18498,7 +18616,9 @@ export class Sim {
     if (!go) return true;
     const dA = distSqFx(fx.sub(ax, this.posX[r]), fx.sub(ay, this.posY[r]));
     const dB = distSqFx(fx.sub(bx, this.posX[r]), fx.sub(by, this.posY[r]));
-    const veh = tr.moveDomain === DOMAIN_VEHICLE;
+    // GH-3322: "a vehicle" was every separation body until foot teams got theirs. A foot repairer with a circle is held
+    // off a taken flank too, so it ranks the flanks as a D9 does; one with no body is a point, never held off.
+    const veh = tr.moveDomain === DOMAIN_VEHICLE || tr.sepHalfWid > 0;
     const rankA = aOpen ? (veh && this.repairFlankTaken(r, p, ax, ay, own) ? 1 : 2) : 0;
     const rankB = bOpen ? (veh && this.repairFlankTaken(r, p, bx, by, own) ? 1 : 2) : 0;
     const takeB = rankA === rankB ? dB < dA : rankB > rankA;
@@ -18519,14 +18639,14 @@ export class Sim {
     return true;
   }
 
-  /** GH-10 S2: would a body of radius `rad` at (x, y) overlap a living ground vehicle on the surface other than repairer `r` and hull `p`.
-   *  Read only for a vehicle repairer, and only while it walks. */
+  /** GH-10 S2: would a body of radius `rad` at (x, y) overlap a living body on the surface (a ground vehicle; GH-3322: a foot team with a circle) other
+   *  than repairer `r` and hull `p`. Read only for a repairer that is a body, and only while it walks. */
   private repairFlankTaken(r: number, p: number, x: Fx, y: Fx, rad: Fx): boolean {
     pointBody(x, y, rad, this.sepCap, 10);
     for (let j = 0; j < this.count; j++) {
       if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
       const t = this.unitTypes[this.typeIdx[j]];
-      if (t.moveDomain !== DOMAIN_VEHICLE) continue;
+      if (t.moveDomain !== DOMAIN_VEHICLE && t.sepHalfWid <= 0) continue; // GH-3322: a foot team with a body is in the way too
       const dx = this.posX[j] - x;
       const dy = this.posY[j] - y;
       if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
@@ -18537,8 +18657,8 @@ export class Sim {
     return false;
   }
 
-  /** GH-2951 (sim-guard): is repairer `r`'s body within REPAIR_FLANK_CLEAR of a living ground vehicle on the surface other than `r` and
-   *  hull `p` -- held off by another body, not by the hull alone. Read only by the walk's stall stop. */
+  /** GH-2951 (sim-guard): is repairer `r`'s body within REPAIR_FLANK_CLEAR of a living body on the surface (as `repairFlankTaken` counts them) other
+   *  than `r` and hull `p` -- held off by another body, not by the hull alone. Read only by the walk's stall stop. */
   private repairHeldByOther(r: number, p: number): boolean {
     const own = this.repairBody(r, 10);
     const x = this.posX[r];
@@ -18546,7 +18666,7 @@ export class Sim {
     for (let j = 0; j < this.count; j++) {
       if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
       const t = this.unitTypes[this.typeIdx[j]];
-      if (t.moveDomain !== DOMAIN_VEHICLE) continue;
+      if (t.moveDomain !== DOMAIN_VEHICLE && t.sepHalfWid <= 0) continue; // GH-3322: or a foot team with a body
       const dx = this.posX[j] - x;
       const dy = this.posY[j] - y;
       if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
