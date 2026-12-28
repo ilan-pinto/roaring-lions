@@ -11,7 +11,7 @@ import {
   type SnapshotRow,
   type TypedCtor,
 } from './snapshot-schema';
-import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
+import { AIR_LANDING, AIR_WANT_EGRESS, AIR_WANT_REARM_ORDERED, FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
 import { MAX_BARRIER_FOOT_COST } from './structures';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
@@ -1005,6 +1005,29 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     const rounds = id < (self.count as number) ? (armed[typeIdx[id]].weapons[k & 1]?.magazine ?? 0) : 0;
     const load = rounds > 0 ? rounds : 0;
     if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
+  }
+  // GH-3261: sorties. The latch is a function of the registered types, as `storesLive` is, and a type with a `sortie` has the air block folded too.
+  // A home is a raised structure or none, on the map, and only an aircraft that flies sorties has one or is on its way there; one that is coming
+  // down has a tick left to do it in (`glideIn` divides by them).
+  const sorties = self.unitTypes as { readonly sortie: object | null }[];
+  const wantSorties = sorties.some((t) => t.sortie !== null);
+  if ((self.sortieLive === true) !== wantSorties) throw new SnapshotRefused(`sortieLive is ${String(self.sortieLive)} and the registered types say ${wantSorties}`);
+  if (wantSorties && self.airLive !== true) throw new SnapshotRefused('a type that flies sorties is registered with airLive false');
+  const sortieHome = self.sortieHome as Int32Array;
+  const homeX = self.sortieHomeX as Int32Array;
+  const homeY = self.sortieHomeY as Int32Array;
+  const airWant = self.airWant as Uint8Array;
+  for (let i = 0; i < sortieHome.length; i++) {
+    const flies = i < (self.count as number) && sorties[typeIdx[i]].sortie !== null;
+    if (airWant[i] > AIR_WANT_REARM_ORDERED) throw new SnapshotRefused(`unit ${i}: air want ${airWant[i]} is not a want`);
+    if (!flies) {
+      if (sortieHome[i] !== -1 || homeX[i] !== 0 || homeY[i] !== 0) throw new SnapshotRefused(`unit ${i}: a home on a unit that flies no sorties`);
+      if (airWant[i] >= AIR_WANT_EGRESS) throw new SnapshotRefused(`unit ${i}: going home (${airWant[i]}) and it flies no sorties`);
+      continue;
+    }
+    if (sortieHome[i] < -1 || sortieHome[i] >= (self.structureCount_ as number)) throw new SnapshotRefused(`unit ${i}: home ${sortieHome[i]} is no structure`);
+    if (homeX[i] < 0 || homeX[i] >= (self.width as number) * ONE || homeY[i] < 0 || homeY[i] >= (self.height as number) * ONE) throw new SnapshotRefused(`unit ${i}: a home off the map`);
+    if ((self.airState as Uint8Array)[i] === AIR_LANDING && (self.airTimer as Uint16Array)[i] === 0) throw new SnapshotRefused(`unit ${i}: coming down with no time left`);
   }
   // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
   // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two

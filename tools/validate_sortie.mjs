@@ -1,8 +1,7 @@
 // The sortie rules validate_data.mjs checks and the schema cannot (GH-57 S1, the lead's ruling of 28 Nov 2026: a ground-attack strike
 // aircraft that flies one pass, lands and rearms). Its own module because validate_data.mjs runs its whole sweep at import time and exits,
-// so a test cannot import it. The sim reads a weapon's `magazine` (GH-3016) and `flight` (GH-3260), and not `sortie` yet (GH-3261); until it does,
-// this is that block's only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) and the
-// fixed-wing ones (R1, R2, R2b, R4 to R4c) are the sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot. R3 is
+// so a test cannot import it. The sim reads a weapon's `magazine` (GH-3016), `flight` (GH-3260) and `sortie` (GH-3261), and its loader refuses what it could not honour.
+// The magazine rules (R8), the fixed-wing ones (R1, R2, R2b, R4 to R4c) and the sortie ones (R5 to R7) are the sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot. R3 is
 // the roster's rule alone (GDD section 10): the engine flies an armed-for-air wing as readily.
 
 /** Mirrors FOOT_ROLES in packages/sim/src/sim.ts. */

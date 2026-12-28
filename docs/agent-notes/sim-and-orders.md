@@ -1533,8 +1533,39 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **A fire order** ends none of its legs: it flies over the target, comes about and flies over again. When the target dies, is lost or gives
   itself up, or its own weapons are gone or empty, the order goes and the run it is on is its last.
 - **What a player will notice.** A goal within its turning circle and already behind it counts as reached at once, so a click just behind it
-  does nothing. At the end of a leg (a move, a halt, a formation call) it stands in the air until GH-3261 gives it somewhere to land. Held at a
+  does nothing. At the end of a leg (a move, a halt, a formation call) it stands in the air, unless it has a `sortie` (below). Held at a
   formation checkpoint it circles there. It fires in any direction, behind it too: no rule ties a wing's weapon to its nose.
+
+## Sorties: home, down, armed again (GH-3261, GH-57 E3)
+
+- **The rule.** A type with a `sortie` block (`{ rearm_s, egress_tiles }`, any aircraft, with a weapon `magazine`) goes home by itself: when every
+  magazine it has is empty, or when it is in the air with nothing to do. There is no recall order: a `halt` leaves it with nothing to do, and so does
+  the end of its orders. A jet that is not broken therefore never stands in the air; a helicopter does while it is shooting at the target it was
+  ordered to, or at one its sweep came to (`hoversToFire`: `moving` is 0 there and its order is not over). `Sim.stepSortie`, called from `stepAirCarriers`, after every
+  setter of the tick.
+- **Waiting is not an order.** An ambush stance, or a formation that stands and waits (the Ambush ring), leaves it with nowhere to go, so it goes home.
+- **The phases are `airWant` values**, no column: EGRESS (straight on for `egress_tiles`, less at the map's edge), REARM (bound for its pad, coming
+  down, or on it while `airTimer` counts `rearm_s`), REARM_ORDERED (the same with an order waiting). Then NONE, landed, until it is ordered.
+- **What it saves:** `sortieHome` (a structure, -1 none), `sortieHomeX`, `sortieHomeY` and the `sortieLive` latch, set by registering such a type (which
+  also sets `airLive`). `SORTIE_WORLD_PIN` is the replay that sees the fold.
+- **Home** is the camp whose line built it (`setSortieHome`, from the production delivery): the exit it has now. One no camp built goes to where it
+  spawned. With its camp gone: the living camp of its side nearest to it when it turns for home, else where the exit stood. A camp is what the map
+  gives the side (`produces_for`) or a finished production work it owns (the forward camp, GH-277): ask `isCampOf`, never `stProducesFor` alone. A side that has
+  had a camp and has none left arms nobody (`campOf`): the clock stands until one is up; a side that never had one arms them where they spawned.
+- **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. A pad is re-read once, when its leg
+  ends. It never waits in the air for one, so it cannot circle.
+- **The descent carries it** from where its leg ended to the pad (`glideIn`), for `AIR_LAND_TICKS` or for as long as its own speed needs. Its position
+  is not its pad while it does, so who holds a pad is asked through `padTile`; do not read `posX` for it.
+- **Orders.** In the air with nothing left to drop it takes none (`sortieDeaf`): each would start its way home again, and clicks could keep it up
+  for ever. Recalled with bombs left it obeys. Coming down it ignores them, as any aircraft. On the ground a move is held until it is armed: one
+  appended joins it (`underWay`), a halt or a held stance calls it off, and a chase goes with its attack order (`sortieUnhold`): that order lapses like any
+  other when its target is out of sight for `FOCUS_LOST_TICKS`, so one given on the pad is flown only if somebody watches the target meanwhile. A formation order
+  is not held (nobody waits 40 s for it), and an attack order on a named target is dropped while it is dry (`canFocus`).
+- **Formations.** Turning for home it leaves its group (`fmForget`), which is what brings `fgAway` back to zero, on a call or not.
+- **On the ground** it is a ground target like a landed carrier. A fixed-wing one fires nothing there; a helicopter may, and one that empties itself
+  so is armed after its next flight. Knocked down in the field (a mobility kill) it lies there and nobody arms it.
+- **Broken** on the ground it stays, its held order dropped. In the air it flees and waits there until it rallies, as any aircraft does (a jet
+  too), and then goes home.
 
 ## A goal just past a parked hull: drive round (GH-2962)
 
