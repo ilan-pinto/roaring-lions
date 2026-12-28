@@ -145,13 +145,6 @@ export const bandLabel = (stage: 0 | 1 | 2 | 3): string => t(stage <= 1 ? 'versu
 export const countLabel = (others: number): string =>
   others === 0 ? t('versus.public.count.alone') : t(others >= QUEUE_COUNT_CAP ? 'versus.public.count.many' : 'versus.public.count.others', { n: others });
 
-/** The day and the time `at` falls on, for a moment inside the next 24 hours: today or tomorrow by the player's own calendar. */
-const opensAt = (at: number, now: number): { day: 'today' | 'tomorrow'; time: string } =>
-  ({ day: new Date(at).toDateString() === new Date(now).toDateString() ? 'today' : 'tomorrow', time: clockTime(at) });
-
-/** The 24-hour rule and when public matches open for this account. */
-export const ageLine = (publicFrom: number, now: number): string => t('versus.public.setup.age', opensAt(publicFrom, now));
-
 /** Why the screen is closed: a server's reason, `unreachable` (the socket closed before it said anything, or dropped mid-search) or
  *  `room` (the matched room could not be opened). */
 export type ShownReason = QueueClosedReason | 'unreachable' | 'room';
@@ -160,7 +153,6 @@ export type ShownReason = QueueClosedReason | 'unreachable' | 'room';
 export function reasonLine(reason: ShownReason, until: number | undefined, now: number): string {
   if (until !== undefined && until > now) {
     if (reason === 'cooldown' || reason === 'locked') return t(`versus.public.closed.${reason}.min`, { n: Math.max(1, Math.ceil((until - now) / 60_000)) });
-    if (reason === 'new') return t('versus.public.closed.new.at', opensAt(until, now));
     if (reason === 'cap' || reason === 'daily') return t(`versus.public.closed.${reason}.at`, { time: clockTime(until) });
   }
   return t(`versus.public.closed.${reason}`);
@@ -174,8 +166,6 @@ export interface PublicMember {
   displayName: string;
   publicId: string;
   showRecord: boolean;
-  /** When public matches open for an account under 24 hours old (epoch ms); absent once they have. */
-  publicFrom?: number;
 }
 
 export interface VersusPublicDeps {
@@ -463,17 +453,10 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     const notice = line(t('versus.public.notice'), 'rl-versus__public-notice');
     const go = stamp(t('versus.public.search'), 'rl-versus__public-search');
     const why = messageLine('rl-versus__public-why');
-    // An account under 24 hours old is told so BEFORE the button, with the time public matches open for it; until then the button would
-    // only fetch the server's refusal. It comes alive by itself at that time, and the server still decides.
-    const opens = m.publicFrom;
-    const tooNew = (): boolean => opens !== undefined && now() < opens;
-    const age = line('', 'rl-versus__public-age');
     const paint = (): void => {
       const ok = feasible(prefs);
-      go.disabled = !ok || tooNew();
+      go.disabled = !ok;
       why.textContent = ok ? '' : t('versus.public.setup.none');
-      age.hidden = !tooNew();
-      if (opens !== undefined && tooNew()) age.textContent = ageLine(opens, now());
     };
     const changed = (): void => {
       writePrefs(deps.storage, prefs);
@@ -482,9 +465,8 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     go.addEventListener('click', () => {
       if (feasible(prefs)) search();
     });
-    show(seen, sides, maps, notice, age, actions(go, computerButton('versus.public.cpu')), why);
-    if (tooNew()) startTicker(() => { paint(); if (!tooNew()) stopTicker(); });
-    else paint();
+    show(seen, sides, maps, notice, actions(go, computerButton('versus.public.cpu')), why);
+    paint();
   };
 
   // --- Searching ----------------------------------------------------------------------------------------------------------------

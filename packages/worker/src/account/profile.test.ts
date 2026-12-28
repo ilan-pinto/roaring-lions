@@ -124,18 +124,6 @@ describe('avatars (GH-1075 P4)', () => {
     expect((await me(h, ck)).createdDay).toBe(20_000);
   });
 
-  it('me says when public matches open for an account under 24 hours old, and nothing once they have', async () => {
-    const h = accountHarness({ now: T0 });
-    const ck = await seed(h);
-    const made = async (at: number): Promise<unknown> => {
-      await h.db.prepare("UPDATE member SET created_at = ?1 WHERE id = 'm1'").bind(at).run();
-      return (await me(h, ck)).publicFrom;
-    };
-    expect(await made(T0 - 3 * 3_600_000)).toBe(T0 + 21 * 3_600_000);
-    expect(await made(T0 - 86_400_000 + 1)).toBe(T0 + 1);
-    expect(await made(T0 - 86_400_000)).toBeUndefined();
-  });
-
   it('a known preset is stored as p:<id> and me reports it as chosen', async () => {
     const h = accountHarness({ now: T0 });
     const ck = await seed(h);

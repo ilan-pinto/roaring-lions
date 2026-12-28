@@ -11,7 +11,7 @@ import { closeOpenDialog } from './confirm';
 import { RoomRefused, type OpenedRoom } from '../net/connect';
 import type { WsTransport } from '@lions/net';
 import { openPublicRoom, showVersusRoom, type VersusDeps } from './versus';
-import { HELD_FALLBACK_MS, HELD_MAX_MS, ageLine, computerPick, defaultPrefs, feasible, parseQueueMsg, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
+import { HELD_FALLBACK_MS, HELD_MAX_MS, computerPick, defaultPrefs, feasible, parseQueueMsg, readPrefs, resetVersusPublicMemory, writePrefs, showVersusPublic, sideReach, type PublicMember, type VersusPublicDeps } from './versus-public';
 
 class FakeSocket implements SocketLike {
   sent: string[] = [];
@@ -258,74 +258,6 @@ describe('the socket', () => {
     expect(q(stage, '.rl-versus__public-reason')?.textContent).toBe('The matchmaker cannot be reached.');
     expect(q(stage, 'button.rl-versus__public-cpu')).not.toBeNull();
     expect(q<HTMLAnchorElement>(stage, 'a.rl-versus__public-friend')?.getAttribute('href')).toBe('/versus');
-  });
-});
-
-describe('a new account is told before the button', () => {
-  const HOUR = 3_600_000;
-  const young = (publicFrom: number): PublicMember => ({ ...MEMBER, publicFrom });
-  const go = (stage: HTMLElement): HTMLButtonElement => q<HTMLButtonElement>(stage, '.rl-versus__public-search')!;
-  const ageOf = (stage: HTMLElement): HTMLElement => q(stage, '.rl-versus__public-age')!;
-
-  it('says the rule and the time it opens, above a button that opens no socket', async () => {
-    const h = setup({ member: young(1_000_000 + 21 * HOUR) });
-    await flush();
-    expect(ageOf(h.stage).hidden).toBe(false);
-    expect(ageOf(h.stage).textContent).toMatch(/^New accounts can play public matches after 24 hours\. Yours can from (today|tomorrow), \d{1,2}:\d{2}(\s?[AP]M)?\.$/);
-    expect(ageOf(h.stage).compareDocumentPosition(go(h.stage)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(go(h.stage).disabled).toBe(true);
-    go(h.stage).click();
-    await flush();
-    expect(h.sockets).toHaveLength(0);
-    // The computer needs no age.
-    expect(q<HTMLButtonElement>(h.stage, 'button.rl-versus__public-cpu')?.disabled).toBe(false);
-  });
-
-  it('a tick changed keeps the button off; at the time itself it comes alive and searches', async () => {
-    const h = setup({ member: young(1_000_000 + 2000) });
-    await flush();
-    const side = q<HTMLInputElement>(h.stage, '.rl-versus__side-radio')!;
-    side.click();
-    expect(go(h.stage).disabled).toBe(true);
-    h.tick(1000);
-    expect(go(h.stage).disabled).toBe(true);
-    h.tick(1000);
-    expect(ageOf(h.stage).hidden).toBe(true);
-    expect(go(h.stage).disabled).toBe(false);
-    await pressSearch(h.stage);
-    expect(h.sockets).toHaveLength(1);
-  });
-
-  it('an older account reads nothing of it', async () => {
-    const h = setup();
-    await flush();
-    expect(ageOf(h.stage).hidden).toBe(true);
-    expect(go(h.stage).disabled).toBe(false);
-  });
-
-  it('ageLine: the day and the time are by the player\'s own time zone, the time in the game\'s language', () => {
-    const now = Date.UTC(2026, 11, 20, 12, 0);
-    const opens = Date.UTC(2026, 11, 20, 22, 30);
-    const zone = process.env.TZ;
-    try {
-      process.env.TZ = 'America/New_York';
-      expect(ageLine(opens, now).replace(/\s/g, ' ')).toBe('New accounts can play public matches after 24 hours. Yours can from today, 5:30 PM.');
-      // The same moment is past midnight there.
-      process.env.TZ = 'Asia/Jerusalem';
-      expect(ageLine(opens, now).replace(/\s/g, ' ')).toBe('New accounts can play public matches after 24 hours. Yours can from tomorrow, 12:30 AM.');
-      setCatalogue('de', en);
-      expect(ageLine(opens, now)).toBe('New accounts can play public matches after 24 hours. Yours can from tomorrow, 0:30.');
-    } finally {
-      setCatalogue('en', en);
-      if (zone === undefined) delete process.env.TZ;
-      else process.env.TZ = zone;
-    }
-  });
-
-  it('a refusal that names the time says it; one that does not keeps the plain words', async () => {
-    const h = await searching();
-    h.s.say({ t: 'closed', reason: 'new', until: h.now() + HOUR });
-    expect(q(h.stage, '.rl-versus__public-reason')?.textContent).toMatch(/^Your account is too new for public matches\. You can play them from (today|tomorrow), \d{1,2}:\d{2}(\s?[AP]M)?\.$/);
   });
 });
 

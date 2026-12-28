@@ -1907,7 +1907,7 @@ async function main(): Promise<void> {
           member: async () => {
             if (readBinding(safeStorage()) === null) return null;
             const me = await (await accountClient()).me();
-            return me.kind === 'signedIn' ? { displayName: me.displayName, publicId: me.publicId, showRecord: me.showRecord, ...(me.publicFrom === undefined ? {} : { publicFrom: me.publicFrom }) } : null;
+            return me.kind === 'signedIn' ? { displayName: me.displayName, publicId: me.publicId, showRecord: me.showRecord } : null;
           },
           openSocket: (url) => new WebSocket(url),
           origin: location.origin,

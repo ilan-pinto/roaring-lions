@@ -22,7 +22,6 @@
  * summed over today: a room minted after 00:00 UTC for an entry that joined before it is counted under yesterday's key) ride in it too, so
  * the upgrade says `closed{daily, until}` before the object is reached. Still ONE statement.
  */
-import { QUEUE_ACCOUNT_MIN_AGE_MS } from '@lions/net';
 import type { D1Like } from '../d1';
 import { BrigadeUnreadable } from '../account/credit';
 import type { SeatMemberInfo } from '../account/seat-member';

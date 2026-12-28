@@ -79,12 +79,6 @@ describe('me copies the profile fields by name (GH-1075 P4)', () => {
     const { client } = make('?accounts', () => json(200, WIRE));
     expect(await client.me()).toEqual({ kind: 'signedIn', ...WIRE });
   });
-  it('publicFrom survives it for a new account, and is absent for any other', async () => {
-    const young = make('?accounts', () => json(200, { ...WIRE, publicFrom: 123 }));
-    expect(await young.client.me()).toEqual({ kind: 'signedIn', ...WIRE, publicFrom: 123 });
-    const old = make('?accounts', () => json(200, WIRE));
-    expect(await old.client.me()).not.toHaveProperty('publicFrom');
-  });
   it('patchProfile sends the avatar id, and null to reset', async () => {
     const { client, spy } = make('?accounts', () => json(200, {}));
     await client.patchProfile({ avatar: 'crest-claw' });
