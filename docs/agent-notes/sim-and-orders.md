@@ -1303,9 +1303,10 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   Adding a structure type needs, in the same commit, its `buildings/` GLB and wreck with their `.blend` source, a
   `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name: `mesh_roster`,
   `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.
-  No shipped map or mission authors any of the four, so `barrierWheel` and `barrierLive` still hold their build values in
-  every shipped world and witness, and the sim path is exercised by tests that author their
-  own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
+  One shipped mission places one of the four at its start: First Light (`beit_sahwan_breach`, GH-3271) stands 30 tiles of
+  concertina wire outside its compound, so `barrierWheel`, `barrierLive` and `footCostLive` are live there from tick 0. In the
+  eight missions whose `field_works` offer wire they move only once the player builds it; the runs and wire census worlds
+  and tests that author their own type cover the rest. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
   sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
   validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).
 - **Epoch 4.** The two rows moved the snapshot schema digest, so `SIM_EPOCH` is 4 (the rule in `sim-epoch.ts`, as E1 and E6):
@@ -1456,9 +1457,9 @@ switched on (the issue named wire and the berm only).
   the type's own `footSlow` is the same number). Crossing one tile orthogonally then takes exactly `cost` field units longer:
   measured +60 ticks at 30 and +20 at 10 for a 1 tile/s walker (20 ticks a tile). A diagonal crossing, the goal tile itself
   and a partial tile are not exact (the field charges per tile entered, the walker pays per distance inside it).
-- **Hash and snapshot.** `footCost` folds behind `footCostLive` (marker `0x46430066`), the deferred fold: no shipped map
-  authors wire or a berm, so the golden, every replay and every versus pin are unchanged (a world moves only once a costed
-  barrier is staked in it). Two `state` rows appended to `snapshot-schema.ts`; `restoreSim` refuses a cost above 60, one set
+- **Hash and snapshot.** `footCost` folds behind `footCostLive` (marker `0x46430066`), the deferred fold: a world
+  moves only once a costed barrier is staked in it, so the golden, every replay and every versus pin are unchanged. First Light
+  (GH-3271) is the one shipped mission that places a costed barrier; in eight others the player can build one; no map file authors one. Two `state` rows appended to `snapshot-schema.ts`; `restoreSim` refuses a cost above 60, one set
   with `footCostLive` false, one on a tile with no wheeled barrier, and the flag on a world whose vehicle mask never split.
 - **Known and left (sim-guard's review).** `selectBreachTarget` calls a route a detour when `costAt` passes the straight line by
   `BREACH_DETOUR_SLACK` (100), and foot cost now counts in `costAt`: an AI foot unit whose route crosses four wire tiles (or two

@@ -503,7 +503,7 @@ export function breachWorld(): SnapWorld {
  * The runs world (GH-73 B1): an engineer lays a test Jersey run south down the one open column of a boulder field, a tile at
  * a time, closing the last ground wheels could use; after it is done an anchor is added mid-match and cannot be snapped on
  * the vehicle mask. Until B3 makes a shipped type buildable as a run, the only world in which `siteDir`, `siteCursor` and
- * `runLive` move (and, its run being wheels-only, `barrierWheel` and `barrierLive`: no shipped map or mission raises a wheeled barrier), and the only one in which `sealAnchorSkipped` does (a mask must have no open tile anywhere on the map).
+ * `runLive` move (and, its run being wheels-only, `barrierWheel` and `barrierLive`: in play one stands from the start only in First Light, GH-3271, or where the player builds one, and neither is a census world), and the only one in which `sealAnchorSkipped` does (a mask must have no open tile anywhere on the map).
  * The world is the sim package's own (`runs-world.test-helper.ts`).
  */
 export function runsWorld(): SnapWorld {
@@ -512,8 +512,8 @@ export function runsWorld(): SnapWorld {
 }
 /**
  * The wire world (GH-73 B5): an engineer stakes a run of costed wire across the whole map, a squad wades it, a sapper blows one
- * tile of it and the squad walks back through the gap. The only world in which a costed barrier stands, and so the one in which
- * `footCost` and `footCostLive` move (no shipped map authors one, and no versus menu offers a run). The world is the sim
+ * tile of it and the squad walks back through the gap. The only census world in which a costed barrier stands, and so the one in which
+ * `footCost` and `footCostLive` move (in play one stands from the start only in First Light, GH-3271, or where the player builds one; no versus menu offers a run). The world is the sim
  * package's own (`wire-world.test-helper.ts`).
  */
 export function wireWorld(): SnapWorld {
