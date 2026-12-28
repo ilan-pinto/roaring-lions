@@ -115,12 +115,14 @@ const PRESET_VIEWS = { medium: landViews('medium'), low: landViews('low') } as c
 const PRESET_SHADOW_MAP = { medium: 2048, low: 1024 } as const;
 /** The flag that draws a land map's ground with today's program (`land-ground.ts`). */
 const PLAIN_QUERY = '&terrain2=0';
-/** GH-3248: `--alt=<views>` with `--alt-query=<flags>`: the same once more with those URL flags added. `<tag>-alt-<map>-<n>.png`. */
-const ALT = landViews('alt');
-const ALT_QUERY = arg('alt-query', '');
-if (ALT.length > 0 && ALT_QUERY === '') {
-  console.error('land: --alt needs --alt-query=<URL flags>');
-  process.exit(2);
+/** GH-3248: `--alt=<views>` with `--alt-query=<flags>`: the same once more with those URL flags added. `<tag>-alt-<map>-<n>.png`.
+ *  Run 14: `--alt2`, `--alt3` and `--alt4` are three more such sets, each with its own `--altN-query` and its own file names. */
+const ALTS = (['alt', 'alt2', 'alt3', 'alt4'] as const).map((name) => ({ name, views: landViews(name), query: arg(`${name}-query`, '') }));
+for (const a of ALTS) {
+  if (a.views.length > 0 && a.query === '') {
+    console.error(`land: --${a.name} needs --${a.name}-query=<URL flags>`);
+    process.exit(2);
+  }
 }
 /** GH-3248: `--today-medium`, `--today-low`: today's land on those presets, as `--today` is on High. `<tag>-today-<preset>-<map>-<n>.png`. */
 const TODAY_PRESETS = { medium: landViews('today-medium'), low: landViews('today-low') } as const;
@@ -722,6 +724,8 @@ interface LandShot extends LandView {
   sand: number;
   /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
   tod: string;
+  /** Run 14: how the page's renderer was told to draw a one-tile ridge (`TerrainTones.ribs`; `shipped` when told nothing). */
+  ribs: string;
   /** GH-3248: every living unit inside the picture, with its place in the PICTURE's pixels (`px`, `py`), so a unit's
    *  brightness step from the ground it stands on can be measured on today's picture and on the mock's at the same spot.
    *  LISTED IS NOT DRAWN: hiding the `fog` layer lifts the shroud and nothing else, so a unit of the other side that no
@@ -785,7 +789,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
         groundTextureBytes += Math.round(w * h * 4 * (t.generateMipmaps === false ? 1 : 4 / 3));
       }
       const facts = { calls, triangles, textures: info.memory.textures as number, geometries: info.memory.geometries as number, groundTextureBytes };
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day'), units, facts };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day'), ribs: String(r.opts?.terrainTones?.ribs ?? 'shipped'), units, facts };
     },
     [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
   );
@@ -879,26 +883,36 @@ for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
     console.error(`[plain] ${TAG}: REFUSED: ${why}`);
   }
 }
-const alt: LandShot[] = [];
-let altRefused = '';
-for (const map of [...new Set(ALT.map((a) => a.map))]) {
-  try {
-    const o = await boot(`${todQuery(map)}${QUERY}${ALT_QUERY}`, 'high', map);
-    let n = 0;
-    const want = await walkIn(o.page, map, 'alt');
-    for (const view of ALT.filter((a) => a.map === map)) {
-      const seen = await landShot(o.page, view, path.join(out, `${TAG}-alt-${map}-${++n}.png`));
-      if (seen.tick !== want) throw new Error(`alt ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
-      alt.push(seen);
-      console.log(`[alt] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+const alts: { name: string; query: string; shots: LandShot[]; refused?: string }[] = [];
+for (const set of ALTS) {
+  if (set.views.length === 0) continue;
+  const shotsOf: LandShot[] = [];
+  let refused = '';
+  for (const map of [...new Set(set.views.map((a) => a.map))]) {
+    try {
+      const o = await boot(`${todQuery(map)}${QUERY}${set.query}`, 'high', map);
+      let n = 0;
+      const want = await walkIn(o.page, map, set.name);
+      for (const view of set.views.filter((a) => a.map === map)) {
+        const seen = await landShot(o.page, view, path.join(out, `${TAG}-${set.name}-${map}-${++n}.png`));
+        if (seen.tick !== want) throw new Error(`${set.name} ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
+        // A rib flag that did not reach the renderer would photograph the shipped rib under another name.
+        const rib = /[&?]rib=([ab])\b/.exec(set.query)?.[1];
+        const wantRibs = rib === 'a' ? 'beds' : rib === 'b' ? 'smooth' : 'shipped';
+        if (seen.ribs !== wantRibs) throw new Error(`${set.name} ${map}: the renderer draws its ribs as "${seen.ribs}", not "${wantRibs}"`);
+        shotsOf.push(seen);
+        console.log(`[${set.name}] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+      }
+      for (const w of o.warnings) console.log(`[warn] ${TAG} ${set.name} ${map}: ${w}`);
+      if (o.errors.length > 0) throw new Error(`${set.name} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+      await o.page.close();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      refused = refused === '' ? why : `${refused}; ${why}`;
+      console.error(`[${set.name}] ${TAG}: REFUSED: ${why}`);
     }
-    if (o.errors.length > 0) throw new Error(`alt ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
-    await o.page.close();
-  } catch (e) {
-    const why = e instanceof Error ? e.message : String(e);
-    altRefused = altRefused === '' ? why : `${altRefused}; ${why}`;
-    console.error(`[alt] ${TAG}: REFUSED: ${why}`);
   }
+  alts.push({ name: set.name, query: set.query, shots: shotsOf, ...(refused === '' ? {} : { refused }) });
 }
 const todayPresets: (LandShot & { preset: string })[] = [];
 try {
@@ -948,7 +962,7 @@ writeFileSync(
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
       today: { rev: TODAY_REV, shots: today, presets: todayPresets, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
-      alt: { query: ALT_QUERY, shots: alt, ...(altRefused === '' ? {} : { refused: altRefused }) },
+      alts,
     },
     null,
     2
@@ -957,4 +971,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' && altRefused === '' ? 0 : 3);
+process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' && alts.every((a) => a.refused === undefined) ? 0 : 3);
