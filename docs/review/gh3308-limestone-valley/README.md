@@ -23,7 +23,8 @@ The same hills, trees and houses in the same places, with these differences:
 
 # Step 2: Qarn Hadid I to III and Umm Zeitoun I to III
 
-After is `55f42d758`. Same setup as above. `step2/0-all-six-zoomed-out.jpg` shows the six together; `step2/1-` to `6-` are one
+After is `55f42d758`. The commit after it (`c40212a86`, which makes the hills cheaper to draw) changes at most 16 pixels of 5.2 million,
+each by 1 level of 255, so these pictures stand for it too. Same setup as above. `step2/0-all-six-zoomed-out.jpg` shows the six together; `step2/1-` to `6-` are one
 map each, today beside the hills: zoomed out, then the west, north, east and south edges.
 
 - Each map has its own order of hill heights. The pieces are the same five, so the six skylines are relatives, not strangers.
