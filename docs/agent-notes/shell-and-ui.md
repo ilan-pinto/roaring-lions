@@ -1142,7 +1142,8 @@ stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and l
 - **Empty is said in words** ("No rounds left (0 of 4)"), in the warning ink, with `data-rounds="empty"` on the line.
   Do not make it a colour alone.
 - **The chip** sums its units a weapon slot ("Rounds 5 of 12", or two sums for a type with two magazines) and counts
-  units with a weapon at zero beside the sum ("· 1 empty"), because a sum hides one empty unit among full ones. It sits
+  units with a weapon at zero beside the sum ("· 1 empty"), because a sum hides one empty unit among full ones. A chip
+  that stands for one unit does not count it: "Rounds 0 of 4" already says so. It sits
   under every combat state and under "aboard", and over APS, a formation and "moving".
 - **An enemy's count is never shown**, on its card or its chip.
 - **Only a unit's first two weapons have stores** (`STORES_SLOTS`); the loader refuses a magazine on a later one.
@@ -1158,4 +1159,5 @@ picture; nothing in the build was changed. At 1440x900 and at 1280x720 alike: th
 not cut at 4, 1 and 0 of 4; the cluster stays inside the window. The Lavi's two named lines beside its APS line wrap the
 condition line onto a second line, and its chip ("Rounds 12 of 40 · 0 of 8 · 1 empty") wraps too; neither is cut. Not
 seen: two units of one type summed on a chip (the sandbox fields one Spike team), any language but English, and
-`?pseudo`.
+`?pseudo`. The two chips in that run each stood for one unit and still ended in "· 1 empty"; the next commit
+took that off a chip of one.

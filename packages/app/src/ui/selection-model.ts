@@ -501,6 +501,7 @@ export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipT
   if (c.aboard > 0) return plain(t('selection.chip.aboard', { n: c.aboard }));
   // GH-3264: the rounds left, over APS (a unit that cannot shoot is the nearer trouble) and under every combat state. The sum alone
   // would hide one empty unit among full ones, so an empty unit is counted in words beside it, and the line takes the warm ink.
+  // A chip that stands for one unit does not count it: its own "0 of 4" already says so (the manager, 28 Dec 2026).
   // The one-weapon line is the card's own key (`hud.rounds.count`), as the card borrows the chip's APS line.
   if (c.rounds && c.rounds.slots.length > 0) {
     const [a, b] = c.rounds.slots;
@@ -508,7 +509,7 @@ export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipT
       status: b === undefined ? t('hud.rounds.count', { left: a.left, full: a.full }) : t('hud.rounds.count2', { left: a.left, full: a.full, left2: b.left, full2: b.full }),
       statusTone: c.rounds.empty > 0 ? 'hot' : null,
       mark: null,
-      detail: c.rounds.empty > 0 ? t('hud.rounds.emptyUnits', { n: c.rounds.empty }) : null,
+      detail: c.rounds.empty > 0 && c.count > 1 ? t('hud.rounds.emptyUnits', { n: c.rounds.empty }) : null,
     };
   }
   if (c.aps) {

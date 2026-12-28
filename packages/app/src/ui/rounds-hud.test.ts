@@ -187,6 +187,17 @@ describe('the rounds left, on a group\'s chip (GH-3264)', () => {
     expect(w.chips([w.crew, w.crew2])).toEqual([{ type: 'rl_crew', text: 'Rounds 3 of 6 · 1 empty', cls: 'rl-chip__status rl-hot' }]);
   });
 
+  it('a chip of one unit says "Rounds 0 of 3" and no more; the same unit beside another of its type is counted', () => {
+    const w = field();
+    w.sim.state.storesLeft[w.crew * 2] = 0;
+    w.sim.state.storesLeft[w.strike * 2 + 1] = 0;
+    expect(w.chips([w.crew, w.strike])).toEqual([
+      { type: 'rl_crew', text: 'Rounds 0 of 3', cls: 'rl-chip__status rl-hot' },
+      { type: 'rl_strike', text: 'Rounds 4 of 4 · 0 of 2', cls: 'rl-chip__status rl-hot' },
+    ]);
+    expect(w.chips([w.crew, w.crew2, w.strike]).map((c) => c.text)).toEqual(['Rounds 3 of 6 · 1 empty', 'Rounds 4 of 4 · 0 of 2']);
+  });
+
   it('a mixed group: each type its own chip, two magazines as two sums, and the type with none says what it said', () => {
     const w = field();
     expect(w.chips([w.crew, w.rifles, w.strike, w.crew2, w.truck]).map((c) => [c.type, c.text])).toEqual([

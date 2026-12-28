@@ -359,6 +359,15 @@ describe('chips — rounds left (GH-3264)', () => {
     expect(s({ ...base, rounds: { slots: [{ left: 0, full: 12 }], empty: 3 } })).toMatchObject({ status: 'Rounds 0 of 12', detail: '3 empty' });
   });
 
+  it('a chip that stands for ONE unit does not count it as empty: "Rounds 0 of 4" already says it, and keeps the warm ink', () => {
+    expect(s({ ...base, count: 1, rounds: { slots: [{ left: 0, full: 4 }], empty: 1 } })).toEqual({ status: 'Rounds 0 of 4', statusTone: 'hot', mark: null, detail: null });
+    expect(s({ ...base, count: 1, rounds: { slots: [{ left: 12, full: 40 }, { left: 0, full: 8 }], empty: 1 } })).toEqual({ status: 'Rounds 12 of 40 · 0 of 8', statusTone: 'hot', mark: null, detail: null });
+    // Two units is where the sum can hide one: the count comes back.
+    expect(s({ ...base, count: 2, rounds: { slots: [{ left: 0, full: 8 }], empty: 2 } }).detail).toBe('2 empty');
+    expect(s({ ...base, count: 2, rounds: { slots: [{ left: 4, full: 8 }], empty: 1 } }).detail).toBe('1 empty');
+    expect(groupChips([unit({ typeId: 'crew', rounds: [{ left: 0, full: 4 }] })])[0]).toMatchObject({ status: 'Rounds 0 of 4', statusTone: 'hot', detail: null });
+  });
+
   it('a type with two magazines says both sums, in the weapons\' order', () => {
     expect(s({ ...base, rounds: { slots: [{ left: 3, full: 8 }, { left: 2, full: 4 }], empty: 0 } }).status).toBe('Rounds 3 of 8 · 2 of 4');
   });
