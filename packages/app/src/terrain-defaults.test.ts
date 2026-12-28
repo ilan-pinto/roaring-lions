@@ -22,6 +22,11 @@
  * were first recorded for GH-871 from the tree at b5e8f0be.
  * `tel_marum` and `tel_marum_1` were recorded again for GH-3187 (28 Dec 2026): their `land` block draws cut cliffs,
  * plants in clumps and the old olive, a deliberate change to how those two maps draw. No other entry moved.
+ * `tel_marum_1`, `tel_marum_2` and `tel_marum_3` were recorded again when a ridge one tile wide became one rib of rock
+ * (GH-3187, 28 Dec 2026). NOTE for `tel_marum_1`: this file composes WITHOUT the renderer's lift of a small rock summit
+ * (`applyCrowns`), so its row-17 ridge is cut here and is a rib; in the game that ridge is a smooth summit, never cut, and
+ * the game's own build of `tel_marum_1` did not move (`land-cliffs.test.ts` holds its triangle count). `tel_marum` did
+ * not move here or there.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map

@@ -95,7 +95,7 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? [])]).toEqual(['limestone.6', 'mud.1', 'limestone.7', 'limestone.5'].map((k) => paletteColor(k)));
       // GH-1226's height blend is the theme's own, untouched; so is every tone the calm ground does not name.
       expect(g.terrainTones.heightBlend).toBe(b.before.terrainTones.heightBlend);
-      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined });
+      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined, ribFace: undefined });
       expect(rest(g.terrainTones)).toEqual(rest(b.before.terrainTones));
       // And every option but the ground's own is the boot's.
       const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
@@ -188,6 +188,9 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
     expect(dusk.earth).toBe('#584535');
     expect(day.calmScatter).toEqual(['#75624A', '#A28C6E']);
     expect(dusk.calmScatter).toEqual(['#5E4E3A', '#8C7659']);
+    // A rib of rock's faces: limestone.4, two steps up the open ground's ramp; limestone.5 at dusk.
+    expect(day.ribFace).toBe('#B8A182');
+    expect(dusk.ribFace).toBe('#A28C6E');
     // Every other time of day is the day's land.
     for (const t of ['day', 'dawn', 'night', 'noon']) expect(at(t)).toEqual(day);
     // Run 5 measured the dusk ground at 1.6 times today's luminance. The dusk tone has about two thirds of the day tone's

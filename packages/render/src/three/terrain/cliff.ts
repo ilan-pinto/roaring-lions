@@ -265,6 +265,8 @@ export interface CliffColors {
   readonly face: readonly [number, number, number];
   /** The strip along a top's north and west edge where the ground beyond is lower (`cliffFarRim`). */
   readonly rim: readonly [number, number, number];
+  /** Every face of a RIB tile (`cliffRib`): `face`, or the tone the app names for it (`TerrainTones.ribFace`). */
+  readonly ribFace: readonly [number, number, number];
 }
 
 /**
@@ -622,6 +624,46 @@ export function cliffHeld(c: CliffContext, x: number, y: number, dx: number, dy:
   return false;
 }
 
+/**
+ * A RIB (GH-3187, run 12: tel_marum_2's one-tile ridges). A cliff one tile wide drops on two opposite sides, and each side
+ * cut it for itself: two rows of face blocks, each with its own ledges, notches and set-backs of up to a third of the
+ * tile, and nothing between them. It read as a row of fence posts. A rib tile is cut as ONE body:
+ *  - its blocks are the wide ones of each face's run alone (`CLIFF_RUN_WIDE_*`, 1.4 to 2.9 m along the rib), so each is a
+ *    slab half the rib deep, and there are about half as many;
+ *  - every block's top lies on the bedding plane the RIB has at that point along it (`cliffRibLevel`): the two rows share
+ *    it, so the top rises and falls along the rib in steps of a bed, and no block stands alone above or below its
+ *    neighbours. No ledge, no notch, no worn block;
+ *  - its far face (north or west) is set back `CLIFF_RIB_SETBACK_MAX` at the most, so the rib keeps half its width
+ *    everywhere; the seen face keeps the set-backs of any wall.
+ *  - its faces take `CliffColors.ribFace`: a rib is all face and little top, and in the top's own tone its
+ *    faces, half lit, stood as a dark fence on pale ground.
+ * A standing end still stands at the tile's own top (`cliffStands`), and the least face over the ground is every other
+ * cliff tile's. 0: no rib; 1: it runs east-west (the drops are north and south); 2: north-south.
+ */
+export const CLIFF_RIB_SETBACK_MAX = 0.13;
+/** The top's rise and fall: one swell in this many tiles, down to this many levels under the tile's own top. */
+export const CLIFF_RIB_SWELL_TILES = 3;
+export const CLIFF_RIB_SAG_LEVELS = 0.9;
+export function cliffRib(c: CliffContext, x: number, y: number): 0 | 1 | 2 {
+  if (c.mask[y * c.width + x] === 0) return 0;
+  const top = c.levels[y * c.width + x] as number;
+  const drops = (nx: number, ny: number): boolean => nx >= 0 && ny >= 0 && nx < c.width && ny < c.height && top - (c.levels[ny * c.width + nx] as number) >= CLIFF_MIN_DROP_LEVELS;
+  if (drops(x, y - 1) && drops(x, y + 1)) return 1;
+  if (drops(x - 1, y) && drops(x + 1, y)) return 2;
+  return 0;
+}
+
+/** The level of a rib's top at `along` it (tiles), in LEVELS: a bedding plane at or under `top`. `row` is the rib's own row or column. */
+export function cliffRibLevel(top: number, along: number, row: number, way: 1 | 2): number {
+  const u = along / CLIFF_RIB_SWELL_TILES;
+  const i = Math.floor(u);
+  const f = u - i;
+  const a = tileHash(i + 6701, row * 2 + way + 4409);
+  const b = tileHash(i + 6702, row * 2 + way + 4409);
+  const swell = a + (b - a) * f * f * (3 - 2 * f);
+  return Math.min(top, cliffBedPlane(top - CLIFF_RIB_SAG_LEVELS * swell));
+}
+
 /** The bedding plane nearest `level`, in LEVELS: one of the planes the beds part on (`CLIFF_COURSES`, from level 0 up). */
 export function cliffBedPlane(level: number): number {
   let cycle = 0;
@@ -664,9 +706,12 @@ export function cliffBayAt(c: CliffContext, x: number, y: number, dx: number, dy
   const f = along - Math.floor(along);
   if (f < CLIFF_BAY_CORNER && (dy === 0 ? drops(x, y - 1) : drops(x - 1, y))) return 0;
   if (f > 1 - CLIFF_BAY_CORNER && (dy === 0 ? drops(x, y + 1) : drops(x + 1, y))) return 0;
+  // A rib keeps its width: its far face (north or west, which the camera sees only as the top's far edge) is set back a
+  // little or not at all (`cliffRib`). The seen face keeps every depth, so a long rib's front is not one ruled plane.
+  const cap = dx + dy < 0 && cliffRib(c, x, y) !== 0 ? CLIFF_RIB_SETBACK_MAX : Infinity;
   // A wall of two levels or more: its face is set back in runs (`cliffLine`).
-  if (top - (c.levels[(y + dy) * c.width + x + dx] as number) >= CLIFF_BAY_TALL_DROP) return cliffSetBackAt(c, dy === 0 ? x : y, dx, dy, along);
-  return cliffBayDepth(along, line);
+  if (top - (c.levels[(y + dy) * c.width + x + dx] as number) >= CLIFF_BAY_TALL_DROP) return Math.min(cap, cliffSetBackAt(c, dy === 0 ? x : y, dx, dy, along));
+  return Math.min(cap, cliffBayDepth(along, line));
 }
 
 /**
@@ -892,6 +937,13 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   // ledges stepped down to a first face of 0.4 to 1 m, and the corner read as a way up. The sim blocks the tile at two
   // levels, 1.53 m, so there every block is the tile's own top: no ledge, no worn block and no notch. Its face may still
   // be set back, away from the corner (`cliffBayAt`): the floor in front of it is the ground's.
+  // A rib's blocks lie on the rib's own bedding plane, whichever side they face (`cliffRib`).
+  const rib = cliffRib(c, x, y);
+  if (rib !== 0) {
+    level = cliffRibLevel(top, rib === 1 ? px : pz, rib === 1 ? y : x, rib);
+    ledge = false;
+    lit = false;
+  }
   let stands = deepest >= CLIFF_END_STANDS_DROP && cliffEnd(c, x, y);
   // And so does a block of the cliff tile beside it that stands within `CLIFF_END_MARGIN` of the end tile, so no low block's
   // cell reaches across the line between them (the end tile's own fence row keeps the rest out, `cliffRawSeeds`).
@@ -919,7 +971,7 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   }
   let tone = CLIFF_TOP;
   let notch = false;
-  if (!stands && !ledge && nearDrop >= 2 && reach < Math.min(nearBand + CLIFF_NOTCH_BEHIND, CLIFF_LEDGE_REACH) && tileHash(key + 8111, 4201) < CLIFF_NOTCH_SHARE) {
+  if (!stands && rib === 0 && !ledge && nearDrop >= 2 && reach < Math.min(nearBand + CLIFF_NOTCH_BEHIND, CLIFF_LEDGE_REACH) && tileHash(key + 8111, 4201) < CLIFF_NOTCH_SHARE) {
     // A notch in the rim: the block's top lies a hand's breadth or two under the tile's, level like a ledge's.
     level = top - (CLIFF_NOTCH_MIN_LEVELS + (CLIFF_NOTCH_MAX_LEVELS - CLIFF_NOTCH_MIN_LEVELS) * tileHash(key + 8219, 4219));
     ledge = true;
@@ -929,7 +981,7 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
     // A ledge is the same rock as the top above it; one in four is a cleaner, lighter slab.
     const slab = tileHash(Math.floor(px / CLIFF_LEDGE_DARK_PATCH) + 5003, Math.floor(pz / CLIFF_LEDGE_DARK_PATCH) + 2707);
     tone = !lit && slab < CLIFF_LEDGE_DARK_SHARE ? CLIFF_TREAD : CLIFF_TOP;
-  } else if (!stands && (nearBroken || nearDrop < 2) && reach < CLIFF_WEAR_REACH && tileHash(key + 449, 823) < CLIFF_WEAR_SHARE * (1 - (0.6 * reach) / CLIFF_WEAR_REACH)) {
+  } else if (!stands && rib === 0 && (nearBroken || nearDrop < 2) && reach < CLIFF_WEAR_REACH && tileHash(key + 449, 823) < CLIFF_WEAR_SHARE * (1 - (0.6 * reach) / CLIFF_WEAR_REACH)) {
     level -= CLIFF_WEAR_MIN_LEVELS + (CLIFF_WEAR_MAX_LEVELS - CLIFF_WEAR_MIN_LEVELS) * tileHash(key + 977, 311);
   }
   if (level < floor) level = floor;
@@ -954,6 +1006,7 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
   };
   // The sides that drop to a foot first: a seed near the line in each slot, and a bay's pair where the stretch has one.
   const top = c.levels[tile] as number;
+  const rib = cliffRib(c, x, y) !== 0;
   for (let flank = 0; flank < 4; flank++) {
     const dx = flank === 0 ? 1 : flank === 1 ? -1 : 0;
     const dy = flank === 2 ? 1 : flank === 3 ? -1 : 0;
@@ -964,10 +1017,16 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
     const line = dy === 0 ? (dx > 0 ? x + 1 : x) : (dy > 0 ? y + 1 : y) + 7919;
     // The side's run of seeds (`cliffLine`); a tile takes the seeds that fall in it.
     const lo = dy === 0 ? y : x;
+    let before: CliffLineSeed | null = null;
     for (const seed of cliffLine(c, dy === 0 ? x : y, dx, dy)) {
+      const prev = before;
+      before = seed;
       if (seed.at < lo) continue;
       if (seed.at >= lo + 1) break;
       const { at, key, narrow } = seed;
+      // A rib is cut from the wide blocks, and from the first block of each run of one set-back (so no two runs join
+      // into one ruled plane where the run between them was narrow blocks alone).
+      if (rib && narrow && prev !== null && prev.back === seed.back) continue;
       const along = at;
       const bay = cliffBayAt(c, x, y, dx, dy, along, line);
       const roll = tileHash(key + 29, 6101);
@@ -1030,7 +1089,8 @@ function cliffRawSeeds(c: CliffContext, x: number, y: number): readonly CliffSee
       }
     }
   }
-  for (let j = 0; j < CLIFF_SUB; j++) {
+  // A rib has no blocks but its two faces' own: each reaches the middle.
+  for (let j = 0; j < (rib ? 0 : CLIFF_SUB); j++) {
     for (let i = 0; i < CLIFF_SUB; i++) {
       const gi = x * CLIFF_SUB + i;
       const gj = y * CLIFF_SUB + j;
@@ -2009,7 +2069,9 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       fan(under[0], heightsOf(under, CLIFF_UNDER_LEVELS * WORLD_PER_LEVEL), under[1], colors.earth);
     }
 
-    const rock = colors.face;
+    // A rib's faces are one tone, its own (`CliffColors.ribFace`). Its bevels stay the top's: an edge in the face's lighter
+    // tone would outline every block.
+    const rock = cliffRib(c, x, y) !== 0 ? colors.ribFace : colors.face;
     /**
      * The side of the block at one end of the leaning face on edge `i`: a triangle on the edge beside it (`adj`, which runs
      * to or from corner `other`), from the face's foot at `(vx, vz)` up to the face's top corner `(tx, tz)` and back along
