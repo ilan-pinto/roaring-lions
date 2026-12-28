@@ -1134,6 +1134,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
 
   const lobby = (r: Room): void => {
     body.replaceChildren();
+    delete wrap.dataset.doctrine;
     // GH-2250: a public face-off is not "Play with a friend".
     title.textContent = t(r.public ? 'versus.public.lobby.title' : 'versus.title');
     // The code, built once and MOVED between repaints: into the friend's empty
@@ -1306,8 +1307,9 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
         badge.textContent = t('net.advisor.badge', { scope: advisor });
         el.appendChild(badge);
       }
-      // Only the viewer's own seat invites an advisor, and only while the lobby is open.
-      if (n === r.seat && r.phase === 'lobby' && !r.public) el.appendChild(invite);
+      // Only the viewer's own seat invites an advisor, and only while the lobby is open. In a doctrine room the panel is one
+      // low row, so the invite stands below the cards instead (`paintDoctrine`).
+      if (n === r.seat && r.phase === 'lobby' && !r.public && doctrine === null) el.appendChild(invite);
       return el;
     };
 
@@ -1325,9 +1327,18 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
         why.id = nextId('ready-why');
         why.textContent = t('versus.room.doctrine.pickToReady');
         seats.after(picker.el);
-        ready.after(why);
+        // Every player has to pick, so Ready and its reason leave the column below for a row of their own, right after the
+        // cards, that stays at the window's edge (theme.css). The panels above become low rows to make the room for it.
+        const readyRow = document.createElement('div');
+        readyRow.className = 'rl-versus__ready-row';
+        readyRow.append(ready, why);
+        picker.el.after(readyRow);
+        wrap.dataset.doctrine = '1';
         doctrine = { picker, cards, why, picked: me?.doctrine };
       }
+      // The invite the low panel has no room for: below the cards, on the same terms as in the card.
+      if (me === undefined || r.phase !== 'lobby') invite.remove();
+      else if (invite.parentElement !== side) side.append(invite);
       const theirSeat: Seat = r.seat === 0 ? 1 : 0;
       const them = r.seats.find((x) => x.seat === theirSeat);
       doctrine.picker.update({

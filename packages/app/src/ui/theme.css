@@ -9561,6 +9561,46 @@ fieldset.rl-versus__maps {
   .rl-doctrine__cards { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Every player has to pick, so a doctrine room keeps the three cards and Ready on one 1080-line screen: each side panel
+   becomes one low row, and Ready stands in a row of its own that stays at the window's edge. Without the cards, nothing
+   here applies. */
+.rl-versus[data-doctrine] {
+  padding-bottom: 0;
+  /* Focus scrolls clear of the row, wherever it is stuck. */
+  scroll-padding-block: 6rem;
+}
+.rl-versus[data-doctrine] .rl-versus__fcard {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2) var(--s4);
+  min-height: 0;
+  padding-block: var(--s2);
+}
+.rl-versus[data-doctrine] .rl-versus__fcard-who { align-self: center; }
+.rl-versus[data-doctrine] .rl-versus__art--big { width: auto; height: 3rem; }
+.rl-versus[data-doctrine] .rl-versus__art-img[data-n='1'] { margin-inline-start: -0.5rem; }
+.rl-versus[data-doctrine] .rl-versus__vs { font-size: var(--t-xl); }
+/* A friend not here yet: the code they need lies along the row, with all of its words. */
+.rl-versus[data-doctrine] .rl-versus__room { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+.rl-versus[data-doctrine] .rl-versus__code-char { width: 1.75rem; height: 2.25rem; font-size: var(--t-l); }
+.rl-versus__ready-row {
+  position: sticky;
+  /* Both edges: the row never leaves the window, however short it is. */
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s2) var(--s3);
+  background: var(--panel-bg-solid);
+  border: 1px solid var(--panel-frame); /* px-ok */
+}
+
 .rl-versus__chat:empty {
   display: none;
 }

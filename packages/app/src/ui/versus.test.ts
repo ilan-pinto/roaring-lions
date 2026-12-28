@@ -2008,7 +2008,34 @@ describe('the doctrine cards in the room (GH-3305, GH-1383 slice 4)', () => {
     const faceoff = stage.querySelector('.rl-versus__faceoff')!;
     const lower = stage.querySelector('.rl-versus__room-lower')!;
     expect(faceoff.nextElementSibling).toBe(cards());
-    expect(cards()!.nextElementSibling).toBe(lower);
+    expect(cards()!.nextElementSibling!.nextElementSibling).toBe(lower);
+  });
+
+  it('put Ready and its reason in a row right after the cards, so Tab goes from the cards to Ready', async () => {
+    const { stage, cards, ready, why } = await lobby();
+    const row = cards()!.nextElementSibling!;
+    expect(row.className).toBe('rl-versus__ready-row');
+    expect([...row.children]).toEqual([ready(), why()]);
+    expect(stage.querySelector('.rl-versus')!.getAttribute('data-doctrine')).toBe('1');
+  });
+
+  it('move the advisor invite out of the side panel, below the cards, while the lobby is open', async () => {
+    const { fake, stage, says } = await lobby();
+    const invite = () => stage.querySelector('.rl-versus__advisor-invite');
+    expect(invite()!.parentElement!.className).toBe('rl-versus__room-side');
+    says(withPick('kdf_armour'));
+    expect(stage.querySelectorAll('.rl-versus__advisor-invite')).toHaveLength(1);
+    expect(invite()!.parentElement!.className).toBe('rl-versus__room-side');
+    fake.hooks.onEnded?.('expired');
+    expect(invite()).toBeNull();
+  });
+
+  it('a room with no cards keeps its panels, its invite and Ready where they are', async () => {
+    const { stage, ready } = await lobby({ open: false });
+    expect(stage.querySelector('.rl-versus__ready-row')).toBeNull();
+    expect(stage.querySelector('.rl-versus')!.hasAttribute('data-doctrine')).toBe(false);
+    expect(stage.querySelector('.rl-versus__advisor-invite')!.parentElement!.dataset.seat).toBe('0');
+    expect(ready().parentElement!.className).toBe('rl-versus__room-side');
   });
 
   it('Ready waits for a pick, says why, and stays reachable', async () => {
