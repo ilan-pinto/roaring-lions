@@ -76,6 +76,15 @@ export interface BackdropSpec {
   readonly kit: string;
   /** The explicit piece list, written by `pnpm backdrop:layout` and then hand-edited. */
   readonly pieces: readonly BackdropPiece[];
+  /** GH-3272: bring the outside grass to the map's own at the rim. Absent (Wadi Halam IV) draws the kit's own green to the edge. */
+  readonly edge?: BackdropEdge;
+}
+
+/** GH-3272: the grass beyond the rim meets the map in the palette key `tone`, and is the kit's own again `tiles` out. Only green ground
+ *  is tinted (`backdropEdgeOps`): rock, earth, roofs and the olives keep their colour. */
+export interface BackdropEdge {
+  readonly tone: string;
+  readonly tiles: number;
 }
 
 /** World Y of the map's drawn ground at a point inside `[0,w]x[0,h]`. */
@@ -205,6 +214,28 @@ export function floorHeight(spec: Pick<BackdropSpec, 'seed'>, rim: RimHeight, w:
   };
 }
 
+/** The tint is full for this many tiles past the rim, then falls away to `BackdropEdge.tiles`. */
+export const EDGE_HOLD_TILES = 2;
+
+/**
+ * GH-3272: the edge tint's gain, per linear channel: the palette tone over the MEAN of the floor the bake drew, so the floor's mottle
+ * is kept and its average is the tone. Every 16th texel is read (20,736 on a 48 map): a mean, not a pin.
+ */
+export function edgeGain(tone: string, floorTexels: Uint8Array): Rgb {
+  const want = hexToLinear(paletteHex(tone));
+  const sum: Rgb = [0, 0, 0];
+  let n = 0;
+  for (let o = 0; o + 3 < floorTexels.length; o += 64) {
+    for (let k = 0; k < 3; k++) {
+      const c = floorTexels[o + k] / 255;
+      sum[k] += c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    }
+    n++;
+  }
+  if (n === 0) throw new Error('backdrop: no floor texels to read the edge gain from');
+  return [(want[0] * n) / sum[0], (want[1] * n) / sum[1], (want[2] * n) / sum[2]];
+}
+
 /** The highest a point may stand at `(x, z)` (rule 1), or Infinity. */
 export function nearCap(rim: RimHeight, w: number, h: number, x: number, z: number): number {
   const t0 = Math.max(x - w, z - h);
@@ -289,7 +320,10 @@ export function placeKit(spec: BackdropSpec, source: KitSource, rim: RimHeight, 
   const grid = floorGrid(spec, rim, w, h);
   // Full height out to FADE_FROM of the margin, none where the fade completes (FADE_TO): see `TAPERED_PIECES`.
   const taper: Taper = (x, z) => 1 - smooth(grid.M * FADE_FROM, grid.M * FADE_TO, Math.hypot(Math.max(-x, x - w, 0), Math.max(-z, z - h, 0)));
-  const placed = assembleKit(spec, source, floorSurface(grid.heights, grid.x0, grid.z0, grid.nx, grid.nz), (x, z) => nearCap(rim, w, h, x, z), taper);
+  // GH-3272: with an `edge`, a near slope's light eases in from the map's own (level) at the rim, so the seam is not also a step in shade.
+  const e = spec.edge;
+  const level: Taper | undefined = e ? (x, z) => 1 - smooth(0, e.tiles / 2, Math.hypot(Math.max(-x, x - w, 0), Math.max(-z, z - h, 0))) : undefined;
+  const placed = assembleKit(spec, source, floorSurface(grid.heights, grid.x0, grid.z0, grid.nx, grid.nz), (x, z) => nearCap(rim, w, h, x, z), taper, level);
   return { grid, placed };
 }
 
@@ -386,8 +420,9 @@ export function buildBackdrop(
   floorMap.flipY = false;
   const bakeMs = performance.now() - t0 - assembleMs;
 
+  const edge: EdgeTint | undefined = spec.edge ? { gain: edgeGain(spec.edge.tone, data), tiles: spec.edge.tiles } : undefined;
   const floorMat = new THREE.MeshStandardMaterial({ map: floorMap, roughness: 1, metalness: 0 });
-  fadeToBackground(floorMat, w, h, M, background);
+  fadeToBackground(floorMat, w, h, M, background, edge);
   const ground = new THREE.Mesh(geometry, floorMat);
   ground.name = 'backdrop-ground';
   ground.renderOrder = WORLD_RENDER_ORDER;
@@ -414,7 +449,7 @@ export function buildBackdrop(
   kitGeo.setIndex(new THREE.BufferAttribute(placed.indices, 1));
   // One material per mesh, one atlas between them (the olive instances draw through the second).
   const kitMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
-  fadeToBackground(kitMat, w, h, M, background);
+  fadeToBackground(kitMat, w, h, M, background, edge);
   const kitMesh = new THREE.Mesh(kitGeo, kitMat);
   kitMesh.name = 'backdrop-kit';
   kitMesh.renderOrder = WORLD_RENDER_ORDER;
@@ -533,6 +568,15 @@ export interface BackdropFadeRecord {
   readonly bg: { readonly value: THREE.Vector3 };
   readonly size: { readonly value: THREE.Vector2 };
   readonly fade: { readonly value: THREE.Vector2 };
+  /** GH-3272: the edge tint, on the floor and the kit of a map whose block has an `edge`; absent everywhere else. `uBdEdgeGain` (linear)
+   *  and `uBdEdge` (hold, end: tiles past the map). */
+  readonly edge?: { readonly gain: { readonly value: THREE.Vector3 }; readonly span: { readonly value: THREE.Vector2 } };
+}
+
+/** The edge tint as `fadeToBackground` takes it. */
+interface EdgeTint {
+  readonly gain: readonly [number, number, number];
+  readonly tiles: number;
 }
 
 /** What `backdropFadeOps` reads: the fragment's world x and z, the three uniforms, and the LIT colour. */
@@ -559,6 +603,37 @@ export function backdropFadeOps<T>(o: Ops<T>, p: BackdropFadeInputs<T>): { reado
   return { f, rgb: [o.mix(p.lit[0], p.bg[0], f), o.mix(p.lit[1], p.bg[1], f), o.mix(p.lit[2], p.bg[2], f)] };
 }
 
+/** What `backdropEdgeOps` reads: the fragment's place, the tint's uniforms and the LIT colour. */
+export interface BackdropEdgeInputs<T> {
+  readonly x: T;
+  readonly z: T;
+  readonly sizeX: T;
+  readonly sizeZ: T;
+  readonly hold: T;
+  readonly end: T;
+  readonly gain: readonly [T, T, T];
+  readonly lit: readonly [T, T, T];
+}
+
+/** How far green must lead the other channels, as a share of itself, before the tint is full: grass leads by 0.24 and more, limestone,
+ *  dust, earth and roof tiles by none (red leads). */
+export const EDGE_GREEN_FULL = 0.2;
+
+/**
+ * GH-3272: the edge tint, before the fade, written ONCE against `Ops<T>` like it (the GLSL under `BD_EDGE` keeps its own text). A gain on
+ * the LIT colour is a gain on the albedo here: these materials are matt (roughness 1, metalness 0, no environment).
+ */
+export function backdropEdgeOps<T>(o: Ops<T>, p: BackdropEdgeInputs<T>): readonly [T, T, T] {
+  const zero = o.lit(0);
+  const beyond = (v: T, size: T): T => o.max(zero, o.max(o.sub(zero, v), o.sub(v, size)));
+  const near = o.sub(o.lit(1), o.smoothstep(p.hold, p.end, o.length2(beyond(p.x, p.sizeX), beyond(p.z, p.sizeZ))));
+  const [r, g, b] = p.lit;
+  const green = o.smoothstep(zero, o.lit(EDGE_GREEN_FULL), o.div(o.sub(g, o.max(r, b)), o.max(g, o.lit(1e-4))));
+  const t = o.mul(near, green);
+  const tint = (c: T, k: T): T => o.mul(c, o.mix(o.lit(1), k, t));
+  return [tint(r, p.gain[0]), tint(g, p.gain[1]), tint(b, p.gain[2])];
+}
+
 /**
  * The mesh ends `M` tiles out and the camera, at minimum zoom, sees past that
  * on the near sides (the ramp lifts its own far edge up the screen), so an
@@ -567,7 +642,7 @@ export function backdropFadeOps<T>(o: Ops<T>, p: BackdropFadeInputs<T>): { reado
  * fragment shader and in linear light (the colour pass is HalfFloat,
  * tone-mapped later), so the edge is exactly the background and never a step.
  */
-function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string): void {
+function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string, edge?: EdgeTint): void {
   const bg = hexToLinear(background);
   // GH-943 P3 (T10): the three uniforms as a RECORD on the material, made up front (they used to be made inside the compile hook), so the
   // node twin reads the same objects the shader below binds. Vectors by reference; nothing writes them after this.
@@ -575,20 +650,27 @@ function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number,
     bg: { value: new THREE.Vector3(bg[0], bg[1], bg[2]) },
     size: { value: new THREE.Vector2(w, h) },
     fade: { value: new THREE.Vector2(M * FADE_FROM, M * FADE_TO) },
+    ...(edge ? { edge: { gain: { value: new THREE.Vector3(...edge.gain) }, span: { value: new THREE.Vector2(EDGE_HOLD_TILES, edge.tiles) } } } : {}),
   };
+  // GH-3272: a define, not another hook key, so the edge program is its own and a map without an edge compiles the text it always did.
+  if (edge) mat.defines = { ...(mat.defines ?? {}), BD_EDGE: '' };
   mat.userData[BACKDROP_FADE_KEY] = record;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBdBg = record.bg;
     shader.uniforms.uBdSize = record.size;
     shader.uniforms.uBdFade = record.fade;
+    if (record.edge) {
+      shader.uniforms.uBdEdgeGain = record.edge.gain;
+      shader.uniforms.uBdEdge = record.edge.span;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vBdXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n  vBdXZ = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xz;\n#else\n  vBdXZ = (modelMatrix * vec4(position, 1.0)).xz;\n#endif');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vBdXZ;\nuniform vec3 uBdBg;\nuniform vec2 uBdSize;\nuniform vec2 uBdFade;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vBdXZ;\nuniform vec3 uBdBg;\nuniform vec2 uBdSize;\nuniform vec2 uBdFade;\n#ifdef BD_EDGE\nuniform vec3 uBdEdgeGain;\nuniform vec2 uBdEdge;\n#endif')
       .replace(
         '#include <dithering_fragment>',
-        '#include <dithering_fragment>\n  {\n    vec2 bdOut = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));\n    float bdF = smoothstep(uBdFade.x, uBdFade.y, length(bdOut));\n    gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);\n  }'
+        '#include <dithering_fragment>\n  {\n    vec2 bdOut = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));\n#ifdef BD_EDGE\n    float bdGreen = smoothstep(0.0, 0.2, (gl_FragColor.g - max(gl_FragColor.r, gl_FragColor.b)) / max(gl_FragColor.g, 1e-4));\n    gl_FragColor.rgb *= mix(vec3(1.0), uBdEdgeGain, bdGreen * (1.0 - smoothstep(uBdEdge.x, uBdEdge.y, length(bdOut))));\n#endif\n    float bdF = smoothstep(uBdFade.x, uBdFade.y, length(bdOut));\n    gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);\n  }'
       );
   };
   // GH-943 P3 (T1): a constant key, so the census and the twin table name the hook (`rl-backdrop-fade`, the `backdrop` slot) rather

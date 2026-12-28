@@ -127,6 +127,49 @@ describe('the backdrop never covers the playable lozenge', () => {
   });
 });
 
+// GH-3272: the five Wadi Halam missions are played in a row, and Ein Qasab beside them. The FAR side (rot 0 and 90) is the skyline.
+describe('no two of these missions share a skyline (GH-3272)', () => {
+  const MISSION_MAPS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5'] as const;
+  const far = (id: string): BackdropSpec['pieces'] => ((maps as Record<string, MapJson>)[id].backdrop as unknown as BackdropSpec).pieces.filter((p) => p.rot === 0 || p.rot === 90);
+  /** What is seen against the sky: where the side valley cuts in, the walls' height, and each crest's place, variant and height. */
+  const skyline = (id: string): string[] =>
+    far(id).flatMap((p) =>
+      p.id === 'bd_head_wall' ? [`gorge ${p.rot} ${p.at}`] : p.id === 'bd_wall_corner' ? [`wall ys ${p.ys ?? 1}`] : p.id.startsWith('bd_crest') ? [`${p.id} ${p.rot} ${p.at} ${p.ys ?? 1}`] : []
+    );
+  it('each pair differs in its side valley and shares no crest', () => {
+    for (let i = 0; i < MISSION_MAPS.length; i++) {
+      for (let j = i + 1; j < MISSION_MAPS.length; j++) {
+        const [a, b] = [skyline(MISSION_MAPS[i]), skyline(MISSION_MAPS[j])];
+        const pair = `${MISSION_MAPS[i]} and ${MISSION_MAPS[j]}`;
+        expect(a.length, MISSION_MAPS[i]).toBeGreaterThan(2);
+        expect(a.filter((s) => s.startsWith('gorge')).join(), `${pair}: the side valley`).not.toBe(b.filter((s) => s.startsWith('gorge')).join());
+        expect(a.filter((s) => s.startsWith('bd_crest') && b.includes(s)), `${pair}: shared crests`).toEqual([]);
+      }
+    }
+  });
+  it('an edge moves light and never a height: the same positions, and a near slope level at the rim', () => {
+    const map = parseMap(maps.wadi_halam_2 as MapJson);
+    const spec = map.backdrop as BackdropSpec;
+    const plain: BackdropSpec = { ...spec, edge: undefined };
+    const a = placeKit(spec, kit, rimOf(map), map.width, map.height).placed;
+    const b = placeKit(plain, kit, rimOf(map), map.width, map.height).placed;
+    expect(a.positions).toEqual(b.positions);
+    expect(a.lod1.positions).toEqual(b.lod1.positions);
+    const up = (n: Float32Array, p: Float32Array): number[] => {
+      const out: number[] = [];
+      for (let k = 0; k < p.length; k += 3) if (p[k] > 48 && p[k] < 50 && p[k + 2] > 2 && p[k + 2] < 46) out.push(n[k + 1]);
+      return out;
+    };
+    const [lit, was] = [up(a.normals, a.positions), up(b.normals, b.positions)];
+    expect(lit.length).toBeGreaterThan(20);
+    expect(Math.min(...lit)).toBeGreaterThan(0.99);
+    expect(Math.min(...was)).toBeLessThan(0.98);
+  });
+  it('the grass meets the map on each of them but Wadi Halam IV, whose look is approved', () => {
+    for (const id of MISSION_MAPS) expect((maps as Record<string, MapJson>)[id].backdrop?.edge === undefined, id).toBe(id === 'wadi_halam_4');
+  });
+});
+
 describe('every piece id a map names is in the shipped kit', () => {
   for (const [id, json] of withBlocks) {
     it(`${id}`, () => {

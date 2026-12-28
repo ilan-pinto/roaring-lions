@@ -3,7 +3,8 @@
 Kit-spec section 2: the runtime never seeds a placement. This tool runs the slot grammar of `layout.py` for a map and
 prints (or, with `--write`, commits into `data/maps/<id>.json`) the `backdrop` block: `valley`, `crest`, `seed`, `kit`
 and `pieces` (`id`, `at` in map tiles, `rot`, `mirror`, `ys`, and `lift`, in tiles, where a piece does not stand on the
-floor). A person then hand-edits the list, and nothing regenerates it behind their back: `--write` REFUSES a map that
+floor). A map with a row in `plans.json` gets its own arrangement of the same pieces (GH-3272); any other gets the
+approved Wadi Halam IV grammar. A person then hand-edits the list, and nothing regenerates it behind their back: `--write` REFUSES a map that
 already carries a block unless `--force` is given, and `--check` says whether a committed block is still the grammar's
 output or has been edited by hand.
 
@@ -32,6 +33,7 @@ import kitlib as K  # noqa: E402
 
 REGISTRY = os.path.join(HERE, "kits.json")
 REGIONS = os.path.join(HERE, "regions.json")
+PLANS = os.path.join(HERE, "plans.json")
 MAPS = os.path.join(K.REPO, "data", "maps")
 
 #: exit codes: 0 done (or every block is the grammar's), 1 `--check` found a block that differs, 2 refused
@@ -62,16 +64,20 @@ def tidy(v):
     return v
 
 
-_lifts = None
+_lifts = {}
 
 
-def corner_lifts():
-    """The corner terraces' lifts, built from the masters once per process (the slow part, a few seconds)."""
-    global _lifts
-    if _lifts is None:
+def corner_lifts(ys=1.0):
+    """The corner terraces' lifts on a corner `ys` high, built from the masters once per process and height (a few seconds)."""
+    if ys not in _lifts:
         import layout as L
-        _lifts = L.corner_terrace_lifts()
-    return _lifts
+        _lifts[ys] = L.corner_terrace_lifts(ys=ys)
+    return _lifts[ys]
+
+
+def plan_of(map_id):
+    """GH-3272: the map's own arrangement (`plans.json`), or None for the approved grammar."""
+    return read_json(PLANS)["plans"].get(map_id)
 
 
 def resolve_kit(kit_id, valley):
@@ -87,7 +93,7 @@ def resolve_kit(kit_id, valley):
     return row
 
 
-def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
+def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit", plan=None):
     import numpy as np
     import layout as L
     import pieces as P
@@ -95,7 +101,11 @@ def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
     pr = P.PROFILE
     profile = lambda d: float(np.interp(d, pr.d, pr.y))  # noqa: E731
     try:
-        pieces = L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
+        if plan is not None:
+            seed = plan["seed"]
+            pieces = L.layout_plan(w, h, plan, seed=seed, profile=profile, corner_lifts=corner_lifts(plan["ys"]))
+        else:
+            pieces = L.layout_ns(w, h, seed=seed, profile=profile, corner_lifts=corner_lifts())
     except ValueError as e:
         refuse(str(e))
     out = []
@@ -109,7 +119,8 @@ def build_block(w, h, valley="ns", crest=48, seed=7, kit="wadi_halam_kit"):
             # the layout works in metres (the kit's authoring unit); the map file, like `at`, in tiles
             row["lift"] = round(pl["lift"] / K.M_PER_TILE, 3)
         out.append(row)
-    return {"valley": valley, "crest": crest, "seed": seed, "kit": kit, "pieces": out}
+    edge = {"edge": plan["edge"]} if plan is not None and "edge" in plan else {}
+    return {"valley": valley, "crest": crest, "seed": seed, **edge, "kit": kit, "pieces": out}
 
 
 def fresh_for(m, kit=None, valley=None, region=None):
@@ -122,12 +133,12 @@ def fresh_for(m, kit=None, valley=None, region=None):
     valley = valley or old.get("valley") or region.get("valley")
     if not valley:
         refuse("%s: its row in tools/backdrop/regions.json gives no valley axis (null); name one with --valley" % m["id"])
-    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7), kit)
+    return build_block(m["width"], m["height"], valley, old.get("crest", 48), old.get("seed", 7), kit, plan_of(m["id"]))
 
 
 def diff_summary(old, new):
     """One line naming what differs between a committed block and a fresh one."""
-    out = [k for k in ("valley", "crest", "seed", "kit") if old.get(k) != new.get(k)]
+    out = [k for k in ("valley", "crest", "seed", "edge", "kit") if old.get(k) != new.get(k)]
     a, b = old.get("pieces", []), new.get("pieces", [])
     if a != b:
         changed = sum(1 for x, y in zip(a, b) if x != y) + abs(len(a) - len(b))

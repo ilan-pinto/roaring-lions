@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { NUMBER_OPS } from '../fog-ops';
 import { MATERIAL_MATHS } from '../material-maths';
-import { backdropFadeOps, BACKDROP_FADE_KEY as LEGACY_KEY, buildBackdrop, disposeBackdrop, type BackdropSpec, type LoadedBackdropKit } from './backdrop';
+import { backdropEdgeOps, backdropFadeOps, BACKDROP_FADE_KEY as LEGACY_KEY, buildBackdrop, disposeBackdrop, type BackdropSpec, type LoadedBackdropKit } from './backdrop';
 import { BACKDROP_BOUND_KEY, BACKDROP_FADE_KEY, createNodeBackdropMaterial, NODE_BACKDROP_MATERIAL_NAME, type BackdropTwinBound } from './backdrop.node';
 import { adoptMaterials, createTwinCache, legacyTwinSlot, NULL_P3_SLOTS } from '../node-material-adoption';
 import { censusUnported, PORTED_MATERIAL_KEYS } from '../backend/unported';
@@ -101,10 +101,10 @@ async function compile(mesh: THREE.Mesh): Promise<Compiled> {
   return { glsl: builder.fragmentShader, vertex: builder.vertexShader, used: new Set<unknown>(builder.uniforms.fragment.map((u) => u.node)) };
 }
 
-async function legacyMaterial(): Promise<THREE.MeshStandardMaterial> {
+async function legacyMaterial(spec: BackdropSpec = SPEC, mesh = 'backdrop-kit'): Promise<THREE.MeshStandardMaterial> {
   const rim = () => 0;
-  const b = buildBackdrop(SPEC, loadedKit(), rim, 48, 32, '#33261a');
-  const m = (b.group.getObjectByName('backdrop-kit') as THREE.Mesh).material as THREE.MeshStandardMaterial;
+  const b = buildBackdrop(spec, loadedKit(), rim, 48, 32, '#33261a');
+  const m = (b.group.getObjectByName(mesh) as THREE.Mesh).material as THREE.MeshStandardMaterial;
   return m;
 }
 
@@ -240,5 +240,63 @@ describe('disposeBackdrop under a node twin', () => {
     expect(floor.material instanceof THREE.MeshStandardMaterial).toBe(false);
     disposeBackdrop(b);
     expect(floorTexDisposed).toBe(true);
+  });
+});
+
+// GH-3272: the edge tint. Literals: a 48 x 32 map, full to 2 tiles, gone at 20, a gain of 2 / 1.5 / 3.
+const edge = (x: number, z: number, lit: [number, number, number]) =>
+  backdropEdgeOps(NUMBER_OPS, { x, z, sizeX: 48, sizeZ: 32, hold: 2, end: 20, gain: [2, 1.5, 3], lit });
+const GRASS: [number, number, number] = [0.2, 0.4, 0.05];
+
+describe('the edge tint on numbers (GH-3272)', () => {
+  it('is the whole gain on grass at the rim and to 2 tiles, half of it half way, and nothing 20 tiles out', () => {
+    for (const [x, z] of [[0, 10], [-2, 10], [50, 10], [10, 34]]) edge(x, z, GRASS).forEach((c, i) => expect(c).toBeCloseTo([0.4, 0.6, 0.15][i], 12));
+    // smoothstep(2, 20, 11) = 0.5: a gain of 1.5, 1.25 and 2.
+    edge(-11, 10, GRASS).forEach((c, i) => expect(c).toBeCloseTo([0.3, 0.5, 0.1][i], 12));
+    expect(edge(-20, 10, GRASS)).toEqual(GRASS);
+  });
+  it('leaves limestone, dust, terra rossa and a roof tile alone, at the rim itself', () => {
+    for (const c of [[0.6, 0.5, 0.35], [0.4, 0.25, 0.08], [0.35, 0.1, 0.05], [0.4, 0.05, 0.03]] as [number, number, number][]) expect(edge(0, 10, c)).toEqual(c);
+  });
+});
+
+describe('the edge tint reaches the floor and the kit, and only on a map that asks (GH-3272)', () => {
+  const EDGED: BackdropSpec = { ...SPEC, edge: { tone: 'grass.2', tiles: 20 } };
+  it('no edge: no define, no uniform, no twin term (Wadi Halam IV)', async () => {
+    const m = await legacyMaterial();
+    expect(m.defines?.BD_EDGE).toBeUndefined();
+    expect((m.userData[LEGACY_KEY] as { edge?: unknown }).edge).toBeUndefined();
+    expect('uBdEdgeGain' in boundOf(await twinOf(m))).toBe(false);
+  });
+  it('an edge: the define, the uniforms by reference and the twin reads both, on the floor and the kit', async () => {
+    for (const mesh of ['backdrop-ground', 'backdrop-kit']) {
+      const m = await legacyMaterial(EDGED, mesh);
+      expect(m.defines?.BD_EDGE, mesh).toBe('');
+      const rec = m.userData[LEGACY_KEY] as { edge: { gain: { value: THREE.Vector3 }; span: { value: THREE.Vector2 } } };
+      expect(rec.edge.span.value.toArray()).toEqual([2, 20]);
+      const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '', fragmentShader: '#include <dithering_fragment>' };
+      m.onBeforeCompile(shader as never, null as never);
+      expect(shader.uniforms.uBdEdgeGain).toBe(rec.edge.gain);
+      expect(shader.uniforms.uBdEdge).toBe(rec.edge.span);
+      // The tint is before the fade: a tinted far edge would not be exactly the background.
+      expect(shader.fragmentShader.indexOf('uBdEdgeGain')).toBeGreaterThan(0);
+      expect(shader.fragmentShader.indexOf('uBdEdgeGain')).toBeLessThan(shader.fragmentShader.indexOf('uBdBg, bdF'));
+      const twin = await twinOf(m);
+      const { used } = await compile(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), twin));
+      const bound = boundOf(twin);
+      expect(used.has(bound.uBdEdgeGain), `${mesh}: gain in the graph`).toBe(true);
+      expect(used.has(bound.uBdEdge), `${mesh}: span in the graph`).toBe(true);
+    }
+  });
+  it('the olives are never tinted: they are trees, not ground', () => {
+    const tri = { positions: new Float32Array([0, 0, 0, -1, 0, 0, 0, 0, 1]), normals: new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), uvs: new Float32Array(6), index: new Uint16Array([0, 1, 2]) };
+    const terrace = { name: 'bd_terrace_a', ...tri, anchors: [], olives: [[-1, 0, 0]] };
+    const kit = { ...loadedKit(), source: { pieces: new Map([['bd_terrace_a', terrace]]) } } as unknown as LoadedBackdropKit;
+    const b = buildBackdrop({ ...EDGED, pieces: [{ id: 'bd_terrace_a', at: [0, 8], rot: 0 }] }, kit, () => 0, 48, 32, '#33261a');
+    const olives = b.group.getObjectByName('backdrop-olives') as THREE.InstancedMesh;
+    expect(olives.count).toBe(1);
+    expect((olives.material as THREE.MeshStandardMaterial).defines?.BD_EDGE).toBeUndefined();
+    expect(((b.group.getObjectByName('backdrop-kit') as THREE.Mesh).material as THREE.MeshStandardMaterial).defines?.BD_EDGE).toBe('');
+    disposeBackdrop(b);
   });
 });

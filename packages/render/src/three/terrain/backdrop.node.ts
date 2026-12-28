@@ -26,11 +26,13 @@ import type * as WEBGPU from 'three/webgpu';
 import { tslOps, type N, type Tsl } from '../fog-pass.node';
 import type { Ops } from '../fog-ops';
 import { mirrorLegacyFields } from '../twin-identity';
-import type { backdropFadeOps } from './backdrop';
+import type { backdropEdgeOps, backdropFadeOps } from './backdrop';
 
 /** The shared fade maths, INJECTED (see the header): `material-maths.ts`'s `backdrop` slot. */
 export interface BackdropMaths {
   readonly fadeOps: typeof backdropFadeOps;
+  /** GH-3272: the edge tint, for a legacy material whose record carries an `edge`. */
+  readonly edgeOps: typeof backdropEdgeOps;
 }
 
 /** The slice of the legacy record the twin reads (`BackdropFadeRecord`, `terrain/backdrop.ts`). */
@@ -38,6 +40,7 @@ export interface BackdropFadeUniforms {
   readonly bg: { readonly value: THREE.Vector3 };
   readonly size: { readonly value: THREE.Vector2 };
   readonly fade: { readonly value: THREE.Vector2 };
+  readonly edge?: { readonly gain: { readonly value: THREE.Vector3 }; readonly span: { readonly value: THREE.Vector2 } };
 }
 
 /** The `userData` key the legacy material carries its record under. A COPY of `backdrop.ts`'s `BACKDROP_FADE_KEY` (a value import would
@@ -58,6 +61,9 @@ export interface BackdropTwinBound {
   readonly uBdBg: N;
   readonly uBdSize: N;
   readonly uBdFade: N;
+  /** GH-3272: absent on a map without an `edge`. */
+  readonly uBdEdgeGain?: N;
+  readonly uBdEdge?: N;
 }
 
 /** The TSL names this twin uses beyond `Tsl`: three's lit-output variable and the instanced world position. */
@@ -85,6 +91,17 @@ export function createNodeBackdropMaterial(deps: BackdropTwinDeps, legacy: THREE
 
   const wp = T.positionWorld;
   const lit = T.output;
+  // GH-3272: the edge tint, before the fade, as in the legacy hook. No edge in the record: the graph it always was.
+  const uBdEdgeGain = rec.edge ? T.uniform(rec.edge.gain.value) : null;
+  const uBdEdge = rec.edge ? T.uniform(rec.edge.span.value) : null;
+  const litRgb: readonly [N, N, N] =
+    uBdEdgeGain !== null && uBdEdge !== null
+      ? maths.edgeOps(o, {
+          x: wp.x, z: wp.z, sizeX: uBdSize.x, sizeZ: uBdSize.y, hold: uBdEdge.x, end: uBdEdge.y,
+          gain: [uBdEdgeGain.x, uBdEdgeGain.y, uBdEdgeGain.z],
+          lit: [lit.x, lit.y, lit.z],
+        })
+      : [lit.x, lit.y, lit.z];
   const faded = maths.fadeOps(o, {
     x: wp.x,
     z: wp.z,
@@ -92,12 +109,12 @@ export function createNodeBackdropMaterial(deps: BackdropTwinDeps, legacy: THREE
     sizeZ: uBdSize.y,
     fadeFrom: uBdFade.x,
     fadeTo: uBdFade.y,
-    lit: [lit.x, lit.y, lit.z],
+    lit: litRgb,
     bg: [uBdBg.x, uBdBg.y, uBdBg.z],
   });
   // The OUTPUT term: after lighting (and fog), as the legacy hook after `dithering_fragment`. Alpha is the lit alpha.
   m.outputNode = T.vec4(...faded.rgb, lit.w) as never;
-  const bound: BackdropTwinBound = { uBdBg, uBdSize, uBdFade };
+  const bound: BackdropTwinBound = { uBdBg, uBdSize, uBdFade, ...(uBdEdgeGain !== null && uBdEdge !== null ? { uBdEdgeGain, uBdEdge } : {}) };
   m.userData[BACKDROP_BOUND_KEY] = bound;
   return m;
 }

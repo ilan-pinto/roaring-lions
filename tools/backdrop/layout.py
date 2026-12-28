@@ -96,7 +96,7 @@ CORNER_LIFT_PERCENTILE = 60.0
 TERRACE_SETBACK = 0.52
 
 
-def corner_terrace_lifts(percentile=CORNER_LIFT_PERCENTILE):
+def corner_terrace_lifts(percentile=CORNER_LIFT_PERCENTILE, ys=1.0):
     """`lift` (metres) for each of `CORNER_TERRACES`: the rigid terrace stands on a hillside that falls away
     along its own length, so its base is set where the terrace top meets the hill's surface at the given
     percentile of its footprint (60 => the terrace stands proud of the hill over about 60% of its footprint and
@@ -115,7 +115,7 @@ def corner_terrace_lifts(percentile=CORNER_LIFT_PERCENTILE):
         terr = pcs["bd_terrace_" + kind].build()
         hill = KL.bilinear_pts(corner.f["H"], (TT - corner.M.t[0]) / corner.M.h, (24.0 + u0 + SS - corner.M.s[0]) / corner.M.h)
         top = KL.bilinear_pts(terr.f["H"], (TT - terr.M.t[0]) / terr.M.h, (SS - terr.M.s[0]) / terr.M.h)
-        out.append(round(float(np.percentile(hill - top, percentile)), 2))
+        out.append(round(float(np.percentile(hill * ys - top, percentile)), 2))
     return out
 
 
@@ -211,4 +211,68 @@ def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
                 pl["y"] = piece_ends(pl, rim)
                 if pl.get("lift") and not pid.startswith("bd_crest"):
                     pl["y"] = [v + pl["lift"] for v in pl["y"]]
+    return P
+
+
+def layout_plan(w, h, plan, seed=7, profile=None, corner_lifts=None):
+    """GH-3272: an `ns` ring from the same pieces as `layout_ns`, arranged by a map's own row of `plans.json`, so two missions in one
+    valley do not share a skyline. Every wall, head wall, slope and taper ends in the one shared profile (`test_walls_share_profile_w_at_
+    both_ends`), so any order and any mirror meets its neighbour; `ys` is ONE number for the whole far side for the same reason.
+
+    `plan`: `gorge` {"west"|"north": centre tile} (the head wall, 32 tiles, slot in its middle; a side may have none), `ys` (far-side
+    height), `crests` {side: [[tile, "a"|"b", ys, out], ...]}, `scree` {side: [[tile, "a"|"b"|"c"], ...]}. Refuses a plan the pieces cannot build.
+    """
+    if w % 16 or h % 16 or w < 48 or h < 48:
+        raise ValueError("layout_plan: both sides must be a multiple of 16 tiles and at least 48 (got %dx%d)" % (w, h))
+    P = []
+    ys = float(plan["ys"])
+
+    def add(pid, at, rot, mirror=False, ys=1.0, lift=None):
+        P.append({"id": pid, "at": [float(at[0]), float(at[1])], "rot": rot, "mirror": bool(mirror), "ys": ys})
+        if lift is not None:
+            P[-1]["lift"] = round(lift, 3)
+
+    # a side: its length, its turn, the map point `along` tiles down it and `out` tiles past it, and whether +s runs with `along`
+    sides = {
+        "west": (h, 0, lambda along, out: (-out, along), False),
+        "north": (w, 90, lambda along, out: (along, -out), True),
+    }
+    add("bd_wall_corner", (0, 0), 0, ys=ys)
+    for n, side in enumerate(("west", "north")):
+        length, rot, pt, forward = sides[side]
+        gorge = plan["gorge"].get(side)
+        if gorge is not None and (gorge % 16 or not 16 <= gorge <= length - 16):
+            raise ValueError("layout_plan: a %s gorge must centre on a multiple of 16 in 16..%d, got %r" % (side, length - 16, gorge))
+        for k, v in enumerate(_variants(length // 16, seed + 11 * n, ["a", "b", "c"])):
+            c = 8 + 16 * k
+            if gorge is None or abs(c - gorge) > 8:
+                add("bd_wall_far_" + v, pt(c, 0), rot, tile_hash(k + seed, 31 + n) < 0.5, ys)
+        if gorge is not None:
+            add("bd_head_wall", pt(gorge, 0), rot, tile_hash(seed, 41 + n) < 0.5, ys)
+        add("bd_taper", pt(length + 8, 0), rot, side == "west", ys)
+        add("bd_outer_corner", pt(length + 16, 0), rot, side == "west", ys)
+        if corner_lifts is not None:
+            for (u0, kind), lift in zip(CORNER_TERRACES, corner_lifts):
+                add("bd_terrace_" + kind, pt(length + 16 + u0 / TILE, 0), rot, side == "west", lift=lift)
+        # the terraces: 8-tile steps down the wall and on along the taper, the gorge's mouth closed by an end piece either side. An
+        # end's bank is on +s, so the one before the mouth (in +s) is plain and the one after it is mirrored.
+        for k in range(length // 8 + 2):
+            along = 4 + 8 * k
+            if gorge is not None and abs(along - gorge) == 4:
+                add("bd_terrace_end", pt(along, TERRACE_SETBACK), rot, (along < gorge) != forward)
+            else:
+                kind = "ab"[int(tile_hash(k + seed, 53 + n) * 2) % 2]
+                add("bd_terrace_" + kind, pt(along, TERRACE_SETBACK), rot, tile_hash(k + seed, 59 + n) < 0.5)
+        out_scree = 7.0 if side == "west" else 8.0
+        for along, kind in plan["scree"].get(side, []):
+            add("bd_scree_" + kind, pt(along, out_scree), rot, lift=(profile(out_scree * TILE) * ys) if profile else None)
+        for along, kind, cys, out in plan["crests"].get(side, []):
+            if gorge is not None and abs(along - gorge) < 16:
+                raise ValueError("layout_plan: a %s crest at %r stands across the gorge at %r" % (side, along, gorge))
+            add("bd_crest_" + kind, pt(along, out), rot, tile_hash(along + 64 + seed, 61) < 0.5, cys, CREST_M * ys - 0.4)
+    for k, v in enumerate(_variants(h // 16, seed + 5, ["a", "b"])):
+        add("bd_slope_near_" + v, (w, 8 + 16 * k), 180, tile_hash(k + seed, 67) < 0.5)
+    for k, v in enumerate(_variants(w // 16, seed + 9, ["a", "b"])):
+        add("bd_slope_near_" + v, (8 + 16 * k, h), 270, tile_hash(k + seed, 71) < 0.5)
+    add("bd_slope_corner", (w, h), 180)
     return P

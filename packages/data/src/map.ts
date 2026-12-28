@@ -169,6 +169,7 @@ export interface MapBackdropJson {
   seed: number;
   kit: string;
   pieces: MapBackdropPieceJson[];
+  edge?: { tone: string; tiles: number };
 }
 
 /** One placed kit piece (`packages/render/src/three/terrain/backdrop-kit.ts` places it): `at` in map tiles,
@@ -191,6 +192,8 @@ export interface MapBackdrop {
   /** The kit GLB's id, `art/meshes/backdrop/<kit>.glb`. */
   kit: string;
   pieces: MapBackdropPiece[];
+  /** GH-3272: the outside grass meets the map in this palette key, and is the kit's own again `tiles` out. */
+  edge?: { tone: string; tiles: number };
 }
 
 /** `map.schema.json`'s `wind` block, as a JSON module types it. */
@@ -436,7 +439,12 @@ function parseBackdrop(json: MapJson): MapBackdrop | null {
     if (p.lift !== undefined) out.lift = p.lift;
     return out;
   });
-  return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, pieces };
+  const e = b.edge;
+  if (e !== undefined) {
+    if (typeof e.tone !== 'string' || !/^[a-z_]+\.\d+$/.test(e.tone)) bad(`edge.tone must be a palette key, got '${String(e.tone)}'`);
+    if (!(Number.isFinite(e.tiles) && e.tiles >= 4 && e.tiles <= 24)) bad(`edge.tiles must be 4-24, got ${String(e.tiles)}`);
+  }
+  return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, pieces, ...(e !== undefined ? { edge: { tone: e.tone, tiles: e.tiles } } : {}) };
 }
 
 function parseLand(json: MapJson): MapLand | null {

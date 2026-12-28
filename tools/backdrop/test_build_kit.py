@@ -455,6 +455,33 @@ class InGame(unittest.TestCase):
             self.assertEqual(len(pl["at"]), 2, pl)
         self.assertNotIn("y", b["pieces"][0], "the per-piece base heights are baked at load, not written")
 
+    def test_plans_tile_both_far_sides_and_refuse_what_cannot_be_built(self):
+        """GH-3272: every plan's walls and head walls cover each far side once, end to end, whatever their order."""
+        import copy
+        import json
+        import layout as L
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "plans.json")) as fh:
+            plans = json.load(fh)["plans"]
+        self.assertGreaterEqual(len(plans), 5)
+        for name, plan in plans.items():
+            pcs = L.layout_plan(48, 48, plan, seed=plan["seed"])
+            for rot, axis in ((0, 1), (90, 0)):
+                spans = sorted((p["at"][axis] - half, p["at"][axis] + half) for p in pcs if p["rot"] == rot
+                               for half in ([8] if p["id"].startswith("bd_wall_far") else [16] if p["id"] == "bd_head_wall" else []))
+                self.assertEqual(spans[0][0], 0, name)
+                self.assertEqual(spans[-1][1], 48, name)
+                for a, b in zip(spans, spans[1:]):
+                    self.assertEqual(a[1], b[0], "%s: a seam or an overlap at %r" % (name, a[1]))
+            far = {p["ys"] for p in pcs if p["id"].split("_")[1] in ("wall", "head", "taper", "outer")}
+            self.assertEqual(far, {float(plan["ys"])}, name)
+        bad = copy.deepcopy(plans["wadi_halam_basin"])
+        bad["gorge"] = {"north": 20}
+        with self.assertRaises(ValueError):
+            L.layout_plan(48, 48, bad)
+        bad["gorge"] = {"north": 16}  # its own crest at 10 now stands across the mouth
+        with self.assertRaises(ValueError):
+            L.layout_plan(48, 48, bad)
+
     def test_far_wall_terraces_stand_back_from_the_rim(self):
         """A terrace is not buried at its inner end (its tread starts 0.3 m up) and overlaps the map by 1.5 m: it
         must stand back by at least that, or the lozenge check (tools/src/backdrop_lozenge.test.ts) goes red."""

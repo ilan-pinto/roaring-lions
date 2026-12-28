@@ -1,0 +1,30 @@
+{
+  "$comment": "GH-3272: a map's own arrangement of the valley kit, read by `pnpm backdrop:layout` (`layout_plan` in layout.py says what each field is). A map with no row gets the approved Wadi Halam IV grammar. `edge` goes into the block as it stands: the palette key the outside grass meets the map in, and how many tiles out it is the kit's own green again.",
+  "plans": {
+    "wadi_halam_basin": {
+      "seed": 11, "gorge": { "north": 32 }, "ys": 0.9, "edge": { "tone": "grass.2", "tiles": 20 },
+      "scree": { "west": [[30, "a"]], "north": [[8, "c"]] },
+      "crests": { "west": [[-8, "a", 0.8, 27], [22, "b", 1.3, 27], [46, "a", 0.75, 28]], "north": [[10, "b", 1.0, 24], [48, "a", 1.1, 24]] }
+    },
+    "wadi_halam_2": {
+      "seed": 23, "gorge": { "west": 16 }, "ys": 1.0, "edge": { "tone": "grass.2", "tiles": 20 },
+      "scree": { "west": [[38, "b"]], "north": [[20, "a"], [44, "c"]] },
+      "crests": { "west": [[34, "a", 1.2, 28], [48, "b", 0.9, 26]], "north": [[6, "b", 0.8, 25], [30, "a", 1.35, 24], [46, "b", 1.0, 26]] }
+    },
+    "wadi_halam_3": {
+      "seed": 37, "gorge": {}, "ys": 1.15, "edge": { "tone": "grass.2", "tiles": 20 },
+      "scree": { "west": [[36, "c"]], "north": [[36, "b"]] },
+      "crests": { "west": [[4, "b", 1.35, 27], [36, "a", 0.8, 27], [50, "b", 1.0, 28]], "north": [[14, "a", 1.0, 24], [40, "b", 0.75, 25]] }
+    },
+    "wadi_halam_5": {
+      "seed": 53, "gorge": { "west": 32 }, "ys": 0.8, "edge": { "tone": "grass.2", "tiles": 20 },
+      "scree": { "west": [[8, "b"]], "north": [[12, "a"], [44, "a"]] },
+      "crests": { "west": [[-4, "a", 1.0, 27], [14, "b", 0.75, 26], [48, "b", 1.2, 28]], "north": [[-6, "b", 0.9, 26], [24, "a", 0.8, 24], [40, "b", 1.35, 24]] }
+    },
+    "tile_green": {
+      "seed": 71, "gorge": { "west": 32, "north": 16 }, "ys": 1.0, "edge": { "tone": "grass.2", "tiles": 20 },
+      "scree": { "west": [[8, "a"]], "north": [[42, "b"]] },
+      "crests": { "west": [[6, "b", 1.1, 28], [48, "a", 1.0, 28]], "north": [[36, "b", 0.9, 24], [50, "a", 1.2, 25]] }
+    }
+  }
+}

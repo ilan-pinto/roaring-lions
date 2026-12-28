@@ -154,6 +154,11 @@ describe('the backdrop block (GH-161)', () => {
     expect(() => parseMap(bad({ pieces: [{ id: 'bd_wall_far_a', at: [0, 8], rot: 45 }] }))).toThrow(/rot/);
     expect(() => parseMap(bad({ pieces: [{ id: 'bd_wall_far_a', at: [0], rot: 0 }] }))).toThrow(/at/);
     expect(() => parseMap(bad({ pieces: [{ id: 'bd_wall_far_a', at: [0, 8], rot: 0, ys: 2 }] }))).toThrow(/ys/);
+    // GH-3272: the edge tint.
+    for (const tone of ['#A6BC66', 'grass', '']) expect(() => parseMap(bad({ edge: { tone, tiles: 20 } }))).toThrow(/edge\.tone/);
+    for (const tiles of [2, 40, Number.NaN]) expect(() => parseMap(bad({ edge: { tone: 'grass.2', tiles } }))).toThrow(/edge\.tiles/);
+    expect(parseMap(bad({ edge: { tone: 'grass.2', tiles: 20 } })).backdrop?.edge).toEqual({ tone: 'grass.2', tiles: 20 });
+    expect(parseMap({ ...TINY, backdrop: BLOCK }).backdrop).not.toHaveProperty('edge');
   });
 
   it('is on the five Wadi Halam maps, the Ein Qasab town\u2019s three and the green tile study (GH-161, GH-912, GH-3272), and no other shipped map', () => {

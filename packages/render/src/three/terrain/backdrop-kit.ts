@@ -231,7 +231,7 @@ export function placePoint(pl: BackdropPiece, floor: FloorSurface, p: readonly [
  * Merge every placement's `pick(source)` geometry into one mesh: plan from the placement's transform, height from
  * the floor under each vertex, the winding kept right-way-up under a mirror.
  */
-function mergePieces(spec: PlacementSpec, kit: KitSource, floor: FloorSurface, pick: (src: KitPieceSource) => KitGeometry, taper?: Taper): PlacedMesh {
+function mergePieces(spec: PlacementSpec, kit: KitSource, floor: FloorSurface, pick: (src: KitPieceSource) => KitGeometry, taper?: Taper, level?: Taper): PlacedMesh {
   let nv = 0;
   let ni = 0;
   for (const pl of spec.pieces) {
@@ -269,6 +269,12 @@ function mergePieces(spec: PlacementSpec, kit: KitSource, floor: FloorSurface, p
       const rz = t.sin * nx + t.cos * nz;
       nx = rx - scratch[1] * ny;
       nz = rz - scratch[2] * ny;
+      // GH-3272: a near-side slope's normal leans back to level by `level` (light only: no height moves).
+      if (level !== undefined && TAPERED_PIECES.has(pl.id)) {
+        const keep = 1 - level(x, z);
+        nx *= keep;
+        nz *= keep;
+      }
       const len = Math.hypot(nx, ny, nz) || 1;
       normals[(vo + k) * 3] = nx / len;
       normals[(vo + k) * 3 + 1] = ny / len;
@@ -355,12 +361,13 @@ export function assembleKit(
   kit: KitSource,
   floor: FloorSurface,
   houseLimit: (x: number, z: number) => number = () => Infinity,
-  taper?: Taper
+  taper?: Taper,
+  level?: Taper
 ): PlacedKit {
-  const main = mergePieces(spec, kit, floor, (src) => src, taper);
+  const main = mergePieces(spec, kit, floor, (src) => src, taper, level);
   // A kit with no LOD1 twins (a test fixture, a future kit) draws its full mesh at every zoom.
   const hasLod1 = spec.pieces.every((pl) => kit.pieces.get(pl.id)?.lod1 !== undefined);
-  const lod1 = hasLod1 ? mergePieces(spec, kit, floor, (src) => src.lod1 as KitGeometry, taper) : main;
+  const lod1 = hasLod1 ? mergePieces(spec, kit, floor, (src) => src.lod1 as KitGeometry, taper, level) : main;
 
   const olives: PlacedOlive[] = [];
   const houses: PlacedHouse[] = [];

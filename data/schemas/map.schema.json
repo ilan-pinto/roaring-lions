@@ -96,6 +96,16 @@
         "valley": { "type": "string", "enum": ["ns", "ew"] },
         "crest": { "type": "integer", "minimum": 8, "maximum": 80 },
         "seed": { "type": "integer" },
+        "edge": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tone", "tiles"],
+          "description": "GH-3272: bring the grass outside to the map's own at the rim. 'tone' is the palette key the outside grass meets the map in, and 'tiles' how far out it is the kit's own green again. Only green ground is tinted, never rock, earth, roofs or trees. Absent: the kit's own green up to the edge (Wadi Halam IV).",
+          "properties": {
+            "tone": { "type": "string", "pattern": "^[a-z_]+\\.[0-9]+$" },
+            "tiles": { "type": "number", "minimum": 4, "maximum": 24 }
+          }
+        },
         "kit": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
         "pieces": {
           "type": "array",

@@ -8,11 +8,27 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { bakeFloor, PASTURE_FLOOR, type BackdropFloorTones } from './backdrop';
+import { bakeFloor, edgeGain, PASTURE_FLOOR, type BackdropFloorTones } from './backdrop';
 
 const T = 4;
 const sha = (d: Uint8Array): string => createHash('sha256').update(d).digest('hex');
 const bake = (tones: BackdropFloorTones): Uint8Array => bakeFloor(tones, 7, -48, -48, 64 * T, 40 * T, T);
+
+describe('the edge gain (GH-3272)', () => {
+  const texels = (rgb: readonly number[]): Uint8Array => Uint8Array.from({ length: 64 * 8 }, (_, i) => [...rgb, 255][i % 4]);
+  it('is 1 where the floor already is the tone, and brings a darker floor up to it', () => {
+    // grass.2 is #A6BC66 (166, 188, 102), a literal here.
+    edgeGain('grass.2', texels([166, 188, 102])).forEach((g) => expect(g).toBeCloseTo(1, 12));
+    // sRGB 83 is 0.0865 linear, 166 is 0.3813: 4.41 times.
+    expect(edgeGain('grass.2', texels([83, 188, 102]))[0]).toBeCloseTo(4.41, 1);
+  });
+  it('lightens and warms the pasture for the green maps: every channel over 1', () => {
+    edgeGain('grass.2', bakeFloor(PASTURE_FLOOR, 7, -48, -48, 256, 160, 4)).forEach((g) => expect(g).toBeGreaterThan(1.1));
+  });
+  it('refuses an empty bake rather than tinting by NaN', () => {
+    expect(() => edgeGain('grass.2', new Uint8Array(0))).toThrow(/no floor texels/);
+  });
+});
 
 describe('the backdrop floor bake', () => {
   // Provenance of the hash: the floor loop of `buildBackdrop` as it stood at f6ea475ca (before this change), copied verbatim into a
