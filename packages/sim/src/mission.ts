@@ -3989,7 +3989,6 @@ export class MissionRuntime {
           group === undefined ? { unit: done.unit, count: 1 } : { unit: done.unit, count: 1, group },
           line.side,
           line.anchor >= 0 ? this.sim.structureExit(line.anchor) : undefined,
-          true,
           true
         );
         if (ids.length === 0) {
@@ -4374,31 +4373,44 @@ export class MissionRuntime {
     // would otherwise be born inside. Air flies over a boulder, so only the vehicle move domain reads that mask.
     const own = this.sim.unitTypes[this.ctx.typeIdOf(unitId)];
     const mask = own !== undefined && own.moveDomain === DOMAIN_VEHICLE ? this.sim.blockedVehicle : this.sim.blocked;
+    const w = this.sim.width;
+    const tileX = (k: number): number => fx.add(bx, (k % 3) * SPREAD) >> 16;
+    const tileY = (k: number): number => fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+    const closed: number[] = [];
+    const clear: number[] = [];
     for (let k = 0; k < count; k++) {
-      const tx = fx.add(bx, (k % 3) * SPREAD) >> 16;
-      const ty = fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+      const tx = tileX(k);
+      const ty = tileY(k);
       if (tx < 0 || ty < 0 || tx >= this.sim.width || ty >= this.sim.height) {
         throw new Error(
           `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
             `(${tx},${ty}), off the ${this.sim.width}x${this.sim.height} map`
         );
       }
-      if (mask[ty * this.sim.width + tx] !== 0) {
-        // GH-3309: play can close a deploy tile (a work over `player_start`, a camp exit on a boulder), and that must not
-        // stop the mission. The body takes the nearest tile it can stand on and drive away from; authored placements
-        // stay strict.
-        const near = shift === undefined ? -1 : this.nearestOpenTile(mask, tx, ty, this.mainGround(mask));
-        if (near >= 0) {
-          shift?.set(k, near);
-          continue;
-        }
-        throw new Error(
-          `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
-            `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
-            `apart, so a clear declared position does not mean clear ground`
-        );
-      }
+      if (mask[ty * w + tx] === 0) clear.push(ty * w + tx);
+      else if (shift === undefined) throw this.blockedSpawn(unitId, k, count, tx, ty);
+      else closed.push(k);
     }
+    if (closed.length === 0) return;
+    // GH-3309, GH-3310: play can close an arrival tile (a work over a marker or `player_start`, a camp exit on a
+    // boulder), and that must not stop the mission. Each such body takes the nearest tile it can stand on and drive away
+    // from, not one another body of this placement stands on; authored placements stay strict.
+    const free = this.mainGround(mask);
+    for (const t of clear) free[t] = 0;
+    for (const k of closed) {
+      const near = this.nearestOpenTile(mask, tileX(k), tileY(k), free);
+      if (near < 0) throw this.blockedSpawn(unitId, k, count, tileX(k), tileY(k));
+      shift?.set(k, near);
+      free[near] = 0;
+    }
+  }
+
+  private blockedSpawn(unitId: string, k: number, count: number, tx: number, ty: number): Error {
+    return new Error(
+      `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
+        `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
+        `apart, so a clear declared position does not mean clear ground`
+    );
   }
 
   /**
@@ -4586,6 +4598,7 @@ export class MissionRuntime {
     carrier: number,
     passengers: readonly PlacementJson[],
     side: number,
+    soft: boolean,
   ): void {
     const at: readonly [Fx, Fx] = [this.sim.state.posX[carrier], this.sim.state.posY[carrier]];
     for (const q of passengers) {
@@ -4594,7 +4607,9 @@ export class MissionRuntime {
           `mission ${this.mission.id}: ${q.unit} is a passenger and cannot carry passengers itself`,
         );
       }
-      for (const pid of this.spawnPlacement(q, side, at)) {
+      // A runtime carrier's riders (`soft`) skip the ground check: each is seated the moment he exists, so his spread
+      // tile, which may be closed or off the map beside a carrier that was moved, is never stood on (GH-3310).
+      for (const pid of this.spawnPlacement(q, side, at, false, soft)) {
         if (!this.sim.embarkAtSpawn(carrier, pid)) {
           throw new Error(
             `mission ${this.mission.id}: cannot seat ${q.unit} in ${this.mission.id}'s carrier ` +
@@ -4758,8 +4773,8 @@ export class MissionRuntime {
     side: number,
     origin?: readonly [Fx, Fx],
     soft = false,
-    /** A production deploy: a body whose tile is closed to it moves to the nearest open one (GH-3309). */
-    shiftBlocked = false
+    /** A rider of a runtime carrier, never checked against the ground it is seated from. */
+    seated = false
   ): number[] {
     // A runtime spawn (wave, spawn/reinforce trigger, production deploy) at the sim's entity
     // capacity is skipped per PLACEMENT (whole, never half-placed), rather than thrown. A wave with no body
@@ -4835,8 +4850,9 @@ export class MissionRuntime {
     // the declared tile, and they come back up at the vent — surface clearance
     // where they were authored proves nothing. Everything else must land on
     // ground it can move off.
-    const shifted = shiftBlocked ? new Map<number, number>() : undefined;
-    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0) {
+    // A runtime spawn moves a body off ground play has closed (GH-3309, GH-3310); a placement at start never does.
+    const shifted = soft ? new Map<number, number>() : undefined;
+    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0 && !seated) {
       this.assertGroundClear(p.unit, bx, by, drawn.length, shifted);
     }
 
@@ -4864,7 +4880,7 @@ export class MissionRuntime {
       ids.push(id);
       if (origin !== null) this.entityRoster.set(id, origin);
       // Each carrier gets the declared load, not a share of it.
-      if (p.passengers) this.embarkPassengers(id, p.passengers, side);
+      if (p.passengers) this.embarkPassengers(id, p.passengers, side, soft);
       (side === 0 ? this.playerIds : side === 1 ? this.enemyIds : this.civIds).push(id);
       if (p.group) {
         const g = this.groups.get(p.group) ?? [];
