@@ -1842,6 +1842,20 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   only; a Namer between costs 42), a wave and a commit onto a held point (first shot 3 to 30 ticks later). **Not probed**:
   an officer's order, resupply and workshop auras, formation checkpoints, `escort` objectives. A group sent to the
   centre of a small hold zone mostly stands OUTSIDE it with bodies on (2 of 6 inside a 3 x 3); one inside still counts.
+- **A knocked-out hull heads no queue** (`sepAtContact`; the one rule here that is NOT dead without foot bodies). B+
+  ends a blocked leg behind a stopped body bound for the same goal tile and nearer to it: the queue at a goal. A hull
+  knocked out on its way keeps its goal and never gets there, so whatever was sent to that tile next stopped behind it
+  for good. Found in Bir Tarsha III's plan once squads had bodies (its Namer is knocked out 5 tiles short of its tile
+  and the squad sent there after it never arrived; 4 of 30 seeds lost), and a hull behind a hull could meet it on dev.
+  `mobilityKilled[j] === 0` is now part of the queue test; one that stands ON the goal with `moving` 0 still ends the
+  leg (the cover test). Read on this tree, no foot body: the versus and playtest logs are byte-identical to dev's and
+  no golden hash moves. **Two more places still read a knocked-out hull wrongly, and are NOT changed here** (the
+  sim-guard read of 28 Dec): an order to a knocked-out hull sets its `moving` (`applyMove` has no guard), so B+ reads
+  it in the MOVER's half, where the cover test is skipped: a follower stops beside it two tiles short of a shared tile,
+  or drives into one that lies on its goal when that one was ordered to another tile; and `sepGoesRound` (GH-2962) keeps its own queue exception for one lying
+  across the goal tile's edge. Closing both together makes a knocked-out hull exactly a parked hull (a table of 18 runs, bit
+  for bit) and moves 8 of 25 versus cells (outside 60/40: 10 to 8) and three playtest medians, so it is a change of
+  its own.
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.

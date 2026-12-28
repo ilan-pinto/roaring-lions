@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A vehicle sent where a knocked-out vehicle was heading now gets past it in most cases. It used to stop behind it for good."
+  ]
+}

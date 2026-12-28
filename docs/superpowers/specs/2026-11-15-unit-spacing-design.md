@@ -385,6 +385,12 @@ hull's legs are GH-421's, unchanged):
   a range leg too (`hullBuilderAtFoot`); against another hull nothing changes. In mid-pass round a parked
   hull (GH-2962) it is not a range leg (that drops the pass with its count, and the D9 then shuffled without
   end): there the team only does not end the walk, and the D9 keeps its pass and waits for the valve.
+- **A knocked-out body heads no queue** (for hulls too: the one rule here that is not dead without foot bodies).
+  B+'s queue test (a stopped body bound for the same goal tile, nearer to it) read a hull knocked out on its way as
+  the head of a queue, and what was sent to that tile next stood behind it for good. Its `mobilityKilled` is now
+  asked; one standing on the goal itself still ends the leg. No shipped reading moves (versus, playtest, golden
+  hashes), read on this tree. Not closed here: a knocked-out hull that is given an order afterwards, and the
+  drive-round's own queue exception (closing both together moves versus results; `docs/agent-notes/sim-and-orders.md`).
 - **A sweep is not a range leg**: every sweeper of a side walks to the same last-seen spot, and as range
   legs six of them ended on one point. A sweeper stopped short of a spot a standing body covers counts it as
   searched (`sepGoalCovered`, in `stepSweep`).

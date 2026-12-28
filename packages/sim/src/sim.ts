@@ -18008,8 +18008,13 @@ export class Sim {
     const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
-      // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it.
-      if (sameGoal && dJ < dI) return true;
+      // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it. One knocked out
+      // on its way (GH-3322) keeps the goal it had and will never reach it: it heads no queue, and i goes on past it
+      // as past any other body in its road (the cover test below still ends i's leg against one that stands ON the
+      // goal). Not covered here, and known: a knocked-out j that was given an order afterwards has `moving` 1 and is
+      // read by the mover's half below, and `sepGoesRound` keeps its own queue exception for one lying across the
+      // goal tile's edge. Closing both together moves versus results, so that is a change of its own.
+      if (sameGoal && dJ < dI && this.mobilityKilled[j] === 0) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);

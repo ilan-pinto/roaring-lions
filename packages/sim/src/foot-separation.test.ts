@@ -206,6 +206,49 @@ describe('the circle fast path, steering and B+ (GH-1360 §3.3 item 1)', () => {
   });
 });
 
+// GH-3322: the case a shipped plan met once foot teams have bodies (Bir Tarsha III): the carrier sent to a tile is
+// knocked out short of it, and the team sent to the same tile afterwards stood behind it for good.
+describe('a team sent to the tile a knocked-out hull was bound for (GH-3322)', () => {
+  function scene(killed: boolean): { sim: Sim; hull: number; t: number; x0: Fx } {
+    const sim = new Sim({ seed: 3, width: 48, height: 32, capacity: 8 });
+    const ht = sim.addUnitType(CARRIER);
+    const tt = sim.addUnitType(team('fs5_r40', 0.4));
+    const hull = sim.spawn(ht, 0, f(8.5), f(10.5), EAST);
+    const t = sim.spawn(tt, 0, f(4.5), f(10.5), EAST);
+    go(sim, hull, 30.5, 10.5);
+    for (let tick = 0; tick < 60; tick++) sim.tick();
+    sim.state.moving[hull] = 0;
+    if (killed) {
+      sim.state.mobilityKilled[hull] = 1;
+      (sim as unknown as { fieldRef: Int32Array }).fieldRef[hull] = -1;
+    }
+    const x0 = sim.state.posX[hull];
+    go(sim, t, 30.5, 10.5);
+    return { sim, hull, t, x0 };
+  }
+
+  it('it gets past the hull and arrives on the tile; the hull never moves', () => {
+    const { sim, hull, t, x0 } = scene(true);
+    for (let tick = 0; tick < 700; tick++) { // 26 tiles at 0.05 a tick is 520 ticks; the rest is the way round
+      sim.tick();
+      expect(sim.state.posX[hull]).toBe(x0);
+    }
+    expect(sim.state.moving[t]).toBe(0);
+    expect(Math.abs(sim.state.posX[t] - f(30.5))).toBeLessThanOrEqual(f(0.1));
+    expect(Math.abs(sim.state.posY[t] - f(10.5))).toBeLessThanOrEqual(f(0.1));
+  });
+
+  it('the control: behind a hull that stopped short and can still move, it stops at contact as before', () => {
+    const { sim, hull, t, x0 } = scene(false);
+    for (let tick = 0; tick < 700; tick++) sim.tick();
+    expect(sim.state.posX[hull]).toBe(x0);
+    expect(sim.state.moving[t]).toBe(0);
+    // Behind its tail: the hull's segment ends 0.5 behind its centre, and contact is 0.5 + 0.4 from there.
+    expect(sim.state.posX[t]).toBeLessThan(x0 - f(1.3));
+    expect(sim.state.posX[t]).toBeGreaterThan(x0 - f(1.6));
+  });
+});
+
 describe('the circle fast path, a circle against a hull (GH-1360 §3.3 item 1)', () => {
   // The hull at (10, 10) facing east: segment x 9.5..10.5 on y = 10 (half length 1.0 less half width 0.5), radius
   // 0.5. A circle of r 0.5 is in contact with it at 1.0 tile from the segment.
