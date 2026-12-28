@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { AddressInfo } from 'node:net';
-import { COMMAND_TIMEOUT_MS, Connection, FORBIDDEN_DOMAIN, RawPage, Session } from './raw-cdp';
+import { COMMAND_TIMEOUT_MS, Connection, FORBIDDEN_DOMAIN, RawBrowser, RawPage, Session } from './raw-cdp';
 
 const noClose = async (): Promise<void> => undefined;
 
@@ -119,6 +119,20 @@ describe('RawPage', () => {
     await page.close();
     expect(closed).toBe(1);
     expect(page.errors).toBe(shared);
+  });
+
+  it('close waits until the browser no longer lists the page: closeTarget answers before the page is gone (GH-3180)', async () => {
+    const { fake, conn } = await connect();
+    // The constructor is private because `launch` starts a browser; this one is the fake.
+    const over = RawBrowser as unknown as new (child: null, conn: Connection, cdp: Session, profile: string, what: string) => RawBrowser;
+    fake.replies['Target.createTarget'] = () => ({ targetId: 'T1' });
+    fake.replies['Target.attachToTarget'] = () => ({ sessionId: 'S1' });
+    const page = await new over(null, conn, new Session(conn, undefined), '', 'fake').newPage({ width: 1400, height: 900, dpr: 1, initScripts: [] });
+    let asked = 0;
+    fake.replies['Target.getTargets'] = () => ({ targetInfos: [{ targetId: 'another page' }, ...(++asked < 3 ? [{ targetId: 'T1' }] : [])] });
+    await page.close();
+    expect(fake.received.filter((r) => r.method === 'Target.closeTarget').map((r) => r.params)).toEqual([{ targetId: 'T1' }]);
+    expect(asked).toBe(3);
   });
 
   it('evaluate runs a function with its argument serialised, awaits the promise and returns the value', async () => {
