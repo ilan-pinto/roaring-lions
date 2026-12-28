@@ -1,6 +1,17 @@
 # GH-2981: two more rooms that lean (Beit Sahwan annihilation, Wadi Tarfan flag)
 
-Report only: no data is changed. In progress (28 December 2026).
+Report only, 28 December 2026: no data is changed.
+
+## Outcome: both rooms come back inside 60 to 40, so no change is proposed
+
+- **Beit Sahwan annihilation: inside, but on the line.** Together west 59.7%, two games from the bar, with a 95%
+  range of about 56 to 64. The two new sets alone read 57.3%. `gh2981-even-rooms.md` read it at 60.4% on 2,400 games
+  (dev a7046a608), so this is not a room shown to be clear of the bar.
+- **Wadi Tarfan flag: inside.** Together east 56.1%; the two new sets alone, 53.4%. The 61.5% was one set.
+- **The control reads even** (west 48.8%).
+- Set A is the set that picked these two rooms out, so counting it leans both totals toward what it found.
+- **The flag row does not read flag play.** Under this script no game is decided by the flag (0 of 576), so it
+  measures the fight from the flag room's start. The flag audit on GH-976 used `--script=massed` for that reason.
 
 Both are KDF mirrors, read on dev 1676c8bc8 the way the drift check and `gh2981-even-rooms.md` play them: both
 seats attack-move, the room's own cap, the aircraft-only end rule, starts as shipped. Tel Marum annihilation, a
@@ -18,8 +29,8 @@ pnpm versus:probe -- --mode=flag --maps=wadi_tarfan --seeds=192 --seed-from=6100
 pnpm versus:probe -- --maps=tel_marum --arr=kdf/kdf --air-only --cap=1500 --seeds=192 --seed-from=610000
 ```
 
-| Room (west / east wins) | Set A | Set B | Set C | Together |
-|---|---|---|---|---|
-| Beit Sahwan annihilation | 124 / 68 | | | |
-| Wadi Tarfan flag | 74 / 118 | | | |
-| Tel Marum annihilation (control) | 96 / 96 | | | |
+| Room (west / east wins) | Set A | Set B | Set C | Together | West share |
+|---|---|---|---|---|---|
+| Beit Sahwan annihilation | 124 / 68 | 106 / 86 | 114 / 78 | 344 / 232 | 59.7% |
+| Wadi Tarfan flag | 74 / 118 | 85 / 106 (1 drawn) | 92 / 99 (1 drawn) | 251 / 323 (2 drawn) | 43.6% |
+| Tel Marum annihilation (control) | 96 / 96 | 98 / 94 | 87 / 105 | 281 / 295 | 48.8% |
