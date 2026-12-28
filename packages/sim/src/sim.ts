@@ -7791,6 +7791,11 @@ export class Sim {
         // never reached the stance reset below, so a hold or ambush, which never
         // has `moving` 1, could not notice; a patroller nearly always does.)
         this.dropPatrol(id);
+        // GH-3290: a queued leg sends the unit somewhere, so a demolisher held off the automatic demolition is released, as a
+        // fresh move releases it below. A repairer on its walk to the hull is the case: the generic release above has ended
+        // its job, and without this it arrived at the appended point still held. A breach under way (mode 1) and a
+        // demolition designation are left standing, as this path has always left them.
+        if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACHED) this.demoMode[id] = DEMO_MODE_NONE;
         continue;
       }
       // (A passenger never reached here: the guard above turned it away —
@@ -10879,8 +10884,9 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), and by `garrison` and
-   * `load`, which leave a plain demolition standing. Reads nothing in a world that never took a breach.
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`) and the repair order (GH-3290,
+   * which holds too: `repairHolds`), and by `garrison` and `load`, which leave a plain demolition standing. Reads nothing in a
+   * world where the column was never used (no breach order, and no repair order to a demolisher).
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;

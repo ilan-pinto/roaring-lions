@@ -255,6 +255,28 @@ describe('GH-3290: after the repair the team is held, as after a breach', () => 
     expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
   });
 
+  it('a shift-appended move sends it somewhere too: queued on the walk to the hull, it releases the hold', () => {
+    // The team starts 5 tiles south of its flank point and is ordered to repair; at tick 20, still walking, the player shift-clicks
+    // a point beside a second house. The job is dropped (any order drops it), the team walks its leg and then the appended one.
+    const w = bay({ at: [20.28, 21.32] });
+    const second = w.sim.addStructure(w.shackType, [22 * W + 26]); // centre (26.5, 22.5)
+    const seen = play(w.sim, 600, {
+      0: repair(w, [w.team]),
+      20: () => {
+        expect(w.sim.state.moving[w.team]).toBe(1);
+        w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(26.28), y: fx.from(21.32), append: true });
+      },
+    });
+    expect(seen.repaired).toEqual([]);
+    expect(w.sim.repairTargetOf(w.team)).toBe(-1);
+    // It levels the house it was sent beside, and only that one. Not before 20 + 100 ticks of charges; the walk is measured, not derived.
+    expect(seen.fell.length).toBe(1);
+    const [, who, tick] = /^(\d+ by \d+)@(\d+)$/.exec(seen.fell[0]) ?? [];
+    expect(who).toBe(`${second} by ${w.team}`);
+    expect(Number(tick)).toBeGreaterThan(120);
+    expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
+  });
+
   it('a team that cannot demolish is not touched: its repair runs, and the world keeps no demolition mode', () => {
     const w = bay({ unit: { ...SAPPER, id: 'rd_fitter', abilities: ['repair'] } });
     const seen = play(w.sim, 700, { 0: repair(w, [w.team]) });
@@ -324,5 +346,24 @@ describe('GH-3290: a repair order keeps a breach\'s hold', () => {
     expect(read).toEqual([1, 0, 0]);
     expect(w.sim.repairTargetOf(w.team)).toBe(w.hull);
     expect(w.sim.state.moving[w.team]).toBe(1); // still on the walk: stepDemolition has had no standing tick to end it on
+  });
+
+  it('an appended move leaves a breach under way standing, as it always has: the charge still fires and the house stands', () => {
+    // Releasing a HOLD on an appended move must not touch a breach in progress: with its mode cleared and its designation
+    // left, the squad would level the house as a plain demolition.
+    const w = bay({ unit: BREACHER, at: [20.28, 22.32], breach: true, house: true });
+    const cell = w.sim.spawn(w.sim.addUnitType(CELL), 1, fx.from(20.5), fx.from(18.6));
+    const kinds: string[] = [];
+    for (let t = 0; t < 600; t++) {
+      if (t === 0) w.sim.queueCommand({ kind: 'garrison', ids: [cell], structure: w.shack });
+      if (t === 40) breachAt(w)();
+      if (t === 60) {
+        expect(w.sim.state.moving[w.team]).toBe(1);
+        w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(26.28), y: fx.from(22.32), append: true });
+      }
+      for (const e of w.sim.tick()) if (e.kind === 'structureBreached' || e.kind === 'structureDestroyed') kinds.push(e.kind);
+    }
+    expect(kinds).toEqual(['structureBreached']);
+    expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
   });
 });
