@@ -58,6 +58,20 @@ describe('the unit schema accepts the draft F-35I and holds its new fields to th
     expect(validateUnit({ ...jet(), sortie: 40 })).toBe(false);
     expect(validateUnit({ ...jet(), sortie: { rearm_s: 40 } })).toBe(true);
   });
+  it('holds hold_last and a unit effect\'s restock_s to their shapes (GH-3282)', () => {
+    const held = (hold_last: unknown): Json => ({ ...jet(), weapons: [{ ...(jet().weapons as Json[])[0], hold_last }] });
+    expect(validateUnit(held(2))).toBe(true);
+    expect(validateUnit(held(0))).toBe(false);
+    expect(validateUnit(held(1.5))).toBe(false);
+    expect(validateUnit(held('2'))).toBe(false);
+    const carrier = (restock_s: unknown): Json => ({ ...jet(), aura: { area: [{ radius: 2, affects: 'foot', stationary: true, restock_s }] } });
+    expect(validateUnit(carrier(15))).toBe(true);
+    expect(validateUnit(carrier(0.05))).toBe(true);
+    expect(validateUnit(carrier(600))).toBe(true);
+    expect(validateUnit(carrier(0))).toBe(false);
+    expect(validateUnit(carrier(601))).toBe(false);
+    expect(validateUnit(carrier('15'))).toBe(false);
+  });
   it('refuses a weapon magazine that is zero or not a whole number', () => {
     const w = (magazine: number): Json => ({ ...jet(), weapons: [{ ...(jet().weapons as Json[])[0], magazine }] });
     expect(validateUnit(w(0))).toBe(false);
@@ -83,6 +97,32 @@ describe('sortieFailures: each rule has a file that breaks it, and the draft jet
     expect(sortieFailures({ ...plain, weapons: [gun, gun, w] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[2\] .*first two weapons fire/)]);
     // The fields the rule reads are fine without a magazine.
     expect(sortieFailures({ ...plain, abilities: ['kamikaze'], weapons: [withoutKey({ ...w, reload_s: 5 }, 'magazine')] }, 'u.json')).toEqual([]);
+  });
+  it('R9: hold_last with no magazine, or outside it (GH-3282)', () => {
+    const w = (jet().weapons as Json[])[0]; // a magazine of 2
+    const plain = withoutKey(jet(), 'sortie');
+    const held = (hold_last: number, weapon: Json = w): string[] => sortieFailures({ ...plain, weapons: [{ ...weapon, hold_last }] }, 'u.json');
+    expect(held(1)).toEqual([]);
+    expect(held(2)).toEqual([]);
+    expect(held(3)).toEqual([expect.stringMatching(/weapons\[0\] "gbu_stick" declares "hold_last" 3 outside 1-2, its magazine/)]);
+    expect(held(0)).toEqual([expect.stringMatching(/"hold_last" 0 outside 1-2/)]);
+    expect(held(1.5)).toEqual([expect.stringMatching(/"hold_last" 1.5 outside 1-2/)]);
+    expect(held(1, withoutKey(w, 'magazine'))).toEqual([expect.stringMatching(/"hold_last" 1 and no "magazine"/)]);
+    // It is a one-weapon unit's: beside a second weapon the loader refuses it, whichever of the two declares it.
+    const second = { ...w, id: 'second' };
+    expect(sortieFailures({ ...plain, weapons: [{ ...w, hold_last: 1 }, second] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[0\] "gbu_stick" declares "hold_last" 1 and the unit has 2 weapons/)]);
+    expect(sortieFailures({ ...plain, weapons: [second, { ...w, hold_last: 1 }] }, 'u.json')).toEqual([expect.stringMatching(/weapons\[1\] "gbu_stick" declares "hold_last" 1 and the unit has 2 weapons/)]);
+    expect(sortieFailures({ ...plain, weapons: [w, second] }, 'u.json')).toEqual([]);
+  });
+  it('R10: a restock_s effect on a unit that is not stationary (GH-3282)', () => {
+    const plain = withoutKey(jet(), 'sortie');
+    const carrier = (...area: Json[]): string[] => sortieFailures({ ...plain, aura: { area } }, 'u.json');
+    expect(carrier({ radius: 2, affects: 'foot', stationary: true, restock_s: 15 })).toEqual([]);
+    expect(carrier({ radius: 2, affects: 'foot', heal_per_s: 0.01 })).toEqual([]); // no restock: nothing to hold it to
+    expect(carrier({ radius: 2, affects: 'foot', restock_s: 15 })).toEqual([expect.stringMatching(/aura.area\[0\] declares "restock_s" and is not "stationary": true/)]);
+    expect(carrier({ radius: 2, affects: 'foot', stationary: true, restock_s: 15 }, { radius: 1, affects: 'passengers', stationary: false, restock_s: 15 })).toEqual([
+      expect.stringMatching(/aura.area\[1\] declares "restock_s"/),
+    ]);
   });
   it('R1: fixed_wing on a ground unit', () => {
     const f = sortieFailures(withMobility({ domain: 'ground' }), 'jet.json');

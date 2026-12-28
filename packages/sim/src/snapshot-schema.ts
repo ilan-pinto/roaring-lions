@@ -526,6 +526,12 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
   { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
   { name: 'footCostLive', cls: 'state', kind: SCALAR },
+  // GH-3282 (missile resupply S2), APPENDED: the restock time covering each unit (an aura column, rewritten every aura
+  // cadence and read every tick between), each unit's clock toward its next round, and the `restockLive` latch that, with
+  // `storesLive`, folds both into hash(). Encoded even when no type restocks, so the format pin moves by exactly these rows.
+  { name: 'auraRestock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockClock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

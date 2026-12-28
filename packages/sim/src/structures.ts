@@ -135,6 +135,11 @@ export interface AreaEffectJson {
    *  authored as an integer ratio `[num, den]` (1..1.5) so the load is an exact `fx.div` (10/7 -> 93622). */
   work_rate_mult?: readonly number[];
   build_rate_mult?: readonly number[];
+  /** GH-3282 (missile resupply S2): a covered unit gets one round back every this many seconds into a weapon `magazine`
+   *  below its load (the clock and what stops it: `Sim.stepRestock`). On a unit the effect must be `stationary`: a
+   *  carrier hands rounds out only while it stands. A structure with no owner still projects THIS field, to the side it
+   *  produces for (`aidSideOf`); every other field stays an owned structure's. */
+  restock_s?: number;
 }
 
 /** GH-298 (officers S3): one `aura.hostile_area` effect, an officer's: ENEMY units in `stance` within `radius` read
@@ -192,6 +197,25 @@ export interface AreaEffect {
   buildRate: Fx;
   /** GH-298: true when the effect authors any officer field above, so the loader can refuse one on a non-officer. */
   officer: boolean;
+  /** GH-3282: ticks a round of restock takes under this effect, 0 when it restocks nothing. The recipient keeps the
+   *  SMALLEST non-zero value over covering effects (two supply points do not add up). */
+  restockTicks: number;
+}
+
+/** GH-3282: the longest `restock_s` an effect may author, in seconds. The schemas say the same. */
+export const MAX_RESTOCK_S = 600;
+
+/** GH-3282: `restock_s` to whole ticks, once at load: seconds x ticks a second, truncated, as `repair_components_s` is.
+ *  Absent is 0 (the effect restocks nothing). Refused: a value that is not a number above 0, one over MAX_RESTOCK_S, one
+ *  under a tick, and one on a unit effect that is not `stationary`. */
+function restockTicksFromJson(owner: string, e: AreaEffectJson, ticksPerSecond: number, forUnit: boolean): number {
+  const s = e.restock_s;
+  if (s === undefined) return 0;
+  if (!(s > 0) || s > MAX_RESTOCK_S) throw new Error(`${owner}: aura restock_s must be above 0 and at most ${MAX_RESTOCK_S}, got ${s}`);
+  if (forUnit && e.stationary !== true) throw new Error(`${owner}: aura restock_s on a unit needs stationary: true (a carrier restocks only while it stands)`);
+  const ticks = fx.toInt(fx.mul(fx.from(s), fx.fromInt(ticksPerSecond)));
+  if (ticks < 1) throw new Error(`${owner}: aura restock_s ${s} is under one tick`);
+  return ticks;
 }
 
 /** GH-298 (officers S3): a parsed `hostile_area` effect, fixed at load. */
@@ -212,6 +236,8 @@ export interface StructureSensor {
 
 export interface StructureAura {
   area: AreaEffect[];
+  /** GH-3282: true when an area effect restocks (`restockTicks` above 0): the one thing a structure with no owner projects. */
+  supplies: boolean;
   rangeBonus: Fx;
   sightBonus: Fx;
   sensor: StructureSensor | null;
@@ -496,6 +522,7 @@ export function areaEffectsFromJson(
       workRate: rateFromRatio(owner, 'work_rate_mult', e.work_rate_mult),
       buildRate: rateFromRatio(owner, 'build_rate_mult', e.build_rate_mult),
       officer,
+      restockTicks: restockTicksFromJson(owner, e, ticksPerSecond, forUnit),
     });
   }
   return area;
@@ -576,6 +603,7 @@ function auraFromJson(json: StructureTypeJson, ticksPerSecond: number): Structur
   }
   return {
     area,
+    supplies: area.some((e) => e.restockTicks > 0),
     rangeBonus: fx.from(a.garrison?.range_bonus ?? 0),
     sightBonus: fx.from(a.garrison?.sight_bonus ?? 0),
     sensor,

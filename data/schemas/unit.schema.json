@@ -547,6 +547,12 @@
             "maximum": 10000,
             "description": "Finite stores (GH-57 S1, read by the sim since GH-3016): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. Nothing refills it in the field yet, so `reload_s` beside it is refused, as is a magazine on a beam or on a kamikaze (neither fires a round): `tools/validate_sortie.mjs` and the sim's loader both say so."
           },
+          "hold_last": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Missile resupply (GH-3282): the unit keeps this many of the weapon's last rounds for vehicles and aircraft. With that many or fewer left it will not, on its own choice, fire the weapon at men on foot, at a building or at a wall in its way; an attack order from the player overrides it. Needs `magazine` and may not exceed it (the loader and validate_data both refuse). Absent means it keeps none."
+          },
           "reload_s": {
             "type": "number",
             "minimum": 0
@@ -788,6 +794,12 @@
                 "type": "number",
                 "minimum": 1.0,
                 "maximum": 1.25
+              },
+              "restock_s": {
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 600,
+                "description": "Missile resupply (GH-3282): seconds for one round to come back to a covered unit whose weapon has a `magazine`. The round arrives after that long standing still with no shot fired and no hit taken for REGEN_DELAY_TICKS; moving, firing or being hit loses the round in hand, never one already handed over. Where two effects cover a unit the shortest time wins and they never add up. On a unit the effect must be `stationary: true` (the loader and validate_data both refuse otherwise): a carrier restocks only while it stands. Use `affects: passengers` for its riders."
               },
               "supp_recovery_mult": {
                 "type": "number",

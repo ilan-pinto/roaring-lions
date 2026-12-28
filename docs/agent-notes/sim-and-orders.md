@@ -1494,10 +1494,9 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 
 - **The rule.** `weapons[].magazine` (whole, 1 to 10,000) is the rounds a unit spawns with in that slot. `fireAt` and `fireAtStructure` each
   cost one (`spendRound`); at 0 the slot is silent (`dry`). Absent is -1 in `WeaponStats.magazine`, the unlimited stock. No shipped unit has one.
-- **No refill.** Nothing reloads a weapon in the field: not `reload_s`, the regen, a camp or an APS aura. The loader and
-  `tools/validate_sortie.mjs` (R8) REFUSE `reload_s` beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a
-  third weapon (only two slots fire).
-  GH-10's resupply is the first refill: write `storesLeft`, never above the type's `magazine` (restore refuses more).
+- **One refill.** A `restock_s` effect of a supply point hands rounds back (GH-3282, the next section); no shipped data has one. Nothing else
+  reloads a weapon in the field: not `reload_s`, the regen or an APS aura. The loader and `tools/validate_sortie.mjs` (R8) REFUSE `reload_s`
+  beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
   every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
   `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
@@ -1509,6 +1508,53 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
     ends although its volley is unfinished; a `strike` aircraft does not answer a formation call.
 - **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
   a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
+
+## Missile resupply: restock, the saved rounds, the stop (GH-3282, design GH-3190 slice S2)
+
+The engine half of the resupply design the lead accepted on 28 Dec 2026. **No shipped data uses it** (S5 is the data slice, S4 the card and
+feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WORLD_PIN` (`restock-world.test-helper.ts`).
+
+- **Data.** `restock_s` (0.05 to 600) on an aura `area` effect of a unit or a structure: seconds for one round. On a unit the effect must be
+  `stationary: true` (the loader and `validate_sortie.mjs` R10 refuse otherwise), and `affects: passengers` covers its riders. `hold_last`
+  (1 to its `magazine`) on a weapon: the rounds it keeps (R9). **`hold_last` is for a unit with ONE weapon** (the loader and R9 refuse it
+  beside a second): `leadSlot` knows an empty first weapon and not a saving one, so the hull would not turn to what the second weapon shoots
+  and the building and wall fallbacks would run in the middle of a fight.
+- **Who is covered.** `stepAuras` writes `auraRestock` (ticks a round, the SHORTEST over covering effects, 0 for none) every
+  `AURA_CADENCE_TICKS`, for a type with a magazine only (`UnitType.stocked`), under the aura pass's own filters: same side, surface, not
+  inside a building, never air. An owned structure restocks its owner; **a structure with no owner restocks the side it produces for**
+  (`aidSideOf`), which is how the plain camp works without becoming a target. This part of the pass runs with `fwLive` off, and the field-works
+  columns are then untouched.
+- **The clock** (`stepRestock`, after `stepAuras`). `restockClock` counts a tick while the unit is covered, has a slot below its load, is not
+  displacing (`isEffectivelyMoving`: an attack-mover halted by the stop rule stands), and has neither fired nor been hit within
+  `REGEN_DELAY_TICKS` (200). Anything else zeroes it: the round in hand is lost, a round already handed over never is. On the `auraRestock`-th
+  count the first slot below its load gets one round (`restocked` event), never above `magazine`. So a never-fired unit covered from tick 0
+  is handed a 15 s round on ticks 299, 599, 899, and after a shot on tick F the next comes on F + 499. A prisoner or a team that is down
+  counts nothing. One clock a unit. The last round fired pushes `storesEmpty`, in a world with magazines and no supply point too (an event,
+  not hashed state). `restock_s` truncates to whole ticks, as `repair_components_s` does (15 s is exactly 300).
+- **The saved rounds** (`hold_last`, `saving`). With that many or fewer left the unit's OWN target scan passes over everything but a ground
+  vehicle or an aircraft (`savedFor`), takes no civilian, shells no building and cuts no wall. An ordered `attack` is not its own choice and
+  fires them. A unit in ambush that is saving still springs for men and then holds its fire (left as found; say so if S5 gives an ambusher
+  `hold_last`).
+- **The stop** (design rule 7). A ground unit ON AN ATTACK-MOVE, not inside a building, with EVERY weapon empty or saving (`allHeld`), which
+  would have had a target or a held building inside EFFECTIVE range, sets `engaging` exactly as a unit that fires does, with no target and
+  no shot (`stockHeld`). A unit with one weapon left to fight with (an empty gun beside a coax) is not stopped: it closes to that weapon's
+  range, as GH-3016 set. The target counted is the one a full weapon would have picked, so a unit marked to fire on civilians stops by a
+  civilian. It stays while that enemy is in range and walks on along the same order when it leaves or dies. A `move`, a `halt` or a `load`
+  order frees it at once; **another attack-move does not while that enemy is still in range**, exactly as a unit with rounds stops to fire. This REPLACED GH-3016's "a dry crew on an attack-move walks on"
+  (the test in `magazine.test.ts` was rewritten). Not for an aircraft (GH-57 has its own rearm), and not off an attack-move, so
+  `MAGAZINE_WORLD_PIN` did not move.
+- **State and the fold.** Three rows appended to the snapshot schema: `auraRestock`, `restockClock` and the `restockLive` latch (set when a
+  type with a `restock_s` effect is registered). hash() folds the two columns behind `storesLive && restockLive`, so no existing pin moved,
+  the magazine world's included (it has magazines and no supply point: the reason the latch exists, where the design asked for `storesLive`
+  alone). `restoreSim` refuses a clock at or above its cover, a cover on a unit with no magazine, and a latch that disagrees with the types.
+  Rows every world encodes: the save epoch goes up by one.
+- **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
+  with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
+  attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
+  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
+- **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
+  The type-level reads of the section above still do not know a unit is empty.
 
 ## A goal just past a parked hull: drive round (GH-2962)
 

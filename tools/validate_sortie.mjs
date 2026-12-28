@@ -1,8 +1,8 @@
 // The sortie rules validate_data.mjs checks and the schema cannot (GH-57 S1, the lead's ruling of 28 Nov 2026: a ground-attack strike
 // aircraft that flies one pass, lands and rearms). Its own module because validate_data.mjs runs its whole sweep at import time and exits,
 // so a test cannot import it. The sim reads a weapon's `magazine` (S2, GH-3016) and neither `flight` nor `sortie` yet (S3); until it does,
-// this is their only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) are the
-// sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot.
+// this is their only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) and the
+// resupply rules (R9, R10, GH-3282) are the sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot.
 
 /** The rules, as `<file>: <unit> ...` lines. `unit` is one parsed unit file. */
 export function sortieFailures(unit, file) {
@@ -33,7 +33,8 @@ export function sortieFailures(unit, file) {
     if (unit.mobility?.halts_to_fire === true) out.push(`${file}: ${id} is fixed_wing and declares "mobility.halts_to_fire": true -- it fires on the run`);
   }
 
-  // R8: a magazine counts rounds fired, and nothing refills one in the field yet (GH-3016).
+  // R8: a magazine counts rounds fired (GH-3016). Only a `restock_s` effect of another unit or a building refills one (GH-3282); the
+  // weapon's own `reload_s` is still refused.
   weapons.forEach((w, i) => {
     if (w?.magazine === undefined) return;
     const at = `${file}: ${id} weapons[${i}] "${w.id}" declares a "magazine"`;
@@ -41,6 +42,20 @@ export function sortieFailures(unit, file) {
     if (w.type === 'directed_energy') out.push(`${at} and is a beam -- a beam fires no rounds`);
     if ((unit.abilities ?? []).includes('kamikaze')) out.push(`${at} on a kamikaze -- it is its own warhead and fires no rounds`);
     if (w.reload_s !== undefined) out.push(`${at} and a "reload_s" -- nothing reloads a weapon in the field yet`);
+  });
+
+  // R9 (GH-3282, missile resupply): the rounds a weapon keeps for vehicles and aircraft are rounds of its magazine.
+  weapons.forEach((w, i) => {
+    if (w?.hold_last === undefined) return;
+    const at = `${file}: ${id} weapons[${i}] "${w.id}" declares "hold_last" ${w.hold_last}`;
+    if (w.magazine === undefined) out.push(`${at} and no "magazine" -- there is nothing to keep`);
+    else if (!(Number.isInteger(w.hold_last) && w.hold_last >= 1 && w.hold_last <= w.magazine)) out.push(`${at} outside 1-${w.magazine}, its magazine`);
+    if (weapons.length > 1) out.push(`${at} and the unit has ${weapons.length} weapons -- "hold_last" is for a unit with one weapon`);
+  });
+  // R10 (GH-3282): a carrier hands rounds out only while it stands.
+  (Array.isArray(unit.aura?.area) ? unit.aura.area : []).forEach((e, i) => {
+    if (e?.restock_s === undefined || e.stationary === true) return;
+    out.push(`${file}: ${id} aura.area[${i}] declares "restock_s" and is not "stationary": true -- a unit restocks others only while it stands`);
   });
 
   if (unit.sortie !== undefined) {

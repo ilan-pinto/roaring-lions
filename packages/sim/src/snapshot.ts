@@ -2,7 +2,7 @@ import { HASH_SEED, hashWord } from './hash';
 import { ONE } from './fixed';
 import type { MissionRuntime } from './mission';
 import { MAX_RUNTIME_BYTES, encodeRuntimeSection, parseRuntimeSection, planRuntime, runtimeSchemaDigestOf } from './runtime-snapshot';
-import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
+import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, TICKS_PER_SECOND, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
 import {
   RNG_SNAPSHOT_SCHEMA,
   SIM_SNAPSHOT_SCHEMA,
@@ -12,7 +12,7 @@ import {
   type TypedCtor,
 } from './snapshot-schema';
 import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
-import { MAX_BARRIER_FOOT_COST } from './structures';
+import { MAX_BARRIER_FOOT_COST, MAX_RESTOCK_S } from './structures';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
 //
@@ -1005,6 +1005,27 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     const rounds = id < (self.count as number) ? (armed[typeIdx[id]].weapons[k & 1]?.magazine ?? 0) : 0;
     const load = rounds > 0 ? rounds : 0;
     if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
+  }
+  // GH-3282: restock. `restockLive` is a function of the registered types too (a unit or a structure type with a `restock_s`
+  // effect), and hash() folds the two columns only while it AND `storesLive` are set, so with either off a value in them would
+  // part two peers unseen: both columns are then all zero. With both on: a cover time is a load-time tick count, 0 for a slot
+  // past the unit count and for a unit with no magazine (the aura pass writes only a `stocked` type), and a clock runs only
+  // under a cover and never reaches it (`stepRestock` hands the round over and starts again).
+  const supplyUnits = self.unitTypes as { readonly stocked: boolean; readonly aura: readonly { readonly restockTicks: number }[] | null }[];
+  const supplyPosts = self.structureTypes as { readonly aura: { readonly supplies: boolean } | null }[];
+  const wantRestock = supplyUnits.some((t) => t.aura !== null && t.aura.some((e) => e.restockTicks > 0)) || supplyPosts.some((t) => t.aura !== null && t.aura.supplies);
+  if ((self.restockLive === true) !== wantRestock) throw new SnapshotRefused(`restockLive is ${String(self.restockLive)} and the registered types say ${wantRestock}`);
+  const cover = self.auraRestock as Int32Array;
+  const clock = self.restockClock as Int32Array;
+  const restockOn = wantStores && wantRestock;
+  for (let id = 0; id < cover.length; id++) {
+    const may = restockOn && id < (self.count as number) && supplyUnits[typeIdx[id]].stocked;
+    if (cover[id] < 0 || cover[id] > MAX_RESTOCK_S * TICKS_PER_SECOND || (!may && cover[id] !== 0)) {
+      throw new SnapshotRefused(`unit ${id}: a restock time of ${cover[id]} ticks, ${may ? `outside 0..${MAX_RESTOCK_S * TICKS_PER_SECOND}` : 'where nothing restocks'}`);
+    }
+    if (clock[id] < 0 || (cover[id] === 0 ? clock[id] !== 0 : clock[id] >= cover[id])) {
+      throw new SnapshotRefused(`unit ${id}: a restock clock of ${clock[id]} under a restock time of ${cover[id]}`);
+    }
   }
   // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
   // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two
