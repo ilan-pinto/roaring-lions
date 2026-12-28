@@ -133,4 +133,33 @@ The ladder's default run does not play flag rooms, and its orders there are unch
 
 - The three plans do not know the flag exists. Sent round the fight by every level, the raider beat `rush` and `sensible` in 240 games of 240, Easy's included, so the raid is the level's: Easy sends none, Medium sends one straight at the flag (it met the enemy force and arrived in none of 128 probe games), Hard sends one round.
 - Medium reads 5 wins of 120 where it read 12. At this size that is not separable from chance; it is also what a raider spent for nothing would cost. The ladder's order gate, run on these four cells, fails on "Medium not above Easy by 5 points" against two plans. It passed before.
-- The guard is the level's too. 64 games a reading, the commander against the commander with its raid: flags lost with an 8x8 on guard 0, the D9 1, a mortar team 7, a rifle squad 14, an AT team 15. Against `rush`, Medium's options won 29 with the mortar team held back (29 with no flag task), 19 with the 8x8, 12 with the D9. Hard posts the cheapest armoured unit; Easy and Medium the cheapest unit.
+- The guard is the level's too. 64 games a reading, the commander against the commander with its raid, read before the answer below was by two: flags lost with an 8x8 on guard 0, the D9 1, a mortar team 7, a rifle squad 14, an AT team 15. Against `rush`, Medium's options won 29 with the mortar team held back (29 with no flag task), 19 with the 8x8, 12 with the D9. Hard posts the cheapest armoured unit; Easy and Medium the cheapest unit.
+
+### A contest is answered by two (the manager's ruling, 28 Dec 2026)
+
+An enemy on the seat's flag ground was answered by every idle unit at home or, with nobody home and the count running, by one unit called back. One unit fed in alone is what the ruling refuses: with fewer than two answering, the nearest ground units in the field are called back together to make two, on a contested ground as on a running count.
+
+- Against `passive` and `rush` this changes no order: neither ever stands on the seat's flag. The 128-game table above reads the same to the digest.
+- Against the commander with its raid (64 games a reading, the seat sending no raider of its own), flags lost: armoured guard 0, cheapest guard 3 (it was 7 with one unit called), no guard at all 17.
+- The ladder table above is the same to the game.
+
+### By seat
+
+The measure asked for: that neither end gains more than a few points from its seat.
+
+Against the two scripted plans, the commander with no level, 128 games a seat: it wins 75 at seat 0 (58 by the flag) and 75 at seat 1 (55 by the flag). Before the task: 45 and 46.
+
+The commander against itself, both ends on the same options (`--opponent`), the four rooms on twice the seeds (16 on Milh Flats (large) and Rujm Sawda, 48 on the two Wadi Tarfans), 128 games a figure. Seat 1's wins of the games decided:
+
+| | task off | task on | decided by the flag, task on |
+|---|---|---|---|
+| no level | 69 of 127 (54.3%) | 68 of 128 (53.1%) | 0 |
+| Easy | 48 of 128 (37.5%) | 73 of 128 (57.0%) | 0 |
+| Medium | 59 of 128 (46.1%) | 64 of 127 (50.4%) | 0 |
+| Hard | 62 of 128 (48.4%) | 69 of 128 (53.9%) | 15 (9 to seat 0, 6 to seat 1) |
+| all four | 238 of 511 (46.6%) | 274 of 511 (53.6%) | 15 of 512 |
+
+- Pooled, seat 1 stood 3.4 points under even before the task and stands 3.6 over with it. 512 games tell a share to about 2.2 points (one standard error), so neither figure is separable from even. The move between them, 7 points, is about 2.2 standard errors, and most of it is Easy's: without Easy the two read 49.6% and 52.5%.
+- One level's 128 games tell a share to about 4.4 points. Easy's 37.5% before the task is the one figure well outside that; with the task it reads 57.0%. Nothing in the task names a seat: the flank corner, the flag grounds and every tie-break are the same under the map's half-turn.
+- By map the lean is larger and was there before (Wadi Tarfan, no level, task off: 28 to 20 for seat 0; Wadi Tarfan (large): 16 to 31). GH-976 carries the fairness work; this does not touch it.
+- **Between two seats that both play the flag, the flag decides few games**: none of 384 below Hard, 15 of 128 on Hard. Each guard stops the other's raider. The 55 of 128 above is against a plan that leaves its flag.
