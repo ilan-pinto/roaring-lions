@@ -10,7 +10,7 @@
  * the ground mesh actually draws.
  */
 import { describe, it, expect } from 'vitest';
-import { groundLevelAt, groundWorldY, tileGroundWorldY } from './ground-height';
+import { decalGroundY, groundLevelAt, groundWorldY, tileGroundWorldY } from './ground-height';
 import { WORLD_PER_LEVEL } from './terrain/shared';
 import { terrainSurfaceFrom } from './terrain/surface';
 
@@ -139,5 +139,35 @@ describe('the surface branch -- what production actually passes', () => {
     expect(groundWorldY(nothing, W, H, 1.5, 2.5)).toBe(0);
     expect(groundLevelAt(open, W, H, -1, -1)).toBe(0);
     expect(groundLevelAt(open, W, H, 99, 99)).toBe(0);
+  });
+});
+
+describe('decalGroundY beside a hump (GH-3187): a mark on the ground never climbs a one-tile ridge', () => {
+  const N = 7;
+  /** Flat ground at level 2, with a west-east run of humps along row 3 whose summit is level 7. */
+  function world(): ReturnType<typeof terrainSurfaceFrom> {
+    const levels = new Uint8Array(N * N).fill(2);
+    const mask = new Uint8Array(N * N);
+    const top = new Float32Array(N * N);
+    for (let x = 1; x <= 5; x++) {
+      mask[3 * N + x] = 1;
+      top[3 * N + x] = 7;
+    }
+    return terrainSurfaceFrom(levels, new Uint8Array(N * N), N, N, { mask, top });
+  }
+
+  it('a ring that reaches into the ridge\'s tile stays at the ground\'s height, where the drawn ridge stands metres over it', () => {
+    const s = world();
+    // A vehicle parked on row 4 with a ring 0.8 of a tile across its hull: the ring's far side lies up to the crest.
+    for (let x = 2.2; x <= 4.8; x += 0.2) {
+      for (const z of [4.3, 4.0, 3.9, 3.7, 3.5]) expect(decalGroundY(s, N, N, x, z)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
+      // The drawn ground there is the hump: 3.7 levels and more over the ring, so the rock hides what lies under it.
+      expect(groundWorldY(s, N, N, x, 3.5) - decalGroundY(s, N, N, x, 3.5)).toBeGreaterThan(3.5 * WORLD_PER_LEVEL);
+    }
+  });
+
+  it('and off a hump it is the drawn ground to the bit', () => {
+    const s = world();
+    for (const [x, z] of [[0.4, 0.6], [3.5, 4.5], [3.5, 2.5], [6.2, 3.5], [2.75, 5.25]] as const) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
   });
 });

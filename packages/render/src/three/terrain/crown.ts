@@ -107,11 +107,11 @@ export function crownMask(
 
 /**
  * GH-3187: the least a hump's summit stands over the higher ground beside it, in levels. A ridge a level over its
- * neighbours would stand 3 levels (2.3 m) with the crown's lift alone, no taller than a tank: at 4.5 its crest, which sags
- * by up to 16% along its run (`surface.ts` `HUMP_SAG`), stands 2.9 to 3.4 m, about 3 m. Drawing only: the sim's grid and
- * its sight are untouched, and they see such a ridge 2 levels over its own ground (1.5 levels lower than this draws it).
+ * neighbours would stand 3 levels (2.3 m) with the crown's lift alone, no taller than a tank: at 5.3 its crest, which sags
+ * by up to 26% along its run (`surface.ts` `HUMP_SAG`), stands 3.0 to 4.1 m. Drawing only: the sim's grid and its sight
+ * are untouched, and they see such a ridge 2 levels over its own ground (lower than this draws it).
  */
-export const HUMP_LEAST_LEVELS = 4.5;
+export const HUMP_LEAST_LEVELS = 5.3;
 
 /** What `ridgeHumps` finds: the humps themselves (`TerrainInput.humps`) and, for each hump tile, the level of the LOWER
  *  ground beside it, which the drawn elevation holds there (`lowerHumps`). */

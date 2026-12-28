@@ -137,13 +137,13 @@ describe('ridgeHumps (GH-3187): a ridge one tile wide, standing on open ground, 
     expect(found?.humps.mask[at(4, 3)]).toBe(0);
   });
 
-  it('the summit is the tile\'s own level and two, or four and a half over the higher side where that is more', () => {
-    // 6 over a higher side of 3: own + 2 = 8 beats 3 + 4.5.
-    expect(ridgeHumps(null, ...Object.values(ridge(6, 3, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(8);
-    // 3 over a higher side of 2: 2 + 4.5 = 6.5 beats own + 2 = 5. A ridge a level over its ground still stands about 3 m.
-    expect(ridgeHumps(null, ...Object.values(ridge(3, 2, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(6.5);
-    // And it is not clamped to the grid's 9: a ridge at 9 over ground at 6 stands at 11.
-    expect(ridgeHumps(null, ...Object.values(ridge(9, 6, 6)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(11);
+  it('the summit is the tile\'s own level and two, or 5.3 over the higher side where that is more', () => {
+    // 6 over a higher side of 2: own + 2 = 8 beats 2 + 5.3.
+    expect(ridgeHumps(null, ...Object.values(ridge(6, 2, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBe(8);
+    // 3 over a higher side of 2: 2 + 5.3 beats own + 2 = 5. A ridge a level over its ground still stands 3 m at its lowest.
+    expect(ridgeHumps(null, ...Object.values(ridge(3, 2, 1)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBeCloseTo(7.3, 5);
+    // And it is not clamped to the grid's 9: a ridge at 9 over ground at 6 stands at 11.3.
+    expect(ridgeHumps(null, ...Object.values(ridge(9, 6, 6)) as [Uint8Array, Uint8Array], W, H)?.humps.top[at(4, 4)]).toBeCloseTo(11.3, 5);
   });
 
   it('a ridge two tiles wide is no hump, nor one with ground as high on one side', () => {

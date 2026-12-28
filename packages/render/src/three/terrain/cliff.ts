@@ -324,9 +324,10 @@ export const CROWN_EDGE_HI = 0.58;
 const CROWN_EDGE_SEED_X = 7253;
 const CROWN_EDGE_SEED_Z = 7351;
 
-/** Is tile `ti` a rock summit drawn smooth: a ridge tile the draw mask does not terrace? */
+/** Is tile `ti` a rock summit drawn smooth: a ridge tile the draw mask does not terrace? Not a hump: a hump carries its own
+ *  tone, earth low down and rock toward its crest (`surface.ts` `humpRockAt`), and lays none on the ground beside it. */
 function smoothRock(input: TerrainInput, surface: TerrainSurface, x: number, y: number): boolean {
-  return input.decor !== null && input.decor[y * input.width + x] === DECOR_RIDGE && !isTerrace(surface, x, y);
+  return input.decor !== null && input.decor[y * input.width + x] === DECOR_RIDGE && !isTerrace(surface, x, y) && !humpAt(surface, x, y);
 }
 
 /** Can tile `(x, y)` carry the mixed edge: a smooth tile that is the summit's rock or plain ground (never a road, never a
