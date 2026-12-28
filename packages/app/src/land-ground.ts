@@ -107,8 +107,12 @@ export function withLandGround(
   }
   // The land program draws its earth with the grain of the ground it lies on and reads no earth image (the renderer's
   // `terrain2BlendGlsl`, splice 6), so the land ground hands the renderer none to fetch.
+  // The same for cover scrub and a grove's floor (splice 7): both take the open ground's grain. The knoll's image stays: it
+  // is the road's grain too.
   const land = { ...t2.options };
   delete land.soilTextureUrl;
+  delete land.scrubTextureUrl;
+  delete land.groveTextureUrl;
   return {
     options: {
       ...land,

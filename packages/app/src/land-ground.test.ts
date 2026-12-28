@@ -84,6 +84,14 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       // Falsify: spread `t2.options` whole into the land options in `withLandGround`: the earth image is fetched for nothing.
       expect('soilTextureUrl' in g).toBe(false);
       expect(applyTerrain2(b.before).options.soilTextureUrl).toBe(`${dir}t2/dry_ground_01.png`);
+      // No scrub image and no grove image either: both covers take the open ground's grain (the grain route). The knoll's
+      // image is still handed over, because the road's grain reads it.
+      // Falsify: drop `delete land.scrubTextureUrl` (or the grove's) in `withLandGround`: an image is fetched for nothing.
+      expect('scrubTextureUrl' in g).toBe(false);
+      expect('groveTextureUrl' in g).toBe(false);
+      expect(applyTerrain2(b.before).options.scrubTextureUrl).toBe(`${dir}t2/dry_ground_rocks.png`);
+      expect(typeof b.before.groveTextureUrl).toBe('string');
+      expect(g.knollTextureUrl).toBe(`${dir}t2/gravelly_sand.png`);
       // Literals, read from data/palette.json: limestone.6, karst.1 and mud.0 for the slow drift, mud.1 for the earth, and
       // limestone.7 / limestone.5 for the flecks: one step each side of the ground.
       expect(g.terrainTones.open).toBe('#8C7659');
@@ -98,7 +106,7 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined, ribFace: undefined });
       expect(rest(g.terrainTones)).toEqual(rest(b.before.terrainTones));
       // And every option but the ground's own is the boot's.
-      const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
+      const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', groveTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
       expect(others(g)).toEqual(others(b.before));
     }
   });
