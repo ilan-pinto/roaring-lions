@@ -39,11 +39,12 @@ const MISSILE_WEAPON = 'atgm';
 export const TARGET_CLASSES = ['men', 'vehicle', 'building', 'aircraft'] as const;
 export type TargetClass = (typeof TARGET_CLASSES)[number];
 
-/** What a missile went at: no target unit is a building; aircraft before wheels, since a drone defaults to wheeled. */
-export function targetClassOf(target: { isAir: boolean; wheeled: boolean } | undefined): TargetClass {
+/** What a missile went at: no target unit is a building; aircraft before wheels, since a drone defaults to wheeled. A ground robot
+ *  (the recon dog, which walks: `wheeled` false) is a vehicle and not a man on foot, as the design counted it. */
+export function targetClassOf(target: { isAir: boolean; wheeled: boolean; role: string } | undefined): TargetClass {
   if (target === undefined) return 'building';
   if (target.isAir) return 'aircraft';
-  return target.wheeled ? 'vehicle' : 'men';
+  return target.wheeled || target.role === 'drone' ? 'vehicle' : 'men';
 }
 
 export type Shots = Record<TargetClass, number>;

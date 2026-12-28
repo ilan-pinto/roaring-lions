@@ -27,9 +27,14 @@ describe('what a missile went at', () => {
     expect(targetClassOf(undefined)).toBe('building');
   });
   it('aircraft comes before wheels: a drone defaults to wheeled', () => {
-    expect(targetClassOf({ isAir: true, wheeled: true })).toBe('aircraft');
-    expect(targetClassOf({ isAir: false, wheeled: true })).toBe('vehicle');
-    expect(targetClassOf({ isAir: false, wheeled: false })).toBe('men');
+    expect(targetClassOf({ isAir: true, wheeled: true, role: 'drone' })).toBe('aircraft');
+    expect(targetClassOf({ isAir: false, wheeled: true, role: 'mbt' })).toBe('vehicle');
+    expect(targetClassOf({ isAir: false, wheeled: false, role: 'infantry' })).toBe('men');
+  });
+  it('a ground robot is a vehicle though it walks: the recon dog is not a man on foot', () => {
+    const dog = units.ugv_recon_dog;
+    expect([dog.role, dog.mobility.wheeled]).toEqual(['drone', false]);
+    expect(targetClassOf({ isAir: false, wheeled: false, role: 'drone' })).toBe('vehicle');
   });
 });
 
