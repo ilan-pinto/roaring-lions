@@ -2594,6 +2594,138 @@ main 104.5415), register dY 2.2% / dS 0.2% against the mission frame
   above holds for the menu and board, and for missions only to within
   that.
 
+### Half-size vehicle pictures in missions (GH-3179, 25 Dec 2026)
+
+Vehicles ordered from the store could take a mission past the 1,015 MiB ceiling. The lead ruled half size. `pnpm encode:meshes` writes
+`assets/meshes-half/vehicles/` (colour and normal halved each way, everything else the same bytes; foot teams and civilians followed on 26 Dec, below); a mission loads that set, the menu scene and the Garage
+keep the full one. Readings: graphics ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 0 page errors; "full" is the same
+build with the full files answered in place of the half ones. Orders are the dearest vehicle types the mission's logistics pay for by the minute.
+
+| Mission | 7 min full | 7 min half | 14 min full | 14 min half |
+|---|---|---|---|---|
+| `mina_sahil_1_buildup` | 1,195 | 913 | 1,314 | 948 |
+| `beit_sahwan_3_clearance` | 1,158 | 868 | 1,237 | 893 |
+| `mina_sahil_3_clearance` | 1,144 | 886 | 1,223 | 911 |
+| `khan_rafid_2_foothold` | 1,104 | 854 | 1,213 | 885 |
+| `jurf_nadi_4_subterranean` | 1,099 | 857 | 1,193 | 885 |
+| `umm_zeitoun_4_clearance` | 1,113 | 863 | 1,192 | 888 |
+| `deir_amun_2_foothold` | 1,071 | 820 | 1,180 | 852 |
+| `khan_rafid_3_clearance` | 1,092 | 868 | 1,154 | 888 |
+| `wadi_halam_5_depot` | 1,070 | 814 | 1,143 | 839 |
+| `qarn_hadid_3_clearance` | 1,067 | 881 | 1,130 | 896 |
+
+- With vehicles and infantry ordered within the same money, minute 14: `mina_sahil_1` 1,292.5 -> 1,010.5, `mina_sahil_3` 1,194.7 -> 966.7. `mina_sahil_1`
+  with no orders: 980 -> 848. The nearest to the ceiling is the mixed one, 4.5 MiB under.
+- **The gate reads the mixed case too** (`mixed`, `MIXED_ORDERS_READING` in `memory-args.ts`): `mina_sahil_1` with six vehicles and six foot
+  teams ordered. On Metal the gate read 1,009.9 MiB with half-size vehicles, 5.1 under the 1,015 ceiling, and 1,049.0 with the infantry art that was
+  finished and not yet landed (GH-3164's Recon model 23.4 of it, GH-2998's two wounded files 12.7). Since foot pictures were
+  halved too (next section) the gate's `mixed` set is another one.
+- Load time (to every vehicle model ready, one Deploy click, 5 counted runs each, full and half alternating, taken with no other session running
+  anything). The vehicle files of both sides are answered from disk by the test driver, so this times handing the file to the page, decoding and
+  upload, **not a download**; the rest comes from a local server. Medians: fresh account 2,802 ms full / 2,606 half (ranges 2,536-2,987 and
+  2,246-2,802; half faster in 3 of 5 pairs, so no clear difference); nine types owned 2,956 / 2,478 ms (2,654-3,210 and 2,368-2,703; half faster
+  in 5 of 5). Load average 3.9-5.6 over the counted runs, rising with the runs. How the 0.48 s splits between hand-over, decoding and upload was not
+  measured. A first set, not used because another session's probes ran during part of it, read half slower: 2,710 / 2,864 and 2,723 / 2,924 ms.
+- Bytes fetched by one mission: 61.9 -> 56.1 MiB fresh, 78.8 -> 66.9 MiB with the nine owned (uncompressed). A type also seen large (the menu's two, or one
+  opened in the Garage) is fetched in both sizes.
+- The CI gate reads `ORDERS_READING` (`memory-args.ts`): `mina_sahil_1_buildup` with an account owning the nine, against the mission ceiling, and fails if
+  the mission fetches any full-size vehicle file. Red with full pictures, 1,313.5; green with half, 947.5. The desktop tab walk does not run it.
+
+### Half-size soldiers' and civilians' pictures too (GH-3179, 26 Dec 2026)
+
+The lead: "Yes, smaller ones". Every foot team, civilian and wounded figure loads its half-size copy in a mission, by the same mechanism as the
+vehicles (`assets/meshes-half/`, the same filter); the Garage, the menu scene, the cards and the plates keep the full files. Readings: graphics
+ledger, MiB, production build, ANGLE/Metal on an M3 Pro, 1400x900 @1x, `high`, 100 ticks and the late script, no page errors. **Before** is the same
+build with the full foot, civilian and wounded files answered in place of the half ones (vehicles half in both), and it reproduces the gate's recorded
+947.5 and 1,010.9 MiB. **Art base:** this tree has no wounded pictures yet and the older Recon model; with that art the six-and-six mixed set read
+829.0 after and 1,049.1 before (25 Dec, not read again).
+
+Dearest orders, vehicles and foot together, per mission: the set of most graphics memory that the logistics and one production line pay for by
+minute 7 (`target_minutes`) and by the time limit, chosen under the half sizes from per-type readings and then read. The same set is ordered before
+and after, so `before` is not always the dearest set of the old build (`mina_sahil_1`'s was 1,010.9).
+
+| Mission | 7 min before | 7 min after | 14 min before | 14 min after |
+|---|---|---|---|---|
+| `mina_sahil_1_buildup` | 948.1 | 780.5 | 990.1 | 821.7 |
+| `mina_sahil_3_clearance` | 928.8 | 760.8 | 953.0 | 793.0 |
+| `qarn_hadid_3_clearance` | 902.9 | 766.9 | 935.1 | 783.1 |
+| `beit_sahwan_3_clearance` | 903.2 | 751.2 | 915.2 | 779.2 |
+| `umm_zeitoun_4_clearance` | 897.3 | 745.3 | 909.3 | 773.3 |
+| `qarn_hadid_2_foothold` | 838.4 | 726.4 | 894.3 | 758.3 |
+| `khan_rafid_3_clearance` | 911.1 | 742.9 | 942.5 | 758.2 |
+| `khan_rafid_2_foothold` | 889.7 | 721.7 | 925.3 | 757.3 |
+| `wadi_halam_5_depot` | 836.5 | 720.5 | 861.7 | 745.7 |
+| `jurf_nadi_4_subterranean` | 865.2 | 717.2 | 884.8 | 744.8 |
+| `deir_amun_2_foothold` | 837.2 | 681.2 | 877.8 | 714.1 |
+
+- **The highest is 821.7 MiB, 193 under the 1,015 ceiling** (`mina_sahil_1`, 14 min). The set is mostly vehicles now: `aa_remetz`, `air_medevac_heli`,
+  `attack_drone`, `heli_peten_gunship`, `heli_yanshuf`, `recon_drone`, `scout_shachaf`, `spg_cluster`, `spg_long_range`, `ugv_recon_dog`,
+  `yahalom_squad`.
+- **The CI gate reads that set** as `MIXED_ORDERS_READING`, beside the vehicles-only `ORDERS_READING` (811.5). The old mixed set, six vehicles and
+  six foot teams, read 810.5 (1,010.9 with full foot pictures). The ceiling is still 1,015. On this tree's art a build without the foot saving
+  still reads under it on either set (990.1 and 1,010.9), so what fails that build is the fetch check: any full-size unit file fetched by an ordered
+  mission.
+- Per type, MiB before -> after: `mortar_team` 31.3 -> 15.3, `yahalom_squad` 27.6 -> 11.6, `demo_squad` 27.6 -> 11.6, `ugv_recon_dog` 22.4 -> 6.4,
+  `inf_grenadier` 17.7 -> 5.7, `at_nlos_team` 13.9 -> 5.9, `sniper_team` 12.3 -> 4.3, `breach_team` 12.2 -> 4.2, `inf_medic_squad` 7.4 -> 3.4,
+  `recon_zikit` 7.0 -> 3.0.
+- **Download.** A mission fetches 0.2-1.0 MiB less of models. The repository and the published package grow by 26.8 MiB (31 files, 15.4 MiB packed
+  in git). A type also seen large is fetched in both sizes: coming through the menu scene, which shows the Rifle Squad from the full file, a player
+  downloads about 1-1.8 MiB more than before.
+
+Every mission with no orders, late reading, MiB (64-148 saved each):
+
+| Mission | before | after |
+|---|---|---|
+| `qarn_hadid_3_clearance` | 855.4 | 735.4 |
+| `mina_sahil_1_buildup` | 847.8 | 711.8 |
+| `mina_sahil_3_clearance` | 845.6 | 717.6 |
+| `khan_rafid_3_clearance` | 843.5 | 707.8 |
+| `beit_sahwan_3_clearance` | 823.6 | 703.6 |
+| `jurf_nadi_4_subterranean` | 819.3 | 679.3 |
+| `umm_zeitoun_4_clearance` | 817.7 | 697.7 |
+| `khan_rafid_2_foothold` | 807.1 | 671.1 |
+| `wadi_halam_5_depot` | 780.9 | 680.9 |
+| `deir_amun_2_foothold` | 774.2 | 633.9 |
+| `qarn_hadid_2_foothold` | 765.6 | 669.6 |
+| `khan_rafid_1_recon` | 764.4 | 680.4 |
+| `bir_tarsha_4_clearance` | 761.7 | 633.7 |
+| `mina_sahil_2_clearance` | 752.4 | 628.2 |
+| `khan_rafid_4_clearance` | 749.3 | 613.3 |
+| `beit_sahwan_2_foothold` | 728.1 | 600.1 |
+| `bir_tarsha_2_foothold` | 719.7 | 607.7 |
+| `beit_sahwan_1_recon` | 709.0 | 609.0 |
+| `beit_sahwan_breach` | 705.5 | 609.5 |
+| `qasr_liwan_5_subterranean` | 705.3 | 601.3 |
+| `qarn_hadid_1_recon` | 685.9 | 605.9 |
+| `qasr_liwan_2_foothold` | 685.1 | 569.1 |
+| `wadi_halam_4_village` | 684.1 | 600.1 |
+| `qasr_liwan_3_buildup` | 681.8 | 565.8 |
+| `umm_zeitoun_3_clearance` | 680.0 | 576.0 |
+| `ein_qasab_3_buildup` | 676.7 | 552.7 |
+| `wadi_halam_1_fords` | 668.5 | 588.5 |
+| `qasr_liwan_4_clearance` | 667.7 | 567.7 |
+| `jurf_nadi_3_clearance` | 665.9 | 545.9 |
+| `beit_sahwan_4_subterranean` | 664.4 | 556.4 |
+| `jurf_nadi_2_foothold` | 655.1 | 507.1 |
+| `mina_sahil_4_clearance` | 643.2 | 547.2 |
+| `bir_tarsha_1_recon` | 628.1 | 532.1 |
+| `umm_zeitoun_1_recon` | 627.8 | 555.8 |
+| `bir_tarsha_3_clearance` | 626.3 | 542.3 |
+| `wadi_halam_2_laager` | 625.6 | 517.6 |
+| `deir_amun_3_subterranean` | 621.1 | 513.1 |
+| `deir_amun_1_recon` | 615.3 | 535.3 |
+| `umm_zeitoun_2_buildup` | 603.5 | 515.5 |
+| `ein_qasab_2_foothold` | 602.9 | 478.9 |
+| `tel_marum_3_clearance` | 600.6 | 504.6 |
+| `qasr_liwan_1_recon` | 598.9 | 502.9 |
+| `bir_tarsha_5_subterranean` | 567.8 | 471.8 |
+| `beit_sahwan_0_tutorial` | 558.7 | 494.7 |
+| `wadi_halam_3_counterraid` | 546.2 | 438.4 |
+| `ein_qasab_1_recon` | 488.2 | 388.2 |
+| `jurf_nadi_1_recon` | 480.9 | 400.9 |
+| `tel_marum_2_foothold` | 470.8 | 382.8 |
+| `tel_marum_1_recon` | 461.1 | 389.1 |
+
 ### What this does not measure
 
 - **A real player's process total.** Headless Chromium, one tab, no

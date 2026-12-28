@@ -85,13 +85,14 @@ import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { ensureDevServer, isServerUp, readUnmaskedRenderer, stopDevServer } from '../golden-diff/browser';
 import { dismissDeployGate } from '../golden-diff/capture-guard';
+import { GARAGE_SEED_ACCOUNT, garageSeedScript } from '../ui-review/garage-seed';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
 import { claimGpuBackend, gpuLaunchArgs } from '../ui-review/gpu';
 import { GL_LEDGER_INIT_SCRIPT, liveContexts, liveGpuBytes, type LedgerReadout } from './memory-ledger';
 import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
-import { gateFor, InstrumentError, parseArgs, type Args } from './memory-args';
+import { CLEAR_STORAGE_INIT_SCRIPT, FETCHED_SCRIPT, fullUnitFiles, ORDERED_READINGS, RESOURCE_BUFFER_INIT_SCRIPT, gateFor, InstrumentError, parseArgs, type Args, type Fetched } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
 import { RawBrowser, type Cdp, type RawPage, type WalkPage } from './raw-cdp';
 
@@ -351,16 +352,19 @@ async function readStart(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, 
   return read(`start ${id}`, page, cdp, browserCdp, t0);
 }
 
-/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. */
-async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number): Promise<Reading> {
+/** GH-3173: the mission with everything it loads seen (`memory-late.ts`), which spends it: read it last. `ordered` names
+ *  types that must be among those seen, and labels the reading `orders` or `mixed` (GH-3179). */
+async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t0: number, ordered?: (typeof ORDERED_READINGS)[number]): Promise<Reading> {
   const late = (await page.evaluate(LATE_SCRIPT)) as LateReport;
+  const unseen = ordered ? [...ordered.vehicles.filter((type) => !late.vehicles.includes(type)), ...ordered.infantry.filter((type) => !late.infantry.includes(type))] : [];
+  if (unseen.length > 0) throw new InstrumentError(`${id}: ordered but never put in view: ${unseen.join(', ')}`);
   const problem = lateProblem(late);
   if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
   console.log(
     `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
       `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
   );
-  return read(`late ${id}`, page, cdp, browserCdp, t0);
+  return read(`${ordered ? ordered.label : 'late'} ${id}`, page, cdp, browserCdp, t0);
 }
 
 async function main(): Promise<number> {
@@ -388,7 +392,8 @@ async function main(): Promise<number> {
     let renderer: string;
     // GH-3173 reads the heaviest mission in a page of its own, after the walk's page is closed.
     let closeWalkPage: () => Promise<void>;
-    let openOwnPage: () => Promise<{ page: WalkPage; cdp: Cdp; close(): Promise<void> }>;
+    // GH-3179: with `account`, the page opens on storage that holds that brigade account and nothing else of the walk's.
+    let openOwnPage: (account?: string) => Promise<{ page: WalkPage; cdp: Cdp; close(): Promise<void> }>;
     if (args.inspector === 'on') {
       // The Playwright walk: every page and service worker it drives has the network inspector on (GH-3071).
       browser = await chromium.launch({ headless: true, args: gpuLaunchArgs(backend) });
@@ -406,10 +411,20 @@ async function main(): Promise<number> {
       };
       watch(pwPage);
       closeWalkPage = () => pwPage.close();
-      openOwnPage = async () => {
-        const own = await context.newPage();
+      const pw = browser;
+      openOwnPage = async (account) => {
+        if (account === undefined) {
+          const own = await context.newPage();
+          watch(own);
+          return { page: own, cdp: (await context.newCDPSession(own)) as unknown as Cdp, close: () => own.close() };
+        }
+        // A context of its own: nothing the walk left in storage is there.
+        const bought = await pw.newContext({ viewport: { width: args.width, height: args.height }, deviceScaleFactor: args.dpr });
+        for (const script of [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT, RESOURCE_BUFFER_INIT_SCRIPT, account]) await bought.addInitScript(script);
+        if (strip) await routeStripInlineMaps(bought, strip, routeFailures);
+        const own = await bought.newPage();
         watch(own);
-        return { page: own, cdp: (await context.newCDPSession(own)) as unknown as Cdp, close: () => own.close() };
+        return { page: own, cdp: (await bought.newCDPSession(own)) as unknown as Cdp, close: () => bought.close() };
       };
       page = pwPage;
       cdp = (await context.newCDPSession(pwPage)) as unknown as Cdp;
@@ -423,8 +438,11 @@ async function main(): Promise<number> {
       const raw = await RawBrowser.launch(gpuLaunchArgs(backend), diag);
       rawBrowser = raw;
       console.log(`[${TAG}] browser: ${raw.what}, driven over the DevTools protocol, Network domain never enabled`);
-      const open = async (): Promise<RawPage> => {
-        const p = await raw.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts: [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT], errors });
+      // The raw walk's pages share one storage, so a page that carries a brigade account first empties it: the same start
+      // as the Playwright walk's fresh context. It is opened once per document, and the walk leaves a mission softly.
+      const open = async (account?: string): Promise<RawPage> => {
+        const initScripts = account === undefined ? [musicOffInitScript(), GL_LEDGER_INIT_SCRIPT] : [CLEAR_STORAGE_INIT_SCRIPT, musicOffInitScript(), GL_LEDGER_INIT_SCRIPT, RESOURCE_BUFFER_INIT_SCRIPT, account];
+        const p = await raw.newPage({ width: args.width, height: args.height, dpr: args.dpr, initScripts, errors });
         if (strip) {
           await p.routeScripts((text) => {
             const s = stripInlineSourceMaps(text);
@@ -436,8 +454,8 @@ async function main(): Promise<number> {
       };
       const rawPage = await open();
       closeWalkPage = () => rawPage.close();
-      openOwnPage = async () => {
-        const own = await open();
+      openOwnPage = async (account) => {
+        const own = await open(account);
         return { page: own, cdp: own.cdp, close: () => own.close() };
       };
       renderer = (await rawPage.evaluate(RENDERER_PROBE)) as string;
@@ -526,6 +544,47 @@ async function main(): Promise<number> {
       readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0));
       await own.close();
     }
+    // GH-3179: the dearest orders, each in a page of its own whose brigade account owns the types, so the mission loads them
+    // the way it loads any buildable. No unit may come from the full-size set on the way. What the page fetched is read from
+    // the page's own resource timing: the raw walk never enables the Network domain, so nothing can listen for requests.
+    const fullFetched: string[] = [];
+    for (const order of args.apart.length > 0 ? ORDERED_READINGS : []) {
+      const { mission: id, vehicles, infantry } = order;
+      const own = await openOwnPage(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles, ...infantry] }));
+      await own.cdp.send('Performance.enable');
+      await own.page.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(own.page);
+      // The menu scene shows its vehicles and its squad from the full set, and rightly: only what is fetched from here on counts.
+      await own.page.waitForTimeout(3000);
+      const host = (await own.page.evaluate('document.querySelector(".rl-scene-host")?.getAttribute("data-host") ?? ""')) as string;
+      const menu = fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], 0, base);
+      const since = (await own.page.evaluate('performance.now()')) as number;
+      // The control: a live menu scene has fetched full-size unit files, so a reading that sees none of them cannot see any.
+      if (host === 'live' && menu.length === 0) throw new InstrumentError(`${id}: the menu scene is live but no full-size unit file shows among the page's fetches, so the walk could not see one a mission fetched`);
+      console.log(
+        `[${TAG}] ${order.label} ${id}: the menu (${host}) fetched ${menu.length} full-size unit file(s)` +
+          (host === 'live' ? '' : ': no live scene, so this walk has NO control that it would see a full-size file fetched by the mission')
+      );
+      await softNav(own.page, `/mission/${id}`);
+      await startMission(own.page, id);
+      // The buildables load after deploy.
+      await own.page
+        .waitForFunction(
+          ({ v, i }) => {
+            const r = (window as unknown as { __lions: { renderer: { vehicleMeshTemplates: Map<string, unknown>; meshUnitTemplates: Map<string, unknown> } } }).__lions.renderer;
+            return v.every((t) => r.vehicleMeshTemplates.has(t)) && i.every((t) => r.meshUnitTemplates.has(t));
+          },
+          { v: [...vehicles], i: [...infantry] },
+          { timeout: STEP_TIMEOUT_MS }
+        )
+        .catch(() => {
+          throw new InstrumentError(`${id}: not every ordered unit's model loaded (${[...vehicles, ...infantry].join(', ')})`);
+        });
+      await playMission(own.page, 5, args.sliceS);
+      readings.push(await readLate(id, own.page, own.cdp, browserCdp, t0, order));
+      fullFetched.push(...fullUnitFiles((await own.page.evaluate(FETCHED_SCRIPT)) as Fetched[], since, base));
+      await own.close();
+    }
     if (errors.length > 0) {
       console.warn(`[${TAG}] ${errors.length} page error(s):`);
       for (const e of [...new Set(errors)].slice(0, 10)) console.warn(`  ${e.slice(0, 300)}`);
@@ -572,6 +631,12 @@ async function main(): Promise<number> {
       return EXIT_NO_BUDGET;
     }
     const verdicts = budget.judge(readings);
+    if (args.apart.length > 0) {
+      verdicts.push({
+        ok: fullFetched.length === 0,
+        detail: `ordered units: ${fullFetched.length} full-size unit file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+      });
+    }
     for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
     const failed = verdicts.filter((v) => !v.ok).length;
     console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
