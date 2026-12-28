@@ -273,8 +273,6 @@ function pinRand(fx: FlipbookFx, c: number): void {
 // oracle is literal equality with THIS recipe, which replaced the old approved one.
 // GH-3292 (the lead's ruling on GH-3275, 28 Dec): the fireball is 0.12 + 2.41 x power (was 0.8 + 1.4 x power), so a
 // grenade draws 0.24 tile and a mortar bomb 0.42; the lobes leave at 0.65 t/s (was 1.4) and stay inside the grenade's.
-// GH-3292 (the lead's ruling on GH-3275, 28 Dec): the fireball is 0.12 + 2.41 x power (was 0.8 + 1.4 x power), so a
-// grenade draws 0.24 tile and a mortar bomb 0.42; the lobes leave at 0.65 t/s (was 1.4) and stay inside the grenade's.
 function mockShell(fx: FlipbookFx, r: Rand, x: number, h: number, z: number, power: number): void {
   const fs = 0.12 + 2.41 * power;
   fx.spawn({ x, y: h, z, vy: 0.3, durationMs: 700, scale: fs, type: FLIP_FIRE });
