@@ -732,6 +732,22 @@ describe('it always comes down (GH-3261)', () => {
     expect([Math.floor(x) % 4, Math.floor(y) % 4]).toEqual([0, 0]);
   });
 
+  it('the one open tile at the very edge of the map: held there over it, it still turns, flies out and comes in', () => {
+    // Where the edge holds it is that tile's own centre, so it is AT its goal, far too near to start down.
+    for (const [px, py, x, y, deg] of [
+      [0, 0, 3.5, 3.5, 225],
+      [0, 20, 3.5, 20.5, 180],
+      [47, 20, 44.5, 20.5, 0],
+      [20, 47, 20.5, 44.5, 90],
+    ]) {
+      const { sim, id } = field({ type: { ...SORTIE_JET, sortie: { rearm_s: 10, egress_tiles: 0 } }, x, y, deg });
+      for (let q = 0; q < 48 * 48; q++) if (q !== py * 48 + px) sim.setBlocked(q % 48, Math.floor(q / 48), true);
+      dry(sim, id);
+      expect(until(sim, 400, () => state(sim, id) === LANDED), `${px},${py}`).toBeGreaterThan(0);
+      expect(at(sim, id)).toEqual([px + 0.5, py + 0.5]);
+    }
+  });
+
   it('its pad built over on the way in, and no clear one left anywhere: the open tile nearest it, never on a wall', () => {
     for (const all of [false, true]) {
       const { sim, id } = field({ x: 40.5, y: 24.5, deg: 180, camp: [4, 23] });

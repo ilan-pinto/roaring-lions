@@ -1553,7 +1553,7 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   gives the side (`produces_for`) or a finished production work it owns (the forward camp, GH-277): ask `isCampOf`, never `stProducesFor` alone. A side that has
   had a camp and has none left arms nobody (`campOf`): the clock stands until one is up; a side that never had one arms them where they spawned.
 - **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. The pad is re-read when it is
-  about to start down: no longer clear, it goes to the clear one nearest that. With none, a helicopter goes to the open tile nearest itself; a wing comes
+  about to start down: no longer clear, it goes to the clear one nearest that, else nearest itself. With none, a helicopter goes to the open tile nearest itself; a wing comes
   down where it was going, or on the open tile nearest that if a wall stands there now. It never waits in the air for one, so it cannot circle.
 - **A wing comes in nose first** (the manager's ruling on GH-3261, after the physics review: it used to pass over its pad, stop dead and turn round on
   it). `wingLandWay` steers its leg home onto a straight run to the pad: turning at full rate, the straight it is left with once its nose is on is the tangent from

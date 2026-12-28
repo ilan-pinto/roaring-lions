@@ -14819,7 +14819,7 @@ export class Sim {
   /** One tick of a wing's leg home: `flyWing` brings it round onto a straight run to its pad (`wingLandWay`), and with its nose on the pad and the
    *  glide's length left it starts down, slowing from this very tick. Too near when its nose comes on, it flies over and comes round again. A pad
    *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first. With none it comes down where it was going, or, that tile
-   *  built over, on the open one nearest it: an open tile is not given up again, so it cannot be sent on for ever. */
+   *  built over, on the open one nearest it: an open tile is given up only for a clear pad, so it cannot be sent on for ever. */
   private runIn(i: number): void {
     const type = this.unitTypes[this.typeIdx[i]];
     const step = this.baseStep(i);
@@ -17771,9 +17771,11 @@ export class Sim {
     const gy = fx.clamp(this.goalY[i], inset, fx.sub(fx.fromInt(this.height), inset));
 
     let h = h0;
-    if (gx !== px || gy !== py) {
+    // A pad at the very edge can be where the edge holds it: right over it, it has still to turn away and come round.
+    const there = gx === px && gy === py;
+    if (!there || lands) {
       const da = fx.angleDiff(fx.atan2(fx.sub(gy, py), fx.sub(gx, px)), h0);
-      if (da <= type.turnPerTick && da >= -type.turnPerTick) {
+      if (!there && da <= type.turnPerTick && da >= -type.turnPerTick) {
         h = (h0 + da) & 0xffff;
       } else if (lands) {
         const round = step === type.stepPerTick ? radius : wingRadius(step, type.turnPerTick); // a slowed one turns tighter
