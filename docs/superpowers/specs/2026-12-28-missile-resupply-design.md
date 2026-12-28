@@ -124,7 +124,10 @@ carrier up to the team. No new order, cursor or button.
 - **On a group's card**, the sum: "Missiles 5 of 12".
 - **On a carrier's, camp's or workshop's card**, one line: "Restocks missile teams".
 - **In the feed and by radio line**, once when a team fires its last missile and once when it is full again. No message a missile.
-- **An attack order an empty team cannot carry out** is refused today without a word. It gets a reason, as repair has.
+- **An attack order to an empty team** needs a new answer. As the code stands, the simulation refuses the order (`canFocus`) and the
+  click falls through to an attack-move (`resolveFocus` in `packages/app/src/input/intents.ts`), so **an empty team would walk
+  towards the enemy**. Instead the team should stay put and the panel should say "No missiles", the way a tank with a broken gun
+  already answers. In a mixed group only the empty teams stay.
 
 An enemy cell's count is not shown. The player learns it by watching it stop.
 
