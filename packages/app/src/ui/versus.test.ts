@@ -2012,10 +2012,12 @@ describe('the doctrine cards in the room (GH-3305, GH-1383 slice 4)', () => {
   });
 
   it('put Ready and its reason in a row right after the cards, so Tab goes from the cards to Ready', async () => {
-    const { stage, cards, ready, why } = await lobby();
+    const { fake, stage, cards, ready, why } = await lobby();
     const row = cards()!.nextElementSibling!;
     expect(row.className).toBe('rl-versus__ready-row');
-    expect([...row.children]).toEqual([ready(), why()]);
+    expect([...row.children]).toEqual([ready(), why(), stage.querySelector('.rl-versus__status')]);
+    fake.hooks.onEnded?.('expired');
+    expect(row.querySelector('.rl-versus__status')!.textContent).toBe('The room has closed');
     expect(stage.querySelector('.rl-versus')!.getAttribute('data-doctrine')).toBe('1');
   });
 

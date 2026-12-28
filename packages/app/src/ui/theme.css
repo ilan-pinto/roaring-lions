@@ -9566,12 +9566,15 @@ fieldset.rl-versus__maps {
    here applies. */
 .rl-versus[data-doctrine] {
   padding-bottom: 0;
-  /* Focus scrolls clear of the row, wherever it is stuck. */
-  scroll-padding-block: 6rem;
 }
+/* Focus scrolls clear of the row. On the controls, not the scroller: a scroll padding would count the row's own Ready as
+   out of view and move the page when Tab reaches it. */
+.rl-versus[data-doctrine] :is(a, button, input, textarea, [tabindex], .rl-doctrine__card) { scroll-margin-block: 6rem; }
+.rl-versus[data-doctrine] .rl-versus__ready-row * { scroll-margin-block: 0; }
 .rl-versus[data-doctrine] .rl-versus__fcard {
   flex-direction: row;
   flex-wrap: wrap;
+  align-content: center;
   align-items: center;
   justify-content: center;
   gap: var(--s2) var(--s4);
@@ -9583,12 +9586,12 @@ fieldset.rl-versus__maps {
 .rl-versus[data-doctrine] .rl-versus__art-img[data-n='1'] { margin-inline-start: -0.5rem; }
 .rl-versus[data-doctrine] .rl-versus__vs { font-size: var(--t-xl); }
 /* A friend not here yet: the code they need lies along the row, with all of its words. */
-.rl-versus[data-doctrine] .rl-versus__room { flex-direction: row; flex-wrap: wrap; justify-content: center; }
-.rl-versus[data-doctrine] .rl-versus__code-char { width: 1.75rem; height: 2.25rem; font-size: var(--t-l); }
+.rl-versus[data-doctrine] .rl-versus__fcard .rl-versus__room { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+.rl-versus[data-doctrine] .rl-versus__fcard .rl-versus__code-char { width: 1.75rem; height: 2.25rem; font-size: var(--t-l); }
 .rl-versus__ready-row {
   position: sticky;
-  /* Both edges: the row never leaves the window, however short it is. */
-  top: 0;
+  /* Both edges: the row never leaves the window, however short it is. The scroller's top padding is taken back. */
+  top: calc(-1 * var(--s4));
   bottom: 0;
   z-index: 2;
   display: flex;
@@ -9600,6 +9603,8 @@ fieldset.rl-versus__maps {
   background: var(--panel-bg-solid);
   border: 1px solid var(--panel-frame); /* px-ok */
 }
+/* Below the cards the invite has no panel to bound it: its command must not squeeze the map beside it. */
+.rl-versus[data-doctrine] .rl-versus__advisor-invite { align-self: flex-end; max-width: 24rem; }
 
 .rl-versus__chat:empty {
   display: none;

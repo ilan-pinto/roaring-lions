@@ -69,6 +69,21 @@ describe('the doctrine cards', () => {
     expect(radios().map((r) => r.tabIndex)).toEqual([-1, -1, 0]);
   });
 
+  it('shows the whole card a key moved the focus to, and leaves a click alone', () => {
+    const { card } = mount();
+    const shown = vi.fn();
+    const urban = card('kdf_urban');
+    urban.scrollIntoView = shown;
+    const up = (k: string) => urban.querySelector('[role="radio"]')!.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true }));
+    urban.click();
+    up(' ');
+    up('Enter');
+    expect(shown).not.toHaveBeenCalled();
+    up('Tab');
+    up('ArrowLeft');
+    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }], [{ block: 'nearest' }]]);
+  });
+
   it('arrows move without picking, and Space picks', () => {
     const { radios, key, onPick } = mount();
     radios()[0].focus();

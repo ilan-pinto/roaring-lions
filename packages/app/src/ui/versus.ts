@@ -1331,7 +1331,8 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
         // cards, that stays at the window's edge (theme.css). The panels above become low rows to make the room for it.
         const readyRow = document.createElement('div');
         readyRow.className = 'rl-versus__ready-row';
-        readyRow.append(ready, why);
+        // The room's own word on why Ready is dead (closed, another build) stays beside it.
+        readyRow.append(ready, why, status);
         picker.el.after(readyRow);
         wrap.dataset.doctrine = '1';
         doctrine = { picker, cards, why, picked: me?.doctrine };

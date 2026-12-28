@@ -148,6 +148,11 @@ export function createDoctrinePicker(opts: { readonly cards: readonly DoctrineCa
       pick(c.id);
     });
     radio.addEventListener('focus', () => stopAt(i));
+    // A key that brought the focus here shows the whole card, not only its name: the focus alone scrolls no further, and a
+    // short window has Ready's row over the foot of it. A click is left where the pointer is.
+    card.addEventListener('keyup', (ev) => {
+      if (ev.key === 'Tab' || ev.key.startsWith('Arrow')) card.scrollIntoView?.({ block: 'nearest' });
+    });
     radio.addEventListener('keydown', (ev) => {
       const step = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 0;
       if (step !== 0) {
