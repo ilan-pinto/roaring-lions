@@ -355,6 +355,24 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     expect(w.line(w.team)).toEqual(['restock waiting: moving']);
   });
 
+  it('halted by an enemy on its way: the sim counts it as standing, so the card does not say "moving" beside the clock', () => {
+    const w = depot();
+    w.sim.spawn(w.sim.addUnitType(HULK), 1, at(9), at(4)); // inside effective range from the start
+    w.sim.state.storesLeft[w.team * 2] = 0; // it will not shoot, so it does not walk on either
+    run(w.sim, 20);
+    w.sim.queueCommand({ kind: 'attackMove', ids: [w.team], x: at(12), y: at(4) });
+    run(w.sim, 5);
+    expect(w.sim.state.moving[w.team]).toBe(1); // still under its order
+    const x = w.sim.state.posX[w.team];
+    run(w.sim, 20);
+    expect(w.sim.state.posX[w.team]).toBe(x); // and going nowhere
+    expect(w.cond(w.team)).toMatch(/^No rounds left \(0 of 4\) · next round in \d s$/);
+    // A plain move does walk, and says so.
+    w.sim.queueCommand({ kind: 'move', ids: [w.team], x: at(4), y: at(6) });
+    run(w.sim, 5);
+    expect(w.cond(w.team)).toBe('moving · No rounds left (0 of 4) · restock waiting: moving');
+  });
+
   it('under fire: an enemy that hits it holds the clock, and the card says so', () => {
     const w = depot();
     w.sim.state.storesLeft[w.team * 2] = 2; // keeps its last two, so it does not answer men on foot and `just fired` cannot be the reason

@@ -59,7 +59,7 @@ import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repai
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
-import { restockCardLine, roundsCardLines, roundsFacts, roundsSpent, suppliesRounds } from './rounds-card';
+import { restockCardLine, restockStanding, roundsCardLines, roundsFacts, roundsSpent, suppliesRounds } from './rounds-card';
 import type { FormationClosedReason } from '../net/versus-formations';
 import { patchChildren } from './dom-patch';
 import {
@@ -3154,7 +3154,8 @@ export class Hud {
     // never as a mark in the world. It stands in for "moving": walking the beat IS the moving.
     const beat = own ? sim.patrolCountOf(id) : 0;
     if (beat > 0 && band !== 'broken') flags.push(`<span class="rl-live">${t('hud.card.patrolling', { n: beat })}</span>`);
-    else if (st.moving[id] === 1 && band !== 'broken') flags.push(t('hud.card.moving'));
+    // GH-3284: not beside a restock line that says it stands (own units only, as that line is).
+    else if (st.moving[id] === 1 && band !== 'broken' && !(own && restockStanding(sim.restockState(id)))) flags.push(t('hud.card.moving'));
     // GH-859 P1a: a member of a combat formation says which, and what its ring is doing. Own units only.
     if (own && band !== 'broken') {
       const member = formationMemberView(sim, id);

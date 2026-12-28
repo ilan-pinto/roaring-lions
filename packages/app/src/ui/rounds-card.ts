@@ -118,6 +118,12 @@ export function restockCardLine(code: number, ticksLeft: number, spent: boolean,
   }
 }
 
+/** Does the sim count the unit as standing beside a supply point? The three codes it gives only after it has asked "is it moving". A team
+ *  an enemy halted on its attack-move keeps its order (`moving` stays 1) and its clock runs, so "moving" would contradict the line. */
+export function restockStanding(code: number): boolean {
+  return code === RESTOCK_FIRED || code === RESTOCK_HIT || code === RESTOCK_COUNTING;
+}
+
 /** Has the unit nothing left to fire: it has weapons, and every one of them is an empty magazine. A gun that never runs out, or a
  *  second launcher with a round in it, keeps a unit armed. */
 export function roundsSpent(weapons: readonly RoundsWeapon[], storesLeft: ArrayLike<number>, id: number): boolean {
