@@ -7487,7 +7487,7 @@ export class Sim {
       // centroid is the only thing that fixes which way the ranks face,
       // so an appended leg has to be measured from the end of the leg
       // before it and not from a unit still standing on the start line.
-      const queued = cmd.append === true && (this.moving[id] === 1 || this.defuseHolds(id));
+      const queued = cmd.append === true && (this.moving[id] === 1 || this.jobHolds(id));
       const n = this.wpCount[id];
       const fromX = queued
         ? n > 0
@@ -7771,8 +7771,8 @@ export class Sim {
       }
       // Appending to a unit already under way queues the point instead of
       // overriding it: that is how a player draws a route round a block.
-      // GH-3289: so does a team standing at the device its `defuse` order names, which is not done with that order.
-      if (cmd.append === true && (this.moving[id] === 1 || this.defuseHolds(id))) {
+      // GH-3289, GH-3306: so does a team standing at the job its order names (`jobHolds`), which is not done with that order.
+      if (cmd.append === true && (this.moving[id] === 1 || this.jobHolds(id))) {
         const n = this.wpCount[id];
         if (n < MAX_WAYPOINTS) {
           const k = id * MAX_WAYPOINTS + n;
@@ -11007,13 +11007,15 @@ export class Sim {
       if (this.alive[j] === 0 || this.side[j] !== mySide) continue;
       if (this.demoMode[j] !== DEMO_MODE_BREACH || this.demolishOrder[j] !== s) continue;
       this.endBreach(j);
-      if (out >= 0 && this.canGarrisonOrder(j)) {
+      // GH-3306: a team given legs behind the breach walks them; it does not walk in.
+      if (out >= 0 && this.wpCount[j] === 0 && this.canGarrisonOrder(j)) {
         this.sendToGarrison(j, s, false);
       } else {
         // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
         // its goal is the middle of a standing house, which it would walk at for ever.
         this.moving[j] = 0;
         this.fieldRef[j] = -1;
+        this.releaseQueue(j);
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
       // neighbour until an order sends it elsewhere (design section 8, trap 2).
@@ -15690,12 +15692,20 @@ export class Sim {
       // A designation outlives arrival but not the building: once it is rubble
       // the order has been carried out and must not latch onto a neighbour.
       const ordered = this.demolishOrder[i];
+      const gone = ordered >= 0 && this.stAlive[ordered] === 0;
       if (ordered >= 0 && this.stAlive[ordered] === 0) this.demolishOrder[i] = -1;
       // GH-3031: a breach whose building is gone, or whose order was cleared elsewhere, is over. It never falls through
       // to the automatic search below, on this tick or (a demolisher is held) on a later one: that search would level
       // whatever stands beside the team.
       if (breaching && this.demolishOrder[i] < 0) {
         this.endBreachHeld(i);
+        if (gone) this.releaseQueue(i); // GH-3306
+        continue;
+      }
+      // GH-3306: a team that sets off on its legs is leaving: no automatic charge or blade on this tick.
+      if (gone && this.releaseQueue(i)) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
         continue;
       }
 
@@ -15713,6 +15723,7 @@ export class Sim {
         // the wall (never on the walk, where the team cannot know) and on any tick of the clock.
         if (breaching && inReach && !this.structureTypes[this.stTypeIdx[s]].perTile && !this.enemyInside(s, this.side[i])) {
           this.endBreachHeld(i);
+          this.releaseQueue(i); // GH-3306
           continue;
         }
         if (!blocked && inReach) {
@@ -15787,6 +15798,7 @@ export class Sim {
           // demolisher is held off the automatic search as after any breach (the fence beside the gap is not next).
           this.endBreachHeld(i);
           this.destroyStructure(best, i);
+          this.releaseQueue(i); // GH-3306: after the tile has fallen, so the next leg's field reads the new ground
         } else if (type.placed !== null) {
           // The charge is SET, not the building taken: it falls when the fuse runs out
           // (stepCharges). The order is done, and the carrier backs away on its own.
@@ -15863,7 +15875,7 @@ export class Sim {
         gy = fx.add(fx.fromInt(gty), HALF);
       }
     }
-    this.wpCount[i] = 0;
+    // GH-3306: the queue is kept: legs added with Shift behind the order are walked after the retreat.
     this.boardGoal[i] = -1;
     this.garrisonGoal[i] = -1;
     this.goalX[i] = gx;
@@ -15926,6 +15938,7 @@ export class Sim {
       if (r < 0 || this.tnAlive[r] === 0) {
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        if (r >= 0) this.releaseQueue(i); // GH-3306: the route is gone
         continue;
       }
       // A route nobody has found cannot be charged: they would be digging at
@@ -15975,6 +15988,7 @@ export class Sim {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
   }
@@ -15994,7 +16008,9 @@ export class Sim {
       if (d < 0) continue;
       // The order ends with the team, or with the device (set off, or cleared by another team).
       if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
-        this.defuseEnds(i);
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
         continue;
       }
       const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
@@ -16014,26 +16030,41 @@ export class Sim {
       if (++this.defuseTicks[i] >= this.unitTypes[this.typeIdx[i]].defuseTicks) {
         this.dvAlive[d] = 0;
         this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
-        this.defuseEnds(i);
+        this.defuseOrder[i] = -1;
+        this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
   }
 
-  /** GH-3289: whether i is within reach of the device its `defuse` order names: there, working it or waiting to. */
-  private defuseHolds(i: number): boolean {
+  /** GH-3289, GH-3306: whether i is within reach of the job its order names -- a device to defuse, a route to charge, a
+   *  building to demolish or breach -- there, working it or waiting to. The three orders share this and `releaseQueue`. */
+  private jobHolds(i: number): boolean {
+    if (!this.jobFree(i)) return false;
     const d = this.defuseOrder[i];
-    return d >= 0 && distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i])) <= DEFUSE_RANGE_SQ;
+    if (d >= 0) return distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i])) <= DEFUSE_RANGE_SQ;
+    const r = this.chargeOrder[i];
+    if (r >= 0) return this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ;
+    const st = this.demolishOrder[i];
+    return st >= 0 && this.structDistSq(st, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
   }
 
-  /** GH-3289: unit i's `defuse` order is over (done, or its device gone). A team standing with legs queued behind it sets off
-   *  on the first; one still walking in finishes that walk and takes them as any mover does. A dead team takes nothing. */
-  private defuseEnds(i: number): void {
-    this.defuseOrder[i] = -1;
-    this.defuseTicks[i] = 0;
-    if (this.alive[i] === 1 && this.moving[i] === 0 && this.wpCount[i] > 0) {
-      this.moving[i] = 1;
-      this.advanceLeg(i);
-    }
+  /** GH-3306: `garrison` and `load` leave a demolish or a charge order on a unit, and a rout does too. A unit inside a
+   *  building or a carrier, or bound for one, or broken is not at its job, whatever order it still carries. */
+  private jobFree(i: number): boolean {
+    return (
+      this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0
+    );
+  }
+
+  /** GH-3289, GH-3306: unit i's job order is over (done, or its target gone) and the caller has cleared it. A unit standing
+   *  with legs queued behind the order sets off on the first; one still walking finishes that walk and takes them as any
+   *  mover does. A dead unit, or one that is elsewhere (`jobFree`), takes nothing. True when it set off. */
+  private releaseQueue(i: number): boolean {
+    if (this.alive[i] !== 1 || this.moving[i] !== 0 || this.wpCount[i] === 0 || !this.jobFree(i)) return false;
+    this.moving[i] = 1;
+    this.advanceLeg(i);
+    return true;
   }
 
   private collapseTunnel(r: number, by: number): void {
@@ -17952,8 +17983,8 @@ export class Sim {
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
     this.sepEndPass(i);
-    // GH-3289: a team that has come to its device keeps what Shift added behind the order; `defuseEnds` takes it.
-    if (this.defuseHolds(i)) {
+    // GH-3289: a team that has come to its job keeps what Shift added behind the order; `releaseQueue` takes it.
+    if (this.jobHolds(i)) {
       this.moving[i] = 0;
       this.fieldRef[i] = -1;
       return;

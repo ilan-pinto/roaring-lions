@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Shift moves given during a tunnel charge, demolition or breach are now walked afterwards. A squad with one waiting does not enter the building it breaches."
+  ]
+}
