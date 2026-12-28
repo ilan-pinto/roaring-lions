@@ -1859,3 +1859,18 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.
+
+## Foot teams have bodies (GH-3293, GH-1360 slice S5c, 28 Dec 2026)
+
+Every foot type declares `mobility.footprint` as a CIRCLE (`half_length_tiles == half_width_tiles`), so foot teams take part
+in GH-421's separation as vehicles do: no push, stop at contact, the valve. The job rules above (GH-3322) are live from here.
+
+- **The radius is the lead's RULE (D3), not a table**: the measured idle half-diagonal (`unitFootprintTable()`), rounded up
+  to 0.05 tile, held to 0.25-0.45. `tools/src/foot_footprint.test.ts` keeps each team's measurement and radius as literals.
+  **A re-exported foot mesh turns it red on purpose**; its message says what to write. `validate:data`
+  (`tools/validate_footprint.mjs`) requires a body on every ground type, a circle on every foot type, and r <= 0.5
+  (`INFANTRY_SPACING` / 2: above it, neighbouring formation slots would be in contact and no formation would dress).
+- **One more pair exemption**: a medic delivering a casualty and the same-side carrier he hands it to (`medDeliversTo`), so
+  the hand-over at a carrier's tail needs no valve.
+- `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
+  type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.

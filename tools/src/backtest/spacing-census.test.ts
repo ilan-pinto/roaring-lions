@@ -15,6 +15,7 @@ import {
   entriesOf,
   facingReversal,
   footCircleType,
+  footPointType,
   footRadius,
   missionStart,
   newPlayAcc,
@@ -177,7 +178,7 @@ describe('entriesOf on a real sim', () => {
     sim.spawn(typeOf.get('recon_drone') as number, 0, fx.from(5.5), fx.from(5.5), 0);
     expect(entriesOf(sim)).toHaveLength(4);
   });
-  it('reads a hull as its footprint capsule and a team as the table circle', () => {
+  it('reads a hull as its footprint capsule and a team as its declared circle', () => {
     const { sim, typeOf } = build();
     sim.spawn(typeOf.get('mbt_lavi') as number, 0, fx.from(10.5), fx.from(10.5), 0);
     const v = entriesOf(sim).find((e) => e.unit === 'mbt_lavi');
@@ -186,7 +187,8 @@ describe('entriesOf on a real sim', () => {
     expect(v?.body.halfWid).toBeCloseTo(0.57, 3);
     expect(v?.body.centre).toBeCloseTo(-0.22, 3);
     const f = entriesOf(sim).find((e) => e.unit === 'inf_squad');
-    expect(f?.body.halfWid).toBe(0.45);
+    expect(f?.kind).toBe('foot');
+    expect(f?.body.halfWid).toBe(29491 / 65536); // the sim's own Q16.16 radius: 0.45 * 65536 = 29491.2
   });
 });
 
@@ -203,6 +205,24 @@ describe('bodyOfType', () => {
   it('a footprint wins over the table', () => {
     const b = bodyOfType(type({ id: 'inf_squad', sepHalfLen: fx.from(1), sepHalfWid: fx.from(0.5) }));
     expect(b?.kind).toBe('vehicle');
+  });
+  it('a declared circle is a foot body of its own radius, table or no table (GH-3293)', () => {
+    // mutation: the circle test dropped -> every shipped team is counted as a vehicle and the foot-foot row reads empty
+    const r = fx.from(0.35);
+    expect(bodyOfType(type({ id: 'inf_squad', sepHalfLen: r, sepHalfWid: r }))).toMatchObject({ kind: 'foot', halfWid: fx.toNumber(r), unlisted: false });
+    expect(bodyOfType(type({ id: 'no_such_team', sepHalfLen: r, sepHalfWid: r }))).toMatchObject({ kind: 'foot', unlisted: false });
+    // A hull off its centre is a hull even with equal half extents.
+    expect(bodyOfType(type({ id: 'x', wheeled: true, sepHalfLen: r, sepHalfWid: r, sepCentre: fx.from(0.1) }))?.kind).toBe('vehicle');
+  });
+  it('every shipped ground type reads its body from its own JSON: the same split the table gave', () => {
+    const sim = new Sim({ seed: 1, width: 8, height: 8, capacity: 4 });
+    for (const u of Object.values(units)) sim.addUnitType(u as unknown as UnitTypeJson);
+    const foot = sim.unitTypes.filter((t) => bodyOfType(t)?.kind === 'foot').map((t) => t.id).sort();
+    expect(foot).toEqual(Object.keys(FOOT_RADIUS).sort());
+    for (const t of sim.unitTypes) {
+      const b = bodyOfType(t);
+      if (b?.kind === 'foot') expect(b.halfWid, t.id).toBeCloseTo(fx.toNumber(t.sepHalfWid), 9);
+    }
   });
 });
 
@@ -294,11 +314,21 @@ describe('the choke', () => {
   it('twelve teams with no footprint all get through a 1-tile door, with no valve and no stop at contact', () => {
     // mutation: runChoke's `d.on = true` removed makes nothing count, but the through-count is what this pins:
     //           the crossing test `x > WALL_X + wallLen` -> `x > 40` leaves every team "not through"
-    const r = chokeTwelve('inf_squad');
+    const r = chokeTwelve('inf_squad_point', [footPointType()]);
     expect(r.teams).toBe(12);
     expect(r.through).toBe(12);
     expect(r.clearedAtS).not.toBeNull();
     expect(r.valve).toBe(0);
+  });
+  it('the shipped inf_squad (GH-3293: a circle of r 0.45) reads exactly as the test-only circle does: every team through, no jam', () => {
+    // The S5c gate (spec 7): every team through and no deadlock. mutation: inf_squad.json loses its footprint -> valve 0 and the
+    // readings differ from the circle arm's.
+    const shipped = chokeTwelve('inf_squad');
+    const circle = chokeTwelve('inf_squad_circle', [footCircleType(0.45)]);
+    expect(shipped.through).toBe(12);
+    expect(shipped.clearedAtS).not.toBeNull();
+    expect(shipped).toEqual(circle);
+    expect(shipped.valve + shipped.contact).toBeGreaterThan(0); // the bodies did meet: it is not the point arm
   });
   it('with circle footprints (the S5c participants) all twelve still get through', () => {
     const r = chokeTwelve('inf_squad_circle', [footCircleType(0.45)]);

@@ -122,9 +122,17 @@ segment when the half-length is not above the half-width). r is the type's measu
 |---|---|
 | 0.25 | `civilians` (one figure an entity, 0.151), `ugv_recon_dog` |
 | 0.30 | `breach_team` |
-| 0.35 | `manpad_team`, `charge_squad`, `digger_crew` |
-| 0.40 | `rpg_team`, `demo_squad`, `militia_cell`, `recoilless_team`, `wounded_kdf`, `wounded_sarim` |
-| 0.45 | `inf_medic_squad`, `at_team`, `atgm_cell`, `recon_zikit`, `mortar_team`, `yahalom_squad`, `sniper_team`, `mortar_crew`, `inf_squad`, `inf_grenadier`, `sarim_rifles`, `at_nlos_team`, `moto_rpg` (a circle now; GH-421's name exemption V-R4 retires) |
+| 0.35 | `manpad_team`, `charge_squad`, `digger_crew`, `at_team` |
+| 0.40 | `rpg_team`, `demo_squad`, `militia_cell`, `recoilless_team`, `wounded_kdf`, `wounded_sarim`, `yahalom_squad` |
+| 0.45 | `inf_medic_squad`, `atgm_cell`, `recon_zikit`, `mortar_team`, `sniper_team`, `mortar_crew`, `inf_squad`, `inf_grenadier`, `sarim_rifles`, `at_nlos_team`, `moto_rpg` (a circle now; GH-421's name exemption V-R4 retires) |
+
+**The table as built (GH-3293, 28 Dec 2026).** The decision (D3) is the RULE, and the table is the rule applied
+to the meshes of the day. Two teams were re-made between the design and the build, and the rule gives each a
+smaller circle: `at_team` 0.45 → **0.35** (measured 0.343; GH-1706, GH-1847) and `yahalom_squad` 0.45 →
+**0.40** (measured 0.379; GH-826). The rows above are corrected. `tools/src/foot_footprint.test.ts` holds each
+team's measurement and radius as literals and goes red when a re-exported mesh measures differently; its
+message says what to do (write the new figure; when the rule then gives another radius, set it in the unit's
+JSON and run `pnpm spacing:census -- --play`). A radius never follows a mesh by itself.
 
 **Why the ceiling is 0.45, not the measured 0.55–0.62 of a rifle squad.** Every order generator already hands
 out infantry slots one tile apart: `assignFormation` (`INFANTRY_SPACING` 1), the Attack's infantry rank
@@ -372,7 +380,9 @@ S5c, so every one of them is dead in shipped play and no golden hash moves. All 
 hull's legs are GH-421's, unchanged):
 
 - **One more pair exemption** (item 3): a kamikaze team and the body it dives on (`kamDivesOn`;
-  `KAMIKAZE_STRIKE` is 1.22 and a hull's nose or tail is at 1.57).
+  `KAMIKAZE_STRIKE` is 1.22 and a hull's nose or tail is at 1.57). S5c itself (GH-3293) adds the one its note of
+  15 Nov named: a medic delivering a casualty and the same-side carrier he hands it to (`medDeliversTo`; the
+  hand-over reach is `LOAD_RANGE` 1.5 and a Namer-bodied ambulance's tail is at 1.67).
 - **A foot team's walk to a job is a range leg** (`footJobLeg`), as a garrison, board, demolish and attack leg
   already is: B+ does not end it, it waits at contact and the valve lets it through after `SEP_VALVE_TICKS`.
   The jobs: a medic's walks (to a casualty, to the hand-over, a drag, a tend), a defuse, an ordered repair, a

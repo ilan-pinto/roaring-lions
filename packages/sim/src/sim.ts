@@ -856,9 +856,10 @@ export interface UnitType {
    *  (`aircraftCallOf`, read once here). Every non-air type is FM_CALL_STAY: a ground unit has no call. */
   fmCall: number;
   /**
-   * Vehicle spacing (GH-421, V-R1): the hull as a capsule, Q16.16 tiles, all 0 when the type
-   * declares no `mobility.footprint`. A unit separates if and only if `sepHalfWid > 0` and it is
-   * not air. `sepBound = sepHalfLen + |sepCentre|` is the broad-phase radius.
+   * Unit spacing (GH-421, V-R1; GH-1360 for foot): the body as a capsule, Q16.16 tiles, all 0 when the type
+   * declares no `mobility.footprint` (an aircraft, or a test's own type). A foot team is a circle: half length
+   * equal to half width. A unit separates if and only if `sepHalfWid > 0` and it is not air.
+   * `sepBound = sepHalfLen + |sepCentre|` is the broad-phase radius.
    */
   sepHalfLen: Fx;
   sepHalfWid: Fx;
@@ -17348,6 +17349,17 @@ export class Sim {
     return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
   }
 
+  /** GH-3293 (GH-1360 S5c, the note of 15 Nov): is `m` a medic carrying a casualty to a carrier, and `c` a carrier he could
+   *  hand it to? He walks to the carrier's CENTRE and hands over inside LOAD_RANGE (1.5), but a circle of r 0.45 meets a
+   *  Namer's tail at 1.67: without this he would be stopped at contact short of the hand-over, as a boarder would be.
+   *  `deliverId` is per-call scratch, so the test is the carrier's kind (`deliveryTarget`'s own three conditions) and not
+   *  its id: while he delivers he is exempt from every friendly carrier that takes wounded. */
+  private medDeliversTo(m: number, c: number): boolean {
+    if (this.medState[m] !== MED_DELIVERING || this.side[c] !== this.side[m]) return false;
+    const ct = this.unitTypes[this.typeIdx[c]];
+    return ct.canCarry !== null && ct.rescue === null && ct.transportSlots > 0;
+  }
+
   /** GH-3322: is `a` a kamikaze team diving on `b`? Its strike reach (KAMIKAZE_STRIKE) is measured centre to centre and is
    *  INSIDE contact at a hull's nose or tail (a Namer: 1.22 against 1.22 + 0.35), so a team that stopped at the body it
    *  dives on would never go off. `curTarget` is the dive's own pick (`stepKamikaze`), a hashed column. */
@@ -17444,8 +17456,9 @@ export class Sim {
   /**
    * GH-1360 §3.3 item 3, the pair exemptions, checked at the top of the narrow phase: a boarder and the carrier it
    * is boarding (either way round), a medic and the casualty it is working on (either way round), a rider for the
-   * tick it came out of a carrier (against every body), and (GH-3322) a kamikaze team and the body it dives on
-   * (`kamDivesOn`).
+   * tick it came out of a carrier (against every body), (GH-3322) a kamikaze team and the body it dives on
+   * (`kamDivesOn`), and (GH-3293, with the shipped foot types' circles) a medic delivering a casualty and a carrier
+   * that takes wounded (`medDeliversTo`).
    */
   private sepExempt(i: number, j: number): boolean {
     return (
@@ -17455,6 +17468,8 @@ export class Sim {
       this.kamDivesOn(j, i) ||
       this.medWorksOn(i, j) ||
       this.medWorksOn(j, i) ||
+      this.medDeliversTo(i, j) ||
+      this.medDeliversTo(j, i) ||
       this.sepOff[i] === 1 ||
       this.sepOff[j] === 1
     );

@@ -361,7 +361,7 @@
         },
         "footprint": {
           "type": "object",
-          "description": "Vehicle spacing (GH-421): the hull as a capsule, in tiles, measured from the vehicle GLB (tools/src/perf/unit-footprints.ts). Present only on vehicles that separate; the sim never pushes a unit without one. half_width is at most VEHICLE_SPACING / 2 so no sideways formation slot is contested.",
+          "description": "Unit spacing (GH-421 for vehicles, GH-1360 for foot): the body other units keep clear of, in tiles. A vehicle is a capsule measured from its hull GLB (tools/src/perf/unit-footprints.ts); its half_width is at most VEHICLE_SPACING / 2 so no sideways formation slot is contested. A foot team is a CIRCLE: half_length_tiles equal to half_width_tiles with no centre_along_tiles, the radius being the team's measured idle half-diagonal rounded up to 0.05 and held to 0.25-0.45 (tools/src/foot_footprint.test.ts pins every one). Every ground unit declares one (validate:data, tools/validate_footprint.mjs); an aircraft declares none. The sim never pushes a unit: a mover stops at contact.",
           "required": ["half_length_tiles", "half_width_tiles"],
           "additionalProperties": false,
           "properties": {

@@ -84,6 +84,7 @@ import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
+import { footprintFailures } from './validate_footprint.mjs';
 import { repairFailures } from './validate_repair.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
@@ -460,6 +461,8 @@ const garrisonableSymbols = new Set(
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
     // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
     if (u) failures.push(...sortieFailures(u, rel(file)));
+    // GH-3293 (GH-1360 S5c): every ground unit has a body, and a foot body is a circle that fits its formation slot.
+    if (u) failures.push(...footprintFailures(u, rel(file)));
     // GH-10 S1: the `repair` block and the `repair` ability come together, or not at all.
     if (u) failures.push(...repairFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
