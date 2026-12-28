@@ -181,7 +181,22 @@ export interface GameRecord {
   firstContactTick: number | null;
   /** `move` orders the commander issued (the scout's; the march and the sweep are attack-moves). */
   moveOrders: number;
+  /**
+   * GH-3296: every order the commander put in a frame, with its tick, folded into one number (FNV-1a over `tick:JSON`, in frame order). Two
+   * builds that give the same orders on the same seed read the same number, so "its orders did not change in this room" is a comparison of
+   * two runs, not a reading of the code. 0x811c9dc5 (the empty fold) for a game with no order.
+   */
+  orderDigest: number;
 }
+
+/** FNV-1a, 32 bits, over a string's UTF-16 code units: the fold of `GameRecord.orderDigest`. */
+export function foldOrder(h: number, tick: number, cmd: Command): number {
+  const text = `${tick}:${JSON.stringify(cmd)}`;
+  let x = h;
+  for (let i = 0; i < text.length; i++) x = Math.imul(x ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return x;
+}
+export const ORDER_DIGEST_EMPTY = 0x811c9dc5;
 
 /** Plays one game of a cell on one seed. Never throws for a cell: a refusal or an error is a record. */
 export type CommanderKind = 'rush' | 'silent' | 'slice1' | 'slice2' | 'slice3' | 'slice4';
@@ -190,7 +205,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
   const base: GameRecord = {
     cell, seed, commanderFaction: commanderFaction(cell), status: 'played', ticks: 0, capTicks: 0, winner: 'undecided', by: '',
     commanderOrders: 0, buildOrders: 0, ownUnitsEnd: 0, enemyUnitsEnd: 0, zoneSamplesHeld: 0, ordersPerMin: 0, firstOrderTick: null, maxSilentTicks: 0, maxIdleSilentTicks: 0, maxAwaySilentTicks: 0, stallLiteral: false, stallIdle: false, stallAway: false, wallMs: 0,
-    builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0,
+    builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0, orderDigest: ORDER_DIGEST_EMPTY,
   };
   let config: MatchConfig;
   try {
@@ -241,6 +256,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     const seenPeak = { armour: 0, soft: 0 };
     let firstContact: number | null = null;
     let moveOrders = 0;
+    let orderDigest = ORDER_DIGEST_EMPTY;
     const enemySide = (commanderSide === 0 ? 1 : 0) as 0 | 1;
     let zoneSamplesHeld = 0;
     let first: number | null = null;
@@ -269,6 +285,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     const transport = new PairTransport(seats, (seat, tick, cmd) => {
       if (seat !== cell.commanderSeat) return;
       orders++;
+      orderDigest = foldOrder(orderDigest, tick, cmd);
       if (cmd.kind === 'move') moveOrders++;
       if (cmd.kind === 'build') {
         buildOrders++;
@@ -334,7 +351,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     return {
       ...base, ticks: end, capTicks, winner, by, commanderOrders: orders, buildOrders, ownUnitsEnd: living(commanderSide), enemyUnitsEnd: living(commanderSide === 0 ? 1 : 0), zoneSamplesHeld, ordersPerMin: end > 0 ? (orders * 1200) / end : 0, firstOrderTick: first, maxSilentTicks: maxSilent,
       maxIdleSilentTicks: maxIdleSilent, maxAwaySilentTicks: maxAwaySilent, stallLiteral: maxSilent >= STALL_TICKS, stallIdle: maxIdleSilent >= STALL_TICKS, stallAway: maxAwaySilent >= STALL_TICKS, wallMs: Date.now() - t0,
-      builtKinds, enemyPeak, seenPeak, firstContactTick: firstContact, moveOrders,
+      builtKinds, enemyPeak, seenPeak, firstContactTick: firstContact, moveOrders, orderDigest,
     };
   } catch (e) {
     return { ...base, status: 'error', note: (e as Error).message, wallMs: Date.now() - t0 };
