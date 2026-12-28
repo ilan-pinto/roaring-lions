@@ -253,6 +253,9 @@ export interface UnitFacts {
   aboard: boolean;
   /** Active protection, where the type has any. `reserve` (GH-884) is present only for a type that carries one. */
   aps?: { ammo: number; magazine: number; reserve?: number };
+  /** GH-3264: the rounds left in each of the unit's weapons that can run out, in the weapons' order (`rounds-card.ts`'s facts). Absent
+   *  or empty for a unit that cannot run out, and for one that is not the viewer's: an enemy's count is not the player's to read. */
+  rounds?: readonly { left: number; full: number }[];
   /** GH-859 P1a: the combat formation this unit stands in, if any. */
   formation?: FormationId;
   /** GH-859 P1b: the checkpoint (k) of the route's (m) the unit's marching group is dressing, when it has more than one. */
@@ -330,7 +333,8 @@ export function hpTone(pct: number, own: boolean): 'good' | 'warn' | 'bad' {
  * precedence, because there is room for exactly one line and a player scanning
  * a row of chips is looking for the one in trouble. Broken outranks pinned
  * outranks aboard; APS outranks moving, which is the spec's own reading — a
- * Namer shown as `APS 3/4` while it was moving.
+ * Namer shown as `APS 3/4` while it was moving. The rounds left in weapons that
+ * can run out (GH-3264) sit just over APS.
  */
 export function groupChips(units: UnitFacts[]): ChipView[] {
   const order: string[] = [];
@@ -362,6 +366,9 @@ export function groupChips(units: UnitFacts[]): ChipView[] {
     let apsAmmo = 0;
     let apsMag = 0;
     let apsReserve = -1; // -1: no unit in the group carries a reserve (GH-884)
+    // GH-3264: a sum a weapon slot (one type, so every unit's list lines up), and how many units have a weapon at zero.
+    const roundsSlots: { left: number; full: number }[] = [];
+    let roundsEmpty = 0;
     const inFormation: FormationChipCounts = {};
     for (const u of group) {
       hp += u.hp;
@@ -391,6 +398,14 @@ export function groupChips(units: UnitFacts[]): ChipView[] {
         apsMag += u.aps.magazine;
         if (u.aps.reserve !== undefined) apsReserve = (apsReserve < 0 ? 0 : apsReserve) + u.aps.reserve;
       }
+      if (u.rounds !== undefined && u.rounds.length > 0) {
+        u.rounds.forEach((r, i) => {
+          const sum = (roundsSlots[i] ??= { left: 0, full: 0 });
+          sum.left += r.left;
+          sum.full += r.full;
+        });
+        if (u.rounds.some((r) => r.left === 0)) roundsEmpty++;
+      }
     }
     const pct = hpMax > 0 ? Math.max(0, Math.min(1, hp / hpMax)) : 0;
     const own = group.every((u) => u.own === true);
@@ -407,6 +422,7 @@ export function groupChips(units: UnitFacts[]): ChipView[] {
       aboard,
       moving,
       aps: apsMag > 0 ? { ammo: apsAmmo, magazine: apsMag, ...(apsReserve >= 0 ? { reserve: apsReserve } : {}) } : undefined,
+      rounds: roundsSlots.length > 0 ? { slots: roundsSlots, empty: roundsEmpty } : undefined,
       formation: inFormation,
     });
     return {
@@ -442,6 +458,8 @@ interface StatusCounts {
   aboard: number;
   moving: number;
   aps?: { ammo: number; magazine: number; reserve?: number };
+  /** GH-3264: the group's rounds, summed a weapon slot, and how many of its units have a weapon at zero. */
+  rounds?: { slots: readonly { left: number; full: number }[]; empty: number };
   /** GH-859 P1a: how many of the group stand in each combat formation. */
   formation?: FormationChipCounts;
 }
@@ -481,6 +499,18 @@ export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipT
   }
   const plain = (status: string): { status: string; statusTone: ChipTone; mark: null; detail: null } => ({ status, statusTone: null, mark: null, detail: null });
   if (c.aboard > 0) return plain(t('selection.chip.aboard', { n: c.aboard }));
+  // GH-3264: the rounds left, over APS (a unit that cannot shoot is the nearer trouble) and under every combat state. The sum alone
+  // would hide one empty unit among full ones, so an empty unit is counted in words beside it, and the line takes the warm ink.
+  // The one-weapon line is the card's own key (`hud.rounds.count`), as the card borrows the chip's APS line.
+  if (c.rounds && c.rounds.slots.length > 0) {
+    const [a, b] = c.rounds.slots;
+    return {
+      status: b === undefined ? t('hud.rounds.count', { left: a.left, full: a.full }) : t('hud.rounds.count2', { left: a.left, full: a.full, left2: b.left, full2: b.full }),
+      statusTone: c.rounds.empty > 0 ? 'hot' : null,
+      mark: null,
+      detail: c.rounds.empty > 0 ? t('hud.rounds.emptyUnits', { n: c.rounds.empty }) : null,
+    };
+  }
   if (c.aps) {
     return plain(
       c.aps.reserve === undefined
