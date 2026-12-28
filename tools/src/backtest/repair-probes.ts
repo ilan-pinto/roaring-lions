@@ -1,6 +1,6 @@
 // GH-10 S5: the report-only repair probe (the repair design, docs/superpowers/specs/2026-12-20-repair-resupply-design.md §7), beside
 // `garrison-probes.ts`. NOT a gate: no row has a band, CI runs none of its rows (only its test, which asks whether the instrument
-// sees what it claims), and `pnpm balance` stays blind to repair (no backtest scenario issues a `repair` order). Run: pnpm repair:probe   [--only=a0|a|b|c|b2|c2|d] [--seeds=N]
+// sees what it claims), and `pnpm balance` stays blind to repair (no backtest scenario issues a `repair` order). Run: pnpm repair:probe   [--only=a0|a|b|c|b2|c2|d|e] [--seeds=N]
 //
 // Every row runs 60 seeds and prints the build it ran on.
 //  a0. The bay with NO repairer: a stuck, gun-out Lavi at 30% left alone, the baseline the other rows read against (its crew's own
@@ -13,6 +13,11 @@
 //      a little over (a0)'s regen in it.
 //  b2, c2. Rows (b) and (c) with the hull starting SLOWED and gun-out instead of stuck. A stuck hull never leaves STUCK under fire, so
 //      (b) and (c) only ever run the crew field fix's clock; these two run the job's own GEAR and GUN clocks (`stepRepairJob`).
+//  e.  What the hp CEILING is worth (the lead's D4), which (d) cannot read. Open ground: a Lavi at 40% is repaired for 120 s to the
+//      arm's ceiling (none: the field regen's 0.70; the shipped 0.85; 1.00), then attack-moves onto four missile cells. Reported
+//      beside each other: who won, how many rounds came through the Lavi, and how many where it died. Read on 28 Dec: 35, 37
+//      and 37 won of 60, dying on 2.75, 3.23 and 3.64 rounds through: a step of the ceiling buys about half a penetration and
+//      two fights in sixty, and 1.00 buys no fight over 0.85. One fight, one enemy type: a reading, not a law.
 //  d.  The §5.7 urban town at 2:1 (`urbanAssault`, its seeds), with a hurt Lavi (slowed, gun-out, 40%) behind the line that goes in
 //      with the second wave at 120 s, in two arms: no repair order, and a demo squad repairing it through the first wave. Reported,
 //      never gated. A win is §5.7's: every defender dead and at least 3 of the 12 rifle squads standing (the Lavi and the demo squad
@@ -213,6 +218,73 @@ export function urbanRepair(seed: number, arm: UrbanArm): UrbanRepairOutcome {
   return out;
 }
 
+/** Row (e)'s arms: the hp ceiling the Lavi is repaired to before the fight. `none` is no repair order: the field regen's own 0.70. */
+export type CeilingArm = 'none' | 'shipped' | 'full';
+export const CEILING_OF: Record<CeilingArm, number> = { none: 0.7, shipped: 0.85, full: 1 };
+export interface CeilingOutcome {
+  /** The Lavi's hp fraction when it goes in, 120 s after the order. */
+  hpIn: number;
+  /** Every missile cell dead and the Lavi alive, inside the fight's four minutes. */
+  won: boolean;
+  laviAlive: boolean;
+  /** Rounds that came through the Lavi: its `impact` events with `penetrated` (each costs a hard hull 34% of its bar or more, GH-560). */
+  pens: number;
+  /** Missile cells still alive at the end. */
+  cellsLeft: number;
+  /** The Lavi's hp fraction at the end (0 when dead). */
+  hpOut: number;
+}
+/** How many missile cells hold the far end in row (e). Four, because that is where the fight is open: at 60 seeds the three arms
+ *  read 35, 37 and 37 won. Two cells read 53 at every ceiling, three 45, six 9, 11 and 12 (all measured, 28 Dec). A property of the
+ *  INSTRUMENT, chosen so the row can move; not a tuning, and not a claim about any mission. */
+export const CEILING_CELLS = 4;
+const CEILING_PREP = secs(120);
+const CEILING_FIGHT = secs(240);
+
+/**
+ * Row (e). What the hp CEILING is worth (the lead's D4), which row (d) cannot read. Open ground, 48 x 24. A Lavi at 40% with nothing
+ * else wrong is repaired for 120 s by a demo squad whose ceiling is the arm's (no order at all for `none`), then attack-moves 30
+ * tiles east onto `CEILING_CELLS` missile cells (`atgm_cell`, as shipped) holding there in a line, four tiles apart. A missile that
+ * comes through costs a hard hull at least 34% of its bar (GH-560), so the question is how many of those each ceiling buys, and
+ * whether that changes who wins. `threat` swaps the cells' type and `order` drops the repair order: the test's two falsifications
+ * (a rifle squad cannot hurt a Lavi; with no order every arm goes in at 0.70).
+ */
+export function ceilingFight(seed: number, arm: CeilingArm, threat: UnitTypeJson = units.atgm_cell as unknown as UnitTypeJson, order = true): CeilingOutcome {
+  const sim = new Sim({ seed, width: 48, height: 24, capacity: 16 });
+  const laviT = sim.addUnitType(units.mbt_lavi as unknown as UnitTypeJson);
+  const demoT = sim.addUnitType(demoWith({ hp_cap: CEILING_OF[arm] }));
+  const cellT = sim.addUnitType(threat);
+  const lavi = sim.spawn(laviT, 0, fx.from(8.5), fx.from(12.5), 0);
+  const maxHp = sim.state.hp[lavi];
+  sim.state.hp[lavi] = fx.mul(maxHp, fx.from(0.4));
+  const repairer = sim.spawn(demoT, 0, fx.from(8.5), fx.from(15.5));
+  const cells: number[] = [];
+  for (let k = 0; k < CEILING_CELLS; k++) cells.push(sim.spawn(cellT, 1, fx.from(38.5), fx.from(12.5 - 2 * (CEILING_CELLS - 1) + 4 * k), fx.from(0.5)));
+  sim.queueCommand({ kind: 'setStance', ids: cells, stance: 'hold' });
+  if (arm !== 'none' && order) sim.queueCommand({ kind: 'repair', ids: [repairer], target: lavi });
+  const out: CeilingOutcome = { hpIn: NaN, won: false, laviAlive: true, pens: 0, cellsLeft: cells.length, hpOut: 0 };
+  for (let t = 0; t < CEILING_PREP + CEILING_FIGHT; t++) {
+    if (t === CEILING_PREP) {
+      out.hpIn = sim.state.hp[lavi] / maxHp;
+      sim.queueCommand({ kind: 'halt', ids: [repairer] });
+      sim.queueCommand({ kind: 'attackMove', ids: [lavi], x: fx.from(38.5), y: fx.from(12.5) });
+    }
+    for (const e of sim.tick()) if (e.kind === 'impact' && e.target === lavi && e.penetrated) out.pens++;
+    const st = sim.state;
+    if (st.alive[lavi] !== 1) {
+      out.laviAlive = false;
+      break;
+    }
+    if (t >= CEILING_PREP && cells.every((c) => st.alive[c] !== 1)) {
+      out.won = true;
+      break;
+    }
+  }
+  out.cellsLeft = cells.filter((c) => sim.state.alive[c] === 1).length;
+  out.hpOut = out.laviAlive ? sim.state.hp[lavi] / maxHp : 0;
+  return out;
+}
+
 const median = (xs: number[]): number => {
   const s = [...xs].sort((p, q) => p - q);
   return s.length === 0 ? NaN : s[(s.length - 1) >> 1];
@@ -254,16 +326,29 @@ export function urbanLine(arm: UrbanArm, rs: readonly UrbanRepairOutcome[]): str
   );
 }
 
+export function ceilingLine(arm: CeilingArm, rs: readonly CeilingOutcome[]): string {
+  const name = { none: 'e. no repair (ceiling 0.70)', shipped: 'e. repaired to 0.85', full: 'e. repaired to 1.00' }[arm];
+  const alive = rs.filter((r) => r.laviAlive);
+  return (
+    `${name.padEnd(28)} went in at hp ${(mean(rs.map((r) => r.hpIn)) * 100).toFixed(1)}%; won ${rs.filter((r) => r.won).length}/${rs.length}; ` +
+    `the Lavi alive at the end ${alive.length}/${rs.length}, at hp ${(mean(alive.map((r) => r.hpOut)) * 100).toFixed(1)}%; ` +
+    `penetrations taken ${mean(rs.map((r) => r.pens)).toFixed(2)} a run, ${mean(rs.filter((r) => !r.laviAlive).map((r) => r.pens)).toFixed(2)} where it died`
+  );
+}
+
 if (isMain(import.meta.url, process.argv[1])) {
   const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
   const n = Number(process.argv.find((a) => a.startsWith('--seeds='))?.slice(8) ?? PROBE_SEEDS);
   console.log(`GH-10 repair probe, report only (not a gate; pnpm balance is blind to repair). Build ${buildStamp()}, ${n} seeds a row.`);
-  console.log('Row (d) reads what the repaired components are worth in wave two; it cannot read D4 (the town cannot hurt a Lavi).');
+  console.log('Row (d) reads what the repaired components are worth in wave two; it cannot read D4 (the town cannot hurt a Lavi). Row (e) reads D4.');
   for (const row of ['a0', 'a', 'b', 'c', 'b2', 'c2'] as const) {
     if (only !== undefined && only !== row) continue;
     console.log(bayLine(row, Array.from({ length: n }, (_, k) => bay(1000 + k, row))));
   }
   if (only === undefined || only === 'd') {
     for (const arm of ['none', 'repair'] as const) console.log(urbanLine(arm, Array.from({ length: n }, (_, k) => urbanRepair(k, arm))));
+  }
+  if (only === undefined || only === 'e') {
+    for (const arm of ['none', 'shipped', 'full'] as const) console.log(ceilingLine(arm, Array.from({ length: n }, (_, k) => ceilingFight(3000 + k, arm))));
   }
 }

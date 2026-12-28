@@ -3,7 +3,9 @@
 // pins a time or a win rate. One seed a row, so the file stays cheap. A red here says the probe's PREMISE is gone (a row no longer
 // sets up what it claims to measure), never that a repair number is wrong: re-read the probe before touching the sim.
 import { describe, expect, it } from 'vitest';
-import { bay, demoWith, urbanRepair } from './repair-probes';
+import { units } from './harness';
+import { bay, ceilingFight, CEILING_OF, demoWith, urbanRepair } from './repair-probes';
+import type { UnitTypeJson } from '@lions/sim';
 
 describe('the repair probe sees a repair rate (the slice\'s falsification: a mutated rate moves row (a))', () => {
   const shipped = bay(1000, 'a');
@@ -57,4 +59,42 @@ describe('row (d): the two arms are what they say', () => {
     expect(none.hpAt120, 'instrument premise: unrepaired, under the ceiling').toBeLessThan(0.85);
     expect(none.riflesLost + rep.riflesLost, 'instrument premise: the rifle squads are counted').toBeGreaterThan(0);
   }, 120000);
+});
+
+describe('row (e): the arms go in at their ceilings, into a fight that can hurt a Lavi', () => {
+  const SEEDS = [3000, 3001, 3002, 3003, 3004, 3005, 3006, 3007];
+
+  it('no order goes in at 0.70, the shipped job at 0.85, a full ceiling at 1.00; with the order dropped every arm is 0.70', () => {
+    for (const arm of ['none', 'shipped', 'full'] as const) {
+      expect(ceilingFight(3000, arm).hpIn, `instrument premise: the ${arm} arm reaches its ceiling in 120 s`).toBeCloseTo(CEILING_OF[arm], 2);
+      expect(ceilingFight(3000, arm, undefined, false).hpIn, 'the repair order is what lifts the arm off 0.70').toBeCloseTo(0.7, 2);
+    }
+  });
+
+  it('missile cells come through the Lavi and kill it on some seed; rifle squads in their place never do', () => {
+    const fights = SEEDS.map((seed) => ceilingFight(seed, 'none'));
+    expect(fights.reduce((p, r) => p + r.pens, 0), 'instrument premise: penetrations land').toBeGreaterThan(0);
+    expect(fights.filter((r) => !r.laviAlive).length, 'instrument premise: the fight can be lost').toBeGreaterThan(0);
+    expect(fights.filter((r) => r.won).length, 'instrument premise: and can be won').toBeGreaterThan(0);
+    const rifles = SEEDS.map((seed) => ceilingFight(seed, 'none', units.sarim_rifles as unknown as UnitTypeJson));
+    expect(rifles.reduce((p, r) => p + r.pens, 0)).toBe(0);
+    expect(rifles.every((r) => r.laviAlive)).toBe(true);
+  });
+
+  it('won means the Lavi alive and no cell left; a dead Lavi reads hp 0, and took at least one round through it', () => {
+    for (const arm of ['none', 'full'] as const) {
+      for (const r of SEEDS.map((seed) => ceilingFight(seed, arm))) {
+        expect(r.won).toBe(r.laviAlive && r.cellsLeft === 0);
+        if (r.laviAlive) continue;
+        expect(r.hpOut).toBe(0);
+        expect(r.pens).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it('a run with no round through the Lavi leaves it the hp it went in with, or more (a bounce costs a hard hull nothing)', () => {
+    const clean = SEEDS.map((seed) => ceilingFight(seed, 'none')).filter((r) => r.pens === 0);
+    expect(clean.length, 'instrument premise: some run takes no penetration').toBeGreaterThan(0);
+    for (const r of clean) expect(r.hpOut).toBeGreaterThanOrEqual(r.hpIn);
+  });
 });
