@@ -154,27 +154,37 @@ describe('the flag: the raider goes round the fight and takes a flag nobody stan
   }, 400_000);
 });
 
-describe('the flag: an armoured guard keeps a raider\'s count from running', () => {
-  // The other seat is the commander with the flag task: it sends a raider round the fight, as above. [map, seed, the tick the flag falls with no guard,
-  // the tick it falls with the cheapest unit (a mortar team) on guard].
-  const games: [string, number, number, number][] = [['rujm_sawda', 0, 5020, 5100], ['rujm_sawda', 4, 5020, 5060], ['wadi_tarfan', 0, 4920, 5120]];
+describe('the flag: a guard and an answer keep a raider\'s count from running', () => {
+  // The other seat is the commander with the flag task: it sends a raider round the fight, as above.
+  // [map, seed, the tick the flag falls with neither a guard nor an answer (the task off)].
+  const games: [string, number, number][] = [['rujm_sawda', 0, 5020], ['rujm_sawda', 1, 5020], ['rujm_sawda', 5, 5020], ['wadi_tarfan', 0, 5320]];
 
-  it('with no guard the seat loses its flag to that raider, and with its cheapest unit on guard a little later; with an armoured one the room is decided by the fight, well after', () => {
-    for (const [map, n, bare, soft] of games) {
-      const noGuard = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flagGuard: 'none' }, opponent: {} });
-      expect([noGuard.winner, noGuard.by, noGuard.ticks], `${map} seed ${n}, no guard`).toEqual(['baseline', 'objective/flag', bare]);
-      const cheapest = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flagGuard: 'cheapest' }, opponent: {} });
-      expect([cheapest.winner, cheapest.by, cheapest.ticks], `${map} seed ${n}, the cheapest guard`).toEqual(['baseline', 'objective/flag', soft]);
+  it('a seat that does not play the flag loses it to that raider; with its armoured guard the room is decided by the fight, well after', () => {
+    for (const [map, n, bare] of games) {
+      const off = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flag: false }, opponent: {} });
+      expect([off.winner, off.by, off.ticks], `${map} seed ${n}, the task off`).toEqual(['baseline', 'objective/flag', bare]);
       const on = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', opponent: {} });
       expect(on.by, `${map} seed ${n}`).toBe('annihilation');
       expect(on.ticks, `${map} seed ${n}`).toBeGreaterThan(bare + 400);
     }
   }, 400_000);
 
-  it('and the same raider takes the flag of a seat that does not play the flag at all', () => {
-    for (const [map, n] of games) {
-      const off = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flag: false }, opponent: {} });
-      expect([off.winner, off.by], `${map} seed ${n}`).toEqual(['baseline', 'objective/flag']);
+  it('with no guard, the two called back from the field reach the ground in time in some rooms and not in others', () => {
+    // [map, seed, winner, by, tick]. The first three: the answer alone kept the flag. The last two: it fell before the two arrived.
+    const read: [string, number, string, string, number][] = [
+      ['wadi_tarfan', 0, 'commander', 'annihilation', 5960], ['wadi_tarfan', 1, 'commander', 'annihilation', 6080], ['rujm_sawda', 3, 'commander', 'annihilation', 7560],
+      ['rujm_sawda', 0, 'baseline', 'objective/flag', 5020], ['rujm_sawda', 4, 'baseline', 'objective/flag', 5020],
+    ];
+    for (const [map, n, winner, by, tick] of read) {
+      const r = playGame(flagRoom(map), seedOf(n), { commander: 'slice1', options: { flagGuard: 'none' }, opponent: {} });
+      expect([r.winner, r.by, r.ticks], `${map} seed ${n}, no guard`).toEqual([winner, by, tick]);
     }
+  }, 400_000);
+
+  it('the cheapest unit on guard (a mortar team) is shot off the flag in one room where the armoured one is not', () => {
+    const soft = playGame(flagRoom('rujm_sawda'), seedOf(4), { commander: 'slice1', options: { flagGuard: 'cheapest' }, opponent: {} });
+    expect([soft.winner, soft.by, soft.ticks]).toEqual(['baseline', 'objective/flag', 5060]);
+    const hard = playGame(flagRoom('rujm_sawda'), seedOf(4), { commander: 'slice1', opponent: {} });
+    expect([hard.by, hard.ticks]).toEqual(['annihilation', 7900]);
   }, 240_000);
 });

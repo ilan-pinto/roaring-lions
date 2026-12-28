@@ -454,7 +454,8 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
         }
         // Never one alone: the nearest that can stand on the ground are called back from the field, together, to make the answer up.
         const called: number[] = [];
-        while (answering.size < FLAG_ANSWER_UNITS) {
+        const want = FLAG_ANSWER_UNITS - answering.size;
+        for (let n = 0; n < want; n++) {
           let near: Unit | null = null;
           for (const u of view.units) {
             if (!walker(u) || keep.has(u.id) || u.id === raiderId) continue;
