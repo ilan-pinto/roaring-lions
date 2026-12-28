@@ -8,6 +8,7 @@
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--alt=<views> --alt-query=<URL flags>] [--today-medium=<views>] [--today-low=<views>]     (GH-3248, the Beit Sahwan mock)
+ *       [--walk=<map>:<x>,<y>[;...]]     (GH-3248: a Sarim rifle squad walks to that tile on every page of the map; see WALK)
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -531,6 +532,106 @@ async function placed(tag: string, s: Staged): Promise<void> {
   if (!s.phases.some((p) => p.startsWith('settled@'))) await fail(`${tag}: the staging did not settle within ${TICKS} ticks (phases: ${s.phases.join(' ')})`, 1);
 }
 
+/**
+ * GH-3248: `--walk=<map>:<x>,<y>[;...]`. On EVERY page of that map (the mock's, today's, each preset, the alt), before its
+ * pictures, the first Sarim rifle squad of the other side walks to that tile, beside the own force, so that a unit of the
+ * other side an own unit SEES is in the picture (run 12 had none: a unit nobody sees is not drawn). Nobody can fire: every
+ * living unit's firepower is switched off first (`debugDisableFirepower`), and the squad goes by a `move` Command. The page
+ * then stands at a tick above 0, the same on every page of the map (the sim is deterministic and no picture reads back into
+ * it): a page that ends at another tick or place is refused.
+ */
+const WALK = new Map<string, readonly [number, number]>();
+for (const part of arg('walk', '').split(';').filter((v) => v !== '')) {
+  const [map, at] = part.split(':');
+  const n = (at ?? '').split(',').map(Number);
+  if (map === undefined || !/^[a-z0-9_]+$/.test(map) || n.length !== 2 || n.some((k) => !Number.isFinite(k))) {
+    console.error(`land: --walk takes <map>:<x>,<y> entries joined by ';', not "${part}"`);
+    process.exit(2);
+  }
+  WALK.set(map, [n[0] as number, n[1] as number]);
+}
+interface Walked {
+  tick: number;
+  arrived: number;
+  at: [number, number];
+  hp: number;
+  hp0: number;
+  /** Tiles from the squad to the nearest living own unit on the ground. */
+  nearestOwn: number;
+  error: string;
+}
+const walks = new Map<string, Walked>();
+const walkWrong = new Map<string, string>();
+/** Walks the map's squad in (see `--walk`) and returns the tick the page then stands at: 0 for a map with no walk. */
+async function walkIn(page: Page, map: string, tag: string): Promise<number> {
+  const mark = WALK.get(map);
+  if (mark === undefined) return 0;
+  const got: Walked = await page.evaluate(
+    ([mark, maxTicks]) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const L = (window as any).__lions;
+      const sim = L.sim;
+      const st = sim.state;
+      const FX = 65536;
+      const typeOf = (i: number): string => String(sim.unitTypes[st.typeIdx[i]]?.id ?? '?');
+      const pos = (i: number): [number, number] => [st.posX[i] / FX, st.posY[i] / FX];
+      const own = L.units() as { id: number }[];
+      const ownSide = st.side[(own[0] ?? { id: 0 }).id] as number;
+      let squad = -1;
+      for (let i = 0; i < sim.entityCount && squad < 0; i++) if (st.alive[i] === 1 && st.side[i] !== ownSide && typeOf(i) === 'sarim_rifles') squad = i;
+      const none = { tick: sim.tickCount as number, arrived: -1, at: [0, 0] as [number, number], hp: 0, hp0: 0, nearestOwn: -1 };
+      if (squad < 0) return { ...none, error: 'no living sarim_rifles of the other side on this map' };
+      for (let i = 0; i < sim.entityCount; i++) if (st.alive[i] === 1) sim.debugDisableFirepower(i);
+      const hp0 = st.hp[squad] as number;
+      sim.queueCommand({ kind: 'move', ids: [squad], x: Math.round(mark[0] * FX), y: Math.round(mark[1] * FX) });
+      const start = sim.tickCount as number;
+      let last = pos(squad);
+      let arrived = -1;
+      while ((sim.tickCount as number) - start < maxTicks) {
+        L.step(10, { paint: false });
+        const now = pos(squad);
+        const still = Math.hypot(now[0] - last[0], now[1] - last[1]) < 1e-6;
+        last = now;
+        if (still && Math.hypot(now[0] - mark[0], now[1] - mark[1]) < 0.8) {
+          arrived = (sim.tickCount as number) - start;
+          break;
+        }
+      }
+      if (arrived >= 0) L.step(100, { paint: false });
+      const at = pos(squad);
+      let nearestOwn = Infinity;
+      for (const u of own) if (st.alive[u.id] === 1) nearestOwn = Math.min(nearestOwn, Math.hypot(pos(u.id)[0] - at[0], pos(u.id)[1] - at[1]));
+      return { tick: sim.tickCount as number, arrived, at, hp: st.alive[squad] === 1 ? (st.hp[squad] as number) : 0, hp0, nearestOwn, error: '' };
+    },
+    [mark, TICKS] as const
+  );
+  console.log(`[walk] ${TAG} ${tag} ${map}: ${JSON.stringify(got)}`);
+  // A walk that went wrong does not stop the pictures (the land is still worth them): it is said here and in the record,
+  // and the map's Sarim step is then not measured. Two pages of one map that disagree are refused below: that is a real fault.
+  const wrong =
+    got.error !== ''
+      ? got.error
+      : got.arrived < 0
+        ? `the squad did not reach ${mark.join(',')} within ${TICKS} ticks (it stands at ${got.at.join(',')})`
+        : got.hp !== got.hp0
+          ? `the squad was hurt on the way (${got.hp} of ${got.hp0})`
+          : !(got.nearestOwn <= WALK_SEEN_TILES)
+            ? `the squad stands ${got.nearestOwn.toFixed(1)} tiles from the nearest own unit, over ${WALK_SEEN_TILES}: it may not be seen, so not drawn`
+            : '';
+  if (wrong !== '') {
+    console.error(`[walk] ${TAG} ${tag} ${map}: WRONG: ${wrong}`);
+    walkWrong.set(map, wrong);
+  }
+  const earlier = walks.get(map);
+  if (earlier === undefined) walks.set(map, got);
+  else if (earlier.tick !== got.tick || earlier.at[0] !== got.at[0] || earlier.at[1] !== got.at[1]) {
+    throw new Error(`walk ${map}: this page ended at tick ${got.tick} at ${got.at.join(',')}, an earlier page of the map at tick ${earlier.tick} at ${earlier.at.join(',')}`);
+  }
+  return got.tick;
+}
+/** A walked squad must end this near an own unit, in tiles: well inside every own unit's sight on open ground. */
+const WALK_SEEN_TILES = 5;
+
 // -- the run ----------------------------------------------------------------------------------------------------------------------
 /** `--stage=no` skips the staged frame of `--map` (its play, wide and close pictures): a run of the extra passes alone. */
 const NO_STAGE = arg('stage', 'yes') === 'no';
@@ -594,7 +695,8 @@ interface LandShot extends LandView {
    *  brightness step from the ground it stands on can be measured on today's picture and on the mock's at the same spot.
    *  LISTED IS NOT DRAWN: hiding the `fog` layer lifts the shroud and nothing else, so a unit of the other side that no
    *  own unit sees is in this list and absent from the picture (run 12 measured bare sand at both Sarim squads of Beit
-   *  Sahwan). Only the staged frame, which walks a squad of the other side up to the own force, shows one. */
+   *  Sahwan). The staged frame, which walks a squad of the other side up to the own force, shows one, and so does a map
+ *  named in `--walk`. */
   units: { type: string; side: number; x: number; y: number; px: number; py: number }[];
   /** GH-3248: one frame of this view, counted: draw calls, triangles, and what the renderer holds. */
   facts: { calls: number; triangles: number; textures: number; geometries: number; groundTextureBytes: number };
@@ -664,9 +766,15 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map);
   if (gpu === '') gpu = o.gpu;
   let n = 0;
+  let want = 0;
+  try {
+    want = await walkIn(o.page, map, 'also');
+  } catch (e) {
+    await fail(`${TAG} ${map}: ${e instanceof Error ? e.message : String(e)}`, 1);
+  }
   for (const view of ALSO.filter((a) => a.map === map)) {
     const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-${++n}.png`));
-    if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
+    if (seen.tick !== want) await fail(`${TAG} ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`, 1);
     if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) await fail(`${TAG} ${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`, 1);
     also.push(seen);
     console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
@@ -695,9 +803,10 @@ for (const preset of ['medium', 'low'] as const) {
       });
       if (shadowMap !== PRESET_SHADOW_MAP[preset]) throw new Error(`${preset} ${map}: the shadow map is ${shadowMap}, not ${PRESET_SHADOW_MAP[preset]}: the preset did not reach the page`);
       let n = 0;
+      const want = await walkIn(o.page, map, preset);
       for (const view of PRESET_VIEWS[preset].filter((a) => a.map === map)) {
         const seen = await landShot(o.page, view, path.join(out, `${TAG}-${preset}-${map}-${++n}.png`));
-        if (seen.tick !== 0) throw new Error(`${preset} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+        if (seen.tick !== want) throw new Error(`${preset} ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
         presetShots.push({ ...seen, preset, shadowMap });
         console.log(`[${preset}] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, shadowMap })}`);
       }
@@ -722,9 +831,10 @@ for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
   try {
     const o = await boot(`${todQuery(map)}${QUERY}${PLAIN_QUERY}`, 'high', map);
     let n = 0;
+    const want = await walkIn(o.page, map, 'plain');
     for (const view of PLAIN.filter((a) => a.map === map)) {
       const seen = await landShot(o.page, view, path.join(out, `${TAG}-plain-${map}-${++n}.png`));
-      if (seen.tick !== 0) throw new Error(`plain ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.tick !== want) throw new Error(`plain ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
       if (seen.key.endsWith('-land')) throw new Error(`plain ${map}: the ground program is ...${seen.key}: ${PLAIN_QUERY} did nothing`);
       plain.push(seen);
       console.log(`[plain] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
@@ -744,9 +854,10 @@ for (const map of [...new Set(ALT.map((a) => a.map))]) {
   try {
     const o = await boot(`${todQuery(map)}${QUERY}${ALT_QUERY}`, 'high', map);
     let n = 0;
+    const want = await walkIn(o.page, map, 'alt');
     for (const view of ALT.filter((a) => a.map === map)) {
       const seen = await landShot(o.page, view, path.join(out, `${TAG}-alt-${map}-${++n}.png`));
-      if (seen.tick !== 0) throw new Error(`alt ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.tick !== want) throw new Error(`alt ${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
       alt.push(seen);
       console.log(`[alt] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
     }
@@ -772,9 +883,10 @@ try {
     });
     if (asked === 0) throw new Error(`${map}: the page never asked for data/maps/${map}.json, so it drew the tree's own file`);
     let n = 0;
+    const want = await walkIn(o.page, map, `today ${preset}`);
     for (const view of views.filter((a) => a.map === map)) {
       const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${preset === 'high' ? '' : `${preset}-`}${map}-${++n}.png`));
-      if (seen.tick !== 0) throw new Error(`${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      if (seen.tick !== want) throw new Error(`${map}: the page was not frozen at tick ${want} (it was at ${seen.tick})`);
       if (seen.key.endsWith('-land')) throw new Error(`${map}: the ground program is ...${seen.key}: the land block was drawn after all`);
       if (preset === 'high') today.push(seen);
       else todayPresets.push({ ...seen, preset });
@@ -797,6 +909,8 @@ writeFileSync(
       conditions: { map: MAP, query: `${BASE}${TOD === '' ? '' : `&tod=${TOD}`}${QUERY}`, root, preset: 'high', dpr: DPR, viewport: '1440x900', gpu, canvas: stagedFrame?.canvas ?? null, platform: `${os.platform()} ${os.release()}`, cpu: os.cpus()[0]?.model },
       views: VIEWS,
       staged: stagedFrame,
+      walks: Object.fromEntries(walks),
+      walkWrong: Object.fromEntries(walkWrong),
       facts,
       shots,
       also,
