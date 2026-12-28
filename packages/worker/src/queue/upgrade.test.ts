@@ -86,7 +86,7 @@ describe('the member comes from the session cookie only', () => {
   });
 });
 
-describe('the switch, the allow-list and the account age', () => {
+describe('the switch and the allow-list, whatever the age of the account', () => {
   const go = async (flag: string | null, o: { tester?: boolean; createdAt?: number }) => {
     const w = world();
     const id = await seedMember(w.db, 1, { tester: o.tester ?? true, ...(o.createdAt === undefined ? {} : { createdAt: o.createdAt }) });
@@ -116,12 +116,17 @@ describe('the switch, the allow-list and the account age', () => {
     expect(reason).toBe('switch');
     expect(w.seen).toHaveLength(0);
   });
-  it('an account under 24 hours old is closed{new}; at exactly 24 hours it is let in', async () => {
-    expect((await go('testers', { createdAt: T0 - 24 * 3_600_000 + 1 })).reason).toBe('new');
-    expect((await go('testers', { createdAt: T0 - 24 * 3_600_000 })).reason).toBeNull();
+  it.each([0, 1000, 23 * 3_600_000, 24 * 3_600_000])('an account made %i ms ago is let in: the object is reached', async (ago) => {
+    const { reason, w } = await go('testers', { createdAt: T0 - ago });
+    expect(reason).toBeNull();
+    expect(w.seen).toHaveLength(1);
   });
-  it("a new account that is not a tester is told 'switch', not 'new': the reply never says a list exists", async () => {
-    expect((await go('testers', { tester: false, createdAt: T0 - 1000 })).reason).toBe('switch');
+  it('an account made a second ago still meets the switch and the tester list', async () => {
+    for (const [flag, tester] of [[null, true], ['closed', true], ['testers', false]] as const) {
+      const { reason, w } = await go(flag, { tester, createdAt: T0 - 1000 });
+      expect(reason, `${flag} ${tester}`).toBe('switch');
+      expect(w.seen).toHaveLength(0);
+    }
   });
 });
 
@@ -174,13 +179,18 @@ describe("the day's public cap, read before the object (GH-2892)", () => {
     expect(await door([['public', 5], ['member', 20]], { ROOM_DAY_CAP: '25' })).toEqual({ reason: 'cap', seen: 0 });   // a lowered total
     expect(await door([['public', 5], ['guest', 5]], { ROOM_DAY_OPEN_CAP: '10' })).toEqual({ reason: 'cap', seen: 0 });
   });
-  it("under 'testers' a non-tester with the day spent is closed{switch}, and so is one made 23 hours ago: never cap, never new", async () => {
+  it("under 'testers' a non-tester with the day spent is closed{switch}, and so is one made a second ago: never cap", async () => {
     expect((await go(22, { tester: false })).body).toMatchObject({ refused: 'switch' });
-    expect((await go(22, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'switch' });
-    expect((await go(22, { tester: false, createdAt: T0 - 23 * 3_600_000 })).body?.until).toBeUndefined();
+    expect((await go(22, { tester: false, createdAt: T0 - 1000 })).body).toMatchObject({ refused: 'switch' });
+    expect((await go(22, { tester: false, createdAt: T0 - 1000 })).body?.until).toBeUndefined();
   });
-  it('a tester made 23 hours ago is closed{new} even with the day spent', async () => {
-    expect((await go(22, { createdAt: T0 - 23 * 3_600_000 })).body).toMatchObject({ refused: 'new' });
+  it('an account made a second ago meets the day like any other: closed{cap} with the time once it is spent, let in before', async () => {
+    const spent = await go(22, { createdAt: T0 - 1000 });
+    expect(spent.body).toMatchObject({ refused: 'cap', until: MIDNIGHT });
+    expect(spent.w.seen).toHaveLength(0);
+    const free = await go(21, { createdAt: T0 - 1000 });
+    expect(free.body).toBeNull();
+    expect(free.w.seen).toHaveLength(1);
   });
   it('the cap read adds no statement: a refused join and an admitted one cost the same 3 here, inside the 7', async () => {
     const spent = await go(22);
@@ -205,9 +215,9 @@ describe("GH-2910: an address's public matches today, read before the object in 
     if (h === null) throw new Error('no head');
     return { netKey: h.netKey, netPrev: h.netPrev ?? '' };
   }
-  const go = async (rows: [string, number, number][], ip = '198.51.100.7') => {
+  const go = async (rows: [string, number, number][], ip = '198.51.100.7', member: { createdAt?: number } = {}) => {
     const w = world();
-    const id = await seedMember(w.db, 1);
+    const id = await seedMember(w.db, 1, member);
     await setFlag(w.db, 'testers');
     for (const [key, day, n] of rows) await w.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('queue-ip', ?, ?, ?)").bind(key, day, n).run();
     const res = await w.ask({ cookie: await cookieFor(w.db, id, T0), 'cf-connecting-ip': ip });
@@ -224,6 +234,12 @@ describe("GH-2910: an address's public matches today, read before the object in 
     expect(five.body).toBeNull();
     expect(five.w.seen).toHaveLength(1);
     expect(five.w.meter.n).toBe(3);
+  });
+  it("an account made a second ago meets its address's count too: 6 today is closed{daily}, 5 is let in", async () => {
+    const k = await keysOf('198.51.100.7');
+    const fresh = { createdAt: T0 - 1000 };
+    expect((await go([[k.netKey, TODAY, 6]], undefined, fresh)).body).toMatchObject({ refused: 'daily', until: MIDNIGHT });
+    expect((await go([[k.netKey, TODAY, 5]], undefined, fresh)).body).toBeNull();
   });
   it("rooms minted today under yesterday's key (entries that joined before 00:00) count too: 3 + 3 is 6", async () => {
     const k = await keysOf('198.51.100.7');
