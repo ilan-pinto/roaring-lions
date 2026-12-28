@@ -1,11 +1,11 @@
 # The limestone valley beyond the edge, on Umm Zeitoun IV
 
-**The question for the lead: use this kit on the eleven hill maps, or not?**
+**The question for the lead: use this valley on the hill maps, as in the second mock, or not?**
 
-**Advice: not as it is.** The kit is painted for a green valley. On a hill map it draws a bright green band round brown ground. The same shapes
-repainted in the map's own browns fit much better (picture 3).
+**Advice: yes to the second mock, no to the kit as it is painted today.** The kit's own look is a green valley, which draws a bright green band round
+brown ground. The second mock keeps the kit's shapes and changes their colours, trees, roofs and placing.
 
-GH-3273, part of GH-1402. Pictures only: the map's file is not changed.
+GH-3273, part of GH-1402. Pictures only: no map file and no game code changes on this branch. The second mock was made with local edits and is not built.
 
 ## Real photos first
 
@@ -19,52 +19,64 @@ Links only. Each was opened and looked at on 28 Dec 2026.
 | [Tebnine seen from Haris, south Lebanon, October 2021](https://commons.wikimedia.org/wiki/File:1.Vue_de_Tibnine_du_village_de_Haris.jpg) | Autumn: grey-brown slopes, worn terraces, dark trees in patches, mostly flat roofs and a few red ones |
 | [The road below Doubay castle, February 2010](https://commons.wikimedia.org/wiki/File:Lebanon-Chaqra-village-Dubai-fortress.jpg) | The same hills in late winter: bright green grass, white boulders, terraces with red earth cut into them |
 
-## 1. Fully zoomed out: today, and the kit as it is
+## 1. The second mock: fully zoomed out
 
 Free play, daylight, fog of war on, High settings, zoom 0.35, camera at tile 24,24. 1600x900 at 1x, Metal on an Apple M3 Pro, normal
-renderer, dev 1676c8bc8. All pictures on this page share these conditions; only the camera changes.
+renderer, dev 1676c8bc8. All pictures on this page share these conditions unless their caption says otherwise.
 
-![Today beside the kit, fully zoomed out](1-zoomed-out.jpg)
+![Today beside the second mock, fully zoomed out](4-second-mock-zoomed-out.jpg)
 
-## 2. The map's edge at zoom 1: today, and the kit as it is
+## 2. The second mock: the map's edge at zoom 1
 
-West edge (camera at tile 1,24), north edge (24,1), south edge (24,47).
+![Today beside the second mock, at three edges](5-second-mock-edges.jpg)
 
-![Today beside the kit, at three edges](2-edges-zoom-1.jpg)
+The west edge again with the fog of war off, to show the true colours:
 
-## 3. A trial: the same kit, its grass repainted
+![Today beside the second mock, west edge, fog off](6-second-mock-colours.jpg)
 
-Same shapes and trees. Only the greens of the ground are changed, to browns already in the game's palette. This was done in the browser for the
-picture; it is not built. Zoom 0.35, then the west and south edges at zoom 1.
+## What the second mock changes
 
-![The kit as it is beside the repainted trial](3-repainted.jpg)
+- **Ground:** the greens become pale tan with a little dull olive, in colours already in the game's palette.
+- **Trees:** the game's new olive, cut from 1,522 triangles to 300 and drawn at three quarters of its size. 282 trees.
+- **Houses:** about four in five have flat roofs, the rest red ones.
+- **Hills:** low rounded hills on all four sides, in place of the tall layered cliff. They are the kit's own near-side pieces, turned round.
+- **The join:** the map's ground colour fades about 5 tiles into the valley, and the fog's darkness fades out over 8 tiles.
+- **The east edge:** one hill piece is 4.5% lower. The check that the valley never covers playable ground now passes on all four sides.
 
 ## Against the photos
 
-- **Rock colour:** close. The walls are a warm pale grey, a little browner than the limestone in the photos. Their shape is not: the kit stands a
-  tall layered cliff behind two sides, and the photos show rounded hills with low terrace walls.
-- **Floor colour:** wrong as it is. A red-earth floor for hill maps does exist, but only as patches on a mostly green and grey floor, and the kit's
-  own green pieces lie on top of most of it. Such a green is real in late winter (the February photo), but this map is dry and brown.
-- **Trees:** olives in rows on terraces are right. Close up they have a few flat leaves and look more like small palms, next to the map's own
-  finer trees. There are no oaks. Every house has a red pitched roof; most in the photos are flat.
-- **The join:** easy to see on all four sides, as a straight line from brown to green. Repainted, it is much weaker. It still shows where the map is
-  under fog, because the valley is not darkened by it.
+- **Rock:** the rounded skyline is right. **Pale stone terrace walls are missing:** the kit's terraces are smooth earth banks.
+- **Floor:** dry tan, close to the autumn photo of Tebnine. **The red earth hardly shows.** It is in the hollows, but they are mostly in shade.
+- **Trees:** olives in rows look right. There are no dark oaks, which the photos show on most slopes; the kit has none.
+- **The join:** hard to find on the west side, faint on the east and south. On the north the map itself ends in grey rock, so a line stays.
 
 ## Numbers
 
-| | Umm Zeitoun IV |
-|---|---|
-| Placed triangles | 235,054 near, 111,090 when zoomed out (46 pieces, 454 olives, 39 houses; the kit's limit is 250,000) |
-| Graphics memory at the start | 704.3 MiB today, 733.1 with the kit |
-| Graphics memory with everything seen | 965.7 MiB today, 994.5 with the kit |
-| **What the kit adds** | **28.8 MiB** (the limit for a mission is 1015) |
+| | Today | Kit as it is | Second mock |
+|---|---|---|---|
+| Triangles in the valley, near (limit 250,000) | 0 | 235,054 | 226,940 |
+| Triangles, zoomed out | 0 | 111,090 | 116,512 |
+| Graphics memory at the start, MiB | 704.3 | 733.1 | 731.4 |
+| Graphics memory with everything seen, MiB (limit 1015) | 965.7 | 994.5 | 992.7 |
+| Colour step at the west / north / east / south edge | not measured | 27 / 13 / 12 / 24 | 6 / 13 / 5 / 6 |
 
-Memory: `pnpm perf:memory -- --late`, production build, 1400x900 at 1x, Metal, one run each.
+The triangles count the floor, the kit, the houses and the trees. The colour step is the difference (CIE76) between the ground 3 tiles inside the edge
+and 3 tiles outside it, fog off; about 2 is just visible.
 
-## If the answer is yes, three things to settle
+**Memory is not a blocker once GH-3179 is in.** With it, read with the kit as it is and everything seen: Qarn Hadid III 735.4 MiB without the valley and
+764.3 with it; Umm Zeitoun IV 697.7 and 726.5.
 
-1. **Qarn Hadid III has no room.** It reaches 987.4 MiB today, so the kit would take it to about 1016, one over the limit. The other hill missions
-   that could be read reach 828 or less. Two could not be read with everything seen: Qarn Hadid II and Tel Marum II.
-2. **The placing needs a nudge.** The check that the valley never covers playable ground fails on this map: four points on the east edge, each
-   over by less than 0.01 of a tile.
-3. **Tel Marum is changing.** GH-3187 is changing the ground on Tel Marum's maps, so match the colours to that, not to today's.
+Memory: `pnpm perf:memory -- --late`, production build, 1400x900 at 1x, Metal, one run each. The frame time was not measured.
+
+## If the answer is yes
+
+1. **Wadi Halam IV uses the same kit** and must stay green, so the hill colours need their own picture file or a switch, not a repaint of the kit.
+2. **The softer fog edge would also reach Wadi Halam IV** unless it is set per map. It reads no extra picture, so its cost should be small.
+3. **The stone terrace walls** would need new work on the kit's terrace pieces.
+4. **Tel Marum is left out for now:** GH-3187 is changing the ground there.
+
+## The first round: the kit as it is
+
+![Today beside the kit as it is, fully zoomed out](1-zoomed-out.jpg)
+
+![Today beside the kit as it is, at three edges](2-edges-zoom-1.jpg)
