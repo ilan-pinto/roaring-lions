@@ -4296,6 +4296,7 @@ export class ThreeRenderer implements Renderer {
     this.scene.add(this.trailMesh.mesh);
     this.scene.add(this.tunnelProps.group);
     this.scene.add(this.tunnelXray.group);
+    this.adoptFittingsEnvironment();
     // Both decal pools lie on the same ground plane as the trail, so they
     // are grouped with it for the same reader's-eye reason -- scene-graph
     // position carries no draw-order meaning in this backend (`renderOrder`
@@ -4430,6 +4431,8 @@ export class ThreeRenderer implements Renderer {
       this.adoptNodeMaterials(this.scene);
       // GH-943 P3 (T1): and what was queued before the backend existed (templates are not in the scene).
       this.flushNodeAdoption();
+      // GH-3301: the flags' twin is the material that draws from here, so it is the one that takes the sky.
+      this.adoptFittingsEnvironment();
       await this.nodeBackend.prepare(this.scene, this.viewCamera);
       return;
     }
@@ -11102,6 +11105,7 @@ export class ThreeRenderer implements Renderer {
       }
       disposeBuildingMeshTemplate(previous);
     }
+    this.adoptEnvironment(template.materials, 'building');
     this.buildingMeshConstructionTemplates.set(structureId, template);
     // GH-2181: a construction site is drawn, never read for triangles.
     this.holdBuildingTemplate(`${structureId}:construction`, template, 'other', () =>
@@ -13979,6 +13983,8 @@ export class ThreeRenderer implements Renderer {
       root.position.set(cx, groundY, cy);
       root.scale.multiply(new THREE.Vector3(fit.sx, fit.sy, fit.sz));
       const clip = attachConstructionClip(root, groundY);
+      // GH-3301: a clone carries the template's sky, but only a registered material is reached by the environment layer.
+      this.adoptEnvironment(clip.materials, 'building');
       this.scene.add(freezeStatic(root));
       site = { root, clip, heightWorld, groundY };
       this.buildingConstruction.set(s, site);
@@ -14426,6 +14432,7 @@ export class ThreeRenderer implements Renderer {
       const cz = (ss.minY[s] + ss.maxY[s] + 1) / 2;
       const type = this.sim.structureTypes[ss.typeIdx[s]];
       const material = new THREE.MeshStandardMaterial({ color: cutColorsFor(type.color).cap, roughness: 1, metalness: 0 });
+      this.adoptEnvironment([material], 'building');
       const thick = GARRISON_FLOOR_THICKNESS_TILES;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
       mesh.scale.set(w, thick, d);
@@ -17159,6 +17166,15 @@ export class ThreeRenderer implements Renderer {
    */
   private adoptEnvironment(materials: readonly THREE.Material[], fallback: EnvClass): void {
     this.environment?.adopt(materials, fallback);
+  }
+
+  /**
+   * GH-3301: the sky on what the renderer builds once and keeps, with no GLB to bring it: the garrison flags (the units' cloth)
+   * and the tunnel pieces (scenery). The constructor calls it; a node boot calls it again once the flags' twin draws.
+   */
+  private adoptFittingsEnvironment(): void {
+    this.adoptEnvironment([this.garrisonBanners.mesh.material as THREE.Material], 'unitDielectric');
+    this.adoptEnvironment(this.tunnelProps.envMaterials(), 'prop');
   }
 
   /**

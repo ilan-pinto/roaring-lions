@@ -102,6 +102,11 @@ export class TunnelProps {
     this.group.name = 'tunnel-props';
   }
 
+  /** GH-3301: the one material every piece wears, for the environment registry. */
+  envMaterials(): readonly THREE.Material[] {
+    return [this.material];
+  }
+
   /** Rebuilds every piece from `input`. The prop set's geometries are shared,
    *  never disposed here -- `loadPropMeshes` owns them. */
   update(input: TunnelPropsInput, set: PropGeometrySet): number {
