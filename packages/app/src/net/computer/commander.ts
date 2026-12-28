@@ -71,8 +71,10 @@
  *      team held back, as many as with no flag task, 19 with the 8x8 and 12 with the D9.) Kept from the
  *      march, the defence and the sweep; replaced when it is lost; never a seat's only unit.
  *   F2. THE ANSWER. While the board shows the enemy on the seat's flag ground (`raiding`: its count runs; `contested`: the guard is still on it), every idle
- *      unit at home attack-moves on the flag ground, with the sweep, before task 1 can send it elsewhere. If the count runs and nobody is idle at home, the
- *      able ground unit nearest the flag is called back with a `move`, one unit, until the board reads `open` again.
+ *      unit at home attack-moves on the flag ground, with the sweep, before task 1 can send it elsewhere. The answer is never one unit fed in alone (the
+ *      manager's ruling, 28 Dec 2026): with fewer than `FLAG_ANSWER_UNITS` (two, the least that is more than one) answering, the able ground units nearest
+ *      the flag are called back from the field with one `move` to make that many. Whoever answers is the flag task's until the board reads `open` again:
+ *      kept from the march and the sweep, sent on when it stands idle short of the ground, and made up again when one is lost.
  *   F3. THE RAIDER. At its first decision the seat picks the fastest ground unit idle at home (ties to the cheaper, then the lower id; only while another is
  *      left for the march) and sends it ROUND the fight, not through it: first, with a `move`, to the flank corner (its own camp's column, the enemy camp's
  *      row: the corner of the two camps' rectangle, so a point of the map both players can name), then, the first time it stands idle again, to the enemy
@@ -200,6 +202,9 @@ export function marchPointOf(view: SideView, contacts: SideView['contacts']): [n
   return [Math.floor(sx / contacts.length), Math.floor(sy / contacts.length)];
 }
 
+/** GH-3296: the fewest units that answer a raid on the seat's own flag ground. Two: the least that is more than one. */
+const FLAG_ANSWER_UNITS = 2;
+
 /** GH-3156: two paced units' legs this close (Chebyshev tiles) are one order, to the first one's point. */
 const LEG_SHARE_TILES = 3;
 
@@ -293,11 +298,11 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const flagOn = o.flag !== false;
   const flagRaid: FlagRaid = o.flagRaid ?? 'round';
   const flagGuard: FlagGuard = o.flagGuard ?? 'armoured';
-  /** GH-3296. The unit sent to stand in the seat's own flag ground; the raider, chosen once; the unit called back to a raid. */
+  /** GH-3296. The unit sent to stand in the seat's own flag ground; the raider, chosen once; the units answering a raid on that ground. */
   let flagGuardId: number | null = null;
   let raiderId: number | null = null;
   let raidDecided = false;
-  let recalledId: number | null = null;
+  const answering = new Set<number>();
   /** The raider has been given its first order (to the flank corner). */
   let raiderOut = false;
   /** GH-1626: the tick the group's clock started (the first decision with units to send), the slowest speed in it (tiles/s), and the faster units still being walked out with it. */
@@ -406,10 +411,12 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       /** Ties, everywhere below: the cheaper unit, then the lower id. */
       const tieTo = (a: Unit, b: Unit): boolean => costOf(a.type) < costOf(b.type) || (costOf(a.type) === costOf(b.type) && a.id < b.id);
 
-      // The unit called back to a raid is the flag task's until the board reads open again.
-      const called = recalledId === null ? undefined : byId.get(recalledId);
-      if (called === undefined || !walker(called) || raidOnMine === 'open') recalledId = null;
-      else hold(called.id);
+      // The units answering a raid are the flag task's until the board reads open again.
+      for (const id of [...answering]) {
+        const u = byId.get(id);
+        if (u === undefined || !walker(u) || raidOnMine === 'open') answering.delete(id);
+        else hold(id);
+      }
 
       // F1. THE GUARD: one unit in the seat's own flag ground.
       if (flagGuard !== 'none' && view.units.length >= 2) {
@@ -435,25 +442,30 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
 
       // F2. THE ANSWER: the enemy is on the seat's flag ground.
       if (raidOnMine === 'raiding' || raidOnMine === 'contested') {
+        // Those already answering and standing idle short of the ground are sent on.
+        for (const id of answering) {
+          const u = byId.get(id);
+          if (u !== undefined && idle(u) && !inside(mineAt, u.tile)) send(u, mineTo);
+        }
         const ids = idleHome();
         if (ids.length > 0) {
           commands.push(...march(ids, mineTo, true));
-          for (const id of ids) taken.add(id);
-        } else if (raidOnMine === 'raiding' && recalledId === null) {
-          // The count runs and nobody is at hand: one unit is called back, the nearest that can stand on the ground.
+          for (const id of ids) { taken.add(id); answering.add(id); hold(id); }
+        }
+        // Never one alone: the nearest that can stand on the ground are called back from the field, together, to make the answer up.
+        const called: number[] = [];
+        while (answering.size < FLAG_ANSWER_UNITS) {
           let near: Unit | null = null;
           for (const u of view.units) {
             if (!walker(u) || keep.has(u.id) || u.id === raiderId) continue;
             if (near === null || dist(u.tile, mineTo) < dist(near.tile, mineTo) || (dist(u.tile, mineTo) === dist(near.tile, mineTo) && u.id < near.id)) near = u;
           }
-          if (near !== null) {
-            recalledId = near.id;
-            hold(near.id);
-            commands.push({ kind: 'move', ids: [near.id], x: tileCentre(mineTo[0]), y: tileCentre(mineTo[1]) });
-          }
-        } else if (called !== undefined && recalledId !== null && idle(called) && !inside(mineAt, called.tile)) {
-          send(called, mineTo); // it stopped short
+          if (near === null) break;
+          answering.add(near.id);
+          hold(near.id);
+          called.push(near.id);
         }
+        if (called.length > 0) commands.push({ kind: 'move', ids: called, x: tileCentre(mineTo[0]), y: tileCentre(mineTo[1]) });
       }
 
       // F3. THE RAIDER: chosen once, at the first decision with a force.

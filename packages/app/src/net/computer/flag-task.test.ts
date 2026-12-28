@@ -273,35 +273,76 @@ describe('the answer: a raid on the seat\'s own flag', () => {
     expect(open.filter((m) => m.to[0] === MINE_CENTRE[0] && m.to[1] === MINE_CENTRE[1])).toEqual([]);
   });
 
-  it('nobody idle at home: the able ground unit nearest the flag is called back with a move, once, and let go when the board reads open again', () => {
+  it('nobody idle at home: the two able ground units nearest the flag are called back together with one move, once, and let go when the board reads open again', () => {
     const c = commander();
     const out = (flags: string[] = ['moving'], near: [number, number] = [30, 30]): UnitLine[] => [
       unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(3, 'inf_squad', near, flags), unit(6, 'mortar_team', [20, 20], ['moving']), unit(7, 'heli_peten', [40, 39], ['moving', 'aircraft']),
     ];
     c(view({ units: out() }), ctx()); // the first decision: nobody is idle at home, so no guard and no raider
     const called = c(view({ tick: 200, units: out(), flags: board('raiding') }), ctx());
-    expect(moves(called)).toEqual([{ ids: [3], to: MINE_CENTRE }]); // (30, 30) is nearer (42, 42) than (20, 20) or (12, 12); the gunship is nearer still and cannot hold ground
-    expect(called.keep.has(3)).toBe(true);
-    expect(moves(c(view({ tick: 300, units: out(), flags: board('raiding') }), ctx()))).toEqual([]); // under way: not ordered again
-    expect(moves(c(view({ tick: 400, units: out(['idle'], [36, 36]), flags: board('raiding') }), ctx()))).toEqual([{ ids: [3], to: MINE_CENTRE }]); // it stopped short
+    // (30, 30) is nearer (42, 42) than (20, 20), and (20, 20) than (12, 12); the gunship is nearer still and cannot hold ground. Two, never one.
+    expect(moves(called)).toEqual([{ ids: [3, 6], to: MINE_CENTRE }]);
+    expect([called.keep.has(3), called.keep.has(6), called.keep.has(1)]).toEqual([true, true, false]);
+    expect(moves(c(view({ tick: 300, units: out(), flags: board('raiding') }), ctx()))).toEqual([]); // under way: not ordered again, and no third is called
+    expect(moves(c(view({ tick: 400, units: out(['idle'], [36, 36]), flags: board('raiding') }), ctx()))).toEqual([{ ids: [3], to: MINE_CENTRE }]); // one stopped short
     expect(c(view({ tick: 450, units: out(['idle'], [28, 28]), flags: board('raiding') }), ctx([3])).keep.has(3)).toBe(true); // still the flag task's
     const over = c(view({ tick: 500, units: out(['idle'], [28, 28]), flags: board('open') }), ctx());
     expect(moves(over)).toEqual([]);
-    expect(over.keep.has(3)).toBe(false); // let go: idle in the field, it is the sweep's again
+    expect([over.keep.has(3), over.keep.has(6)]).toEqual([false, false]); // let go: idle in the field, they are the sweep's again
   });
 
-  it('the guard on its way and the raider on its way are not the unit called back, however near they are', () => {
+  it('one of the two is lost on the way: the next nearest is called to make two again', () => {
+    const c = commander();
+    const out: UnitLine[] = [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(3, 'inf_squad', [30, 30], ['moving']), unit(6, 'mortar_team', [20, 20], ['moving'])];
+    c(view({ units: out }), ctx());
+    c(view({ tick: 200, units: out, flags: board('raiding') }), ctx()); // 3 and 6 are called
+    expect(moves(c(view({ tick: 300, units: out.filter((u) => u.id !== 3), flags: board('raiding') }), ctx()))).toEqual([{ ids: [1], to: MINE_CENTRE }]);
+  });
+
+  it('one unit idle at home is not sent alone: it attack-moves on the ground and the nearest in the field is called back with it', () => {
+    const c = commander({ flagGuard: 'none', flagRaid: 'none' }); // with a guard to post, the one unit at home would be it
+    const units = (flags: string[]): UnitLine[] => [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(3, 'inf_squad', [38, 37], flags), unit(6, 'mortar_team', [20, 20], ['moving']), unit(8, 'at_team', [30, 30], ['moving'])];
+    c(view({ units: units(['moving']) }), ctx());
+    const r = c(view({ tick: 200, units: units(['idle']), flags: board('raiding') }), ctx());
+    expect(marches(r)).toEqual([{ ids: [3], to: MINE_CENTRE, sweep: true }]);
+    expect(moves(r)).toEqual([{ ids: [8], to: MINE_CENTRE }]);
+    // The two are the answer until the board reads open: under way neither is ordered again and nobody else is called.
+    const next = c(view({ tick: 300, units: units(['moving']), flags: board('raiding') }), ctx());
+    expect([moves(next), marches(next).filter((m) => m.ids.includes(3) || m.ids.includes(8))]).toEqual([[], []]);
+    expect([next.keep.has(3), next.keep.has(8), next.keep.has(6)]).toEqual([true, true, false]);
+  });
+
+  it('the units answering from home stay the answer: standing on the ground they are not marched out while the raid lasts, and are let go when it ends', () => {
+    const c = commander({ flagGuard: 'none', flagRaid: 'none' });
+    c(view({ units: settled(), flags: board('raiding') }), ctx());
+    const on = (): UnitLine[] => [unit(1, 'mbt_lavi', [41, 41]), unit(2, 'apc_eitan', [42, 42]), unit(3, 'inf_squad', [43, 41]), unit(6, 'mortar_team', [39, 39])];
+    const held = c(view({ tick: 200, units: on(), flags: board('contested') }), ctx());
+    expect(marches(held)).toEqual([]);
+    expect(moves(held)).toEqual([{ ids: [6], to: MINE_CENTRE }]); // idle a tile short of the ground: sent on
+    expect([1, 2, 3, 6].map((id) => held.keep.has(id))).toEqual([true, true, true, true]);
+    const over = c(view({ tick: 300, units: on(), flags: board('open') }), ctx());
+    expect([1, 2, 3, 6].map((id) => over.keep.has(id))).toEqual([false, false, false, false]);
+  });
+
+  it('the guard on its way and the raider on its way are not called back, however near they are', () => {
     const c = commander();
     c(view({ units: force() }), ctx()); // the 8x8 is the guard, the jeep the raider
     const field: UnitLine[] = [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(2, 'apc_eitan', [38, 38], ['moving']), unit(3, 'inf_squad', [20, 20], ['moving']), unit(4, 'jeep_shoded', [37, 30], ['moving'])];
-    expect(moves(c(view({ tick: 200, units: field, flags: board('raiding') }), ctx()))).toEqual([{ ids: [3], to: MINE_CENTRE }]);
+    expect(moves(c(view({ tick: 200, units: field, flags: board('raiding') }), ctx()))).toEqual([{ ids: [3, 1], to: MINE_CENTRE }]);
   });
 
-  it('the count is not running (contested, the guard holds): nobody is called back from the field', () => {
+  it('contested (the guard holds, the count is not running), and nobody idle at home: two are called back just the same', () => {
     const c = commander();
-    const out: UnitLine[] = [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(2, 'apc_eitan', [42, 42]), unit(3, 'inf_squad', [30, 30], ['moving'])];
+    const out: UnitLine[] = [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(2, 'apc_eitan', [42, 42]), unit(3, 'inf_squad', [30, 30], ['moving']), unit(6, 'mortar_team', [20, 20], ['moving'])];
     c(view({ units: out }), ctx());
-    expect(moves(c(view({ tick: 200, units: out, flags: board('contested') }), ctx()))).toEqual([]);
+    expect(moves(c(view({ tick: 200, units: out, flags: board('contested') }), ctx()))).toEqual([{ ids: [3, 6], to: MINE_CENTRE }]);
+  });
+
+  it('a seat with one unit to call calls that one', () => {
+    const c = commander();
+    const out: UnitLine[] = [unit(3, 'inf_squad', [30, 30], ['moving']), unit(7, 'heli_peten', [40, 39], ['moving', 'aircraft'])];
+    c(view({ units: out }), ctx());
+    expect(moves(c(view({ tick: 200, units: out, flags: board('raiding') }), ctx()))).toEqual([{ ids: [3], to: MINE_CENTRE }]);
   });
 });
 
