@@ -10879,8 +10879,8 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), and by `garrison` and
-   * `load`, which leave a plain demolition standing. Reads nothing in a world that never took a breach.
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), `garrison` and `load`
+   * among them (through `dropJob`). Reads nothing in a world that never took a breach.
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;
@@ -15267,9 +15267,7 @@ export class Sim {
   private sendToGarrison(id: number, s: number, spread: boolean): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
-    this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
-    this.defuseTicks[id] = 0;
-    this.breachOrderEnds(id); // GH-3031: and a breach (a plain demolition keeps today's behaviour)
+    this.dropJob(id); // GH-3320
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -15462,9 +15460,7 @@ export class Sim {
   /** Send one rider to walk to carrier `car` (whose position, or LZ, is `gx, gy`); the body `load` always had. */
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
-    this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
-    this.defuseTicks[id] = 0;
-    this.breachOrderEnds(id); // GH-3031: and a breach
+    this.dropJob(id); // GH-3320
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -16050,8 +16046,21 @@ export class Sim {
     return st >= 0 && this.structDistSq(st, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
   }
 
-  /** GH-3306: `garrison` and `load` leave a demolish or a charge order on a unit, and a rout does too. A unit inside a
-   *  building or a carrier, or bound for one, or broken is not at its job, whatever order it still carries. */
+  /** GH-3320: `garrison` and `load` end the unit's job order (a charge, a demolition or breach, a defuse) and the moves
+   *  queued behind it, as a plain move does. A unit with no job keeps its queue. */
+  private dropJob(i: number): void {
+    if (this.demolishOrder[i] >= 0 || this.chargeOrder[i] >= 0 || this.defuseOrder[i] >= 0) this.wpCount[i] = 0;
+    this.demolishOrder[i] = -1;
+    this.breachOrderEnds(i); // GH-3031: ends a breach, or releases a squad held after one
+    this.chargeOrder[i] = -1;
+    this.chargeTicks[i] = 0;
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
+  }
+
+  /** GH-3306: a unit inside a building or a carrier, or bound for one, or broken is not at its job, whatever order it still
+   *  carries. A rout leaves a demolish or a charge order on a unit. Since GH-3320 `garrison` and `load` do not (`dropJob`), but
+   *  a save made before that can restore one, and `demolish` and `chargeTunnel` are still accepted aboard. */
   private jobFree(i: number): boolean {
     return (
       this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0
@@ -16060,7 +16069,7 @@ export class Sim {
 
   /** GH-3289, GH-3306: unit i's job order is over (done, or its target gone) and the caller has cleared it. A unit standing
    *  with legs queued behind the order sets off on the first; one still walking finishes that walk and takes them as any
-   *  mover does. A dead unit, or one that is elsewhere (`jobFree`), takes nothing. True when it set off. */
+   *  mover does. A dead or a broken unit takes nothing. True when it set off. */
   private releaseQueue(i: number): boolean {
     if (this.alive[i] !== 1 || this.moving[i] !== 0 || this.wpCount[i] === 0 || !this.jobFree(i)) return false;
     this.moving[i] = 1;

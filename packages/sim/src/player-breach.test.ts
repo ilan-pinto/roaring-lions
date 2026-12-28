@@ -1104,14 +1104,14 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     });
   }
 
-  // The ten places that take a unit off a demolition (they clear `demolishOrder`) each end a breach on the next line:
-  // nine release the hold, and the fire order keeps it. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
-  // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue, going below ground, the repair order (GH-10) and a prisoner's surrender (GH-18) need worlds of their own,
+  // The eleven places that take a unit off a demolition (they clear `demolishOrder`) each end a breach on the next line:
+  // ten release the hold, and the fire order keeps it. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
+  // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue, going below ground, the repair order (GH-10), a prisoner's surrender (GH-18) and `dropJob` (`garrison` and `load`, GH-3320) need worlds of their own,
   // so their call sites are held by the source instead: a structural check, not a behavioural one. The line is matched whatever the index is called. The three
   // other clears are the breach's own (`endBreach`), the designation dropped on a dead building, and a placed charge being
-  // set (a plain demolition's end): each is named here, so an eleventh clear cannot arrive unseen.
-  // Mutation: the call dropped after any one of the ten; a second order made to hold (`breachStops` after `move`'s clear).
-  it('every order that clears a demolition order also ends a breach: nine release the hold, the fire order keeps it', () => {
+  // set (a plain demolition's end): each is named here, so a twelfth clear cannot arrive unseen.
+  // Mutation: the call dropped after any one of the eleven; a second order made to hold (`breachStops` after `move`'s clear).
+  it('every order that clears a demolition order also ends a breach: ten release the hold, the fire order keeps it', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'sim.ts'), 'utf8').split('\n');
     const clears = src.flatMap((line, n) => (/this\.demolishOrder\[\w+\] = -1;/.test(line) ? [n] : []));
     const own = clears.filter(
@@ -1122,9 +1122,9 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     );
     expect(own.length).toBe(3);
     const sites = clears.filter((n) => !own.includes(n));
-    // Ten on the joined tree: the repair order (GH-10) and a prisoner's surrender (GH-18) each clear one too.
-    expect(sites.length).toBe(10);
-    // Nine of them send the unit somewhere, or take it out of the fight, and release it. The tenth is the fire order, which holds a demolisher as
+    // Eleven: the repair order (GH-10), a prisoner's surrender (GH-18) and `dropJob` (GH-3320) each clear one too.
+    expect(sites.length).toBe(11);
+    // Ten of them send the unit somewhere, or take it out of the fight, and release it. The eleventh is the fire order, which holds a demolisher as
     // `halt` does (the lead's ruling of 23 Dec): it ends the breach through `breachStops`, and it is the only one.
     const next = sites.map((n) => src[n + 1].trim());
     for (const [k, line] of next.entries()) expect(line, `sim.ts line ${sites[k] + 2}`).toMatch(/^this\.(breachOrderEnds|breachStops)\(\w+\);/);

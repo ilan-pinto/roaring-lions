@@ -1,6 +1,7 @@
 // GH-3306: a move added with Shift behind a job order (tunnel charge, demolish, breach, a placed charge) is walked once the job is
 // over, as GH-3289 does for a defuse. One table, one set of rules: every job takes every case. All four teams are shipped units.
 import { describe, expect, it } from 'vitest';
+import devicesJson from '../../../data/devices.json';
 import demoSquadJson from '../../../data/units/kdf/demo_squad.json';
 import demoTzavJson from '../../../data/units/kdf/demo_tzav.json';
 import dozerJson from '../../../data/units/kdf/dozer_d9.json';
@@ -8,6 +9,7 @@ import namerJson from '../../../data/units/kdf/ifv_namer.json';
 import yahalomJson from '../../../data/units/kdf/yahalom_squad.json';
 import structuresJson from '../../../data/structures.json';
 import { fx } from './fixed';
+import type { DeviceTypeJson } from './devices';
 import { Sim, type Command, type SimEvent, type UnitTypeJson } from './sim';
 import { internals } from './snapshot';
 import type { StructureTypeJson } from './structures';
@@ -263,9 +265,81 @@ describe('a breach with legs queued (GH-3306)', () => {
   });
 });
 
-describe('a team with no job takes nothing from an old queue (GH-3306)', () => {
-  // `stepTunnelCharge` clears the order of every charge team every tick, with or without one. Mutation: the release not behind `r >= 0`.
-  it('a charge team that walks into a house with a leg still queued is not walked out again', () => {
+// GH-3320: `garrison` and `load` end the unit's job order and the moves queued behind it, as a plain move does. Each team is
+// shipped. Mutations: `dropJob` dropped from either order; each write in it; its `wpCount` clear made unconditional or lost.
+function defuse(): Job {
+  const sim = new Sim({ seed: 0x3306, width: W, height: H, capacity: 16 });
+  const team = sim.addUnitType(unitType(yahalomJson));
+  sim.addDeviceType(devicesJson.types.roadside_charge as unknown as DeviceTypeJson);
+  const device = sim.addDevice('roadside_charge', 6, 6, 1);
+  const unit = sim.spawn(team, 0, at(6.5), at(8.0));
+  return {
+    sim,
+    unit,
+    order: { kind: 'defuse', ids: [unit], device },
+    working: () => (internals(sim).defuseTicks as Int32Array)[unit] > 0,
+    done: 'deviceDefused',
+    targetGone: () => undefined, // no test takes a device away
+    targetAlive: () => sim.deviceAlive(device),
+  };
+}
+
+const RIDERS: [string, () => Job][] = [
+  ['tunnel charge (Yahalom)', tunnel],
+  ['demolish (demolition squad)', () => building(demoSquadJson, structureType('house'), [6.5, 6.5], false, 'structureDestroyed')],
+  ['breach a wall (demolition squad)', () => building(demoSquadJson, structureType('wall'), [8.5, 6.5], true, 'structureDestroyed')],
+  ['defuse (Yahalom)', defuse],
+];
+
+const jobOrders = (job: Job): number[] => (['demolishOrder', 'chargeOrder', 'defuseOrder'] as const).map((k) => (internals(job.sim)[k] as Int32Array)[job.unit]);
+const ticks = (job: Job, n: number): void => {
+  for (let i = 0; i < n; i++) job.sim.tick();
+};
+/** The team at work on its job, the two Shift legs queued behind it. */
+function atWork(job: Job): void {
+  orderThenShift(job);
+  for (let i = 0; i < 600 && !job.working(); i++) job.sim.tick();
+  expect([job.working(), job.sim.waypointCount(job.unit)], 'premise: at work, both legs queued').toEqual([true, 2]);
+}
+/** A house `id` can be sent into, at a tile well away from every job. */
+const refugeAt = (job: Job, x: number, y: number): number => job.sim.addStructure(job.sim.addStructureType(structureType('house')), [y * W + x]);
+
+describe.each(RIDERS)('an order to go inside or aboard ends the job (GH-3320): %s', (_name, make) => {
+  it('garrison at work: the job and the legs go; the house falls before the team gets in and nothing old is walked', () => {
+    const job = make();
+    const refuge = refugeAt(job, 24, 13);
+    atWork(job);
+    job.sim.queueCommand({ kind: 'garrison', ids: [job.unit], structure: refuge });
+    job.sim.tick();
+    expect([jobOrders(job), job.sim.waypointCount(job.unit)]).toEqual([[-1, -1, -1], 0]);
+    job.sim.debugDestroyStructure(refuge);
+    job.sim.tick(); // the refuge's own `structureDestroyed`, which is not the job's
+    expect(col(job.sim, 'garrisonedIn', job.unit), 'premise: it never got in').toBe(-1);
+    const r = walk(job, TICKS);
+    expect([r.done, r.atA, r.atB]).toEqual([-1, -1, -1]);
+    expect(job.targetAlive()).toBe(true);
+    expect([job.sim.state.moving[job.unit], job.sim.waypointCount(job.unit)]).toEqual([0, 0]);
+  });
+
+  it('load at work: the job goes; unloaded later, the team does not take it up again', () => {
+    const job = make();
+    const carrier = job.sim.spawn(job.sim.addUnitType(unitType(namerJson)), 0, at(job.sim.state.posX[job.unit] / 65536 + 2), at(9.5));
+    atWork(job);
+    job.sim.queueCommand({ kind: 'load', ids: [job.unit], carrier });
+    job.sim.tick();
+    expect(jobOrders(job)).toEqual([-1, -1, -1]);
+    ticks(job, 400);
+    expect([col(job.sim, 'carriedBy', job.unit), job.targetAlive()], 'premise: aboard, the job not done on the way').toEqual([carrier, true]);
+    job.sim.queueCommand({ kind: 'unload', ids: [carrier] });
+    ticks(job, TICKS);
+    expect(col(job.sim, 'carriedBy', job.unit), 'premise: out again').toBe(-1);
+    expect(jobOrders(job)).toEqual([-1, -1, -1]);
+    expect([job.sim.waypointCount(job.unit), job.targetAlive()]).toEqual([0, true]);
+  });
+});
+
+describe('an order to go inside, and a team with no job (GH-3320)', () => {
+  it('keeps the moves queued behind its walk, as before', () => {
     const sim = new Sim({ seed: 0x3306, width: W, height: H, capacity: 16 });
     const team = sim.addUnitType(unitType(yahalomJson));
     const structure = sim.addStructure(sim.addStructureType(structureType('house')), [6 * W + 12]);
@@ -279,89 +353,45 @@ describe('a team with no job takes nothing from an old queue (GH-3306)', () => {
   });
 });
 
-// A job order can outlive the team's attention to it: `garrison` and `load` leave a demolish or a charge order on the unit, and a
-// rout leaves it too. A team that is somewhere else takes nothing from that order. Mutations: each clause of `jobFree` dropped.
-describe('a team inside, aboard or routed takes nothing from a job order it still carries (GH-3306)', () => {
-  /** A team with its job, and a second building west of it to go into. */
-  function withRefuge(job: Job, at_: [number, number]): number {
-    return job.sim.addStructure(job.sim.addStructureType(structureType('house')), [at_[1] * W + at_[0]]);
-  }
-  const state = (job: Job): [number, number, number] => [job.sim.state.moving[job.unit], job.sim.waypointCount(job.unit), col(job.sim, 'garrisonedIn', job.unit)];
-  const steps = (job: Job, n: number): void => {
-    for (let i = 0; i < n; i++) job.sim.tick();
-  };
-
-  it('inside a house when the route closes: it stays in, its legs untouched', () => {
+// A save made before GH-3320 can restore a team with its job order and its legs while it is inside, aboard or bound for one of
+// them. No order makes that state now, so it is written here. Mutations: each of the four clauses of `jobFree` dropped.
+describe('a team restored inside, aboard or bound takes nothing from its job (GH-3306)', () => {
+  it.each(['garrisonedIn', 'garrisonGoal', 'carriedBy', 'boardGoal'] as const)('%s set when the route closes: it does not set off on its legs', (column) => {
     const job = tunnel();
-    const refuge = withRefuge(job, [4, 12]);
-    orderThenShift(job);
-    job.sim.queueCommand({ kind: 'garrison', ids: [job.unit], structure: refuge });
-    steps(job, 400);
-    expect(state(job), 'premise: inside, both legs still queued').toEqual([0, 2, refuge]);
+    const house = refugeAt(job, 24, 13);
+    const carrier = job.sim.spawn(job.sim.addUnitType(unitType(namerJson)), 0, at(1.5), at(13.5));
+    atWork(job);
+    job.sim.queueCommand({ kind: 'halt', ids: [job.unit] });
+    job.sim.tick();
+    // `halt` empties the queue and keeps the charge: the legs are put back, as the save would carry them.
+    const p = internals(job.sim);
+    (p.wpCount as Int32Array)[job.unit] = 2;
+    (p[column] as Int32Array)[job.unit] = column === 'garrisonedIn' || column === 'garrisonGoal' ? house : carrier;
     job.targetGone();
-    steps(job, 100);
-    expect(state(job)).toEqual([0, 2, refuge]);
+    job.sim.tick();
+    expect(job.targetAlive(), 'premise: the route closed').toBe(false);
+    expect(job.sim.waypointCount(job.unit)).toBe(2); // a release would take the first leg off
   });
+});
 
-  it('aboard a carrier when the building goes: the passenger is not set moving', () => {
-    const job = building(demoSquadJson, structureType('house'), [6.5, 6.5], false, 'structureDestroyed');
-    const carrier = job.sim.spawn(job.sim.addUnitType(unitType(namerJson)), 0, at(5.5), at(9.5));
-    job.sim.queueCommand(job.order);
-    job.sim.queueCommand({ kind: 'load', ids: [job.unit], carrier });
-    shift(job);
-    steps(job, 400);
-    expect([col(job.sim, 'carriedBy', job.unit), job.sim.waypointCount(job.unit)], 'premise: aboard, both legs still queued').toEqual([carrier, 2]);
-    job.targetGone();
-    steps(job, 100);
-    expect([job.sim.state.moving[job.unit], job.sim.waypointCount(job.unit), col(job.sim, 'carriedBy', job.unit)]).toEqual([0, 2, carrier]);
-  });
-
-  it('told to go into a house while at work: when the job ends it does not walk the legs given before that order', () => {
-    const job = tunnel();
-    const refuge = withRefuge(job, [4, 12]);
-    orderThenShift(job);
-    let asked = false;
-    const r = walk(job, TICKS, () => {
-      if (!asked && job.working()) {
-        asked = true;
-        job.sim.queueCommand({ kind: 'garrison', ids: [job.unit], structure: refuge });
-      }
-    });
-    expect(asked).toBe(true);
-    expect([r.done > 0, r.atA, r.atB]).toEqual([true, -1, -1]);
-  });
-
-  it('told to board while at work, a Shift move is a new order, as before: it is not held behind the job', () => {
+describe('a team restored bound for a carrier while at its job (GH-3306)', () => {
+  it('takes a Shift move as a new order, not one held behind the job', () => {
     const job = tunnel();
     const carrier = job.sim.spawn(job.sim.addUnitType(unitType(namerJson)), 0, at(1.5), at(13.5));
-    job.sim.queueCommand(job.order);
-    for (let i = 0; i < 600 && !job.working(); i++) job.sim.tick();
-    job.sim.queueCommand({ kind: 'load', ids: [job.unit], carrier });
-    steps(job, 2);
-    expect([job.sim.state.moving[job.unit], col(job.sim, 'boardGoal', job.unit)], 'premise: bound for it, still at work').toEqual([0, carrier]);
+    atWork(job);
+    (internals(job.sim).boardGoal as Int32Array)[job.unit] = carrier;
+    job.sim.tick();
+    expect([job.sim.state.moving[job.unit], jobOrders(job)[1] >= 0], 'premise: standing at its job, bound for the hull').toEqual([0, true]);
     shift(job);
-    const r = walk(job, TICKS);
-    inOrder(r);
-    expect(r.done).toBe(-1);
+    job.sim.tick();
+    expect(jobOrders(job)).toEqual([-1, -1, -1]);
   });
+});
 
-  // The squad goes into the house two tiles west of its target, so from inside it is within reach of the job it left.
-  it('inside and within reach of its old target, a Shift move brings it out, as before', () => {
-    const job = building(demoSquadJson, structureType('house'), [6.5, 6.5], false, 'structureDestroyed');
-    const refuge = withRefuge(job, [10, 6]);
-    job.sim.queueCommand(job.order);
-    job.sim.queueCommand({ kind: 'garrison', ids: [job.unit], structure: refuge });
-    steps(job, 300);
-    expect(col(job.sim, 'garrisonedIn', job.unit), 'premise: inside').toBe(refuge);
-    job.sim.queueCommand({ kind: 'move', ids: [job.unit], x: at(A[0]), y: at(A[1]), append: true });
-    const r = walk(job, TICKS);
-    expect(r.atA).toBeGreaterThan(0);
-  });
-
+describe('a broken team takes nothing from a job order it still carries (GH-3306)', () => {
   it('routed and standing when the route closes: it does not set off on its legs', () => {
     const job = tunnel();
-    orderThenShift(job);
-    for (let i = 0; i < 600 && !job.working(); i++) job.sim.tick();
+    atWork(job);
     for (let i = 0; i < 200 && col(job.sim, 'routed', job.unit) === 0; i++) {
       job.sim.debugSuppress(job.unit, at(1));
       job.sim.tick();
