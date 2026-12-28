@@ -1081,6 +1081,13 @@ const OPEN_TAPS =
   'rlSandH.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);\n' +
   `rlSandH.a = (rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)};\n`;
 
+/** The soil slot's tap, as `terrain2BlendGlsl` writes it: hex-tiled, skipped on a 0 raw weight. */
+const SOIL_TAP =
+  'vec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.0);\n' +
+  'if (rlAtW[5] > 0.0) rlSoilH = rlAntiTile4(uSoil, vGroundUv / uSoilTiles, rlGuvDx / uSoilTiles, rlGuvDy / uSoilTiles, uSoilMean, 5);';
+/** The soil slot's texture factor, as `TERRAIN2_WEIGHTS` writes it. */
+const SOIL_FACTOR = 'vec3 rlF5 = mix(vec3(1.0), rlSoil, uSoilStrength);\n';
+
 /** The terrain2 prelude: the uv derivatives, the controls and the macro read early, and the six raw weights the taps skip on. */
 const TERRAIN2_PRELUDE =
   'vec2 rlGuvDx = dFdx(vGroundUv);\nvec2 rlGuvDy = dFdy(vGroundUv);\n' +
@@ -1160,11 +1167,7 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
           `vec3 ${local} = ${local}H.rgb;`
         : `vec4 ${local}H = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtW[${slot}] > 0.0) ${local}H = ${call}\nvec3 ${local} = ${local}H.rgb;`;
     if (slot === 0) tiled = TERRAIN2_PRELUDE + tiled;
-    if (slot === 4) {
-      tiled +=
-        '\nvec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.0);\n' +
-        'if (rlAtW[5] > 0.0) rlSoilH = rlAntiTile4(uSoil, vGroundUv / uSoilTiles, rlGuvDx / uSoilTiles, rlGuvDy / uSoilTiles, uSoilMean, 5);';
-    }
+    if (slot === 4) tiled += `\n${SOIL_TAP}`;
     out = spliceOnce(out, plain, tiled, `plain ${stem} tap`);
   });
   const biasFrom = out.indexOf('// Height blend: each weight biased');
@@ -1237,6 +1240,15 @@ export function terrain2BlendGlsl(blend: string = GROUND_BLEND_GLSL, soilSoft = 
     out = spliceOnce(out, OPEN_TAPS, 'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);\nif (rlAtTop * rlAtA.r > 0.0) {\nvec4 rlMot = textureGrad(uMottle, vGroundUv / uMottleTiles, rlGuvDx / uMottleTiles, rlGuvDy / uMottleTiles);\n' +
       'rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean * mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength), ' +
       `(rlMot.a * 255.0 - ${T2_HEIGHT_FLOOR.toFixed(1)}) / ${(255 - T2_HEIGHT_FLOOR).toFixed(1)});\n}\n`, 'open taps');
+    //  6. A saving (28 Dec 2026): the earth has no image of its own. It is drawn with the grain of the ground it lies on,
+    //     the open ground's on the plain and the rock's in a top's joints (`rlA.g` is 1 on a rock top), under its own tone,
+    //     and it stands at the neutral height, so the height blend still cuts its edge on that ground's own relief. The
+    //     earth image was three reads a pixel over a fifth to a quarter of a land map, the costliest single part of this
+    //     program (`tools/src/perf/land-ground-split.ts`: 0.53 and 0.36 ms of a 3.9 and 4.5 ms ground draw). The skip
+    //     weight `rlAtW[5]` is still written and no tap reads it. The app hands a land ground no earth image to fetch
+    //     (`withLandGround`), so `uSoil` stays the white pixel it was made with.
+    out = spliceOnce(out, SOIL_TAP, `vec4 rlSoilH = vec4(1.0, 1.0, 1.0, ${T2_NO_HEIGHT.toFixed(3)});`, 'earth tap');
+    out = spliceOnce(out, SOIL_FACTOR, 'vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);\n', 'earth grain');
   }
   return out;
 }

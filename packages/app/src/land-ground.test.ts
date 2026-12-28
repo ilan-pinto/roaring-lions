@@ -18,7 +18,7 @@ import { composeTerrainFrom } from '@lions/render/three';
 import { buildLandField, buildScatterTiled, chipCorners, crownMask, isTerrace, liftCrowns, buildTerrainSurface, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
-import { withTerrain2 } from './terrain2-flag';
+import { applyTerrain2, withTerrain2 } from './terrain2-flag';
 import { decorFamiliesFor } from './mesh-catalogue';
 
 const MAP = 'tel_marum' as MapId;
@@ -80,7 +80,10 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect(g.groundTextureUrl).toBe(`${dir}t2/gravelly_sand.png`);
       // The rock is terrain2's own image, the one with height, so a rock top's earth lies in the rock's joints.
       expect(g.rockTextureUrl).toBe(`${dir}t2/rock_face_03.png`);
-      expect(g.soilTextureUrl).toBe(`${dir}t2/dry_ground_01.png`);
+      // No earth image: the land program draws the earth with the grain of the ground it lies on. terrain2 alone names one.
+      // Falsify: spread `t2.options` whole into the land options in `withLandGround`: the earth image is fetched for nothing.
+      expect('soilTextureUrl' in g).toBe(false);
+      expect(applyTerrain2(b.before).options.soilTextureUrl).toBe(`${dir}t2/dry_ground_01.png`);
       // Literals, read from data/palette.json: limestone.6, karst.1 and mud.0 for the slow drift, mud.1 for the earth, and
       // limestone.7 / limestone.5 for the flecks: one step each side of the ground.
       expect(g.terrainTones.open).toBe('#8C7659');

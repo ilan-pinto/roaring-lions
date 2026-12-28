@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { GroundMaterial, LAND_HEADER_GLSL, TERRAIN2_HEADER_GLSL, terrain2BlendGlsl } from './mesh';
 import { landMoves } from './land-field';
 import { buildMacroField } from './control-map';
-import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
+import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_NO_HEIGHT, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
 
 function frag(m: THREE.Material): { src: string; uniforms: Record<string, THREE.IUniform> } {
   const shader = { uniforms: {} as Record<string, THREE.IUniform>, vertexShader: THREE.ShaderChunk.meshphysical_vert, fragmentShader: THREE.ShaderChunk.meshphysical_frag };
@@ -203,11 +203,13 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);',
       'if (rlAtTop * rlAtA.r > 0.0) {',
       'rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean * mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength), (rlMot.a * 255.0 - 64.0) / 191.0);',
+      'vec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.500);',
       'float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;',
       'float rlSoilWide = rlW0 * rlAtLand.r * rlTop;',
       'float rlPocket = rlW1 * rlAtLand.b * rlTop;',
       'rlW1 -= rlPocket;',
       'rlW5 += rlPocket;',
+      'vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);',
       'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
     ]);
     expect(a.filter((line) => !b.includes(line))).toEqual([
@@ -215,8 +217,11 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
       'vec4 rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean, 0.0);',
       'rlSandH.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);',
       'rlSandH.a = (rlMot.a * 255.0 - 64.0) / 191.0;',
+      'vec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.0);',
+      'if (rlAtW[5] > 0.0) rlSoilH = rlAntiTile4(uSoil, vGroundUv / uSoilTiles, rlGuvDx / uSoilTiles, rlGuvDy / uSoilTiles, uSoilMean, 5);',
       'float rlSoilM = smoothstep(0.150, 0.450, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
       'float rlSoilWide = rlW0 * smoothstep(0.220, 0.380, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
+      'vec3 rlF5 = mix(vec3(1.0), rlSoil, uSoilStrength);',
       'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750));',
     ]);
     expect(terrain2BlendGlsl(undefined, true)).toBe(terrain2BlendGlsl(undefined, true, false));
@@ -245,7 +250,32 @@ describe('GH-3187 land.ground: the land field is its own program on top of the s
     expect(at('rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;')).toBeLessThan(at('if (rlAtW[1] > 0.0) rlRockH = rlAntiTile4('));
   });
 
-  it('taps the open ground\'s two images only where open ground is drawn, and the earth image only where the field holds earth or a pocket', () => {
+  it('reads no earth image: the earth is drawn with the grain of the ground it lies on, at the neutral height', () => {
+    // Falsify: drop the `earth tap` splice in `terrain2BlendGlsl`: the earth image is hex-tiled again, three reads a pixel.
+    expect(land.src).not.toContain('rlAntiTile4(uSoil');
+    expect(land.src).not.toMatch(/texture(2D|Grad)\(uSoil,/);
+    expect(soft.src).toContain('if (rlAtW[5] > 0.0) rlSoilH = rlAntiTile4(uSoil, ');
+    // Four slots are hex-tiled on a land ground: rock, scrub, grove, knoll. The open slot keeps its image whole.
+    expect(land.src.match(/ = rlAntiTile4\(/g)).toHaveLength(4);
+    expect(soft.src.match(/ = rlAntiTile4\(/g)).toHaveLength(5);
+    // Its grain is the open ground's on the plain and the rock's on a rock top (control A's G is 1 there), both already read
+    // for their own slots; the factor is made after theirs and before the height blend reads it.
+    // Falsify: make the earth's factor `rlF0` alone: a rock top's joints carry the sand's grain, which is 1 there (its taps
+    // are skipped under rock), so the joints go flat.
+    const at = (line: string): number => {
+      const k = land.src.indexOf(line);
+      expect(k, line).toBeGreaterThan(-1);
+      return k;
+    };
+    expect(at('vec3 rlF1 = mix(vec3(1.0), rlRock, uRockStrength);')).toBeLessThan(at('vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);'));
+    expect(at('vec3 rlF0 = mix(vec3(1.0), rlSand, uSandStrength);')).toBeLessThan(at('vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);'));
+    expect(at('vec3 rlF5 = mix(rlF0, rlF1, rlTop * rlA.g);')).toBeLessThan(at('float rlT2W[6] = float[6](rlW0, rlW1, rlW2, rlW3, rlW4, rlW5);'));
+    // The neutral height, whatever the slot's height flag says: the edge is cut on the other ground's relief alone.
+    expect(land.src).toContain('vec4 rlSoilH = vec4(1.0, 1.0, 1.0, 0.500);');
+    expect(T2_NO_HEIGHT).toBe(0.5);
+  });
+
+  it('taps the open ground\'s two images only where open ground is drawn, and writes the earth\'s skip weight only where the field holds earth or a pocket', () => {
     // Falsify: drop the `open taps` splice in `terrain2BlendGlsl`: the two taps run on every pixel, a rock top's included.
     const open = land.src.indexOf('if (rlAtTop * rlAtA.r > 0.0) {');
     expect(open).toBeGreaterThan(-1);

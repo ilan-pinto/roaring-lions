@@ -102,9 +102,13 @@ export function withLandGround(
   if (t2.options.terrain2 !== true || m === null) {
     return { options: { ...options, terrainTones: plain }, ground: 'tones', warning: `land.ground: ${t2.warning ?? 'the ground texture directory could not be read'}; drawing the calm tones on today's ground` };
   }
+  // The land program draws its earth with the grain of the ground it lies on and reads no earth image (the renderer's
+  // `terrain2BlendGlsl`, splice 6), so the land ground hands the renderer none to fetch.
+  const land = { ...t2.options };
+  delete land.soilTextureUrl;
   return {
     options: {
-      ...t2.options,
+      ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
       terrainTones: { ...tones, soilSoft: true as const },
