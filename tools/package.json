@@ -12,6 +12,7 @@
     "credit:bounds": "tsx src/accounts/credit-bounds.ts",
     "d1:read-bounds": "tsx src/accounts/d1-read-bounds.ts",
     "playtest": "tsx src/backtest/playtest.ts",
+    "missiles:census": "tsx src/backtest/missile-census.ts",
     "fw:probes": "tsx src/backtest/field-works-probes.ts",
     "versus:probe": "tsx src/backtest/versus-probe.ts",
     "computer:ladder": "tsx src/backtest/computer-ladder.ts",
