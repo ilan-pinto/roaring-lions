@@ -299,8 +299,6 @@ export function groundTileEmitter(
           face: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
           // The far rim: the theme's rock itself, a step under the top.
           rim: hexToUnit(quantise(tones.rock, quantisePalette(tones))),
-          // A rib's faces: the tone the app names, or every other face's.
-          ribFace: hexToUnit(quantise(tones.ribFace ?? composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
           // What lies in a joint is in shade: the theme's darker earth, most of the way to its rock, so a crack reads as a dark brown
           // seam and not as a red line.
           earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),

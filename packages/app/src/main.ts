@@ -320,7 +320,6 @@ import { sandboxHelp, unknownParams } from './sandbox-help';
 import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
-import { withLandRib } from './land-rib-flag';
 import { withTerrain2 } from './terrain2-flag';
 import { withLandGround } from './land-ground';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
@@ -2964,11 +2963,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // GH-3187: a map's `land.ground: "calm"`. A map without it is handed back the same object.
   const landGroundChoice = withLandGround(terrain2Choice.options, map, { preset: req.settings.get().video.quality, timeOfDay: tod.value }, params);
   if (landGroundChoice.warning) console.warn(`[lions] ${landGroundChoice.warning}`);
-  // GH-3187, a picture trial: `&rib=a|b`, sandbox only, how a one-tile ridge is drawn. Absent hands back the same object.
-  const landRibChoice = withLandRib(landGroundChoice.options, params, mission === undefined);
-  if (landRibChoice.warning) console.warn(`[lions] ${landRibChoice.warning}`);
   const opts: RendererOptions = {
-    ...landRibChoice.options,
+    ...landGroundChoice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),

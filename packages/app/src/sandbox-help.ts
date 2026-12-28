@@ -284,12 +284,6 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: '=0 draws today\'s ground: terrain2 (CC0 tiles with height, height-aware blend, soil patches, hex tiling) is on by default on arid and green maps at High and Medium; a bare &terrain2 forces it on in a sandbox',
   },
   {
-    name: 'rib',
-    // GH-3187, a PICTURE TRIAL (run 13). Not a SANDBOX_FLAGS entry: a picture switch for the lead, sandbox only
-    // (`land-rib-flag.ts`); a mission never reads it.
-    blurb: 'TRIAL (GH-3187): =a draws a one-tile ridge as bedded limestone, =b as a smooth summit, on a map that cuts its cliffs (sandbox only; absent is the rib as shipped)',
-  },
-  {
     name: 'fitbuildings',
     // Lead ruling 7 Oct. Not a SANDBOX_FLAGS entry: it works on a mission
     // too, and it is a value flag like `tod`. `building-fit-flag.ts` reads it.

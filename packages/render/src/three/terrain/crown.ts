@@ -104,32 +104,6 @@ export function crownMask(
   }
 }
 
-/**
- * GH-3187, a PICTURE TRIAL (run 13, the app's sandbox flag `&rib=b`): every RIB is a crown as well. A rib is a `^` tile whose
- * two neighbours across it (north and south, or west and east) both lie a level or more lower: `cliff.ts`'s `cliffRib`,
- * read off the raw levels. `crownMask` leaves such a ridge out on two counts, and this takes both away for it: the run is
- * longer than `CROWN_MAX_TILES` (tel_marum_2's are 13 to 48 tiles), and it may touch other blocked rock (where it meets a
- * wide cliff). Everything a crown is follows from the mask: the tile is lifted `CROWN_LIFT_LEVELS` (clamped to 9) and is
- * drawn smooth, not terraced. Writes into `mask`; returns how many tiles it added.
- */
-export function addRibCrowns(mask: Uint8Array, decor: Uint8Array, levels: Uint8Array | null, width: number, height: number): number {
-  if (levels === null) return 0;
-  let added = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const t = y * width + x;
-      if (decor[t] !== DECOR_RIDGE || mask[t] !== 0) continue;
-      const top = levels[t] as number;
-      const drops = (nx: number, ny: number): boolean => nx >= 0 && ny >= 0 && nx < width && ny < height && top - (levels[ny * width + nx] as number) >= 1;
-      if ((drops(x, y - 1) && drops(x, y + 1)) || (drops(x - 1, y) && drops(x + 1, y))) {
-        mask[t] = 1;
-        added++;
-      }
-    }
-  }
-  return added;
-}
-
 /** Copy of `levels` (all 0 when `null`) with every crown tile raised by `lift`, clamped to 9. */
 export function liftCrowns(levels: Uint8Array | null, crown: Uint8Array, lift: number = CROWN_LIFT_LEVELS): Uint8Array {
   const out = levels ? new Uint8Array(levels) : new Uint8Array(crown.length);

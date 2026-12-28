@@ -39,8 +39,6 @@ export const CALM_GROUND_MACRO: readonly [string, string] = ['karst.1', 'mud.0']
 export const CALM_GROUND_EARTH = 'mud.1';
 /** The flecks' two tones, `[darker, lighter]`: one step down and one step up the open tone's own ramp. */
 export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.7', 'limestone.5'];
-/** A rib of rock's faces (`TerrainTones.ribFace`): two steps up the open tone's own ramp, the ground as the sun lights it. */
-export const CALM_GROUND_RIB_FACE = 'limestone.4';
 /** At dusk every key above is this many steps further down its ramp (darker). The one number of the dusk land. */
 export const CALM_GROUND_DUSK_STEPS = 1;
 export const CALM_GROUND_DUSK = 'dusk';
@@ -93,7 +91,6 @@ export function withLandGround(
     macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
     earth: tone(CALM_GROUND_EARTH),
     calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
-    ribFace: tone(CALM_GROUND_RIB_FACE),
     landform: true as const,
   };
   const off = params.get('terrain2');
