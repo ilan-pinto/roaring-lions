@@ -41,8 +41,10 @@
  */
 import { flagBlockOf, versusModes } from '@lions/data';
 import { labelsOf, nameFrom, seatLabel, type SeatLabel } from '../net/seat-label';
-import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
+import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, doctrineAllowed, DOCTRINES_OPEN, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
 import { t } from '../i18n/t';
+import { doctrineCards, type DoctrineCard } from '../doctrine-card';
+import { createDoctrinePicker, type DoctrinePicker } from './doctrine-picker';
 import { pointsExplainer } from './points-explainer';
 import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
 import { handOver } from '../net/handoff';
@@ -93,6 +95,8 @@ export interface VersusDeps {
    *  `RoomRefused` naming why. `signal` aborts when the screen is left. */
   open(req: RoomRequest, signal?: AbortSignal): Promise<OpenedRoom>;
   maps: readonly { id: string; label: string }[];
+  /** GH-3305: whether this room screen asks for a doctrine pick. Tests set it; the app leaves it to `DOCTRINES_OPEN` (false). */
+  doctrinesOpen?: boolean;
   /** The callsign last typed (`lions.versus.callsign`). */
   callsign: { get(): string; set(v: string): void };
   navigate(href: string, opts?: { replace?: boolean }): void;
@@ -1189,8 +1193,11 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     const ready = stamp(t('versus.room.ready'), 'rl-versus__ready');
     ready.setAttribute('aria-pressed', 'false');
     let readySent = false;
+    // GH-3305 (GH-1383 slice 4): the doctrine cards and the line under Ready, built only in a room that asks for a pick.
+    let doctrine: { picker: DoctrinePicker; cards: readonly DoctrineCard[]; why: HTMLElement; picked: string | undefined } | null = null;
     ready.addEventListener('click', () => {
-      if (readySent || r.phase !== 'lobby') return;
+      // Unavailable, not disabled, while nothing is picked: it stays in the Tab order and says why.
+      if (readySent || r.phase !== 'lobby' || ready.getAttribute('aria-disabled') === 'true') return;
       readySent = true;
       r.transport.ready();
       paint();
@@ -1304,6 +1311,49 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       return el;
     };
 
+    /** A pick is asked for only of a human in a KDF-v-Sarim room with a camp, never in a public one, and only while the
+     *  switch is on (`DOCTRINES_OPEN`); the room's own rule is `doctrineGate` (`match-room.ts`). */
+    const paintDoctrine = (pressed: boolean): void => {
+      const asks = (deps.doctrinesOpen ?? DOCTRINES_OPEN) && !r.public &&
+        doctrineAllowed({ mode: 'versus', ...(r.winMode === null ? {} : { winMode: r.winMode }), factions: r.factions });
+      if (!asks) return;
+      const me = r.seats.find((x) => x.seat === r.seat);
+      if (doctrine === null) {
+        const cards = doctrineCards(r.factions[r.seat]);
+        const picker = createDoctrinePicker({ cards, onPick: (id) => r.transport.doctrine(id) });
+        const why = messageLine('rl-versus__ready-why');
+        why.id = nextId('ready-why');
+        why.textContent = t('versus.room.doctrine.pickToReady');
+        seats.after(picker.el);
+        ready.after(why);
+        doctrine = { picker, cards, why, picked: me?.doctrine };
+      }
+      const theirSeat: Seat = r.seat === 0 ? 1 : 0;
+      const them = r.seats.find((x) => x.seat === theirSeat);
+      doctrine.picker.update({
+        picked: me?.doctrine ?? null,
+        locked: pressed || r.phase !== 'lobby',
+        other: them === undefined ? null
+          : them.kind === 'bot' ? { kind: 'computer' }
+          : { kind: 'friend', name: (r.labels[theirSeat] ?? seatLabel(them, them.kind ?? 'human')).text, picked: them.doctrine !== undefined },
+      });
+      const unpicked = me?.doctrine === undefined && !pressed;
+      doctrine.why.hidden = !unpicked;
+      if (unpicked) {
+        ready.setAttribute('aria-disabled', 'true');
+        ready.setAttribute('aria-describedby', doctrine.why.id);
+      } else {
+        ready.removeAttribute('aria-disabled');
+        ready.removeAttribute('aria-describedby');
+      }
+      // A pick is announced when the room confirms it, not when the lobby first mounts with one.
+      if (me?.doctrine !== doctrine.picked) {
+        doctrine.picked = me?.doctrine;
+        const card = doctrine.cards.find((c) => c.id === me?.doctrine);
+        if (card !== undefined) announce(`${t(card.labelKey)}, ${t('versus.room.doctrine.picked')}`);
+      }
+    };
+
     let paintedMap: string | null = null;
     const paint = (): void => {
       // Your card first, your friend's across from it, whichever seat you hold.
@@ -1336,6 +1386,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
       const pressed = readySent || me?.ready === true;
       ready.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       ready.disabled = pressed || r.phase !== 'lobby';
+      paintDoctrine(pressed);
       status.textContent = r.error !== null ? t(r.error) : r.phase === 'ended' ? t('versus.room.ended') : r.public ? t('versus.public.lobby.faceoff') : '';
       again.hidden = !(r.public && r.phase === 'ended');
     };

@@ -407,6 +407,8 @@ export class WsTransport implements MatchTransport {
   }
 
   ready(): void { if (this.role === 'seat') this.send({ t: 'ready' }); }
+  /** GH-3305: this seat's doctrine pick, changeable until it is Ready. The room answers with a lobby that names it. */
+  doctrine(id: string): void { if (this.role === 'seat') this.send({ t: 'doctrine', id }); }
   /** To this seat's pair, through the room (N4a): text, a ping, a proposal, or the human's accept/veto. */
   advisor(a: AdvisorMsg): void { this.send({ t: 'advisor', a }); }
   /** A bot seat has finished `round` of a paced room (N4a). */

@@ -571,6 +571,15 @@ describe('WsTransport', () => {
       { t: 'pause' }, { t: 'resume' }, { t: 'surrender' }, { t: 'chat', text: 'gg' },
     ]);
   });
+  it('doctrine(id) sends the pick and nothing else (GH-3305)', () => {
+    const sock = fakeSocket();
+    const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });
+    sock.open();
+    const before = sock.sent.length;
+    t.doctrine('kdf_armour');
+    expect(sock.sent.slice(before).map((m) => JSON.parse(m) as unknown)).toEqual([{ t: 'doctrine', id: 'kdf_armour' }]);
+  });
+
   it('quick(id) sends a quick message with the id and nothing else (GH-1417 S1b)', () => {
     const sock = fakeSocket();
     const t = new WsTransport(() => sock, 'tkt', 'b', { onStart: () => {} });

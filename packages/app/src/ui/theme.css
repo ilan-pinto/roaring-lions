@@ -9548,6 +9548,10 @@ fieldset.rl-versus__maps {
   border: 1px dashed var(--panel-frame); /* px-ok */
   font-size: var(--t-s);
 }
+/* Ready while nothing is picked: unavailable, still focusable, with the reason under it. */
+.rl-versus__ready[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.rl-versus__ready-why { margin: 0; font-size: var(--t-s); color: var(--ink-mute); }
+.rl-versus__ready-why[hidden] { display: none; }
 @media (max-width: 47.5rem) {
   .rl-doctrine__cards { grid-template-columns: minmax(0, 1fr); }
 }

@@ -23,6 +23,7 @@ function fakeTransport() {
   const t = {
     hooks,
     ready: vi.fn(),
+    doctrine: vi.fn(),
     chat: vi.fn(),
     close: vi.fn(),
     detach: vi.fn(),
@@ -1968,5 +1969,117 @@ describe('GH-2250: a reload in the public face-off draws the public face-off aga
   it('a friend room keeps its title, Play with a friend', async () => {
     const friend = await hostedRoom();
     expect(friend.stage.querySelector('.rl-versus__title')?.textContent).toBe('Play with a friend');
+  });
+});
+
+describe('the doctrine cards in the room (GH-3305, GH-1383 slice 4)', () => {
+  type Setup = { open?: boolean; factions?: ['kdf' | 'sarim', 'kdf' | 'sarim']; winMode?: 'points'; public?: boolean; seats?: SeatState[] };
+  const lobbyOf = (o: Setup) => ({ seats: o.seats ?? SEATS_TWO, map: 'tel_marum', factions: o.factions ?? (['kdf', 'sarim'] as ['kdf', 'sarim']), kit: 'matched' as const, ...(o.winMode ? { winMode: o.winMode } : {}) });
+  async function lobby(o: Setup = {}) {
+    const { fake, transport } = fakeTransport();
+    const d = deps({ open: vi.fn().mockResolvedValue(opened(transport, { lobby: lobbyOf(o), ...(o.public ? { public: true } : {}) })), ...(o.open === false ? {} : { doctrinesOpen: true }) });
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    if (o.public) await openPublicRoom({ code: 'ABCDEF', seat: 0, ticket: 'T' }, d, new AbortController().signal);
+    else {
+      const entry = document.createElement('div');
+      const leaveEntry = showVersus(entry, d);
+      entry.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+      await flush();
+      leaveEntry();
+    }
+    room(stage, 'ABCDEF', d);
+    /** The room says these seats, as it does after every change. */
+    const says = (seats: SeatState[]) => fake.hooks.onLobby!(seats, 0, 'tel_marum', lobbyOf(o).factions, 'matched', o.winMode);
+    const ready = () => stage.querySelector<HTMLButtonElement>('.rl-versus__ready')!;
+    const cards = () => stage.querySelector<HTMLElement>('.rl-doctrine');
+    const why = () => stage.querySelector<HTMLElement>('.rl-versus__ready-why');
+    const pickCard = (id: string) => stage.querySelector<HTMLElement>(`.rl-doctrine__card[data-doctrine="${id}"]`)!.click();
+    return { fake, stage, says, ready, cards, why, pickCard };
+  }
+  const withPick = (mine?: string, theirs?: string, theirKind?: 'bot'): SeatState[] => [
+    { ...SEATS_TWO[0]!, ...(mine ? { doctrine: mine } : {}) },
+    { ...SEATS_TWO[1]!, ...(theirs ? { doctrine: theirs } : {}), ...(theirKind ? { kind: theirKind } : {}) },
+  ];
+
+  it('stand below the face-off and above Ready in a KDF against Sarim room, for your own faction', async () => {
+    const { stage, cards } = await lobby();
+    expect([...stage.querySelectorAll('.rl-doctrine__card')].map((c) => (c as HTMLElement).dataset.doctrine)).toEqual(['kdf_armour', 'kdf_airmobile', 'kdf_urban']);
+    const faceoff = stage.querySelector('.rl-versus__faceoff')!;
+    const lower = stage.querySelector('.rl-versus__room-lower')!;
+    expect(faceoff.nextElementSibling).toBe(cards());
+    expect(cards()!.nextElementSibling).toBe(lower);
+  });
+
+  it('Ready waits for a pick, says why, and stays reachable', async () => {
+    const { fake, ready, why, says, pickCard, stage } = await lobby();
+    expect(ready().getAttribute('aria-disabled')).toBe('true');
+    expect(ready().disabled).toBe(false);
+    expect(why()!.hidden).toBe(false);
+    expect(why()!.textContent).toBe('Pick a doctrine to get ready.');
+    expect(ready().getAttribute('aria-describedby')).toBe(why()!.id);
+    ready().click();
+    expect(fake.ready).not.toHaveBeenCalled();
+    pickCard('kdf_airmobile');
+    expect(fake.doctrine).toHaveBeenCalledWith('kdf_airmobile');
+    says(withPick('kdf_airmobile'));
+    expect(ready().hasAttribute('aria-disabled')).toBe(false);
+    expect(ready().hasAttribute('aria-describedby')).toBe(false);
+    expect(why()!.hidden).toBe(true);
+    await new Promise((r) => setTimeout(r, ANNOUNCE_AFTER_MOUNT_MS + 20));
+    expect(stage.querySelector('.rl-versus__live')!.textContent).toBe('Airmobile, Picked');
+    ready().click();
+    expect(fake.ready).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pick can change until you are Ready, and not after', async () => {
+    const { fake, ready, says, pickCard } = await lobby();
+    says(withPick('kdf_armour'));
+    pickCard('kdf_urban');
+    expect(fake.doctrine).toHaveBeenLastCalledWith('kdf_urban');
+    says(withPick('kdf_urban'));
+    ready().click();
+    fake.doctrine.mockClear();
+    pickCard('kdf_armour');
+    expect(fake.doctrine).not.toHaveBeenCalled();
+  });
+
+  it("says a friend has picked, never what; says the computer picks when the match starts", async () => {
+    const { says, stage } = await lobby();
+    const other = () => stage.querySelector('.rl-doctrine__other')!.textContent;
+    expect(other()).toContain("Bo's doctrine");
+    expect(other()).toContain('Still choosing…');
+    says(withPick(undefined, 'sarim_raid'));
+    expect(other()).toContain('Picked');
+    expect(other()).not.toContain('Raid');
+    says(withPick(undefined, 'sarim_raid', 'bot'));
+    expect(other()).toContain("Computer's doctrine");
+    expect(other()).toContain('The computer picks when the match starts.');
+    expect(other()).not.toContain('Raid');
+  });
+
+  it.each([
+    ['the switch is off', { open: false }],
+    ['both seats are KDF', { factions: ['kdf', 'kdf'] as ['kdf', 'kdf'] }],
+    ['the room plays a win mode', { winMode: 'points' as const }],
+    ['the room is public', { public: true }],
+  ])('%s: no cards, and Ready as it always was', async (_name, setup) => {
+    const { cards, ready, why } = await lobby(setup);
+    expect(cards()).toBeNull();
+    expect(why()).toBeNull();
+    expect(ready().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  // "In every other room the page is unchanged to the byte": the same room with the switch on and off.
+  it.each([
+    ['a KDF mirror', { factions: ['kdf', 'kdf'] as ['kdf', 'kdf'] }],
+    ['a win-mode room', { winMode: 'points' as const }],
+  ])('%s is the same page to the byte with the switch on', async (_name, setup) => {
+    const strip = (html: string) => html.replace(/rl-[a-z-]*-\d+/g, 'ID');
+    const off = strip((await lobby({ ...setup, open: false })).stage.innerHTML);
+    for (const leave of mounted.splice(0)) leave();
+    document.body.replaceChildren();
+    const on = strip((await lobby(setup)).stage.innerHTML);
+    expect(on).toBe(off);
   });
 });
