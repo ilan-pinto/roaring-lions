@@ -451,6 +451,7 @@ Record: `_coord/wadi-halam-look/` (proposal, kit spec, render-2 notes). Code: `p
 - **Rebuilding the kit:** `blender -b -P tools/backdrop/build_kit.py -- --out art/src/backdrop/wadi_halam_kit.blend`, then `blender -b art/src/backdrop/wadi_halam_kit.blend -P tools/backdrop/export_kit.py -- --out art/meshes/backdrop/wadi_halam_kit.glb`, then `pnpm encode:meshes`. The atlas is byte-identical run to run (md5 `bf2af79f...` since the house swatches).
 
 ### The limestone hills (GH-3308)
+GH-3308, what the hills cost: three works out a matte surface's shine for every light in the scene, and the flash pool keeps eight that are dark until something goes off. The hills fill the screen, so that was nearly all of their frame cost. `LIT_ONLY_GLSL` (`backdrop.ts`) leaves a light with no colour out before the work; the picture is the same to one level in 255. It is on for a floor with a join band only, so the first kit's maps compile what they always did. Do not look for the saving in the floor (most of it is behind the hills) and do not cut the floor at the fade (a visible stair at dusk, `backdrop.test.ts`).
 
 `limestone_hills_kit` is five of the valley's own low pieces in another country's colours, for the hill maps (the lead's second mock, GH-3273). Everything it added is off for a map that does not ask for it. `tools/src/backdrop_identity.test.ts` pins what the three `wadi_halam_kit` maps draw, taken before the change.
 

@@ -25,6 +25,7 @@ import {
   AO_RING_TILES,
   placeKit,
   PASTURE_FLOOR,
+  type BackdropFloorTones,
   type BackdropSpec,
   type LoadedBackdropKit,
 } from './backdrop';
@@ -239,6 +240,35 @@ describe("the floor is the theme's (GH-1402 S1)", () => {
     expect(Buffer.from(floorBytes(pasture)).equals(Buffer.from(floorBytes(none)))).toBe(true);
     expect(Buffer.from(floorBytes(rossa)).equals(Buffer.from(floorBytes(none)))).toBe(false);
     for (const b of [none, pasture, rossa]) disposeBackdrop(b);
+  });
+});
+
+describe('the lights that are off (GH-3308)', () => {
+  const material = (floor: BackdropFloorTones | undefined, name: string): { defines: object; fragment: string } => {
+    const mesh = buildBackdrop(SPEC, loaded(), RIM, W, H, '#1a1a1a', floor).group.getObjectByName(name) as THREE.Mesh;
+    const m = mesh.material as THREE.MeshStandardMaterial;
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '#include <common>\n#include <lights_physical_pars_fragment>\n#include <map_fragment>' };
+    m.onBeforeCompile(shader as never, null as never);
+    return { defines: m.defines ?? {}, fragment: shader.fragmentShader };
+  };
+  const HILLS: BackdropFloorTones = { ...PASTURE_FLOOR, join: { tone: 'dust.5', share: 0.85, tiles: 5 } };
+
+  it.each(['backdrop-ground', 'backdrop-ground-far', 'backdrop-kit', 'backdrop-kit-lod1', 'backdrop-olives'])('%s skips them on a map with a join band, and on no other', (name) => {
+    const hills = material(HILLS, name);
+    expect(hills.defines).toHaveProperty('RL_BD_LIT_ONLY');
+    // after three's own chunk, behind a test of the light's colour, and in three's own macro
+    expect(hills.fragment).toMatch(/#include <lights_physical_pars_fragment>\s*#undef RE_Direct\s[^]*\) > 0\.0 \) RE_Direct_Physical\([^]*#define RE_Direct RE_Direct_LitOnly/);
+    expect('RL_BD_JOIN' in hills.defines).toBe(name !== 'backdrop-olives');
+    for (const floor of [undefined, PASTURE_FLOOR]) {
+      const other = material(floor, name);
+      expect(other.defines).not.toHaveProperty('RL_BD_LIT_ONLY');
+      expect(other.fragment).not.toContain('RE_Direct');
+    }
+  });
+
+  it("leans on names that are three's: an update that renames them fails here, not on a black hill", () => {
+    expect(THREE.ShaderChunk.lights_physical_pars_fragment).toMatch(/#define RE_Direct\s+RE_Direct_Physical/);
+    expect(THREE.ShaderChunk.lights_fragment_begin).toContain('RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );');
   });
 });
 

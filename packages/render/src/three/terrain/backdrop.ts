@@ -399,7 +399,7 @@ export function buildBackdrop(
   const bakeMs = performance.now() - t0 - assembleMs;
 
   const floorMat = new THREE.MeshStandardMaterial({ map: floorMap, roughness: 1, metalness: 0 });
-  fadeToBackground(floorMat, w, h, M, background, floor?.join);
+  fadeToBackground(floorMat, w, h, M, background, floor);
   const ground = new THREE.Mesh(geometry, floorMat);
   ground.name = 'backdrop-ground';
   ground.renderOrder = WORLD_RENDER_ORDER;
@@ -426,7 +426,7 @@ export function buildBackdrop(
   kitGeo.setIndex(new THREE.BufferAttribute(placed.indices, 1));
   // One material per mesh, one atlas between them (the olive instances draw through the second).
   const kitMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
-  fadeToBackground(kitMat, w, h, M, background, floor?.join);
+  fadeToBackground(kitMat, w, h, M, background, floor);
   const kitMesh = new THREE.Mesh(kitGeo, kitMat);
   kitMesh.name = 'backdrop-kit';
   kitMesh.renderOrder = WORLD_RENDER_ORDER;
@@ -455,7 +455,7 @@ export function buildBackdrop(
   let oliveInst: THREE.InstancedMesh | null = null;
   if (placed.olives.length > 0 && kit.olive !== null) {
     const oliveMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
-    fadeToBackground(oliveMat, w, h, M, background);
+    fadeToBackground(oliveMat, w, h, M, background, floor, false);
     const inst = new THREE.InstancedMesh(kit.olive, oliveMat, placed.olives.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -487,7 +487,7 @@ export function buildBackdrop(
     if (list.length === 0) continue;
     const geo = kit.props?.get(name) as THREE.BufferGeometry; // checked above, before anything was built
     const propMat = new THREE.MeshStandardMaterial({ map: kit.map, roughness: 1, metalness: 0, envMapIntensity: 0 });
-    fadeToBackground(propMat, w, h, M, background);
+    fadeToBackground(propMat, w, h, M, background, floor, false);
     const inst = new THREE.InstancedMesh(geo, propMat, list.length);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -581,6 +581,19 @@ export function backdropJoinOps<T>(o: Ops<T>, p: BackdropJoinInputs<T>): readonl
   return [one(0), one(1), one(2)];
 }
 
+/**
+ * GH-3308: three works out a matte surface's faint shine for every light in the scene, and the flash pool (`flash-light.ts`) keeps
+ * eight that are dark until something goes off. The hills fill the screen, so that was the whole of what they cost. A light with no
+ * colour adds exactly zero: leave it out before the work instead of after. Same picture, no uniform, so the node twin needs none.
+ */
+const LIT_ONLY_GLSL = `
+#undef RE_Direct
+void RE_Direct_LitOnly( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  if ( max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) > 0.0 ) RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+}
+#define RE_Direct RE_Direct_LitOnly
+`;
+
 const JOIN_GLSL = `
   {
     vec2 bdPast = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));
@@ -620,7 +633,9 @@ export function backdropFadeOps<T>(o: Ops<T>, p: BackdropFadeInputs<T>): { reado
  * fragment shader and in linear light (the colour pass is HalfFloat,
  * tone-mapped later), so the edge is exactly the background and never a step.
  */
-function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string, join?: BackdropJoin): void {
+function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number, M: number, background: string, floor?: BackdropFloorTones, banded = true): void {
+  const hills = floor?.join !== undefined;
+  const join = banded ? floor?.join : undefined;
   const bg = hexToLinear(background);
   // GH-943 P3 (T10): the three uniforms as a RECORD on the material, made up front (they used to be made inside the compile hook), so the
   // node twin reads the same objects the shader below binds. Vectors by reference; nothing writes them after this.
@@ -644,6 +659,7 @@ function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number,
         '#include <dithering_fragment>',
         '#include <dithering_fragment>\n  {\n    vec2 bdOut = max(vec2(0.0), max(-vBdXZ, vBdXZ - uBdSize));\n    float bdF = smoothstep(uBdFade.x, uBdFade.y, length(bdOut));\n    gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);\n  }'
       );
+    if (hills) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>' + LIT_ONLY_GLSL);
     if (record.join === undefined || record.joinTiles === undefined) return;
     shader.uniforms.uBdJoin = record.join;
     shader.uniforms.uBdJoinTiles = record.joinTiles;
@@ -654,6 +670,8 @@ function fadeToBackground(mat: THREE.MeshStandardMaterial, w: number, h: number,
   // GH-3308: the define is what tells the two sources apart under the one hook key below (three keys a program by its defines too),
   // so a material with no band compiles exactly the text it always did.
   if (join !== undefined) mat.defines = { ...mat.defines, RL_BD_JOIN: '' };
+  // The dark lights are skipped on every material of a map with a band (the limestone hills), its trees included, and on no other.
+  if (hills) mat.defines = { ...mat.defines, RL_BD_LIT_ONLY: '' };
   // GH-943 P3 (T1): a constant key, so the census and the twin table name the hook (`rl-backdrop-fade`, the `backdrop` slot) rather
   // than the mesh. All five materials share the one hook source, so three already keyed them as one program: no program moves.
   mat.customProgramCacheKey = () => BACKDROP_HOOK_KEY;
