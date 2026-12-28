@@ -168,7 +168,11 @@ export function ridgeHumps(crown: Uint8Array | null, decor: Uint8Array, levels: 
       count++;
     }
   }
-  return count > 0 ? { humps: { mask, top }, beside, count } : null;
+  if (count === 0) return null;
+  // Rock that is not a hump: a wall to a hump's flank (`surface.ts` `humpShare`).
+  const rock = new Uint8Array(decor.length);
+  for (let t = 0; t < decor.length; t++) rock[t] = decor[t] === DECOR_RIDGE && mask[t] === 0 ? 1 : 0;
+  return { humps: { mask, top, rock }, beside, count };
 }
 
 /**

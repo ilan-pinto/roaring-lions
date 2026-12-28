@@ -1,17 +1,20 @@
 /**
- * GH-3187: a ridge ONE TILE WIDE is drawn as a hump of rock inside its own tile (`terrain/crown.ts` `ridgeHumps`,
- * `terrain/surface.ts` `humpRise`), on the maps that cut their cliffs.
+ * GH-3187: a ridge ONE TILE WIDE is drawn as a hump (`terrain/crown.ts` `ridgeHumps`, `terrain/surface.ts` `humpRise`), on
+ * the maps that cut their cliffs: a rise on the open ground's own field, from a foot about a metre into the open tile on
+ * either side to a crest in the middle of the ridge's tile.
  *
  * What these checks hold, each from the picture runs that asked for it (run 13: the cut rib read as a palisade; run 14: the
- * smooth summit read as land but left a hole at a standing block, spread half a tile onto the ground beside it and had a
- * bare foot):
+ * smooth summit read as land but left a hole at a standing block and had a bare foot; runs 15 and 16: a hump kept inside
+ * its own tile read as a wall):
  *  - which tiles are humps, on the four Tel Marum maps, and that the sim's grid is untouched;
- *  - no hole: a hump's mesh comes down to the ground along every side it shares with anything that is not a hump, and
- *    meets a hump beside it vertex for vertex;
- *  - the ground beside a hump is the ground the map has with that ridge cut as a cliff, to the bit: a vehicle parked there
- *    stands as level as it does today;
+ *  - no hole: a hump and the open tile its flank runs into meet vertex for vertex, and where either meets a tile drawn more
+ *    coarsely or a wall, its vertices lie on that tile's own straight pieces;
+ *  - the ground beyond a flank's reach (1.35 m from the ridge's tile at the most) is the ground the map has with that
+ *    ridge cut as a cliff, to the bit;
  *  - the lowest crest stands about 3 m over the ground on its higher side;
- *  - scrub and small stones stand along the seen foot, inside the ridge's own tile.
+ *  - the flank's foot is drawn where it is, wanders, and is earth; the crest is rock;
+ *  - the ground image is never drawn out into lines on the two flanks the camera sees;
+ *  - scrub and small stones stand low on the seen flank, on the ground as it is drawn.
  *
  * Oracles are literals: counts and metres restated from the maps and the brief, never imported from the code under test.
  */
@@ -26,12 +29,13 @@ import {
   crownMask,
   drawnRidges,
   fieldWorldY,
-  HUMP_FOOT_MAX,
-  HUMP_FOOT_MIN,
+  humpFlankAt,
   humpRiseAt,
+  humpRockAt,
   isTerrace,
   liftCrowns,
   smoothLevel,
+  surfaceWorldY,
   terrainSurfaceFrom,
   unterraceCrowns,
   type DecorPlacement,
@@ -193,8 +197,12 @@ describe('GH-3187 a one-tile ridge is a hump: which tiles, and the sim is not as
   });
 });
 
-describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, and the ground beside it is level', (id) => {
-  it('the ground beside a hump is the ground the map has with that ridge cut as a cliff, to the bit', () => {
+/** The flank's reach, restated in tiles of 3 m: 0.9 to 1.35 m. */
+const REACH_MIN = 0.3;
+const REACH_MAX = 0.45;
+
+describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, and the ground beyond its flank is as it was', (id) => {
+  it('the ground beyond a flank is the ground the map has with that ridge cut as a cliff, to the bit, and a flank reaches 1.35 m at the most', () => {
     const b = compose(id);
     const mask = humpMask(b);
     const { width, height } = b.input;
@@ -202,89 +210,123 @@ describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, an
     const terraced = new Uint8Array(b.input.blocked);
     for (let t = 0; t < mask.length; t++) if (mask[t] !== 0) terraced[t] = 1;
     const before = buildTerrainSurface({ ...b.input, blocked: terraced, humps: null });
-    let points = 0;
-    let beside = 0;
+    /** How far `(px, pz)` is from the nearest hump tile, in tiles. */
+    const fromHump = (px: number, pz: number): number => {
+      let least = Infinity;
+      const tx = Math.floor(px);
+      const ty = Math.floor(pz);
+      for (let y = ty - 2; y <= ty + 2; y++) {
+        for (let x = tx - 2; x <= tx + 2; x++) {
+          if (x < 0 || y < 0 || x >= width || y >= height || mask[y * width + x] === 0) continue;
+          least = Math.min(least, Math.hypot(Math.max(x - px, 0, px - x - 1), Math.max(y - pz, 0, pz - y - 1)));
+        }
+      }
+      return least;
+    };
+    let same = 0;
+    let risen = 0;
+    let flanks = 0;
+    let furthest = 0;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const t = y * width + x;
         if (mask[t] !== 0 || isTerrace(before, x, y)) continue;
-        const near = (x > 0 && mask[t - 1] !== 0) || (x + 1 < width && mask[t + 1] !== 0) || (y > 0 && mask[t - width] !== 0) || (y + 1 < height && mask[t + width] !== 0);
-        if (near) beside++;
-        for (let j = 0; j <= 4; j++) {
-          for (let i = 0; i <= 4; i++) {
-            expect(smoothLevel(b.surface, x + i / 4, y + j / 4)).toBe(smoothLevel(before, x + i / 4, y + j / 4));
-            points++;
+        if (humpFlankAt(b.surface, x, y)) flanks++;
+        for (let j = 0; j <= 8; j++) {
+          for (let i = 0; i <= 8; i++) {
+            const px = x + i / 8;
+            const pz = y + j / 8;
+            const now = smoothLevel(b.surface, px, pz);
+            const was = smoothLevel(before, px, pz);
+            const d = fromHump(px, pz);
+            if (now !== was) {
+              // Only a flank moves the ground, only upward, and only within its reach of a hump.
+              // Falsify: `HUMP_REACH_MAX` -> 0.55 in `surface.ts`.
+              expect(now).toBeGreaterThan(was);
+              expect(d).toBeLessThan(REACH_MAX);
+              furthest = Math.max(furthest, d);
+              risen++;
+            } else {
+              same++;
+            }
+            if (d > REACH_MAX) expect(now).toBe(was);
           }
         }
       }
     }
-    note(`[humps ${id}] ${points} points of open ground equal to the bit, ${beside} tiles of it beside a hump`);
-    expect(beside).toBeGreaterThan(HUMPS[id] as number);
+    note(`[humps ${id}] open ground: ${same} points as they were, ${risen} on a flank (the furthest ${(furthest * 3).toFixed(2)} m from the ridge's tile); ${flanks} flank tiles`);
+    expect(flanks).toBeGreaterThan(HUMPS[id] as number);
+    expect(risen).toBeGreaterThan(HUMPS[id] as number);
+    // A flank does run out of the ridge's tile: two thirds of a metre or more somewhere. Falsify: `(d + reach)` -> `d`.
+    expect(furthest * 3).toBeGreaterThan(0.66);
+    expect(furthest * 3).toBeLessThan(1.36);
   });
 
-  it('a hump comes down to the ground along every side it shares with what is not a hump, and meets a hump vertex for vertex', () => {
+  it('a hump and its flank are one mesh: vertex for vertex where two finely drawn tiles meet, and on the other tile\'s straight pieces where one meets a coarser tile or a wall', () => {
     const b = compose(id);
     const mask = humpMask(b);
     const { width, height } = b.input;
-    const terraced = new Uint8Array(b.input.blocked);
-    for (let t = 0; t < mask.length; t++) if (mask[t] !== 0) terraced[t] = 1;
-    const before = buildTerrainSurface({ ...b.input, blocked: terraced, humps: null });
-    let toOpen = 0;
-    let toRock = 0;
-    let toHump = 0;
+    const fine = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && (mask[y * width + x] !== 0 || humpFlankAt(b.surface, x, y));
+    let toFine = 0;
+    let toPlain = 0;
+    let toWall = 0;
+    let moved = 0;
     let worst = 0;
     for (let t = 0; t < mask.length; t++) {
-      if (mask[t] === 0) continue;
       const x = t % width;
       const y = Math.floor(t / width);
+      if (!fine(x, y)) continue;
       const own = tileVertices(b, t);
       // Twice an open tile's pieces: 9 x 9 vertices.
       expect(own.length).toBe(81);
-      // And no upright face of its own, but the map's skirt where the tile stands on the rim: a hump is one surface.
-      if (x + 1 < width && y + 1 < height) expect(tileVertices(b, t, true).length).toBe(81);
+      // A hump has no upright face of its own, but the map's skirt where the tile stands on the rim: it is one surface.
+      if (mask[t] !== 0 && x + 1 < width && y + 1 < height) expect(tileVertices(b, t, true).length).toBe(81);
       for (const side of sides(x, y)) {
         const mine = own.filter(side.on).sort((p, q) => side.along(p) - side.along(q));
         expect(mine.length).toBe(9);
-        const inside = side.nx >= 0 && side.ny >= 0 && side.nx < width && side.ny < height;
         const nt = side.ny * width + side.nx;
-        if (inside && mask[nt] !== 0) {
+        if (fine(side.nx, side.ny)) {
+          // Two finely drawn tiles: the same nine vertices, wherever either moved its rows.
           const theirs = tileVertices(b, nt)
             .filter((v) => (side.nx !== x ? v[0] === Math.max(x, side.nx) : v[2] === Math.max(y, side.ny)))
             .sort((p, q) => side.along(p) - side.along(q));
           expect(theirs.map((v) => [v[0], v[1], v[2]])).toEqual(mine.map((v) => [v[0], v[1], v[2]]));
-          toHump++;
+          if (mine.some((v) => Math.abs(side.along(v) * 8 - Math.round(side.along(v) * 8)) > 1e-6)) moved++;
+          toFine++;
           continue;
         }
-        // Not a hump across this side: the hump stands at 0 here. Its nine vertices lie on the four straight pieces the
-        // ground is drawn in along a tile's side, at the height the ground had there before the ridge was a hump.
+        // A coarser tile, a wall or the rim across this side: the nine vertices stand evenly, and lie on the four straight
+        // pieces the ground is drawn in along a tile's side, at the height the ground is drawn at there.
         const knot = (k: number): number => {
           const [px, pz] = side.at(k / 4);
-          return smoothLevel(before, px, pz) * LEVEL;
+          return smoothLevel(b.surface, px, pz) * LEVEL;
         };
+        mine.forEach((v, k) => expect(Math.abs(side.along(v) - k / 8)).toBeLessThan(1e-6));
         for (const v of mine) {
           const s = side.along(v) * 4;
           const k = Math.min(3, Math.floor(s + 1e-9));
           const want = knot(k) * (1 - (s - k)) + knot(k + 1) * (s - k);
           worst = Math.max(worst, Math.abs((v[1] as number) - want));
         }
-        const open = inside && b.input.blocked[nt] === 0;
-        if (!open) {
-          toRock++;
-          continue;
-        }
-        // Open ground across: its own five vertices on this side are those knots, so the two meshes share the line.
-        const theirs = tileVertices(b, nt).filter((v) => (side.nx !== x ? v[0] === Math.max(x, side.nx) : v[2] === Math.max(y, side.ny)));
+        const inside = side.nx >= 0 && side.ny >= 0 && side.nx < width && side.ny < height;
+        const theirs = inside ? tileVertices(b, nt).filter((v) => (side.nx !== x ? v[0] === Math.max(x, side.nx) : v[2] === Math.max(y, side.ny))) : [];
         if (theirs.length === 5) {
+          // Open ground across: its own five vertices on this side are those knots, so the two meshes share the line.
           for (const v of theirs) worst = Math.max(worst, Math.abs((v[1] as number) - knot(Math.round(side.along(v) * 4))));
-          toOpen++;
+          toPlain++;
+        } else {
+          toWall++;
         }
       }
     }
-    note(`[humps ${id}] sides: ${toOpen} to open ground, ${toRock} to standing rock or the rim, ${toHump} to a hump; worst gap ${worst.toExponential(2)} world units`);
+    note(`[humps ${id}] sides of finely drawn tiles: ${toFine} to another (${moved} with moved rows on the line), ${toPlain} to plain open ground, ${toWall} to a wall or the rim; worst gap ${worst.toExponential(2)} world units`);
     // 0.03 mm: the mesh holds 32-bit floats.
     expect(worst).toBeLessThan(1e-5);
-    expect(toOpen).toBeGreaterThan(HUMPS[id] as number);
-    expect(toHump).toBeGreaterThan(0);
+    expect(toFine).toBeGreaterThan(2 * (HUMPS[id] as number));
+    expect(toPlain).toBeGreaterThan(HUMPS[id] as number);
+    expect(toWall).toBeGreaterThan(0);
+    // The check on moved rows had lines to look at: two flank tiles in a row share a line their foot's row crosses.
+    expect(moved).toBeGreaterThan(HUMPS[id] as number);
   });
 
   it('the lowest crest stands about 3 m over the ground on its higher side, and none is clamped at the grid\'s top', () => {
@@ -316,7 +358,7 @@ describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, an
     expect(leastOwn / METRE).toBeGreaterThan(0.5);
   });
 
-  it('a flank starts at a foot that wanders inside the tile, is too steep to read as a ramp, and is earth low down and rock at the crest', () => {
+  it('a flank\'s foot is drawn where it is, 0.9 to 1.35 m out and not on one line; the flank is earth out there and rock at the crest', () => {
     const b = compose(id);
     const mask = humpMask(b);
     const { width } = b.input;
@@ -327,123 +369,186 @@ describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, an
     const apart = (p: readonly number[], q: readonly number[]): number => Math.hypot((p[0] as number) - (q[0] as number), (p[1] as number) - (q[1] as number), (p[2] as number) - (q[2] as number));
     let runs = 0;
     const feet: number[] = [];
-    const low: number[] = [];
-    const high: number[] = [];
-    const lowRock: number[] = [];
+    const onLine: number[] = [];
+    const lineRock: number[] = [];
+    const ownLine: number[] = [];
     let leastLean = Infinity;
+    let footRise = 0;
     let footRock = 0;
+    let outerRock = 0;
     let crestApart = Infinity;
+    let steepest = 0;
+    let gentlest = 0;
     for (let t = 0; t < mask.length; t++) {
       if (mask[t] === 0) continue;
       const x = t % width;
       const y = Math.floor(t / width);
-      const own = tileVertices(b, t);
-      // A tile in the middle of a west-east run: humps west and east, open ground north and south.
-      if (!(mask[t - 1] !== 0 && mask[t + 1] !== 0 && mask[t - width] === 0 && mask[t + width] === 0 && b.input.blocked[t - width] === 0 && b.input.blocked[t + width] === 0)) continue;
+      // A tile in the middle of a west-east run: humps west and east, and plain open ground two tiles deep to the south.
+      const south = t + width;
+      if (!(mask[t - 1] !== 0 && mask[t + 1] !== 0 && mask[t - width] === 0 && humpFlankAt(b.surface, x, y + 1) && mask[south - 1] === 0 && mask[south + 1] === 0)) continue;
+      if (b.input.blocked[south + width] !== 0 || mask[south + width] !== 0 || b.input.blocked[south - 1] !== 0 || b.input.blocked[south + 1] !== 0) continue;
       runs++;
-      // The column of vertices up the middle of the tile, north line to south line: line, foot, two rows, crest, and back.
-      const col = own.filter((v) => v[0] === x + 0.5).sort((p, q) => (p[2] as number) - (q[2] as number)) as V[];
-      expect(col.length).toBe(9);
-      const [line, foot, row1, row2, crest] = [col[8] as V, col[7] as V, col[6] as V, col[5] as V, col[4] as V];
-      // The foot's vertex is ON the rock's foot: 0.1 to 0.6 m inside the tile and at the ground's own height.
-      const inBy = y + 1 - foot[2];
-      feet.push(inBy);
+      // The column of vertices up the middle of the two tiles: the hump's nine rows stand evenly, the flank's first three
+      // rows out from the line are moved, the third ONTO the foot.
+      const up = tileVertices(b, t).filter((v) => v[0] === x + 0.5).sort((p, q) => (p[2] as number) - (q[2] as number)) as V[];
+      const out = tileVertices(b, south).filter((v) => v[0] === x + 0.5).sort((p, q) => (p[2] as number) - (q[2] as number)) as V[];
+      expect(up.length).toBe(9);
+      expect(out.length).toBe(9);
+      up.forEach((v, k) => expect(Math.abs(v[2] - (y + k / 8))).toBeLessThan(1e-6));
+      for (let k = 4; k <= 8; k++) expect(Math.abs((out[k] as V)[2] - (y + 1 + k / 8))).toBeLessThan(1e-6);
+      const [crest, line, row1, row2, foot] = [up[4] as V, out[0] as V, out[1] as V, out[2] as V, out[3] as V];
+      const outBy = foot[2] - (y + 1);
+      feet.push(outBy);
       // (The mesh holds 32-bit floats.)
-      expect(inBy).toBeGreaterThanOrEqual(HUMP_FOOT_MIN - 1e-5);
-      expect(inBy).toBeLessThanOrEqual(HUMP_FOOT_MAX + 1e-5);
-      expect(Math.abs(foot[1] - fieldWorldY(b.surface, foot[0], foot[2]))).toBeLessThan(0.02 * METRE);
-      expect(Math.abs((col[1] as V)[1] - fieldWorldY(b.surface, (col[1] as V)[0], (col[1] as V)[2]))).toBeLessThan(0.02 * METRE);
-      const rise = crest[1] - foot[1];
-      low.push((row1[1] - foot[1]) / rise);
-      high.push((row2[1] - foot[1]) / rise);
-      // The south flank's own rows lean south (+z).
-      for (const v of [row1, row2]) leastLean = Math.min(leastLean, N[v[3] * 3 + 2] as number);
-      // Tone: how far each vertex is from the ground's tone at the tile's line, as a share of the crest's distance.
-      const full = apart(tone(crest), tone(line));
+      expect(outBy).toBeGreaterThanOrEqual(REACH_MIN - 1e-5);
+      expect(outBy).toBeLessThanOrEqual(REACH_MAX + 1e-5);
+      expect(row1[2]).toBeGreaterThan(line[2]);
+      expect(row2[2]).toBeGreaterThan(row1[2]);
+      expect(foot[2]).toBeGreaterThan(row2[2]);
+      // ON the foot: the ground has risen a centimetre at the most there, and not at all a row further out.
+      const ground = (v: V): number => fieldWorldY(b.surface, v[0], v[2]);
+      footRise = Math.max(footRise, foot[1] - ground(foot));
+      expect((out[4] as V)[1]).toBeCloseTo(ground(out[4] as V), 6);
+      const rise = crest[1] - ground(crest);
+      onLine.push((line[1] - ground(line)) / rise);
+      // The south flank leans south (+z) on both tiles: the hump's lower rows and the flank's inner ones.
+      for (const v of [up[6] as V, up[7] as V, line, row1]) leastLean = Math.min(leastLean, N[v[3] * 3 + 2] as number);
+      // No piece of the column is steeper than 75 degrees (a 3.7 m rise on the old 1.2 m run started at 80), and foot to
+      // crest the steepest flank stands at 65 (inside its own tile it stood at 72 and more).
+      gentlest = Math.max(gentlest, (crest[1] - foot[1]) / (foot[2] - crest[2]));
+      const all = [...up.slice(4), ...out.slice(1, 4)];
+      for (let k = 1; k < all.length; k++) {
+        const p = all[k - 1] as V;
+        const q = all[k] as V;
+        steepest = Math.max(steepest, Math.abs(p[1] - q[1]) / Math.abs(p[2] - q[2]));
+      }
+      // Tone: how far each vertex is from the open ground's tone (the flank tile's far side), as a share of the crest's.
+      const plain = tone(out[8] as V);
+      const full = apart(tone(crest), plain);
       crestApart = Math.min(crestApart, full);
-      footRock = Math.max(footRock, apart(tone(foot), tone(line)) / full);
-      lowRock.push(apart(tone(row1), tone(line)) / full);
+      footRock = Math.max(footRock, apart(tone(foot), plain) / full);
+      outerRock = Math.max(outerRock, apart(tone(row2), plain) / full);
+      lineRock.push(apart(tone(line), plain) / full);
+      // The ridge's own tile, on the same line: earth too wherever the flank tile's is.
+      ownLine.push(apart(tone(up[8] as V), plain) / full);
     }
     const lo = (a: number[]): number => Math.min(...a);
     const hi = (a: number[]): number => Math.max(...a);
-    note(`[humps ${id}] ${runs} mid-run tiles: foot ${lo(feet).toFixed(3)}..${hi(feet).toFixed(3)} tiles in; first row at ${lo(low).toFixed(2)}..${hi(low).toFixed(2)} of the crest, second ${lo(high).toFixed(2)}..${hi(high).toFixed(2)}; least southward lean ${leastLean.toFixed(2)}`);
-    note(`[humps ${id}] tone: crest ${crestApart.toFixed(3)} from the ground at the least; foot at most ${footRock.toFixed(3)} of that, first row ${lo(lowRock).toFixed(2)}..${hi(lowRock).toFixed(2)}`);
+    const mean = (a: number[]): number => a.reduce((p, q) => p + q, 0) / a.length;
+    note(`[humps ${id}] ${runs} mid-run tiles: foot ${(lo(feet) * 3).toFixed(2)}..${(hi(feet) * 3).toFixed(2)} m out (mean ${(mean(feet) * 3).toFixed(2)}); on the tile's line the ground stands ${lo(onLine).toFixed(2)}..${hi(onLine).toFixed(2)} of the crest; the foot's vertex ${(footRise / METRE * 100).toFixed(1)} cm up at the most; steepest piece ${(Math.atan(steepest) * 180 / Math.PI).toFixed(0)} degrees, steepest flank foot to crest ${(Math.atan(gentlest) * 180 / Math.PI).toFixed(0)}; least southward lean ${leastLean.toFixed(2)}`);
+    note(`[humps ${id}] tone: crest ${crestApart.toFixed(3)} from the open ground at the least; foot at most ${footRock.toFixed(3)} of that, the row inside it ${outerRock.toFixed(3)}, the tile's line ${lo(lineRock).toFixed(2)}..${hi(lineRock).toFixed(2)} (mean ${mean(lineRock).toFixed(2)})`);
     expect(runs).toBeGreaterThan(20);
-    // The foot is not one line along the run.
-    expect(hi(feet) - lo(feet)).toBeGreaterThan(0.1);
-    // A fifth of the way from the foot to the tile's middle the rock already stands a sixth to a half of its height (0.18
-    // to 0.50 measured); half way, over half (0.54 to 0.90).
-    expect(lo(low)).toBeGreaterThan(0.15);
-    expect(hi(low)).toBeLessThan(0.55);
-    expect(lo(high)).toBeGreaterThan(0.5);
-    expect(hi(high)).toBeLessThan(0.97);
-    expect(leastLean).toBeGreaterThan(0.5);
-    // Earth at the foot, rock at the crest, and the first row up neither everywhere: the earth's edge wanders.
+    // The foot is not one line along the run, and stands about a metre out on the mean.
+    expect(hi(feet) - lo(feet)).toBeGreaterThan(0.05);
+    expect(mean(feet) * 3).toBeGreaterThan(1);
+    expect(mean(feet) * 3).toBeLessThan(1.25);
+    // Falsify: put the third row at 0.8 of the reach (`HUMP_FLANK_ROW_SHARES`), or read the reach on the line alone.
+    expect(footRise / METRE).toBeLessThan(0.015);
+    // On the ridge's own line the ground stands a tenth to two thirds of the way up.
+    expect(lo(onLine)).toBeGreaterThan(0.07);
+    expect(hi(onLine)).toBeLessThan(0.66);
+    // And not at one share of it along the run: no two stretches of a flank are one surface (the reach's wander alone
+    // moves that share by 0.14 at the most). Falsify: `HUMP_SHAPE_SWING` -> 0.
+    expect(hi(onLine) - lo(onLine)).toBeGreaterThan(0.25);
+    expect(leastLean).toBeGreaterThan(0.3);
+    expect(Math.atan(steepest) * 180 / Math.PI).toBeLessThan(75);
+    // Falsify: `(d + reach)` -> `d` in `humpShare` (the flank back inside its tile).
+    expect(Math.atan(gentlest) * 180 / Math.PI).toBeLessThan(66);
+    // Earth at the foot and on the row inside it, rock at the crest, and the tile's line neither everywhere.
     expect(crestApart).toBeGreaterThan(0.05);
-    expect(footRock).toBeLessThan(0.08);
-    expect(lo(lowRock)).toBeLessThan(0.15);
-    expect(hi(lowRock)).toBeGreaterThan(0.6);
+    expect(footRock).toBeLessThan(0.02);
+    expect(outerRock).toBeLessThan(0.08);
+    expect(mean(lineRock)).toBeLessThan(0.4);
+    expect(hi(lineRock) - lo(lineRock)).toBeGreaterThan(0.3);
+    // The ridge's own tile is earth low down too, not rock from its line. Falsify: `Math.max(1, humpRockAt(...` in the
+    // hump branch of `buildGround`.
+    note(`[humps ${id}] the ridge tile's own vertex on that line: ${lo(ownLine).toFixed(2)}..${hi(ownLine).toFixed(2)} of the crest's tone (mean ${mean(ownLine).toFixed(2)})`);
+    expect(mean(ownLine)).toBeLessThan(0.4);
+    expect(lo(ownLine)).toBeLessThan(0.05);
   });
 
-  it('the grain is not drawn out up a flank: the texture runs on with the rise, and plainly where the hump has not risen', () => {
+  it('the ground image is never drawn out into lines on a flank the camera sees: it covers more of the image there than on level ground, and never none', () => {
     const b = compose(id);
     const mask = humpMask(b);
     const { width } = b.input;
+    const P = b.ground.mesh.positions;
+    const I = b.ground.mesh.indices;
     const UV = b.ground.mesh.groundUv as Float32Array;
-    let runs = 0;
+    const wall = b.ground.mesh.wallAlbedo as Float32Array;
+    let seen = 0;
+    let steep = 0;
     let least = Infinity;
+    let plainWorst = 0;
     for (let t = 0; t < mask.length; t++) {
-      if (mask[t] === 0) continue;
       const x = t % width;
-      if (!(mask[t - 1] !== 0 && mask[t + 1] !== 0 && mask[t - width] === 0 && mask[t + width] === 0)) continue;
-      runs++;
-      const col = tileVertices(b, t).filter((v) => v[0] === x + 0.5).sort((p, q) => (p[2] as number) - (q[2] as number));
-      const uv = (k: number): [number, number] => [UV[(col[k] as number[])[3] as number * 2] as number, UV[((col[k] as number[])[3] as number) * 2 + 1] as number];
-      // On the tile's line and on the foot the projection is the plain one, straight down.
-      // (The foot's vertex is on the foot to a few millimetres, so its lean is a few thousandths of a tile at the most.)
-      for (const k of [0, 1, 7, 8]) {
-        expect(Math.abs(uv(k)[0] - ((col[k] as number[])[0] as number))).toBeLessThan(k === 0 || k === 8 ? 1e-6 : 0.005);
-        expect(Math.abs(uv(k)[1] - ((col[k] as number[])[2] as number))).toBeLessThan(k === 0 || k === 8 ? 1e-6 : 0.005);
-      }
-      // Up the south flank, foot to crest: the texture covers a length near the face's own, where straight down it would
-      // cover the 0.3 to 0.47 of a tile the face stands over (a grain drawn out three times and more).
-      for (const [p, q] of [[7, 6], [6, 5], [5, 4]] as const) {
-        const face = Math.hypot(((col[p] as number[])[1] as number) - ((col[q] as number[])[1] as number), ((col[p] as number[])[2] as number) - ((col[q] as number[])[2] as number));
-        const tex = Math.hypot(uv(p)[0] - uv(q)[0], uv(p)[1] - uv(q)[1]);
-        if (face > 0.1) least = Math.min(least, tex / face);
+      const y = Math.floor(t / width);
+      if (mask[t] === 0 && !humpFlankAt(b.surface, x, y)) continue;
+      for (let k = b.ground.indexStart[t] as number; k < (b.ground.indexStart[t + 1] as number); k += 3) {
+        const v = [I[k] as number, I[k + 1] as number, I[k + 2] as number];
+        if (v.some((i) => (wall[i] as number) >= 0)) continue;
+        const [a, c, d] = v as [number, number, number];
+        // The piece's area on the map and in the image (twice each, signed).
+        const map = ((P[c * 3] as number) - (P[a * 3] as number)) * ((P[d * 3 + 2] as number) - (P[a * 3 + 2] as number)) - ((P[d * 3] as number) - (P[a * 3] as number)) * ((P[c * 3 + 2] as number) - (P[a * 3 + 2] as number));
+        const image = ((UV[c * 2] as number) - (UV[a * 2] as number)) * ((UV[d * 2 + 1] as number) - (UV[a * 2 + 1] as number)) - ((UV[d * 2] as number) - (UV[a * 2] as number)) * ((UV[c * 2 + 1] as number) - (UV[a * 2 + 1] as number));
+        if (Math.abs(map) < 1e-7) continue;
+        const level = v.every((i) => humpRiseAt(b.surface, P[i * 3] as number, P[i * 3 + 2] as number) === 0);
+        if (level) {
+          // Where nothing has risen the image is the plain one, straight down.
+          plainWorst = Math.max(plainWorst, Math.abs(image / map - 1));
+          continue;
+        }
+        // A piece of a flank the camera sees from the south-east: the ridge falls to the east and to the south across it,
+        // read off its own three corners (the image is not asked). `gx` and `gz` are the slope of the ridge's rise over
+        // the ground it stands on, along x and z, in tiles of height a tile.
+        const over = (i: number): number => (P[i * 3 + 1] as number) - fieldWorldY(b.surface, P[i * 3] as number, P[i * 3 + 2] as number);
+        const ax = (P[c * 3] as number) - (P[a * 3] as number);
+        const az = (P[c * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const ah = over(c) - over(a);
+        const bx = (P[d * 3] as number) - (P[a * 3] as number);
+        const bz = (P[d * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const bh = over(d) - over(a);
+        const gx = (ah * bz - bh * az) / map;
+        const gz = (bh * ax - ah * bx) / map;
+        if (gx > 1e-6 || gz > 1e-6 || gx + gz > -0.2) continue;
+        seen++;
+        if (Math.min(gx, gz) < -1) steep++;
+        least = Math.min(least, image / map);
       }
     }
-    note(`[humps ${id}] ${runs} mid-run tiles: the least texture length to face length up a south flank ${least.toFixed(2)}`);
-    expect(runs).toBeGreaterThan(20);
-    // 0.54 measured. Projected straight down, the first piece over the foot covers a tenth to a third of its own length.
-    expect(least).toBeGreaterThan(0.45);
+    note(`[humps ${id}] ${seen} pieces of a seen flank (${steep} of them past 45 degrees): the image's area over the map's is ${least.toFixed(2)} at the least; on level pieces it is 1 to ${plainWorst.toExponential(1)}`);
+    expect(seen).toBeGreaterThan(1000);
+    expect(steep).toBeGreaterThan(100);
+    // Falsify: `px - lean, pz - lean` -> `px + lean, pz + lean` in `pushSmoothTile` (run 16: the image stands still where a
+    // seen flank passes 45 degrees, and is mirrored past it; the least is then under 0).
+    expect(least).toBeGreaterThan(1.19);
+    expect(plainWorst).toBeLessThan(1e-4);
   });
 });
 
-describe('GH-3187 a one-tile ridge is a hump: scrub and small stones along the seen foot, inside its own tile', () => {
-  /** What stands on hump tiles, each with how far it is from the nearer seen foot (east or south side) with open ground beyond. */
-  function onHumps(b: Built): { p: DecorPlacement; inBy: number; east: boolean }[] {
+describe('GH-3187 a one-tile ridge is a hump: scrub and small stones low on the seen flank', () => {
+  /** What the ridge's foot holds (`DecorPlacement.foot`), each with how far out it stands from the ridge's line. */
+  function onFeet(b: Built): { p: DecorPlacement; outBy: number; east: boolean }[] {
     const mask = humpMask(b);
-    const { width, height } = b.input;
-    const out: { p: DecorPlacement; inBy: number; east: boolean }[] = [];
+    const { width } = b.input;
+    const out: { p: DecorPlacement; outBy: number; east: boolean }[] = [];
     for (const p of b.decor) {
+      if (p.foot !== true) continue;
       const x = Math.floor(p.x);
       const y = Math.floor(p.z);
-      if (x < 0 || y < 0 || x >= width || y >= height || mask[y * width + x] === 0) continue;
-      const open = (nx: number, ny: number): boolean => nx < width && ny < height && mask[ny * width + nx] === 0 && b.input.blocked[ny * width + nx] === 0 && b.input.cover[ny * width + nx] === 0;
-      const east = open(x + 1, y) ? x + 1 - p.x : Infinity;
-      const south = open(x, y + 1) ? y + 1 - p.z : Infinity;
-      out.push({ p, inBy: Math.min(east, south), east: east < south });
+      // An east foot: the hump is the tile to the west. A south foot: the tile to the north.
+      const east = x > 0 && mask[y * width + x - 1] !== 0 ? p.x - x : Infinity;
+      const south = y > 0 && mask[(y - 1) * width + x] !== 0 ? p.z - y : Infinity;
+      out.push({ p, outBy: Math.min(east, south), east: east < south });
     }
     return out;
   }
 
-  it('on High: bushes and stones no bigger than a cut wall\'s, each on the level strip in front of a seen foot and at the ground\'s height', () => {
+  it('on High: bushes and stones no bigger than a cut wall\'s, each on the open tile beside a seen foot, low on the flank\'s earth, on the ground as it is drawn', () => {
     const b = compose('tel_marum_2');
-    const all = onHumps(b);
+    const all = onFeet(b);
     const bushes = all.filter((e) => e.p.family !== 'rock' && e.p.family !== 'slab');
     const stones = all.filter((e) => e.p.family === 'rock' || e.p.family === 'slab');
-    note(`[humps tel_marum_2] on hump tiles: ${bushes.length} bushes (${[...new Set(bushes.map((e) => e.p.family))].join(',')}), ${stones.length} stones; in by ${Math.min(...all.map((e) => e.inBy)).toFixed(3)}..${Math.max(...all.map((e) => e.inBy)).toFixed(3)} tiles`);
+    note(`[humps tel_marum_2] at the feet: ${bushes.length} bushes (${[...new Set(bushes.map((e) => e.p.family))].join(',')}), ${stones.length} stones; out by ${(Math.min(...all.map((e) => e.outBy)) * 3).toFixed(2)}..${(Math.max(...all.map((e) => e.outBy)) * 3).toFixed(2)} m`);
     expect(bushes.length).toBeGreaterThan(20);
     expect(stones.length).toBeGreaterThan(30);
     // Both seen feet are dressed: the south foot of a ridge that runs west-east, the east foot of one that runs north-south.
@@ -452,16 +557,24 @@ describe('GH-3187 a one-tile ridge is a hump: scrub and small stones along the s
     expect(eastFoot).toBeGreaterThan(10);
     expect(all.length - eastFoot).toBeGreaterThan(10);
     let highest = 0;
+    let off = 0;
     for (const e of all) {
-      // In front of the rock: between the tile's line and the furthest foot, on ground the hump has not raised, and at
-      // that ground's own height (run 15's bushes stood on the face, up to 1.8 m up it).
-      expect(e.inBy).toBeGreaterThan(0.4 * HUMP_FOOT_MIN);
-      expect(e.inBy).toBeLessThan(HUMP_FOOT_MAX);
-      expect(humpRiseAt(b.surface, e.p.x, e.p.z)).toBe(0);
-      highest = Math.max(highest, Math.abs(e.p.y - fieldWorldY(b.surface, e.p.x, e.p.z)));
+      // On the open tile, 0.6 m from the ridge's line to just past the furthest foot (1.35 m): never on the ridge's own
+      // tile, where run 15's bushes stood on the face up to 1.8 m up it.
+      // Falsify: `HUMP_FOOT_SHARE_MIN` -> 0.2 in `decor-place.ts`.
+      expect(e.outBy * 3).toBeGreaterThan(0.6);
+      expect(e.outBy * 3).toBeLessThan(1.35 * 1.16);
+      // Low: the ground has risen 0.6 m at the most there, and it is earth.
+      highest = Math.max(highest, humpRiseAt(b.surface, e.p.x, e.p.z) * LEVEL);
+      expect(humpRockAt(b.surface, e.p.x, e.p.z)).toBe(0);
+      // On the ground as it is drawn. Falsify: `surfaceWorldY` -> the field without the rise in `emitHumpFoot`'s `at`.
+      off = Math.max(off, Math.abs(e.p.y - surfaceWorldY(b.surface, e.p.x, e.p.z)));
     }
-    note(`[humps tel_marum_2] the furthest any of them stands from the ground's own height: ${(highest / METRE).toFixed(4)} m`);
-    expect(highest).toBeLessThan(1e-9);
+    note(`[humps tel_marum_2] the highest of them stands ${(highest / METRE).toFixed(2)} m up the flank; the furthest from the drawn ground ${(off / METRE).toFixed(4)} m`);
+    expect(highest / METRE).toBeLessThan(0.6);
+    expect(off).toBeLessThan(1e-9);
+    // And some do stand on risen ground: the check above compares two different heights.
+    expect(all.filter((e) => humpRiseAt(b.surface, e.p.x, e.p.z) > 0).length).toBeGreaterThan(20);
     for (const e of stones) {
       expect(e.p.small).toBe(true);
       expect(e.p.scale).toBeLessThanOrEqual(e.p.family === 'rock' ? 0.5 : 1);
@@ -471,11 +584,14 @@ describe('GH-3187 a one-tile ridge is a hump: scrub and small stones along the s
       expect(e.p.scale).toBeLessThanOrEqual(1.4);
       expect(e.p.scale).toBeGreaterThanOrEqual(0.9);
     }
+    // Nothing else carries the mark: no placement off a seen foot.
+    expect(all.every((e) => Number.isFinite(e.outBy))).toBe(true);
+    for (const other of ['tel_marum', 'tel_marum_1', 'tel_marum_3']) expect(compose(other).decor.some((p) => p.foot === true)).toBe(false);
   });
 
   it('the scrub stands in groups of one to three with gaps, never in a row along the ridge', () => {
     // Bushes 0.6 of a tile apart or less are one group (the measure the wall's foot is held to).
-    const bushes = onHumps(compose('tel_marum_2')).filter((e) => e.p.family !== 'rock' && e.p.family !== 'slab').map((e) => e.p);
+    const bushes = onFeet(compose('tel_marum_2')).filter((e) => e.p.family !== 'rock' && e.p.family !== 'slab').map((e) => e.p);
     const group = bushes.map(() => -1);
     const sizes = [0, 0, 0, 0, 0];
     for (let i = 0; i < bushes.length; i++) {
@@ -502,9 +618,9 @@ describe('GH-3187 a one-tile ridge is a hump: scrub and small stones along the s
   });
 
   it('on Medium one bush a foot at most, and on Low none; the stones stay', () => {
-    const high = onHumps(compose('tel_marum_2'));
-    const medium = onHumps(compose('tel_marum_2', 'medium'));
-    const low = onHumps(compose('tel_marum_2', 'low'));
+    const high = onFeet(compose('tel_marum_2'));
+    const medium = onFeet(compose('tel_marum_2', 'medium'));
+    const low = onFeet(compose('tel_marum_2', 'low'));
     const bushes = (a: { p: DecorPlacement }[]): number => a.filter((e) => e.p.family !== 'rock' && e.p.family !== 'slab').length;
     const stones = (a: { p: DecorPlacement }[]): number => a.length - bushes(a);
     note(`[humps tel_marum_2] bushes high ${bushes(high)}, medium ${bushes(medium)}, low ${bushes(low)}; stones ${stones(high)}, ${stones(medium)}, ${stones(low)}`);

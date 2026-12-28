@@ -348,41 +348,61 @@ export interface TerrainSurface {
 }
 
 /**
- * GH-3187: a ridge ONE TILE WIDE is drawn as a HUMP that stays inside its own tile.
+ * GH-3187: a ridge ONE TILE WIDE is drawn as a HUMP: a rise added on top of the open ground's own field.
  *
  * A crown summit (`crown.ts`) is a lifted sample of the Catmull-Rom field, so its slope runs to the CENTRES of the tiles
- * beside it: half of each open tile next to a ridge drawn that way is hillside, a vehicle parked there stands tilted and
- * its selection ring climbs the ridge (run 14). A hump is the other way round. Its tile leaves the smoothing source as a
- * terrace does, so the field under it is the open ground's own and the ground beside it stays level to the tile line; and
- * the ridge is a RISE added on top of that field, inside the tile only:
+ * beside it and a long ridge drawn that way has open joins where it meets cut rock (run 14, "B"). A hump kept inside its
+ * own tile was the other extreme: 3 to 4 m of rise on a 1.2 m run is a wall, however its foot wanders (runs 15 and 16).
+ * This is B's surface with the hump's joins. The ridge's tile leaves the smoothing source as a terrace does, so the field
+ * under it is the open ground's own; and the ridge is a RISE added on top of that field, from a foot that stands
+ * `humpReachAt` tiles OUTSIDE the tile's line (0.9 to 1.35 m into the open tile beside it) to the middle of the tile:
  *
- *     level = field + (top - field) * profile(d / HUMP_HALF_TILES) * sag
+ *     level = field + (top - field) * ease(t) * sag,    t = (d + reach) / (HUMP_HALF_TILES + reach)
  *
- * `d` is the distance to the nearest tile that is not a hump (a true distance, capped at half a tile), so the rise is
- * exactly 0 along every edge the tile shares with open ground, with a standing block of cut rock or with the map's rim,
- * and two hump tiles in a row carry one continuous crest. It is a function of the point alone, like the field: two tiles
- * that share an edge read the same height there, and a tile that is not a hump reads the field to the bit.
+ * `d` is the signed distance to the humps' outline: inside a hump tile the distance to the nearest tile that is not one
+ * (capped at half a tile, so two hump tiles in a row carry one continuous crest), outside it MINUS the distance to the
+ * nearest hump tile. `ease` is level at both ends, so the flank leaves the ground without a crease and the crest is round.
+ * A vehicle parked against the ridge stands on the first metre of the flank and leans a little, as on any other slope.
+ *
+ * The rise comes down to nothing along every line of a WALL: a standing block of cut rock, a building, a smooth summit and
+ * the map's rim (`t` is also no more than twice the distance to the nearest wall tile). So what is drawn at a wall's foot,
+ * and how the cut cliff closes against the ground there, is what it was with no hump beside it.
+ *
+ * It is a function of the point alone, like the field: two tiles that share an edge read the same height there, and a
+ * tile more than `HUMP_REACH_MAX` from every hump reads the field to the bit.
  */
 /** A hump reaches its summit this far from the nearest tile that is not one: the middle of a ridge one tile wide. */
 export const HUMP_HALF_TILES = 0.5;
 /**
- * A hump tile is drawn in this many pieces a side, twice an open tile's `SURFACE_SUBDIVISIONS`: at 4 a flank has ONE vertex
- * between its foot and its crest, so every hump is a slab with a chamfered top, and at 8 it has three and its section is a
- * curve. Along an edge shared with a tile that is not a hump the extra vertices lie on the straight piece the neighbour
- * draws there (`ground.ts` `pushSmoothTile`), so no crack opens.
+ * A hump tile, and an open tile beside one (`humpFlankAt`), is drawn in this many pieces a side, twice an open tile's
+ * `SURFACE_SUBDIVISIONS`: at 4 a flank has two vertices between its foot and its crest and is a chamfered slab, at 8 it
+ * has six and its section is a curve. Along an edge shared with a tile drawn in 4 the extra vertices lie on the straight
+ * piece that tile draws (`ground.ts`).
  */
 export const HUMP_SUBDIVISIONS = 8;
-/** `profile(t) = 1 - (1 - t) ^ shape`: steep at the foot and rounding over to the crest. At 2 the flank stands at 0.44,
- *  0.75 and 0.94 of the summit a quarter, a half and three quarters of the way in: a 3.8 m hump is 2.9 m tall 0.75 m from
- *  its foot. Too steep to read as ground a vehicle climbs, and round enough to read as land. */
-export const HUMP_SHAPE = 2;
-/** And no two stretches of a flank are one surface: `shape` is `HUMP_SHAPE * 2 ^ (HUMP_SHAPE_SWING * noise)`, 1.3 to 3 on
- *  a `HUMP_SHAPE_PERIOD`-tile noise, which stands the flank's middle at 0.6 to 0.88 of the summit. */
-export const HUMP_SHAPE_SWING = 0.6;
+/**
+ * The way up a flank, `ease(t)`: level at the foot (the first `HUMP_EASE_FOOT` of the way, so the flank leaves the ground
+ * without a crease), a straight slope, and round over the last `HUMP_EASE_CREST`. Its steepest is 1.33 times the mean
+ * slope; a smoothstep's is 1.5 times, and on a 3 to 4.4 m ridge that was pieces of 75 degrees.
+ */
+export const HUMP_EASE_FOOT = 0.2;
+export const HUMP_EASE_CREST = 0.3;
+
+function humpEase(t: number): number {
+  const peak = 1 / (1 - (HUMP_EASE_FOOT + HUMP_EASE_CREST) / 2);
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  if (t < HUMP_EASE_FOOT) return (peak * t * t) / (2 * HUMP_EASE_FOOT);
+  if (t < 1 - HUMP_EASE_CREST) return peak * (t - HUMP_EASE_FOOT / 2);
+  return 1 - (peak * (1 - t) * (1 - t)) / (2 * HUMP_EASE_CREST);
+}
+
+/** No two stretches of a flank are one surface: the way up is `t ^ (2 ^ (HUMP_SHAPE_SWING * noise))` before the ease (`humpEase`), on a
+ *  `HUMP_SHAPE_PERIOD`-tile noise, which stands the flank's middle at 0.44 to 0.63 of the summit. */
+export const HUMP_SHAPE_SWING = 0.3;
 export const HUMP_SHAPE_PERIOD = 0.8;
-/** Nor is the crest a ruled line: the rise falls by up to this share along it, on two noises summed: a long swell
- *  (`HUMP_SAG_PERIOD` tiles) and short notches (`HUMP_NOTCH_PERIOD`, `HUMP_NOTCH_SHARE` of the sum). At 0.16 on the swell
- *  alone the crest of a long run stood within 35 cm of one height, and the ridge read as a poured wall (run 15). */
+/** A crest is not level: its height falls by up to this share of the full rise, on the sum of a long swell
+ *  (`HUMP_SAG_PERIOD` tiles) and short notches (`HUMP_NOTCH_PERIOD`, `HUMP_NOTCH_SHARE` of the sum). */
 export const HUMP_SAG = 0.26;
 export const HUMP_SAG_PERIOD = 2.3;
 export const HUMP_NOTCH_PERIOD = 0.7;
@@ -390,32 +410,30 @@ export const HUMP_NOTCH_SHARE = 0.35;
 const HUMP_SAG_SEED = 318701;
 const HUMP_SHAPE_SEED = 318733;
 const HUMP_NOTCH_SEED = 318751;
-const HUMP_FOOT_SEED = 318767;
+const HUMP_REACH_SEED = 318767;
 const HUMP_ROCK_SEED = 318793;
 /**
- * The rock does not start on the tile's line. It starts `HUMP_FOOT_MIN` to `HUMP_FOOT_MAX` of a tile inside it (0.1 to
- * 0.6 m), on a `HUMP_FOOT_PERIOD`-tile noise, so a foot ruled along the tile grid (run 15) wanders instead, and the strip
- * in front of it is level ground of the ridge's own tile: where its scrub and stones stand (`decor-place.ts`).
+ * How far a hump's flank runs into the open tile beside it, in tiles: `HUMP_REACH_MIN` to `HUMP_REACH_MAX` (0.9 to 1.35 m,
+ * 1.1 m on the mean; the manager's limit is 1.5 m) on a `HUMP_REACH_PERIOD`-tile noise, so the foot wanders and is never a
+ * line ruled along the tile grid (run 15). Under half a tile: a one-tile corridor between two ridges keeps a floor.
  */
-/** Where the three rows of vertices between a hump's plain side and its middle stand, as shares of the way from the rock's
- *  foot to the middle (`ground.ts` `pushSmoothTile`): on the foot, then close above it where the flank is steepest. At the
- *  usual shape they stand at 0, 0.33 and 0.75 of the rise, so the section is a curve and the earth's edge has a row to
- *  wander on. `HUMP_SUBDIVISIONS / 2 - 1` of them. */
-export const HUMP_ROW_SHARES: readonly number[] = [0, 0.18, 0.5];
-export const HUMP_FOOT_MIN = 0.03;
-export const HUMP_FOOT_MAX = 0.2;
-export const HUMP_FOOT_PERIOD = 1.1;
+export const HUMP_REACH_MIN = 0.3;
+export const HUMP_REACH_MAX = 0.45;
+export const HUMP_REACH_PERIOD = 1.1;
+/** Where the three rows of vertices between a hump's line and the middle of the open tile beside it stand, as shares of
+ *  the reach there: the last ON the foot, so the foot is drawn where it is and not on the nearest eighth of a tile. */
+export const HUMP_FLANK_ROW_SHARES: readonly number[] = [0.36, 0.7, 1];
 /**
  * A hump is earth low down and rock toward its crest: the rock's share of a vertex's tone runs from 0 at
  * `HUMP_ROCK_LO` of the way up to 1 at `HUMP_ROCK_HI`, the way up shifted by up to `HUMP_ROCK_WANDER` on a
- * `HUMP_ROCK_PERIOD`-tile noise so the line between the two is not level. All rock, a ridge 3 to 5 m tall on a 3 m base
- * read as concrete (run 15); the first smooth ridge read as land because its flanks were earth (run 14).
+ * `HUMP_ROCK_PERIOD`-tile noise so the line between the two is not level and rock shows in patches lower down. The flank
+ * outside the ridge's own tile stands under `HUMP_ROCK_LO` almost everywhere: it is earth.
  */
-export const HUMP_ROCK_LO = 0.2;
-export const HUMP_ROCK_HI = 0.62;
+export const HUMP_ROCK_LO = 0.28;
+export const HUMP_ROCK_HI = 0.6;
 export const HUMP_ROCK_WANDER = 0.2;
 export const HUMP_ROCK_PERIOD = 0.9;
-/** Summed noise sits near its middle: stretched by this and clamped to `[-1, 1]`, as the crown's edge wander is. */
+/** `fbm2` of two octaves stays within about 0.6 of 0: scaled to fill -1..1, and clamped there. */
 const HUMP_NOISE_GAIN = 1.6;
 
 function humpNoise(x: number, z: number, period: number, seed: number): number {
@@ -423,9 +441,9 @@ function humpNoise(x: number, z: number, period: number, seed: number): number {
   return v < -1 ? -1 : v > 1 ? 1 : v;
 }
 
-/** How far inside its tile a hump's rock starts near `(x, z)`, in tiles. A function of the point alone. */
-export function humpFootAt(x: number, z: number): number {
-  return HUMP_FOOT_MIN + (HUMP_FOOT_MAX - HUMP_FOOT_MIN) * (0.5 + 0.5 * humpNoise(x, z, HUMP_FOOT_PERIOD, HUMP_FOOT_SEED));
+/** How far outside its tile's line a hump's flank reaches near `(x, z)`, in tiles. A function of the point alone. */
+export function humpReachAt(x: number, z: number): number {
+  return HUMP_REACH_MIN + (HUMP_REACH_MAX - HUMP_REACH_MIN) * (0.5 + 0.5 * humpNoise(x, z, HUMP_REACH_PERIOD, HUMP_REACH_SEED));
 }
 
 /** True where tile `(tx, ty)` is drawn as a hump. */
@@ -462,36 +480,64 @@ function humpTopAt(s: TerrainSurface, h: RidgeHumps, x: number, z: number): numb
   return weight > 1e-9 ? sum / weight : -Infinity;
 }
 
-/** The share of its full rise a hump stands at `(x, z)`, in `[0, 1]`: 0 outside a hump tile, 0 from the tile's line in to
- *  the rock's foot (`humpFootAt`), and the profile times the crest's sag from there. */
+/** True where tile `(tx, ty)` is a WALL to a hump: its flank never runs into one and is level along its line. Off the map,
+ *  a tile drawn flat at its own height (cut rock, a building), and rock that is not a hump (a smooth summit). */
+function humpWallAt(s: TerrainSurface, h: RidgeHumps, tx: number, ty: number): boolean {
+  if (tx < 0 || ty < 0 || tx >= s.width || ty >= s.height) return true;
+  const t = ty * s.width + tx;
+  return h.mask[t] === 0 && (s.terrace[t] !== 0 || h.rock[t] !== 0);
+}
+
+/** True where tile `(tx, ty)` is open ground a hump's flank runs into: not a hump, not a wall, and beside a hump (by a side
+ *  or by a corner). Drawn as finely as a hump (`HUMP_SUBDIVISIONS`). */
+export function humpFlankAt(s: TerrainSurface, tx: number, ty: number): boolean {
+  const h = s.humps;
+  if (h === undefined || tx < 0 || ty < 0 || tx >= s.width || ty >= s.height) return false;
+  if (h.mask[ty * s.width + tx] !== 0 || humpWallAt(s, h, tx, ty)) return false;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx !== 0 || dy !== 0) && humpAt(s, tx + dx, ty + dy)) return true;
+  return false;
+}
+
+/** The share of its full rise a hump stands at `(x, z)`, in `[0, 1]`: the eased way up from the flank's foot
+ *  (`humpReachAt` outside the hump's tile) to the tile's middle, times the crest's sag; 0 on a wall and along its lines. */
 function humpShare(s: TerrainSurface, h: RidgeHumps, x: number, z: number): number {
   const tx = Math.floor(x);
   const ty = Math.floor(z);
-  if (tx < 0 || ty < 0 || tx >= s.width || ty >= s.height || h.mask[ty * s.width + tx] === 0) return 0;
-  let d = HUMP_HALF_TILES;
+  if (tx < 0 || ty < 0 || tx >= s.width || ty >= s.height) return 0;
+  const here = h.mask[ty * s.width + tx] !== 0;
+  if (!here && humpWallAt(s, h, tx, ty)) return 0;
+  // Inside a hump, the distance to the nearest tile that is not one; outside, to the nearest hump; and to the nearest wall.
+  let inside = HUMP_HALF_TILES;
+  let outside = Infinity;
+  let wall = HUMP_HALF_TILES;
   for (let dy = -1; dy <= 1; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       if (dx === 0 && dy === 0) continue;
       const nx = tx + dx;
       const ny = ty + dy;
-      // Off the map is not a hump either: a ridge that runs to the rim comes down to it.
-      if (nx >= 0 && ny >= 0 && nx < s.width && ny < s.height && h.mask[ny * s.width + nx] !== 0) continue;
       const ox = dx < 0 ? x - tx : dx > 0 ? tx + 1 - x : 0;
       const oz = dy < 0 ? z - ty : dy > 0 ? ty + 1 - z : 0;
       const dist = Math.hypot(ox, oz);
-      if (dist < d) d = dist;
+      const hump = nx >= 0 && ny >= 0 && nx < s.width && ny < s.height && h.mask[ny * s.width + nx] !== 0;
+      if (here ? !hump && dist < inside : hump && dist < outside) {
+        if (here) inside = dist;
+        else outside = dist;
+      }
+      // Off the map is a wall too: a ridge that runs to the rim comes down to it.
+      if (dist < wall && humpWallAt(s, h, nx, ny)) wall = dist;
     }
   }
-  const foot = humpFootAt(x, z);
-  if (d <= foot) return 0;
-  const t = (d - foot) / (HUMP_HALF_TILES - foot);
-  const shape = HUMP_SHAPE * Math.pow(2, HUMP_SHAPE_SWING * humpNoise(x, z, HUMP_SHAPE_PERIOD, HUMP_SHAPE_SEED));
+  const reach = humpReachAt(x, z);
+  const d = here ? inside : -outside;
+  if (d <= -reach || wall <= 0) return 0;
+  const way = Math.min((d + reach) / (HUMP_HALF_TILES + reach), wall / HUMP_HALF_TILES);
+  const t = Math.pow(way, Math.pow(2, HUMP_SHAPE_SWING * humpNoise(x, z, HUMP_SHAPE_PERIOD, HUMP_SHAPE_SEED)));
   const swell = (1 - HUMP_NOTCH_SHARE) * humpNoise(x, z, HUMP_SAG_PERIOD, HUMP_SAG_SEED) + HUMP_NOTCH_SHARE * humpNoise(x, z, HUMP_NOTCH_PERIOD, HUMP_NOTCH_SEED);
   const sag = 1 - HUMP_SAG * (0.5 + 0.5 * swell);
-  return (1 - Math.pow(1 - t, shape)) * sag;
+  return humpEase(t) * sag;
 }
 
-/** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 outside a hump tile. */
+/** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 beyond its flank's foot. */
 function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): number {
   const share = humpShare(s, h, x, z);
   if (share <= 0) return 0;
@@ -500,8 +546,8 @@ function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: 
 }
 
 /**
- * The rock's share of the tone at `(x, z)` of a hump, in `[0, 1]`: 0 where the hump has not risen (its tile's level strip
- * and every other tile), then earth low down and rock toward the crest (`HUMP_ROCK_LO`).
+ * The rock's share of the tone at `(x, z)` of a hump, in `[0, 1]`: 0 where the hump has not risen, then earth low down and
+ * rock toward the crest (`HUMP_ROCK_LO`).
  */
 export function humpRockAt(s: TerrainSurface, x: number, z: number): number {
   if (s.flat || s.humps === undefined) return 0;
@@ -512,8 +558,7 @@ export function humpRockAt(s: TerrainSurface, x: number, z: number): number {
   return c * c * (3 - 2 * c);
 }
 
-/** How far the drawn ground at `(x, z)` stands over the field as part of a hump, in levels: 0 off a hump, and 0 along a
- *  hump's foot. What the ground's colour asks: a point with a rise is the ridge's rock. */
+/** How far the drawn ground at `(x, z)` stands over the field as part of a hump, in levels: 0 beyond a flank's foot. */
 export function humpRiseAt(s: TerrainSurface, x: number, z: number): number {
   if (s.flat || s.humps === undefined) return 0;
   return humpRise(s, s.humps, x, z, fieldLevel(s, x, z));
@@ -573,7 +618,7 @@ function fieldAt(s: TerrainSurface, x: number, y: number): number {
 export function smoothLevel(s: TerrainSurface, x: number, z: number): number {
   if (s.flat) return 0;
   const base = fieldLevel(s, x, z);
-  // GH-3187: a one-tile ridge stands on the field as a hump inside its own tile (`humpRise`); 0 everywhere else.
+  // GH-3187: a one-tile ridge stands on the field as a hump (`humpRise`); 0 beyond its flank's foot.
   return s.humps === undefined ? base : base + humpRise(s, s.humps, x, z, base);
 }
 
@@ -634,11 +679,8 @@ export function surfaceWorldY(s: TerrainSurface, x: number, z: number): number {
   return surfaceLevel(s, x, z) * WORLD_PER_LEVEL;
 }
 
-/**
- * The smooth field in world Y WITHOUT a hump's rise: the ground a hump stands on, carried on under it. What a mark on the
- * ground takes its height from (`ground-height.ts` `decalGroundY`): a ring or a crater that reaches into a ridge's tile
- * stays flat and the rock hides the part under it, as a terrace's wall does. Off a hump it is `smoothWorldY` to the bit.
- */
+/** The smooth field in world Y WITHOUT a hump's rise: the ground a hump stands on, carried on under it. Off a hump and its
+ *  flank it is `smoothWorldY` to the bit. Tests and tools only: everything drawn stands on the drawn surface. */
 export function fieldWorldY(s: TerrainSurface, x: number, z: number): number {
   return (s.flat ? 0 : fieldLevel(s, x, z)) * WORLD_PER_LEVEL;
 }
@@ -678,26 +720,19 @@ export function smoothLightNormal(s: TerrainSurface, x: number, z: number): [num
 }
 
 /**
- * GH-3187: the normal a HUMP tile's own vertices light with: the drawn hump's own tilt at `(x, z)`, read off `smoothLevel`
- * by differences taken inside hump tiles only. `smoothLightNormal` reads the field, which knows nothing of the rise; and a
- * vertex on the hump's foot line must light as the flank it starts, not as the level ground it meets, so a sample that
- * would fall on a tile that is not a hump is left out and the difference is one-sided there. Across the line between two
- * hump tiles it is two-sided, so a crest lights as one.
+ * GH-3187: the normal a vertex of a hump, or of the open tile its flank runs into, lights with: the field's light normal
+ * (`smoothLightNormal`, which knows nothing of the rise) tilted by the rise's own slope at `(x, z)`, read off `humpRiseAt`
+ * by central differences. Where the hump has not risen the slope is 0 and this is `smoothLightNormal` to the bit, so a
+ * vertex shared with a tile beyond the flank lights the same from both.
  */
-export function humpNormal(s: TerrainSurface, x: number, z: number, tx: number, ty: number): [number, number, number] {
+export function humpNormal(s: TerrainSurface, x: number, z: number): [number, number, number] {
+  const base = smoothLightNormal(s, x, z);
   const e = 1 / 64;
-  // A point on the tile's own east or south line belongs to the next tile by `floor`: sample from just inside.
-  const px = Math.min(Math.max(x, tx + 1e-4), tx + 1 - 1e-4);
-  const pz = Math.min(Math.max(z, ty + 1e-4), ty + 1 - 1e-4);
-  const inside = (qx: number, qz: number): boolean => humpAt(s, Math.floor(qx), Math.floor(qz));
-  const x0 = inside(px - e, pz) ? px - e : px;
-  const x1 = inside(px + e, pz) ? px + e : px;
-  const z0 = inside(px, pz - e) ? pz - e : pz;
-  const z1 = inside(px, pz + e) ? pz + e : pz;
-  const dLdx = x1 > x0 ? (smoothLevel(s, x1, pz) - smoothLevel(s, x0, pz)) / (x1 - x0) : 0;
-  const dLdz = z1 > z0 ? (smoothLevel(s, px, z1) - smoothLevel(s, px, z0)) / (z1 - z0) : 0;
-  const nx = -dLdx * WORLD_PER_LEVEL;
-  const nz = -dLdz * WORLD_PER_LEVEL;
+  const gx = (humpRiseAt(s, x + e, z) - humpRiseAt(s, x - e, z)) / (2 * e);
+  const gz = (humpRiseAt(s, x, z + e) - humpRiseAt(s, x, z - e)) / (2 * e);
+  if (gx === 0 && gz === 0) return base;
+  const nx = base[0] / base[1] - gx * WORLD_PER_LEVEL;
+  const nz = base[2] / base[1] - gz * WORLD_PER_LEVEL;
   const len = Math.hypot(nx, 1, nz);
   return [nx / len, 1 / len, nz / len];
 }

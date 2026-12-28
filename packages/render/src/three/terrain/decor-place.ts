@@ -28,7 +28,7 @@ import {
   WORLD_PER_LEVEL,
   marshWaterAt,
 } from './shared';
-import { buildTerrainSurface, fieldWorldY, humpFootAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
+import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
@@ -132,6 +132,9 @@ export interface DecorPlacement {
    * `land` rules alone, so a map without the block carries none.
    */
   readonly small?: true;
+  /** GH-3187: a bush or a stone of a one-tile ridge's foot (`emitHumpFoot`). Read by the tests and the census, which must
+   *  tell it from the open tile's own scatter beside it; nothing drawn reads it. */
+  readonly foot?: true;
 }
 
 export const VARIANTS_PER_FAMILY = 3;
@@ -924,11 +927,10 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
 
 /**
  * GH-3187: what stands at the foot of a HUMP (a ridge one tile wide, `surface.ts`): oak scrub and small stones along the two
- * feet the camera sees (east and south), as at a cut wall's foot, but INSIDE the ridge's own tile. A cut wall's stones lie
- * on the open tile beside it; a hump's rock starts a little inside its tile (`humpFootAt`, 0.1 to 0.6 m) and everything
- * here stands on the level strip in front of it, `HUMP_FOOT_SHARE_MIN` to `HUMP_FOOT_SHARE_MAX` of the way from the tile's
- * line to the rock, at the ground's own height. Placed by a fixed inset they stood on the face, up to 1.8 m up it (run
- * 15). No plant or stone of the ridge has its foot on ground a unit crosses.
+ * feet the camera sees (east and south), as at a cut wall's foot. A hump's flank runs a metre or so into the open tile
+ * beside it (`humpReachAt`), and everything here stands low on that flank or just beyond its foot, `HUMP_FOOT_SHARE_MIN` to
+ * `HUMP_FOOT_SHARE_MAX` of the reach out from the tile's line, at the height of the ground as it is drawn there. Placed
+ * inside the ridge's own tile they stood on the face, up to 1.8 m up it (run 15).
  *
  * A foot is dressed only where open ground lies beyond it: none against a standing block, a building, a road or the rim.
  *
@@ -939,14 +941,12 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
  * `HUMP_FOOT_STONE_P` of the feet hold one to `HUMP_FOOT_STONE_MAX` stones no taller than a cut wall's end's. The Low
  * preset draws no scrub and Medium the first bush of each group, as at a wall's foot (`TerrainInput.landDetail`).
  */
-export const HUMP_FOOT_SHARE_MIN = 0.45;
-export const HUMP_FOOT_SHARE_MAX = 0.95;
-const HUMP_FOOT_BACK_OFF = 0.8;
+export const HUMP_FOOT_SHARE_MIN = 0.75;
+export const HUMP_FOOT_SHARE_MAX = 1.15;
 export const HUMP_FOOT_STRETCH_TILES = 2;
 export const HUMP_FOOT_SCRUB_P = 0.8;
 export const HUMP_FOOT_SCRUB_MAX = 3;
-/** Smaller than a wall's (`FOOT_SCRUB_MAIN_SCALE_*`): the bush stands on the flank, and its canopy must not reach far past
- *  the tile line. */
+/** Smaller than a wall's (`FOOT_SCRUB_MAIN_SCALE_*`): the bush stands low on the flank, a metre into the open tile. */
 export const HUMP_FOOT_SCRUB_SCALE_MIN = 0.9;
 export const HUMP_FOOT_SCRUB_SCALE_MAX = 1.4;
 export const HUMP_FOOT_STONE_P = 0.55;
@@ -964,19 +964,15 @@ function emitHumpFoot(c: DecorContext, x: number, y: number, out: DecorPlacement
     // The ridge runs on that way, or what lies there is not open ground: no foot to dress.
     if (humps.mask[ny * width + nx] !== 0 || !isOpenScatterAt(input, graph, nx + 0.5, ny + 0.5)) continue;
     const key = (y * width + x) * 2 + flank;
-    // Where a thing `along` the foot and `inBy` inside the tile stands.
-    // It stands on the level strip in front of the rock's foot: `HUMP_FOOT_SHARE_MIN` to `_MAX` of the way from the tile's
-    // line to where the rock starts there (`humpFootAt`), and at the GROUND's height (`fieldWorldY`), never on the face.
+    // Where a thing `along` the foot stands: `HUMP_FOOT_SHARE_MIN` to `_MAX` of the flank's reach out from the tile's line
+    // (`humpReachAt`), on the ground as it is drawn there (`surfaceWorldY`): low on the flank's earth, never on the rock.
     const at = (along: number, roll: number): { px: number; pz: number; py: number } => {
       const lx = flank === 0 ? x + 1 : x + along;
       const lz = flank === 0 ? y + along : y + 1;
-      let inBy = humpFootAt(lx, lz) * (HUMP_FOOT_SHARE_MIN + roll * (HUMP_FOOT_SHARE_MAX - HUMP_FOOT_SHARE_MIN));
-      // The foot is read where the thing stands, not on the tile's line: where the rock starts nearer there, come out
-      // until it does not (the foot is never nearer than `HUMP_FOOT_MIN`, so this ends).
-      while (humpFootAt(flank === 0 ? lx - inBy : lx, flank === 0 ? lz : lz - inBy) <= inBy) inBy *= HUMP_FOOT_BACK_OFF;
-      const px = flank === 0 ? lx - inBy : lx;
-      const pz = flank === 0 ? lz : lz - inBy;
-      return { px, pz, py: fieldWorldY(surface, px, pz) };
+      const outBy = humpReachAt(lx, lz) * (HUMP_FOOT_SHARE_MIN + roll * (HUMP_FOOT_SHARE_MAX - HUMP_FOOT_SHARE_MIN));
+      const px = flank === 0 ? lx + outBy : lx;
+      const pz = flank === 0 ? lz : lz + outBy;
+      return { px, pz, py: surfaceWorldY(surface, px, pz) };
     };
     // The stretch of this foot the tile lies in, and the line the foot runs on: one group to a stretch.
     const from = flank === 0 ? y : x;
@@ -1003,6 +999,7 @@ function emitHumpFoot(c: DecorContext, x: number, y: number, out: DecorPlacement
           y: p.py,
           yawTurns: fanYaw(tileHash(group * 11 + k + 35201, line * 7 + k + 35303)),
           scale: HUMP_FOOT_SCRUB_SCALE_MIN + tileHash(group * 13 + k + 35401, line * 11 + k + 35507) * (HUMP_FOOT_SCRUB_SCALE_MAX - HUMP_FOOT_SCRUB_SCALE_MIN),
+          foot: true,
         });
       }
     }
@@ -1023,6 +1020,7 @@ function emitHumpFoot(c: DecorContext, x: number, y: number, out: DecorPlacement
           ? CLIFF_RUBBLE_ROCK_SCALE_MIN + roll * (CLIFF_END_ROCK_SCALE_MAX - CLIFF_RUBBLE_ROCK_SCALE_MIN)
           : CLIFF_RUBBLE_SLAB_SCALE_MIN + roll * (CLIFF_RUBBLE_SLAB_SCALE_MAX - CLIFF_RUBBLE_SLAB_SCALE_MIN),
         small: true,
+        foot: true,
       });
     }
   }
@@ -1350,8 +1348,8 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // Mirrors `scatter.ts`'s own `if (blocked) { if (decorHere ===
   // DECOR_RIDGE) { ... } }` shape for its ridge grain.
   if (blocked[t] !== 0 && d !== DECOR_RIDGE) return;
-  // GH-3187: a one-tile ridge drawn as a hump keeps no slab (it would lie on a face a few metres tall): scrub and small
-  // stones stand along its seen foot, inside its own tile.
+  // GH-3187: a one-tile ridge drawn as a hump keeps no slab (it would lie on a slope a few metres tall): scrub and small
+  // stones stand along its seen foot, low on its flank.
   if (input.humps && input.humps.mask[t] !== 0) {
     emitHumpFoot(c, x, y, out);
     return;

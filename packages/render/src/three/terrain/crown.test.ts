@@ -177,6 +177,12 @@ describe('ridgeHumps (GH-3187): a ridge one tile wide, standing on open ground, 
     const found = ridgeHumps(crown, decor, levels, W, H);
     expect(found?.count).toBe(6);
     expect(found?.humps.mask[at(4, 4)]).toBe(0);
+    // And it is ROCK to the humps beside it (a wall their flanks come down to): rock that is not a hump. A hump is not,
+    // and open ground is not. Falsify: `rock[t] = 0` in `ridgeHumps`.
+    expect(found?.humps.rock[at(4, 4)]).toBe(1);
+    expect(found?.humps.rock[at(3, 4)]).toBe(0);
+    expect(found?.humps.rock[at(4, 3)]).toBe(0);
+    expect(Array.from(ridgeHumps(null, decor, levels, W, H)?.humps.rock ?? [1])).toEqual(new Array(W * H).fill(0));
     expect(ridgeHumps(null, decor, null, W, H)).toBeNull();
   });
 

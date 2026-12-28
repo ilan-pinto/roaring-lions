@@ -19561,7 +19561,7 @@ export function composeTerrainFrom(
    */
   summits?: Uint8Array | null
 ): ComposedTerrainBuild {
-  // GH-3187: a map that cuts its cliffs draws a ridge one tile wide as a hump inside its own tile. Decided here, from the
+  // GH-3187: a map that cuts its cliffs draws a ridge one tile wide as a hump. Decided here, from the
   // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
   const cut = tones.cliffs === true;
   const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);

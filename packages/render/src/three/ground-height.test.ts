@@ -142,7 +142,7 @@ describe('the surface branch -- what production actually passes', () => {
   });
 });
 
-describe('decalGroundY beside a hump (GH-3187): a mark on the ground never climbs a one-tile ridge', () => {
+describe('decalGroundY beside a hump (GH-3187): a mark on the ground follows the ground as it is drawn, up a ridge\'s flank too', () => {
   const N = 7;
   /** Flat ground at level 2, with a west-east run of humps along row 3 whose summit is level 7. */
   function world(): ReturnType<typeof terrainSurfaceFrom> {
@@ -153,21 +153,24 @@ describe('decalGroundY beside a hump (GH-3187): a mark on the ground never climb
       mask[3 * N + x] = 1;
       top[3 * N + x] = 7;
     }
-    return terrainSurfaceFrom(levels, new Uint8Array(N * N), N, N, { mask, top });
+    return terrainSurfaceFrom(levels, new Uint8Array(N * N), N, N, { mask, top, rock: new Uint8Array(N * N) });
   }
 
-  it('a ring that reaches into the ridge\'s tile stays at the ground\'s height, where the drawn ridge stands metres over it', () => {
+  it('a ring that reaches onto the flank rises with it: the ground really rises there, and a flat ring would be buried', () => {
     const s = world();
-    // A vehicle parked on row 4 with a ring 0.8 of a tile across its hull: the ring's far side lies up to the crest.
+    // A vehicle parked on row 4 with a ring 0.8 of a tile across its hull: the ring's far side lies on the flank.
+    // Falsify: read the mark's height off the field without the rise (`fieldWorldY`) in `decalGroundY`.
     for (let x = 2.2; x <= 4.8; x += 0.2) {
-      for (const z of [4.3, 4.0, 3.9, 3.7, 3.5]) expect(decalGroundY(s, N, N, x, z)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
-      // The drawn ground there is the hump: 3.7 levels and more over the ring, so the rock hides what lies under it.
-      expect(groundWorldY(s, N, N, x, 3.5) - decalGroundY(s, N, N, x, 3.5)).toBeGreaterThan(3.5 * WORLD_PER_LEVEL);
+      for (const z of [4.3, 4.15, 4.0, 3.9, 3.7, 3.5]) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
+      expect(decalGroundY(s, N, N, x, 4.0)).toBeGreaterThan(2.3 * WORLD_PER_LEVEL);
+      expect(decalGroundY(s, N, N, x, 4.15)).toBeGreaterThan(2 * WORLD_PER_LEVEL);
+      // Half a tile out it lies on level ground.
+      expect(decalGroundY(s, N, N, x, 4.5)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
     }
   });
 
-  it('and off a hump it is the drawn ground to the bit', () => {
+  it('and beyond a flank it is the drawn ground to the bit', () => {
     const s = world();
-    for (const [x, z] of [[0.4, 0.6], [3.5, 4.5], [3.5, 2.5], [6.2, 3.5], [2.75, 5.25]] as const) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
+    for (const [x, z] of [[0.4, 0.6], [3.5, 4.5], [3.5, 2.5], [6.5, 3.5], [2.75, 5.25]] as const) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
   });
 });

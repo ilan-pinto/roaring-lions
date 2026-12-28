@@ -2437,8 +2437,8 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
     const known = new Set([...compose({ cliffs: 'blocks' }, id as MapId).decor, ...compose({ plants: 'clumps' }, id as MapId).decor].map(key));
     // The scrub at the foot of a one-tile ridge's hump is not a wall's: `land-humps.test.ts` holds its groups.
-    const onHump = (p: DecorPlacement): boolean => input.humps !== undefined && input.humps !== null && input.humps.mask[Math.floor(p.z) * width + Math.floor(p.x)] !== 0;
-    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)) && !onHump(p));
+    // (It stands on the open tile beside the ridge, so it is told by its own mark, `DecorPlacement.foot`.)
+    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)) && p.foot !== true);
     const lines = new Map<string, number[]>();
     for (const p of scrub) {
       const tx = Math.floor(p.x);

@@ -19,12 +19,13 @@ import {
   terrainSurfaceFrom,
   fieldWorldY,
   hasWall,
-  HUMP_FOOT_MAX,
-  HUMP_FOOT_MIN,
+  HUMP_REACH_MAX,
+  HUMP_REACH_MIN,
   HUMP_SAG,
   humpAt,
-  humpFootAt,
+  humpFlankAt,
   humpNormal,
+  humpReachAt,
   humpRiseAt,
   humpRockAt,
   isTerrace,
@@ -393,14 +394,16 @@ describe('the light field (GH-2007): the ground\'s lighting normals come from a 
   });
 });
 
-describe('a hump (GH-3187): a one-tile ridge rises inside its own tile and nowhere else', () => {
+describe('a hump (GH-3187): a one-tile ridge rises from a foot a metre into the open tile beside it, and is level at a wall', () => {
   const W = 9;
   /** Flat ground at level 2 with a west-east run of humps along row 4, columns 2 to 6, summit 7; `(7, 4)` is a standing
-   *  block of rock (a terrace at level 5) at the run's east end. */
-  function world(): { surface: ReturnType<typeof terrainSurfaceFrom>; plain: ReturnType<typeof terrainSurfaceFrom> } {
+   *  block of rock (a terrace at level 5) at the run's east end. With `rockEnd`, `(1, 4)` at the west end is rock that is
+   *  not a hump and not a terrace: a smooth summit. */
+  function world(rockEnd = false): { surface: ReturnType<typeof terrainSurfaceFrom>; plain: ReturnType<typeof terrainSurfaceFrom> } {
     const levels = new Uint8Array(W * W).fill(2);
     const blocked = new Uint8Array(W * W);
     const mask = new Uint8Array(W * W);
+    const rock = new Uint8Array(W * W);
     // A summit is read off hump tiles only: every other tile carries a figure no hump may ever show.
     const top = new Float32Array(W * W).fill(100);
     for (let x = 2; x <= 6; x++) {
@@ -409,78 +412,119 @@ describe('a hump (GH-3187): a one-tile ridge rises inside its own tile and nowhe
     }
     levels[4 * W + 7] = 5;
     blocked[4 * W + 7] = 1;
-    return { surface: terrainSurfaceFrom(levels, blocked, W, W, { mask, top }), plain: terrainSurfaceFrom(levels, blocked, W, W) };
+    if (rockEnd) rock[4 * W + 1] = 1;
+    return { surface: terrainSurfaceFrom(levels, blocked, W, W, { mask, top, rock }), plain: terrainSurfaceFrom(levels, blocked, W, W) };
   }
 
-  it('stands at the ground along every side it shares with open ground, a standing block or nothing', () => {
-    const { surface } = world();
-    for (let k = 0; k <= 40; k++) {
-      const s = k / 40;
-      // North and south feet of the whole run.
-      expect(smoothLevel(surface, 2 + 5 * s, 4)).toBe(2);
-      expect(smoothLevel(surface, 2 + 5 * s, 5)).toBe(2);
-      // The west end (open ground) and the east end (the standing block's line).
-      expect(smoothLevel(surface, 2, 4 + s)).toBe(2);
-      expect(smoothLevel(surface, 7, 4 + s)).toBe(2);
-    }
-  });
-
-  it('comes down to the ground from INSIDE its tile on the east and south sides too, where the line itself is the next tile\'s', () => {
-    const { surface } = world();
-    // A point ON an east or south line is read as the tile beyond, so the check above cannot see a hump that stays up
-    // there. A millionth of a tile inside, the rock stands a thousandth of a level at the most.
+  it('comes down to nothing along every line of a wall: a standing block, rock that is not a hump, and on the wall itself', () => {
+    const { surface, plain } = world(true);
     for (let k = 1; k < 40; k++) {
       const s = k / 40;
+      // The east end, against the standing block, and the west end, against the smooth summit: from inside the hump's tile.
+      // Falsify: drop `wall / HUMP_HALF_TILES` from `humpShare`, or the `h.rock` half of `humpWallAt`.
       expect(smoothLevel(surface, 7 - 1e-6, 4 + s) - 2).toBeLessThan(1e-3);
-      expect(smoothLevel(surface, 2 + 5 * s, 5 - 1e-6) - 2).toBeLessThan(1e-3);
       expect(smoothLevel(surface, 2 + 1e-6, 4 + s) - 2).toBeLessThan(1e-3);
-      expect(smoothLevel(surface, 2 + 5 * s, 4 + 1e-6) - 2).toBeLessThan(1e-3);
+      // The open tiles north and south of the block: the flank beside it is level along the block's own lines.
+      expect(humpRiseAt(surface, 7 + s, 4 - 1e-6)).toBeLessThan(1e-3);
+      expect(humpRiseAt(surface, 7 + s, 5 + 1e-6)).toBeLessThan(1e-3);
+      // And nothing rises on a wall tile.
+      expect(humpRiseAt(surface, 7 + s, 4.5)).toBe(0);
+      expect(humpRiseAt(surface, 1 + s, 4.5)).toBe(0);
+    }
+    // The check can fail: half a tile from both walls the same hump stands metres up.
+    expect(smoothLevel(surface, 4.5, 4.5) - 2).toBeGreaterThan(3);
+    // A wall is no flank tile, and it is drawn as it was.
+    expect(humpFlankAt(surface, 7, 4)).toBe(false);
+    expect(humpFlankAt(surface, 1, 4)).toBe(false);
+    for (const [fx, fz] of [[0.01, 0.01], [0.5, 0.5], [0.99, 0.5]] as const) expect(smoothLevel(surface, 7 + fx, 4 + fz)).toBe(smoothLevel(plain, 7 + fx, 4 + fz));
+  });
+
+  it('the flank runs out of the ridge\'s tile: 0.9 to 1.35 m into the open tile, on a foot that wanders, and never 1.5 m', () => {
+    const { surface } = world();
+    const feet: number[] = [];
+    for (let x = 2.6; x <= 6.4; x += 0.1) {
+      // On the tile's own line the ground already stands well over the plain: a tenth to two thirds of the 5-level rise.
+      // Falsify: `(d + reach)` -> `d` in `humpShare` (the hump back inside its tile: 0 on the line).
+      for (const z of [4, 5]) {
+        expect(smoothLevel(surface, x, z) - 2).toBeGreaterThan(0.07 * 5);
+        expect(smoothLevel(surface, x, z) - 2).toBeLessThan(0.66 * 5);
+      }
+      // Walk out from the south line until the ground is the plain's again.
+      let out = 0;
+      while (out < 0.6 && smoothLevel(surface, x, 5 + out) !== 2) out += 0.002;
+      feet.push(out);
+      // LITERALS (tiles of 3 m). Falsify: `HUMP_REACH_MIN` -> 0.1, or `HUMP_REACH_MAX` -> 0.55.
+      expect(out).toBeGreaterThanOrEqual(0.3 - 0.002);
+      expect(out).toBeLessThanOrEqual(0.45 + 0.004);
+      expect(Math.abs(out - humpReachAt(x, 5 + out))).toBeLessThan(0.01);
+    }
+    expect(Math.max(...feet) - Math.min(...feet)).toBeGreaterThan(0.03);
+    expect(HUMP_REACH_MIN).toBe(0.3);
+    expect(HUMP_REACH_MAX).toBe(0.45);
+    // The same on the north side and round the open west end: beyond the furthest reach nothing has risen.
+    for (let x = 2.6; x <= 6.4; x += 0.1) expect(smoothLevel(surface, x, 4 - 0.46)).toBe(2);
+    for (let z = 4.1; z < 5; z += 0.1) {
+      expect(smoothLevel(surface, 2 - 0.46, z)).toBe(2);
+      expect(smoothLevel(surface, 2 - 0.2, z)).toBeGreaterThan(2);
     }
   });
 
-  it('leaves every tile that is not a hump exactly as it was', () => {
+  it('leaves the ground beyond a flank exactly as it was', () => {
     const { surface, plain } = world();
     for (let y = 0; y < W; y++) {
       for (let x = 0; x < W; x++) {
         if (y === 4 && x >= 2 && x <= 6) continue;
+        const beside = y >= 3 && y <= 5 && x >= 1 && x <= 7;
         for (const [fx, fz] of [[0.01, 0.01], [0.5, 0.5], [0.99, 0.5], [0.5, 0.99], [0.25, 0.75]] as const) {
-          expect(smoothLevel(surface, x + fx, y + fz)).toBe(smoothLevel(plain, x + fx, y + fz));
+          // A tile that touches no hump, to the bit at every point; and one that does, at its middle (half a tile out).
+          if (!beside || (fx === 0.5 && fz === 0.5)) expect(smoothLevel(surface, x + fx, y + fz)).toBe(smoothLevel(plain, x + fx, y + fz));
         }
       }
     }
+    // Which tiles are drawn finely: the open ones that touch a hump by a side or a corner, and no other.
+    expect(humpFlankAt(surface, 4, 5)).toBe(true);
+    expect(humpFlankAt(surface, 4, 3)).toBe(true);
+    expect(humpFlankAt(surface, 1, 4)).toBe(true);
+    expect(humpFlankAt(surface, 1, 3)).toBe(true);
+    expect(humpFlankAt(surface, 7, 5)).toBe(true);
+    expect(humpFlankAt(surface, 4, 4)).toBe(false);
+    expect(humpFlankAt(surface, 4, 6)).toBe(false);
+    expect(humpFlankAt(surface, 8, 4)).toBe(false);
+    expect(humpFlankAt(surface, 0, 4)).toBe(false);
+    expect(humpFlankAt(surface, -1, 4)).toBe(false);
+    expect(humpFlankAt(plain, 4, 5)).toBe(false);
   });
 
-  it('is level ground from its tile\'s line in to the rock\'s foot, and rises steeply from there to a crest within a quarter of its summit', () => {
+  it('rises without a crease from its foot, ever upward, to a crest within a quarter of its summit', () => {
     const { surface } = world();
     for (let x = 3; x <= 5; x += 0.25) {
       const crest = smoothLevel(surface, x, 4.5) - 2;
       // The summit is 5 levels over the ground; the crest sags by 26% at the most.
       expect(crest).toBeLessThanOrEqual(5);
       expect(crest).toBeGreaterThanOrEqual(5 * (1 - HUMP_SAG) - 1e-9);
-      // Nearer its tile's line than the least foot, the hump has not risen at all: the strip its scrub stands on.
-      expect(smoothLevel(surface, x, 4 + HUMP_FOOT_MIN - 0.005)).toBe(2);
-      expect(smoothLevel(surface, x, 5 - HUMP_FOOT_MIN + 0.005)).toBe(2);
-      // Past the furthest foot it has, and 0.45 m further in it stands two fifths of its summit or more.
-      for (const z of [4 + HUMP_FOOT_MAX + 0.01, 5 - HUMP_FOOT_MAX - 0.01]) expect(smoothLevel(surface, x, z)).toBeGreaterThan(2);
-      for (const z of [4 + HUMP_FOOT_MAX + 0.15, 5 - HUMP_FOOT_MAX - 0.15]) expect(smoothLevel(surface, x, z) - 2).toBeGreaterThan(0.4 * 5);
+      // Round at the crest, not a roof's ridge: 15 cm to either side of it the ground stands within a fortieth of the
+      // crest's height on the mean (a straight flank that met its twin there would stand a twentieth lower and more).
+      // Falsify: `HUMP_EASE_CREST` -> 0.001.
+      const beside = (smoothLevel(surface, x, 4.45) + smoothLevel(surface, x, 4.55)) / 2 - 2;
+      expect(crest - beside).toBeLessThan(crest / 40);
+      expect(crest - beside).toBeGreaterThan(0);
+      for (const side of [-1, 1]) {
+        const foot = side < 0 ? 4 - humpReachAt(x, 4 - 0.3) : 5 + humpReachAt(x, 5 + 0.3);
+        // No crease at the foot: 6 cm inside it the ground has risen a hundredth of the rise at the most.
+        // Falsify: `humpEase(t)` -> `t` in `humpShare`.
+        expect(smoothLevel(surface, x, foot - side * 0.02) - 2).toBeLessThan(0.01 * 5 + 0.02);
+        // Upward from the foot to the middle of the tile (the crest's own dips, a noise of the point, may take 1.5 cm back).
+        let last = 0;
+        for (let k = 1; k <= 30; k++) {
+          const z = foot + ((4.5 - foot) * k) / 30;
+          const here = smoothLevel(surface, x, z) - 2;
+          expect(here).toBeGreaterThanOrEqual(last - 0.02);
+          last = here;
+        }
+      }
     }
     // To the run's very ends no point stands over the summit: the tiles beyond the ends lend it nothing.
-    for (let x = 2.05; x < 7; x += 0.05) for (const z of [4.2, 4.5, 4.8]) expect(smoothLevel(surface, x, z) - 2).toBeLessThanOrEqual(5);
-  });
-
-  it('the rock\'s foot wanders: it starts 0.1 to 0.6 m inside the tile, and not at one distance along the run', () => {
-    const { surface } = world();
-    const feet: number[] = [];
-    for (let x = 2.6; x <= 6.4; x += 0.1) {
-      // Walk in from the south line until the ground stands over 2.
-      let inBy = 0;
-      while (inBy < 0.5 && smoothLevel(surface, x, 5 - inBy - 1e-6) === 2) inBy += 0.002;
-      feet.push(inBy);
-      expect(inBy).toBeGreaterThanOrEqual(HUMP_FOOT_MIN - 0.002);
-      expect(inBy).toBeLessThanOrEqual(HUMP_FOOT_MAX + 0.004);
-      expect(Math.abs(inBy - humpFootAt(x, 5 - inBy))).toBeLessThan(0.01);
-    }
-    expect(Math.max(...feet) - Math.min(...feet)).toBeGreaterThan(0.05);
+    for (let x = 1.6; x < 7; x += 0.05) for (const z of [3.8, 4.2, 4.5, 4.8, 5.2]) expect(smoothLevel(surface, x, z) - 2).toBeLessThanOrEqual(5);
   });
 
   it('the crest is not one height: along a run it dips and stands by a tenth of the summit or more', () => {
@@ -490,41 +534,50 @@ describe('a hump (GH-3187): a one-tile ridge rises inside its own tile and nowhe
     expect(Math.max(...crest) - Math.min(...crest)).toBeGreaterThan(0.1 * 5);
   });
 
-  it('is one surface across the line between two hump tiles', () => {
+  it('is one surface across every tile line: between two hump tiles, between a hump and its flank, and along the flank', () => {
     const { surface } = world();
     for (let x = 3; x <= 6; x++) {
       for (let k = 1; k < 20; k++) {
         const z = 4 + k / 20;
-        const west = smoothLevel(surface, x - 1e-7, z);
-        const east = smoothLevel(surface, x + 1e-7, z);
-        expect(Math.abs(west - east)).toBeLessThan(1e-4);
-        // Past the furthest foot on either side, the line between the two tiles is up on the hump.
-        if (z > 4 + HUMP_FOOT_MAX && z < 5 - HUMP_FOOT_MAX) expect(smoothLevel(surface, x, z)).toBeGreaterThan(2);
+        expect(Math.abs(smoothLevel(surface, x - 1e-7, z) - smoothLevel(surface, x + 1e-7, z))).toBeLessThan(1e-4);
+        expect(smoothLevel(surface, x, z)).toBeGreaterThan(2);
       }
+      // The line between two flank tiles, south of the run.
+      for (let k = 1; k < 20; k++) expect(Math.abs(smoothLevel(surface, x - 1e-7, 5 + k / 20) - smoothLevel(surface, x + 1e-7, 5 + k / 20))).toBeLessThan(1e-4);
     }
+    // The hump's own north and south lines, and its open west end. Falsify: `here ? inside : -outside` -> `inside`.
+    for (let x = 2.05; x < 6.9; x += 0.05) {
+      for (const z of [4, 5]) expect(Math.abs(smoothLevel(surface, x, z - 1e-7) - smoothLevel(surface, x, z + 1e-7))).toBeLessThan(1e-4);
+    }
+    for (let z = 4.05; z < 5; z += 0.05) expect(Math.abs(smoothLevel(surface, 2 - 1e-7, z) - smoothLevel(surface, 2 + 1e-7, z))).toBeLessThan(1e-4);
   });
 
-  it('humpNormal leans a flank outward from its foot up, and the field\'s own light normal does not', () => {
+  it('humpNormal leans a flank outward, inside the ridge\'s tile and on the open tile, and is the field\'s light normal beyond the foot', () => {
     const { surface } = world();
-    // The south flank of tile (4, 4), just past the furthest foot and further up.
-    for (const z of [5 - HUMP_FOOT_MAX - 0.03, 4.7]) {
-      const n = humpNormal(surface, 4.5, z, 4, 4);
-      expect(n[2]).toBeGreaterThan(0.6);
+    // The south flank: inside tile (4, 4), on its line, and 0.45 m out on the open tile.
+    for (const z of [4.8, 5, 5.15]) {
+      const n = humpNormal(surface, 4.5, z);
+      expect(n[2]).toBeGreaterThan(0.45);
       expect(Math.hypot(n[0], n[1], n[2])).toBeCloseTo(1, 9);
     }
-    // The strip in front of the foot lights as the level ground it is, on the tile's line too.
-    expect(humpNormal(surface, 4.5, 5, 4, 4)[1]).toBeGreaterThan(0.999);
-    expect(humpNormal(surface, 4.5, 4, 4, 4)[1]).toBeGreaterThan(0.999);
     // The north flank leans north, and the crest stands near upright across the run.
-    expect(humpNormal(surface, 4.5, 4.3, 4, 4)[2]).toBeLessThan(-0.6);
-    expect(Math.abs(humpNormal(surface, 4.5, 4.5, 4, 4)[2])).toBeLessThan(0.35);
+    expect(humpNormal(surface, 4.5, 4.2)[2]).toBeLessThan(-0.45);
+    expect(humpNormal(surface, 4.5, 3.9)[2]).toBeLessThan(-0.45);
+    expect(Math.abs(humpNormal(surface, 4.5, 4.5)[2])).toBeLessThan(0.35);
+    // The run's west end comes down to open ground: there the flank leans west, on the line and 0.3 m to either side.
+    // Falsify: `- gx * WORLD_PER_LEVEL` dropped from `humpNormal`.
+    for (const x of [1.9, 2, 2.1]) expect(humpNormal(surface, x, 4.5)[0]).toBeLessThan(-0.45);
+    // Beyond the foot it is the light normal to the bit: a vertex shared with a plain tile lights the same from both.
+    for (const [x, z] of [[4.5, 5.5], [4.5, 6], [4, 6], [1, 3.5], [3.3, 3]] as const) expect(humpNormal(surface, x, z)).toEqual(smoothLightNormal(surface, x, z));
     expect(smoothLightNormal(surface, 4.5, 5)[1]).toBeGreaterThan(0.99);
   });
 
-  it('humpRiseAt is the rise alone: 0 off a hump and on its foot, positive inside', () => {
+  it('humpRiseAt is the rise alone: positive on the hump and on its flank, 0 beyond the foot', () => {
     const { surface, plain } = world();
     expect(humpRiseAt(surface, 4.5, 4.5)).toBeGreaterThan(5 * (1 - HUMP_SAG) - 1e-9);
-    expect(humpRiseAt(surface, 4.5, 5)).toBe(0);
+    expect(humpRiseAt(surface, 4.5, 5)).toBeGreaterThan(0.07 * 5);
+    expect(humpRiseAt(surface, 4.5, 5.2)).toBeGreaterThan(0);
+    expect(humpRiseAt(surface, 4.5, 5.47)).toBe(0);
     expect(humpRiseAt(surface, 4.5, 3.5)).toBe(0);
     expect(humpRiseAt(plain, 4.5, 4.5)).toBe(0);
     expect(humpAt(surface, 4, 4)).toBe(true);
@@ -532,32 +585,40 @@ describe('a hump (GH-3187): a one-tile ridge rises inside its own tile and nowhe
     expect(humpAt(surface, -1, 4)).toBe(false);
   });
 
-  it('humpRockAt is earth at the foot and rock at the crest, and nothing off a hump or on its level strip', () => {
+  it('humpRockAt is earth at the foot and on most of the flank outside the tile, rock at the crest, and nothing beyond the foot', () => {
     const { surface, plain } = world();
+    let outside = 0;
+    let count = 0;
     for (let x = 2.6; x <= 6.4; x += 0.1) {
       expect(humpRockAt(surface, x, 4.5)).toBeGreaterThan(0.85);
-      expect(humpRockAt(surface, x, 5 - HUMP_FOOT_MIN + 0.005)).toBe(0);
-      // Just past the foot the hump has risen and is earth still.
-      const justIn = 5 - humpFootAt(x, 5 - humpFootAt(x, 5)) - 0.01;
-      expect(humpRiseAt(surface, x, justIn - 0.01)).toBeGreaterThan(0);
-      expect(humpRockAt(surface, x, justIn)).toBeLessThan(0.05);
+      // The outer two thirds of the flank on the open tile are earth, whatever the noise.
+      const reach = humpReachAt(x, 5.3);
+      expect(humpRiseAt(surface, x, 5 + reach * 0.4)).toBeGreaterThan(0);
+      expect(humpRockAt(surface, x, 5 + reach * 0.4)).toBe(0);
       expect(humpRockAt(surface, x, 5.5)).toBe(0);
       expect(humpRockAt(plain, x, 4.5)).toBe(0);
+      for (let z = 5.02; z < 5.45; z += 0.04) {
+        outside += humpRockAt(surface, x, z);
+        count++;
+      }
     }
+    // Rock shows on the open tile in patches at the most. Falsify: `HUMP_ROCK_LO` -> 0.05.
+    expect(outside / count).toBeLessThan(0.08);
     // And the line between the two is not level: the share of the way in at which the tone is half rock is not one figure.
     const half: number[] = [];
     for (let x = 2.6; x <= 6.4; x += 0.1) {
-      let z = 5;
+      let z = 5.4;
       while (z > 4.5 && humpRockAt(surface, x, z) < 0.5) z -= 0.002;
       half.push(humpRiseAt(surface, x, z) / humpRiseAt(surface, x, 4.5));
     }
     expect(Math.max(...half) - Math.min(...half)).toBeGreaterThan(0.1);
   });
 
-  it('fieldWorldY is the ground a hump stands on: the hump\'s rise left out, and the drawn ground everywhere else', () => {
+  it('fieldWorldY is the ground a hump stands on: the hump\'s rise left out, and the drawn ground beyond the flank', () => {
     const { surface, plain } = world();
-    for (let z = 4.05; z < 5; z += 0.05) expect(fieldWorldY(surface, 4.5, z)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
+    for (let z = 3.6; z < 5.4; z += 0.05) expect(fieldWorldY(surface, 4.5, z)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
     expect(smoothWorldY(surface, 4.5, 4.5)).toBeGreaterThan(fieldWorldY(surface, 4.5, 4.5) + 3 * WORLD_PER_LEVEL);
+    expect(smoothWorldY(surface, 4.5, 5.1)).toBeGreaterThan(fieldWorldY(surface, 4.5, 5.1));
     for (const [x, z] of [[1.3, 1.7], [4.5, 3.5], [4.5, 5.5], [7.5, 2.2]] as const) {
       expect(fieldWorldY(surface, x, z)).toBe(smoothWorldY(surface, x, z));
       expect(fieldWorldY(plain, x, z)).toBe(smoothWorldY(plain, x, z));

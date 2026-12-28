@@ -70,6 +70,8 @@ export interface MeshData {
 export interface RidgeHumps {
   readonly mask: Uint8Array;
   readonly top: Float32Array;
+  /** Per tile, 1 where the tile is rock (`^`) and NOT a hump: a hump's flank never runs into it (`surface.ts`). */
+  readonly rock: Uint8Array;
 }
 
 export interface TerrainInput {
@@ -99,7 +101,7 @@ export interface TerrainInput {
    */
   crown?: Uint8Array | null;
   /**
-   * GH-3187: ridges one tile wide drawn as a HUMP inside their own tile (`crown.ts` `ridgeHumps`, `surface.ts`). Absent or
+   * GH-3187: ridges one tile wide drawn as a HUMP (`crown.ts` `ridgeHumps`, `surface.ts`). Absent or
    * null on every map that has none, so every fixture that omits it is unchanged. `blocked` has these tiles cleared, as it
    * has a crown's, and `elevation` holds the ground level beside the ridge there, not the ridge's own.
    */

@@ -40,7 +40,7 @@
  * see rather than the terrace that is no longer drawn.
  */
 import { levelAt, WORLD_PER_LEVEL } from './terrain/shared';
-import { fieldWorldY, surfaceLevel, type TerrainSurface } from './terrain/surface';
+import { smoothWorldY, surfaceLevel, type TerrainSurface } from './terrain/surface';
 import { cliffMarkY, type CliffContext } from './terrain/cliff';
 import type { TerrainInput } from './terrain/types';
 
@@ -168,8 +168,7 @@ export function decalGroundY(
   cliff: CliffContext | null = null
 ): number {
   if (isSurface(elevation)) {
-    // GH-3187: the field without a one-tile ridge's hump (`fieldWorldY`): a mark never climbs one.
-    const under = fieldWorldY(elevation, x, y);
+    const under = smoothWorldY(elevation, x, y);
     if (cliff === null) return under;
     return cliffMarkY(cliff, x, y, under) ?? under;
   }
