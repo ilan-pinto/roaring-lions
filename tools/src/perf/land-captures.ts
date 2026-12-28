@@ -7,6 +7,7 @@
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--alt=<views> --alt-query=<URL flags>] [--today-medium=<views>] [--today-low=<views>]     (GH-3248, the Beit Sahwan mock)
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -113,17 +114,26 @@ const PRESET_VIEWS = { medium: landViews('medium'), low: landViews('low') } as c
 const PRESET_SHADOW_MAP = { medium: 2048, low: 1024 } as const;
 /** The flag that draws a land map's ground with today's program (`land-ground.ts`). */
 const PLAIN_QUERY = '&terrain2=0';
+/** GH-3248: `--alt=<views>` with `--alt-query=<flags>`: the same once more with those URL flags added. `<tag>-alt-<map>-<n>.png`. */
+const ALT = landViews('alt');
+const ALT_QUERY = arg('alt-query', '');
+if (ALT.length > 0 && ALT_QUERY === '') {
+  console.error('land: --alt needs --alt-query=<URL flags>');
+  process.exit(2);
+}
+/** GH-3248: `--today-medium`, `--today-low`: today's land on those presets, as `--today` is on High. `<tag>-today-<preset>-<map>-<n>.png`. */
+const TODAY_PRESETS = { medium: landViews('today-medium'), low: landViews('today-low') } as const;
 /** `--today=<map>:<x>,<y>[,<zoom>];...`: the same, with the map's file as `--today-rev` holds it (no land block). */
 const TODAY = landViews('today');
 const TODAY_REV = arg('today-rev', '');
-if (TODAY.length > 0 && TODAY_REV === '') {
+if (TODAY.length + TODAY_PRESETS.medium.length + TODAY_PRESETS.low.length > 0 && TODAY_REV === '') {
   console.error('land: --today needs --today-rev=<git revision whose map files carry no land block>');
   process.exit(2);
 }
 /** Each `--today` map's file as `--today-rev` holds it, read and checked BEFORE a browser is started: a revision that
  *  cannot be read, or whose file carries a `land` block, is refused here (exit 2) and nothing is photographed. */
 const TODAY_TEXT = new Map<string, string>();
-for (const map of new Set(TODAY.map((a) => a.map))) {
+for (const map of new Set([...TODAY, ...TODAY_PRESETS.medium, ...TODAY_PRESETS.low].map((a) => a.map))) {
   let text = '';
   try {
     text = execFileSync('git', ['-C', REPO_ROOT, 'show', `${TODAY_REV}:data/maps/${map}.json`], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -580,6 +590,11 @@ interface LandShot extends LandView {
   sand: number;
   /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
   tod: string;
+  /** GH-3248: every living unit inside the picture, with its place in the PICTURE's pixels (`px`, `py`), so a unit's
+   *  brightness step from the ground it stands on can be measured on today's picture and on the mock's at the same spot. */
+  units: { type: string; side: number; x: number; y: number; px: number; py: number }[];
+  /** GH-3248: one frame of this view, counted: draw calls, triangles, and what the renderer holds. */
+  facts: { calls: number; triangles: number; textures: number; geometries: number; groundTextureBytes: number };
 }
 /** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
 async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
@@ -605,7 +620,36 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       for (let i = 0; i < 8; i++) r.frame(1, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const p = r.renderer.properties.get(r.groundMat).currentProgram;
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day') };
+      const st = L.sim.state;
+      const units: { type: string; side: number; x: number; y: number; px: number; py: number }[] = [];
+      const box = canvas.getBoundingClientRect();
+      for (let i = 0; i < L.sim.entityCount; i++) {
+        if (st.alive[i] !== 1) continue;
+        const wx = (st.posX[i] as number) / 65536;
+        const wy = (st.posY[i] as number) / 65536;
+        const at = r.worldToScreen(wx, wy);
+        if (at.x < 0 || at.y < 0 || at.x >= box.width || at.y >= box.height) continue;
+        units.push({ type: String(L.sim.unitTypes[st.typeIdx[i]].id), side: st.side[i] as number, x: wx, y: wy, px: (at.x * canvas.width) / box.width, py: (at.y * canvas.height) / box.height });
+      }
+      const info = r.renderer.info;
+      info.autoReset = false;
+      info.reset();
+      r.frame(1, 0);
+      const calls = info.render.calls as number;
+      const triangles = info.render.triangles as number;
+      info.autoReset = true;
+      let groundTextureBytes = 0;
+      const held = new Set<unknown>();
+      for (const k of ['uSand', 'uRock', 'uScrub', 'uGrove', 'uKnoll', 'uSoil', 'uMottle']) {
+        const t = r.groundMat.uniforms[k]?.value;
+        const w = t?.image?.width ?? 0;
+        const h = t?.image?.height ?? 0;
+        if (!t || held.has(t) || !(w > 1 && h > 1)) continue;
+        held.add(t);
+        groundTextureBytes += Math.round(w * h * 4 * (t.generateMipmaps === false ? 1 : 4 / 3));
+      }
+      const facts = { calls, triangles, textures: info.memory.textures as number, geometries: info.memory.geometries as number, groundTextureBytes };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day'), units, facts };
     },
     [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
   );
@@ -691,11 +735,33 @@ for (const map of [...new Set(PLAIN.map((a) => a.map))]) {
     console.error(`[plain] ${TAG}: REFUSED: ${why}`);
   }
 }
+const alt: LandShot[] = [];
+let altRefused = '';
+for (const map of [...new Set(ALT.map((a) => a.map))]) {
+  try {
+    const o = await boot(`${todQuery(map)}${QUERY}${ALT_QUERY}`, 'high', map);
+    let n = 0;
+    for (const view of ALT.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-alt-${map}-${++n}.png`));
+      if (seen.tick !== 0) throw new Error(`alt ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+      alt.push(seen);
+      console.log(`[alt] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+    }
+    if (o.errors.length > 0) throw new Error(`alt ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+    await o.page.close();
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    altRefused = altRefused === '' ? why : `${altRefused}; ${why}`;
+    console.error(`[alt] ${TAG}: REFUSED: ${why}`);
+  }
+}
+const todayPresets: (LandShot & { preset: string })[] = [];
 try {
-  for (const map of [...new Set(TODAY.map((a) => a.map))]) {
+ for (const [preset, views] of [['high', TODAY], ['medium', TODAY_PRESETS.medium], ['low', TODAY_PRESETS.low]] as const) {
+  for (const map of [...new Set(views.map((a) => a.map))]) {
     const text = TODAY_TEXT.get(map) ?? '';
     let asked = 0;
-    const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map, async (page) => {
+    const o = await boot(`${todQuery(map)}${QUERY}`, preset, map, async (page) => {
       await page.route(new RegExp(`/data/maps/${map}\\.json(\\?|$)`), async (route) => {
         asked++;
         await route.fulfill({ status: 200, contentType: 'text/javascript', body: `export default ${text};\n` });
@@ -703,17 +769,19 @@ try {
     });
     if (asked === 0) throw new Error(`${map}: the page never asked for data/maps/${map}.json, so it drew the tree's own file`);
     let n = 0;
-    for (const view of TODAY.filter((a) => a.map === map)) {
-      const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${map}-${++n}.png`));
+    for (const view of views.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${preset === 'high' ? '' : `${preset}-`}${map}-${++n}.png`));
       if (seen.tick !== 0) throw new Error(`${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
       if (seen.key.endsWith('-land')) throw new Error(`${map}: the ground program is ...${seen.key}: the land block was drawn after all`);
-      today.push(seen);
-      console.log(`[today] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
+      if (preset === 'high') today.push(seen);
+      else todayPresets.push({ ...seen, preset });
+      console.log(`[today${preset === 'high' ? '' : ` ${preset}`}] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
     }
     if (o.errors.length > 0) throw new Error(`${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
     for (const w of o.warnings) console.log(`[warn] ${TAG} today ${map}: ${w}`);
     await o.page.close();
   }
+ }
 } catch (e) {
   todayRefused = e instanceof Error ? e.message : String(e);
   console.error(`[today] ${TAG}: REFUSED: ${todayRefused}`);
@@ -731,7 +799,8 @@ writeFileSync(
       also,
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
-      today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
+      today: { rev: TODAY_REV, shots: today, presets: todayPresets, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
+      alt: { query: ALT_QUERY, shots: alt, ...(altRefused === '' ? {} : { refused: altRefused }) },
     },
     null,
     2
@@ -740,4 +809,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' ? 0 : 3);
+process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' && altRefused === '' ? 0 : 3);
