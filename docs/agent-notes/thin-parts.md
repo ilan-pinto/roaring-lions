@@ -9,7 +9,7 @@ A report, read at dev `1676c8bc8`. No model, gate or threshold changes.
 
 - **Infantry weapons:** 20 of the 22 files with a weapon mesh have a thin stretch. A rifle barrel is about 5 cm across, which is
   0.8 px. The two without are the launcher teams `atgm_cell` and `manpad_team`.
-- **Vehicles:** antennas, bars and small mounts. The thinnest long ones are a 1.4 m wire on `technical` (about 1 cm, under
+- **Vehicles:** antennas, bars and small mounts. The thinnest long ones are a 1.4 m wire on `technical` (0.5 cm, under
   0.1 px), an antenna on `officer_armour` (2.7 cm, 0.4 px) and four 2.65 m bars on `veh_ambulance` (5.5 cm, 0.8 px). The Lavi's
   main barrel is about 20 cm across (3 px) and is not flagged.
 - **Buildings:** the largest group by count (355 of 574), half of them under 4.8 cm (0.7 px). The longest are rails about 8 cm
