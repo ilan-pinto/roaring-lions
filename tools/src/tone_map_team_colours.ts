@@ -22,6 +22,7 @@ import { gradeColor, resolveGrade, type Rgb } from '../../packages/render/src/th
 import { HDR_GAINS } from '../../packages/render/src/three/units/hdr-gains';
 import { FLOOR, KEEP, LEVELS, PAIRS, TEAM_SETS, gradesOnDisk, seen, toHex, toRgb, type TeamSet } from './grade_team_colours';
 import type { CvdKind } from './cvd';
+import { isMain } from '../is-main.mjs';
 
 /** The game's exposure (`ThreeRenderer`: `toneMappingExposure = 1.0`). */
 export const EXPOSURE = 1.0;
@@ -210,7 +211,7 @@ export function withNumbers(note: string, numbers: string): string {
   return (at < 0 ? `${note.trimEnd()}\n\n` : note.slice(0, at)) + numbers;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   if (process.argv.includes('--write')) {
     const { readFileSync, existsSync } = await import('node:fs');
     const head = existsSync(REPORT_PATH) ? readFileSync(REPORT_PATH, 'utf8') : '# The tone mapper and the team colours\n';
