@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ELEVATION, TILE_W } from '../../packages/render/src/project';
 import { MESH_UNITS_PER_TILE, readGlb } from './art-inspector/read-glb';
+import { isMain } from '../is-main.mjs';
 
 /** Screen pixels to a metre at zoom 1: a tile is `TILE_W * sqrt(2) / 2` pixels along the view plane. */
 export const PX_PER_M = (TILE_W * Math.SQRT2) / 2 / MESH_UNITS_PER_TILE;
@@ -324,7 +325,7 @@ export function report(files: readonly string[], parts: readonly Part[]): string
 
 export const REPORT_PATH = fileURLToPath(new URL('../../docs/agent-notes/thin-parts.md', import.meta.url));
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { files, parts } = await readAll();
   const numbers = report(files, parts);
   if (process.argv.includes('--write')) {
