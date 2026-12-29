@@ -1,6 +1,6 @@
 {
   "name": "roaring-lions",
-  "version": "0.142.0",
+  "version": "0.142.1",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
@@ -50,6 +50,7 @@
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
     "repair:probe": "pnpm --filter @lions/tools repair:probe",
+    "vehicle-facing:probe": "pnpm --filter @lions/tools vehicle-facing:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",
     "splash-wound:probe": "pnpm --filter @lions/tools splash-wound:probe",
     "civilian-burst:probe": "pnpm --filter @lions/tools civilian-burst:probe",
@@ -78,6 +79,7 @@
     "gen:luts": "node tools/gen_luts.mjs",
     "encode:meshes": "pnpm --filter @lions/tools encode:meshes",
     "identify:meshes": "pnpm --filter @lions/tools identify:meshes",
+    "test:py": "python3 tools/test_dimetric.py && python3 tools/test_representative.py && python3 tools/test_civilian_roles.py && python3 tools/test_inf_kit_parts.py && python3 tools/test_glove_contrast.py && python3 tools/cards/test_card_masks.py && python3 tools/cards/test_card_poses.py && python3 tools/terrain/test_wetland_kit.py && python3 tools/textures/test_author_wetland_tiles.py",
     "backdrop:layout": "python3 tools/backdrop/layout_cli.py",
     "backdrop:test": "python3 -m unittest discover -s tools/backdrop -p 'test_*.py'",
     "wreck:meshes": "pnpm --filter @lions/tools wreck:meshes",
