@@ -151,6 +151,8 @@ export interface HudCommanderInfo {
 /** The feed is punctuation, not a log. Four lines is what fits above the dock
  *  without the stack reaching the reinforcements tiles. */
 const FEED_LINES = 4;
+/** GH-3347: hands each HUD its own `data-battle` value. */
+let battleMarks = 0;
 
 /** How long a feed line stays, by tier (WP-P5, C3). The untiered 9 s is what
  *  every line held before tiers existed; a minor line goes sooner, a major
@@ -544,6 +546,12 @@ export class Hud {
   private readonly muteChip: HTMLButtonElement;
   /** The bottom-centre cluster: the order row over the chips or the card. */
   private readonly sel: HTMLDivElement;
+  /** GH-3347: the formation row and the order row, side by side where they fit. */
+  private readonly orderRows: HTMLDivElement;
+  /** GH-3347: the card or the chips, with the hint line beside them where it fits. */
+  private readonly cardRow: HTMLDivElement;
+  /** GH-3347: this HUD's own value of the root's `data-battle` mark (see the constructor). */
+  private readonly battleMark = String(++battleMarks);
   private readonly orderBar: HTMLDivElement;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
   /** GH-3031 slice 4: the Breach button, after the order row's own. Built once, repainted by `renderOrders`. */
@@ -1047,7 +1055,13 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
-    this.sel.append(this.formationBar, this.orderBar, this.cluster);
+    this.orderRows = document.createElement('div');
+    this.orderRows.className = 'rl-sel__orders';
+    this.orderRows.append(this.formationBar, this.orderBar);
+    this.cardRow = document.createElement('div');
+    this.cardRow.className = 'rl-sel__cards';
+    this.cardRow.append(this.cluster);
+    this.sel.append(this.orderRows, this.cardRow);
 
     this.clock = document.createElement('div');
     // A number over the world too -- the plate through the same class rather
@@ -1057,26 +1071,20 @@ export class Hud {
 
     this.feed = document.createElement('div');
     this.feed.className = 'rl-feed';
-    // First child of .rl-sel: with that container's `flex-direction: column`
-    // the feed sits above the order row and the card, separated by the
-    // column's own gap, rather than floating over either at a fixed offset.
-    this.sel.prepend(this.feed);
-    // WP-AU1 D8: the caption slot goes right after the feed, never inside
-    // it -- a caption is not a notice, and the feed's own `note()` prepends
-    // and caps at FEED_LINES, which would eventually push a caption element
-    // living among the notices clean off the end.
-    this.feed.after(this.captionBox.el);
+    // GH-3347: the messages stand at the top right, off the units and the
+    // order row, so the feed is a pane of its own on the host (`roots`).
+    // WP-AU1 D8: the caption is not a notice and stays with the bottom stack,
+    // above the order row.
+    this.sel.prepend(this.captionBox.el);
 
     this.hint = document.createElement('div');
     // A plate, not the shadow halo -- .rl-onmap alone measured ~1.3:1 over
     // sand for this line. The halo stays available through .rl-onmap for
     // glyph-only marks; the hint no longer uses it.
     this.hint.className = 'rl-hint rl-plate';
-    // Last child of .rl-sel, the same stack the feed is the first child of
-    // (fix round 1): with nothing selected the column reads feed-over-hint;
-    // with a selection it reads feed-over-orders-over-card-over-hint (Task 9:
-    // `renderHint` no longer hides this element on a selection at all).
-    this.sel.append(this.hint);
+    // Beside the card or chips, in the last row of the stack (GH-3347): it
+    // takes a row of its own only when there is no room beside them.
+    this.cardRow.append(this.hint);
 
     this.fire = document.createElement('div');
     this.fire.className = 'rl-fire';
@@ -1182,11 +1190,14 @@ export class Hud {
       this.setInvoiceOpen(!this.invoiceOpen);
     });
 
-    // The six panes this HUD owns on the host. Recorded as they are appended
-    // -- `destroy()` walks `roots`, so a seventh pane added here is torn down
+    // The panes this HUD owns on the host. Recorded as they are appended
+    // -- `destroy()` walks `roots`, so a pane added here is torn down
     // by construction rather than by remembering to name it twice.
-    this.roots.push(this.strip, this.cmd, this.clock, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
+    this.roots.push(this.strip, this.cmd, this.clock, this.feed, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
     host.append(...this.roots);
+    // GH-3347: theme.css reads this to step the automatic UI scale by the screen's
+    // height as well as its width while a battle is up.
+    document.documentElement.dataset.battle = this.battleMark;
   }
 
   /**
@@ -1248,6 +1259,8 @@ export class Hud {
     this.title = null;
     for (const off of this.tipDisposers) off();
     for (const root of this.roots) root.remove();
+    // Identity-scoped: a late `destroy()` of an older HUD leaves a newer one's mark.
+    if (document.documentElement.dataset.battle === this.battleMark) delete document.documentElement.dataset.battle;
   }
 
   /**
@@ -1450,6 +1463,14 @@ export class Hud {
     this.renderHint();
     this.renderFire();
     this.renderHeld();
+    this.placeFeed();
+  }
+
+  /** GH-3347: the messages stand at the top right. A versus room's score table stands there too
+   *  (`ui/net-score.ts`), so while it is up they start below it. */
+  private placeFeed(): void {
+    const box = document.querySelector<HTMLElement>('.rl-net-score:not([hidden])');
+    this.feed.style.top = box ? `calc(${Math.ceil(box.getBoundingClientRect().bottom)}px + var(--s2))` : '';
   }
 
   /**
@@ -2484,6 +2505,14 @@ export class Hud {
   // must survive an empty selection exactly as well as a full one.
   // ------------------------------------------------------------------
 
+  /** What the cluster holds, kept in the field and on the element: theme.css narrows the hint
+   *  only where there is something for it to stand beside. */
+  private shows(view: 'card' | 'chips' | 'works' | null): void {
+    this.clusterShows = view;
+    if (view === null) delete this.cluster.dataset.view;
+    else this.cluster.dataset.view = view;
+  }
+
   private renderCard(): void {
     const sim = this.deps.sim;
     // Alive only. A selection outlives its units by up to a tick, and a chip
@@ -2514,11 +2543,11 @@ export class Hud {
           if (btn) btn.textContent = t('hud.works.cancel', { n: card.refund });
         }
         this.cluster.style.display = '';
-        this.clusterShows = 'works';
+        this.shows('works');
         return;
       }
       this.cluster.style.display = 'none';
-      this.clusterShows = null;
+      this.shows(null);
       this.worksCardKey = '';
       return;
     }
@@ -2543,7 +2572,7 @@ export class Hud {
       const html = this.cardHtml(sel[0]);
       if (this.clusterShows === 'card' && this.clusterCardUnit === sel[0]) patchChildren(this.cluster, html);
       else this.cluster.innerHTML = html;
-      this.clusterShows = 'card';
+      this.shows('card');
       this.clusterCardUnit = sel[0];
       // "Survived" means the focused node is still in the cluster AND still
       // the same flag. Since `patchChildren` treats `data-tip` as identity a
@@ -2808,7 +2837,7 @@ export class Hud {
     // back one, not throw it to the front of the row.
     if (this.chipFocus >= chips.length) this.chipFocus = Math.max(0, chips.length - 1);
 
-    this.clusterShows = 'chips';
+    this.shows('chips');
     this.cluster.innerHTML = chips
       .map((c, i) => {
         const tone = c.statusTone === null ? 'rl-dim' : textToneClass(c.statusTone);
@@ -2833,14 +2862,16 @@ export class Hud {
           // `.rl-chip__name > span`), so "AH-64 Peten" was being cut to
           // "AH-64 Pete" with no ellipsis glyph at all before it had one.
           `<span class="rl-chip__name">${roleBadgeSvg(c.bucket, CHIP_BADGE)}` +
-          `<span>${escapeHtml(c.name)}</span></span>` +
+          `<span class="rl-sr-only">${escapeHtml(c.name)}</span></span>` +
           `<b>×${c.count}</b>` +
           `</div>` +
           `<div class="rl-track"><i class="rl-fill-${c.hpTone}" ` +
           `style="width:${(c.hpPct * 100).toFixed(0)}%"></i></div>` +
-          `<div class="rl-chip__status ${tone}"${
+          // GH-3347: a small card shows only a combat state; "holding" and the like are
+          // read out and on the hover tip.
+          `<div class="rl-chip__status ${tone}${c.statusTone === null ? ' rl-sr-only' : ''}"${
             c.mark === 'pinned' ? ' data-tip="pinned" tabindex="0"' : ''
-          }>${c.status}${c.detail !== null ? ` <span class="rl-dim">· ${c.detail}</span>` : ''}</div>` +
+          }>${c.status}${c.detail !== null ? ` <span class="rl-sr-only">· ${c.detail}</span>` : ''}</div>` +
           `</div>` +
           // A child of the chip FRAME, after the body: not in `.rl-chip__top`
           // (the name column would lose its width and wrap, measured in the
@@ -2871,7 +2902,10 @@ export class Hud {
     if (typeId === 'onLoan') return t('hud.onLoan.tip');
     const chip = this.chipViews.find((c) => c.typeId === typeId);
     if (!chip) return null;
-    const base = t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count });
+    const state = chip.detail === null ? chip.status : `${chip.status} · ${chip.detail}`;
+    const base =
+      t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count }) +
+      `<div class="rl-tip__blurb rl-dim">${state}</div>`;
     if (chip.loaned === 0) return base;
     // Q3: every stamped chip says how many of it are lent, then why.
     return (

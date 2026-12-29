@@ -1208,10 +1208,12 @@ describe('bottom-centre controls hint', () => {
     expect(hint.textContent).toBe('K loads the selected infantry into a carrier, L dismounts them');
   });
 
-  it('the hint stacks under the feed inside the cluster', () => {
+  it('the hint is the last thing in the bottom stack, in the row of the card or chips', () => {
     const r = rig(mission());
     const sel = r.host.querySelector<HTMLElement>('.rl-sel')!;
-    expect(sel.lastElementChild?.classList.contains('rl-hint')).toBe(true);
+    const row = sel.lastElementChild!;
+    expect(row.className).toBe('rl-sel__cards');
+    expect([...row.children].map((c) => c.classList[0])).toEqual(['rl-cluster', 'rl-hint']);
   });
 });
 
@@ -1398,11 +1400,11 @@ describe('event feed', () => {
     expect(classes).not.toContain('rl-bad');
   });
 
-  it('stacks the feed above the selection cluster instead of over it', () => {
+  it('stands the feed on its own, out of the bottom stack (GH-3347)', () => {
     const r = rig(mission());
     const feed = r.host.querySelector('.rl-feed');
-    expect(feed?.parentElement?.classList.contains('rl-sel')).toBe(true);
-    expect(feed?.parentElement?.firstElementChild).toBe(feed);
+    expect(feed?.parentElement).toBe(r.host);
+    expect(r.host.querySelector('.rl-sel .rl-feed')).toBeNull();
   });
 
   it('a notice stays visible with nothing selected', () => {
@@ -1414,9 +1416,9 @@ describe('event feed', () => {
     const r = rig(mission()); // default getSelection: () => []
     r.hud.note('contact', 'live');
     r.tick();
-    const sel = r.host.querySelector<HTMLElement>('.rl-sel')!;
-    expect(sel.style.display).not.toBe('none');
-    const notice = sel.querySelector('.rl-notice');
+    expect(r.host.querySelector<HTMLElement>('.rl-sel')!.style.display).not.toBe('none');
+    expect(r.host.querySelector<HTMLElement>('.rl-feed')!.style.display).not.toBe('none');
+    const notice = r.host.querySelector('.rl-feed .rl-notice');
     expect(notice).not.toBeNull();
     expect(notice?.textContent).toBe('contact');
   });
@@ -2898,27 +2900,124 @@ describe('top strip: the objectives control', () => {
   });
 });
 
-describe('the chip name slot', () => {
-  // jsdom computes no stylesheet, so -- the shape `brigade.test.ts`'s "the
-  // garage type floor" established for its own reading ladder -- this reads
-  // `theme.css` back off disk rather than asking a computed style for a rule
-  // no rendering engine here applies.
-  //
-  // Falsified by hand: putting `text-overflow: ellipsis` back on this rule
-  // turns it red.
-  it('lets the name wrap instead of ellipsising', () => {
-    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
-    let found = false;
-    for (const rule of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const selector = rule[1].replace(/\/\*[\s\S]*?\*\//g, '').trim();
-      if (selector !== '.rl-chip__name > span') continue;
-      found = true;
-      const textOverflow = /text-overflow\s*:\s*([^;]+);/.exec(rule[2]);
-      expect(textOverflow?.[1].trim()).not.toBe('ellipsis');
+describe('the smaller battle screen (GH-3347)', () => {
+  const css = (): string => readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  /** The declarations of the one rule with exactly this selector. */
+  const rule = (selector: string): Map<string, string> => {
+    const found = [...css().matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === selector);
+    expect(found, selector).toHaveLength(1);
+    return new Map(found[0][2].split(';').map((d) => d.split(':').map((x) => x.trim())).filter((d) => d.length === 2) as [string, string][]);
+  };
+
+  // jsdom evaluates no media query, so the scale rules are read off the sheet and applied here:
+  // `:root[data-battle]` outranks `:root`, and among equals the later rule wins.
+  const autoScale = (w: number, h: number, battle: boolean): number => {
+    const re = /(?:@media \(min-width: (\d+)px\)(?: and \(min-height: (\d+)px\))? \{\s*)?:root(\[data-battle\])? \{ --ui-scale: ([\d.]+); \}/g;
+    let best = { scale: 1, rank: 0 };
+    for (const m of css().matchAll(re)) {
+      const [, minW, minH, marked, scale] = m;
+      if (marked && !battle) continue;
+      if (w < Number(minW ?? 0) || h < Number(minH ?? 0)) continue;
+      const rank = marked ? 2 : 1;
+      if (rank >= best.rank) best = { scale: Number(scale), rank };
     }
-    // A selector that stopped matching (a rename, a merge into another rule)
-    // would otherwise report zero offenders forever.
-    expect(found).toBe(true);
+    return best.scale;
+  };
+
+  it('steps the battle scale by height as well as width, and leaves the menus as they were', () => {
+    const sizes = [[1280, 720], [1440, 900], [1920, 1080], [1920, 1200], [2560, 1440], [3440, 1440], [3840, 2160]] as const;
+    expect(sizes.map(([w, h]) => autoScale(w, h, true))).toEqual([1, 1, 1, 1.15, 1.15, 1.15, 1.4]);
+    expect(sizes.map(([w, h]) => autoScale(w, h, false))).toEqual([1, 1, 1.15, 1.15, 1.4, 1.4, 1.4]);
+  });
+
+  it('marks the page while the HUD is up, and an older HUD leaving late keeps the newer mark', () => {
+    delete document.documentElement.dataset.battle;
+    const first = rig(mission());
+    expect(document.documentElement.dataset.battle).toBeDefined();
+    const second = rig(mission());
+    first.hud.destroy();
+    expect(document.documentElement.dataset.battle).toBeDefined();
+    second.hud.destroy();
+    expect(document.documentElement.dataset.battle).toBeUndefined();
+  });
+
+  it('starts the messages below a versus score table while one is up', () => {
+    const score = document.createElement('div');
+    score.className = 'rl-net-score';
+    score.getBoundingClientRect = () => ({ bottom: 131.4 }) as DOMRect;
+    document.body.appendChild(score);
+    const r = rig(mission());
+    const feed = r.host.querySelector<HTMLElement>('.rl-feed')!;
+    expect(feed.style.top).toBe('calc(132px + var(--s2))');
+    score.hidden = true;
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(feed.style.top).toBe('');
+    score.remove();
+  });
+
+  it('keeps the messages at the top right and clear of the commander box', () => {
+    const feed = rule('.rl-feed');
+    expect(feed.get('position')).toBe('absolute');
+    expect(feed.get('inset-inline-end')).toBe('var(--s2)');
+    expect(feed.get('top')).toBe('calc(var(--hud-strip-h) + 0.625rem)');
+    expect(feed.get('width')).toBe('min(25rem, calc(100vw - min(var(--cmd-w), 55vw) - 4 * var(--s2)))');
+    expect(rule('.rl-cmd').get('width')).toBe('min(var(--cmd-w), 55vw)');
+    expect(rule('.rl-notice').get('font-size')).toBe('var(--t-read)'); // moved, not shrunk
+  });
+
+  it('draws the chips as small cards with a larger, brighter picture', () => {
+    expect(rule('.rl-chip').get('flex-direction')).toBe('column');
+    expect(rule('.rl-chip').get('min-width')).toBe('3rem'); // a touch target, 48 px at 1x
+    expect(rule('.rl-chip').has('width')).toBe(false);
+    expect(rule('.rl-chip .rl-chip__art').get('width')).toBe('2.25rem');
+    expect(rule('.rl-chip .rl-chip__art').get('filter')).toContain('brightness(1.35)');
+  });
+
+  it('gives the hint a place beside the cards, not a row of its own', () => {
+    expect(rule('.rl-sel__cards > .rl-cluster[data-view] + .rl-hint').get('flex')).toBe('1 1 8rem');
+    const world = makeForce();
+    let picked: number[] = world.squads;
+    const r = clusterRig(() => picked, {}, world);
+    const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    expect(cluster.dataset.view).toBe('chips');
+    picked = [world.at];
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(cluster.dataset.view).toBe('card');
+    picked = [];
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(cluster.dataset.view).toBeUndefined();
+  });
+
+  it('keeps both button rows in one wrapping line', () => {
+    const r = clusterRig(() => []);
+    const rows = r.host.querySelector('.rl-sel__orders')!;
+    expect([...rows.children].map((c) => c.className)).toEqual(['rl-orders rl-orders--formation', 'rl-orders']);
+    expect(rule('.rl-sel__orders,\n.rl-sel__cards').get('flex-wrap')).toBe('wrap');
+  });
+
+  it('keeps the unit name and the quiet state off the card, but in it for a screen reader and on the tip', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [...world.squads, world.at], {}, world);
+    const chip = r.chips()[0];
+    const name = chip.querySelector('.rl-chip__name > span:not(.rl-badge)')!;
+    expect(name.textContent).toBe('Rifle Squad');
+    expect(name.classList.contains('rl-sr-only')).toBe(true);
+    const status = chip.querySelector('.rl-chip__status')!;
+    expect(status.textContent).toBe('holding');
+    expect(status.classList.contains('rl-sr-only')).toBe(true);
+    chip.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    const tip = document.querySelector('.rl-tip')!.textContent!;
+    expect(tip).toContain('Rifle Squad ×2');
+    expect(tip).toContain('holding');
+  });
+
+  it('keeps a combat state on the card', () => {
+    const world = makeForce();
+    world.sim.state.pinned[world.squads[0]] = 1;
+    const r = clusterRig(() => [...world.squads, world.at], {}, world);
+    const status = r.chips()[0].querySelector('.rl-chip__status')!;
+    expect(status.textContent).toContain('1 PINNED');
+    expect(status.classList.contains('rl-sr-only')).toBe(false);
   });
 });
 
@@ -3898,12 +3997,12 @@ describe('the kit sign on the HUD’s icons (WP-S3g plan 2b)', () => {
 });
 
 describe('the voice caption slot (WP-AU1 D8)', () => {
-  it('sits in the bottom stack right under the feed, never inside it', () => {
+  it('sits at the head of the bottom stack, never inside the feed', () => {
     const r = rig(mission());
     const feed = r.host.querySelector('.rl-feed');
     const cap = r.host.querySelector('.rl-caption');
     expect(cap?.parentElement?.classList.contains('rl-sel')).toBe(true);
-    expect(feed?.nextElementSibling).toBe(cap);
+    expect(cap?.parentElement?.firstElementChild).toBe(cap);
     r.hud.caption('moving', 1);
     expect(cap?.textContent).toBe('moving');
     expect(feed?.textContent ?? '').not.toContain('moving');
