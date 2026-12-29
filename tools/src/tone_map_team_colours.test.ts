@@ -1,4 +1,6 @@
-// GH-3317: the report's own arithmetic. It gates the READING (the curve, what is listed), never the team colours' figures.
+// GH-3317: the report's own arithmetic. It gates the READING (the curve, the grade stage, what is listed and counted), not how
+// far apart the team colours should be. One row's figures are pinned, to show each grade is applied: a retune of those colours or of
+// a grade moves them, and they are then read off the report again.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -84,11 +86,32 @@ describe('the reading', () => {
     expect(s.readings).toBe(4 * 4 * 3);
   });
 
+  const row = (before: number, ...after: number[]): Row => ({ set: 'default', level: '1', pair: 'a/b', vision: null, before, after });
+
   it('lists a pair under the floor of 25, or with more than a tenth gone, and no other', () => {
-    const row = (before: number, ...after: number[]): Row => ({ set: 'default', level: '1', pair: 'a/b', vision: null, before, after });
     const under = row(26, 26, 24.9, 26);
     const lost = row(100, 100, 100, 89.9);
     expect(listed([under, lost, row(100, 90.1, 130, 100), row(26, 25, 25, 25)])).toEqual([under, lost]);
+  });
+
+  // The report's headline reading: a deuteranope's hostile against neutral at full level. ACES alone, then dawn, then dusk, each a
+  // different figure, so a reading that skips the grade (or takes the other one) cannot pass.
+  it('applies each grade after the mapper (one row, as the report prints it)', () => {
+    const headline = rows.filter(
+      (r) => r.set === 'deuteranopia' && r.vision === 'deuteranopia' && r.level === '1' && r.pair === 'hostile/neutral'
+    );
+    expect(headline).toHaveLength(1);
+    expect(headline[0].before).toBeCloseTo(33.57, 1);
+    expect(headline[0].after[0]).toBeCloseTo(28.9, 1);
+    expect(headline[0].after[1]).toBeCloseTo(23.63, 1);
+    expect(headline[0].after[2]).toBeCloseTo(26.38, 1);
+  });
+
+  // Hand-made rows, so that every count is a different number. Only the dawn column (the second) moves.
+  it('counts each thing under its own name, in the grade asked for', () => {
+    const dawn = (before: number, after: number): Row => row(before, before, after, before);
+    const made = [dawn(30, 20), dawn(20, 10), dawn(20, 15), dawn(100, 101), dawn(100, 102), dawn(100, 103), dawn(100, 104)];
+    expect(summarise(made, 'dawn')).toEqual({ readings: 7, pushedUnder: 1, alreadyUnder: 2, lostOverATenth: 3, gained: 4 });
   });
 
   it('counts the gate levels and the above-1 level apart', () => {
