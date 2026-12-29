@@ -233,14 +233,31 @@ export function report(runs: readonly RunRow[], stock: number | undefined, seeds
 
 const flag = (args: readonly string[], name: string): string | undefined => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 
-function whole(args: readonly string[], name: string, fallback: number): number;
-function whole(args: readonly string[], name: string): number | undefined;
-function whole(args: readonly string[], name: string, fallback?: number): number | undefined {
+export function whole(args: readonly string[], name: string, fallback: number): number;
+export function whole(args: readonly string[], name: string): number | undefined;
+export function whole(args: readonly string[], name: string, fallback?: number): number | undefined {
   const text = flag(args, name);
   if (text === undefined) return fallback;
   const n = Number(text);
   if (!Number.isInteger(n) || n < 1) throw new Error(`missile-census: --${name} takes a whole number from 1`);
   return n;
+}
+
+/** The index in `log` of the record a tapped run of `id` left, which ended at `endTick`: the log held `logAtStart` records when it
+ *  began. Undefined when it left none. Refuses when the record cannot be that run's. */
+export function pairedRecord(log: readonly { id: string; endTick: number }[], logAtStart: number, id: string, endTick: number): number | undefined {
+  const grew = log.length - logAtStart;
+  if (grew > 1) throw new Error(`missile-census: ${grew} records for one tapped run of ${id}; the pairing is lost`);
+  if (grew !== 1) return undefined;
+  const r = log[log.length - 1];
+  if (r.id !== id) throw new Error(`missile-census: the tapped run is ${id}, its record ${r.id}; the pairing is lost`);
+  if (r.endTick !== endTick) throw new Error(`missile-census: ${id} ended at tick ${endTick}, its record at ${r.endTick}; the pairing is lost`);
+  return log.length - 1;
+}
+
+/** A seed that counted nothing, or a different number of missions, is a reading nobody made. */
+export function checkSeedCounts(each: readonly number[]): void {
+  if (each.some((n) => n === 0 || n !== each[0])) throw new Error(`missile-census: the seeds counted ${each.join(', ')} missions; they should all count the same`);
 }
 
 /** One seed, in this process: the env is read when `playtest-run` is imported, so one seed a process. */
@@ -259,14 +276,8 @@ async function child(seed: number, stock: number | undefined, to: string): Promi
   let logAtStart = 0;
   const close = (): void => {
     if (current === undefined) return;
-    const grew = runLog.length - logAtStart;
-    if (grew > 1) throw new Error(`missile-census: ${grew} records for one tapped run of ${currentId}; the pairing is lost`);
-    if (grew === 1) {
-      const r = runLog[runLog.length - 1];
-      if (r.id !== currentId) throw new Error(`missile-census: the tapped run is ${currentId}, its record ${r.id}; the pairing is lost`);
-      if (r.endTick !== current.tickCount) throw new Error(`missile-census: ${currentId} ended at tick ${current.tickCount}, its record at ${r.endTick}; the pairing is lost`);
-      tapped.push({ id: currentId, record: runLog.length - 1, teams: teamsOf(current, watch.of(current)) });
-    }
+    const record = pairedRecord(runLog, logAtStart, currentId, current.tickCount);
+    if (record !== undefined) tapped.push({ id: currentId, record, teams: teamsOf(current, watch.of(current)) });
   };
   // The records as they were when each run closed: playtest.ts takes some report-only ones back off `runLog`.
   const records: { id: string; label: string; expect: string; result: string; stars: number; lost: number; teams: TeamRow[] }[] = [];
@@ -332,9 +343,7 @@ export async function main(args: readonly string[]): Promise<void> {
     rmSync(dir, { recursive: true, force: true });
   }
   const runs = seeds.flatMap((s) => bySeed.get(s) ?? []);
-  // A seed that counted nothing, or a different number of missions, is a reading nobody made.
-  const each = seeds.map((s) => bySeed.get(s)?.length ?? 0);
-  if (each.some((n) => n === 0 || n !== each[0])) throw new Error(`missile-census: the seeds counted ${each.join(', ')} missions; they should all count the same`);
+  checkSeedCounts(seeds.map((s) => bySeed.get(s)?.length ?? 0));
   if (stock !== undefined) checkStock(runs, stock);
   console.error(`${seeds.length} seed(s) on ${jobs} processes in ${Math.round((Date.now() - started) / 1000)} s`);
   console.log(report(runs, stock, seeds.length));

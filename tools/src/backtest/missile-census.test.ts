@@ -4,16 +4,19 @@ import { describe, expect, it } from 'vitest';
 import { fx, Sim } from '@lions/sim';
 import { units } from '@lions/data';
 import {
+  checkSeedCounts,
   checkStock,
   countedRuns,
   MISSILE_TEAMS,
   outcomesOf,
+  pairedRecord,
   report,
   targetClassOf,
   teamStats,
   targetShares,
   teamsOf,
   watchMissiles,
+  whole,
   withStock,
   type RunRow,
   type TeamRow,
@@ -148,5 +151,34 @@ describe('the trial stock', () => {
     const before = Sim.prototype.tick;
     watchMissiles(Sim.prototype).restore();
     expect(Sim.prototype.tick).toBe(before);
+  });
+});
+
+describe('the refusals that keep a reading honest', () => {
+  it('an option takes a whole number from 1, and is the fallback when it is not given', () => {
+    expect(whole(['--seeds=1'], 'seeds', 30)).toBe(1);
+    expect(whole([], 'seeds', 30)).toBe(30);
+    expect(whole([], 'stock')).toBeUndefined();
+    for (const bad of ['0', '-2', '1.5', 'four', '']) expect(() => whole([`--jobs=${bad}`], 'jobs', 4), bad).toThrow('missile-census: --jobs takes a whole number from 1');
+  });
+  it('a tapped run is paired with the one record it added, and a run that added none is not counted', () => {
+    const log = [{ id: 'first', endTick: 100 }, { id: 'second', endTick: 250 }];
+    expect(pairedRecord(log, 1, 'second', 250)).toBe(1);
+    expect(pairedRecord(log, 2, 'third', 90)).toBeUndefined();
+  });
+  it('refuses two records for one tapped run', () => {
+    const log = [{ id: 'first', endTick: 100 }, { id: 'first', endTick: 100 }];
+    expect(() => pairedRecord(log, 0, 'first', 100)).toThrow('missile-census: 2 records for one tapped run of first; the pairing is lost');
+  });
+  it('refuses a record of another mission', () => {
+    expect(() => pairedRecord([{ id: 'second', endTick: 250 }], 0, 'first', 250)).toThrow('missile-census: the tapped run is first, its record second; the pairing is lost');
+  });
+  it('refuses a record that ended on another tick', () => {
+    expect(() => pairedRecord([{ id: 'first', endTick: 251 }], 0, 'first', 250)).toThrow('missile-census: first ended at tick 250, its record at 251; the pairing is lost');
+  });
+  it('every seed counts the same number of missions, and at least one', () => {
+    expect(() => checkSeedCounts([40, 40, 40])).not.toThrow();
+    expect(() => checkSeedCounts([40, 39, 40])).toThrow('missile-census: the seeds counted 40, 39, 40 missions; they should all count the same');
+    expect(() => checkSeedCounts([0, 0])).toThrow('missile-census: the seeds counted 0, 0 missions; they should all count the same');
   });
 });
