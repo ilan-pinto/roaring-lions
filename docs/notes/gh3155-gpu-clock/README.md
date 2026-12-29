@@ -45,7 +45,7 @@ While the view stays calm the drop costs nothing: the slow clock is still fast e
 
 `long_crest`, 300 units around the middle of the map. The fight is looked at first, so nothing is drawn or compiled for the first time
 later. Then 60 s at an empty corner at zoom 5, then the camera jumps to the middle and everybody attacks. The control is the same with
-3 quiet seconds, too short for the drop. High is 1440x900, medium and low 2880x1800.
+3 quiet seconds. High is 1440x900, medium and low 2880x1800.
 
 | Run | Clock before the fight | Frames over 33 ms, first 5 s | Share of those 5 s | Slow until | Clock back at |
 |---|---|---|---|---|---|
@@ -64,8 +64,8 @@ later. Then 60 s at an empty corner at zoom 5, then the camera jumps to the midd
 "Slow until" is the end of the last full second whose frames average over 33 ms, not counting the first second of the fight, which is slow in
 every run. "Clock back" is the first time it stays at 1300 MHz or more.
 
-- **Headless, with the clock down, the fight is slow for 3 to 4 s at low and medium and about 7 s at high.** Without the drop it is slow for
-  the first second only.
+- **Headless, with the clock down, the fight is slow for 3 to 4 s at low and medium and about 7 s at high.** In the controls it is slow
+  for the first second only, though their clock was not always at full speed either (582 to 1369 MHz before the fight).
 - The clock was down at the end of 6 of the 8 quiet minutes.
 - At high it had not come back after 20 s, though the GPU was over 90% busy. It crept from 338 to between 890 and 990 MHz.
 - One medium run was slow for 3.8 s with the clock up, so not all of the slowness in a fight is the clock.
@@ -112,9 +112,10 @@ keeping the GPU busy on purpose would cost battery.
 `gpufreq.c.txt` reads the clock without admin rights, through a private macOS library (`clang gpufreq.c -framework CoreFoundation
 -framework IOKit`). The two scripts run from `tools/`, copied to `tools/src/perf/`, with `GPUFREQ` set to that program:
 
-- Section 1: `npx tsx src/perf/zz-slow.ts <port> out.json 34 webgpu:green:high:sync,legacy:green:high:sync`
-- Section 2: `npx tsx src/perf/zz-slow.ts <port> out.json 120 legacy:green:high:game`
-- Sections 3 and 4 (`HEADED=1` for 4): `npx tsx src/perf/zz-calm.ts <port> out.json legacy:low:1440:900:2:60,legacy:low:1440:900:2:3`
+- Section 1: `npx tsx src/perf/zz-slow.ts <port> out.json 34 webgpu:green:high:sync:2,webgpu:green:high:sync,legacy:green:high:sync` (`:2` is two pages)
+- Section 2: `npx tsx src/perf/zz-slow.ts <port> out.json 120 legacy:green:high:game,legacy:green:medium:game,legacy:green:low:game`
+- Sections 3 and 4 (`HEADED=1` for 4): `npx tsx src/perf/zz-calm.ts <port> out.json legacy:low:1440:900:2:60,legacy:low:1440:900:2:3`;
+  medium is `legacy:medium:1440:900:2:60`, high is `legacy:high:1440:900:1:60`, each with its `:3` control
 
 ## Conditions and limits
 
