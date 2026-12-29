@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "If the game hits an error during a mission, a card now says so and offers Reload and the main menu, instead of a frozen screen."
+  ]
+}
