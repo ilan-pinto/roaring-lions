@@ -47,6 +47,10 @@ export interface SeatWorld {
    *  the seat's own. Shipped data, so both machines answer alike; an id nobody ships answers false and the
    *  order vanishes on both. */
   formationAllowed(seat: Seat, id: string): boolean;
+  /** GH-3031 slice 2: whether `seat` may order a breach (the `breach` mode of `demolish`) in this room. One constant of the
+   *  build (`breachOpenIn`), so both machines answer alike. Optional so a world built before it reads as CLOSED: a breach
+   *  drops there, whole. */
+  breachAllowed?(seat: Seat): boolean;
 }
 
 /**
@@ -84,8 +88,13 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
         cmd.ids.length > 0 && cmd.ids.every(own) &&
         (cmd.stance !== 'patrol' || cmd.waypoints.every(([x, y]) => onMap(x, y)))
       );
-    case 'garrison': case 'demolish':
+    case 'garrison':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure);
+    case 'demolish':
+      // GH-3031 slice 2: a breach passes only where the room takes one. It is dropped WHOLE here, on both machines, and is
+      // never passed on without its `mode`: that order levels the building. A plain demolition is as before.
+      return cmd.ids.length > 0 && cmd.ids.every(own) && world.structureExists(cmd.structure) &&
+        (cmd.mode === undefined || world.breachAllowed?.(seat) === true);
     case 'chargeTunnel':
       return cmd.ids.length > 0 && cmd.ids.every(own) && world.tunnelExists(cmd.tunnel);
     case 'defuse':
@@ -125,6 +134,12 @@ export function validateCommand(cmd: Command, seat: Seat, world: SeatWorld): boo
       // GH-1946: own medics, and a target that exists on the seat's OWN side: tending a squad is healing it, and a medic does not heal the enemy. Whether it
       // is damaged, foot and in reach is the sim's. CLOSED in every versus room (the medic design, D11) until the 54-cell fairness read: the receiver drops
       // it on both machines, and the room's roster carries no tend job either (`match-world.ts`), so the two cannot disagree.
+      return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
+    case 'repair':
+      // GH-10 S3: own repairers, and a hull that exists on the seat's OWN side: the sim repairs only its own side's vehicles. Whether
+      // the hull is a damaged ground vehicle in reach is the sim's. CLOSED in every versus room (the repair design, D9) until a versus
+      // probe: the receiver drops it on both machines, and the room's roster carries no `repair` block either (`withoutRepair`), so the
+      // two cannot disagree.
       return !world.versus && cmd.ids.length > 0 && cmd.ids.every(own) && world.sideOfEntity(cmd.target) === side;
     case 'callStrike':
       return !world.versus && own(cmd.caller) && onMap(cmd.x, cmd.y);

@@ -90,7 +90,7 @@ export interface AlertLine {
 }
 
 export interface Alert {
-  kind: 'unitLost' | 'kill' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'device' | 'zone' | 'supply' | 'production';
+  kind: 'unitLost' | 'kill' | 'surrendered' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'device' | 'zone' | 'supply' | 'production';
   tier: AlertTier;
   /** Good or bad, as the minimap ring wears it (VR-36): the line's own tone
    *  where there is a line, and for a lineless alert the tone its line would
@@ -250,6 +250,7 @@ export const MAN_DOWN_COOLDOWN_TICKS = 100;
 function conductGainKey(reason: string): string {
   if (reason === 'enemy wounded rescued') return 'alert.conductGain.enemy';
   if (reason === 'civilian wounded rescued') return 'alert.conductGain.civilian';
+  if (reason === 'prisoner taken') return 'alert.conductGain.prisoner';
   return 'alert.conductGain.other';
 }
 
@@ -584,11 +585,17 @@ export function alertsForTick(
   /** Pass C2/C4 (A1): ours broken this tick, and our vehicles hit in a
    *  component -- by what the hit took. */
   const brokenOwn: number[] = [];
+  /** GH-18 B3a: enemies who gave up this tick. */
+  const gaveUp: number[] = [];
   const damagedOwn = new Map<'immobilised' | 'gunOut' | 'outOfAction', number[]>();
   /** GH-706: ours slowed (a wheel shot out) this tick, and ours a crew freed
    *  from stuck to slowed -- quieter than a kill, and never "immobilised". */
   const slowedOwn: number[] = [];
   const fieldFixedOwn: number[] = [];
+  /** GH-10 S4: ours an ordered repair finished a step on this tick: the running gear, or the gun. The `done` step is not news (the
+   *  design's §3 names only these two); `fieldFixed` keeps its wording for the crew's own fix. */
+  const repairedGearOwn: number[] = [];
+  const repairedGunOwn: number[] = [];
   /** GH-707 P2: our men downed this tick, grouped by the squad they fell from. */
   const manDown = new Map<string, { typeId: string; entities: number[] }>();
   for (const e of sim) {
@@ -608,8 +615,18 @@ export function alertsForTick(
       if (isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) brokenOwn.push(e.entity);
       continue;
     }
+    if (e.kind === 'surrendered') {
+      if (isHostileSide(world.sideOf(e.entity), viewer)) gaveUp.push(e.entity);
+      continue;
+    }
     if (e.kind === 'fieldFixed') {
       if (isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) fieldFixedOwn.push(e.entity);
+      continue;
+    }
+    if (e.kind === 'repaired') {
+      if (e.step !== 'done' && isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) {
+        (e.step === 'gear' ? repairedGearOwn : repairedGunOwn).push(e.entity);
+      }
       continue;
     }
     if (e.kind === 'component') {
@@ -865,6 +882,27 @@ export function alertsForTick(
       count: entities.length,
     });
   }
+  // GH-18 B3a: enemies who gave up, one line a tick, grouped like the broken line and worded by the type (an enemy has no
+  // name). As quiet as a kill of a man on foot, and Space goes to trouble, never to a man out of the fight. The Conduct gain
+  // beside it is the one with a chime; at full Conduct, or past the rescue cap, there is none, and the line stands alone.
+  if (gaveUp.length > 0) {
+    const points = gaveUp.map((e) => world.posOf(e)).filter((p): p is { x: number; y: number } => p !== null);
+    alerts.push({
+      kind: 'surrendered',
+      tier: 'minor',
+      tone: 'good',
+      line: {
+        key: 'alert.surrendered',
+        params: { unit: world.unitName(world.typeOf(gaveUp[0])), more: gaveUp.length - 1 },
+        tone: 'good',
+        place: distinctPlaces(points.map((p) => world.placeOf(p.x, p.y))),
+      },
+      cue: null,
+      at: null,
+      marks: [],
+      count: gaveUp.length,
+    });
+  }
   // Pass C2/C4 (A1): one of ours broken, and one of our vehicles that can
   // no longer move or fire -- the `important` tier, like a foot unit lost:
   // the plan around that unit just changed. One line per kind per tick,
@@ -875,6 +913,9 @@ export function alertsForTick(
   // both `minor`, glanceable: the plan bends rather than breaks.
   if (slowedOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.slowed', slowedOwn, world, 'minor', 'warn'));
   if (fieldFixedOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.fieldFixed', fieldFixedOwn, world, 'minor', 'good'));
+  // GH-10 S4: an engineer's repair step done is good news of the same weight as the crew's own fix.
+  if (repairedGearOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGear', repairedGearOwn, world, 'minor', 'good'));
+  if (repairedGunOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGun', repairedGunOwn, world, 'minor', 'good'));
   // GH-471: routes found this tick, one line with a count (several routes in
   // sight at once -- a mission start -- read as "3 tunnels found").
   if (tunnelsFound.length > 0) {

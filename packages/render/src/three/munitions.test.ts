@@ -14,6 +14,8 @@ import {
   MUNITIONS,
   classBlastRecipe,
   drawsClassBlast,
+  fireballScaleFor,
+  wallBurstRecipe,
   flipbookFireRadius,
   flipbookSmokeRadius,
   munitionCraterTiles,
@@ -37,6 +39,8 @@ import {
   withClassColumn,
   type MunitionClassId,
   type MunitionsTable,
+  holeRowOf,
+  munitionForCharge,
 } from './munitions';
 import { FLIPBOOK_SMOKE_ALPHA } from './units/flipbook-fx';
 import { jetsBody } from './ejecta-jets';
@@ -472,7 +476,33 @@ describe("the tank gun's strike on a building or the ground (GH-1930, tech art's
     expect(tank.crater_spread).toBe(0.2);
     expect(munitionScorchTiles(tank, m!.splash)).toBeCloseTo(0.87, 9);
     expect(tank.hole).toEqual({ axis: 'wall', shape: 'coursed', half_width_tiles: 0.13, half_height_tiles: 0.21, soot_tiles: 0.62, cracks: { count: 4, reach: 0.8 } });
-    expect(tank.breach).toEqual({ back: 4, away: 6 });
+    expect(tank.breach).toEqual({ back: 22, away: 0 });
+  });
+
+  it('a shell that bursts on a wall (GH-3088): a 3.7 m ball for 300 ms and a 50 ms core, centred 0.08 tile outside the face', () => {
+    expect(tank.wall_burst).toEqual({ life_ms: 300, core_ms: 50, offset_tiles: 0.08, dust_mul: 1.5, dust_drift: 0.5 });
+    const recipe = wallBurstRecipe(tank, m!.splash);
+    expect(recipe).toHaveLength(2);
+    const [ball, core] = recipe;
+    expect([ball.type, ball.count, ball.duration_ms]).toEqual(['fire', 1, [300, 300]]);
+    expect([core.type, core.count, core.duration_ms]).toEqual(['fire', 1, [50, 50]]);
+    expect(ball.offset).toEqual({ along_bore: 0.08 });
+    expect(core.offset).toEqual({ along_bore: 0.08 });
+    // The ball is the class's own 0.62 tile radius: 2 x 0.62 x 3 m = 3.72 m, inside the 3.5 to 4 m of ~1.5 kg of TNT (skill, table).
+    expect(2 * 0.62 * 3).toBeGreaterThanOrEqual(3.5);
+    expect(2 * 0.62 * 3).toBeLessThanOrEqual(4);
+    expect(ball.scale.base).toBeCloseTo(fireballScaleFor(0.62, 300), 9);
+    // The core is under a fifth of a second, 2 to 3 frames at 60 fps (50 ms = 3), and a smaller ball inside the fireball.
+    expect(core.duration_ms[1] / (1000 / 60)).toBeGreaterThanOrEqual(2);
+    expect(core.duration_ms[1] / (1000 / 60)).toBeLessThanOrEqual(3);
+    expect(core.scale_from).toBe('fireball');
+    expect(core.scale.base).toBeLessThan(0.5);
+  });
+
+  it('only the tank gun and the missile warhead have a wall burst (the round that explodes ON a wall); every other class has none and draws no layer', () => {
+    const withBurst = Object.entries(MUNITIONS.classes).filter(([, row]) => (row as { wall_burst?: unknown }).wall_burst !== undefined).map(([id]) => id);
+    expect(withBurst.sort()).toEqual(['missile_he', 'tank_gun']);
+    expect(wallBurstRecipe(munitionRow('direct_he'), 1)).toEqual([]);
   });
 
   it('its fireball is measured at 200 ms on its own short life (build note B1)', () => {
@@ -570,8 +600,43 @@ describe('the breach and heat table (GH-1947: explosion-physics 7.6, the lead\'s
     expect(MUNITIONS.weapons.gun_120).toBe('tank_gun');
     expect(MUNITIONS.weapons.gl_40).toBe('grenade');
   });
+  // GH-3031 S3. Mutations: the `breach` key taken out of the table (null, and no hole is drawn); a splash given to the
+  // munition (a breach hurts nobody in the sim, so nothing drawn from it may state a reach).
+  it('a breach is a charge of its own in the table: the demolition class, and no splash', () => {
+    expect(MUNITIONS.charge.breach).toBe('demolition');
+    const m = munitionForCharge('breach');
+    expect(m?.cls).toBe('demolition');
+    expect(m?.splash).toBe(0);
+    expect(munitionForCharge('placed_charge')).toEqual({ cls: 'demolition', splash: 0 });
+    expect(munitionForCharge('breach', { ...MUNITIONS, charge: { placed_charge: 'demolition' } })).toBeNull();
+  });
+  // The opening a man walks through (the manager, 23 Dec, from the lead's pictures: the thrown charge's 0.8 by 1.3 m cut
+  // read as a hatch). The sizes are literals in metres at 3 m a tile, not the row read back. Mutations: `holeRowOf`
+  // returning the class's row (the breach is the thrown charge's cut again); `munitionForCharge` dropping the row;
+  // the row's half-height put back to 0.21 (1.26 m, under a man); the row given to `placed_charge` too.
+  it('a breach cuts its OWN opening, 1.0 by 1.9 m: a man walks through it, and a thrown charge\'s cut is as it was', () => {
+    const TILE_M = 3;
+    const MAN_M = 1.8;
+    const own = holeRowOf(munitionForCharge('breach')!);
+    expect([own?.axis, own?.shape]).toEqual(['wall', 'cut']);
+    expect(Math.abs(own!.half_width_tiles * 2 * TILE_M - 1.0)).toBeLessThan(0.01);
+    expect(Math.abs(own!.half_height_tiles * 2 * TILE_M - 1.9)).toBeLessThan(0.01);
+    expect(own!.half_height_tiles * 2 * TILE_M).toBeGreaterThan(MAN_M);
+    // Only the opening is its own: soot and cracks are the thrown charge's, and no other channel exists on the row.
+    const thrown = munitionRow('demolition').hole!;
+    expect([own?.soot_tiles, own?.cracks]).toEqual([thrown.soot_tiles, thrown.cracks]);
+    expect(Object.keys(own!).sort()).toEqual(['axis', 'cracks', 'half_height_tiles', 'half_width_tiles', 'shape', 'soot_tiles']);
+    // The thrown charge and the placed charge keep the class's cut.
+    expect([thrown.half_width_tiles, thrown.half_height_tiles]).toEqual([0.13, 0.21]);
+    expect(holeRowOf(munitionForCharge('placed_charge')!)).toBe(thrown);
+    expect(holeRowOf({ cls: 'demolition', splash: 2.5 })).toBe(thrown);
+    expect(Object.keys(MUNITIONS.charge_hole ?? {})).toEqual(['breach']);
+    // A table with no row for the kind falls back to the class's hole, as slice 3 first shipped it.
+    const bare = { ...MUNITIONS, charge_hole: {} };
+    expect(holeRowOf(munitionForCharge('breach', bare)!, bare)).toBe(thrown);
+  });
   it('the new classes keep their parent\'s blast in EVERY channel, so the blast looks as it did: only the hole differs', () => {
-    const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined });
+    const blast = (c: MunitionClassId): Record<string, unknown> => ({ ...munitionRow(c), hole: undefined, wall_burst: undefined });
     expect(blast('missile_he')).toEqual(blast('direct_he'));
     expect(blast('vest')).toEqual(blast('demolition'));
     expect(munitionRow('missile_he').hole).not.toEqual(munitionRow('direct_he').hole);

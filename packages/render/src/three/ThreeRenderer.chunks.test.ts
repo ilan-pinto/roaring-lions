@@ -169,6 +169,9 @@ describe('rebuildTerrain chunks a map above 48 x 48', { timeout: 15_000 }, () =>
     r.applyStructureDestroyed(0);
     r.frame(1, 0);
     expect(r.debugTerrainRebuild().full).toBe(false);
+    // GH-3100: the frame the house falls keeps all nine meshes; the footprint's chunk is cut by the frame after it.
+    expect(meshes(priv.terrainMesh).filter((m) => before.get(m) === m.geometry).length).toBe(9);
+    r.frame(1, 0);
     const after = meshes(priv.terrainMesh);
     expect(after.length).toBe(9);
     const kept = after.filter((m) => before.get(m) === m.geometry);

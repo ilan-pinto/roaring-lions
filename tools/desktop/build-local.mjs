@@ -19,13 +19,16 @@
 //      integrity hash (asar-integrity.mjs), because no host here can launch it;
 //   6. writes dist-desktop/roaring-lions-<platform>-<arch>.tar.gz (the stand-in for a depot or an installer; on macOS a
 //      .zip made with `ditto`, which keeps the bundle's symlinks; for Windows a plain .zip), prints sizes;
-//   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false, its environment
+//   7. with --smoke: launches the shipped bundle once (it must print RL_DESKTOP_READY with smoke:false and the game's own page, its environment
 //      asking for the smoke run notwithstanding), then packages a SEPARATE smoke bundle (manifest `smoke: true`) and runs
 //      the headless check in it (xvfb-run when a Linux host has no $DISPLAY; macOS needs neither: the smoke window is
 //      never shown): WebGL2, the policy from inside the page, a
 //      screenshot. Every process it starts, it starts in its own process group and stops by that group.
 //      GH-2079: RL_DESKTOP_SMOKE_PATH=/mission/<id> in the environment makes the smoke run boot that mission (First Light in CI,
 //      .github/workflows/desktop.yml) and fail on any request that leaves the bundle.
+//   GH-3193, with --smoke-zip: package ONLY the smoke bundle and archive it as ...-smoke.<ext>, launching nothing, for
+//      launch-check.mjs to run on the machine it was packaged for (the Windows runner). It leaves the shipped archive
+//      alone.
 //   8. with --report-commercial: runs `tools/commercial_asset_cut.py --dist` (report only, nothing stripped) and records
 //      the count in the manifest.
 //   9. with --crash-reports (GH-1414): the SHIPPED bundle's manifest says `crashReports: true`, so it sends crash reports
@@ -38,10 +41,10 @@
 // no store; the only signature is the ad-hoc one `@electron/fuses` re-applies after the flip, which Apple Silicon needs
 // to launch a modified binary and which involves no certificate or Apple account). That build is for the developer's own
 // Mac, not for distribution. Windows (GH-2953): win32-x64 only, UNSIGNED, cross-built on any of those hosts with
-// --win32-x64; --smoke is refused with it (nothing here can launch the .exe), and Windows and Intel macOS stay refused as
+// --win32-x64; --smoke is refused with it (nothing here can launch the .exe: `desktop.yml`'s `windows-launch` job does), and Windows and Intel macOS stay refused as
 // hosts (`policy.mjs`'s packageTarget; spec, sections 6 and 9).
 //
-// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, --win32-x64, written
+// Flags (flags.mjs): --skip-build, --smoke, --no-tar, --report-commercial, --crash-reports, --smoke-crash, --smoke-zip, --win32-x64, written
 // `pnpm desktop:package --smoke` with no `--` (a leading `--` is ignored, GH-1751). Output: dist-desktop/ at the repo root (macOS: `shipped/Roaring Lions-darwin-arm64/Roaring Lions.app`) (gitignored; eslint
 // ignores dist-*/). Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
@@ -61,10 +64,12 @@ import {
   parseStaticHeaders,
   readDemoConfig,
   redirectsElectron,
+  outsideRequests,
   requireCsp,
 } from './policy.mjs';
 import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
 import { checkWindowsAsarIntegrity } from './asar-integrity.mjs';
+import { pageFailures } from './launch-verdict.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -114,6 +119,7 @@ try {
 } catch (err) {
   fail(String(err?.message ?? err));
 }
+if (args.has('--smoke-zip') && (args.has('--smoke') || args.has('--no-tar'))) fail('--smoke-zip only packages and archives the smoke bundle: it takes neither --smoke nor --no-tar');
 const { platform, arch } = target;
 const isMac = platform === 'darwin';
 const isWindows = platform === 'win32';
@@ -336,23 +342,34 @@ const lineOf = (stdout, tag) => {
   return line === undefined ? null : JSON.parse(line.slice(tag.length + 1));
 };
 
+const ext = isMac || isWindows ? 'zip' : 'tar.gz';
+
+/** Archive a bundle's directory (macOS: its .app) to `file`. */
+function archive(bundle, file) {
+  rmSync(file, { force: true });
+  // ditto keeps a .app's symlinks and extended attributes; a plain zip would break the frameworks.
+  const packed = isMac
+    ? run('ditto', ['-c', '-k', '--keepParent', path.join(bundle, `${PRODUCT}.app`), file])
+    : isWindows
+      ? run('zip', ['-q', '-r', '-X', file, path.basename(bundle)], { cwd: path.dirname(bundle) })
+      : run('tar', ['-czf', file, '-C', path.dirname(bundle), path.basename(bundle)]);
+  if (packed !== 0) fail(isMac ? 'ditto failed' : isWindows ? 'zip failed' : 'tar failed');
+  console.log(`[desktop]   ${ext} ${mib(statSync(file).size)} at ${file}`);
+}
+
+// GH-3193: the smoke bundle alone, archived for another machine to run.
+if (args.has('--smoke-zip')) {
+  const { bundle } = await packageBundle({ smoke: true });
+  archive(bundle, path.join(OUT, `roaring-lions-${platform}-${arch}-smoke.${ext}`));
+  rmSync(path.join(OUT, 'smoke'), { recursive: true, force: true });
+  process.exit(0);
+}
+
 // 3-5. The shipped bundle.
 const shipped = await packageBundle({ smoke: false });
 
 // 6. The installer stand-in: a gzip tarball, roughly what a Steam depot download or an AppImage costs.
-if (!args.has('--no-tar')) {
-  const ext = isMac || isWindows ? 'zip' : 'tar.gz';
-  const tarball = path.join(OUT, `roaring-lions-${platform}-${arch}.${ext}`);
-  rmSync(tarball, { force: true });
-  // ditto keeps a .app's symlinks and extended attributes; a plain zip would break the frameworks.
-  const packed = isMac
-    ? run('ditto', ['-c', '-k', '--keepParent', path.join(shipped.bundle, `${PRODUCT}.app`), tarball])
-    : isWindows
-      ? run('zip', ['-q', '-r', '-X', tarball, path.basename(shipped.bundle)], { cwd: path.dirname(shipped.bundle) })
-      : run('tar', ['-czf', tarball, '-C', path.dirname(shipped.bundle), path.basename(shipped.bundle)]);
-  if (packed !== 0) fail(isMac ? 'ditto failed' : isWindows ? 'zip failed' : 'tar failed');
-  console.log(`[desktop]   ${ext} ${mib(statSync(tarball).size)} at ${tarball}`);
-}
+if (!args.has('--no-tar')) archive(shipped.bundle, path.join(OUT, `roaring-lions-${platform}-${arch}.${ext}`));
 
 // 7. The launch checks.
 if (args.has('--smoke')) {
@@ -377,11 +394,12 @@ if (args.has('--smoke')) {
   const ready = lineOf(shippedRun.stdout, 'RL_DESKTOP_READY');
   const smokeLine = lineOf(shippedRun.stdout, 'RL_SMOKE');
   rmSync(home, { recursive: true, force: true });
-  if (ready === null || smokeLine !== null || ready.smoke !== false) {
+  const wrongPage = pageFailures(ready);
+  if (wrongPage.length > 0 || smokeLine !== null || ready.smoke !== false) {
     console.error(shippedRun.stdout);
     console.error(shippedRun.stderr.slice(-4000));
     fail(
-      `shipped bundle: want RL_DESKTOP_READY with smoke:false and no RL_SMOKE; got ready=${JSON.stringify(ready)} smoke line=${smokeLine !== null} (${shippedRun.why})`,
+      `shipped bundle: want RL_DESKTOP_READY with smoke:false, the game's page and no RL_SMOKE; ${wrongPage.join('; ')}; got ready=${JSON.stringify(ready)} smoke line=${smokeLine !== null} (${shippedRun.why})`,
     );
   }
   console.log(`[desktop] shipped bundle launched: ${JSON.stringify(ready)} (the smoke variable was ignored)`);
@@ -389,10 +407,13 @@ if (args.has('--smoke')) {
   // (b) The smoke bundle: the same code and web build; its manifest says smoke:true.
   const smokeBundle = await packageBundle({ smoke: true });
   rmSync(path.join(OUT, 'profile'), { recursive: true, force: true });
+  // GH-3224: the engine's own net log from the process's first moment. The run's log inside the app starts later.
+  const startLog = path.join(OUT, 'net-log-start.json');
+  rmSync(startLog, { force: true });
   const r = await launch(
     smokeBundle.binary,
     { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: OUT, ...(args.has('--smoke-crash') ? { RL_DESKTOP_SMOKE_CRASH: '1' } : {}) },
-    { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000 },
+    { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000, extraArgs: [`--log-net-log=${startLog}`] },
   );
   const result = lineOf(r.stdout, 'RL_SMOKE');
   // The smoke bundle is a test fixture, not a deliverable.
@@ -406,4 +427,12 @@ if (args.has('--smoke')) {
   console.log(JSON.stringify(result, null, 2));
   writeFileSync(path.join(OUT, 'smoke.json'), `${JSON.stringify(result, null, 2)}\n`);
   if (!result.pass) process.exit(1);
+  let outside;
+  try {
+    outside = outsideRequests(readFileSync(startLog, 'utf8'), { start: true });
+  } catch (err) {
+    fail(`the log from the program's first moment could not be read: ${err?.message ?? err}`);
+  }
+  if (outside.length > 0) fail(`asked for something outside the bundle as it started: ${JSON.stringify(outside)}`);
+  console.log('[desktop] nothing outside the bundle was asked for from the first moment');
 }

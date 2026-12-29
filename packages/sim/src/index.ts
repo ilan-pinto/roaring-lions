@@ -29,6 +29,8 @@ export {
   type ConvoyRoute,
   type DefeatCause,
   type WorksOffer,
+  type WorksAt,
+  type SealAnchorKind,
   type WorksRefusal,
   worksRefund,
   NOT_ON_LINE,
@@ -51,6 +53,18 @@ export {
   MED_DELIVERING,
   MED_TENDING,
   MED_TENDING_ORDERED,
+  MED_DRAGGING,
+  MED_TO_WOUNDED_ORDERED,
+  DRAG_RADIUS_TILES,
+  DRAG_COVER_MIN,
+  DRAG_HOLD_REACH_SQ,
+  DRAG_FIRE_REACH_SQ,
+  DRAG_KNEEL_TICKS,
+  DRAG_MAX_TICKS,
+  DRAG_WALK_UP_TICKS,
+  MEDIC_FAR_PICK_EVERY,
+  MEDIC_FAR_SQ,
+  MEDIC_TAKEOVER_COST,
 } from './tuning';
 export type { StructureType, StructureGate } from './structures';
 // GH-707: the one reading of a down wounded's bleed clock (ring arc and card countdown both call it).
@@ -127,6 +141,8 @@ export {
   type HitProjection,
   type SimEventKindsAreExhaustive,
 } from './sim';
+// GH-3054: the two heights of the sight line (`losRay`), so the fog of war compares with the sim's own numbers. Read-only.
+export { BLOCK_RISE, EYE_HEIGHT } from './sim';
 // Halt-to-fire clip timing for the renderer (spec 2026-10-05-infantry-halt-to-fire §5).
 export { KNEEL_DROP_TICKS, KNEEL_RISE_TICKS } from './tuning';
 // Capture the flag v2 (GH-976): the early bell's delay, for the HUD's "bell in 5 s" line.
@@ -143,6 +159,7 @@ export { FIRE_SUPPORT, FS_AIR_STRIKE, FS_MORTAR_BARRAGE, FS_PRIORITY_CALL, FS_SM
 // (advance, enqueue, cancel, spendDown) is the runtime's own; nothing outside the sim imports it.
 export { lineContested, type LineItem, type ProductionLine } from './production';
 export { MAX_PRODUCTION_LINES, MAX_LINE_QUEUE } from './tuning';
+export { MAX_RUN_TILES } from './tuning';
 export { encodeSim, restoreSim, SNAPSHOT_FORMAT, SNAPSHOT_MATCH_DIGEST_OFFSET, SnapshotRefused, type SnapshotMeta } from './snapshot';
 // Combat formations (GH-859 P1a): the pure template. The classes, the compiled shapes and the
 // open-ground fill the HUD's schematic draws; the sim applies the order, nothing here is state.

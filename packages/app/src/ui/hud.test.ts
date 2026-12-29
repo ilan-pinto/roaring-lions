@@ -4452,7 +4452,7 @@ describe('field works on the card (GH-277)', () => {
     const cancelled: number[] = [];
     const r = rig(null, {
       selectedWorks: () => 7,
-      worksCardOf: () => ({ name: '<i>Clinic</i>', percent: 40, refund: 180 }),
+      worksCardOf: () => ({ name: '<i>Clinic</i>', percent: 40, refund: 180, tiles: null }),
       onCancelWorks: (s) => cancelled.push(s),
     });
     const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
@@ -4468,7 +4468,7 @@ describe('field works on the card (GH-277)', () => {
     let percent = 40;
     const r = rig(null, {
       selectedWorks: () => 7,
-      worksCardOf: () => ({ name: 'Clinic', percent, refund: percent * 4 }),
+      worksCardOf: () => ({ name: 'Clinic', percent, refund: percent * 4, tiles: null }),
       onCancelWorks: () => {},
     });
     const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
@@ -4479,6 +4479,23 @@ describe('field works on the card (GH-277)', () => {
     expect(cluster.textContent).toContain('65% built');
     expect(cluster.textContent).toContain('refund 260');
     expect(cluster.querySelector<HTMLElement>('.rl-track > i')!.style.width).toBe('65%');
+  });
+
+  it('a run card (GH-73 B2) counts its tiles built, and patches them in place as the run goes on', () => {
+    let built = 1;
+    const r = rig(null, {
+      selectedWorks: () => 7,
+      worksCardOf: () => ({ name: 'Wire', percent: built * 25, refund: 40 - built * 10, tiles: { built, total: 4 } }),
+      onCancelWorks: () => {},
+    });
+    const cluster = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    expect(cluster.textContent).toContain('1 of 4 tiles built');
+    expect(cluster.textContent).not.toContain('% built');
+    expect(cluster.textContent).toContain('Cancel works (refund 30)');
+    built = 3;
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(cluster.textContent).toContain('3 of 4 tiles built');
+    expect(cluster.textContent).toContain('refund 10');
   });
 
   it('a complete works has no card: the cluster stays hidden', () => {
@@ -4523,5 +4540,59 @@ describe('the unit card: wound record and bleed ring (GH-707 P2)', () => {
     const held = clusterRig(() => [squad], {}, world).host.querySelector<HTMLElement>('.rl-bleed');
     expect(held?.getAttribute('data-held')).toBe('1');
     expect(held?.textContent).toContain('Stabilised');
+  });
+});
+
+// GH-18 B3a (design GH-2794 section 8.2): a prisoner is out of the fight, so the card and the shot panel say that and
+// nothing about suppression, whatever his decaying `pinned` column still reads.
+describe('the enemy card: a prisoner', () => {
+  function captive(pinned: 0 | 1, prisoner: 0 | 1 = 1) {
+    const world = makeForce();
+    const rpg = world.sim.addUnitType(units.rpg_team as unknown as UnitTypeJson);
+    const enemy = world.sim.spawn(rpg, 1, fx.from(6), fx.from(1));
+    world.sim.identifyTo(0, enemy);
+    world.sim.state.prisoner[enemy] = prisoner;
+    world.sim.state.pinned[enemy] = pinned;
+    world.sim.state.suppression[enemy] = Math.round(1.2 * 65536);
+    return { world, enemy };
+  }
+
+  it('leads with Prisoner in the information ink, and says nothing of pinned, recovery or the meter', () => {
+    for (const pinned of [1, 0] as const) {
+      const { world, enemy } = captive(pinned);
+      const card = clusterRig(() => [enemy], {}, world).host.querySelector<HTMLElement>('.rl-card')!;
+      const word = card.querySelector<HTMLElement>('.rl-card__cond .rl-card__state')!;
+      expect(word.textContent).toBe(t('unit.state.prisoner'));
+      expect(word.classList.contains('rl-info')).toBe(true);
+      expect(card.querySelectorAll('.rl-card__state')).toHaveLength(1);
+      expect(card.querySelector('.rl-card__why')).toBeNull();
+      expect(card.querySelector('.rl-supp')).toBeNull();
+      expect(card.querySelector('.rl-pin-mark')).toBeNull();
+    }
+    // The control: the same man, still fighting, has every one of them.
+    const free = captive(1, 0);
+    const card = clusterRig(() => [free.enemy], {}, free.world).host.querySelector<HTMLElement>('.rl-card')!;
+    expect(card.querySelector('.rl-card__state')!.textContent).toContain('Pinned');
+    expect(card.querySelector('.rl-supp')).not.toBeNull();
+    expect(card.querySelector('.rl-pin-mark')).not.toBeNull();
+  });
+
+  it('explains it on hover and on keyboard focus, by a tip and not a title', () => {
+    const { world, enemy } = captive(0);
+    const r = clusterRig(() => [enemy], {}, world);
+    const word = r.host.querySelector<HTMLElement>('[data-tip="prisoner"]')!;
+    expect(word.tabIndex).toBe(0);
+    expect(word.hasAttribute('title')).toBe(false);
+    word.dispatchEvent(new Event('mouseover', { bubbles: true }));
+    const tips = [...r.host.querySelectorAll<HTMLElement>('.rl-tip')].map((el) => el.textContent);
+    expect(tips).toContain(t('unit.state.prisoner.tip'));
+  });
+
+  it('the shot panel names him a prisoner beside the target, not "pinned"', () => {
+    const { world, enemy } = captive(1);
+    vi.spyOn(world.sim, 'projectHit').mockReturnValue({ kind: 'noSolution' });
+    const head = clusterRig(() => [world.at], { hoverEntity: () => enemy }, world).host.querySelector<HTMLElement>('.rl-fire .rl-label')!;
+    expect(head.querySelector('.rl-fire__note')!.textContent).toBe(t('unit.state.prisoner'));
+    expect(head.querySelector('[data-symbol="pinned"]')).toBeNull();
   });
 });

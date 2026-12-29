@@ -114,6 +114,8 @@ const RULES: Readonly<Record<string, KeyRule>> = {
   'intel.marked_positions': stringList,
   'roe.mission_ratings': numberRecord,
   'civ.hostages_recovered': numberRecord,
+  // GH-18: prisoners taken, a count by mission id (best-of in the runtime): a fraction or a negative is not a count.
+  'prisoners.taken': (v) => (isRec(v) ? mapRecord(v, (x) => (isCount(x) ? x : undefined)) : undefined),
   'campaign.names_issued': numberRecord,
   'campaign.mission_results': (v) =>
     isRec(v) ? mapRecord(v, (x) => shaped(x, RESULT_REQUIRED, {})) : undefined,

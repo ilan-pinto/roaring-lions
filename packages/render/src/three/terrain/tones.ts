@@ -83,9 +83,45 @@ export function quantisePalette(tones: Pick<TerrainTones, 'paletteRamps'>): read
   return built;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
+/**
+ * GH-3100: the two answers below are remembered. Both are pure (a colour string in, a value out), and the terrain builders
+ * ask them the same few hundred questions for every tile: cutting one 32x32 chunk of a large map parsed and searched its
+ * way through about 60 ms of them (Node), and a collapsed house cuts a chunk on the frame it falls. Remembered, the cut is
+ * about 13 ms, and every float it writes is the one it wrote before: an answer is stored only after it has been computed
+ * the long way, and is never changed.
+ *
+ * Each store holds at most `TONE_CACHE_LIMIT` answers and is emptied when it is full, so a session that walks many themes
+ * cannot grow it without end. A 96x96 map asks about a hundred distinct colours (117 parsed and 46 searched in the first
+ * build of long_crest, read once by hand on 23 Dec 2026; nothing gates that figure).
+ *
+ * The nearest-entry answers are kept per palette ARRAY, by identity. A palette must therefore not be changed once it has been
+ * asked about: an entry added to it later would not be found for a colour already answered. Every caller passes one of the
+ * arrays `quantisePalette` hands out, which are built once and never written again.
+ */
+export const TONE_CACHE_LIMIT = 4096;
+
+const parsedHex = new Map<string, readonly [number, number, number]>();
+const nearestByPalette = new WeakMap<readonly string[], Map<string, string>>();
+const work = { parses: 0, searches: 0 };
+
+/** How many colour strings have been parsed and how many palette searches run, the long way, since the module loaded.
+ *  For the specs: a count is a gate a clock cannot be. */
+export function toneWork(): { readonly parses: number; readonly searches: number } {
+  return { parses: work.parses, searches: work.searches };
+}
+
+function remember<V>(store: Map<string, V>, key: string, value: V): V {
+  if (store.size >= TONE_CACHE_LIMIT) store.clear();
+  store.set(key, value);
+  return value;
+}
+
+function hexToRgb(hex: string): readonly [number, number, number] {
+  const known = parsedHex.get(hex);
+  if (known !== undefined) return known;
+  work.parses++;
   const h = hex.charAt(0) === '#' ? hex.slice(1) : hex;
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  return remember(parsedHex, hex, [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)] as const);
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -117,6 +153,12 @@ export function composite(base: string, over: string, alpha: number): string {
  * hex, known or not, can produce an off-palette output.
  */
 export function quantise(hex: string, palette: readonly string[]): string {
+  // Remembered per PALETTE (GH-3100): the same colour snaps to different entries on different palettes.
+  let answers = nearestByPalette.get(palette);
+  if (answers === undefined) nearestByPalette.set(palette, (answers = new Map()));
+  const known = answers.get(hex);
+  if (known !== undefined) return known;
+  work.searches++;
   const [r, g, b] = hexToRgb(hex);
   let best = palette[0];
   let bestDist = Infinity;
@@ -128,7 +170,7 @@ export function quantise(hex: string, palette: readonly string[]): string {
       best = candidate;
     }
   }
-  return best;
+  return remember(answers, hex, best);
 }
 
 /**

@@ -197,6 +197,40 @@ export function orderRow(facts: SelectionFacts, armed: OrderId | null): OrderVie
   return rows;
 }
 
+/**
+ * The Breach button (GH-3031 slice 4), which sits at the end of the order row and is NOT one of `ORDERS`: every id
+ * there has a drawn mark (`order-sight.ts` holds that at compile time), and the breach has none yet. It is drawn as
+ * its word alone until a mark is approved.
+ */
+export interface BreachButtonFacts {
+  /** This boot offers the breach at all (today: a Free play with `&breach`; no shipped mission does). */
+  offered: boolean;
+  /** The room takes a breach (`breachOpenIn`): false in a versus room. */
+  open: boolean;
+  /** Living own selected units with the `breach` ability. */
+  breachers: number;
+  /** The button is armed and the next click on the map spends it. */
+  armed: boolean;
+}
+
+export interface BreachButtonView {
+  armed: boolean;
+  inert: boolean;
+  /** Why it is inert, as a catalogue key. Present exactly when `inert` is. */
+  inertReason?: string;
+}
+
+/**
+ * Whether the Breach button shows, and how. SHOWN is about the units (somebody selected can breach) and the boot
+ * (the breach is on offer); INERT is the room being closed to it, with the line that says so. Like the order row, an
+ * inert button is not disabled: its handler prints the same line.
+ */
+export function breachButton(f: BreachButtonFacts): BreachButtonView | null {
+  if (!f.offered || f.breachers === 0) return null;
+  if (!f.open) return { armed: false, inert: true, inertReason: 'intent.breach.closed' };
+  return { armed: f.armed, inert: false };
+}
+
 /** One selected unit, as the chip row needs it. Structural for the same reason
  *  SelectionFacts is. */
 export interface UnitFacts {

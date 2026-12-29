@@ -28,6 +28,7 @@
 //   data/formations/** against data/schemas/formation.schema.json, plus the
 //                    cross-file rules in tools/validate_formations.mjs (GH-859)
 //   data/units/** branched upgrade tiers: B1-B7 and the C1 cap in tools/validate_branches.mjs (GH-1384)
+//   data/units/** the `repair` block and the `repair` ability, together or neither, in tools/validate_repair.mjs (GH-10 S1)
 //   data/challenges/** against data/schemas/challenge.schema.json, and amendments.json against
 //                    amendments.schema.json, plus the cross-file rules in tools/validate_challenges.mjs (GH-1395)
 //   data/chat/filter.*.json against data/schemas/chat_filter.schema.json, plus the provenance,
@@ -48,6 +49,7 @@ import { join, dirname, relative, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { elevationFailures } from './validate_map_grid.mjs';
+import { landFailures } from './validate_land.mjs';
 import { townGateFailures } from './validate_world.mjs';
 import { regionBiomeFailures } from './validate_biome.mjs';
 import { briefingFailures } from './validate_briefing.mjs';
@@ -82,12 +84,18 @@ import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
 import { sortieFailures } from './validate_sortie.mjs';
+import { repairFailures } from './validate_repair.mjs';
 import { gateFailures } from './validate_gate.mjs';
 import { deviceFailures, deviceTypeFailures } from './validate_devices.mjs';
 import { intelTagFailures, tagKilledFailures } from './validate_tags.mjs';
 import {
   buildableOwnerFailures,
+  fieldWorksAllowanceFailures,
   fieldWorksCarrierReport,
+  bladeWorksCarrierReport,
+  footholdOnlyFailures,
+  mapStructureCeilingFailures,
+  structureBudgetFailures,
   fieldWorksKeyFailures,
   productionPlacementFailures,
   productionTypeFailures,
@@ -452,6 +460,8 @@ const garrisonableSymbols = new Set(
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
     // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
     if (u) failures.push(...sortieFailures(u, rel(file)));
+    // GH-10 S1: the `repair` block and the `repair` ability come together, or not at all.
+    if (u) failures.push(...repairFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
     // The sim, the input layer and the unit plate all support transport, so a
     // vehicle whose whole role is carrying infantry but which declares no
@@ -1115,8 +1125,16 @@ const garrisonableSymbols = new Set(
       const report = fieldWorksCarrierReport(mi, unitsById, rel(file));
       failures.push(...report.failures);
       warnings.push(...report.warnings);
+      // GH-73 (B4): rule 10, blade work (the berm) needs a blade builder (the D9).
+      const blade = bladeWorksCarrierReport(mi, structureCatalogue, unitsById, rel(file));
+      failures.push(...blade.failures);
+      warnings.push(...blade.warnings);
     }
     failures.push(...tunnelSensorFailures(mi, structureCatalogue, rel(file)));
+    // GH-73 (B3): rules 6-7, the tile allowance and the structure-id budget it spends.
+    failures.push(...fieldWorksAllowanceFailures(mi, structureCatalogue, rel(file)));
+    failures.push(...structureBudgetFailures(mi, map, structureCatalogue, rel(file)));
+    failures.push(...footholdOnlyFailures(mi, rel(file)));
     // GH-277 follow-on: a production work is raised by the player, never placed.
     failures.push(...productionPlacementFailures(mi, structureCatalogue, rel(file)));
   }
@@ -1817,6 +1835,11 @@ failures.push(
     TERRAIN_SYMBOLS
   )
 );
+// GH-73 (B3): rule 8, the lead's per-map ceiling on authored structures (GH-66 Q9).
+for (const file of jsonFilesIn(join(ROOT, 'data/maps'))) {
+  const m = loadJson(file);
+  if (m) failures.push(...mapStructureCeilingFailures(m, structureCatalogue, rel(file)));
+}
 
 // GH-1438 E1: the compound gate. One structure, 2x1 or 1x2, never on a map with a versus rules file
 // (validate_gate.mjs). Nothing ships a gate type yet, so today this checks nothing; it is the gate's own fence.
@@ -1878,6 +1901,7 @@ for (const file of jsonFilesIn(join(ROOT, 'data/maps'))) {
     });
   }
   failures.push(...elevationFailures(m, rel(file)));
+  failures.push(...landFailures(m, rel(file)));
   for (const [name, pt] of Object.entries(m.markers ?? {})) {
     if (pt[0] >= m.width || pt[1] >= m.height) {
       failures.push(`${rel(file)}: marker "${name}" (${pt[0]},${pt[1]}) out of bounds`);

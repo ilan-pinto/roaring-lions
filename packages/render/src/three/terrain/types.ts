@@ -128,6 +128,38 @@ export interface TerrainInput {
    */
   wet?: true;
   /**
+   * GH-3187: true cuts every `^` cliff edge into stepped blocks (`cliff.ts`) and lays part of the ridge tops' slabs at the
+   * foot as low fallen stone (`decor-place.ts`). Set from a map's `land.cliffs: "blocks"` (`TerrainTones.cliffs`); absent on
+   * every other map, and `false` is never written, so their input is byte-for-byte what it was.
+   */
+  cliffs?: true;
+  /**
+   * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
+   * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
+   * a wall's foot; `low` places no scrub there and nothing on the rims (`decor-place.ts`). Counted on the three Tel Marum
+   * maps: each object is a draw of its own in every pass on ANGLE.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
+   * GH-3187: true gathers the open ground's grass, scrub, trees and loose stones at cliff feet, benches and boulder fields
+   * and thins them on the open field (`clumps.ts`, `decor-place.ts`). Set from a map's `land.plants: "clumps"`
+   * (`TerrainTones.clumps`); absent on every other map, and `false` is never written.
+   */
+  clumps?: true;
+  /**
+   * GH-3187: true lays the ground out by the land field (`land-field.ts`): a flat rock top holds low shrubs where the field
+   * puts earth in its joints (`decor-place.ts`). Set from a map's `land.ground: "calm"` (`TerrainTones.landform`); absent on
+   * every other map, and `false` is never written.
+   */
+  landform?: true;
+  /**
+   * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
+   * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,
+   * where a grove tile draws a low shrub for its tree. Read only with `clumps`. Absent or null keeps no tile clear. It is
+   * made from the map's data alone and never changes in a mission.
+   */
+  treeClear?: Uint8Array | null;
+  /**
    * The theme's own yard and roadside prop mixes -- `TerrainTones.propMix`, passed through by
    * `composeTerrain` (GH-871 P3). Absent means the shared mixes. `propPlacements` reads it.
    */

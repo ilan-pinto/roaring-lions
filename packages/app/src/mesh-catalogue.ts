@@ -65,6 +65,7 @@ export type DecorFamilyName =
   | 'tree'
   | 'desert_tree'
   | 'cedar'
+  | 'old_olive'
   | 'oak'
   | 'willow'
   | 'rock'
@@ -398,6 +399,11 @@ export const BUILDING_MESHES: Readonly<
   t_wall: { idle: 'buildings/t_wall.glb', wreck: 'buildings/t_wall_wreck.glb' },
   sandbag_wall: { idle: 'buildings/sandbag_wall.glb', wreck: 'buildings/sandbag_wall_wreck.glb' },
   sandbag_post: { idle: 'buildings/sandbag_post.glb', wreck: 'buildings/sandbag_post_wreck.glb' },
+  // GH-66 S2 (GH-73 B0): wire, the berm, the rubble barricade and the Jersey barrier.
+  concertina_wire: { idle: 'buildings/concertina_wire.glb', wreck: 'buildings/concertina_wire_wreck.glb' },
+  earth_berm: { idle: 'buildings/earth_berm.glb', wreck: 'buildings/earth_berm_wreck.glb' },
+  rubble_barricade: { idle: 'buildings/rubble_barricade.glb', wreck: 'buildings/rubble_barricade_wreck.glb' },
+  jersey_barrier: { idle: 'buildings/jersey_barrier.glb', wreck: 'buildings/jersey_barrier_wreck.glb' },
   // GH-277 field works (Task 13): the four KDF works carry a `construction`
   // sibling -- the lower half plus a scaffold kit, drawn under a clip plane
   // while `structures.progress < ONE`. The militia works are never built (they
@@ -464,12 +470,19 @@ export const DECOR_MESHES: Readonly<Record<DecorFamilyName, readonly string[]>> 
   // GH-322: the Sur highland's Cedrus libani -- one Meshy base fitted to the
   // decor contract at 5.4 / 4.4 / 3.3 m (`tools/terrain/fit_meshy_cedar.py`).
   cedar: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/oak_<n>.glb`.
-  oak: ['decor/cedar_0.glb', 'decor/cedar_1.glb', 'decor/cedar_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/willow_<n>.glb`.
-  willow: ['decor/desert_tree_0.glb', 'decor/desert_tree_1.glb', 'decor/desert_tree_2.glb'],
-  // P2 stand-in (GH-871): P3 replaces with `decor/shrub_<n>.glb`.
-  shrub: ['decor/bush_0.glb', 'decor/bush_1.glb', 'decor/bush_2.glb'],
+  // GH-3187: the old olive of the Sur hills, the tree the lead chose for Tel Marum (`land.trees: "olive"`). One model
+  // built by code (`tools/terrain/build_olive.py`): 5.0 m tall, a crown 5.0 by 4.8 m in separate leaf masses from 2.3 m
+  // up, 1,522 triangles, no texture. A map's `land.trees` draws it where its theme draws the cedar. The placer rolls one
+  // of three variants for every tree, so the one file stands for all three (no extra draw call); trees differ by turn
+  // and by the placer's own size roll (0.8 to 1.2). The family
+  // is not `olive`, which is the grove species that names today's small tree (`GROVE_SPECIES_FAMILY`).
+  old_olive: ['decor/olive_0.glb', 'decor/olive_0.glb', 'decor/olive_0.glb'],
+  // The rain maps' trees (GH-3059, `tools/terrain/fit_meshy_wet_trees.py`): the Tabor oak at 5.0 / 4.2 / 3.4 m.
+  oak: ['decor/oak_0.glb', 'decor/oak_1.glb', 'decor/oak_2.glb'],
+  // The white willow, 4.6 / 3.8 / 3.0 m.
+  willow: ['decor/willow_0.glb', 'decor/willow_1.glb', 'decor/willow_2.glb'],
+  // The lentisk, 1.0 / 0.9 / 0.8 m.
+  shrub: ['decor/shrub_0.glb', 'decor/shrub_1.glb', 'decor/shrub_2.glb'],
   // GH-871 P3: procedural Blender, `tools/terrain/build_reeds.py` / `build_wet_grass.py`.
   reed: ['decor/reed_0.glb', 'decor/reed_1.glb', 'decor/reed_2.glb'],
   wet_grass: ['decor/wet_grass_0.glb', 'decor/wet_grass_1.glb', 'decor/wet_grass_2.glb'],
