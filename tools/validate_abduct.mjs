@@ -145,6 +145,20 @@ export function abductFailures(mission, map, blockedSyms, file) {
           `only an enemy (side 1) member leads, so it would hold nobody`
       );
     }
+    // GH-3304: a placement with no `at` and no marker spawns at the MISSION's `map.player_start`, and with none the game
+    // stops (`spawnPlacement`). `authoredBodies` drops such a body, so every rule below would pass over it in silence.
+    const playerStart = mission?.map?.player_start;
+    if (!Array.isArray(playerStart)) {
+      for (const [role, placements] of [['escort', escort], ['captive', civ]]) {
+        for (const p of placements) {
+          if (p.marker !== undefined || Array.isArray(p.at)) continue;
+          failures.push(
+            `${head}: the ${role} placement of ${p.unit} (group "${p.group}") has no position: no "at", no marker, ` +
+              `and the mission has no map.player_start, so the game stops with an error`
+          );
+        }
+      }
+    }
     // Rule 3.
     const to = t.do.to !== undefined ? markers[t.do.to] : undefined;
     const exit = t.do.zone !== undefined ? zones[t.do.zone] : undefined;
@@ -155,9 +169,8 @@ export function abductFailures(mission, map, blockedSyms, file) {
     }
     // Rule 4 (and 5). Needs a `to`, an escort and captives to measure; their absence is reported above or elsewhere.
     if (to === undefined || escort.length === 0 || civ.length === 0) continue;
-    // A placement with no `at` or marker spawns at the MISSION's `map.player_start`, which is where the runtime reads it
-    // (GH-2597: this read the map file's, which map.schema.json refuses, so it was always undefined).
-    const playerStart = mission?.map?.player_start;
+    // `playerStart` is the mission's, which is where the runtime reads it (GH-2597: this read the map file's, which
+    // map.schema.json refuses, so it was always undefined).
     const eb = authoredBodies(escort, markers, playerStart);
     const cb = authoredBodies(civ, markers, playerStart);
     let gap = 0;
