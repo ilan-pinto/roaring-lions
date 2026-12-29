@@ -2980,6 +2980,7 @@ describe('the smaller battle screen (GH-3347)', () => {
     expect(loan.get('position')).toBe('static');
     expect(loan.get('max-width')).toBe('3rem');
     expect(loan.get('white-space')).toBe('normal');
+    expect(loan.get('min-width')).toBe('min-content'); // one long word widens the card instead
   });
 
   it('gives the hint a place beside the cards, not a row of its own', () => {

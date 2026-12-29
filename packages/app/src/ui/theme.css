@@ -3284,11 +3284,12 @@ fieldset.rl-report-dialog__reasons {
   background: var(--panel-bg);
 }
 /* On a small card (GH-3347) the tab is wider than the card and would lie over its neighbour, so
-   the words stand under the health bar, on two lines. */
+   the words stand under the health bar, on two lines. A single long word widens the card. */
 .rl-chip .rl-loan--tab {
   position: static;
   transform: none;
   max-width: 3rem;
+  min-width: min-content;
   white-space: normal;
   justify-content: center;
   text-align: center;
