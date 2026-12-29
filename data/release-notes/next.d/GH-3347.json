@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "The battle screen leaves more of the map in view: messages now appear at the top right, the unit cards and commander box are smaller, and screens that are wide but not tall no longer scale the panels up."
+  ]
+}

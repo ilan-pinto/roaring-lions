@@ -2958,9 +2958,10 @@ describe('the smaller battle screen (GH-3347)', () => {
   it('keeps the messages at the top right and clear of the commander box', () => {
     const feed = rule('.rl-feed');
     expect(feed.get('position')).toBe('absolute');
-    expect(feed.get('inset-inline-end')).toBe('var(--s2)');
+    expect(feed.get('right')).toBe('var(--s2)');
     expect(feed.get('top')).toBe('calc(var(--hud-strip-h) + 0.625rem)');
-    expect(feed.get('width')).toBe('min(25rem, calc(100vw - min(var(--cmd-w), 55vw) - 4 * var(--s2)))');
+    // Clear of the commander's slot at its widest: the tutorial panel's 32.5rem.
+    expect(feed.get('width')).toBe('min(25rem, calc(100vw - min(32.5rem, 55vw) - 4 * var(--s2)))');
     expect(rule('.rl-cmd').get('width')).toBe('min(var(--cmd-w), 55vw)');
     expect(rule('.rl-notice').get('font-size')).toBe('var(--t-read)'); // moved, not shrunk
   });
@@ -2971,6 +2972,14 @@ describe('the smaller battle screen (GH-3347)', () => {
     expect(rule('.rl-chip').has('width')).toBe(false);
     expect(rule('.rl-chip .rl-chip__art').get('width')).toBe('2.25rem');
     expect(rule('.rl-chip .rl-chip__art').get('filter')).toContain('brightness(1.35)');
+  });
+
+  it('keeps the count on the picture and the loan words inside the card', () => {
+    expect(rule('.rl-chip__top').get('inset-inline-end')).toBe('calc(50% - 1.125rem)'); // half the picture
+    const loan = rule('.rl-chip .rl-loan--tab');
+    expect(loan.get('position')).toBe('static');
+    expect(loan.get('max-width')).toBe('3rem');
+    expect(loan.get('white-space')).toBe('normal');
   });
 
   it('gives the hint a place beside the cards, not a row of its own', () => {
