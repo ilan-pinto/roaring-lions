@@ -1,8 +1,7 @@
 # GH-3268: choosing a doctrine in the match lobby (mock, part of GH-1383)
 
-**For the lead: pick layout A or layout B.** Nothing here ships. No app code changed and the feature stays switched off.
-
-**All words are drafts. HOLD FOR LEAD: copy.**
+**Status, 28 Dec 2026: the lead picked layout A, the cards,** and approved the words with three changes; the rulings are on
+GH-3268. The pictures and the word list below are the first drafts, kept as they were shown. Nothing here ships. No app code changed and the feature stays switched off.
 
 The choice appears only in a KDF against Sarim match with a camp, and every player must pick one (the lead, 22 Dec).
 
@@ -59,7 +58,7 @@ Sarim three in the third.
 
 ## Words
 
-New in this mock, all drafts:
+New in this mock, as first drafted (the approved words are on GH-3268):
 
 - "Your doctrine"
 - "Pick one before you get ready. It changes what your camp can build."
@@ -72,7 +71,7 @@ New in this mock, all drafts:
 - "Pick a doctrine to get ready."
 - B only: "out", "new", "– means not on that menu. Units not listed are the same in all three."
 
-Already in the text catalogue (`en.json`, added with the data in slice 1) and also drafts: each doctrine's name, its one-line
+Already in the text catalogue (`en.json`, added with the data in slice 1) and since approved as they stand: each doctrine's name, its one-line
 description and its "gives up" sentence.
 
 ## Two things this mock assumes
