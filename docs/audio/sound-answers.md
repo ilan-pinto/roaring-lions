@@ -19,6 +19,14 @@ From the old-against-new page of 14 takes cut from CC0 recordings (`tools/prepar
 The 11 replace the synthesised clips of those four sets. After the pick, destroyed take 1 was turned down 0.8 dB and take 3 by 2 dB, because they covered a soldier's death call in the mix check. Tank gun has two takes, one under the usual three. 
 **Near miss**, from five takes of a CC0 stones recording, the same day: **use** new 1, 2, 4. Takes 3 and 5 were not picked. With these, all of the first five are replaced.
 
+## Next five, picked by ear on 29 December 2026
+
+From the old-against-new page of 19 takes. The lead confirmed the list in chat.
+
+**Use (12):** atgm_launch new 2, 3, 4; mortar_thump new 1, 2; impact_pen new 1, 2, 3; aps_intercept new 1, 2, 3, 4
+
+**Not in the list (7):** atgm_launch new 1; mortar_thump new 3, 4; impact_bounce new 1, 2, 3, 4. The bounce keeps its synthesised clips until a better recording is found.
+
 ## What follows from them
 
 - **Engines:** the standing tank engine plays version B from now on. The driving tank, the tracks, the standing wheeled engine and the helicopter keep version A. Neither driving wheeled engine passed, so version A plays until a new one is approved.

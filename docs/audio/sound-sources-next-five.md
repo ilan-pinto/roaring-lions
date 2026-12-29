@@ -1,6 +1,6 @@
 # Recordings for the next five battle sounds (GH-1904)
 
-Missile launch, mortar launch, hit that goes through, hit that bounces, active protection. Searched 24 December 2026. The 12 previews were downloaded on 25 December 2026 with the lead's yes; they are not committed, and nothing from them is in the game yet. Every licence was read on its own Freesound page that day, and each of the 12 pages says Creative Commons 0.
+Missile launch, mortar launch, hit that goes through, hit that bounces, active protection. Searched 24 December 2026. The 12 previews were downloaded on 25 December 2026 with the lead's yes; they are not committed. 12 takes cut from them replace the missile, mortar, hit that goes through and active protection clips (`sound-answers.md`). Every licence was read on its own Freesound page that day, and each of the 12 pages says Creative Commons 0.
 
 | For | Recording | By | Length | What it is |
 |---|---|---|---|---|

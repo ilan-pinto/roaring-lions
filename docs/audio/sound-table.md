@@ -2,7 +2,7 @@
 
 Written by `python3 tools/sound_review.py` from `data/audio.json` and the files. Do not edit by hand.
 
-**86 sounds on disk** (each also ships as `.m4a`, except the theme): 41 synthesised, 21 AI-generated, 24 real recordings.
+**89 sounds on disk** (each also ships as `.m4a`, except the theme): 32 synthesised, 21 AI-generated, 36 real recordings.
 
 **Heard often and still synthesised (9, marked ⚠):** Button click, Order refused, Small alert, Important alert, Standing tank engine (B), Driving tank engine (A), Tank tracks (A), Standing wheeled engine (A), Driving wheeled engine (A).
 
@@ -17,12 +17,12 @@ Written by `python3 tools/sound_review.py` from `data/audio.json` and the files.
 | Heavy machine gun | real recording | CC0 | 3 | 0.5 to 0.8 s | -30 | 154 a minute |
 | Autocannon | real recording | CC0 | 3 | 0.4 to 0.8 s | -29 | 45 a minute |
 | Tank gun | real recording | CC0 | 2 | 1.4 to 1.9 s | -18 | 2.9 a minute |
-| Missile or RPG launch | synthesised | CC0 | 2 | 1.4 s | -24 | 2.2 a minute |
-| Mortar or rocket launch | synthesised | CC0 | 2 | 0.9 s | -20 | 1.6 a minute |
+| Missile or RPG launch | real recording | CC0 | 3 | 1.2 to 1.9 s | -25 | 2.2 a minute |
+| Mortar or rocket launch | real recording | CC0 | 2 | 0.7 to 1.5 s | -20 | 1.6 a minute |
 | Near miss | real recording | CC0 | 3 | 0.2 to 0.4 s | -36 | 302 a minute |
-| Hit that goes through | synthesised | CC0 | 3 | 0.7 s | -22 | 0.1 a minute |
+| Hit that goes through | real recording | CC0 | 3 | 0.6 to 0.8 s | -23 | 0.1 a minute |
 | Hit that bounces | synthesised | CC0 | 3 | 0.6 s | -27 | 2 a minute |
-| Active protection | synthesised | CC0 | 2 | 0.6 s | -25 | 0.03 a minute |
+| Active protection | real recording | CC0 | 4 | 0.5 to 0.9 s | -26 | 0.03 a minute |
 | Incoming whistle | AI-generated | the lead's own, paid ElevenLabs plan | 2 | 3.4 to 3.9 s | -22 |  |
 | **Explosions** | | | | | | |
 | Unit destroyed | real recording | CC0 | 3 | 1.3 to 2.1 s | -15 | 5.5 a minute |

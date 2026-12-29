@@ -16,8 +16,8 @@ or data/audio.json.
 
 The lead's picks of 24 Dec 2026 ship: hmg 1 2 3, autocannon 1 3 4, tank_gun 2 4,
 destroyed 1 2 3 and near_miss 1 2 4, renumbered from 01. The others were not
-picked. atgm_launch, mortar_thump, impact_pen, impact_bounce and aps_intercept
-are candidates: nothing from them ships yet.
+picked. The lead's picks of 29 Dec 2026: atgm_launch 2 3 4, mortar_thump 1 2,
+impact_pen 1 2 3 and aps_intercept 1 2 3 4. No impact_bounce take was picked.
 """
 import array
 import io
