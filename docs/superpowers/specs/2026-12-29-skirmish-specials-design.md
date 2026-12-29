@@ -110,7 +110,7 @@ Three facts that shape the rest:
 - **The medic team is on the KDF camp menu in every match with a camp** (the lead, 3 November). Owning it adds nothing there.
 - **Six of the twelve are worth their price only through an order** (mark, demolish, rescue, load). The other six fight on an
   attack-move alone.
-- The nine that fight cost 3,955 logistics together. The standard KDF starting force is 15 units worth 6,664. Adding all nine
+- The nine non-medical units cost 3,955 logistics together. The standard KDF starting force is 15 units worth 6,664. Adding all nine
   for free makes the force 59% bigger.
 
 ## 4. What opening each closed kind takes
