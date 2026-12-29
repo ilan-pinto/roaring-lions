@@ -799,7 +799,7 @@ import type { MeshFaction } from './units/mesh-role';
  *  at compile time, so it cannot pull three.js back into the main chunk --
  *  the regression this entry point exists to prevent. */
 export type { MeshFaction } from './units/mesh-role';
-import { decalGroundY, groundWorldY } from './ground-height';
+import { decalGroundY, groundWorldY, ringGroundY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
 import { fogReliefOf, fogWindowOf } from './fog-relief';
@@ -2488,6 +2488,12 @@ export class ThreeRenderer implements Renderer {
    *  0.38 wu). Before a surface exists it falls back to `groundWorldY`. */
   private readonly decalSampleY = (x: number, z: number): number =>
     decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.cliffForMarks());
+  /** GH-3187: the height a unit's RING takes (`ringGroundY`): the ground a mark takes, held to a tenth of a tile over the
+   *  ground under the unit's own centre (`ringCentreY`, set by `pushSelectionRing` before each push) where a one-tile
+   *  ridge's flank would carry it higher. On a map with no such ridge it is `decalSampleY` to the bit. */
+  private ringCentreY = 0;
+  private readonly ringSampleY = (x: number, z: number): number =>
+    ringGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.ringCentreY, this.cliffForMarks());
   /** GH-3187: the cut cliffs a ground mark's height reads (`decalGroundY`), on a map whose land block cuts them; null on
    *  every other. Cut again only when the drawn surface or the decor grid is a new one (a structure falling makes a new
    *  surface: the floor in front of a face beside it is then the hillside's). */
@@ -16778,7 +16784,10 @@ export class ThreeRenderer implements Renderer {
       p.z = z + e.offsetAlong * Math.sin(heading);
     }
     // The entity id keys the batch's position cache (fix round 1).
-    return batch.push(p, this.decalSampleY, i, arcFraction, pulse);
+    // GH-3187: beside a one-tile ridge the ring does not climb the flank (`ringGroundY`, about the ground under the unit
+    // itself, not under its hull's centre). On a map with no such ridge the sampler answers a mark's own height.
+    this.ringCentreY = this.decalSampleY(x, z);
+    return batch.push(p, this.ringSampleY, i, arcFraction, pulse);
   }
 
   /**

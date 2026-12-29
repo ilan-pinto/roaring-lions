@@ -22,6 +22,8 @@ import { ELLIPSE_BY_TYPE, ringClassOf, SELECTION_RING } from './units/readabilit
  *  `SELECTED_RING_SCALE` would agree with any value it was given. */
 const SELECTED = 1.25;
 import { SelectionRingBatch, type RingPlacement } from './units/selection-ring';
+import { decalGroundY } from './ground-height';
+import { terrainSurfaceFrom } from './terrain/surface';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -300,5 +302,63 @@ describe('team ring and contact marks (GH-346)', () => {
     w.priv.isVisible = () => false;
     w.draw();
     expect(hostileFills()).toBe(0);
+  });
+});
+
+describe('a ring beside a one-tile ridge (GH-3187)', () => {
+  /** A tenth of a tile in world units, restated. */
+  const LIMIT = 0.1;
+  /** Level ground 24 x 24 at level 1 with a west-east run of one-tile ridges along row 5, summit at level 7: the tank at
+   *  (12.5, 6.5) is parked against it, and its ring reaches across the flank. */
+  function ridged(): ReturnType<typeof terrainSurfaceFrom> {
+    const n = 24;
+    const mask = new Uint8Array(n * n);
+    const top = new Float32Array(n * n);
+    for (let x = 3; x <= 20; x++) {
+      mask[5 * n + x] = 1;
+      top[5 * n + x] = 7;
+    }
+    return terrainSurfaceFrom(new Uint8Array(n * n).fill(1), new Uint8Array(n * n), n, n, { mask, top, rock: new Uint8Array(n * n) });
+  }
+  /** What the renderer's sampler answers along the line north from the tank, at each push, read WHILE the push runs
+   *  (the sampler reads the centre the renderer set for that ring). */
+  function heightsNorthOfTank(w: ReturnType<typeof setUp>, batch: SelectionRingBatch): number[][] {
+    const seen: number[][] = [];
+    // `setUp` already spies the selection batch: take that spy off first, or this one would wrap it and call itself.
+    if (vi.isMockFunction(batch.push)) vi.mocked(batch.push).mockRestore();
+    const real = batch.push.bind(batch);
+    vi.spyOn(batch, 'push').mockImplementation((p, sampleY, key) => {
+      if (key === w.tank) seen.push([6.4, 6.2, 6.1, 6.0, 5.9, 5.8, 5.7, 5.6, 5.5].map((z) => sampleY(12.5, z)));
+      return real(p, sampleY, key);
+    });
+    return seen;
+  }
+
+  it.each(['selectionRing', 'teamRing'] as const)('the %s of a tank parked against a ridge is handed heights no more than a tenth of a tile over the ground under the tank, where a mark climbs a metre', (which) => {
+    const w = setUp();
+    const surface = ridged();
+    (w.renderer as unknown as { retained: { elevation: unknown } }).retained.elevation = surface;
+    const centre = decalGroundY(surface, 24, 24, 12.5, 6.5);
+    // One level, restated in world units.
+    expect(centre).toBeCloseTo(0.255155, 5);
+    // The ground itself, as a mark takes it, stands a metre and more over the tank by the middle of the ridge.
+    expect(decalGroundY(surface, 24, 24, 12.5, 5.6) - centre).toBeGreaterThan(1 / 3);
+    const seen = heightsNorthOfTank(w, w.priv[which]);
+    w.renderer.selection = which === 'selectionRing' ? [w.tank] : [];
+    w.draw();
+    expect(seen).toHaveLength(1);
+    // Falsify: push the ring with the mark's sampler (`this.decalSampleY`) on a map with ridges.
+    for (const y of seen[0]) expect(y).toBeLessThanOrEqual(centre + LIMIT + 1e-9);
+    expect(Math.max(...seen[0])).toBeCloseTo(centre + LIMIT, 9);
+  });
+
+  it('with no ridge on the map a ring is handed a mark\'s own heights', () => {
+    const w = setUp();
+    const seen = heightsNorthOfTank(w, w.priv.selectionRing);
+    w.renderer.selection = [w.tank];
+    w.draw();
+    expect(seen).toHaveLength(1);
+    const surface = (w.renderer as unknown as { retained: { elevation: Parameters<typeof decalGroundY>[0] } }).retained.elevation;
+    expect(seen[0]).toEqual([6.4, 6.2, 6.1, 6.0, 5.9, 5.8, 5.7, 5.6, 5.5].map((z) => decalGroundY(surface, 24, 24, 12.5, z)));
   });
 });
