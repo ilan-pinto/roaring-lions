@@ -415,12 +415,15 @@ const ops = (p: V3, front: boolean, cut: OracleCut | null, holes: OracleHoles | 
 };
 
 /** One point of a dense walk against the oracle (`want` null: discarded), by the rules of `toBe` and `toBeCloseTo(_, 12)`, which are
- *  called only when they would fail: over a walk's tens of thousands of points the `expect` calls took more than half its time. */
-function agrees(got: { readonly keep: number; readonly rgb: readonly number[] }, want: V3 | null, p: V3): void {
+ *  called only when they would fail: over a walk's tens of thousands of points the `expect` calls took more than half its time.
+ *  Returns how many comparisons it made (keep, then one a colour channel), which each walk sums and pins: a walk over no points, or a
+ *  twin that hands back no colour, would otherwise compare nothing and pass. */
+function agrees(got: { readonly keep: number; readonly rgb: readonly number[] }, want: V3 | null, p: V3): number {
   const keep = want === null ? 0 : 1;
   if (!Object.is(got.keep, keep)) expect(got.keep, p.join(',')).toBe(keep);
-  if (want === null) return;
+  if (want === null) return 1;
   for (let i = 0; i < got.rgb.length; i++) if (!(Math.abs(got.rgb[i] - want[i]) < 5e-13)) expect(got.rgb[i], p.join(',')).toBeCloseTo(want[i], 12);
+  return 1 + got.rgb.length;
 }
 
 /** Points over the east wall (x = 7, both holes' plane) and through the cut volume. */
@@ -593,6 +596,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     // A flat roof 0.02 t over the coursed breach's top (hole 1: 0.6 + 0.3), walked through the breach's whole depth either side of
     // the wall. On RL Old Mac's tank crop its stair-step cracks' upright strokes drew three bands across a roof just like this.
     const UP: V3 = [0, 1, 0];
+    let compared = 0;
     let markedAsWall = 0;
     let markedAsRoof = 0;
     for (let x = 6.45; x <= 7.55; x += 0.01) {
@@ -601,12 +605,13 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
         for (const [n, add] of [[EAST, () => markedAsWall++], [UP, () => markedAsRoof++]] as const) {
           const want = glslFragment(p, true, BASE, null, HOLES, n);
           const got = ops(p, true, null, HOLES, n);
-          agrees(got, want, p);
+          compared += agrees(got, want, p);
           if (want === null) continue;
           if (want.some((c, i) => c !== BASE[i])) add();
         }
       }
     }
+    expect(compared, 'comparisons the walk made').toBe(84186);
     // Read as the wall's own face (the old test), the walk is marked: the roof is inside the breach's reach.
     expect(markedAsWall).toBeGreaterThan(100);
     expect(markedAsRoof).toBe(0);
@@ -624,6 +629,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     const UP: V3 = [0, 1, 0];
     // One live roof hole with rebar (the fixture's rows past the count): ragged 0.3, its own roof face (y = 2) walked at 0.004 t.
     const ROOF: OracleHoles = { ...HOLES, n: 1, c: [[5, 2, 5, 0.3], ...HOLES.c.slice(1)], a: [[0, 1, 0, 37], ...HOLES.a.slice(1)], s: [[0.3, 1, 0.3, 0.3], ...HOLES.s.slice(1)], k: [[4, 1.5, 1, 0], ...HOLES.k.slice(1)] };
+    let compared = 0;
     let rust = 0;
     let core = 0;
     for (let x = 4.4; x <= 5.6; x += 0.004) {
@@ -632,7 +638,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
         const want = glslFragment(p, true, BASE, null, ROOF, UP);
         const got = ops(p, true, null, ROOF, UP);
         // Falsify (the twin's bar drawn without its hang, the GLSL's with it): the hanging fragments differ.
-        agrees(got, want, p);
+        compared += agrees(got, want, p);
         if (want === null) continue;
         // Far in from the edge (more than 0.1 t from the outline's nearest point is not readable here: count by the plane radius).
         if (Math.hypot(x - 5, z - 5) > 0.15) continue;
@@ -640,6 +646,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
         if (want.every((c, i) => c === HOLES.crack[i])) core++;
       }
     }
+    expect(compared, 'comparisons the walk made').toBe(332656);
     expect(rust, 'rust bar edges inside the opening').toBeGreaterThan(20);
     expect(core, 'dark bar cores inside the opening').toBeGreaterThan(10);
   });
@@ -752,9 +759,13 @@ const compileShadow = async (colorNode: unknown): Promise<Compiled> => {
 // GH-3342: one build of each program the specs read. three's node builder takes about 2.5 s for a holed building (29 Dec 2026, a
 // 4-core Linux container, and CI the same; the twin itself is 2 ms, the cut-only program under 0.1 s, and a second build of one graph
 // is no faster), and each test built its own, one or two, inside vitest's 5 s. Each build below runs ONCE, in a `beforeAll` of its own,
-// so no test waits on one and each hook holds one build inside vitest's 10 s hook limit (only a `-t` run that skips the earlier hooks
-// makes one hook build what they would have). A spec that changes a fixture's records puts them back.
+// so no test waits on one and no hook holds more than one slow build. The G2 and G7 hooks take `BUILD_LIMIT_MS`; G3 and G4's keep
+// vitest's 10 s, twice their specs' old limit. A spec that changes a fixture's records puts them back.
 // ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The limit of a hook that builds a G2 or G7 program, the 60 s those specs had. Measured 29 Dec 2026, one holed building's program,
+ *  GLSL or WGSL: 2.4 to 2.9 s in a 4-core Linux container, about the same on CI; cut only, under 0.1 s. A loaded machine is slower. */
+const BUILD_LIMIT_MS = 60_000;
 
 function once<T>(make: () => Promise<T>): () => Promise<T> {
   let made: Promise<T> | undefined;
@@ -800,12 +811,12 @@ const bothShadow = once(async () => {
 });
 
 describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reaches it', () => {
-  beforeAll(async () => void (await cutWgsl()));
-  beforeAll(async () => void (await holesGlsl()));
-  beforeAll(async () => void (await holesWgsl()));
-  beforeAll(async () => void (await bothGlsl()));
-  beforeAll(async () => void (await bothWgsl()));
-  beforeAll(async () => void (await secondBothGlsl()));
+  beforeAll(async () => void (await cutWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await holesGlsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await holesWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await bothGlsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await bothWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await secondBothGlsl()), BUILD_LIMIT_MS);
 
   for (const [label, cut, holes, glslOf, wgslOf] of [
     ['cut', true, false, cutGlsl, cutWgsl],
@@ -909,7 +920,7 @@ describe('G3: the uniforms are the legacy records, by reference', () => {
 // the right INPUTS, and nothing above holds those: G1 never builds a twin, and G2 only says every uniform is read SOMEWHERE, which a row
 // handed to the wrong slot still is. So the shared body is wrapped here and what the twin hands it is read back, slot by slot.
 describe('G7 (GH-3031): what the twin hands the shared fragment body', () => {
-  beforeAll(async () => void (await holesGlsl()));
+  beforeAll(async () => void (await holesGlsl()), BUILD_LIMIT_MS);
 
   type Part = { node: unknown; components?: string; value?: unknown };
   /** A swizzle's source and letter (`u.y` is a split of `u`). */
