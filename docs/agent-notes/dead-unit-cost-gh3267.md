@@ -4,9 +4,9 @@ Report only: nothing under `packages/sim` changed.
 
 ## Answer
 
-**Leave it.** A dead row does cost time, and by the end of the longest missions it is 23% to 35% of the tick. The tick
-itself is 11 to 31 µs there, so the dead cost 4 to 8 µs of a 50,000 µs budget. On a constructed field with 150 living,
-150 dead add about 120 µs a tick (0.24% of the budget) and 300 dead about 230 µs (0.46%).
+**Leave it.** A dead row does cost time, and at the end of the five missions with the most dead units it is 23% to 35%
+of the tick. The tick itself is 11 to 31 µs there, so the dead cost 4 to 8 µs of a 50,000 µs budget. On a constructed
+field with 150 living, 150 dead add about 120 µs a tick (0.24% of the budget) and 300 dead about 230 µs (0.46%).
 
 If a slice is ever wanted: give `selectTarget` (59% of what the dead add) and `stepDetection` (12%) a list of the living
 rows instead of a walk to the lifetime count. It can save at most the shares below. Its proof would be equal state hashes
