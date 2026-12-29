@@ -115,6 +115,43 @@ describe('a scripted moment that fires over nobody (GH-3332)', () => {
     expect(play(mission({ triggers: [silent, spawn] }))).toHaveLength(0);
   });
 
+  // The watching wraps private names. A rename must say so, never read as a report with nothing in it.
+  it.each([
+    ['start', MissionRuntime.prototype],
+    ['stepWaves', MissionRuntime.prototype],
+    ['spawnPlacement', MissionRuntime.prototype],
+    ['tick', Sim.prototype],
+  ] as const)('refuses to watch when the method %s is gone', (name, owner) => {
+    watching.restore();
+    const proto = owner as unknown as Record<string, unknown>;
+    const real = proto[name];
+    proto[name] = undefined;
+    let made: Watch | undefined;
+    try {
+      expect(() => (made = watch(() => 0))).toThrow(`empty_triggers: no method "${name}" to watch`);
+    } finally {
+      made?.restore();
+      proto[name] = real;
+    }
+  });
+
+  it.each(['firedTriggers', 'spawnedWaves', 'groups'])('stops a mission whose runtime no longer keeps %s', (field) => {
+    watching.restore();
+    const proto = MissionRuntime.prototype as unknown as { start(this: Record<string, unknown>): void };
+    const real = proto.start;
+    proto.start = function (this: Record<string, unknown>): void {
+      real.call(this);
+      delete this[field];
+    };
+    const broken = watch(() => 0);
+    try {
+      expect(() => play(mission())).toThrow('empty_triggers: the mission runtime no longer keeps firedTriggers, spawnedWaves and groups');
+    } finally {
+      broken.restore();
+      proto.start = real;
+    }
+  });
+
   it('lists the moments that were empty on some seed first, with the seed count', () => {
     const one = (moment: string, reached: number, run: number): Firing => ({
       mission: 'built', moment, label: moment, kind: 'commit', group: 'reserve', run, second: 2,
