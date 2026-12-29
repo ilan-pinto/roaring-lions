@@ -159,9 +159,9 @@ function report(dir: string): void {
     console.log(`  ${name}: routs ${routs}, rallied ${pct(pooled(m, 'rallies'))}, died routed ${pct(pooled(m, 'routDeaths'))}, surrendered ${pct(pooled(m, 'surrenderClose') + pooled(m, 'surrenderRally'))}, within 2 tiles ${pct(pooled(m, 'within2'))}, within 4 ${pct(pooled(m, 'within4'))}`);
   }
 
-  console.log(`  rallies that were quiet with no man of ours within 4 tiles: ${pooled(on, 'rallyNoCaptor')} of ${pooled(on, 'rallies')}; fired on: ${pooled(on, 'rallyUnderFire')}; unidentified: ${pooled(on, 'rallyUnidentified')}; cannot surrender: ${pooled(on, 'rallyHeld')}; every condition met: ${pooled(on, 'rallyAllMet')} (off arm: ${pooled(off, 'rallyAllMet')})`);
+  console.log(`  rallies that were quiet with no man of ours within 4 tiles who could take him: ${pooled(on, 'rallyNoCaptor')} of ${pooled(on, 'rallies')}; fired on: ${pooled(on, 'rallyUnderFire')}; unidentified: ${pooled(on, 'rallyUnidentified')}; cannot surrender: ${pooled(on, 'rallyHeld')}; every condition met: ${pooled(on, 'rallyAllMet')} (off arm: ${pooled(off, 'rallyAllMet')})`);
 
-  console.log('\n## Each mission: median over seeds (min to max)\n\nFighting teams only. "Nobody near" is a rally that was quiet with no man of ours within 4 tiles.\n');
+  console.log('\n## Each mission: median over seeds (min to max)\n\nFighting teams only. "Nobody near" is a rally that was quiet with no man of ours within 4 tiles who could take him.\n');
   console.log('| Mission | Routs | Rallied | Died routed | Surrenders | Nobody near | Seeds with one | Casualty routs | Conduct on | Conduct off | Stars on / off |\n|---|---|---|---|---|---|---|---|---|---|---|');
   const surr = (r: Row): number => r.counts.surrenderClose + r.counts.surrenderRally;
   let firstLikely: string | undefined;

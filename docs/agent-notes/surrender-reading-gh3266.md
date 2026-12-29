@@ -9,8 +9,8 @@ Read on 28 Dec 2026 on `origin/dev` `1676c8bc8` (v0.142.0). Report only: no rule
   Conduct gained or lost for one. All 48 missions show a player no surrender at all.
 - **Surrender on and off reads the same.** All 1,440 rows match between the two arms (routs, deaths, Conduct, stars,
   results). Stars differ on 0 rows; per seed both arms give 113 (111 to 113).
-- **Why: nobody of ours is there.** Of 1,316 rallies of fighting enemy teams, 1,253 (95%) were quiet with no man of ours
-  within 4 tiles, and 63 came under fire. In none was every condition met, so the rule did what it says.
+- **Why: nobody who could take him is there.** Of 1,316 rallies of fighting enemy teams, 1,253 (95%) were quiet with no man
+  of ours within 4 tiles who could take a prisoner (one who is pinned, routed, carried or indoors cannot), and 63 came under fire. In none was every condition met, so the rule did what it says.
 - **The plans never go after a routed unit.** This is a fact about scripted attack-move plans, not about players.
 - **A plan that does go after him takes prisoners**: 218 of 903 chased teams surrendered, at a price in our own units.
   At the first mission the price is most of the force. See "A player who tries".
@@ -43,7 +43,7 @@ man pinned, routed or down; in 10 more, a carried man; in the other 54, only veh
 
 ## Where the first surrender is likely to be seen
 
-No winning plan shows one. The nearest thing this reading has: a rally that was quiet with nobody near, which a man sent
+No winning plan shows one. The nearest thing this reading has: a rally that was quiet with no such man near, which a man sent
 after the unit might have turned into a surrender. It happens first in campaign order at `beit_sahwan_breach` (the first
 mission; median 8 of its 9 rallies, on all 30 seeds). 17 of 48 missions have one on at least half the seeds.
 
@@ -75,7 +75,8 @@ So the design's "four routs, taken prisoner, would add +8" at Mina Sahil II is o
 ## Every mission
 
 Median over 30 seeds, with the lowest and highest. Fighting teams only, except the casualty column. No mission had a
-prisoner sent to the rear, killed or held. "Nobody near" is a rally that was quiet with no man of ours within 4 tiles.
+prisoner sent to the rear, killed or held. "Nobody near" is a rally that was quiet with no man of
+ours within 4 tiles who could take him.
 
 | Mission | Routs | Rallied | Died routed | Surrenders | Nobody near | Seeds with one | Casualty routs | Conduct on | Conduct off | Stars on / off |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -148,7 +149,8 @@ goes back to what he was doing. 30 seeds, the four missions named for it and one
 | bir_tarsha_2_foothold | 61 | 47 | 2 / 1 | 2 | 0.5 | +0.8 (15) | 8 / 7 | 30 / 30 |
 
 "Extra losses" is chasing minus plain on the same seed: teams and vehicles destroyed. "Carried out" is the playtest's
-`roster out`.
+`roster out`. `chase-report` prints the counts, and the losses as medians. The means, the paired extra losses, "carried
+out", the "eight in 16 of 30" and the "stars fell in 2 of 150" below are one-off readings that the tool does not print.
 
 **At `beit_sahwan_breach` chasing all but wipes the force out.** The mission fields nine units and no relief joins in
 these plans. The chasing runs lose eight of them in 16 of 30. They are still won, because what is left to do is hold
@@ -197,7 +199,7 @@ the first table two other missions break more often than `mina_sahil_1_buildup`;
 
 ## Questions for the lead
 
-1. No scripted plan meets a surrender, and in 95% of fighting-team rallies no man of ours is within 4 tiles. Is that
+1. No scripted plan meets a surrender, and in 95% of fighting-team rallies no man of ours who could take him is within 4 tiles. Is that
    what you intended: a reward only for a player who goes after a broken unit?
 2. Should a casualty rout and rally at all? On seed 424242, 51 of 101 casualty routs ended more than 0.1 tile from where
    they began (at most 0.58), counting every run of that seed. That is a one-off reading, not produced by the tool here.
