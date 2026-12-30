@@ -26,7 +26,7 @@ M3 Pro, ANGLE Metal, quiet machine, units standing still. Production builds of t
 | `milh_flats_l` | play zoom | 16.2 -> 14.9 (-1.2) | 9.9 -> 9.3 (-0.6) |
 | `milh_flats_l` | closer | 14.5 -> 13.7 (-0.8) | 8.3 -> 7.9 (-0.3) |
 
-The limit was +0.85 ms on High. The small maps were timed at `50e29ace3` and the large ones at `5fdd21613`; the small maps' ground and marks are byte-identical between the two. The large maps' second High run had 6 rounds, and their Low was run once.
+The limit was +0.85 ms on High. No limit was set for Low, and the large wadi is the one map slower there. The small maps were timed at `50e29ace3` and the large ones at `5fdd21613`; the small maps' ground and marks are byte-identical between the two. The large maps' second High run had 6 rounds, and their Low was run once.
 
 Graphics memory with everything loaded, at the tool's 1400x900 on High (limit 1,015 MiB):
 
@@ -37,9 +37,9 @@ Graphics memory with everything loaded, at the tool's 1400x900 on High (limit 1,
 | `wadi_tarfan_l` | 1,024 | 1,010 |
 | `milh_flats_l` | 1,023 | 1,002 |
 
-Both large maps are over the limit on dev today and under it here.
+Both large maps are over the limit on dev today and under it here. CI's memory gate does not read these four maps, so it has not shown this. `milh_flats_l` was read at `154136703`; its ground is the same at the head.
 
-The layer the wadi's bed and the salt crust are drawn from is built once more at load, and never when a building falls: 12 ms on `wadi_tarfan`, 14 on `milh_flats` and 13 on `milh_flats_l`, 38 on `wadi_tarfan_l`. It is not in the table below.
+The layer the wadi's bed and the salt crust are drawn from is built once more at load, and never when a building falls: 12 ms on `wadi_tarfan`, 14 on `milh_flats` and 13 on `milh_flats_l`, 38 on `wadi_tarfan_l`. It is not in the table below: **with it, `wadi_tarfan_l` takes about 211 ms at load**, just over the 200 ms figure, which was set on the table's part alone.
 
 CPU build of the ground (Node, one run), today then with the block; the limits set for the earlier land maps were 200 ms at load and 11 ms for a fallen building:
 
@@ -55,6 +55,7 @@ CPU build of the ground (Node, one run), today then with the block; the limits s
 - **Low** draws the tones, plants, stones and cracks, but not the silt, the soil line or the crust: those are in the land program, which Low does not run.
 - **The WebGPU path** draws neither layer yet.
 - A few thin crack lines run onto the edge of a road on Milh Flats.
+- The staged redraws of the large maps (`tools/maps/*_l_redo`, not offered to players) do not carry the block. If one replaces its map, it needs it.
 - Tamarisk, the wadi's own tree, has no model; today's desert tree stands.
 
 Closes GH-3394
@@ -87,7 +88,7 @@ One reading falls: the pickup on the salt flat's damp rim, by 2.
 
 ## Falsification
 
-Each new check was made to fail by a one-line mutation of the code, from a green start: 26 in the first round, 20 in the second, 9 in the third, 5 in the last, all red. Two of the second round's checks passed their mutation at first and were tightened. Examples:
+Each new check was made to fail by a one-line mutation of the code, from a green start: 26 in the first round, 20 in the second, 9 in the third, 5 in the last, all red. Two of the second round's checks passed their mutation at first and were tightened. For the large maps, two of this branch's own test limits were loosened: the second layer on a cover tile from 80 to 100 of 255 (it read 87; the fault reads up to 255), and the crust's smallest share of a map from 0.25 to 0.2. Examples:
 
 - `BED_LEVELS` 0 -> 1: "wadi: the bed is the lowest level, and neither the silt nor the soil line climbs high ground" red
 - the boulder test dropped from `emitBarRocks`: "nothing new to hide behind" red
