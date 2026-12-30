@@ -93,7 +93,15 @@ export const jn2Plan: Plan = (sim, rt, ids, at) => {
     });
   // Two squads and the medic walk the square's north side, outside the muster yard (its top edge is row 17), and stay out there: the Lavi and the gun do not want them in the crossing's fight.
   const go = (): void => {
-    chain(sim, at, () => shepherds, [[30.5, 13.5], [24.5, 13.5], [18.5, 14.5], [14.5, 14.5], [22.5, 14.5], [30.5, 22.5], [36.5, 30.5]], Math.ceil(Number(sim.tickCount) / 20), 500);
+    const square: [number, number][] = [[24.5, 13.5], [18.5, 14.5], [14.5, 14.5], [22.5, 14.5]];
+    // GH-3293: sent at 100 s with a lane cell still alive, the shepherds do not walk up the order road past it. A cell hurt at the crossing
+    // falls back to the lane's east houses, three to four tiles from that road (seed 1: to (27.6, 25.7)); it pins the first squad there, the
+    // squad falls back and stands, and the walk, which goes on when its first squad reaches each point, never reaches the square. They go
+    // north by the east ground instead, fourteen tiles from the lane, and come back the same way.
+    const pts: [number, number][] = clear()
+      ? [[30.5, 13.5], ...square, [30.5, 22.5], [36.5, 30.5]]
+      : [[41.5, 14.5], [30.5, 13.5], ...square, [30.5, 13.5], [41.5, 14.5], [36.5, 30.5]];
+    chain(sim, at, () => shepherds, pts, Math.ceil(Number(sim.tickCount) / 20), 500);
   };
   when(at, 3, 130, () => clear(), go);
   at(100, () => { if (!clear()) go(); });
@@ -258,7 +266,12 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   });
   // The rifles go ON the vent: standing over it is what brings the stock up, and they are the ones to meet it.
   let cAt = 1e9;
-  when(at, 3, 300, () => gone(3) && gone(4), () => {
+  // GH-3293: but not under the tube. The hull is what silences it (by 26 to 39 s), and the vent is inside its reach. When the missile team's
+  // first round has stopped the hull or put its gun out (seeds 8 and 25: at 10 s, at (32.0, 33.3), 12.06 tiles from the tube with a
+  // twelve-tile gun), the tube stands until the camp's own tube has it (64 to 70 s), and two squads standing on the vent from 45 s were cut
+  // to 237 and 79 before an engineer came up. With the hull out, the rifles wait at the start line, out of the tube's reach, until it is down.
+  const hullUp = (): boolean => aliveOf(sim, lavi).some((h) => sim.state.mobilityKilled[h] === 0 && sim.state.firepowerKilled[h] === 0);
+  when(at, 3, 300, () => gone(3) && gone(4) && (hullUp() || quietAtC()), () => {
     cAt = Math.ceil(Number(sim.tickCount) / 20);
     sim.queueCommand({ kind: 'attackMove', ids: foot(), ...M(30.5, 27.5) });
   });
