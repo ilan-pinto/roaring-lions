@@ -104,6 +104,25 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     expect(rockTop(json)).toBe('#A28C6E');
   });
 
+  it('every rock step a block may name stays on the limestone ramp, by day and at dusk: no tone is the palette\'s missing-key answer', () => {
+    // The schema allows steps 0 to 2. The shaded rock is limestone.5: two steps and the dusk step is limestone.8, the last key.
+    // Falsify: in `rampStep`, `Math.min(Math.max(at, 0), last)` -> `Math.max(at, 0)`: the dusk rows read #FF00FF (the soil).
+    // Falsify: `rock: tone(rampStep(COAST_GROUND.rock, rockStep))` -> `rock: tone(COAST_GROUND.rock)`: the first line reads #8C7659.
+    expect(tones(withLand(FILE, { rock_step: 2 }), 'dusk').rock).toBe('#5E4E3A');
+    expect(tones(withLand(FILE, { rock_step: 2 }), 'dusk').rockLit).toBe('#8C7659');
+    let looked = 0;
+    for (const step of [0, 1, 2]) {
+      for (const timeOfDay of [undefined, 'dawn', 'dusk', 'night']) {
+        for (const preset of ['high', 'low'] as const) {
+          const t = tones(withLand(FILE, { rock_step: step }), timeOfDay, preset);
+          expect(JSON.stringify([t.rock, t.rockLit, t.blocked, t.earth, t.open, t.macroHue, t.landDust, t.haze]).toUpperCase(), `step ${step} ${timeOfDay ?? 'unset'} ${preset}`).not.toContain('#FF00FF');
+          looked += 1;
+        }
+      }
+    }
+    expect(looked).toBe(24);
+  });
+
   it('only deir_amun_3 names any of the three today: every other coast map draws the approved numbers', () => {
     // Falsify: add `"soil": 0.4` to beit_sahwan_2.json: the list is one longer.
     const naming = Object.entries(maps)
