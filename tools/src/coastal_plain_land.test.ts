@@ -285,6 +285,7 @@ describe('GH-3390: the walls of the border tile take the worn face\'s tone', () 
       const decor = land.input.decor as Uint8Array;
       const elevation = land.input.elevation as Uint8Array;
       const { positions: P, colors: C, normals: M, wallAlbedo: W } = land.ground.mesh;
+      if (M === undefined || W === undefined) throw new Error(`${id}: the ground mesh carries no normals or no wall flags`);
       const ctx = cliffContext(land.input, buildTerrainSurface(land.input));
       const key = (v: number): string => [C[v * 3], C[v * 3 + 1], C[v * 3 + 2]].map((c) => (c as number).toFixed(4)).join(',');
       // The worn faces' own colour, read off the mesh: the commonest among the steep rock vertices of the cut tiles.
