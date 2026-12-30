@@ -202,11 +202,6 @@ const LADDER_ISSUE = 'GH-3091';
  */
 const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
 /**
- * The lead's second ruling of 27 Dec 2026 (GH-3091), on four plans that win every seed on dev and each lose one game in 30
- * on the save-epoch-11 tree. It covers those eight cells only.
- */
-const EPOCH_11_RULING = 'lead, 27 Dec 2026 ("Accept them"), on the four plans read on the save-epoch-11 tree';
-/**
  * Every reading below was taken on the save-epoch-11 tree on 27 Dec 2026, at both depths: CI's 8 seeds and the nightly's 30
  * (the rules, the fog and the player's breach read the same, line for line). `nightly` entries miss seeds CI does not play. A
  * monotone cell can fail at CI's depth while each posture wins its 8: the ladder holds CI's 8 Easier and Harder seeds against
@@ -219,30 +214,18 @@ const EPOCH_11_RULING = 'lead, 27 Dec 2026 ("Accept them"), on the four plans re
  * now: Standard wins all 30 seeds there, so CI's 8 against 30 is monotone.
  *
  * The epoch-11 rules also turned four plans red at the nightly's depth that dev wins on every seed. The lead accepted them on
- * 27 Dec 2026 (`EPOCH_11_RULING`); their eight entries are below.
+ * 27 Dec 2026; their eight entries are gone since GH-3293.
  *
- * GH-3293 (30 Dec 2026, both depths read again): squads on foot keep clear of each other, and seventeen of the 23 entries went, each because its
- * cell now passes. The six that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and each on another seed than
- * before, but for Khan Rafid IV, which keeps 16 and wins 14 (the seeds below are today's). No figure was loosened and no cell was added.
+ * GH-3293 (30 Dec 2026, both depths read again): squads on foot keep clear of each other, and twenty of the 23 entries went, each because its
+ * cell now passes. The three that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and two on another seed than
+ * before; Khan Rafid IV keeps 16 and wins 14 (the seeds below are today's). No figure was loosened and no cell was added.
  *
  * A cell is parked AT its recorded figure (`accepted`, GH-3220), not at any: one that reads worse is red.
  */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 17 (defeat)' },
-  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 24 (defeat)' },
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 18 (defeat)' },
   { plan: 'khan_rafid_4_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 16 (defeat)', issue: LADDER_ISSUE, ruling: LADDER_RULING },
-  { plan: 'jurf_nadi_2_foothold', variant: 'easier+relief', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 27 (defeat)', issue: LADDER_ISSUE, ruling: EPOCH_11_RULING },
-  {
-    plan: 'jurf_nadi_2_foothold',
-    variant: 'easier+relief',
-    check: 'monotone',
-    depth: 'nightly',
-    accepted: { nightly: { easier: 29, standard: 30, harder: 30 } },
-    measured: 'Easier 29/30, Standard 30/30, Harder 30/30',
-    issue: LADDER_ISSUE,
-    ruling: EPOCH_11_RULING,
-  },
 ];
 
 const cellKey = (plan: string, variant: string, check: LadderCheck): string => `${plan}|${variant}|${check}`;

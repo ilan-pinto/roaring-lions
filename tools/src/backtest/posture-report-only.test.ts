@@ -36,13 +36,20 @@ const cell = (plan: string, variant: string, check: LadderCheck, failure: string
   return { plan, variant, check, failure, seeds, won: rates(w.easier, w.standard, w.harder, seeds) };
 };
 const triple = (easier: number, standard: number, harder: number): MonotoneWins => ({ easier, standard, harder });
+/** A parked `monotone` cell. Today's list has none since GH-3293, so the rule for one is read on a list of its own: the entry that left last. */
+const MONOTONE_PARKED: readonly PostureExemption[] = [
+  {
+    plan: 'jurf_nadi_2_foothold', variant: 'easier+relief', check: 'monotone', depth: 'nightly', accepted: { nightly: triple(29, 30, 30) },
+    measured: 'Easier 29/30, Standard 30/30, Harder 30/30', issue: 'GH-3091', ruling: 'lead, 27 Dec 2026 ("Accept them")',
+  },
+];
 
 describe('report-only posture cells (GH-1761)', () => {
   it('an exempt failure is printed, marked report-only (GH-1761), and is not red', () => {
     const v = postureVerdict(cell('jurf_nadi_3_clearance', 'harder', 'all-seeds', FAIL('jurf_nadi_3_clearance', 'harder'), 30, 29));
     expect(v.red).toBe(false);
     expect(v.line).toMatch(/^jurf_nadi_3_clearance \[harder\]: FAILED — .* -- report-only \(GH-1761/);
-    const m = postureVerdict(cell('jurf_nadi_2_foothold', 'easier+relief', 'monotone', 'jurf_nadi_2_foothold [easier+relief]: FAILED — win rate is not monotone', 30, triple(29, 30, 30)));
+    const m = postureVerdict(cell('jurf_nadi_2_foothold', 'easier+relief', 'monotone', 'jurf_nadi_2_foothold [easier+relief]: FAILED — win rate is not monotone', 30, triple(29, 30, 30)), MONOTONE_PARKED);
     expect(m.red).toBe(false);
     expect(m.line).toMatch(/report-only \(GH-3091/);
   });
@@ -166,13 +173,10 @@ describe('report-only posture cells (GH-1761)', () => {
   // The entries that stay after GH-3293 (30 Dec 2026), literals: each parks a nightly failure only, at the count the lead accepted or better, under its own ruling.
   const NIGHTLY_ONLY: readonly (readonly [string, string, LadderCheck, number | MonotoneWins, string])[] = [
     ['jurf_nadi_3_clearance', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
-    ['jurf_nadi_4_subterranean', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
     ['wadi_halam_1_fords', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
     ['khan_rafid_4_clearance', 'harder', 'all-seeds', 29, 'GH-3091, lead, 27 Dec 2026 ("Accept them")'],
-    ['jurf_nadi_2_foothold', 'easier+relief', 'all-seeds', 29, 'GH-3091, lead, 27 Dec 2026 ("Accept them")'],
-    ['jurf_nadi_2_foothold', 'easier+relief', 'monotone', triple(29, 30, 30), 'GH-3091, lead, 27 Dec 2026 ("Accept them")'],
   ];
-  // The seventeen that went with it, each passing at every depth its entry held for.
+  // The twenty that went with it, each passing at every depth its entry held for.
   const PASS_ON_GH_3293: readonly (readonly [string, string, LadderCheck])[] = [
     ['jurf_nadi_3_clearance', 'easier', 'all-seeds'],
     ['jurf_nadi_3_clearance', 'easier', 'monotone'],
@@ -191,6 +195,9 @@ describe('report-only posture cells (GH-1761)', () => {
     ['jurf_nadi_2_foothold (barrier line)', 'easier+relief', 'monotone'],
     ['jurf_nadi_4_subterranean', 'easier', 'monotone'],
     ['jurf_nadi_4_subterranean', 'easier+relief', 'monotone'],
+    ['jurf_nadi_4_subterranean', 'harder', 'all-seeds'],
+    ['jurf_nadi_2_foothold', 'easier+relief', 'all-seeds'],
+    ['jurf_nadi_2_foothold', 'easier+relief', 'monotone'],
   ];
   // Save epoch 11 (27 Dec 2026): ten cells dev of 26 Dec parked pass on this tree at the depth their entry held for, so the entries are gone, literals. Five are of the
   // nine above (Mina Sahil III at both Easier readings, Ein Qasab III at Harder), one is Qasr Liwan IV at Harder, four are GH-1360 S5b's.
@@ -338,8 +345,8 @@ describe('report-only posture cells (GH-1761)', () => {
     const f = FAIL('wadi_halam_1_fords', 'harder');
     expect(postureVerdict(cell('wadi_halam_1_fords', 'harder', 'all-seeds', f, 30, 28)).red).toBe(true);
     expect(postureVerdict(cell('wadi_halam_1_fords', 'harder', 'all-seeds', f, 8, 6)).red).toBe(true);
-    expect(postureVerdict(cell('jurf_nadi_4_subterranean', 'harder', 'all-seeds', FAIL('jurf_nadi_4_subterranean', 'harder'), 30, 28)).red).toBe(true);
-    expect(postureVerdict(cell('jurf_nadi_2_foothold', 'easier+relief', 'monotone', 'x: FAILED', 30, triple(28, 30, 30))).red).toBe(true);
+    expect(postureVerdict(cell('jurf_nadi_3_clearance', 'harder', 'all-seeds', FAIL('jurf_nadi_3_clearance', 'harder'), 30, 28)).red).toBe(true);
+    expect(postureVerdict(cell('jurf_nadi_2_foothold', 'easier+relief', 'monotone', 'x: FAILED', 30, triple(28, 30, 30)), MONOTONE_PARKED).red).toBe(true);
   });
 
   it('an entry the ladder never judged is a stale exemption; with every cell judged there is none', () => {
