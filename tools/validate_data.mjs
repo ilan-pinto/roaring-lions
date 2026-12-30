@@ -18,6 +18,8 @@
 //                    tools/validate_doctrine.mjs and the cost-curve bar in tools/doctrine_balance.py (python3)
 //   data/computer/levels.json against data/schemas/computer_levels.schema.json (GH-1389), plus the
 //                    order, per-faction placed-force, superset and no-boost rules in tools/validate_computer_levels.mjs
+//   data/computer/swaps.json against data/schemas/skirmish_swaps.schema.json (GH-3349), plus the
+//                    Store-special, placed-force and no-unit-twice rules in tools/validate_skirmish_swaps.mjs
 //   data/versus/modes/** against data/schemas/versus_mode.schema.json (GH-976), plus the camp, zone and
 //                    anchor rules in tools/validate_versus_modes.mjs
 //   data/versus/*    against data/schemas/versus_rules.schema.json, plus the camp,
@@ -70,6 +72,7 @@ import { productionFailures } from './validate_production.mjs';
 import { doctrineFailures, doctrinePickFailures } from './validate_doctrine.mjs';
 import { spawnSync } from 'node:child_process';
 import { computerLevelFailures, placedForcesFromSource, PLACED_FORCE_SOURCES } from './validate_computer_levels.mjs';
+import { skirmishSwapFailures } from './validate_skirmish_swaps.mjs';
 import { versusRulesFailures } from './validate_versus_rules.mjs';
 import { versusModeFailures } from './validate_versus_modes.mjs';
 import { formationFailures } from './validate_formations.mjs';
@@ -266,6 +269,7 @@ const schemas = {
   creditBounds: loadJson(join(ROOT, 'data/schemas/credit_bounds.schema.json')),
   difficulty: loadJson(join(ROOT, 'data/schemas/difficulty.schema.json')),
   computerLevels: loadJson(join(ROOT, 'data/schemas/computer_levels.schema.json')),
+  skirmishSwaps: loadJson(join(ROOT, 'data/schemas/skirmish_swaps.schema.json')),
   amendments: loadJson(join(ROOT, 'data/schemas/amendments.schema.json')),
   challenge: loadJson(join(ROOT, 'data/schemas/challenge.schema.json')),
   arenaResults: loadJson(join(ROOT, 'data/schemas/arena-results.schema.json')),
@@ -283,7 +287,7 @@ const stagingOf = (lang) => stagingOpts(lang, shippedLocales, localeLag);
 if (
   schemas.unit && schemas.mission && schemas.vfx && schemas.vfxMunitions && schemas.map && schemas.tutorial &&
   schemas.world && schemas.countries && schemas.commander && schemas.names && schemas.diorama && schemas.hints &&
-  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps && schemas.device
+  schemas.structure && schemas.doctrine && schemas.doctrinePick && schemas.versus && schemas.versusMode && schemas.formation && schemas.cosmetic && schemas.grade && schemas.coupons && schemas.avatarPresets && schemas.minWin && schemas.creditBounds && schemas.difficulty && schemas.computerLevels && schemas.skirmishSwaps && schemas.amendments && schemas.challenge && schemas.arenaResults && schemas.arenaPlayers && schemas.chatFilter && schemas.releaseNotes && schemas.deploySteps && schemas.device
 ) {
   const validators = {
     unit: ajv.compile(schemas.unit),
@@ -312,6 +316,7 @@ if (
     creditBounds: ajv.compile(schemas.creditBounds),
     difficulty: ajv.compile(schemas.difficulty),
     computerLevels: ajv.compile(schemas.computerLevels),
+    skirmishSwaps: ajv.compile(schemas.skirmishSwaps),
     amendments: ajv.compile(schemas.amendments),
     challenge: ajv.compile(schemas.challenge),
     arenaResults: ajv.compile(schemas.arenaResults),
@@ -367,6 +372,7 @@ if (
   checked += validateFile(join(ROOT, 'data/accounts/credit_bounds.json'), validators.creditBounds, 'credit_bounds.schema');
   checked += validateFile(join(ROOT, 'data/difficulty/postures.json'), validators.difficulty, 'difficulty.schema');
   checked += validateFile(join(ROOT, 'data/computer/levels.json'), validators.computerLevels, 'computer_levels.schema');
+  checked += validateFile(join(ROOT, 'data/computer/swaps.json'), validators.skirmishSwaps, 'skirmish_swaps.schema');
   // GH-1395: the amendment library, and the per-mission challenge files beside it.
   checked += validateFile(join(ROOT, 'data/challenges/amendments.json'), validators.amendments, 'amendments.schema');
   checked += validateDir(join(ROOT, 'data/challenges'), validators.challenge, 'challenge.schema', [], ['amendments.json']);
@@ -1660,6 +1666,9 @@ const garrisonableSymbols = new Set(
     failures.push(`${rel(levelsFile)}: ${e instanceof Error ? e.message : String(e)}`);
   }
   failures.push(...computerLevelFailures({ file: rel(levelsFile), doc: loadJson(levelsFile) }, doctrineUnits, placed));
+  // GH-3349: the skirmish swaps -- every special a KDF Store special, every base a placement of the KDF placed force, no unit twice.
+  const swapsFile = join(ROOT, 'data/computer/swaps.json');
+  failures.push(...skirmishSwapFailures({ file: rel(swapsFile), doc: loadJson(swapsFile) }, doctrineUnits, placed?.kdf));
 }
 
 // --- versus rules files (N3 Task 1) -------------------------------------------
