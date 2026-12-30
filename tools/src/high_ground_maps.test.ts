@@ -40,7 +40,9 @@ const RISES: Record<string, number> = {
   milh_flats: 6,
   milh_flats_l: 6,
   qarn_hadid: 10,
-  qarn_hadid_2: 17,
+  // GH-3348 (the 124x124 pilot): 17 on the 48x48 map. The three steps north of the wall put the median open level at 2, so the floor is 4 and the one
+  // rise is the switchback's upper two legs (93 tiles), by an independent Python flood fill of the rows and levels (30 Dec 2026).
+  qarn_hadid_2: 1,
   qarn_hadid_3: 6,
   rujm_sawda: 28,
   tel_marum: 3,

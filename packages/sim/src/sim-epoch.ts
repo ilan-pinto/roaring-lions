@@ -264,6 +264,12 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 747294806 } as const;
+// Epoch 11, fingerprint 4093741799: THE 124x124 PILOT, ON ITS BRANCH ONLY (GH-3348, the manager's order of 30 Dec 2026; not for merge as it stands).
+// `data/maps/qarn_hadid_2.json` is redrawn at 124x124 by `tools/maps/qarn_hadid_2/build.mjs` and `data/missions/qarn_hadid_2_foothold.json` moves its
+// positions onto it and starts its two village waves earlier (185 s and 280 s). No pin, snapshot row or `tuning.ts` export moved and no sim code
+// changed: the fingerprint follows the two files (747294806 -> 4093741799). A mission of Qarn Hadid II suspended on the 48x48 map is refused on
+// this one by the size check in `restoreSnapshot` whatever the epoch reads, so the epoch is left at 11 here; a slice that LANDS a redrawn map
+// decides the epoch at its own promotion (GH-3348).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 4093741799 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
