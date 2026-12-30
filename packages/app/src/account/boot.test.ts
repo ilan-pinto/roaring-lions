@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { emptyAccount } from '@lions/economy';
 import { describe, expect, it } from 'vitest';
 import { bootAccount, bootAccountLazy, FIRST_STATE_MS } from './boot';
@@ -137,6 +138,28 @@ describe('bootAccount (§0.11, Task 2.12)', () => {
     expect(first.needsState).toBe(false);
     const booted = await bootAccount({ selected: first, reselect: () => select(s, 'accounts'), client: clientFor(server), storage: s, now: sched.now, schedule: sched.schedule });
     expect(booted.sync).not.toBeNull();
+    booted.sync?.stop();
+  });
+
+  it('GH-3385: the browser\'s online event sends a write that is waiting on the retry timer, and the Garage\'s gate opens', async () => {
+    const s = claimedNoCache();
+    writeCache(s, cacheOf());
+    const server = new FakeServer();
+    const sched = makeScheduler();
+    const booted = await bootAccount({ selected: select(s, 'accounts'), reselect: () => select(s, 'accounts'), client: clientFor(server), storage: s, now: sched.now, schedule: sched.schedule });
+    if (!isAccountStore(booted.selected.store)) throw new Error('premise');
+    await tick();
+    await booted.sync?.idle();
+    server.failWith.set('Y', 0); // no connection
+    booted.selected.store.sync.setOps([{ kind: 'slot.delete', opId: 'Y', slotId: 's1' }]);
+    await booted.sync?.flush();
+    expect(booted.flow?.gate.net()).toBe('syncing');
+    server.failWith.delete('Y');
+    const off = booted.flow?.gate.subscribe?.(() => undefined);
+    window.dispatchEvent(new Event('online'));
+    await booted.sync?.idle(); // no time passes: the event alone sends it
+    expect(booted.flow?.gate.net()).toBe('ok');
+    off?.();
     booted.sync?.stop();
   });
 

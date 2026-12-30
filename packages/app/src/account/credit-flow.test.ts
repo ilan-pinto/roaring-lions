@@ -408,3 +408,23 @@ describe('a guest', () => {
     expect(serverControls<GarageState>(mode, () => ({ units: [] }), { guest: () => ({}) as never, flow: () => ({}) as never }).gate).toBeUndefined();
   });
 });
+
+// GH-3385: a member whose credits the server holds has the board's credit Buy closed offline. The focus waits on its track.
+describe('GH-3385: the board\'s credit Buy keeps the focus across offline and online', () => {
+  it('parked on the track head while it is closed, and focused again when the connection returns', () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    const connection = (on: boolean): void => {
+      r.online.on = on;
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    };
+    rung(h).focus();
+    expect(document.activeElement).toBe(rung(h));
+    connection(false);
+    expect(rung(h).disabled).toBe(true); // premise
+    expect(document.activeElement).toBe(q(h, `[data-focus-key="track:${TRACK}"]`));
+    connection(true);
+    expect(document.activeElement).toBe(rung(h));
+  });
+});

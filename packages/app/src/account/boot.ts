@@ -93,6 +93,9 @@ export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount>
     onForeignMember: o.onForeignMember,
   });
   flow.attach(sync);
+  // GH-3385: a write waiting on the retry timer goes when the browser says the connection is back, on whatever screen. As long
+  // as the page, like the loop it wakes; a stopped loop has no timer and does nothing.
+  if (typeof window !== 'undefined') window.addEventListener('online', () => sync.connectionBack());
   // The sync loop's header: boot refreshes, then the loop keeps it. GH-3131: then what an earlier page left in this tab's queue
   // is sent. Nothing else would: a queue is otherwise woken only by the next write.
   void sync

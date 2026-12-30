@@ -144,6 +144,8 @@ export interface SyncHandle {
   idle(): Promise<void>;
   status(): SyncMode;
   stop(): void;
+  /** GH-3385: the browser says the connection is back: a write waiting on the retry timer goes now, in that try's place. */
+  connectionBack(): void;
   /** Undo a `stop()` that was followed by a failed sign-out: the loop verifies again and goes on with what is still queued. Not after a deleted account. */
   resume(): void;
   /** GH-3131: from now on no win is held. Signing out calls it: the queue is about to go, and what is behind a held win must not go with it. */
@@ -207,6 +209,8 @@ export function startSync(o: SyncOptions): SyncHandle {
   let cancelRetry: (() => void) | null = null;
   let cancelDebounce: (() => void) | null = null;
   let cancelBeat: (() => void) | null = null;
+  /** GH-3385: the waiting try was brought forward, and since then no timed try has run and no write has been answered. */
+  let broughtForward = false;
   const failures = new Map<string, number>();
   /** GH-3131: when each held win's hold began, by the win's id: the first time this loop met it at the head of the queue. */
   const holdFrom = new Map<string, number>();
@@ -515,6 +519,7 @@ export function startSync(o: SyncOptions): SyncHandle {
   async function onOk(op: OutboxOp, body: unknown): Promise<Next> {
     if (malformed(op, body)) return failOp(op, true);
     backoff = BACKOFF_START_MS;
+    broughtForward = false;
     failures.delete(op.opId);
     switch (op.kind) {
       case 'campaign': {
@@ -754,6 +759,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     if (left <= 0) backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
     cancelRetry = o.schedule(ms, () => {
       cancelRetry = null;
+      broughtForward = false;
       void flush();
     });
   }
@@ -833,6 +839,19 @@ export function startSync(o: SyncOptions): SyncHandle {
       cancelDebounce = null;
       void flush();
     });
+  }
+
+  /**
+   * GH-3385: the early try TAKES the place of the waiting one (the timer is cancelled, and a failure waits the next step of the
+   * backoff), so it adds no request. One is brought forward for each timed try at most: a connection that flaps would
+   * otherwise send at every `online`. A day's rest and a held win are kept by `drain` itself, which sends nothing.
+   */
+  function connectionBack(): void {
+    if (cancelRetry === null || broughtForward || api.ops().length === 0) return;
+    broughtForward = true;
+    cancelRetry();
+    cancelRetry = null;
+    void flush();
   }
 
   const locked = <T>(fn: () => Promise<T>): Promise<T> => (o.locks ? (o.locks.request(FLUSH_LOCK, fn) as Promise<T>) : fn());
@@ -936,6 +955,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     coupon: (code) => viaBarrier(() => client.coupon(code)),
     resetFree: () => viaBarrier(() => client.resetFree()),
     kick,
+    connectionBack,
     idle: () => running ?? Promise.resolve(),
     status: () => mode,
     stop() {

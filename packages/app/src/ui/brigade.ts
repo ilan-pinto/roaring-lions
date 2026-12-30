@@ -56,6 +56,7 @@ import {
   countAt,
   cueFor,
   restoreFocus,
+  focusStandIns,
   retainSelection,
   rovingStep,
   sortByKit,
@@ -427,6 +428,11 @@ function tabStops(root: HTMLElement): HTMLElement[] {
   );
 }
 
+/** GH-3385: the name a redraw keeps for a control: the Garage's `data-focus-key`, or the Stores' own. */
+function focusKeyOf(e: HTMLElement): string | null {
+  return e.dataset.focusKey ?? e.dataset.buy ?? e.dataset.focus ?? (e.dataset.shelf !== undefined ? `shelf:${e.dataset.shelf}` : null);
+}
+
 /** What an accepted code granted, naming each grant that was made. */
 function redeemedLine(credits: number, coins: number): string {
   if (credits > 0 && coins > 0) return t('garage.redeem.ok.both', { credits, coins });
@@ -770,9 +776,44 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
    *  the Stores and the redeem and reset controls. Reads the gate afresh; keeps the screen, the tab and the unit. */
   function refreshControls(focusKey?: string): void {
     if (gone) return;
-    renderBay();
-    if (view === 'stores') setView('stores', focusKey);
-    syncServerControls();
+    const draw = (): void => {
+      renderBay();
+      if (view === 'stores') setView('stores', focusKey);
+      syncServerControls();
+    };
+    // A Buy's own redraw names where the focus goes; every other one (the connection, the outbox) keeps it.
+    if (focusKey !== undefined) draw();
+    else keepingFocus(draw);
+  }
+  /** GH-3385: the control a redraw could not give the focus back to (it is drawn disabled), and where the focus waits. */
+  let owed: { el: HTMLElement; key: string | null; standIn: HTMLElement } | null = null;
+  // Any move of the player's own ends the wait: the parked control is not owed the focus after that.
+  wrap.addEventListener('focusin', (ev) => {
+    if (owed !== null && ev.target !== owed.standIn) owed = null;
+  });
+  /** Whether `e` can take the focus now. */
+  const takesFocus = (e: HTMLElement): boolean => wrap.contains(e) && !(e as HTMLButtonElement).disabled && isRendered(e);
+  /** GH-3385: redraw, and leave the focus on the control that had it. */
+  function keepingFocus(draw: () => void): void {
+    const now = document.activeElement;
+    // Still parked: the focus is on the stand-in, or a redraw took the stand-in away and left it on the page.
+    const parked = owed !== null && (now === owed.standIn || (now === document.body && !owed.standIn.isConnected)) ? owed : null;
+    const had = parked ?? (now instanceof HTMLElement && wrap.contains(now) ? { el: now, key: focusKeyOf(now) } : null);
+    draw();
+    if (had === null) return;
+    const drawn = [...wrap.querySelectorAll<HTMLElement>('[data-focus-key], [data-buy], [data-focus], button[data-shelf]')].filter(takesFocus);
+    const byKey = (k: string): HTMLElement | undefined => drawn.find((e) => focusKeyOf(e) === k);
+    const back = takesFocus(had.el) ? had.el : had.key !== null ? byKey(had.key) : undefined;
+    const target =
+      back ?? focusStandIns(had.key, { unit: selectedId, bucket, shelf: storesShelf, view }).map(byKey).find((e) => e !== undefined);
+    if (target === undefined) return;
+    restoringFocus = true;
+    try {
+      target.focus({ preventScroll: true });
+    } finally {
+      restoringFocus = false;
+    }
+    owed = back === undefined ? { el: had.el, key: had.key, standIn: target } : null;
   }
   function setView(v: View, focusKey?: string): void {
     view = v;

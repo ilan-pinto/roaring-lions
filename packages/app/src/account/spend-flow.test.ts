@@ -556,3 +556,113 @@ describe('the debrief coin line (Review Focus 4)', () => {
     expect(seen).toEqual(['saved']);
   });
 });
+
+// GH-3385: going offline and coming back redraws the Garage and the Saves screen. The keyboard focus stays on the control that
+// had it; while that control is drawn disabled, the focus waits on a near one that spends nothing, and then goes back.
+describe('GH-3385: the keyboard focus across offline and online', () => {
+  const connection = (r: Rig, on: boolean): void => {
+    r.online.on = on;
+    window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+  };
+  const focused = (): HTMLElement => document.activeElement as HTMLElement;
+  /** The focus waits somewhere a key press costs nothing. */
+  const waitsSafely = (h: HTMLElement): void => {
+    expect(h.contains(focused())).toBe(true);
+    expect((focused() as HTMLButtonElement).disabled ?? false).toBe(false);
+    expect(focused().dataset.buy).toBeUndefined();
+    expect(focused().dataset.focusKey?.startsWith('buy:') ?? false).toBe(false);
+  };
+
+  it('a coin Buy in the Stores: parked while it is closed, and focused again when the connection returns', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    coinStores(h).focus();
+    connection(r, false);
+    waitsSafely(h);
+    expect(focused().dataset.focus).toBe(`card:tiers:${UNIT}`);
+    connection(r, true);
+    expect(focused()).toBe(coinStores(h));
+  });
+
+  it('a control the redraw leaves open keeps the focus on its new node: a credit Buy in the Stores, with local credits', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    creditStores(h).focus();
+    connection(r, false);
+    expect(focused()).toBe(creditStores(h));
+    connection(r, true);
+    expect(focused()).toBe(creditStores(h));
+  });
+
+  it('a control of the board that stays open: the track head', () => {
+    const r = rig();
+    const h = garage(r);
+    toBrigade(h);
+    const head = (): HTMLButtonElement => q(h, `[data-focus-key="track:${TRACK}"]`);
+    head().focus();
+    connection(r, false);
+    expect(focused()).toBe(head());
+    connection(r, true);
+    expect(focused()).toBe(head());
+  });
+
+  it('the header controls that close offline: Redeem and the reset get the focus back', () => {
+    for (const sel of ['.rl-garage__redeem-go', '.rl-garage__reset', '.rl-garage__redeem-input']) {
+      const r = rig();
+      const h = garage(r);
+      q<HTMLElement>(h, sel).focus();
+      expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
+      connection(r, false);
+      waitsSafely(h);
+      connection(r, true);
+      expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
+      for (const d of mounted.splice(0)) d();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('a player who moved on while it was parked is left where they are', () => {
+    const r = rig();
+    const h = garage(r);
+    toBrigade(h); // the unit's card is not rebuilt by a redraw, so it is the same node throughout
+    q(h, '.rl-garage__redeem-go').focus();
+    connection(r, false);
+    const elsewhere = q(h, '[data-view="stores"]');
+    const parked = focused();
+    expect(parked.dataset.focusKey).toBe(`card:${UNIT}`);
+    elsewhere.focus();
+    parked.focus(); // and back again: it is the player's choice now
+    connection(r, true);
+    expect(focused()).toBe(parked);
+  });
+
+  it('a player who clicked away while it was parked is not pulled back', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '.rl-garage__redeem-go').focus();
+    connection(r, false);
+    focused().blur();
+    connection(r, true);
+    expect(focused()).toBe(document.body);
+  });
+
+  it('Saves: a row\'s button keeps the focus across both', async () => {
+    const r = rig();
+    saveSlot(r.store, 'a', 'Alpha', readActive(r.store), 'b', 1);
+    saveSlot(r.store, 'b', 'Bravo', readActive(r.store), 'b', 2);
+    await r.sync.flush();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    mounted.push(showSaves(stage, { store: r.store, build: 'b', now: () => 2, back: '/', download: () => {}, pickFile: () => Promise.resolve(null), onChanged: () => {}, frozen: () => r.flow.gate.campaignFrozen(), subscribe: r.flow.gate.subscribe }));
+    const button = (): HTMLButtonElement => q(stage, '.rl-saves__row[data-slot="a"] button[data-action="delete"]');
+    button().focus();
+    const first = button();
+    connection(r, false);
+    expect(button()).not.toBe(first); // premise: the list was redrawn
+    expect(focused()).toBe(button());
+    connection(r, true);
+    expect(focused()).toBe(button());
+  });
+});
