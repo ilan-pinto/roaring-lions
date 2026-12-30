@@ -89,7 +89,7 @@ const VARIANTS: readonly { name: string; what: string; edits: readonly Edit[] }[
   { name: 'bare', what: 'no slot image, no height blend, no road, controls read once', edits: [...NO_TAPS, ONE_CTL_A, ONE_CTL_B, NO_HEIGHT_BLEND, NO_ROAD] },
 ];
 
-const port = await claimPort('land-split', 'LAND_PORT', 5191);
+const port = await claimPort('land-split', 'LAND_SPLIT_PORT', 5191);
 const stop = devServerStopper(await ensureDevServer(port, REPO_ROOT, 'land-split'), 'land-split');
 const browser = await chromium.launch({
   headless: true,
