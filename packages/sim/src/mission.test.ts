@@ -9408,13 +9408,13 @@ describe('a trigger over nobody (GH-3338)', () => {
     ['label: true shows the message, with no line', { label: true }, false, []],
     ['both', { label: true, say: true }, false, ['They are moving.']],
   ];
-  const withRule = (when_gone: WhenGone): World =>
+  const withRule = (when_gone?: WhenGone): World =>
     makeWorld(
       baseMission({
         objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
         starting_force: [{ unit: 'm_squad', count: 1, at: [2, 2] }],
         enemy: { garrison: [{ unit: 'm_squad', count: 2, at: [24, 5], group: 'reserve' }] },
-        triggers: [{ id: 'push', label: 'The reserve moves', say: { speaker: 'idit', text: 'They are moving.' }, when_gone, on: { kind: 'timer_s', value: 2 }, do: ORDERS[0][1] }],
+        triggers: [{ id: 'push', label: 'The reserve moves', say: { speaker: 'idit', text: 'They are moving.' }, ...(when_gone ? { when_gone } : {}), on: { kind: 'timer_s', value: 2 }, do: ORDERS[0][1] }],
       }),
       { markers: { gate: [20, 8] } },
     );
@@ -9451,6 +9451,30 @@ describe('a trigger over nobody (GH-3338)', () => {
       expect(got.said).toHaveLength(1);
     });
   }
+
+  // GH-3340: the field is optional, and it only reaches the player's ears. The two literals were read on the code before it
+  // (`mission.ts` at 3bab890ca), so a mission without the field plays and hashes as it did, and one with it hashes the same.
+  const BEFORE_DIGEST = 3747257227;
+  const BEFORE_HASH = 2926526010;
+  const overNobody = (when_gone?: WhenGone) => {
+    const w = withRule(when_gone);
+    for (const id of reserve(w)) w.sim.debugKill(id);
+    const got = told(w);
+    return { ...got, digest: w.runtime.digest(), hash: w.sim.hash() };
+  };
+
+  it('a trigger without when_gone tells what it told before, and the mission and sim hash as before', () => {
+    const got = overNobody();
+    expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push', nobody: true }]);
+    expect(got.said).toEqual([]);
+    expect([got.digest, got.hash]).toEqual([BEFORE_DIGEST, BEFORE_HASH]);
+  });
+
+  it('a trigger with when_gone tells more and hashes the same', () => {
+    const got = overNobody({ label: true, say: other });
+    expect(got.said).toHaveLength(1);
+    expect([got.digest, got.hash]).toEqual([BEFORE_DIGEST, BEFORE_HASH]);
+  });
 
   /** A prisoner is alive on the map and takes no order. */
   const capture = (w: World, id: number): void => {

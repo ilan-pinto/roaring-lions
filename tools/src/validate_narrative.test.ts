@@ -399,6 +399,18 @@ describe('whenGoneFailures (GH-3340)', () => {
     triggers.push(trigger('commit', { when_gone: { say: line } }), trigger('commit', { when_gone: { label: true } }), trigger('spawn'));
     expect(whenGoneFailures({ triggers }, 'm.json')).toEqual([]);
   });
+  it('refuses an empty line, spoken by either route, and an order that names no group', () => {
+    const triggers = [
+      trigger('commit', { when_gone: { say: { speaker: 'idit', text: '  ' } } }),
+      trigger('commit', { say: { speaker: 'idit', text: '' }, when_gone: { say: true } }),
+      { ...trigger('commit', { when_gone: { label: true } }), do: { kind: 'commit' } },
+    ];
+    expect(whenGoneFailures({ triggers }, 'm.json')).toEqual([
+      'm.json: trigger "a" has when_gone.say with an empty text',
+      'm.json: trigger "a" has when_gone.say with an empty text',
+      'm.json: trigger "a" (commit) has when_gone and names no group, so it is never read',
+    ]);
+  });
   it('refuses it on a trigger that orders nobody, and say: true with no line', () => {
     const triggers = [trigger('spawn', { when_gone: { label: true } }), trigger('remove', { when_gone: { label: true } }), trigger('commit', { when_gone: { say: true } })];
     expect(whenGoneFailures({ triggers }, 'm.json')).toEqual([

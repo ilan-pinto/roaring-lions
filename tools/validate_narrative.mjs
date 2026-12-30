@@ -111,7 +111,11 @@ export function whenGoneFailures(mission, file) {
     if (!['commit', 'withdraw_to', 'dismount', 'abduct'].includes(t.do?.kind)) {
       out.push(`${file}: trigger "${name}" (${t.do?.kind}) has when_gone, which only an order to a group reads`);
     }
+    // An order with no group is no order, and a group of nobody is never "gone".
+    else if (!t.do.group) out.push(`${file}: trigger "${name}" (${t.do.kind}) has when_gone and names no group, so it is never read`);
     if (t.when_gone.say === true && t.say === undefined) out.push(`${file}: trigger "${name}" has when_gone.say true and no say of its own`);
+    const spoken = t.when_gone.say === true ? t.say : t.when_gone.say;
+    if (spoken !== undefined && !String(spoken.text ?? '').trim()) out.push(`${file}: trigger "${name}" has when_gone.say with an empty text`);
   }
   return out;
 }
