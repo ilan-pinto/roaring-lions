@@ -4,6 +4,9 @@
 // this is their only reader, and it keeps a unit file from declaring a sortie the engine could not honour. The magazine rules (R8) are the
 // sim loader's own, repeated here so a bad file fails `validate:data` and not a mission's boot.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
 /** The rules, as `<file>: <unit> ...` lines. `unit` is one parsed unit file. */
 export function sortieFailures(unit, file) {
   const out = [];
@@ -57,4 +60,17 @@ export function sortieFailures(unit, file) {
     }
   }
   return out;
+}
+
+/**
+ * The same rules over every staged unit file under `dir` (docs/campaign/special_units/<set>/*.json). A staged unit is not in
+ * data/units, so the data/units walk never reads it (GH-3262). Returns the files read, so a caller can see the walk was not empty.
+ */
+export function stagedSortieFailures(dir, root) {
+  const files = readdirSync(dir, { recursive: true })
+    .filter((f) => f.endsWith('.json'))
+    .sort()
+    .map((f) => join(dir, f));
+  const failures = files.flatMap((f) => sortieFailures(JSON.parse(readFileSync(f, 'utf8')), relative(root, f)));
+  return { files: files.map((f) => relative(root, f)), failures };
 }
