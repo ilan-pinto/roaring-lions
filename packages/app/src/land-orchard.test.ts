@@ -15,6 +15,8 @@ import { buildLandField, tileSurface, crownMask, liftCrowns, type DecorPlacement
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 import { withTerrain2 } from './terrain2-flag';
+// The maps as they were before any `land` block, for the questions about a map that has none.
+import { maps as before } from './land-before.fixture';
 
 type Preset = 'high' | 'medium' | 'low';
 const CALM = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
@@ -144,7 +146,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     land: 'calm' | 'own' | 'none' | NonNullable<MapJson['land']> = 'calm',
     camp = false
   ): { input: TerrainInput; decor: readonly DecorPlacement[] } {
-    const json = { ...(shipped[id] as MapJson), ...(land === 'calm' ? { land: CALM } : typeof land === 'object' ? { land } : {}) };
+    const json = { ...((land === 'own' ? shipped : before)[id] as MapJson), ...(land === 'calm' ? { land: CALM } : typeof land === 'object' ? { land } : {}) };
     if (land === 'none') delete json.land;
     const parsed = parseMap(json);
     const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
@@ -200,7 +202,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       expect(landTonesFor(parseMap(shipped[id] as MapJson)).landTilled, id).toBeUndefined();
     }
     expect(landTonesFor(parseMap({ ...(shipped.qarn_hadid as MapJson), land: CALM })).landTilled).toBeUndefined();
-    expect(landTonesFor(parseMap(shipped.umm_zeitoun_3 as MapJson)).landTilled).toBeUndefined();
+    expect(landTonesFor(parseMap(before.umm_zeitoun_3 as MapJson)).landTilled).toBeUndefined();
   });
 
   const control = compose('umm_zeitoun_3' as MapId, false);

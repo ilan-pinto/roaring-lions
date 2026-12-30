@@ -27,7 +27,6 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
-import { maps } from '@lions/data/content';
 import { composeTerrainFrom, type ComposedTerrainBuild } from '@lions/render/three';
 import {
   buildControlMap,
@@ -49,6 +48,8 @@ import {
   type ControlMap,
   type MeshData,
 } from '@lions/render/terrain';
+// Every map as it was before any `land` block: these walks choose their own block, and a map turned on must not change them.
+import { maps } from './land-before.fixture';
 import { rendererOptionsFor } from './renderer-options';
 
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

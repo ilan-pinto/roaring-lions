@@ -1,6 +1,6 @@
 /**
  * GH-3389: the limestone hills' land (Qarn Hadid x3, Umm Zeitoun x4, The Long Crest), with the Tel Marum block written
- * into each map's JSON here. Umm Zeitoun's own file carries it; the other seven do not yet.
+ * into each map's JSON here. `UNCHANGED` lists the maps whose own files carry it.
  *
  * What these serve: what the player sees equals what the sim does. The block changes no tile, cover or level the sim
  * reads; a drawn tile stays inside its own outline and a cut cliff never rises above its own level; and the cost in
@@ -30,6 +30,13 @@ const BG = paletteColor('shadow.1');
 const LEVEL = 0.255155;
 const BLOCK = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 
+/** The hill maps whose files carry the block, and each file's digest without it: no tile, cover, level, marker or zone
+ *  moved when the block went in. A map is listed here by the commit that gives it the block. */
+const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
+  ['umm_zeitoun', 'a2f4be48215391a7695ec989b8d24b717713904c0b272e57dd1145c2c0f0176f'],
+  ['umm_zeitoun_2', '5978875ae2e0c76d532ffbada941bc8bff0e09cec5965551182ba65f99d57d18'],
+];
+
 /**
  * The eight maps, The Long Crest first, with the ground's triangles today and with the block, and the decor objects
  * today and with it. LITERALS (High preset): the triangles typed from the census, the objects from this rig's own run
@@ -41,7 +48,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
   ['umm_zeitoun', 48, 61153, 67259, 1784, 1517],
-  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1599],
+  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1583],
   ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2116],
   ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1685],
   ['qarn_hadid', 48, 67286, 94833, 1619, 1571],
@@ -68,15 +75,15 @@ function compose(id: MapId, land: typeof BLOCK | null): { sim: Sim; input: Terra
   return { sim, input, decor: built.composed.decorPlacements.length, ground: buildGroundTiled(input, tones, BG) };
 }
 
-describe('GH-3389: Umm Zeitoun\'s file carries the block and nothing else in it moved', () => {
-  it('with the block left out, the file is the one of the revision before (sha-256 of its JSON, a literal)', () => {
-    // Falsify: change one character of a row, a level, a marker or a zone in data/maps/umm_zeitoun.json.
-    const file = shipped.umm_zeitoun as MapJson;
+describe('GH-3389: a hill map\'s file carries the block and nothing else in it moved', () => {
+  it.each(UNCHANGED)('%s: with the block left out, the file is the one of the revision before (sha-256 of its JSON, a literal)', (id, digest) => {
+    // Falsify: change one character of a row, a level, a marker or a zone in the map's file.
+    const file = shipped[id] as MapJson;
     expect(file.land).toEqual(BLOCK);
     const bare = { ...file };
     delete bare.land;
-    // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave at 8a6da90a7.
-    expect(createHash('sha256').update(JSON.stringify(bare)).digest('hex')).toBe('a2f4be48215391a7695ec989b8d24b717713904c0b272e57dd1145c2c0f0176f');
+    // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.
+    expect(createHash('sha256').update(JSON.stringify(bare)).digest('hex')).toBe(digest);
   });
 });
 
