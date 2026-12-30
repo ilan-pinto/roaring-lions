@@ -1,8 +1,0 @@
-{
-  "$comment": "GH-3031. The line the lead approved word for word on 24 Dec 2026 (an owner comment on GH-3031), with the look of the opening. It covers only the soot of a demolition charge's cut in a wall, which ships today; the player's breach itself is flagged off and has no line.",
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "The soot round a demolition charge's cut in a wall is now soft patches at its edge, not a dark patch beside it."
-  ]
-}

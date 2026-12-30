@@ -51,6 +51,17 @@ describe('desktop.yml: the smoke step is the whole check', () => {
     expect(smoke).not.toMatch(/^\s*if:/m);
     expect(smoke).toMatch(/timeout-minutes: \d+/);
   });
+  // GH-3249: the retry's rules are tested in desktop_smoke_retry.test.ts; here, that the packager uses it, for the smoke bundle's run alone.
+  it('the packager starts the smoke bundle through the counted retry, and the shipped bundle once', () => {
+    expect(builder.match(/smokeWithRetry\(/g)).toHaveLength(1);
+    expect(builder).toContain('const result = await smokeWithRetry(smokeOnce, { log: (line) => console.log(line), summaryFile: process.env.GITHUB_STEP_SUMMARY });');
+    expect(builder.match(/await launch\(/g)).toHaveLength(2);
+    expect(builder).toMatch(/const shippedRun = await launch\(/);
+    expect(builder).toMatch(/const smokeOnce = async \(\) => \{[\s\S]*?const r = await launch\(\s*smokeBundle\.binary,[\s\S]*?return got;\n {2}\};/);
+    expect(builder).toContain('if (!result.pass) process.exit(1);');
+    // The retry is the packager's: it is not one of the files that go into the package.
+    expect(builder).toContain("for (const f of ['main.mjs', 'policy.mjs', 'resolve.mjs', 'crash.mjs']) cpSync(");
+  });
   it('the mission it opens is a mission, and the first of the campaign (First Light)', () => {
     const ids = readdirSync(new URL('data/missions/', ROOT))
       .filter((f) => f.endsWith('.json'))

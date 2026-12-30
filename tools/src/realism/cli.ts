@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANCHORS, COLUMN_RANGE_ROWS, MANUAL_SKILLS, MUNITIONS_TABLE_HEADER, anchor, applyExceptions, explosionRows, formatRealism, infantryRows, recordProblems, registerProblems, rulingsOf, tableAfter, vehicleRows, type MunitionClass, type Register, type UnitDoc } from './realism';
+import { emitterFireTiles } from './emitter-fire';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -50,7 +51,7 @@ function main(argv: string[]): void {
     else console.error(`realism: the ${key} range was not found in explosion-physics/references/physics.md; its row keeps the [est.] point`);
   }
   const rows = [
-    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, tileM, columnRanges),
+    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, tileM, columnRanges, emitterFireTiles(munitions.classes, (id) => JSON.parse(read(`data/vfx/${id}.json`)) as ReturnType<Parameters<typeof emitterFireTiles>[1]>)),
     ...vehicleRows(vehicleSkill, all, tileM),
     ...infantryRows(read('.claude/skills/infantry-movement/SKILL.md'), all, tileM),
     ...MANUAL_SKILLS,

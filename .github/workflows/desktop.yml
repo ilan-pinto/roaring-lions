@@ -3,17 +3,21 @@
 # `pnpm desktop:package --smoke` (tools/desktop/build-local.mjs) builds the web app, packages it with Electron (pinned, its zip checked against
 # the SHA-256 in policy.mjs), flips the fuses, writes dist-desktop/roaring-lions-linux-x64.tar.gz, then launches the bundles headless under xvfb.
 # The smoke run opens the FIRST mission, `beit_sahwan_breach` (First Light), through the packaged app: the deploy screen is pressed, the battlefield
-# must come up (`window.__lions`), the sim must tick and units must stand on the map. Every http, https, ws and wss request the page makes is CANCELLED
+# must come up (`window.__lions`), the sim must tick and units must stand on the map. Every http, https, ws, wss and ftp request the page makes is CANCELLED
 # and recorded, and any of them fails the run, so a run on this connected runner proves the same thing a run with the cable pulled does: the packaged
-# game boots First Light OFFLINE. It also fails on WebGL2 missing, a page that is not the bundle's, a policy probe that fails, a bundle that does not
-# launch as itself, or a build whose content cut is not demo.json's (null since GH-2079: the desktop ships the whole game, the browser is the demo).
+# game boots First Light OFFLINE. What the page does not ask for itself counts too (GH-3198, GH-3224): the engine's own requests are read from Chromium's
+# net log, from the process's first moment to the end of the run, and any address outside the bundle in it fails the run. Node's own request functions
+# never show in that log, so tools/src/desktop_net_log.test.ts keeps them out of the program. The shipped bundle's ready line must show the game's own
+# page with its menu drawn (GH-3224), because an error page prints that line too. It also fails on WebGL2 missing, a page that is not the bundle's, a
+# policy probe that fails, a bundle that does not launch as itself, or a build whose content cut is not demo.json's (null since GH-2079: the desktop ships the whole game, the browser is the demo).
 #
 # GH-2953: on a pull request and a dispatch the same job then cross-builds the unsigned win32-x64 package.
 # GH-3193: on a DISPATCH ONLY, `windows-launch` then starts that package on a Windows runner (tools/desktop/launch-check.mjs): the shipped bundle must
-# start, the smoke bundle must boot First Light offline with WebGL2, the four safety readings and no console error, a marker written into the save folder
-# must be read back after a restart, and no process may be left. A push or a pull request never pays for a Windows runner. It does not measure speed (the
+# start and show the game's own page, the smoke bundle must boot First Light offline with WebGL2, the four safety readings and no console
+# error, a marker written just before the window is closed must be read back after a restart, and no process may be left. Three spoiled copies of the
+# shipped bundle must be refused in the same run, each for the reason it was spoiled (GH-3224): one without its web files, one with changed code, one with
+# a changed header. A push or a pull request never pays for a Windows runner. It does not measure speed (the
 # smoke bundle draws in software) and does not see the warning Windows shows for an unsigned program downloaded from the web.
-# To watch it refuse a changed package, dispatch with `tamper` set to `header` or `code`: that run is meant to go red.
 #
 # What this workflow never does: sign, notarise, read a secret, upload to a store or publish. The bundle is UNSIGNED (the spec's sections 6 and 9); a
 # signed build needs certificates this repository does not hold, and the day packaging asks for one the job stops and the lead is told. It reads no
@@ -41,13 +45,7 @@ on:
     branches: [main, dev]
   # No `paths:` here (GH-2155): the filter is the `changes` job below, so the aggregate can always report.
   pull_request: {}
-  workflow_dispatch:
-    inputs:
-      tamper:
-        description: 'Change app.asar after packing, so the Windows launch check shows it refusing (the run then goes red)'
-        type: choice
-        options: [none, header, code]
-        default: none
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -105,6 +103,8 @@ jobs:
             echo "no kernel.apparmor_restrict_unprivileged_userns on this runner; nothing to lift"
           fi
       # The whole check. A non-zero exit here fails the job: there is no continue-on-error on this step, and no `|| true`.
+      # GH-3249: when the smoke run ends in the one known graphics error (`Error: UnknownVizError`), the packager starts the same bundle again, at most
+      # twice (tools/desktop/smoke-retry.mjs). Any other failure is red at once. Each time leaves a warning on the job and a line in its summary.
       - name: Package the desktop build and boot First Light offline
         timeout-minutes: 9
         env:
@@ -168,7 +168,8 @@ jobs:
     needs: package
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    # Not measured yet (GH-3193). The check's own deadlines add up to 7.5 min (90 s and two of 180 s); the rest is two ~320 MiB downloads.
+    # Measured 26 Dec 2026: 98 s, 60 of them the check, before the three spoiled copies (GH-3224). The check's own deadlines add up to 9.5 min (90 s,
+    # two of 180 s and three of 40 s); the rest is two ~320 MiB downloads.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -191,9 +192,7 @@ jobs:
       - name: Start the Windows build and boot First Light offline
         timeout-minutes: 12
         shell: bash
-        env:
-          TAMPER: ${{ inputs.tamper || 'none' }}
-        run: node tools/desktop/launch-check.mjs --app=dist-desktop/roaring-lions-win32-x64.zip --smoke=dist-desktop/roaring-lions-win32-x64-smoke.zip --out=desktop-launch --tamper="$TAMPER"
+        run: node tools/desktop/launch-check.mjs --app=dist-desktop/roaring-lions-win32-x64.zip --smoke=dist-desktop/roaring-lions-win32-x64-smoke.zip --out=desktop-launch
       - name: Upload the Windows launch reading
         if: always()
         continue-on-error: true

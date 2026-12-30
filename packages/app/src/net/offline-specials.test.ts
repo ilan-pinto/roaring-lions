@@ -258,9 +258,10 @@ describe('the shell hands the owned units to the offline match, and to nothing e
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
-    const play = main.slice(main.indexOf('playComputer: async (req) => {'), main.indexOf('discardComputer: () => dropOffline()'));
-    expect(play).toMatch(/owned: accountState\(\)\.boughtUnits/);
-    const open = main.slice(main.indexOf('open: async (req, signal) => {'), main.indexOf('playComputer: async (req) => {'));
+    // GH-3350: the bought units go through `fieldedRequest`, with the setup screen's ticks (`offline-swaps.test.ts` pins that line).
+    const play = main.slice(main.indexOf('playComputer: async ({ specials, ...req }) => {'), main.indexOf('discardComputer: () => dropOffline()'));
+    expect(play).toMatch(/\.\.\.fieldedRequest\(accountState\(\)\.boughtUnits, specials\),/);
+    const open = main.slice(main.indexOf('open: async (req, signal) => {'), main.indexOf('playComputer: async ({ specials, ...req }) => {'));
     expect(open.length).toBeGreaterThan(0);
     expect(open).not.toMatch(/accountState|boughtUnits|owned/);
   });

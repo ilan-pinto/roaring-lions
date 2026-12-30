@@ -12,7 +12,7 @@
  * eye.
  */
 
-import type { MissionEvent, SimEvent } from '@lions/sim';
+import { zoneContains, type MissionEvent, type SimEvent } from '@lions/sim';
 import type { PlayerIntent } from '../input/intents';
 import type { FireState } from '../ui/fire-state';
 import type { HudElement } from '../ui/hud-elements';
@@ -61,6 +61,16 @@ export interface PredicateJson {
    *  1). Without it a range still waiting for its first spawn reads as
    *  cleared and the lesson is skipped before anyone has seen it. */
   spawned?: number;
+  /** field only (GH-1408): read one zone of the mission's map, not the whole
+   *  field. `enemies` and `spawned` then count only who stands or lies in it,
+   *  for a lesson about one place that enemies elsewhere must not hold. */
+  zone?: string;
+}
+
+/** An enemy head count: how many can still fight, and how many were fielded. */
+export interface HeadCount {
+  readonly alive: number;
+  readonly spawned: number;
 }
 
 export type ProductionEdge = 'paused' | 'resumed';
@@ -97,8 +107,9 @@ export type TutorialInput =
    *  (`productionInput`). `edge` is set only on the input that reports one. */
   | { kind: 'production'; bought: number; rally: boolean; edge: ProductionEdge | null }
   /** The enemy side's head count as the caller read it this tick
-   *  (`fieldCensus`): how many are alive, and how many were ever fielded. */
-  | { kind: 'field'; alive: number; spawned: number };
+   *  (`fieldCensus`): how many are alive, and how many were ever fielded.
+   *  `zones` is the same count inside each zone the caller named. */
+  | { kind: 'field'; alive: number; spawned: number; zones?: Readonly<Record<string, HeadCount>> };
 
 export interface TutorialState {
   readonly steps: readonly StepJson[];
@@ -195,7 +206,9 @@ export function matches(
       // A field predicate that names nothing would match every tick; the
       // steps test refuses one in shipped data, and this refuses it here.
       if (pred.enemies !== 'none') return false;
-      return input.alive === 0 && input.spawned >= (pred.spawned ?? 1);
+      // A zone nobody counted is not an empty one: it never matches.
+      const count: HeadCount | undefined = pred.zone === undefined ? input : input.zones?.[pred.zone];
+      return count !== undefined && count.alive === 0 && count.spawned >= (pred.spawned ?? 1);
     }
     case 'hover': {
       if (input.kind !== 'hover') return false;
@@ -337,25 +350,47 @@ export function productionInputs(
  * dead man stays in the count). Pure and read-only, like `productionInputs`:
  * the tutorial still holds no `Sim` and can queue nothing.
  *
- * GH-2683: `down` is the sim's own "out of the fight" read (`sim.isDown`). A
- * man who is down (a wounded man) is not counted as alive: nothing may fire on
- * him, and he never gets up, so he is not a reason for a lesson that needs a
- * live enemy to hold. (He can still be hovered: the enemy pick has no wound
- * check, so a hover leaf may still be met on him.) He still counts as fielded.
- * Absent, every living man counts.
+ * GH-2683, GH-3188: `down` is the sim's own "out of the fight" read
+ * (`sim.outOfFight`): a wounded man or a prisoner. He is not counted as alive:
+ * nothing may fire on him, and he never fights again, so he is not a reason for
+ * a lesson that needs a live enemy to hold. (A wounded man can still be hovered:
+ * the enemy pick has no wound check, so a hover leaf may still be met on him.)
+ * He still counts as fielded. Absent, every living man counts.
+ *
+ * GH-1408: `places` counts each named zone as well, by the tile a man stands on
+ * or lies on now (`zoneContains`, the rule the Conduct bill itself uses). So a
+ * zone's `spawned` is who is there, dead or alive: a man who walked out is not
+ * in it, and one who was never sent cannot be.
  */
 export function fieldCensus(
   side: ArrayLike<number>,
   alive: ArrayLike<number>,
   count: number,
-  down?: (entity: number) => boolean
+  down?: (entity: number) => boolean,
+  places?: {
+    readonly zones: Readonly<Record<string, readonly number[]>>;
+    readonly tileX: (entity: number) => number;
+    readonly tileY: (entity: number) => number;
+  }
 ): TutorialInput {
   let living = 0;
   let spawned = 0;
+  const zones: Record<string, { alive: number; spawned: number }> = {};
+  const rects = Object.entries(places?.zones ?? {});
+  for (const [name] of rects) zones[name] = { alive: 0, spawned: 0 };
   for (let i = 0; i < count; i++) {
     if (side[i] !== 1) continue;
     spawned++;
-    if (alive[i] === 1 && !(down !== undefined && down(i))) living++;
+    const fighting = alive[i] === 1 && !(down !== undefined && down(i));
+    if (fighting) living++;
+    if (places === undefined) continue;
+    const tx = places.tileX(i);
+    const ty = places.tileY(i);
+    for (const [name, rect] of rects) {
+      if (!zoneContains(rect, tx, ty)) continue;
+      zones[name].spawned++;
+      if (fighting) zones[name].alive++;
+    }
   }
-  return { kind: 'field', alive: living, spawned };
+  return places === undefined ? { kind: 'field', alive: living, spawned } : { kind: 'field', alive: living, spawned, zones };
 }

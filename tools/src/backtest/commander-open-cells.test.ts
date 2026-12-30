@@ -7,7 +7,7 @@ const rec = (o: { map?: string; matchup?: 'mirror' | 'kdf' | 'sarim'; winMode?: 
   commanderOrders: 3, buildOrders: 0, ownUnitsEnd: 5, enemyUnitsEnd: 0, zoneSamplesHeld: 0, ordersPerMin: 1,
   firstOrderTick: o.first === undefined ? 100 : o.first, maxSilentTicks: 0, maxIdleSilentTicks: 0, maxAwaySilentTicks: 0,
   stallLiteral: o.literal ?? false, stallIdle: o.idle ?? false, stallAway: o.away ?? false, wallMs: 1,
-  builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0,
+  builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0, orderDigest: 0,
 });
 
 describe('which cells the lobby may seat the computer in (GH-1390)', () => {

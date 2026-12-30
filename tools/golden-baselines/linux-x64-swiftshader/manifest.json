@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "554cb0a15c8149596cb7675c2097ebdd866567a4",
-  "blessedAt": "2026-12-27T22:35:04.062Z",
-  "reason": "GH-3173 (PR 3233, less graphics memory): these six scenes moved faintly, inside their limits; re-read so the headroom is full again. Look approved by the lead.",
+  "commit": "5509b8a9456ae75bb036437462d10d131523eff9",
+  "blessedAt": "2026-12-30T12:27:37.233Z",
+  "reason": "GH-3179: missions draw unit pictures at half size, so vehicle and kitted differ slightly (the lead's ruling, 25 Dec)",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "737ea6bd56c6f24603bbd65e4d433da437d329c5d558d0514a165381696c0817"
+      "sha256": "9f843c040e05be7bb067e148b50c30912a97daf4fe10973f01924c202967ee79"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "df10ba37793a76bbf4f0be72f5f9368f267615825f2748c30e0c4873a65bb22a"
+      "sha256": "50bc1e9856cf8e8669179fc6ef29a67ec6729518515a6a68c594ceff9d28ef69"
     },
     "fogged": {
       "tick": 140,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d2f740e892e831c28c694adf661e1f9d3b061b0fa36b8cc93aa18287942ec409"
+      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
     },
     "aftermath": {
       "tick": 300,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "72fa10054550b9159b139f2d85402e235c52b149aac56f90391d2430149e0558"
+      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
     }
   }
 }

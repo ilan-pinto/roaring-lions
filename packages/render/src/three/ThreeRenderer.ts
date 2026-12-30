@@ -422,6 +422,7 @@ import {
   type SwayRecord,
   type SwayUniforms,
 } from './terrain/decor-mesh';
+import { buildFarDecor, farDecorWanted, type FarDecor } from './terrain/decor-far';
 import {
   decorSpliceRadiusFor,
   SCATTER_DENSITY,
@@ -828,7 +829,7 @@ import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
 import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
-import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
+import { TrailMesh, collapsedRouteLevel, trailTilesOf, type TrailInstanceInput, type TrailTiles } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
 import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
@@ -1731,6 +1732,13 @@ export class ThreeRenderer implements Renderer {
    *  `rebuildTerrain` alongside ground/scatter/buildings. `null`
    *  before the first rebuild. */
   private decorGroup: THREE.Group | null = null;
+  /** GH-3403: the instanced twin of `decorGroup`'s batches, drawn in their place while the camera is far out (`terrain/decor-far.ts`).
+   *  Null on a map of 48 x 48 or less and on a node boot, which draw the batches at every zoom. */
+  private farDecor: FarDecor | null = null;
+  private farDecorOn = false;
+  /** Its programs still have to be compiled (`warmFarDecorPrograms`), and how many builds have been. */
+  private farDecorCold = false;
+  private farDecorBuilds = 0;
   /** The textured half of the decor set -- geometry AND its own baked map,
    *  kept apart from `decorSet` because the two are consumed by different
    *  builders through different materials (`terrain/textured-decor.ts`'s own
@@ -3706,6 +3714,9 @@ export class ThreeRenderer implements Renderer {
    *  rather than a second, independently-ticking counter that could drift
    *  out of step with it. */
   private trailMeshDirty = true;
+  /** GH-3329: the tiles the routes run under, listed at the first redraw. A renderer has one battlefield for life, and a
+   *  route never changes once `addTunnel` has it, so the list stands until the sim has another route. */
+  private trailTiles: TrailTiles | null = null;
   /** GH-227: the tunnel mouth / vent / spoil-heap props, rebuilt on the same
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
@@ -5353,7 +5364,8 @@ export class ThreeRenderer implements Renderer {
    *  fog, there is no intermediate "recompute" step producing owned data:
    *  Pixi's own `drawTrail` reads `Sim.trail`/`tunnelContactLevel`/etc.
    *  live at draw time with nothing cached in between, and `buildTrailInput`
-   *  below does the same, so this gate governs only the GPU rebuild, not a
+   *  below does the same (all it keeps is which tiles the routes cross,
+   *  which never changes), so this gate governs only the GPU rebuild, not a
    *  separate computation. */
   /** GH-2067: the far-shadow state for this frame; each foot figure applies it in `updateMeshUnits`. */
   private updateFarShadow(): void {
@@ -5430,6 +5442,7 @@ export class ThreeRenderer implements Renderer {
     this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
+    this.stepFarDecor();
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
     this.stepGrassField();
     // After the rebuild, not inside it: `groundPhoto` can build the terrain
@@ -5439,6 +5452,7 @@ export class ThreeRenderer implements Renderer {
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
     this.updateFarShadow();
     this.warmBlastPrograms();
+    this.warmFarDecorPrograms();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -7034,12 +7048,15 @@ export class ThreeRenderer implements Renderer {
 
   private buildTrailInput(): TrailInstanceInput {
     const sim = this.sim;
+    if (this.trailTiles === null || this.trailTiles.routeCount !== sim.tunnelCount) {
+      this.trailTiles = trailTilesOf(sim.width, sim.height, sim.tunnelCount, (r, x, y) => sim.tunnelUnderTile(r, x, y));
+    }
     return {
       width: sim.width,
       height: sim.height,
       elevation: this.retained.elevation,
       trail: sim.trail,
-      routeCount: sim.tunnelCount,
+      route: this.trailTiles,
       // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
@@ -7048,7 +7065,6 @@ export class ThreeRenderer implements Renderer {
         const lv = collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r));
         return lv === 2 ? 1 : lv;
       },
-      tunnelUnderTile: (r, x, y) => sim.tunnelUnderTile(r, x, y),
       seenByAnyone: (x, y) => sim.sideSeesTile(this.fogViewer, x, y),
       seenByCarrier: (x, y) => sim.markerSeesTile(this.fogViewer, x, y),
     };
@@ -14067,6 +14083,29 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /** GH-3403: which of the two decor sets draws at this zoom. */
+  private stepFarDecor(): void {
+    const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
+    if (on === this.farDecorOn) return;
+    this.farDecorOn = on;
+    this.farDecor?.set(on);
+  }
+
+  /**
+   * GH-3403: the far set is hidden at boot, so its first draw would compile its programs inside the frame the camera pulls back (47 to
+   * 53 ms once, on `long_crest`). Compiled here instead, in the frame that built it. After EVERY rebuild, under a key of its own: a
+   * rebuild makes new materials, and disposing the old ones after this frame's draw (`disposeRetired`) would delete the programs
+   * nothing else holds. Both sets, not the far one alone: a house that falls while the far set draws leaves the new BATCHES undrawn, and
+   * the next zoom in would pay for them.
+   */
+  private warmFarDecorPrograms(): void {
+    if (this.decorGroup === null || !this.farDecorCold) return;
+    this.farDecorCold = false;
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.decorGroup, this.viewCamera, this.scene);
+  }
+
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'
    *  share of it (`fx`, the `fx:` keys of `warmBlastPrograms`) on its own (a perf tool reads it). */
   programWarmStats(): { programs: number; ms: number; fx: { programs: number; ms: number } } {
@@ -16861,7 +16900,7 @@ export class ThreeRenderer implements Renderer {
         shape.z,
       ];
       this.overlayBatch.ellipseRing(anchor, rightR, upR, 4, halo, k.alpha * 0.5);
-      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(st.side[p.target], this.viewer)], k.alpha);
+      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(this.ringSideOf(p.target), this.viewer)], k.alpha);
     }
   }
 
@@ -17497,6 +17536,15 @@ export class ThreeRenderer implements Renderer {
     return fx.toNumber(type.weapons[0].effectiveRange) > 0;
   }
 
+  /**
+   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
+   * every frame, so a mission loaded from a save is right from its first one.
+   */
+  private ringSideOf(i: number): number {
+    return this.sim.state.prisoner[i] === 1 ? 2 : this.sim.state.side[i];
+  }
+
   /** GH-346: one observed hostile's contact mark (`units/contact-marks.ts`),
    *  over its head with a dark halo under it; `unknown` while only suspected. */
   private pushContactMark(
@@ -17751,13 +17799,15 @@ export class ThreeRenderer implements Renderer {
       // has already skipped any hostile the player does not observe.
       // GH-707: a man DOWN (or stabilised) wears the wounded ring instead of the faint team ring.
       // Not while carried (his body is hidden) and not in a building (no ground to stand it on).
+      // GH-3245: a prisoner's rings are the neutral's, and no mark stands over him (`ringSideOf`).
+      const ringSide = this.ringSideOf(i);
       let woundRung = false;
       if (!this.woundedReadHidden && inside < 0 && st.carriedBy[i] < 0) {
         const read = bleedFractionOf(this.sim, i);
-        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
+        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, ringSide, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
-      if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
+      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, ringSide, this.teamRing, 1);
+      if (isHostileSide(ringSide, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a
       // unit standing on it. The old flat billboard ellipse -- renderer.ts:
@@ -17768,7 +17818,7 @@ export class ThreeRenderer implements Renderer {
       // (VR-34): it used to take the control group's colour, or tracer lime
       // with no group, so a unit's "selected" changed colour the moment it
       // stepped into a building. The group is still told by the badge.
-      const ringSlot = colorSlot(side, this.viewer);
+      const ringSlot = colorSlot(ringSide, this.viewer);
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
       if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
@@ -18938,6 +18988,13 @@ export class ThreeRenderer implements Renderer {
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the
     // environment below, so the class table adopts the material that draws. A no-op on legacy.
     this.adoptNodeMaterials(this.decorGroup);
+    // GH-3403: read back out of the batches just built, so a collapse and a late decor GLB rebuild it with them.
+    this.farDecor = null;
+    if (!this.nodeWanted && chunkGridFor(this.sim.width, this.sim.height, 'ground') !== null) {
+      this.farDecor = buildFarDecor(this.decorGroup);
+      this.farDecor.set(this.farDecorOn);
+      this.farDecorCold = true;
+    }
     // GH-1167 S5: the field, from the very input and surface the ground was just built from. Spliced on a collapse.
     this.syncGrassField(grassTones, composed.input, build.state.surface, build.dirtyTiles);
     // GH-1226 S5: the height-blend field, from the very surface the ground was just built from. Spliced on a collapse.

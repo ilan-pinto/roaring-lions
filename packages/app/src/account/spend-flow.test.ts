@@ -2,7 +2,7 @@
 // Task 2.12 (GH-1075 A2, GH-1142): coin Buys, coupons and the reset through the sync loop's barrier, with the screens drawing them
 // pending. Every spec drives the REAL Garage (`showBrigade`) over the real account store, sync loop and spend flow; only the
 // Worker is a fake (`sync-kit.ts`, with `spend`, `coupon` and `reset-free` given a body here).
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { units, type UpgradableUnit } from '@lions/data';
 import type { CampaignView, CoinAskWire, WalletView } from '@lions/economy';
 import { emptyAccount } from '@lions/economy';
@@ -274,6 +274,94 @@ describe('A2-29 server_ops_need_a_synced_outbox', () => {
     expect(r.server.calls.filter((c) => c.name.startsWith('POST'))).toEqual([]);
   });
 
+  // GH-3229: nothing else tells the Garage. The heartbeat only writes to storage and the retry timer runs only after a failed
+  // flush, so with an empty outbox the browser's own `online` and `offline` events are the one word of a connection change.
+  // Each spec changes the connection and fires that event, and nothing else: no `flow.notify()`, no store write, no timer.
+  const connection = (r: Rig, on: boolean): void => {
+    r.online.on = on;
+    window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+  };
+  const serverControlsOf = (h: HTMLElement): HTMLButtonElement[] => [coinStores(h), q(h, '.rl-garage__redeem-go'), q(h, '.rl-garage__reset')];
+
+  it('GH-3229: drawn offline, the connection returns with no other event, and all three open', async () => {
+    const r = rig();
+    r.online.on = false;
+    const h = garage(r);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(true);
+      expect(b.title).toBe(t('stores.offlineNow'));
+    }
+    connection(r, true);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(false);
+      expect(b.title).not.toBe(t('stores.offlineNow'));
+    }
+    expect(r.server.calls.filter((c) => c.name.startsWith('POST'))).toEqual([]);
+  });
+
+  it('GH-3229: drawn online, the connection drops with no other event, and all three close with stores.offlineNow', async () => {
+    const r = rig();
+    const h = garage(r);
+    for (const b of serverControlsOf(h)) expect(b.disabled).toBe(false);
+    connection(r, false);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(true);
+      expect(b.title).toBe(t('stores.offlineNow'));
+    }
+  });
+
+  it('GH-3229: the flow listens only while a screen reads the gate, once however many read it, and a left Garage hears nothing', async () => {
+    const heard = (): string[] => added.filter((l) => !removed.includes(l)).map((l) => l.type);
+    const added: { type: string; cb: unknown }[] = [];
+    const removed: { type: string; cb: unknown }[] = [];
+    const add = vi.spyOn(window, 'addEventListener').mockImplementation((type: string, cb: unknown) => void added.push({ type, cb }));
+    const remove = vi.spyOn(window, 'removeEventListener').mockImplementation((type: string, cb: unknown) => {
+      const at = added.findIndex((l) => l.type === type && l.cb === cb && !removed.includes(l));
+      if (at >= 0) removed.push(added[at] as { type: string; cb: unknown });
+    });
+    try {
+      const r = rig();
+      expect(heard()).toEqual([]); // a flow nobody reads listens to nothing
+      let told = 0;
+      const first = r.flow.gate.subscribe?.(() => told++);
+      const second = r.flow.gate.subscribe?.(() => told++);
+      expect(heard().sort()).toEqual(['offline', 'online']);
+      for (const l of added) (l.cb as () => void)();
+      expect(told).toBe(4); // both events, both readers
+      first?.();
+      expect(heard().sort()).toEqual(['offline', 'online']); // one reader is still there
+      second?.();
+      second?.(); // a second call takes nothing more down
+      expect(heard()).toEqual([]);
+      const again = r.flow.gate.subscribe?.(() => told++);
+      expect(heard().sort()).toEqual(['offline', 'online']); // and a reader who comes back is heard again
+      again?.();
+      expect(heard()).toEqual([]);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('GH-3229: the Garage\'s own disposer takes the listeners down', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const of = (spy: typeof add | typeof remove, type: string): unknown[] => spy.mock.calls.filter((c) => c[0] === type).map((c) => c[1]);
+    try {
+      const r = rig();
+      garage(r);
+      expect(of(add, 'online')).toHaveLength(1);
+      expect(of(add, 'offline')).toHaveLength(1);
+      expect(of(remove, 'online')).toHaveLength(0);
+      for (const d of mounted.splice(0)) d();
+      expect(of(remove, 'online')).toEqual(of(add, 'online'));
+      expect(of(remove, 'offline')).toEqual(of(add, 'offline'));
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it('an empty outbox and a connection: the coin Buy shows stores.pending until the answer lands, and every other coin Buy is held', async () => {
     const r = rig();
     const h = garage(r);
@@ -466,5 +554,137 @@ describe('the debrief coin line (Review Focus 4)', () => {
     const seen: string[] = [];
     r.flow.coinLine(opId, { coins: 120, balance: 1, phase: 'provisional' }).subscribe((s) => seen.push(s.phase));
     expect(seen).toEqual(['saved']);
+  });
+});
+
+// GH-3385: going offline and coming back redraws the Garage and the Saves screen. The keyboard focus stays on the control that
+// had it; while that control is drawn disabled, the focus waits on a near one that spends nothing, and then goes back.
+describe('GH-3385: the keyboard focus across offline and online', () => {
+  const connection = (r: Rig, on: boolean): void => {
+    r.online.on = on;
+    window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+  };
+  const focused = (): HTMLElement => document.activeElement as HTMLElement;
+  /** The focus waits somewhere a key press costs nothing. */
+  const waitsSafely = (h: HTMLElement): void => {
+    expect(h.contains(focused())).toBe(true);
+    expect((focused() as HTMLButtonElement).disabled ?? false).toBe(false);
+    expect(focused().dataset.buy).toBeUndefined();
+    expect(focused().dataset.focusKey?.startsWith('buy:') ?? false).toBe(false);
+  };
+
+  it('a coin Buy in the Stores: parked while it is closed, and focused again when the connection returns', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    coinStores(h).focus();
+    connection(r, false);
+    waitsSafely(h);
+    expect(focused().dataset.focus).toBe(`card:tiers:${UNIT}`);
+    connection(r, true);
+    expect(focused()).toBe(coinStores(h));
+  });
+
+  it('a control the redraw leaves open keeps the focus on its new node: a credit Buy in the Stores, with local credits', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    creditStores(h).focus();
+    connection(r, false);
+    expect(focused()).toBe(creditStores(h));
+    connection(r, true);
+    expect(focused()).toBe(creditStores(h));
+  });
+
+  it('a control of the board that stays open: the track head', () => {
+    const r = rig();
+    const h = garage(r);
+    toBrigade(h);
+    const head = (): HTMLButtonElement => q(h, `[data-focus-key="track:${TRACK}"]`);
+    head().focus();
+    connection(r, false);
+    expect(focused()).toBe(head());
+    connection(r, true);
+    expect(focused()).toBe(head());
+  });
+
+  // They wait on the tab of the view, in the header, which never scrolls: the unit list and the shelves do, and the walk in a
+  // real browser found the focus parked on a shelf tab that was out of sight.
+  it.each(['brigade', 'stores'])('the header and footer controls that close offline, in the %s view: they wait on its tab and get the focus back', (view) => {
+    for (const sel of ['.rl-garage__redeem-go', '.rl-garage__reset', '.rl-garage__redeem-input']) {
+      const r = rig();
+      const h = garage(r);
+      q(h, `[data-view="${view}"]`).click();
+      q<HTMLElement>(h, sel).focus();
+      expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
+      connection(r, false);
+      waitsSafely(h);
+      expect(focused(), sel).toBe(q(h, `[data-view="${view}"]`));
+      connection(r, true);
+      expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
+      for (const d of mounted.splice(0)) d();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('a player who moved on while it was parked is left where they are', () => {
+    const r = rig();
+    const h = garage(r);
+    toBrigade(h);
+    q(h, '.rl-garage__redeem-go').focus();
+    connection(r, false);
+    const elsewhere = q(h, '[data-view="stores"]');
+    const parked = focused();
+    expect(parked.dataset.focusKey).toBe('view:brigade'); // not rebuilt by a redraw, so it is the same node throughout
+    elsewhere.focus();
+    parked.focus(); // and back again: it is the player's choice now
+    connection(r, true);
+    expect(focused()).toBe(parked);
+  });
+
+  it('a player who clicked away while it was parked is not pulled back', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '.rl-garage__redeem-go').focus();
+    connection(r, false);
+    focused().blur();
+    connection(r, true);
+    expect(focused()).toBe(document.body);
+  });
+
+  // The stand-in here is a card the Stores draws anew each time, so after one redraw it is off the page as it would be had the
+  // redraw itself taken it from under the focus. The wait must have ended by then, or the second redraw focuses the Buy.
+  it('a player who clicked away is not pulled back by any later redraw either: a coin Buy in the Stores', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    coinStores(h).focus();
+    connection(r, false);
+    const parked = focused();
+    expect(parked.dataset.focus).toBe(`card:tiers:${UNIT}`); // premise: it waits on the card
+    parked.blur();
+    connection(r, true);
+    expect(parked.isConnected).toBe(false); // premise: the first redraw drew the card anew
+    expect(focused()).toBe(document.body);
+    connection(r, true);
+    expect(focused()).toBe(document.body);
+  });
+
+  it('Saves: a row\'s button keeps the focus across both', async () => {
+    const r = rig();
+    saveSlot(r.store, 'a', 'Alpha', readActive(r.store), 'b', 1);
+    saveSlot(r.store, 'b', 'Bravo', readActive(r.store), 'b', 2);
+    await r.sync.flush();
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    mounted.push(showSaves(stage, { store: r.store, build: 'b', now: () => 2, back: '/', download: () => {}, pickFile: () => Promise.resolve(null), onChanged: () => {}, frozen: () => r.flow.gate.campaignFrozen(), subscribe: r.flow.gate.subscribe }));
+    const button = (): HTMLButtonElement => q(stage, '.rl-saves__row[data-slot="a"] button[data-action="delete"]');
+    button().focus();
+    const first = button();
+    connection(r, false);
+    expect(button()).not.toBe(first); // premise: the list was redrawn
+    expect(focused()).toBe(button());
+    connection(r, true);
+    expect(focused()).toBe(button());
   });
 });

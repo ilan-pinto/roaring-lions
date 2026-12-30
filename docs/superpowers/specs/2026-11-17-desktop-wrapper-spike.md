@@ -432,8 +432,18 @@ Falsified, 7 Dec 2026 (each by running the real packaged build, linux-x64, Swift
 (`/mission/beit_sahwan_nowhere`) fails with `mission.booted: false` and the "mission not found" screen's text; a request made from the main process
 (`session.defaultSession.fetch('https://example.com/...')` added to `runSmoke`) fails with `policy.offline: false` and the URL in `networkAttempts`; the
 same request made from the PAGE passes, because the CSP refuses it first (that mutation proves nothing about the hook, and is the reason the second one is made
-in the main process). One smoke in six read `Error: UnknownVizError` (a GPU-process error on SwiftShader, not the check) and the identical rerun passed; if
-CI sees it twice, a retry belongs in the workflow, not in the check.
+in the main process). One smoke in six read `Error: UnknownVizError` (a GPU-process error on SwiftShader, not the check) and the identical rerun passed.
+
+**The known graphics error is retried and counted (GH-3249, 28 Dec 2026).** CI went on seeing it: 5 of 125 finished push runs from 15 to 27 Dec. The
+packager starts the same smoke bundle again, at most twice, and only when the run's whole reason is `Error: UnknownVizError`; anything else is red at
+once (`tools/desktop/smoke-retry.mjs`). Each time it is met leaves one annotation "Desktop graphics error" on the job and the same line in its summary,
+written before the next start, so counting the annotations counts the error; the engine's own error output is printed beside it.
+
+What is known about the cause: the error is Chromium's, and the one call in the run that asks it for a drawn frame is `capturePage()`, made after the
+mission has booted, in a window that is never shown and draws in software. The 13 failures read from CI came 30 to 31 s after the start, which could be a
+wait inside Chromium that ran out; nine passing runs took 21 to 34 s, so the times overlap and this is not proven. The call sits in `main.mjs`, which
+ships, so it was left alone. A start that ends in the error stops before the checks after the picture, and its net log is dropped; the start that passes
+makes every check itself. `windows-launch` (a dispatch) does not retry.
 
 ### 9.5 Untested, open, and next
 
@@ -457,15 +467,20 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
   dispatch; only a dispatch keeps the zip (one day).
 - **Starting it on Windows (GH-3193): `desktop.yml`'s `windows-launch` job, on a dispatch only.** `tools/desktop/launch-check.mjs`
   unpacks the shipped zip and a smoke zip (`--smoke-zip`) on a Windows runner and requires: the shipped bundle prints
-  `RL_DESKTOP_READY`; each `.exe` carries its `app.asar`'s hash; the smoke bundle boots First Light offline with WebGL2 (the
-  driver is recorded), the four safety readings and no console error; a marker written into the save folder is read back after a
-  restart; no process is left. Dispatching with `tamper` = `header` or `code` changes `app.asar` after packing and goes red by
-  design. The smoke bundle draws in SwiftShader, so it proves starting, not speed and not the machine's own graphics driver. The
-  SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
+  `RL_DESKTOP_READY` and its page is the game's own, with the menu drawn (an error page prints the line too); each `.exe` carries
+  its `app.asar`'s hash; the smoke bundle boots First Light offline with WebGL2 (the driver is recorded), the four safety readings
+  and no console error; a marker written just before the window is closed, as a player closes it, is read back after a restart; no
+  process is left. In the same run three spoiled copies must be refused (GH-3224): one without its web files, one with changed code
+  in `app.asar`, one with a changed header. A refusal counts only for the reason the copy was spoiled: the page says it is not the
+  game's, or Electron's integrity message holds the hash of the changed part. The smoke bundle draws in SwiftShader, so it proves
+  starting, not speed and not the machine's own graphics driver. The SmartScreen warning for a downloaded unsigned program is not tested. `launch-check.mjs` also runs on a Linux package.
 - **Nothing outside the bundle (GH-3198).** The engine downloaded a spelling dictionary from `redirector.gvt1.com` as the app
   started (seen on Linux). `main.mjs` now sets no spell-check language; turning the checker off on the window or the session did
   not stop the download. The request filter only sees the page, so the smoke run also records Chromium's net log and fails on any
-  `http`, `https`, `ws`, `wss` or `ftp` address in it (a canary request to a closed local port proves the log saw something). It
+  `http`, `https`, `ws`, `wss` or `ftp` address in it (a canary request to a closed local port proves the log saw something). That log
+  starts once the app is ready, so the packager and the launch check also have the engine keep one from the process's first moment
+  (`--log-net-log`), read up to the canary (GH-3224). Neither shows Node's own `http`, `https`, `net` or `fetch`:
+  `desktop_net_log.test.ts` refuses any import or call of them in the files that go into `app.asar`. The check
   reads requests: a name looked up with no request after it is not counted.
 - **macOS distribution: not built** (it needs a Mac and Apple credentials for signing).
 - **Linux asar integrity**: Electron validates it on Windows and macOS only, so the Linux bundle's `app.asar` is not
@@ -473,9 +488,9 @@ CI sees it twice, a retry belongs in the workflow, not in the check.
 - **Versus** (question 3): the menu still offers Play with a friend; the lobby reaches the scheme's `/api/` 404 and
   fails cleanly. Hiding it is an app change and a lead call.
 - **Notices** (9.2): built 20 Nov; the three helpers count the desktop build as a real host, telemetry does not.
-- **In-app licence links**: the Credits screen opens a library's bundled licence text with `target="_blank"` on the
-  app's own origin; the window-open handler drops it (it is not an external https link), so the link does nothing on
-  desktop. The URI stays readable on the screen.
+- **In-app licence links** (fixed, GH-3397): a library's bundled licence text no longer asks for a new window (the
+  window-open handler dropped it, so the link did nothing on desktop). It opens inside the Credits screen, in the panel
+  the font licences use, read from the copy that ships with the game. The window and page rules did not change.
 - **Crash reporting** (GH-1414): built, off unless packaged with `--crash-reports`, and the Worker endpoint is closed
   until the lead opens it. See 9.6.
 - Real GPU, Steam overlay switches, Steam Linux Runtime and the Deck: questions 2, 4 and 6, unchanged.

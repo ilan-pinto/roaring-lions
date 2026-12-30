@@ -26,13 +26,16 @@
 // The smoke check: a bundle packaged with `--smoke` (its manifest says `smoke: true`) and run with `RL_DESKTOP_SMOKE=1`
 // loads `index.html`, probes WebGL2 (and reports WebGPU), probes the policy from inside the page, writes a screenshot and
 // one `RL_SMOKE {json}` line to stdout, then exits 0 on a pass and 1 on a failure. A shipped bundle (`smoke: false`)
-// ignores the variable. Every bundle prints one `RL_DESKTOP_READY {json}` line when the first page has loaded.
+// ignores the variable. Every bundle prints one `RL_DESKTOP_READY {json}` line when the first page has loaded, or an error
+// page in its place: its `page` says which (GH-3224; launch-verdict.mjs's `pageFailures` judges it).
 // GH-2079: with RL_DESKTOP_SMOKE_PATH=/mission/<id> the smoke run also boots that mission through the packaged app (the deploy button, the battlefield, a
 // ticking sim, units) and, in every smoke run, cancels and records each request that leaves the bundle (`networkAttempts`): any one fails the run (offline).
 // GH-3193: RL_DESKTOP_SMOKE_SAVE=write:<token> puts a marker into the page's local storage (the save folder) and
-// read:<token> requires it back, so two smoke runs over one profile show that a save survives a restart.
+// read:<token> requires it back, so two smoke runs over one profile show that a save survives a restart. The writing run
+// ends by closing its window, as a player does, and flushes nothing itself (GH-3224).
 // GH-3198: the smoke run also records Chromium's net log from before the window is made, and fails on any address outside
-// the bundle in it: the request filter above sees the page's requests only, not what the app or the engine asks for.
+// the bundle in it: the request filter above sees the page's requests only, not what the engine asks for. What the engine
+// asks for before that is in a second log, which build-local.mjs and launch-check.mjs start with the process (GH-3224).
 // Spec: docs/superpowers/specs/2026-11-17-desktop-wrapper-spike.md, section 9.
 
 import { app, BrowserWindow, dialog, Menu, net, netLog, protocol, session, shell } from 'electron';
@@ -421,17 +424,10 @@ async function bootMission(win, waitMs) {
   })()`);
 }
 
-/**
- * GH-3193: write the marker, or read the one an earlier run wrote. The write is flushed to disk and given a moment before
- * the run goes on: `app.exit` ends the process without the flush a window's own close makes.
- */
+/** GH-3193: write the marker, or read the one an earlier run wrote. Nothing is flushed here: runSmoke closes the window. */
 async function saveCheck(win, phase, token) {
   const set = phase === 'write' ? `localStorage.setItem('${SMOKE_SAVE_KEY}', '${token}');` : '';
   const value = await win.webContents.executeJavaScript(`(() => { ${set} return localStorage.getItem('${SMOKE_SAVE_KEY}'); })()`);
-  if (phase === 'write') {
-    session.defaultSession.flushStorageData();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-  }
   return { phase, value, pass: value === token };
 }
 
@@ -475,7 +471,6 @@ async function textInputCheck(win) {
 async function runSmoke(win, consoleErrors) {
   await new Promise((resolve) => setTimeout(resolve, SMOKE_SETTLE_MS));
   const mission = SMOKE_MISSION === null ? null : await bootMission(win, 60_000);
-  const save = SMOKE_SAVE === null ? null : await saveCheck(win, SMOKE_SAVE[1], SMOKE_SAVE[2]);
   const textInput = await textInputCheck(win);
   const probe = await win.webContents.executeJavaScript(`(async () => {
     const c = document.createElement('canvas');
@@ -527,6 +522,8 @@ async function runSmoke(win, consoleErrors) {
   const afterNavigate = win.webContents.getURL();
   // Read before the forced crashes: a crash report to the run's own local sink is not something the game asks for.
   const { outside, error: netLogError } = await readNetLog();
+  // As late as it can be: what a player does last before closing the window is what must not be lost.
+  const save = SMOKE_SAVE === null ? null : await saveCheck(win, SMOKE_SAVE[1], SMOKE_SAVE[2]);
   const crash = SMOKE_CRASH ? await forceCrashes(win) : null;
   // index.html carries the game's <title>; a 404 body or a blank page has none.
   const loadedIndex = probe.href.startsWith(`${ORIGIN}/`) && probe.title !== '';
@@ -541,7 +538,7 @@ async function runSmoke(win, consoleErrors) {
     offline: networkAttempts.length === 0,
   };
   const missionBooted = mission === null || (mission.booted === true && mission.tickAfter > mission.tickBefore && mission.units > 0);
-  smokeExit({
+  const result = {
     pass: loadedIndex && probe.webgl2 && missionBooted && Object.values(policy).every(Boolean) && (crash === null || crash.pass) && (save === null || save.pass) && textInput,
     electron: process.versions.electron,
     chrome: process.versions.chrome,
@@ -559,7 +556,15 @@ async function runSmoke(win, consoleErrors) {
     screenshot,
     crash,
     save,
-  });
+  };
+  if (result.pass && save?.phase === 'write') {
+    // GH-3224: the player's way out. The window closes, `window-all-closed` quits, and the engine saves on its own or not at
+    // all. `app.exit` would skip that. A page that refuses to close leaves the run to its timeout, which is red.
+    process.stdout.write(`RL_SMOKE ${JSON.stringify(result)}\n`);
+    win.close();
+    return;
+  }
+  smokeExit(result);
 }
 
 /**
@@ -590,6 +595,25 @@ async function forceCrashes(win) {
   };
 }
 
+/**
+ * GH-3224: what the loaded page says about itself. `webContents.getURL()` keeps naming the bundle when the load failed, and
+ * an error page finishes loading like any other, so the page is asked: its own address, its title, and whether the game's menu
+ * is drawn, which is where a shipped bundle opens. It looks for the menu's own entries: the game's "could not start" card has
+ * buttons too. Waits up to 60 s for them, and not at all on a page that is not the bundle's. Null when the page cannot be asked.
+ */
+function readPage(win) {
+  return win.webContents
+    .executeJavaScript(
+      `(async () => {
+        const menu = () => document.querySelector('#stage .rl-menu__item') !== null;
+        const until = Date.now() + 60000;
+        while (location.protocol === '${SCHEME}:' && document.title !== '' && !menu() && Date.now() < until) await new Promise((r) => setTimeout(r, 250));
+        return { href: location.href, title: document.title, menu: menu() };
+      })()`,
+    )
+    .catch(() => null);
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1600,
@@ -600,8 +624,9 @@ function createWindow() {
     webPreferences: WEB_PREFERENCES,
   });
   if (CRASH_MODE !== 'off') watchForCrashes(win.webContents);
-  win.webContents.once('did-finish-load', () => {
-    const ready = { href: win.webContents.getURL(), smoke: SMOKE, version: BUILD?.version ?? null, commit: BUILD?.commit ?? null };
+  win.webContents.once('did-finish-load', async () => {
+    const page = await readPage(win);
+    const ready = { page, smoke: SMOKE, version: BUILD?.version ?? null, commit: BUILD?.commit ?? null };
     process.stdout.write(`RL_DESKTOP_READY ${JSON.stringify(ready)}\n`);
   });
 
