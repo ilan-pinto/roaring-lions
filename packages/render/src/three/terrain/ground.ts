@@ -92,6 +92,9 @@ export const FACE_ALPHA_SOUTH = 0.85;
  *  no relief carries. `groundSurfaceMaterial`'s shade term is exactly 1.0
  *  here -- see `surface.ts`'s `SURFACE_SHADING_EXEMPTION`. */
 const UP_NORMAL: readonly [number, number, number] = [0, 1, 0];
+/** The way an east wall and a south wall face: a worn bank's border tile is lit by them (GH-3390). */
+const EAST_NORMAL: readonly [number, number, number] = [1, 0, 0];
+const SOUTH_NORMAL: readonly [number, number, number] = [0, 0, 1];
 
 /** How strongly each cover tier samples the scrub albedo. Owned by
  *  `control-map.ts` now (`tileSurface`'s only reader) -- re-exported here so
@@ -467,6 +470,12 @@ export function groundTileEmitter(
       return;
     }
 
+    // THE WORN BANK leaves a rock tile on the map's border plain (`cliffContext`, GH-3390). Its walls take the worn face's
+    // own tone and are lit from the way they face, as a worn face is: in the plain terrace's baked darker tone the last
+    // tile read as a darker block beside the paler bank (the manager, from the picture, 30 Dec 2026).
+    const wornBorder =
+      cliff !== null && cliff.worn && cliffShared !== null && ridgeAt(x, y) && (x === 0 || y === 0 || x === input.width - 1 || y === input.height - 1);
+
     // East face (this tile vs. the neighbour at x + 1), then south (vs.
     // y + 1). `hasWall` (`surface.ts`) is the single predicate deciding
     // whether either exists; `scatter.ts`'s slope dressing reads the same
@@ -484,8 +493,9 @@ export function groundTileEmitter(
         x,
         y,
         0,
-        x === input.width - 1 && !ridgeAt(x, y) ? edgeEastColor : faceEastColor,
-        ridgeAt(x, y) || ridgeAt(x + 1, y) ? 1 : 0
+        wornBorder ? cliffShared.face : x === input.width - 1 && !ridgeAt(x, y) ? edgeEastColor : faceEastColor,
+        ridgeAt(x, y) || ridgeAt(x + 1, y) ? 1 : 0,
+        wornBorder ? EAST_NORMAL : UP_NORMAL
       );
     }
     if (hasWall(surface, x, y, 1)) {
@@ -500,8 +510,9 @@ export function groundTileEmitter(
         x,
         y,
         1,
-        y === input.height - 1 && !ridgeAt(x, y) ? edgeSouthColor : faceSouthColor,
-        ridgeAt(x, y) || ridgeAt(x, y + 1) ? 1 : 0
+        wornBorder ? cliffShared.face : y === input.height - 1 && !ridgeAt(x, y) ? edgeSouthColor : faceSouthColor,
+        ridgeAt(x, y) || ridgeAt(x, y + 1) ? 1 : 0,
+        wornBorder ? SOUTH_NORMAL : UP_NORMAL
       );
     }
   };
@@ -680,7 +691,8 @@ function pushWall(
   y: number,
   axis: 0 | 1,
   color: readonly [number, number, number],
-  rock: number
+  rock: number,
+  normal: readonly [number, number, number]
 ): void {
   const nx = axis === 0 ? x + 1 : x;
   const ny = axis === 0 ? y : y + 1;
@@ -754,7 +766,7 @@ function pushWall(
     }
     for (let i = 0; i < 4; i++) {
       colors.push(color[0], color[1], color[2]);
-      normals.push(UP_NORMAL[0], UP_NORMAL[1], UP_NORMAL[2]);
+      normals.push(normal[0], normal[1], normal[2]);
     }
     // A wall is bedrock or it is nothing. Not sand, not scrub, not an orchard
     // floor: every OTHER surface lies ON ground, and a wall is the cut
