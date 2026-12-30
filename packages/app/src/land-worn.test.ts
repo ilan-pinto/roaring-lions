@@ -14,7 +14,7 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps } from './land-before.fixture';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildGroundTiled, buildTerrainSurface, cliffBayAt, cliffBayDepth, cliffContext, cliffLine, cliffTile, cliffWander, crownMask, liftCrowns, type CliffContext, type TerrainInput } from '@lions/render/terrain';
+import { buildGroundTiled, buildTerrainSurface, cliffBayAt, cliffBayDepth, cliffContext, cliffLine, cliffSeedHeight, cliffTile, cliffWander, crownMask, liftCrowns, pushCliffStones, type CliffColors, type CliffContext, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor } from './renderer-options';
 
 const note = (line: string): void => {
@@ -34,9 +34,59 @@ interface Built {
   ctx: CliffContext;
   g: ReturnType<typeof buildGroundTiled>;
   tiles: number[];
+  /** Where each cut tile's ROCK ends in the ground's vertices and indices: its stones (`stonesOf`) are drawn after it. */
+  rockV: Map<number, number>;
+  rockI: Map<number, number>;
 }
 
-function build(id: Bank, cliffs: Cut | undefined): Omit<Built, 'ctx' | 'tiles'> & { ctx: CliffContext | null; tiles: number[] } {
+const GREY: readonly [number, number, number] = [0.5, 0.5, 0.5];
+const ANY: CliffColors = { top: GREY, tread: GREY, treadLit: GREY, earth: GREY, scree: GREY, face: GREY, rim: GREY, floor: GREY };
+/**
+ * The stones a rock tile is given, drawn alone into an empty sink: their vertices, and their triangles as indices into
+ * them. Used only to tell a tile's stones from its rock ('a rock tile draws its stones whole' holds the built ground to
+ * it, vertex for vertex); what a stone must be is read from the built ground's own numbers.
+ */
+function stonesOf(ctx: CliffContext, input: TerrainInput, t: number): { positions: number[]; indices: number[] } {
+  const sink = { positions: [] as number[], colors: [] as number[], indices: [] as number[], normals: [] as number[], wallAlbedo: [] as number[], groundUv: [] as number[] };
+  pushCliffStones(sink, ctx, input, t % input.width, (t - (t % input.width)) / input.width, ANY);
+  return { positions: sink.positions, indices: sink.indices };
+}
+
+/**
+ * Where a rock tile's stones stand in the built ground's vertices, `[first, past the last)`: the run of the tile's own
+ * vertices that is `stonesOf`, place for place (to 32-bit floats). Null where the tile has none, or the ground did not draw them.
+ */
+function stoneRange(b: Built, t: number): [number, number] | null {
+  const want = stonesOf(b.ctx, b.input, t).positions;
+  const n = want.length / 3;
+  if (n === 0) return null;
+  const P = b.g.mesh.positions;
+  const from = b.g.vertexStart[t] as number;
+  const end = b.g.vertexStart[t + 1] as number;
+  for (let at = end - n; at >= from; at--) {
+    let same = true;
+    for (let k = 0; k < n * 3 && same; k++) same = Math.abs((P[at * 3 + k] as number) - (want[k] as number)) < 2e-5;
+    if (same) return [at, at + n];
+  }
+  return null;
+}
+
+/** Whether a stone's vertex lies over a bay floor of its (cut) tile: every block under it is one. False on a tile that is not cut. */
+function overBay(b: Built, t: number, v: number): boolean {
+  if (b.ctx.mask[t] === 0) return false;
+  const x = t % b.input.width;
+  const px = b.g.mesh.positions[v * 3] as number;
+  const pz = b.g.mesh.positions[v * 3 + 2] as number;
+  const under = cliffTile(b.ctx, x, (t - x) / b.input.width).parts.filter((part) =>
+    part.xs.every((ax, i) => {
+      const j = i + 1 === part.xs.length ? 0 : i + 1;
+      return (px - ax) * ((part.zs[j] as number) - (part.zs[i] as number)) - (pz - (part.zs[i] as number)) * ((part.xs[j] as number) - ax) <= 2e-5;
+    })
+  );
+  return under.length > 0 && under.every((part) => part.seed.bay);
+}
+
+function build(id: Bank, cliffs: Cut | undefined): Omit<Built, 'ctx'> & { ctx: CliffContext | null } {
   const land = cliffs === undefined ? { ...LANDS[id] } : { ...LANDS[id], cliffs };
   const parsed = parseMap({ ...(maps[id as MapId] as MapJson), land } as MapJson);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
@@ -51,7 +101,15 @@ function build(id: Bank, cliffs: Cut | undefined): Omit<Built, 'ctx' | 'tiles'> 
   const ctx = cliffContext(input, buildTerrainSurface(input));
   const tiles: number[] = [];
   if (ctx !== null) for (let t = 0; t < input.width * input.height; t++) if (ctx.mask[t] !== 0) tiles.push(t);
-  return { input, tones, ctx, g: buildGroundTiled(input, tones, BG), tiles };
+  const g = buildGroundTiled(input, tones, BG);
+  const rockV = new Map<number, number>();
+  const rockI = new Map<number, number>();
+  for (const t of tiles) {
+    const stones = stonesOf(ctx as CliffContext, input, t);
+    rockV.set(t, (g.vertexStart[t + 1] as number) - stones.positions.length / 3);
+    rockI.set(t, (g.indexStart[t + 1] as number) - stones.indices.length);
+  }
+  return { input, tones, ctx, g, tiles, rockV, rockI };
 }
 function cut(id: Bank, cliffs: Cut): Built {
   const b = build(id, cliffs);
@@ -115,7 +173,7 @@ function cornersOf(b: Built, t: number): { tops: Map<string, Corner[]>; faces: M
   const W = b.g.mesh.wallAlbedo as Float32Array;
   const tops = new Map<string, Corner[]>();
   const faces = new Map<string, Corner[]>();
-  for (let v = b.g.vertexStart[t] as number; v < (b.g.vertexStart[t + 1] as number); v++) {
+  for (let v = b.g.vertexStart[t] as number; v < (b.rockV.get(t) as number); v++) {
     const key = `${(P[v * 3] as number).toFixed(5)},${(P[v * 3 + 1] as number).toFixed(5)},${(P[v * 3 + 2] as number).toFixed(5)}`;
     const into = (W[v] as number) >= 0 ? faces : tops;
     const list = into.get(key) ?? [];
@@ -175,25 +233,247 @@ describe.each(['deir_amun_3', 'tel_marum'] as const)('GH-3389 the worn bank on %
     note(`${id}: cliff tiles ${worn.tiles.length}; blocks ${was} triangles on them (${blocks.g.mesh.indices.length / 3} in the ground), worn ${now} (${worn.g.mesh.indices.length / 3})`);
     expect(now).toBeLessThan(was);
     expect(worn.g.mesh.indices.length).toBeLessThan(blocks.g.mesh.indices.length);
-    // Measured: 4,909 against 10,937 on Deir Amun III, 10,846 against 22,370 on Tel Marum. No bevel, no joint, no earth
-    // under a top, no side of a leaning face, fewer and wider stretches of face.
-    expect(now).toBeLessThanOrEqual(Math.floor(was * 0.5));
+    // Measured, stones and all: 5,643 against 10,937 on Deir Amun III, 11,539 against 22,370 on Tel Marum (the rock alone
+    // 4,909 and 10,846). No bevel, no joint, no earth under a top, no side of a leaning face, fewer and wider stretches of face.
+    expect(now).toBeLessThanOrEqual(Math.floor(was * 0.55));
+    const rock = worn.tiles.reduce((sum, t) => sum + ((worn.rockI.get(t) as number) - (worn.g.indexStart[t] as number)) / 3, 0);
+    note(`${id}: of the worn bank's ${now} triangles on its cliff tiles, ${rock} are rock and ${now - rock} stones`);
+    expect(rock).toBeLessThanOrEqual(Math.floor(was * 0.5));
   });
 
-  it('draws nothing outside the blocked tile and nothing above its own level', () => {
+  it('draws nothing outside the blocked tile, no rock above its own level and no stone over a quarter of a level above it', () => {
     const P = worn.g.mesh.positions;
     for (const t of worn.tiles) {
       const x = t % width;
       const y = (t - x) / width;
       const top = (elevation[t] as number) * LEVEL;
+      const rock = worn.rockV.get(t) as number;
       for (let v = worn.g.vertexStart[t] as number; v < (worn.g.vertexStart[t + 1] as number); v++) {
         expect(P[v * 3] as number).toBeGreaterThanOrEqual(x);
         expect(P[v * 3] as number).toBeLessThanOrEqual(x + 1);
         expect(P[v * 3 + 2] as number).toBeGreaterThanOrEqual(y);
         expect(P[v * 3 + 2] as number).toBeLessThanOrEqual(y + 1);
+        expect(P[v * 3 + 1] as number).toBeLessThanOrEqual(top + (v < rock ? 0 : STONE_RISE * LEVEL) + 1e-4);
+      }
+    }
+  });
+
+  it('a rock tile draws its stones whole, a cut tile last of all, and only a worn bank has any', () => {
+    let withStones = 0;
+    let stoneVertices = 0;
+    for (let t = 0; t < width * worn.input.height; t++) {
+      expect(stonesOf(blocks.ctx, blocks.input, t).positions.length).toBe(0);
+      const n = stonesOf(worn.ctx, worn.input, t).positions.length / 3;
+      // Rock only: a building is blocked too, and gets none.
+      if (worn.input.decor === null || worn.input.decor[t] !== RIDGE) {
+        expect(n).toBe(0);
+        continue;
+      }
+      if (n === 0) continue;
+      const range = stoneRange(worn, t);
+      expect(range).not.toBeNull();
+      if (worn.ctx.mask[t] !== 0) expect((range as [number, number])[1]).toBe(worn.g.vertexStart[t + 1] as number);
+      // A tile that is not cut is the blocks' tile and its stones, and nothing else.
+      else expect((worn.g.vertexStart[t + 1] as number) - (worn.g.vertexStart[t] as number)).toBe((blocks.g.vertexStart[t + 1] as number) - (blocks.g.vertexStart[t] as number) + n);
+      withStones++;
+      stoneVertices += n;
+    }
+    note(`${id}: rock tiles with stones ${withStones}, stone vertices ${stoneVertices}`);
+    expect(withStones).toBeGreaterThan(STONE_TILES[id]);
+  });
+
+  it('an edge with no drop is marked: a broken line of low stones on the rock tile\'s side of every side that meets open ground of its own level', () => {
+    const P = worn.g.mesh.positions;
+    const C = worn.g.mesh.colors as Float32Array;
+    const levels = worn.ctx.levels;
+    const h = worn.input.height;
+    const hex = (v: number): string => [C[v * 3] as number, C[v * 3 + 1] as number, C[v * 3 + 2] as number].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+    const luma = (v: number): number => 0.2126 * (C[v * 3] as number) + 0.7152 * (C[v * 3 + 1] as number) + 0.0722 * (C[v * 3 + 2] as number);
+    let sides = 0;
+    let marked = 0;
+    let uncutSides = 0;
+    let uncutMarked = 0;
+    let covered = 0;
+    let sidesDrawn = 0;
+    const tonesSeen = new Set<string>();
+    let stoneLuma = 0;
+    let stoneCount = 0;
+    for (let t = 0; t < width * h; t++) {
+      if (worn.input.blocked[t] === 0 || worn.input.decor === null || worn.input.decor[t] !== RIDGE) continue;
+      const x = t % width;
+      const y = (t - x) / width;
+      const top = (levels[t] as number) * LEVEL;
+      const [first, past] = stoneRange(worn, t) ?? [0, 0];
+      // The stones that stand on the tile's own top: the fallen ones lie on a bay floor, at the foot.
+      const high: number[] = [];
+      for (let v = first; v < past; v++) if (!overBay(worn, t, v)) high.push(v);
+      const level = ([[0, -1], [0, 1], [-1, 0], [1, 0]] as const).filter(([dx, dy]) => {
+        const qx = x + dx;
+        const qy = y + dy;
+        return qx >= 0 && qy >= 0 && qx < width && qy < h && worn.input.blocked[qy * width + qx] === 0 && (levels[qy * width + qx] as number) === (levels[t] as number);
+      });
+      if (level.length === 0) {
+        // No side without a drop: no stone on the top.
+        expect(high.length).toBe(0);
+        continue;
+      }
+      const thin = level.some(([dx, dy]) => level.some(([ex, ey]) => ex === -dx && ey === -dy));
+      // A side of a stone that faces away from the camera (which looks from +X and +Z) is not drawn.
+      const I = worn.g.mesh.indices;
+      const W = worn.g.mesh.wallAlbedo as Float32Array;
+      for (let k = worn.g.indexStart[t] as number; k < (worn.g.indexStart[t + 1] as number); k += 3) {
+        const [a, b, c] = [I[k] as number, I[k + 1] as number, I[k + 2] as number];
+        if (a < first || a >= past || (W[a] as number) < 0) continue;
+        const ux = (P[b * 3] as number) - (P[a * 3] as number), uy = (P[b * 3 + 1] as number) - (P[a * 3 + 1] as number), uz = (P[b * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const vx = (P[c * 3] as number) - (P[a * 3] as number), vy = (P[c * 3 + 1] as number) - (P[a * 3 + 1] as number), vz = (P[c * 3 + 2] as number) - (P[a * 3 + 2] as number);
+        const up = uz * vx - ux * vz < 0 ? -1 : 1;
+        const nx = (uy * vz - uz * vy) * up;
+        const nz = (ux * vy - uy * vx) * up;
+        const hl = Math.hypot(nx, nz);
+        if (hl < 1e-12) continue;
+        sidesDrawn++;
+        expect((nx + nz) / hl).toBeGreaterThan(-0.75);
+      }
+      for (const v of high) {
+        const px = (P[v * 3] as number) - x;
+        const pz = (P[v * 3 + 2] as number) - y;
+        // What it lies on is the tile's own top: on a cut tile, no ledge and no bay under any of its corners.
+        if (worn.ctx.mask[t] !== 0) {
+          const under = cliffTile(worn.ctx, x, y).parts.filter((part) =>
+            part.xs.every((ax, i) => {
+              const j = i + 1 === part.xs.length ? 0 : i + 1;
+              return ((P[v * 3] as number) - ax) * ((part.zs[j] as number) - (part.zs[i] as number)) - ((P[v * 3 + 2] as number) - (part.zs[i] as number)) * ((part.xs[j] as number) - ax) <= 2e-5;
+            })
+          );
+          expect(under.length).toBeGreaterThan(0);
+          expect(under.some((part) => !part.seed.bay && Math.abs(cliffSeedHeight(worn.ctx, part.seed, x, y, P[v * 3] as number, P[v * 3 + 2] as number) - top) < 1e-4)).toBe(true);
+        }
+        // How far in from the nearest of the tile's level sides, and no deeper than a stone may lie.
+        const inFrom = Math.min(...level.map(([dx, dy]) => (dx < 0 ? px : dx > 0 ? 1 - px : dy < 0 ? pz : 1 - pz)));
+        expect(inFrom).toBeGreaterThanOrEqual(STONE_IN_MIN - STONE_ACROSS - 1e-6);
+        expect(inFrom).toBeLessThanOrEqual((thin ? STONE_IN_THIN : STONE_IN_MAX) + STONE_ACROSS + 1e-6);
+        // Low: on the top or a hair under it, and a quarter of a level over it at the most.
+        expect(P[v * 3 + 1] as number).toBeGreaterThanOrEqual(top - 0.02 * LEVEL);
+        expect(P[v * 3 + 1] as number).toBeLessThanOrEqual(top + STONE_RISE * LEVEL + 1e-6);
+        tonesSeen.add(hex(v));
+        stoneLuma += luma(v);
+        stoneCount++;
+      }
+      for (const [dx, dy] of level) {
+        sides++;
+        if (worn.ctx.mask[t] === 0) uncutSides++;
+        // This side's stones: the ones nearer to it than to any other level side of the tile.
+        const reach = (v: number, ex: number, ey: number): number => {
+          const px = (P[v * 3] as number) - x;
+          const pz = (P[v * 3 + 2] as number) - y;
+          return ex < 0 ? px : ex > 0 ? 1 - px : ey < 0 ? pz : 1 - pz;
+        };
+        const own = high.filter((v) => level.every(([ex, ey]) => (ex === dx && ey === dy) || reach(v, dx, dy) <= reach(v, ex, ey)));
+        if (own.length === 0) continue;
+        marked++;
+        if (worn.ctx.mask[t] === 0) uncutMarked++;
+        const along = own.map((v) => (dx === 0 ? (P[v * 3] as number) - x : (P[v * 3 + 2] as number) - y));
+        const lo = Math.min(...along);
+        const hi = Math.max(...along);
+        if (level.length === 1) {
+          // A broken line: a run of 0.3 to 0.8 of the side, a tenth of a tile or more from each of its ends, so two
+          // tiles' runs are never nearer than a fifth of a tile.
+          expect(lo).toBeGreaterThanOrEqual(STONE_END - 1e-6);
+          expect(hi).toBeLessThanOrEqual(1 - STONE_END + 1e-6);
+          expect(hi - lo).toBeLessThanOrEqual(STONE_RUN_MAX + 1e-6);
+          // On a cut tile a run may lose stones to a ledge; on any other it is whole.
+          if (worn.ctx.mask[t] === 0) expect(hi - lo).toBeGreaterThanOrEqual(STONE_RUN_MIN * 0.6);
+          covered += hi - lo;
+        }
+      }
+    }
+    note(`${id}: sides of a rock tile that meet open ground of its level ${sides}, with stones ${marked}; on tiles that are not cut ${uncutSides}, with stones ${uncutMarked}; stone vertices ${stoneCount}, tones ${[...tonesSeen].join(' ')}`);
+    expect(sides).toBe(LEVEL_SIDES[id]);
+    // A stone is six vertices of crown and four to a side drawn; of its five sides the two or so that face away are left out.
+    const stones = (stoneCount - sidesDrawn * 2) / 6;
+    note(`${id}: stones on a top ${stones}, ${(sidesDrawn / 2 / Math.max(1, stones)).toFixed(2)} sides of five drawn to a stone; runs on a tile with one such side cover ${covered.toFixed(1)} tiles`);
+    if (stones > 0) expect(sidesDrawn / 2 / stones).toBeLessThan(4);
+    if (sides === 0) {
+      // Tel Marum: every rock tile that meets open ground of its own level is a smooth summit, which has a wandering edge
+      // of its own and takes no stones. Nothing stands on a top there.
+      expect(stoneCount).toBe(0);
+      return;
+    }
+    // On a tile that is not cut the whole top is the tile's level: every such side has its run.
+    expect(uncutMarked).toBe(uncutSides);
+    expect(uncutSides).toBeGreaterThan(sides / 2);
+    // On a cut tile a stone lies only where the top under it is the tile's level, so a side may lose its run to a ledge.
+    expect(marked / sides).toBeGreaterThan(0.85);
+    // One tone, and it is darker than the top it lies on: the theme's rock, a step under the plateau's lifted tone.
+    expect(tonesSeen.size).toBe(1);
+    const topTone = worn.tiles.length > 0 ? luma(worn.g.vertexStart[worn.tiles[0] as number] as number) : 0;
+    expect(stoneLuma / stoneCount).toBeLessThan(topTone - 0.03);
+  });
+
+  it('no earth at the foot: a bay\'s floor is the open ground\'s own tone, and a few fallen stones lie on it', () => {
+    const P = worn.g.mesh.positions;
+    const hexOf = (b: Built, v: number): string => {
+      const C = b.g.mesh.colors as Float32Array;
+      return [C[v * 3] as number, C[v * 3 + 1] as number, C[v * 3 + 2] as number].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+    };
+    // The open ground's tone, read from the ground itself: the commonest tone of the tiles that are not blocked.
+    const tally = new Map<string, number>();
+    for (let t = 0; t < width * worn.input.height; t++) {
+      if (worn.input.blocked[t] !== 0) continue;
+      for (let v = worn.g.vertexStart[t] as number; v < (worn.g.vertexStart[t + 1] as number); v++) tally.set(hexOf(worn, v), (tally.get(hexOf(worn, v)) ?? 0) + 1);
+    }
+    const open = [...tally.entries()].sort((p, q) => q[1] - p[1])[0]?.[0] as string;
+    // What lies low on a cut tile's top: the tones of the top vertices a level or more under the tile's own height.
+    const low = (b: Built): Map<string, number> => {
+      const W = b.g.mesh.wallAlbedo as Float32Array;
+      const Pb = b.g.mesh.positions;
+      const out = new Map<string, number>();
+      for (const t of b.tiles) {
+        const top = (b.ctx.levels[t] as number) * LEVEL;
+        for (let v = b.g.vertexStart[t] as number; v < (b.rockV.get(t) as number); v++) {
+          if ((W[v] as number) >= 0 || (Pb[v * 3 + 1] as number) > top - 0.99 * LEVEL) continue;
+          // A ledge's tone is the rock's; a bay floor's is what this check is about. Only floors lie at the foot's height.
+          out.set(hexOf(b, v), (out.get(hexOf(b, v)) ?? 0) + 1);
+        }
+      }
+      return out;
+    };
+    const now = low(worn);
+    const was = low(blocks);
+    note(`${id}: the open ground is ${open}; tones low on a cut tile's top, worn ${[...now.entries()].map(([k, n]) => `${k} x${n}`).join(' ')}; blocks ${[...was.entries()].map(([k, n]) => `${k} x${n}`).join(' ')}`);
+    expect(now.get(open) ?? 0).toBeGreaterThan(FLOOR_VERTICES[id]);
+    // The blocks' foot is another tone altogether (fallen rock over earth), which the worn bank draws nowhere.
+    const earth = [...was.entries()].filter(([k]) => !now.has(k)).sort((p, q) => q[1] - p[1])[0];
+    expect(earth).toBeDefined();
+    expect((earth as [string, number])[1]).toBeGreaterThan(FLOOR_VERTICES[id]);
+    expect(was.has(open)).toBe(false);
+    for (const t of worn.tiles) for (let v = worn.g.vertexStart[t] as number; v < (worn.g.vertexStart[t + 1] as number); v++) expect(hexOf(worn, v)).not.toBe((earth as [string, number])[0]);
+    // The fallen stones: the stones of a cut tile that lie a level or more under its top.
+    let floors = 0;
+    let fallen = 0;
+    for (const t of worn.tiles) {
+      const x = t % width;
+      const top = (worn.ctx.levels[t] as number) * LEVEL;
+      floors += new Set(cliffTile(worn.ctx, x, (t - x) / width).parts.filter((part) => part.seed.bay).map((part) => part.seed)).size;
+      const end = worn.g.vertexStart[t + 1] as number;
+      for (let v = worn.rockV.get(t) as number; v < end; v++) {
+        if (!overBay(worn, t, v)) continue;
+        fallen++;
+        // It lies ON the floor: no higher over the floor under it than a stone may stand, and not sunk in it. (A floor
+        // slopes with the ground it continues, so a stone's foot may be a little over or under the floor at its own edge.)
+        const px = P[v * 3] as number;
+        const pz = P[v * 3 + 2] as number;
+        const y = (t - x) / width;
+        const floor = cliffTile(worn.ctx, x, y).parts.filter((part) => part.seed.bay).map((part) => cliffSeedHeight(worn.ctx, part.seed, x, y, px, pz));
+        const over = Math.min(...floor.map((f) => Math.abs((P[v * 3 + 1] as number) - f)));
+        expect(over).toBeLessThanOrEqual((STONE_RISE + 0.15) * LEVEL);
         expect(P[v * 3 + 1] as number).toBeLessThanOrEqual(top + 1e-4);
       }
     }
+    note(`${id}: bay floors ${floors}, vertices of fallen stones ${fallen}`);
+    expect(fallen).toBeGreaterThan(0);
+    // A few: a stone has 6 to 26 vertices, and one floor in three and a half carries one at the most.
+    expect(fallen).toBeLessThan(floors * 0.3 * 26);
   });
 
   it('no hole from above: over every point of a cut tile a top is drawn', () => {
@@ -211,7 +491,7 @@ describe.each(['deir_amun_3', 'tel_marum'] as const)('GH-3389 the worn bank on %
           const pz = y + (j + 0.5) / 12;
           asked++;
           let over = false;
-          for (let k = worn.g.indexStart[t] as number; k < (worn.g.indexStart[t + 1] as number) && !over; k += 3) {
+          for (let k = worn.g.indexStart[t] as number; k < (worn.rockI.get(t) as number) && !over; k += 3) {
             const a = I[k] as number;
             const b = I[k + 1] as number;
             const c = I[k + 2] as number;
@@ -362,7 +642,7 @@ describe.each(['deir_amun_3', 'tel_marum'] as const)('GH-3389 the worn bank on %
       let faces = 0;
       let leaning = 0;
       for (const t of b.tiles) {
-        for (let k = b.g.indexStart[t] as number; k < (b.g.indexStart[t + 1] as number); k += 3) {
+        for (let k = b.g.indexStart[t] as number; k < (b.rockI.get(t) as number); k += 3) {
           const a = Ib[k] as number;
           const bb = Ib[k + 1] as number;
           const c = Ib[k + 2] as number;
@@ -390,7 +670,7 @@ describe.each(['deir_amun_3', 'tel_marum'] as const)('GH-3389 the worn bank on %
     let strips = 0;
     let fallen = 0;
     for (const t of worn.tiles) {
-      for (let k = worn.g.indexStart[t] as number; k < (worn.g.indexStart[t + 1] as number); k += 3) {
+      for (let k = worn.g.indexStart[t] as number; k < (worn.rockI.get(t) as number); k += 3) {
         const tri = [I[k] as number, I[k + 1] as number, I[k + 2] as number];
         if ((W[tri[0] as number] as number) >= 0) continue;
         if (!tri.some((v) => Math.abs((N[v * 3 + 1] as number) - Math.SQRT1_2) <= 1e-4)) continue;
@@ -480,3 +760,22 @@ const BROWS: Record<Bank, number> = { deir_amun_3: 500, tel_marum: 900 };
 /** The most a top's brow corner and the nearest face head under it may part, in degrees: half a right angle, the most the
  *  middle of two faces that meet square can stand from either. */
 const BROW_APART = 46;
+/** A ridge tile in the decor grid (`DECOR_RIDGE`), restated. */
+const RIDGE = 4;
+/** The stones' numbers (`CLIFF_WORN_STONE_*`), restated: the tallest in levels, how far in a stone's middle lies, the most on
+ *  a rock one tile thick, a stone's half-width at the most, a run's length and its distance from the side's ends. */
+const STONE_RISE = 0.25;
+const STONE_IN_MIN = 0.15;
+const STONE_IN_MAX = 0.35;
+const STONE_IN_THIN = 0.5;
+const STONE_ACROSS = 0.11;
+const STONE_RUN_MIN = 0.3;
+const STONE_RUN_MAX = 0.8;
+const STONE_END = 0.1;
+/** The sides of a flat-topped rock tile that meet open ground of its own level (Deir Amun III's grid has 96 such sides of
+ *  rock, counted apart from this code by the coast's builder; five are of its six smooth-summit tiles, which take no
+ *  stones), and floors under what each map was measured to have: 74 and 50 rock tiles with stones, 381 and 1,196 floor
+ *  vertices in the open ground's tone. */
+const LEVEL_SIDES: Record<Bank, number> = { deir_amun_3: 91, tel_marum: 0 };
+const STONE_TILES: Record<Bank, number> = { deir_amun_3: 60, tel_marum: 30 };
+const FLOOR_VERTICES: Record<Bank, number> = { deir_amun_3: 300, tel_marum: 900 };

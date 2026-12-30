@@ -74,7 +74,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
-import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
+import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffStones, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -316,6 +316,8 @@ export function groundTileEmitter(
           earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),
           // A bay's floor: fallen rock over the earth it lies in.
           scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
+          // A worn bank's bay floor: the open ground's own tone (`shoreOpen` below is the same).
+          floor: hexToUnit(quantise(composite(background, tones.open, 1), quantisePalette(tones))),
         };
 
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
@@ -398,6 +400,7 @@ export function groundTileEmitter(
 
     if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
       pushCliffTile(target, cliff, x, y, cliffShared);
+      pushCliffStones(target, cliff, input, x, y, cliffShared);
       return;
     }
 
@@ -449,6 +452,8 @@ export function groundTileEmitter(
       // untextured palette ground while `qarn_hadid` and `tel_marum` were
       // sand.
       pushQuad([x, topY, y], [x + 1, topY, y], [x + 1, topY, y + 1], [x, topY, y + 1], toneColor, false);
+      // THE WORN BANK: the line of low stones along a rock tile's side that has no drop (`pushCliffStones`).
+      if (cliff !== null && cliffShared !== null) pushCliffStones(target, cliff, input, x, y, cliffShared);
     } else {
       pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
     }
