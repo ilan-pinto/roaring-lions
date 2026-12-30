@@ -360,7 +360,7 @@ describe('GH-3350: the Skirmish screen fields the owned Store specials the playe
     const { stage, dispose } = mount({ ownedUnits: () => OWNED });
     const steps = [...stage.querySelectorAll<HTMLElement>('.rl-skirmish__rail > *')].map((el) => el.className.split(' ').pop());
     expect(steps.slice(-3)).toEqual(['rl-skirmish__levels', 'rl-skirmish__fieldset', 'rl-skirmish__go']);
-    expect(fieldSet(stage).querySelector('legend')?.textContent).toBe('4Field from the Stores');
+    expect(fieldSet(stage).querySelector('legend')?.textContent).toBe('4Your special units');
     dispose();
   });
 

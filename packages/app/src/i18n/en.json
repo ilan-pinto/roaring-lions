@@ -414,7 +414,7 @@
   "skirmish.title": "Skirmish",
   "skirmish.lead": "Play the computer commander on any versus map, on this device. No room, no network.",
   "skirmish.specials": "Special units you own from the Stores can fight when you play as KDF. Choose them in step 4.",
-  "skirmish.field.legend": "Field from the Stores",
+  "skirmish.field.legend": "Your special units",
   "skirmish.field.replaces": "Replaces the {base}",
   "skirmish.field.menu": "Joins your camp menu",
   "skirmish.field.sarim": "As Sarim you field the standard kit. Every special unit in the Stores is KDF.",
