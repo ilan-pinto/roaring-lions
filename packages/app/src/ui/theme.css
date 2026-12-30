@@ -2228,6 +2228,12 @@ fieldset.rl-report-dialog__reasons {
   flex: 1 1 auto;
   color: var(--ink-dim);
 }
+/* GH-3374: the route count takes a line of its own under the objective's words, inside their column. */
+.rl-obj__tally {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
 .rl-obj[data-primary='1'] .rl-obj__text {
   color: var(--ink);
   font-weight: 600;
@@ -2557,6 +2563,21 @@ fieldset.rl-report-dialog__reasons {
    so this wins. */
 .rl-strip__limit {
   flex-shrink: 0;
+}
+/* GH-3374: a collapse objective's route count, drawn close after its own line. It never shrinks: the line beside
+   it can be cut to nothing. */
+.rl-strip__tally {
+  flex-shrink: 0;
+  margin-inline-start: calc(var(--s2) - var(--s4));
+  font-size: var(--t-strip);
+  color: var(--ink-dim);
+}
+/* Below this the objective lines are already cut to nothing, and a count that never shrinks would push the speed and
+   sound buttons off the screen. The objectives panel still shows it. */
+@media (max-width: 1599px) { /* px-ok */
+  .rl-strip__tally {
+    display: none;
+  }
 }
 .rl-strip__name {
   font-family: var(--font-display);

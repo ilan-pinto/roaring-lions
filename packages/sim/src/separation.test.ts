@@ -213,6 +213,71 @@ describe('a mobility-killed hulk in the road (GH-421)', () => {
   });
 });
 
+/** Knocks a hull out as the component roll does (`mobility_kill`): it stops where it is and keeps the goal it had. */
+function knockOut(sim: Sim, id: number): void {
+  sim.state.mobilityKilled[id] = 1;
+  sim.state.moving[id] = 0;
+  (sim as unknown as { fieldRef: Int32Array }).fieldRef[id] = -1;
+}
+
+// GH-3322: B+ ends a blocked leg at contact behind a stopped hull bound for the same goal tile and nearer to it (the
+// queue at a goal). A hull knocked out on its way keeps its goal and will never reach it, and it read as the head of
+// such a queue: whatever was sent to that tile afterwards stopped behind it for good.
+describe('a hull knocked out on its way is not the head of a queue (GH-3322)', () => {
+  /** `first` drives east for the goal and is knocked out after 60 ticks; `next` is then sent to the same tile. */
+  function scene(killed: boolean): { sim: Sim; first: number; next: number; x0: number } {
+    const { sim, tank } = world();
+    const first = sim.spawn(tank, 0, fx.from(12.5), fx.from(20.5), EAST);
+    const next = sim.spawn(tank, 0, fx.from(6.5), fx.from(20.5), EAST);
+    go(sim, first, 30.5, 20.5);
+    for (let t = 0; t < 60; t++) sim.tick(); // 3 tiles/s less the turn-in: about 8 tiles on
+    if (killed) knockOut(sim, first);
+    else sim.state.moving[first] = 0; // the control: stopped short with its goal, and able to go on
+    const x0 = sim.state.posX[first];
+    go(sim, next, 30.5, 20.5);
+    return { sim, first, next, x0 };
+  }
+
+  it('one sent to the same tile gets past it and arrives; the knocked-out hull never moves', () => {
+    const { sim, first, next, x0 } = scene(true);
+    expect(fx.toNumber(x0)).toBeGreaterThan(18);
+    expect(fx.toNumber(x0)).toBeLessThan(24);
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      expect(sim.state.posX[first]).toBe(x0);
+    }
+    expect(sim.state.mobilityKilled[first]).toBe(1);
+    expect(sim.state.moving[next]).toBe(0);
+    expect(near(sim, next, 30.5, 20.5, 0.6)).toBe(true);
+  });
+
+  it('the control: behind a hull that stopped short and can still move, it queues at contact as before', () => {
+    const { sim, first, next, x0 } = scene(false);
+    for (let t = 0; t < 400; t++) sim.tick();
+    expect(sim.state.posX[first]).toBe(x0);
+    expect(sim.state.moving[next]).toBe(0);
+    // Nose to tail behind it: 2.1 tiles back (two half lengths and 0.1 of gap), within one step.
+    expect(Math.abs(fx.toNumber(sim.state.posX[next]) - (fx.toNumber(x0) - 2.1))).toBeLessThanOrEqual(0.15);
+    expect(overlap(sim, first, next)).toBeLessThanOrEqual(0);
+  });
+
+  it('a knocked-out hull that stands ON the goal still ends the leg at contact: the follower stops against it, not inside it', () => {
+    const { sim, tank } = world();
+    const hulk = sim.spawn(tank, 0, fx.from(30.5), fx.from(20.5), EAST);
+    knockOut(sim, hulk);
+    const next = sim.spawn(tank, 0, fx.from(12.5), fx.from(20.5), EAST);
+    go(sim, next, 30.5, 20.5);
+    let worst = 0;
+    for (let t = 0; t < 400; t++) {
+      sim.tick();
+      worst = Math.max(worst, overlap(sim, hulk, next));
+    }
+    expect(sim.state.moving[next]).toBe(0);
+    expect(Math.abs(fx.toNumber(sim.state.posX[next]) - 28.4)).toBeLessThanOrEqual(0.15);
+    expect(worst).toBeLessThanOrEqual(0);
+  });
+});
+
 describe('arrival at contact, B+ (GH-421)', () => {
   it('four hulls in a column ordered exact to one point queue up nose to tail behind the hull at the goal: each stops in contact, none on top of another', () => {
     const { sim, tank } = world();

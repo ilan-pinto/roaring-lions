@@ -234,7 +234,8 @@ const SLOW = {
   'gates-heldout': { output: 'heldout', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
   'gates-meshes': { output: 'runtime', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
   'gates-playtest': { output: 'runtime', jobIf: '${{ !cancelled() && github.event.pull_request.draft != true }}' },
-  memory: { output: 'memory', jobIf: '${{ !cancelled() }}' },
+  // GH-3430: `memory` judges what `memory-parts` read, and like `gates` it must not be left `skipped` by a cancelled run.
+  memory: { output: 'memory', jobIf: "${{ !cancelled() || github.event_name == 'pull_request' || github.ref != 'refs/heads/dev' }}", needs: '[changes, memory-parts]' },
 } as const;
 const runSlowFor = (output: string) => `github.event_name != 'pull_request' || needs.changes.outputs.${output} != 'false'`;
 
@@ -247,9 +248,10 @@ function steps(text: string): string[] {
 describe.each(Object.keys(SLOW) as (keyof typeof SLOW)[])('`%s` skips its steps, never itself', (id) => {
   const text = job(id);
   const { output, jobIf } = SLOW[id];
+  const needs = 'needs' in SLOW[id] ? (SLOW[id] as { needs: string }).needs : 'changes';
   it('needs `changes`, runs unless the run was cancelled (or, for a slice, the PR is a draft), and reads its output one way', () => {
     expect(text).not.toBe('');
-    expect(text).toContain('\n    needs: changes\n');
+    expect(text).toContain(`\n    needs: ${needs}\n`);
     expect(text).toContain(`\n    if: ${jobIf}\n`);
     const runSlow = /\n {6}RUN_SLOW: \$\{\{ (.+) \}\}\n/.exec(text)?.[1] ?? '';
     // memory also folds in the draft check (it is a required check, so it runs on a draft and skips its steps)
