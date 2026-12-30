@@ -41,6 +41,12 @@ export const CONTROL_KNOWN_WINS: Readonly<Record<string, { readonly seeds: reado
   'beit_sahwan_2_foothold (line only)': { seeds: [8], issue: 'GH-3429' },
 };
 
+/** What one swept run is expected to end as: a win on a seed `CONTROL_KNOWN_WINS` names (so the run itself prints no FAILED line for it, and the epoch
+ *  tool, which reads the log, sees no moved gate), and the control's own end on every other. */
+export function expectedEnd<E extends string>(label: string, seed: number, expect: E, table: typeof CONTROL_KNOWN_WINS = CONTROL_KNOWN_WINS): E | 'victory' {
+  return Object.hasOwn(table, label) && table[label].seeds.includes(seed) ? 'victory' : expect;
+}
+
 /** Splits a control's misses: `missed` fail it, `known` are the wins `CONTROL_KNOWN_WINS` names, `stale` the named seeds that ran and did not win. */
 export function controlMisses(
   label: string,
@@ -110,7 +116,7 @@ export function seedLabel(label: string, seed: number): string {
   return `${label.slice(0, -1)}, seed ${seed})`;
 }
 
-function runInline(id: string, label: string, expect: ControlExpect, ledger: LedgerData, seed: number, quiet: boolean, plan: ControlPlan, posture: PostureId = 'standard'): { result: string; intel: IntelRun; evacuated: number } {
+function runInline(id: string, label: string, expect: ControlExpect | 'victory', ledger: LedgerData, seed: number, quiet: boolean, plan: ControlPlan, posture: PostureId = 'standard'): { result: string; intel: IntelRun; evacuated: number } {
   const m = { result: 'ongoing', stars: 0, roeScore: 0, credits: 0 } as NonNullable<Parameters<typeof run>[10]>;
   try {
     setSweep(seed, quiet);
@@ -165,20 +171,20 @@ export function passiveAcrossSeeds(
   if (process.env.PT_PLAN_CHILD === '1') return;
   const control: Control = { id, label, expect, seeds, plan, posture: 'standard', got: new Map(), intel: new Map(), evac: new Map() };
   const index = controls.push(control) - 1;
-  const first = runInline(id, label, expect, ledger, seeds[0], false, plan);
+  const first = runInline(id, label, expectedEnd(label, seeds[0], expect), ledger, seeds[0], false, plan);
   control.got.set(seeds[0], first.result);
   control.intel.set(seeds[0], first.intel);
   control.evac.set(seeds[0], first.evacuated);
   const n = workerCount();
   for (const seed of seeds.slice(1)) {
     if (n === 0) {
-      const r = runInline(id, seedLabel(label, seed), expect, ledger, seed, true, plan);
+      const r = runInline(id, seedLabel(label, seed), expectedEnd(label, seed, expect), ledger, seed, true, plan);
       control.got.set(seed, r.result);
       control.intel.set(seed, r.intel);
       control.evac.set(seed, r.evacuated);
       continue;
     }
-    dispatch({ control: index, id, label: seedLabel(label, seed), expect, ledger, seed, plan }, n);
+    dispatch({ control: index, id, label: seedLabel(label, seed), expect: expectedEnd(label, seed, expect), ledger, seed, plan }, n);
   }
   // GH-1394: the same control at Easier and Harder, on `POSTURE_SEEDS`, every seed quiet (so the lines above are what
   // they always were). The no-orders control only: the medic-only control is a second reading of a Standard mission.
