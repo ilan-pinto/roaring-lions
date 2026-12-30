@@ -5,14 +5,15 @@
 **In short.** On a map larger than 48x48, zoomed right out, the decor batches (rocks, bushes, trees) are 7.6 to 9.5 ms of an
 18 to 23 ms frame. Most of that is the number of draws, not the triangles. Drawing the same models with true instancing at
 the far zoom gives back 3.6 to 4.0 ms with the camera still and 4.8 to 5.9 ms with it moving, and the picture is the same.
-**Recommended: option 1, switched on at zoom 0.55 and further out, on maps above 48x48.** Options 2 and 3 change the look a
+**Recommended: option 1, switched on at zoom 0.50 and further out, on maps above 48x48, with its
+shaders warmed at load.** Options 2 and 3 change the look a
 little and go to the lead with the picture first.
 
 **Conditions of every number.** Apple M3 Pro, macOS 27.3, headless Chromium 159.0.8154.6, ANGLE Metal, WebGL2 (the default
 `legacy-gl` backend), canvas 2880x1800, sandbox at tick 0, fog of war on, frame loop frozen, a 1x1 `readPixels` ends each
 frame. One page a map and preset; a variant is read between two readings of the untouched page, 5 rounds of 20 frames,
 medians. Load average 1.1 to 2.9. `long_crest` is dev `6f887fff4`; the pilot is `b6fa20202`, `qarn_hadid_2` at 124x124.
-"Far" is zoom 0.35, the furthest out; the view centre is [48,48] and [62,62].
+"Far" is zoom 0.35, the furthest out; the view centre is [48,48] and [62,62]. The pilot's zoom 1 row was read at its start, [45,92].
 
 ## 1. Where the time goes, far zoom
 
@@ -34,7 +35,8 @@ ms a frame saved when the part is taken away:
 - **The pre-pass is free here** because `zoom-fade.ts` already skips it at zoom 0.7 and below. Zoomed in on High, it
   is 0.40 ms of `long_crest`'s frame and 0.10 of the pilot's.
 - **Culling** is cached for a still camera (`batch-cull.ts`), so it only shows while the camera moves. The whole frame
-  is then 1.2 ms longer on `long_crest` and 1.9 on the pilot (High).
+  is then 1.2 ms longer on `long_crest` and 1.9 on the pilot (High): less than the culling itself, likely because
+  part of that CPU work overlaps the GPU's.
 - The presets hardly matter: Low draws the same decor.
 
 ## 2. What is different from "chunking the decor gained nothing"
@@ -63,7 +65,9 @@ With the camera moving, option 1 takes High from 22.8 to 18.0 ms on `long_crest`
 **What a player sees** (`docs/mocks/gh3403/options.jpg`; High, far zoom, 5.18 M pixels):
 
 1. The same picture. 17 pixels differ on `long_crest` and 7 on the pilot, one on each by more than 8 of 255.
-2. The smallest bushes and stones lose their shadow. 2,391 and 1,144 pixels change by more than 8.
+2. The smallest bushes and stones lose their shadow. 2,391 and 1,144 pixels change by more than 8. If the shadows go only at
+   the far zoom, they go in one step at the switch, unless they are faded; if they go at every zoom there is no step, but the
+   close view loses them too. That choice is the lead's.
 3. The smallest stones and tufts go: 6,168 of the pilot's 11,975 instances. 9,528 and 10,507 pixels change by more than 8.
    They would vanish as the camera pulls back, so this one needs a fade as well. The picture and the pixel counts show the
    missing models without option 1 underneath; the timings are both together.
@@ -86,8 +90,8 @@ Option 1, ms a frame against today (minus is faster), camera still:
 | 0.80 | -0.18 | -0.30 | **+1.75** | **+1.25** |
 | 1.00 | **+0.35** | +0.10 | **+2.45** | **+1.90** |
 
-So: on at 0.55 and below, off again above 0.60, so that it can't flicker at the edge. The picture is the same on both sides, so there
-is nothing to fade. Off centre is [20,76] and [45,92].
+So: on at 0.50 and below, off again above 0.55, so that it can't flicker at the edge. At 0.55 the pilot on High only breaks even, and
+at 0.65 it loses. The picture is the same on both sides, so there is nothing to fade. Off centre is [20,76] and [45,92].
 
 ## 5. How it would be built (option 1)
 
@@ -95,17 +99,21 @@ is nothing to fade. Off centre is [20,76] and [45,92].
   `InstancedMesh` a model, sharing the batch's vertex and index buffers and its material. Only the matrices are new,
   64 bytes an instance: about 0.8 MiB on the pilot (worked out, not measured).
 - Per frame, one test on the zoom decides which of the two sets is visible.
+- **Warm the shaders at load.** The instanced set needs 4 programs of its own, compiled at the first switch. On `long_crest`,
+  High, that one frame took 47 to 53 ms, against 22 before it and 18 to 19 after (3 fresh pages, load average 2.9 to 3.3, other
+  jobs running, so a rough figure). Later switches cost nothing, and building the set took 2 ms. Without the warm-up a player gets
+  one stutter the first time the camera pulls back.
 - The wind and the disturbance (`wind.ts`, `disturb.ts`) read `batchingMatrix`; they get an `instanceMatrix` branch. No other
   shader changes.
 - A collapse rebuilds the decor whole today, so the second set is rebuilt with it.
 - The small batches (`-small`: no shadow, no pre-pass) keep their flags on their instanced twins.
 - **Tests, each watched going red first:** a 48x48 map builds no second set and the same scene as today (`theme-identity`
   counts it); on a larger map every live instance is in both sets with the same matrix; exactly one set is visible at any
-  zoom; the switch has its gap.
+  zoom; the switch has its gap; the first switch compiles nothing.
 - **Maps it touches today:** `long_crest`, `milh_flats_l`, `wadi_tarfan_l` (96x96), `rujm_sawda` (80x80).
 
 ## 6. Not measured
 
 - The WebGPU backend. Its wind twin (`decor-mesh.node.ts`) reads the batch's matrix texture and needs the same branch.
 - The other three large maps, other GPUs, any frame after tick 0, dusk and rain.
-- Options 2 and 3 together. The cost of building the second set at load and on a collapse.
+- Options 2 and 3 together. The first switch on the pilot, and whether the warm-up removes it. The second set's cost on a collapse.
