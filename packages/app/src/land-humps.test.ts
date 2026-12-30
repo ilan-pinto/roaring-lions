@@ -82,6 +82,11 @@ function compose(id: string, quality: 'high' | 'medium' | 'low' = 'high', bare =
   if (held !== undefined) return held;
   const json = { ...(maps[id as MapId] as MapJson) };
   if (bare) delete json.land;
+  // A mound's own shape is read straight. The curve that bends it (`land.outline`) is held by `land-round.test.ts`.
+  else if (json.land !== undefined) {
+    json.land = { ...json.land };
+    delete json.land.outline;
+  }
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);

@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
-import { maps } from './land-before.fixture';
+import { maps as unmarked } from './land-before.fixture';
 import { maps as shipped } from '@lions/data/content';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
@@ -37,6 +37,7 @@ import {
   type DecorPlacement,
   type TerrainInput,
 } from '@lions/render/terrain';
+import layouts from './land-cliffs.layouts.json';
 import { openSightLines } from './land-sight.fixture';
 import { landTonesFor } from './renderer-options';
 
@@ -49,6 +50,13 @@ const MAP = 'tel_marum' as MapId;
 const BG = paletteColor('shadow.1');
 /** One elevation level in world units (`WORLD_PER_LEVEL`), restated: 0.7655 m at 3 m a tile. */
 const LEVEL = 0.255155;
+
+/**
+ * The straight cut's specimens. Every number below was measured on these layouts. Tel Marum I and III were later redrawn to
+ * sweep in curves and are drawn curved (`land.outline`, held by `land-round.test.ts`), so here they keep the tiles they had:
+ * the straight cut they are drawn with in this file is still what a map without that key gets.
+ */
+const maps = { ...unmarked, tel_marum_1: { ...unmarked.tel_marum_1, ...layouts.tel_marum_1 }, tel_marum_3: { ...unmarked.tel_marum_3, ...layouts.tel_marum_3 } } as typeof unmarked;
 
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
 function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high', from: Record<string, MapJson> = maps): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
@@ -1482,13 +1490,13 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
 
-  it('Tel Marum II: all 196 bushes under a metre are small and none of the 157 a metre and more, 353 bushes as before', () => {
+  it('Tel Marum II: all 194 bushes under a metre are small and none of the 157 a metre and more, 351 bushes (353 before its rock curved)', () => {
     // The trim RL Old Mac timed: 173 bushes more than the 23 of the rims leave the sun's map and the AO pre-pass.
     // The map as it ships, with its own whole land block (not the recorded map from before the land, with a block put on).
     const bushes = compose(undefined, 'tel_marum_2' as MapId, 'high', shipped as Record<string, MapJson>).decor.filter((p) => p.family === 'bush');
-    expect(bushes.length).toBe(353);
-    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(196);
-    expect(bushes.filter((p) => p.small === true).length).toBe(196);
+    expect(bushes.length).toBe(351);
+    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(194);
+    expect(bushes.filter((p) => p.small === true).length).toBe(194);
     for (const p of bushes) expect(p.small === true, `bush ${(0.9 * p.scale).toFixed(2)} m`).toBe(0.9 * p.scale < 1);
   });
 
@@ -2360,7 +2368,7 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     expect(collapsedThere).toBe(0);
   });
 
-  it('no sliver of a ledge: a ledge block under 0.3 m across is drawn at the tile\'s own top', () => {
+  it('no sliver of a ledge: a ledge block under 0.3 m across beside the top is drawn at the tile\'s own top', () => {
     // Every point of a 1/30-tile grid over the cut tiles belongs to the block whose seed is nearest. A LEDGE block's points
     // are gathered across tile lines, and its width is the least extent over twelve directions. The rule draws a ledge under
     // 0.4 m across as top; 0.3 m here leaves the grid's own error out.
@@ -2391,7 +2399,21 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         }
       }
     }
+    // A block of the top, not a ledge and not floor: what a sliver is part of. One with none beside it stood alone at the
+    // top's height, a needle among lower ledges (GH-3187, 30 Dec); it keeps its own height.
+    const topAt = (px: number, pz: number, level: number): boolean => {
+      let best: { ledge: boolean; bay: boolean; top: number } | null = null;
+      let bd = Infinity;
+      const [tx, ty] = [Math.floor(px), Math.floor(pz)];
+      if (tx < 0 || ty < 0 || tx >= ctx.width || ty >= ctx.height || ctx.mask[ty * ctx.width + tx] === 0) return false;
+      for (const sd of cliffTile(ctx, tx, ty).near) {
+        const d = (sd.x - px) * (sd.x - px) + (sd.z - pz) * (sd.z - pz);
+        if (d < bd) [bd, best] = [d, sd];
+      }
+      return best !== null && !best.ledge && !best.bay && best.top === level;
+    };
     let slivers = 0;
+    let alone = 0;
     let low = 0;
     let points = 0;
     for (const cell of cells.values()) {
@@ -2410,12 +2432,18 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
       }
       if (least >= 0.3 * M || cell.xs.length < 4) continue;
       slivers++;
+      let under = 0;
+      let beside = 0;
       for (let i = 0; i < cell.xs.length; i++) {
         points++;
-        if (cliffHeightAt(ctx, cell.xs[i] as number, cell.zs[i] as number) < cell.top * LEVEL - 0.05 * M) low++;
+        const [px, pz] = [cell.xs[i] as number, cell.zs[i] as number];
+        if (cliffHeightAt(ctx, px, pz) < cell.top * LEVEL - 0.05 * M) under++;
+        for (let k = 0; k < 8; k++) if (topAt(px + 0.03 * Math.cos((k * Math.PI) / 4), pz + 0.03 * Math.sin((k * Math.PI) / 4), cell.top)) beside++;
       }
+      if (under > 0) alone++;
+      if (beside > 0) low += under;
     }
-    note(`[faults ${id}] ${cells.size} ledge blocks, ${slivers} under 0.3 m across; of their ${points} points ${low} stand under the top`);
+    note(`[faults ${id}] ${cells.size} ledge blocks, ${slivers} under 0.3 m across; ${alone} of them alone among lower ledges; of their ${points} points ${low} stand under the top beside them`);
     sliverBlocks += slivers;
     expect(low).toBe(0);
   });

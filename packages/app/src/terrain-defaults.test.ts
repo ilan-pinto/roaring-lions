@@ -24,6 +24,10 @@
  * plants in clumps and the old olive, a deliberate change to how those two maps draw. No other entry moved.
  * `tel_marum_2` was recorded again for GH-3187's humps (28 Dec 2026): its 95 ridge tiles one tile wide are drawn as a
  * hump of the ground, not as cut rock (`terrain/crown.ts` `ridgeHumps`). No other entry moved.
+ * The thirteen maps with cut cliffs were recorded again for GH-3187 (30 Dec 2026). On all of them a thin ledge that lies
+ * against no top is no longer drawn at the top's height (`terrain/cliff.ts` `cliffSliver`). The four Tel Marum maps' rock
+ * has strong round ends as well (`land.outline`), and the walls of `tel_marum_1` and `tel_marum_3` sweep in curves. No
+ * other entry moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map

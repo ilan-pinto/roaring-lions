@@ -14,14 +14,18 @@ import {
   buildTerrainSurface,
   cliffContext,
   cliffMarkY,
+  cliffSeedHeight,
+  cliffTile,
   crownMask,
   humpRiseAt,
   liftCrowns,
   roundFrom,
   roundShift,
+  buildRoundField,
   roundTo,
   smoothWorldY,
   type CliffContext,
+  type CliffSeed,
   type DecorPlacement,
   type RoundField,
   type TerrainInput,
@@ -92,7 +96,10 @@ function cornerTouches(rows: readonly string[]): [number, number][] {
   return out;
 }
 
-const CASES = (['tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'deir_amun_3'] as const).flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const));
+/** Every map whose file asks for the curve is held here, as its file asks for it. */
+const SHIPPED = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
+
+const CASES = (['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'deir_amun_3'] as const).flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const));
 
 describe('GH-3187 land.outline: without the key nothing changes', () => {
   it('the tones and the terrain input carry no key, and no field is made', () => {
@@ -105,6 +112,12 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 
   it('a block with an outline and no cut cliffs draws nothing new', () => {
     expect('cliffsRound' in build('tel_marum_3', 'strong', false).input).toBe(false);
+  });
+});
+
+describe('GH-3187 land.outline: the maps that carry it', () => {
+  it('the four Tel Marum maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(SHIPPED.map((id) => `${id} strong`));
   });
 });
 
@@ -132,6 +145,48 @@ describe('GH-3187 land.outline: what stands beside the rock', () => {
   });
 });
 
+describe('GH-3187 land.outline: a long bend drawn in steps', () => {
+  // Rock above a wall that comes down one tile at a time, on treads of changing length.
+  const TREADS = [5, 4, 3, 3, 4, 5];
+  const W = 34;
+  const H = 20;
+  const rock = new Uint8Array(W * H);
+  const middles: [number, number][] = [];
+  TREADS.forEach((n, step) => {
+    const from = 5 + TREADS.slice(0, step).reduce((a, b) => a + b, 0);
+    for (let x = from; x < from + n; x++) for (let y = 3; y < 8 + step; y++) rock[y * W + x] = 1;
+    middles.push([from + n / 2, 8 + step]);
+  });
+
+  /** How far the drawn wall leaves the line through its treads' middles, at the most. */
+  const strays = (f: RoundField | null): number => {
+    let most = 0;
+    TREADS.forEach((n, step) => {
+      const [mid, y] = middles[step] as [number, number];
+      const spots: [number, number][] = [];
+      for (let k = 0; k <= n * 8; k++) spots.push([mid - n / 2 + k / 8, y]);
+      if (step > 0) for (let k = 0; k <= 8; k++) spots.push([mid - n / 2, y - 1 + k / 8]);
+      for (const [x, z] of spots) {
+        const [qx, qz] = f === null ? [x, z] : roundTo(f, x, z);
+        const i = middles.findIndex((m, q) => q > 0 && qx <= m[0]);
+        if (i < 1 || qx < (middles[0] as [number, number])[0]) continue;
+        const [ax, az] = middles[i - 1] as [number, number];
+        const [bx, bz] = middles[i] as [number, number];
+        most = Math.max(most, Math.abs((bx - ax) * (qz - az) - (bz - az) * (qx - ax)) / Math.hypot(bx - ax, bz - az));
+      }
+    });
+    return most;
+  };
+
+  it('reads as one sweep: the wall stays nearer the line through its treads than rounding each corner alone would bring it', () => {
+    // In tiles: the bare steps leave the line by 0.55, and with every corner rounded but no drift along the treads by 0.46.
+    expect(strays(null)).toBeGreaterThan(0.5);
+    const at = (['gentle', 'strong'] as const).map((s) => strays(buildRoundField(rock, W, H, s, new Uint8Array(W * H))));
+    expect(at[1]).toBeLessThan(0.38);
+    expect(at[0]).toBeLessThan(0.42);
+  });
+});
+
 describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   const plain = build(id);
   const b = build(id, outline);
@@ -142,6 +197,47 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   const ctx = cliffContext(input, surface) as CliffContext;
   const field = ctx.round as RoundField;
   const cut = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && ctx.mask[y * width + x] !== 0;
+
+  it('no needle: a block under 0.4 m wide never stands a fifth of a tile over all that is round it', () => {
+    const blocks = new Map<CliffSeed, { at: [number, number][]; own: number; round: number }>();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!cut(x, y)) continue;
+        const tile = cliffTile(ctx, x, y);
+        for (const part of tile.parts) {
+          const r = blocks.get(part.seed) ?? { at: [], own: -Infinity, round: -Infinity };
+          blocks.set(part.seed, r);
+          part.xs.forEach((ax, i) => {
+            const j = (i + 1) % part.xs.length;
+            const az = part.zs[i] as number;
+            const [bx, bz] = [part.xs[j] as number, part.zs[j] as number];
+            const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+            r.at.push([ax, az]);
+            r.own = Math.max(r.own, cliffSeedHeight(ctx, part.seed, x, y, mx, mz));
+            const across = tile.near[part.tags[i] as number];
+            if (across !== undefined && Math.hypot(ax - bx, az - bz) > 0.004) r.round = Math.max(r.round, cliffSeedHeight(ctx, across, x, y, mx, mz));
+            // A tile's side: rock that is not cut beside it, or open ground (the block goes on where the next tile is cut).
+            const [ox, oy] = ax === bx ? [ax === x ? x - 1 : x + 1, y] : [x, az === y ? y - 1 : y + 1];
+            if (across === undefined && ox >= 0 && oy >= 0 && ox < width && oy < height && !cut(ox, oy) && rows[oy]?.[ox] === '^') r.round = Math.max(r.round, (ctx.levels[oy * width + ox] as number) * 0.255155);
+          });
+        }
+      }
+    }
+    let narrow = 0;
+    const needles: string[] = [];
+    for (const [seed, r] of blocks) {
+      if (seed.bay) continue;
+      const across = Math.min(...Array.from({ length: 24 }, (_, k) => {
+        const d = r.at.map(([px, pz]) => px * Math.cos((k * Math.PI) / 24) + pz * Math.sin((k * Math.PI) / 24));
+        return Math.max(...d) - Math.min(...d);
+      }));
+      if (across > 0.4 / 3 + 0.005) continue;
+      narrow++;
+      if (r.own - r.round > 0.2) needles.push(`${seed.x.toFixed(1)},${seed.z.toFixed(1)}: ${(r.own - r.round).toFixed(2)}`);
+    }
+    expect(narrow).toBeGreaterThan(10);
+    expect(needles).toEqual([]);
+  });
 
   it('the sim\'s own map is the same map: blocked tiles, heights, cover and boulders', () => {
     for (const k of ['blocked', 'elevation', 'cover', 'boulder', 'decor'] as const) expect(parsed[k], k).toEqual(plain.parsed[k]);
@@ -239,7 +335,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         corners++;
       }
     }
-    expect(corners).toBeGreaterThanOrEqual({ tel_marum_1: 2, tel_marum_2: 4, tel_marum_3: 9, deir_amun_3: 0 }[id]);
+    expect(corners).toBeGreaterThanOrEqual({ tel_marum: 0, tel_marum_1: 2, tel_marum_2: 4, tel_marum_3: 9, deir_amun_3: 0 }[id]);
   });
 
   it('the camera sees no hole: every sight line through a cut tile meets something drawn', () => {
@@ -262,8 +358,11 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         if ([[0.08, 0], [-0.08, 0], [0, 0.08], [0, -0.08]].some(([i, j]) => cut(Math.floor(qx + (i as number)), Math.floor(qz + (j as number))))) continue;
         const under = smoothWorldY(surface, x, z);
         expect(cliffMarkY(ctx, x, z, under) ?? under).toBe(under);
-        // And the ground is drawn there, at that height: not the dark, not the underlay.
-        expect(Math.abs(drawnAt(b, x, z) - under), `${x},${z}`).toBeLessThan(0.04);
+        // And the ground is drawn there, at that height: not the dark, not the underlay. Its triangles are an eighth of a tile
+        // wide, so beside a step in the ground they cut the bend: the height is one the ground has within that eighth.
+        const round = [-0.125, 0, 0.125].flatMap((i) => [-0.125, 0, 0.125].map((j) => smoothWorldY(surface, x + i, z + j)));
+        const drawn = drawnAt(b, x, z);
+        expect(Math.max(Math.min(...round) - drawn, drawn - Math.max(...round)), `${x},${z}`).toBeLessThan(0.04);
         bare++;
       }
     }

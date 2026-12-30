@@ -244,6 +244,8 @@ export interface CliffContext {
   readonly lines: Map<number, CliffLine>;
   /** Whether a ledge is too thin to stand as one (`cliffThin`). */
   readonly thin: Map<CliffSeed, boolean>;
+  /** Whether a thin ledge is part of the top (`cliffSliver`). */
+  readonly slivers: Map<CliffSeed, boolean>;
   /** Each raw seed's level once no ledge lies in a pit (`cliffSettled`). */
   readonly settled: Map<CliffSeed, number[]>;
   /** What `cliffSettled` reads round each seed (`cliffWalk`). */
@@ -323,7 +325,7 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
   if (!any) return null;
   const spared = cliffSpare(input, mask, levels);
   const round = cliffRoundField(input, surface);
-  return { width, height, worn, round, backShare: round === null ? 1 : CLIFF_ROUND_BACK_SHARE, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
+  return { width, height, worn, round, backShare: round === null ? 1 : CLIFF_ROUND_BACK_SHARE, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), slivers: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
 }
 
 /**
@@ -1626,9 +1628,55 @@ export function cliffThin(c: CliffContext, s: CliffSeed): boolean {
   return thin;
 }
 
+/**
+ * Whether ledge `s` is a sliver that is part of the top: a thin one that lies against a block of the top, or reaches one over
+ * other slivers. A thin ledge with only wider, lower ledges round it has no top to be part of: drawn as top it stood alone as
+ * a needle, so it keeps its own height.
+ */
+export function cliffSliver(c: CliffContext, s: CliffSeed): boolean {
+  if (!s.ledge || !cliffThin(c, s)) return false;
+  const cached = c.slivers.get(s);
+  if (cached !== undefined) return cached;
+  const seen = new Set<CliffSeed>([s]);
+  let joined = false;
+  // A Set walks what is added to it while it is walked. All that is seen hangs together, so one answer holds for all of it.
+  for (const a of seen) {
+    const x0 = a.tile % c.width;
+    const y0 = (a.tile - x0) / c.width;
+    for (let y = Math.max(0, y0 - 1); y <= Math.min(c.height - 1, y0 + 1); y++) {
+      for (let x = Math.max(0, x0 - 1); x <= Math.min(c.width - 1, x0 + 1); x++) {
+        const t = y * c.width + x;
+        if (c.mask[t] === 0 || (c.levels[t] as number) !== a.top) continue;
+        const cut = cliffTile(c, x, y);
+        for (const part of cut.parts) {
+          if (part.seed !== a) continue;
+          for (const tag of part.tags) {
+            if (tag >= 0) {
+              const q = cut.near[tag] as CliffSeed;
+              if (q.bay) continue;
+              if (!q.ledge) joined = true;
+              else if (cliffThin(c, q)) seen.add(q);
+              continue;
+            }
+            const nx = x + (tag === CLIFF_SIDE_W ? -1 : tag === CLIFF_SIDE_E ? 1 : 0);
+            const ny = y + (tag === CLIFF_SIDE_N ? -1 : tag === CLIFF_SIDE_S ? 1 : 0);
+            if (nx < 0 || ny < 0 || nx >= c.width || ny >= c.height) continue;
+            const nt = ny * c.width + nx;
+            // Rock as high beside it that is not cut is top too.
+            if (c.mask[nt] === 0 && (c.levels[nt] as number) >= a.top) joined = true;
+          }
+        }
+      }
+    }
+    if (joined) break;
+  }
+  for (const a of seen) c.slivers.set(a, joined);
+  return joined;
+}
+
 /** Whether block `s` is drawn as the tile's own plain top: a plain block, or a ledge too thin to stand as one. */
 export function cliffAsTop(c: CliffContext, s: CliffSeed): boolean {
-  return s.plain || (s.ledge && cliffThin(c, s));
+  return s.plain || cliffSliver(c, s);
 }
 
 /**
@@ -1639,7 +1687,7 @@ export function cliffSeedHeight(c: CliffContext, s: CliffSeed, x: number, y: num
   if (s.bay) return (bayGround(c, s, px, pz) + CLIFF_BAY_LIFT_LEVELS) * WORLD_PER_LEVEL;
   const topY = s.top * WORLD_PER_LEVEL;
   // A ledge too thin to stand on is part of the top behind it.
-  if (s.ledge && cliffThin(c, s)) return topY;
+  if (cliffSliver(c, s)) return topY;
   let h = Math.min(topY, Math.max(s.floor * WORLD_PER_LEVEL, s.level * WORLD_PER_LEVEL + s.tx * (px - s.x) + s.tz * (pz - s.z)));
   if (!s.ledge && h < topY) {
     const back = cliffBackDistance(c, x, y, s.top, px, pz);

@@ -14,6 +14,10 @@
  * side takes a slow bend, inward alone. Across a thin rock the bend is one and the same, so the rock winds and keeps its
  * width.
  *
+ * A LONG BEND is drawn on tiles as long treads and short risers. Rounding each step alone left a row of scallops, so along a
+ * tread the face DRIFTS: from a little out of its tile line at the step's inner corner to well inside it at the outer one,
+ * where the next tread takes over. The riser between them all but closes, and a tile wall of steps of 5, 4 and 3 is one sweep.
+ *
  * WHAT THE PLAYER SEES STILL EQUALS WHAT THE SIM DOES, as near as half a tile allows:
  *  - inward, a face never leaves its tile line by more than `ROUND_IN` of a tile, less where the rock is thin;
  *  - outward, in an inner corner alone, never by more than `ROUND_OUT`: well short of a body at the open tile's middle;
@@ -44,6 +48,13 @@ export const ROUND_BEND: Readonly<Record<RoundStrength, number>> = { gentle: 0.1
 /** Past the rock's own corner the bend sets in over this many tiles, and a side between two such corners shorter than `ROUND_END` has none: bent beside a corner, two sides met in a square corner a little further in. */
 export const ROUND_BEND_IN = 1.5;
 export const ROUND_END = 6;
+/** How far a tread's face stands inside its tile line at the step's outer corner, and outside it at the inner one, in tiles. */
+export const ROUND_DRIFT_IN: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.32 };
+export const ROUND_DRIFT_OUT: Readonly<Record<RoundStrength, number>> = { gentle: 0.08, strong: 0.16 };
+/** What is left of a riser is averaged with this many points either side. More squeezes the rock inside the step's corner until it folds. */
+export const ROUND_BLEND = 3;
+/** A step's riser is at most this long, in tiles, and its tread at least twice the riser. */
+export const ROUND_RISER = 2;
 /** The bend's swells are about twice this long, in tiles. */
 export const ROUND_BEND_PERIOD = 3.7;
 /** Rock thinner than this winds; thicker rock swells and shrinks. In tiles. */
@@ -240,15 +251,28 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
     }
     const m = corners.length;
     const gap = (c: number): number => ((((corners[(c + 1) % m] as number) - (corners[c] as number)) % n) + n) % n;
-    const juts: boolean[] = [];
-    // Each corner's two legs, back along the side before it and on along the side after it.
-    const legs = corners.map((i, c): [number, number] => {
+    // The rock's own corner turns into the rock; an inner corner turns out of it. The way on along the outline is (nz, -nx).
+    const juts = corners.map((i): boolean => {
       const p = loop[i] as OutlinePoint;
       const q = loop[(i + n - 1) % n] as OutlinePoint;
-      // The way on along the outline is (nz, -nx). The rock's own corner turns into the rock; an inner corner turns out of it.
-      const outer = q.nz * -p.nx - -q.nx * p.nz > 0;
-      juts[c] = outer;
-      const reach = 4 * (outer ? ROUND_IN : ROUND_OUT);
+      return q.nz * -p.nx - -q.nx * p.nz > 0;
+    });
+    // Where a long tread meets a short riser and the outline steps on the same way: the shift of that corner, along the
+    // tread's normal. Null at every other corner.
+    const drifts = corners.map((i, c): [number, number] | null => {
+      const back = gap((c + m - 1) % m) / ROUND_STEPS;
+      const on = gap(c) / ROUND_STEPS;
+      if (Math.min(back, on) > ROUND_RISER || Math.max(back, on) < 2 * Math.min(back, on)) return null;
+      const jut = juts[c] as boolean;
+      if (juts[on < back ? (c + 1) % m : (c + m - 1) % m] === jut) return null;
+      const tread = loop[on < back ? (i + n - 1) % n : i] as OutlinePoint;
+      const by = jut ? ROUND_DRIFT_IN[strength] : -ROUND_DRIFT_OUT[strength];
+      return [tread.nx * by, tread.nz * by];
+    });
+    // Each corner's two legs, back along the side before it and on along the side after it.
+    const legs = corners.map((_, c): [number, number] => {
+      if (drifts[c] !== null) return [0, 0];
+      const reach = 4 * (juts[c] === true ? ROUND_IN : ROUND_OUT);
       let a = Math.min(ROUND_LEG[strength], gap((c + m - 1) % m) / ROUND_STEPS / 2);
       let b = Math.min(ROUND_LEG[strength], gap(c) / ROUND_STEPS / 2);
       // The curve passes the corner at a quarter of the legs' hypotenuse: shorten the longer leg, then both, until that fits.
@@ -260,6 +284,7 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
       }
       return [a, b];
     });
+    const shift = new Float64Array(2 * n);
     for (let c = 0; c < m; c++) {
       const start = corners[c] as number;
       const count = gap(c);
@@ -272,7 +297,9 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
       // side, so it does not jump where the rock behind grows thinner.
       const jutA = juts[c] as boolean;
       const jutB = juts[(c + 1) % m] as boolean;
-      const long = jutA && jutB && length < ROUND_END ? 0 : ease((length - 2) / 2);
+      const driftA = drifts[c] as [number, number] | null;
+      const driftB = drifts[(c + 1) % m] as [number, number] | null;
+      const long = driftA !== null || driftB !== null || (jutA && jutB && length < ROUND_END) ? 0 : ease((length - 2) / 2);
       const past = (d: number, leg: number, jut: boolean): number => (jut ? ease((d - leg / 2) / ROUND_BEND_IN) : ease(d / Math.max(leg, 0.5)));
       const rolled: number[] = [];
       for (let k = 0; k < count; k++) {
@@ -315,22 +342,60 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
         const bend = (bends[k] as number) * free * long;
         vx += p.nx * bend;
         vz += p.nz * bend;
-        let hold = 1;
-        for (const [qx, qz] of pins) hold = Math.min(hold, ease(Math.hypot(qx - p.x, qz - p.z) / ROUND_PIN_REACH));
-        const tx = Math.floor(p.x);
-        const ty = Math.floor(p.z);
-        for (let j = ty - 1; j <= ty + 1; j++) {
-          for (let i = tx - 1; i <= tx + 1; i++) {
-            if (!stays(i, j)) continue;
-            const d = Math.hypot(Math.max(i - p.x, 0, p.x - i - 1), Math.max(j - p.z, 0, p.z - j - 1));
-            hold = Math.min(hold, ease(d / ROUND_PIN_REACH));
-          }
-        }
-        px.push(p.x);
-        pz.push(p.z);
-        sx.push(vx * hold);
-        sz.push(vz * hold);
+        // Between a step's two corners the drift is a straight line. Away from a bend's crown, or from a plain corner, it starts slowly.
+        const u = s / length;
+        const even = driftA !== null && driftB !== null && jutA !== jutB;
+        const shareA = even ? 1 - u : (1 - u) * (1 - u);
+        const shareB = even ? u : u * u;
+        vx += (driftA?.[0] ?? 0) * shareA + (driftB?.[0] ?? 0) * shareB;
+        vz += (driftA?.[1] ?? 0) * shareA + (driftB?.[1] ?? 0) * shareB;
+        const i = (start + k) % n;
+        shift[2 * i] = vx;
+        shift[2 * i + 1] = vz;
       }
+    }
+    // What is left of a riser is run out over the outline either side of it.
+    const near = new Float64Array(n).fill(Infinity);
+    corners.forEach((i, c) => {
+      if (drifts[c] === null) return;
+      for (let k = -2 * ROUND_STEPS; k <= 2 * ROUND_STEPS; k++) {
+        const j = (((i + k) % n) + n) % n;
+        near[j] = Math.min(near[j] as number, Math.abs(k) / ROUND_STEPS);
+      }
+    });
+    const half = Math.min(ROUND_BLEND, Math.floor((n - 1) / 2));
+    for (let i = 0; i < n; i++) {
+      const p = loop[i] as OutlinePoint;
+      let vx = shift[2 * i] as number;
+      let vz = shift[2 * i + 1] as number;
+      const share = ease(2 - (near[i] as number));
+      if (share > 0) {
+        let ax = 0;
+        let az = 0;
+        for (let k = -half; k <= half; k++) {
+          const j = (i + k + n) % n;
+          const q = loop[j] as OutlinePoint;
+          ax += q.x - p.x + (shift[2 * j] as number);
+          az += q.z - p.z + (shift[2 * j + 1] as number);
+        }
+        vx += (ax / (2 * half + 1) - vx) * share;
+        vz += (az / (2 * half + 1) - vz) * share;
+      }
+      let hold = 1;
+      for (const [qx, qz] of pins) hold = Math.min(hold, ease(Math.hypot(qx - p.x, qz - p.z) / ROUND_PIN_REACH));
+      const tx = Math.floor(p.x);
+      const ty = Math.floor(p.z);
+      for (let j = ty - 1; j <= ty + 1; j++) {
+        for (let i = tx - 1; i <= tx + 1; i++) {
+          if (!stays(i, j)) continue;
+          const d = Math.hypot(Math.max(i - p.x, 0, p.x - i - 1), Math.max(j - p.z, 0, p.z - j - 1));
+          hold = Math.min(hold, ease(d / ROUND_PIN_REACH));
+        }
+      }
+      px.push(p.x);
+      pz.push(p.z);
+      sx.push(vx * hold);
+      sz.push(vz * hold);
     }
   });
 
