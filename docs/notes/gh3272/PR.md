@@ -51,8 +51,8 @@ RL Old Mac takes them, from `CAMERAS.md` in this folder.
 
 ## Numbers
 
-- **Triangles:** 219,032 to 231,008 a map (limit 250,000), fewer than Wadi Halam IV's 235,082.
-- **Graphics memory:** not read again. With IV's larger piece list on every map the highest was Wadi Halam V, 982 of 1,015 MiB with everything seen; the kit costs about 29 MiB a map, not the 22 the issue expected. The new lists are smaller and add no texture.
+- **Triangles:** 219,032 to 231,008 a map (limit 250,000), fewer than Wadi Halam IV's 235,082. That is everything drawn. The test counts the hill pieces alone, 154,116 to 170,056; Ein Qasab III and Jebel Matar are read there only, and come to about 219,000 in all by calculation.
+- **Graphics memory:** the highest is Wadi Halam V, 981.6 of 1,015 MiB with everything seen; I 815.2, III 699.0, Ein Qasab 659.3 (SwiftShader, 30 Dec). The kit costs about 29 MiB a map, not the 22 the issue expected. Ein Qasab III and Jebel Matar were not read: same kit, fewer pieces than they shipped with.
 - **Wadi Halam II's full memory reading fails on `dev` too**: the tool never sees the HESCO wall's textures.
 
 ## Not done here
