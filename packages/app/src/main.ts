@@ -199,7 +199,7 @@ import { briefingBeats, briefingHoldsDeployment, broughtFor, showDownloadProgres
 import { INTRO_MS, foldGeometry, introCamera, introPlan, introStartPose, introToward, type IntroCamera } from './ui/mission-intro';
 import { runMissionIntro, type IntroRun } from './ui/mission-intro-run';
 import { briefingGlance, objectiveClock } from './ui/briefing-glance';
-import { groundMarks } from './ui/ground-marks';
+import { briefingObjectives, groundMarks } from './ui/ground-marks';
 import { briefingSections, pickBriefingImage } from './ui/briefing-sections';
 import { deployRosterView } from './ui/deploy-roster';
 import { deployedLedger, type DeploySelection } from './ui/deploy-select';
@@ -3362,7 +3362,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const m = resolvedMission;
         const mapMeta = m.map as { time_of_day?: string; player_start?: number[] };
         const sections = briefingLayout(mission)?.sections ?? null;
-        const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
+        const glanceObjectives = briefingObjectives(m.objectives);
         return {
           glance: briefingGlance({
             mapName: mapName(mapJson.id, mapJson.name),
