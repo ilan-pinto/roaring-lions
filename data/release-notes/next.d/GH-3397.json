@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On the Credits screen, the terms of a library the game uses now open in place, not in a new window."
+  ]
+}
