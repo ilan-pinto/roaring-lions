@@ -213,11 +213,23 @@ describe('GH-3389 land.cliffs: "worn" is a second value of the setting', () => {
     }
   });
 
-  it('cuts the same tiles as the blocks do', () => {
-    for (const id of ['deir_amun_3', 'tel_marum'] as const) expect(BANKS[id].worn.tiles).toEqual(BANKS[id].blocks.tiles);
-    // Literals, counted off the map files: Deir Amun III's bank and its outcrops, Tel Marum's ridge.
-    expect(BANKS.deir_amun_3.worn.tiles.length).toBe(77);
-    expect(BANKS.tel_marum.worn.tiles.length).toBe(174);
+  it('cuts the same tiles as the blocks do, but for the map\'s border: there the worn bank leaves the plain terrace', () => {
+    // GH-3390: a worn bank that runs off the map ended in a face towards nothing, in slabs with a dark streak down each gap.
+    // A border tile is left plain, and the worn shape starts one tile inside. The blocks are as they were.
+    // Falsify: take the `worn && (x === 0 || ...)` line out of `cliffContext`: Deir Amun III's worn list is the blocks' 77.
+    const inside = (id: Bank, t: number): boolean => {
+      const { width, height } = BANKS[id].worn.input;
+      const x = t % width;
+      const y = (t - x) / width;
+      return x > 0 && y > 0 && x < width - 1 && y < height - 1;
+    };
+    for (const id of ['deir_amun_3', 'tel_marum'] as const) expect(BANKS[id].worn.tiles, id).toEqual(BANKS[id].blocks.tiles.filter((t) => inside(id, t)));
+    // Literals, counted off the map files: Deir Amun III's bank and its outcrops (four of its cliff tiles are on the west
+    // and east borders), Tel Marum's ridge.
+    expect(BANKS.deir_amun_3.blocks.tiles.length).toBe(77);
+    expect(BANKS.deir_amun_3.worn.tiles.length).toBe(73);
+    expect(BANKS.tel_marum.blocks.tiles.length).toBe(174);
+    expect(BANKS.tel_marum.worn.tiles.length).toBe(170);
   });
 });
 
