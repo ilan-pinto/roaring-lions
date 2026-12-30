@@ -322,7 +322,7 @@ describe('the chrome register: theme.css', () => {
     });
 
     it('lets no focus rule turn the ring off or redraw it (only move it inward, by name)', () => {
-      const MAY_INSET = new Set(['.rl-garage__model:focus-visible', '.rl-garage__card:focus-visible', '.rl-garage__rung:focus-visible']);
+      const MAY_INSET = new Set(['.rl-garage__model:focus-visible', '.rl-garage__card:focus-visible', '.rl-garage__rung:focus-visible', '.rl-dock__grid[data-scroll] .rl-tile:focus-visible']);
       const offenders: string[] = [];
       for (const r of styled) {
         if (r === ringRules[0]) continue;
