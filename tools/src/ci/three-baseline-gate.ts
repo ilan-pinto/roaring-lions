@@ -780,7 +780,22 @@ async function main(): Promise<void> {
       // enshrine a frame with a dead layer in it as the picture every future
       // run is judged against, which is the one way this gate could make
       // things worse than having no gate at all.
-      const self = await runSelfChecks(page, scenario, spec, png, result, args.outDir, arm);
+      // GH-3328: guarded like the capture. A report-only scenario whose repaint or toggle throws (a screenshot that times out, say)
+      // warns and the run goes on; a gated one still stops it.
+      const checked = await guardCapture(gated, `${TAG}/${scenario.id}`, () =>
+        runSelfChecks(page, scenario, spec, png, result, args.outDir, arm)
+      );
+      if (!checked.ok) {
+        outcomes.push({
+          id: scenario.id,
+          gated,
+          ok: true, // report-only: it cannot vote
+          selfChecked: false,
+          detail: `SELF-CHECK FAILED TO RUN (report-only, does not vote): ${checked.error.message}`,
+        });
+        continue;
+      }
+      const self = checked.value;
       for (const line of self.lines) console.log(`[${TAG}] scenario "${scenario.id}" ${line}`);
       for (const f of self.failures) console.error(`[${TAG}]   self-check FAILED: ${f}`);
       if (self.checks === 0) {

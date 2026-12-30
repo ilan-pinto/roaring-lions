@@ -893,6 +893,11 @@ describe('BASELINES layerChecks', () => {
         // run 50158524347 job 154675015032 (dev a69318f8f) and run 50126730619 job 154563036730 (a PR merge ref); four more PR runs read the same.
         backdrop: { px: 230860, mean: 8.1488 },
       },
+      'blast-light': {
+        // GH-3328, 30 Dec 2026: three fresh local loads, linux-x64-swiftshader, world view, bit-identical. NOT a CI reading: the check is
+        // REPORT-ONLY until three CI readings replace this and set its floor.
+        'blast-light': { px: 28653, mean: 2.0358 },
+      },
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
         'soft-depth': { px: 2641, mean: 0.229 },
@@ -1553,7 +1558,7 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
 // GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
 // readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
 describe('report-only layer checks (GH-2170)', () => {
-  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop']);
+  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop', 'blast-light/blast-light']);
   const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
   it('only the checks listed here are report-only, and each says what ends it', () => {
     const found: string[] = [];
