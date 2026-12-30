@@ -173,7 +173,7 @@ describe('a skirmish against the computer, played to its end, pays and records n
 
   it("the shell: main.ts takes its room from `reportingRoom` alone, reports through it, and pays only where a MISSION ends", () => {
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
-    expect(main).toContain('const room = netSeat === null ? null : rk().reportingRoom(netSeat, transport);');
+    expect(main).toContain('const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;');
     expect(main.match(/\bconst room = /g)).toHaveLength(1);
     expect(main).toContain('rk().reportOver(room, result, matchDecided, netConfig);');
     expect(main.match(/reportOver\(/g)).toHaveLength(1);
