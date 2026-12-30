@@ -3015,7 +3015,7 @@ describe('the smaller battle screen (GH-3347)', () => {
     expect(inside.get(`.rl-cluster${few} > .rl-chip`)).toBe('flex: 1 1 0; min-width: min-content; max-width: max-content;');
     expect(inside.get(`.rl-cluster${few} .rl-chip__label`)).toBe(
       'display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; ' +
-        'align-self: stretch; min-width: 3rem; max-width: 7rem; text-align: center; font-size: var(--t-s); line-height: 1.2;'
+        'margin-inline: auto; min-width: 3rem; max-width: 7rem; text-align: center; font-size: var(--t-s); line-height: 1.2;'
     );
   });
 

@@ -3418,8 +3418,8 @@ fieldset.rl-report-dialog__reasons {
   white-space: nowrap;
 }
 /* The unit's name under its picture, so that two infantry teams can be told apart. Only where the row has room
-   for it: from 1440 wide, and for at most twelve kinds. The row then stays one line and the cards share it, so a
-   long name is cut with an ellipsis. Narrower screens keep the picture and the hover tip. */
+   for it: from 1440 wide, and for at most twelve kinds. The cards share the row, so a long name is cut with an
+   ellipsis, and the row breaks only when they do not fit. Narrower screens keep the picture and the hover tip. */
 .rl-chip__label {
   display: none;
 }
@@ -3440,7 +3440,7 @@ fieldset.rl-report-dialog__reasons {
     -webkit-line-clamp: 1; /* one line with an ellipsis, and no share in the card's narrowest width */
     overflow: hidden;
     word-break: break-all;
-    align-self: stretch; /* the card's width, not the name's, or nothing is ever cut */
+    margin-inline: auto; /* centred on a card a long state has made wider than the name's own limit */
     min-width: 3rem;
     max-width: 7rem;
     text-align: center;
