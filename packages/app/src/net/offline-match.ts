@@ -87,9 +87,23 @@ export interface OfflineRequest {
   /** GH-3349: the owned Store specials the player chose to field in place of standard units, for a match with no camp (a mirror or a
    *  goal match, the player on KDF). Only those also in `owned`, with a partner (`data/computer/swaps.json`), are written; in KDF
    *  against KDF the computer's seat gets the same list, less the ones its level left no partner for. Absent or empty, or in a match
-   *  where a swap is not allowed (`offlineSwapsAllowed`), the config is the one it always was. No caller passes it yet: the Skirmish
-   *  screen's list is the next slice. */
+   *  where a swap is not allowed (`offlineSwapsAllowed`), the config is the one it always was. The setup screens' tick list passes it
+   *  (GH-3350, `fieldedRequest`). */
   swaps?: Iterable<string>;
+}
+
+/**
+ * GH-3350: what a setup screen's tick list becomes in a request. `ticked` is what the screen sent (the Skirmish screen and the versus
+ * screen's computer button both send it); `bought` is the account's own list, read by the shell. A screen cannot grant a unit: only
+ * the ticked ids the account owns go on, as BOTH `owned` (the camp menu, where the match has a camp) and `swaps` (where it has none).
+ * Which of the two a match reads, if either, is `offlineConfig`'s rule, not this function's. A caller with no tick list (`ticked`
+ * absent) is the request it always was: everything owned on the camp menu, and no swap.
+ */
+export function fieldedRequest(bought: Iterable<string>, ticked: readonly string[] | undefined): Pick<OfflineRequest, 'owned' | 'swaps'> {
+  if (ticked === undefined) return { owned: [...bought] };
+  const has = new Set(bought);
+  const fielded = ticked.filter((id) => has.has(id));
+  return { owned: fielded, swaps: fielded };
 }
 
 /** The match both sides run: matched kits, real time, the human at the host end. */
