@@ -46,7 +46,7 @@ export const mapManifest = {
   milh_flats: {"name":"Milh Flats — Bir Milh"},
   milh_flats_l: {"name":"Milh Flats (large) — Bir Milh"},
   long_crest: {"name":"The Long Crest"},
-  qarn_hadid: {"name":"Qarn Hadid — The Two Gates"},
+  qarn_hadid: {"name":"Qarn Hadid — The Two Gates","authored":{"starts":[[24,42]],"points":[[12,11],[13,11],[24,12],[32,15],[30,16],[33,26],[40,30],[34,31],[36,32],[24,40],[27,40],[25,41],[22,42],[24,42],[26,42],[24,44]]}},
   qarn_hadid_2: {"name":"Qarn Hadid — The Shoulder and the Notch"},
   qarn_hadid_3: {"name":"Qarn Hadid — The Village Fields"},
   bir_tarsha: {"name":"Bir Tarsha"},
