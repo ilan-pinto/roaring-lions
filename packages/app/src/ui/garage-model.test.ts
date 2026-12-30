@@ -5,6 +5,7 @@ import {
   countAt,
   cueFor,
   KIT_VEHICLE_TYPES,
+  focusStandIns,
   restoreFocus,
   retainSelection,
   rovingStep,
@@ -147,5 +148,15 @@ describe('sortByKit (GH-243, spec §4 Comparison)', () => {
   it('never reorders its input in place', () => {
     sortByKit(rows, (r) => r.kit);
     expect(rows.map((r) => r.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+});
+
+describe('where the focus waits while its control is closed (GH-3385)', () => {
+  const at = { unit: 'mbt_lavi', bucket: 'all', view: 'stores' };
+  it('beside the control first, then the view tab, then what a Garage with no Stores has', () => {
+    expect(focusStandIns('buy:armour', at)[0]).toBe('track:armour');
+    expect(focusStandIns('unit:ifv_namer', at)[0]).toBe('card:ifv_namer');
+    expect(focusStandIns('tier:apc_eitan.armour', at).slice(0, 2)).toEqual(['card:apc_eitan', 'card:tiers:apc_eitan']);
+    expect(focusStandIns(null, at)).toEqual(['view:stores', 'card:mbt_lavi', 'tab:all']);
   });
 });

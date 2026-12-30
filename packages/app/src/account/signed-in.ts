@@ -6,8 +6,9 @@ export type SignedInResult =
   | { kind: 'signedIn'; me: MeResult }
   | { kind: 'guest' }
   | { kind: 'deleted' }
-  /** `off`: the server did not answer (offline), so the 401 is not known; the binding is kept either way. */
-  | { kind: 'signedOut'; publicId: string; off?: boolean };
+  /** `off`: the server did not say who is signed in, so the 401 is not known; the binding is kept either way. `answered`: it did
+   *  reply, with an error (GH-3385). */
+  | { kind: 'signedOut'; publicId: string; off?: boolean; answered?: true };
 
 export async function sha256Hex(text: string): Promise<string> {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -29,5 +30,5 @@ export async function resolveSignedIn(client: AccountClient, store: StorageLike 
     clearBinding(store);
     return { kind: 'deleted' };
   }
-  return me.kind === 'off' ? { kind: 'signedOut', publicId: bound.publicId, off: true } : { kind: 'signedOut', publicId: bound.publicId };
+  return me.kind === 'off' ? { kind: 'signedOut', publicId: bound.publicId, off: true, ...(me.answered ? { answered: true as const } : {}) } : { kind: 'signedOut', publicId: bound.publicId };
 }

@@ -288,9 +288,18 @@ describe('/api/match', () => {
   });
   it('a lower-case code is the same room, on join and on the upgrade (M8)', async () => {
     const { env } = fakeRooms();
-    const { code } = await (await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p-host', callsign: 'Host', build: 'b1' }), env, NOW)).json() as { code: string };
-    const lower = code.toLowerCase();
-    expect(lower).not.toBe(code);
+    // A drawn code is all digits once in 4,096 and then has no lower case, so this one is pinned: a draw of n * 2^27 is the n-th letter.
+    const real = crypto.getRandomValues.bind(crypto);
+    let n = 0;
+    const draws = vi.spyOn(crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(a: T): T => {
+      if (a instanceof Uint32Array) { a[0] = n++ * 2 ** 27; return a; }
+      return real(a as never) as T;
+    });
+    const created = await handleMatch(post(`${ORIGIN}/api/match`, { player: 'p-host', callsign: 'Host', build: 'b1' }), env, NOW);
+    draws.mockRestore();
+    const { code } = (await created.json()) as { code: string };
+    expect(code).toBe('ABCDEF');
+    const lower = 'abcdef';
     const join = await handleMatch(post(`${ORIGIN}/api/match/${lower}/join`, { player: 'p-guest', callsign: 'Guest' }), env, NOW);
     expect(join.status).toBe(200);
     const joined = (await join.json()) as { code: string; ticket: string };
