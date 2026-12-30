@@ -4,6 +4,12 @@
  "width": 48,
  "height": 48,
  "terrain": "highland",
+ "land": {
+  "cliffs": "blocks",
+  "plants": "clumps",
+  "ground": "calm",
+  "trees": "olive"
+ },
  "markers": {
   "kdf_start": [
    24,
