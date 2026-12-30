@@ -275,10 +275,10 @@ describe('GH-3390: where the bank meets the map\'s border it is one plain cut', 
 });
 
 describe('GH-3390: the walls of the border tile take the worn face\'s tone', () => {
-  it('is the colour the worn faces inside it are drawn in, lit from the way the wall faces', () => {
+  it('is the colour the worn faces inside it are drawn in, lit as a terrace wall is', () => {
     // The manager, from the picture (30 Dec 2026): the plain border tile kept the terrace's baked darker wall tone and read
-    // as a darker block beside the paler bank.
-    // Falsify: in `ground.ts` give a border wall `faceEastColor` again (the colour goes red), or `UP_NORMAL` (the normal).
+    // as a darker block beside the paler bank. Lit from the way it faces instead, the east cut got no sun at all.
+    // Falsify: in `ground.ts` give a border wall `faceEastColor` again (the colour goes red), or a sideways normal (the light).
     for (const id of Object.keys(GROUP).filter((k) => (GROUP[k] as Block).cliffs === 'worn')) {
       const land = draw(withBlock(id));
       const { width, height } = land.input;
@@ -308,9 +308,10 @@ describe('GH-3390: the walls of the border tile take the worn face\'s tone', () 
         for (let v = land.ground.vertexStart[t] as number; v < (land.ground.vertexStart[t + 1] as number); v++) {
           if ((P[v * 3 + 1] as number) >= top - 0.05 * LEVEL) continue;
           walls++;
-          const east = Math.abs((P[v * 3] as number) - (x + 1)) < 1e-4 && M[v * 3] === 1 && M[v * 3 + 1] === 0 && M[v * 3 + 2] === 0;
-          const south = Math.abs((P[v * 3 + 2] as number) - (y + 1)) < 1e-4 && M[v * 3] === 0 && M[v * 3 + 1] === 0 && M[v * 3 + 2] === 1;
-          if (key(v) !== face || !(east || south)) wrong.push(`${x},${y} ${key(v)} n ${M[v * 3]},${M[v * 3 + 1]},${M[v * 3 + 2]}`);
+          const east = Math.abs((P[v * 3] as number) - (x + 1)) < 1e-4;
+          const south = Math.abs((P[v * 3 + 2] as number) - (y + 1)) < 1e-4;
+          const up = M[v * 3] === 0 && M[v * 3 + 1] === 1 && M[v * 3 + 2] === 0;
+          if (key(v) !== face || !up || !(east || south)) wrong.push(`${x},${y} ${key(v)} n ${M[v * 3]},${M[v * 3 + 1]},${M[v * 3 + 2]}`);
         }
       }
       // Not vacuous: every one of these maps has a wall on its border.
