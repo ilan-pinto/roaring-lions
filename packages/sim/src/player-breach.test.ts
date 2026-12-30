@@ -1105,13 +1105,15 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
   }
 
   // The ten places that take a unit off a demolition (they clear `demolishOrder`) each end a breach on the next line:
-  // nine release the hold, and the fire order keeps it. `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
+  // eight release the hold, and the fire order and the repair order keep it (GH-3290, the manager's ruling of 28 Dec 2026: a repair
+  // holds a demolisher, `repairHolds`; it used to release one, and the house fell five seconds after the job). `move` and `attackMove` are driven above and in "what ends a breach early", and `attack` in its own
   // describe below; the builder, tunnel charge, defuse, tunnel entry, rescue, going below ground, the repair order (GH-10) and a prisoner's surrender (GH-18) need worlds of their own,
   // so their call sites are held by the source instead: a structural check, not a behavioural one. The line is matched whatever the index is called. The three
   // other clears are the breach's own (`endBreach`), the designation dropped on a dead building, and a placed charge being
   // set (a plain demolition's end): each is named here, so an eleventh clear cannot arrive unseen.
-  // Mutation: the call dropped after any one of the ten; a second order made to hold (`breachStops` after `move`'s clear).
-  it('every order that clears a demolition order also ends a breach: nine release the hold, the fire order keeps it', () => {
+  // Mutation: the call dropped after any one of the ten; a second order made to hold (`breachStops` after `move`'s clear); the repair
+  // order made to release again (`breachOrderEnds` in `beginRepair`).
+  it('every order that clears a demolition order also ends a breach: eight release the hold, the fire order and the repair order keep it', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'sim.ts'), 'utf8').split('\n');
     const clears = src.flatMap((line, n) => (/this\.demolishOrder\[\w+\] = -1;/.test(line) ? [n] : []));
     const own = clears.filter(
@@ -1124,10 +1126,22 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     const sites = clears.filter((n) => !own.includes(n));
     // Ten on the joined tree: the repair order (GH-10) and a prisoner's surrender (GH-18) each clear one too.
     expect(sites.length).toBe(10);
-    // Nine of them send the unit somewhere, or take it out of the fight, and release it. The tenth is the fire order, which holds a demolisher as
-    // `halt` does (the lead's ruling of 23 Dec): it ends the breach through `breachStops`, and it is the only one.
+    // Eight of them send the unit somewhere, or take it out of the fight, and release it. The ninth is the fire order, which holds a demolisher as
+    // `halt` does (the lead's ruling of 23 Dec): it ends the breach through `breachStops`, and it is the only one. The tenth is the repair order,
+    // which ends the breach and holds a demolisher through `repairHolds`, and it is the only one.
     const next = sites.map((n) => src[n + 1].trim());
-    for (const [k, line] of next.entries()) expect(line, `sim.ts line ${sites[k] + 2}`).toMatch(/^this\.(breachOrderEnds|breachStops)\(\w+\);/);
+    for (const [k, line] of next.entries()) expect(line, `sim.ts line ${sites[k] + 2}`).toMatch(/^this\.(breachOrderEnds|breachStops|repairHolds)\(\w+\);/);
+    expect(next.filter((line) => /^this\.breachOrderEnds\(\w+\);/.test(line)).length).toBe(8);
+    const repairs = sites.filter((n) => /^this\.repairHolds\(\w+\);/.test(src[n + 1].trim()));
+    expect(repairs.length).toBe(1);
+    const fnOf = (n: number): string => {
+      for (let k = n; k >= 0; k--) {
+        const m = /^ {2}private (\w+)\(/.exec(src[k]);
+        if (m !== null) return m[1];
+      }
+      return '';
+    };
+    expect(fnOf(repairs[0])).toBe('beginRepair');
     const holds = sites.filter((n) => /^this\.breachStops\(\w+\);/.test(src[n + 1].trim()));
     expect(holds.length).toBe(1);
     const orderOf = (n: number): string => {
