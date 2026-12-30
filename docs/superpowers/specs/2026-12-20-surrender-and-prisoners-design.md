@@ -500,8 +500,13 @@ feed and debrief**, never a floating icon.
   pose the lead ruled on 7 Oct.
   - The renderer chooses it from `state.prisoner`, not from `pinned`, so the pose stays after the
     prisoner's suppression decays and he unpins.
-- The renderer subscribes to `surrendered` and `prisonerTaken`. On `prisonerTaken` the figures fade like
-  a `remove`, not the death topple: he did not die.
+- When he is sent to the rear (`prisonerTaken`), the figures fade out, not the death topple: he did not die.
+  - As built (B3b, GH-2816): the renderer reads the persistent columns, `state.prisoner` and `state.rearSent`,
+    not the events, as it reads `removed`. So no event latch is needed and a fogged frame cannot miss it.
+  - The fade is the evacuation fade (`beginMeshEvac`, 0.8 s to nothing), not a `remove` trigger's instant
+    vanish. The send-to-rear happens beside the player's own guard, where a vanish would read as a bug.
+  - A squad's figure players keep running through the fade, so every man stays in the huddle. Stopping them, as
+    a death does, restores the rig's standing rest pose.
 
 ### 8.2 UI (`packages/app`, B3a)
 

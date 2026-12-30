@@ -69,7 +69,7 @@ import { flagBlockOf, versusModes, type MapId, type WinModeId } from '@lions/dat
 import { FLAG_SETUP_MAPS, WIN_MODES, flagSetupFor, matchCapTicksOf, validateConfig, type MatchConfig } from '@lions/net';
 import { armedStanding, effectiveCapTicks, goalsOf, outcomeOf, unitCost, type MatchResult } from '../../../packages/app/src/net/outcome';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
-import { FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, DECIDE_EVERY_TICKS, SEEDS_DEFAULT, livingOf, loneSurvivorOf, order, parseArrangements, roomConfig, seedOf, type Arrangement } from './versus-probe';
+import { FAIR_MAX_PERCENT, ORDER_EVERY_TICKS, DECIDE_EVERY_TICKS, SEEDS_DEFAULT, livingOf, loneSurvivorOf, order, parseArrangements, roomConfig, seedOf, type Arrangement, type ProbeLayer } from './versus-probe';
 import { fx, type Sim } from '@lions/sim';
 import { units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
@@ -121,6 +121,10 @@ export interface ModePlayOptions {
   wipeEnds?: false;
   /** PIN ONLY: record `sim.hash()` and `runtime.digest()` once the sim has run this many ticks (`ModePlayed.probe`). Changes nothing else. */
   probeAt?: number;
+  /** A read of each finished tick. It must not touch the sim. */
+  onTick?: (sim: Sim) => void;
+  /** GH-3191: see `ProbeLayer` (versus-probe.ts). Absent, the game is untouched. */
+  layer?: ProbeLayer;
   /** GH-976 v2: play the room the lobby plays. The config carries `flagSetup: flagSetupFor(map, mode)` (true for a flag room on a
    *  `FLAG_SETUP_MAPS` map, absent for any other), so the set-up phase runs: weapons held and the region clamp until the bell. Off by
    *  default here, so `FLAG_V1_GAME_PIN` and every earlier read stay byte for byte; the CLI turns it on (`--flag-setup=off` to undo). */
@@ -407,7 +411,9 @@ export function playMode(mapId: MapId, mode: WinModeId, seed: number, opts: Mode
       ...(probe === undefined ? {} : { probe }),
     };
   };
+  opts.layer?.start(w.sim);
   for (let t = 0; t < cap; t++) {
+    opts.layer?.beforeTick(w.sim);
     if (t % ORDER_EVERY_TICKS === 0) {
       if (mode === 'camp') campOrder(w, mapId, passiveSide, defendSide);
       else if (mode === 'flag') {
@@ -418,7 +424,9 @@ export function playMode(mapId: MapId, mode: WinModeId, seed: number, opts: Mode
     }
     // The set-up phase (a flag set-up room only): each seat that takes orders presses Ready once, as a player would.
     if (w.setup !== null && t === readyTick) for (const side of [0, 1] as const) if (!idleSides.has(side)) w.sim.queueCommand({ kind: 'setupReady', side });
-    matchTick(w);
+    const events = matchTick(w);
+    opts.layer?.afterTick(w.sim, events.sim);
+    opts.onTick?.(w.sim);
     if (opts.probeAt !== undefined && w.sim.tickCount === opts.probeAt) probe = { hash: w.sim.hash(), digest: runtime.digest() };
     if (w.sim.tickCount % DECIDE_EVERY_TICKS === 0) {
       noteWipe();

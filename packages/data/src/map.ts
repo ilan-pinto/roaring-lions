@@ -93,6 +93,8 @@ export interface MapJson {
   ground_blend?: boolean;
   /** PROTOTYPE: valley walls beyond the edge. Presentation only. */
   backdrop?: MapBackdropJson;
+  /** GH-3187: how the land is drawn (cliffs, plants, ground). Presentation only. Absent means as it has always been. */
+  land?: MapLandJson;
   /** GH-2031: the front each versus end deploys facing. Absent means the derived front. */
   start_fronts?: { friendly: string; hostile: string };
   /** The wind this map blows (GH-984 N1). Presentation only; every field is optional and an absent one
@@ -213,7 +215,42 @@ export interface MapWind {
 export const WIND_SKEW_MAX_DEG = 30;
 export const WIND_STRENGTH_MAX = 2;
 
+/** A map's `land` block as a JSON module types it: plain strings, checked by `parseMap`. */
+export interface MapLandJson {
+  cliffs?: string;
+  plants?: string;
+  ground?: string;
+  trees?: string;
+}
+
+/**
+ * `map.schema.json`'s `land` block, checked (GH-3187): which parts of the land this map draws the new way. A key it leaves out
+ * stays undefined, and that part is drawn as it has always been. Presentation only: the drawn cliff keeps the blocked tiles'
+ * outline, so nothing here can make an open tile look blocked or a blocked tile look open.
+ */
+export interface MapLand {
+  /** `^` cliff edges cut into stepped blocks, with fallen stone at the foot. */
+  cliffs?: 'blocks';
+  /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
+  plants?: 'clumps';
+  /** Quieter open ground, with earth at the cliffs' feet. */
+  ground?: 'calm';
+  /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
+  trees?: 'olive';
+}
+
+/** Each `land` key and the values it takes today (one each). `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
+export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm'], trees: ['olive'] } as const;
+
+/** The themes a `land` block is legal on: the look was made for the Sur highland's limestone, and every other theme needs its
+ *  own tones first. The data gate enforces it (`tools/validate_land.mjs` keeps a twin, held equal by
+ *  `tools/src/land_block.test.ts`); `parseMap` does not read it, as it does not read `THEME_SYMBOLS`. */
+export const LAND_THEMES: readonly TerrainTheme[] = ['highland'];
+
 export interface ParsedMap {
+  /** How the land is drawn, or null (as it has always been). Presentation only -- read by the app and the renderer, never
+   *  given to Sim. */
+  land?: MapLand | null;
   /** The map's valley backdrop, or null. Presentation only -- read by the
    *  app and the renderer, never given to Sim. */
   backdrop?: MapBackdrop | null;
@@ -402,6 +439,24 @@ function parseBackdrop(json: MapJson): MapBackdrop | null {
   return { valley: b.valley as 'ns' | 'ew', crest: b.crest, seed: b.seed, kit: b.kit, pieces };
 }
 
+function parseLand(json: MapJson): MapLand | null {
+  const l = json.land;
+  if (l === undefined) return null;
+  const bad = (what: string): never => {
+    throw new Error(`map ${json.id}: land ${what}`);
+  };
+  if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(l)) {
+    const legal: readonly string[] | undefined = (LAND_VALUES as Readonly<Record<string, readonly string[]>>)[key];
+    if (legal === undefined) bad(`has no part '${key}' (parts: ${Object.keys(LAND_VALUES).join(', ')})`);
+    else if (typeof value !== 'string' || !legal.includes(value)) bad(`${key} must be ${legal.map((v) => `'${v}'`).join(' or ')}, got '${String(value)}'`);
+    else out[key] = value;
+  }
+  if (Object.keys(out).length === 0) bad('names no part: leave the block out to draw the land as it has always been');
+  return out as MapLand;
+}
+
 const TWIN_FRONT: Readonly<Record<string, string>> = { N: 'S', S: 'N', E: 'W', W: 'E' };
 function parseStartFronts(json: MapJson): ParsedMap['startFronts'] {
   const f = json.start_fronts;
@@ -576,7 +631,7 @@ export function parseMap(json: MapJson): ParsedMap {
       structures.push({ type: typeId, tiles });
     }
   }
-  return { id: json.id, width, height, terrain: terrain as TerrainTheme, grove: grove as GroveSpecies | null, groundBlend: json.ground_blend !== false, backdrop: parseBackdrop(json), wind: parseWind(json), ...(json.start_fronts === undefined ? {} : { startFronts: parseStartFronts(json) }), blocked, boulder, boulderCount, cover, decor, elevation, markers, zones, structures, tunnels };
+  return { id: json.id, width, height, terrain: terrain as TerrainTheme, grove: grove as GroveSpecies | null, groundBlend: json.ground_blend !== false, backdrop: parseBackdrop(json), land: parseLand(json), wind: parseWind(json), ...(json.start_fronts === undefined ? {} : { startFronts: parseStartFronts(json) }), blocked, boulder, boulderCount, cover, decor, elevation, markers, zones, structures, tunnels };
 }
 
 /**

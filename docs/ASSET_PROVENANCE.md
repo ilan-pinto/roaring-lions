@@ -304,6 +304,7 @@ one directory, `**` crosses directories).
 | `art/meshes/buildings/hesco.glb`<br>`art/meshes/buildings/hesco_wreck.glb` | HESCO bastion run (per tile), standing and wreck | Ledger `hesco` (GH-66 field works, the re-rolled preview), own bake desaturated in Blender, plus a synthesised palette wire cage (code) | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy; the cage is code | ARR; Meshy output owned, paid plan (item 1 closed) | GH-66 field works |
 | `art/meshes/buildings/{t_wall,t_wall_wreck}.glb`<br>`art/src/buildings/t_wall.blend` | Precast T-wall run (per tile), standing and wreck | Code: `tools/buildings/export_barriers.py` over `kit.py`; 0 credits | Blender, code | No | ARR, project original | GH-66 field works |
 | `art/meshes/buildings/{sandbag_wall,sandbag_wall_wreck,sandbag_post,sandbag_post_wreck}.glb`<br>`art/src/buildings/{sandbag_wall,sandbag_post}.blend` | Sandbag wall run (per tile) and one-man sandbag post, standing and wreck | Code: `kit.sandbag` pillow bags laid by `tools/buildings/export_barriers.py`; 0 credits | Blender, code | No | ARR, project original | GH-66 field works; 15 Oct: the bags take role `wall` and the type's own `color` (`limestone.2`, drawing #C8B494) in place of the shared `wood` role (D2 seam audit, finding 3) |
+| `art/meshes/buildings/{concertina_wire,earth_berm,rubble_barricade,jersey_barrier}{,_wreck}.glb`<br>`art/src/buildings/{concertina_wire,earth_berm,rubble_barricade,jersey_barrier}.blend` | Concertina wire (triple coil; reworked for GH-2854, its ribbon strand about 3.7 times real tape), earth berm, rubble barricade and Jersey barrier runs (per tile), standing and wreck | Code: `tools/buildings/export_barriers.py` over `kit.py`, to the triangle and size numbers the lead approved on GH-66 (28 Nov, barriers.md section 5; the concertina wire to the GH-2854 ruling of 22 Dec); 0 credits | Blender, code | No | ARR, project original | GH-66 S2, GH-73 B0. The Jersey barrier is built to the New Jersey profile, not from the 1.8 m Meshy prop: a structure needs two 1.47 m sections a 3 m tile |
 | `art/meshes/buildings/{compound_gate,compound_gate_wreck,compound_gate_ns,compound_gate_ns_wreck}.glb`<br>`art/src/buildings/{compound_gate,compound_gate_ns}.blend` | Compound gate, two orientations (across x, across z), standing (shut) and wreck (leaves twisted, one down, open) | Code: `tools/buildings/export_gate.py` over `kit.py`; 0 credits | Blender, code | No | ARR, project original | GH-1438 E2; lead-approved numbers (22 Nov): 2,872 live / 2,388 wreck triangles, zero materials, roles `wall` (signal paint, `wall_tone` signal.1), `metal`, `rust`, `dome` (posts); the live GLBs carry the `leaf_l`/`leaf_r` swing nodes (PR 1722 contract) |
 | `art/meshes/buildings/camp.glb`<br>`art/meshes/buildings/camp_wreck.glb` | KDF field camp, standing and wreck | Ledger `camp` (ramp set), own bake | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The A3.2 ramp set and the tunnel props |
 | `art/meshes/buildings/relay.glb`<br>`art/meshes/buildings/relay_wreck.glb` | Relay hut, standing and wreck | Ledger `relay` (text-to-3D, refine 8k, remesh), own bake | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The A3.2 remainder |
@@ -339,7 +340,12 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/tree_{0,1,2}.glb` | Olive tree (`tree_1` and `tree_2` are byte-identical) | Supplied Meshy image-to-3D exports in `terrain object/olive tree/` (task ids not recorded) | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/desert_tree_{0,1,2}.glb` | Desert tree | Trunks from the desert-shrub `var1` and `var3` part-segmentation sources (Meshy); the crown is generated in Blender code | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy trunks; the crown is code | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/cedar_{0,1,2}.glb` | Lebanon cedar (Sur highland) | Ledger `cedar-libani` (`01a0f636` preview, `01a0f63b` remesh at 1,500), three scales of one base | Meshy CLI; Blender, `fit_meshy_cedar.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The Sur highland biome |
+| `art/meshes/decor/oak_{0,2}.glb`<br>`art/src/terrain/wetland/oak_{0,2}.blend` | Tabor oak, the lone tree and its small variant (rain maps, GH-3059) | Ledger `wet-oak-a` (`01a183b9-28d1-76be-849f-fd923668f816` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/oak_1.glb`<br>`art/src/terrain/wetland/oak_1.blend` | Tabor oak, the grove tree (rain maps, GH-3059) | Ledger `wet-oak-b` (`01a183bb-dcd2-729f-a13a-4624af6b2281` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/shrub_{0,1,2}.glb`<br>`art/src/terrain/wetland/shrub_{0,1,2}.blend` | Lentisk shrub (rain maps, GH-3059) | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/willow_{0,1,2}.glb`<br>`art/src/terrain/wetland/willow_{0,1,2}.blend` | White willow (rain maps, GH-3059): built by our script, only the rough outline of its leaf lobes from Meshy | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
+| `art/meshes/decor/olive_0.glb`<br>`art/src/terrain/highland/olive_0.blend` | Olive, the old one for Tel Marum (GH-3187): 5.0 m tall, a wide low crown 5.0 m across in four leaf masses with gaps between them, on a short, massive, twisted trunk; drawn by no map yet. Not today's olive (`tree_*.glb`), which is untouched | None: no model imported, no Meshy call, 0 credits | Blender, code (`tools/terrain/build_olive.py`) | No: built by code, no generative art tool | ARR, project original | The Tel Marum olive |
 
 #### Civilians, campaign board and effects
 
@@ -1071,6 +1077,30 @@ and stays distinct as `bush_1` instead (script docstring "DESERT TREE").
 
 ---
 
+## The rain maps' trees -- oak, willow and lentisk (GH-3059), 2026-12-27
+
+AI-generated, disclosed per `CONTRIBUTING.md`. Meshy **text-to-3D** previews through `pnpm meshy` on 28 Oct 2026 (GH-871's run: 85
+credits, all five calls in `art/meshy/ledger.jsonl` with their prompts; no reference image, no texture). Two of the five are not in
+any shipped file: the first willow (it came out weeping) and Meshy's own 600-triangle remesh of the lentisk (it fell apart). A second
+willow preview on 27 Dec 2026 (`01a2b5aa-3cad-761d-a845-ed8d85039cdc`, 20 credits) gave two bare poles and is not used either.
+
+`tools/terrain/fit_meshy_wet_trees.py` (Blender headless, 0 credits, the same bytes on every run) fits them. The crowns are not
+Meshy's own leaves cut down. Leaf cards go to shreds at these counts. The crown is the Meshy model's leaf mass as one closed surface,
+with leaf sprays, limbs and twigs added by our script. The oak trunks are Meshy's. A shrub is two or three such masses side by side.
+
+The willow is built by our script; only the rough outline of its leaf lobes comes from the Meshy lentisk. A Meshy willow was tried
+twice and not used.
+
+| File(s) (`art/meshes/decor/`) | Preview task id (source) | heights | tris shipped |
+|---|---|---|---|
+| `oak_0` / `oak_2` | `01a183b9-28d1-76be-849f-fd923668f816` (meshy-6, 1,384,286 tris) | 5.0 / 3.4 m | 2,496 each |
+| `oak_1` | `01a183bb-dcd2-729f-a13a-4624af6b2281` (meshy-6, 1,911,616 tris) | 4.2 m | 2,496 |
+| `willow_0` / `willow_1` / `willow_2` | `01a183c0-404a-7532-9301-e23b3f740993` (the lobes' outline only) | 4.6 / 3.8 / 3.0 m | 2,496 / 2,496 / 2,402 |
+| `shrub_0` / `shrub_1` / `shrub_2` | `01a183c0-404a-7532-9301-e23b3f740993` (meshy-6, 1,392,190 tris) | 1.0 / 0.9 / 0.8 m | 596 each |
+
+Committed under `art/meshy/`: every task's `task.json` and `thumbnail.png`. The previews' `model.glb` files (23 to 33 MB each) are
+not; they are kept in the art backup. The reference photographs were looked at only, never given to Meshy, traced or committed.
+
 ## The Sur highland biome -- the Lebanon cedar and the V2 ground (GH-322), 2026-10-01
 
 Two assets for the `highland` terrain theme the eight Sur maps declare, both
@@ -1104,6 +1134,58 @@ luminance mask separates the limestone chips from the earth between them, the
 chips are pulled to a warm neutral grey and the earth to terra rossa. Mean rgb
 162.3 / 135.1 / 116.8, declared in `GROUND_ALBEDOS` and measured by
 `tools/src/ground-albedo.test.ts`.
+
+## The light terebinth (GH-3187), 2026-12-27
+
+**Not shipped.** The lead chose the olive for Tel Marum, and the light terebinth left the repository with its value in the land
+block: `art/meshes/decor/terebinth_0.glb`, its encoded copy and `art/src/terrain/highland/terebinth_0.blend`. This section stays
+as the record of how it was made. Its script, `tools/terrain/fit_light_terebinth.py`, stays too: the olive's builder imports its
+helpers, and it makes the tree again from December's source, which is still here.
+
+AI-generated, disclosed per `CONTRIBUTING.md`. No Meshy call and no download for this file: 0 credits. Its source is December's
+terebinth (`art/src/terrain/real/terebinth_r3.blend`, GH-2049 round 3, never shipped): Meshy image-to-3D
+`01a25222-8573-7749-8ec3-cc4ddf93a0fb` from the Meshy image `01a25222-34cf-70bc-85c9-ecd4d2c06706`, 30 credits in December, both in
+`art/meshy/ledger.jsonl` with their prompts. The raw download names itself `pygltflib@v1.16.5`; the shipped file carries that string.
+
+`tools/terrain/fit_light_terebinth.py` (Blender headless, the same bytes on every run) makes the light tree. The trunk and limbs are
+Meshy's, cut from 666 triangles to 278. The crown is not Meshy's leaves cut down: leaf cards go to shreds at this count. It is 24
+closed clumps and one closed core, each placed and sized by our script from where December's leaves are, with 198 leaf sprays on top.
+The three lowest clumps hang half a metre below the rest, so the fork and limbs show under the crown.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source task | height, crown | tris shipped |
+|---|---|---|---|
+| `terebinth_0` | `01a25222-8573-7749-8ec3-cc4ddf93a0fb` (meshy-6, 22,240 tris raw; 8,660 in the December finish) | 6.0 m, 3.46 x 3.72 m | 1,522 |
+
+No decor family names it now, and no map draws it. The reference photographs for the species were
+looked at only (GH-2049), never given to this script, traced or committed.
+
+## The Tel Marum olive (GH-3187), 2026-12-27
+
+Not AI-generated. `tools/terrain/build_olive.py` (Blender headless, the same bytes on every run) builds the whole tree from numbers in the
+script: no model is imported, no Meshy call is made, nothing is downloaded. 0 credits.
+
+The lead asked for it on GH-3187 in place of the light terebinth, which read as round, dense and too green on the map, and because today's
+olive is torn up close. So: a trunk 1.23 m across at its flared, ribbed foot and 0.79 m below the fork, with four flutes that turn half
+a circle as it climbs; it parts at 1.2 m into three thick limbs, with one short branch; four rounded leaf masses, three in an uneven ring
+and one inside it to one side, their tops within 0.65 m of each other, from 2.3 m up; 40 leaf sprays (small closed eight-sided solids sunk
+into the masses) step their outlines. Every piece is a closed surface, every limb and branch starts inside other wood, and every leaf lump
+has wood ending inside it or grows into one that has (`tools/src/olive_art.test.ts` checks all three from the file). Four builds in the
+day: flat pads on thin limbs (an acacia), one closed dome, three separate clusters (balls on sticks), and this one, the dome opened; the
+manager's photographs (below) and rulings set the shape.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source | height, crown | tris shipped |
+|---|---|---|---|
+| `olive_0` | the script alone | 5.0 m, 5.00 x 4.81 m, leaves from 2.31 m up | 1,522 |
+
+The decor family `old_olive` names it, and a map's `land.trees: "olive"` draws it; `tel_marum` carries the key. Today's olive
+(`tree_{0,1,2}.glb`) and the terebinth files are unchanged. Reference photographs, links only (the manager
+looked at them; nothing was downloaded, traced, given to the script or committed):
+https://commons.wikimedia.org/wiki/File:An_ancient_Roman_olive_tree_in_Tel_Rumeida_in_the_city_of_Hebron,_Palestine.jpg ,
+https://commons.wikimedia.org/wiki/File:An_olive_tree_on_the_Jericho_Mountains_in_Palestine.jpg ,
+https://commons.wikimedia.org/w/index.php?search=old+olive+tree&title=Special%3AMediaSearch&type=image and
+https://www.kkl-jnf.org/our_work/ecotourism/touring-holy-land/trees/olive/ .
 
 ---
 
@@ -1377,6 +1459,8 @@ spent`): one preview + 8k refine (35) and one remesh (5), no re-roll.
 | the five bakes above -- **the metal texel** | `bake_fix.paint_metal_patch`: a 32 x 32 `gunmetal.2` (#5C625F, the tone `rampForVehicleRole('metal')` lifts to) square with a 4-texel guard in the first 8-aligned hole of the UV atlas that no face maps to, neutral normal, metallic 1.0 / roughness 0.6 (Eitan at texel 1052,92; Kipod 956,60; D9 956,260; Shachaf 1692,188; Namer 180,84). `export_vehicle_kit.choose_tones` now pins SENSORS and FIREPOWER faces to it (`TONE metal source: the exporter's metal patch`, off target 0.0009-0.0028) where it printed the "third rule" DEVIATION (greyest paint) before; `dark` keeps the islands' 5th-percentile rule. 0 bytes of geometry, image dimensions unchanged, so **0 MiB on the GPU** | Blender, numpy | -- | 0 |
 | `art/meshes/buildings/concrete.glb` + `_wreck`, `wall.glb` + `_wreck` (+ mirrors) | **Warm pass**: `RampSpec.colour_balance` multiplies every base-colour texel -- concrete (1.10, 1.00, 0.86): rendered hue 60 -> 42, sat 0.10 -> 0.27 beside the house's 35 / 0.22; wall (0.94, 0.92, 0.88): L 0.405 -> 0.372. Applied after the yaw choice, so the facing read is unchanged (concrete still directional). Re-exported from the committed remeshes | Blender, numpy | the ramp-set Meshy assets, re-toned | 0 |
 | `assets/ui/portraits/units/{apc_eitan,apc_kipod,dozer_d9,scout_shachaf,ifv_namer}.png` (+ masters), `assets/ui/plates/units/` entries, `docs/art/sheets/kitted-vehicles/final/cells/` for the five | re-rendered / re-photographed from the files above | `render_unit_portraits.py`, `plates:units`, `kit:capture` | photographs of the assets above | 0 |
+| `art/meshes/vfx/strike_jet.glb` (+ mirror), 24 Dec 2026 (GH-3173) | the base colour and the normal map at half size each way (2048 -> 1024, JPEG q95 4:4:4; the colour averaged in linear light). Metallic-roughness and geometry byte-identical; the `.blend` keeps the 2048 bake | `tools/vehicles/patch_metal_glb.py --half` | the asset above | 0 |
+| `art/meshes/vehicles/{dozer_d9,scout_shachaf,veh_ambulance,spg_cluster,spg_long_range}.glb` (+ mirrors), 24 Dec 2026 (GH-3173) | the metallic-roughness picture only, a quarter of its size each way (2048 -> 512, 2560x2048 -> 640x512, PNG): it says two values, one all over and one in the metal patch. Base colour, normal map and geometry byte-identical | `tools/vehicles/patch_metal_glb.py --shrink-metallic` | the assets above | 0 |
 
 Two exporter facts recorded with the pass. **Both Meshy vehicle exporters
 read their real length from `export_mesh_vehicle.SPECS`' literal

@@ -470,6 +470,16 @@ describe('the "On this device only" list (A2, held items)', () => {
     expect(stage.querySelector('.rl-saves__msg')?.textContent).toContain('still full');
   });
 
+  it('at the day limit (GH-3004) it says so, not that the account could not be reached', async () => {
+    const stage = document.createElement('div');
+    showSaves(stage, deps(memStore(), { heldItems: () => [held('h-1')], releaseHeld: async () => ({ ok: false, limited: true }) }));
+    stage.querySelector<HTMLButtonElement>('[data-action="release"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stage.textContent).toContain("You've reached today's limit for loading your account. Try again after midnight UTC.");
+    expect(stage.textContent).not.toContain('Could not reach your account');
+  });
+
   it('a refresh that did not complete never says "full" (offline, 401, 500 all answer ok: false)', async () => {
     const stage = document.createElement('div');
     showSaves(stage, deps(memStore(), { heldItems: () => [held('h-1')], releaseHeld: async () => ({ ok: false }) }));

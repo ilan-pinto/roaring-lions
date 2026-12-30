@@ -88,9 +88,13 @@ def main():
             bad.append(f"inf_squad part_tris[{name}] = {rows}, the v7 report's {srcs} gives {want}")
     if {p.name for p in kp.PARTS} - set(kp.TEAMS["inf_squad"].part_tris) != {"helmet_cover", "yoke", "foregrip", "whip_short", "whip_long"}:
         bad.append("inf_squad part_tris: the parts left procedural are not exactly the helmet cover, yoke, foregrip and whips")
-    # the Combat Engineers fit the same v7 set since 13 Nov 2026 (GH-826 unit 1): the same rows, not a copy that can drift
-    if kp.TEAMS["demo_squad"].part_tris is not kp.TEAMS["inf_squad"].part_tris:
-        bad.append("demo_squad's per-part triangle rows are not the v7 table the Rifle Squad reads")
+    # the Combat Engineers fit the same v7 set since 13 Nov 2026 (GH-826 unit 1). Their one row of their own is the groin
+    # apron, shaped since GH-2694 (404-406 built, the sheet's row 440). The difference is a literal here, so any other row
+    # that drifts, or the apron's row moving, is red.
+    rifle, demo = kp.TEAMS["inf_squad"].part_tris, kp.TEAMS["demo_squad"].part_tris
+    differs = {name: demo.get(name) for name in set(rifle) | set(demo) if rifle.get(name) != demo.get(name)}
+    if differs != {"groin": 440}:
+        bad.append(f"demo_squad's per-part triangle rows differ from the v7 table by {differs}, not by the groin apron's 440 alone")
     # the table is the shipped part files' own counts
     if rep["carrier"]["tris"] != 2299:
         bad.append("kit_parts_report.json: the carrier is not the decimated 2,299")

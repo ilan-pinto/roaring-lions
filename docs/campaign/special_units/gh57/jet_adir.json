@@ -1,0 +1,68 @@
+{
+  "id": "jet_adir",
+  "name": "F-35I Adir",
+  "blurb": "Two bombs, one pass, then home to rearm. Hard to see until it drops them.",
+  "faction": "kdf",
+  "role": "gunship",
+  "voice": "air",
+  "cost": { "logistics": 440, "build_time_s": 55, "population": 3 },
+  "unlock": { "roe_rating_min": 92, "price": 880 },
+  "hull": { "hp": 600, "armor": { "front": 24, "side": 18, "rear": 14 }, "crew": 1, "suppression_resistance": 0.8 },
+  "mobility": { "speed_tiles_s": 5.5, "turn_rate_deg_s": 90, "domain": "air", "flight": "fixed_wing" },
+  "sensors": { "optics": 1.8, "sight_tiles": 16, "thermal": true, "signature": 0.22, "firing_signature_mult": 6.0 },
+  "weapons": [
+    {
+      "id": "gbu_stick",
+      "type": "he",
+      "range_tiles": 8,
+      "effective_range_tiles": 7,
+      "accuracy": 0.9,
+      "penetration": 250,
+      "damage": 450,
+      "splash_tiles": 1.6,
+      "rof_per_min": 60,
+      "magazine": 2,
+      "suppression": 120,
+      "can_target": ["ground", "structure"],
+      "collateral_risk": 0.75
+    }
+  ],
+  "sortie": { "rearm_s": 40, "egress_tiles": 10 },
+  "upgrades": {
+    "armour": {
+      "tiers": [
+        { "price": 175, "patch": { "hull.hp": 45, "hull.armor.front": 2, "hull.armor.side": 1, "hull.armor.rear": 1 } },
+        { "price": 263, "patch": { "hull.hp": 96, "hull.armor.front": 4, "hull.armor.side": 2, "hull.armor.rear": 2 } },
+        { "price": 372, "patch": { "hull.hp": 160, "hull.armor.front": 5, "hull.armor.side": 3, "hull.armor.rear": 2 } }
+      ]
+    },
+    "sensors": {
+      "tiers": [
+        { "price": 148, "patch": { "sensors.optics": 0.13, "sensors.sight_tiles": 1 } },
+        { "price": 219, "patch": { "sensors.optics": 0.24, "sensors.sight_tiles": 2 } },
+        { "price": 306, "patch": { "sensors.optics": 0.4, "sensors.sight_tiles": 3 } }
+      ]
+    },
+    "firepower": {
+      "tiers": [
+        { "price": 219, "patch": { "weapons[0].accuracy": 0.03, "weapons[0].penetration": 10 } },
+        { "price": 328, "patch": { "weapons[0].accuracy": 0.06, "weapons[0].penetration": 19 } },
+        {
+          "price": 460,
+          "branches": [
+            {
+              "id": "accuracy",
+              "label": "garage.branch.jet_adir.accuracy",
+              "patch": { "weapons[0].accuracy": 0.1, "weapons[0].penetration": 19 }
+            },
+            {
+              "id": "penetration",
+              "label": "garage.branch.jet_adir.penetration",
+              "patch": { "weapons[0].accuracy": 0.06, "weapons[0].penetration": 30 }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

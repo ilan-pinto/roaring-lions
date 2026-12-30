@@ -7,7 +7,7 @@
  * legacy GLSL transcribed with LITERALS, never imported from the code under test. Each spec's one-line mutation is in the commit.
  */
 import { createHash } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { NUMBER_INT_OPS, NUMBER_OPS } from '../fog-ops';
 import { MATERIAL_MATHS } from '../material-maths';
@@ -179,6 +179,9 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const th = Math.atan2(y, x);
     let gone = false;
     let od = 1000;
+    let cutChipH = 0;
+    let cutDx = 0;
+    let cutDy = 0;
     if (shape === 1) {
       const se = Math.sqrt(1 + 0.8 * glslHash(1, seed * 128 + 33));
       const alongY = roof && glslHash(2, seed * 128 + 33) < 0.5;
@@ -200,13 +203,13 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     } else if (shape === 3) {
       const j = Math.floor(y / 0.08);
       const jc = Math.trunc(Math.min(Math.max(j, -15), 15)) + 16;
-      const chip = (glslHash(jc, seed * 128 + (x < 0 ? 108 : 109)) - 0.5) * 0.08;
-      const hx = hw + chip;
+      cutChipH = glslHash(jc, seed * 128 + (x < 0 ? 108 : 109));
+      const hx = hw + (cutChipH - 0.5) * 0.08;
       const hy = hh + 0.01 * glslHash(y < 0 ? 0 : 1, seed * 128 + 101);
-      const dx = Math.abs(x) - hx;
-      const dy = Math.abs(y) - hy;
-      gone = dx < 0 && dy < 0;
-      od = Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+      cutDx = Math.abs(x) - hx;
+      cutDy = Math.abs(y) - hy;
+      gone = cutDx < 0 && cutDy < 0;
+      od = Math.hypot(Math.max(cutDx, 0), Math.max(cutDy, 0));
     } else if (shape === 2) {
       const j = Math.floor(y / 0.08);
       const yc = (j + 0.5) * 0.08;
@@ -264,7 +267,10 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     const spallEdge = spall * glslPolyEdge(th, seed, 34, 35, 6, 0.55, 0.7) * glslTeeth(th, seed);
     const rimU = Math.floor(fract(th / 6.283185307179586) * 32);
     const roofRim = 0.06 * (0.25 + 1.5 * glslHash(Math.trunc(rimU < 32 ? rimU : 0), seed * 128 + 16));
-    const inSpall = spall > 0 && (roof ? od < roofRim : rhoT < spallEdge);
+    const wallCut = shape === 3 && !roof;
+    const headU = Math.min(Math.max(Math.floor(x / 0.065), -15), 15);
+    const cutFresh = wallCut && od < 0.045 && ((cutDy < 0 && cutChipH > 0.8) || (y > 0 && cutDx < 0 && glslHash(Math.trunc(headU) + 16, seed * 128 + 110) < 0.2));
+    const inSpall = cutFresh || (spall > 0 && (roof ? od < roofRim : rhoT < spallEdge));
     const bar = stub || (rebarOn && !gone && od < 0.06 && (onX || onY));
     let crackMark = 0;
     for (let k = 0; k < 6; k++) {
@@ -307,18 +313,33 @@ function glslHoles(p: V3, h: OracleHoles, n: V3 = EAST): { tint: [number, number
     }
     if (crackMark > 0.5 && tint[3] < 0.5) tint = [...h.crack, 0.5];
     if (pitMark > 0.5 && tint[3] < 0.9) tint = [...h.crack, 0.9];
-    if (!gone && od < 0.03) tint = [...h.lip, 1];
+    if (!gone && od < 0.03 && !wallCut) tint = [...h.lip, 1];
     if (shape !== 0 && !gone && inSpall && tint[3] < 0.85) tint = [...h.scar, 0.85];
     if (bar) tint = [...(coreX || coreY ? h.crack : h.rebar), 1];
     if (rubble) tint = [...(rubbleDark ? h.lip : h.scar), 1];
     const fanH = glslHash(0, seed * 128 + 36);
     const fanAt = roof ? fanH * 6.283185307179586 : -1.5707963267948966 + (fanH - 0.5) * 1.2;
     const fc = Math.max(Math.cos(th - fanAt), 0);
+    const n1 = glslNoise(th, seed, 8);
+    const n4 = glslNoise(th * 4, seed, 8);
     const reachS = soot * ((roof ? 0.7 : 0.5) + (roof ? 0.6 : 2) * fc);
-    const edgeS = reachS * (0.45 + 0.35 * glslNoise(th, seed, 8) + 0.2 * glslNoise(th * 4, seed, 8));
+    const edgeS = reachS * (0.45 + 0.35 * n1 + 0.2 * n4);
     const fall = 1 - Math.min(rhoT / Math.max(edgeS, 0.000001), 1);
-    const sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
-    if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, Math.min(fall * 2, 1)), sootA];
+    let sootA = rhoT < edgeS ? 1 * (0.75 + 0.25 * fall) : 0;
+    let core = Math.min(fall * 2, 1);
+    if (wallCut) {
+      const cutLow = Math.min(Math.max(0.5 - y / (hh * 2), 0), 1);
+      const rectX = Math.abs(x) - hw;
+      const rectY = Math.abs(y) - hh;
+      const rectOut = Math.hypot(Math.max(rectX, 0), Math.max(rectY, 0));
+      const cutCorner = Math.max(1 - Math.abs(rectX) / hw, 0) * Math.max(1 - Math.abs(rectY) / hw, 0);
+      const cutW = Math.min(Math.min(Math.max((n1 - 0.42) * 6, 0), 1) * (0.35 + 0.65 * cutLow) + 1 * cutCorner * n1, 1);
+      const cutReach = soot * (0.4 + 0.6 * cutW) * Math.min(0.25 + 2.2 * n4 * n4, 1.4);
+      const cutFade = 1 - Math.min(rectOut / Math.max(cutReach, 0.000001), 1);
+      sootA = 0.75 * cutW * cutFade * Math.sqrt(cutFade);
+      core = 0;
+    }
+    if (tint[3] < 0.5 && sootA > 0) tint = [...mix3(h.halo, h.crack, core), sootA];
   }
   return { tint };
 }
@@ -392,6 +413,18 @@ const ops = (p: V3, front: boolean, cut: OracleCut | null, holes: OracleHoles | 
   const f: BuildingFragmentInput<number> = { p, front: front ? 1 : 0, n, view: VIEW, base: BASE, cut, holes };
   return buildingFragmentOps(NUMBER_OPS, NUMBER_INT_OPS, NUMBER_FLOW, f);
 };
+
+/** One point of a dense walk against the oracle (`want` null: discarded), by the rules of `toBe` and `toBeCloseTo(_, 12)`, which are
+ *  called only when they would fail: over a walk's tens of thousands of points the `expect` calls took more than half its time.
+ *  Returns how many comparisons it made (keep, then one a colour channel), which each walk sums and pins: a walk over no points, or a
+ *  twin that hands back no colour, would otherwise compare nothing and pass. */
+function agrees(got: { readonly keep: number; readonly rgb: readonly number[] }, want: V3 | null, p: V3): number {
+  const keep = want === null ? 0 : 1;
+  if (!Object.is(got.keep, keep)) expect(got.keep, p.join(',')).toBe(keep);
+  if (want === null) return 1;
+  for (let i = 0; i < got.rgb.length; i++) if (!(Math.abs(got.rgb[i] - want[i]) < 5e-13)) expect(got.rgb[i], p.join(',')).toBeCloseTo(want[i], 12);
+  return 1 + got.rgb.length;
+}
 
 /** Points over the east wall (x = 7, both holes' plane) and through the cut volume. */
 function grid(): V3[] {
@@ -563,6 +596,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     // A flat roof 0.02 t over the coursed breach's top (hole 1: 0.6 + 0.3), walked through the breach's whole depth either side of
     // the wall. On RL Old Mac's tank crop its stair-step cracks' upright strokes drew three bands across a roof just like this.
     const UP: V3 = [0, 1, 0];
+    let compared = 0;
     let markedAsWall = 0;
     let markedAsRoof = 0;
     for (let x = 6.45; x <= 7.55; x += 0.01) {
@@ -571,13 +605,13 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
         for (const [n, add] of [[EAST, () => markedAsWall++], [UP, () => markedAsRoof++]] as const) {
           const want = glslFragment(p, true, BASE, null, HOLES, n);
           const got = ops(p, true, null, HOLES, n);
-          expect(got.keep).toBe(want === null ? 0 : 1);
+          compared += agrees(got, want, p);
           if (want === null) continue;
-          got.rgb.forEach((c, i) => expect(c).toBeCloseTo(want[i] as number, 12));
           if (want.some((c, i) => c !== BASE[i])) add();
         }
       }
     }
+    expect(compared, 'comparisons the walk made').toBe(84186);
     // Read as the wall's own face (the old test), the walk is marked: the roof is inside the breach's reach.
     expect(markedAsWall).toBeGreaterThan(100);
     expect(markedAsRoof).toBe(0);
@@ -595,6 +629,7 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
     const UP: V3 = [0, 1, 0];
     // One live roof hole with rebar (the fixture's rows past the count): ragged 0.3, its own roof face (y = 2) walked at 0.004 t.
     const ROOF: OracleHoles = { ...HOLES, n: 1, c: [[5, 2, 5, 0.3], ...HOLES.c.slice(1)], a: [[0, 1, 0, 37], ...HOLES.a.slice(1)], s: [[0.3, 1, 0.3, 0.3], ...HOLES.s.slice(1)], k: [[4, 1.5, 1, 0], ...HOLES.k.slice(1)] };
+    let compared = 0;
     let rust = 0;
     let core = 0;
     for (let x = 4.4; x <= 5.6; x += 0.004) {
@@ -603,15 +638,15 @@ describe('G1: the fragment maths on numbers equals the legacy GLSL (literals)', 
         const want = glslFragment(p, true, BASE, null, ROOF, UP);
         const got = ops(p, true, null, ROOF, UP);
         // Falsify (the twin's bar drawn without its hang, the GLSL's with it): the hanging fragments differ.
-        expect(got.keep, `${p.join(',')}`).toBe(want === null ? 0 : 1);
+        compared += agrees(got, want, p);
         if (want === null) continue;
-        got.rgb.forEach((c, i) => expect(c).toBeCloseTo(want[i], 12));
         // Far in from the edge (more than 0.1 t from the outline's nearest point is not readable here: count by the plane radius).
         if (Math.hypot(x - 5, z - 5) > 0.15) continue;
         if (want.every((c, i) => c === HOLES.rebar[i])) rust++;
         if (want.every((c, i) => c === HOLES.crack[i])) core++;
       }
     }
+    expect(compared, 'comparisons the walk made').toBe(332656);
     expect(rust, 'rust bar edges inside the opening').toBeGreaterThan(20);
     expect(core, 'dark bar cores inside the opening').toBeGreaterThan(10);
   });
@@ -706,24 +741,98 @@ async function compileWgsl(mesh: THREE.Mesh): Promise<string> {
 
 const meshOf = (m: THREE.Material): THREE.Mesh => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m);
 
-describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reaches it', { timeout: 60_000 }, () => {
-  for (const [label, cut, holes] of [
-    ['cut', true, false],
-    ['holes', false, true],
-    ['holes and cut', true, true],
+// The shadow pass's nodes for a material, and the program the caster's colour node compiles to (G4).
+type ShadowNodes = { colorNode: unknown };
+const shadowNodesOf = async (m: THREE.Material): Promise<ShadowNodes> => {
+  const W = await import('three/webgpu');
+  const r = new W.WebGPURenderer({ forceWebGL: true });
+  return (r as unknown as { _getShadowNodes(m: THREE.Material): ShadowNodes })._getShadowNodes(m);
+};
+const compileShadow = async (colorNode: unknown): Promise<Compiled> => {
+  const W = await import('three/webgpu');
+  const m = new W.NodeMaterial();
+  m.colorNode = colorNode as never;
+  return compileGlsl(meshOf(m));
+};
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// GH-3342: one build of each program the specs read. three's node builder takes about 2.5 s for a holed building (29 Dec 2026, a
+// 4-core Linux container, and CI the same; the twin itself is 2 ms, the cut-only program under 0.1 s, and a second build of one graph
+// is no faster), and each test built its own, one or two, inside vitest's 5 s. Each build below runs ONCE, in a `beforeAll` of its own,
+// so no test waits on one and no hook holds more than one slow build. The G2 and G7 hooks take `BUILD_LIMIT_MS`; G3 and G4's keep
+// vitest's 10 s, twice their specs' old limit. A spec that changes a fixture's records puts them back.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** The limit of a hook that builds a G2 or G7 program, the 60 s those specs had. Measured 29 Dec 2026, one holed building's program,
+ *  GLSL or WGSL: 2.4 to 2.9 s in a 4-core Linux container, about the same on CI; cut only, under 0.1 s. A loaded machine is slower. */
+const BUILD_LIMIT_MS = 60_000;
+
+function once<T>(make: () => Promise<T>): () => Promise<T> {
+  let made: Promise<T> | undefined;
+  return () => (made ??= make());
+}
+
+/** A clone over a mapped band, its twin and the twin's GLSL program. `maths` replaces the shared fragment body (G7 listens on it). */
+async function built(cut: boolean, holes: boolean, shared?: CutUniforms, fragmentOps?: typeof buildingFragmentOps) {
+  const l = legacy({ cut, holes, map: true, shared });
+  const d = await deps();
+  const twin = createNodeBuildingMaterial(fragmentOps ? { ...d, maths: { ...d.maths, fragmentOps } } : d, l.material);
+  const glsl = await compileGlsl(meshOf(twin));
+  return { l, twin: twin as THREE.Material, glsl };
+}
+
+const cutGlsl = once(() => built(true, false));
+/** Holes alone. `handed` is every call the twin made to the shared fragment body during its ONE GLSL build (G7). */
+const holesGlsl = once(async () => {
+  const d = await deps();
+  const calls: BuildingFragmentInput<unknown>[] = [];
+  const listen = ((o, io, flow, f) => {
+    calls.push(f as BuildingFragmentInput<unknown>);
+    return d.maths.fragmentOps(o, io, flow, f);
+  }) as typeof buildingFragmentOps;
+  const b = await built(false, true, undefined, listen);
+  return { ...b, handed: [...calls] };
+});
+const bothGlsl = once(() => built(true, true));
+/** A SECOND holed and cut building over the first one's cut records. */
+const secondBothGlsl = once(async () => built(true, true, (await bothGlsl()).l.shared));
+const cutWgsl = once(async () => compileWgsl(meshOf((await cutGlsl()).twin)));
+const holesWgsl = once(async () => compileWgsl(meshOf((await holesGlsl()).twin)));
+const bothWgsl = once(async () => compileWgsl(meshOf((await bothGlsl()).twin)));
+/** The shadow pass's program for the holed and cut twin, and what `_getShadowNodes` warned while making its nodes. */
+const bothShadow = once(async () => {
+  const { twin } = await bothGlsl();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const nodes = await shadowNodesOf(twin);
+  const warnings = [...warn.mock.calls];
+  warn.mockRestore();
+  const shadow = nodes.colorNode ? await compileShadow(nodes.colorNode) : null;
+  return { nodes, warnings, shadow };
+});
+
+describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reaches it', () => {
+  beforeAll(async () => void (await cutWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await holesGlsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await holesWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await bothGlsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await bothWgsl()), BUILD_LIMIT_MS);
+  beforeAll(async () => void (await secondBothGlsl()), BUILD_LIMIT_MS);
+
+  for (const [label, cut, holes, glslOf, wgslOf] of [
+    ['cut', true, false, cutGlsl, cutWgsl],
+    ['holes', false, true, holesGlsl, holesWgsl],
+    ['holes and cut', true, true, bothGlsl, bothWgsl],
   ] as const) {
     it(`${label}: a lit standard node material, the census name, the mask a discard on both backends`, async () => {
-      const l = legacy({ cut, holes, map: true });
-      const t = await twinOf(l.material);
+      const { l, twin: t, glsl: g } = await glslOf();
       expect(t.name).toBe(NODE_BUILDING_MATERIAL_NAME);
       expect(t.name.startsWith('rl-node-material-')).toBe(true);
       expect((t as unknown as { isMeshStandardNodeMaterial?: boolean }).isMeshStandardNodeMaterial).toBe(true);
       expect((t as THREE.MeshStandardMaterial).map).toBe(l.band.map);
       expect(t.side).toBe(THREE.DoubleSide);
-      const g = await compileGlsl(meshOf(t));
       expect(g.frag).toContain('discard');
       expect(g.frag).toContain('gl_FrontFacing');
-      const w = await compileWgsl(meshOf(t));
+      const w = await wgslOf();
       expect(w).toContain('discard');
       expect(w).toContain('front_facing');
       const b = boundOf(t) as unknown as Record<string, unknown>;
@@ -743,8 +852,7 @@ describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reach
   });
 
   it('a dead volume or hole costs one branch, as the GLSL\'s break and continue: each body sits inside its own if', async () => {
-    const t = await twinOf(legacy({ cut: true, holes: true }).material);
-    const { frag } = await compileGlsl(meshOf(t));
+    const { frag } = (await bothGlsl()).glsl;
     const main = frag.slice(frag.indexOf('void main()'));
     // GH-1947: a hole's body is two branches deep: the live branch (inside the count and the plane's depth) holds the basis and its
     // reach test, and the `near` branch under it holds everything that costs (theta twice over, the shapes, the cracks, the pits).
@@ -766,54 +874,139 @@ describe('G2: the twin compiles on GLSL and WGSL, and every legacy uniform reach
   });
 
   it('two cut buildings share ONE volume-block node, and two holed and cut buildings compile the SAME program text', async () => {
-    const shared = createCutUniforms();
-    const a = await twinOf(legacy({ cut: true, holes: true, shared }).material);
-    const b = await twinOf(legacy({ cut: true, holes: true, shared }).material);
+    const { twin: a, glsl: ga } = await bothGlsl();
+    const { twin: b, glsl: gb } = await secondBothGlsl();
+    expect(a).not.toBe(b);
     expect(boundOf(a).uRlCutV).toBe(boundOf(b).uRlCutV);
     expect(boundOf(a).uRlCutN).toBe(boundOf(b).uRlCutN);
     expect(boundOf(a).uRlCutCap).not.toBe(boundOf(b).uRlCutCap);
-    const ga = await compileGlsl(meshOf(a));
-    const gb = await compileGlsl(meshOf(b));
     expect(ga.frag).toBe(gb.frag);
     expect(ga.vert).toBe(gb.vert);
   });
 });
 
 describe('G3: the uniforms are the legacy records, by reference', () => {
+  beforeAll(async () => void (await bothGlsl()));
+
   it('the volume block is a uniformArray over the legacy Float32Array itself, and the counts are re-read every render', async () => {
-    const l = legacy({ cut: true, holes: true });
-    const t = await twinOf(l.material);
+    const { l, twin: t, glsl: g } = await bothGlsl();
     const b = boundOf(t);
     const arr = b.uRlCutV as unknown as { array: unknown; value: Float32Array };
     expect(arr.array).toBe(l.shared.uRlCutV.value);
-    const g = await compileGlsl(meshOf(t));
-    l.shared.uRlCutV.value[10] = 9.5;
-    l.shared.uRlCutN.value = 3;
-    l.holes!.uniforms.uRlHoleN.value = 1;
-    g.renderUpdate();
-    // Float 10 is volume 1's r, padded to its own vec4.
-    expect(arr.value[40]).toBe(9.5);
-    expect(b.uRlCutN!.value).toBe(3);
-    expect(b.uRlHoleN!.value).toBe(1);
-    // Vectors and colours by reference.
-    expect(b.uRlHoleC![0].value).toBe(l.holes!.uniforms.uRlHoleC.value[0]);
-    expect(b.uRlInterior!.value).toBe(l.holes!.uniforms.uRlInterior.value);
+    const was = [l.shared.uRlCutV.value[10], l.shared.uRlCutN.value, l.holes!.uniforms.uRlHoleN.value] as const;
+    try {
+      l.shared.uRlCutV.value[10] = 9.5;
+      l.shared.uRlCutN.value = 3;
+      l.holes!.uniforms.uRlHoleN.value = 1;
+      // The fixture's band is mapped (G2 reads it), and the map node's update asks `instanceof ImageBitmap`, which jsdom lacks.
+      vi.stubGlobal('ImageBitmap', class {});
+      g.renderUpdate();
+      // Float 10 is volume 1's r, padded to its own vec4.
+      expect(arr.value[40]).toBe(9.5);
+      expect(b.uRlCutN!.value).toBe(3);
+      expect(b.uRlHoleN!.value).toBe(1);
+      // Vectors and colours by reference.
+      expect(b.uRlHoleC![0].value).toBe(l.holes!.uniforms.uRlHoleC.value[0]);
+      expect(b.uRlInterior!.value).toBe(l.holes!.uniforms.uRlInterior.value);
+    } finally {
+      vi.unstubAllGlobals();
+      [l.shared.uRlCutV.value[10], l.shared.uRlCutN.value, l.holes!.uniforms.uRlHoleN.value] = was;
+    }
+  });
+});
+
+// GH-3031 (the player's breach): the door cut's own marks, soft soot patches on its outline and fresh stone where a stone broke, are
+// terms of the shared `holeLayersOps`, which G1 holds against the GLSL on numbers. The twin adds none of its own. What it owes them is
+// the right INPUTS, and nothing above holds those: G1 never builds a twin, and G2 only says every uniform is read SOMEWHERE, which a row
+// handed to the wrong slot still is. So the shared body is wrapped here and what the twin hands it is read back, slot by slot.
+describe('G7 (GH-3031): what the twin hands the shared fragment body', () => {
+  beforeAll(async () => void (await holesGlsl()), BUILD_LIMIT_MS);
+
+  type Part = { node: unknown; components?: string; value?: unknown };
+  /** A swizzle's source and letter (`u.y` is a split of `u`). */
+  const part = (n: unknown): { of: unknown; letter: string | undefined } => ({ of: (n as Part).node, letter: (n as Part).components });
+  /** A constant's number, through any variable three wraps it in. */
+  const numberOf = (n: unknown): unknown => {
+    let x = n as Part;
+    while (x.value === undefined && x.node !== undefined) x = x.node as Part;
+    return x.value;
+  };
+
+  it('each hole row, the mark colours, the position, the face normal and the view arrive in the slots the door cut reads', async () => {
+    const { l, twin: t, handed } = await holesGlsl();
+    // ONE call: the colour and the mask are its two halves.
+    expect(handed).toHaveLength(1);
+    const f = handed[0] as BuildingFragmentInput<unknown>;
+    const b = boundOf(t);
+    const rec = l.holes!.uniforms;
+    expect(f.cut).toBeNull();
+    const h = f.holes!;
+
+    // The four rows of every hole: `c` (centre, half width), `a` (axis, seed), `s` (half height, SHAPE, SOOT, spall), `k` (cracks, bars).
+    // Each is x, y, z, w of the uniform over the legacy record's own vector of that row. The door cut is shape 3 in `s.y`; its soot
+    // reaches `s.z` tiles from the rectangle `c.w` by `s.x`; its patches and chips are hashed from the seed in `a.w`.
+    const rows = [
+      ['c', h.c, b.uRlHoleC, rec.uRlHoleC.value],
+      ['a', h.a, b.uRlHoleA, rec.uRlHoleA.value],
+      ['s', h.s, b.uRlHoleS, rec.uRlHoleS.value],
+      ['k', h.k, b.uRlHoleK, rec.uRlHoleK.value],
+    ] as const;
+    for (const [name, got, bound, legacyRows] of rows) {
+      expect(got, name).toHaveLength(6);
+      expect(bound, name).toHaveLength(6);
+      got.forEach((row, i) => {
+        const u = bound![i] as { value: unknown };
+        expect(u.value === legacyRows[i], `${name}[${i}] is not the legacy record's own vector`).toBe(true);
+        expect(row).toHaveLength(4);
+        row.forEach((comp, j) => {
+          expect(part(comp).of === u, `${name}[${i}][${j}] is not read from uRlHole${name.toUpperCase()}[${i}]`).toBe(true);
+          expect(part(comp).letter, `${name}[${i}][${j}]`).toBe('xyzw'[j]);
+        });
+      });
+    }
+    // The fixture really holds a door cut, so the walk above is over one: row 2 is shape 3.
+    expect((rec.uRlHoleS.value[2] as THREE.Vector4).y).toBe(3);
+    expect(h.n === b.uRlHoleN, 'the live count').toBe(true);
+
+    // The six mark colours. The door cut's soot is `halo` alone (its core is 0) and its fresh stone is `scar`.
+    const colours = [
+      ['lip', h.lip, b.uRlLip, rec.uRlLip.value],
+      ['scar', h.scar, b.uRlScar, rec.uRlScar.value],
+      ['rebar', h.rebar, b.uRlRebar, rec.uRlRebar.value],
+      ['halo', h.halo, b.uRlHalo, rec.uRlHalo.value],
+      ['crack', h.crack, b.uRlCrack, rec.uRlCrack.value],
+      ['interior', h.interior, b.uRlInterior, rec.uRlInterior.value],
+    ] as const;
+    for (const [name, got, bound, legacyColour] of colours) {
+      expect((bound as { value: unknown }).value === legacyColour, `${name} is not the legacy record's own colour`).toBe(true);
+      expect(got).toHaveLength(3);
+      got.forEach((comp, j) => {
+        expect(part(comp).of === bound, `${name}[${j}] is not read from its own uniform`).toBe(true);
+        expect(part(comp).letter, `${name}[${j}]`).toBe('xyz'[j]);
+      });
+    }
+
+    // Where the fragment is, and which way its face looks: x, y, z of ONE node each, in that order (the marks are drawn on the hole's
+    // own face only, `abs(dot(n, axis))`; a wall cut's axis is horizontal, so y and z swapped would put its marks on the roof).
+    const TSL = (await import('three/tsl')) as unknown as { positionWorld: unknown };
+    f.p.forEach((comp, j) => {
+      expect(part(comp).of === TSL.positionWorld, `p[${j}] is not the world position`).toBe(true);
+      expect(part(comp).letter, `p[${j}]`).toBe('xyz'[j]);
+    });
+    const face = part(f.n[0]).of;
+    expect(face === TSL.positionWorld, 'the face normal is not the position').toBe(false);
+    f.n.forEach((comp, j) => {
+      expect(part(comp).of === face, `n[${j}] is not the same face normal`).toBe(true);
+      expect(part(comp).letter, `n[${j}]`).toBe('xyz'[j]);
+    });
+    // The view, toward the camera: the literal the oracle uses.
+    expect(f.view.map(numberOf)).toEqual(VIEW);
   });
 });
 
 describe('G4: the shadow takes the same mask (r186)', () => {
-  type ShadowNodes = { colorNode: unknown };
-  const shadowNodesOf = async (m: THREE.Material): Promise<ShadowNodes> => {
-    const W = await import('three/webgpu');
-    const r = new W.WebGPURenderer({ forceWebGL: true });
-    return (r as unknown as { _getShadowNodes(m: THREE.Material): ShadowNodes })._getShadowNodes(m);
-  };
-  const compileShadow = async (colorNode: unknown): Promise<Compiled> => {
-    const W = await import('three/webgpu');
-    const m = new W.NodeMaterial();
-    m.colorNode = colorNode as never;
-    return compileGlsl(meshOf(m));
-  };
+  beforeAll(async () => void (await bothGlsl()));
+  beforeAll(async () => void (await bothShadow()));
 
   it('r186 honours castShadowNode (it becomes the caster\'s colour), but only as the transmitted channel: it warns without the flag', async () => {
     const W = await import('three/webgpu');
@@ -828,15 +1021,13 @@ describe('G4: the shadow takes the same mask (r186)', () => {
   });
 
   it('the twin\'s maskNode reaches the shadow pass as a discard, with no castShadowNode and no warning', async () => {
-    const t = (await twinOf(legacy({ cut: true, holes: true }).material)) as THREE.Material & { castShadowNode: unknown; maskNode: unknown };
+    const t = (await bothGlsl()).twin as THREE.Material & { castShadowNode: unknown; maskNode: unknown };
     expect(t.castShadowNode).toBeNull();
     expect(t.maskNode).not.toBeNull();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const nodes = await shadowNodesOf(t);
-    expect(warn).not.toHaveBeenCalled();
-    warn.mockRestore();
+    const { nodes, warnings, shadow: program } = await bothShadow();
+    expect(warnings).toEqual([]);
     expect(nodes.colorNode).not.toBeNull();
-    const shadow = await compileShadow(nodes.colorNode);
+    const shadow = program as Compiled;
     expect(shadow.frag).toContain('discard');
     // The discard's condition is the computed mask, never a constant (a `maskShadowNode` of true would leave the shadow whole).
     const cond = /if \( ([^\n]*) \) \{\s*discard;/.exec(shadow.frag);
@@ -915,13 +1106,16 @@ describe('G6: no trigger, no change (literals from the base)', () => {
     // Moved again, on purpose, by the photographs' shapes (the lead: "no round cuts"): polygons, teeth, the mesh, the fan.
     // And again by RL Old Mac's review: the scar, broken cracks, the sill rubble, bar stubs, the fan down a wall.
     // And again by GH-1971: the bars hang (the sag seen along the view), the near half's ends, rust with a dark core.
+    // And again by GH-3031: a wall cut's soot is soft patches on its outline and its lip is fresh stone where a stone
+    // broke (`wallCut`, `cutFresh`, `cutW`), not the smear down the wall or an even band.
+    // The same four holes fragments; every vertex program and the three cut-only programs are unchanged.
     expect([sha(c.vertex), sha(c.fragment)]).toEqual(['a491ed32c0d86939', '682bafdb1160be02']);
-    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', 'cb31e4975a59101c']);
-    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', 'f2f2f215404eee97']);
-    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', 'd19efce2af1810b0']);
+    expect([sha(ho.vertex), sha(ho.fragment)]).toEqual(['d1d12eaa05a146bb', '32e308a3dff5c01c']);
+    expect([sha(hc.vertex), sha(hc.fragment)]).toEqual(['83023021a7ee79e8', 'f5f3383c4759f19c']);
+    expect([sha(hd.vertex), sha(hd.fragment)]).toEqual(['0c7bb01a4204f180', '9e0c0567b4ef7244']);
     expect([sha(cm.vertex), sha(cm.fragment)]).toEqual(['b8d81dc534a98db5', '64c6d08ad774cbf5']);
     expect([sha(cn.vertex), sha(cn.fragment)]).toEqual(['fb88b6d8e2fd43e6', 'ff1c4db3f6c29c6f']);
-    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '36f6aee3c65cbd90']);
+    expect([sha(hm.vertex), sha(hm.fragment)]).toEqual(['80fb6b527505868f', '8ef31469c42e7467']);
   });
 
   it('an uncut, unholed band material is adopted by nothing and compiles to the node program it compiled to before', async () => {

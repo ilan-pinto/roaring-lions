@@ -58,6 +58,7 @@
 import * as THREE from 'three';
 import { applyRainRim, setRainRimPass, type RimFlavour } from './rain-rim';
 import { applySunGlint, isSunGlintMaterial, surfaceGlints, type SunGlintTier } from './sun-glint';
+import { flatRoughnessOf } from './shared-textures';
 import { ENV_CLASS_OF_SURFACE, ENV_METAL_CAP, ENV_USERDATA_KEY } from '../environment-classes';
 
 export interface SurfaceParams {
@@ -373,12 +374,14 @@ export function surfaceMaterialFor(
   if (environmentTables.has(table)) {
     mat.userData = { ...(mat.userData as Record<string, unknown>), [ENV_USERDATA_KEY]: ENV_CLASS_OF_SURFACE[cls] };
   }
-  const mapped = mat.roughnessMap !== null;
+  // GH-3173: a flat roughness picture that became a number still counts as one, and its number is multiplied in here.
+  const flat = flatRoughnessOf(mat);
+  const mapped = mat.roughnessMap !== null || flat !== null;
   const entry: SurfaceEntry = {
     mat,
     off: { roughness: std.roughness, metalness: std.metalness, metalnessMap: std.metalnessMap },
     on: {
-      roughness: mapped ? Math.min(1 / MR_MAP_ROUGHNESS_MEAN, p.roughness / MR_MAP_ROUGHNESS_MEAN) : p.roughness,
+      roughness: mapped ? Math.min(1 / MR_MAP_ROUGHNESS_MEAN, p.roughness / MR_MAP_ROUGHNESS_MEAN) * (flat ?? 1) : p.roughness,
       metalness: p.metalness,
       metalnessMap: p.metalness > 0 ? null : std.metalnessMap,
     },

@@ -1020,7 +1020,7 @@ Not in the fragments, from the sheets: `name`, `briefing`, `briefing_sections`, 
 
 ## 6. MS IV: `mina_sahil_4_clearance` · The Line
 
-Phase `clearance`, day, **Colonel**, requires **R I**, produces **R M C X H**, `target_minutes` 6, `time_limit_s` 720, **`start_layout` `authored`** (an `assembly` would re-lay each cluster in place and is wrong for four forward posts), `player_start` [31,19]. **No economy**: no camp, no Logistics, `intel_start` 200 (two smoke screens; smoke is free of Conduct, G-MS7). Eight taken, adults only. **Who stands at the north crossing and when, the order and the road by which four forward posts come back past the last cell, and whether to answer fire out of a flagged city.** The last mission of the campaign.
+Phase `clearance`, day, **Colonel**, requires **R I**, produces **R M C X H**, `target_minutes` 6, `time_limit_s` 720, **`start_layout` `authored`** (an `assembly` would re-lay each cluster in place and is wrong for four forward posts; every starting placement carries `facing_deg` 180, toward the west the probes come from, GH-3126), `player_start` [31,19]. **No economy**: no camp, no Logistics, `intel_start` 200 (two smoke screens; smoke is free of Conduct, G-MS7). Eight taken, adults only. **Who stands at the north crossing and when, the order and the road by which four forward posts come back past the last cell, and whether to answer fire out of a flagged city.** The last mission of the campaign.
 
 ### 6.1 Flags
 

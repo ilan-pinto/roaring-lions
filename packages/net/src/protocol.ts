@@ -42,10 +42,15 @@ export const OVER_CLOSE_MS = 120_000;
  *  room; a reconnect inside it cancels it completely, and a pause does not
  *  stop it. */
 export const FORFEIT_MS = 60_000;
+/** GH-2958 part 2 (the lead's ruling, 23 Dec 2026): a seat's reloads in one match share one allowance of this much wall
+ *  time, for the room's wait while the seat loads the match again. The room spends it (`room-core.ts`); the battlefield
+ *  names it (text 5). Sized from a measured worst reload: see the room's comment.
+ *  A seat's first load of the battlefield spends it too: that is our reading of the rule, not part of the ruling. */
+export const REPLAY_ALLOWANCE_MS = 120_000;
 
 /** `Command['kind']` as a value, so a wire command can be checked at runtime. */
 export const COMMAND_KINDS = [
-  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend',
+  'move', 'attackMove', 'halt', 'setStance', 'garrison', 'load', 'unload', 'reveal', 'callStrike', 'smoke', 'demolish', 'chargeTunnel', 'attack', 'rescue', 'tend', 'repair',
   'defuse', // GH-7 S3: appended, so no existing kind moves
   'build', 'support', 'cancelBuild', 'setRally', 'clearRally',
   'construct', 'cancelConstruct', 'raiseWorks', 'cancelWorks',
@@ -132,7 +137,9 @@ export type ServerMsg =
    *  every other message exactly as before. Sent to the two seats only. */
   | { t: 'chatState'; chat: boolean }
   | { t: 'frame'; tick: number; cmds: Stamped[] }
-  | { t: 'stall'; reason: StallReason; seat: Seat }
+  /** `replay` (GH-2958 part 2): the seat is loading the match again after a rejoin, this far (0-100, whole percent).
+   *  Absent otherwise, and from an older room. */
+  | { t: 'stall'; reason: StallReason; seat: Seat; replay?: number }
   | { t: 'resume' }
   | { t: 'hashOk'; tick: number }
   | { t: 'desync'; tick: number; hashes: [number, number] }
@@ -157,8 +164,9 @@ export type ServerMsg =
   | { t: 'dropped'; seat: Seat; remainingMs: number }
   /** The dropped seat came back: its forfeit clock is cancelled. */
   | { t: 'back'; seat: Seat }
-  /** `seat`: who lost by the ending -- surrendered, left (`bye`) or forfeited. */
-  | { t: 'ended'; reason: EndedReason; seat?: Seat }
+  /** `seat`: who lost by the ending -- surrendered, left (`bye`) or forfeited. `cause: 'held'` (GH-2958 part 2) on a
+   *  `forfeit` only: the seat held the match stalled for the limit, rather than staying disconnected for it. */
+  | { t: 'ended'; reason: EndedReason; seat?: Seat; cause?: 'held' }
   /** What a seat's advisor (or its human) said, to that seat's pair only; never to the other seat. */
   | { t: 'advisor'; from: 'human' | 'advisor'; a: AdvisorMsg }
   /** Which advisor scope each seat has seated, or null: the badge both seats see (decision D1). */
@@ -244,7 +252,12 @@ export function cleanCommand(v: unknown): Command | null {
       if (c.x === undefined && c.y === undefined) return { kind, ids };
       return isInt(c.x) && isInt(c.y) ? { kind, ids, x: c.x, y: c.y } : null;
     case 'demolish':
-      return ids === null || !isInt(c.structure) ? null : { kind, ids, structure: c.structure };
+      // GH-3031: `mode` rides the wire as the one word `breach`, or not at all. Any other value (null, '', another word, a
+      // number) voids the order WHOLE: dropping the field alone would turn it into a plain demolition, which levels the
+      // building the sender meant to leave standing. Whether a room takes a breach is `ownership.ts`'s (`breachAllowed`).
+      if (ids === null || !isInt(c.structure)) return null;
+      if (c.mode === undefined) return { kind, ids, structure: c.structure };
+      return c.mode === 'breach' ? { kind, ids, structure: c.structure, mode: 'breach' } : null;
     case 'garrison':
       // GH-972: `spread` rides the wire, or a versus seat's group order would be a plain one on every machine
       // but the sender's. A non-boolean voids the order, as `append` does.
@@ -270,6 +283,7 @@ export function cleanCommand(v: unknown): Command | null {
     case 'attack':
     case 'rescue':
     case 'tend': // GH-1946: the medic's tend order, the same shape as a rescue
+    case 'repair': // GH-10 S3: the ordered repair, the same shape: the repairers and the hull. Whether a room takes it is `validateCommand`'s.
       return ids === null || !isInt(c.target) ? null : { kind, ids, target: c.target };
     case 'reveal':
       return isInt(c.side) && isInt(c.x) && isInt(c.y) ? { kind, side: c.side, x: c.x, y: c.y } : null;
@@ -345,9 +359,20 @@ export function cleanCommand(v: unknown): Command | null {
     case 'raiseWorks':
       // The player's field-works request, shaped like `build`; a versus room
       // drops it in `validateCommand` (no runtime prices it there).
-      return ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)
-        ? null
-        : { kind, side: c.side, works: c.works, x: c.x, y: c.y, ids };
+      // GH-73 (B1): a run's `dir` and `len` travel when present and integers, and are left off when absent, so a footprint
+      // work's request is the bytes it always was. A present field that is not an integer refuses the command.
+      if (ids === null || !isInt(c.side) || !isStr(c.works) || !UNIT_ID.test(c.works) || !isInt(c.x) || !isInt(c.y)) return null;
+      if ((c.dir !== undefined && !isInt(c.dir)) || (c.len !== undefined && !isInt(c.len))) return null;
+      return {
+        kind,
+        side: c.side,
+        works: c.works,
+        x: c.x,
+        y: c.y,
+        ids,
+        ...(c.dir !== undefined ? { dir: c.dir } : {}),
+        ...(c.len !== undefined ? { len: c.len } : {}),
+      };
     case 'cancelWorks':
       return isInt(c.side) && isInt(c.site) ? { kind, side: c.side, site: c.site } : null;
     case 'setupReady':
@@ -509,7 +534,11 @@ export function parseServerMsg(raw: string): ServerMsg | null {
     case 'start': { const c = validateConfig(m.config); return c ? { t: 'start', config: c } : null; }
     case 'chatState': return typeof m.chat === 'boolean' ? { t: 'chatState', chat: m.chat } : null;
     case 'frame': return isInt(m.tick) && Array.isArray(m.cmds) && m.cmds.every(isStamped) ? { t: 'frame', tick: m.tick, cmds: m.cmds } : null;
-    case 'stall': return (m.reason === 'behind' || m.reason === 'gone' || m.reason === 'round') && isSeat(m.seat) ? { t: 'stall', reason: m.reason, seat: m.seat } : null;
+    case 'stall': {
+      if (!((m.reason === 'behind' || m.reason === 'gone' || m.reason === 'round') && isSeat(m.seat))) return null;
+      if (m.replay === undefined) return { t: 'stall', reason: m.reason, seat: m.seat };
+      return isInt(m.replay) && m.replay >= 0 && m.replay <= 100 ? { t: 'stall', reason: m.reason, seat: m.seat, replay: m.replay } : null;
+    }
     case 'resume': return { t: 'resume' };
     case 'hashOk': return isInt(m.tick) ? { t: 'hashOk', tick: m.tick } : null;
     case 'desync': return isInt(m.tick) && Array.isArray(m.hashes) && m.hashes.length === 2 && m.hashes.every(isInt)
@@ -535,7 +564,9 @@ export function parseServerMsg(raw: string): ServerMsg | null {
       if (!(ENDED_REASONS as readonly unknown[]).includes(m.reason)) return null;
       const reason = m.reason as EndedReason;
       if (m.seat === undefined) return { t: 'ended', reason };
-      return isSeat(m.seat) ? { t: 'ended', reason, seat: m.seat } : null;
+      if (!isSeat(m.seat)) return null;
+      // A cause is read on a forfeit only; anything else in it is dropped, never trusted.
+      return reason === 'forfeit' && m.cause === 'held' ? { t: 'ended', reason, seat: m.seat, cause: 'held' } : { t: 'ended', reason, seat: m.seat };
     }
     case 'advisor': {
       const a = cleanAdvisorMsg(m.a);

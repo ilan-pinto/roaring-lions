@@ -51,7 +51,7 @@ import {
 import { payChallenge } from '@lions/economy/challenge-earn';
 import { minWinSeconds, world } from '@lions/data';
 import type { D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { planCreditGrant, type CreditAnswer, type CreditGrantPlan } from './credit-grant';
 import { brigadeBody, campaignViewOf, campaignWrite, conflictSlot, digestOf, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade, storedLedger } from './campaign';
@@ -88,7 +88,7 @@ export async function missionStart(ctx: AccountCtx): Promise<Response> {
     const scope: PayScope = missionOpen(parsedWorld, missionId, camp === null ? undefined : storedLedger(camp)) ? 'campaign' : 'lifetime';
     return { statements: [], status: 200, response: { start: opId, missionId, at: ctx.now, scope } };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 interface VictoryBody {
@@ -317,5 +317,5 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
       },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

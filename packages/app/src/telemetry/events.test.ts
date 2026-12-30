@@ -140,6 +140,7 @@ function sample(kind: PlayerIntent['kind']): PlayerIntent {
     case 'attack': return { kind, ids: [1], target: 5 };
     case 'rescue': return { kind, ids: [1], target: 5 };
     case 'tend': return { kind, ids: [1], target: 5 };
+    case 'repair': return { kind, ids: [1], target: 5 };
     case 'garrison': return { kind, ids: [1], structure: 2 };
     case 'demolish': return { kind, ids: [1], structure: 2 };
     case 'chargeTunnel': return { kind, ids: [1], tunnel: 0 };
@@ -160,7 +161,7 @@ function sample(kind: PlayerIntent['kind']): PlayerIntent {
 describe('order verbs (GH-254, D2: per intent)', () => {
   it('maps every intent kind: commands to their verb, presentation to null', () => {
     expect(Object.fromEntries(INTENT_KINDS.map((k) => [k, ev.orderVerbOf(sample(k))]))).toEqual({
-      select: null, order: 'attackMove', attack: 'attack', rescue: null, tend: null, garrison: 'garrison', demolish: 'demolish', chargeTunnel: 'chargeTunnel',
+      select: null, order: 'attackMove', attack: 'attack', rescue: null, tend: null, repair: null, garrison: 'garrison', demolish: 'demolish', chargeTunnel: 'chargeTunnel',
       enterTunnel: null, vent: null,
       mount: 'mount', dismount: 'dismount', smoke: 'smoke', halt: 'halt', patrol: null, group: null, overlay: null, support: 'strike',
       defuse: null, // GH-7 S3: not a contract verb yet
@@ -171,6 +172,15 @@ describe('order verbs (GH-254, D2: per intent)', () => {
     expect(ev.orderVerbOf({ kind: 'order', verb: 'move', ids: [1], x: 0, y: 0, append: true })).toBe('move');
     expect(ev.orderVerbOf({ kind: 'support', call: 'drone_sweep', x: 0, y: 0, accepted: true })).toBe('sweep');
     expect(ev.orderVerbOf({ kind: 'support', call: 'air_strike', x: 0, y: 0, accepted: false })).toBeNull();
+  });
+
+  // GH-3252: the list is written out here, in order. A verb moved, renamed or dropped orphans every count stored under it,
+  // and a verb added in the middle is told apart from one appended. A new verb goes at the end, here and there.
+  it('the order verbs are these, in this order, with breach where it has been since it was added', () => {
+    expect([...TELEMETRY_ORDER_VERBS]).toEqual([
+      'move', 'attackMove', 'attack', 'garrison', 'demolish', 'chargeTunnel', 'mount', 'dismount', 'smoke', 'halt',
+      'strike', 'sweep', 'barrage', 'smokeScreen', 'breach',
+    ]);
   });
 
   it('maps an accepted support call of each kind to its table verb, a refused one to null (S-F)', () => {

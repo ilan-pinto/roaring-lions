@@ -278,3 +278,39 @@ describe('a source scan', () => {
     expect(hits).toEqual(['account/client.ts']);
   });
 });
+
+describe('a refused write says when to come back, when the server did', () => {
+  const refused = (retryAfter?: string): (() => Response) => () =>
+    new Response(JSON.stringify({ error: 'limit' }), { status: 429, headers: { 'content-type': 'application/json', ...(retryAfter !== undefined ? { 'retry-after': retryAfter } : {}) } });
+  const WRITES: [string, (c: ReturnType<typeof make>['client']) => Promise<{ ok: boolean; status: number; retryAfter?: number }>][] = [
+    ['mission/start', (c) => c.missionStart('m')],
+    ['victory', (c) => c.victory(VICTORY, 3)],
+    ['campaign', (c) => c.putCampaign(CAMPAIGN, 3)],
+    ['slot put', (c) => c.putSlot(SLOT_PUT)],
+    ['slot delete', (c) => c.deleteSlot({ kind: 'slot.delete', opId: 'd1', slotId: 's1' })],
+    ['credits/settle', (c) => c.creditSettle({ kind: 'credits.settle', opId: 'k1' })],
+  ];
+  it.each(WRITES)('%s: a 429 with retry-after carries its seconds; one without, or with anything but whole seconds, carries none', async (_name, call) => {
+    const read = async (header?: string) => {
+      const r = await call(make('accounts', refused(header)).client);
+      return [r.ok, r.status, r.retryAfter];
+    };
+    expect(await read('82800')).toEqual([false, 429, 82800]);
+    expect(await read()).toEqual([false, 429, undefined]);
+    for (const junk of ['', 'soon', '-5', '1.5', '1e3', 'Wed, 21 Oct 2026 07:28:00 GMT', '1234567890']) expect([junk, await read(junk)]).toEqual([junk, [false, 429, undefined]]);
+  });
+});
+
+describe('mission/start under an id the caller keeps (GH-3131)', () => {
+  it('sends the id it is given, the same one each time, and makes one only when given none', async () => {
+    const { spy, client } = make('?accounts');
+    await client.missionStart('m1', 'kept');
+    await client.missionStart('m1', 'kept');
+    await client.missionStart('m1');
+    expect(spy.mock.calls.map((c) => JSON.parse(String(c[1]?.body)) as unknown)).toEqual([
+      { op_id: 'kept', missionId: 'm1' },
+      { op_id: 'kept', missionId: 'm1' },
+      { op_id: 'op1', missionId: 'm1' },
+    ]);
+  });
+});

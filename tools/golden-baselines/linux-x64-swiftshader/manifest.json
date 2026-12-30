@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5201c15ef153b184b67b093706b624f554d84ace",
-  "blessedAt": "2026-12-22T22:05:04.419Z",
-  "reason": "GH-2960 the dead fall from their pose; GH-2992 the minimap's steel frame",
+  "commit": "78c40f8d3e53fcad7a67c3259cfc71657f4b465c",
+  "blessedAt": "2026-12-28T00:15:57.644Z",
+  "reason": "GH-3187 (PR 3234): Tel Marum's new land, cut limestone cliffs, calm ground, olives and scrub. Look approved by the lead.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d82a52d6e8819f12e98f35045a0e9e59db1d00098064f973d253aa7d4b9636a5"
+      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
     },
     "open-ground": {
       "tick": 60,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "afdcb33dd5d5f490691c60fc60867335f05e061fc05d8ff52068d83948fb89b3"
+      "sha256": "737ea6bd56c6f24603bbd65e4d433da437d329c5d558d0514a165381696c0817"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "341f3224399bd3d064f986d0df3edd263142e20bed4d4bb0df25111b9a812a6e"
+      "sha256": "df10ba37793a76bbf4f0be72f5f9368f267615825f2748c30e0c4873a65bb22a"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "5fa75d13a2441cc96cbe240014249f8b92c0ffa4c2cadc2423edea659c4b56ae"
+      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "6cf4d1ba2e7b0a9b29c74164554f162538b78a8f610713ea30504c47e4102d92"
+      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9fc1a3f833ab370f54f7248c26686449e3669b93c27e46043ac3ba9d00cdb4e7"
+      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "777660bddf3d43773d8c208fc201d2b98adf872562d9a476c795016f8b1af38f"
+      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "042a83e7002b2209f1f0b47331998c15c09055a054b9fd699e85375c3241a6b7"
+      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "f91b1685de9da1bb8b1074babca58ff2d1a99d8cefe2e81a35a6fd6d7f3f9c01"
+      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "010c00cda6f797352d04b89efbfbb58773a7e8cfd0b6dc89dba5c31314ae0e20"
+      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "2fa3f70a697ad4f7f0665968afe30c5dc798b4057fd99d7eb4d5a380b1c12173"
+      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
     }
   }
 }

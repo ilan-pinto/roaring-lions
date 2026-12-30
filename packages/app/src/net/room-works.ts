@@ -13,7 +13,7 @@ import type { RoomEconomyView } from './room-economy';
 /** The works runtime's half a room view reads. */
 export type RoomWorksRuntime = Pick<
   MissionRuntime,
-  'logisticsOf' | 'worksOffers' | 'constructReason' | 'canCancelWorks' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite' | 'supportCost'
+  'logisticsOf' | 'worksOffers' | 'constructReason' | 'canCancelWorks' | 'worksAt' | 'unstakedWorksAt' | 'unstakedWorksAtSite' | 'supportCost' | 'sealCutKind'
 >;
 
 /** The battlefield's works runtime for `side`: the armed click, the card's Cancel and the selection read this. The commands
@@ -21,11 +21,12 @@ export type RoomWorksRuntime = Pick<
 export function roomWorksSeat(rt: RoomWorksRuntime, side: 0 | 1): WorksSeat {
   return {
     worksOffers: () => rt.worksOffers(side),
-    constructReason: (typeId, tx, ty, builders) => rt.constructReason(typeId, tx, ty, builders, side),
+    constructReason: (typeId, tx, ty, builders, _side, dir, len) => rt.constructReason(typeId, tx, ty, builders, side, dir, len),
     canCancelWorks: (site) => rt.canCancelWorks(site, side),
     worksAt: (structure) => rt.worksAt(structure, side),
     unstakedWorksAt: (tx, ty) => rt.unstakedWorksAt(tx, ty, side),
     unstakedWorksAtSite: (site) => rt.unstakedWorksAtSite(site, side),
+    sealCutKind: (typeId, tx, ty, dir, len) => rt.sealCutKind(typeId, tx, ty, dir, len),
   };
 }
 

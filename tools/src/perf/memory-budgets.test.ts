@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { gateFor, parseArgs } from './memory-args';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { envKeyFor, judge, MARGIN, MEMORY_BUDGETS, memoryBudgetFor, PREVIEW_MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
+import { envKeyFor, judge, MARGIN, MEMORY_BUDGETS, memoryBudgetFor, PREVIEW_INSPECTOR_ON_BUDGETS, PREVIEW_MEMORY_BUDGETS, type MemoryBudget, type Reading } from './memory-budgets';
 
 const MiB = 1048576;
 
@@ -30,6 +31,7 @@ function reading(
 const BUDGET: MemoryBudget = {
   conditions: 'test',
   basis: 'dev',
+  inspector: 'on',
   menu: { jsTotalMiB: 60, gpuMiB: 120, processMiB: 1200, bitmapsMiB: 16 },
   board: { jsTotalMiB: 40, gpuMiB: 80, processMiB: 800, bitmapsMiB: 16 },
   mission: { jsTotalMiB: 150, gpuMiB: 300, processMiB: 2000, bitmapsMiB: 600 },
@@ -40,7 +42,9 @@ function walk(over: Partial<Record<string, Parameters<typeof reading>[1]>> = {})
   return [
     reading('menu', over.menu),
     reading('board', { js: 30, gpu: 50, proc: 600, ...over.board }),
+    reading('start a', { gpu: 240, ...over.start }),
     reading('mission a', { js: 120, gpu: 250, proc: 1800, ...over.mission }),
+    reading('late a', { js: 200, gpu: 290, proc: 5000, bmp: 900, ...over.late }),
     reading('menu after a', { js: 55, ...over.after }),
   ];
 }
@@ -66,6 +70,17 @@ describe('judge', () => {
     const f = failures(walk(over as never));
     expect(f.length).toBeGreaterThan(0);
     expect(f.some((d) => re.test(d))).toBe(true);
+  });
+
+  it('holds the start and the late reading to the mission\'s GPU ceiling, and to nothing else (GH-3173)', () => {
+    expect(failures(walk({ start: { gpu: 301 } }))).toEqual(['start a: GPU ledger 301.0 MiB <= 300 (mission)']);
+    expect(failures(walk({ late: { gpu: 301, js: 200, proc: 5000 } }))).toEqual(['late a: GPU ledger 301.0 MiB <= 300 (mission)']);
+  });
+
+  it('a walk that did not read the heaviest mission at the start, or late, fails', () => {
+    for (const kind of ['start', 'late']) {
+      expect(failures(walk().filter((r) => r.label !== `${kind} a`))).toEqual([`no "${kind}" reading: the heaviest mission was not read (GH-3173)`]);
+    }
   });
 
   it('refuses to pass a walk with no baseline or no mission', () => {
@@ -138,7 +153,9 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
       [
         reading('menu', { js: FIRST, gpu: 243, proc: 842, nodes: 501 }),
         reading('board', { js: 25.2, gpu: 138, proc: 625, nodes: 650 }),
+        reading('start a'),
         reading('mission a', { js: 147, gpu: 889, proc: 2046, bmp: 64 }),
+        reading('late a'),
         reading('menu after a', { js: 77.6, gpu: 243, proc: 1183, nodes: 501, ...after }),
       ],
       ci
@@ -157,7 +174,7 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     // lower first menu shows the percentage on its own below.
     expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
     const bound = judge(
-      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
+      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
       ci
     )
       .filter((v) => !v.ok)
@@ -165,13 +182,13 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     expect(bound).toEqual([]);
     // +27.5% still fails (51.0 over a first menu of 40.0), and exactly +27% passes (50.8).
     const leakOf = (after: number): string[] =>
-      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
+      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
         .filter((v) => !v.ok && /\(leak\)/.test(v.detail))
         .map((v) => v.detail);
     expect(leakOf(51.0).some((d) => /JS \+11\.0 MiB \(\+27\.5%\) over the first menu's 40\.0 <= \+27% \(leak\)/.test(d))).toBe(true);
     expect(leakOf(50.8)).toEqual([]);
     // The CI reading the ruling answers (run 45855445130): +26.9% over a first menu of 58.5 now passes.
-    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
+    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('start a'), reading('late a'), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
   });
 
   it('a mission\'s world left alive per mission still goes red, on the limits that were not moved', () => {
@@ -311,13 +328,17 @@ describe('the production-bundle budgets (GH-2905)', () => {
   const up = (x: number, m: number): number => Math.ceil(x * m);
   it('judges a walk only by a budget measured on its own basis', () => {
     for (const env of ['linux-x64-swiftshader', 'darwin-arm64-metal']) {
-      expect(memoryBudgetFor(env, 'preview')?.basis).toBe('preview');
-      expect(memoryBudgetFor(env, 'dev')?.basis).toBe('dev');
-      expect(memoryBudgetFor(env, 'preview')).toBe(PREVIEW_MEMORY_BUDGETS[env]);
-      expect(memoryBudgetFor(env, 'dev')).toBe(MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'preview', 'on')?.basis).toBe('preview');
+      expect(memoryBudgetFor(env, 'dev', 'on')?.basis).toBe('dev');
+      // GH-3071: the Linux runner's production budget is measured with the inspector off; the one it had with it on is kept beside it.
+      const linux = env === 'linux-x64-swiftshader';
+      expect(memoryBudgetFor(env, 'preview', 'on')).toBe((linux ? PREVIEW_INSPECTOR_ON_BUDGETS : PREVIEW_MEMORY_BUDGETS)[env]);
+      expect(memoryBudgetFor(env, 'preview', 'off')).toBe(linux ? PREVIEW_MEMORY_BUDGETS[env] : undefined);
+      expect(memoryBudgetFor(env, 'dev', 'on')).toBe(MEMORY_BUDGETS[env]);
+      expect(memoryBudgetFor(env, 'dev', 'off')).toBeUndefined();
     }
-    expect(memoryBudgetFor('linux-x64-gpu', 'preview')).toBeUndefined();
-    expect(memoryBudgetFor('linux-x64-gpu', 'dev')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'preview', 'on')).toBeUndefined();
+    expect(memoryBudgetFor('linux-x64-gpu', 'dev', 'on')).toBeUndefined();
     for (const b of Object.values(MEMORY_BUDGETS)) expect(b.basis).toBe('dev');
     for (const b of Object.values(PREVIEW_MEMORY_BUDGETS)) expect(b.basis).toBe('preview');
   });
@@ -353,45 +374,106 @@ describe('the production-bundle budgets (GH-2905)', () => {
     expect(PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'].mission.bitmapsMiB).toBe(161);
   });
 
-  // The lead's ruling (a) on PR 2913, 22 Dec: measure what ships, the service worker included. Literal oracle: the largest
-  // all-Chromium-processes readings of CI run 50863353431 (n=1), copied from its memory.json, x 1.25.
-  it('the linux process ceilings are the PR 2913 CI readings x 1.25, rounded up; the board keeps the dev 810', () => {
+  // GH-3071. Literal oracle: the all-Chromium-processes readings of CI run 51234202386 (PR 3079, three attempts of the `memory` job, the same walk
+  // with the network inspector off, three missions each), copied from its logs: the LARGEST of each kind over the 3 x 3 walks.
+  //   menu (first menu and the one after the board, n=6) 765.5 .. 838.4   board (n=3) 537 .. 561.1   mission (n=9) 1724 .. 1872.6   menu after a leave (n=9) 867 .. 915.9
+  // Each ceiling is that x MARGIN.processOff 1.07, rounded up. The 1.07 is not a feeling: leaving one whole run out and ceiling-ing the other two
+  // from their largest reading, the unseen run's largest read at most 1.038 over it (menu 1.037, board 1.038, mission 1.020, menu after 1.010), so
+  // 1.07 is 1.9 times the worst run-to-run excess measured, and 4% to 5% of the walk's own spread above the largest reading seen.
+  it('the linux process ceilings (inspector off) are the PR 3079 CI readings x 1.07, rounded up, and every one is lower than before', () => {
     const p = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
-    expect(p.menu.processMiB).toBe(up(1038.7559, 1.25)); // "menu (again, after the board)"
-    expect(p.menuAfterProcessMiB).toBe(up(1566.5176, 1.25)); // "menu after khan_rafid_3_clearance"
-    expect(p.mission.processMiB).toBe(up(2428.8613, 1.25)); // "mission khan_rafid_3_clearance"
-    expect(p.board.processMiB).toBe(Math.min(810, up(680.2324, 1.25)));
-    expect([p.menu.processMiB, p.menuAfterProcessMiB, p.board.processMiB, p.mission.processMiB]).toEqual([1299, 1959, 810, 3037]);
-    expect(MARGIN.process).toBe(1.25);
+    const was = PREVIEW_INSPECTOR_ON_BUDGETS['linux-x64-swiftshader'];
+    expect(p.inspector).toBe('off');
+    expect(p.menu.processMiB).toBe(up(838.4, MARGIN.processOff)); // the first "menu" of attempt 3
+    expect(p.menuAfterProcessMiB).toBe(up(915.9, MARGIN.processOff)); // "menu after umm_zeitoun_4_clearance", attempt 2
+    expect(p.mission.processMiB).toBe(up(1872.6, MARGIN.processOff)); // "mission umm_zeitoun_4_clearance", attempt 1
+    expect(p.board.processMiB).toBe(up(561.1, MARGIN.processOff));
+    expect([p.menu.processMiB, p.menuAfterProcessMiB, p.board.processMiB, p.mission.processMiB]).toEqual([898, 981, 601, 2004]);
+    expect(MARGIN.processOff).toBe(1.07);
+    expect(p.menu.processMiB).toBeLessThan(was.menu.processMiB);
+    expect(p.menuAfterProcessMiB ?? 0).toBeLessThan(was.menuAfterProcessMiB ?? 0);
+    expect(p.board.processMiB).toBeLessThan(was.board.processMiB);
+    expect(p.mission.processMiB).toBeLessThan(was.mission.processMiB);
+    // The logical ceilings (JS, GPU, bitmaps) do not depend on the inspector and did not move.
+    for (const kind of ['menu', 'board', 'mission'] as const) {
+      for (const k of ['jsTotalMiB', 'gpuMiB', 'bitmapsMiB'] as const) expect(p[kind][k], `${kind} ${k}`).toBe(was[kind][k]);
+    }
+    expect(p.menuAfterJsTotalMiB).toBe(was.menuAfterJsTotalMiB);
+    expect(p.leak).toEqual(was.leak);
   });
 
-  it('darwin keeps the dev process ceilings: not re-measured on this basis', () => {
+  it('the inspector-on linux budget is today\'s, unchanged (PR 2913\'s CI n=1 x 1.25)', () => {
+    const was = PREVIEW_INSPECTOR_ON_BUDGETS['linux-x64-swiftshader'];
+    expect(was.inspector).toBe('on');
+    expect(was.menu.processMiB).toBe(up(1038.7559, 1.25));
+    expect(was.menuAfterProcessMiB).toBe(up(1566.5176, 1.25));
+    expect(was.mission.processMiB).toBe(up(2428.8613, 1.25));
+    expect([was.menu.processMiB, was.menuAfterProcessMiB, was.board.processMiB, was.mission.processMiB]).toEqual([1299, 1959, 810, 3037]);
+  });
+
+  // GH-3071 acceptance: a leak of about 100 MiB that today's gate misses and the new one catches. Literal oracle: the readings of CI run
+  // 51234202386 attempt 1, the same walk, each way: the menu after the third leave read 1659.4 MiB with the inspector on and 906.0 with it off.
+  // The leak is added to each reading the way a retained 100 MiB buffer adds to a process total, once the mission is left.
+  describe('an injected leak is invisible to the old gate and red on the new one', () => {
+    const withLeak = (afterProc: number, leakMiB: number): Reading[] => [
+      reading('menu', { js: 40.4, gpu: 242.4, proc: 783.1 }),
+      reading('board', { js: 15.7, gpu: 138.3, proc: 561.1 }),
+      reading('menu (again, after the board)', { js: 40.9, gpu: 242.4, proc: 808.2 }),
+      reading('mission a', { js: 89.6, gpu: 884.2, proc: 1792.5, bmp: 128 }),
+      reading('menu after a', { js: 48.4, gpu: 242.4, proc: afterProc + leakMiB }),
+    ];
+    const bad = (rs: Reading[], b: MemoryBudget): string[] => judge(rs, b).filter((v) => !v.ok && /all Chromium processes/.test(v.detail)).map((v) => v.detail);
+    const off = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
+    const on = PREVIEW_INSPECTOR_ON_BUDGETS['linux-x64-swiftshader'];
+    it('no leak: both gates pass their own walk', () => {
+      expect(bad(withLeak(906.0, 0), off)).toEqual([]);
+      expect(bad(withLeak(1659.4, 0), on)).toEqual([]);
+    });
+    it('125 MiB held after the leave: the old gate passes it, the new one fails it', () => {
+      expect(bad(withLeak(1659.4, 125), on)).toEqual([]); // 1784.4 <= 1959
+      expect(bad(withLeak(906.0, 125), off)).toEqual(['menu after a: all Chromium processes 1031.0 MiB <= 981 (menu after a mission)']);
+    });
+    it('the old gate misses a leak up to 299 MiB on that reading and the new one catches it from 76 MiB', () => {
+      expect(bad(withLeak(1659.4, 299), on)).toEqual([]); // 1958.4 <= 1959
+      expect(bad(withLeak(1659.4, 300), on).length).toBe(1);
+      expect(bad(withLeak(906.0, 74), off)).toEqual([]); // 980.0 <= 981
+      expect(bad(withLeak(906.0, 76), off).length).toBe(1);
+    });
+  });
+
+  // GH-3174, 27 Dec: re-read on the production bundle, none moved. The board is crossed (670.4 by `perf:memory`, 683.2 without
+  // inspection) and stays until the growth over the reading behind 662 is understood.
+  it('darwin keeps the dev process ceilings: re-read on GH-3174, none moved', () => {
     const p = PREVIEW_MEMORY_BUDGETS['darwin-arm64-metal'];
     const dev = MEMORY_BUDGETS['darwin-arm64-metal'];
     for (const kind of ['menu', 'board', 'mission'] as const) expect(p[kind].processMiB, kind).toBe(dev[kind].processMiB);
+    expect([p.menu.processMiB, p.board.processMiB, p.mission.processMiB]).toEqual([1743, 662, 2880]);
     expect(p.menuAfterProcessMiB).toBeUndefined();
+    expect(judge(walk({ board: { proc: 670.4 } }), p).filter((v) => v.detail.startsWith('board: all Chromium'))).toMatchObject([{ ok: false }]);
   });
 
-  it('no production ceiling is looser than the dev one, except the two process ceilings the lead ruled', () => {
+  it('no production ceiling is looser than the dev one (GH-3071: the process exemptions the lead ruled for the inspector-on walk are gone)', () => {
     for (const [env, p] of Object.entries(PREVIEW_MEMORY_BUDGETS)) {
       const dev = MEMORY_BUDGETS[env];
       for (const kind of ['menu', 'board', 'mission'] as const) {
         for (const k of ['jsTotalMiB', 'gpuMiB', 'bitmapsMiB'] as const) expect(p[kind][k], `${env} ${kind} ${k}`).toBeLessThanOrEqual(dev[kind][k]);
-        if (!(env === 'linux-x64-swiftshader' && kind === 'mission')) expect(p[kind].processMiB, `${env} ${kind} process`).toBeLessThanOrEqual(dev[kind].processMiB);
+        expect(p[kind].processMiB, `${env} ${kind} process`).toBeLessThanOrEqual(dev[kind].processMiB);
       }
       expect(p.menuAfterJsTotalMiB ?? p.menu.jsTotalMiB).toBeLessThanOrEqual(dev.menuAfterJsTotalMiB ?? dev.menu.jsTotalMiB);
-      if (env !== 'linux-x64-swiftshader') expect(p.menuAfterProcessMiB ?? p.menu.processMiB).toBeLessThanOrEqual(dev.menuAfterProcessMiB ?? dev.menu.processMiB);
+      expect(p.menuAfterProcessMiB ?? p.menu.processMiB).toBeLessThanOrEqual(dev.menuAfterProcessMiB ?? dev.menu.processMiB);
     }
   });
 
   it('PR 2913\'s CI walk passes every process ceiling, and a reading just over each fails', () => {
-    const p = PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'];
+    const p = PREVIEW_INSPECTOR_ON_BUDGETS['linux-x64-swiftshader']; // the inspector-on budget: PR 2913's walk was read with it on
     const proc = (rs: Reading[]): string[] => judge(rs, p).filter((v) => !v.ok && /all Chromium processes/.test(v.detail)).map((v) => v.detail);
     const ci = (o: { menu?: number; after?: number; mission?: number; board?: number } = {}): Reading[] => [
       reading('menu', { js: 40.6, gpu: 242.4, proc: 911.4 }),
       reading('board', { js: 16.3, gpu: 138.3, proc: o.board ?? 680.2 }),
       reading('menu (again, after the board)', { js: 41.5, gpu: 242.4, proc: o.menu ?? 1038.8 }),
+      reading('start a'),
       reading('mission a', { js: 90.5, gpu: 884.2, proc: o.mission ?? 2428.9, bmp: 128 }),
+      reading('late a'),
       reading('menu after a', { js: 49.8, gpu: 242.4, proc: o.after ?? 1566.5 }),
     ];
     expect(proc(ci())).toEqual([]);
@@ -404,10 +486,21 @@ describe('the production-bundle budgets (GH-2905)', () => {
   it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const build = ci.indexOf('name: memory -- build the production bundle');
-    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --port=5179');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --inspector=off --port=5179');
     expect(build).toBeGreaterThan(0);
     expect(walk).toBeGreaterThan(build);
     expect(ci.slice(build, walk)).toContain('run: pnpm build');
     expect(ci).toContain('run: pnpm perf:census -- --port=5183');
+  });
+
+  // GH-3071: the gate's walk says which inspector it is judged with, and it is the budget measured that way (a walk made the other way is exit 3).
+  it("CI's gate walk is the inspector-off walk, judged by the inspector-off budget, and it is the only perf:memory walk in the job", () => {
+    const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const lines = ci.split('\n').filter((l) => /run: pnpm perf:memory -- /.test(l));
+    expect(lines.length).toBe(1);
+    const flags = /run: pnpm perf:memory -- (.+)$/.exec(lines[0])?.[1].trim().split(/\s+/) ?? [];
+    const args = parseArgs(flags, '/repo');
+    expect(args).toMatchObject({ gate: true, inspector: 'off', serve: 'preview' });
+    expect(gateFor('linux-x64-swiftshader', args)?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].conditions);
   });
 });

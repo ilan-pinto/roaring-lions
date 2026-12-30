@@ -5,6 +5,7 @@ const alive: UnitAnimInput = {
   alive: 1,
   routed: 0,
   pinned: 0,
+  prisoner: 0,
   speed: 0,
   firing: false,
   working: false,
@@ -157,5 +158,30 @@ describe('resolveTurretClip — a station has a smaller vocabulary than its hull
     for (const c of ['move', 'down', 'wreck'] as const) {
       expect(resolveTurretClip(c, both)).toBe('idle');
     }
+  });
+});
+
+// GH-18 B3b (design GH-2794 §8.1, the lead's Q7 default): until the `surrender` clip exists, a prisoner holds the kneeling
+// `pinned` huddle, chosen from the sim's prisoner column and not from `pinned`, so the pose stays after his suppression
+// decays and he unpins. The sim clears `routed` at the surrender, so neither old branch would hold him.
+describe('resolveClip — a prisoner', () => {
+  const prisoner: UnitAnimInput = { ...alive, prisoner: 1 };
+
+  it('kneels in the huddle once his suppression has gone (pinned 0, routed 0)', () => {
+    expect(resolveClip(prisoner)).toBe('pinned');
+  });
+
+  it('keeps the huddle over every living state: moving, firing, working', () => {
+    expect(resolveClip({ ...prisoner, speed: 0.9 })).toBe('pinned');
+    expect(resolveClip({ ...prisoner, firing: true })).toBe('pinned');
+    expect(resolveClip({ ...prisoner, working: true })).toBe('pinned');
+  });
+
+  it('a dead prisoner is dead (the column stays 1 on a corpse)', () => {
+    expect(resolveClip({ ...prisoner, alive: 0 })).toBe('down');
+  });
+
+  it('plays at the normal rate', () => {
+    expect(cadenceScale({ ...prisoner, speed: 0.9 })).toBe(1);
   });
 });

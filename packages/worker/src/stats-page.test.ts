@@ -56,7 +56,7 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
 
   it('loads both new endpoints with the same filter as the rest of the page', () => {
     expect(STATS_HTML).toContain("getOr('accounts',[])");
-    expect(STATS_HTML).toContain("getOr('loadouts',{missions:[],capped:false})");
+    expect(STATS_HTML).toContain("getOr('loadouts',{missions:[]})");
   });
 
   it('drift guard: the verb columns are generated from TELEMETRY_ORDER_VERBS, not a hand-copied list', () => {
@@ -77,7 +77,7 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
 
   it('load() guards the accounts and loadouts fetches with getOr, not a bare get(), so a missing migration or bad row cannot blank the existing tables', () => {
     expect(STATS_HTML).toMatch(/getOr\('accounts',\[\]\)/);
-    expect(STATS_HTML).toMatch(/getOr\('loadouts',\{missions:\[\],capped:false\}\)/);
+    expect(STATS_HTML).toMatch(/getOr\('loadouts',\{missions:\[\]\}\)/);
   });
 
   it('getOr resolves to the given fallback when the underlying fetch fails, and to the real value when it succeeds', async () => {
@@ -118,8 +118,10 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
       tester: string | null;
       credits: number;
       earned: number;
-      unlocks: string[];
-      tiers: string[];
+      unlocks: string;
+      unlocked: number;
+      tiers: string;
+      upgrades: number;
       lastSeen: number;
     }) => string;
     const row = accountRow({
@@ -127,12 +129,35 @@ describe('STATS_HTML: accounts and loadouts (GH-254)', () => {
       tester: 'dani',
       credits: 100,
       earned: 200,
-      unlocks: ['inf_squad'],
-      tiers: ['inf_squad.armour.1'],
+      unlocks: '["inf_squad"]',
+      unlocked: 1,
+      tiers: '["inf_squad.armour.1"]',
+      upgrades: 1,
       lastSeen: 1700000000000,
     });
-    expect(row).toContain('inf_squad armour 1');
+    expect(row).toContain('<td class="n" title="inf_squad">1</td><td>inf_squad armour 1</td>');
     expect(row).not.toContain('<td>,</td>');
+    // GH-3004: a list comes as the start of its stored text. The names whole in it are shown, with how many more there are; the
+    // name the cut went through is not, and neither is anything that is no name.
+    const long = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["inf_squad","mbt_lavi","ifv_na', unlocked: 64, tiers: '["inf_squad.armour.1","a b",7,"<b>","mbt_lavi.gun.2', upgrades: 256, lastSeen: 1700000000000 });
+    expect(long).toContain('<td class="n" title="inf_squad, mbt_lavi and 62 more">64</td><td>inf_squad armour 1 and 255 more</td>');
+    const none = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '', unlocked: 0, tiers: '', upgrades: 0, lastSeen: 1700000000000 });
+    expect(none).toContain('<td class="n" title="">0</td><td></td>');
+    // A list with no name whole in it says how many it holds; one that is no text at all (bytes, as a list of numbers) draws as none.
+    const odd = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '[[1],[2]]', unlocked: 2, tiers: [91, 34, 97, 34, 93] as unknown as string, upgrades: 1, lastSeen: 1700000000000 });
+    expect(odd).toContain('<td class="n" title="2 not shown">2</td><td>1 not shown</td>');
+    // A name the game does not have is stored as `~other` in its place: the names are shown, then how many others, then how many more
+    // the text sent does not hold.
+    const other = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["~other","inf_squad","~other","mbt_lavi","~oth', unlocked: 7, tiers: '["~other"]', upgrades: 1, lastSeen: 1700000000000 });
+    expect(other).toContain('<td class="n" title="inf_squad, mbt_lavi, 2 other and 3 more">7</td><td>1 other</td>');
+    const others = accountRow({ player: 'a1b2c3d4', tester: null, credits: 1, earned: 1, unlocks: '["~other","~other"', unlocked: 64, tiers: '["a.b.1","~other"]', upgrades: 2, lastSeen: 1700000000000 });
+    expect(others).toContain('<td class="n" title="2 other and 62 more">64</td><td>a b 1, 1 other</td>');
+  });
+});
+
+describe('STATS_HTML: the loadouts note (GH-3004)', () => {
+  it('says what the other figure counts', () => {
+    expect(STATS_HTML).toContain('<h2>Loadouts</h2><p class="muted">A name the page does not know is counted as other: its figures are of different names, not of units, and all the names the game does not have are one name a report.</p>');
   });
 });
 
