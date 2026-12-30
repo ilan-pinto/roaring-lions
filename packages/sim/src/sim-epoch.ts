@@ -264,10 +264,12 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-// Epoch 11, fingerprint 3236914710: fixed-wing flight (GH-3260, GH-57 E2) ADDED `WING_WORLD_PIN`, the replay with a `mobility.flight: "fixed_wing"` type in it.
-// A pin ADDED, none moved, and no snapshot row, `tuning.ts` export or content value changed: the flight is worked out each tick from the position, the
-// heading and the goal, so it saves nothing, and no shipped type has the field, so every shipped world plays as before. The epoch stays 11 and only the
-// fingerprint follows the pin list (747294806 -> 3236914710).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 3236914710 } as const;
+// Epoch 11, fingerprint 1930957537: the skirmish swap table (GH-3349, slice S1 of GH-3345). One content file joins the fingerprint:
+// `data/computer/swaps.json`, the eight pairs in which a Store special takes a standard unit's place in an offline match against the
+// computer that has no camp. No golden pin, snapshot row or `tuning.ts` export moved, and no sim code changed. The table is read by the
+// app alone (`offline-swaps.ts`), and only for a config whose seat carries `swaps`, which `validateConfig` refuses in every room and which
+// no shipped caller writes yet; a mission never reads it. No world a save can be made in plays differently, so the epoch stays 11 and
+// the fingerprint follows the data (747294806 -> 1930957537, the same figure on the slice's own branch and on dev of 30 Dec 2026).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 1930957537 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

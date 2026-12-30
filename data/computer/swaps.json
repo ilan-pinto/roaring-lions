@@ -1,0 +1,12 @@
+{
+  "pairs": [
+    { "special": "mbt_lavi_camo", "base": "mbt_lavi" },
+    { "special": "heli_peten_gunship", "base": "heli_peten" },
+    { "special": "inf_grenadier", "base": "inf_squad" },
+    { "special": "at_nlos_team", "base": "at_team" },
+    { "special": "spg_long_range", "base": "mortar_team" },
+    { "special": "recon_zikit", "base": "jeep_shoded" },
+    { "special": "ugv_recon_dog", "base": "recon_drone" },
+    { "special": "demo_tzav", "base": "dozer_d9" }
+  ]
+}
