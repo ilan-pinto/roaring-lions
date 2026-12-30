@@ -48,7 +48,7 @@ export const mapManifest = {
   long_crest: {"name":"The Long Crest"},
   qarn_hadid: {"name":"Qarn Hadid — The Two Gates","authored":{"starts":[[24,42]],"points":[[12,11],[13,11],[24,12],[32,15],[30,16],[33,26],[40,30],[34,31],[36,32],[24,40],[27,40],[25,41],[22,42],[24,42],[26,42],[24,44]]}},
   qarn_hadid_2: {"name":"Qarn Hadid — The Shoulder and the Notch","authored":{"starts":[[24,42]],"points":[[13,9],[26,9],[16,10],[17,10],[34,10],[35,10],[36,10],[16,11],[17,11],[13,13],[14,13],[15,13],[16,13],[39,29],[45,29],[25,34],[26,34],[25,35],[26,35],[39,38],[23,41],[24,41],[24,42],[22,43],[24,43],[26,43],[20,44],[23,44],[25,44],[26,44]]}},
-  qarn_hadid_3: {"name":"Qarn Hadid — The Village Fields"},
+  qarn_hadid_3: {"name":"Qarn Hadid — The Village Fields","authored":{"starts":[[24,42]],"points":[[22,3],[28,4],[27,6],[36,8],[37,10],[21,12],[15,14],[9,15],[33,15],[10,16],[14,19],[39,19],[24,39],[25,39],[26,40],[21,41],[23,41],[24,41],[22,42],[23,42],[24,42],[20,43],[24,43],[27,43]]}},
   bir_tarsha: {"name":"Bir Tarsha"},
   bir_tarsha_2: {"name":"Bir Tarsha II"},
   bir_tarsha_3: {"name":"Bir Tarsha III"},

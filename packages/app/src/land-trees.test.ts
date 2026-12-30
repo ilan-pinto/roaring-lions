@@ -67,7 +67,7 @@ const count = (decor: readonly DecorPlacement[], family: string): number => deco
 describe('GH-3187 land.trees: no shipped map names a tree yet', () => {
   it('the four Tel Marum maps and the hill maps turned on (GH-3389) alone name a tree, the olive; every map without a block is handed the tones it was always handed', () => {
     const named = Object.entries(shipped).map(([id, json]) => [id, parseMap(json as MapJson).land?.trees] as const).filter(([, tree]) => tree !== undefined);
-    expect(named).toEqual([['qarn_hadid', 'olive'], ['qarn_hadid_2', 'olive'], ['tel_marum', 'olive'], ['tel_marum_1', 'olive'], ['tel_marum_2', 'olive'], ['tel_marum_3', 'olive'], ['umm_zeitoun', 'olive'], ['umm_zeitoun_2', 'olive'], ['umm_zeitoun_3', 'olive'], ['umm_zeitoun_4', 'olive']]);
+    expect(named).toEqual([['qarn_hadid', 'olive'], ['qarn_hadid_2', 'olive'], ['qarn_hadid_3', 'olive'], ['tel_marum', 'olive'], ['tel_marum_1', 'olive'], ['tel_marum_2', 'olive'], ['tel_marum_3', 'olive'], ['umm_zeitoun', 'olive'], ['umm_zeitoun_2', 'olive'], ['umm_zeitoun_3', 'olive'], ['umm_zeitoun_4', 'olive']]);
     for (const [id, json] of Object.entries(maps)) {
       const parsed = parseMap(json as MapJson);
       expect(parsed.land, id).toBeNull();

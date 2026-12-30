@@ -39,6 +39,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun_4', '93d504410edb9d092f4ebc385a697841a4f21ca81c661bd8b50b8aaa76f175ba'],
   ['qarn_hadid', '0f4e04f05937e71ae7dc0a20613eaa29b49ab545d15c3043cfc95b4e307e76f2'],
   ['qarn_hadid_2', 'e52554fff6080fac1c9ed39698e3d39c22acad58aefff58add4daedd271335f8'],
+  ['qarn_hadid_3', '4f827a43defaaa0a74510cbb9cc24aa438e3d739213b2db726a6bea0cc385f23'],
 ];
 
 /**
@@ -59,7 +60,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
   // plain it adds 57,075.
   ['qarn_hadid_2', 48, 55971, 113046, 1377, 1584],
-  ['qarn_hadid_3', 48, 65666, 98702, 1345, 1204],
+  ['qarn_hadid_3', 48, 65666, 98702, 1345, 1203],
 ];
 /** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
 const OBJECTS_MORE = 1.2;
