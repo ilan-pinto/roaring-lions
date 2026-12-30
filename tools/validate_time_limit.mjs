@@ -16,8 +16,9 @@ export const OVERLAID_LIMIT_PER_TARGET_MINUTE_S = 60;
 /** How long before the limit a primary deadline must fire. */
 export const DEADLINE_CLEARANCE_S = 60;
 /** The primary clocks that run from mission start, with the runtime's own defaults
- *  (`stepObjectives`: survive_until 60 s, evacuate_before 300 s; raze/collapse have none). */
-const DEADLINE_DEFAULT_S = { survive_until: 60, evacuate_before: 300, raze: undefined, collapse: undefined };
+ *  (`stepObjectives`: survive_until 60 s, evacuate_before 300 s; raze/collapse have none, and nor has an escort, whose
+ *  `seconds` is a deadline only when authored, GH-3189). */
+const DEADLINE_DEFAULT_S = { survive_until: 60, evacuate_before: 300, raze: undefined, collapse: undefined, escort: undefined };
 
 /** `opts.overlaid`: judge an overlaid mission (posture or amendments applied), whose floor is 1x the target. */
 export function timeLimitFailures(mission, file, opts = {}) {
