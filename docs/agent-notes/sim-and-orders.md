@@ -28,7 +28,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the precomputed `WeaponStats.garrison*` fields, which is why a world with no edited JSON is byte-identical. The shipped
   table is pinned in `tools/src/garrison_range_bonus.test.ts` (`apartment: 2`); `garrison-probes.ts --reach` prints the
   reach per building. A field work's `aura.garrison.range_bonus` still adds on top. The `fire` breakdown has no garrison
-  term and the range ring still draws the open-ground envelope (GH-34 acceptance 2 and 3, the next slice). A
+  term and the range ring still draws the open-ground envelope (GH-34 acceptance 2 and 3, the next slice).
+  **Corrected 30 Dec 2026 (GH-3334): both shipped on 12 Nov 2026.** The roll feed names the building's extra tiles
+  (`garrisonRangeTerm`, `packages/render/src/overlay.ts`, PR 1293; the `fire` event itself still carries no garrison
+  term), and a selected garrisoned unit's ring draws the longer reach (`envelopeRangesTiles`,
+  `units/overlay-geometry.ts`, PR 1299). Neither includes a field work's aura bonus. A
   dead or removed occupant frees its slot; an overflow unit waits at the door, stopped, and fights.
   **The §5.7 urban target builds no structures, so `pnpm balance` is blind to all of this** --
   `tools/src/backtest/garrison-probes.ts` is the report-only instrument that can see it (the #280 raid

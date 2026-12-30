@@ -265,7 +265,13 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   sees only the exit row, fights one squad at a time, and lives. And the probe's
   `perfect eyes` row is **no longer a ceiling** -- it reads 2.60 up the corridor, BELOW the
   shipped spotter's 3.10 (the pass is unchanged at 3.80) -- so read nothing off it until
-  someone works out why more contact now costs the player less. The pre-formation
+  someone works out why more contact now costs the player less.
+  **Corrected 30 Dec 2026 (GH-3334): on today's map the row is a ceiling again, but a full one.** The probe was ported
+  to the new ground (GH-802), so nothing above compares with it. On `6f887fff4`, 30 seeds, losses a run: the pass 0.00;
+  up the defile on a plain move 3.87, and with perfect eyes 3.97; up the defile on an attack-move 1.13. The foot is four
+  squads, so both plain-move rows lose nearly everything and perfect eyes has no room to cost more (the ten-seed run
+  reads 4.00 against 3.90). There is no perfect-eyes row for the attack-move. So it says nothing about whether a better
+  spotter would matter to a column that fights its way up. The pre-formation
   conclusions it supported (the Grad's `rof_per_min: 2` as the binding constraint; a spotter
   as the wrong tool; "closing it needs something that SHOOTS the corridor") are retired with
   it. One part stands: a trigger cannot reveal a unit -- the schema's `do` vocabulary is
