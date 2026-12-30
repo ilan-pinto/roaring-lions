@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { GroundMaterial, TERRAIN2_HEADER_GLSL, terrain2BlendGlsl } from './mesh';
+import { GroundMaterial, LAND_HEADER_GLSL, TERRAIN2_HEADER_GLSL, terrain2BlendGlsl } from './mesh';
+import { landMoves } from './land-field';
+import { buildMacroField } from './control-map';
 import { T2_DEPTH, T2_HEIGHT_AMP, T2_HEIGHT_FLOOR, T2_SOIL_HI, T2_SOIL_LO, T2_SOIL_TONE } from './terrain2';
 
 function frag(m: THREE.Material): { src: string; uniforms: Record<string, THREE.IUniform> } {
@@ -91,5 +93,194 @@ describe('the terrain2 ground program', () => {
     expect(m.uniforms.uSoilStrength.value).toBe(0);
     m.setAlbedoVisible(true);
     expect(m.uniforms.uSoilStrength.value).toBe(1.4);
+  });
+});
+
+describe('GH-3187 land.ground: the soft soil tone is its own program, and absent it the terrain2 program is untouched', () => {
+  const plain = frag(new GroundMaterial({ terrain2: true })).src;
+  const softMat = new GroundMaterial({ terrain2: true, soilSoft: true });
+  const soft = frag(softMat).src;
+
+  it('has its own key, only on a terrain2 ground', () => {
+    // Falsify: drop `T2_SOIL_SOFT_KEY` from `customProgramCacheKey`: the soft ground shares rl-ground-t2 and one of the two is drawn for both.
+    expect(softMat.customProgramCacheKey()).toBe('rl-ground-t2-soft');
+    expect(new GroundMaterial({ terrain2: true, soilSoft: false }).customProgramCacheKey()).toBe('rl-ground-t2');
+    expect(new GroundMaterial({ soilSoft: true }).customProgramCacheKey()).toBe('rl-ground');
+    expect(new GroundMaterial({ soilSoft: true }).soilSoft).toBe(false);
+  });
+
+  it('differs from the terrain2 program by two lines: the smooth mask, taken before the split, and the tone weight', () => {
+    // Falsify: splice the smooth mask AFTER `rlW0 = rlW0 * (1.0 - rlSoilM)`: it reads the open weight the soil already left.
+    const a = plain.split('\n');
+    const b = soft.split('\n');
+    expect(b.length).toBe(a.length + 1);
+    const added = b.filter((line) => !a.includes(line));
+    expect(added).toEqual([
+      'float rlSoilWide = rlW0 * smoothstep(0.220, 0.380, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750));',
+    ]);
+    expect(a.filter((line) => !b.includes(line))).toEqual(['diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * rlW5);']);
+    expect(b.indexOf(added[0] as string)).toBe(b.indexOf('float rlW5 = rlW0 * rlSoilM;') - 1);
+    expect(terrain2BlendGlsl()).toBe(terrain2BlendGlsl(undefined, false));
+  });
+
+  it('the smooth mask sits inside the cut one and fades over about two tiles on a 48-tile map', () => {
+    // The two masks as plain arithmetic, literals from the lines above: 0.15..0.45 cut, 0.22..0.38 smooth.
+    // Falsify: T2_SOIL_SOFT_LO = -0.05 and T2_SOIL_SOFT_HI = 0.6 (the first cut of this mock): the line above goes red, and
+    // with these literals moved to match, the median below reads 7.3 tiles, a wash over half the map and no patch.
+    const ss = (lo: number, hi: number, x: number): number => {
+      const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+      return t * t * (3 - 2 * t);
+    };
+    const LO = 0.22;
+    const HI = 0.38;
+    for (let m = -1; m <= 1; m += 0.01) {
+      // The tone never shows where the soil image cannot: no tint leads the patch out over the gravel.
+      if (ss(0.15, 0.45, m) === 0) expect(ss(LO, HI, m)).toBe(0);
+      if (ss(0.15, 0.45, m) === 1) expect(ss(LO, HI, m)).toBe(1);
+    }
+    // The ramp's width where it lies on the map: its span over the macro field's own slope, in tiles.
+    const field = buildMacroField(48, 48);
+    const n = Math.round(Math.sqrt(field.data.length));
+    expect(n * n).toBe(field.data.length);
+    const at = (i: number, j: number): number => ((field.data[j * n + i] as number) - 128) / 127;
+    const widths: number[] = [];
+    for (let j = 1; j < n - 1; j++) {
+      for (let i = 1; i < n - 1; i++) {
+        const v = at(i, j);
+        if (v <= LO || v >= HI) continue;
+        const slope = Math.hypot(at(i + 1, j) - at(i - 1, j), at(i, j + 1) - at(i, j - 1)) * (n / 48 / 2);
+        if (slope > 1e-6) widths.push((HI - LO) / slope);
+      }
+    }
+    widths.sort((a, b) => a - b);
+    expect(widths.length).toBeGreaterThan(2000);
+    const median = widths[widths.length >> 1] as number;
+    expect(median).toBeGreaterThan(1);
+    expect(median).toBeLessThan(2.5);
+    expect(widths[widths.length >> 2] as number).toBeGreaterThan(0.8);
+  });
+});
+
+describe('GH-3187 land.ground: the land field is its own program on top of the soft one', () => {
+  const softMat = new GroundMaterial({ terrain2: true, soilSoft: true });
+  const landMat = new GroundMaterial({ terrain2: true, soilSoft: true, land: true });
+  const soft = frag(softMat);
+  const land = frag(landMat);
+
+  it('has its own key and one uniform of its own, and only on a soft terrain2 ground', () => {
+    // Falsify: drop `LAND_KEY` from `customProgramCacheKey`: the land ground shares rl-ground-t2-soft and one program is drawn for both.
+    expect(landMat.customProgramCacheKey()).toBe('rl-ground-t2-soft-land');
+    expect(softMat.customProgramCacheKey()).toBe('rl-ground-t2-soft');
+    expect(new GroundMaterial({ terrain2: true, land: true }).land).toBe(false);
+    expect(new GroundMaterial({ terrain2: true, land: true }).customProgramCacheKey()).toBe('rl-ground-t2');
+    expect(new GroundMaterial({ land: true }).customProgramCacheKey()).toBe('rl-ground');
+    expect(land.uniforms.uLand).toBeDefined();
+    expect(soft.uniforms.uLand).toBeUndefined();
+    // Round 2's two tones are gone with its grey stone and its pale ground: the field carries no tone of its own.
+    for (const u of ['uStoneTone', 'uPaleTone']) {
+      expect(land.uniforms[u], u).toBeUndefined();
+      expect(land.src).not.toContain(u);
+    }
+    expect(LAND_HEADER_GLSL).toBe('uniform sampler2D uLand;\n');
+    expect(land.src).toContain(LAND_HEADER_GLSL);
+    expect(soft.src).not.toContain('uLand');
+    // Until the renderer binds a map's field, the one bound asks for nothing: no earth and no pocket.
+    // Falsify: make `neutralLand` 128 in its first byte (round 2's neutral soil value): half earth over the whole map.
+    expect(Array.from((landMat.uniforms.uLand.value as THREE.DataTexture).image.data as Uint8Array)).toEqual([0, 0, 0, 0]);
+    expect(() => terrain2BlendGlsl(undefined, false, true)).toThrow(/soft soil/);
+  });
+
+  it('differs from the soft program by these lines and no other', () => {
+    // Falsify: any edit to the land splices in `terrain2BlendGlsl` (drop `rlW5 += rlPocket`, or cut the earth at 0.150).
+    const a = soft.src.split('\n');
+    const b = land.src.split('\n');
+    expect(b.filter((line) => !a.includes(line))).toEqual([
+      'uniform sampler2D uLand;',
+      'vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);',
+      'float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;',
+      'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;',
+      'vec4 rlSandH = vec4(1.0, 1.0, 1.0, 0.0);',
+      'if (rlAtTop * rlAtA.r > 0.0) {',
+      'rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean * mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength), (rlMot.a * 255.0 - 64.0) / 191.0);',
+      'float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;',
+      'float rlSoilWide = rlW0 * rlAtLand.r * rlTop;',
+      'float rlPocket = rlW1 * rlAtLand.b * rlTop;',
+      'rlW1 -= rlPocket;',
+      'rlW5 += rlPocket;',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, mix(0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750), 0.500 * rlW5, rlTop * rlA.g));',
+    ]);
+    expect(a.filter((line) => !b.includes(line))).toEqual([
+      'float rlAtSoil = smoothstep(0.150, 0.450, (texture2D(uMacro, vRlWorldXZ / uMapSize).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlAtTop;',
+      'vec4 rlSandH = vec4(textureGrad(uSand, vGroundUv / uSandTiles, rlGuvDx / uSandTiles, rlGuvDy / uSandTiles).rgb / uSandMean, 0.0);',
+      'rlSandH.rgb *= mix(vec3(1.0), rlMot.rgb / uMottleMean, uMottleStrength);',
+      'rlSandH.a = (rlMot.a * 255.0 - 64.0) / 191.0;',
+      'float rlSoilM = smoothstep(0.150, 0.450, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
+      'float rlSoilWide = rlW0 * smoothstep(0.220, 0.380, (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 + uSoilBias) * rlTop;',
+      'diffuseColor.rgb = mix(diffuseColor.rgb, uSoilTone, 0.550 * mix(rlW5, rlSoilWide * (1.0 - rlRoadSurf), 0.750));',
+    ]);
+    expect(terrain2BlendGlsl(undefined, true)).toBe(terrain2BlendGlsl(undefined, true, false));
+  });
+
+  it('reads the land field once a pixel and the macro field once, and makes its move between the soil split and the height blend', () => {
+    // Falsify: read the field again for the cut mask (`texture2D(uLand, rlCtlUv).r` in the `cut mask` splice): two reads.
+    expect(land.src.match(/texture2D\(uLand, /g)).toHaveLength(1);
+    // Falsify: leave one soil mask on the macro field (make `SOIL_READ_CUT` match nothing): the build throws on its splice.
+    expect(land.src.match(/texture2D\(uMacro, /g)).toHaveLength(1);
+    expect(soft.src.match(/texture2D\(uMacro, /g)).toHaveLength(4);
+    expect(land.src).toContain('float rlM = (texture2D(uMacro, rlCtlUv).r * 255.0 - 128.0) / 127.0 * uMacroAmp;');
+    const at = (line: string): number => {
+      const k = land.src.indexOf(line);
+      expect(k, line).toBeGreaterThan(-1);
+      return k;
+    };
+    // The one read comes before every use of it.
+    for (const use of ['float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;', 'rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;', 'float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;', 'float rlPocket = rlW1 * rlAtLand.b * rlTop;']) {
+      expect(at('vec4 rlAtLand = texture2D(uLand, vRlWorldXZ / uMapSize);')).toBeLessThan(at(use));
+    }
+    // The move comes after the soil split and before the height blend.
+    expect(at('rlW0 = rlW0 * (1.0 - rlSoilM);')).toBeLessThan(at('float rlPocket = rlW1 * rlAtLand.b * rlTop;'));
+    expect(at('rlW5 += rlPocket;')).toBeLessThan(at('float rlT2W[6] = float[6](rlW0, rlW1, rlW2, rlW3, rlW4, rlW5);'));
+    // The skip weights learn of the pocket BEFORE the first tap that reads them.
+    expect(at('rlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;')).toBeLessThan(at('if (rlAtW[1] > 0.0) rlRockH = rlAntiTile4('));
+  });
+
+  it('taps the open ground\'s two images only where open ground is drawn, and the earth image only where the field holds earth or a pocket', () => {
+    // Falsify: drop the `open taps` splice in `terrain2BlendGlsl`: the two taps run on every pixel, a rock top's included.
+    const open = land.src.indexOf('if (rlAtTop * rlAtA.r > 0.0) {');
+    expect(open).toBeGreaterThan(-1);
+    const close = land.src.indexOf('}', open);
+    const body = land.src.slice(open, close);
+    expect(body).toContain('textureGrad(uMottle, ');
+    expect(body).toContain('textureGrad(uSand, ');
+    // Both taps carry explicit gradients, so the branch is legal, and neither is read anywhere else.
+    expect(land.src.match(/textureGrad\(uSand, /g)).toHaveLength(1);
+    expect(land.src.match(/textureGrad\(uMottle, /g)).toHaveLength(1);
+    expect(land.src).not.toMatch(/texture2D\(uSand, |texture2D\(uMottle, /);
+    // The earth slot's skip weight is 1 where the field's earth value reaches the cut mask's lower edge (below it the earth
+    // image has no weight: the cut mask is 0), plus a rock top's pocket. The two literals are the same number, 0.450.
+    // Falsify: put the skip weight back to the value itself (`rlAtLand.r * rlAtTop`), or step it at 0.900.
+    expect(land.src).toContain('rlAtTop * rlAtB.r, rlAtTop * rlAtA.r * rlAtSoil);\nrlAtW[5] += rlAtTop * rlAtA.g * rlAtLand.b;');
+    expect(land.src).toContain('float rlAtSoil = step(0.450, rlAtLand.r) * rlAtTop;');
+    expect(land.src).toContain('float rlSoilM = smoothstep(0.450, 0.900, rlAtLand.r) * rlTop;');
+    // Nothing but the earth tap reads that weight: the open slot's own skip is the control's value.
+    expect(land.src.match(/rlAtSoil/g)).toHaveLength(3);
+    expect(land.src).not.toContain('rlAtW[0] >');
+  });
+
+  it('the move, as arithmetic: a rock top hands the pocket\'s share of its weight to earth, and none is made or lost', () => {
+    // The program's three lines, restated: pocket = rock * b; rock -= pocket; soil += pocket.
+    // Falsify: in `landMoves` return `soil` without `+ toSoil`: the sums below fall short by the pocket.
+    for (const [rock, soil, pocket] of [[1, 0, 0.5], [0.5, 0.5, 0.3], [0, 1, 0.5], [1, 0, 0], [0.3, 0.2, 0.44]] as const) {
+      const out = landMoves(rock, soil, pocket);
+      expect(out.rock + out.soil).toBeCloseTo(rock + soil, 12);
+      expect(out.rock).toBeCloseTo(rock * (1 - pocket), 12);
+      expect(out.soil).toBeCloseTo(soil + rock * pocket, 12);
+    }
+    // A rock top in the strongest pocket, 0.5: half of the rock is earth; with no pocket nothing moves.
+    expect(landMoves(1, 0, 0.5)).toEqual({ rock: 0.5, soil: 0.5 });
+    expect(landMoves(1, 0, 0)).toEqual({ rock: 1, soil: 0 });
+    // Open ground has no rock weight, so a pocket byte there would move nothing (and the field writes none).
+    expect(landMoves(0, 0.3, 0.5)).toEqual({ rock: 0, soil: 0.3 });
   });
 });

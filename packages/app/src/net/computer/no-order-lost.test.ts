@@ -26,7 +26,7 @@ function lostOrders(map: string, mode: Parameters<typeof playMatch>[4], decision
     return out;
   };
   const released = (cmd: Command): void => { if ('ids' in cmd) for (const id of cmd.ids) pending.delete(id); };
-  playMatch(map, 'hard', 'passive', 71_000, mode, released, { commander });
+  playMatch(map, 'hard', 'passive', 71_000, mode, released, undefined, { commander });
   return { lost, ordered };
 }
 

@@ -21,6 +21,7 @@ import { OrderDesk } from './order-desk';
 import { REALTIME_EVERY_TICKS, rush } from './policy';
 import { sideView, type SideView } from './view';
 import { aimOf, type CommanderPolicy, type PolicyResult } from './commander';
+import type { Remembered } from './contact-memory';
 import { zoneFacts } from './zones';
 
 /** A script the seat can run in place: it answers at once. (`rush` and `passive` do; a slow or external policy is the arena's.) */
@@ -77,10 +78,12 @@ export function sweepStragglers(view: SideView, ordered: readonly Command[], kee
 
 /**
  * The view the seat's sweep aims by, from what the commander decided: a level's aim (GH-2059, `target`) in place of the contacts, and a goal
- * (GH-3296, a flag room: the enemy flag ground) in place of the enemy camp. With neither it is the very view it was given.
+ * (GH-3296, a flag room: the enemy flag ground) in place of the enemy camp. The contact memory's aim (`aim`: nobody in sight) stands before the
+ * level's aim, as the march reads them. With none of the three it is the very view it was given.
  */
-export function sweepViewOf(view: SideView, decided: Pick<PolicyResult, 'target' | 'goal'>): SideView {
+export function sweepViewOf(view: SideView, decided: Pick<PolicyResult, 'target' | 'goal' | 'aim'>): SideView {
   const based: SideView = decided.goal === undefined ? view : { ...view, enemyCamp: [decided.goal[0], decided.goal[1]] };
+  if (decided.aim !== undefined) return { ...based, contacts: decided.aim };
   return decided.target === undefined ? based : { ...based, contacts: aimOf(view, decided.target) };
 }
 
@@ -100,6 +103,8 @@ export class ComputerSeat {
   readonly every: number;
   /** Decisions taken, for the tests and the console. */
   decisions = 0;
+  /** The commander's contact memory after its last decision (contacts that have left sight); empty with no memory. For the tests and the console. */
+  remembered: readonly Remembered[] = [];
 
   /** The computer level this seat was built for (GH-2202), or undefined for the commander with no level. For the tests and the console. */
   get level(): ComputerLevelId | undefined { return this.o.level; }
@@ -155,8 +160,9 @@ export class ComputerSeat {
       const view = sideView(world, this.o.side, fog, null);
       const decided: PolicyResult = this.o.commander === undefined
         ? { commands: this.policy(view), keep: new Set<number>() }
-        : this.o.commander(view, { zones: zoneFacts(world, this.o.side), unsent: new Set(this.backlog.flatMap((c) => ('ids' in c ? [...c.ids] : []))) });
+        : this.o.commander(view, { zones: zoneFacts(world, this.o.side), unsent: new Set(this.backlog.flatMap((c) => ('ids' in c ? [...c.ids] : []))), inSight: (tile) => fog.visibleTile(tile[0] + 0.5, tile[1] + 0.5) });
       for (const cmd of decided.commands) this.give(cmd);
+      this.remembered = decided.remembered ?? [];
       for (const cmd of sweepStragglers(sweepViewOf(view, decided), decided.commands, decided.keep)) this.give(cmd);
     }
     while (this.backlog.length > 0) {

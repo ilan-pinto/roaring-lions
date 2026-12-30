@@ -66,6 +66,7 @@ import {
 import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
+import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -279,10 +280,38 @@ export function groundTileEmitter(
   const faceEastColor = hexToUnit(faceEastHex);
   const faceSouthColor = hexToUnit(faceSouthHex);
 
+  // GH-3187, cut cliffs: null on every build but one whose input carries `cliffs`, and then only the cliff tiles take the
+  // branch below. Every tone is the theme's own rock, lit rock or earth; the faces take the scene's light from their own normals.
+  const cliff = cliffContext(input, surface);
+  const cliffShared =
+    cliff === null
+      ? null
+      : {
+          // The plateau's top: the blocked tone lifted toward the lit rock, so it stands nearer the open ground's brightness
+          // and the darker ledges and faces below it read as the drop.
+          top: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
+          // One tone family. The darker and the lighter slab are the theme's own rock and lit rock, each the key
+          // itself: laid over the background first, they snapped to a brown and a blue-grey from other ramps, and neighbouring
+          // blocks in those two read as concrete piers.
+          tread: hexToUnit(quantise(tones.rock, quantisePalette(tones))),
+          treadLit: hexToUnit(quantise(tones.rockLit, quantisePalette(tones))),
+          // Every face and bevel: the top's own tone. Light and shade separate the blocks.
+          face: hexToUnit(quantise(composite(tones.blocked, tones.rockLit, CLIFF_TOP_LIFT), quantisePalette(tones))),
+          // The far rim: the theme's rock itself, a step under the top.
+          rim: hexToUnit(quantise(tones.rock, quantisePalette(tones))),
+          // What lies in a joint is in shade: the theme's darker earth, most of the way to its rock, so a crack reads as a dark brown
+          // seam and not as a red line.
+          earth: hexToUnit(quantise(composite(tones.earth, tones.rock, CLIFF_EARTH_ROCK), quantisePalette(tones))),
+          // A bay's floor: fallen rock over the earth it lies in.
+          scree: hexToUnit(quantise(composite(tones.spoil, tones.rock, 0.6), quantisePalette(tones))),
+        };
+
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
   // marsh tone, on a map that has a `~` tile, selects any tile, so every
   // other build runs the old path below on every tile.
   const shore = tones.marsh !== undefined ? shoreTileMask(input) : null;
+  // GH-3187, cut cliffs: the smooth rock summits' broken edge; null on every build without the key.
+  const crownEdge = cliffShared !== null ? crownEdgeMask(input, surface) : null;
   const shoreOpen = hexToUnit(quantise(composite(background, tones.open, 1), quantisePalette(tones)));
   const shoreMarsh =
     tones.marsh !== undefined
@@ -350,9 +379,27 @@ export function groundTileEmitter(
     const topY = levelHere * WORLD_PER_LEVEL;
 
     // See `tileBaseToneHex` for the road tile's exception.
-    const toneColor = hexToUnit(tileBaseToneHex(input, tones, ti, background));
+    // GH-3187, cut cliffs: every ridge tile takes the plateau's lifted top tone, the plain ones behind the cliff tiles
+    // too, so the plateau is one surface and no tone line runs where the cut blocks end.
+    const toneColor =
+      cliffShared !== null && input.decor !== null && input.decor[ti] === DECOR_RIDGE ? cliffShared.top : hexToUnit(tileBaseToneHex(input, tones, ti, background));
 
-    if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
+    if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
+      pushCliffTile(target, cliff, x, y, cliffShared);
+      return;
+    }
+
+    if (crownEdge !== null && cliffShared !== null && crownEdge[ti] !== 0) {
+      // GH-3187, cut cliffs: a smooth rock summit and the ground round it, the two tones mixed at each vertex so the
+      // rock's edge wanders across the tile line (`crownRockWeightAt`). A summit tile mixes from the open ground's tone, a
+      // ground tile from its own.
+      const homeRock = input.decor !== null && input.decor[ti] === DECOR_RIDGE;
+      const groundColor = homeRock ? shoreOpen : toneColor;
+      const rockColor = cliffShared.top;
+      pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor, (px, pz) =>
+        mixTones(groundColor, rockColor, crownRockWeightAt(input, surface, px, pz, homeRock))
+      );
+    } else if (shore !== null && shore[ti] !== 0 && (surface.flat || !isTerrace(surface, x, y))) {
       // A shoreline tile: the same patch a hillside tile is (a flat map's is
       // flat, `smoothLevel` being 0 there), its vertex colours mixed by the
       // marsh weight at each vertex, so the tone crosses the tile edge raggedly.

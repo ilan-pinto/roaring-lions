@@ -28,7 +28,7 @@ export const REPORT_FILE = 'balance-report.json';
 /** The schema version of that file. */
 export const REPORT_VERSION = 1;
 
-const SPECIAL = ['--also', 'docs/campaign/special_units/e5', '--also', 'docs/campaign/special_units/gh709', '--also', 'docs/campaign/special_units/gh1382'];
+const SPECIAL = ['--also', 'docs/campaign/special_units/e5', '--also', 'docs/campaign/special_units/gh709', '--also', 'docs/campaign/special_units/gh1382', '--also', 'docs/campaign/special_units/gh57'];
 const MAX_TIER = ['--max-tier', '--upgrade-cost-factor', '0.02'];
 /**
  * What `collect` runs, in order: `gates-sim`'s lines (ci.yml), the curve checks with `--report` added so every deviation prints.

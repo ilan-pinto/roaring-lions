@@ -12,7 +12,7 @@ import { validateConfig } from '@lions/net';
 import { buildMatchWorld, matchTick } from '../match-world';
 import { runFrames, seatWorldFor } from '../frame-step';
 import { offlineConfig, offlineMatch, COMPUTER_SEAT, HUMAN_SEAT, type OfflineRequest } from '../offline-match';
-import { VERSUS_KDF, VERSUS_SARIM, versusForceOf } from '../versus-force';
+import { VERSUS_KDF, VERSUS_SARIM_WADI_TARFAN, versusForceOf } from '../versus-force';
 
 const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'mirror', callsign: 'Ari', computerName: 'Basic computer', build: 'test+0', seed: 1234 };
 /** The human on KDF, the computer on SARIM: a camp cell the lobby opens (`open-cells.ts`). Lead ruling, 19 Nov 2026: the
@@ -72,7 +72,9 @@ describe('absent a level, the computer seat is today\'s, byte for byte', () => {
     const a = buildMatchWorld(ca);
     const b = buildMatchWorld(offlineConfig({ ...REQ_SARIM, level: 'hard' }));
     expect(b.sim.hash()).toBe(a.sim.hash());
-    expect(typesOn(a, ca.seats[COMPUTER_SEAT].side)).toEqual(VERSUS_SARIM.map(([id]) => id));
+    // The whole Sarim force of THIS map: wadi_tarfan has its own table since GH-2990 (the generic one without its last rocket battery).
+    expect(typesOn(a, ca.seats[COMPUTER_SEAT].side)).toEqual(VERSUS_SARIM_WADI_TARFAN.map(([id]) => id));
+    expect(VERSUS_SARIM_WADI_TARFAN).toHaveLength(25);
   }, 120_000);
 });
 
@@ -99,10 +101,11 @@ describe('at a level, the computer fields its force minus exactly what the level
 
   // The bot seat reads the withhold of the faction IT plays: Kornets as Sarim, Lavis as KDF, whatever the human plays.
   it.each([
-    ['easy', 'the computer on Sarim', REQ_SARIM, VERSUS_SARIM, VERSUS_KDF, { atgm_cell: 8 }],
-    ['medium', 'the computer on Sarim', REQ_SARIM, VERSUS_SARIM, VERSUS_KDF, { atgm_cell: 4 }],
-    ['easy', 'the computer on KDF v a Sarim human', REQ_KDF_BOT, VERSUS_KDF, VERSUS_SARIM, { mbt_lavi: 2 }],
-    ['medium', 'the computer on KDF v a Sarim human', REQ_KDF_BOT, VERSUS_KDF, VERSUS_SARIM, { mbt_lavi: 1 }],
+    // Both requests are wadi_tarfan rooms, so Sarim's force is that map's own table (GH-2990).
+    ['easy', 'the computer on Sarim', REQ_SARIM, VERSUS_SARIM_WADI_TARFAN, VERSUS_KDF, { atgm_cell: 8 }],
+    ['medium', 'the computer on Sarim', REQ_SARIM, VERSUS_SARIM_WADI_TARFAN, VERSUS_KDF, { atgm_cell: 4 }],
+    ['easy', 'the computer on KDF v a Sarim human', REQ_KDF_BOT, VERSUS_KDF, VERSUS_SARIM_WADI_TARFAN, { mbt_lavi: 2 }],
+    ['medium', 'the computer on KDF v a Sarim human', REQ_KDF_BOT, VERSUS_KDF, VERSUS_SARIM_WADI_TARFAN, { mbt_lavi: 1 }],
   ] as const)('%s, %s', (id, _, req, botForce, humanForce, want) => {
     const config = offlineConfig({ ...req, level: id });
     expect(config.seats[COMPUTER_SEAT].withhold).toEqual(want);
@@ -114,7 +117,7 @@ describe('at a level, the computer fields its force minus exactly what the level
     const bot = typesOn(w, config.seats[COMPUTER_SEAT].side);
     expect(bot.length).toBe(botForce.length - n);
     expect(bot.filter((u) => u === unit).length).toBe(botForce.filter(([u]) => u === unit).length - n);
-    expect(bot).toEqual(versusForceOf(config.seats[COMPUTER_SEAT].faction, want).map(([u]) => u));
+    expect(bot).toEqual(versusForceOf(config.seats[COMPUTER_SEAT].faction, want, w.anchors).map(([u]) => u));
   }, 120_000);
 
   it('withholds the LAST placements of a type and keeps every other placement in order', () => {

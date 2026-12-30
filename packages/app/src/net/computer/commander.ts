@@ -98,6 +98,7 @@ import { units } from '@lions/data';
 import { REALTIME_EVERY_TICKS, RUSH_HOME_TILES, rush } from './policy';
 import type { SideView } from './view';
 import { antiArmourPenetrationOf, classOf, costOf, frontArmourOf, roleOf, speedOf, SOFT_PENETRATION_CEILING } from './composition';
+import { ContactMemory, type Remembered } from './contact-memory';
 
 /** The radius, in tiles, around the seat's own camp inside which a contact is a threat. HOLD FOR LEAD: it is the script's existing home radius, not a tuned value. */
 export const DEFEND_TILES = RUSH_HOME_TILES;
@@ -112,6 +113,9 @@ export interface CommanderContext {
   zones: readonly ZoneFact[];
   /** GH-3156: units with an order the seat has given and the desk has not taken yet. */
   unsent?: ReadonlySet<number>;
+  /** Whether a tile is in the seat's own sight now (its own fog, the one that built `view.contacts`). Only the contact memory asks, to drop a remembered
+   *  contact whose tile it can see is empty. Absent (the fixtures): a remembered contact leaves by age alone. */
+  inSight?: (tile: readonly [number, number]) => boolean;
 }
 
 export interface PolicyResult {
@@ -122,6 +126,10 @@ export interface PolicyResult {
   target?: MarchTarget;
   /** GH-3296: the tile the seat's sweep goes to when nothing is in sight (a flag room: the enemy flag ground). Absent: the enemy camp, as before. */
   goal?: readonly [number, number];
+  /** The fog PR: with the contact memory on and nobody in sight, the remembered contacts the march aimed by, for the seat's straggler sweep to aim by too. Absent: the sweep reads the view, as before. */
+  aim?: SideView['contacts'];
+  /** The contact memory after this decision (contacts that have left sight), for the tests and the console. Absent with no memory. */
+  remembered?: readonly Remembered[];
 }
 
 export type CommanderPolicy = (view: SideView, ctx: CommanderContext) => PolicyResult;
@@ -170,6 +178,12 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
   flagGoal?: boolean;
   /** With `retreat`: a group walks home only when the foe is worth MORE than `retreatRatio` times it (default 1: any worse; above 1: clearly worse only, so it does not shuttle home and back under fire). */
   retreatRatio?: number;
+  /**
+   * The fog PR, OFF unless asked for (absent or 0): the seat remembers where it last saw each contact for this many seconds (`contact-memory.ts`), and
+   * with NOBODY in sight the march and the sweep aim by the remembered contacts, under the same `target` rule, before they fall back to the enemy camp.
+   * `camp` never reads it. The memory is fed from `view.contacts` at each decision and from nothing else.
+   */
+  rememberSeconds?: number;
 }
 
 export type MarchTarget = 'contacts' | 'camp' | 'weakest';
@@ -311,6 +325,8 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const answering = new Set<number>();
   /** The raider has been given its first order (to the flank corner). */
   let raiderOut = false;
+  /** The fog PR: where the seat last saw the contacts that have left its sight; null with no memory (no level, and Easy). */
+  const memory = (o.rememberSeconds ?? 0) > 0 ? new ContactMemory(Math.round((o.rememberSeconds ?? 0) * TICKS_PER_SECOND)) : null;
   /** GH-1626: the tick the group's clock started (the first decision with units to send), the slowest speed in it (tiles/s), and the faster units still being walked out with it. */
   let groupStart: number | null = null;
   let pace = 0;
@@ -355,6 +371,11 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
     const nowSeen = new Map<string, number>();
     for (const c of view.contacts) nowSeen.set(c.type, (nowSeen.get(c.type) ?? 0) + 1);
     for (const [t, n] of nowSeen) if (n > (peak.get(t) ?? 0)) peak.set(t, n);
+    // The fog PR: what the march and the sweep aim by. Contacts in sight, by the level's rule, as always; with the memory on and nobody in sight, the
+    // remembered contacts by the same rule; none of either is the enemy camp (`marchPointOf`, `rush`).
+    memory?.note(view.tick, view.contacts, ctx.inSight);
+    const recalled = memory !== null && targetMode !== 'camp' && view.contacts.length === 0 ? memory.remembered().map((r) => r.line) : [];
+    const aim = recalled.length > 0 ? aimOf({ ...view, contacts: recalled }, targetMode) : aimOf(view, targetMode);
 
     // 0. THE SCOUT: a fast, cheaper unit looks at the enemy camp from the script's home radius short of it; it is not given to any other task.
     if (scoutOn) {
@@ -659,7 +680,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
     if (groupOn) {
       // GH-1626: the force advances at its slowest unit's pace. Each faster unit is walked out in short legs, never further from where it started than the slowest could
       // have come by the next decision, so it stays with the slow ones instead of arriving alone (or waiting at home while they walk into a fight without it).
-      const to = marchPointOf(marchView, aimOf(view, targetMode));
+      const to = marchPointOf(marchView, aim);
       const goers = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id) && u.flags.includes('idle') && able(u.flags) && home(u) && speedOf(u.type) > 0);
       if (groupStart === null && goers.length > 0) {
         groupStart = view.tick;
@@ -694,7 +715,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
       for (const l of legs) commands.push(...march(l.ids, l.to, false));
     }
     const free = view.units.filter((u) => !taken.has(u.id) && !keep.has(u.id));
-    commands.push(...(rush({ ...marchView, units: free, contacts: aimOf(view, targetMode) }) as Command[]));
-    return { commands, keep, ...(targetMode === 'contacts' ? {} : { target: targetMode }), ...(goal === undefined ? {} : { goal }) };
+    commands.push(...(rush({ ...marchView, units: free, contacts: aim }) as Command[]));
+    return { commands, keep, ...(targetMode === 'contacts' ? {} : { target: targetMode }), ...(goal === undefined ? {} : { goal }), ...(recalled.length > 0 ? { aim } : {}), ...(memory !== null ? { remembered: memory.remembered() } : {}) };
   };
 }

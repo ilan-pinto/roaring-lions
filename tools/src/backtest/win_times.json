@@ -1,0 +1,480 @@
+{
+  "note": "Seconds of the scripted winning plans (perfect information), not how long a person takes. Written by `pnpm playtest -- --win-times`.",
+  "seeds": 30,
+  "lines": {
+    "beit_sahwan_1_recon": {
+      "wins": 30,
+      "fastest_s": 30.25,
+      "middle_s": 30.25,
+      "slowest_s": 30.25
+    },
+    "beit_sahwan_1_recon (challenge whole_picture)": {
+      "wins": 30,
+      "fastest_s": 94.95,
+      "middle_s": 94.95,
+      "slowest_s": 94.95
+    },
+    "beit_sahwan_2_foothold": {
+      "wins": 30,
+      "fastest_s": 327.6,
+      "middle_s": 335.1,
+      "slowest_s": 346.05
+    },
+    "beit_sahwan_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 321.8,
+      "middle_s": 328.35,
+      "slowest_s": 341.95
+    },
+    "beit_sahwan_3_clearance": {
+      "wins": 30,
+      "fastest_s": 99.45,
+      "middle_s": 113.1,
+      "slowest_s": 210.55
+    },
+    "beit_sahwan_4_subterranean": {
+      "wins": 30,
+      "fastest_s": 165.95,
+      "middle_s": 168.68,
+      "slowest_s": 169.8
+    },
+    "beit_sahwan_4_subterranean (bought)": {
+      "wins": 30,
+      "fastest_s": 165.95,
+      "middle_s": 168.88,
+      "slowest_s": 171.2
+    },
+    "beit_sahwan_4_subterranean (no belt marks)": {
+      "wins": 30,
+      "fastest_s": 178.55,
+      "middle_s": 186.4,
+      "slowest_s": 187.05
+    },
+    "beit_sahwan_breach": {
+      "wins": 30,
+      "fastest_s": 299.95,
+      "middle_s": 299.95,
+      "slowest_s": 299.95
+    },
+    "bir_tarsha_1_recon": {
+      "wins": 30,
+      "fastest_s": 67.75,
+      "middle_s": 67.75,
+      "slowest_s": 67.75
+    },
+    "bir_tarsha_2_foothold": {
+      "wins": 30,
+      "fastest_s": 448.8,
+      "middle_s": 477.8,
+      "slowest_s": 671.85
+    },
+    "bir_tarsha_3_clearance": {
+      "wins": 30,
+      "fastest_s": 94.75,
+      "middle_s": 127.58,
+      "slowest_s": 343.9
+    },
+    "bir_tarsha_4_clearance": {
+      "wins": 30,
+      "fastest_s": 137.55,
+      "middle_s": 170.4,
+      "slowest_s": 223.8
+    },
+    "bir_tarsha_5_subterranean": {
+      "wins": 30,
+      "fastest_s": 97.2,
+      "middle_s": 99.2,
+      "slowest_s": 103.2
+    },
+    "deir_amun_1_recon": {
+      "wins": 30,
+      "fastest_s": 53,
+      "middle_s": 53,
+      "slowest_s": 53
+    },
+    "deir_amun_2_foothold": {
+      "wins": 30,
+      "fastest_s": 351.55,
+      "middle_s": 368.08,
+      "slowest_s": 396.5
+    },
+    "deir_amun_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 351.45,
+      "middle_s": 368.78,
+      "slowest_s": 397.2
+    },
+    "deir_amun_2_foothold (concertina_wire line)": {
+      "wins": 30,
+      "fastest_s": 351.55,
+      "middle_s": 368.78,
+      "slowest_s": 397.2
+    },
+    "deir_amun_2_foothold (gate open)": {
+      "wins": 30,
+      "fastest_s": 351.15,
+      "middle_s": 367.6,
+      "slowest_s": 396.5
+    },
+    "deir_amun_3_subterranean": {
+      "wins": 30,
+      "fastest_s": 92.65,
+      "middle_s": 92.65,
+      "slowest_s": 116.35
+    },
+    "ein_qasab_1_recon": {
+      "wins": 30,
+      "fastest_s": 78.45,
+      "middle_s": 78.45,
+      "slowest_s": 78.45
+    },
+    "ein_qasab_2_foothold": {
+      "wins": 30,
+      "fastest_s": 395,
+      "middle_s": 409.38,
+      "slowest_s": 433.75
+    },
+    "ein_qasab_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 396.7,
+      "middle_s": 408.73,
+      "slowest_s": 440.5
+    },
+    "ein_qasab_3_buildup": {
+      "wins": 30,
+      "fastest_s": 311.95,
+      "middle_s": 375.73,
+      "slowest_s": 434.9
+    },
+    "ein_qasab_3_buildup (forward camp)": {
+      "wins": 30,
+      "fastest_s": 320.05,
+      "middle_s": 376.9,
+      "slowest_s": 449.45
+    },
+    "ein_qasab_3_buildup (no marks)": {
+      "wins": 30,
+      "fastest_s": 361.75,
+      "middle_s": 379.03,
+      "slowest_s": 436.05
+    },
+    "jurf_nadi_1_recon": {
+      "wins": 30,
+      "fastest_s": 160.45,
+      "middle_s": 161.85,
+      "slowest_s": 204.85
+    },
+    "jurf_nadi_2_foothold": {
+      "wins": 30,
+      "fastest_s": 321,
+      "middle_s": 345.43,
+      "slowest_s": 526.75
+    },
+    "jurf_nadi_2_foothold (barrier line)": {
+      "wins": 29,
+      "fastest_s": 310.3,
+      "middle_s": 353.35,
+      "slowest_s": 490.1
+    },
+    "jurf_nadi_3_clearance": {
+      "wins": 30,
+      "fastest_s": 210.85,
+      "middle_s": 272.02,
+      "slowest_s": 303.4
+    },
+    "jurf_nadi_4_subterranean": {
+      "wins": 29,
+      "fastest_s": 187.95,
+      "middle_s": 214.65,
+      "slowest_s": 257.95
+    },
+    "khan_rafid_1_recon": {
+      "wins": 30,
+      "fastest_s": 34.2,
+      "middle_s": 34.2,
+      "slowest_s": 51.75
+    },
+    "khan_rafid_2_foothold": {
+      "wins": 30,
+      "fastest_s": 253.3,
+      "middle_s": 262.2,
+      "slowest_s": 268.9
+    },
+    "khan_rafid_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 253.3,
+      "middle_s": 262.2,
+      "slowest_s": 268.9
+    },
+    "khan_rafid_2_foothold (concertina_wire line)": {
+      "wins": 30,
+      "fastest_s": 253.3,
+      "middle_s": 262.2,
+      "slowest_s": 268.9
+    },
+    "khan_rafid_3_clearance": {
+      "wins": 30,
+      "fastest_s": 54.2,
+      "middle_s": 58.4,
+      "slowest_s": 73.4
+    },
+    "khan_rafid_3_clearance (bought)": {
+      "wins": 30,
+      "fastest_s": 54.2,
+      "middle_s": 58.4,
+      "slowest_s": 84.45
+    },
+    "khan_rafid_3_clearance (gate open)": {
+      "wins": 30,
+      "fastest_s": 54.2,
+      "middle_s": 58.4,
+      "slowest_s": 84.45
+    },
+    "khan_rafid_3_clearance (price-only closed)": {
+      "wins": 30,
+      "fastest_s": 54.2,
+      "middle_s": 58.4,
+      "slowest_s": 73.4
+    },
+    "khan_rafid_4_clearance": {
+      "wins": 30,
+      "fastest_s": 135,
+      "middle_s": 143,
+      "slowest_s": 426
+    },
+    "mina_sahil_1_buildup": {
+      "wins": 30,
+      "fastest_s": 266.45,
+      "middle_s": 275.73,
+      "slowest_s": 300.6
+    },
+    "mina_sahil_2_clearance": {
+      "wins": 30,
+      "fastest_s": 150.8,
+      "middle_s": 150.8,
+      "slowest_s": 151.5
+    },
+    "mina_sahil_3_clearance": {
+      "wins": 30,
+      "fastest_s": 235.7,
+      "middle_s": 246.05,
+      "slowest_s": 296.65
+    },
+    "mina_sahil_4_clearance": {
+      "wins": 30,
+      "fastest_s": 329.95,
+      "middle_s": 329.95,
+      "slowest_s": 329.95
+    },
+    "qarn_hadid_1_recon": {
+      "wins": 30,
+      "fastest_s": 76.05,
+      "middle_s": 76.05,
+      "slowest_s": 76.05
+    },
+    "qarn_hadid_2_foothold": {
+      "wins": 30,
+      "fastest_s": 210.4,
+      "middle_s": 210.4,
+      "slowest_s": 210.4
+    },
+    "qarn_hadid_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 210.4,
+      "middle_s": 210.4,
+      "slowest_s": 210.4
+    },
+    "qarn_hadid_2_foothold (jersey_barrier line)": {
+      "wins": 30,
+      "fastest_s": 210.4,
+      "middle_s": 210.4,
+      "slowest_s": 210.4
+    },
+    "qarn_hadid_3_clearance": {
+      "wins": 30,
+      "fastest_s": 196.7,
+      "middle_s": 208.05,
+      "slowest_s": 257.55
+    },
+    "qarn_hadid_3_clearance (gate open)": {
+      "wins": 30,
+      "fastest_s": 199.85,
+      "middle_s": 208.05,
+      "slowest_s": 254.05
+    },
+    "qasr_liwan_1_recon": {
+      "wins": 30,
+      "fastest_s": 68.9,
+      "middle_s": 88.48,
+      "slowest_s": 113.5
+    },
+    "qasr_liwan_2_foothold": {
+      "wins": 30,
+      "fastest_s": 296.6,
+      "middle_s": 298.77,
+      "slowest_s": 303.35
+    },
+    "qasr_liwan_3_buildup": {
+      "wins": 30,
+      "fastest_s": 366.1,
+      "middle_s": 366.1,
+      "slowest_s": 377.1
+    },
+    "qasr_liwan_4_clearance": {
+      "wins": 30,
+      "fastest_s": 237.95,
+      "middle_s": 247.95,
+      "slowest_s": 257.95
+    },
+    "qasr_liwan_5_subterranean": {
+      "wins": 30,
+      "fastest_s": 335.35,
+      "middle_s": 356.85,
+      "slowest_s": 384.65
+    },
+    "tel_marum_1_recon": {
+      "wins": 30,
+      "fastest_s": 67.05,
+      "middle_s": 67.05,
+      "slowest_s": 67.05
+    },
+    "tel_marum_2_foothold": {
+      "wins": 30,
+      "fastest_s": 250.35,
+      "middle_s": 250.35,
+      "slowest_s": 250.35
+    },
+    "tel_marum_2_foothold (barrier line)": {
+      "wins": 30,
+      "fastest_s": 250.35,
+      "middle_s": 250.35,
+      "slowest_s": 250.35
+    },
+    "tel_marum_2_foothold (jersey_barrier line)": {
+      "wins": 30,
+      "fastest_s": 250.35,
+      "middle_s": 250.35,
+      "slowest_s": 250.35
+    },
+    "tel_marum_3_clearance": {
+      "wins": 30,
+      "fastest_s": 142,
+      "middle_s": 142,
+      "slowest_s": 144.4
+    },
+    "umm_zeitoun_1_recon": {
+      "wins": 30,
+      "fastest_s": 50.95,
+      "middle_s": 201.3,
+      "slowest_s": 217.95
+    },
+    "umm_zeitoun_2_buildup": {
+      "wins": 30,
+      "fastest_s": 246.65,
+      "middle_s": 251.7,
+      "slowest_s": 311.3
+    },
+    "umm_zeitoun_3_clearance": {
+      "wins": 30,
+      "fastest_s": 68.6,
+      "middle_s": 104.3,
+      "slowest_s": 276.8
+    },
+    "umm_zeitoun_3_clearance (gate open)": {
+      "wins": 30,
+      "fastest_s": 68.6,
+      "middle_s": 104.3,
+      "slowest_s": 261.8
+    },
+    "umm_zeitoun_4_clearance": {
+      "wins": 30,
+      "fastest_s": 235.55,
+      "middle_s": 328.4,
+      "slowest_s": 393.75
+    },
+    "umm_zeitoun_4_clearance (bought)": {
+      "wins": 30,
+      "fastest_s": 171.8,
+      "middle_s": 244.95,
+      "slowest_s": 327
+    },
+    "umm_zeitoun_4_clearance (forward camp)": {
+      "wins": 30,
+      "fastest_s": 240.25,
+      "middle_s": 324.3,
+      "slowest_s": 393.3
+    },
+    "wadi_halam_1_fords": {
+      "wins": 30,
+      "fastest_s": 269.8,
+      "middle_s": 286.73,
+      "slowest_s": 301.65
+    },
+    "wadi_halam_2_laager": {
+      "wins": 30,
+      "fastest_s": 404,
+      "middle_s": 434.4,
+      "slowest_s": 479.9
+    },
+    "wadi_halam_2_laager (barrier line)": {
+      "wins": 30,
+      "fastest_s": 419.65,
+      "middle_s": 432.63,
+      "slowest_s": 464.75
+    },
+    "wadi_halam_3_counterraid": {
+      "wins": 30,
+      "fastest_s": 326.8,
+      "middle_s": 334.48,
+      "slowest_s": 346.9
+    },
+    "wadi_halam_3_counterraid (bought heli_peten vs technicals)": {
+      "wins": 30,
+      "fastest_s": 324.25,
+      "middle_s": 332,
+      "slowest_s": 345.7
+    },
+    "wadi_halam_3_counterraid (bought heli_peten vs technicals, sample run)": {
+      "wins": 30,
+      "fastest_s": 319.7,
+      "middle_s": 327.65,
+      "slowest_s": 341.75
+    },
+    "wadi_halam_4_village": {
+      "wins": 30,
+      "fastest_s": 187.45,
+      "middle_s": 216.7,
+      "slowest_s": 244.35
+    },
+    "wadi_halam_4_village (gate open)": {
+      "wins": 30,
+      "fastest_s": 187.45,
+      "middle_s": 219.8,
+      "slowest_s": 247.45
+    },
+    "wadi_halam_5_depot": {
+      "wins": 30,
+      "fastest_s": 310.95,
+      "middle_s": 341.55,
+      "slowest_s": 375.65
+    },
+    "wadi_halam_5_depot (bought aa_remetz vs technicals)": {
+      "wins": 30,
+      "fastest_s": 302.45,
+      "middle_s": 340.45,
+      "slowest_s": 372.15
+    },
+    "wadi_halam_5_depot (bought)": {
+      "wins": 30,
+      "fastest_s": 310.95,
+      "middle_s": 341.7,
+      "slowest_s": 376.4
+    },
+    "wadi_halam_5_depot (gate open)": {
+      "wins": 30,
+      "fastest_s": 322.25,
+      "middle_s": 334.28,
+      "slowest_s": 350.3
+    }
+  }
+}

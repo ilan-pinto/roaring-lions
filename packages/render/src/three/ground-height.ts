@@ -41,6 +41,7 @@
  */
 import { levelAt, WORLD_PER_LEVEL } from './terrain/shared';
 import { smoothWorldY, surfaceLevel, type TerrainSurface } from './terrain/surface';
+import { cliffMarkY, type CliffContext } from './terrain/cliff';
 import type { TerrainInput } from './terrain/types';
 
 /** Never mutated, never indexed past its own zero length -- `levelAt` only
@@ -151,14 +152,25 @@ export function tileGroundWorldY(
  * mark near a raised edge stays on its level instead of diving. The decal
  * shader discards what then hangs past the edge. Before a surface exists
  * (`Uint8Array` or null) this is `groundWorldY`.
+ *
+ * GH-3187: on a map that cuts its cliffs (`cliff`, else null) a wall's face may stand back from its tile's line, with the
+ * open ground carried in to it as a floor. That floor rises a little toward the face, so the smooth field under the tile
+ * lies UNDER it and a crater stopped on the tile's line, a ruled edge a metre short of the rock. Over the floor a vertex
+ * takes the floor's own height; over the rock it keeps the smooth field, sunk where a low ledge would let it show
+ * (`cliffMarkY`).
  */
 export function decalGroundY(
   elevation: ElevationSource,
   width: number,
   height: number,
   x: number,
-  y: number
+  y: number,
+  cliff: CliffContext | null = null
 ): number {
-  if (isSurface(elevation)) return smoothWorldY(elevation, x, y);
+  if (isSurface(elevation)) {
+    const under = smoothWorldY(elevation, x, y);
+    if (cliff === null) return under;
+    return cliffMarkY(cliff, x, y, under) ?? under;
+  }
   return groundWorldY(elevation, width, height, x, y);
 }

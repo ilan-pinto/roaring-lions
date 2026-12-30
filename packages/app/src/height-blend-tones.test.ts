@@ -5,7 +5,8 @@
  *    (`HEIGHT_BLEND_THEMES`, read as the independent oracle for the keys; the hexes come from the palette, not retyped), with the
  *    design's amplitudes as literals (tuned 4 Dec 2026, GH-1226: highland aR 0.90 and aH 0.25, arid rock karst.1 and the 8 to 26 degree slope band); arid has no joint and no `aJ`; `green` and `wetland` carry none (decision 1);
  *  - `ground_blend: false` is on Rujm Sawda and on no other shipped map, `parseMap` reads it, and `terrainTonesFor` hands that map its
- *    theme without the blend (every other field of the bundle untouched), while every other map gets its theme by identity.
+ *    theme without the blend (every other field of the bundle untouched), while every other map gets its theme by identity,
+ *    bar a map whose `land` block names a tree (GH-3187), which gets a copy that differs in the tree alone.
  *
  * Falsified by (commit message): dropping the `groundBlend === false` branch of `terrainTonesFor` (Rujm Sawda keeps the blend);
  * a wrong palette key in a theme; `ground_blend: false` removed from `data/maps/rujm_sawda.json`.
@@ -83,8 +84,13 @@ describe('GH-1226 S5: the map opt-out', () => {
     expect(Object.keys(tones)).not.toContain('heightBlend');
   });
 
-  it('every other highland and arid map gets the blend, by identity unless its grove overrides', () => {
+  it('every other highland and arid map gets the blend, by identity unless its grove or its land tree overrides', () => {
+    // Three reasons a map is not handed its theme's own object: the opt-out above, a grove override, and a land block
+    // that names a tree (GH-3187: `land.trees` stands its tree where the theme stands its own, so the bundle is a copy).
+    // A land-tree map still carries the theme's blend by identity, and WITHOUT its block it is the theme's own object:
+    // the tree is the only reason, so this stays able to fail for it and for every map without one.
     let blended = 0;
+    const landTrees: string[] = [];
     for (const id of MAP_IDS) {
       if (id === 'rujm_sawda') continue;
       const pm = parseMap(maps[id]);
@@ -95,8 +101,20 @@ describe('GH-1226 S5: the map opt-out', () => {
       } else {
         expect(tones.heightBlend, id).toBeUndefined();
       }
-      if (pm.grove === null) expect(tones, id).toBe(TERRAIN_THEMES[pm.terrain]);
+      if (pm.grove !== null) continue;
+      if (pm.land?.trees === undefined) {
+        expect(tones, id).toBe(TERRAIN_THEMES[pm.terrain]);
+        continue;
+      }
+      landTrees.push(id);
+      expect(tones, id).not.toBe(TERRAIN_THEMES[pm.terrain]);
+      expect(terrainTonesFor({ ...pm, land: undefined }), `${id} without its land block`).toBe(TERRAIN_THEMES[pm.terrain]);
+      // The copy differs from the theme in the tree and in nothing else.
+      const differing = Object.keys(tones).filter((k) => (tones as never)[k] !== (TERRAIN_THEMES[pm.terrain] as never)[k]);
+      expect(differing.sort(), id).toEqual(['decorColors', 'groveFamily', 'openScatter']);
     }
     expect(blended).toBeGreaterThan(20);
+    // The maps a land tree is the reason for, by name: a third must be added here, with its picture.
+    expect(landTrees.sort()).toEqual(['tel_marum', 'tel_marum_1']);
   });
 });

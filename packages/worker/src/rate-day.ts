@@ -72,6 +72,21 @@ export async function bump(db: D1Like, scope: string, key: string, now: number, 
   return row !== null;
 }
 
+/** As `bump`, for a request that counts `amount` at once: all of it is counted, or none, when today's count and `amount` would pass
+ *  `cap`, on the day's first count as on any later one. `amount` is at least 1. */
+export async function bumpBy(db: D1Like, scope: string, key: string, now: number, cap: number, amount: number): Promise<boolean> {
+  if (amount > cap) return false; // the statement's own test is on a count that exists: a day's first count is tested here
+  const row = await db
+    .prepare(
+      `INSERT INTO rate_day (scope, key, day, n) VALUES (?1, ?2, ?3, ?5)
+       ON CONFLICT (scope, key, day) DO UPDATE SET n = n + ?5 WHERE rate_day.n + ?5 <= ?4
+       RETURNING n`
+    )
+    .bind(scope, key, dayOf(now), cap, amount)
+    .first<{ n: number }>();
+  return row !== null;
+}
+
 /** Today's count, without counting. */
 export async function countToday(db: D1Like, scope: string, key: string, now: number): Promise<number> {
   const row = await db.prepare('SELECT n FROM rate_day WHERE scope = ? AND key = ? AND day = ?').bind(scope, key, dayOf(now)).first<{ n: number }>();
@@ -83,23 +98,60 @@ export interface DayBudget {
   scope: string;
   key: string;
   cap: number;
+  /** How much this request counts: 1 when left out. */
+  amount?: number;
 }
 
-/** True when any of `budgets` is spent today, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
- *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
-export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+/** Today's count of each of `budgets`, as `c0`, `c1`, ... (null with no row), read in ONE statement of primary-key reads without
+ *  counting. `also` adds columns to that statement, for a route with one more fact to read before it writes; `?1` in them is today. */
+export async function countsToday(db: D1Like, budgets: readonly DayBudget[], now: number, also: readonly string[] = []): Promise<Record<string, number | string | null>> {
   const cols = budgets.map((_, i) => `(SELECT n FROM rate_day WHERE scope = ?${2 * i + 2} AND key = ?${2 * i + 3} AND day = ?1) AS c${i}`);
   const row = await db
-    .prepare(`SELECT ${cols.join(', ')}`)
+    .prepare(`SELECT ${[...cols, ...also].join(', ')}`)
     .bind(dayOf(now), ...budgets.flatMap((b) => [b.scope, b.key]))
-    .first<Record<string, number | null>>();
-  return budgets.some((b, i) => (row?.[`c${i}`] ?? 0) >= b.cap);
+    .first<Record<string, number | string | null>>();
+  return row ?? {};
 }
 
-/** Counts one against each of `budgets`, in order, stopping at the first that is full: false then. */
+/** Budget by budget, in the order given, in the counts `countsToday` read: true where that count has no room for what this
+ *  request counts (GH-3129 asks which). */
+export const spentFlags = (budgets: readonly DayBudget[], counts: Record<string, number | string | null>): boolean[] =>
+  budgets.map((b, i) => Number(counts[`c${i}`] ?? 0) + (b.amount ?? 1) > b.cap);
+
+/** True when any of `budgets` has no room for what this request counts, in the counts `countsToday` read. */
+export const spentIn = (budgets: readonly DayBudget[], counts: Record<string, number | string | null>): boolean =>
+  spentFlags(budgets, counts).some(Boolean);
+
+/** True when any of `budgets` has no room today for what this request counts, read in ONE statement (a primary-key read each) without counting. A route asks this first, so
+ *  a request any of them refuses writes nothing; `bumpAll` after it is still what holds each cap. */
+export async function anySpent(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
+  return spentIn(budgets, await countsToday(db, budgets, now));
+}
+
+/** `anySpent`'s one statement, answered budget by budget, in the order given: true where that count has no room (GH-3129). */
+export async function spentEach(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean[]> {
+  return spentFlags(budgets, await countsToday(db, budgets, now));
+}
+
+/** Today's count of each of `budgets`, in order (0 with no row), in ONE statement (`countsToday`): the feedback intake's reader. */
+export async function dayCounts(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<number[]> {
+  const read = await countsToday(db, budgets, now);
+  return budgets.map((_, i) => Number(read[`c${i}`] ?? 0));
+}
+
+/** Counts the request against each of `budgets`, in order, stopping at the first that has no room: false then. */
 export async function bumpAll(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<boolean> {
-  for (const b of budgets) if (!(await bump(db, b.scope, b.key, now, b.cap))) return false;
-  return true;
+  return (await firstFull(db, budgets, now)) === -1;
+}
+
+/** `bumpAll`, saying which: the index of the budget that had no room and stopped the counting, or -1 when every one was
+ *  counted (GH-3129). */
+export async function firstFull(db: D1Like, budgets: readonly DayBudget[], now: number): Promise<number> {
+  for (const [i, b] of budgets.entries()) {
+    const counted = b.amount === undefined ? bump(db, b.scope, b.key, now, b.cap) : bumpBy(db, b.scope, b.key, now, b.cap, b.amount);
+    if (!(await counted)) return i;
+  }
+  return -1;
 }
 
 /** The statement the daily cron runs, bound to `dayOf(now) - 1`: counters older than yesterday go. `sweepAccounts` batches it. */

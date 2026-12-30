@@ -4,6 +4,7 @@ import { isTelemetryEvent } from '@lions/data/telemetry';
 import type { MissionEvent } from '@lions/sim';
 import { createTelemetry, gatedSink, NOOP_TELEMETRY, PERF_MIN_FRAMES, PERF_SAMPLE_MS, ERROR_CAP, ERROR_SAME_CAP, type TelemetryDeps } from './index';
 import type { RuntimeView } from './events';
+import { resolveBreachOrder, type BreachContext, type BreachTarget, type BreachWorld } from '../input/breach';
 
 function harness(over: Partial<TelemetryDeps> = {}) {
   const sent: TelemetryEvent[] = [];
@@ -206,6 +207,50 @@ describe('Telemetry', () => {
     expect(ends).toHaveLength(1);
     expect(ends[0]).toMatchObject({ orders: { move: 2 }, bought: { inf_squad: 2, mbt_lavi: 1 } });
     expect(ends[0]).not.toHaveProperty('orders.halt');
+  });
+
+  // GH-3252: the armed Breach button's click, as main.ts spends it: `resolveBreachOrder` answers the intents, and each one
+  // that is sent is observed here. Structure 3 stands on tile (10, 10); units 1 and 2 can breach, unit 7 cannot.
+  const breachWorld = (target: BreachTarget): BreachWorld => ({
+    structureAt: (x, y) => (Math.floor(x) === 10 && Math.floor(y) === 10 ? 3 : -1),
+    canBreach: (i) => i === 1 || i === 2,
+    targetOf: () => target,
+  });
+  const onHouse = { x: 10.4, y: 10.6 };
+  /** The orders one mission reports after these Breach clicks. */
+  const ordersAfter = (clicks: { world: BreachWorld; ctx: BreachContext }[]): unknown => {
+    reset();
+    const h = harness();
+    const m = h.tel.missionStarted('m1', false, view);
+    for (const c of clicks) for (const intent of resolveBreachOrder(c.world, c.ctx).intents) m.onIntent(intent);
+    m.end();
+    const ends = h.sent.filter((e) => e.type === 'mission_end');
+    expect(ends).toHaveLength(1);
+    return (ends[0] as { orders?: unknown }).orders ?? {};
+  };
+
+  it('GH-3252: a Breach click that is sent counts as one breach order, and not as a demolition', () => {
+    const sent = { world: breachWorld('enemy'), ctx: { ids: [1, 7, 2], ...onHouse, open: true } };
+    expect(resolveBreachOrder(sent.world, sent.ctx).refused).toBe(false);
+    expect(ordersAfter([sent])).toEqual({ breach: 1 }); // two teams sent by one click: one order
+    expect(ordersAfter([sent, sent, sent])).toEqual({ breach: 3 });
+  });
+
+  it('GH-3252: a Breach click that is refused, or made in a room closed to the breach, counts as nothing', () => {
+    const sent = { world: breachWorld('enemy'), ctx: { ids: [1, 2], ...onHouse, open: true } };
+    const refused = [
+      { world: breachWorld('enemy'), ctx: { ids: [1, 2], ...onHouse, open: false } }, // a room closed to the breach
+      { world: breachWorld('yours'), ctx: { ids: [1, 2], ...onHouse, open: true } }, // the player's own building
+      { world: breachWorld('unfit'), ctx: { ids: [1, 2], ...onHouse, open: true } }, // a wall or a gate
+      { world: breachWorld('empty'), ctx: { ids: [1, 2], ...onHouse, open: true } }, // nobody inside
+      { world: breachWorld('enemy'), ctx: { ids: [1, 2], x: 4.5, y: 4.5, open: true } }, // open ground
+      { world: breachWorld('enemy'), ctx: { ids: [7], ...onHouse, open: true } }, // nobody who can breach
+    ];
+    for (const c of refused) expect(resolveBreachOrder(c.world, c.ctx).refused).toBe(true);
+    // The control: the same count, read the same way, does see a click that is sent. Without it "nothing" proves nothing.
+    expect(ordersAfter([sent])).toEqual({ breach: 1 });
+    expect(ordersAfter(refused)).toEqual({});
+    expect(ordersAfter([...refused, sent, ...refused])).toEqual({ breach: 1 });
   });
 
   it('counts start from zero for each mission', () => {

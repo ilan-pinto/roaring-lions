@@ -50,6 +50,20 @@ import type { BackdropSpec, LoadedBackdropKit } from './terrain/backdrop';
 import { readKitFixture } from './terrain/backdrop-kit-fixture';
 import { webGpuFormats } from './units/webgpu-vertex-format.test-support';
 
+// GH-18 B3b: the renderer's clip choice, passed through, counting the inputs that carry a prisoner. A plain wrapper, not a
+// `vi.fn`, so this file's `restoreAllMocks` cannot strip its implementation from the later specs.
+const clipSeen = vi.hoisted(() => ({ prisoner: 0 }));
+vi.mock('../clip', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../clip')>();
+  return {
+    ...actual,
+    resolveClip: (u: import('../clip').UnitAnimInput) => {
+      if (u.prisoner === 1) clipSeen.prisoner++;
+      return actual.resolveClip(u);
+    },
+  };
+});
+
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
   class FakeWebGLRenderer {
@@ -949,6 +963,28 @@ describe('GH-2182: a moving hull with instancing ON (the default)', () => {
     expect(r.setDebugLayerVisible('running-gear', true)).toBe(1);
     (priv.vehicleMeshEntities.get(a) as VehicleMeshEntity).root.visible = false;
     expect(r.setDebugLayerVisible('running-gear', true)).toBe(0);
+    r.dispose();
+  });
+});
+
+describe('GH-18 B3b: a prisoner kneels, and sent to the rear he fades rather than falls', () => {
+  it('the clip choice is told he is a prisoner; with rearSent he departs as the evacuated do, never into the death list', async () => {
+    seam.kit = stubKit();
+    const { sim, r, priv, squad } = await boot('webgl2');
+    r.frame(1, 16);
+    const entity = priv.meshUnitEntities.get(squad) as MeshUnitEntity;
+    expect(entity).toBeDefined();
+    // The columns the sim's surrender and its send-to-rear write (`trySurrender`, `sendToRear` through `leaveBoard`:
+    // alive 0, rearSent 1, removed 0), written directly as this file writes hp for a damage band.
+    clipSeen.prisoner = 0;
+    (sim.state.prisoner as Uint8Array)[squad] = 1;
+    r.frame(1, 16);
+    expect(clipSeen.prisoner).toBeGreaterThan(0);
+    (sim.state.rearSent as Uint8Array)[squad] = 1;
+    (sim.state.alive as Uint8Array)[squad] = 0;
+    r.frame(1, 16);
+    expect(priv.meshDeparting.map((d) => d.entity)).toContain(entity);
+    expect(priv.meshDying.some((d) => d.entity === entity)).toBe(false);
     r.dispose();
   });
 });

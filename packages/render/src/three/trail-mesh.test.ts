@@ -14,13 +14,15 @@
  */
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { groundWorldY } from './ground-height';
+import { Sim } from '@lions/sim';
+import { groundWorldY, tileGroundWorldY } from './ground-height';
 import { hexToLinear, MARK_EPSILON } from './terrain/shared';
 import { trailTileAlpha } from '../trail';
 import { HULL_RENDER_ORDER, TURRET_RENDER_ORDER, TRAIL_RENDER_ORDER } from './units/render-order';
 import {
   trailQuadGeometry,
   collapsedRouteLevel,
+  trailTilesOf,
   writeTrailInstances,
   TrailMesh,
   type TrailInstanceInput,
@@ -38,21 +40,25 @@ function buffers(capacity: number): TrailInstanceBuffers {
   };
 }
 
+interface Routes {
+  routeCount: number;
+  tunnelUnderTile: (route: number, x: number, y: number) => boolean;
+}
 /** A one-route input with every gate open by default -- individual tests
  *  override just the field(s) they care about, so a wrong default can never
  *  silently make an unrelated test pass. */
-function baseInput(overrides: Partial<TrailInstanceInput> = {}): TrailInstanceInput {
+function baseInput(overrides: Partial<Omit<TrailInstanceInput, 'route'> & Routes> = {}): TrailInstanceInput {
+  const { routeCount = 1, tunnelUnderTile = () => false, ...rest } = overrides;
   return {
     width: W,
     height: H,
     elevation: null,
     trail: new Uint8Array(W * H),
-    routeCount: 1,
+    route: trailTilesOf(W, H, routeCount, tunnelUnderTile),
     routeLevel: () => 2,
-    tunnelUnderTile: () => false,
     seenByAnyone: () => false,
     seenByCarrier: () => false,
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -95,9 +101,7 @@ describe('writeTrailInstances', () => {
   // 0` for every tile whenever every route's level is 0, the identical
   // result the early exit produces) is intentionally NOT independently
   // pinned by this test. It is a pure short-circuit over the SAME
-  // conclusion the per-tile loop already reaches; the next test below pins
-  // the inner, per-route short-circuit it mirrors instead, where the
-  // difference IS observable (an invocation count, not an output).
+  // conclusion the per-tile loop already reaches.
   it('every route at contact level 0 (no contact yet) writes zero instances', () => {
     const out = buffers(W * H);
     const count = writeTrailInstances(
@@ -105,37 +109,6 @@ describe('writeTrailInstances', () => {
       out
     );
     expect(count).toBe(0);
-  });
-
-  // Break: change `if (levels[r] === 0 || !tunnelUnderTile(r, x, y))
-  // continue;` to `if (!tunnelUnderTile(r, x, y)) continue;` (drop the
-  // `levels[r] === 0` half). Verified by hand: every OUTPUT-based test in
-  // this file still passes with that change -- the subsequent `if
-  // (levels[r] > lv) lv = levels[r];` comparison already leaves `lv`
-  // unchanged when `levels[r]` is 0, so the tile-level RESULT never differs.
-  // What changes is `tunnelUnderTile` getting called at all for a
-  // known-zero route, on every tile in the map -- `Sim.tunnelUnderTile`'s
-  // own `Set.has` lookup, and the exact per-route cost CLAUDE.md's "Known
-  // scaling debts" names -- so only a call-count assertion catches this
-  // line; needs a SECOND route with real contact to keep `any` true and
-  // force the tile loop to run at all (a single all-zero route never gets
-  // this far, per the note above).
-  it('does not even CALL tunnelUnderTile for a route with no contact yet, once another route keeps the scan running', () => {
-    const out = buffers(W * H);
-    let zeroRouteCalls = 0;
-    writeTrailInstances(
-      baseInput({
-        routeCount: 2,
-        routeLevel: (r) => (r === 0 ? 0 : 2) as 0 | 1 | 2,
-        tunnelUnderTile: (r, x, y) => {
-          if (r === 0) zeroRouteCalls++;
-          return r === 1 && x === 0 && y === 0;
-        },
-        seenByCarrier: () => true,
-      }),
-      out
-    );
-    expect(zeroRouteCalls).toBe(0);
   });
 
   it('a tile no route runs under writes no instance, even at full contact', () => {
@@ -237,8 +210,8 @@ describe('writeTrailInstances', () => {
     expect(calls).toBe(0);
   });
 
-  // Break: change `if (levels[r] > lv) lv = levels[r];` to `lv =
-  // levels[r];` (last route wins instead of the strongest). Verified by
+  // Break: change `if (level > lv) lv = level;` to `lv =
+  // level;` (last route wins instead of the strongest). Verified by
   // hand: with this fixture's routes ordered [level 2, level 1] the tile's
   // resolved level becomes 1 (the LAST route processed) instead of 2 (the
   // STRONGEST) -- and at level 1, zero density and no `seenByAnyone`, both
@@ -301,6 +274,147 @@ describe('writeTrailInstances', () => {
     const out = buffers(2);
     const count = writeTrailInstances(baseInput({ tunnelUnderTile: () => true, seenByCarrier: () => true }), out);
     expect(count).toBe(2);
+  });
+});
+
+/**
+ * The loop as it stood before GH-3329, kept word for word as the reference: every tile of the map, once per route.
+ */
+function oldWriteTrailInstances(input: TrailInstanceInput & Routes, out: TrailInstanceBuffers): number {
+  const { width, height, elevation, trail, routeCount, routeLevel, tunnelUnderTile, seenByAnyone, seenByCarrier } = input;
+  const capacity = out.alphas.length;
+  let count = 0;
+  if (routeCount === 0) return 0;
+  const levels: (0 | 1 | 2)[] = new Array(routeCount);
+  let any = false;
+  for (let r = 0; r < routeCount; r++) {
+    levels[r] = routeLevel(r);
+    any = any || levels[r] > 0;
+  }
+  if (!any) return 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const d = trail[y * width + x];
+      let lv: 0 | 1 | 2 = 0;
+      for (let r = 0; r < routeCount; r++) {
+        if (levels[r] === 0 || !tunnelUnderTile(r, x, y)) continue;
+        if (levels[r] > lv) lv = levels[r];
+      }
+      if (lv === 0) continue;
+      const seenC = lv === 2 && seenByCarrier(x, y);
+      const seenA = d > 0 && seenByAnyone(x, y);
+      const alpha = trailTileAlpha(lv, d, seenA, seenC);
+      if (alpha === 0) continue;
+      if (count >= capacity) return count;
+      out.positions[count * 3] = x;
+      out.positions[count * 3 + 1] = tileGroundWorldY(elevation, width, height, x, y) + MARK_EPSILON;
+      out.positions[count * 3 + 2] = y;
+      out.alphas[count] = alpha;
+      count++;
+    }
+  }
+  return count;
+}
+
+describe('the marks are the old loop\'s, tile for tile (GH-3329)', () => {
+  /** A map wider than it is tall, on uneven ground, with spoil of every density, some tiles bare and some out of sight. */
+  const MW = 30;
+  const MH = 22;
+  /** Four routes: two that cross, one that shares half its length with the first, and one apart. */
+  const ROUTES: [number, number][][] = [
+    [[3, 10], [24, 10]],
+    [[12, 2], [12, 18]],
+    [[10, 10], [20, 10], [26, 16]],
+    [[2, 20], [9, 15]],
+  ];
+  function built(levels: readonly (0 | 1 | 2)[]) {
+    const sim = new Sim({ seed: 1, width: MW, height: MH, capacity: 1 });
+    ROUTES.forEach((points, i) => sim.addTunnel({ id: `r${i}`, points, dig_tiles_per_s: 1, pre_dug: true }));
+    const under = (r: number, x: number, y: number): boolean => sim.tunnelUnderTile(r, x, y);
+    const input: TrailInstanceInput & Routes = {
+      width: MW,
+      height: MH,
+      elevation: Uint8Array.from({ length: MW * MH }, (_, i) => (i * 7) % 4),
+      trail: Uint8Array.from({ length: MW * MH }, (_, i) => (i % 3 === 0 ? 0 : (i * 37) % 256)),
+      routeCount: ROUTES.length,
+      routeLevel: (r) => levels[r],
+      tunnelUnderTile: under,
+      seenByAnyone: (x, y) => (x + y) % 5 !== 0,
+      seenByCarrier: (x, y) => (x * y) % 3 !== 1,
+      route: trailTilesOf(MW, MH, ROUTES.length, under),
+    };
+    return { sim, input };
+  }
+  /** Both loops' whole output, buffers past the count included, so a stray write shows. */
+  const both = (input: TrailInstanceInput & Routes, capacity: number) => {
+    const [was, now] = [buffers(capacity), buffers(capacity)];
+    const counts = [oldWriteTrailInstances(input, was), writeTrailInstances(input, now)];
+    return { counts, was, now };
+  };
+  const same = (input: TrailInstanceInput & Routes, capacity: number): number => {
+    const { counts, was, now } = both(input, capacity);
+    expect(counts[1]).toBe(counts[0]);
+    expect(now.positions).toEqual(was.positions);
+    expect(now.alphas).toEqual(was.alphas);
+    return counts[1];
+  };
+
+  it('crossing and shared routes at every mix of contact levels', () => {
+    const counts = new Set<number>();
+    for (let mix = 0; mix < 81; mix++) {
+      const levels = [0, 1, 2, 3].map((r) => (Math.floor(mix / 3 ** r) % 3) as 0 | 1 | 2);
+      counts.add(same(built(levels).input, MW * MH));
+    }
+    // The mixes are not all one answer: nothing found writes nothing, and more found writes more.
+    expect(Math.min(...counts)).toBe(0);
+    expect(Math.max(...counts)).toBeGreaterThan(30);
+    expect(counts.size).toBeGreaterThan(20);
+  });
+
+  it('a collapsed route: its line goes, its spoil stays, and the route it crosses keeps its own level', () => {
+    const { sim, input } = built([2, 2, 2, 2]);
+    const live = (r: number): 0 | 1 | 2 => collapsedRouteLevel(sim.tnAlive[r] !== 0, 2);
+    const before = same({ ...input, routeLevel: live }, MW * MH);
+    sim.tnAlive[1] = 0;
+    const after = same({ ...input, routeLevel: live }, MW * MH);
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThan(before);
+  });
+
+  it('a full buffer: the same marks are the ones left out', () => {
+    const { input } = built([1, 2, 1, 2]);
+    const all = same(input, MW * MH);
+    for (const capacity of [0, 1, 7, all - 1, all]) expect(same(input, capacity)).toBe(capacity);
+  });
+
+  it('lists each tile a route runs under once, in the order they are written, with its routes', () => {
+    const list = trailTilesOf(3, 2, 2, (r, x, y) => (r === 0 ? y === 1 : x === 2));
+    expect([...list.tiles]).toEqual([2, 3, 4, 5]);
+    expect([...list.first]).toEqual([0, 1, 2, 3, 5]);
+    expect([...list.routes]).toEqual([1, 0, 0, 0, 1]);
+    expect(trailTilesOf(3, 2, 0, () => true)).toMatchObject({ routeCount: 0, tiles: new Int32Array(0) });
+  });
+
+  it('a redraw reads the spoil of the listed tiles and of no other', () => {
+    const { input } = built([1, 1, 1, 1]);
+    const read = new Set<number>();
+    const trail = new Proxy(input.trail, {
+      get: (t, k) => {
+        if (typeof k === 'string' && /^\d+$/.test(k)) read.add(Number(k));
+        return Reflect.get(t, k) as unknown;
+      },
+    });
+    writeTrailInstances({ ...input, trail }, buffers(MW * MH));
+    expect([...read]).toEqual([...input.route.tiles]);
+    expect(read.size).toBeLessThan((MW * MH) / 8);
+  });
+
+  it('asks nobody\'s eyes about a tile whose every route is still unknown', () => {
+    const { input } = built([0, 0, 0, 1]);
+    const asked: number[] = [];
+    writeTrailInstances({ ...input, seenByAnyone: (x, y) => asked.push(y * MW + x) > 0 }, buffers(MW * MH));
+    expect(asked.length).toBeGreaterThan(0);
+    for (const t of asked) expect(input.tunnelUnderTile(3, t % MW, Math.floor(t / MW))).toBe(true);
   });
 });
 

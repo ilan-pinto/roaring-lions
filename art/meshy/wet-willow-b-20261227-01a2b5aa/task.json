@@ -1,0 +1,71 @@
+{
+  "request": {
+    "mode": "preview",
+    "prompt": "A single young upright riverside tree, seen whole. Three straight grey-brown stems with rough bark rise from one short gnarled base and lean slightly apart, bare of leaves for the lowest quarter of the tree. Every branch leaves its stem at a narrow angle and points up to the sky; the top shoots stand straight up. The crown is a tall, narrow, loose oval, half as wide as the tree is tall, round when seen from above, widest at its middle, built from ten to twelve separate upright tufts of small narrow leaves, each a solid soft-edged mass like a flame, with open gaps between them where the stems show. Highly detailed realistic geometry, one clean watertight mesh, a single object. No ground, no water, no grass, no base plate, plain background.",
+    "negative_prompt": "weeping willow, weeping tree, drooping branches, hanging branches, downward pointing leaves, long strands, curtain of foliage, mop, umbrella crown, broad flat crown, single thin trunk, palm, pine, conifer, cypress, ground, water, soil, grass, base plate, pot, rocks, bare branches, autumn leaves, multiple trees",
+    "model_type": "standard",
+    "ai_model": "meshy-6",
+    "topology": "triangle",
+    "target_polycount": 100000,
+    "pose_mode": "",
+    "target_formats": [
+      "glb"
+    ],
+    "origin_at": "bottom"
+  },
+  "response": {
+    "id": "01a2b5aa-3cad-761d-a845-ed8d85039cdc",
+    "type": "text-to-3d-preview",
+    "mode": "preview",
+    "name": "",
+    "model_type": "standard",
+    "seed": 1139695411,
+    "prompt": "A single young upright riverside tree, seen whole. Three straight grey-brown stems with rough bark rise from one short gnarled base and lean slightly apart, bare of leaves for the lowest quarter of the tree. Every branch leaves its stem at a narrow angle and points up to the sky; the top shoots stand straight up. The crown is a tall, narrow, loose oval, half as wide as the tree is tall, round when seen from above, widest at its middle, built from ten to twelve separate upright tufts of small narrow leaves, each a solid soft-edged mass like a flame, with open gaps between them where the stems show. Highly detailed realistic geometry, one clean watertight mesh, a single object. No ground, no water, no grass, no base plate, plain background.",
+    "texture_prompt": "",
+    "texture_image_url": "",
+    "status": "SUCCEEDED",
+    "created_at": 1798344165157,
+    "progress": 100,
+    "started_at": 1798344165170,
+    "finished_at": 1798344188679,
+    "model_urls": {
+      "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2b5aa-3cad-761d-a845-ed8d85039cdc/output/model.glb?Expires=1798603388&Signature=Hft41al5Xu-EuF6nW0U66V357us7JDSNONK0JHlOtbMnZSO9bI1sF9qROuoyILTP4nrs84L7i8cThma9tLEZT9hoDubsod2ps~jouRKYS4eq6xSZj~LO9Oecdtr208phahGzNchF8IOUuI~f~QLIEmlDNgn~70TyJtTVczj2He0IABVkgRQMwsXeDfE-MdlEOhG66m8zwzJ-fJdkrJUPl2aTCx0Wi0-G~PJ1BHU14sgDJ09mq9Ik10BdjMmRiwJW~bmhnd6RD2O0tH2UQA3xWtTBe5SE~DvY09SYTlzqbX9YrTVYFzPPnmo5V2yeEqQA0o0wOTttZgSKMEl7OL4ANA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+    },
+    "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2b5aa-3cad-761d-a845-ed8d85039cdc/output/preview.png?Expires=1798603388&Signature=AkdKPWJUUEUtK57dmo26NmDHhZp~sl~0wjpwOXwzPxfGM4mp1V~b5u2~XiYNhtR3X7Nw-v3HeqS1pAojF0w0AVQoIFvh5FtisqL3JU~19zrxZ-85UrLdeGu7zWmzLTooY2RRqocxG5iPwEUfzPB1pZsQXuzNQoW4qhB1gfQ3kpPbYZ3lCUXE9WqmAVC3anvznH2h5x03GXoeNhAcNcf~jZPAvCLQcrAqjhBwrEnmpFN56NAEnSnT3Qgoh7T2h0YHoNGgMjR86tqFjtMiLlI2vwayliZwsxZYc~ak5QuPVnImiwVfkRN5c3N2jTDr7WS24itj-Znx9gznGuPlySWBaQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+    "texture_urls": [],
+    "consumed_credits": 20,
+    "task_error": null,
+    "expires_at": 1798603388679,
+    "input": {
+      "ai_model": "meshy-6",
+      "mode": "preview",
+      "model_type": "standard",
+      "origin_at": "bottom",
+      "pose_mode": "",
+      "prompt": "A single young upright riverside tree, seen whole. Three straight grey-brown stems with rough bark rise from one short gnarled base and lean slightly apart, bare of leaves for the lowest quarter of the tree. Every branch leaves its stem at a narrow angle and points up to the sky; the top shoots stand straight up. The crown is a tall, narrow, loose oval, half as wide as the tree is tall, round when seen from above, widest at its middle, built from ten to twelve separate upright tufts of small narrow leaves, each a solid soft-edged mass like a flame, with open gaps between them where the stems show. Highly detailed realistic geometry, one clean watertight mesh, a single object. No ground, no water, no grass, no base plate, plain background.",
+      "target_formats": [
+        "glb"
+      ],
+      "target_polycount": 100000,
+      "topology": "triangle"
+    },
+    "output": {
+      "seed": 1139695411,
+      "model_urls": {
+        "glb": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2b5aa-3cad-761d-a845-ed8d85039cdc/output/model.glb?Expires=1798603388&Signature=Hft41al5Xu-EuF6nW0U66V357us7JDSNONK0JHlOtbMnZSO9bI1sF9qROuoyILTP4nrs84L7i8cThma9tLEZT9hoDubsod2ps~jouRKYS4eq6xSZj~LO9Oecdtr208phahGzNchF8IOUuI~f~QLIEmlDNgn~70TyJtTVczj2He0IABVkgRQMwsXeDfE-MdlEOhG66m8zwzJ-fJdkrJUPl2aTCx0Wi0-G~PJ1BHU14sgDJ09mq9Ik10BdjMmRiwJW~bmhnd6RD2O0tH2UQA3xWtTBe5SE~DvY09SYTlzqbX9YrTVYFzPPnmo5V2yeEqQA0o0wOTttZgSKMEl7OL4ANA__&Key-Pair-Id=K1VGYTHIYLM9UM"
+      },
+      "thumbnail_url": "https://assets.meshy.ai/9d49c873-4c62-43a8-b870-370a59b40019/tasks/01a2b5aa-3cad-761d-a845-ed8d85039cdc/output/preview.png?Expires=1798603388&Signature=AkdKPWJUUEUtK57dmo26NmDHhZp~sl~0wjpwOXwzPxfGM4mp1V~b5u2~XiYNhtR3X7Nw-v3HeqS1pAojF0w0AVQoIFvh5FtisqL3JU~19zrxZ-85UrLdeGu7zWmzLTooY2RRqocxG5iPwEUfzPB1pZsQXuzNQoW4qhB1gfQ3kpPbYZ3lCUXE9WqmAVC3anvznH2h5x03GXoeNhAcNcf~jZPAvCLQcrAqjhBwrEnmpFN56NAEnSnT3Qgoh7T2h0YHoNGgMjR86tqFjtMiLlI2vwayliZwsxZYc~ak5QuPVnImiwVfkRN5c3N2jTDr7WS24itj-Znx9gznGuPlySWBaQ__&Key-Pair-Id=K1VGYTHIYLM9UM",
+      "alpha_thumbnail_url": null,
+      "texture_urls": [],
+      "face_count": 203536
+    }
+  },
+  "consumed_credits": 20,
+  "timestamps": {
+    "created_at": 1798344165157,
+    "started_at": 1798344165170,
+    "finished_at": 1798344188679,
+    "expires_at": 1798603388679
+  },
+  "usd_estimated": 0.4
+}

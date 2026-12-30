@@ -57,8 +57,12 @@ import { AIR_ONLY_GRACE, AIR_ONLY_REFALL_TICK, AIR_ONLY_WORLD_TICKS, airOnlyWorl
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
+import { MAGAZINE_WORLD_TICKS, magazineWorld, runMagazineWorld } from './magazine-world.test-helper';
+import { BREACH_WORLD_TICKS, breachWorld } from './breach-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
 import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
+import { SPLASH_WOUNDED_SEED, splashWoundedWorld } from './splash-wounded-world.test-helper';
+import { REPAIR_HALT_A_AT, REPAIR_HULL_MOVE_AT, repairWorld, repairWorldRun } from './repair-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -1256,21 +1260,73 @@ function woundedWorld(seed: number, squad: UnitTypeJson = WW_SQUAD): { hash: num
 // 2026-10-25: Vehicle avoidance (GH-421 Stage 2): the columns sepWait and sepLast join the hash; with
 // their hashArray lines removed the world reads 1774950105 exactly (no unit here declares a footprint).
 // Was 1774950105.
-const WOUNDED_WORLD_PIN = 3748305113;
+// GH-3158 (the lead, 24 Dec 2026): a medic drags a fallen man out of the fire before treating him. This world has drags,
+// and in one the man goes down where the medic is later pinned and killed: one man fewer treated and admitted, one more
+// bled out, and nobody rejoins a squad (the admitted-and-rejoined path is evac-rejoin.test.ts's and aid's own specs').
+// With the drag switched off this world reads 3748305113 and the old counts exactly.
+// GH-3158 (the lead, "Yes, walk up"): he walks right up before he takes hold. The counts do not move; with
+// DRAG_HOLD_REACH_SQ back at the treat reach the world reads 3694508216.
+// GH-3158: he kneels DRAG_KNEEL_TICKS (8) before he drags. Was 2241652173 (5 bled out, 1 treated). The first drag
+// ends 8 ticks later, and later in this fight the medic is no longer caught and pinned where he was: he treats four.
+// GH-3158: the walk up goes straight at the man, not down the flow field (which can lead round a wall and out of the
+// treat reach). Was 102094713 (2 bled out, 4 treated): one walk differs by a few ticks and the medic is caught again.
+// That is this seed, not the rule: over 400 seeds the two walks bleed out 1307 and 1306.
+// GH-3158 (the lead, 25 Dec 2026): a medic under fire more than a tile off treats from where he is. Was 3295791090 (5 bled out, 1
+// treated, which DRAG_FIRE_REACH_SQ out of the way reads again): the medic is no longer drawn into the fire and pinned.
+const WOUNDED_WORLD_PIN = 3986053907;
 
 describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
-  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and rejoins', () => {
+  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and discharges', () => {
     const a = woundedWorld(WW_SEED);
     const b = woundedWorld(WW_SEED);
     expect(b.hash).toBe(a.hash);
     expect(b.seen).toEqual(a.seen);
-    // Read off the first run: 6 falls, 4 bled out, 2 treated, 2 carried in and admitted,
-    // one rejoined his squad, one discharged as evacuated (his squad was gone).
-    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 4, woundStabilised: 2, woundAdmitted: 2, woundRejoined: 1, woundEvacuated: 1 });
+    // Read off the run: 6 falls, 2 bled out, 4 treated, carried in, admitted and discharged as evacuated.
+    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 2, woundStabilised: 4, woundAdmitted: 4, woundEvacuated: 4 });
   });
 
   it('the pinned hash', () => {
     expect(woundedWorld(WW_SEED).hash).toBe(WOUNDED_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// SPLASH_WOUNDED_PIN (GH-2973): a NEW pin, not a moved one. No other replay in this file lands a round's splash on men who can be
+// wounded (`splash-wounded-world.test-helper.ts` says why each one misses), so which entities such a splash reaches was pinned by
+// nothing: a change to it moved no golden. This 1,200-tick world reaches it with each kind of round: an RPG's direct hit, a loitering
+// munition's strike and a cluster burst each drop men as wounded bodies, and that same round's splash kills some of them on the tick
+// they fell. The test asserts each of those happened, by weapon, so a change that quietly stops one fails here and not only on the
+// number. GH-2946 (men a round wounds survive that same round) moved this pin on purpose, and its expected counts with it.
+
+// SPLASH_WOUNDED_PIN: born 2026-12-22 (GH-2973) at 653253902, read from the first run of 1,200 ticks. It moves when what a splash reaches changes, or a wound
+// rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
+// 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
+// replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
+const SPLASH_WOUNDED_PIN = 1730017319;
+
+describe('determinism of a splash on men who can be wounded (1,200-tick replay, GH-2973)', () => {
+  it('two runs from the seed agree, and every kind of round drops men whom its own splash then reaches', () => {
+    const a = splashWoundedWorld(SPLASH_WOUNDED_SEED);
+    const b = splashWoundedWorld(SPLASH_WOUNDED_SEED);
+    expect(b).toEqual(a);
+    // Read off the first run. Down, by what dropped them: the RPG team (id 3) 2, the cluster gun (4) 2, the drone (5) 4.
+    expect(a.downBy).toEqual({ '3': 2, '4': 2, '5': 4 });
+    // The last man each drops, by tick: the cluster's burst lands at 813, so the run leaves 387 ticks of margin past it for a
+    // change that only delays a round. Past that margin, re-scan the seed (the helper says how) rather than loosen a count.
+    expect(a.lastDown).toEqual({ '3': 743, '4': 813, '5': 185 });
+    // Killed by a splash on the tick they fell, by whose. Before GH-2946: the rocket's own hit 1, the drone's strike 4, and 2 by a later
+    // bomblet of the burst that dropped them. Now none: a round's splash, a kamikaze's and a whole salvo of bomblets are bounded to the men
+    // who stood there before the round (each mutation of those bounds turns this red). This is the path.
+    expect(a.sameTickSplash).toEqual({});
+    expect(a.otherShooterSplash).toBe(0); // and no other shooter's round lands on the very tick a man fell
+    // A later round still reaches a body: 6 of the 8 men dropped are killed by a splash on a later tick (the shooters keep firing at
+    // the squads); the other 2 are not killed by a splash. Before GH-2946 it was 1 later kill, the other 7 having died the tick they fell.
+    expect(a.laterSplash).toBe(6);
+    expect(a.earlierBody).toBe('splash sw_rocket');
+  });
+
+  it('the pinned hash', () => {
+    expect(splashWoundedWorld(SPLASH_WOUNDED_SEED).hash).toBe(SPLASH_WOUNDED_PIN);
   });
 });
 
@@ -2199,5 +2255,132 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 
   it('pins its runtime digest', () => {
     expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
+  });
+});
+
+// REPAIR_WORLD_PIN (GH-10 S2, the ordered repair): a NEW pin, not a moved one. No other replay in this file sends a `repair` order, so the
+// deferred `repairLive` block (the repairer's target, the hull's worker, step and clock) is outside every one of them, and under the latch
+// (D13) none of them moved; this is the replay that sees it. The world is `repair-world.test-helper.ts`'s, 3,400 ticks: two engineers
+// ordered onto a stuck, gun-out hull, a rifle team shooting at the worker for 25 s, a move of the slowed hull, and the worker halted
+// mid-step so the stand-by works on. The test asserts that the rules are on the path, so a world edit that quietly drops one fails here and
+// not only on the number: the repairer was hit with the job in place and the clock went back to 0; the hull's move ended and a repairer was
+// back in place; after the halt the stand-by (ENG_B) is the worker and the gear clock ran through the halt (the gear completed 600 ticks
+// after it began, and it began before the halt).
+//
+// The run's hash folds `sim.hash()` every 10 ticks (`repairWorldRun`): a finished job leaves its four columns at their defaults, so an
+// end-of-run hash alone stayed green when the worker or a clock differed mid-run (watched: the lowest-id rule and the move check both
+// survived a hash taken at the end and one taken every 50 ticks).
+//
+// Falsification, run and watched (each a one-line edit of sim.ts, then restored), all red:
+// - `repairCrewHit` dropped from `stepFieldFix` (a hit on the repairer no longer zeroes the crew clock): the assertions (`fixedAt`) and the pin;
+// - `fieldFixRate`'s job case returning 2 for 3: the assertions and the pin;
+// - `assignRepairers` taking the highest id, not the lowest: the pin;
+// - the hull's move check dropped from `stepRepairJob`: the pin;
+// - the job's hp rate never raised in `stepUpkeep`: the pin.
+
+// REPAIR_WORLD_PIN: born 2026-12-20 (GH-10 S2), read from the first run. It moves when an ordered-repair rule (the gate, the walk, the reach,
+// a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
+// Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
+// world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
+const REPAIR_WORLD_PIN = 3211165037;
+
+describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
+  it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {
+    const a = repairWorldRun();
+    const b = repairWorldRun();
+    expect(b).toEqual(a);
+    expect(a.fixedAt).toBe(1281); // the fire stopped at 700; read off the first run
+    expect(a.gearAt).toBe(2119);
+    expect(a.gunAt).toBe(2719); // 600 after the gear
+    expect(a.doneAt).toBe(2720);
+    expect(a.repairerHits).toBeGreaterThan(0);
+    expect(a.resets).toBeGreaterThan(0);
+    expect(a.hullStoppedAt).toBeGreaterThan(REPAIR_HULL_MOVE_AT);
+    expect(a.backInPlace).toBe(true);
+    expect(a.workerAfterHalt).toBe(repairWorld().engB);
+    expect(a.gearAt - 600).toBeLessThan(REPAIR_HALT_A_AT); // the gear clock began before the halt and ran through it
+  });
+
+  it('the pinned hash', () => {
+    expect(repairWorldRun().hash).toBe(REPAIR_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// MAGAZINE_WORLD_PIN (GH-3016): a NEW pin, not a moved one. No other replay in this file registers a weapon with a `magazine`, so
+// `storesLive` is off in all of them and none folds the stores block of hash(); this is the replay that sees it. The world is
+// `magazine-world.test-helper.ts`'s, 500 ticks: a truck's 4-round cannon and a crew's 3-round launcher run dry, one on a unit and one on
+// a house, beside two unlimited weapons that fire to the end. The test reads each shot's tick, so a change that quietly lets a dry
+// weapon fire, or silences an unlimited one, fails here and not only on the number.
+//
+// MAGAZINE_WORLD_PIN: born 2026-12-22 (GH-3016), read from the first run. It moves when the stores rule or its fold changes; say why in
+// the commit that moves it.
+const MAGAZINE_WORLD_PIN = 1934566949;
+
+describe('determinism of a magazine world (500-tick replay, GH-3016)', () => {
+  const replay = (): { hash: number; fired: Record<string, string[]> } => {
+    const w = magazineWorld();
+    const fired: Record<string, string[]> = {};
+    runMagazineWorld(w, MAGAZINE_WORLD_TICKS, (id, t, house) => (fired[id] ??= []).push(`${t}${house ? ' house' : ''}`));
+    return { hash: w.sim.hash(), fired };
+  };
+  it('two runs agree; the cannon fires 4 and the launcher 3, then neither again', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // 60 a minute is a round every 20 ticks from the first at 15; 40 a minute, every 30 from 58, once the squad is inside and known.
+    expect(a.fired.mw_cannon).toEqual(['15', '35', '55', '75']);
+    expect(a.fired.mw_launcher).toEqual(['58 house', '88 house', '118 house']);
+    // Unlimited: every 10 and every 20 ticks from 15 to 495, 49 and 25 rounds.
+    expect(a.fired.mw_mg).toHaveLength(49);
+    expect(a.fired.mw_rifle).toHaveLength(25);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(MAGAZINE_WORLD_PIN);
+  });
+});
+
+// BREACH_WORLD_PIN (GH-3031 S1, the player's breach): a NEW pin, not a moved one. No other replay in this file is built with the `breach`
+// option, so none takes a breach order: `breachLive` never latches in them and `demoMode` stays outside every other hash. This is the replay
+// that sees the fold. The world is `breach-world.test-helper.ts`'s, 400 ticks: side 0's breach team is ordered onto the house at tick 20, is
+// stopped inside the reach at 85 and fires its 2 s charge at 125 (the cell inside is put out and routed; the team walks in at 137), and its
+// sappers bring the wall's tile down at 153 and are then held off automatic demolition. The test asserts WHO and WHEN from the events, so a
+// change that quietly moves the breach fails here and not only on the number.
+
+function breachWorldRun(): { hash: number; seen: [number, string, number, number][] } {
+  const w = breachWorld();
+  const seen: [number, string, number, number][] = [];
+  for (let t = 0; t < BREACH_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) {
+      if (e.kind === 'structureBreached' || e.kind === 'structureDestroyed') seen.push([e.tick, e.kind, e.structure, e.by]);
+      if (e.kind === 'garrison' && e.entity === w.team) seen.push([e.tick, e.entered ? 'in' : 'out', e.structure, e.entity]);
+      if (e.kind === 'routed') seen.push([e.tick, e.kind, -1, e.entity]);
+    }
+  }
+  return { hash: w.sim.hash(), seen };
+}
+
+// BREACH_WORLD_PIN: born 2026-12-22 (GH-3031 S1), read from the first run. It moves when the breach order, its clock, the dead ground, the
+// men put out, the walk-in or the fold changes; say why in the commit that moves it. With `demoMode` left out of the fold (the
+// falsification) it reads otherwise.
+const BREACH_WORLD_PIN = 1433655469;
+
+describe('determinism of a breach world (400-tick replay, GH-3031 S1)', () => {
+  it('two runs agree, and the breach goes as the world says: the charge at 125, the team inside at 137, the wall down at 153', () => {
+    const a = breachWorldRun();
+    const b = breachWorldRun();
+    expect(b.hash).toBe(a.hash);
+    // Structure 0 is the house and 1 the wall; unit 0 is the cell, 1 the breach team, 2 the sappers.
+    expect(a.seen).toEqual([
+      [125, 'routed', -1, 0],
+      [125, 'structureBreached', 0, 1],
+      [137, 'in', 0, 1],
+      [153, 'structureDestroyed', 1, 2],
+    ]);
+  });
+
+  it('the pinned hash', () => {
+    expect(breachWorldRun().hash).toBe(BREACH_WORLD_PIN);
   });
 });
