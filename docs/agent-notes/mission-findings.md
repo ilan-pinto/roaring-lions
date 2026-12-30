@@ -80,6 +80,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   degrade several-fold and CI will not notice. Closing that means giving the
   harness a per-mission duration ceiling, which is a design call, not a tidy-up —
   see the next bullet for why tying it to `target_minutes` is the wrong shape.
+- **The written record of win times (GH-3335), report only.** `tools/src/backtest/win_times.json`
+  keeps each winning plan's fastest, middle and slowest win over the 30 seeds.
+  `tools/node_modules/.bin/tsx tools/src/backtest/win-times.ts` runs a fresh sweep and lists what
+  moved, largest change first; `pnpm playtest -- --win-times` rewrites the file. Nothing gates on it,
+  so a stale file only makes the report compare against an older tree.
 - A scripted plan in `playtest.ts` proves a mission WINNABLE; it does not measure how
   long the mission takes. The plans are optimal-play proofs, and tuning enemy volume
   until the scripted clock reaches `target_minutes` would produce missions no real

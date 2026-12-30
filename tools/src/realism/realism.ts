@@ -14,6 +14,8 @@
 // The band. The skills state no tolerance, so `in-range` uses this tool's own band, TOLERANCE either side of the
 // skill's value or range. It is the tool's choice, uncalibrated, and printed in the report header.
 
+import type { MunitionClassRow } from '../../../packages/render/src/three/munitions';
+
 export const TOLERANCE = 0.25;
 
 export type Status = 'in-range' | 'out-of-range' | 'compressed' | 'not-in-data' | 'manual' | 'exception';
@@ -123,7 +125,7 @@ export const COLUMN_RANGE_ROWS = { dense_column_155_m: '155 mm M107' } as const;
 
 /** Each munition class and the table row the skill itself names for it (munitions-table.md §5 and §6). */
 export const CLASS_ROWS: Readonly<Record<string, string | null>> = {
-  grenade: 'M67 grenade',
+  grenade: '40 mm HE, M406', // §6 (GH-3288): the launcher round `gl_40` throws, not the M67 hand grenade
   mortar: '82 mm mortar', // §6: "82 mm against 155 mm", "Mortar fireball ... for the 82 mm"
   direct_he: '120 mm tank HE [est. W]', // §6: "Tank HE, RPG (`direct_he` ...)"
   heavy_artillery: '155 mm M107', // §5: "Physics is the M107 row"
@@ -138,12 +140,14 @@ export const CLASS_ROWS: Readonly<Record<string, string | null>> = {
 export const MUNITIONS_TABLE_HEADER = 'Item | W (kg TNT) | Fireball D (m)';
 
 export interface MunitionClass {
+  blast_from?: MunitionClassRow['blast_from'];
+  jets?: MunitionClassRow['jets'];
   fireball_f?: number | null;
   reference_splash_tiles?: number;
   dust?: { column_tiles?: number } | null;
 }
 
-export function explosionRows(table: Table | null, classes: Readonly<Record<string, MunitionClass>>, tileM: number | null, columnRanges: Readonly<Record<string, readonly [number, number]>> = {}): Row[] {
+export function explosionRows(table: Table | null, classes: Readonly<Record<string, MunitionClass>>, tileM: number | null, columnRanges: Readonly<Record<string, readonly [number, number]>> = {}, emitterFire: Readonly<Record<string, number>> = {}): Row[] {
   const out: Row[] = [];
   const skill = 'explosion-physics';
   for (const [cls, c] of Object.entries(classes)) {
@@ -159,12 +163,16 @@ export function explosionRows(table: Table | null, classes: Readonly<Record<stri
     }
     const source = `munitions-table.md §2, row "${rowName}"`;
     const fb = cellOf(table, rowName, 'Fireball D (m)');
-    const fbGame = typeof c.fireball_f === 'number' && typeof c.reference_splash_tiles === 'number' && tileM !== null ? c.fireball_f * c.reference_splash_tiles * tileM : null;
+    // GH-3288: a class drawn from an emitter never reads its `fireball_f` in the renderer; it draws the emitter's fire.
+    const fromEmitter = c.blast_from === 'emitter';
+    const fbTiles = fromEmitter ? emitterFire[cls] : typeof c.fireball_f === 'number' && typeof c.reference_splash_tiles === 'number' ? c.fireball_f * c.reference_splash_tiles : undefined;
+    const fbGame = fbTiles !== undefined && tileM !== null ? fbTiles * tileM : null;
     if ('reason' in fb) out.push({ skill, check: 'fireball radius', subject, game: fbGame, real: null, unit: 'm', source, status: 'manual', note: fb.reason });
+    else if (fromEmitter && emitterFire[cls] === undefined) out.push({ skill, check: 'fireball radius', subject, game: null, real: [fb.value[0] / 2, fb.value[1] / 2], unit: 'm', source, status: 'manual', note: 'drawn from an emitter and no size was read for it: name its landing in EMITTER_LANDINGS' });
     else if (fbGame === null) out.push({ skill, check: 'fireball radius', subject, game: null, real: [fb.value[0] / 2, fb.value[1] / 2], unit: 'm', source, status: 'not-in-data', note: 'no fireball_f: the class keeps its emitter look' });
     else {
       const real = [fb.value[0] / 2, fb.value[1] / 2] as const;
-      out.push({ skill, check: 'fireball radius', subject, game: fbGame, real, unit: 'm', source, status: verdict(fbGame, real) });
+      out.push({ skill, check: 'fireball radius', subject, game: fbGame, real, unit: 'm', source, status: verdict(fbGame, real), ...(fromEmitter ? { note: "the emitter's fire at 200 ms, not `fireball_f`" } : {}) });
     }
     const dc = cellOf(table, rowName, 'Dense column (m) [est.]');
     const dcGame = typeof c.dust?.column_tiles === 'number' && tileM !== null ? c.dust.column_tiles * tileM : null;

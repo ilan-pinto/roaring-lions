@@ -62,9 +62,17 @@ export function provisionalLine(start: string | null, awarded: number, balance: 
   return start === null ? null : { coins: awarded, balance, phase: 'provisional' };
 }
 
+/** As much of `window` as the flow uses: the browser's `online` and `offline` events. */
+export interface ConnectionEvents {
+  addEventListener(type: 'online' | 'offline', cb: () => void): void;
+  removeEventListener(type: 'online' | 'offline', cb: () => void): void;
+}
+
 export interface SpendFlowOptions {
   store: AccountLedgerStore;
   online?: () => boolean;
+  /** Where a connection change is heard; defaults to `window`, and to nothing where there is none. */
+  events?: ConnectionEvents | null;
 }
 
 const wireOf = (ask: CoinAsk): CoinAskWire =>
@@ -73,6 +81,8 @@ const wireOf = (ask: CoinAsk): CoinAskWire =>
     : { item: 'tier', unitId: ask.unitId, track: ask.track, tier: ask.tier, ...(ask.branch !== undefined ? { branch: ask.branch } : {}) };
 
 const defaultOnline = (): boolean => typeof navigator === 'undefined' || navigator.onLine !== false;
+const defaultEvents = (): ConnectionEvents | null => (typeof window === 'undefined' ? null : window);
+const CONNECTION_EVENTS = ['online', 'offline'] as const;
 
 function outcomeOf(o: BarrierOutcome<unknown>): ServerOutcome {
   return o.kind === 'ok' ? 'ok' : o.kind;
@@ -109,6 +119,18 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
   const watchers = new Map<string, Set<(a: VictoryAnswer) => void>>();
   const notify = (): void => {
     for (const cb of [...listeners]) cb();
+  };
+  // GH-3229: the gate's `net()` reads the connection, and nothing else says when it changes: the heartbeat only writes to
+  // storage, and the retry timer runs only after a failed flush. So a Garage drawn offline kept its server controls closed
+  // after the connection came back, until something else redrew it. The flow hears the browser's two events for exactly as
+  // long as a screen reads the gate: put up with the first reader, taken down with the last, so the screen's own disposer
+  // (its unsubscribe) is what removes them, and a flow nobody reads leaves nothing on `window`.
+  const events = o.events === undefined ? defaultEvents() : o.events;
+  const hear = (on: boolean): void => {
+    for (const type of CONNECTION_EVENTS) {
+      if (on) events?.addEventListener(type, notify);
+      else events?.removeEventListener(type, notify);
+    }
   };
   /** GH-2493: a line's watcher on one op, kept only while it waits for that op's answer AND someone reads the line. */
   const watch = (opId: string, cb: (a: VictoryAnswer) => void): void => {
@@ -196,8 +218,11 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
       creditNet: () => (store.serverCredits() ? net() : null),
       pendingCredits: () => creditKeys,
       subscribe: (cb) => {
+        if (listeners.size === 0) hear(true);
         listeners.add(cb);
-        return () => void listeners.delete(cb);
+        return () => {
+          if (listeners.delete(cb) && listeners.size === 0) hear(false);
+        };
       },
     },
     notify,
