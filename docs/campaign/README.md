@@ -177,8 +177,11 @@ reads in the feed when it fires. An unlabelled trigger shows nothing, `remove`
 triggers are silent, and `validate:data` refuses a shipped non-`remove`
 trigger without one. A trigger that orders a group (`commit`, `withdraw_to`,
 `dismount`, `abduct`) still fires when the group is already gone, but shows
-neither its `label` nor its `say` (GH-3338): write both about that group alone,
-and give any wider announcement its own trigger.
+neither its `label` nor its `say` (GH-3338). Where the words are about more
+than the move, its `when_gone` names what is still told (GH-3340): `label: true`
+keeps the message, `say: true` speaks the same line, and a `say` given there is
+spoken instead. A new trigger is not the way: it would change the mission hash
+and refuse older saves.
 
 ## The two voices and the villain
 
