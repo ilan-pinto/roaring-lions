@@ -15,8 +15,9 @@
  *
  * A LONG STRAIGHT LOW STEP IS SOIL (GH-3321). Before they are written, the slope and the TPI are both scaled by the tile's GATE (`gateOf`): 1
  * everywhere, except beside a one-level step that runs dead straight for `HEIGHT_BLEND_FIELD_STRAIGHT_TILES`, where it is 0 unless there is a hill
- * there as well. One level dropped across open ground is a terrace's earth bank; maps lay such steps ruler straight, and drawn as bare rock
- * they were pale lines ruled across the map. A mound, a ring or a wadi's edge turns before it is that long, and keeps every byte.
+ * there as well. One level dropped along a ruler is a farmed terrace, whose stone is a laid wall if anything and never bedrock showing through;
+ * drawn as bare rock such steps were pale lines ruled across the map. A mound, a ring or a wadi's edge turns before it is that long, and
+ * keeps every byte.
  *
  * The field is whole-map and never per chunk. It is indexed by `worldXZ / mapSize`, so every chunk samples the same texel at a
  * shared edge.

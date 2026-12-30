@@ -713,6 +713,19 @@ At dawn and dusk, rows of round dark blobs lay across `milh_flats` and `wadi_tar
 - **A chunk's bytes are still the whole build's bytes**: the light normal is a function of position alone, so two chunks sharing an edge vertex agree on it (`terrain-chunks.test.ts`).
 - Both backends (legacy and node) read the same vertex `normal` attribute (`toGeometry`; the node slope light reads `normalWorldGeometry`), so one change in the data serves both.
 
+## A long straight low step takes no bare rock (GH-3321, 30 Dec 2026)
+
+The node path's height blend (GH-1226) paints pale rock by the slope and the crest baked in `terrain/height-blend-field.ts`. A one-level step reads about 17 degrees, inside the 10 to 22 the rock fades in over, so every step is painted. Some maps lay such steps dead straight from edge to edge, and there it drew pale ruled lines: `umm_zeitoun_4` below rows 31 and 37 is the one that was reported. The legacy path has no height blend and never drew them.
+
+**The rule** is `gateOf`, in the bake alone, so the ground and its decal twin both read it: beside a one-level step that runs straight along a row or a column for 12 tiles (`HEIGHT_BLEND_FIELD_STRAIGHT_TILES`; 6 where the map's edge cuts it off), slope and TPI are scaled to 0, unless the ground within two tiles spans more than one level. No map id. Every other tile keeps its bytes.
+
+**What was tried and dropped.** Treating every lone one-level step as soil cleared the lines and took the mounds and wadi edges with them (13 of the 24 census maps left their 3 points). Asking whether a step bends within 2 to 4 tiles kept those, but cut the straight sides out of small mounds and left their corners.
+
+**Rules a change will get wrong**
+- **The gate has no fixed reach.** A collapse can join or break a step 40 tiles long, so the splice also rewrites round every tile whose gate moved. A margin alone is not byte-equal to a full bake.
+- **A straight slanting step keeps its rock** (`deir_amun_3`): the walk reads rows and columns only.
+- A real terrace here is held by a dry-stone wall. That is a drawn object (levant-terrain G4), not this blend.
+
 ## Plants in clumps (GH-3187 slice 2, 27 Dec 2026)
 
 A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. `tel_marum` and `tel_marum_1` carry the key, and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).

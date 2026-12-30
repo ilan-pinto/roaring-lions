@@ -166,7 +166,7 @@ describe('the field on every shipped map', () => {
       for (let j = j0; j < j1; j++) for (let i = 0; i < f.width; i++) if ((f.data[(j * f.width + i) * 4] as number) >= 40) n++;
       return n;
     };
-    // The ground drops one level between rows 30 and 31 and again between 37 and 38, edge to edge. dev 6f887fff4 had 1,266 here.
+    // The ground drops one level between rows 31 and 32 and again between 37 and 38, edge to edge. dev 6f887fff4 had 1,266 here.
     expect(rockIn(28 * 4, 41 * 4)).toBe(0);
     expect(rockIn(0, 20 * 4)).toBeGreaterThan(1500);
   });

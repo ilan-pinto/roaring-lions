@@ -30,7 +30,7 @@ describe('a long straight one-level step is soil, not bare rock (GH-3321)', () =
   };
   it('bakes one level dropped along a whole row or column as flat ground: no slope, no crest, no hollow', () => {
     // Two bytes of crest may be left where the gate fades back in; rock starts at 19.
-    // Umm Zeitoun IV's rows 31 and 37: two such steps, six tiles apart, drew as two pale lines straight across the map.
+    // Umm Zeitoun IV, below rows 31 and 37: two such steps, six tiles apart, drew as two pale lines straight across the map.
     expect(bare(bytes((_x, y) => (y < 10 ? 2 : y < 16 ? 1 : 0)))).toBe(true);
     expect(bare(bytes((x) => (x < 10 ? 0 : x < 16 ? 1 : 2)))).toBe(true);
   });
