@@ -99,6 +99,9 @@ export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
+/** GH-3389: the `grove` key of a map whose groves are worked orchards: the calm ground lays tilled earth under them. */
+export const ORCHARD_GROVE = 'olive';
+
 export interface LandGroundChoice {
   readonly options: RendererOptions;
   /** What was drawn: the land program (High, Medium), today's program with the calm tones, or nothing of it. */
@@ -112,7 +115,7 @@ export interface LandGroundChoice {
  */
 export function withLandGround(
   options: RendererOptions,
-  map: Pick<ParsedMap, 'land'>,
+  map: Pick<ParsedMap, 'land'> & Partial<Pick<ParsedMap, 'grove'>>,
   at: { preset: string; timeOfDay?: string },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
@@ -123,6 +126,7 @@ export function withLandGround(
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = asked === 'coast';
+  const orchard = !coast && map.grove === ORCHARD_GROVE;
   const tones = coast
     ? {
         ...options.terrainTones,
@@ -172,7 +176,9 @@ export function withLandGround(
       ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
-      terrainTones: { ...tones, soilSoft: true as const },
+      // GH-3389: an olive basin's groves stand on tilled earth. Keyed on the map's own `grove` key, and set here alone,
+      // where the land program is drawn: today's program has a grove floor image of its own and reads no land field.
+      terrainTones: { ...tones, soilSoft: true as const, ...(orchard ? { landOrchard: true as const } : {}) },
     },
     ground: 'land',
   };

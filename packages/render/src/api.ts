@@ -169,6 +169,12 @@ export interface TerrainTones {
    */
   landform?: true;
   /**
+   * GH-3389 (the olive basin): the land field lays tilled earth under a grove and a little past its edge, and the ground
+   * draws a grove tile as open ground under it (`TerrainInput.landOrchard`). Only the app's `land-ground.ts` sets it, on a
+   * map with the land ground whose own `grove` key is the olive, and only where the land program is drawn.
+   */
+  landOrchard?: true;
+  /**
    * GH-3325 (the coastal plain's ground, `land.ground: "coast"`); only the app's `land-ground.ts` sets these four.
    * `landFields`: the land field lays out field soil in patches and dust near buildings (`TerrainInput.landFields`), today's
    * trees stay where they stand, and the map's own edge takes the open ground's tone. `earthStrength`: how much of the

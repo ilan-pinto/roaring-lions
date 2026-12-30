@@ -1,0 +1,124 @@
+/**
+ * GH-3389: the limestone hills' land (Qarn Hadid x3, Umm Zeitoun x4, The Long Crest), with the Tel Marum block written
+ * into each map's JSON here. Umm Zeitoun's own file carries it; the other seven do not yet.
+ *
+ * What these serve: what the player sees equals what the sim does. The block changes no tile, cover or level the sim
+ * reads; a drawn tile stays inside its own outline and a cut cliff never rises above its own level; and the cost in
+ * triangles is known for each of the eight maps before a browser is spent on one. The Long Crest is first: it is 96x96
+ * and drawn in chunks.
+ *
+ * Oracles are literals: the digest is of the file at the revision before the block, and the counts are typed from the
+ * census run of 30 Dec 2026 (`tools/src/perf/land-census.test.ts`), not read back from the build under test.
+ *
+ *   LAND_NOTES=1 prints each map's counts.
+ */
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { Sim } from '@lions/sim';
+import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
+import { maps as shipped } from '@lions/data/content';
+import { maps } from './land-before.fixture';
+import { composeTerrainFrom } from '@lions/render/three';
+import { buildGroundTiled, cliffContext, buildTerrainSurface, crownMask, liftCrowns, type TerrainInput } from '@lions/render/terrain';
+import { landTonesFor } from './renderer-options';
+
+const note = (line: string): void => {
+  if (process.env.LAND_NOTES !== undefined) console.log(line);
+};
+const BG = paletteColor('shadow.1');
+/** One elevation level in world units, restated. */
+const LEVEL = 0.255155;
+const BLOCK = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
+
+/**
+ * The eight maps, The Long Crest first, with the ground's triangles today and with the block, and the decor objects
+ * today and with it. LITERALS, typed from the census (High preset).
+ */
+const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
+  ['long_crest', 96, 287078, 311222, 6046, 4611],
+  ['umm_zeitoun', 48, 61153, 67259, 1784, 1574],
+  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1810],
+  ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2384],
+  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1965],
+  ['qarn_hadid', 48, 67286, 94833, 1619, 1572],
+  ['qarn_hadid_2', 48, 55971, 123676, 1377, 1574],
+  ['qarn_hadid_3', 48, 65666, 98702, 1345, 1204],
+];
+
+function compose(id: MapId, land: typeof BLOCK | null): { sim: Sim; input: TerrainInput; decor: number; ground: ReturnType<typeof buildGroundTiled> } {
+  const bare = maps[id] as MapJson;
+  const parsed = parseMap(land === null ? bare : { ...bare, land });
+  const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
+  applyTerrain(parsed, sim);
+  const typeIdx = new Map<string, number>();
+  for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
+  for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
+  const tones = landTonesFor(parsed, 'high');
+  const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
+  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
+  const input = built.composed.input as TerrainInput;
+  return { sim, input, decor: built.composed.decorPlacements.length, ground: buildGroundTiled(input, tones, BG) };
+}
+
+describe('GH-3389: Umm Zeitoun\'s file carries the block and nothing else in it moved', () => {
+  it('with the block left out, the file is the one of the revision before (sha-256 of its JSON, a literal)', () => {
+    // Falsify: change one character of a row, a level, a marker or a zone in data/maps/umm_zeitoun.json.
+    const file = shipped.umm_zeitoun as MapJson;
+    expect(file.land).toEqual(BLOCK);
+    const bare = { ...file };
+    delete bare.land;
+    // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave at 8a6da90a7.
+    expect(createHash('sha256').update(JSON.stringify(bare)).digest('hex')).toBe('a2f4be48215391a7695ec989b8d24b717713904c0b272e57dd1145c2c0f0176f');
+  });
+});
+
+describe.each(HILLS)('GH-3389: %s (%i a side) with the hills\' land block', (id, side, groundToday, groundLand, decorToday, decorLand) => {
+  const today = compose(id as MapId, null);
+  const land = compose(id as MapId, BLOCK);
+  const { width, height } = land.input;
+
+  it('the sim reads the same map: no blocked tile, vehicle wall, cover or level differs, and the size is the file\'s', () => {
+    // Falsify: in `compose`, hand `applyTerrain` a map with one row edited when `land` is set.
+    expect([width, height]).toEqual([side, side]);
+    for (const grid of ['blocked', 'cover', 'elevation'] as const) {
+      expect(Buffer.from(land.sim[grid] as Uint8Array).equals(Buffer.from(today.sim[grid] as Uint8Array)), grid).toBe(true);
+    }
+    expect(land.sim.hash()).toBe(today.sim.hash());
+  });
+
+  it('every tile is drawn inside its own outline, and a cut cliff tile never above its own level', () => {
+    // Falsify: in `pushCliffTile`, push one vertex at `x - 0.2`; or lift a block's top by a level.
+    const ctx = cliffContext(land.input, buildTerrainSurface(land.input));
+    expect(ctx).not.toBeNull();
+    const P = land.ground.mesh.positions;
+    const elevation = land.input.elevation as Uint8Array;
+    let cut = 0;
+    for (let t = 0; t < width * height; t++) {
+      const x = t % width;
+      const y = (t - x) / width;
+      const isCut = ctx !== null && ctx.mask[t] !== 0;
+      if (isCut) cut++;
+      for (let v = land.ground.vertexStart[t] as number; v < (land.ground.vertexStart[t + 1] as number); v++) {
+        const px = P[v * 3] as number;
+        const pz = P[v * 3 + 2] as number;
+        if (px < x - 1e-6 || px > x + 1 + 1e-6 || pz < y - 1e-6 || pz > y + 1 + 1e-6) throw new Error(`${id}: tile ${x},${y} draws a vertex at ${px},${pz}, outside its outline`);
+        if (isCut && (P[v * 3 + 1] as number) > (elevation[t] as number) * LEVEL + 1e-4) throw new Error(`${id}: cut tile ${x},${y} rises above its level`);
+      }
+    }
+    note(`[hills] ${id}: ${cut} cut cliff tiles`);
+    expect(cut).toBeGreaterThan(0);
+  });
+
+  it('the cost in triangles and objects is the census\'s: the ground today and with the block, the decor today and with it', () => {
+    // Falsify: change any one of the first three literals of this map's row, or its fourth by more than 1%.
+    const a = today.ground.mesh.indices.length / 3;
+    const b = land.ground.mesh.indices.length / 3;
+    note(`[hills] ${id}: ground ${a} -> ${b} triangles (+${b - a}); decor ${today.decor} -> ${land.decor} objects`);
+    expect([a, b, today.decor]).toEqual([groundToday, groundLand, decorToday]);
+    // The census counts the block's objects as the boot composes them (the land ground and the mission's keep-clear
+    // tiles with it), so its figure is a few objects off this rig's: within 1%. And no map draws more than a third more
+    // objects than today (Tel Marum's rule is a fifth: Umm Zeitoun III and IV are over that, at +33% and +26%).
+    expect(Math.abs(land.decor - decorLand)).toBeLessThanOrEqual(Math.ceil(decorLand * 0.01));
+    expect(land.decor).toBeLessThanOrEqual(Math.floor(decorToday * 1.34));
+  });
+});

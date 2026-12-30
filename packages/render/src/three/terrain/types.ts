@@ -171,6 +171,9 @@ export interface TerrainInput {
   landform?: true;
   /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
   landFields?: true;
+  /** GH-3389 (the olive basin): tilled earth under a grove and a little past its edge (`land-field.ts`, `landOrchardAt`), and a
+   *  grove tile's ground is the open ground's slot, so that earth is drawn on it (`control-map.ts`, `tileSurface`). */
+  landOrchard?: true;
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,

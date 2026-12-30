@@ -19616,6 +19616,8 @@ export function composeTerrainFrom(
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
     ...(tones.landFields === true ? { landFields: true as const } : {}),
+    // GH-3389: tilled earth under an olive grove.
+    ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
