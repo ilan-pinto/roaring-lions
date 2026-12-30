@@ -1,7 +1,6 @@
 /**
  * GH-687 slice 1 (casual queue design sections 2.2 and 7 item 5): the ONE statement that decides whether a member may queue and
  * what the entry carries. It reads, for the member the session cookie named:
- *   - the account age (`member.created_at`): under 24 hours is `closed{new}`;
  *   - tester status (`queue_tester`): while the switch reads `testers`, a non-tester is `closed{switch}`;
  *   - the member's AGREED versus record, as `memberRecord` counts it (`match_seat` joined to `match_record` with `agreed = 1`):
  *     games and wins decide the newcomer pool; the same three counts are the seat's `SeatMemberInfo.record`, so the record is
@@ -33,7 +32,6 @@ import { OPEN_PLACE_KEYS, PUBLIC_NET_SCOPE, PUBLIC_PLACE_KEY, PUBLIC_PLACE_SCOPE
 /** A twin of `LADDER_CREDITS` in tools/src/backtest/playtest.ts (the whole ladder's pay, pinned there). The band is a soft
  *  preference, so a drift moves a tie-break and nothing else; the Worker cannot import tools. */
 export const QUEUE_LADDER_CREDITS = 11174;
-export const ACCOUNT_MIN_AGE_MS = 24 * 3_600_000;
 
 export const ELIGIBILITY_SQL = `
 WITH rec AS (
@@ -47,7 +45,7 @@ src AS (
 pay AS (
   SELECT COALESCE(SUM(CASE WHEN typeof(e.value) IN ('integer', 'real') AND e.value > 0 THEN e.value ELSE 0 END), 0) AS credits
   FROM src, json_each(CASE WHEN json_valid(src.j) AND json_type(src.j) = 'object' THEN src.j ELSE '{}' END) e)
-SELECT m.created_at AS created_at, m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
+SELECT m.public_id AS public_id, p.display_name AS display_name, p.show_record AS show_record,
        EXISTS (SELECT 1 FROM queue_tester t WHERE t.member_id = ?1) AS tester,
        (EXISTS (SELECT 1 FROM queue_lock l WHERE l.until > ?3 AND l.lock_key IN (SELECT value FROM json_each(?2)))
         OR EXISTS (SELECT 1 FROM admin_action a WHERE (a.member_id = m.id AND a.action = 'lock' AND a.mode = 'lock' AND a.after > ?3 AND a.id = (SELECT MAX(b.id) FROM admin_action b WHERE b.member_id = m.id AND b.action = 'lock')))) AS locked,
@@ -61,13 +59,12 @@ FROM member m LEFT JOIN profile p ON p.member_id = m.id, rec, pay
 WHERE m.id = ?1`;
 
 interface Row {
-  created_at: number; public_id: string; display_name: string | null; show_record: number | null;
+  public_id: string; display_name: string | null; show_record: number | null;
   tester: number; locked: number; public_n: number; open_n: number; total_n: number; net_n: number; won: number; lost: number; drawn: number; credits: number;
   paid_unreadable: number | null;
 }
 
 export interface Eligibility {
-  createdAt: number;
   tester: boolean;
   /** An unexpired identity lock (GH-2877) on any of the member's keys. */
   locked: boolean;
@@ -94,7 +91,6 @@ export async function readEligibility(db: D1Like, memberId: string, lockKeys: re
   }
   const games = r.won + r.lost + r.drawn;
   return {
-    createdAt: r.created_at,
     tester: r.tester === 1,
     locked: r.locked === 1,
     places: { publicN: r.public_n, openN: r.open_n, totalN: r.total_n },

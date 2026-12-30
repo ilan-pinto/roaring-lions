@@ -26,6 +26,8 @@ const PHYSICAL_OFFSET_OK = new Set([
   '.rl-obj-panel--tracker',
   '.rl-clock',
   '.rl-cmd',
+  // GH-3347: the messages stand opposite the commander's box, which is a physical left.
+  '.rl-feed',
   '.rl-minimap',
   '.rl-group-bar',
   '.rl-invoice',

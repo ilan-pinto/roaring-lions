@@ -40,6 +40,8 @@ import {
   pushPolygon,
 } from './shared';
 import { buildTerrainSurface, hasWall, markPlane, surfaceWorldY, type TerrainSurface } from './surface';
+import { cliffContext } from './cliff';
+import { landGravelAt } from './land-field';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
 import type { MeshData, TerrainInput } from './types';
 import type { TerrainTones } from '../../api';
@@ -189,6 +191,33 @@ function diamondCorners(rx: number, ry: number): readonly (readonly [number, num
   ];
 }
 
+/** GH-3187 (`land.ground`, `TerrainTones.calmScatter`): a calm fleck's count (half of `stoneFleckCount`, rounded up: 1 or 2)
+ *  and its radius in px. */
+export function calmFleckCount(rnd: number): number {
+  return Math.ceil(stoneFleckCount(rnd) / 2);
+}
+export const CALM_FLECK_R_MIN = 1;
+export const CALM_FLECK_R_SPAN = 1.8;
+/** How far a chip's corner may turn off its quarter, as a share of a quarter turn each way. */
+export const CALM_CHIP_SKEW = 0.25;
+
+/**
+ * GH-3187 (`land.ground`): an irregular four-sided chip in place of the diamond. Its four arms have four lengths (0.45 to 1 of
+ * `r`), each corner is turned off its quarter by up to `CALM_CHIP_SKEW`, and the whole chip is turned by `a`, so no two chips
+ * share an outline and none is square to the tile grid. Screen px, y squashed by the diamond's own 0.62; the corners keep
+ * `diamondCorners`' top, right, bottom, left order, so the winding is the same.
+ */
+export function chipCorners(r: number, a: number, b: number): readonly (readonly [number, number])[] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < 4; i++) {
+    const h = tileHash(Math.floor(a * 8191) + i * 131, Math.floor(b * 8191) + i * 173);
+    const len = r * (0.45 + 0.55 * tileHash(Math.floor(b * 4093) + i * 59, Math.floor(a * 4093) + i * 97));
+    const turn = (a + (i - 1) / 4 + ((h - 0.5) * 2 * CALM_CHIP_SKEW) / 4) * 2 * Math.PI;
+    out.push([Math.cos(turn) * len, Math.sin(turn) * len * 0.62]);
+  }
+  return out;
+}
+
 /** A rectangle's four corners in the same top/right/bottom/left-derived
  *  rotational order as `diamondCorners` -- top-left, top-right, bottom-right,
  *  bottom-left in screen space (y-down), which traces the same clockwise
@@ -268,6 +297,8 @@ export function scatterTileEmitter(
   const { width, height } = input;
   const swardMarks = opts.swardMarks ?? true;
   let sink: TileSink = { positions: [], colors: [], indices: [] };
+  // GH-3187: null unless the input carries `cliffs` (a map's `land.cliffs: "blocks"`).
+  const cliff = cliffContext(input, surface);
 
   // Computed once, outside the tile loop: both alphas are fixed, and the base
   // they composite against (`background`) does not vary per tile. Every
@@ -482,8 +513,11 @@ export function scatterTileEmitter(
     }
 
     // 2. Lit top edge: drawn regardless of drop (renderer.ts:1336-1338).
-    const edgeHex = quantise(composite(faceHex, tones.rockLit, 0.45), quantisePalette(tones));
-    pushFaceBand(faceTag, x, y, topY, edgeHex);
+    // GH-3187: a cliff tile cut into blocks has no straight top edge on the tile line to light; its ledges are its own.
+    if (cliff === null || cliff.mask[y * width + x] === 0) {
+      const edgeHex = quantise(composite(faceHex, tones.rockLit, 0.45), quantisePalette(tones));
+      pushFaceBand(faceTag, x, y, topY, edgeHex);
+    }
 
     // 3. Scree at the foot, drops of 2+ only (renderer.ts:1340-1355). Sits on
     // the ground at the neighbour's own height, not on the face itself, so
@@ -498,6 +532,9 @@ export function scatterTileEmitter(
     // falls back to `background` -- the same base groundTone itself starts
     // from, and consistent with nothing having been drawn there.
     if (drop < 2) return;
+    // GH-3187: a cut cliff's fallen stone is its fans and heaps (`decor-place.ts`); these marks, three or four to a tile
+    // along the foot line, read under it as a dotted row.
+    if (cliff !== null && cliff.mask[y * width + x] !== 0) return;
     const neighborX = faceTag === 0 ? x + 1 : x;
     const neighborY = faceTag === 0 ? y : y + 1;
     const neighborInBounds = neighborX >= 0 && neighborX < width && neighborY >= 0 && neighborY < height;
@@ -686,12 +723,21 @@ export function scatterTileEmitter(
           // polka dot, not dirt -- so every mark this loop emits is a
           // fleck now, and the count halves (`stoneFleckCount`, 2-4 rather
           // than the old 3-7) to keep the ground from reading as confetti.
-          const n = stoneFleckCount(rnd);
+          // GH-3187 (`land.ground`): half the flecks, each a small irregular chip one palette step from the ground. With the
+          // land field the chips lie in gravel (a cliff's foot, a patch) and the worn ground between is bare.
+          const calm = tones.calmScatter;
+          const bare = calm !== undefined && tones.landform === true && !landGravelAt(input, x, y);
+          const n = bare ? 0 : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);
             const px = (a - 0.5) * (TILE_W - 12);
             const py = (b - 0.5) * (TILE_H - 6);
+            if (calm !== undefined) {
+              const cr = CALM_FLECK_R_MIN + a * CALM_FLECK_R_SPAN;
+              pushMark(cx, cz, MARK_EPSILON, px, py, chipCorners(cr, a, b), calm[b > 0.5 ? 0 : 1], needsContainment);
+              continue;
+            }
             const r = 1.2 + a * 2.6;
             // Limestone fleck: a rock-toned blob against the ground,
             // never `tones.rockLit` blended straight onto `baseHex`.
@@ -737,7 +783,7 @@ export function scatterTileEmitter(
               );
             }
           }
-          if (rnd > 0.84 && coverHere === 0) {
+          if (calm === undefined && rnd > 0.84 && coverHere === 0) {
             // Dry bush (renderer.ts:1643-1650).
             const a = tileHash(x * 31, y * 3);
             const bushHex = quantise(composite(baseHex, tones.low, 0.55), quantisePalette(tones));

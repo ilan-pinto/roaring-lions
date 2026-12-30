@@ -12,7 +12,7 @@
 // the classes to tokens. No colour is named in this file.
 
 import { t } from '../i18n/t';
-import type { GroundMark } from './ground-marks';
+import { crossingEdge, type GroundMark, type Rect } from './ground-marks';
 import { paintMapTerrain, type PreviewMap, type PreviewTones } from './map-preview';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -110,6 +110,26 @@ export function groundView(opts: {
     if (right) e.setAttribute('text-anchor', 'end');
     return e;
   };
+  // An objective's ground: its box with the label above it, or -- when three of its sides are the map's own border -- the
+  // one side a unit can cross (GH-3258, `crossingEdge`). The label then sits beside that side, on the ground: at the lower end
+  // of a line down the map (labels above a box collect at the top) and at the left end of a line across it.
+  const drawGround = (rect: Rect, text: string, zoneCls: string, labelCls: string): void => {
+    const edge = crossingEdge(rect, map.width, map.height);
+    if (edge === null) {
+      svg.appendChild(svgEl('rect', { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, zoneCls));
+      svg.appendChild(zoneLabel(text, rect, labelCls));
+      return;
+    }
+    svg.appendChild(svgEl('line', { x1: edge.x1, y1: edge.y1, x2: edge.x2, y2: edge.y2 }, `${zoneCls} rl-ground__zone--edge`));
+    const gap = size * 0.5;
+    if (edge.inside === 'east' || edge.inside === 'west') {
+      const e = label(text, edge.inside === 'east' ? edge.x1 + gap : edge.x1 - gap, edge.y2 - size * 0.6, size, labelCls);
+      if (edge.inside === 'west') e.setAttribute('text-anchor', 'end');
+      svg.appendChild(e);
+    } else {
+      svg.appendChild(label(text, edge.x1 + gap, edge.inside === 'south' ? edge.y1 + size * 1.1 : edge.y1 - size * 0.4, size, labelCls));
+    }
+  };
   for (const m of opts.marks) {
     if (m.kind === 'start') {
       const s = size * 1.2;
@@ -132,14 +152,12 @@ export function groundView(opts: {
     }
     const numbers = m.numbers.join(' · ');
     if (m.refuge) {
-      svg.appendChild(svgEl('rect', { x, y, width: w, height: h }, 'rl-ground__zone rl-ground__zone--refuge'));
       const text = m.clocks.length > 0 ? t('ground.refuge.clock', { numbers, clock: m.clocks.join(' · ') }) : t('ground.refuge', { numbers });
-      svg.appendChild(zoneLabel(text, m.rect, 'rl-ground__label--refuge'));
+      drawGround(m.rect, text, 'rl-ground__zone rl-ground__zone--refuge', 'rl-ground__label--refuge');
       legend.add('refuge');
     } else {
-      svg.appendChild(svgEl('rect', { x, y, width: w, height: h }, `rl-ground__zone rl-ground__zone--objective${m.primary ? '' : ' rl-ground__zone--optional'}`));
       const text = m.clocks.length > 0 ? t('ground.objective.clock', { numbers, clock: m.clocks.join(' · ') }) : t('ground.objective', { numbers });
-      svg.appendChild(zoneLabel(text, m.rect, 'rl-ground__label--objective'));
+      drawGround(m.rect, text, `rl-ground__zone rl-ground__zone--objective${m.primary ? '' : ' rl-ground__zone--optional'}`, 'rl-ground__label--objective');
       legend.add(m.primary ? 'objective' : 'optional');
     }
   }

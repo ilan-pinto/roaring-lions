@@ -145,6 +145,34 @@ export function shadowBoxRadius(width: number, height: number): number {
 }
 
 /**
+ * GH-3173: the sun's shadow target, built here so its COLOUR picture is one byte a texel and not four.
+ *
+ * With `PCFShadowMap` the shader reads the depth texture and nothing ever reads the colour one, but a framebuffer three draws
+ * into has one, and three makes it RGBA8: 64 MiB of a 4096 map that no pixel comes from. R8 is 16. Everything else is what
+ * `WebGLShadowMap.render` builds for itself on finding no map (r186), the depth texture above all: `lean-shadow-map.test.ts` holds the
+ * two side by side, so a three upgrade that changes one goes red. Legacy renderer only, after its `shadowMap.type` is set, and
+ * before its first frame: the node renderer's `ShadowNode` makes its own.
+ */
+export function leanShadowMap(sun: THREE.DirectionalLight, renderer: THREE.WebGLRenderer): void {
+  if (renderer.shadowMap.type !== THREE.PCFShadowMap || sun.shadow.map !== null) return;
+  // A stand-in with no capabilities (the unit tests' WebGLRenderer) draws no shadow: skipped, not faked.
+  if ((renderer as Partial<THREE.WebGLRenderer>).capabilities === undefined) return;
+  const max = renderer.capabilities.maxTextureSize;
+  const x = Math.min(sun.shadow.mapSize.x, max);
+  const y = Math.min(sun.shadow.mapSize.y, max);
+  const target = new THREE.WebGLRenderTarget(x, y, { format: THREE.RedFormat });
+  const depth = new THREE.DepthTexture(x, y, THREE.UnsignedIntType);
+  depth.name = `${sun.name}.shadowMap`;
+  depth.format = THREE.DepthFormat;
+  depth.compareFunction = renderer.state.buffers.depth.getReversed() ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
+  depth.minFilter = THREE.LinearFilter;
+  depth.magFilter = THREE.LinearFilter;
+  target.depthTexture = depth;
+  sun.shadow.map = target;
+  sun.shadow.camera.updateProjectionMatrix();
+}
+
+/**
  * `shadowMapSize` defaults to `SHADOW_MAP_SIZE` (4096) so every caller that
  * predates the quality preset -- every `ThreeRenderer*.test.ts` fake, every
  * `createSceneLights(w, h)` this file's own tests still write -- keeps

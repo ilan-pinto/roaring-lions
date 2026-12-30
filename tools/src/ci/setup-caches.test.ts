@@ -38,6 +38,10 @@ describe('pip', () => {
   it('no job installs a Python package by name any more', () => {
     expect(CI_YML).not.toMatch(/pip install (?!-r )/);
   });
+  it('the balance report installs the same pins, so an update moves both', () => {
+    const yml = readFileSync(new URL('../../../.github/workflows/balance-report.yml', import.meta.url), 'utf8');
+    expect(yml.match(/pip install .*/g)).toEqual(['pip install -r tools/ci/requirements-ci.txt']);
+  });
 });
 
 /** The dedented `run: |` body of the gates-core step named `name`. */

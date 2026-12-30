@@ -264,13 +264,20 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-// Epoch 11, fingerprint 898428514: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 11, fingerprint 1930957537: the skirmish swap table (GH-3349, slice S1 of GH-3345). One content file joins the fingerprint:
+// `data/computer/swaps.json`, the eight pairs in which a Store special takes a standard unit's place in an offline match against the
+// computer that has no camp. No golden pin, snapshot row or `tuning.ts` export moved, and no sim code changed. The table is read by the
+// app alone (`offline-swaps.ts`), and only for a config whose seat carries `swaps`, which `validateConfig` refuses in every room and which
+// no shipped caller writes yet; a mission never reads it. No world a save can be made in plays differently, so the epoch stays 11 and
+// the fingerprint follows the data (747294806 -> 1930957537, the same figure on the slice's own branch and on dev of 30 Dec 2026).
+// Epoch 11, fingerprint 973681: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
 // The releases that shipped epochs 8, 9 and 10 went out without it, so a Tel Marum III save from them would resume into other rules: it
-// shares epoch 11, which has not shipped (one bump per promotion, the lead, 14 Dec). No golden pin, `tuning.ts` export or snapshot row
-// moved; the fingerprint follows the content pin alone (747294806 -> 898428514 merged over this tree).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 898428514 } as const;
+// shared epoch 11 while that had not shipped (one bump per promotion, the lead, 14 Dec). IT HAS SHIPPED SINCE (v0.142.1, 29 Dec 2026), so
+// this trial cannot land at 11: it needs the next epoch, on the lead's word (`pnpm epoch:close`). Parked draft. No golden pin, `tuning.ts` export or snapshot row
+// moved; the fingerprint follows the content pin alone (1930957537 -> 973681 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 973681 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

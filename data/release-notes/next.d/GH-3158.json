@@ -1,5 +1,0 @@
-{
-  "units": [],
-  "rules": ["A medic not under recent fire now pulls a fallen soldier out of sight or into cover before treating them, when there is somewhere close to go.", "Medics now go by themselves to a fallen soldier much further away. A halt keeps them where you put them."],
-  "fixes": []
-}
