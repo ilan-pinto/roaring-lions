@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "More of the map shows in battle: messages are at the top right, unit cards and the commander's picture are smaller, and 1080p screens no longer enlarge them."
+    "More of the map shows in battle: messages are at the top right, unit cards take one row, and 1080p screens no longer enlarge the panels."
   ]
 }
