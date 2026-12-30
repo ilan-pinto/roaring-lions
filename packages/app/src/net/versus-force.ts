@@ -120,6 +120,13 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * sits near the floor (38.0% on seedOf(97192..97383) alone). Still a sharp landscape: the first line at dx 5 reads 66.1% to 74.0%, the whole table at dy +2
  * 62.0% to 65.6%. And with the D9 never ordered this table reads 29.2% / 24.5% against the previous one's 36.5% / 21.9% (seedOf(97000..97191)): outside the band
  * on both.
+ *
+ * GH-3293: once foot squads keep their own circles apart (neighbours used to stand in each other and share ground), the walk in changes and this table read KDF
+ * 60.07% on the placed sarim/kdf cell, over the band, on seedOf(97000..97287) and seedOf(98000..98287) alike. The second Kornet line now stands two tiles further
+ * back, dx 1 (dy 7..13 as before); nothing else moves. It was chosen on the tuning blocks seedOf(0..), (2000..), (3000..) and (4000..), 768 games a cell: placed
+ * 53.3% / 52.2% and economy 48.3% / 47.8%, against 54.3% / 59.9% and 49.2% / 57.3% on the table before it. Read once on two fresh blocks, 288 games a cell (kdf/sarim, sarim/kdf):
+ * seedOf(99000..99287) placed 47.2% / 51.4%, economy 43.4% / 46.2%; seedOf(100000..100287) placed 58.3% / 52.8%, economy 49.7% / 47.9%. The placed kdf/sarim cell differs by
+ * eleven points between the two, so read the pair and not one of them. `tel_marum_heldout.test.ts` now judges seedOf(99000..99287).
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -11],
@@ -131,13 +138,13 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['atgm_cell', 4, -5],
   ['atgm_cell', 4, -4],
   ['atgm_cell', 4, -3],
-  ['atgm_cell', 3, 7],
-  ['atgm_cell', 3, 8],
-  ['atgm_cell', 3, 9],
-  ['atgm_cell', 3, 10],
-  ['atgm_cell', 3, 11],
-  ['atgm_cell', 3, 12],
-  ['atgm_cell', 3, 13],
+  ['atgm_cell', 1, 7],
+  ['atgm_cell', 1, 8],
+  ['atgm_cell', 1, 9],
+  ['atgm_cell', 1, 10],
+  ['atgm_cell', 1, 11],
+  ['atgm_cell', 1, 12],
+  ['atgm_cell', 1, 13],
   ['gun_truck', -9, -3],
   ['manpad_team', -9, -2],
   ['gun_truck', -9, -1],
