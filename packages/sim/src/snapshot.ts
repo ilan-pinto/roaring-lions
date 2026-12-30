@@ -1,4 +1,5 @@
 import { HASH_SEED, hashWord } from './hash';
+import { ONE } from './fixed';
 import type { MissionRuntime } from './mission';
 import { MAX_RUNTIME_BYTES, encodeRuntimeSection, parseRuntimeSection, planRuntime, runtimeSchemaDigestOf } from './runtime-snapshot';
 import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
@@ -10,7 +11,7 @@ import {
   type SnapshotRow,
   type TypedCtor,
 } from './snapshot-schema';
-import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS } from './tuning';
+import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
 //
@@ -56,6 +57,13 @@ export interface SnapshotMeta {
   frameTick?: number;
   matchDigest?: number;
 }
+
+/** GH-298: every officer column hash() folds behind `officerLive`, and what it holds in a world that never had an officer. */
+const OFFICER_COLUMNS_AT_REST: readonly (readonly [string, number])[] = [
+  ['auraSuppDecay', SUPP_DECAY], ['auraRoutTicks', ROUT_AFTER_TICKS], ['auraDistribute', 0], ['auraWorkRate', ONE], ['auraBuildRate', ONE],
+  ['auraSigMult', ONE], ['ordCharges', 0], ['ordCooldown', 0], ['sigBoostUntil', 0], ['assaultUntil', 0], ['recoverUntil', 0],
+  ['digSettle', 0], ['dugIn', 0], ['bornOfOfficer', -1],
+];
 
 /** A snapshot the decoder will not accept. `reason` says which check failed. */
 export class SnapshotRefused extends Error {
@@ -406,8 +414,12 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   reveal: { side: 'int', x: 'int', y: 'int' },
   callStrike: { caller: 'int', x: 'int', y: 'int', profile: { opt: 'int' } },
   smoke: { ids: 'ids', x: 'int', y: 'int' },
+  rally: { officer: 'int' }, // GH-298 (officers S5): the officer is named in its own field, never in `ids`
+  assaultOrder: { officer: 'int', squads: 'ids' },
+  digIn: { officer: 'int' },
   demolish: { ids: 'ids', structure: 'int' },
   chargeTunnel: { ids: 'ids', tunnel: 'int' },
+  defuse: { ids: 'ids', device: 'int' },
   enterTunnel: { ids: 'ids', tunnel: 'int' },
   vent: { ids: 'ids', mode: ['raid', 'exit'] },
   attack: { ids: 'ids', target: 'int' },
@@ -418,6 +430,7 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   setRally: { side: 'int', line: 'int', x: 'int', y: 'int' },
   clearRally: { side: 'int', line: 'int' },
   support: { side: 'int', support: FIRE_SUPPORT_KINDS, x: 'int', y: 'int' },
+  priorityCall: { side: 'int', x: 'int', y: 'int' }, // GH-298 (officers S6)
   construct: { ids: 'ids', structType: 'int', x: 'int', y: 'int' },
   cancelConstruct: { site: 'int' },
   raiseWorks: { side: 'int', works: 'str', x: 'int', y: 'int', ids: 'ids' },
@@ -427,9 +440,9 @@ const COMMAND_FIELDS: { readonly [K in Command['kind']]: { readonly [F in KeysOf
   unfortify: { side: 'int', x: 'int', y: 'int' },
 };
 
-/** The seven kinds the sim sets aside for the runtime (`RuntimeCommand`); a `Record` so it too is exhaustive both ways. */
+/** The eight kinds the sim sets aside for the runtime (`RuntimeCommand`); a `Record` so it too is exhaustive both ways. */
 const RUNTIME_KIND_SET: { readonly [K in RuntimeCommand['kind']]: true } = {
-  build: true, support: true, cancelBuild: true, setRally: true, clearRally: true, raiseWorks: true, cancelWorks: true,
+  build: true, support: true, cancelBuild: true, setRally: true, clearRally: true, raiseWorks: true, cancelWorks: true, priorityCall: true,
 };
 const isRuntimeKind = (kind: string): boolean => Object.hasOwn(RUNTIME_KIND_SET, kind);
 
@@ -830,6 +843,72 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (airSince[side] < -1) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is below -1`);
     if (airSince[side] > (self.tickCount as number)) throw new SnapshotRefused(`side ${side}: aircraft-only clock ${airSince[side]} is after tick ${self.tickCount as number}`);
     if (airSince[side] >= 0 && (self.airOnlyGrace as number) === 0) throw new SnapshotRefused(`side ${side}: aircraft-only clock set with the rule off`);
+  }
+
+  // GH-7 S1: the device table. The count is within the table, every placed device names a type the world it lands in registered (the
+  // target's own `deviceTypes`, rebuilt by its setup) and a side, an armed flag is 0 or 1 and only on a placed slot, and a placed device
+  // needs the fold on (`addDevice` writes both together): a device stepped while hash() ignored it would let two peers part unseen.
+  const dvCount = self.dvCount as number;
+  const dvAlive = self.dvAlive as Uint8Array;
+  const dvType = self.dvType as Int16Array;
+  const dvOwner = self.dvOwner as Uint8Array;
+  const deviceTypes = (self.deviceTypes as unknown[]).length;
+  if (dvCount < 0 || dvCount > dvAlive.length) throw new SnapshotRefused(`device count ${dvCount} is outside 0..${dvAlive.length}`);
+  if (dvCount > 0 && self.devLive !== true) throw new SnapshotRefused(`${dvCount} devices placed with devLive false`);
+  for (let d = 0; d < dvAlive.length; d++) {
+    if (dvAlive[d] > 1) throw new SnapshotRefused(`device ${d}: armed flag ${dvAlive[d]} is not 0 or 1`);
+    if (d >= dvCount) {
+      if (dvAlive[d] !== 0) throw new SnapshotRefused(`device ${d}: armed past the device count ${dvCount}`);
+      continue;
+    }
+    if (dvType[d] < 0 || dvType[d] >= deviceTypes) throw new SnapshotRefused(`device ${d}: type ${dvType[d]} is not registered`);
+    if (dvOwner[d] > 1) throw new SnapshotRefused(`device ${d}: owner ${dvOwner[d]} is not side 0 or 1`);
+  }
+  // GH-7 S2: the contact ladder. A state is 0, 1 or 2 and a confidence is inside [0, ONE], on every slot of both sides; a slot past
+  // the device count is all zero; and the owner holds its own placed device identified at ONE (`addDevice` writes it, and nothing clears it).
+  const dvContact = self.dvContact as Int32Array;
+  const dvContactState = self.dvContactState as Uint8Array;
+  for (let k = 0; k < dvContactState.length; k++) {
+    if (dvContactState[k] > 2) throw new SnapshotRefused(`device contact ${k}: state ${dvContactState[k]} is not 0, 1 or 2`);
+    if (dvContact[k] < 0 || dvContact[k] > ONE) throw new SnapshotRefused(`device contact ${k}: confidence ${dvContact[k]} is outside [0, ONE]`);
+    const d = k % dvAlive.length;
+    if (d >= dvCount && (dvContactState[k] !== 0 || dvContact[k] !== 0)) throw new SnapshotRefused(`device contact ${k}: set past the device count ${dvCount}`);
+    if (d < dvCount && k === dvOwner[d] * dvAlive.length + d && (dvContactState[k] !== 2 || dvContact[k] !== ONE)) {
+      throw new SnapshotRefused(`device contact ${k}: the owner does not hold its own device ${d} identified`);
+    }
+  }
+  // GH-7 S3: a defuse order names a placed device or none, and its clock is never negative (stepDefuse ends an order whose
+  // device is gone on the next tick, so a spent one is allowed here).
+  const defuseOrder = self.defuseOrder as Int32Array;
+  const defuseTicks = self.defuseTicks as Int32Array;
+  for (let i = 0; i < defuseOrder.length; i++) {
+    if (defuseOrder[i] < -1 || defuseOrder[i] >= dvCount) throw new SnapshotRefused(`unit ${i}: defuse order ${defuseOrder[i]} names no placed device`);
+    if (defuseTicks[i] < 0) throw new SnapshotRefused(`unit ${i}: defuse clock ${defuseTicks[i]} is negative`);
+    // A slot past the spawn count holds no unit, so it holds no order (a later spawn would inherit a working one).
+    if (i >= (self.count as number) && (defuseOrder[i] !== -1 || defuseTicks[i] !== 0)) throw new SnapshotRefused(`unit ${i}: a defuse order past the unit count`);
+  }
+  // GH-298: the officer columns. A scrape's cap is a cover level (`dugCover` adds one level to a tile's own and indexes the cover tables,
+  // which hold 0..3), a settle is never negative, and a fallen man's officer is a spawned unit or none. `officerLive` is latched by the
+  // first officer's spawn and never cleared, so with it false no officer lives and every column is at rest: a set one would be read by
+  // nothing hash() folds, and two peers could part unseen (the same reason as the civilian-fire flag above).
+  const officerLive = self.officerLive === true;
+  const dugIn = self.dugIn as Uint8Array;
+  const digSettle = self.digSettle as Int16Array;
+  const bornOfOfficer = self.bornOfOfficer as Int32Array;
+  const types = self.unitTypes as { readonly isOfficer: boolean }[];
+  for (let i = 0; i < alive.length; i++) {
+    if (!officerLive && alive[i] !== 0 && types[typeIdx[i]].isOfficer) throw new SnapshotRefused(`unit ${i}: a living officer with officerLive false`);
+    if (dugIn[i] > 3) throw new SnapshotRefused(`unit ${i}: dig-in cover cap ${dugIn[i]} is outside 0..3`);
+    if (digSettle[i] < 0) throw new SnapshotRefused(`unit ${i}: dig-in settle ${digSettle[i]} is negative`);
+    if (bornOfOfficer[i] < -1 || bornOfOfficer[i] >= (self.count as number)) throw new SnapshotRefused(`unit ${i}: fallen from officer ${bornOfOfficer[i]}, which is no unit`);
+  }
+  if (!officerLive) {
+    for (const [name, rest] of OFFICER_COLUMNS_AT_REST) {
+      const col = self[name] as ArrayLike<number>;
+      for (let k = 0; k < col.length; k++) {
+        if (col[k] !== rest) throw new SnapshotRefused(`${name}[${k}] is ${col[k]} with officerLive false`);
+      }
+    }
   }
 
   // ---- the tail: bounded by a fixed cap and by what is left of the input.

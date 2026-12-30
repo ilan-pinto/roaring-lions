@@ -1,6 +1,6 @@
 import { parseWorld, worldMissionIds } from '@lions/economy';
 import { world } from '@lions/data';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { budgetedOp } from './budget';
 import { OpReject } from './op';
 import { asRoar, capGuard, readWallet, walletWrite } from './coin';
@@ -162,6 +162,93 @@ describe('budgetedOp', () => {
     const rejected = await budgetedOp(ctx, { memberId: 'm1', opId: op(3), kind: 'test' }, async () => { throw new OpReject(404, { error: 'nope' }); });
     expect(rejected).toEqual({ status: 404, body: { error: 'nope' } });
     expect(await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first()).toEqual({ n: 0 });
+  });
+});
+
+// GH-2515: the optional `before` read, ahead of every budget check and charge.
+describe('budgetedOp with a before read (GH-2515)', () => {
+  const ok = async () => ({ statements: [], status: 200, response: { ok: true } });
+
+  it('an OpReject from before answers its status and body: nothing charged, nothing stored, and the build never runs', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    let built = 0;
+    let checked = 0;
+    const out = await budgetedOp(
+      ctxFor(h.env, T0),
+      {
+        memberId: 'm1', opId: op(70), kind: 'test',
+        extra: { check: async () => { checked++; return true; }, bump: async () => true },
+        before: async () => { throw new OpReject(500, { error: 'storage' }); },
+      },
+      async () => { built++; return ok(); },
+    );
+    expect(out).toEqual({ status: 500, body: { error: 'storage' } });
+    expect([built, checked, await opsToday(h)]).toEqual([0, 0, 0]);
+    expect(await h.db.prepare('SELECT COUNT(*) AS n FROM account_op').first()).toEqual({ n: 0 });
+  });
+
+  it('any other throw from before (a D1 error) propagates: it is not swallowed into an answer', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const run = budgetedOp(ctxFor(h.env, T0), { memberId: 'm1', opId: op(71), kind: 'test', before: async () => { throw new Error('D1_ERROR: network'); } }, ok);
+    await expect(run).rejects.toThrow('D1_ERROR: network');
+    expect(await opsToday(h)).toBe(0);
+  });
+
+  it('a replayed op id answers as stored and never runs before (the stored-answer replay comes first)', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    expect(await budgetedOp(ctx, { memberId: 'm1', opId: op(72), kind: 'test' }, ok)).toEqual({ status: 200, body: { ok: true } });
+    let befores = 0;
+    const again = await budgetedOp(ctx, { memberId: 'm1', opId: op(72), kind: 'test', before: async () => { befores++; throw new OpReject(500, { error: 'storage' }); } }, ok);
+    expect(again).toEqual({ status: 200, body: { ok: true } });
+    expect(befores).toBe(0);
+    expect(await opsToday(h)).toBe(1);
+  });
+
+  it('the revisions are read before before: a write landing after it (in the charges) is a lost race that re-runs, never a 500', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    let early: Awaited<ReturnType<typeof readWallet>> | null = null;
+    let attempts = 0;
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const out = await budgetedOp(
+      ctxFor(h.env, T0),
+      {
+        memberId: 'm1', opId: op(73), kind: 'test',
+        before: async (d) => { early = await readWallet(d, 'm1'); },
+        // Another tab writes the wallet while this op is charged.
+        extra: { check: async () => true, bump: async (d) => { await d.prepare("UPDATE wallet SET revision = revision + 1 WHERE member_id = 'm1'").run(); return true; } },
+      },
+      async () => {
+        // The first try reuses the early read, as the claim does; a re-run reads afresh.
+        const w = attempts++ === 0 && early !== null ? early : await readWallet(h.db, 'm1');
+        return { statements: walletWrite(h.db, w, { roar: asRoar(w, []), earnLifetime: w.earnLifetime }, []), status: 200, response: { ok: true } };
+      },
+    );
+    expect(out).toEqual({ status: 200, body: { ok: true } });
+    expect(attempts).toBe(2);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('a failure the route names in lostRace re-runs the build (within CAS_TRIES); one it does not name still throws', async () => {
+    const h = accountHarness({ now: T0 });
+    await seedWalletMember(h.db, 'm1', T0);
+    const ctx = ctxFor(h.env, T0);
+    let attempts = 0;
+    const taken = new Error('UNIQUE constraint failed: thing.key');
+    const out = await budgetedOp(ctx, { memberId: 'm1', opId: op(74), kind: 'test', lostRace: (e) => e === taken }, async () => {
+      if (attempts++ === 0) throw taken;
+      return ok();
+    });
+    expect(out).toEqual({ status: 200, body: { ok: true } });
+    expect(attempts).toBe(2);
+    const always = await budgetedOp(ctx, { memberId: 'm1', opId: op(75), kind: 'test', lostRace: () => true }, async () => { throw taken; });
+    expect(always).toEqual({ status: 409, body: { error: 'busy' } });
+    await expect(budgetedOp(ctx, { memberId: 'm1', opId: op(76), kind: 'test' }, async () => { throw taken; })).rejects.toThrow('thing.key');
   });
 });
 

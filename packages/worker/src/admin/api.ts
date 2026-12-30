@@ -13,10 +13,14 @@ import { ADMIN_READS_PER_DAY, FIND_MAX, FIND_NAME_MAX, FIND_NAME_MIN, JOURNAL_PA
 import { adminActionInsert } from './admin-write';
 import { coinsRoute } from './coins';
 import { creditsRoute } from './credits';
-import { readBrigade } from '../account/credit';
+import { casualRoute } from './casual';
+import { lockRoute } from './queue-lock';
+import { testerRoute } from './queue-tester';
+import { CASUAL_VALUES, casualMode, openHonoured } from '../queue/casual-mode';
+import { BrigadeUnreadable, readBrigade } from '../account/credit';
 import { seedPreview } from '../account/credit-migrate';
 import { creditsOpen } from '../account/member';
-import { readCampaign, storedBrigade } from '../account/campaign';
+import { CampaignUnreadable, readCampaign, storedBrigade } from '../account/campaign';
 import { adminDb, adminOpen, adminWriteGate, gameSession, isAdmin, readAdminBody } from './gate';
 
 const PREFIX = '/stats/api/members/';
@@ -91,7 +95,14 @@ async function whoami(req: Request, env: Env, now: number): Promise<Response> {
     admin = await isAdmin(db, got.session.memberId);
     publicId = (await db.prepare('SELECT public_id FROM member WHERE id = ?1').bind(got.session.memberId).first<{ public_id: string }>())?.public_id ?? null;
   }
-  return sessionJson(200, { admin, publicId, open: await adminOpen(db) }, got?.setCookie ?? null);
+  // GH-2877: the casual switch as stored (a value the page offers, else 'closed'), what the reader makes of it, and whether 'open' could be honoured.
+  const raw = (await db.prepare(`SELECT value FROM flags WHERE name = 'casual'`).first<{ value: string }>())?.value ?? null;
+  const casual = {
+    value: raw !== null && (CASUAL_VALUES as readonly string[]).includes(raw) ? raw : 'closed',
+    effective: casualMode(raw, env),
+    openOk: openHonoured(env),
+  };
+  return sessionJson(200, { admin, publicId, open: await adminOpen(db), casual }, got?.setCookie ?? null);
 }
 
 async function find(req: Request, env: Env, url: URL, now: number): Promise<Response> {
@@ -134,11 +145,13 @@ interface MemberRow {
   display_name: string;
   created_at: number;
   last_seen_day: number;
+  /** GH-2892: when the member joined the queue tester list, null for a non-tester (read here so the card costs no statement more). */
+  tester_at: number | null;
 }
 
 async function memberByPublicId(db: D1Like, publicId: string): Promise<MemberRow | null> {
   return db
-    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
+    .prepare('SELECT m.id AS id, m.public_id AS public_id, p.display_name AS display_name, m.created_at AS created_at, m.last_seen_day AS last_seen_day, (SELECT t.added_at FROM queue_tester t WHERE t.member_id = m.id) AS tester_at FROM member m JOIN profile p ON p.member_id = m.id WHERE m.public_id = ?1')
     .bind(publicId)
     .first<MemberRow>();
 }
@@ -174,17 +187,19 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
     // lazy seed WILL hold (`seedPreview`, written nowhere) at revision 0, which is what a correction seeds first.
     // The seed's source is read exactly as the route reads it (`readCampaign`, `storedBrigade`), so the two agree.
     // A member with no row and no campaign is not seeded by a correction (409 `no_campaign`): the card reads null, as before.
-    const row = await readBrigade(db, m.id);
-    const state = row ?? (camp === null ? null : seedPreview(storedBrigade(await readCampaign(db, m.id))));
+    const row = await brigadeOrUnreadable(db, m.id);
+    // GH-2482: a stored campaign that does not read back leaves the rest of the card readable and says so here; so does a
+    // credits row (GH-2592).
+    const state = row ?? (camp === null ? null : await previewOrUnreadable(db, m.id));
     const lastCredit = await db
       .prepare('SELECT at, kind, delta FROM credit_journal WHERE member_id = ?1 ORDER BY id DESC LIMIT 1')
       .bind(m.id)
       .first<{ at: number; kind: string; delta: number }>();
-    credits = state === null ? null : {
+    credits = state === 'unreadable' ? { unreadable: true } : state === null ? null : {
       held: true,
       balance: state.balance,
       earnedTotal: state.earned_total,
-      revision: row?.revision ?? 0,
+      revision: row === null || row === 'unreadable' ? 0 : row.revision,
       lastChange: lastCredit === null ? null : { at: lastCredit.at, kind: lastCredit.kind, delta: lastCredit.delta },
     };
   } else if (camp !== null) {
@@ -203,6 +218,12 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       syncedAt: camp.updated_at,
     };
   }
+  // GH-2877: the identity lock, from the journal's last 'lock' row (the lock rows hold no member): locked while that row is a lock and its term runs.
+  const lastLock = await db
+    .prepare(`SELECT at, mode, after, reason FROM admin_action WHERE member_id = ?1 AND action = 'lock' ORDER BY id DESC LIMIT 1`)
+    .bind(m.id)
+    .first<{ at: number; mode: string; after: number | null; reason: string | null }>();
+  const queueLock = lastLock === null ? null : { locked: lastLock.mode === 'lock' && (lastLock.after ?? 0) > now, until: lastLock.mode === 'lock' ? lastLock.after : null, at: lastLock.at, kind: lastLock.mode, reason: lastLock.reason };
   // D14.2: every card opened is logged. A view from a browser with no admin game session is logged with no admin.
   const viewer = await logView(req, db, m.id, now);
   const [summary] = (await summaries(db, [{ ...m, coins: wallet?.free ?? null, credits: null }])) as { kinds: string[] }[];
@@ -212,9 +233,31 @@ async function card(req: Request, env: Env, publicId: string, now: number): Prom
       member: { publicId: m.public_id, displayName: m.display_name, created: isoDay(m.created_at), lastSeen: isoDay(m.last_seen_day * DAY_MS), kinds: summary?.kinds ?? [] },
       coins: wallet === null ? null : { free: wallet.free, paid: wallet.paid, revision: wallet.revision, updatedAt: wallet.updated_at, lastChange: last === null ? null : { at: last.at, kind: last.kind, delta: last.free_delta } },
       credits,
+      queueLock,
+      queueTester: { tester: m.tester_at !== null, addedAt: m.tester_at },   // GH-2892: from the table itself (tester changes are journalled in admin_action but the page's journal view lists coins and credits only)
     },
     viewer?.setCookie ?? null,
   );
+}
+
+/** The member's credits row, or 'unreadable' when it does not read back (GH-2592). */
+async function brigadeOrUnreadable(db: D1Like, memberId: string): Promise<Awaited<ReturnType<typeof readBrigade>> | 'unreadable'> {
+  try {
+    return await readBrigade(db, memberId);
+  } catch (err) {
+    if (err instanceof BrigadeUnreadable) return 'unreadable';
+    throw err;
+  }
+}
+
+/** The lazy seed's preview from the stored campaign, or 'unreadable' when that row does not read back (GH-2482). */
+async function previewOrUnreadable(db: D1Like, memberId: string): Promise<ReturnType<typeof seedPreview> | 'unreadable'> {
+  try {
+    return seedPreview(storedBrigade(await readCampaign(db, memberId)));
+  } catch (err) {
+    if (err instanceof CampaignUnreadable) return 'unreadable';
+    throw err;
+  }
 }
 
 const CURSOR = /^(\d{1,16})\.([ac])\.(\d{1,15})$/;
@@ -289,12 +332,15 @@ export async function handleAdminApi(req: Request, env: Env, url: URL, now: numb
   if (rest === 'whoami') return whoami(req, env, now);
   if (rest === 'find') return find(req, env, url, now);
   if (rest === 'switch') return closeSwitch(req, env, now);
-  const m = /^([^/]+)(\/journal|\/coins|\/credits)?$/.exec(rest);
+  if (rest === 'casual') return casualRoute(req, env, now);
+  const m = /^([^/]+)(\/journal|\/coins|\/credits|\/lock|\/tester)?$/.exec(rest);
   if (m !== null) {
     const publicId = (m[1] ?? '').toUpperCase();
     if (!PUBLIC_ID.test(publicId)) return accountJson(400, { error: 'bad_request' });
     if (m[2] === '/coins') return coinsRoute(req, env, publicId, now);
     if (m[2] === '/credits') return creditsRoute(req, env, publicId, now);
+    if (m[2] === '/lock') return lockRoute(req, env, publicId, now);
+    if (m[2] === '/tester') return testerRoute(req, env, publicId, now);
     return m[2] === undefined ? card(req, env, publicId, now) : journal(req, env, url, publicId, now);
   }
   return accountJson(404, { error: 'not_found' });

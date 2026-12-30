@@ -9,8 +9,8 @@
  * the lazily loaded victory settle (`packages/app/src/victory-settle.ts`) and the Worker (`account/victory.ts`,
  * `account/claim.ts`). So the entry chunk carries none of it.
  *
- * The lifetime cap it adds: 10 x the challenge index's length (60 for the six-mission pilot), on top of `earn.ts`'s 940;
- * the G-E2 pin reads the count from the index.
+ * The lifetime cap it adds: 10 x the challenge index's length (60 for the six-mission pilot), on top of `earn.ts`'s 1,245:
+ * 1,305 in all. The G-E2 pin (`packages/app/src/roar-earn.test.ts`) reads the count from the index.
  */
 import { challengeMissionIds, hasChallenge } from '@lions/data';
 import type { EarnAward } from './earn';

@@ -65,6 +65,15 @@ updates:
       # log is only on the Cloudflare dashboard. Bump it by hand, in its own
       # PR, reading that build's log before merging.
       - dependency-name: wrangler
+      # playwright 1.66 moves the test browser to Chromium 160, which appears
+      # to count script source kept outside the V8 heap as ArrayBuffers: +5.8
+      # MiB at every perf:memory checkpoint, so the board reads 32.2 against
+      # its 27 MiB ceiling: most likely a change in what is counted, not in
+      # what the game loads. Held below 1.66 until the ceilings are re-measured
+      # against Chromium 160 (GH-2610, awaiting the lead's ruling on the
+      # ceilings). Take 1.66 in its own PR, with the new ceilings, and lift this.
+      - dependency-name: playwright
+        versions: [">=1.66.0"]
     # The postcss override that stood in pnpm-workspace.yaml is gone: vite 8
     # requires postcss ^8.5.29 itself (#574 step 2).
 

@@ -9,7 +9,8 @@
  * `import.meta.env.DEV` in `main.ts`, so a production build has none of it.
  *
  * Every string goes through `t()`. Player names, the map, the numbers and the judge's criterion names are data (the
- * presets file's and the rubric's own words). The disposer aborts the request and empties the host.
+ * presets file's and the rubric's own words). The disposer aborts the request and removes its own root, never the host's
+ * other nodes (GH-2522). A Refresh aborts the request before it, and an answer that is not the latest is never painted.
  */
 import { t } from '../i18n/t';
 import { fetchResults, ResultsRefused, type DigestBody, type GameBody, type JudgeBody, type ResultsBody, type RunBody } from '../net/arena-results-api';
@@ -78,7 +79,6 @@ export function termsLine(run: Pick<RunBody, 'games'>): string {
 }
 
 export function showArenaResults(host: HTMLElement, deps: ArenaResultsDeps): Disposer {
-  const ac = new AbortController();
   let disposed = false;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
     const e = document.createElement(tag);
@@ -186,16 +186,24 @@ export function showArenaResults(host: HTMLElement, deps: ArenaResultsDeps): Dis
     return 'arena.results.err.noServer';
   };
 
+  // GH-2522: one request at a time. A Refresh aborts the one before it, and only the latest request's answer paints, even from a
+  // fetch that ignores its signal.
+  let current: AbortController | null = null;
+  let latest = 0;
   const load = (): void => {
     if (disposed) return;
+    current?.abort();
+    const mine = new AbortController();
+    current = mine;
+    const seq = ++latest;
     say(t('arena.results.loading'));
-    fetchResults({ fetch: deps.fetch, key: deps.key as string, signal: ac.signal }).then((body) => {
-      if (disposed) return;
+    fetchResults({ fetch: deps.fetch, key: deps.key as string, signal: mine.signal }).then((body) => {
+      if (disposed || seq !== latest) return;
       list.replaceChildren();
       say(body.runs.length === 0 ? t('arena.results.empty') : '');
       for (const run of body.runs) list.appendChild(runBlock(run, body));
     }, (err: unknown) => {
-      if (disposed || (err instanceof DOMException && err.name === 'AbortError')) return;
+      if (disposed || seq !== latest || (err instanceof DOMException && err.name === 'AbortError')) return;
       say(t(refusedKey(err)), true);
     });
   };
@@ -207,7 +215,7 @@ export function showArenaResults(host: HTMLElement, deps: ArenaResultsDeps): Dis
   return () => {
     if (disposed) return;
     disposed = true;
-    ac.abort();
-    host.replaceChildren();
+    current?.abort();
+    root.remove();
   };
 }

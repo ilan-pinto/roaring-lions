@@ -54,7 +54,7 @@ import type { D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { planCreditGrant, type CreditAnswer, type CreditGrantPlan } from './credit-grant';
-import { brigadeBody, campaignViewOf, campaignWrite, conflictSlot, digestOf, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
+import { brigadeBody, campaignViewOf, campaignWrite, conflictSlot, digestOf, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade, storedLedger } from './campaign';
 import { brigadeGuard } from './credit';
 import { readOrSeedOrNone, type Seed } from './credit-migrate';
 import { CAMPAIGN_BODY_MAX, START_MAX_AGE_MS } from './config';
@@ -85,7 +85,7 @@ export async function missionStart(ctx: AccountCtx): Promise<Response> {
     // else 'lifetime'. Stored in the nonce (this response), so a replay answers the scope the start was given. Nothing
     // reads it yet (C3 pays by it); `startAt` ignores fields it does not know.
     const camp = await readCampaign(db, session.memberId);
-    const scope: PayScope = missionOpen(parsedWorld, missionId, camp?.body.ledger) ? 'campaign' : 'lifetime';
+    const scope: PayScope = missionOpen(parsedWorld, missionId, camp === null ? undefined : storedLedger(camp)) ? 'campaign' : 'lifetime';
     return { statements: [], status: 200, response: { start: opId, missionId, at: ctx.now, scope } };
   });
   return sessionJson(out.status, out.body, setCookie);
@@ -200,7 +200,7 @@ export async function victory(ctx: AccountCtx): Promise<Response> {
     let awards: EarnAward[] = [];
     let walletOut: WalletView = { free: wallet.free, paid: 0, entitlements: wallet.entitlements, earn: wallet.earn, receipts, revision: wallet.revision };
     if (plausible) {
-      const ledger = sent?.ledger ?? camp?.body.ledger ?? {};
+      const ledger = sent?.ledger ?? storedLedger(camp);
       // GH-1395 D1: once per account. `payChallenge` refuses a second payment on `earn`; the lifetime record is
       // what a reset of the free half leaves standing, so the challenge is also refused when IT holds the flag.
       const challenge = body.challenge && wallet.earnLifetime.missions[body.missionId]?.challenge !== true;

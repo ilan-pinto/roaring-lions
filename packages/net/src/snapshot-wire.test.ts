@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { constants, gunzipSync, gzipSync } from 'node:zlib';
+import { constants, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import { Sim, encodeSim } from '@lions/sim';
 import {
   SNAPSHOT_FRAME_TICK_OFFSET, SNAPSHOT_MAX_COMPRESSED_BYTES, SNAPSHOT_MAX_RAW_BYTES, SNAPSHOT_META_OFFSET,
@@ -215,13 +215,87 @@ describe('gunzipCapped', () => {
     const empty = new Uint8Array(Buffer.concat([gzipSync(a), gzipSync(new Uint8Array(0))]));
     expect(await gunzipCapped(empty, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
   });
-  it('known pass: an empty LEADING member is not caught by the length check, and the inflated bytes are those of the member after it', async () => {
-    // The check is a heuristic (see gunzipCapped). This pins what it does not catch, so a change to it is a decision.
-    // Harmless: the inflated bytes, and so their SHA, equal the single-member upload's.
+  /** A DecompressionStream that takes every write and inflates the whole body on close, with one of two rules for what
+   *  follows the first gzip member (GH-2976). `reads-every-member` is Node 22's (CI's runtime): zlib inflates each member
+   *  in turn and joins their output. `first-member-only` is workerd's, the runtime that serves the Worker: any byte after
+   *  the first member is an error ("Trailing bytes after end of compressed data", workerd 1.20261216.1 at the Worker's
+   *  compatibility date 2026-09-01, measured through miniflare); Node 26 behaves the same. */
+  function installRuntime(rule: 'reads-every-member' | 'first-member-only'): { unmodelled: () => number } {
+    // An input the stand-in cannot measure is counted, so it can never pass as a runtime's refusal.
+    let unmodelled = 0;
+    globalThis.DecompressionStream = class Runtime {
+      readonly writable: WritableStream<BufferSource>;
+      readonly readable: ReadableStream<Uint8Array>;
+      constructor() {
+        let ctl!: ReadableStreamDefaultController<Uint8Array>;
+        this.readable = new ReadableStream<Uint8Array>({ start(c) { ctl = c; } }, { highWaterMark: Infinity });
+        const input: Buffer[] = [];
+        this.writable = new WritableStream<BufferSource>({
+          write(chunk) { input.push(Buffer.from(chunk as Uint8Array)); },
+          close() {
+            const body = Buffer.concat(input);
+            try {
+              if (rule === 'first-member-only') {
+                // gzipSync writes a bare 10-byte header (no FEXTRA/FNAME), so the member is header + deflate + 8-byte trailer.
+                if (body[3] !== 0) { unmodelled++; throw new Error('the stand-in reads bare headers only'); }
+                // `{ info: true }` returns the zlib engine beside the output; @types/node types the call as a Buffer.
+                const inflated = inflateRawSync(body.subarray(10), { info: true }) as unknown as { engine: { bytesWritten: number } };
+                const end = 10 + inflated.engine.bytesWritten + 8;
+                if (end !== body.byteLength) throw new Error('Trailing bytes after end of compressed data');
+              }
+              const out = gunzipSync(body);
+              if (out.byteLength > 0) ctl.enqueue(new Uint8Array(out));
+              ctl.close();
+            } catch (e) { ctl.error(e); throw e; }
+          },
+        });
+      }
+    } as unknown as typeof DecompressionStream;
+    return { unmodelled: () => unmodelled };
+  }
+  const memberCases = () => {
     const a = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7) & 0xff);
-    const lead = new Uint8Array(Buffer.concat([gzipSync(new Uint8Array(0)), gzipSync(a)]));
-    const r = await gunzipCapped(lead, MAX);
-    expect(r.ok && Buffer.compare(Buffer.from(r.bytes), Buffer.from(a))).toBe(0);
+    const b = Uint8Array.from({ length: 2000 }, (_, i) => (i * 11 + 3) & 0xff);
+    const gz = (x: Uint8Array) => gzipSync(x);
+    const join = (...xs: Uint8Array[]) => new Uint8Array(Buffer.concat(xs));
+    return {
+      a,
+      single: join(gz(a)),
+      two: join(gz(a), gz(b)),
+      emptyTrailing: join(gz(a), gz(new Uint8Array(0))),
+      emptyLeading: join(gz(new Uint8Array(0)), gz(a)),
+    };
+  };
+  it('where the runtime reads every member (Node 22), the length check refuses a later member, and an empty LEADING member is the known pass', async () => {
+    installRuntime('reads-every-member');
+    const c = memberCases();
+    const single = await gunzipCapped(c.single, MAX);
+    expect(single.ok && Buffer.compare(Buffer.from(single.bytes), Buffer.from(c.a))).toBe(0);
+    // Here the runtime hands back both members' output, so only the length check stands between them and `ok`.
+    expect(await gunzipCapped(c.two, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
+    expect(await gunzipCapped(c.emptyTrailing, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
+    // Not caught: the heuristic (see gunzipCapped) cannot see an empty member in front. Harmless, since the inflated bytes,
+    // and so their SHA, equal the single-member upload's. Pinned so that a change to it is a decision.
+    const lead = await gunzipCapped(c.emptyLeading, MAX);
+    expect(lead.ok && Buffer.compare(Buffer.from(lead.bytes), Buffer.from(c.a))).toBe(0);
+  });
+  it('workerd, which serves the Worker, refuses every byte after the first member, the empty leading member included', async () => {
+    const rt = installRuntime('first-member-only');
+    const c = memberCases();
+    const single = await gunzipCapped(c.single, MAX);
+    expect(single.ok && Buffer.compare(Buffer.from(single.bytes), Buffer.from(c.a))).toBe(0);
+    // The length check would refuse these two as well; the empty leading member is the one only the runtime refuses.
+    expect(await gunzipCapped(c.two, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
+    expect(await gunzipCapped(c.emptyTrailing, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
+    expect(await gunzipCapped(c.emptyLeading, MAX)).toEqual({ ok: false, reason: 'bad_gzip' });
+    expect(rt.unmodelled()).toBe(0);
+  });
+  it('on the runtime running this test, an empty leading member is one of those two answers and nothing else', async () => {
+    // Node 22 inflates it (the known pass), Node 26 refuses it as workerd does: both are harmless; anything else is a fault.
+    const c = memberCases();
+    const r = await gunzipCapped(c.emptyLeading, MAX);
+    if (r.ok) expect(Buffer.compare(Buffer.from(r.bytes), Buffer.from(c.a))).toBe(0);
+    else expect(r).toEqual({ ok: false, reason: 'bad_gzip' });
   });
   it('truncated gzip, garbage and an empty body are bad_gzip', async () => {
     const whole = gzipSync(Uint8Array.from({ length: 4000 }, (_, i) => (i * 7) & 0xff));

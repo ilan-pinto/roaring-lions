@@ -20,9 +20,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { notesBump, nextVersion } from './next_version.mjs';
 import { FRAGMENT_DIR, FRAGMENT_NAME, foldNotes } from './ci/release-notes-fold.mjs';
+import { isMain } from './is-main.mjs';
 
 /** The drafted notes of the release being cut, relative to the repository root (GH-1622). */
 export const NOTES_PATH = 'data/release-notes/next.json';
@@ -178,4 +178,4 @@ function main() {
   process.stdout.write(`next=${next ?? ''}\n`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (isMain(import.meta.url, process.argv[1])) main();

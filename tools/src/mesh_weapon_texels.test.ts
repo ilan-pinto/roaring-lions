@@ -70,7 +70,11 @@ function warmFaces(glb: GlbFile, fig: string): { all: number; faces: number; cm2
 const skinned = infantryTeams(MESHES, (d) => readdirSync(d)).filter(([, g]) => handsSource(g) === 'meshy');
 const rows = skinned.flatMap(([team, glb]) => figureBuilds(glb).map((fig) => [team, fig, glb] as [string, string, GlbFile]));
 
-describe('the weapon mesh of a skinned Meshy team carries no cloth', () => {
+// GH-2570: reads every skinned Meshy team's GLB; 1.1 s alone, past 2 s in a full `pnpm test`. 60 s gives it the same
+// margin as the repo's other whole-tree walks; nothing below asserts on time.
+const TREE_WALK_TIMEOUT_MS = 60_000;
+
+describe('the weapon mesh of a skinned Meshy team carries no cloth', { timeout: TREE_WALK_TIMEOUT_MS }, () => {
   it('reads the population it says it reads, and every man has a ceiling', () => {
     expect(rows.map(([t, f]) => `${t}/${f}`).sort()).toEqual([
       'demo_squad/demo_a', 'demo_squad/demo_b', 'inf_squad/f0', 'inf_squad/f1', 'inf_squad/f2',

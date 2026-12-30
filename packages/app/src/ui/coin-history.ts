@@ -123,6 +123,13 @@ export interface CoinHistoryDeps {
   onPage?: () => void;
 }
 
+/** A coins page the card can read: an object with a rows array and a `next` that is a cursor or null (GH-2489). */
+function hasRows(x: unknown): x is CoinsView {
+  if (typeof x !== 'object' || x === null) return false;
+  const v = x as { rows?: unknown; next?: unknown };
+  return Array.isArray(v.rows) && (v.next === null || typeof v.next === 'string');
+}
+
 /** The history block: a status line, the table and "More". The first page is asked for at once. */
 export function coinHistory(d: CoinHistoryDeps): HTMLElement {
   const box = document.createElement('div');
@@ -170,18 +177,20 @@ export function coinHistory(d: CoinHistoryDeps): HTMLElement {
     if (d.isDisposed()) return;
     more.disabled = false;
     retry.disabled = false;
-    if (!r.ok) {
-      status.textContent = t(r.status === 429 ? 'profile.coins.limit' : 'profile.coins.needsConnection');
+    // A 200 whose body is not JSON comes back ok with body null (account/client.ts): no rows array is the not-ok branch (GH-2489).
+    const page: CoinsView | null = r.ok && hasRows(r.body) ? r.body : null;
+    if (page === null) {
+      status.textContent = t(!r.ok && r.status === 429 ? 'profile.coins.limit' : 'profile.coins.needsConnection');
       retry.hidden = false;
       return;
     }
     status.textContent = '';
     retry.hidden = true;
-    for (const row of r.body.rows) if (shownRow(row)) body.appendChild(coinRowElement(row, d.names));
+    for (const row of page.rows) if (shownRow(row)) body.appendChild(coinRowElement(row, d.names));
     table.hidden = body.childElementCount === 0;
-    cursor = r.body.next ?? undefined;
-    more.hidden = r.body.next === null;
-    if (r.body.next === null && body.childElementCount === 0) status.textContent = t('profile.coins.empty');
+    cursor = page.next ?? undefined;
+    more.hidden = page.next === null;
+    if (page.next === null && body.childElementCount === 0) status.textContent = t('profile.coins.empty');
     d.onPage?.();
   };
   more.addEventListener('click', () => void ask());

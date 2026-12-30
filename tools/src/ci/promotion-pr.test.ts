@@ -44,6 +44,10 @@ const REAL: Commit[] = [
   c('a00000004aaaa', 'art: the Combat Engineers (demo_squad) figure, Meshy body + fitted kit (GH-826 unit 1) (#1537)'),
 ];
 
+// GH-2570: these build real git repositories: up to 4.6 s a test alone, so near vitest's 5 s default, and past it under load
+// (a full `pnpm test`; 8 runs at once measured up to 10.7 s). 60 s is that worst case with margin; nothing below asserts on time.
+const GIT_REPO_TIMEOUT_MS = 60_000;
+
 describe('neutralise', () => {
   it('rewrites a trailing (#NNN) as (PR NNN)', () => {
     expect(neutralise('app: thing (#1497)')).toBe('app: thing (PR 1497)');
@@ -530,6 +534,93 @@ describe('deployStepsSection (pending production deploy steps, first in the body
       ].join('\n'),
     );
   });
+  // GH-687: a step the deploy does not need (a feature that ships dark) is `when: "deferred"`. It must never be listed under
+  // "do these first", or the lead is told to open a queue before its follow-ups have landed.
+  const MIXED_WHEN = JSON.stringify({
+    steps: [
+      { id: 'gh687-d1-0008', issue: 'GH-687', text: 'Apply migration 0008 when the lead chooses.', when: 'deferred' },
+      { id: 'gh1680-d1-0005', issue: 'GH-1680', text: 'Apply migration 0005 to the PRODUCTION accounts D1. Then deploy.' },
+      { id: 'gh9-flag', issue: 'GH-9', text: 'Open `flags.thing`.', when: 'before-deploy' },
+      { id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' },
+    ],
+  });
+  const LATER_ONE = '- [ ] **GH-687:** Apply migration 0008 when the lead chooses.';
+  const LATER_TWO = '- [ ] **GH-687:** Open the queue to testers.';
+  it('lists a deferred step under its own heading, after the steps due first, never under "do these first"', () => {
+    expect(deployStepsSection(MIXED_WHEN)).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_ONE,
+        STEP_TWO,
+        '',
+        '**Later, when the lead chooses (not needed for this deploy):**',
+        '',
+        LATER_ONE,
+        LATER_TWO,
+      ].join('\n'),
+    );
+    const out = deployStepsSection(MIXED_WHEN) ?? '';
+    const later = out.indexOf('**Later, when the lead chooses');
+    expect(later).toBeGreaterThan(0);
+    for (const line of [LATER_ONE, LATER_TWO]) expect(out.indexOf(line)).toBeGreaterThan(later);
+  });
+  it('omits a heading that has no steps: only deferred steps print no "do these first"', () => {
+    const only = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' }] });
+    expect(deployStepsSection(only)).toBe(['**Later, when the lead chooses (not needed for this deploy):**', '', LATER_TWO].join('\n'));
+    expect(deployStepsSection(TWO)).not.toContain('Later, when the lead chooses');
+  });
+  it('lists a step with an unknown `when` as due first, the safe side, and warns about it', () => {
+    const typo = deployStepsSection('{"steps":[{"issue":"GH-9","text":"Open `flags.thing`.","when":"defered"}]}');
+    expect(typo).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_TWO,
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 1 step whose `when` is neither ' +
+          '`before-deploy` nor `deferred` (listed as due first): read it by hand before merging, a pending production step ' +
+          'may be in it, and fix it on `dev`.',
+      ].join('\n'),
+    );
+  });
+  it('takes only the exact string "deferred": a padded, cased or non-string `when` is due first, counted in a plural warning, before the missing-field one', () => {
+    const raw = JSON.stringify({
+      steps: [
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: ' deferred ' },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: 'Deferred' },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: null },
+        { issue: 'GH-9', text: 'Open `flags.thing`.', when: 5 },
+        { issue: 'GH-10', when: 'deferred' },
+      ],
+    });
+    expect(deployStepsSection(raw)).toBe(
+      [
+        '**Deploy steps, do these first:**',
+        '',
+        STEP_TWO,
+        STEP_TWO,
+        STEP_TWO,
+        STEP_TWO,
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 4 steps whose `when` is neither ' +
+          '`before-deploy` nor `deferred` (listed as due first): read it by hand before merging, a pending production step ' +
+          'may be in it, and fix it on `dev`.',
+        '',
+        '**Deploy steps: WARNING.** `data/release/deploy-steps.json` on `dev` holds 1 step with no `issue` or `text`: ' +
+          'read it by hand before merging, a pending production step may be in it, and fix it on `dev`.',
+      ].join('\n'),
+    );
+  });
+  it('a step moving to "deferred" changes the body, so an open promotion PR is updated, not left as current', () => {
+    const before = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.' }] });
+    const after = JSON.stringify({ steps: [{ id: 'gh687-open', issue: 'GH-687', text: 'Open the queue to testers.', when: 'deferred' }] });
+    const old = renderBody({ ...base, ci: null, deploy: deployStepsSection(before) });
+    const now = renderBody({ ...base, ci: null, deploy: deployStepsSection(after) });
+    const open = [{ number: 9, title: 't', body: old }];
+    expect(decide({ entries: base.entries, title: 't', body: old, open })).toEqual({ action: 'none', number: 9 });
+    expect(decide({ entries: base.entries, title: 't', body: now, open })).toEqual({ action: 'update', number: 9 });
+  });
   it('neutralises a hash and digits in a step, so the body never throws on one', () => {
     expect(deployStepsSection('{"steps":[{"issue":"GH-1","text":"After #1680 lands, ping @lead first."}]}')).toContain(
       '- [ ] **GH-1:** After GH-1680 lands, ping `@lead` first.',
@@ -537,7 +628,7 @@ describe('deployStepsSection (pending production deploy steps, first in the body
   });
 });
 
-describe('the CLI on a real repository', () => {
+describe('the CLI on a real repository', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('lists first-parent PRs only and prints the action', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'promotion-pr-'));
     const git = (...a: string[]) =>
@@ -613,7 +704,7 @@ describe('the CLI on a real repository', () => {
 
 // GH-1622: the conflict every promotion after a release hits unless main was merged back into dev first. main's release
 // emptied next.json; dev drafted new entries on the old base. The line names it; after the back-merge it is gone.
-describe('the CLI: next.json conflicting after a release', () => {
+describe('the CLI: next.json conflicting after a release', { timeout: GIT_REPO_TIMEOUT_MS }, () => {
   it('reports the conflict, and nothing once main is merged back into dev', () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'promotion-pr-conflict-'));
     const git = (...a: string[]) =>

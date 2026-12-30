@@ -1,0 +1,70 @@
+// GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2): the plan sweep's "a winning plan wins on every seed" contract becomes a PINNED SET of lost seeds for the two missions whose plans lose a seed
+// or two once the opening dress is one row deeper (the lead, "Accept it", on the diagnosis posted on GH-1360; the Bir Tarsha II spend oracle did the same for its purse bound).
+//
+// Why a rate and not a repair: each lost seed was traced (GH-1360, "root cause of every lost playtest seed"). The deeper dress seats the infantry of a mixed opening
+// group one row further back, which moves the first engagement by a tile or a second, and the fight then diverges as combat does; no route, unit or rule changed.
+// The plans were curated against the pinned seeds (424242 and 1 to 29), and off them they already lose seeds at the old gap.
+//
+// The pin is the SET OF SEEDS each plan may lose, not a count: the sweep is deterministic, so a different lost seed is a different fight and must go red.
+//
+//   mission                    pinned 30 seeds      seeds missed (defeat)
+//   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}
+//   mina_sahil_1_buildup       29/30 (was 30/30)    {9}
+//
+// RE-READ ON 15 DEC 2026, on origin/dev with the dev changes since 30 Nov in (GH-1807, GH-1907, GH-1963, GH-2206 and the rest). The first reading, on the 30 Nov base, pinned four plans
+// (bir_tarsha_2 {16}, bir_tarsha_4 {23}, jurf_nadi_3 {5, 8}, mina_sahil_3 {20}) and the `apc_kipod` gate late on {16}. On today's dev bir_tarsha_2, bir_tarsha_4 and mina_sahil_3 win all 30 seeds,
+// jurf_nadi_3 still loses {5, 8}, `mina_sahil_1_buildup` loses seed 9, and `apc_kipod` opens on time on every seed, so the gate allowance is gone (every gate is held to every seed again, as on dev).
+// The out-of-sample counts the first reading carried (seeds 30 to 89) are not re-measured here.
+//
+// It is a RATCHET both ways, so it cannot rot: a lost seed outside the pinned set is red (naming it), and a pinned seed that is now WON is a stale pin, also red, naming the
+// entry to tighten or delete. A plan outside the table is held to every seed, as before. A sweep shallower than 30 seeds judges only the pinned seeds it played, and never
+// calls a pin stale.
+//
+// Not covered here, and said so: the Harder-posture rows. `wadi_halam_1_fords [harder]` (7/8, missed seed 7) is recorded in its existing report-only entry in
+// `posture-ladder.ts`. `jurf_nadi_2_foothold [harder]` has no entry: the playtest prints it 8/8 on every run since (an earlier 5/8 read on GH-1360 did not reproduce; filed as GH-1917).
+
+/** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
+export const SWEEP_STALE_FROM_SEEDS = 30;
+
+/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
+export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
+  jurf_nadi_3_clearance: [5, 8],
+  mina_sahil_1_buildup: [9],
+};
+
+export interface SweepVerdict {
+  readonly ok: boolean;
+  /** The FAILED line when not ok. */
+  readonly failure?: string;
+}
+
+const list = (xs: readonly number[]): string => `{${[...xs].sort((a, b) => a - b).join(', ')}}`;
+
+/** The seeds in `got` that are not in `want`, and those in `want` that are not in `got`. */
+function difference(got: readonly number[], want: readonly number[]): { extra: number[]; missing: number[] } {
+  return { extra: got.filter((s) => !want.includes(s)), missing: want.filter((s) => !got.includes(s)) };
+}
+
+/** One winning plan's verdict: it lost `missed` of the sweep's `seeds`. */
+export function sweepVerdict(
+  label: string,
+  missed: readonly number[],
+  seeds: readonly number[],
+  pinned: Readonly<Record<string, readonly number[]>> = SWEEP_PINNED_MISSES
+): SweepVerdict {
+  const entry = Object.hasOwn(pinned, label) ? pinned[label] : [];
+  const expected = entry.filter((s) => seeds.includes(s));
+  const { extra, missing } = difference(missed, expected);
+  if (extra.length > 0) {
+    return {
+      ok: false,
+      failure: entry.length === 0
+        ? `${label}: FAILED — the plan does not win on every seed`
+        : `${label}: FAILED — the plan loses seeds ${list(extra)} that are not in its pinned set ${list(entry)} (sweep-rate-bound.ts, GH-1360 S5b)`,
+    };
+  }
+  if (missing.length > 0 && seeds.length >= SWEEP_STALE_FROM_SEEDS) {
+    return { ok: false, failure: `${label}: FAILED — stale pin: it now wins seed(s) ${list(missing)} that SWEEP_PINNED_MISSES says it loses; tighten or delete its entry (sweep-rate-bound.ts)` };
+  }
+  return { ok: true };
+}

@@ -9,14 +9,14 @@ const open = (number: number, labels: string[]): IssueNow => ({ number, state: '
 describe('planDevFlip', () => {
   it('marks each open in-progress issue the body closes as in dev', () => {
     const plan = planDevFlip({ number: 50, body: 'Closes GH-1. Fixes GH-2' }, new Map([[1, open(1, ['status:in-progress'])], [2, open(2, ['status:in-progress', 'risk:R7-ci'])]]));
-    expect(plan).toEqual({ flip: [{ issue: 1, addInDev: true }, { issue: 2, addInDev: true }], skipped: [] });
+    expect(plan).toEqual({ flip: [{ issue: 1, addInDev: true, removeWork: [] }, { issue: 2, addInDev: true, removeWork: [] }], skipped: [] });
   });
 
   it('skips, and names, every issue it must not flip', () => {
     const plan = planDevFlip(
       { number: 60, body: 'Closes GH-3. Closes GH-4. Closes GH-5. Closes GH-6. Closes GH-7. Closes GH-8. Closes GH-60' },
       new Map<number, IssueNow>([
-        [3, open(3, ['factory:in-review'])],
+        [3, open(3, ['factory:triaged', 'lock:main-ts'])],
         [4, open(4, ['status:in-dev'])],
         [5, open(5, ['status:done', 'status:in-progress'])],
         [6, { number: 6, state: 'closed', labels: ['status:in-progress'] }],
@@ -25,7 +25,7 @@ describe('planDevFlip', () => {
     );
     expect(plan.flip).toEqual([]);
     expect(plan.skipped).toEqual([
-      { issue: 3, why: 'not status:in-progress (label it by hand if it is done)' },
+      { issue: 3, why: 'no factory work label and not status:in-progress (label it by hand if it is done)' },
       { issue: 4, why: 'already status:in-dev' },
       { issue: 5, why: 'already status:done' },
       { issue: 6, why: 'already closed' },
@@ -36,7 +36,33 @@ describe('planDevFlip', () => {
 
   it('finishes a swap a failed run left half done (both labels): removes in-progress, adds nothing', () => {
     const plan = planDevFlip({ number: 80, body: 'Closes GH-12' }, new Map([[12, open(12, ['status:in-dev', 'status:in-progress'])]]));
-    expect(plan).toEqual({ flip: [{ issue: 12, addInDev: false }], skipped: [] });
+    expect(plan).toEqual({ flip: [{ issue: 12, addInDev: false, removeWork: [] }], skipped: [] });
+  });
+
+  it('takes every factory work label off the issue it flips, and nothing else (the lead, 17 Dec)', () => {
+    const labels = ['status:in-progress', 'factory:building', 'factory:in-review', 'factory:approved', 'factory:verifying', 'factory:on-train', 'factory:ready-to-build', 'lock:main-ts', 'risk:R1-app', 'factory:blocked'];
+    const plan = planDevFlip({ number: 90, body: 'Closes GH-13' }, new Map([[13, open(13, labels)]]));
+    expect(plan).toEqual({
+      flip: [{ issue: 13, addInDev: true, removeWork: ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'] }],
+      skipped: [],
+    });
+  });
+
+  it('finishes an issue already in dev that still says building (a run before 17 Dec), adding nothing', () => {
+    const plan = planDevFlip({ number: 91, body: 'Closes GH-14' }, new Map([[14, open(14, ['status:in-dev', 'factory:building'])]]));
+    expect(plan).toEqual({ flip: [{ issue: 14, addInDev: false, removeWork: ['factory:building'] }], skipped: [] });
+  });
+
+  // GH-2959: builders label a slice `factory:building` alone, and the merge used to skip it, leaving it in progress for good.
+  it('flips an open issue that carries a work label alone, any of them; one with no work label stays skipped', () => {
+    const work = ['factory:ready-to-build', 'factory:building', 'factory:verifying', 'factory:in-review', 'factory:approved', 'factory:on-train'];
+    for (const label of work) {
+      const plan = planDevFlip({ number: 95, body: 'Closes GH-15' }, new Map([[15, open(15, [label])]]));
+      expect(plan, label).toEqual({ flip: [{ issue: 15, addInDev: true, removeWork: [label] }], skipped: [] });
+    }
+    const none = planDevFlip({ number: 96, body: 'Closes GH-16' }, new Map([[16, open(16, ['factory:ruled', 'risk:R7-ci'])]]));
+    expect(none.flip).toEqual([]);
+    expect(none.skipped.map((s) => s.issue)).toEqual([16]);
   });
 
   it('reads no claim from code, a negation or a title', () => {

@@ -181,7 +181,7 @@ describe('README: what is and is not in the build', () => {
     expect(ids).toEqual(['en']);
     expect(README).toContain('**English is the only language you can choose today.**');
   });
-  it('the difficulty picker and the chat filter are in the build and block and report are not, which the README says', () => {
+  it('the difficulty picker, the chat filter, and block and report are in the build, which the README says', () => {
     // GH-1394 slice 2 (PR 1548) shipped the picker: the posture UI reads the three posture labels and writes the ledger key.
     const ui = readdirSync(join(ROOT, 'packages/app/src/ui')).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
     const reads = ui.filter((f) => /difficulty\.(easier|standard|harder)/.test(readFileSync(join(ROOT, 'packages/app/src/ui', f), 'utf8')));
@@ -193,11 +193,47 @@ describe('README: what is and is not in the build', () => {
     expect(existsSync(join(ROOT, 'packages/app/src/ui/chat-filter.ts')), 'the filter is in the build: the README\'s Chat paragraph says so').toBe(true);
     expect(README).toContain('A **word filter** runs on your own screen');
     expect(README).toContain('**Mask swear words**');
-    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'block list exists: update the Chat paragraph').toBe(false);
-    expect(README).toContain('Block and report buttons are designed but **not in the build yet**');
+    // GH-2911 shipped the report (pause menu, end panel) and GH-2249 the block and the chat's report: both exist, and the paragraph says so.
+    expect(existsSync(join(ROOT, 'packages/app/src/chat/block-list.ts')), 'the block list is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(existsSync(join(ROOT, 'packages/app/src/ui/report-dialog.ts')), 'the report dialog is in the build: the README\'s Chat paragraph says so').toBe(true);
+    expect(README).toContain('You can **block** a signed-in player from the chat box');
+    expect(README).toContain('In a public match you can **report** the other player from the chat');
+    expect(README).not.toContain('not in the build yet**');
   });
   it('claims the store copy refuses are not made here either', () => {
-    for (const w of [/co-?op\b/i, /skirmish/i, /WebGPU/i, /Steam Deck/i, /matchmaking is/i]) expect(README, String(w)).not.toMatch(w);
+    // A doc's file name is not a claim (the contributor index links `docs/agent-notes/webgpu-backend.md`), so markdown file
+    // names, as link targets or code spans, are cut before the words are matched; any other prose or code span still counts.
+    const prose = README.replace(/\]\([^)\s]*\.md\)/g, ']').replace(/`[^`\s]*\.md`/g, '');
+    for (const w of [/co-?op\b/i, /WebGPU/i, /Steam Deck/i, /matchmaking is/i]) expect(prose, String(w)).not.toMatch(w);
+  });
+  it('the challenge payout is the code\'s', () => {
+    const coins = /export const CHALLENGE_COINS = (\d+);/.exec(readFileSync(join(ROOT, 'packages/economy/src/challenge-earn.ts'), 'utf8'))?.[1];
+    expect(coins).toBeDefined();
+    expect(README).toContain(`and ${coins} for each beaten challenge`);
+    expect(README).toContain(`Beating it pays ${coins} Roar coins, once`);
+  });
+  it('names Skirmish only while the main menu has it (GH-2058, PR 2087; the lead: "no skirmish unless it exists")', () => {
+    // The ban on the word held until the menu grew the entry (6 Dec 2026). Now the README's menu table names it, so pin the
+    // entry to the code instead: remove Skirmish from the menu and this goes red until the README drops it too.
+    const menu = readFileSync(join(ROOT, 'packages/app/src/ui/menu.ts'), 'utf8');
+    const en = json<Record<string, string>>('packages/app/src/i18n/en.json');
+    expect(README).toContain('| **Skirmish** | Play the computer on this device, at Easy, Medium or Hard. |');
+    expect(menu).toContain("add(t('menu.nav.skirmish'), routes.skirmish()");
+    expect(en['menu.nav.skirmish']).toBe('Skirmish');
+    const levels = json<{ levels: { id: string; label_key: string }[] }>('data/computer/levels.json').levels;
+    expect(levels.map((l) => en[l.label_key]).join(', ')).toBe('Easy, Medium, Hard');
+  });
+  it('the units picture is a KDF task force, not a free play one (GH-2746: free play left the menu, GH-2751)', () => {
+    expect(README).toContain('![A KDF task force: two Lavi tanks, two Namers, an Eitan, the D9,');
+    expect(README).not.toContain('The free play task force');
+  });
+  it('walks the Skirmish screen in its own words (GH-2749): the side labels and the Start button are the catalogue\'s', () => {
+    const en = json<Record<string, string>>('packages/app/src/i18n/en.json');
+    expect(README).toContain('your side (*KDF* or *Sarim* on the three maps that offer that match, or *Mirror*, not yet offered on The Long Crest)');
+    expect(README).toContain('Choose the ground, your side');
+    expect(README).toContain('then *Start the match*');
+    expect([en['versus.lobby.faction.mirror'], en['skirmish.setup.start'], en['skirmish.setup.step.map']]).toEqual(['Mirror', 'Start the match', 'Choose the ground']);
+    expect(en['versus.faction']).toBe('{f, select, sarim {Sarim} other {KDF}}');
   });
 });
 

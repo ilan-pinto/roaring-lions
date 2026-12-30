@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PNG } from 'pngjs';
 import { READABILITY_FLOOR, figureMask, maskSize, readability, type Frame, type Readability } from './wet-readability';
+import { isMain } from '../../is-main.mjs';
 
 /** The mask is searched within this many px of the squad's screen position (the figure is about 35 x 80 px at z2.5). */
 export const MASK_SEARCH_PX = 70;
@@ -145,5 +146,4 @@ function main(): void {
   process.stdout.write(text);
 }
 
-import { fileURLToPath } from 'node:url';
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMain(import.meta.url, process.argv[1])) main();

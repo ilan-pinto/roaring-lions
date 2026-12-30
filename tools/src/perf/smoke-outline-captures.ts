@@ -27,7 +27,7 @@ import { claimPortOrAttach } from '../ui-review/port';
 const TAG = 'smoke-outline';
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const flag = (n: string): string | undefined => process.argv.slice(2).find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
-const OUT = path.resolve(flag('out') ?? path.join(REPO_ROOT, '.superpowers/smoke-outline'));
+const OUT = path.resolve(REPO_ROOT, flag('out') ?? '.superpowers/smoke-outline');
 fs.mkdirSync(OUT, { recursive: true });
 
 interface Subject { id: string; tick: number; setup: 'smoke' | '' }

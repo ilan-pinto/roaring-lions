@@ -6,7 +6,7 @@
  * and a late promise (`me()`, a PATCH, an export) is ignored once `disposed` is set.
  */
 import type { StorageLike } from '../brigade-account';
-import { SAVE_VERSION, type MatchOpponent, type MatchView } from '@lions/economy';
+import { SAVE_VERSION, type MatchOpponent, type MatchesView, type MatchView } from '@lions/economy';
 import { clearBinding, clearDeviceId, readBinding } from '../account/binding';
 import { claimQuietly, hasGuestProgress, readClaiming, runClaim, type ClaimOutcome } from '../account/claim';
 import type { LedgerStore } from '../ledger-store';
@@ -17,6 +17,7 @@ import { resolveSignedIn, type SignedInResult } from '../account/signed-in';
 import { hasKey, t } from '../i18n/t';
 import { mapName } from '../place-text';
 import { routes } from '../shell/links';
+import { importWithRetry } from '../shell/chunk';
 import type { Disposer } from '../shell/router';
 import type { AvatarView } from '@lions/data';
 import { defaultAvatar } from '@lions/data';
@@ -66,6 +67,8 @@ export interface ProfileDeps {
    * device's own store, `download` saves a file, `onClaimed` re-enters the app so the server-backed store is chosen.
    */
   claim?: { guest: LedgerStore; download: (name: string, json: string) => void; onClaimed: () => void; now?: () => number };
+  /** The avatar sheet's lazy chunk (GH-2488); absent, the real dynamic import. A seam for the failure test: main.ts never passes it. */
+  loadAvatarPicker?: () => Promise<typeof import('./avatar-picker')>;
 }
 
 /** Google's unaltered mark (GH-1075 U4): `assets/brand/google-g.svg`, served at /brand/, drawn by an <img> so it keeps its own four colours. */
@@ -93,6 +96,13 @@ const NAME_MIN = 3;
 const NAME_MAX = 20;
 
 type SignedInMe = Extract<MeResult, { kind: 'signedIn' }>;
+
+/** The shape the history reads: a record and a matches array. A 200 with a non-JSON body arrives as null (GH-2488). */
+function isMatchesView(x: unknown): x is MatchesView {
+  if (typeof x !== 'object' || x === null) return false;
+  const v = x as { matches?: unknown; record?: unknown };
+  return Array.isArray(v.matches) && typeof v.record === 'object' && v.record !== null;
+}
 
 function isError(x: unknown): x is AccountError {
   return typeof x === 'object' && x !== null && 'error' in x && 'status' in x;
@@ -424,11 +434,12 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
       const r = await deps.client.matches(before);
       if (disposed) return;
       more.disabled = false;
-      if (!r.ok) {
+      // A 200 whose body is not JSON comes back ok with body null (account/client.ts): that is a failure too (GH-2488).
+      const a: MatchesView | null = r.ok && isMatchesView(r.body) ? r.body : null;
+      if (a === null) {
         say(t('profile.error'), true);
         return;
       }
-      const a = r.body;
       recordLine.setAttribute('aria-label', t('profile.record', { won: a.record.won, lost: a.record.lost, drawn: a.record.drawn }));
       for (const x of tiles) x.n.textContent = String(a.record[x.k]);
       recordLine.hidden = false;
@@ -495,8 +506,9 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
     paintAvatar();
     const changeAvatar = button(t('profile.avatar.change'), () => {
       if (picker !== null) return;
-      // The sheet is a lazy chunk: it loads on the click, so the profile's own chunk stays small.
-      void import('./avatar-picker').then(({ avatarPicker }) => {
+      // The sheet is a lazy chunk: it loads on the click, so the profile's own chunk stays small. A chunk that will not
+      // load (twice: importWithRetry) says so, and the button stays usable (GH-2488).
+      void importWithRetry(deps.loadAvatarPicker ?? (() => import('./avatar-picker'))).then(({ avatarPicker }) => {
         if (disposed || picker !== null) return;
         picker = avatarPicker(document.body, {
           current: avatar,
@@ -510,6 +522,8 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
             picker = null;
           },
         });
+      }, () => {
+        if (!disposed) say(t('profile.error'), true);
       });
     }, 'rl-btn rl-profile__avatar-change');
     const avatarCol = document.createElement('div');
@@ -704,7 +718,8 @@ export function showProfile(stage: HTMLElement, deps: ProfileDeps): Disposer {
       later.disabled = true;
       state.classList.remove('rl-bad');
       state.textContent = t('account.claim.moving');
-      const o = await runClaim({ client: deps.client, guest: c.guest, storage: store as StorageLike, now: c.now });
+      // A rejection (a 200 whose body is not JSON, Web Crypto refusing) is the failed verdict, never stuck buttons (GH-2488).
+      const o: ClaimOutcome = await runClaim({ client: deps.client, guest: c.guest, storage: store as StorageLike, now: c.now }).catch((): ClaimOutcome => 'failed');
       if (disposed) return;
       verdict(o);
       move.disabled = false;

@@ -30,8 +30,9 @@
 // need a goal (points mode) to matter in a mirror room.
 // What the generator will not do is decide fairness: the lane probe and B4 read it later.
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { halfTurnOf, runCli, serialise, sortedByKey } from '../lib/common.mjs';
+import { isMain } from '../../is-main.mjs';
 
 export { serialise };
 
@@ -372,7 +373,7 @@ export function outputs(dir = STAGED) {
   return [[join(dir, 'map.json'), serialise(map)], [join(dir, 'versus.json'), serialise(versus)]];
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   const { map } = build();
   if (process.argv.includes('--print')) {
     console.log('   ' + [...Array(N).keys()].map((i) => String(Math.floor(i / 10) % 10)).join(''));

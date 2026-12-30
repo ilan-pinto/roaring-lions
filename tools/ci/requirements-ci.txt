@@ -1,0 +1,4 @@
+# The Python packages every ci.yml job that runs Python installs, pinned exactly. One file (GH-2546 round 2), so that
+# setup-python's pip cache has a key: a change here is a new key and a fresh download.
+numpy==2.5.4
+pillow==12.3.0

@@ -312,6 +312,61 @@ describe('the disposer contract', () => {
   });
 });
 
+describe('GH-2522: the disposer removes only its own nodes, and a failed boot takes down what it started', () => {
+  it('a node a newer screen put in the host survives the disposer, in the notice state and after the replay started', async () => {
+    const early = rig(undefined, { key: null });
+    const d1 = showArenaReplay(early.host, early.deps);
+    const newer1 = document.createElement('div');
+    early.host.appendChild(newer1);
+    d1();
+    expect([...early.host.children]).toEqual([newer1]);
+
+    const r = rig();
+    const d2 = showArenaReplay(r.host, r.deps);
+    await settle();
+    expect(r.host.querySelector('.rl-arena-stage')).not.toBeNull();
+    const newer2 = document.createElement('div');
+    r.host.appendChild(newer2);
+    d2();
+    expect([...r.host.children]).toEqual([newer2]);
+    expect(strip()).toBeNull();
+  });
+
+  it('a rejected boot removes the strip from document.body, clears the 250 ms read interval, closes the transport and removes the stage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const cleared: unknown[] = [];
+    let fail: (e: Error) => void = () => {};
+    const r = rig(undefined, {
+      boot: (stage, signal, spectate, map) => {
+        r.boots.push({ stage, signal, spectate, map });
+        return new Promise((_res, rej) => { fail = rej; });
+      },
+      clearInterval: (h) => { cleared.push(h); },
+    });
+    const dispose = showArenaReplay(r.host, r.deps);
+    await settle();
+    const tr = (await r.boots[0].spectate.connect(r.boots[0].signal)).transport as ReplayTransport;
+    expect(strip()).not.toBeNull();
+    expect(r.timers).toHaveLength(1);
+    fail(new Error('no webgl'));
+    await settle();
+    expect(strip()).toBeNull();
+    expect(cleared).toEqual([1]);
+    expect(tr.status()).toEqual({ kind: 'closed', reason: 'left' });
+    expect(r.host.querySelector('.rl-arena-stage')).toBeNull();
+    expect(r.host.textContent).toContain('The battlefield could not be shown');
+    // Leaving afterwards undoes nothing twice: the interval is not cleared again, the strip and stage stay gone, and the
+    // notice goes.
+    const closeSpy = vi.spyOn(tr, 'close');
+    dispose();
+    expect(cleared).toEqual([1]);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(strip()).toBeNull();
+    expect(r.host.childElementCount).toBe(0);
+    warn.mockRestore();
+  });
+});
+
 describe('every string goes through t()', () => {
   it('under ?pseudo=1 every string on the screen and the strip, in every state, is bracketed except the names and numbers it was given', async () => {
     setCatalogue('pseudo', en, pseudo);

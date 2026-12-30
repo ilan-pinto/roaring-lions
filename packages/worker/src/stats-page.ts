@@ -54,7 +54,7 @@ th{font:600 12px 'IBM Plex Mono',monospace;text-transform:uppercase;color:var(--
 <h2>Tutorial funnel, legacy 14 steps (before the nine-beat cut)</h2><div class="wrap"><table id="tutorial-legacy"></table></div>
 <h2>Missions</h2><div class="wrap"><table id="missions"></table></div>
 <h2>Brigade accounts</h2><div class="wrap"><table id="accounts"></table></div>
-<h2>Loadouts</h2><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
+<h2>Loadouts</h2><p class="muted" id="loadout-capped" hidden>Showing the newest 20,000 mission starts and ends.</p><div class="wrap"><table id="loadout-units"></table></div><div class="wrap"><table id="loadout-orders"></table></div>
 <h2>Field health</h2>
 <p class="muted">From the crash, frame-time and start-up events (GH-1410). A session is crash-free when it sent no error. Percentiles are the median of the samples' own, grouped by graphics-card family.</p>
 <div class="stats" id="health"></div>
@@ -87,7 +87,7 @@ const $=(id)=>document.getElementById(id);
 const esc=(s)=>String(s??'').replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=1)=>n==null?'—':Number(n).toFixed(d);
 const qs=()=>{const p=new URLSearchParams({range:$('range').value,who:$('who').value});if($('tester').value)p.set('tester',$('tester').value);return p};
-const get=(path,p=qs())=>fetch('/stats/api/'+path+'?'+p).then((r)=>r.json());
+const get=(path,p=qs())=>fetch('/stats/api/'+path+'?'+p).then((r)=>r.ok?r.json():Promise.reject(new Error('stats '+path+': '+r.status)));
 const getOr=(path,fallback)=>Promise.resolve().then(()=>get(path)).catch(()=>fallback);
 const table=(el,head,rows)=>{el.innerHTML='<tr>'+head.map((h)=>'<th>'+h+'</th>').join('')+'</tr>'+rows.join('')};
 const VERBS=${JSON.stringify(TELEMETRY_ORDER_VERBS)};
@@ -95,7 +95,7 @@ function accountRow(a){
   return '<tr>'+'<td>'+esc(a.player)+'</td>'+'<td>'+esc(a.tester??'—')+'</td>'+'<td class="n">'+fmt(a.credits,0)+'</td>'+'<td class="n">'+fmt(a.earned,0)+'</td>'+'<td class="n" title="'+esc(a.unlocks.join(', '))+'">'+fmt(a.unlocks.length,0)+'</td>'+'<td>'+esc(a.tiers.map((t)=>t.replace(/\\./g,' ')).join(', '))+'</td>'+'<td>'+esc(new Date(a.lastSeen).toISOString().slice(0,16).replace('T',' '))+'</td>'+'</tr>';
 }
 async function load(){
-  const [s,days,fun,mis,tes,acc,loads,hl,cr]=await Promise.all([get('summary'),get('per-day'),get('funnel'),get('missions'),get('testers'),getOr('accounts',[]),getOr('loadouts',[]),getOr('health',null),getOr('crashes',null)]);
+  const [s,days,fun,mis,tes,acc,loads,hl,cr]=await Promise.all([get('summary'),get('per-day'),get('funnel'),get('missions'),get('testers'),getOr('accounts',[]),getOr('loadouts',{missions:[],capped:false}),getOr('health',null),getOr('crashes',null)]);
   $('summary').innerHTML=[['Players',s.players,0],['Sessions',s.sessions,0],['Hours played',s.hoursPlayed,1],['Median min / player',s.medianMinutesPerPlayer,0],['Came back another day',s.returnedDay2,0,' ('+Math.round(100*s.returnRate)+'%)']]
     .map(([l,v,d,suffix])=>'<div class="stat"><b>'+fmt(v,d)+(suffix||'')+'</b>'+l+'</div>').join('');
   const maxDay=Math.max(1,...days.map((d)=>d.new+d.returning));
@@ -111,10 +111,11 @@ async function load(){
   const sel=$('tester'),cur=sel.value;sel.innerHTML='<option value="">Any tester</option>'+tes.map((t)=>'<option'+(t.tester===cur?' selected':'')+'>'+esc(t.tester)+'</option>').join('');
   /*gh254*/
   table($('accounts'),['Player','Tester','Credits','Earned','Units unlocked','Upgrades','Last seen'],acc.map(accountRow));
+  $('loadout-capped').hidden=!loads.capped;
   const unitRows=[];
-  for(const m of loads){for(const u of m.units){unitRows.push('<tr>'+'<td>'+esc(m.mission)+'</td>'+'<td>'+esc(u.unit)+'</td>'+'<td class="n">'+fmt(u.deployed)+'</td>'+'<td class="n">'+fmt(u.fromRoster)+'</td>'+'<td class="n">'+fmt(u.bought)+'</td>'+'<td class="n">'+fmt(m.runs,0)+' ('+fmt(m.loadoutRuns,0)+' with data)</td>'+'</tr>')}}
+  for(const m of loads.missions){for(const u of m.units){unitRows.push('<tr>'+'<td>'+esc(m.mission)+'</td>'+'<td>'+esc(u.unit)+'</td>'+'<td class="n">'+fmt(u.deployed)+'</td>'+'<td class="n">'+fmt(u.fromRoster)+'</td>'+'<td class="n">'+fmt(u.bought)+'</td>'+'<td class="n">'+fmt(m.runs,0)+' ('+fmt(m.loadoutRuns,0)+' with data)</td>'+'</tr>')}}
   table($('loadout-units'),['Mission','Unit','Deployed / run','From roster / run','Bought / run','Runs'],unitRows);
-  table($('loadout-orders'),['Mission',...VERBS],loads.map((m)=>'<tr>'+'<td>'+esc(m.mission)+'</td>'+VERBS.map((v)=>'<td class="n">'+fmt(m.orders[v])+'</td>').join('')+'</tr>'));
+  table($('loadout-orders'),['Mission',...VERBS],loads.missions.map((m)=>'<tr>'+'<td>'+esc(m.mission)+'</td>'+VERBS.map((v)=>'<td class="n">'+fmt(m.orders[v])+'</td>').join('')+'</tr>'));
   /*/gh254*/
   /*gh1410*/
   if(hl){

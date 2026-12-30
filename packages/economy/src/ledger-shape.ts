@@ -77,18 +77,39 @@ const LOST_OPTIONAL = { name: isStr, cause: isRec } as const;
 // GH-1380: a missing man is his roster entry plus the mission that lost him.
 const MISSING_REQUIRED = { ...ROSTER_REQUIRED, missionId: isStr } as const;
 const RESULT_REQUIRED = { stars: isNum, roe: isNum, ticks: isNum, lost: isNum } as const;
+// GH-298 (S11b): an officer's service record (field-commanders design §1.5). `missions` is a count the service patch
+// reads, so a fraction, a negative or an unsafe integer is not a count; `out` is a flag, 0 or 1, and nothing else.
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+// `id` and `wounded_in` follow the unit and mission id grammar (`unit.schema.json`, `mission.schema.json`), so a reader
+// can index by id without meeting `__proto__` or `constructor`, and the garage never shows another player's free text.
+const isId = (v: unknown): v is string => isStr(v) && /^[a-z0-9_]+$/.test(v) && v !== '__proto__' && v !== 'constructor';
+const OFFICER_REQUIRED = { id: isId, missions: isCount, out: (v: unknown) => v === 0 || v === 1 } as const;
+const OFFICER_OPTIONAL = { wounded_in: isId } as const;
 
 type KeyRule = (v: unknown) => unknown | undefined;
 const stringList: KeyRule = (v) => (Array.isArray(v) ? mapArray(v, (e) => (isStr(e) ? e : undefined)) : undefined);
 const numberRecord: KeyRule = (v) => (isRec(v) ? mapRecord(v, (x) => (isNum(x) ? x : undefined)) : undefined);
 const rows = (required: Readonly<Record<string, (v: unknown) => boolean>>, optional: Readonly<Record<string, (v: unknown) => boolean>>): KeyRule =>
   (v) => (Array.isArray(v) ? mapArray(v, (e) => shaped(e, required, optional)) : undefined);
+/** `roster.officers`: one record per officer id. A second record for an id already seen is dropped (the first stands),
+ *  so no reader has to choose between two service counts for one man. */
+const officerRows: KeyRule = (v) => {
+  if (!Array.isArray(v)) return undefined;
+  const seen = new Set<string>();
+  return mapArray(v, (e) => {
+    const r = shaped(e, OFFICER_REQUIRED, OFFICER_OPTIONAL);
+    if (r === undefined || seen.has(r.id as string)) return undefined;
+    seen.add(r.id as string);
+    return r;
+  });
+};
 
 const RULES: Readonly<Record<string, KeyRule>> = {
   'roster.surviving_units': rows(ROSTER_REQUIRED, ROSTER_OPTIONAL),
   'roster.reserve': rows(ROSTER_REQUIRED, ROSTER_OPTIONAL),
   'roster.lost': rows(LOST_REQUIRED, LOST_OPTIONAL),
   'roster.missing': rows(MISSING_REQUIRED, ROSTER_OPTIONAL),
+  'roster.officers': officerRows,
   'campaign.completed_missions': stringList,
   'intel.marked_positions': stringList,
   'roe.mission_ratings': numberRecord,

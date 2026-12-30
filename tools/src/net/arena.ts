@@ -89,9 +89,8 @@
  * run's own exit code never overtakes the signal's.
  */
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { BOT_MODELS, MATCHUPS, cleanCallsign, factionsOfMatchup, flagSetupFor, matchCapTicksOf, matchupAllowed, versusMapAllowed, winModeRequest, type BotModel, type CapConfig, type MatchConfig, type Matchup, type TransportStatus, type WinMode } from '@lions/net';
 import { goalsOf, productionOf, type MatchResult, type OutcomeGoals, type OutcomeProduction, type OutcomeSimAt } from '../../../packages/app/src/net/outcome';
 import { scoreOf, type MatchScore } from '../../../packages/app/src/net/scoreboard';
@@ -110,6 +109,7 @@ import { abortExternalPlayers, externalPlayer, externalPlayersStopped, parseTemp
 import { redactText } from './redact';
 import { MODE_FLAG_VALUES, modeFlag } from './win-rule';
 import { inProcess, passive, rush, type ArenaPlayer, type PlayerReport, type RunningPlayer } from './players';
+import { isMain } from '../../is-main.mjs';
 
 export interface ArenaArgs {
   /** Player specs: `passive`, `rush`, `cmd:<template>` (Task 14), or `preset:<id>` (GH-954 W2, `arena-presets.ts`). */
@@ -1015,17 +1015,7 @@ export function installSignalCleanup(o: { log?: (line: string) => void; exit?: (
   };
 }
 
-/** Whether this module is the process's entry point (and not imported by a spec). */
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-if (isEntry()) {
+if (isMain(import.meta.url, process.argv[1])) {
   const signals = installSignalCleanup();
   runArena(process.argv.slice(2)).then(
     // Once a signal has arrived its handler exits, with its own code.

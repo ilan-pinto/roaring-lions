@@ -163,13 +163,19 @@ describe('a route chunk that fails (Router + chunkFailed)', () => {
     expect(host.children).toHaveLength(0);
   });
 
-  it('without a chunkFailed option the router rethrows, as it always did', async () => {
-    const { router } = makeRouter(() => Promise.reject(new Error('gone')), false);
+  it('without a chunkFailed option the not-found screen stands in, the failure is logged, and nothing rejects (GH-2490)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { router, stage } = makeRouter(() => Promise.reject(new Error('gone')), false);
     await router.start();
-    await expect(router.navigate('/lazy')).rejects.toBeInstanceOf(ChunkLoadError);
+    await expect(router.navigate('/lazy')).resolves.toBeUndefined();
+    expect(stage.querySelector('[data-screen="404"]')).not.toBeNull();
+    expect(router.current()?.name).toBe('404');
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls[0]?.[1]).toBeInstanceOf(ChunkLoadError);
   });
 
-  it('any other error from a mount is still rethrown, not turned into the card', async () => {
+  it('any other error from a mount becomes the card too, logged once by the router (GH-2490)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const stage = document.createElement('div');
     document.body.appendChild(stage);
     window.history.replaceState(null, '', '/');
@@ -185,7 +191,10 @@ describe('a route chunk that fails (Router + chunkFailed)', () => {
       chunkFailed: chunkFailedCard('/'),
     });
     await router.start();
-    await expect(router.navigate('/bug')).rejects.toBeInstanceOf(TypeError);
-    expect(stage.querySelector('.rl-boot-error')).toBeNull();
+    await expect(router.navigate('/bug')).resolves.toBeUndefined();
+    expect(stage.querySelector('.rl-boot-error')).not.toBeNull();
+    expect(router.current()?.name).toBe('bug');
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls[0]?.[1]).toBeInstanceOf(TypeError);
   });
 });

@@ -42,7 +42,7 @@ import { coupons } from '@lions/data';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import type { D1Like, D1Stmt } from '../d1';
 import { budgetedOp } from './budget';
-import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, type CampaignRead } from './campaign';
+import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, storedLedger, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, readBrigade, type BrigadeState, type CreditEntry } from './credit';
 import { readOrSeed } from './credit-migrate';
@@ -114,9 +114,10 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
     // revision it read, so a credit Buy landing first sends this Buy round again. A member with no row keeps the
     // campaign's brigade, and the guard trips if a row appears before the batch.
     const row = credits ? await readBrigade(db, memberId) : null;
-    const held = camp?.body.brigade ?? emptyAccount();
+    // GH-2573: the canonical form (`storedBrigade`), never the raw column: a row stored before GH-2557 may name an inherited member.
+    const held = storedBrigade(camp);
     const brigade: BrigadeAccount = row === null ? held : { ...held, ...accountOfRow(row), version: held.version, grants: held.grants, coupons: held.coupons };
-    const input = storeInputFor({ ledger: camp?.body.ledger ?? {}, brigade, roar });
+    const input = storeInputFor({ ledger: storedLedger(camp), brigade, roar });
     const bought = buyWithCoins(input, roar, coinAsk, ctx.now);
     if (!bought.ok) {
       // The item is on sale but the wallet is short: `coins`. Anything else (earned, owned, unpriced, unknown): `closed`.
@@ -155,17 +156,22 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
   return sessionJson(out.status, out.body, setCookie);
 }
 
-/** What the member's claim and backfill journal rows already credited for coupon `id` (`detail.coupons[].credited`). */
-async function claimedFor(db: D1Like, memberId: string, id: string): Promise<number> {
+/** What the member's claim and backfill journal rows already credited, by coupon id (`detail.coupons[].credited`). ONE query
+ *  for every coupon, not one a coupon (GH-2289): several entries may share one code, and the route runs this on every attempt
+ *  of its CAS loop, so a per-entry read made its D1 cost grow with the entries (8 under one code passed the 50). */
+async function claimedByCoupon(db: D1Like, memberId: string): Promise<Map<string, number>> {
   const r = await db
     .prepare(
-      `SELECT COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
+      `SELECT json_extract(c.value, '$.id') AS id, COALESCE(SUM(json_extract(c.value, '$.credited')), 0) AS n
        FROM coin_journal j, json_each(j.detail, '$.coupons') c
-       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill') AND json_extract(c.value, '$.id') = ?2`,
+       WHERE j.member_id = ?1 AND j.kind IN ('claim', 'backfill')
+       GROUP BY json_extract(c.value, '$.id')`,
     )
-    .bind(memberId, id)
-    .first<{ n: number }>();
-  return r?.n ?? 0;
+    .bind(memberId)
+    .all<{ id: unknown; n: number }>();
+  const out = new Map<string, number>();
+  for (const row of r.results) if (typeof row.id === 'string') out.set(row.id, row.n);
+  return out;
 }
 
 export async function coupon(ctx: AccountCtx): Promise<Response> {
@@ -192,7 +198,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       ...(seeded?.couponIds ?? []),
     ];
     // `coupon_use`, never the brigade's own list, says what is used: a reset empties the brigade (A2-11).
-    const brigade: BrigadeAccount = { ...(seeded?.base ?? camp?.body.brigade ?? emptyAccount()), coupons: used };
+    const brigade: BrigadeAccount = { ...(seeded?.base ?? storedBrigade(camp)), coupons: used };
     const red = redeemCoupon(brigade, code, table, sha256Hex, ctx.now);
     if (!red.ok) {
       return {
@@ -210,10 +216,11 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       };
     }
     let coins = 0;
+    const claimed = await claimedByCoupon(db, memberId);
     for (const id of red.ids) {
       const entry = table.find((c) => c.id === id);
       const grant = entry === undefined ? 0 : couponGrant(entry);
-      coins += Math.max(0, grant - (await claimedFor(db, memberId, id)));
+      coins += Math.max(0, grant - (claimed.get(id) ?? 0));
     }
     const statements: D1Stmt[] = [];
     const paid = grantCouponCoins(roar, coins, red.ids, ctx.now);
@@ -243,7 +250,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       written = mirrorBrigade(red.account, after);
       creditsRow = creditsViewOf(after, row.revision + (entries.length > 0 ? 1 : 0));
     }
-    const body: CampaignBody = { ledger: camp?.body.ledger ?? {}, brigade: written, tutorialDone: camp?.body.tutorialDone ?? false };
+    const body: CampaignBody = { ledger: storedLedger(camp), brigade: written, tutorialDone: camp?.body.tutorialDone ?? false };
     statements.push(...(await campaignWrite(db, memberId, camp === null ? null : camp.revision, body, ctx.now)));
     for (const id of red.ids) {
       statements.push(db.prepare('INSERT INTO coupon_use (member_id, coupon_id, at) VALUES (?1, ?2, ?3)').bind(memberId, id, ctx.now));
@@ -298,7 +305,7 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     }
     let campaign: CampaignView | null = null;
     if (camp !== null) {
-      const body: CampaignBody = { ...camp.body, brigade: emptyAccount() };
+      const body: CampaignBody = { ...(JSON.parse(camp.text) as CampaignBody), brigade: emptyAccount() };
       statements.push(...(await campaignWrite(db, memberId, camp.revision, body, ctx.now)));
       campaign = await viewAt(body, camp.revision + 1);
     } else {

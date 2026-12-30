@@ -231,6 +231,13 @@ describe('rate limits', () => {
     expect((await post({ ...REPORT, launch: launchN(500) }, { now: NOW + 50 })).status).toBe(429);
     expect((await post({ ...REPORT, launch: launchN(501) }, { now: NOW + 51, headers: { 'cf-connecting-ip': '198.51.100.7' } })).status).toBe(204);
   });
+  it('GH-2901: an IPv6 client rotating addresses inside its /64 is one address (20 a day); another /64 still lands', async () => {
+    const { post } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    const v6 = (i: number) => ({ 'cf-connecting-ip': `2001:db8:5:5:${(i + 1).toString(16)}::1` });
+    for (let i = 0; i < LIMITS.ip; i++) expect((await post({ ...REPORT, launch: launchN(i) }, { now: NOW + i, headers: v6(i) })).status).toBe(204);
+    expect((await post({ ...REPORT, launch: launchN(500) }, { now: NOW + 50, headers: v6(500) })).status).toBe(429);
+    expect((await post({ ...REPORT, launch: launchN(501) }, { now: NOW + 51, headers: { 'cf-connecting-ip': '2001:db8:5:6::1' } })).status).toBe(204);
+  });
   it('all reports: 200 a day whatever the launches and addresses, then 429 until tomorrow', async () => {
     const { post, rows } = setup();
     const from = (i: number) => ({ 'cf-connecting-ip': `198.51.${i >> 8}.${i & 255}` });
@@ -241,6 +248,54 @@ describe('rate limits', () => {
     expect(retryAfter).toBe(Math.ceil((DAY - ((NOW + 300) % DAY)) / 1000));
     expect(rows()).toHaveLength(LIMITS.all);
     expect((await post({ ...REPORT, launch: launchN(9999) }, { now: NOW + DAY, headers: from(9999) })).status).toBe(204);
+  });
+});
+
+/** GH-2558: a request the day caps refuse writes nothing. The day is `NOW` in whole UTC days, written out. */
+describe('a refused report writes no rate_day row (GH-2558)', () => {
+  const TODAY = Math.floor(NOW / DAY);
+  const rateDays = (db: ReturnType<typeof setup>['db']) =>
+    db.raw.prepare('SELECT scope, key, n FROM rate_day ORDER BY scope, key').all() as { scope: string; key: string; n: number }[];
+  it('the global cap reached: a new launch from a new address is 429, and rate_day is exactly as it was', async () => {
+    const { db, post, rows } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('crash-all', '', ?, 200)").run(TODAY);
+    const before = rateDays(db);
+    const res = await post({ ...REPORT, launch: launchN(7777) }, { headers: { 'cf-connecting-ip': '198.51.100.77' } });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ retryAfter: Math.ceil((DAY - (NOW % DAY)) / 1000) });
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toEqual([]);
+  });
+  it('an address at its day cap: a new launch from it is 429, and no crash-launch row exists for that launch', async () => {
+    const { db, post } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    for (let i = 0; i < 20; i++) expect((await post({ ...REPORT, launch: launchN(i) }, { now: NOW + i })).status).toBe(204);
+    const fresh = launchN(600);
+    expect((await post({ ...REPORT, launch: fresh }, { now: NOW + 30 })).status).toBe(429);
+    expect(db.raw.prepare("SELECT COUNT(*) AS n FROM rate_day WHERE scope = 'crash-launch' AND key = ?").get(fresh)).toEqual({ n: 0 });
+    expect(db.raw.prepare("SELECT n FROM rate_day WHERE scope = 'crash-all'").get()).toEqual({ n: 20 });
+  });
+  it('a launch at its day cap, sent from five new addresses: every one is 429, and rate_day is exactly as it was', async () => {
+    const { db, post, rows } = setup({ TICKET_SECRET: 't'.repeat(32) });
+    db.raw.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('crash-launch', ?, ?, 10)").run(L1, TODAY);
+    const before = rateDays(db);
+    for (let i = 1; i <= 5; i++) {
+      expect((await post(REPORT, { now: NOW + i, headers: { 'cf-connecting-ip': `2001:db8::${i}` } })).status).toBe(429);
+    }
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toEqual([]);
+  });
+  it('with no IP secret at all: no crash-ip row is ever written, and the global cap still refuses with nothing written', async () => {
+    const { db, post, rows } = setup({ STATS_PASSWORD: undefined });
+    expect((await post(REPORT)).status).toBe(204);
+    expect(rateDays(db)).toEqual([
+      { scope: 'crash-all', key: '', n: 1 },
+      { scope: 'crash-launch', key: L1, n: 1 },
+    ]);
+    db.raw.prepare("UPDATE rate_day SET n = 200 WHERE scope = 'crash-all'").run();
+    const before = rateDays(db);
+    expect((await post({ ...REPORT, launch: launchN(8888) }, { now: NOW + 1 })).status).toBe(429);
+    expect(rateDays(db)).toEqual(before);
+    expect(rows()).toHaveLength(1);
   });
 });
 

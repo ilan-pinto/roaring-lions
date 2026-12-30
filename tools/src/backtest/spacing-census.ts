@@ -30,8 +30,6 @@
 // `sepDiag` counts only participants (a type with a footprint). Today that is vehicles, so the foot valve and contact
 // counts read zero until S5c. That zero is a reading, not a gap in the instrument; the circles arm of the choke probe
 // is where the foot valve is visible now.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { FORMATION_CLASSES, MissionRuntime, Sim, TICKS_PER_SECOND, fx, type Command, type UnitType, type UnitTypeJson } from '@lions/sim';
 import { applyTerrain, parseMap, roadMaskOf, units, type MapId } from '@lions/data';
@@ -45,6 +43,7 @@ import { versusAnchors } from '../../../packages/app/src/net/versus-seats';
 import { versusSpawns } from '../../../packages/app/src/net/versus-force';
 import { roomReserved } from '../../../packages/app/src/net/versus-reserved';
 import { layoutOf, world as versusWorld } from './versus-probe';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------------------------
 // Geometry (float: this file is a tool, never the sim).
@@ -953,7 +952,7 @@ async function main(): Promise<void> {
   if (jsonPath !== undefined) writeFileSync(jsonPath, JSON.stringify(json, null, 1));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e: unknown) => {
     console.error(e);
     process.exitCode = 1;

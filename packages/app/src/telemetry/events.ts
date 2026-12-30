@@ -168,6 +168,7 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
     case 'tend': // GH-1946: nor the medic's tend order
     case 'enterTunnel': // GH-681: nor these two, a versus seat's tunnel verbs
     case 'vent':
+    case 'defuse': // GH-7 S3: not a contract verb yet; adding one is a telemetry schema change, with slice S5's button
       return null;
   }
 }

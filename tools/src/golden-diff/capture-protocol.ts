@@ -839,6 +839,25 @@ export const DUSK_SCENARIO: Scenario = {
   targetTick: QUIET_SCENARIO.targetTick,
 };
 
+/** GH-2656 (part of GH-161): the valley backdrop, which no scenario looked at. `wadi_halam_4` is the one Wadi Halam map whose JSON
+ *  carries a `backdrop` block (`wadi_halam_basin` has none, and `ein_qasab_3` and `jebel_matar` are wetland maps); its `valley` is
+ *  `ns`, so the walls stand beyond the west and east edges, and the west wall carries 22 of the 46 pieces, its terrace run included.
+ *  `civ_refuge` (3,24) sits three tiles in from that edge, beside the sandbox force's own anchor (`kdf_crossing`, 9,21), so the rim
+ *  there is seen ground, not the never-seen floor. At zoom 1 (above `LOD1_BELOW_ZOOM`, so the full kit) the frame holds the feet of
+ *  nine west-wall pieces and 38 of the rim's 48 rows (`baseline.test.ts` projects them from the map). Tick 100, frozen, like the
+ *  rest. REPORT-ONLY: see `BASELINES['halam-backdrop']` for what ends that. */
+export const HALAM_BACKDROP_SCENARIO: Scenario = {
+  id: 'halam-backdrop',
+  description:
+    'wadi_halam_4 @ civ_refuge (3,24), zoom 1, tick 100 -- the valley backdrop (GH-161) beyond the west rim: the far wall, its ' +
+    'terraces and the floor ring, with the rim itself in view. Report-only (GH-2656).',
+  sandboxMap: 'wadi_halam_4',
+  cameraMarker: 'civ_refuge',
+  ticks: 100, // unused when targetTick is set
+  targetTick: 100,
+  zoom: 1,
+};
+
 /** Every scenario this harness knows about. `three-baseline-gate.ts` runs
  *  all of them, each against its own budget. Add a new one here rather than
  *  building another ad-hoc scenario by hand.
@@ -861,6 +880,7 @@ export const SCENARIOS: readonly Scenario[] = [
   RAGDOLL_SCENARIO,
   SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
+  HALAM_BACKDROP_SCENARIO,
   COMBAT_SCENARIO,
 ];
 
@@ -1214,6 +1234,35 @@ export function insigniaReadyRefusal(ready: boolean | null): string | null {
   return (
     `the Roaring Lion insignia distance field was not loaded after ${INSIGNIA_READY_TIMEOUT_MS} ms: ` +
     'the vehicle hulls would be captured without their roundels, so the capture is refused'
+  );
+}
+
+/** How long the capture waits for the building wrecks before it refuses. A map's wreck GLBs are a few MiB from the page's own
+ *  origin, decoded once; a healthy load lands in seconds even on SwiftShader, so this is a bound on a hang, never a tuned band. */
+export const WRECKS_READY_TIMEOUT_MS = 30_000;
+
+/** GH-2190: a building type's wreck now loads at the first hit on the type, so whether a building that falls during the settle
+ *  draws its wreck or stands held under its cloud would be a race. Run BEFORE `BOOT_SETTLE_SCRIPT`, beside the insignia wait: it
+ *  reads `__lions.wrecksReady()` (true: every wreck loaded and decoded; false: one failed) and races it against a timer. Returns
+ *  `{ ready: true | false | null }`, null meaning the timer won. The timer is cleared so the page holds nothing open. */
+export const WRECKS_READY_SCRIPT = `(async () => {
+  let timer;
+  const timeout = new Promise(function (res) { timer = setTimeout(function () { res(null); }, ${WRECKS_READY_TIMEOUT_MS}); });
+  const ready = await Promise.race([window.__lions.wrecksReady(), timeout]);
+  clearTimeout(timer);
+  return JSON.stringify({ ready: ready });
+})()`;
+
+/** Why a capture whose wreck wait returned `ready` must not be photographed, or null when it may. A hang and a failed load both
+ *  refuse, naming the wrecks: never a capture whose collapsed buildings depend on when a file landed. */
+export function wrecksReadyRefusal(ready: boolean | null): string | null {
+  if (ready === true) return null;
+  if (ready === false) {
+    return 'a building wreck mesh failed to load or decode (or the renderer was disposed): a building that falls in the settle would be captured without it';
+  }
+  return (
+    `the building wreck meshes were not loaded after ${WRECKS_READY_TIMEOUT_MS} ms: ` +
+    'a building that falls in the settle could be captured standing or as its wreck, so the capture is refused'
   );
 }
 

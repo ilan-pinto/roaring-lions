@@ -23,10 +23,11 @@ const ROOT = join(__dirname, '..', '..');
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'maplib-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** A fresh copy of tools/maps beside a link to data/, so build.mjs's ROOT (three levels up) finds the shipped files. */
+/** A fresh copy of tools/maps (and the entry test it imports) beside a link to data/, so build.mjs's ROOT (three levels up) finds the shipped files. */
 function copy(name: string): string {
   const dir = join(scratch, name);
   cpSync(join(ROOT, 'tools', 'maps'), join(dir, 'tools', 'maps'), { recursive: true });
+  cpSync(join(ROOT, 'tools', 'is-main.mjs'), join(dir, 'tools', 'is-main.mjs')); // build.mjs's entry test (GH-2591)
   symlinkSync(join(ROOT, 'data'), join(dir, 'data'));
   return dir;
 }

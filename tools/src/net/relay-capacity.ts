@@ -11,6 +11,7 @@
  * Nothing here calls a network. The output is a table: matches a day each resource allows on Free, which resource binds, and what
  * a month of N matches a day costs on Paid.
  */
+import { isMain } from '../../is-main.mjs';
 
 /** What one room does, per game minute. A match is `minutes` long; the room keeps its clock running (no hibernation) the whole time. */
 export interface MatchModel {
@@ -176,4 +177,4 @@ export function main(): void {
   }
 }
 
-if (process.argv[1]?.endsWith('relay-capacity.ts') === true) main();
+if (isMain(import.meta.url, process.argv[1])) main();

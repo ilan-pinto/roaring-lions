@@ -6,7 +6,8 @@
 // are never run from here, and a matrix row that names one is refused before anything is planned.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
+import { changedIndex, isCode, loadRepo, readersOf as indexReadersOf } from './file-readers.mjs';
 
 export const MATRIX_PATH = new URL('./gate-matrix.json', import.meta.url);
 export const FORBIDDEN_IN_CMD = ['ui:routes', 'ui:shots', 'golden-baseline'];
@@ -69,10 +70,18 @@ function colocatedTest(path) {
   return m ? `${m[1]}.test.ts` : null;
 }
 
-/** The ordered (cost ascending, then first appearance), de-duplicated gate list, each with the paths that triggered it. */
-export function planGates(paths, matrix, exists = existsSync) {
+/**
+ * The ordered (cost ascending, then first appearance), de-duplicated gate list, each with the paths that triggered it.
+ * `readersOf` gives the tests that read a path by path (file-readers.mjs, GH-2747); a `readers` gate runs them for a
+ * changed path that is not code, and plans nothing for a path no test reads. The default reads none: `main` passes the
+ * real index, and a test passes literals.
+ * @param {readonly string[]} paths
+ * @param {(path: string) => readonly string[]} [readersOf]
+ */
+export function planGates(paths, matrix, exists = existsSync, readersOf = () => []) {
   const byId = new Map();
   const tests = new Set();
+  const readerTests = new Set();
   for (const path of paths) {
     for (const row of matrix.rows) {
       if (!globMatch(row.glob, path)) continue;
@@ -82,6 +91,11 @@ export function planGates(paths, matrix, exists = existsSync) {
           const t = colocatedTest(path);
           if (!t || !exists(t)) continue;
           tests.add(t);
+        }
+        if (def.readers) {
+          const rs = isCode(path) ? [] : readersOf(path);
+          if (rs.length === 0) continue;
+          for (const t of rs) readerTests.add(t);
         }
         let g = byId.get(id);
         if (!g) {
@@ -100,7 +114,29 @@ export function planGates(paths, matrix, exists = existsSync) {
     colo.argv = [...colo.cmd.split(/\s+/).filter((t) => t !== ''), ...sorted];
     colo.cmd = `${colo.cmd} ${sorted.map(shellQuote).join(' ')}`;
   }
+  const readersGate = [...byId.values()].find((g) => matrix.gates[g.id].readers);
+  if (readersGate) {
+    // A test the colocated gate already runs is not run twice; if that leaves none, the gate goes.
+    const sorted = [...readerTests].filter((t) => !tests.has(t)).sort();
+    if (sorted.length === 0) byId.delete(readersGate.id);
+    else {
+      readersGate.argv = [...readersGate.cmd.split(/\s+/).filter((t) => t !== ''), ...sorted];
+      readersGate.cmd = `${readersGate.cmd} ${sorted.map(shellQuote).join(' ')}`;
+    }
+  }
   return [...byId.values()].sort((a, b) => a.cost - b.cost);
+}
+
+/**
+ * The readers the plan leaves out on purpose: the changed CODE paths that some test reads by path, and those tests
+ * (GH-2747 skips them: a code path runs lint, typecheck and its colocated test, and main.ts alone has dozens of
+ * source-pin readers). Printed, so the skip is said rather than silent; CI runs them all.
+ * @param {readonly string[]} paths
+ * @param {(path: string) => readonly string[]} readersOf
+ */
+export function skippedCodeReaders(paths, readersOf) {
+  const code = paths.filter((p) => isCode(p) && readersOf(p).length > 0);
+  return { paths: code, tests: [...new Set(code.flatMap((p) => readersOf(p)))].sort() };
 }
 
 /**
@@ -254,13 +290,20 @@ function verifyBranch(argv, base, matrix) {
     console.error(`factory:verify: ${ep}`);
     return 1;
   }
-  const plan = planGates(paths, matrix);
+  const repo = loadRepo();
+  const index = changedIndex(repo.tests, repo.tracked, paths);
+  const readersOf = (p) => indexReadersOf(p, index);
+  const plan = planGates(paths, matrix, existsSync, readersOf);
+  const skipped = skippedCodeReaders(paths, readersOf);
   const problems = [
     ['release-notes', releaseNoteProblem(paths, messages, paths.includes(NEXT_JSON))],
     ['falsification', falsificationProblem(added, messages)],
   ];
   console.log(`factory:verify: base ${base}, ${paths.length} changed paths, ${plan.length} gates`);
   for (const g of plan) console.log(`  [${String(g.cost).padStart(3)}] ${g.id} (${g.where}): ${g.cmd}  <- ${g.paths.length} path(s), e.g. ${g.paths[0]}`);
+  if (skipped.paths.length > 0) {
+    console.log(`  not run here: ${skipped.tests.length} test(s) that read ${skipped.paths.length} changed code path(s) by path (code runs its colocated test; CI runs these); list them with node tools/factory/file-readers.mjs ${skipped.paths.map(shellQuote).join(' ')}`);
+  }
   const skills = skillsFor(paths, matrix);
   console.log(`  domain skills to open first: ${skills.length === 0 ? 'none' : skills.map((k) => `${k.skill} (${k.paths.length} path${k.paths.length === 1 ? '' : 's'})`).join(', ')}`);
   const reviews = reviewsFor(paths, matrix);
@@ -304,6 +347,6 @@ function verifyBranch(argv, base, matrix) {
   return failed ? 1 : 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exit(main(process.argv.slice(2)));
 }

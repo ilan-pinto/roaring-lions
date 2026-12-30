@@ -174,12 +174,15 @@ REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import civilian_retarget as retarget  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2470: where art/blend/ is read from
 import civilian_roles as roles  # noqa: E402
 import import_meshy_soldier as soldier  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "units"))
 from import_meshy_crew_team import _keep_base_color  # noqa: E402  -- the B3 bake-keeping rule, shared
 
-SRC_DIR = os.path.join(REPO, "art", "blend", "civilian")
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository.
+SRC_DIR = blend_source("art", "blend", "civilian")
 OUT_DIR = os.path.join(REPO, "art", "meshes", "civilians")
 
 #: See the module docstring. Same value as every other Meshy import here.
@@ -355,7 +358,7 @@ HELD_FRAMES = 2
 def source_path(figure, clip):
     """The supplied GLB feeding `clip` for `figure`, or None when that figure
     was not supplied one (the child's `idle` and `down`)."""
-    directory = os.path.join(SRC_DIR, FIGURES[figure]["dir"])
+    directory = require_blend_source(os.path.join(SRC_DIR, FIGURES[figure]["dir"]))
     fragment = CLIP_SOURCES[clip]
     for name in sorted(os.listdir(directory)):
         if fragment in name and name.endswith(".glb"):

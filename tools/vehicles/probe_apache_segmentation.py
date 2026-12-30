@@ -21,6 +21,7 @@ moves them, re-measure before trusting `SEGMENT_MATCH_RADIUS`.
 """
 import math
 import os
+import sys
 import time
 
 import bpy
@@ -28,19 +29,18 @@ import numpy as np
 from mathutils import Vector, kdtree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(os.path.dirname(HERE))
-ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+sys.path.insert(0, os.path.dirname(HERE))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
+
+#: `art/blend/` is gitignored and local-only: read under RL_BLEND_SOURCE_ROOT
+#: when that is set, else under this repository.
 SRC_DIR = os.path.join("art", "blend", "KDF", "AH-64 attack helicopter")
 PARTSEG = "Meshy_AI_attack_helicopter_spl_0830150207_part-segmentation.blend"
 TEXTURED = "Meshy_AI_attack_helicopter_3d_0830150132_image-to-3d-texture.blend"
 
 
 def _resolve(name):
-    for root in ROOTS:
-        p = os.path.join(root, SRC_DIR, name)
-        if os.path.exists(p):
-            return p
-    raise SystemExit(f"source not found: {name} (tried {ROOTS})")
+    return require_blend_source(blend_source(SRC_DIR, name))
 
 
 def _coords(ob):

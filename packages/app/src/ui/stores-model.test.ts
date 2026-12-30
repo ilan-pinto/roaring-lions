@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { emptyRoar, grantCouponCoins, networkView, singlePlayerView } from '../roar-wallet';
 import { emptyAccount } from '../brigade-account';
+import { validateConfig } from '@lions/net';
+import { offlineConfig } from '../net/offline-match';
 import type { LedgerData, MissionResult, UnlockGate } from '@lions/sim';
 import {
   buyEnabled,
@@ -265,7 +267,7 @@ describe('special units are bought with coins (single-player)', () => {
     }
   });
 
-  it('buying spends coins only, opens the unit for single-player, and not for co-op or skirmish', () => {
+  it('buying spends coins only, opens the unit for single-player and offline skirmish against the computer, and not for a room', () => {
     const before = funded();
     const { account, ok } = buyWithCoins(input({ credits: 0 }), before, { kind: 'unit', unitId: 'spg_long_range' }, 9);
     expect(ok).toBe(true);
@@ -273,8 +275,16 @@ describe('special units are bought with coins (single-player)', () => {
     expect(account.coins.free).toBe(100000 - 650);
     expect(account.receipts.at(-1)).toMatchObject({ kind: 'unit', unitId: 'spg_long_range', coins: { free: 650, paid: 0 }, credits: 6500 });
     const brigade = emptyAccount();
-    expect(singlePlayerView(brigade, account).boughtUnits.has('spg_long_range')).toBe(true);
+    const single = singlePlayerView(brigade, account).boughtUnits;
+    expect(single.has('spg_long_range')).toBe(true);
+    // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the single-player view is what an offline skirmish against the computer
+    // reads (`main.ts`'s playComputer), so the special rides the human seat of that match's config...
+    const offline = offlineConfig({ map: 'tel_marum', matchup: 'kdf', callsign: 'Ari', computerName: 'Computer', build: 'test', seed: 1, owned: single });
+    expect(offline.seats[0].unlocks).toEqual(['spg_long_range']);
+    // ...and no room: the network view (earned only) does not open it, and since GH-2045 a room reads no account at all; a room
+    // config that carries it anyway is refused by the validator (`offline-specials.test.ts` holds the rest).
     expect(networkView(brigade, account).boughtUnits.has('spg_long_range')).toBe(false);
+    expect(validateConfig({ ...offline, matchId: 'M', code: 'ABCDEF' })).toBeNull();
     // ...and the card now reads "bought with coins", with nothing left to buy.
     const after = unitItem(
       kdfUnits(new Set(['spg_long_range'])).find((u) => u.id === 'spg_long_range') as StoreUnit,

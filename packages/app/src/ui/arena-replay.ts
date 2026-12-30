@@ -16,7 +16,9 @@
  * - At the end it compares the page's own `sim.hash()` with the one the referee recorded and says whether the
  *   replay ended in the referee's state.
  * - The disposer contract: leaving aborts a fetch in flight, disposes the battlefield (a boot that lands after the
- *   page is gone is disposed the moment it lands), removes the strip and the stage and empties the host.
+ *   page is gone is disposed the moment it lands), removes the strip, the stage and the notice -- its OWN nodes, never the
+ *   host's others, which may be a newer screen's on the router's stale path (GH-2522). A battlefield that fails to boot takes
+ *   down the strip, the read interval, the transport and the stage, and leaves the notice saying so.
  *
  * Every string goes through `t()`; player names, the map and the numbers are data.
  */
@@ -26,6 +28,7 @@ import { isReplaySpeed, REPLAY_SPEEDS, ReplayTransport, type ReplaySpeed } from 
 import { stripText, viewerFor, type SpectateHooks, type SpectatorHandle, type SpectatorReading, type ViewChoice } from '../net/spectator';
 import type { Connected } from '../net/connect';
 import { t } from '../i18n/t';
+import { createReplaySpeedMeter } from './replay-speed-meter';
 import type { Disposer } from '../shell/router';
 import { mountArenaStrip } from './arena-strip';
 
@@ -118,7 +121,7 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
     try { disposeBattlefield(); } finally {
       stage?.remove();
       transport?.close();
-      host.replaceChildren();
+      root.remove();
     }
   };
 
@@ -191,16 +194,9 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
     });
 
     // The measured speed: ticks run per second of wall time, in units of 20 a second. Reset whenever what is asked changes.
-    let sample: { tick: number; ms: number; speed: number } | null = null;
-    let achieved: number | null = null;
-    const measure = (tick: number): void => {
-      const at = now();
-      if (tr.paused || ended) { sample = null; achieved = null; return; }
-      if (sample === null || sample.speed !== tr.speed) { sample = { tick, ms: at, speed: tr.speed }; achieved = null; return; }
-      if (at - sample.ms < 1000) return;
-      achieved = ((tick - sample.tick) / (at - sample.ms)) * 1000 / 20;
-      sample = { tick, ms: at, speed: tr.speed };
-    };
+    // One copy, shared with the other replay screen (`replay-speed-meter.ts`, GH-2292).
+    const meter = createReplaySpeedMeter(now);
+    const measure = (tick: number): void => { meter.measure(tick, tr.speed, tr.paused || ended); };
     const paint = (): void => {
       if (disposed) return;
       const tick = reading?.tick ?? 0;
@@ -218,9 +214,9 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
       pauseBtn.setAttribute('aria-pressed', String(tr.paused));
       for (const [s, b] of speedBtns) b.setAttribute('aria-checked', String(s === tr.speed));
       progress.textContent = t('arena.replay.progress', { tick, total: replay.end.ticks });
-      const slow = achieved !== null && achieved < tr.speed * 0.9;
-      actual.hidden = !slow;
-      actual.textContent = slow && achieved !== null ? t('arena.replay.actual', { speed: Math.round(achieved * 10) / 10 }) : '';
+      const shown = meter.slowAt(tr.speed);
+      actual.hidden = shown === null;
+      actual.textContent = shown !== null ? t('arena.replay.actual', { speed: shown }) : '';
       digest.textContent = result === null ? '' : result.text;
       digest.classList.toggle('rl-good', result?.same === true);
       digest.classList.toggle('rl-bad', result?.same === false);
@@ -257,6 +253,16 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
       // The replay stops exactly where the referee did.
       capTicks: replay.end.ticks,
     };
+    // GH-2522: a boot that fails takes down everything `start` put up, as replay-viewer.ts's giveUp does; the notice says why.
+    const giveUp = (): void => {
+      if (timer !== null) { clearIv(timer); timer = null; }
+      strip?.dispose();
+      strip = null;
+      st.remove();
+      stage = null;
+      tr.close();
+      transport = null;
+    };
     paint();
     timer = setIv(read, STRIP_MS);
     deps.boot(st, ac.signal, spectate, replay.header.game.map).then((d) => {
@@ -265,6 +271,7 @@ export function showArenaReplay(host: HTMLElement, deps: ArenaReplayDeps): Dispo
     }, (err: unknown) => {
       if (disposed || (err instanceof DOMException && err.name === 'AbortError')) return;
       console.warn('arena replay: the battlefield could not be shown', err);
+      giveUp();
       host.appendChild(root);
       say(t('arena.replay.err.boot'), true);
     });

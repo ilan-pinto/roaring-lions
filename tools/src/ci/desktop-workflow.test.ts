@@ -8,6 +8,8 @@
 // The cases that need a workflow to be RED once were run by hand; the commit message that added this file holds them.
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { gateFor, parseArgs } from '../perf/memory-args';
+import { DESKTOP_TAB_BUDGETS } from '../perf/memory-budgets';
 
 const ROOT = new URL('../../../', import.meta.url);
 const read = (rel: string): string => readFileSync(new URL(rel, ROOT), 'utf8');
@@ -66,9 +68,28 @@ describe('desktop.yml: the artifact, the timeout, the privileges', () => {
     expect(up).toContain('uses: actions/upload-artifact@');
     expect(up).toContain('dist-desktop/roaring-lions-linux-x64.tar.gz');
     expect(up).toContain('dist-desktop/smoke.json');
-    expect(up).toContain('if: always()');
+    // GH-2546 (storage): pushes and dispatches only, one day; still after a failed smoke on those.
+    expect(up).toContain("if: ${{ always() && github.event_name != 'pull_request' }}");
+    expect(up).toMatch(/\n {10}retention-days: 1\n/);
     // The packager's own name for the file is the same text.
-    expect(builder).toContain('`roaring-lions-${platform}-${arch}.${isMac ? \'zip\' : \'tar.gz\'}`');
+    expect(builder).toContain('`roaring-lions-${platform}-${arch}.${ext}`');
+    expect(builder).toContain("const ext = isMac || isWindows ? 'zip' : 'tar.gz';");
+  });
+  // GH-2953: the unsigned Windows package, cross-built on the same runner from the web build the smoke step has just made.
+  it('cross-builds the Windows package after the smoke, on every run but a push, and it cannot pass quietly', () => {
+    const win = step(workflow, 'Cross-build the unsigned Windows package');
+    expect(win).toContain('run: pnpm desktop:package --skip-build --win32-x64');
+    expect(win).not.toMatch(/continue-on-error/);
+    expect(win).not.toMatch(/\|\|/);
+    expect(win.match(/^\s*if:.*$/gm)?.map((l) => l.trim())).toEqual(["if: github.event_name != 'push'"]);
+    expect(win).toMatch(/timeout-minutes: \d+/);
+    expect(workflow.indexOf('Package the desktop build and boot First Light offline')).toBeLessThan(workflow.indexOf('Cross-build the unsigned Windows package'));
+  });
+  it('keeps the Windows package only from a dispatch, for one day (GH-2546)', () => {
+    const up = step(workflow, 'Upload the Windows package');
+    expect(up).toContain("if: github.event_name == 'workflow_dispatch'");
+    expect(up).toContain('path: dist-desktop/roaring-lions-win32-x64.zip');
+    expect(up).toMatch(/\n {10}retention-days: 1\n/);
   });
   it('the job has an integer timeout-minutes at the job level, above the packager\'s two launch deadlines', () => {
     const m = /^ {4}timeout-minutes: (\d+)\s*(#.*)?$/m.exec(workflow);
@@ -161,9 +182,22 @@ describe('desktop.yml: the per-tab memory walk (GH-2070)', () => {
   it('is not a step of ci.yml\'s `memory` job (that one judges the dev server)', () => {
     expect(read('.github/workflows/ci.yml')).not.toMatch(/perf:memory -- --desktop/);
   });
-  it('the flag it passes exists in the instrument, and the budget it judges is keyed for the runner (linux x64 SwiftShader)', () => {
-    expect(read('tools/src/perf/memory.ts')).toContain("argv.includes('--desktop')");
-    expect(read('tools/src/perf/memory-budgets.ts')).toMatch(/DESKTOP_TAB_BUDGETS[^=]*= \{\n {2}'linux-x64-swiftshader'/);
+  // Driven, not read: the workflow's own flags go through the instrument's parser and its budget pick (`memory-args.ts`, GH-2905), so a flag the
+  // instrument stopped knowing, or one that picked another budget, is red wherever that code lives. `memory.ts` runs its walk on import, so that it
+  // calls these two is the one thing still read from its text.
+  it('the flags it passes make the instrument judge the desktop per-tab budget, keyed for the runner (linux x64 SwiftShader)', () => {
+    const flags = /^\s*run: pnpm perf:memory -- (.+)$/m.exec(walk)?.[1].trim().split(/\s+/) ?? [];
+    expect(flags.slice(0, 2)).toEqual(['--desktop', '--gate']); // the rest say where it serves and writes
+    const args = parseArgs(flags, '/repo');
+    expect([args.desktop, args.gate, args.serve]).toEqual([true, true, 'preview']);
+    const tab = DESKTOP_TAB_BUDGETS['linux-x64-swiftshader'];
+    expect(tab).toBeDefined();
+    const judged = gateFor('linux-x64-swiftshader', args);
+    expect(judged?.conditions).toBe(tab?.conditions);
+    expect(gateFor('linux-x64-swiftshader', parseArgs(['--gate'], '/repo'))?.conditions).not.toBe(tab?.conditions);
+    const instrument = read('tools/src/perf/memory.ts');
+    expect(instrument).toMatch(/= parseArgs\(process\.argv\.slice\(2\), /);
+    expect(instrument).toContain('const budget = gateFor(env, args);');
   });
 });
 

@@ -21,6 +21,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { stripDamage } from './damage-pass';
 import { stripKit } from './kit-pass';
 import { stripWreck } from './wreck-pass';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const VEHICLES = path.join(REPO, 'art', 'meshes', 'vehicles');
@@ -55,8 +56,7 @@ export async function runPeel(ids: readonly string[], dir: string = VEHICLES): P
   }
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   runPeel(parsePeelArgs(process.argv.slice(2))).then(
     () => process.exit(0),
     (err: unknown) => {

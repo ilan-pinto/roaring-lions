@@ -57,7 +57,7 @@ import {
   type UnlockGate,
   type SimEvent,
 } from '@lions/sim';
-import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf } from '@lions/data';
+import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf, deviceTypes } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { WADI_HALAM_CHAIN, WADI_HALAM_PLANS } from './plans/wadi_halam';
 import { START_LAYOUT } from '../mission-harness';
@@ -220,6 +220,8 @@ function run(id: string, plan: Plan, ledger: LedgerData, seed: number, probe: Pr
   for (const tr of tunnelRoutes) sim.addTunnel(tr);
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const unitData = units as Record<string, any>;
   const resolved = resolveUpgrades(mission, ledger, (u) => gateOf(unitData[u]));
   const rt = new MissionRuntime(sim, resolved, {

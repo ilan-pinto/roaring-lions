@@ -24,10 +24,11 @@
 //   after  (NW 10.5, SW  9.5, SE 37.5)  passive  0/100 [100/0/0/0]   naive 99  sensible 100  optimal 100
 // Every winning run reads 5.00 min: the relief hold is a fixed 300 s clock.
 import { Sim, fx, TICKS_PER_SECOND, MissionRuntime, type MissionJson, type TunnelRouteJson } from '@lions/sim';
-import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf } from '@lions/data';
+import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf, deviceTypes } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { firstLightPlan } from './plans/beit_sahwan';
 import { START_LAYOUT } from '../mission-harness';
+import { isMain } from '../../is-main.mjs';
 
 type Tier = 'passive' | 'naive' | 'sensible' | 'optimal';
 const ID = 'beit_sahwan_breach';
@@ -62,6 +63,8 @@ export function runFirstLight(tier: Tier, seed: number, mission: MissionJson = m
   for (const r of tunnelRoutes) sim.addTunnel(r);
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const rt = new MissionRuntime(sim, mission, {
     startLayout: START_LAYOUT, // GH-1360 S3b: shipped missions start in the assembly layout
     typeIdOf: (u) => typeOf.get(u) as number,
@@ -109,8 +112,7 @@ export function runFirstLight(tier: Tier, seed: number, mission: MissionJson = m
   };
 }
 
-const isMain = process.argv[1]?.endsWith('fl_ladder.ts');
-if (isMain) {
+if (isMain(import.meta.url, process.argv[1])) {
   const seedsN = Number(process.argv[2] ?? 30);
   const tiers = (process.argv.slice(3).length ? process.argv.slice(3) : ['passive', 'naive', 'sensible', 'optimal']) as Tier[];
   const seeds = [424242, ...Array.from({ length: seedsN - 1 }, (_, k) => k + 1)];

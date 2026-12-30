@@ -9,8 +9,12 @@
 // one a stub install puts there. It used to end in `/usr/bin:/bin`, and the daily dev check's container keeps a real ffmpeg in
 // /usr/bin: there the two FAILS LOUDLY tests read exit 0. The PATH now holds the stubs, the stub install's directory, and a directory
 // of links to the few host tools the step and the stubs call by name (HOST_TOOLS), and no system directory at all.
+//
+// GH-2760: the step first runs the real tools/ci/apt-drop-microsoft.sh (copied under the scratch directory it runs in) against a
+// scratch /etc/apt (APT_ETC) holding the runner's Microsoft source; the stub `apt-get update` records whether that source was still
+// in apt's lists when it ran.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,7 +41,7 @@ function stepOf(yml: string, name: string): { run: string; timeoutMinutes: numbe
 const STEP = stepOf(WORKFLOW, STEP_NAME);
 
 /** Every external the step and the stubs below call by name (`sudo`, `timeout`, `apt-get`, `dpkg` and `sleep` are stubs). */
-const HOST_TOOLS = ['bash', 'chmod', 'grep', 'sed', 'seq', 'tee'] as const;
+const HOST_TOOLS = ['bash', 'chmod', 'grep', 'mkdir', 'mv', 'sed', 'seq', 'tee'] as const;
 
 /** A directory of links to HOST_TOOLS, found on the test's own PATH; never a whole system directory, which may hold an ffmpeg. */
 function hostToolsDir(): string {
@@ -68,6 +72,10 @@ interface Outcome {
   mirrors: string;
   /** What `command -v ffmpeg` and `command -v ffprobe` find under the step's PATH after it ran (empty: nothing). */
   probe: string;
+  /** How many `apt-get update` calls ran while the Microsoft source was still in apt's lists (GH-2760). */
+  updatesWithMicrosoft: number;
+  /** What is left in the scratch sources.list.d after the step. */
+  aptSources: string[];
 }
 
 /**
@@ -84,6 +92,12 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
   const mirrors = path.join(dir, 'apt-mirrors.txt');
   writeFileSync(mirrors, 'http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://archive.ubuntu.com/ubuntu/\tpriority:2\n');
   writeFileSync(path.join(dir, 'plan'), plan.join('\n') + '\n');
+  mkdirSync(path.join(dir, 'tools', 'ci'), { recursive: true });
+  copyFileSync(new URL('../../../tools/ci/apt-drop-microsoft.sh', import.meta.url), path.join(dir, 'tools', 'ci', 'apt-drop-microsoft.sh'));
+  const aptParts = path.join(dir, 'etc-apt', 'sources.list.d');
+  mkdirSync(aptParts, { recursive: true });
+  writeFileSync(path.join(aptParts, 'microsoft-prod.list'), 'deb [arch=amd64] https://packages.microsoft.com/ubuntu/26.04/prod resolute main\n');
+  writeFileSync(path.join(aptParts, 'ubuntu.list'), 'deb http://azure.archive.ubuntu.com/ubuntu resolute main\n');
   const stub = (name: string, body: string): void => {
     writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
     chmodSync(path.join(bin, name), 0o755);
@@ -96,7 +110,7 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
   stub(
     'apt-get',
     [
-      `if [ "$1" = update ] || [ "$2" = update ]; then exit 0; fi`,
+      `if [ "$1" = update ] || [ "$2" = update ]; then [ -e "${path.join(aptParts, 'microsoft-prod.list')}" ] && echo "update-with-microsoft" >> "${log}"; exit 0; fi`,
       `n=$(grep -c '^install' "${log}" 2>/dev/null || true); n=$((n + 1)); echo "install $n" >> "${log}"`,
       `what=$(sed -n "\${n}p" "${path.join(dir, 'plan')}")`,
       `case "$what" in`,
@@ -107,7 +121,7 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
     ].join('\n')
   );
     // As GitHub runs a `run:` block: bash -eo pipefail.
-  const env = { PATH: `${bin}:${tools}:${HOST}`, RL_APT_MIRRORS: mirrors, HOME: dir };
+  const env = { PATH: `${bin}:${tools}:${HOST}`, RL_APT_MIRRORS: mirrors, HOME: dir, APT_ETC: path.join(dir, 'etc-apt') };
   const r = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', STEP.run], { cwd: dir, encoding: 'utf8', env });
   const probe = spawnSync('bash', ['-c', 'command -v ffmpeg; command -v ffprobe; true'], { cwd: dir, encoding: 'utf8', env });
   const lines = existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [];
@@ -123,6 +137,8 @@ function run(plan: readonly ('ok' | 'slow' | 'fail')[], opts: { noBinaries?: boo
     timeoutCalls: lines.filter((l) => l.startsWith('timeout ')).map((l) => l.slice('timeout '.length)),
     mirrors: readFileSync(mirrors, 'utf8'),
     probe: probe.stdout.trim(),
+    updatesWithMicrosoft: lines.filter((l) => l === 'update-with-microsoft').length,
+    aptSources: readdirSync(aptParts).sort(),
   };
 }
 
@@ -132,6 +148,15 @@ describe('the ffmpeg install step survives a slow mirror (GH-1988)', { timeout: 
     // ffmpeg directory on any host that has one: this finds it, and both FAILS LOUDLY tests below read exit 0.
     const r = run(['fail', 'fail', 'fail']);
     expect(r.probe, 'command -v ffmpeg || command -v ffprobe, under the step\'s own PATH').toBe('');
+  });
+
+  it('moves the Microsoft apt source aside before the first apt-get update, and keeps the Ubuntu one (GH-2760)', () => {
+    // Falsify: move the script's call below the retry loop, or drop it: the stub apt-get update then runs with the source in place.
+    const r = run(['ok']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.updatesWithMicrosoft).toBe(0);
+    expect(r.aptSources).toEqual(['ubuntu.list']);
+    expect(r.out).toContain('apt-drop-microsoft: moving');
   });
 
   it('a healthy first try installs once, sleeps not at all and leaves the mirror list alone', () => {

@@ -5,7 +5,7 @@ import { canonicalOrder, type Frame, type MatchConfig } from '@lions/net';
 import { LiveRecording, recordedEnd } from './live-recording';
 import { dropHeldReplay, heldReplay } from './replay-store';
 import { parseReplay, serializeReplay } from './replay-file';
-import { ECONOMY_MATCH_TICKS, SCRIPT_BUILD, SCRIPT_TICKS, playEconomyMatch, playScriptedMatch, scriptedConfig } from './replay-game.test-helper';
+import { ECONOMY_TICKS, SCRIPT_BUILD, SCRIPT_TICKS, playEconomyMatch, playScriptedMatch, scriptedConfig } from './replay-game.test-helper';
 
 const halt = (tick: number): Frame => ({ tick, cmds: canonicalOrder([{ seat: 0, seq: tick, cmd: { kind: 'halt', ids: [tick] } }]) });
 const sim = (tick: number, hash = 5): { tickCount: number; hash(): number } => ({ tickCount: tick, hash: () => hash });
@@ -119,7 +119,7 @@ describe('the economy word at the end of a recording', () => {
 
   it('a recorded economy room writes the runtime\'s economy hash at the end, and it survives the file', () => {
     const m = playEconomyMatch();
-    expect(m.file.end.ticks).toBe(ECONOMY_MATCH_TICKS);
+    expect(m.file.end.ticks).toBe(ECONOMY_TICKS);
     expect(m.file.end.referee).toEqual(m.live);
     expect(m.file.end.economy).toBe(m.economy);
     expect(parseReplay(serializeReplay(m.file), { build: SCRIPT_BUILD }).end.economy).toBe(m.economy);

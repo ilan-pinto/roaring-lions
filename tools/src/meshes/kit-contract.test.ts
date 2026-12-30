@@ -65,8 +65,11 @@ describe('the kit contract', () => {
 
   it('both kitted teams read the v7 row, the shared one for a part v7 lacks, and a team with no row the shared limit', () => {
     // demo_squad fits the v7 set since 13 Nov 2026 (GH-826 unit 1: the skinned Meshy body); until then it read the shared limit
-    expect(INFANTRY_KIT_TEAM_PART_TRIS.demo_squad).toEqual(team);
+    // ...except its apron's own row (GH-2694: the shield cut, binding, flap, slots and loops), pinned to `DEMO_PART_TRIS`
+    expect(INFANTRY_KIT_TEAM_PART_TRIS.demo_squad).toEqual({ ...team, groin: 440 });
+    expect(readFileSync(path.join(REPO, 'tools', 'units', 'inf_kit_parts.py'), 'utf8')).toContain('DEMO_PART_TRIS = dict(V7_PART_TRIS, groin=440)');
     expect(infantryKitPartTris('demo_squad', 'carrier')).toBe(2299);
+    expect(infantryKitPartTris('demo_squad', 'groin')).toBe(440);
     expect(infantryKitPartTris('demo_squad', 'yoke')).toBe(INFANTRY_KIT_PART_TRIS.yoke);
     // GH-826 unit "Yahalom" (17 Nov 2026): the v7 rows and four of its own, pinned to the Python table the exporter reads
     const { respirator, headlamp, gas_detector, mast_sensor, ...rest } = INFANTRY_KIT_TEAM_PART_TRIS.yahalom_squad;

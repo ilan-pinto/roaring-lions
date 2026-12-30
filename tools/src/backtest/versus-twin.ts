@@ -12,13 +12,13 @@
 // witness for a future rounding fix, not a gate: it exits 0 whatever it reads, unless its own setup is wrong.
 //
 //   pnpm versus:twin -- --maps=rujm_sawda --lanes=ford_ne,ford_sw --seeds=2 --seed-from=80000 --tol=256 --ticks=3000
-import { fileURLToPath } from 'node:url';
 import { fx, type Command } from '@lions/sim';
 import type { MapId } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { seedOf, ORDER_EVERY_TICKS } from './versus-probe';
 import { buildFactorWorld, lanePoints, orderRound, type FactorWorld } from './versus-factor';
 import type { Point } from './lane-probe';
+import { isMain } from '../../is-main.mjs';
 
 export const TWIN_FIELDS = ['posX', 'posY', 'alive', 'hp', 'moving', 'curTarget', 'suppression'] as const;
 export type TwinField = (typeof TWIN_FIELDS)[number];
@@ -122,4 +122,4 @@ export function main(args: readonly string[] = process.argv.slice(2)): number {
   return 0;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main();
+if (isMain(import.meta.url, process.argv[1])) process.exitCode = main();

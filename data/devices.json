@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "types": {
+    "roadside_charge": {
+      "id": "roadside_charge",
+      "trigger_radius_tiles": 0.75,
+      "splash_tiles": 1.6,
+      "damage": 420,
+      "penetration": 120,
+      "suppression": 90,
+      "signature": 0.15,
+      "munition": "demolition"
+    }
+  }
+}

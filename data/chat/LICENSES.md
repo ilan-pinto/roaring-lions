@@ -12,7 +12,8 @@ does **not** apply to it and must not be asserted over it: CC BY 4.0 forbids add
 `data/LICENSE.md` says so in its exception paragraph (the lead's ruling, 16 Nov 2026). The `in_house` entries of each filter file are
 the project's own and stay all rights reserved.
 
-`pnpm validate:data` (`tools/validate_chat_filters.mjs`) refuses a filter file whose source folder is not named in this file, whose
+`pnpm validate:data` (`tools/validate_chat_filters.mjs`) refuses a filter file whose source folder is not named in this file (written whole, backticked with its trailing slash, as
+`third_party/ldnoobw/` is above the table: GH-2602), whose
 pristine copy does not match its pinned sha256, or whose entries are not exactly the upstream entries plus declared `in_house` ones.
 
 ## 1. LDNOOBW, "List of Dirty, Naughty, Obscene, and Otherwise Bad Words" (Shutterstock)

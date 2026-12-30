@@ -12,20 +12,20 @@ export interface AdminActionRow {
   adminId: string | null;
   /** The member acted on; null for the switch. */
   memberId: string | null;
-  action: 'coins' | 'credits' | 'switch' | 'view';
-  mode?: 'grant' | 'deduct' | 'set' | null;
+  action: 'coins' | 'credits' | 'switch' | 'view' | 'tester' | 'lock';
+  mode?: 'grant' | 'deduct' | 'set' | 'add' | 'remove' | 'lock' | 'unlock' | null;
   delta?: number | null;
   before?: number | null;
   after?: number | null;
   reason?: string | null;
   opId?: string | null;
+  /** Written only when the statement BEFORE it in the batch changed a row (`changes() = 1`): a write that was a no-op is then not journalled (GH-2892). */
+  onlyIfChanged?: boolean;
 }
 
 export function adminActionInsert(db: D1Like, r: AdminActionRow): D1Stmt {
+  const cols = 'INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason, op_id)';
   return db
-    .prepare(
-      `INSERT INTO admin_action (at, admin_id, member_id, action, mode, delta, before, after, reason, op_id)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
-    )
+    .prepare(r.onlyIfChanged === true ? `${cols} SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1` : `${cols} VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`)
     .bind(r.at, r.adminId, r.memberId, r.action, r.mode ?? null, r.delta ?? null, r.before ?? null, r.after ?? null, r.reason ?? null, r.opId ?? null);
 }

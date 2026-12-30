@@ -88,8 +88,9 @@ export function productionRuleFailures(mission, map, catalogue, enemyUnits, file
   // authored camps PLUS the works the mission lists (the runtime refuses the request that would pass the cap, but a
   // mission that can never use a work it lists is an authoring fault).
   const works = productionWorksCount(mission, catalogue);
-  // A side with no camp at all gets one `player_start` line at runtime (D2): that line counts too.
-  if (counts[0] === 0 && map?.player_start !== undefined) counts[0] = 1;
+  // A side with no camp at all gets one `player_start` line at runtime (D2): that line counts too. `player_start` is the
+  // MISSION's `map.player_start`, as the runtime reads it (GH-2597: this read the map file's, which the schema refuses).
+  if (counts[0] === 0 && mission?.map?.player_start !== undefined) counts[0] = 1;
   counts[0] += works;
   for (const side of [0, 1]) {
     if (counts[side] > MAX_PRODUCTION_LINES) {

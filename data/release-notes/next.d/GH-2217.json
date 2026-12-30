@@ -1,7 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "The first vehicle death and the first explosion of a battle no longer cause a brief stutter."
-  ]
-}

@@ -197,11 +197,13 @@ describe('which death path each shipped rig takes', () => {
     inf_squad: 'falling',
     sarim_rifles: 'falling',
     yahalom_squad: 'falling',
-    // GH-709 phase 3 (22 Oct): the grenadier squad plays inf_squad's captures.
+    // GH-709 phase 3 (22 Oct): the grenadier squad plays the captures inf_squad played then (the KDF soldier's deaths;
+    // inf_squad dies forward on sarim_rifles' `fallAlt` since GH-2883).
     inf_grenadier: 'falling',
     // GH-826 unit 1 (13 Nov 2026): the Combat Engineers are a skinned Meshy body on the same captures (`fall` ships).
     demo_squad: 'falling',
-    // The Mortar + Spike uplift (20 Nov 2026): the 60 mm crew are the Rifle Squad's skinned body on its captures.
+    // The Mortar + Spike uplift (20 Nov 2026): the 60 mm crew are the Rifle Squad's skinned body on the captures it played
+    // then (the KDF soldier's deaths; inf_squad's own fall is sarim_rifles' `fallAlt` since GH-2883).
     mortar_team: 'falling',
   };
 

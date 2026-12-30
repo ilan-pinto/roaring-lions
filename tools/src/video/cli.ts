@@ -32,6 +32,7 @@ import { appendLedgerEntry, LEDGER_RELATIVE_PATH, patchLedgerEntry, readLedger, 
 import { billedSeconds, formatUsd, MODELS, PRICING_SOURCE } from './pricing';
 import { API_BASE, buildRequest, KEY_HEADER, mimeFor, promptFor, redactRequest } from './request';
 import { estimateShot, loadStoryboard, shotTakeUsd, STAGES, type Shot, type Stage } from './shots';
+import { isMain } from '../../is-main.mjs';
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -397,8 +398,7 @@ export function defaultDeps(): CliDeps {
   };
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   run(process.argv.slice(2), defaultDeps()).then(
     (code) => process.exit(code),
     (e: unknown) => {

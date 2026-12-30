@@ -24,11 +24,16 @@
  * whose arms fire: `mortar_crew`'s tube is a `prop`, packed while its crew
  * walks, so its `moveFire` IS its `move`; `charge_squad`'s `fire` is a
  * FIRE_ROOT_LEAN brace, a constant rotation on each figure's `root`, so its
- * `moveFire` is its `move` plus that rotation. This pass builds exactly that:
- * every `move` channel, sharing `move`'s own accessors, plus -- for each node
- * `fire` rotates and `move` does not -- a constant channel holding `fire`'s
- * first value over `move`'s time range. A file whose `fire` keys anything
- * else (a shooter's arms) is refused: that clip needs `rig.py`.
+ * `moveFire` is its `move` with that rotation. This pass builds exactly that:
+ * every `move` channel, sharing `move`'s own accessors, except that where
+ * `move` holds a node's ROTATION constant and `fire` holds it at a different
+ * constant (a brace), that channel's output is replaced by a constant
+ * holding `fire`'s first value over `move`'s time range. No channel is
+ * added: `moveFire` has exactly `move`'s channels. Only rotations are
+ * compared. A rotation `fire` keys on a node `move` never keys is ignored,
+ * and so is one `move` animates (move wins). A file whose `fire` animates a
+ * node `move` holds still (a shooter's arms), or holds a node other than a
+ * figure's `*_root` turned, is refused: that clip needs `rig.py`.
  *
  * Idempotent: an existing `moveFire` is stripped first, with the accessors
  * only it used.
@@ -37,6 +42,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NodeIO, type Accessor, type Animation, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -130,7 +136,7 @@ async function main(): Promise<void> {
   console.log(`MOVE_FIRE_SPLICED ${id}: ${r.channels} channels, braced roots [${r.braced.join(', ')}]`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);

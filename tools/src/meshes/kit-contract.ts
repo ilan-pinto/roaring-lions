@@ -123,7 +123,9 @@ const V7_PART_TRIS: Readonly<Record<string, number>> = {
  */
 export const INFANTRY_KIT_TEAM_PART_TRIS: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   inf_squad: V7_PART_TRIS,
-  demo_squad: V7_PART_TRIS,
+  // GH-2694 (20 Dec 2026): the Combat Engineers' apron is cut to a shield with binding, a flap, slots and tie loops, so its row is
+  // its own (406 built, 440 the sheet's row; `inf_kit_parts.DEMO_PART_TRIS`). The plate bag's detail fits under the carrier's row.
+  demo_squad: { ...V7_PART_TRIS, groin: 440 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the v7 set plus the four specialist items the lead approved on 30 Oct, each at the
   // size it was built at (`inf_kit_yahalom.py`; `inf_kit_parts.YAHALOM_PART_TRIS`).
   yahalom_squad: { ...V7_PART_TRIS, respirator: 410, headlamp: 156, gas_detector: 218, mast_sensor: 210 },

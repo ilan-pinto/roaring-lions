@@ -128,3 +128,143 @@ describe('feedbackOpen', () => {
     expect(isClosed()).toBe(true);
   });
 });
+
+describe('the send and the probe have a deadline (GH-2518)', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  /** A request that never answers, as a real fetch does: it rejects only when its signal aborts. */
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      const s = init.signal;
+      if (s) {
+        signals.push(s);
+        if (s.aborted) reject(new DOMException('aborted', 'AbortError'));
+        else s.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      }
+    }));
+    return { fetch, signals };
+  };
+  /** A request that ignores its signal altogether and never settles. */
+  const deaf = vi.fn(() => new Promise<Response>(() => {}));
+  const settle = <T>(p: Promise<T>) => {
+    const out: { done: boolean; value?: T } = { done: false };
+    void p.then((v) => { out.done = true; out.value = v; });
+    return out;
+  };
+
+  it('a send with no answer is failed with no status at 30 s, never aborted, and its request is aborted', async () => {
+    vi.useFakeTimers();
+    const { fetch, signals } = hanging();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch }));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.value).toEqual({ kind: 'failed', status: null });
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a send whose request ignores its signal is still failed at 30 s', async () => {
+    vi.useFakeTimers();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: deaf }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(r.value).toEqual({ kind: 'failed', status: null });
+  });
+
+  it('the caller leaving before the deadline is still aborted, not failed', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: hanging().fetch, signal: ac.signal }));
+    await vi.advanceTimersByTimeAsync(10_000);
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.value).toEqual({ kind: 'aborted' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a caller that left before the send started is aborted at once, not at the deadline', async () => {
+    vi.useFakeTimers();
+    const ac = new AbortController();
+    ac.abort();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: hanging().fetch, signal: ac.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.value).toEqual({ kind: 'aborted' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a keepalive send (the rating sent on leave) is failed at 30 s but its request is let land, not aborted', async () => {
+    vi.useFakeTimers();
+    const { fetch, signals } = hanging();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch, keepalive: true }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(r.value).toEqual({ kind: 'failed', status: null });
+    expect(signals[0].aborted).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a 429 whose body never arrives is busy with the default wait, at 30 s', async () => {
+    vi.useFakeTimers();
+    const stalled = vi.fn(async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 429 }));
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: stalled }));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.value).toEqual({ kind: 'busy', retryAfter: 60 });
+  });
+
+  it('a 201 whose body never arrives is sent (the note was stored) with no reference, at 30 s', async () => {
+    vi.useFakeTimers();
+    const stalled = vi.fn(async () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 201 }));
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: stalled }));
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.value).toEqual({ kind: 'sent', ref: '' });
+  });
+
+  it('an answer before the deadline leaves no deadline running', async () => {
+    vi.useFakeTimers();
+    const r = settle(sendFeedback(note(), { sends: true, url: 'https://x.test/api/feedback', fetch: answer(201, { ref: 'FB-1' }) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.value).toEqual({ kind: 'sent', ref: 'FB-1' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a probe with no answer is open at 5 s, its request is aborted, and the answer is cached', async () => {
+    vi.useFakeTimers();
+    const { fetch, signals } = hanging();
+    const r = settle(feedbackOpen({ sends: true, url: 'https://x.test/api/feedback', fetch }));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(r.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r.value).toBe(true);
+    expect(signals).toHaveLength(1);
+    expect(signals[0].aborted).toBe(true);
+    expect(isClosed()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    // Cached: asked again, it answers at once without a second request or a second deadline.
+    const again = settle(feedbackOpen({ sends: true, url: 'https://x.test/api/feedback', fetch }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again.value).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a probe whose request ignores its signal is still open at 5 s', async () => {
+    vi.useFakeTimers();
+    const r = settle(feedbackOpen({ sends: true, url: 'https://x.test/api/feedback', fetch: deaf }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.value).toBe(true);
+  });
+
+  it('a probe answered before the deadline keeps its answer and leaves no deadline running', async () => {
+    vi.useFakeTimers();
+    const r = settle(feedbackOpen({ sends: true, url: 'https://x.test/api/feedback', fetch: answer(200, { open: false }) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.value).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(isClosed()).toBe(true);
+  });
+});

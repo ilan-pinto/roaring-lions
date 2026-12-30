@@ -41,13 +41,32 @@ export function shippedBranched(): BranchedTable {
 export const isPick = (v: unknown): v is BranchPick => v === 1 || v === 2;
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+/**
+ * A key a client wrote that names a member every object inherits (`__proto__`, `constructor`, `toString`, ...): never
+ * a unit or track id, so it is dropped wherever a client's map is copied (GH-2557). Copied as a key, it is a prototype
+ * write: `out[key]` reads the shared object (`Object.prototype`, or the `Object` function for `constructor`) rather than
+ * nothing, so `??=` keeps it and the next write lands on it, for every object in the isolate. `__proto__` also never
+ * becomes an own key this way, so dropping it is the only safe reading; `prototype` is not inherited and stays data.
+ */
+export const inheritedKey = (k: string): boolean => k in Object.prototype;
+
+/**
+ * GH-2580 (4): the fork a branch route names, looked up on OWN keys only. A plain `table[unitId]?.[track]` finds a
+ * built-in for an inherited name: `{}.constructor.name` is the string 'Object', so a request for unit `constructor`,
+ * track `name` read a fork. It was refused further on; this makes the refusal deliberate.
+ */
+export function branchForkOf(table: BranchedTable, unitId: string, track: string): BranchedTable[string][string] | undefined {
+  const forks = Object.hasOwn(table, unitId) ? table[unitId] : undefined;
+  return forks !== undefined && Object.hasOwn(forks, track) ? forks[track] : undefined;
+}
+
 /** A raw `picks` value -> unit -> track -> 1|2, anything else dropped. */
 export function migratePicks(raw: unknown): PicksMap {
   const out: PicksMap = {};
   if (!isObj(raw)) return out;
   for (const [unit, tracks] of Object.entries(raw)) {
-    if (!isObj(tracks)) continue;
-    for (const [track, p] of Object.entries(tracks)) if (isPick(p)) (out[unit] ??= {})[track] = p;
+    if (inheritedKey(unit) || !isObj(tracks)) continue;
+    for (const [track, p] of Object.entries(tracks)) if (isPick(p) && !inheritedKey(track)) (out[unit] ??= {})[track] = p;
   }
   return out;
 }
@@ -57,8 +76,8 @@ export function migrateLegacy(raw: unknown): LegacyMap {
   const out: LegacyMap = {};
   if (!isObj(raw)) return out;
   for (const [unit, tracks] of Object.entries(raw)) {
-    if (!isObj(tracks)) continue;
-    for (const [track, v] of Object.entries(tracks)) if (v === true) (out[unit] ??= {})[track] = true;
+    if (inheritedKey(unit) || !isObj(tracks)) continue;
+    for (const [track, v] of Object.entries(tracks)) if (v === true && !inheritedKey(track)) (out[unit] ??= {})[track] = true;
   }
   return out;
 }

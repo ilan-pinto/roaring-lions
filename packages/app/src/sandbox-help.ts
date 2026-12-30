@@ -16,6 +16,8 @@
  * Pure: a URLSearchParams and some ids in, strings out. No DOM, no console.
  */
 
+import { WHATS_NEW_FLAG } from './whats-new-flag';
+
 export type SandboxFlagName = 'roe' | 'tunnel' | 'sur' | 'civ' | 'ditch' | 'decals' | 'rubble' | 'ragdoll' | 'kit' | 'works' | 'soft' | 'gate';
 
 export interface UrlParam {
@@ -58,7 +60,7 @@ export const SANDBOX_FLAGS: readonly SandboxFlag[] = [
     labelKey: 'freePlay.option.tunnel',
     kdfOnly: true,
   },
-  { name: 'sur', blurb: 'the four Sarim units no mission fields', labelKey: 'freePlay.option.sur', kdfOnly: true },
+  { name: 'sur', blurb: 'the Sarim roster for the enemy: two rifle squads, a recoilless team, a MANPAD team and a Grad battery', labelKey: 'freePlay.option.sur', kdfOnly: true },
   {
     name: 'civ',
     blurb: 'a mixed crowd of eight civilians, and a refuge to shepherd them to',
@@ -140,6 +142,14 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
   { name: 'campaign', blurb: 'open the campaign shell' },
   { name: 'brigade', blurb: 'the brigade — every KDF unit and what opens it' },
   { name: 'fresh', blurb: 'ignore the saved ledger (and switch accounts off)' },
+  // GH-2616: the telemetry, feedback and first-run gates, each read by its own module. Dev lines for __lions.help(), not chrome.
+  { name: 'tester', blurb: '<name> — label this browser\'s telemetry and feedback with a tester name (kept in storage)' },
+  { name: 'notrack', blurb: 'opt this browser out of play telemetry, and remember it' },
+  { name: 'telemetry', blurb: 'send play telemetry from a dev build (off everywhere but a production build on a real host)' },
+  { name: 'feedback', blurb: 'turn on the feedback button off a production host, and remember it' },
+  { name: WHATS_NEW_FLAG, blurb: 'let What\'s new open by itself off a player host, to try the panel in pnpm dev' },
+  { name: 'qualityhint', blurb: 'let the lower-quality suggestion card appear off a player host' },
+  { name: 'gpunotice', blurb: 'let the no-GPU notice appear off a player host' },
   { name: 'accounts', blurb: 'accepted; accounts are on by default on a real host, and this opts a dev server in' },
   { name: 'google', blurb: 'on /profile, show the Google sign-in buttons while the server has not yet opened Google to players' },
   { name: 'tutorial', blurb: 'replay the tutorial' },
@@ -157,6 +167,7 @@ export const KNOWN_PARAMS: readonly UrlParam[] = [
     blurb: 'assembly | table — dev: where a Free play force stands at the start (GH-1360 S4; default assembly, the layout a mission uses): table keeps the spawn tables\' own offsets, which is what the visual gate\'s captures pass so their frames do not depend on the start layout; a mission or a room ignores it',
   },
   { name: 'net', blurb: 'new | <room code> — N0: run this sandbox in a two-seat lockstep room (both seats order the KDF force)' },
+  { name: 'mode', blurb: 'versus — with ?net=new, open the room as a versus match rather than a shared sandbox (a joiner takes the room\'s mode)' },
   { name: 'seat', blurb: '0 | 1 — written by the app after ?net=new; informational' },
   { name: 'callsign', blurb: '<name> — the lobby name a room shows for this seat' },
   {

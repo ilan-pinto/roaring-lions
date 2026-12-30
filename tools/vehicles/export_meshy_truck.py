@@ -202,6 +202,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale  # noqa: E402 -- shared bake-scale-into-verts helper
@@ -212,31 +213,18 @@ REPO = os.path.dirname(TOOLS)
 #: `enemy` segment), a path that has never existed -- the real source has
 #: always lived at "art/blend/enemy/truck/...". Same fix, same day, as
 #: `export_meshy_tank.py`/`export_meshy_namer.py`.
-SRC_HULL = os.path.join(
-    REPO, "art", "blend", "enemy", "truck",
+SRC_HULL = blend_source(
+    "art", "blend", "enemy", "truck",
     "Meshy_AI_Technical_Truck_Body_0829203857_image-to-3d-texture.blend",
 )
-SRC_TURRET = os.path.join(
-    REPO, "art", "blend", "enemy", "truck",
+SRC_TURRET = blend_source(
+    "art", "blend", "enemy", "truck",
     "Meshy_AI_Pintle_Mount_Machine__0829203951_image-to-3d-texture.blend",
 )
-#: The .blend files are gitignored and live only in the MAIN checkout, not
-#: in a worktree -- same fallback convention this pipeline already uses
-#: elsewhere.
-SRC_FALLBACK_ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "technical.glb")
-
-
-def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
 
 #: technical's own declared real-world size -- read from the sprite sheet it
 #: currently ships with (TECH_HULL/render_technical.py's own VehicleSpec),
@@ -361,7 +349,7 @@ def _load_object(path, new_name):
     """Append `mesh_node` from `path` into the CURRENT scene, renamed so two
     files' identically-named root objects don't collide once both are
     loaded together."""
-    path = _resolve(path)
+    path = require_blend_source(path)
     with bpy.data.libraries.load(path, link=False) as (src, dst):
         dst.objects = [n for n in src.objects if n == "mesh_node"]
     if not dst.objects or dst.objects[0] is None:

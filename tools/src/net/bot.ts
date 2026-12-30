@@ -59,15 +59,15 @@
  */
 import { spawn as nodeSpawn, type ChildProcess } from 'node:child_process';
 import { homedir } from 'node:os';
-import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { BOT_MODELS, MAX_CALLSIGN_CHARS, cleanCallsign, winModeOpen, type BotModel, type WinMode } from '@lions/net';
 import { joinRoom, JoinRefused } from './agent';
 import { buildId } from './build-id';
 import { readScoreFile, refereeMarkdown, replyFormat, rubricText, scoresMarkdown, type ScoreOutcome } from './match-score';
 import { HARNESS_AGENT, HARNESS_TSX, parseTemplate, standingPrompt, tempRoot, tokensOf, type SpawnFn } from './external-player';
 import { MODE_FLAG_VALUES, modeFlag } from './win-rule';
+import { isMain } from '../../is-main.mjs';
 
 /** The live game: the default `--server`. */
 export const LIVE_SERVER = 'https://roaring-lions.pint12.workers.dev';
@@ -818,17 +818,7 @@ export async function runBot(argv: readonly string[], o: BotOptions = {}): Promi
   }
 }
 
-/** Whether this module is the process's entry point (and not imported by a spec). */
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-if (isEntry()) {
+if (isMain(import.meta.url, process.argv[1])) {
   // A write to a closed terminal also arrives as an 'error' event on the stream, asynchronously: unhandled, it kills the process.
   process.stderr.on('error', () => {});
   process.stdout.on('error', () => {});
