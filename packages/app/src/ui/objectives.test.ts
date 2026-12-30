@@ -225,3 +225,36 @@ describe('objectivesPanel — the refuge jump survives a refresh (GH-279 review)
     host.remove();
   });
 });
+
+// GH-3374: a collapse objective over more than one route counts them under its row.
+describe('the tunnel count under an objective', () => {
+  const collapse = (found: number, down: number): ObjectiveRow => ({
+    id: 'seal', text: 'Close the routes', primary: true, carries: false, status: 'active', tunnels: { total: 4, found, down },
+  });
+
+  it('says each state in words, and repaints when only the count changes', () => {
+    const host = document.createElement('div');
+    let now = collapse(0, 0);
+    const p = objectivesPanel(host, { rows: () => [now], paysCredits: true });
+    const line = (): string | null => p.el.querySelector('.rl-obj__tally')?.textContent ?? null;
+    expect(line()).toBe('0 of 4 tunnels found');
+    const states: [number, number, string][] = [
+      [2, 0, '2 of 4 tunnels found'],
+      [3, 1, '3 of 4 tunnels found · 1 down'],
+      [4, 4, '4 of 4 tunnels down'],
+    ];
+    for (const [found, down, words] of states) {
+      now = collapse(found, down);
+      p.refresh();
+      expect(line()).toBe(words);
+    }
+    p.dispose();
+  });
+
+  it('adds no line to an objective without a count', () => {
+    const host = document.createElement('div');
+    const p = objectivesPanel(host, { rows: () => rows, paysCredits: true });
+    expect(p.el.querySelector('.rl-obj__tally')).toBeNull();
+    p.dispose();
+  });
+});

@@ -2146,6 +2146,12 @@
 
   "mission.notice.objectiveComplete": "<b>OBJECTIVE COMPLETE</b> — {label}",
   "mission.notice.objectiveStatus": "<b>OBJECTIVE {status}</b> — {label}",
+  "objective.tunnels.found": "{found} of {total} tunnels found",
+  "objective.tunnels.foundDown": "{found} of {total} tunnels found · {down} down",
+  "objective.tunnels.allDown": "{total} of {total} tunnels down",
+  "hud.tunnels.found": "tunnels {found}/{total}",
+  "hud.tunnels.foundDown": "tunnels {found}/{total} · {down} down",
+  "hud.tunnels.allDown": "tunnels {total}/{total} down",
   "objective.status.active": "In progress",
   "objective.status.complete": "Complete",
   "objective.status.failed": "Failed",

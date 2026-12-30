@@ -13,6 +13,7 @@
 // (invariant 4: the HUD renders what the sim reports and mutates nothing).
 
 import { AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND, WOUND_DOWN, WOUND_STABILISED } from '@lions/sim';
+import type { TunnelTally } from '@lions/sim';
 import { isOwnSide } from '@lions/render';
 import { t } from '../i18n/t';
 import { symbolSvg } from './symbol';
@@ -28,6 +29,8 @@ export interface ObjectiveView {
   status: string;
   ticksLeft?: number;
   paused?: 'contested' | 'unheld';
+  /** GH-3374: a collapse objective over more than one route, counted. */
+  tunnels?: TunnelTally;
   /** Your units just outside an UNHELD zone (`hold-outside.ts`). They do not
    *  count, and the clock says so rather than a bare "nobody holding". */
   outside?: number;

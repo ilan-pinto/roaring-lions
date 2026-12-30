@@ -4765,3 +4765,48 @@ describe('the enemy card: a prisoner', () => {
     expect(head.querySelector('[data-symbol="pinned"]')).toBeNull();
   });
 });
+
+// GH-3374: the strip's short form of the same count, as its own segment after the line it belongs to.
+describe('the tunnel count on the strip', () => {
+  const seal = (found: number, down: number) => ({
+    id: 'seal', type: 'collapse', text: 'Close the routes', primary: true, status: 'active', tunnels: { total: 4, found, down },
+  });
+  const tally = (r: Rig, id = 'seal'): string | null => r.host.querySelector(`[data-tally="${id}"]`)?.textContent ?? null;
+
+  it('reads each state', () => {
+    expect(tally(rig(mission({ objectives: [seal(0, 0)] })))).toBe('tunnels 0/4');
+    expect(tally(rig(mission({ objectives: [seal(2, 0)] })))).toBe('tunnels 2/4');
+    expect(tally(rig(mission({ objectives: [seal(3, 1)] })))).toBe('tunnels 3/4 · 1 down');
+    expect(tally(rig(mission({ objectives: [seal(4, 4)] })))).toBe('tunnels 4/4 down');
+  });
+
+  it('follows the deadline line when the strip is showing another objective', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'hold', type: 'hold_for', text: 'Hold the gate', primary: true, status: 'active' },
+          { ...seal(2, 0), ticksLeft: 90 * 20 },
+        ],
+      })
+    );
+    const segment = r.host.querySelector('[data-tally="seal"]')!;
+    expect(segment.previousElementSibling?.getAttribute('data-obj')).toBe('seal');
+    expect(segment.textContent).toBe('tunnels 2/4');
+  });
+
+  it('draws nothing for an objective without a count', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    expect(r.host.querySelector('[data-tally]')).toBeNull();
+  });
+
+  it('never shrinks, since the line beside it can be cut to nothing', () => {
+    const block = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').match(/\n\.rl-strip__tally \{([^}]*)\}/);
+    expect(block?.[1]).toMatch(/flex-shrink:\s*0;/);
+  });
+
+  it('is hidden below 1600 wide, where it would push the strip buttons off the screen', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    const narrow = css.match(/@media \(max-width: 1599px\) \{ \/\* px-ok \*\/\s*\.rl-strip__tally \{([^}]*)\}/);
+    expect(narrow?.[1]).toMatch(/display:\s*none;/);
+  });
+});
