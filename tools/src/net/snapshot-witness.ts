@@ -70,6 +70,7 @@ import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../pack
 import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
 import { MAGAZINE_WORLD_TICKS, magazineWorld as simMagazineWorld } from '../../../packages/sim/src/magazine-world.test-helper';
 import { BREACH_WORLD_TICKS, breachWorld as simBreachWorld } from '../../../packages/sim/src/breach-world.test-helper';
+import { RESTOCK_WORLD_TICKS, restockWorld as simRestockWorld } from '../../../packages/sim/src/restock-world.test-helper';
 import { RUNS_H, RUNS_W, RUNS_WORLD_TICKS, RUNS_X, runsWorld as simRunsWorld } from '../../../packages/sim/src/runs-world.test-helper';
 import { WIRE_COST, WIRE_CUT_Y, WIRE_H, WIRE_W, WIRE_WORLD_TICKS, WIRE_X, wireWorld as simWireWorld } from '../../../packages/sim/src/wire-world.test-helper';
 import { rowsOf } from '../../../packages/sim/src/snapshot-schema';
@@ -468,6 +469,16 @@ export function magazineWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The restock world (GH-3282, missile resupply S2): a carrier, a camp nobody owns and an owned workshop hand rounds back to four missile
+ * teams, one of them riding. The only world that registers a `restock_s` effect, and so the one in which `auraRestock` and `restockClock`
+ * move (and in which `storesLeft` goes back UP). The world is the sim package's own (`restock-world.test-helper.ts`, which
+ * `RESTOCK_WORLD_PIN` also runs).
+ */
+export function restockWorld(): SnapWorld {
+  const w = simRestockWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The breach world (GH-3031 S1): the only world built with the `breach` option. Side 0's breach team is ordered onto a held house at
  * tick 20, stops inside the reach at 85 and fires its charge at 125 (the cell inside is put out and routed; the team walks in at 137),
  * and its sappers bring a wall's tile down at 153 and are then held off automatic demolition. The only world in which `breachLive`
@@ -812,6 +823,23 @@ export function worldSpecs(): WorldSpec[] {
     exercised: (a) => {
       const left = a.sim.state.storesLeft;
       return left[0] === 0 && left[2] === 0 ? null : 'the magazine world stopped running its cannon and its launcher dry';
+    },
+  });
+  out.push({
+    id: `restock (${RESTOCK_WORLD_TICKS})`,
+    // Covered and counting from the first aura tick (0, 5), the clock stopped by a shot (30, 150), a tick short of the first round and
+    // the tick after it (198, 200: the cell's, at 199), a team under fire (400), the hull in reach and the kept rounds spent (570, 600),
+    // a clock mid-count (850), the round and its shot (881), the camp's first (901), the team aboard and the carrier on the road (1020,
+    // 1100), a rider being handed rounds (1300) and a tick short of the last (1458). The horizon is 120 so the last cut ends inside the run.
+    plan: { Ts: [0, 5, 30, 150, 198, 200, 400, 570, 600, 850, 881, 901, 1020, 1100, 1300, 1458], horizon: 120, tailFrom: 100, end: RESTOCK_WORLD_TICKS },
+    build: restockWorld,
+    exercised: (a) => {
+      const it = internals(a.sim) as unknown as { restockLive: boolean; auraRestock: Int32Array };
+      if (!it.restockLive) return 'the restock world stopped registering a supply point: restockLive is false at its end';
+      // Ids in spawn order: the saver 0 (riding at the end), the camper 3, the walker 4, the cell 9.
+      const left = a.sim.state.storesLeft;
+      if (left[0] !== 2 || left[6] !== 4 || left[8] !== 2 || left[18] !== 4) return 'the restock world stopped handing its rounds back';
+      return it.auraRestock[0] === 100 && a.sim.state.carriedBy[0] === 1 ? null : 'the restock world stopped restocking its rider';
     },
   });
   out.push({
@@ -1189,6 +1217,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
     'storesLive',
     'weapon magazines (GH-3016): set once, by addUnitType, when a registered type has a weapon `magazine`, so it holds its build value at every cut ' +
       '(`storesLeft` DOES move, in the magazine world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
+  ),
+  ...rows(
+    'restockLive',
+    'missile resupply (GH-3282): set once, by addUnitType or addStructureType, when a registered type has a `restock_s` effect, so it holds its build value at every cut ' +
+      '(`auraRestock` and `restockClock` DO move, in the restock world). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
   ),
   ...rows(
     'apsStockLive',

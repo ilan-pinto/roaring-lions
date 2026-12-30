@@ -18,7 +18,7 @@ work, limited to ground missile stocks. This note starts from section 5 of that 
 6. **The enemy plays by the same count.** A Kornet cell restocks only beside a militia weapons workshop. Away from one, four
    missiles are all it has.
 7. **A team that will not shoot does not walk on.** On an attack-move, a team that is empty, or is saving its last two and sees only
-   men, stops where it would have stopped to fire. It holds there until told otherwise.
+   men, stops where it would have stopped to fire. It stays while that enemy is in range.
 8. **Nothing is bought and no new order is needed.** The player moves the team to a carrier, or a carrier to the team.
 
 Everything below says why, what it costs and how to build it. The questions for the lead are in section 11.
@@ -234,6 +234,11 @@ Details a builder will need:
 The four invariants hold. The clock counts simulation ticks, all numbers are whole, there is no new random draw, and the app only
 reads. One caution: saving the last two changes *which* target is picked, so shots land differently from then on. That is the
 intended change and it is why the data slice, not the engine slice, moves the shipped digests.
+
+**As built (GH-3282, slice S2).** Three saved rows, not two: the two columns and a `restockLive` switch, set when a type with a
+`restock_s` effect is registered. The columns fold behind `storesLive` and `restockLive` together. Behind `storesLive` alone they would
+have moved `MAGAZINE_WORLD_PIN`, whose world has magazines and no supply point. Rule 7 is section 8's halt: the order is kept, so the
+team walks on when that enemy leaves or dies, and a move order, a halt or an order to board takes it away at once.
 
 ## 10. Build slices
 

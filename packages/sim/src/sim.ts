@@ -330,6 +330,8 @@ export interface WeaponJson {
   magazine?: number;
   /** Read only to refuse it beside `magazine`: nothing reloads a weapon in the field yet (GH-3016). */
   reload_s?: number;
+  /** GH-3282: the last rounds of the `magazine` this weapon keeps for vehicles and aircraft. Absent: it saves none. */
+  hold_last?: number;
   min_range_tiles?: number;
   can_target?: string[];
   collateral_risk?: number;
@@ -690,6 +692,9 @@ export interface WeaponStats {
   /** GH-3016: rounds a unit spawns with in this slot, or -1 for the unlimited stock (every weapon without `magazine`).
    *  The rounds LEFT are `storesLeft`. */
   magazine: number;
+  /** GH-3282: with this many rounds or fewer left, the unit's OWN choice of target passes over men on foot and buildings
+   *  (`savedFor`); an ordered target is fired on whatever it is. 0 for every weapon without `hold_last`. */
+  holdLast: number;
 }
 
 /** E3's bomblet block, loaded. `supp` is already per-stat-divided, like
@@ -704,6 +709,15 @@ export interface SubmunitionStats {
 
 /** GH-3016: the most rounds a weapon's `magazine` may hold. The schema says the same. */
 export const MAX_MAGAZINE = 10000;
+
+/** GH-3282: where a unit's restock stands (`Sim.restockState`). NONE: nothing to fill. NO_SUPPLY: no supply point covers it.
+ *  MOVING, FIRED, HIT: covered, and the clock is held at zero by that. COUNTING: the clock runs (`Sim.restockTicksLeft`). */
+export const RESTOCK_NONE = 0;
+export const RESTOCK_NO_SUPPLY = 1;
+export const RESTOCK_MOVING = 2;
+export const RESTOCK_FIRED = 3;
+export const RESTOCK_HIT = 4;
+export const RESTOCK_COUNTING = 5;
 
 /** Bomblets a round may carry. The schema says the same; the loader holds it
  *  because a count is a loop bound per landing. */
@@ -998,6 +1012,8 @@ export interface UnitType {
   rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
+  /** GH-3282: one of the two weapons that fire has a `magazine`, so a restock effect has something to fill. */
+  stocked: boolean;
   /** GH-298 (officers S3): the type carries an `officer` block. Spawning one sets `officerLive`. */
   isOfficer: boolean;
   /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
@@ -1268,7 +1284,26 @@ function weaponFromJson(w: WeaponJson): WeaponStats {
     coverIgnore: coverIgnoreFromJson(w.id, w.cover_ignore, w.submunitions),
     beam: beamFromJson(w, cls),
     magazine: magazineFromJson(w, cls),
+    holdLast: holdLastFromJson(w),
   };
+}
+
+/** GH-3282: `hold_last`, loaded: a whole number of rounds from 1 to the weapon's own `magazine`, or 0 when absent. Refused
+ *  without a magazine: there would be no count to hold back. */
+function holdLastFromJson(w: WeaponJson): number {
+  const h = w.hold_last;
+  if (h === undefined) return 0;
+  if (w.magazine === undefined) throw new Error(`weapon ${w.id}: hold_last needs a magazine`);
+  if (!Number.isInteger(h) || h < 1 || h > w.magazine) throw new Error(`weapon ${w.id}: hold_last must be a whole number in 1-${w.magazine} (its magazine), got ${h}`);
+  return h;
+}
+
+/** GH-3282: `hold_last` is a single-weapon unit's. Beside a second weapon the unit's target (`leadSlot`) would be the saving
+ *  slot's, which picks nothing among men while the other slot fires at them: the hull would not turn to the fight and the
+ *  "nothing in the open" fallbacks (the building, the wall) would run in the middle of it. Refused until a unit needs it. */
+function singleSaver(id: string, weapons: WeaponStats[]): WeaponStats[] {
+  if (weapons.length > 1 && weapons.some((w) => w.holdLast > 0)) throw new Error(`unit ${id}: hold_last is for a unit with one weapon`);
+  return weapons;
 }
 
 /** GH-3016: `magazine`, loaded: a whole number of rounds, 1 to MAX_MAGAZINE, or -1 when absent (unlimited). Two pairs are
@@ -1492,7 +1527,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     signature: fx.from(json.sensors.signature ?? 1),
     firingSigMult: fx.from(json.sensors.firing_signature_mult ?? 4),
     thermal: json.sensors.thermal ?? false,
-    weapons: (json.weapons ?? []).map(weaponFromJson),
+    weapons: singleSaver(json.id, (json.weapons ?? []).map(weaponFromJson)),
     figures: figuresFromJson(json),
     wounds: woundsFromJson(json),
     woundedTypeIdx: -1,
@@ -1511,6 +1546,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
+    stocked: (json.weapons ?? []).some((w, slot) => slot < 2 && w.magazine !== undefined),
     isOfficer: json.officer !== undefined,
     hostileArea: unitHostileAreaFromJson(json),
     orders: officerOrdersFromJson(json),
@@ -1956,6 +1992,11 @@ export type SimEvent =
    *  hull is sound and at the job's ceiling, and the job ended). `by` is the repairer that worked it. Stuck to slowed is the
    *  crew's own `fieldFixed`, counted faster while the job is in place. */
   | { kind: 'repaired'; tick: number; entity: number; by: number; step: 'gear' | 'gun' | 'done' }
+  /** GH-3282: unit `entity` fired the last round of the `magazine` in `slot` (weapon `weaponId`). Once a time it empties. */
+  | { kind: 'storesEmpty'; tick: number; entity: number; slot: number; weaponId: string }
+  /** GH-3282: a supply point handed unit `entity` one round for `slot` (weapon `weaponId`): it now holds `left` of `of`.
+   *  One event a round; `left === of` is the unit full again. */
+  | { kind: 'restocked'; tick: number; entity: number; slot: number; weaponId: string; left: number; of: number }
   | { kind: 'rallied'; tick: number; entity: number }
   /** GH-18 (surrender, design GH-2794 §2.3): routed `entity` gave himself up to side-0 foot unit `by`, who held him
    *  identified within reach while no hostile fire had landed on him. Only in a world that called `enableSurrender()`. */
@@ -2056,7 +2097,7 @@ export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'surrendered', 'prisonerTaken', 'pinned', 'unpinned', 'destroyed',
-  'fieldFixed', 'repaired', 'beam',
+  'fieldFixed', 'repaired', 'storesEmpty', 'restocked', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
@@ -3076,6 +3117,16 @@ export class Sim {
   private readonly storesLeft: Int32Array;
   /** GH-3016: true once a type with a weapon `magazine` is registered (the deferred fold, `apsStockLive`'s shape). */
   private storesLive = false;
+  /** GH-3282 (missile resupply S2): ticks a round of restock takes for this unit under the best supply point covering
+   *  it, 0 when none does. An aura column: rewritten by stepAuras every AURA_CADENCE_TICKS, and only for a `stocked`
+   *  type. Hashed behind `storesLive && restockLive`. */
+  private readonly auraRestock: Int32Array;
+  /** GH-3282: ticks counted toward this unit's next round, 0..auraRestock - 1 (`stepRestock`). Hashed with `auraRestock`. */
+  private readonly restockClock: Int32Array;
+  /** GH-3282: true once a unit or structure type with a `restock_s` effect is registered (the deferred fold, `storesLive`'s
+   *  shape). The restock pass, its two columns and their fold all wait for this AND `storesLive`: a world with magazines
+   *  and no supply point (the magazine world) and one with supply points and no magazine both play and hash as before. */
+  private restockLive = false;
   /** contact confidence and state per (side, target): index side*capacity+target */
   private readonly contact: Int32Array;
   private readonly contactState: Uint8Array;
@@ -3589,6 +3640,8 @@ export class Sim {
     this.apsLastTick = new Int32Array(n).fill(-100000);
     this.apsReserveLeft = new Int32Array(n);
     this.storesLeft = new Int32Array(n * 2);
+    this.auraRestock = new Int32Array(n);
+    this.restockClock = new Int32Array(n);
     this.apsRearmClock = new Int32Array(n);
     this.repairTarget = new Int32Array(n).fill(-1);
     this.repairBy = new Int32Array(n).fill(-1);
@@ -3735,6 +3788,8 @@ export class Sim {
     if (type.apsReserve >= 0) this.apsStockLive = true;
     // GH-3016: the first type with a weapon magazine turns the stores fold on.
     if (type.weapons.some((w) => w.magazine >= 0)) this.storesLive = true;
+    // GH-3282: the first type that restocks (a carrier's effect) turns the restock fold on, with `storesLive`.
+    if (type.aura !== null && type.aura.some((e) => e.restockTicks > 0)) this.restockLive = true;
     // GH-707: the first wound-related type turns the wound block's hash fold on.
     if (type.wounds !== null || type.rescue !== null || type.canCarry !== null || type.isWounded) {
       this.woundLive = true;
@@ -4038,6 +4093,9 @@ export class Sim {
     // (`addStructure`), not here: every world registers the whole structure catalogue (`standMapStructures`), so
     // a registration trigger would fold the block into every versus world (a mission registers the
     // wounded types and folds from tick 0 anyway).
+    // GH-3282: a structure type that restocks turns the restock fold on, with `storesLive`. At REGISTRATION, unlike the aid post
+    // above: nothing folds or runs until a type with a magazine is registered too, and a versus room is handed neither.
+    if (type.aura !== null && type.aura.supplies) this.restockLive = true;
     this.structureTypes.push(type);
     return this.structureTypes.length - 1;
   }
@@ -6777,6 +6835,8 @@ export class Sim {
     this.stepTunnelEntry();
     // Field works: before upkeep, which reads the aura arrays every tick.
     this.stepAuras();
+    // GH-3282: after the aura pass (this tick's cover) and after combat and movement (this tick's shot, hit and step).
+    if (this.storesLive && this.restockLive) this.stepRestock();
     // E6 G1: fuses burn BEFORE stepDemolition, so a charge set on tick T first loses a tick on
     // T+1 and falls on T + fuse_s * 20 exactly (8 s = 160 ticks).
     this.stepCharges();
@@ -10477,7 +10537,10 @@ export class Sim {
     }
   }
 
-  private selectTarget(shooter: number, w: WeaponStats): number {
+  /** `saving` (GH-3282, rule 4): the slot is down to the rounds it keeps for vehicles and aircraft, so the unit's own scan
+   *  passes over every other target (`savedFor`) and never falls back on a civilian. The ordered target is not the unit's
+   *  own choice and is returned whatever it is. False for every weapon without `hold_last`. */
+  private selectTarget(shooter: number, w: WeaponStats, saving = false): number {
     // An ORDERED target first (GH-420, ruling R-2): the focus wins this slot
     // only if the slot could have picked it anyway AND can hurt it from here.
     // A slot that cannot -- a rifle at a tank's front, a gun that cannot
@@ -10511,6 +10574,7 @@ export class Sim {
       // GH-18: a prisoner is never picked on a gunner's initiative. HERE, in the scan only, not in `engageable`: an
       // ordered `attack` on him (the focus path above, `canFocus`) stays possible, and the mission prices it.
       if (this.prisoner[t] === 1) continue;
+      if (saving && !this.savedFor(t)) continue;
       if (!this.engageable(shooter, w, t)) continue;
       const dSq = this.engageDSq;
       // "Can this weapon hurt that?" — the real penetration chance against the
@@ -10575,7 +10639,7 @@ export class Sim {
     // identified, standing civilian this weapon may engage (`engageable`'s whole filter, side 2 instead of the enemy: a
     // man down is hors de combat and never picked, so the fallen lie still). Ascending ids, nearest first, ties to the
     // lower id. No draw: the shot resolves through the same per-entity stream as any other.
-    if (best === -1 && this.civFireLive && this.civFire[shooter] === 1) {
+    if (best === -1 && !saving && this.civFireLive && this.civFire[shooter] === 1) {
       for (let t = 0; t < this.count; t++) {
         if (!this.engageable(shooter, w, t, true)) continue;
         if (best === -1 || this.engageDSq < bestDistSq) {
@@ -11211,7 +11275,42 @@ export class Sim {
 
   /** GH-3016: one round leaves `slot`. Called by every path that fires a round (`fireAt`, `fireAtStructure`). */
   private spendRound(id: number, slot: number, w: WeaponStats): void {
-    if (w.magazine >= 0) this.storesLeft[id * 2 + slot]--;
+    if (w.magazine < 0) return;
+    // GH-3282: the round that empties the weapon says so, once (the feed's "last missile"). An event only: nothing reads it back.
+    if (--this.storesLeft[id * 2 + slot] === 0) {
+      this.pendingEvents.push({ kind: 'storesEmpty', tick: this.tickCount, entity: id, slot, weaponId: w.id });
+    }
+  }
+
+  /** GH-3282 (rule 4): is `slot` of unit `id` down to the rounds weapon `w` keeps for vehicles and aircraft? Never true for
+   *  a weapon with no `hold_last`. A dry weapon is asked about first, everywhere (`dry`). */
+  private saving(id: number, slot: number, w: WeaponStats): boolean {
+    return w.holdLast > 0 && this.storesLeft[id * 2 + slot] <= w.holdLast;
+  }
+
+  /** GH-3282 (rule 4): is `t` worth one of the rounds a weapon saves -- a ground vehicle or an aircraft, flying or landed?
+   *  Men on foot are not (`moveDomain` is DOMAIN_FOOT for every aircraft too, so `isAir` is asked first). */
+  private savedFor(t: number): boolean {
+    const type = this.unitTypes[this.typeIdx[t]];
+    return type.isAir || type.moveDomain === DOMAIN_VEHICLE;
+  }
+
+  /** GH-3282 (rule 7): would weapon `w` of unit `i` hold a target inside effective range if it had a round to spend on it?
+   *  The pick is `selectTarget`'s own with nothing saved, and the range test is the one that latches `engaging` for a unit
+   *  that fires. Reads only; the scratch it leaves is `selectTarget`'s and `eyePoint`'s. */
+  /** GH-3282 (rule 7): is every weapon unit `id` fires with empty or saving? Only such a unit "will not shoot". One with a
+   *  weapon left to fight with (a tank's coax beside an empty gun) keeps closing to that weapon's range, as GH-3016 set. */
+  private allHeld(id: number, type: UnitType): boolean {
+    const n = type.weapons.length < 2 ? type.weapons.length : 2;
+    for (let s = 0; s < n; s++) if (!this.dry(id, s, type.weapons[s]) && !this.saving(id, s, type.weapons[s])) return false;
+    return n > 0;
+  }
+
+  private stockHeld(i: number, w: WeaponStats): boolean {
+    const t = this.selectTarget(i, w, false);
+    if (t < 0) return false;
+    this.eyePoint(i, this.posX[t], this.posY[t]);
+    return distSqFx(fx.sub(this.posX[t], this.eyeX), fx.sub(this.posY[t], this.eyeY)) <= this.effSq(i, w);
   }
 
   private stepCombat(): void {
@@ -11306,16 +11405,27 @@ export class Sim {
       this.curStructure[i] = -1;
       const inside = this.garrisonedIn[i] >= 0;
       const lead = this.leadSlot(i, type); // GH-3016: 0 for every unit whose first weapon is not dry
+      // GH-3282 (rule 7): a ground unit on an attack-move that will not fire for want of rounds (empty, or saving its
+      // last for a vehicle) still halts where it would have halted to fire: `stockHeld` and its building twin below feed
+      // `engagedClose` and nothing else, so it picks no target and fires nothing. Never for an aircraft (GH-57 has its
+      // own rearm) or a man inside a building, never off an attack-move, where the latch is read by nothing, and never
+      // while one of its weapons can still fight (`allHeld`): that unit closes to the range of the weapon it has.
+      const stockHalt = this.storesLive && this.attackMove[i] === 1 && !inside && !type.isAir && this.allHeld(i, type);
       for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
         const w = type.weapons[slot];
         // Indirect fire does not go out of a window (G4), and a dry weapon picks nothing (GH-3016).
         if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) {
           if (slot === lead) this.curTarget[i] = -1;
+          if (stockHalt && this.stockHeld(i, w)) engagedClose = true;
           continue;
         }
-        const target = this.selectTarget(i, w);
+        const saving = this.saving(i, slot, w);
+        const target = this.selectTarget(i, w, saving);
         if (slot === lead) this.curTarget[i] = target;
-        if (target < 0) continue;
+        if (target < 0) {
+          if (saving && stockHalt && this.stockHeld(i, w)) engagedClose = true;
+          continue;
+        }
         anyTarget = true;
         // From the window, for a man inside (G1).
         this.eyePoint(i, this.posX[target], this.posY[target]);
@@ -11347,9 +11457,18 @@ export class Sim {
         for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
-          if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
+          if (inside && !w.firesFromBuilding) continue;
+          // GH-3282 (rule 4): a saved round is not spent on a building by the unit's own choice, as an empty weapon
+          // spends none (GH-3016). Rule 7: either still counts the building for the halt.
+          const held = this.dry(i, slot, w) || this.saving(i, slot, w);
+          if (held && (!stockHalt || engagedClose)) continue; // nothing more to learn once the latch is set
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
+          if (held) {
+            this.eyePoint(i, this.stCx[s], this.stCy[s]);
+            if (this.structDistSq(s, this.eyeX, this.eyeY) <= this.effSq(i, w)) engagedClose = true;
+            continue;
+          }
           anyTarget = true;
           // Same test the unit path makes above, for the same reason: selection
           // reaches to MAXIMUM range, and latching `engaging` on selection stalls
@@ -11399,6 +11518,7 @@ export class Sim {
               const w = type.weapons[slot];
               if (!this.hurtsStructure(w.cls, s)) continue;
               if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
+              if (this.saving(i, slot, w)) continue; // GH-3282 (rule 4): a wall in the way is a building too
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
@@ -16776,6 +16896,25 @@ export class Sim {
   }
 
   /**
+   * GH-3282: is an empty weapon the ONE thing between `shooter` and a fire order on `target`? True when `canFocus`
+   * refuses the pair and would accept it with every magazine full. Public and read-only, for the app: a click on that
+   * enemy must not fall through to the attack-move that walks an empty team at it (design section 5). False in a world
+   * with no magazine, so every click there resolves as before.
+   */
+  emptyFor(shooter: number, target: number): boolean {
+    if (!this.storesLive || this.canFocus(shooter, target)) return false;
+    if (shooter < 0 || shooter >= this.count || target < 0 || target >= this.count) return false;
+    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.prisoner[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
+    const sType = this.unitTypes[this.typeIdx[shooter]];
+    if (sType.weapons.length === 0 || sType.isKamikaze) return false;
+    const sSide = this.side[shooter];
+    if (sSide > 1) return false;
+    if (!this.focusStillTargetable(sSide, target)) return false;
+    if (this.contact[sSide * this.capacity + target] < IDENTIFIED_AT) return false;
+    return this.couldEngage(shooter, target, true);
+  }
+
+  /**
    * The target half of canFocus, without the identification clause: is
    * `target` still something side `sSide` may hold a fire order on? False
    * once it is dead, on that side or a civilian, or inside a building, a
@@ -16875,13 +17014,14 @@ export class Sim {
    *  worth walking toward only if, once there, combat could take the shot.
    *  A weapon that does not fire from a building does not count for a
    *  garrisoned unit. */
-  private couldEngage(i: number, t: number): boolean {
+  private couldEngage(i: number, t: number, stocked = false): boolean {
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
     const air = this.isAirborne(t);
     const weapons = this.unitTypes[this.typeIdx[i]].weapons;
     for (let s = 0; s < weapons.length && s < 2; s++) {
       if (this.garrisonedIn[i] >= 0 && !weapons[s].firesFromBuilding) continue;
-      if (this.dry(i, s, weapons[s])) continue; // GH-3016: so a dry unit takes no fire order and does not sweep
+      // GH-3016: so a dry unit takes no fire order and does not sweep. `stocked` (GH-3282) asks as if every magazine were full.
+      if (!stocked && this.dry(i, s, weapons[s])) continue;
       if (air ? weapons[s].canTargetAir : weapons[s].canTargetGround) return true;
     }
     return false;
@@ -18086,15 +18226,22 @@ export class Sim {
    * counter and is not touched here. Returns at once unless `fwLive` (D1); allocates nothing.
    */
   private stepAuras(): void {
-    if (!this.fwLive) return;
+    // GH-3282: the restock cover is an aura column like the others, but it must not wait for `fwLive`: a plain camp has no
+    // owner, so a world may hold a supply point and no field work. With `fwLive` off no structure is owned and no unit
+    // carries an aura, so the pass below then writes the restock column and nothing else.
+    const restock = this.storesLive && this.restockLive;
+    if (!this.fwLive && !restock) return;
     if (this.tickCount % AURA_CADENCE_TICKS !== 0) return;
     const n = this.count;
-    for (let i = 0; i < n; i++) {
-      this.auraHealRate[i] = 0;
-      this.auraHealCap[i] = 0;
-      this.auraCompAt[i] = 0;
-      this.auraAccMult[i] = ONE;
+    if (this.fwLive) {
+      for (let i = 0; i < n; i++) {
+        this.auraHealRate[i] = 0;
+        this.auraHealCap[i] = 0;
+        this.auraCompAt[i] = 0;
+        this.auraAccMult[i] = ONE;
+      }
     }
+    if (restock) this.auraRestock.fill(0, 0, n);
     if (this.officerLive) {
       for (let i = 0; i < n; i++) {
         this.auraSuppDecay[i] = SUPP_DECAY;
@@ -18107,15 +18254,20 @@ export class Sim {
     }
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || this.stProgress[s] !== ONE) continue;
-      const owner = this.stOwner[s];
-      if (owner !== 0 && owner !== 1) continue;
       const aura = this.structureTypes[this.stTypeIdx[s]].aura;
       if (aura === null) continue;
+      const stOwner = this.stOwner[s];
+      const owned = stOwner === 0 || stOwner === 1;
+      // GH-3282: a structure with no owner projects its restock effects alone, to the side it produces for (`aidSideOf`:
+      // the plain camp, which stays unowned and so is no target). Every other field stays an owned structure's.
+      const owner = owned ? stOwner : restock && aura.supplies ? this.aidSideOf(s) : -1;
+      if (owner !== 0 && owner !== 1) continue;
       const area = aura.area;
       const cx = this.stCx[s];
       const cy = this.stCy[s];
       for (let k = 0; k < area.length; k++) {
         const e = area[k];
+        if (!owned && e.restockTicks === 0) continue;
         for (let i = 0; i < n; i++) {
           if (this.alive[i] === 0 || this.side[i] !== owner) continue;
           if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
@@ -18124,6 +18276,8 @@ export class Sim {
           if (e.affects === AFFECTS_FOOT && t.moveDomain !== DOMAIN_FOOT) continue;
           if (e.affects === AFFECTS_VEHICLE && t.moveDomain !== DOMAIN_VEHICLE) continue;
           if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
+          if (restock && e.restockTicks > 0) this.coverRestock(i, t, e.restockTicks);
+          if (!owned) continue;
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -18186,6 +18340,8 @@ export class Sim {
             if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
           }
           if (this.woundLive && this.horsDeCombat(i)) continue;
+          // GH-3282: a standing carrier's restock (`restock_s` is refused at load unless the effect is `stationary`).
+          if (e.restockTicks > 0 && this.storesLive) this.coverRestock(i, this.unitTypes[this.typeIdx[i]], e.restockTicks);
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -18201,6 +18357,82 @@ export class Sim {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ restock (GH-3282, missile resupply S2)
+  //
+  // The design the lead accepted on 28 Dec 2026 (GH-3190, section 1): a unit whose weapon has a `magazine` gets rounds back
+  // by standing in a supply point's `restock_s` effect -- a standing carrier (riding inside counts), or a building. One
+  // round every `restock_s` after REGEN_DELAY_TICKS of quiet; moving, firing or being hit zeroes the count toward the round
+  // in hand, and rounds already handed over stay. Two supply points do not add up: the shortest covering time wins.
+  // No RNG, no float, no allocation; nothing here runs or folds until `storesLive && restockLive`.
+
+  /** GH-3282: unit `i` (of type `t`) stands in a restock effect of `ticks` a round: keep the shortest. Only a type with a
+   *  magazine is written, so the column is 0 for everything a supply point cannot fill. */
+  private coverRestock(i: number, t: UnitType, ticks: number): void {
+    if (!t.stocked) return;
+    if (this.auraRestock[i] === 0 || ticks < this.auraRestock[i]) this.auraRestock[i] = ticks;
+  }
+
+  /** GH-3282: the first of unit `i`'s two firing slots whose magazine is below its load, -1 when none is (or it has none). */
+  private restockSlot(i: number): number {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let slot = 0; slot < weapons.length && slot < 2; slot++) {
+      if (weapons[slot].magazine >= 0 && this.storesLeft[i * 2 + slot] < weapons[slot].magazine) return slot;
+    }
+    return -1;
+  }
+
+  /** GH-3282: where unit `i`'s restock stands, a RESTOCK_* code. The one rule, read by `stepRestock` and by the card
+   *  (`restockState`). In order: nothing to fill, or nobody to hand it to (a prisoner, a team that is down); no supply
+   *  point covering it; on the move (displacing: an attack-mover halted to fight, or held by rule 7, stands); fired within
+   *  REGEN_DELAY_TICKS; hit within it; else counting. */
+  private restockWhy(i: number): number {
+    if (this.alive[i] === 0 || this.restockSlot(i) < 0) return RESTOCK_NONE;
+    if (this.prisoner[i] === 1 || (this.woundLive && this.horsDeCombat(i))) return RESTOCK_NONE;
+    if (this.auraRestock[i] === 0) return RESTOCK_NO_SUPPLY;
+    if (this.isEffectivelyMoving(i)) return RESTOCK_MOVING;
+    if (this.tickCount - this.lastFired[i] < REGEN_DELAY_TICKS) return RESTOCK_FIRED;
+    if (this.tickCount - this.lastDamagedTick[i] < REGEN_DELAY_TICKS) return RESTOCK_HIT;
+    return RESTOCK_COUNTING;
+  }
+
+  /** GH-3282: one tick of every covered unit's restock clock. A unit that is not counting has no round in hand: its clock
+   *  is 0. One that is counts a tick, and on the `auraRestock`-th hands a round to its first slot below its load. The cover
+   *  is the aura pass's, so it follows a unit or a carrier to within AURA_CADENCE_TICKS, as every aura does. */
+  private stepRestock(): void {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) {
+        this.auraRestock[i] = 0;
+        this.restockClock[i] = 0;
+        continue;
+      }
+      const rate = this.auraRestock[i];
+      if (rate === 0 && this.restockClock[i] === 0) continue;
+      if (this.restockWhy(i) !== RESTOCK_COUNTING) {
+        this.restockClock[i] = 0;
+        continue;
+      }
+      if (++this.restockClock[i] < rate) continue;
+      this.restockClock[i] = 0;
+      const slot = this.restockSlot(i);
+      const w = this.unitTypes[this.typeIdx[i]].weapons[slot];
+      const left = ++this.storesLeft[i * 2 + slot];
+      this.pendingEvents.push({ kind: 'restocked', tick: this.tickCount, entity: i, slot, weaponId: w.id, left, of: w.magazine });
+    }
+  }
+
+  /** GH-3282: where unit `id`'s restock stands, for its card: RESTOCK_NONE (nothing to fill, or not a unit), NO_SUPPLY,
+   *  MOVING, FIRED, HIT or COUNTING. Read-only; it is `stepRestock`'s own rule, so the card cannot disagree with the clock. */
+  restockState(id: number): number {
+    if (id < 0 || id >= this.count || !this.storesLive || !this.restockLive) return RESTOCK_NONE;
+    return this.restockWhy(id);
+  }
+
+  /** GH-3282: ticks until unit `id`'s next round while it is counting (`restockState` is RESTOCK_COUNTING), else 0. */
+  restockTicksLeft(id: number): number {
+    if (this.restockState(id) !== RESTOCK_COUNTING) return 0;
+    return this.auraRestock[id] - this.restockClock[id];
   }
 
   /** GH-298 (officers S3): one officer's `hostile_area` (Dalia's prove-the-route): every living ENEMY unit of the
@@ -19304,6 +19536,13 @@ export class Sim {
     if (this.storesLive) {
       h = hashWord(h, 0x53543016); // 'ST' GH-3016
       h = hashArray(h, this.storesLeft);
+    }
+    // Restock (GH-3282): the same deferred fold, behind BOTH latches. A world with magazines and no supply point (the magazine
+    // world) folds nothing more than before, so MAGAZINE_WORLD_PIN does not move; the columns leave zero only where both are set.
+    if (this.storesLive && this.restockLive) {
+      h = hashWord(h, 0x52533282); // 'RS' GH-3282
+      h = hashArray(h, this.auraRestock);
+      h = hashArray(h, this.restockClock);
     }
     // Mobility kills (#706): the deferred fold, field works' D1 shape. The two
     // columns are folded only once a mobility result (stuck or slowed) has been
