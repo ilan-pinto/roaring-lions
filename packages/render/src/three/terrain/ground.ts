@@ -727,13 +727,21 @@ function pushSmoothTile(
   // corners (i,j) -> (i+1,j) -> (i+1,j+1) -> (i,j+1) fanned as (0,2,1) and
   // (0,3,2), which is `pushPolygon`'s `flip: false`.
   const idx = (i: number, j: number): number => base + j * (n + 1) + i;
+  // GH-3389: a join of two humps that runs from north-east to south-west has its crest along the other diagonal. Split along
+  // this one, every square of it was a tooth.
+  const joins = surface.humps?.joins;
+  const cornerAt = (i: number, j: number): number => (joins === undefined ? 0 : (joins.corner[(y + j) * (surface.width + 1) + x + i] as number));
+  // The rock's own tile is split that way in every quarter but one that holds a join along the usual diagonal.
+  const across = joins !== undefined && hump && (cornerAt(1, 0) === 2 || cornerAt(0, 1) === 2);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const a = idx(i, j);
       const b = idx(i + 1, j);
       const c = idx(i + 1, j + 1);
       const d = idx(i, j + 1);
-      indices.push(a, c, b, a, d, c);
+      const corner = cornerAt(i < half ? 0 : 1, j < half ? 0 : 1);
+      if (corner === 2 || (across && corner === 0)) indices.push(a, d, b, b, d, c);
+      else indices.push(a, c, b, a, d, c);
     }
   }
 }

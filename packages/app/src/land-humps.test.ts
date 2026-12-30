@@ -62,6 +62,14 @@ const METRE = 1 / 3;
 const HUMPS: Record<string, number> = { tel_marum: 0, tel_marum_1: 0, tel_marum_2: 95, tel_marum_3: 0 };
 const IDS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const;
 const WITH_HUMPS = ['tel_marum_2'] as const;
+/**
+ * GH-3389: two hill maps whose humps touch at corners and are drawn joined (`land-joins.test.ts`). The mesh rules hold on
+ * them too. Their ridges are short, so the checks that read a long straight run stay on Tel Marum II.
+ * Per map: its humps, and how many sides with moved rows there must at least be to look at (Umm Zeitoun III's humps stand
+ * alone, so no two flank tiles share a foot).
+ */
+const JOINED: Record<string, [number, number]> = { qarn_hadid_3: [55, 11], umm_zeitoun_3: [11, 0] };
+const MESHED = [...WITH_HUMPS, ...Object.keys(JOINED)];
 
 interface Built {
   parsed: ReturnType<typeof parseMap>;
@@ -206,7 +214,8 @@ describe('GH-3187 a one-tile ridge is a hump: which tiles, and the sim is not as
 const REACH_MIN = 0.3;
 const REACH_MAX = 0.45;
 
-describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, and the ground beyond its flank is as it was', (id) => {
+describe.each(MESHED)('GH-3187 a one-tile ridge is a hump on %s: no hole, and the ground beyond its flank is as it was', (id) => {
+  const [humps, movedSides] = JOINED[id] ?? [HUMPS[id] as number, (HUMPS[id] as number) + 1];
   it('the ground beyond a flank is the ground the map has with that ridge cut as a cliff, to the bit, and a flank reaches 1.35 m at the most', () => {
     const b = compose(id);
     const mask = humpMask(b);
@@ -260,8 +269,8 @@ describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, an
       }
     }
     note(`[humps ${id}] open ground: ${same} points as they were, ${risen} on a flank (the furthest ${(furthest * 3).toFixed(2)} m from the ridge's tile); ${flanks} flank tiles`);
-    expect(flanks).toBeGreaterThan(HUMPS[id] as number);
-    expect(risen).toBeGreaterThan(HUMPS[id] as number);
+    expect(flanks).toBeGreaterThan(humps);
+    expect(risen).toBeGreaterThan(humps);
     // A flank does run out of the ridge's tile: two thirds of a metre or more somewhere. Falsify: `(d + reach)` -> `d`.
     expect(furthest * 3).toBeGreaterThan(0.66);
     expect(furthest * 3).toBeLessThan(1.36);
@@ -327,13 +336,15 @@ describe.each(WITH_HUMPS)('GH-3187 a one-tile ridge is a hump on %s: no hole, an
     note(`[humps ${id}] sides of finely drawn tiles: ${toFine} to another (${moved} with moved rows on the line), ${toPlain} to plain open ground, ${toWall} to a wall or the rim; worst gap ${worst.toExponential(2)} world units`);
     // 0.03 mm: the mesh holds 32-bit floats.
     expect(worst).toBeLessThan(1e-5);
-    expect(toFine).toBeGreaterThan(2 * (HUMPS[id] as number));
-    expect(toPlain).toBeGreaterThan(HUMPS[id] as number);
+    expect(toFine).toBeGreaterThan(2 * humps);
+    expect(toPlain).toBeGreaterThan(humps);
     expect(toWall).toBeGreaterThan(0);
     // The check on moved rows had lines to look at: two flank tiles in a row share a line their foot's row crosses.
-    expect(moved).toBeGreaterThan(HUMPS[id] as number);
+    expect(moved).toBeGreaterThanOrEqual(movedSides);
   });
+});
 
+describe.each(WITH_HUMPS)('GH-3187 a long one-tile ridge on %s: its crest, its foot and its tone', (id) => {
   it('the lowest crest stands about 3 m over the ground on its higher side, and none is clamped at the grid\'s top', () => {
     const b = compose(id);
     const mask = humpMask(b);

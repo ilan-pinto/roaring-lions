@@ -28,7 +28,7 @@ import {
   WORLD_PER_LEVEL,
   marshWaterAt,
 } from './shared';
-import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
+import { buildTerrainSurface, humpReachAt, isTerrace, onHumpJoin, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
 import { bendPoint } from './cliff-bend';
@@ -1233,6 +1233,8 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
   };
 }
 
+const LIES_LOOSE: ReadonlySet<string> = new Set(['grass', 'sand', 'rock', 'slab']);
+
 /**
  * GH-3187: tile `(x, y)`'s objects of one pass, and where the rock's outline curves (`cliff-round.ts`) each is moved as the
  * rock beside it is: what lay at a wall's foot lies at its foot, and nothing ends up inside it.
@@ -1240,6 +1242,17 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
 function emitTile(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
   const from = out.length;
   emitTilePass(c, pass, x, y, out);
+  // GH-3389: nothing small lies on the steep side of two humps' join. A tree, a bush, a boulder and a ditch tell the player
+  // what their tile does, and stay.
+  if (c.surface.humps?.joins !== undefined) {
+    let kept = from;
+    for (let i = from; i < out.length; i++) {
+      const p = out[i] as DecorPlacement;
+      if ((p.foot === true || LIES_LOOSE.has(p.family)) && onHumpJoin(c.surface, p.x, p.z)) continue;
+      out[kept++] = p;
+    }
+    out.length = kept;
+  }
   // One field for cut rock and mounds: a map without cut rock may still have mounds.
   const f = c.cliff?.round ?? c.surface.humpRound ?? null;
   if (f === null) return;

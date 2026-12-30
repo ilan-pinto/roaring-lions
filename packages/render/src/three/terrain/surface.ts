@@ -548,9 +548,72 @@ function humpShare(s: TerrainSurface, h: RidgeHumps, x: number, z: number): numb
   if (d <= -reach) return 0;
   const way = Math.min((d + reach) / (HUMP_HALF_TILES + reach), wall / HUMP_HALF_TILES);
   const t = Math.pow(way, Math.pow(2, HUMP_SHAPE_SWING * shapeNoise(x, z)));
+  return humpEase(t) * humpSagAt(x, z);
+}
+
+/** What the crest's sag leaves of a hump's rise at `(x, z)`. */
+function humpSagAt(x: number, z: number): number {
   const swell = (1 - HUMP_NOTCH_SHARE) * sagNoise(x, z) + HUMP_NOTCH_SHARE * notchNoise(x, z);
-  const sag = 1 - HUMP_SAG * (0.5 + 0.5 * swell);
-  return humpEase(t) * sag;
+  return 1 - HUMP_SAG * (0.5 + 0.5 * swell);
+}
+
+/** Half the width of a join's level top, in tiles, and how far its crest sags at the corner. */
+export const HUMP_JOIN_TOP = 0.12;
+export const HUMP_JOIN_SAG = 0.12;
+/** A small stone or a tuft lies on a join's side no higher than this share of its way up. */
+export const HUMP_JOIN_BARE = 0.02;
+
+/**
+ * GH-3389: how far a hump's JOIN stands over the field at `(x, z)`, in levels, and the share of the way up that is.
+ *
+ * Two humps that touch at a corner came down to a pass between them that no unit can use, and a run of them read as a row of
+ * cones. A join is a crest from the middle of one tile, through the corner, to the middle of the next, with a level top. Its
+ * foot stands across the corner where the two flanks' feet already meet (`humpReachAt` out from both tiles' lines), so it
+ * covers no ground the humps did not. Where one of the two is cut rock it ends at the corner, no higher than that rock.
+ *
+ * A function of the point alone, like `humpShare`: a join is asked for at every corner of the tile the point stands in.
+ */
+function humpJoin(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): readonly [number, number] {
+  const j = h.joins;
+  if (j === undefined) return NO_JOIN;
+  const tx = Math.floor(x);
+  const ty = Math.floor(z);
+  // Inside cut rock or a building, not on its lines, nothing is joined.
+  if (x > tx && z > ty && humpWallAt(s, h, tx, ty)) return NO_JOIN;
+  let best = NO_JOIN;
+  for (let cz = ty; cz <= Math.ceil(z); cz++) {
+    for (let cx = tx; cx <= Math.ceil(x); cx++) {
+      if (cx <= 0 || cz <= 0 || cx >= s.width || cz >= s.height) continue;
+      const c = cz * (s.width + 1) + cx;
+      const way = j.corner[c] as number;
+      if (way === 0) continue;
+      // Along the line of the two rocks (east positive), and off it, in tiles.
+      const side = way === 1 ? 1 : -1;
+      let along = (x - cx + side * (z - cz)) * Math.SQRT1_2;
+      const off = Math.abs(x - cx - side * (z - cz)) * Math.SQRT1_2;
+      const west = h.mask[(cz - (way === 1 ? 1 : 0)) * s.width + cx - 1] !== 0;
+      const east = h.mask[(cz - (way === 1 ? 0 : 1)) * s.width + cx] !== 0;
+      if (!west) along = -along;
+      const both = west && east;
+      // How far past the crest's end: a hump's middle, or the corner itself at cut rock.
+      const past = both ? Math.abs(along) - Math.SQRT1_2 : along > 0 ? along : -along - Math.SQRT1_2;
+      const foot = humpReachAt(x, z) * (both ? Math.SQRT2 : 1);
+      const t = (foot - Math.hypot(off, Math.max(past, 0))) / (foot - HUMP_JOIN_TOP);
+      if (t <= 0) continue;
+      const share = humpEase(Math.min(t, 1)) * humpSagAt(x, z);
+      const near = 1 - Math.min(Math.abs(along) * Math.SQRT2, 1);
+      let rise = (humpTopAt(s, h, x, z) - base) * (1 - HUMP_JOIN_SAG * near);
+      if (!both) rise += near * (Math.min(rise, Math.max((j.under[c] as number) - base, 0)) - rise);
+      if (rise * share > best[0]) best = [rise * share, share];
+    }
+  }
+  return best;
+}
+const NO_JOIN: readonly [number, number] = [0, 0];
+
+/** Is `(x, z)`, on the humps as they stand on their tiles, on the steep side or the crest of a join? Nothing lies there. */
+export function onHumpJoin(s: TerrainSurface, x: number, z: number): boolean {
+  return s.humps?.joins !== undefined && humpJoin(s, s.humps, x, z, fieldLevel(s, x, z))[1] > HUMP_JOIN_BARE;
 }
 
 /** The place on the humps as they stand on their tiles that is drawn at `(x, z)`: itself, where their outline does not curve. */
@@ -561,10 +624,11 @@ function humpCutAt(s: TerrainSurface, x: number, z: number): [number, number] {
 /** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 beyond its flank's foot. */
 function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): number {
   const [qx, qz] = humpCutAt(s, x, z);
+  const joined = humpJoin(s, h, qx, qz, base)[0];
   const share = humpShare(s, h, qx, qz);
-  if (share <= 0) return 0;
+  if (share <= 0) return joined;
   const rise = humpTopAt(s, h, qx, qz) - base;
-  return rise > 0 ? rise * share : 0;
+  return rise > 0 ? Math.max(rise * share, joined) : joined;
 }
 
 /**
@@ -574,7 +638,7 @@ function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: 
 export function humpRockAt(s: TerrainSurface, x: number, z: number): number {
   if (s.flat || s.humps === undefined) return 0;
   const [qx, qz] = humpCutAt(s, x, z);
-  const share = humpShare(s, s.humps, qx, qz);
+  const share = Math.max(humpShare(s, s.humps, qx, qz), humpJoin(s, s.humps, qx, qz, fieldLevel(s, x, z))[1]);
   if (share <= 0) return 0;
   const w = (share + HUMP_ROCK_WANDER * rockNoise(qx, qz) - HUMP_ROCK_LO) / (HUMP_ROCK_HI - HUMP_ROCK_LO);
   const c = w < 0 ? 0 : w > 1 ? 1 : w;

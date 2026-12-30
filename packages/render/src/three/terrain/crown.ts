@@ -32,7 +32,7 @@
  */
 import { DECOR_RIDGE } from './shared';
 import type { RoundStrength } from './cliff-round';
-import type { RidgeHumps } from './types';
+import type { HumpJoins, RidgeHumps } from './types';
 
 /** Levels a crown's DRAWN height is raised by: the sim's `BLOCK_RISE`. */
 export const CROWN_LIFT_LEVELS = 2;
@@ -133,6 +133,8 @@ export interface RidgeHumpsFound {
  * the ground beside it and comes down to that ground along its foot (`surface.ts`); a spine has rock beside it and no
  * ground to come down to, so it stays cut rock, a step on the plateau.
  *
+ * A thin tile the rule leaves out, touching a rib by a side or a corner, goes on as a hump with it (GH-3389).
+ *
  * The summit is the tile's own level and the crown's lift, `CROWN_LIFT_LEVELS`, or `HUMP_LEAST_LEVELS` over the higher of
  * the two neighbours where that is more. It is a float and is not clamped to 9: a ridge at level 9 stood no higher than
  * its own terrace under the crown's clamp (the 2.3 m humps of run 14).
@@ -170,10 +172,73 @@ export function ridgeHumps(crown: Uint8Array | null, decor: Uint8Array, levels: 
     }
   }
   if (count === 0) return null;
+  // GH-3389: a thin line of rock is one thing. Where a rib turns, or one side of it lies level with it, the rule above says no,
+  // and the line broke there into humps and square blocks (qarn_hadid_3's ring). Such a tile goes on with the humps beside it.
+  const near = (t: number, visit: (n: number) => void): void => {
+    const x = t % width;
+    const y = (t - x) / width;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i !== 0 || j !== 0) && x + i >= 0 && y + j >= 0 && x + i < width && y + j < height) visit((y + j) * width + x + i);
+  };
+  const line: number[] = [];
+  for (let t = 0; t < decor.length; t++) if (mask[t] !== 0) line.push(t);
+  while (line.length > 0) {
+    near(line.pop() as number, (t) => {
+      if (mask[t] !== 0 || (crown !== null && crown[t] !== 0) || !thinRidge(decor, t, width, height)) return;
+      const own = levels[t] as number;
+      let higher = 0;
+      let lower = own;
+      const x = t % width;
+      near(t, (n) => {
+        if ((n % width !== x && Math.floor(n / width) !== Math.floor(t / width)) || decor[n] === DECOR_RIDGE) return;
+        higher = Math.max(higher, levels[n] as number);
+        lower = Math.min(lower, levels[n] as number);
+      });
+      mask[t] = 1;
+      top[t] = Math.max(own + CROWN_LIFT_LEVELS, higher + HUMP_LEAST_LEVELS);
+      beside[t] = lower;
+      count++;
+      line.push(t);
+    });
+  }
   // Rock that is not a hump: a wall to a hump's flank (`surface.ts` `humpShare`).
   const rock = new Uint8Array(decor.length);
   for (let t = 0; t < decor.length; t++) rock[t] = decor[t] === DECOR_RIDGE && mask[t] === 0 ? 1 : 0;
-  return { humps: { mask, top, rock }, beside, count };
+  const joins = humpJoins(mask, crown, decor, levels, width, height);
+  return { humps: { mask, top, rock, ...(joins !== null ? { joins } : {}) }, beside, count };
+}
+
+/** A `^` tile inside the map's rim that is part of no two-by-two of rock: a line one tile wide passes through it. */
+function thinRidge(decor: Uint8Array, t: number, width: number, height: number): boolean {
+  const x = t % width;
+  const y = (t - x) / width;
+  if (decor[t] !== DECOR_RIDGE || x === 0 || y === 0 || x === width - 1 || y === height - 1) return false;
+  for (const j of [-width, width]) for (const i of [-1, 1]) if (decor[t + i] === DECOR_RIDGE && decor[t + j] === DECOR_RIDGE && decor[t + i + j] === DECOR_RIDGE) return false;
+  return true;
+}
+
+/** Where a hump touches a hump or cut rock at a corner alone (`HumpJoins`). A smooth summit is not joined: it touches no rock. */
+function humpJoins(mask: Uint8Array, crown: Uint8Array | null, decor: Uint8Array, levels: Uint8Array, width: number, height: number): HumpJoins | null {
+  const corner = new Uint8Array((width + 1) * (height + 1));
+  const under = new Uint8Array(corner.length);
+  let any = false;
+  const rock = (t: number): boolean => decor[t] === DECOR_RIDGE && (crown === null || crown[t] === 0);
+  for (let y = 1; y < height; y++) {
+    for (let x = 1; x < width; x++) {
+      const nw = (y - 1) * width + x - 1;
+      const [ne, sw, se] = [nw + 1, nw + width, nw + width + 1];
+      const falling = rock(nw) && rock(se) && decor[ne] !== DECOR_RIDGE && decor[sw] !== DECOR_RIDGE;
+      const rising = rock(ne) && rock(sw) && decor[nw] !== DECOR_RIDGE && decor[se] !== DECOR_RIDGE;
+      if (!falling && !rising) continue;
+      const [a, b] = falling ? [nw, se] : [ne, sw];
+      if (mask[a] === 0 && mask[b] === 0) continue;
+      const c = y * (width + 1) + x;
+      corner[c] = falling ? 1 : 2;
+      if (mask[a] === 0) under[c] = levels[a] as number;
+      else if (mask[b] === 0) under[c] = levels[b] as number;
+      any = true;
+    }
+  }
+  return any ? { corner, under } : null;
 }
 
 /**

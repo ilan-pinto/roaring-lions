@@ -208,10 +208,10 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   const control = compose('umm_zeitoun_3' as MapId, false);
   const bare = compose('umm_zeitoun_3' as MapId, true);
 
-  it('Umm Zeitoun III: 2,387 objects with shrub under the trees, 2,109 with the floor bare; today it draws 1,792, and a fifth more is 2,150', () => {
+  it('Umm Zeitoun III: 2,382 objects with shrub under the trees, 2,104 with the floor bare; today it draws 1,792, and a fifth more is 2,150', () => {
     // Falsify: in `emitTerrainDecor`, `input.landTilled !== true || nearStructureOrRoad(input, x, y)` -> `true`.
-    expect(census(control).all).toBe(2387);
-    expect(census(bare).all).toBe(2109);
+    expect(census(control).all).toBe(2382);
+    expect(census(bare).all).toBe(2104);
   });
 
   it('the floor bare plants the grove: 56 trees, where the thinned grove of small olives drew 60', () => {
@@ -403,6 +403,6 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     // Falsify: in `landTonesFor`, set the switch on High alone (`clumps && quality === 'high' && ...`).
     const low = census(compose('umm_zeitoun_3' as MapId, true, 'low'));
     expect(low.onGrove).toBe(24);
-    expect(low.all).toBeLessThan(2109);
+    expect(low.all).toBeLessThan(2104);
   });
 });

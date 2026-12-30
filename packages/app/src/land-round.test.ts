@@ -104,12 +104,12 @@ const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm
 /**
  * What the suite must find on each hill map, or a check that found nothing to look at would pass: cut tiles, cut tiles the
  * camera check reads, corners free to turn, samples of ground the rock has left, pieces of the map's edge wall, and mound samples that moved. LITERALS, a
- * little under what was counted on 30 Dec 2026. Umm Zeitoun I has 30 tiles of cut rock in three small piles.
+ * little under what was counted on 30 Dec 2026 (Qarn Hadid III again on 1 Jan 2027: 13 of its thin tiles are mounds now, GH-3389). Umm Zeitoun I has 30 tiles of cut rock in three small piles.
  */
 const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: number; bare: number; edge: number; mound?: number }>> = {
   qarn_hadid: { rock: 140, seen: 130, corners: 4, bare: 150, edge: 185 },
   qarn_hadid_2: { rock: 340, seen: 320, corners: 11, bare: 450, edge: 85 },
-  qarn_hadid_3: { rock: 95, seen: 75, corners: 2, bare: 120, edge: 240, mound: 40 },
+  qarn_hadid_3: { rock: 85, seen: 65, corners: 2, bare: 95, edge: 240, mound: 40 },
   umm_zeitoun: { rock: 28, seen: 16, corners: 0, bare: 12, edge: 30 },
   umm_zeitoun_2: { rock: 105, seen: 80, corners: 0, bare: 60, edge: 32, mound: 12 },
   umm_zeitoun_3: { rock: 105, seen: 44, corners: 8, bare: 250, edge: 120, mound: 25 },
