@@ -29,6 +29,9 @@ export const jn1Plan: Plan = (sim, rt, ids, at) => {
   // The sniper takes the belts where they stand or where they gather: first the road belt from the east ground, then whatever is left from the road's east side, out of reach of the cells' sight.
   mv(0, sniper, 38.5, 22.5);
   mv(75, sniper, 36.5, 10.5);
+  // GH-3293: the medic goes back to the east ground as the sniper comes up. A belt that has gathered in the north pen leaves a wounded man there, and
+  // from (39.5, 12.5) the medic sets off to him on its own: two belts see it, and the sniper two tiles away is caught with it (top tier, seed 424242).
+  mv(75, medic, 43.0, 17.0);
   when(at, 80, 400, () => belts.every(dead), () => sim.queueCommand({ kind: 'move', ids: aliveOf(sim, sniper), ...M(26.5, 10.5) }));
   mv(0, jeep, 41.5, 32.5);
   // The zikit reads the south and west of the quarter from outside the sight of anything in it: the patrol from the ring road, the south block's cell from the west edge, the west block's from the main lane's west end.
@@ -203,6 +206,9 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
         sim.queueCommand({ kind: 'demolish', ids: [d], structure: next });
       }
     });
+  // GH-3293: the mortar's work is the firing position and the yard. With the workshop down it goes back to the east ground: left on the lane's east end
+  // at top tier it opens fire by itself on an occupied house of the main lane, and one round there is five Conduct of the ten (seed 424242).
+  when(at, 20, 500, () => rt.objectiveStatus('bring_the_workshop_down') === 'complete', () => sim.queueCommand({ kind: 'move', ids: aliveOf(sim, ids('mortar_team')), ...M(41.5, 14.5) }));
   // The workshop down, the rifles take the square from the north. The hull stays where it is, on the north lane: the second push's two vests run at the nearest thing of ours they can see, and from (10,3) that is the hull, not the rifles in the square; from the lane its gun is out of reach of every occupied house.
   // Re-ordered every ten seconds, for the ones short of the square (the camp's squads arrive one by one, and a squad that stopped to fight does not always go on).
   for (let s = 20; s < 700; s += 10)
