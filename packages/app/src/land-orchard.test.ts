@@ -208,10 +208,10 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   const control = compose('umm_zeitoun_3' as MapId, false);
   const bare = compose('umm_zeitoun_3' as MapId, true);
 
-  it('Umm Zeitoun III: 2,384 objects with shrub under the trees, 2,116 with the floor bare; today it draws 1,792, and a fifth more is 2,150', () => {
+  it('Umm Zeitoun III: 2,387 objects with shrub under the trees, 2,109 with the floor bare; today it draws 1,792, and a fifth more is 2,150', () => {
     // Falsify: in `emitTerrainDecor`, `input.landTilled !== true || nearStructureOrRoad(input, x, y)` -> `true`.
-    expect(census(control).all).toBe(2384);
-    expect(census(bare).all).toBe(2116);
+    expect(census(control).all).toBe(2387);
+    expect(census(bare).all).toBe(2109);
   });
 
   it('not one tree fewer: the same trees stand with the floor bare', () => {
@@ -220,13 +220,13 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     // (A tree GROUP never stands beside a grove, so dropping the groups on the tilled strip moves no tree: that one-line
     // change is caught by the object count above, on the stones it takes, and not here.)
     expect(census(bare).trees).toBe(census(control).trees);
-    expect(census(bare).trees).toBe(69);
+    expect(census(bare).trees).toBe(60);
   });
 
-  it('a shrub on a grove tile stands by a road or a building: 250 bushes on grove tiles become 18, each within a tile of such a grove tile', () => {
+  it('a shrub on a grove tile stands by a road or a building: 262 bushes on grove tiles become 20, each within a tile of such a grove tile', () => {
     // Falsify: `nearStructureOrRoad(input, x, y)` -> `tileHash(x, y) < 0.5` in that line (a shrub on any half of the tiles).
-    expect(census(control).onGrove).toBe(250);
-    expect(census(bare).onGrove).toBe(18);
+    expect(census(control).onGrove).toBe(262);
+    expect(census(bare).onGrove).toBe(20);
     for (const p of bare.decor) {
       if (p.family !== 'bush' || (p.small === true && bare.input.blocked[Math.floor(p.z) * bare.input.width + Math.floor(p.x)] !== 0) || p.foot === true) continue;
       const x = Math.floor(p.x);
@@ -382,7 +382,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   it('on Low too, where the ground draws no tilled earth: the floor is bare and the map draws fewer objects than on High', () => {
     // Falsify: in `landTonesFor`, set the switch on High alone (`clumps && quality === 'high' && ...`).
     const low = census(compose('umm_zeitoun_3' as MapId, true, 'low'));
-    expect(low.onGrove).toBe(18);
-    expect(low.all).toBeLessThan(2116);
+    expect(low.onGrove).toBe(20);
+    expect(low.all).toBeLessThan(2109);
   });
 });

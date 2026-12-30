@@ -76,7 +76,7 @@ export const mapManifest = {
   tutorial_ground: {"name":"Tutorial Ground"},
   umm_zeitoun: {"name":"Umm Zeitoun — The Basin","authored":{"starts":[[24,45]],"points":[[14,7],[20,12],[30,22],[36,22],[10,23],[37,23],[23,33],[14,35],[14,41],[24,42],[26,42],[27,42],[22,44],[24,44],[26,44],[28,44],[24,45]]}},
   umm_zeitoun_2: {"name":"Umm Zeitoun — The South Rim","authored":{"starts":[[24,45]],"points":[[33,14],[8,22],[38,22],[24,23],[28,24],[20,43],[21,43],[24,43],[20,44],[21,44],[23,44],[24,44],[26,44],[21,45],[22,45],[24,45],[27,45]]}},
-  umm_zeitoun_3: {"name":"Umm Zeitoun — Between the Horns"},
+  umm_zeitoun_3: {"name":"Umm Zeitoun — Between the Horns","authored":{"starts":[[24,45]],"points":[[13,6],[30,15],[14,18],[27,21],[36,21],[19,22],[25,22],[40,24],[5,25],[20,25],[30,26],[42,31],[33,34],[23,43],[24,43],[20,44],[23,44],[24,44],[26,44],[22,45],[24,45],[25,45],[27,45]]}},
   umm_zeitoun_4: {"name":"Umm Zeitoun — Shelf and Summit"},
   wadi_halam_basin: {"name":"Wadi Halam — The Basin"},
   wadi_halam_2: {"name":"Wadi Halam — The Bunded Pasture"},
