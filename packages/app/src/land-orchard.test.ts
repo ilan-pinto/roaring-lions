@@ -303,12 +303,12 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     const count = (c: { decor: readonly DecorPlacement[] }, family: string): number => c.decor.filter((p) => p.family === family).length;
     const groveTiles = (c: { input: TerrainInput }): number => (c.input.decor as Uint8Array).reduce((n, d) => n + (d === 2 ? 1 : 0), 0);
 
-    it('Umm Zeitoun, 31 grove tiles: 24 old olives on them, 17 by the wells, 6 by the hamlet and 1 between, and no small olive left', () => {
+    it('Umm Zeitoun, 31 grove tiles: 19 old olives on them, 12 by the wells, 6 by the hamlet and 1 between, and no small olive left', () => {
       // Falsify: in `decorContext`, `orchardRows: input.landTilled === true && ...` -> `orchardRows: false`.
       expect(groveTiles(now)).toBe(31);
       const at = rows(now).map((p) => [Math.floor(p.x), Math.floor(p.z)] as const);
-      expect(at).toHaveLength(24);
-      expect(at.filter(([x, y]) => x >= 11 && x <= 17 && y >= 32 && y <= 38)).toHaveLength(17);
+      expect(at).toHaveLength(19);
+      expect(at.filter(([x, y]) => x >= 11 && x <= 17 && y >= 32 && y <= 38)).toHaveLength(12);
       expect(at.filter(([, y]) => y === 29 || y === 30)).toHaveLength(6);
       expect(at.filter(([x, y]) => x === 20 && y === 32)).toHaveLength(1);
       expect(count(now, 'tree')).toBe(0);
@@ -322,8 +322,10 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       for (let y = 0; y < now.input.height; y++) {
         for (let x = 0; x < now.input.width; x++) {
           if (!groveAt(now.input, x, y)) continue;
+          // The open middle round the wells, `uz_wells` at 14,35, holds none (below).
+          const middle = Math.hypot(x - 14, y - 35) <= 2;
           if ((x + y) % 3 === 2) gaps++;
-          expect(held.get(`${x},${y}`) ?? 0, `${x},${y}`).toBe((x + y) % 3 === 2 ? 0 : 1);
+          expect(held.get(`${x},${y}`) ?? 0, `${x},${y}`).toBe((x + y) % 3 === 2 || middle ? 0 : 1);
         }
       }
       expect(gaps).toBe(7);
@@ -353,6 +355,17 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       // Falsify: `ORCHARD_ROWS_MAX_TILES = 40` -> `400`.
       expect(groveTiles(bare)).toBe(165);
       expect(rows(bare)).toHaveLength(0);
+    });
+
+    it('no row tree within 2 tiles of the wells: the middle is open, and the 5 row tiles nearest it are bare', () => {
+      // Falsify: in the orchard line, drop `!inMiddle(input, t) &&`; or `TREE_MIDDLE_TILES = 2` -> `1` in tree-clear.ts.
+      const at = rows(now).map((p) => `${Math.floor(p.x)},${Math.floor(p.z)}`);
+      for (const tile of ['15,34', '16,35', '13,36', '15,36', '14,37']) expect(at, tile).not.toContain(tile);
+      for (const p of rows(now)) expect(Math.hypot(Math.floor(p.x) - 14, Math.floor(p.z) - 35), `${p.x},${p.z}`).toBeGreaterThan(2);
+      // Round, not square: a tile two along and one across (16,34 is rock-free grove ground) is outside it.
+      const mask = now.input.treeClear as Uint8Array;
+      const bit = (x: number, y: number): number => (mask[y * now.input.width + x] as number) & 4;
+      expect([bit(14, 35), bit(16, 35), bit(15, 36), bit(16, 36), bit(17, 35)]).toEqual([4, 4, 4, 0, 0]);
     });
 
     it('no row tree on a camp\'s ground', () => {

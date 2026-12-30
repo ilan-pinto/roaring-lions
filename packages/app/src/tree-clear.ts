@@ -58,6 +58,14 @@ export const TREE_FORMED_CLEAR_TILES = TREE_CLEAR.formed;
 /** The mask's bits: 1 on a tile no tree of a group may stand on, and this one as well on a camp's ground, where a grove
  *  tile draws a shrub for its tree. The renderer reads the second as the literal 2 (`decor-place.ts`). */
 export const TREE_CLEAR_CAMP = 2;
+/**
+ * The mask's third bit (GH-3389): a tile within `TREE_MIDDLE_TILES` of a marker the map names, centre to centre, so a round
+ * patch and not a square. An orchard planted in rows keeps no other keep-clear rule (the first bit would take the whole
+ * grove by Umm Zeitoun's wells), and leaves only this middle open: a crown of 3 m hid a man at the objective (the manager,
+ * from the picture of 30 Dec 2026). The renderer reads it as the literal 4 (`decor-place.ts`).
+ */
+export const TREE_CLEAR_MIDDLE = 4;
+export const TREE_MIDDLE_TILES = 2;
 /** A marker whose name holds this word is where a force forms up. */
 const CAMP_MARKER = /start/;
 
@@ -291,5 +299,17 @@ export function treeClearMask(
   for (let t = 0; t < edge.length; t++) edge[t] = near[t] !== 0 && kept.places[t] !== 0 ? 1 : 0;
   grow(edge, placeClear, width, height, near);
   for (let t = 0; t < out.length; t++) if (near[t] !== 0) out[t] = 1 + TREE_CLEAR_CAMP;
+  // Every such tile is within `TREE_CLEAR_TILES` of its marker already, so the bit never turns a 0 into a kept tile.
+  const reach = Math.floor(TREE_MIDDLE_TILES);
+  for (const [mx, my] of Object.values(map.markers)) {
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const x = mx + dx;
+        const y = my + dy;
+        if (x < 0 || y < 0 || x >= width || y >= height || dx * dx + dy * dy > TREE_MIDDLE_TILES * TREE_MIDDLE_TILES) continue;
+        out[y * width + x] = (out[y * width + x] as number) | TREE_CLEAR_MIDDLE;
+      }
+    }
+  }
   return out;
 }

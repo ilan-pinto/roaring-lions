@@ -1415,7 +1415,7 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // GH-3389: a small worked orchard is planted in rows of the old olive, with no thinning. A tile between rows, or on a
   // camp's ground, draws no tree; by a road or a building it keeps the verge shrub.
   if (c.orchardRows && family === grove) {
-    if (!onCamp(input, t) && orchardRow(x, y)) emitOrchardTree(c, x, y, out);
+    if (!onCamp(input, t) && !inMiddle(input, t) && orchardRow(x, y)) emitOrchardTree(c, x, y, out);
     else if (nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
     return;
   }
@@ -1970,6 +1970,12 @@ function groveTiles(input: TerrainInput): number {
   let n = 0;
   for (let t = 0; t < decor.length; t++) if (decor[t] === DECOR_GROVE) n++;
   return n;
+}
+
+/** Whether tile `t` is in the open middle round a marker: the third bit of the map's keep-clear mask (the app's
+ *  `TREE_CLEAR_MIDDLE`, 4). Only an orchard planted in rows reads it. */
+function inMiddle(input: TerrainInput, t: number): boolean {
+  return input.treeClear !== undefined && input.treeClear !== null && ((input.treeClear[t] as number) & 4) !== 0;
 }
 
 /** Whether tile `(x, y)` lies on an orchard row: every diagonal of tiles but one in `ORCHARD_ROW_EVERY`. */

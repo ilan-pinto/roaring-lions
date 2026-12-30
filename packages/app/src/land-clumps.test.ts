@@ -228,7 +228,8 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       zones: {},
       tunnels: [],
     });
-    const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + (b === v ? 1 : 0), 0);
+    // The first two bits: kept clear and camp ground. The third (a marker's open middle) is the next test's.
+    const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + ((b & 3) === v ? 1 : 0), 0);
     // A written start: the 9 by 9 block round it reads 3 (kept clear, and a camp's ground), and nothing else is kept.
     const start = treeClearMask(flat({}), { starts: [[15, 15]], points: [] });
     expect(count(start, 3)).toBe(81);
@@ -273,7 +274,12 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
     expect(on(protectedTiles(one, { starts: [], points: [] }).places)).toEqual(['10,10']);
     const m1 = treeClearMask(one, { starts: [], points: [] });
     expect(on(m1).length).toBe(25);
-    for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) expect(m1[y * W + x]).toBe(1);
+    for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) expect((m1[y * W + x] as number) & 3).toBe(1);
+    // GH-3389: the third bit is the marker's round middle, 13 of those 25 tiles (within 2, centre to centre), and no
+    // point of a mission's files has one.
+    expect(Array.from(m1).filter((b) => (b & 4) !== 0).length).toBe(13);
+    expect([m1[8 * W + 10], m1[9 * W + 9], m1[8 * W + 9], m1[8 * W + 8]]).toEqual([5, 5, 1, 1]);
+    expect(Array.from(treeClearMask(flat({}, {}), { starts: [], points: [[10, 10]] })).filter((b) => (b & 4) !== 0).length).toBe(0);
     // A zone of 10 by 10 is an objective; one of 101 tiles is ground.
     expect(on(protectedTiles(flat({}, { z: [2, 2, 10, 10] }), { starts: [], points: [] }).places).length).toBe(100);
     expect(on(protectedTiles(flat({}, { z: [0, 0, 101, 1] }), { starts: [], points: [] }).places).length).toBe(0);
