@@ -258,3 +258,52 @@ describe("Sarim's tables on the two Wadi Tarfan maps (GH-2990)", () => {
     }
   }
 });
+
+describe('a swap puts a special in a standard unit\'s place (GH-3349)', () => {
+  /** `VERSUS_KDF` in its own order, as a literal. */
+  const STANDARD = ['mbt_lavi', 'mbt_lavi', 'ifv_namer', 'ifv_namer', 'apc_eitan', 'inf_squad', 'inf_squad', 'inf_squad', 'at_team', 'mortar_team', 'jeep_shoded', 'recon_drone', 'dozer_d9', 'heli_peten', 'at_team'];
+  const ids = (f: readonly (readonly [string, number, number])[]): string[] => f.map(([id]) => id);
+
+  it('with none, the force is the very array it was', () => {
+    expect(ids(VERSUS_KDF)).toEqual(STANDARD);
+    expect(versusForceOf('kdf', undefined, undefined, undefined)).toBe(VERSUS_KDF);
+    expect(versusForceOf('kdf', undefined, undefined, [])).toBe(VERSUS_KDF);
+    expect(versusForceOf('kdf', {}, undefined, [])).toBe(VERSUS_KDF);
+  });
+
+  it('the special takes the FIRST placement of its base, on that placement\'s own offsets; nothing else moves', () => {
+    const f = versusForceOf('kdf', undefined, undefined, [['inf_grenadier', 'inf_squad'], ['at_nlos_team', 'at_team']]);
+    expect(f).toHaveLength(15);
+    expect(f[5]).toEqual(['inf_grenadier', 2, -5]);
+    expect(f[8]).toEqual(['at_nlos_team', 1, -2]);
+    for (let i = 0; i < 15; i++) if (i !== 5 && i !== 8) expect(f[i], String(i)).toBe(VERSUS_KDF[i]);
+    // The table itself is not written to.
+    expect(ids(VERSUS_KDF)).toEqual(STANDARD);
+  });
+
+  it('the level leaves its units at home first, and the swap takes what is left', () => {
+    // One Lavi withheld is the LAST one (index 1), so the first becomes the ambush tank.
+    expect(ids(versusForceOf('kdf', { mbt_lavi: 1 }, undefined, [['mbt_lavi_camo', 'mbt_lavi']]))).toEqual(['mbt_lavi_camo', ...STANDARD.slice(2)]);
+    expect(() => versusForceOf('kdf', { mbt_lavi: 2 }, undefined, [['mbt_lavi_camo', 'mbt_lavi']])).toThrow('versusForceOf: no mbt_lavi is left in the kdf force for mbt_lavi_camo to take the place of');
+    expect(() => versusForceOf('kdf', undefined, undefined, [['demo_tzav', 'yahalom_squad']])).toThrow('no yahalom_squad is left');
+  });
+
+  it('the mesh roster holds the swapped-in types beside both forces', () => {
+    const plain = versusUnitTypes(['kdf', 'kdf']);
+    expect(plain.has('spg_long_range')).toBe(false);
+    const withSwaps = versusUnitTypes(['kdf', 'kdf'], [[['spg_long_range', 'mortar_team']], [['demo_tzav', 'dozer_d9']]]);
+    expect([...withSwaps].filter((id) => !plain.has(id)).sort()).toEqual(['demo_tzav', 'spg_long_range']);
+    expect(versusUnitTypes(['kdf', 'kdf'], [[], []])).toEqual(plain);
+  });
+
+  it('spawns it: the same entity ids, the special\'s type on the swapped body, side by side', () => {
+    const plain = buildWorld('beit_sahwan_outskirts');
+    const a = versusSpawns(plain.sim, plain.typeOf, versusAnchors(plain.map));
+    const w = buildWorld('beit_sahwan_outskirts');
+    const b = versusSpawns(w.sim, w.typeOf, versusAnchors(w.map), undefined, undefined, undefined, undefined, [[['inf_grenadier', 'inf_squad']], undefined]);
+    expect(b.bySide).toEqual(a.bySide);
+    const typesOf = (side: 0 | 1): string[] => b.bySide[side].map((i) => w.sim.unitTypes[w.sim.state.typeIdx[i]].id);
+    expect(typesOf(0)).toEqual(STANDARD.map((id, i) => (i === 5 ? 'inf_grenadier' : id)));
+    expect(typesOf(1)).toEqual(STANDARD);
+  });
+});

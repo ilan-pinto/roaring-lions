@@ -404,6 +404,30 @@ it had before (pinned by literals recorded on `main` before the change, `mission
 - **Older gap, closed (GH-1439 follow-up, PR 1495):** the validator's "needs a tag on a starting_force placement" now accepts a tag carried only by a
   `passengers` entry, as the runtime does (`tools/validate_objectives.mjs`, the `tagged` filter). Held by `tools/src/validate_objectives.test.ts`,
   "an escort whose tag only a passenger carries": dropping the passengers clause turns three of its cases red.
+- **A deadline (GH-3189).** An escort with an `until` may carry `seconds`, a deadline from mission start: still incomplete on the tick the
+  mission clock reaches it (`tick >= seconds x 20`), it fails; one that completes on that very tick completes, as a raze does. It is read
+  off `sim.tickCount` each tick, the clock a save restores, so it stores nothing: no column, no hash word, no snapshot row, and a resumed
+  mission fails on the same tick (`mission.test.ts`, "an escort with a deadline"). A loss still fails the escort on the tick of the loss.
+  The saves say the same: until the deadline a save is byte for byte the save of the mission whose escort has none.
+  `objectiveList` gives the row its `ticksLeft`. **The app shows it as a deadline (GH-3257):** there is ONE list of the types with
+  a deadline, `DEADLINE_TYPES` in `ui/hud-model.ts`, and it names `escort`; the briefing imports it (its own copy left `escort`
+  out, and `hud-model.test.ts` now fails if a second list is written anywhere in the app). So the briefing reads "5:30 limit" and
+  lists a primary one under "avoid", the strip gives it the deadline line, and the feed warns at one minute, all in the texts the
+  other deadlines use. An escort with no deadline is unchanged, because every reader asks for the clock as well as the type; the
+  stall hint asked for the type alone, so it asks for an escort's clock too (`hintTarget`). `escort-deadline.test.ts` reads all
+  of it off the real runtime. **The app is done (GH-3258 closed the two gaps GH-3257 found, for every deadline
+  type):** the strip stamps the count of the objective it shows (`stripObjectives` gives it as `clock`), so a deadline that is the
+  primary in hand keeps its count while an earlier row, a timed secondary say, is still counting; the big centre clock is still the
+  first timed row's. The briefing's ground marks read an escort by its `zone` (its `target` is a tag, not ground), so where it has to
+  arrive is marked; ground that runs off the map on three sides is drawn as the one side a unit can cross (`crossingEdge`).
+  **The first mission also needs
+  an epoch decision:** adding `seconds` to a shipped escort changes how an old save of that mission plays (it can fail on resume),
+  and only the epoch refuses an old save. Load checks: the runtime and the schema refuse
+  `seconds` with no `until` (R8). `validate:data` alone holds the two timing rules: `time_limit_s` clears a PRIMARY escort's deadline by
+  60 s (`validate_time_limit.mjs`, the rule every primary clock has: a deadline exactly 60 s short of the limit passes), and the deadline
+  is not before a waited objective can finish (`validate_objectives.mjs`: a `survive_until`, `hold_for` or `capture` cannot complete before
+  its own clock, authored or default; every other type sets no floor). The three defaults are a copy of the runtime's, pinned by playing
+  them (`tools/src/escort_contract.test.ts`). No shipped mission uses the field; Mina Sahil IV is its first user, as a separate change.
 
 
 ## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)

@@ -282,6 +282,9 @@ export interface ObjectiveJson {
    *  forbidden on every other; the constructor throws on the same faults at load. */
   threshold?: number;
   count?: number;
+  /** A clock in whole seconds of sim time, read per type: how long a hold lasts, or a deadline from mission start. On an `escort`
+   *  (GH-3189) it is a deadline from mission start and is legal only beside `until`: the escort fails the tick the mission clock
+   *  reaches it with the escort still incomplete. Absent on an escort is today's escort, byte for byte. */
   seconds?: number;
   /** Fires as a `MissionEvent` the tick this objective completes, right
    *  after the `objective`/`complete` event it annotates. */
@@ -1469,6 +1472,14 @@ export class MissionRuntime {
           if (waits.type === 'escort' || waits.type === 'no_collateral_above' || waits.type === 'score') {
             throw new Error(`mission ${mission.id}: escort "${def.id}" until waits on a type that waits on it ("${u}" is ${waits.type === 'escort' ? 'an' : 'a'} ${waits.type})`);
           }
+        }
+      }
+      // GH-3189: an escort's `seconds` is a deadline on the work it waits through. With no `until` there is no such work (the
+      // escort completes on arrival and never waits), so it is refused, as validate_objectives.mjs refuses it.
+      if (def.type === 'escort' && def.seconds !== undefined) {
+        if (def.until === undefined) throw new Error(`mission ${mission.id}: escort "${def.id}" takes seconds only with an until`);
+        if (!Number.isInteger(def.seconds) || def.seconds < 1) {
+          throw new Error(`mission ${mission.id}: escort "${def.id}" needs a whole seconds of at least 1, not ${String(def.seconds)}`);
         }
       }
       if (def.side !== undefined) {
@@ -3309,7 +3320,8 @@ export class MissionRuntime {
             o.def.type === 'survive_until' ||
             o.def.type === 'evacuate_before' ||
             o.def.type === 'raze' ||
-            o.def.type === 'collapse'
+            o.def.type === 'collapse' ||
+            o.def.type === 'escort' // GH-3189: its deadline loses the escort, so it is a clock the player must see
           ) {
             // A deadline from mission start. `raze` and `collapse` were left
             // out until 2026-09-06: Tel Marum II's cache had a 300 s clock the
@@ -6018,7 +6030,8 @@ export class MissionRuntime {
         // default limit of 1 a death has already failed it, so "surviving" and "all" are the same set. A loss is permanent (`alive`
         // never returns to 1), so the count needs no history. Failure wins a tie: the escort cannot be reported complete on the tick it
         // crosses its limit. `start()` guarantees the tag is non-empty and the zone exists. Stateless on purpose: the verdict is a
-        // function of this tick's bodies and objective statuses, so it adds no column and no hash word.
+        // function of this tick's bodies and objective statuses, and of the mission clock where the escort carries a deadline
+        // (GH-3189), so it adds no column and no hash word.
         const ids = this.tags.get(d.target ?? '') ?? [];
         const dest = this.zone(d.zone);
         let lost = 0;
@@ -6038,6 +6051,11 @@ export class MissionRuntime {
           present > 0 &&
           arrived === present &&
           (d.until === undefined || d.until.every((u) => this.objectives.some((x) => x.def.id === u && x.status === 'complete')));
+        // GH-3189: a deadline (`seconds`, legal only beside `until`). Still incomplete on the tick the mission clock reaches it, the
+        // escort fails; one that completes on that very tick completes, as a raze does on its own. Read off this tick's clock, the
+        // same clock a save restores (`sim.tickCount`), so it stores nothing: no column, no hash word, no snapshot row. A loss on
+        // the deadline tick has already failed it above, for the loss's reason and with the same single event.
+        if (!failed && !complete && d.seconds !== undefined && tick >= d.seconds * TICKS_PER_SECOND) failed = true;
       } else if (d.type === 'eliminate_hvt') {
         const ids = this.tags.get(d.target ?? '') ?? [];
         // Eliminated means KILLED. A `remove` trigger (the enemy's act: an escape, an

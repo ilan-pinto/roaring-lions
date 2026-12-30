@@ -726,7 +726,9 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   - M-6 (DONE, GH-2294): the per-seed files did not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`. A
     file now carries `overrides` (all four, null for a flag not given), and `pairingFaults` refuses, in both arms, files
     whose overrides differ and a pre-GH-2294 file beside one that records an override.
-  - M-8: pressing the armed formation's own button after it went inert leaves it armed.
+  - M-8: pressing the armed formation's own button after it went inert leaves it armed. Resolved by GH-2291: by
+    button or key it still says why, and now also puts the formation down and retires its arm note; any other inert
+    button still leaves it armed.
   - The march-frame work for versus: mirror the formation frame between the ends. Scratch-arm the Beit mirror first.
   - Deep vehicle overlap +47% (GH-421).
   - Qarn Hadid III's open-loop playtest plan (the t=75 west leg is cut off by the t=110 redirect at the paced speed). Resolved by P1c: the Attack has no pace, `formations:playtest` Qarn Hadid III Attack is 30/30 (3.7 min).
@@ -1482,6 +1484,17 @@ never ends a match against a lone `heli_peten`; the cap was the only way out (mi
   (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
 - **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **The placed-force probe plays the rule on request** (GH-2298, 15 Dec 2026): `pnpm versus:probe -- --air-only` calls `setAirOnlyRule(AIR_ONLY_GRACE_TICKS)` in the placed-force world, and a game the rule ends is its own finish, `airOnly` (the table's `air` column, the per-seed file's `by`, and the file's `airOnly: true` mark, which the S4 gate will not pair with an unmarked file). Without the flag that world is unchanged and a stall still ends at the cap. The economy and tunnel arms are a room's own world (`buildMatchWorld`) and always played the rule; they now name its finish too, after the line, instead of counting it as annihilation. The field-works arm (`versus-works.ts`) is a room's world too and plays the rule, but still counts its finish as annihilation; `playCamps` (`versus-breach.ts`) and the other placed-force helper worlds never call it; a win-mode room (`versus-modes.ts`) never plays it, as in a real room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
 
+## A repair order and giving up end a defuse order (GH-3277, 28 Dec 2026)
+
+One designation at a time (the device design, section 6.1). An accepted `repair` ends a defuse order and zeroes its clock
+(`beginRepair`), as every accepted order that gives the team other work does; a shift-appended move, smoke and dig-in
+leave a defuse standing. Before this a type with both abilities cleared the device beside it while it repaired. A refused
+repair leaves the defuse running, and an accepted `defuse` takes a repairer off its job through the general release.
+`trySurrender` ends a defuse order too; the rout before every surrender had ended it already, so that half changes
+nothing a unit can reach. No shipped type has both `defuse` and a `repair` block, and the one type that defuses
+(`yahalom_squad`) is on side 1 only in Sarim free play, which never turns surrender on, so no shipped outcome, pin or
+replay moved.
+
 ## The medic's TEND job (GH-1946 slice 2, medic heal design D3 to D8, D11)
 
 An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = no job) and no wounded in reach looks every `TEND_PICK_EVERY` (10) ticks, staggered by id, for a damaged friendly FOOT squad (`pickTend`): within the radius, quiet for `TEND_QUIET_TICKS` (3 s), lowest `hp / ceiling` first (`fx.div`, the ceiling `tendCeiling` is the standing men's share, the same ceiling the regen and the aura stop at), then nearest, then lowest id, not another medic's tend job, and never a formation member (D8). He walks there by `medicGoTo` and stands within `TEND_STAND_SQ` (1.5 tiles), so his existing STATIONARY aura (2%/s, 2.5 tiles) heals it: **the heal is the aura; the job only brings the medic and keeps him still**. `MED_TENDING` (5) is automatic and gives up after `TEND_WALK_GIVE_UP_TICKS` (30 s of walking, remembered in `medTarget` while idle so an unreachable patient is not re-picked every 10 ticks, cleared once that squad is healed or gone), when the patient is hit, and the moment a wounded man is pickable (rescue wins). `MED_TENDING_ORDERED` (6) is the player's `tend` Command (right-click a damaged own squad with a medic selected): no give-up, ignores a recent hit, follows a squad that walks.
@@ -1802,3 +1815,35 @@ works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to 
 - **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
   chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
   radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.
+
+## A prisoner does no work (GH-3255, part of GH-18)
+
+A prisoner holds still, and one job in the sim needs nothing more than that: `stepDemolition`'s automatic branch sets a charge for any
+demolisher holding still within 2 tiles of a house, with no order. The step did not ask whether the man was a prisoner, so a sapper who
+gave up beside a house levelled it as soon as he was no longer pinned. It now skips a prisoner and throws away any count on him. A
+second job needs only presence: a unit that can repair, standing still within 2 tiles of a stuck hull of its side, doubles the crew's
+field fix (`fieldFixRate`'s assist). A prisoner no longer counts there either. No
+shipped content could show either fault (only side 1 surrenders, surrender is off in versus rooms, and no side-1 unit can demolish); it has
+to be right before one can.
+
+What was checked, and what holds each (`packages/sim/src/prisoner-work.test.ts` plays the first five):
+
+| Work | Why a prisoner does none | Held by |
+|---|---|---|
+| Automatic demolition | the prisoner skip in `stepDemolition` (this change) | played, red without it |
+| An ordered demolition or breach | the surrender clears the designation (a plain one outlives the rout); two gates refuse a new one, either enough: the filter that takes a prisoner out of every order (`applyCommands`), and the demolish order's own test. A breach under way has already ended at the rout (`startRout`), and the surrender takes its hold off | played; red with the clear out, and with both gates out |
+| Repair | the job ends when the repairer breaks (`repairerFit` refuses a routed unit), a man must break before he can give up, nothing picks a job on its own, and the order filter refuses him. `repairerFit` itself does not ask about a prisoner: the order filter is the only gate there | played; red with either out |
+| The field-fix assist | the prisoner test in `fieldFixRate` (this change) | played, red without it |
+| Field works | the surrender clears `buildSite`; `canTakeConstruct` refuses a prisoner | played; red with the clear out |
+| Defusing | the order ends at the rout (`startRout`), and the order filter refuses him | read; `devices-defuse.test.ts`, "a rout ends it" |
+| A tunnel charge | the surrender clears `chargeOrder`; the order has its own prisoner test | read |
+| Digging | `stepDigging` skips a prisoner | `surrender.test.ts`, "a digger who surrenders digs no further" |
+| A medic's rescue | the surrender ends it (`medicIdle`); `stepMedics` drops a prisoner | read |
+| Opening a gate, spotting, a kamikaze run | each has its own prisoner test | read |
+
+**Left as they are, each by presence alone and none reachable in shipped content** (no unit that can surrender has the ability):
+- a unit's aura: `stepUnitAuras` has no prisoner test, so a prisoner whose type carries an `aura` or a `hostile_area` still projects it;
+- a medic's presence: a prisoner medic within reach still stops a wounded man of his side bleeding (`woundTended`);
+- finding things: a prisoner still finds devices (`deviceEye`) and senses tunnel routes (`trailStrengthFor`, `markerSeeingRoute`).
+  "A prisoner spots nothing for his side" holds for unit contacts only.
+Whether a captured medic should go on treating his own wounded is a design question, not a bug.

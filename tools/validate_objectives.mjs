@@ -1,10 +1,15 @@
 // GH-2 and GH-4: the authoring-time cross-checks for the `escort` and `no_collateral_above` objective types, and for the fields that
 // belong to them alone (`zone`, `threshold`, and since GH-1439 an escort's `fail_after_losses` and `until`); since E3 (GH-1438) also
-// an evacuate_before's civilian `group`.
+// an evacuate_before's civilian `group`; since GH-3189 an escort's deadline (`seconds`).
 //
 // The runtime (`MissionRuntime`'s constructor and `start()`) throws on the same faults at load; this is the same refusal
 // before a mission ships, and it names the mission file. Its own module, like `validate_income.mjs`, because
 // `validate_data.mjs` runs its whole sweep at import time and exits, so a test cannot import a function from it.
+
+/** GH-3189: the objective types that cannot complete before a clock of their own has run, with the runtime's defaults for an
+ *  absent `seconds` (`stepObjectivePass`: survive_until completes at 60 s, a hold_for needs 60 s held, a capture 10 s). Every
+ *  other type can complete on any tick, so it sets no floor under an escort's deadline. */
+const EARLIEST_FINISH_DEFAULT_S = { survive_until: 60, hold_for: 60, capture: 10 };
 
 /**
  * @param {Record<string, any>} o   one objective of the mission
@@ -92,6 +97,23 @@ export function objectiveFailures(o, mi, map, file) {
           else if (!waits.primary) out.push(`${file}: escort "${o.id}" until waits on a secondary ("${u}"), which could fail and leave the escort active for ever`);
           else if (waits.type === 'escort' || waits.type === 'no_collateral_above' || waits.type === 'score') {
             out.push(`${file}: escort "${o.id}" until waits on a type that waits on it ("${u}" is ${waits.type === 'escort' ? 'an' : 'a'} ${waits.type})`);
+          }
+        }
+      }
+    }
+    // GH-3189: an escort's `seconds` is a deadline from mission start on the work it waits through. With no `until` there is no
+    // such work (the runtime refuses the same). And a deadline that comes before a waited objective CAN finish fails the escort
+    // every time, whatever the player does: the three types below cannot complete before their own clock has run.
+    if (o.seconds !== undefined) {
+      if (o.until === undefined) {
+        out.push(`${file}: escort "${o.id}" takes seconds only with an until`);
+      } else if (Number.isInteger(o.seconds) && Array.isArray(o.until)) {
+        for (const u of o.until) {
+          const waits = (mi.objectives ?? []).find((x) => x.id === u);
+          if (waits === undefined || !(waits.type in EARLIEST_FINISH_DEFAULT_S)) continue;
+          const earliest = waits.seconds ?? EARLIEST_FINISH_DEFAULT_S[waits.type];
+          if (o.seconds < earliest) {
+            out.push(`${file}: escort "${o.id}" deadline of ${o.seconds} s comes before "${u}" can finish (${earliest} s), so the escort could only fail`);
           }
         }
       }
