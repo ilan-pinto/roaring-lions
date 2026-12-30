@@ -119,7 +119,7 @@ function detailHtml(d){
   if(d.shot)acts.push('<a href="/stats/api/feedback/'+esc(d.id)+'/shot?download=1" download>Download picture</a>');
   acts.push('<button data-act="delete">Delete</button>');
   return '<div><h3>'+esc(d.ref)+' · '+esc(d.category==='rating'?'rating '+d.rating+'/5':d.category)+' · '+esc(d.who)+' · '+when(d.receivedAt)+' · <span class="status">'+esc(d.status)+(d.issueNumber?' #'+esc(d.issueNumber):'')+'</span></h3>'
-    +(d.text?'<p class="note">'+esc(d.text)+'</p>':'<p class="muted">'+(d.category==='report'?'No note was written.':'No note: a rating only.')+'</p>')
+    +(d.text?'<p class="note"><bdi dir="auto">'+esc(d.text)+'</bdi></p>':'<p class="muted">'+(d.category==='report'?'No note was written.':'No note: a rating only.')+'</p>')
     +(d.lines&&d.lines.length?'<h3>Chat lines</h3><p class="muted">The reporter\\'s own copy of the room\\'s last lines, as their game received them. Unverified: nothing proves the other player sent them.</p><ol class="lines">'+d.lines.map(chatLine).join('')+'</ol>':'')
     +(d.shot?'<img class="shot" alt="What the player saw" src="/stats/api/feedback/'+esc(d.id)+'/shot">':'')
     +'<div class="actions">'+acts.join('')+'</div>'
