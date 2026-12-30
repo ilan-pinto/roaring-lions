@@ -157,6 +157,20 @@ describe('the field on every shipped map', () => {
     expect(Math.abs(hollow - wantHollow), `${id} hollow ${hollow.toFixed(1)} against ${wantHollow}`).toBeLessThanOrEqual(3);
   });
 
+  it('rules no pale line across umm_zeitoun_4, and leaves the rock on its hills (GH-3321)', () => {
+    const input = loadInput('umm_zeitoun_4');
+    const f = bakeHeightBlendField(buildTerrainSurface(input), input.width, input.height);
+    // Texels past 10 degrees, where the rock starts to show (byte 40 of 255 over 64 degrees), a row of texels at a time.
+    const rockIn = (j0: number, j1: number): number => {
+      let n = 0;
+      for (let j = j0; j < j1; j++) for (let i = 0; i < f.width; i++) if ((f.data[(j * f.width + i) * 4] as number) >= 40) n++;
+      return n;
+    };
+    // The ground drops one level between rows 30 and 31 and again between 37 and 38, edge to edge. dev 6f887fff4 had 1,266 here.
+    expect(rockIn(28 * 4, 41 * 4)).toBe(0);
+    expect(rockIn(0, 20 * 4)).toBeGreaterThan(1500);
+  });
+
   it('is deterministic on a real map: two bakes are byte-equal', () => {
     const input = loadInput('tel_marum_1');
     const surface = buildTerrainSurface(input);
