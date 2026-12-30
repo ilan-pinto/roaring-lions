@@ -1490,13 +1490,13 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
 
-  it('Tel Marum II: all 194 bushes under a metre are small and none of the 157 a metre and more, 351 bushes (353 before its rock curved)', () => {
+  it('Tel Marum II: all 193 bushes under a metre are small and none of the 157 a metre and more, 350 bushes (353 before its rock curved)', () => {
     // The trim RL Old Mac timed: 173 bushes more than the 23 of the rims leave the sun's map and the AO pre-pass.
     // The map as it ships, with its own whole land block (not the recorded map from before the land, with a block put on).
     const bushes = compose(undefined, 'tel_marum_2' as MapId, 'high', shipped as Record<string, MapJson>).decor.filter((p) => p.family === 'bush');
-    expect(bushes.length).toBe(351);
-    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(194);
-    expect(bushes.filter((p) => p.small === true).length).toBe(194);
+    expect(bushes.length).toBe(350);
+    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(193);
+    expect(bushes.filter((p) => p.small === true).length).toBe(193);
     for (const p of bushes) expect(p.small === true, `bush ${(0.9 * p.scale).toFixed(2)} m`).toBe(0.9 * p.scale < 1);
   });
 

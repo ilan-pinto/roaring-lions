@@ -147,7 +147,12 @@ function wave(x: number, z: number): number {
   return Math.max(-1, Math.min(1, (n - 0.5) * 3));
 }
 
-const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
+/** Whether two byte arrays hold the same. */
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** The last few fields made: a map's ground, its scatter and its marks each ask for the same one. */
 const MADE: { rock: Uint8Array; still: Uint8Array; width: number; strength: RoundStrength; field: RoundField | null }[] = [];
@@ -157,7 +162,7 @@ const MADE: { rock: Uint8Array; still: Uint8Array; width: number; strength: Roun
  * on its lines, or on the map's border, and what stands near one moves less.
  */
 export function buildRoundField(rock: Uint8Array, width: number, height: number, strength: RoundStrength, still: Uint8Array): RoundField | null {
-  const had = MADE.find((m) => m.strength === strength && m.width === width && same(m.rock, rock) && same(m.still, still));
+  const had = MADE.find((m) => m.strength === strength && m.width === width && sameBytes(m.rock, rock) && sameBytes(m.still, still));
   if (had !== undefined) return had.field;
   const field = makeRoundField(rock, width, height, strength, still);
   MADE.unshift({ rock: rock.slice(), still: still.slice(), width, strength, field });
@@ -194,43 +199,61 @@ export function ridgeRoundField(r: RidgeTiles, strength: RoundStrength): RoundFi
   const mound = (t: number): boolean => r.mounds !== null && r.mounds[t] !== 0;
   const ridge = (t: number): boolean => r.decor[t] === DECOR_RIDGE;
   const stands = (t: number): boolean => ridge(t) && r.terrace[t] !== 0;
-  const around = (t: number, diagonal: boolean): number[] => {
+  // Whether `is` holds for a tile beside `t`, by a side or, where `diagonal`, by a corner too.
+  const beside = (t: number, diagonal: boolean, is: (n: number) => boolean): boolean => {
     const x = t % width;
     const y = (t - x) / width;
-    const out: number[] = [];
     for (let j = -1; j <= 1; j++) {
       for (let i = -1; i <= 1; i++) {
         if ((i === 0 && j === 0) || (!diagonal && i !== 0 && j !== 0)) continue;
-        if (x + i >= 0 && y + j >= 0 && x + i < width && y + j < height) out.push(t + j * width + i);
+        if (x + i >= 0 && y + j >= 0 && x + i < width && y + j < height && is(t + j * width + i)) return true;
       }
     }
-    return out;
+    return false;
   };
   for (let t = 0; t < rock.length; t++) {
     if (mound(t)) rock[t] = 1;
     else if (stands(t)) {
-      const cut = around(t, true).some((n) => level(n) <= level(t) - 1);
-      const beside = around(t, false);
-      const slab = !cut && beside.some((n) => !ridge(n) && level(n) === level(t)) && beside.some((n) => stands(n) && level(n) >= level(t) + ROUND_SLAB_UNDER);
+      const cut = beside(t, true, (n) => level(n) <= level(t) - 1);
+      const slab = !cut && beside(t, false, (n) => !ridge(n) && level(n) === level(t)) && beside(t, false, (n) => stands(n) && level(n) >= level(t) + ROUND_SLAB_UNDER);
       if (slab) continue;
       rock[t] = 1;
       if (!cut) still[t] = 1;
     } else if (r.terrace[t] !== 0 || ridge(t)) still[t] = 1;
   }
   for (let t = 0; t < rock.length; t++) {
-    if (rock[t] === 0 && around(t, false).some((n) => rock[n] !== 0 && !mound(n) && level(n) - level(t) < 1)) still[t] = 1;
+    if (rock[t] === 0 && beside(t, false, (n) => rock[n] !== 0 && !mound(n) && level(n) - level(t) < 1)) still[t] = 1;
   }
   return buildRoundField(rock, width, height, strength, still);
 }
 
-function makeRoundField(rock: Uint8Array, width: number, height: number, strength: RoundStrength, still: Uint8Array): RoundField | null {
+/** The outline's points and how far each would move with nothing holding it: read off the rock alone. */
+interface RoundOutline {
+  readonly px: number[];
+  readonly pz: number[];
+  readonly vx: number[];
+  readonly vz: number[];
+  /** Where two rocks touch at a corner alone. */
+  readonly pins: readonly [number, number][];
+}
+
+/** The last outline made. A building that falls changes what holds the rock, never the rock, and its rebuild is a frame in play. */
+let OUTLINE: { rock: Uint8Array; width: number; strength: RoundStrength; outline: RoundOutline } | null = null;
+
+function outlineOf(rock: Uint8Array, width: number, height: number, strength: RoundStrength): RoundOutline {
+  if (OUTLINE === null || OUTLINE.strength !== strength || OUTLINE.width !== width || !sameBytes(OUTLINE.rock, rock)) {
+    OUTLINE = { rock: rock.slice(), width, strength, outline: makeOutline(rock, width, height, strength) };
+  }
+  return OUTLINE.outline;
+}
+
+function makeOutline(rock: Uint8Array, width: number, height: number, strength: RoundStrength): RoundOutline {
   const at = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && rock[y * width + x] !== 0;
-  const stays = (x: number, y: number): boolean => x < 0 || y < 0 || x >= width || y >= height || still[y * width + x] !== 0;
   const loops = outlines(rock, width, height);
   const px: number[] = [];
   const pz: number[] = [];
-  const sx: number[] = [];
-  const sz: number[] = [];
+  const ox: number[] = [];
+  const oz: number[] = [];
   const pins: [number, number][] = [];
   // Two rocks that touch at a corner alone stay joined there.
   for (let y = 1; y < height; y++) {
@@ -381,51 +404,151 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
         vx += (ax / (2 * half + 1) - vx) * share;
         vz += (az / (2 * half + 1) - vz) * share;
       }
-      let hold = 1;
-      for (const [qx, qz] of pins) hold = Math.min(hold, ease(Math.hypot(qx - p.x, qz - p.z) / ROUND_PIN_REACH));
-      const tx = Math.floor(p.x);
-      const ty = Math.floor(p.z);
-      for (let j = ty - 1; j <= ty + 1; j++) {
-        for (let i = tx - 1; i <= tx + 1; i++) {
-          if (!stays(i, j)) continue;
-          const d = Math.hypot(Math.max(i - p.x, 0, p.x - i - 1), Math.max(j - p.z, 0, p.z - j - 1));
-          hold = Math.min(hold, ease(d / ROUND_PIN_REACH));
-        }
-      }
       px.push(p.x);
       pz.push(p.z);
-      sx.push(vx * hold);
-      sz.push(vz * hold);
+      ox.push(vx);
+      oz.push(vz);
     }
   });
+  return { px, pz, vx: ox, vz: oz, pins };
+}
 
-  // From the outline to the nodes round it: the nearest points' shifts, faded out over `ROUND_REACH`.
-  const cols = width * ROUND_STEPS + 1;
-  const rows = height * ROUND_STEPS + 1;
-  const best = new Float64Array(cols * rows).fill(Infinity);
-  const weight = new Float64Array(cols * rows);
-  const dx = new Float32Array(cols * rows);
-  const dz = new Float32Array(cols * rows);
-  const ax = new Float64Array(cols * rows);
-  const az = new Float64Array(cols * rows);
+/** The offsets, in nodes, within `ROUND_REACH` of an outline point, row by row, and each one's weight and squared distance. */
+const KERNEL = ((): { reach: number; j: Int32Array; k: Int32Array; w: Float64Array; d2: Float64Array } => {
   const reach = ROUND_REACH * ROUND_STEPS;
-  for (let i = 0; i < px.length; i++) {
-    const gx = Math.round((px[i] as number) * ROUND_STEPS);
-    const gz = Math.round((pz[i] as number) * ROUND_STEPS);
-    for (let j = Math.max(0, gz - reach); j <= Math.min(rows - 1, gz + reach); j++) {
-      for (let k = Math.max(0, gx - reach); k <= Math.min(cols - 1, gx + reach); k++) {
-        const d2 = ((k - gx) * (k - gx) + (j - gz) * (j - gz)) / (ROUND_STEPS * ROUND_STEPS);
-        if (d2 >= ROUND_REACH * ROUND_REACH) continue;
-        const node = j * cols + k;
-        const w = 1 / ((d2 + 1e-4) * (d2 + 1e-4));
-        weight[node] = (weight[node] as number) + w;
-        ax[node] = (ax[node] as number) + w * (sx[i] as number);
-        az[node] = (az[node] as number) + w * (sz[i] as number);
-        if (d2 < (best[node] as number)) best[node] = d2;
-      }
+  const at: [number, number, number][] = [];
+  for (let j = -reach; j <= reach; j++) {
+    for (let k = -reach; k <= reach; k++) {
+      const d2 = (k * k + j * j) / (ROUND_STEPS * ROUND_STEPS);
+      if (d2 < ROUND_REACH * ROUND_REACH) at.push([j, k, d2]);
     }
   }
-  for (let node = 0; node < weight.length; node++) {
+  return { reach, j: Int32Array.from(at, (a) => a[0]), k: Int32Array.from(at, (a) => a[1]), w: Float64Array.from(at, (a) => 1 / ((a[2] + 1e-4) * (a[2] + 1e-4))), d2: Float64Array.from(at, (a) => a[2]) };
+})();
+
+function makeRoundField(rock: Uint8Array, width: number, height: number, strength: RoundStrength, still: Uint8Array): RoundField | null {
+  const stays = (x: number, y: number): boolean => x < 0 || y < 0 || x >= width || y >= height || still[y * width + x] !== 0;
+  const outline = outlineOf(rock, width, height, strength);
+  const { px, pz, vx, vz, pins } = outline;
+  const sx = new Float64Array(px.length);
+  const sz = new Float64Array(px.length);
+  for (let i = 0; i < px.length; i++) {
+    const p = { x: px[i] as number, z: pz[i] as number };
+    let hold = 1;
+    for (const [qx, qz] of pins) hold = Math.min(hold, ease(Math.hypot(qx - p.x, qz - p.z) / ROUND_PIN_REACH));
+    const tx = Math.floor(p.x);
+    const ty = Math.floor(p.z);
+    for (let j = ty - 1; j <= ty + 1; j++) {
+      for (let q = tx - 1; q <= tx + 1; q++) {
+        if (!stays(q, j)) continue;
+        const d = Math.hypot(Math.max(q - p.x, 0, p.x - q - 1), Math.max(j - p.z, 0, p.z - j - 1));
+        hold = Math.min(hold, ease(d / ROUND_PIN_REACH));
+      }
+    }
+    sx[i] = (vx[i] as number) * hold;
+    sz[i] = (vz[i] as number) * hold;
+  }
+
+  const cols = width * ROUND_STEPS + 1;
+  const rows = height * ROUND_STEPS + 1;
+  // What moved since the last field of this same outline: in play one building's tiles, and only the nodes round them are redone.
+  const had = LAST !== null && LAST.outline === outline ? LAST : null;
+  let j0 = 0;
+  let j1 = rows - 1;
+  let k0 = 0;
+  let k1 = cols - 1;
+  if (had !== null) {
+    [j0, j1, k0, k1] = [Infinity, -Infinity, Infinity, -Infinity];
+    const take = (ja: number, jb: number, ka: number, kb: number): void => {
+      j0 = Math.min(j0, ja);
+      j1 = Math.max(j1, jb);
+      k0 = Math.min(k0, ka);
+      k1 = Math.max(k1, kb);
+    };
+    for (let t = 0; t < still.length; t++) {
+      if (still[t] === had.still[t]) continue;
+      const k = (t % width) * ROUND_STEPS;
+      const j = Math.floor(t / width) * ROUND_STEPS;
+      take(j, j + ROUND_STEPS, k, k + ROUND_STEPS);
+    }
+    for (let i = 0; i < px.length; i++) {
+      if (sx[i] === had.sx[i] && sz[i] === had.sz[i]) continue;
+      const k = (px[i] as number) * ROUND_STEPS;
+      const j = (pz[i] as number) * ROUND_STEPS;
+      take(j, j, k, k);
+    }
+    // A point reaches `reach` nodes, and each of the two softening passes one more.
+    const grow = KERNEL.reach + 2;
+    j0 = Math.max(0, j0 - grow);
+    j1 = Math.min(rows - 1, j1 + grow);
+    k0 = Math.max(0, k0 - grow);
+    k1 = Math.min(cols - 1, k1 + grow);
+  }
+  const dx = had === null ? new Float32Array(cols * rows) : had.dx.slice();
+  const dz = had === null ? new Float32Array(cols * rows) : had.dz.slice();
+  if (j0 <= j1) spreadShifts(outline, sx, sz, still, width, cols, rows, dx, dz, j0, j1, k0, k1);
+  // A tile is live when a node of its square moves, its border's nodes included. Only a tile that touches the redone box can change.
+  const live = had === null ? new Uint8Array(width * height) : had.live.slice();
+  for (let y = Math.max(0, Math.ceil(j0 / ROUND_STEPS) - 1); y <= Math.min(height - 1, Math.floor(j1 / ROUND_STEPS)); y++) {
+    for (let x = Math.max(0, Math.ceil(k0 / ROUND_STEPS) - 1); x <= Math.min(width - 1, Math.floor(k1 / ROUND_STEPS)); x++) {
+      let moves = 0;
+      for (let j = y * ROUND_STEPS; j <= (y + 1) * ROUND_STEPS && moves === 0; j++) {
+        for (let k = x * ROUND_STEPS; k <= (x + 1) * ROUND_STEPS; k++) {
+          if (Math.abs(dx[j * cols + k] as number) + Math.abs(dz[j * cols + k] as number) < 1e-6) continue;
+          moves = 1;
+          break;
+        }
+      }
+      live[y * width + x] = moves;
+    }
+  }
+  LAST = { outline, still: still.slice(), sx, sz, dx, dz, live };
+  return live.includes(1) ? { width, height, dx, dz, live } : null;
+}
+
+/** The last field worked out, and what it was worked out from. */
+let LAST: { outline: RoundOutline; still: Uint8Array; sx: Float64Array; sz: Float64Array; dx: Float32Array; dz: Float32Array; live: Uint8Array } | null = null;
+
+/**
+ * From the outline to the nodes round it: the nearest points' shifts, faded out over `ROUND_REACH`. Writes the nodes
+ * `j0..j1`, `k0..k1` of `dx` and `dz`, each the number a pass over the whole map gives it.
+ */
+function spreadShifts(outline: RoundOutline, sx: Float64Array, sz: Float64Array, still: Uint8Array, width: number, cols: number, rows: number, dx: Float32Array, dz: Float32Array, j0: number, j1: number, k0: number, k1: number): void {
+  const { px, pz, pins } = outline;
+  // The softening reads one node round it, twice: work on a box two nodes wider.
+  const ja = Math.max(0, j0 - 2);
+  const jb = Math.min(rows - 1, j1 + 2);
+  const ka = Math.max(0, k0 - 2);
+  const kb = Math.min(cols - 1, k1 + 2);
+  const wide = kb - ka + 1;
+  const size = wide * (jb - ja + 1);
+  const at = (j: number, k: number): number => (j - ja) * wide + k - ka;
+  const best = new Float64Array(size).fill(Infinity);
+  const weight = new Float64Array(size);
+  const ax = new Float64Array(size);
+  const az = new Float64Array(size);
+  const { reach } = KERNEL;
+  for (let i = 0; i < px.length; i++) {
+    // An outline point is a node: a whole number of steps.
+    const gx = (px[i] as number) * ROUND_STEPS;
+    const gz = (pz[i] as number) * ROUND_STEPS;
+    if (gx < ka - reach || gx > kb + reach || gz < ja - reach || gz > jb + reach) continue;
+    const mx = sx[i] as number;
+    const mz = sz[i] as number;
+    for (let q = 0; q < KERNEL.w.length; q++) {
+      const j = gz + (KERNEL.j[q] as number);
+      const k = gx + (KERNEL.k[q] as number);
+      if (j < ja || k < ka || j > jb || k > kb) continue;
+      const node = (j - ja) * wide + k - ka;
+      const w = KERNEL.w[q] as number;
+      weight[node] = (weight[node] as number) + w;
+      ax[node] = (ax[node] as number) + w * mx;
+      az[node] = (az[node] as number) + w * mz;
+      const d2 = KERNEL.d2[q] as number;
+      if (d2 < (best[node] as number)) best[node] = d2;
+    }
+  }
+  for (let node = 0; node < size; node++) {
     const w = weight[node] as number;
     if (w === 0) continue;
     // Straight, not eased: an eased fade is half as steep again in its middle, and squeezed the ledges there.
@@ -435,45 +558,47 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
   }
   // A right angle bent into an arc closes up at its tip, a node wide. One pass over the nodes beside each other opens it, so
   // no spot is folded and `roundFrom` always has an answer. The pins stay where they are.
-  const soften = (from: Float64Array, to: Float32Array): void => {
-    for (let j = 1; j < rows - 1; j++) {
-      for (let k = 1; k < cols - 1; k++) {
-        const n = j * cols + k;
-        const line = (q: number): number => (from[q - 1] as number) + 2 * (from[q] as number) + (from[q + 1] as number);
-        to[n] = (line(n - cols) + 2 * line(n) + line(n + cols)) / 16;
+  const soften = (from: Float64Array): Float32Array => {
+    const to = new Float32Array(size);
+    for (let j = Math.max(1, ja + 1); j <= Math.min(rows - 2, jb - 1); j++) {
+      for (let k = Math.max(1, ka + 1); k <= Math.min(cols - 2, kb - 1); k++) {
+        const n = at(j, k);
+        const a = n - wide;
+        const b = n + wide;
+        const above = (from[a - 1] as number) + 2 * (from[a] as number) + (from[a + 1] as number);
+        const here = (from[n - 1] as number) + 2 * (from[n] as number) + (from[n + 1] as number);
+        const below = (from[b - 1] as number) + 2 * (from[b] as number) + (from[b + 1] as number);
+        to[n] = (above + 2 * here + below) / 16;
       }
     }
-    for (const [x, z] of pins) to[z * ROUND_STEPS * cols + x * ROUND_STEPS] = 0;
-    for (let t = 0; t < still.length; t++) {
-      if (still[t] === 0) continue;
-      const k0 = (t % width) * ROUND_STEPS;
-      const j0 = Math.floor(t / width) * ROUND_STEPS;
-      for (let j = j0; j <= j0 + ROUND_STEPS; j++) to.fill(0, j * cols + k0, j * cols + k0 + ROUND_STEPS + 1);
+    for (const [x, z] of pins) {
+      const j = z * ROUND_STEPS;
+      const k = x * ROUND_STEPS;
+      if (j >= ja && j <= jb && k >= ka && k <= kb) to[at(j, k)] = 0;
     }
+    for (let ty = Math.max(0, Math.ceil(ja / ROUND_STEPS) - 1); ty <= Math.min((rows - 1) / ROUND_STEPS - 1, Math.floor(jb / ROUND_STEPS)); ty++) {
+      for (let tx = Math.max(0, Math.ceil(ka / ROUND_STEPS) - 1); tx <= Math.min(width - 1, Math.floor(kb / ROUND_STEPS)); tx++) {
+        if (still[ty * width + tx] === 0) continue;
+        const from0 = Math.max(ka, tx * ROUND_STEPS);
+        const to0 = Math.min(kb, (tx + 1) * ROUND_STEPS);
+        for (let j = Math.max(ja, ty * ROUND_STEPS); j <= Math.min(jb, (ty + 1) * ROUND_STEPS); j++) to.fill(0, at(j, from0), at(j, to0) + 1);
+      }
+    }
+    return to;
   };
-  soften(ax, dx);
-  soften(az, dz);
   // The pass blunts the arcs' own tips a little. What the outline lost is asked for once more on top, and passed again.
-  for (const [from, to, want] of [[ax, dx, sx], [az, dz, sz]] as const) {
+  for (const [from, out, want] of [[ax, dx, sx], [az, dz, sz]] as const) {
+    const once = soften(from);
     for (let i = 0; i < px.length; i++) {
-      const n = Math.round((pz[i] as number) * ROUND_STEPS) * cols + Math.round((px[i] as number) * ROUND_STEPS);
-      from[n] = (want[i] as number) + ((want[i] as number) - (to[n] as number));
+      const k = (px[i] as number) * ROUND_STEPS;
+      const j = (pz[i] as number) * ROUND_STEPS;
+      if (j < ja || j > jb || k < ka || k > kb) continue;
+      const n = at(j, k);
+      from[n] = (want[i] as number) + ((want[i] as number) - (once[n] as number));
     }
-    soften(from, to);
+    const twice = soften(from);
+    for (let j = j0; j <= j1; j++) out.set(twice.subarray(at(j, k0), at(j, k1) + 1), j * cols + k0);
   }
-  const live = new Uint8Array(width * height);
-  let any = false;
-  for (let j = 0; j < rows; j++) {
-    for (let k = 0; k < cols; k++) {
-      const node = j * cols + k;
-      if (Math.abs(dx[node] as number) + Math.abs(dz[node] as number) < 1e-6) continue;
-      any = true;
-      for (let y = Math.max(0, Math.ceil(j / ROUND_STEPS) - 1); y <= Math.min(height - 1, Math.floor(j / ROUND_STEPS)); y++) {
-        for (let x = Math.max(0, Math.ceil(k / ROUND_STEPS) - 1); x <= Math.min(width - 1, Math.floor(k / ROUND_STEPS)); x++) live[y * width + x] = 1;
-      }
-    }
-  }
-  return any ? { width, height, dx, dz, live } : null;
 }
 
 /** `D` at `(x, z)`: between the four nodes round it. Off the map it is the border's, which is nothing. */
@@ -486,9 +611,11 @@ export function roundShift(f: RoundField, x: number, z: number): [number, number
   const u = gx - i;
   const v = gz - j;
   const n = j * cols + i;
-  const mix = (a: Float32Array): number =>
-    ((a[n] as number) * (1 - u) + (a[n + 1] as number) * u) * (1 - v) + ((a[n + cols] as number) * (1 - u) + (a[n + cols + 1] as number) * u) * v;
-  return [mix(f.dx), mix(f.dz)];
+  const { dx, dz } = f;
+  return [
+    ((dx[n] as number) * (1 - u) + (dx[n + 1] as number) * u) * (1 - v) + ((dx[n + cols] as number) * (1 - u) + (dx[n + cols + 1] as number) * u) * v,
+    ((dz[n] as number) * (1 - u) + (dz[n + 1] as number) * u) * (1 - v) + ((dz[n + cols] as number) * (1 - u) + (dz[n + cols + 1] as number) * u) * v,
+  ];
 }
 
 /** Where the rock at `(x, z)` is drawn. */

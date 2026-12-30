@@ -19,6 +19,7 @@ import {
   crownMask,
   humpRiseAt,
   liftCrowns,
+  ridgeRoundField,
   roundFrom,
   roundShift,
   buildRoundField,
@@ -97,9 +98,38 @@ function cornerTouches(rows: readonly string[]): [number, number][] {
 }
 
 /** Every map whose file asks for the curve is held here, as its file asks for it. */
-const SHIPPED = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
+const TEL_MARUM = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
+const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
+const SHIPPED = [...TEL_MARUM, ...HILLS];
 
-const CASES = (['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'deir_amun_3'] as const).flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const));
+/**
+ * What the suite must find on each hill map, or a check that found nothing to look at would pass: cut tiles, cut tiles the
+ * camera check reads, corners free to turn, samples of ground the rock has left, pieces of the map's edge wall, and mound samples that moved. LITERALS, a
+ * little under what was counted on 30 Dec 2026. Umm Zeitoun I has 30 tiles of cut rock in three small piles.
+ */
+const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: number; bare: number; edge: number; mound?: number }>> = {
+  qarn_hadid: { rock: 140, seen: 130, corners: 4, bare: 150, edge: 185 },
+  qarn_hadid_2: { rock: 340, seen: 320, corners: 11, bare: 450, edge: 85 },
+  qarn_hadid_3: { rock: 95, seen: 75, corners: 2, bare: 120, edge: 240, mound: 40 },
+  umm_zeitoun: { rock: 28, seen: 16, corners: 0, bare: 12, edge: 30 },
+  umm_zeitoun_2: { rock: 105, seen: 80, corners: 0, bare: 60, edge: 32, mound: 12 },
+  umm_zeitoun_3: { rock: 105, seen: 44, corners: 8, bare: 250, edge: 120, mound: 25 },
+  umm_zeitoun_4: { rock: 160, seen: 95, corners: 36, bare: 500, edge: 200, mound: 14 },
+  tel_marum: { rock: 61, seen: 61, corners: 0, bare: 40, edge: 105 },
+  tel_marum_1: { rock: 61, seen: 61, corners: 2, bare: 1, edge: 540 },
+  tel_marum_2: { rock: 61, seen: 61, corners: 4, bare: 40, edge: 260, mound: 21 },
+  tel_marum_3: { rock: 61, seen: 61, corners: 9, bare: 40, edge: 630 },
+  deir_amun_3: { rock: 61, seen: 61, corners: 0, bare: 1, edge: 450 },
+};
+/** Where two rocks of a map meet at a corner alone. */
+const TOUCHES: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
+  tel_marum_3: [[40, 14], [14, 16]],
+  qarn_hadid_3: [[4, 11], [3, 12], [6, 13], [11, 13], [1, 14], [4, 18], [1, 19], [3, 21]],
+  umm_zeitoun_2: [[9, 21], [11, 23], [12, 25]],
+  umm_zeitoun_3: [[11, 5], [17, 5], [10, 6], [16, 6], [11, 8], [17, 8], [16, 9]],
+};
+
+const CASES: readonly (readonly [string, Outline])[] = [...[...TEL_MARUM, 'deir_amun_3'].flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const)), ...HILLS.map((id) => [id, 'strong'] as const)];
 
 describe('GH-3187 land.outline: without the key nothing changes', () => {
   it('the tones and the terrain input carry no key, and no field is made', () => {
@@ -116,8 +146,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(SHIPPED.map((id) => `${id} strong`));
+  it('the four Tel Marum maps and the seven hill maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(SHIPPED.map((id) => `${id} strong`).sort());
   });
 });
 
@@ -193,6 +223,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   const { input, parsed } = b;
   const { width, height } = input;
   const rows = (raw[id] as MapJson).rows as readonly string[];
+  const found = FOUND[id] as (typeof FOUND)[string];
   const surface = buildTerrainSurface(input);
   const ctx = cliffContext(input, surface) as CliffContext;
   const field = ctx.round as RoundField;
@@ -216,9 +247,9 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
             r.own = Math.max(r.own, cliffSeedHeight(ctx, part.seed, x, y, mx, mz));
             const across = tile.near[part.tags[i] as number];
             if (across !== undefined && Math.hypot(ax - bx, az - bz) > 0.004) r.round = Math.max(r.round, cliffSeedHeight(ctx, across, x, y, mx, mz));
-            // A tile's side: rock that is not cut beside it, or open ground (the block goes on where the next tile is cut).
+            // A tile's side: what stands beside it uncut, at its own level (plain rock, a building's plot, open ground). The block goes on where the next tile is cut.
             const [ox, oy] = ax === bx ? [ax === x ? x - 1 : x + 1, y] : [x, az === y ? y - 1 : y + 1];
-            if (across === undefined && ox >= 0 && oy >= 0 && ox < width && oy < height && !cut(ox, oy) && rows[oy]?.[ox] === '^') r.round = Math.max(r.round, (ctx.levels[oy * width + ox] as number) * 0.255155);
+            if (across === undefined && ox >= 0 && oy >= 0 && ox < width && oy < height && !cut(ox, oy)) r.round = Math.max(r.round, (ctx.levels[oy * width + ox] as number) * 0.255155);
           });
         }
       }
@@ -239,11 +270,74 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
     expect(needles).toEqual([]);
   });
 
+  it('no post: a tall block is held by rock as high beside it, and never stands free between two notches', () => {
+    const blocks = new Map<CliffSeed, { own: number; low: number; held: number; at: string }>();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (!cut(x, y)) continue;
+        const tile = cliffTile(ctx, x, y);
+        for (const part of tile.parts) {
+          if (part.seed.bay) continue;
+          const r = blocks.get(part.seed) ?? { own: -Infinity, low: Infinity, held: 0, at: `${x},${y}` };
+          blocks.set(part.seed, r);
+          part.xs.forEach((ax, i) => {
+            const j = (i + 1) % part.xs.length;
+            const az = part.zs[i] as number;
+            const [bx, bz] = [part.xs[j] as number, part.zs[j] as number];
+            const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+            const own = cliffSeedHeight(ctx, part.seed, x, y, mx, mz);
+            r.own = Math.max(r.own, own);
+            const across = tile.near[part.tags[i] as number];
+            const [ox, oy] = ax === bx ? [ax === x ? x - 1 : x + 1, y] : [x, az === y ? y - 1 : y + 1];
+            const beside = across !== undefined ? cliffSeedHeight(ctx, across, x, y, mx, mz) : ox < 0 || oy < 0 || ox >= width || oy >= height ? own : (ctx.levels[oy * width + ox] as number) * 0.255155;
+            r.low = Math.min(r.low, beside);
+            // Rock within a level of its own height, or higher.
+            if (beside > own - 0.26) r.held += Math.hypot(ax - bx, az - bz);
+          });
+        }
+      }
+    }
+    const posts = [...blocks].filter(([, r]) => r.own - r.low > 0.5 && r.held < 0.05).map(([q, r]) => `${q.x.toFixed(1)},${q.z.toFixed(1)} ${r.own.toFixed(2)} over ${r.low.toFixed(2)}`);
+    expect(blocks.size).toBeGreaterThan(100);
+    expect(posts).toEqual([]);
+  });
+
   it('the sim\'s own map is the same map: blocked tiles, heights, cover and boulders', () => {
     for (const k of ['blocked', 'elevation', 'cover', 'boulder', 'decor'] as const) expect(parsed[k], k).toEqual(plain.parsed[k]);
     expect(parsed.zones).toEqual(plain.parsed.zones);
     expect(parsed.markers).toEqual(plain.parsed.markers);
   });
+
+  it('a building that falls: the field redone round it alone is the field of the whole map, to the bit', () => {
+    const ridge = { decor: input.decor as Uint8Array, levels: surface.levels as Uint8Array, mounds: surface.humps?.mask ?? null, width, height };
+    // The map's own buildings, and one pad on every fifth open tile beside its rock.
+    const pads: number[][] = parsed.structures.map((q) => q.tiles);
+    for (let t = 0, seen = 0; t < width * height; t++) {
+      const x = t % width;
+      const y = (t - x) / width;
+      if (surface.terrace[t] !== 0 || !(cut(x + 1, y) || cut(x - 1, y) || cut(x, y + 1) || cut(x, y - 1))) continue;
+      if (seen++ % 5 === 0) pads.push([t]);
+    }
+    // Another rock in between, and the next is worked out from nothing.
+    const forget = (): void => {
+      for (let k = 0; k < 4; k++) buildRoundField(Uint8Array.from({ length: 9 }, (_, i) => (i === k ? 1 : 0)), 3, 3, outline, new Uint8Array(9));
+    };
+    let moved = 0;
+    for (const own of pads) {
+      const stood = surface.terrace.slice();
+      const terrace = surface.terrace.slice();
+      for (const t of own) [stood[t], terrace[t]] = [1, 0];
+      forget();
+      const whole = ridgeRoundField({ ...ridge, terrace }, outline) as RoundField;
+      forget();
+      const before = ridgeRoundField({ ...ridge, terrace: stood }, outline) as RoundField;
+      const redone = ridgeRoundField({ ...ridge, terrace }, outline) as RoundField;
+      if (!Buffer.from(before.dx.buffer).equals(Buffer.from(redone.dx.buffer))) moved++;
+      for (const part of ['dx', 'dz', 'live'] as const) expect(Buffer.from(redone[part].buffer).equals(Buffer.from(whole[part].buffer)), part).toBe(true);
+    }
+    // Umm Zeitoun I's rock is its border and three low slabs: no pad there touches rock that moves.
+    expect(moved).toBeGreaterThan(id === 'umm_zeitoun' ? -1 : 3);
+  }, 120_000);
 
   it('nothing moves by half a tile, nothing folds, and the move is undone exactly', () => {
     let far = 0;
@@ -264,7 +358,8 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
       }
     }
     // A move too small to see would pass the three limits: the gentle one moves a corner by an eighth of a tile or more.
-    expect(far).toBeGreaterThan(outline === 'gentle' ? 0.125 : 0.3);
+    // Umm Zeitoun I's piles are two and three tiles thick: thin rock moves less.
+    expect(far).toBeGreaterThan(outline === 'gentle' || id === 'umm_zeitoun' ? 0.125 : 0.3);
     expect(far).toBeLessThanOrEqual(0.5);
     expect(least).toBeGreaterThan(0.2);
     expect(off).toBeLessThan(1e-4);
@@ -298,13 +393,13 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
     }
     expect(bare).toEqual([]);
     expect(low / rock).toBeLessThan(0.1);
-    expect(rock).toBeGreaterThan(60);
+    expect(rock).toBeGreaterThanOrEqual(found.rock);
     expect(open).toBeGreaterThan(40);
   });
 
   it('two rocks that touch at a corner stay joined there, and nothing moves on the map\'s border', () => {
     const touches = cornerTouches(rows);
-    expect(touches).toEqual(id === 'tel_marum_3' ? [[40, 14], [14, 16]] : []);
+    expect(touches).toEqual(TOUCHES[id] ?? []);
     for (const [x, y] of touches) expect(roundShift(field, x, y)).toEqual([0, 0]);
     for (let v = 0; v <= width; v += 0.25) for (const [x, z] of [[v, 0], [v, height], [0, v], [width, v]] as const) expect(roundShift(field, x, z)).toEqual([0, 0]);
   });
@@ -312,14 +407,14 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   it('a corner is an arc: along a wall\'s line, no turn of more than 60 degrees between two quarters of a tile (a tile corner turns 90)', () => {
     let corners = 0;
     const joined = new Set(cornerTouches(rows).map(([x, y]) => `${x},${y}`));
-    const still = (x: number, y: number): boolean => x < 1 || y < 1 || x >= width - 1 || y >= height - 1 || (rows[y]?.[x] === '^' && !cut(x, y));
+    const still = (x: number, y: number): boolean => x < 1 || y < 1 || x >= width - 1 || y >= height - 1 || ((rows[y]?.[x] === '^' || input.blocked[y * width + x] !== 0) && !cut(x, y));
     for (let y = 2; y < height - 2; y++) {
       for (let x = 2; x < width - 2; x++) {
         const four = [cut(x - 1, y - 1), cut(x, y - 1), cut(x, y), cut(x - 1, y)];
         const n = four.filter(Boolean).length;
         if ((n !== 1 && n !== 3) || joined.has(`${x},${y}`)) continue;
-        // Only where nothing near holds the rock still: a mound, a smooth summit, the border, a side with no drop.
-        let held = false;
+        // Only where nothing near holds the rock still: a mound, a smooth summit, a building, the border, a side with no drop, rocks joined at a corner a tile off.
+        let held = [-1, 0, 1].some((j) => [-1, 0, 1].some((i) => joined.has(`${x + i},${y + j}`)));
         for (let j = y - 2; j < y + 2; j++) for (let i = x - 2; i < x + 2; i++) if (still(i, j) || (!cut(i, j) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => cut(i + (dx as number), j + (dy as number)) && ((ctx.levels[(j + (dy as number)) * width + i + (dx as number)] as number) - (ctx.levels[j * width + i] as number) < 1)))) held = true;
         if (held) continue;
         // The two sides that meet here, one step back along each.
@@ -335,17 +430,65 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         corners++;
       }
     }
-    expect(corners).toBeGreaterThanOrEqual({ tel_marum: 0, tel_marum_1: 2, tel_marum_2: 4, tel_marum_3: 9, deir_amun_3: 0 }[id]);
+    expect(corners).toBeGreaterThanOrEqual(found.corners);
   });
 
   it('the camera sees no hole: every sight line through a cut tile meets something drawn', () => {
     const look = (grace: number): ReturnType<typeof openSightLines> => openSightLines(b.ground, ctx.mask, input.elevation as Uint8Array, width, height, grace);
-    // Nothing a pixel wide; and of cracks under a pixel no more than a stray one (the straight cut has 3 and 15).
+    // Nothing a pixel wide; and of cracks under a pixel no more than a stray one (the straight cut has 3 and 15; on Umm Zeitoun I it has 11, and the curve 9). The sheet under the rock and its lip hold it (`ground.ts`).
     const wide = look(0.5);
-    expect(wide.tiles).toBeGreaterThan(60);
+    expect(wide.tiles).toBeGreaterThanOrEqual(found.seen);
     expect(wide.where).toEqual([]);
-    expect(look(0.05).open).toBeLessThanOrEqual(5);
+    expect(look(0.05).open).toBeLessThanOrEqual(id === 'umm_zeitoun' ? 11 : 5);
   }, 240_000);
+
+  it('the map\'s own edge is one plain slice: no block leans there, and the sheet under the rock ends inside it', () => {
+    const P = b.ground.mesh.positions;
+    const I = b.ground.mesh.indices;
+    let plumb = 0;
+    const leans: string[] = [];
+    const sheets: string[] = [];
+    for (let k = 0; k < I.length; k += 3) {
+      const [p, q, r] = [0, 1, 2].map((n) => [0, 1, 2].map((c) => P[(I[k + n] as number) * 3 + c] as number)) as [number[], number[], number[]];
+      const v = [p, q, r];
+      for (const [axis, size] of [[0, width], [2, height]] as const) {
+        const inn = v.map((o) => size - (o[axis] as number));
+        if (Math.min(...inn) > 0.001) continue;
+        const run = v.map((o) => o[2 - axis] as number);
+        const tall = Math.max(...v.map((o) => o[1] as number)) - Math.min(...v.map((o) => o[1] as number));
+        // A face of the edge: tall, along the edge, and at most a bevel's width deep.
+        if (tall > 0.3 && Math.max(...inn) < 0.07 && Math.max(...run) - Math.min(...run) > 0.1) {
+          if (Math.max(...inn) > 0.001) leans.push(run.map((o) => o.toFixed(2)).join(' '));
+          else plumb++;
+        }
+        // A flat piece a whole tile wide and deep with rock over it.
+        const row = Math.floor((Math.min(...run) + Math.max(...run)) / 2);
+        const t = axis === 0 ? row * width + width - 1 : (height - 1) * width + row;
+        if (Math.max(...inn) > 0.99 && Math.max(...run) - Math.min(...run) > 0.99 && cut(t % width, Math.floor(t / width)) && Math.max(...v.map((o) => o[1] as number)) < (ctx.levels[t] as number) * 0.255155 - 0.2) sheets.push(run.map((o) => o.toFixed(2)).join(' '));
+      }
+    }
+    expect(leans.slice(0, 4)).toEqual([]);
+    expect(sheets.slice(0, 4)).toEqual([]);
+    expect(plumb).toBeGreaterThanOrEqual(found.edge);
+  });
+
+  it('nothing stands over plain rock: where the open ground beside a rock is higher than the rock, the sheet stays under it', () => {
+    const over: string[] = [];
+    let seen = 0;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (cut(x, y) || rows[y]?.[x] !== '^' || humpRiseAt(surface, x + 0.5, y + 0.5) > 0) continue; // a mound bends
+        for (const [fx, fz] of [[0.1, 0.1], [0.9, 0.1], [0.5, 0.5], [0.1, 0.9], [0.9, 0.9]] as const) {
+          if (roundShift(field, x + fx, y + fz).some((d) => d !== 0)) continue; // the rock beside it leans in here
+          seen++;
+          const more = drawnAt(b, x + fx, y + fz) - drawnAt(plain, x + fx, y + fz);
+          if (more > 0.005) over.push(`${x + fx},${y + fz}: ${more.toFixed(3)}`);
+        }
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(over).toEqual([]);
+  });
 
   it('a mark on ground the rock has left lies on that ground', () => {
     let bare = 0;
@@ -366,7 +509,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         bare++;
       }
     }
-    expect(bare).toBeGreaterThanOrEqual(id === 'deir_amun_3' || id === 'tel_marum_1' ? 1 : 40);
+    expect(bare).toBeGreaterThanOrEqual(found.bare);
   });
 
   it('no plant or stone is buried by the curve: each stands as near the drawn ground as without it', () => {
@@ -379,8 +522,9 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   });
 
   it('a mound bends too, and leaves the middle of the open tile beside it as low as it was', () => {
-    if (id !== 'tel_marum_2') {
+    if (input.humps === undefined || input.humps === null) {
       expect(surface.humpRound).toBeUndefined();
+      expect(found.mound).toBeUndefined();
       return;
     }
     const before = buildTerrainSurface(plain.input);
@@ -396,7 +540,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         expect(humpRiseAt(surface, x + 0.5, y + 0.5), `open ${x},${y}`).toBeLessThan(humpRiseAt(before, x + 0.5, y + 0.5) + 0.05);
       }
     }
-    expect(moved).toBeGreaterThan(20);
+    expect(moved).toBeGreaterThanOrEqual(found.mound as number);
   });
 
   it('costs little: at most 6,000 triangles and one object in twelve more than the straight cut, and the cut under 60,000', () => {

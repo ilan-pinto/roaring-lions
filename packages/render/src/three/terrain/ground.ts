@@ -67,6 +67,7 @@ import {
   humpRockAt,
   isTerrace,
   smoothLevel,
+  smoothLevelAndRise,
   smoothLightNormal,
   SURFACE_SUBDIVISIONS,
   type TerrainSurface,
@@ -79,6 +80,9 @@ import { BEND_UNDER_SINK, bendVertices, pushRoundFloor } from './cliff-bend';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
+
+/** How far inside the map's own edge the sheet under a curved map's rock ends, in tiles. */
+const UNDERLAY_IN = 0.04;
 
 /** Alphas Pixi composites the two visible side faces at (`renderer.ts:1421`,
  *  `:1432`) -- different on purpose, so a ridge reads as mass rather than a
@@ -389,14 +393,35 @@ export function groundTileEmitter(
    * tenth of a pixel wide the camera saw the dark behind the map.
    */
   const pushUnderlay = (x: number, y: number, color: [number, number, number]): void => {
+    // The lowest rock that meets at a corner. Open ground can stand higher than the rock beside it, and there the piece came
+    // out on top of the rock: a dark patch on Umm Zeitoun's north edge.
+    const rock = (px: number, pz: number): number => {
+      let top = Infinity;
+      for (const [rx, ry] of [[px - 1, pz - 1], [px, pz - 1], [px - 1, pz], [px, pz]] as const) if (ridgeAt(rx, ry)) top = Math.min(top, levelAt(input, rx, ry));
+      return top;
+    };
     // Each corner lies under the lowest ground within a tile of it. So no part of the piece stands over the curving ground,
     // and two tiles side by side agree on their corners and leave no step.
     const at = (px: number, pz: number): [number, number, number] => {
-      let low = Infinity;
+      let low = rock(px, pz);
       for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) low = Math.min(low, smoothLevel(surface, px + i / 2, pz + j / 2));
-      return [px, low * WORLD_PER_LEVEL - 2 * BEND_UNDER_SINK, pz];
+      // On the map's own edge the piece ends a hand inside the wall, or its rim is drawn on the wall's face: a pale line.
+      const inside = (v: number, size: number): number => Math.max(UNDERLAY_IN, Math.min(size - UNDERLAY_IN, v));
+      return [inside(px, width), low * WORLD_PER_LEVEL - 2 * BEND_UNDER_SINK, inside(pz, height)];
     };
     pushQuad(at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1), color, false);
+    // The camera looks north-west and down. Where the piece ends on those two sides the open ground beyond lies higher, and a
+    // sight line through a slit ran out between the two: a lip from the piece's edge up to that ground closes it. It ends a
+    // hand under the ground where the ground dips between the tile's corners, and at the rock's top edge at the highest, so it never stands over either.
+    for (const [ox, oy, a, b] of [[x, y - 1, [x, y], [x + 1, y]], [x - 1, y, [x, y + 1], [x, y]]] as const) {
+      if (ox < 0 || oy < 0 || ridgeAt(ox, oy)) continue;
+      const ga = smoothLevel(surface, a[0], a[1]);
+      const gb = smoothLevel(surface, b[0], b[1]);
+      let dip = 0;
+      for (const f of [0.25, 0.5, 0.75]) dip = Math.max(dip, ga + (gb - ga) * f - smoothLevel(surface, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f));
+      const [la, lb] = [at(a[0], a[1]), at(b[0], b[1])];
+      pushQuad(la, lb, [lb[0], Math.min((gb - dip) * WORLD_PER_LEVEL, rock(b[0], b[1]) * WORLD_PER_LEVEL), lb[2]], [la[0], Math.min((ga - dip) * WORLD_PER_LEVEL, rock(a[0], a[1]) * WORLD_PER_LEVEL), la[2]], color, false);
+    }
   };
 
   return (target: TileSink, x: number, y: number): void => {
@@ -624,6 +649,7 @@ function pushSmoothTile(
         else if (south) pz = y + 1 - flankRowOut(flankFootOut(px, y + 1, 0, -1), n - j);
       }
       let level: number;
+      let rise = -1;
       if (((i === 0 && plainWest) || (i === n && plainEast)) && j % step !== 0) {
         const lo = y + (j - (j % step)) / n;
         const f = (j % step) / step;
@@ -633,7 +659,7 @@ function pushSmoothTile(
         const f = (i % step) / step;
         level = smoothLevel(surface, lo, pz) * (1 - f) + smoothLevel(surface, lo + step / n, pz) * f;
       } else {
-        level = smoothLevel(surface, px, pz);
+        [level, rise] = smoothLevelAndRise(surface, px, pz);
       }
       positions.push(px, level * WORLD_PER_LEVEL, pz);
       const c = colorAt ? colorAt(px, pz) : color;
@@ -649,7 +675,7 @@ function pushSmoothTile(
       // (east and south, where the height falls as x or z grows) the image then runs `1 + slope` times as fast as on level
       // ground and never stands still. Leaning with the rise it ran `1 - slope` times as fast there, which is 0 where the
       // flank passes 45 degrees: the thin parallel lines up the face in run 16.
-      const lean = fine ? humpRiseAt(surface, px, pz) * WORLD_PER_LEVEL : 0;
+      const lean = fine ? (rise < 0 ? humpRiseAt(surface, px, pz) : rise) * WORLD_PER_LEVEL : 0;
       groundUv.push(px - lean, pz - lean);
     }
   }

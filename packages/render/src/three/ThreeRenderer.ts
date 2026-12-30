@@ -351,7 +351,7 @@ import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terr
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
 import { readBackdropKit } from './terrain/backdrop-load';
 import { buildScatterTiled, scatterTileEmitter, spliceScatter } from './terrain/scatter';
-import { changedTerrainTiles, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
+import { changedTerrainTiles, spliceGroundMask, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import type { TiledMeshData } from './terrain/tiled-mesh';
 import { buildBuildings, type StructureFootprint } from './terrain/buildings';
 import {
@@ -19648,8 +19648,9 @@ export function composeTerrainFrom(
   const frozen = retain === 'chunks' ? { blocked: input.blocked.slice(), cover: input.cover.slice() } : undefined;
   const sourceInput: TerrainInput = frozen === undefined ? input : { ...input, blocked: frozen.blocked, cover: frozen.cover };
   if (prev !== null && changed !== null) {
-    const dirty = spliceMask(changed, input.width, input.height);
-    dirtyTiles = dirty;
+    dirtyTiles = spliceMask(changed, input.width, input.height);
+    // A whole-map build is spliced tile by tile, so it takes the closer mask; a chunk is cut again whole, so it takes the wide one.
+    const dirty = retain === 'whole' ? spliceGroundMask(changed, prev, input, surface) : dirtyTiles;
     rebuiltTiles = 0;
     for (let t = 0; t < dirty.length; t++) rebuiltTiles += dirty[t];
     if (retain === 'whole') {

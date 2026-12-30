@@ -285,12 +285,11 @@ export function landCliffDistance(input: TerrainInput, px: number, pz: number): 
   const hz = Math.floor(pz);
   let best = Infinity;
   for (let dz = -reach; dz <= reach; dz++) {
+    const ez = Math.max(hz + dz - pz, 0, pz - (hz + dz + 1));
+    if (ez >= best) continue;
     for (let dx = -reach; dx <= reach; dx++) {
-      const tx = hx + dx;
-      const tz = hz + dz;
-      if (!isCliff(input, tx, tz)) continue;
-      const ex = Math.max(tx - px, 0, px - (tx + 1));
-      const ez = Math.max(tz - pz, 0, pz - (tz + 1));
+      const ex = Math.max(hx + dx - px, 0, px - (hx + dx + 1));
+      if (ex >= best || !isCliff(input, hx + dx, hz + dz)) continue;
       const d = Math.hypot(ex, ez);
       if (d < best) best = d;
     }
@@ -304,6 +303,8 @@ export function landCliffDistance(input: TerrainInput, px: number, pz: number): 
  * the whole thinned unevenly by a finer noise. 0 beyond the reach and outside a pass, exactly.
  */
 export function landEarthAt(px: number, pz: number, dist: number, pass: number): number {
+  // Past the longest reach and outside a pass there is none, whatever the noises say: most of a map.
+  if (!(dist < LAND_EARTH_REACH_MAX) && pass <= 0) return 0;
   const slow = 0.5 + 0.5 * fbm2(px, pz, LAND_EARTH_REACH_TILES, 2, SEED_REACH);
   const reach = LAND_EARTH_REACH_MIN + (LAND_EARTH_REACH_MAX - LAND_EARTH_REACH_MIN) * Math.min(1, Math.max(0, slow));
   const foot = dist < reach ? 1 - smoothstep(0, reach, dist) : 0;
@@ -337,8 +338,11 @@ export function landTopEdgeDistance(input: TerrainInput, px: number, pz: number)
     for (let dx = -reach; dx <= reach; dx++) {
       const tx = hx + dx;
       const tz = hz + dz;
+      const ex = Math.max(tx - px, 0, px - (tx + 1));
+      const ez = Math.max(tz - pz, 0, pz - (tz + 1));
+      if (ex >= best || ez >= best) continue;
       if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || isCliff(input, tx, tz)) continue;
-      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      const d = Math.hypot(ex, ez);
       if (d < best) best = d;
     }
   }

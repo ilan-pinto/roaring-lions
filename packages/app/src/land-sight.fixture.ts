@@ -47,6 +47,11 @@ export function openSightLines(ground: SeenGround, mask: Uint8Array, elevation: 
     let low = elevation[t] as number;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) low = Math.min(low, elevation[(y + dy) * width + x + dx] as number);
     const lowY = low * LEVEL;
+    // And towards the camera the ground that hides the foot of the outline lies as far off as the outline is tall: two
+    // tiles for a wall of six levels, three for one of eight (GH-3389, Umm Zeitoun II). A look of two tiles there calls
+    // the rock's own flat top a hole.
+    const ahead = Math.max(2, Math.ceil((topY - lowY) * 1.2248));
+    if (x + ahead >= width || y + ahead >= height) continue;
     // The outline: the square's four corners at the two heights. Its hull on the screen is a hexagon, taken as the union of
     // the two diamonds and the four posts between them, which is what the half-plane test below walks.
     const corners: [number, number][] = [];
@@ -74,8 +79,8 @@ export function openSightLines(ground: SeenGround, mask: Uint8Array, elevation: 
     const w = x1 - x0;
     const h = y1 - y0;
     const cover = new Uint8Array(w * h);
-    for (let ny = y - reach; ny <= y + 2; ny++) {
-      for (let nx = x - reach; nx <= x + 2; nx++) {
+    for (let ny = y - reach; ny <= y + ahead; ny++) {
+      for (let nx = x - reach; nx <= x + ahead; nx++) {
         const n = ny * width + nx;
         for (let k = ground.indexStart[n] as number; k < (ground.indexStart[n + 1] as number); k += 3) {
           const a = Ig[k] as number;

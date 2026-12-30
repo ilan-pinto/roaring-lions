@@ -90,7 +90,7 @@
  * `vehicle` golden scenarios are expected to read 0 px / 0.0000 across this
  * change while `relief` moves wholesale.
  */
-import { boxBlur, fbm2 } from './noise';
+import { boxBlur, makeFbm2 } from './noise';
 import { ridgeRoundField, roundFrom, type RoundField } from './cliff-round';
 import { WORLD_PER_LEVEL } from './shared';
 import type { RidgeHumps, TerrainInput } from './types';
@@ -439,14 +439,22 @@ export const HUMP_ROCK_PERIOD = 0.9;
 /** `fbm2` of two octaves stays within about 0.6 of 0: scaled to fill -1..1, and clamped there. */
 const HUMP_NOISE_GAIN = 1.6;
 
-function humpNoise(x: number, z: number, period: number, seed: number): number {
-  const v = fbm2(x, z, period, 2, seed) * HUMP_NOISE_GAIN;
-  return v < -1 ? -1 : v > 1 ? 1 : v;
+function humpNoise(period: number, seed: number): (x: number, z: number) => number {
+  const noise = makeFbm2(period, 2, seed);
+  return (x, z) => {
+    const v = noise(x, z) * HUMP_NOISE_GAIN;
+    return v < -1 ? -1 : v > 1 ? 1 : v;
+  };
 }
+const reachNoise = humpNoise(HUMP_REACH_PERIOD, HUMP_REACH_SEED);
+const shapeNoise = humpNoise(HUMP_SHAPE_PERIOD, HUMP_SHAPE_SEED);
+const sagNoise = humpNoise(HUMP_SAG_PERIOD, HUMP_SAG_SEED);
+const notchNoise = humpNoise(HUMP_NOTCH_PERIOD, HUMP_NOTCH_SEED);
+const rockNoise = humpNoise(HUMP_ROCK_PERIOD, HUMP_ROCK_SEED);
 
 /** How far outside its tile's line a hump's flank reaches near `(x, z)`, in tiles. A function of the point alone. */
 export function humpReachAt(x: number, z: number): number {
-  return HUMP_REACH_MIN + (HUMP_REACH_MAX - HUMP_REACH_MIN) * (0.5 + 0.5 * humpNoise(x, z, HUMP_REACH_PERIOD, HUMP_REACH_SEED));
+  return HUMP_REACH_MIN + (HUMP_REACH_MAX - HUMP_REACH_MIN) * (0.5 + 0.5 * reachNoise(x, z));
 }
 
 /** True where tile `(tx, ty)` is drawn as a hump. */
@@ -520,7 +528,10 @@ function humpShare(s: TerrainSurface, h: RidgeHumps, x: number, z: number): numb
       const ny = ty + dy;
       const ox = dx < 0 ? x - tx : dx > 0 ? tx + 1 - x : 0;
       const oz = dy < 0 ? z - ty : dy > 0 ? ty + 1 - z : 0;
-      const dist = Math.hypot(ox, oz);
+      const near = ox > oz ? ox : oz;
+      // Too far for any of the three below.
+      if (near >= wall && near >= (here ? inside : outside)) continue;
+      const dist = ox === 0 || oz === 0 ? near : Math.hypot(ox, oz);
       const hump = nx >= 0 && ny >= 0 && nx < s.width && ny < s.height && h.mask[ny * s.width + nx] !== 0;
       if (here ? !hump && dist < inside : hump && dist < outside) {
         if (here) inside = dist;
@@ -530,12 +541,14 @@ function humpShare(s: TerrainSurface, h: RidgeHumps, x: number, z: number): numb
       if (dist < wall && humpWallAt(s, h, nx, ny)) wall = dist;
     }
   }
+  // Past the longest reach the flank has ended, wherever its foot wanders.
+  if (wall <= 0 || (!here && outside > HUMP_REACH_MAX + 1e-9)) return 0;
   const reach = humpReachAt(x, z);
   const d = here ? inside : -outside;
-  if (d <= -reach || wall <= 0) return 0;
+  if (d <= -reach) return 0;
   const way = Math.min((d + reach) / (HUMP_HALF_TILES + reach), wall / HUMP_HALF_TILES);
-  const t = Math.pow(way, Math.pow(2, HUMP_SHAPE_SWING * humpNoise(x, z, HUMP_SHAPE_PERIOD, HUMP_SHAPE_SEED)));
-  const swell = (1 - HUMP_NOTCH_SHARE) * humpNoise(x, z, HUMP_SAG_PERIOD, HUMP_SAG_SEED) + HUMP_NOTCH_SHARE * humpNoise(x, z, HUMP_NOTCH_PERIOD, HUMP_NOTCH_SEED);
+  const t = Math.pow(way, Math.pow(2, HUMP_SHAPE_SWING * shapeNoise(x, z)));
+  const swell = (1 - HUMP_NOTCH_SHARE) * sagNoise(x, z) + HUMP_NOTCH_SHARE * notchNoise(x, z);
   const sag = 1 - HUMP_SAG * (0.5 + 0.5 * swell);
   return humpEase(t) * sag;
 }
@@ -563,7 +576,7 @@ export function humpRockAt(s: TerrainSurface, x: number, z: number): number {
   const [qx, qz] = humpCutAt(s, x, z);
   const share = humpShare(s, s.humps, qx, qz);
   if (share <= 0) return 0;
-  const w = (share + HUMP_ROCK_WANDER * humpNoise(qx, qz, HUMP_ROCK_PERIOD, HUMP_ROCK_SEED) - HUMP_ROCK_LO) / (HUMP_ROCK_HI - HUMP_ROCK_LO);
+  const w = (share + HUMP_ROCK_WANDER * rockNoise(qx, qz) - HUMP_ROCK_LO) / (HUMP_ROCK_HI - HUMP_ROCK_LO);
   const c = w < 0 ? 0 : w > 1 ? 1 : w;
   return c * c * (3 - 2 * c);
 }
@@ -630,6 +643,15 @@ export function smoothLevel(s: TerrainSurface, x: number, z: number): number {
   const base = fieldLevel(s, x, z);
   // GH-3187: a one-tile ridge stands on the field as a hump (`humpRise`); 0 beyond its flank's foot.
   return s.humps === undefined ? base : base + humpRise(s, s.humps, x, z, base);
+}
+
+/** `smoothLevel` and `humpRiseAt` of one place, worked out once. */
+export function smoothLevelAndRise(s: TerrainSurface, x: number, z: number): [number, number] {
+  if (s.flat) return [0, 0];
+  const base = fieldLevel(s, x, z);
+  if (s.humps === undefined) return [base, 0];
+  const rise = humpRise(s, s.humps, x, z, base);
+  return [base + rise, rise];
 }
 
 /** The Catmull-Rom field alone at `(x, z)`, in levels: `smoothLevel` without a hump's rise. */

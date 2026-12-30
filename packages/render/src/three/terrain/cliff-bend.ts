@@ -86,25 +86,27 @@ export function pushRoundFloor(sink: TileSink, f: RoundField, mask: Uint8Array, 
   const half = 2 * n;
   // Twice as fine as the pieces: 0 rock, 1 within the margin, 2 bare.
   const state: number[] = [];
+  // A hair inside the tile, so a point on its line reads this tile and not the next.
+  const along = (from: number, i: number): number => Math.min(from + 1 - 1e-6, Math.max(from + 1e-6, from + i / half));
   let any = false;
   for (let j = 0; j <= half; j++) {
     for (let i = 0; i <= half; i++) {
-      // A hair inside the tile, so a point on its line reads this tile and not the next.
-      const px = Math.min(x + 1 - 1e-6, Math.max(x + 1e-6, x + i / half));
-      const pz = Math.min(y + 1 - 1e-6, Math.max(y + 1e-6, y + j / half));
-      let v = 0;
-      if (roundBare(f, mask, px, pz)) v = 2;
-      else {
-        for (let k = 0; k < 8 && v === 0; k++) {
-          const a = (k * Math.PI) / 4;
-          if (roundBare(f, mask, px + BEND_UNDER * Math.cos(a), pz + BEND_UNDER * Math.sin(a))) v = 1;
-        }
-      }
-      if (v === 2) any = true;
-      state.push(v);
+      const bare = roundBare(f, mask, along(x, i), along(y, j));
+      if (bare) any = true;
+      state.push(bare ? 2 : 0);
     }
   }
+  // Most tiles show none: the margin's eight looks a point are for those that do.
   if (!any) return;
+  for (let j = 0; j <= half; j++) {
+    for (let i = 0; i <= half; i++) {
+      const at = j * (half + 1) + i;
+      for (let k = 0; k < 8 && state[at] === 0; k++) {
+        const a = (k * Math.PI) / 4;
+        if (roundBare(f, mask, along(x, i) + BEND_UNDER * Math.cos(a), along(y, j) + BEND_UNDER * Math.sin(a))) state[at] = 1;
+      }
+    }
+  }
   const P = sink.positions;
   const C = sink.colors;
   const N = sink.normals as number[];

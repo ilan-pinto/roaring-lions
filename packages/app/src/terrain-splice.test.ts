@@ -38,6 +38,8 @@ import {
   WET_SPLICE_MARGIN_TEXELS,
   changedTerrainTiles,
   spliceGround,
+  spliceGroundMask,
+  spliceScatter,
   spliceMask,
   SPLICE_RADIUS_TILES,
   wholeBuilds,
@@ -45,11 +47,14 @@ import {
   decorSpliceRadiusFor,
   spliceDecorPlacements,
   cliffContext,
+  forgetCliffCut,
   type ControlMap,
   type MeshData,
 } from '@lions/render/terrain';
 // Every map as it was before any `land` block: these walks choose their own block, and a map turned on must not change them.
 import { maps } from './land-before.fixture';
+import { maps as shipped } from '@lions/data/content';
+import { withLandGround } from './land-ground';
 import { rendererOptionsFor } from './renderer-options';
 
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
@@ -60,9 +65,9 @@ interface MapRig {
   build(prev: ComposedTerrainBuild | null): ComposedTerrainBuild;
 }
 
-function rig(source: MapId | MapJson, wet = false): MapRig {
+/** `parsed`: the map already read, for two worlds whose builds are compared (a splice asks for the very same arrays). */
+function rig(source: MapId | MapJson, wet = false, parsed = parseMap(typeof source === 'string' ? maps[source] : source)): MapRig {
   const id = typeof source === 'string' ? source : source.id;
-  const parsed = parseMap(typeof source === 'string' ? maps[source] : source);
   const sim = new Sim({ seed: 20261010, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
@@ -74,7 +79,7 @@ function rig(source: MapId | MapJson, wet = false): MapRig {
     if (t === undefined) throw new Error(`map ${id}: unknown structure type ${b.type}`);
     sim.addStructure(t, b.tiles);
   }
-  const tones = rendererOptionsFor(parsed, HIGH, '/').terrainTones;
+  const tones = withLandGround(rendererOptionsFor(parsed, HIGH, '/'), parsed, { preset: 'high' }).options.terrainTones;
   return {
     sim,
     build: (prev) =>
@@ -275,6 +280,51 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     walkCollapses(json, ids);
   }, 120_000);
 
+  // Falsify: drop `CUT.mask`, `CUT.levels` or `CUT.round` from `cliffCut`'s comparison (`cliff.ts`), one at a time. (`CUT.worn`
+  // cannot go red alone: a worn bank leaves the map's edge tiles uncut, so its mask differs too.)
+  it('the kept cut is never another rock\'s: each map drawn straight after its near twin is drawn as if it were the first', () => {
+    const file = shipped.tel_marum_3 as MapJson;
+    const at = file.rows.flatMap((r, y) => [...r].map((c, x) => ({ c, x, y }))).filter((t) => t.c === '^' && t.x > 8 && t.x < 40 && t.y > 8 && t.y < 40);
+    const put = (rows: readonly string[], t: { x: number; y: number }, c: string): string[] => rows.map((r, j) => (j === t.y ? r.slice(0, t.x) + c + r.slice(t.x + 1) : r));
+    const high = file.elevation as string[];
+    const twins: Record<string, MapJson> = {
+      worn: { ...file, land: { ...file.land, cliffs: 'worn' } },
+      straight: { ...file, land: { cliffs: 'blocks', plants: 'clumps' } },
+    };
+    for (let i = 0; i < 6; i++) {
+      const t = at[Math.floor(((i + 0.5) * at.length) / 6)] as { x: number; y: number };
+      twins[`level ${t.x},${t.y}`] = { ...file, elevation: put(high, t, String(Number(high[t.y]?.[t.x]) - 1)) };
+      twins[`tile ${t.x},${t.y}`] = { ...file, rows: put(file.rows, t, '#') };
+    }
+    const first = (json: MapJson): ComposedTerrainBuild => {
+      forgetCliffCut();
+      return rig(json).build(null);
+    };
+    const whole = first(file);
+    expect(whole.state.round, 'a curved, cut map').not.toBeNull();
+    for (const [name, twin] of Object.entries(twins)) {
+      const alone = first(twin);
+      expect(meshDiff(alone.composed.ground, whole.composed.ground), `${name}: the twin is another rock`).not.toBeNull();
+      first(file);
+      const after = rig(twin).build(null);
+      expect(meshDiff(after.composed.ground, alone.composed.ground), `${name}: ground`).toBeNull();
+      expect(after.composed.decorPlacements, `${name}: plants`).toEqual(alone.composed.decorPlacements);
+    }
+  }, 60_000);
+
+  // Falsify: the field put back over the whole rock but for the box round the house one node too small, or `spliceGroundMask`
+  // without its curve clause.
+  it('tel_marum_3 with its outline curved, eight houses at cliff feet collapsed in a row: the bend is redone round each', () => {
+    const { json, houses } = cutWithFootHouses('tel_marum_3', 8);
+    const curved: MapJson = { ...json, land: { cliffs: 'blocks', plants: 'clumps', outline: 'strong' } };
+    const before = rig(curved).build(null).state.round;
+    const r = rig(curved);
+    for (const s of structuresAt(curved, houses)) r.sim.debugDestroyStructure(s);
+    const after = r.build(null).state.round;
+    expect(before?.dx.some((v, i) => v !== after?.dx[i]), 'the falls let the rock beside them move').toBe(true);
+    walkCollapses(curved, structuresAt(curved, houses));
+  }, 120_000);
+
   it('tel_marum with cut cliffs (the tallest walls), six houses at cliff feet collapsed in a row', () => {
     const { json, houses } = cutWithFootHouses('tel_marum', 6);
     expect(houses.length).toBe(6);
@@ -320,6 +370,39 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     // Measured 2026-12-27: 5 of the 8 move cut rock, and the same 5 are wrong at a reach of 0.
     expect(movedRock).toBeGreaterThanOrEqual(3);
     expect(wrongAtZero).toBeGreaterThanOrEqual(movedRock);
+  }, 240_000);
+});
+
+// GH-3187: the ground and the scatter are made again on the tiles a fall can reach (`spliceGroundMask`), not on the whole
+// margin round it. Held on every building of every map of 48 x 48 tiles as it ships, its land block included: the closer
+// splice is the wide one's bytes, and the wide one is a full build's (the walks above).
+describe('the closer splice draws what the wide one draws, on every building of every whole-built map', () => {
+  const ids = (Object.keys(shipped) as MapId[]).filter((id) => (shipped[id] as MapJson).rows.length <= 48 && parseMap(shipped[id]).structures.length > 0);
+  it('covers the maps', () => expect(ids.length).toBeGreaterThan(25));
+
+  it.each(ids)('%s', (id) => {
+    const parsed = parseMap(shipped[id]);
+    const tones = withLandGround(rendererOptionsFor(parsed, HIGH, '/'), parsed, { preset: 'high' }).options.terrainTones;
+    const before = rig(shipped[id] as MapJson, false, parsed).build(null);
+    const was = wholeBuilds(before.state);
+    // Every building of a map with a block, and one in six of the rest: a fall there is the same rule on the same ground. (All
+    // of them were run once, 30 Dec 2026.)
+    parsed.structures.forEach((_, s) => {
+      if ((shipped[id] as MapJson).land === undefined && s % 6 !== 0) return;
+      const r = rig(shipped[id] as MapJson, false, parsed);
+      r.sim.debugDestroyStructure(s);
+      const { composed, state, rebuiltTiles } = r.build(before);
+      const { input } = composed;
+      const changed = changedTerrainTiles(before.state, input, state.surface) as Uint8Array;
+      const all = spliceMask(changed, input.width, input.height);
+      const near = spliceGroundMask(changed, before.state, input, state.surface);
+      expect(rebuiltTiles).toBe(near.reduce((a, b) => a + b, 0));
+      expect(near.every((v, t) => v <= (all[t] as number) || before.state.round !== null), 'inside the wide one').toBe(true);
+      expect(rebuiltTiles).toBeLessThanOrEqual(all.reduce((a, b) => a + b, 0));
+      const now = wholeBuilds(state);
+      expect(meshDiff(now.ground.mesh, spliceGround(was.ground, all, input, tones, BACKGROUND, state.surface).mesh), `${id} s${s}: ground`).toBeNull();
+      expect(meshDiff(now.scatter.mesh, spliceScatter(was.scatter, all, input, tones, BACKGROUND, state.surface, { swardMarks: true }).mesh), `${id} s${s}: scatter`).toBeNull();
+    });
   }, 240_000);
 });
 

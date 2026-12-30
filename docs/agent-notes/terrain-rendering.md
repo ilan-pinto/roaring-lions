@@ -741,6 +741,19 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 
 `land.outline: "strong"` (or `"gentle"`; it needs `cliffs`) rounds the outline of that rock (`terrain/cliff-round.ts`): the four Tel Marum maps carry it. A field of small shifts moves the whole cut, never over a tile line that a unit or a sight line depends on. A wall drawn in steps of changing length (5, 4, 3, 2, 1, 1, 2) reads as one sweep; an even staircase reads as a staircase, and rock one tile thick as a mound, so draw the tiles that way. A thin ledge is drawn at the top's height only where it reaches a block of the top (`cliffSliver`); drawn so everywhere it stood as needles.
 
+What a change to the round outline will get wrong, each held by `packages/app/src/land-round.test.ts`:
+- **The map's own edge is one plain slice.** No block leans there: blocks leaning by different amounts showed their lit sides as pale upright lines. The sheet under the rock (`pushUnderlay`, `ground.ts`) ends `UNDERLAY_IN` inside the edge, or its rim is a long pale line on the wall.
+- **The sheet has a lip on its north and west sides,** up to the open ground beyond. The camera looks that way and down, so a sight line through a slit between two bent blocks ran out under that ground.
+- **No bay near an outer corner** (`CLIFF_BAY_CORNER_ROUND`, 0.75 of a side; 0.4 on the straight cut). A set-back is a quarter as deep here, the bay's second seed is dropped, and the bay runs in to `CLIFF_BAY_REACH`: two of them round one corner left its block standing free as a post.
+- **A cut in a block's top puts a point on an edge the face below does not have;** once bent, the two part. The fill after the far-rim cut closes it (`cuts`, `cliff.ts`).
+- **The sheet never stands over the rock's own top.** Open ground can lie higher than the rock beside it (Umm Zeitoun's north edge), and there the sheet came out on top as a dark patch.
+
+What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen building before, 3.5 and 5.1 after at the median, 7 for the slowest, 30 Dec 2026):
+- **The rock is cut once** (`cliffCut`, `cliff.ts`): the blocks read the rock's tiles, the levels and the look, so the ground, the plants, the marks and every rebuild share them. Anything new that the cut reads must join the comparison there.
+- **The bend is redone in a box round what changed** (`makeRoundField`, `cliff-round.ts`); the outline itself is kept.
+- **The ground and scatter splice takes `spliceGroundMask`, not the whole margin:** 4 tiles round a tile whose value in the smooth field moved, 2 round any other. Nine falls in ten leave the field alone: 25 tiles, not 81. Every map gains, with a block or without. `dirtyTiles`, which the chunks and the grass read, is still the wide mask.
+- **Small objects are instances, not batch entries** (`addSmallInstances`, `decor-mesh.ts`). A `BatchedMesh` entry is a draw call of its own on ANGLE/Metal. Tel Marum III draws 1,335 objects in the play view against 713 without the block, 926 of them small, which are 1,037 draws (a bush has two parts); as instances they are 60 for the whole map. Every object past the large batches should go this way.
+
 **What is cut.** A cliff tile is a ridge terrace tile with a neighbour one level or more lower (`cliffContext`). Each is cut into the Voronoi cells of seeds; a cell is floor (open ground carried in), a ledge on a bedding plane, or top. `pushCliffTile` draws it, `cliffHeightAt` answers its height, and the rock tiles behind the edge stay plain.
 
 **The three rules that fixed the first cut's faults** (each measured off the drawn mesh on all four Tel Marum maps, `packages/app/src/land-cliffs.test.ts`):
