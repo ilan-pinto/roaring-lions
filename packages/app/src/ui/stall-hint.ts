@@ -90,11 +90,18 @@ export function stallSignature(rows: readonly StallRow[]): string {
 }
 
 /** The open primary a hint should point at: the first one the player can act
- *  on. A running deadline or `survive_until` clock resolves by itself. */
+ *  on. A running deadline or `survive_until` clock resolves by itself.
+ *
+ *  An `escort` is a deadline only when it carries one (GH-3189, GH-3257): the
+ *  sim gives its row a `ticksLeft` then and never otherwise. With no clock it
+ *  cannot fail by time, so the hint points at it, as it did before `escort`
+ *  joined the list. The other three are passed over on their type alone, as
+ *  they always were. */
 export function hintTarget(rows: readonly StallRow[]): StallRow | null {
   for (const o of rows) {
     if (!o.primary || o.status !== 'active') continue;
-    if (o.type === 'survive_until' || (o.type !== undefined && DEADLINE_TYPES.has(o.type))) continue;
+    if (o.type === 'survive_until') continue;
+    if (o.type !== undefined && DEADLINE_TYPES.has(o.type) && (o.type !== 'escort' || o.ticksLeft !== undefined)) continue;
     return o;
   }
   return null;

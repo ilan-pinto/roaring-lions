@@ -375,12 +375,11 @@
      five are the measurements the whole layout is built from, so a later slice
      (chips, dock tiles, minimap) sizes itself from the same numbers this one
      reserves rather than inventing a second set. */
-  --hud-strip-h: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row-2: 1.75rem; /* the objective's own row on a narrow window (GH-3384) */
+  --hud-strip-h: var(--hud-strip-row); /* everything that hangs under the strip reads this */
   --tile: 3.75rem;
-  /* Widened from 9.375rem (task 7): several unit names ("AH-64 Peten") were
-     ellipsised past legibility at the old width, and the name now wraps to a
-     second line instead of clipping -- see `.rl-chip__name > span` below. */
-  --chip-w: 11.5rem;
+  --cmd-w: 32rem; /* the commander's box; narrower wraps a radio line once more and grows it down into the dock (GH-3347) */
   --card-w: 28.75rem;
   --minimap: 13.125rem;
   /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
@@ -548,6 +547,12 @@
    them in rem would be circular. */
 @media (min-width: 1900px) { :root { --ui-scale: 1.15; } } /* px-ok */
 @media (min-width: 2400px) { :root { --ui-scale: 1.4; } } /* px-ok */
+/* GH-3347: in a battle (`Hud` marks the root) the automatic scale needs the height as well as the
+   width, or a short wide screen lets the bottom panels take the map. A scale set by hand is inline
+   on the root and still wins. */
+:root[data-battle] { --ui-scale: 1; }
+@media (min-width: 1900px) and (min-height: 1200px) { :root[data-battle] { --ui-scale: 1.15; } } /* px-ok */
+@media (min-width: 2400px) and (min-height: 1800px) { :root[data-battle] { --ui-scale: 1.4; } } /* px-ok */
 html { font-size: calc(16px * var(--ui-scale) * var(--text-size, 1)); /* px-ok */ }
 
 /* The document's own type. index.html paints the ground colour before this
@@ -1350,8 +1355,9 @@ body {
    colour with `outline: none`, so a keyboard player saw a different focus on
    each; they keep their hover edge and gain the ring. The only thing a rule
    may change is WHERE the ring sits: `outline-offset` inward, for a control
-   inside a box that would clip an outset ring (`.rl-garage__model`, and the
-   garage rail's cards and rungs, which live in a scroll region).
+   inside a box that would clip an outset ring (`.rl-garage__model`, the
+   garage rail's cards and rungs, which live in a scroll region, and the dock's
+   tiles while its grid scrolls).
    `chrome-register.test.ts` holds all of it.
    `.country-hit` (theme.css ~272) is NOT the same case, whatever an earlier
    version of this comment said (fix round 1) -- its `outline: none` is flat
@@ -2225,6 +2231,12 @@ fieldset.rl-report-dialog__reasons {
   flex: 1 1 auto;
   color: var(--ink-dim);
 }
+/* GH-3374: the route count takes a line of its own under the objective's words, inside their column. */
+.rl-obj__tally {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
 .rl-obj[data-primary='1'] .rl-obj__text {
   color: var(--ink);
   font-weight: 600;
@@ -2523,6 +2535,22 @@ fieldset.rl-report-dialog__reasons {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The objective in hand with its own count beside it (GH-3258). The count is a
+   stamp like every other in the strip: only the words shrink, so a long
+   objective is cut before its count and never with it. */
+.rl-strip__obj--counted {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1h);
+}
+.rl-strip__obj--counted > .rl-strip__obj-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl-strip__obj--counted > b {
+  flex: none;
+}
 /* A failable primary's clock running while the strip shows another primary
    (Tel Marum II, 2026-09-06). Same shrink rule as the objective it rides
    beside; the rule keeps the two from reading as one sentence. Also the time
@@ -2538,6 +2566,21 @@ fieldset.rl-report-dialog__reasons {
    so this wins. */
 .rl-strip__limit {
   flex-shrink: 0;
+}
+/* GH-3374: a collapse objective's route count, drawn close after its own line. It never shrinks: the line beside
+   it can be cut to nothing. */
+.rl-strip__tally {
+  flex-shrink: 0;
+  margin-inline-start: calc(var(--s2) - var(--s4));
+  font-size: var(--t-strip);
+  color: var(--ink-dim);
+}
+/* Below this the objective lines are already cut to nothing, and a count that never shrinks would push the speed and
+   sound buttons off the screen. The objectives panel still shows it. */
+@media (max-width: 1599px) { /* px-ok */
+  .rl-strip__tally {
+    display: none;
+  }
 }
 .rl-strip__name {
   font-family: var(--font-display);
@@ -2642,6 +2685,57 @@ fieldset.rl-report-dialog__reasons {
   color: var(--live);
 }
 
+/* GH-3384: below 1600 wide the strip's fixed items take the whole width, the objective lines shrank to nothing and at
+   1280 two buttons left the screen. The objective lines and the control that opens the list move to a second row. The
+   height is set on `body`, so the clock, the commander box and the messages move down with it. Nothing is removed. A
+   sandbox's "Free play" label is not an objective: every rule here skips the strip that carries it. */
+@media (max-width: 1599px) { /* px-ok */
+  body:has(> .rl-strip :is(.rl-strip__obj:not([data-free-play]), .rl-strip__more)) {
+    --hud-strip-h: calc(var(--hud-strip-row) + var(--hud-strip-row-2));
+  }
+  .rl-strip:not(:has([data-free-play])) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0;
+  }
+  /* Always there, so it gives the first row the height the whole strip had (less the strip's 1px edge). */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__right {
+    height: calc(var(--hud-strip-row) - 1px);
+  }
+  /* A full-width line of no height: nothing ordered after it can share the first row. */
+  .rl-strip:not(:has([data-free-play]))::after {
+    content: '';
+    order: 1;
+    flex: 0 0 100%;
+  }
+  /* A basis of 0 up to the content's width: a long line cuts with an ellipsis instead of wrapping to a third row. The
+     objective in hand takes the room first; a deadline beside it keeps at least its clock, which is written first. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__obj {
+    order: 2;
+    flex: 100 1 0;
+    max-width: max-content;
+    line-height: var(--hud-strip-row-2);
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__deadline {
+    flex-grow: 1;
+    min-width: 9rem;
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__limit,
+  .rl-strip:not(:has([data-free-play])) .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__more {
+    order: 2;
+    flex: none;
+  }
+  /* The mission name gives way before a button is pushed off the first row. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__name {
+    flex: 1 1 0;
+    min-width: 6rem;
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* --- hold clock ------------------------------------------------------- */
 
 /* No FRAME any more: the number IS the object, not a panel with a number in
@@ -2692,11 +2786,24 @@ fieldset.rl-report-dialog__reasons {
   display: flex;
   gap: var(--s2);
   align-items: flex-start;
-  width: 32.5rem;
+  /* A smaller box and portrait than the debrief's (GH-3347). */
+  --cmd-face: 4rem;
+  width: min(var(--cmd-w), 55vw);
   pointer-events: none;
 }
 .rl-cmd button {
   pointer-events: auto;
+}
+/* The hold clock is centred, so under 1680 wide it reaches the commander's slot. While it is up his line starts under
+   it and the pager stands beside his name. The box does not move: lower, it would lie over the reinforcements dock at
+   720 high. */
+@media (max-width: 1679px) { /* px-ok */
+  .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__quote {
+    margin-top: var(--s3);
+  }
+  .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__page {
+    margin-inline-start: 0;
+  }
 }
 /* The portrait frame. Hatched whenever the current speaker has no portrait
    -- authored or not, on disk or not, an empty box reads as a bug and the
@@ -2855,24 +2962,27 @@ fieldset.rl-report-dialog__reasons {
 /* --- event feed ------------------------------------------------------- */
 
 /* No panel at all. A notice is punctuation over the map, and boxing it made
-   four of them look like a fifth panel. It used to be its own
-   absolutely-positioned block anchored at a fixed `bottom`, which drew over
-   the order row the moment both were on screen -- it is the first child of
-   `.rl-sel` now (hud.ts), so the flex column there stacks it above the order
-   row and the card instead. `column-reverse` still keeps the newest line
-   nearest the buttons, and the column's own `gap` already separates it from
-   the row below; `margin-bottom` adds a bit more air on top of that. */
+   four of them look like a fifth panel. The messages stand at the top right,
+   under the strip (GH-3347: in the bottom stack they lay over the units),
+   newest first. Their width stops short of the commander's slot, taken at its
+   widest: the tutorial panel stands there too, at 32.5rem. A physical `right`,
+   because that slot is a physical `left`. */
 .rl-feed {
-  width: 35rem;
+  position: absolute;
+  /* Below the hold clock's row (`.rl-clock`): at 1280 wide a long message reaches under the clock. */
+  top: calc(var(--hud-strip-h) + var(--s2) + var(--t-clock) + var(--s2));
+  right: var(--s2);
+  width: min(25rem, calc(100vw - min(32.5rem, 55vw) - 4 * var(--s2)));
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 2px;
-  text-align: center;
+  text-align: end;
   pointer-events: none;
-  align-self: center;
-  margin-bottom: var(--s1h);
 }
 .rl-notice {
+  max-width: 100%;
+  overflow-wrap: break-word;
   font-size: var(--t-read);
   line-height: 1.25;
   transition: opacity var(--dur-fast) var(--ease);
@@ -3132,6 +3242,27 @@ fieldset.rl-report-dialog__reasons {
     100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
   );
 }
+/* GH-3347: the two button rows share one line where they fit, and the hint stands beside the
+   card or chips. Same bound as the rows inside them. */
+.rl-sel__orders,
+.rl-sel__cards {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  column-gap: var(--s2);
+  row-gap: var(--s1);
+  max-width: calc(
+    100vw - 2 * var(--minimap) - 2 * var(--minimap-frame) - 4 * var(--s2) - 2 * var(--hud-centre-offset)
+  );
+}
+.rl-sel__cards > .rl-cluster[data-view] + .rl-hint {
+  flex: 1 1 8rem;
+  min-width: 8rem;
+  max-width: 30rem;
+  white-space: normal;
+  line-height: 1.2;
+}
 .rl-orders {
   display: flex;
   flex-wrap: wrap;
@@ -3143,10 +3274,10 @@ fieldset.rl-report-dialog__reasons {
    type gives up. */
 .rl-order {
   font-size: var(--t-s);
-  padding: var(--s1) var(--s2h);
+  padding: var(--s1) var(--s2);
   display: flex;
   align-items: center;
-  gap: var(--s1h);
+  gap: var(--s1);
   white-space: nowrap;
 }
 .rl-order__glyph {
@@ -3184,7 +3315,7 @@ fieldset.rl-report-dialog__reasons {
   display: flex;
   align-items: center;
   color: var(--ink-mute);
-  padding: 0 var(--s2);
+  padding: 0 var(--s1);
   border: 1px solid transparent;
 }
 .rl-orders--formation .rl-label {
@@ -3206,12 +3337,17 @@ fieldset.rl-report-dialog__reasons {
 
 /* --- multi-select: one chip per unit type ----------------------------- */
 
+/* GH-3347: a small card. The picture, with the role sign and the count on it, the health bar under
+   it, and a combat state only when there is one; the unit's name is read out and on the hover tip.
+   `min-width`, not a width: a long state widens its own card rather than breaking a word. */
 .rl-chip {
+  position: relative;
   box-sizing: border-box;
-  width: var(--chip-w);
+  min-width: 3rem;
   display: flex;
-  gap: var(--s2);
-  padding: var(--s1h) var(--s2);
+  flex-direction: column;
+  align-items: center;
+  padding: var(--s1);
   background: var(--panel-bg);
   border: 1px solid var(--panel-frame);
   pointer-events: auto;
@@ -3249,6 +3385,18 @@ fieldset.rl-report-dialog__reasons {
   inset-inline-end: var(--s2);
   transform: translateY(-50%);
   background: var(--panel-bg);
+}
+/* On a small card (GH-3347) the tab is wider than the card and would lie over its neighbour, so
+   the words stand under the health bar, on two lines. A single long word widens the card. */
+.rl-chip .rl-loan--tab {
+  position: static;
+  transform: none;
+  max-width: 3rem;
+  min-width: min-content;
+  white-space: normal;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.1;
 }
 /* G-P3 "Tinted border" (the lead, 2026-09-27): an own chip whose type
    carries kit (`hud.ts` sets data-kit only at level 1-3) tints its border
@@ -3305,33 +3453,38 @@ fieldset.rl-report-dialog__reasons {
 .rl-garage__card-art[data-icon='1'] {
   image-rendering: auto;
 }
-.rl-chip__body {
-  flex: 1;
-  min-width: 0;
+/* Brighter than the dock's and the garage's: at this size the infantry teams must still be told
+   apart (GH-3347). */
+.rl-chip .rl-chip__art {
+  width: 2.25rem;
+  height: 2.25rem;
+  filter: brightness(1.35) contrast(1.1);
 }
+.rl-chip__body {
+  align-self: stretch;
+  text-align: center;
+}
+/* The role sign and the count, at the two lower corners of the card, level with the foot of the picture. The
+   status mark shares the sign's corner; a card with a mark shows its state too, which widens it. */
 .rl-chip__top {
+  position: absolute;
+  top: calc(var(--s1) + 2.25rem);
+  inset-inline: 1px; /* the role sign at one corner, the count at the other: side by side they read as one word */
+  transform: translateY(-100%);
   display: flex;
   justify-content: space-between;
-  gap: var(--s1);
+  align-items: center;
+  line-height: 1.2;
+}
+.rl-chip__top > * {
+  padding: 0 1px;
+  background: var(--panel-bg);
 }
 .rl-chip__name {
   display: flex;
   align-items: center;
   gap: var(--s1);
   min-width: 0;
-}
-/* Task 7: this used to ellipsise here, because text-overflow does nothing to
-   a flex container's own text and 9.375rem was narrower than several unit
-   names ("AH-64 Peten" was cut to "AH-64 Pete" with no ellipsis glyph at
-   all). `--chip-w` widened to 11.5rem is not enough on its own for the
-   longest names, so the name now WRAPS to a second line instead of clipping
-   -- a chip is free to grow a row taller; it was never free to hide a unit's
-   own name. */
-.rl-chip__name > span {
-  min-width: 0;
-  overflow: hidden;
-  white-space: normal;
-  overflow-wrap: break-word;
 }
 .rl-chip__top > b {
   flex: none;
@@ -3351,6 +3504,40 @@ fieldset.rl-report-dialog__reasons {
    `var(--ink-dim)`) completely unchanged. */
 .rl-chip__status:not(.rl-hot):not(.rl-bad-text) {
   color: var(--ink-dim);
+}
+.rl-chip__status {
+  white-space: nowrap;
+}
+/* The unit's name under its picture, so that two infantry teams can be told apart. Only where the row has room
+   for it: from 1440 wide, and for at most twelve kinds. The cards share the row, so a long name is cut with an
+   ellipsis, and the row breaks only when they do not fit. Narrower screens keep the picture and the hover tip. */
+.rl-chip__label {
+  display: none;
+}
+@media (min-width: 1440px) { /* px-ok */
+  .rl-cluster[data-view='chips']:not(:has(> :nth-child(13))) {
+    min-width: 0;
+  }
+  /* The row breaks only when the cards at their narrowest do not fit. Until then they share it: a card never goes
+     under its state or loan word, never over its own content, and the name is what gives way. */
+  .rl-cluster:not(:has(> :nth-child(13))) > .rl-chip {
+    flex: 1 1 0;
+    min-width: min-content;
+    max-width: max-content;
+  }
+  .rl-cluster:not(:has(> :nth-child(13))) .rl-chip__label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1; /* one line with an ellipsis, and no share in the card's narrowest width */
+    overflow: hidden;
+    word-break: break-all;
+    margin-inline: auto; /* centred on a card a long state has made wider than the name's own limit */
+    min-width: 3rem;
+    max-width: 7rem;
+    text-align: center;
+    font-size: var(--t-s);
+    line-height: 1.2;
+  }
 }
 
 /* S3e: a mark from the G1 sheet (`ui/symbol.ts`) standing in for a character
@@ -3872,6 +4059,48 @@ fieldset.rl-report-dialog__reasons {
   display: grid;
   grid-template-columns: repeat(5, var(--tile));
   gap: var(--s1);
+}
+/* GH-3384: on a short window the grid keeps the whole rows that fit under the radio box and scrolls (`dock-fit.ts`
+   sets the height and this attribute). Every row is snapped to, so no tile rests cut in half; the gaps take the
+   wheel here, or it would fall through to the map. */
+.rl-dock__grid[data-scroll] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  pointer-events: auto;
+  /* A lock word may run a pixel or two past its tile (`.rl-tile__lock`); the right-hand column's must not be cut. */
+  padding-inline-end: var(--s1);
+  scrollbar-gutter: stable;
+}
+/* Inward, since the scroll box would cut a ring drawn outside an edge tile (VR-28). */
+.rl-dock__grid[data-scroll] .rl-tile:focus-visible {
+  outline-offset: -2px; /* px-ok */
+}
+.rl-dock__grid[data-scroll] > * {
+  scroll-snap-align: start;
+}
+/* The group heading takes a whole row while scrolling, so the rows stay one height. */
+.rl-dock__grid[data-scroll] > .rl-dock__group {
+  min-height: var(--tile);
+  display: flex;
+  align-items: flex-end;
+}
+/* Its bar stays on screen, to say there is more: Chromium and Safari draw the `::-webkit-scrollbar` one (below) at all
+   times, where the standard properties would give the system's overlay bar, hidden until scrolled. */
+@supports selector(::-webkit-scrollbar) {
+  .rl-dock__grid[data-scroll] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar {
+    width: 0.375rem;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
 }
 
 /* --- F4: one row per camp (WP-S-F GH-184, the lead's direction B) ----------
@@ -6483,7 +6712,7 @@ fieldset.rl-sandbox__sides {
    BOTTOM corner mark below the picture -- measured 157 px tall around 80 px
    of art at --ui-scale 2. Held to the art's own box, so the corner is the
    art's; the kit sign (top-right) sits where it always did. */
-.rl-chip > .rl-kit-host { align-self: flex-start; }
+.rl-chip > .rl-kit-host { align-self: center; }
 /* Pass C2/C4 (D5): the corner carries whichever status mark wins the line;
    broken and the two damage marks in the bad ink, pinned keeps --hot. */
 .rl-pin-mark[data-mark='broken'],
@@ -9860,6 +10089,11 @@ fieldset.rl-versus__maps {
   fill: color-mix(in srgb, var(--info) 16%, transparent);
   stroke: var(--info);
   stroke-width: 0.25;
+}
+/* Ground drawn as the one side a unit can cross (GH-3258): a line carries the whole mark, so it is heavier than a box's side. */
+.rl-ground__zone--edge {
+  fill: none;
+  stroke-width: 0.4;
 }
 .rl-ground__zone--nofire {
   stroke: var(--bad);

@@ -21,6 +21,7 @@ import {
   playCells,
   playGame,
   pool,
+  render,
   shardOf,
   wilson,
   type CellRows,
@@ -32,6 +33,9 @@ import {
 /** `n` games from the block's start: the first `west` won by end 0, then `draws` drawn, the rest won by end 1. */
 const rows = (n: number, west: number, draws = 0): DriftRow[] =>
   Array.from({ length: n }, (_, i) => ({ n: SEED_FROM + i, w: i < west ? 0 : i < west + draws ? null : 1 }));
+
+/** `rows(n, west, draws)` of a flag room, the first `goal` games decided by the flag. */
+const flagRows = (n: number, west: number, goal: number, draws = 0): DriftRow[] => rows(n, west, draws).map((r, i) => ({ ...r, goal: i < goal }));
 
 const keys = (): string[] => offeredCells().map((c) => c.key);
 
@@ -112,7 +116,7 @@ describe('the warning rule', () => {
 
   it('draws cannot hide a lopsided cell: the share is of the decided games', () => {
     // 480 west, 240 drawn, 240 east: 50% of all the games, 66.7% of the decided ones.
-    expect(judgeCell('x mirror flag', rows(960, 480, 240))).toMatchObject({ state: 'warn', leader: 'west', decided: 720, draws: 240 });
+    expect(judgeCell('x mirror flag', rows(960, 480, 240).map((r) => ({ ...r, goal: false })))).toMatchObject({ state: 'warn', leader: 'west', decided: 720, draws: 240 });
   });
 
   it('a cell whose leader reads 58% or more in the first block is played on; a level one is not', () => {
@@ -121,6 +125,51 @@ describe('the warning rule', () => {
     expect(needsMoreSeeds(rows(192, 112))).toBe(true); // 58.3%
     expect(needsMoreSeeds(rows(192, 80))).toBe(true); // 58.3% to the other end
     expect(needsMoreSeeds(rows(192, 96))).toBe(false);
+  });
+});
+
+describe('a flag room the flag does not decide is a plain fight (GH-3286)', () => {
+  const key = 'wadi_tarfan mirror flag';
+  /** `rows(n, west)` with the first `goal` games decided by the flag. */
+  const cell = () => {
+    const found = offeredCells().find((c) => c.key === key);
+    if (found === undefined) throw new Error(`${key} is not offered`);
+    return found;
+  };
+  const playedBy = (by: 'objective' | 'annihilation' | 'cap') => ({ play: vi.fn(), playMode: vi.fn(() => ({ winner: 0 as const, by, ticks: 1 })) });
+
+  it('a game records whether the flag decided it', () => {
+    expect(playGame(cell(), 2, playedBy('objective'))).toEqual({ n: 2, w: 0, goal: true });
+    expect(playGame(cell(), 2, playedBy('annihilation'))).toEqual({ n: 2, w: 0, goal: false });
+    expect(playGame(cell(), 2, playedBy('cap'))).toEqual({ n: 2, w: 0, goal: false });
+  });
+
+  it('a script that never goes for the flag gets its row named a plain fight', () => {
+    const never = playedBy('annihilation');
+    const games = Array.from({ length: FIRST_SEEDS }, (_, i) => playGame(cell(), SEED_FROM + i, never)).map((r, i): DriftRow => ({ ...r, w: i < 96 ? 0 : 1 }));
+    const read = judgeCell(key, games);
+    expect(read).toMatchObject({ state: 'ok', flagGames: 0, plain: true });
+    const out = render([read], [], 'abc');
+    expect(out).toContain('| wadi_tarfan mirror flag (plain fight) |');
+    expect(out).toContain('wadi_tarfan mirror flag: the flag decided 0 of 192 games');
+  });
+
+  it('the bar is the probe\'s 70% of the games played: 135 of 192 is flag play and 134 is not', () => {
+    expect(judgeCell(key, flagRows(192, 96, 135))).toMatchObject({ flagGames: 135, plain: false });
+    expect(judgeCell(key, flagRows(192, 96, 134))).toMatchObject({ flagGames: 134, plain: true });
+    // Drawn games count, as in the probe's own goal share: 130 of 192 played is 67.7%, though it is 75.6% of the 172 decided.
+    expect(judgeCell(key, flagRows(192, 80, 130, 20))).toMatchObject({ decided: 172, plain: true });
+    const out = render([judgeCell(key, flagRows(192, 96, 135))], [], 'abc');
+    expect(out).not.toContain('plain fight');
+  });
+
+  it('a flag row that does not say how its games ended is not read', () => {
+    expect(() => judgeCell(key, rows(192, 96))).toThrow(/how 192 of its games ended/);
+  });
+
+  it('no other room kind is named', () => {
+    const read = judgeCell('wadi_tarfan mirror camp', rows(192, 96));
+    expect(read).not.toHaveProperty('plain');
   });
 });
 
@@ -234,14 +283,16 @@ describe('the command line', () => {
   let log = vi.spyOn(console, 'log');
   const printed = (): string => log.mock.calls.flat().join('\n');
   /** Players that answer at once: every control passes and every game goes to alternate ends, unless told otherwise. */
+  /** What a real part carries: a flag room's games say whether the flag decided them (GH-3286). */
+  const saying = (key: string, got: DriftRow[]): DriftRow[] => (key.endsWith(' flag') ? got.map((r) => ({ goal: false, ...r })) : got);
   const stub = (over: { failures?: string[]; error?: string; w?: (key: string, n: number) => 0 | 1 | null } = {}) => (): Players => ({
-    ask: (a) => Promise.resolve(over.error !== undefined ? { error: over.error } : 'check' in a ? { failures: over.failures ?? [], cpuMs: 1 } : { rows: Array.from({ length: a.count }, (_, i): DriftRow => ({ n: a.from + i, w: over.w ? over.w(a.key, a.from + i) : ((i % 2) as 0 | 1) })), cpuMs: 1 }),
+    ask: (a) => Promise.resolve(over.error !== undefined ? { error: over.error } : 'check' in a ? { failures: over.failures ?? [], cpuMs: 1 } : { rows: saying(a.key, Array.from({ length: a.count }, (_, i): DriftRow => ({ n: a.from + i, w: over.w ? over.w(a.key, a.from + i) : ((i % 2) as 0 | 1) }))), cpuMs: 1 }),
     close: () => undefined,
   });
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'versus-drift-')); vi.stubEnv('GITHUB_STEP_SUMMARY', join(dir, 'summary.md')); vi.stubEnv('PROBE_BUILD', 'abc'); log = vi.spyOn(console, 'log').mockImplementation(() => undefined); vi.spyOn(console, 'error').mockImplementation(() => undefined); });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); });
   const part = (rowsOf: (key: string) => DriftRow[], keep = Infinity): void => {
-    const file: DriftFile = { schema: 'versus-drift/1', build: 'abc', seedFrom: SEED_FROM, cells: offeredCells().slice(0, keep).map((c) => ({ key: c.key, rows: rowsOf(c.key) })) };
+    const file: DriftFile = { schema: 'versus-drift/1', build: 'abc', seedFrom: SEED_FROM, cells: offeredCells().slice(0, keep).map((c) => ({ key: c.key, rows: saying(c.key, rowsOf(c.key)) })) };
     mkdirSync(join(dir, 'part-0'), { recursive: true });
     writeFileSync(join(dir, 'part-0', 'part.json'), JSON.stringify(file));
   };
@@ -259,7 +310,7 @@ describe('the command line', () => {
   });
 
   it('one cell that drew most of its games is UNREAD and exit 2, and hides no drifted one', async () => {
-    part((key) => (key === 'tel_marum kdf economy' ? rows(960, 672) : key === 'wadi_tarfan mirror flag' ? rows(192, 40, 110) : rows(192, 96)));
+    part((key) => (key === 'tel_marum kdf economy' ? rows(960, 672) : key === 'wadi_tarfan mirror flag' ? flagRows(192, 40, 0, 110) : rows(192, 96)));
     expect(await main([`--merge=${dir}`])).toBe(2);
     expect(printed()).toContain('::warning title=Versus pairing outside 60/40::tel_marum kdf economy');
     expect(printed()).toContain('::error title=Versus drift could not read a cell::versus drift: wadi_tarfan mirror flag decided 82 of 192');

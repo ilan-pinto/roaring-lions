@@ -71,6 +71,20 @@ describe('abductFailures', () => {
 
   // GH-2597: a placement with no `at` or marker spawns at the mission's `map.player_start` (the runtime reads it there;
   // map.schema.json has none), so captives placed that way are measured from it, not dropped from the gap.
+  // GH-3304: with no start point either, the game stops with an error ("placement of ... has no position"); the check used
+  // to drop the body and pass.
+  it('refuses a placement with no position when the mission has no player_start, naming it (a made-up mission)', () => {
+    const m = mission();
+    delete (m.civilians as { groups: { at?: number[] }[] }).groups[0].at;
+    expect(run(m, map()).failures).toEqual([
+      'm.json: abduct trigger "led_away": the captive placement of civilians (group "taken") has no position: no "at", no marker, ' +
+        'and the mission has no map.player_start, so the game stops with an error',
+    ]);
+    const escortless = mission();
+    delete (escortless.enemy as { garrison: { at?: number[] }[] }).garrison[0].at;
+    expect(run(escortless, map()).failures).toEqual([expect.stringContaining('the escort placement of militia_cell (group "takers") has no position')]);
+  });
+
   it('measures captives placed at the mission\'s player_start, and refuses them past the release', () => {
     const m = mission();
     m.map = { file: 'm', player_start: [2, 2] };
@@ -105,7 +119,8 @@ describe('abductFailures', () => {
     (m.enemy as { garrison: { at: number[] }[] }).garrison[0].at = [40, 5];
     delete (m.civilians as { groups: { at?: number[] }[] }).groups[0].at;
     const onMap = { ...(map({ to: [45, 5], exitZone: [44, 2, 3, 7] }) as object), player_start: [2, 2] };
-    expect(run(m, onMap).failures).toEqual([]);
+    // The map file's [2, 2] is not a start point, so the captive has none at all (GH-3304).
+    expect(run(m, onMap).failures).toEqual([expect.stringContaining('the captive placement of civilians (group "taken") has no position')]);
   });
 
   it('refuses captives that start beyond the release radius, whatever the route', () => {
