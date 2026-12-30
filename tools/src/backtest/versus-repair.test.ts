@@ -59,7 +59,8 @@ describe('the repair arm (GH-3191)', () => {
   });
 
   it('the open arm orders the repair and finishes it', () => {
-    const g = playCell(cell('long_crest', 'annihilation', 'kdf/kdf'), seedOf(89003), true);
+    // GH-3293 (foot teams have bodies): seed 89020 (was 89003, which now orders no repair). Of 89000..89059 it is the first with one order, started and finished.
+    const g = playCell(cell('long_crest', 'annihilation', 'kdf/kdf'), seedOf(89020), true);
     expect(g.repair).toMatchObject({ started: 1, finished: 1 });
     expect(g.repair?.hp).toBeGreaterThan(0);
   });

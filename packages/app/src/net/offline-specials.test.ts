@@ -24,8 +24,8 @@ const STORE_SPECIALS = ['recon_zikit', 'heli_peten_gunship', 'inf_medic_squad', 
 const ROOM_TYPES = 39;
 const SEED = 20260727;
 /** `match-world.test.ts`'s literals for seed 20260727, 200 ticks: VERSUS_ECONOMY_PINS (tel_marum, KDF host, matchDigest) and the mirror pin.
- *  The economy pin moved with GH-2789 (GH-2786), which re-authored Sarim's tel_marum table; `match-world.test.ts` holds the same value. */
-const TEL_MARUM_ECONOMY_PIN = 1452728152;
+ *  The economy pin moved with GH-2789 (GH-2786), which re-authored Sarim's tel_marum table, and with GH-3293, which moved its second Kornet line; `match-world.test.ts` holds the same value. */
+const TEL_MARUM_ECONOMY_PIN = 690151256;
 const TEL_MARUM_MIRROR_PIN = 3967566699;
 
 const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'kdf', callsign: 'Ari', computerName: 'Computer', build: 'test+0', seed: SEED };

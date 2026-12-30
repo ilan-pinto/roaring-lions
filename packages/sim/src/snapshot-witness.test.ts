@@ -535,9 +535,9 @@ describe('snapshot format pin', () => {
     // Was 194989695. GH-3293 (teams on foot on crossing courses) appended four `scratch` rows (sepCrsX, sepCrsY, sepDstX,
     // sepDstY: each foot-grid circle's course and the place it is bound for, rewritten at the top of every stepMovement).
     // They are not encoded; the header's schema digest covers every row of the table, and it is the only thing that moved:
-    // with those four rows cut from snapshot-schema.ts the same run reads 194989695 again (watched). 3396416308 is read
+    // with those four rows cut from snapshot-schema.ts the same run reads 194989695 again (watched). 94221712 is read
     // off a fresh run. No golden hash moved: this world has no two teams with bodies on crossing courses.
-    expect(h >>> 0).toBe(3396416308);
+    expect(h >>> 0).toBe(94221712);
   });
 });
 

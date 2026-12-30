@@ -358,10 +358,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // play the SAME game under both seat tables (seedOf(0) = 1000: side 0 at 2640 under both), and seedOf(8) = 64352 is the first of seeds 0-23 that differs,
     // the same winner, side 0 by annihilation: at 1940 ticks under the room's table, at 1800 under the single-player one. Were seedOf(0): 4200 / 3800, side 1;
     // with the map's row taken out of `SARIM_BY_SEATS` those read back (watched).
-    const seed = seedOf(8);
-    expect(seed).toBe(64352);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1940 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1800 });
+    // Re-read for GH-3293 (foot teams have bodies): seedOf(0) = 1000 is the first of seeds 0-23 that differs, and the winner differs with it: side 0 at 1760 under
+    // the room's table, side 1 at 3040 under the single-player one (seeds 12 and 22 differ too). Were seedOf(8): 1940 / 1800, side 0.
+    const seed = seedOf(0);
+    expect(seed).toBe(1000);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1760 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3040 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -697,7 +699,8 @@ describe('seed sets, one tunnel cell and per-seed files (GH-859 P1b Task 7, the 
     const a = tmp('a.json');
     const b = tmp('b.json');
     expect(main([...base, `--per-seed=${a}`])).toBe(0);
-    expect(main([...base, '--seed-from=192', `--per-seed=${b}`])).toBe(0);
+    // From 194 since GH-3293 (was 192): seeds 1 and 193 now happen to end alike, side 1 by annihilation at 2260.
+    expect(main([...base, '--seed-from=194', `--per-seed=${b}`])).toBe(0);
     const ra = read(a).cells[0].rows;
     const rb = read(b).cells[0].rows;
     expect(ra.map((r) => r.n)).toEqual([0, 1]);
