@@ -16,9 +16,13 @@ when its carrier drove past the door.
   `load`. The house also stops holding a seat for that team.
 - **A team aboard refuses `garrison`** (`canGarrisonOrder`): it is held by its carrier until unloaded, and it takes no
   seat in a group's share-out. **A choice for the lead:** the other rule would be "get out and walk in".
-- The arrival step drops a house goal on a team that is aboard, or at the door and bound for a carrier, and a group
-  order no longer moves a team bound for a carrier on to another house. No order makes those states now; a save made
-  before this can.
+- The arrival step drops a house goal on a team that is aboard, or at the door and bound for a carrier. No order makes
+  those states now; a save made before this can.
+- **A group order's share-out no longer moves a team bound for a carrier** (`redirectSpread`). The first version of
+  this branch (`df13d9324`) missed it: a save made before the fix, from a group order, holds a house goal and a carrier
+  goal together, and with that house full the team was moved on to a second house before it reached any door, and went
+  in there instead of boarding. Shown by `carrier-after-house.test.ts`, "a group-order save with both goals and the old
+  house full: the team is not moved on to another house", which is red without the line.
 
 `garrison` and `load` have no Shift form. The Shift orders that meet them are moves, covered on both sides.
 
@@ -33,9 +37,10 @@ when its carrier drove past the door.
 
 ## Saves and the epoch
 
-A save in either old state loads, hashes the same, and then ends aboard, never inside as well. No column is added and no
-golden pin moves. The epoch is not bumped: it is already one ahead of what `main` ships (one bump per promotion). No
-history line was added to `sim-epoch.ts`.
+A save in an old state loads and hashes the same, and then ends aboard, never inside a house. No column is added and no
+golden pin moves. A saved mission does play on differently, though, and `main` and `dev` are both on epoch 11 (`main`
+since 29 December 2026). So the epoch is not bumped on this branch: the order slices (GH-3289, GH-3306, GH-3320 and this
+one) land with the epoch 12 group. No history line was added to `sim-epoch.ts`.
 
 ## For whoever lands second: GH-3277 and GH-3290
 
