@@ -545,7 +545,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10000,
-            "description": "Finite stores (GH-57 S1, read by the sim since GH-3016): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. Nothing refills it in the field yet, so `reload_s` beside it is refused, as is a magazine on a beam or on a kamikaze (neither fires a round): `tools/validate_sortie.mjs` and the sim's loader both say so."
+            "description": "Finite stores (GH-57 S1, read by the sim since GH-3016): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. Two things refill it: a `restock_s` effect that covers the unit (GH-3282), and the rearm at home of a unit with a `sortie` block (GH-3261). `reload_s` beside it is refused, as is a magazine on a beam or on a kamikaze (neither fires a round): `tools/validate_sortie.mjs` and the sim's loader both say so."
           },
           "hold_last": {
             "type": "integer",
