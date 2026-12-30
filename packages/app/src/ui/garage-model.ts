@@ -42,17 +42,17 @@ export function restoreFocus(asked: string | null, present: readonly string[], s
 }
 
 /** GH-3385: where the focus waits while the control `key` names is drawn disabled, nearest first: its track's head, its
- *  unit's card, the selected unit's card, then the tab in view. Never a control that spends: a key press while the
- *  connection is away must cost nothing. */
-export function focusStandIns(key: string | null, at: { unit: string; bucket: string; shelf: string; view: string }): string[] {
+ *  unit's card, then the tab of the view, which is in the header and always in sight (the unit list and the shelves
+ *  scroll). A Garage with no Stores has no such tab: the selected unit's card, then its shelf's tab. Never a control that
+ *  spends: a key press while the connection is away must cost nothing. */
+export function focusStandIns(key: string | null, at: { unit: string; bucket: string; view: string }): string[] {
   const track = key?.match(/^(?:buy|rung|branch|legacy):([^:]+)/)?.[1];
   const unit = key?.match(/^(?:unit|tier|credits):([^.:]+)/)?.[1];
   return [
     ...(track !== undefined ? [`track:${track}`] : []),
     ...(unit !== undefined ? [`card:${unit}`, `card:tiers:${unit}`] : []),
-    `card:${at.unit}`,
-    `shelf:${at.shelf}`,
     `view:${at.view}`,
+    `card:${at.unit}`,
     `tab:${at.bucket}`,
   ];
 }

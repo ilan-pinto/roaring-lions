@@ -608,14 +608,18 @@ describe('GH-3385: the keyboard focus across offline and online', () => {
     expect(focused()).toBe(head());
   });
 
-  it('the header controls that close offline: Redeem and the reset get the focus back', () => {
+  // They wait on the tab of the view, in the header, which never scrolls: the unit list and the shelves do, and the walk in a
+  // real browser found the focus parked on a shelf tab that was out of sight.
+  it.each(['brigade', 'stores'])('the header and footer controls that close offline, in the %s view: they wait on its tab and get the focus back', (view) => {
     for (const sel of ['.rl-garage__redeem-go', '.rl-garage__reset', '.rl-garage__redeem-input']) {
       const r = rig();
       const h = garage(r);
+      q(h, `[data-view="${view}"]`).click();
       q<HTMLElement>(h, sel).focus();
       expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
       connection(r, false);
       waitsSafely(h);
+      expect(focused(), sel).toBe(q(h, `[data-view="${view}"]`));
       connection(r, true);
       expect(focused(), sel).toBe(q<HTMLElement>(h, sel));
       for (const d of mounted.splice(0)) d();
@@ -626,12 +630,12 @@ describe('GH-3385: the keyboard focus across offline and online', () => {
   it('a player who moved on while it was parked is left where they are', () => {
     const r = rig();
     const h = garage(r);
-    toBrigade(h); // the unit's card is not rebuilt by a redraw, so it is the same node throughout
+    toBrigade(h);
     q(h, '.rl-garage__redeem-go').focus();
     connection(r, false);
     const elsewhere = q(h, '[data-view="stores"]');
     const parked = focused();
-    expect(parked.dataset.focusKey).toBe(`card:${UNIT}`);
+    expect(parked.dataset.focusKey).toBe('view:brigade'); // not rebuilt by a redraw, so it is the same node throughout
     elsewhere.focus();
     parked.focus(); // and back again: it is the player's choice now
     connection(r, true);

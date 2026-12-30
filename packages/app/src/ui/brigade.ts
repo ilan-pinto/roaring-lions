@@ -805,7 +805,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     const byKey = (k: string): HTMLElement | undefined => drawn.find((e) => focusKeyOf(e) === k);
     const back = takesFocus(had.el) ? had.el : had.key !== null ? byKey(had.key) : undefined;
     const target =
-      back ?? focusStandIns(had.key, { unit: selectedId, bucket, shelf: storesShelf, view }).map(byKey).find((e) => e !== undefined);
+      back ?? focusStandIns(had.key, { unit: selectedId, bucket, view }).map(byKey).find((e) => e !== undefined);
     if (target === undefined) return;
     restoringFocus = true;
     try {
