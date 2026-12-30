@@ -117,3 +117,26 @@ at 0.65 it loses. The picture is the same on both sides, so there is nothing to 
 - The WebGPU backend. Its wind twin (`decor-mesh.node.ts`) reads the batch's matrix texture and needs the same branch.
 - The other three large maps, other GPUs, any frame after tick 0, dusk and rain.
 - Options 2 and 3 together. The first switch on the pilot, and whether the warm-up removes it. The second set's cost on a collapse.
+
+## 7. As built: option 1 (30 December)
+
+`terrain/decor-far.ts`, wired in `ThreeRenderer` (`stepFarDecor`, `warmFarDecorPrograms`). Same machine, backend, resolution and tick as
+above, on dev `01984436f`; 4 rounds of 20 frames, load average 1.9 to 4.3. ms a frame, batches then far set:
+
+| | zoom 0.35 | saved | zoom 0.50 | saved |
+|---|---|---|---|---|
+| `long_crest` High | 21.45, 17.95 | 3.3 to 3.6 | 18.48, 17.30 | 0.9 to 1.8 |
+| `long_crest` Medium | 20.55, 16.80 | 3.7 to 4.3 | 17.70, 16.10 | 1.5 to 1.9 |
+| `long_crest` Low | 18.15, 14.10 | 3.6 to 4.2 | 15.15, 13.40 | 1.7 to 2.1 |
+| `milh_flats_l` High | 22.30, 18.15 | 4.2 to 4.4 | 18.15, 15.50 | 2.3 to 2.8 |
+| `wadi_tarfan_l` High | 22.10, 18.30 | 3.5 to 3.9 | 18.75, 17.10 | 1.4 to 1.9 |
+| `rujm_sawda` High | 19.38, 16.40 | 2.9 to 3.1 | 18.20, 16.17 | 1.7 to 2.1 |
+
+- **Picture against dev** (High, 5.18 M pixels): 0 to 17 pixels differ on the large maps, at most one of them by more than 8 of 255.
+  `beit_sahwan_outskirts` (48x48) is the same to the pixel at zoom 1 and 0.35, and has no far set.
+- **First switch.** `long_crest`: no program compiled and 33 ms, against 5 programs and 53 ms with the warm-up off. The rest of that frame
+  is the first upload of the matrices and the wider view. The warm-up takes 3 to 4 ms, in the frame that builds the set.
+- **Found on the way, not from this change.** On `milh_flats_l` the first zoom right out compiles 11 programs in about 160 ms, on dev and
+  here alike: soldiers and buildings that come into view for the first time.
+- **Left out: the WebGPU path.** A node boot builds no far set and draws the batches at every zoom, as today.
+- **A collapse.** Each rebuild makes new materials, so the programs are warmed after every one (section 5 did not say so).

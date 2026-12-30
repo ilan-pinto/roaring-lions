@@ -456,6 +456,8 @@ export function windVertexChunk(wet = false, trunk = false): string {
 {
 #ifdef USE_BATCHING
   mat4 rlSwayModel = modelMatrix * batchingMatrix;
+#elif defined(USE_INSTANCING)
+  mat4 rlSwayModel = modelMatrix * instanceMatrix;
 #else
   mat4 rlSwayModel = modelMatrix;
 #endif

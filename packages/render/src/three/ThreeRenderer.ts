@@ -421,6 +421,7 @@ import {
   type SwayRecord,
   type SwayUniforms,
 } from './terrain/decor-mesh';
+import { buildFarDecor, farDecorWanted, type FarDecor } from './terrain/decor-far';
 import {
   decorSpliceRadiusFor,
   SCATTER_DENSITY,
@@ -1730,6 +1731,13 @@ export class ThreeRenderer implements Renderer {
    *  `rebuildTerrain` alongside ground/scatter/buildings. `null`
    *  before the first rebuild. */
   private decorGroup: THREE.Group | null = null;
+  /** GH-3403: the instanced twin of `decorGroup`'s batches, drawn in their place while the camera is far out (`terrain/decor-far.ts`).
+   *  Null on a map of 48 x 48 or less and on a node boot, which draw the batches at every zoom. */
+  private farDecor: FarDecor | null = null;
+  private farDecorOn = false;
+  /** Its programs still have to be compiled (`warmFarDecorPrograms`), and how many builds have been. */
+  private farDecorCold = false;
+  private farDecorBuilds = 0;
   /** The textured half of the decor set -- geometry AND its own baked map,
    *  kept apart from `decorSet` because the two are consumed by different
    *  builders through different materials (`terrain/textured-decor.ts`'s own
@@ -5431,6 +5439,7 @@ export class ThreeRenderer implements Renderer {
     this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
+    this.stepFarDecor();
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
     this.stepGrassField();
     // After the rebuild, not inside it: `groundPhoto` can build the terrain
@@ -5440,6 +5449,7 @@ export class ThreeRenderer implements Renderer {
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
     this.updateFarShadow();
     this.warmBlastPrograms();
+    this.warmFarDecorPrograms();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -14063,6 +14073,28 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /** GH-3403: which of the two decor sets draws at this zoom. */
+  private stepFarDecor(): void {
+    const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
+    if (on === this.farDecorOn) return;
+    this.farDecorOn = on;
+    this.farDecor?.set(on);
+  }
+
+  /**
+   * GH-3403: the far set is hidden at boot, so its first draw would compile its programs inside the frame the camera pulls back (47 to
+   * 53 ms once, on `long_crest`). Compiled here instead, in the frame that built it. After EVERY rebuild, under a key of its own: a
+   * rebuild makes new materials, and disposing the old ones after this frame's draw (`disposeRetired`) would delete the programs
+   * nothing else holds.
+   */
+  private warmFarDecorPrograms(): void {
+    if (this.farDecor === null || !this.farDecorCold) return;
+    this.farDecorCold = false;
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.farDecor.group, this.viewCamera, this.scene);
+  }
+
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'
    *  share of it (`fx`, the `fx:` keys of `warmBlastPrograms`) on its own (a perf tool reads it). */
   programWarmStats(): { programs: number; ms: number; fx: { programs: number; ms: number } } {
@@ -18927,6 +18959,13 @@ export class ThreeRenderer implements Renderer {
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the
     // environment below, so the class table adopts the material that draws. A no-op on legacy.
     this.adoptNodeMaterials(this.decorGroup);
+    // GH-3403: read back out of the batches just built, so a collapse and a late decor GLB rebuild it with them.
+    this.farDecor = null;
+    if (!this.nodeWanted && chunkGridFor(this.sim.width, this.sim.height, 'ground') !== null) {
+      this.farDecor = buildFarDecor(this.decorGroup);
+      this.farDecor.set(this.farDecorOn);
+      this.farDecorCold = true;
+    }
     // GH-1167 S5: the field, from the very input and surface the ground was just built from. Spliced on a collapse.
     this.syncGrassField(grassTones, composed.input, build.state.surface, build.dirtyTiles);
     // GH-1226 S5: the height-blend field, from the very surface the ground was just built from. Spliced on a collapse.
