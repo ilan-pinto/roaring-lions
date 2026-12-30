@@ -92,6 +92,25 @@ The big change is the lead's **premium ruling of 4 Dec 2026**: the game is sold 
 
 The three drafts keep their DRAFT, not-legal-advice header (the naming review never had one: it is a ruled record, not a draft). Nothing was published, served or wired anywhere, and no bracket was filled.
 
+## The terms and privacy drafts, 30 Dec
+
+Checked against `main` `5a628ce8b`, not only `dev`: every "Not released yet" mark, and the one-day account age.
+
+- **Terms, sections 7, 9, 14 and 15:** reporting, Block and the public-match lock are on `main`, so their marks are gone.
+- **Terms, section 7, "Find an opponent":** the released queue can admit every eligible member; the one-day account age is gone (GH-3241); the six-a-day limit is released. No terms wording was written: two sentences are struck through and a third needs a verb.
+- **Terms, citations:** sections 7, 8, 9 and 15 and Q8 now cite `main`; section 8 adds the reserve of places for a first report of the day.
+- **Privacy contact:** the merge state of Block and Report, `PRIVACY_UPDATED` (27 Dec) and the reserve for a first privacy request. The quoted `/privacy` bullets match `main` word for word.
+
+**For the lawyer**
+
+1. **New words for section 7.** Who can use "Find an opponent" at publication, and a full sentence for the six-a-day limit.
+2. **No waiting period before a stranger.** A new account can be paired at once. The minimum age (16) is stated and not checked (terms Q5 and Q8).
+3. **Live before any terms are.** Report, Block and the lock are released; no terms are served and no acceptance is recorded. A locked player gets no reason, end date or appeal (Q8).
+4. **A reported member's data.** A report holds their Player ID and may hold their messages for up to 180 days. It is kept in the feedback database, and no report is part of "Download my data" (`packages/worker/src/account/tables.ts`).
+5. **A lock outlives the account** (a keyed hash of the sign-in identity, up to 365 days), and the data download leaves locks out (Q19).
+6. **Section 3 and Q21.** The lead ruled on 24 Dec that the whole game is free when the web game opens (GH-3128). The draft does not say so yet.
+7. **Section 12** says "without blood or gore". That stops being true when GH-3103 lands.
+
 ## What changed on 22 Dec, and why
 
 PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server's report path and queue lock (GH-2877), and chat Block and Report (GH-2249, PRs 2928 and 2930). All of it is on `dev` and none is on `main`. The queue itself is now on `main`.
