@@ -179,13 +179,15 @@ describe.each(Object.keys(GROUP))('GH-3390: %s with its block', (id) => {
             foot = Math.min(foot, (elevation[ny * width + nx] as number) * LEVEL);
           }
         }
-        // Nothing of it is drawn outside its own tile or above its own level.
+        // Nothing of it is drawn outside its own tile, or above its own level by more than a low stone: the worn bank marks
+        // a rock edge that has no drop with stones up to a quarter of a level high (GH-3389). 0.25 is typed here, not read
+        // from the cliff code. Falsify: 0.25 -> 0.1: all three maps go red (their stones stand 0.11 to 0.17 of a level over).
         for (let v = land.ground.vertexStart[t] as number; v < (land.ground.vertexStart[t + 1] as number); v++) {
           expect(P[v * 3] as number).toBeGreaterThanOrEqual(x - 1e-6);
           expect(P[v * 3] as number).toBeLessThanOrEqual(x + 1 + 1e-6);
           expect(P[v * 3 + 2] as number).toBeGreaterThanOrEqual(y - 1e-6);
           expect(P[v * 3 + 2] as number).toBeLessThanOrEqual(y + 1 + 1e-6);
-          expect(P[v * 3 + 1] as number).toBeLessThanOrEqual(top + 1e-4);
+          expect(P[v * 3 + 1] as number).toBeLessThanOrEqual(top + 0.25 * LEVEL + 1e-4);
         }
         // And its middle still stands over the lowest ground beside it: a blocked tile never looks open.
         const mid = drawnOn(land.ground, t, x + 0.5, y + 0.5);
