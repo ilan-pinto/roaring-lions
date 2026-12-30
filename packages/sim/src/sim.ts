@@ -16349,7 +16349,7 @@ export class Sim {
         }
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
-        // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
+        // that sends it somewhere releases it (`breachOrderEnds`; a queued move, when its leg is taken: `advanceLeg`). `halt`, a held stance and a fire order do not (`breachStops`).
         // GH-3290: a repair order holds a demolisher the same way (`repairHolds`), through the job and after it: in place on
         // its hull it stands still, which is all the search below asks, and the engineer squad and the D9 levelled the house
         // beside the tank they were mending. Charges it was counting when the order came are dropped below.
@@ -18912,8 +18912,9 @@ export class Sim {
       this.domainOf(i)
     );
     this.engaging[i] = 0;
-    // GH-3290, GH-3306: a queued order sends the unit somewhere on the tick it is taken, so it ends the hold after a breach or a
-    // repair here, as a plain order does at once (`breachOrderEnds`). A breach under way (mode 1) is not this path's to end.
+    // GH-3290, GH-3306: a queued order ends the hold after a breach or a repair when it is taken, as a plain order does when it is
+    // given (`breachOrderEnds`). Taken is not yet gone: like a plain attack-move, one with an enemy in sight stops to fire where
+    // it stands, free to demolish. A breach under way (mode 1) is not this path's to end.
     if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_NONE;
   }
 
