@@ -53,9 +53,9 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
   ['umm_zeitoun', 48, 61153, 67259, 1784, 1517],
-  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1583],
+  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1560],
   ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2109],
-  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1676],
+  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1658],
   ['qarn_hadid', 48, 67286, 94833, 1619, 1570],
   // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
   // plain it adds 57,075.

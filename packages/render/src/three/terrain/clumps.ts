@@ -122,7 +122,9 @@ export const TREE_GROUP_EDGE_TILES = 3;
  * planted close, and thinned it read as bare ground with a few saplings (the pictures of 30 Dec 2026, Umm Zeitoun: 7 trees
  * on the 27 tiles by the wells).
  * The tile limit is a triangle budget. The old olive is 1,522 triangles, so rows on Umm Zeitoun III's 165 grove tiles would
- * be 110 trees and 167,000 triangles; a map with more grove tiles than the limit keeps the thinned grove.
+ * be 110 trees and 167,000 triangles; a map with more grove tiles than the limit is planted on an even grid instead, the
+ * same tree on every `ORCHARD_GRID_TILES`th tile each way (6 m apart, a quarter of the grove's tiles). It was the thinned
+ * grove of small olives, two to a tile and 2,900 triangles each, which read as a tangle and not as anything planted.
  */
 export const ORCHARD_ROWS_MAX_TILES = 40;
 export const ORCHARD_ROW_EVERY = 3;
@@ -130,6 +132,7 @@ export const ORCHARD_ROW_GAP = 2;
 export const ORCHARD_SCALE_MIN = 0.55;
 export const ORCHARD_SCALE_MAX = 0.65;
 export const ORCHARD_JITTER = 0.3;
+export const ORCHARD_GRID_TILES = 2;
 /**
  * GH-3389 (an olive basin, `TerrainInput.landTilled`): a lone tree. The plain of a clumps map has no single tree, and on
  * Umm Zeitoun that left the western and southern slopes with none at all. There, a tile where today's map rolls its tree

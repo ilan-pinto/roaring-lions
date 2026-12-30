@@ -214,19 +214,16 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     expect(census(bare).all).toBe(2109);
   });
 
-  it('not one tree fewer: the same trees stand with the floor bare', () => {
-    // Falsify: in `emitTerrainDecor`'s grove line, `(onCamp(input, t) || !groveTreeKept(c, x, y))` ->
-    // `(onCamp(input, t) || input.landTilled === true || !groveTreeKept(c, x, y))`: a tilled grove loses its trees.
-    // (A tree GROUP never stands beside a grove, so dropping the groups on the tilled strip moves no tree: that one-line
-    // change is caught by the object count above, on the stones it takes, and not here.)
-    expect(census(bare).trees).toBe(census(control).trees);
-    expect(census(bare).trees).toBe(60);
+  it('the floor bare plants the grove: 56 trees, where the thinned grove of small olives drew 60', () => {
+    // Falsify: in `decorContext`, `? 'rows' : 'grid'` -> `? 'rows' : null`: the bare floor keeps the thinned grove.
+    expect(census(control).trees).toBe(60);
+    expect(census(bare).trees).toBe(56);
   });
 
-  it('a shrub on a grove tile stands by a road or a building: 262 bushes on grove tiles become 20, each within a tile of such a grove tile', () => {
+  it('a shrub on a grove tile stands by a road or a building: 262 bushes on grove tiles become 24, each within a tile of such a grove tile', () => {
     // Falsify: `nearStructureOrRoad(input, x, y)` -> `tileHash(x, y) < 0.5` in that line (a shrub on any half of the tiles).
     expect(census(control).onGrove).toBe(262);
-    expect(census(bare).onGrove).toBe(20);
+    expect(census(bare).onGrove).toBe(24);
     for (const p of bare.decor) {
       if (p.family !== 'bush' || (p.small === true && bare.input.blocked[Math.floor(p.z) * bare.input.width + Math.floor(p.x)] !== 0) || p.foot === true) continue;
       const x = Math.floor(p.x);
@@ -356,10 +353,33 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       expect(count(off, 'tree')).toBe(14);
     });
 
-    it('a bigger grove keeps the thinned grove: Umm Zeitoun III has 165 grove tiles for the limit of 40, and no row tree', () => {
-      // Falsify: `ORCHARD_ROWS_MAX_TILES = 40` -> `400`.
+    it('a bigger grove is planted on an even grid: on Umm Zeitoun III, 38 old olives on every second tile each way, and no small olive', () => {
+      // Falsify: `ORCHARD_ROWS_MAX_TILES = 40` -> `400` (rows); `ORCHARD_GRID_TILES = 2` -> `3`; or drop
+      // `!inMiddle(input, t) &&` from the planted line.
       expect(groveTiles(bare)).toBe(165);
-      expect(rows(bare)).toHaveLength(0);
+      expect(count(bare, 'tree')).toBe(0);
+      const at = rows(bare);
+      expect(at).toHaveLength(38);
+      for (const p of at) {
+        expect([Math.floor(p.x) % 2, Math.floor(p.z) % 2], `${p.x},${p.z}`).toEqual([0, 0]);
+        expect(Math.abs(p.x - Math.floor(p.x) - 0.5)).toBeLessThanOrEqual(0.15);
+        expect(Math.abs(p.z - Math.floor(p.z) - 0.5)).toBeLessThanOrEqual(0.15);
+        expect(p.scale).toBeGreaterThanOrEqual(0.55);
+        expect(p.scale).toBeLessThanOrEqual(0.65);
+      }
+      // None is missing: every other grid tile of the grove is camp ground (bit 2 of the mask) or a marker's middle (4).
+      const held = new Set(at.map((p) => `${Math.floor(p.x)},${Math.floor(p.z)}`));
+      const mask = bare.input.treeClear as Uint8Array;
+      let kept = 0;
+      for (let y = 0; y < bare.input.height; y += 2) {
+        for (let x = 0; x < bare.input.width; x += 2) {
+          if (!groveAt(bare.input, x, y)) continue;
+          const open = ((mask[y * bare.input.width + x] as number) & 6) === 0;
+          if (!open) kept++;
+          expect(held.has(`${x},${y}`), `${x},${y}`).toBe(open);
+        }
+      }
+      expect(kept).toBeGreaterThan(0);
     });
 
     it('no row tree within 2 tiles of the wells: the middle is open, and the 5 row tiles nearest it are bare', () => {
@@ -382,7 +402,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   it('on Low too, where the ground draws no tilled earth: the floor is bare and the map draws fewer objects than on High', () => {
     // Falsify: in `landTonesFor`, set the switch on High alone (`clumps && quality === 'high' && ...`).
     const low = census(compose('umm_zeitoun_3' as MapId, true, 'low'));
-    expect(low.onGrove).toBe(20);
+    expect(low.onGrove).toBe(24);
     expect(low.all).toBeLessThan(2109);
   });
 });

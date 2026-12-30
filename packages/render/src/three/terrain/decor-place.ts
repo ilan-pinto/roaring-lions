@@ -97,6 +97,7 @@ import {
   ORCHARD_SCALE_MIN,
   ORCHARD_SCALE_MAX,
   ORCHARD_JITTER,
+  ORCHARD_GRID_TILES,
   LONE_TREE_APART,
   TREE_GROUP_MAX,
   TREE_GROUP_MIN,
@@ -659,8 +660,9 @@ interface DecorContext {
   readonly cliff: CliffContext | null;
   /** GH-3187: whether a grove tile's tree is drawn or left out for a nearer one (`groveTreeKept`), by tile. */
   readonly groveKept: Map<number, boolean>;
-  /** GH-3389: whether this map's groves are planted in rows of the old olive (`orchardRow`, `clumps.ts`). */
-  readonly orchardRows: boolean;
+  /** GH-3389: how this map's groves are planted with the old olive: in rows (`orchardRow`), on an even grid for a map
+   *  with more than `ORCHARD_ROWS_MAX_TILES` grove tiles, or not at all (`clumps.ts`). */
+  readonly orchard: 'rows' | 'grid' | null;
 }
 
 /**
@@ -1223,7 +1225,7 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     edgeDist,
     grassShare: edgeDist !== null ? clumpGrassShare(input, edgeDist) : 1,
     groveKept: new Map(),
-    orchardRows: input.landTilled === true && extra?.tree === 'old_olive' && groveTiles(input) <= ORCHARD_ROWS_MAX_TILES,
+    orchard: input.landTilled !== true || extra?.tree !== 'old_olive' ? null : groveTiles(input) <= ORCHARD_ROWS_MAX_TILES ? 'rows' : 'grid',
     cliff: cliffContext(input, surface),
   };
 }
@@ -1412,10 +1414,12 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // gets a rock, a bush or a tree, whatever that family's density is.
   if (tileHash(x + 449, y + 823) >= tileDensity) return;
 
-  // GH-3389: a small worked orchard is planted in rows of the old olive, with no thinning. A tile between rows, or on a
-  // camp's ground, draws no tree; by a road or a building it keeps the verge shrub.
-  if (c.orchardRows && family === grove) {
-    if (!onCamp(input, t) && !inMiddle(input, t) && orchardRow(x, y)) emitOrchardTree(c, x, y, out);
+  // GH-3389: a worked orchard is planted with the old olive, in rows where it is small and on an even grid where it is
+  // big, with no thinning. A tile between them, or on a camp's ground, draws no tree; by a road or a building it keeps
+  // the verge shrub.
+  if (c.orchard !== null && family === grove) {
+    const planted = c.orchard === 'rows' ? orchardRow(x, y) : x % ORCHARD_GRID_TILES === 0 && y % ORCHARD_GRID_TILES === 0;
+    if (!onCamp(input, t) && !inMiddle(input, t) && planted) emitOrchardTree(c, x, y, out);
     else if (nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
     return;
   }
@@ -1973,7 +1977,7 @@ function groveTiles(input: TerrainInput): number {
 }
 
 /** Whether tile `t` is in the open middle round a marker: the third bit of the map's keep-clear mask (the app's
- *  `TREE_CLEAR_MIDDLE`, 4). Only an orchard planted in rows reads it. */
+ *  `TREE_CLEAR_MIDDLE`, 4). Only a planted orchard reads it. */
 function inMiddle(input: TerrainInput, t: number): boolean {
   return input.treeClear !== undefined && input.treeClear !== null && ((input.treeClear[t] as number) & 4) !== 0;
 }
@@ -1983,7 +1987,7 @@ export function orchardRow(x: number, y: number): boolean {
   return (x + y) % ORCHARD_ROW_EVERY !== ORCHARD_ROW_GAP;
 }
 
-/** The old olive of an orchard row tile: near the tile's centre, so a row stays a row, at the orchard's own size. */
+/** The old olive of a planted tile: near the tile's centre, so a row stays a row, at the orchard's own size. */
 function emitOrchardTree(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
   const px = x + 0.5 + (tileHash(x + 38011, y + 38113) - 0.5) * ORCHARD_JITTER;
   const pz = y + 0.5 + (tileHash(x + 38201, y + 38303) - 0.5) * ORCHARD_JITTER;
