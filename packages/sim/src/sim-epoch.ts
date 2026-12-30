@@ -264,6 +264,7 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 747294806 } as const;
+// Epoch 11, fingerprint 2592454389: messages that say more than the move are still told over a gone group (GH-3340): seven triggers in six missions gain `when_gone`. It changes what the player hears, never what an order does: no snapshot row, golden pin, `tuning.ts` export or mission state moves, and a save plays the same hashes, so the epoch stays 11 (747294806 -> 2592454389).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2592454389 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

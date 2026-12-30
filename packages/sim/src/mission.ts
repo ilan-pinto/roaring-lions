@@ -477,6 +477,10 @@ export interface MissionJson {
     /** Fires as a `MissionEvent` the tick this trigger fires, right after the
      *  `trigger` event it annotates. */
     say?: SayJson;
+    /** GH-3340: what is still told when the order reaches nobody (GH-3338), for words that are about more than the move.
+     *  `label`: the feed message still shows. `say`: `true` speaks this trigger's own line; a line here is spoken instead of it.
+     *  Absent, nothing is told. It changes what is heard, never what the order does. */
+    when_gone?: { label?: true; say?: true | SayJson };
   }[];
 }
 
@@ -654,7 +658,8 @@ export type ObjectiveStatus = 'active' | 'complete' | 'failed';
 export type MissionEvent =
   | { kind: 'objective'; tick: number; id: string; status: ObjectiveStatus }
   /** `nobody` (GH-3338): the trigger fired, but it is an order to a group that is already gone, so the player is
-   *  told nothing: no message, and no `say` follows. Absent otherwise. Whatever waits on the trigger still sees it. */
+   *  told nothing: no message, and no `say` follows. Absent otherwise. Whatever waits on the trigger still sees it.
+   *  A trigger's `when_gone` (GH-3340) can keep its message (then `nobody` is absent) or a line. */
   | { kind: 'trigger'; tick: number; id: string; nobody?: true }
   | { kind: 'wave'; tick: number; count: number }
   | { kind: 'roe'; tick: number; penalty: number; reason: string; score: number }
@@ -5519,8 +5524,10 @@ export class MissionRuntime {
       if (!fire) continue;
       this.firedTriggers[i] = true;
       const gone = this.ordersTheGone(t.do);
-      out.push({ kind: 'trigger', tick, id: t.id ?? `trigger_${i}`, ...(gone ? { nobody: true as const } : {}) });
-      if (t.say && !gone) out.push({ kind: 'say', tick, speaker: t.say.speaker, text: t.say.text });
+      const muted = gone && t.when_gone?.label !== true;
+      out.push({ kind: 'trigger', tick, id: t.id ?? `trigger_${i}`, ...(muted ? { nobody: true as const } : {}) });
+      const line = !gone ? t.say : t.when_gone?.say === true ? t.say : t.when_gone?.say;
+      if (line) out.push({ kind: 'say', tick, speaker: line.speaker, text: line.text });
 
       if (t.do.kind === 'commit' || t.do.kind === 'withdraw_to') {
         // Living AND on the surface: the sim would refuse the buried ids

@@ -354,6 +354,7 @@
   "triggers": [
     {
       "id": "jn1_gather_north",
+      "when_gone": { "say": true },
       "label": "Residents are gathering on the order road",
       "on": {
         "kind": "timer_s",

@@ -353,6 +353,7 @@
   "triggers": [
     {
       "id": "the_motorcycles_come_down_on_the_column",
+      "when_gone": { "say": true },
       "label": "Motorcycles come down on the column",
       "on": {
         "kind": "first_contact"

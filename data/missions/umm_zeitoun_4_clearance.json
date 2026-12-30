@@ -259,6 +259,7 @@
   "triggers": [
     {
       "id": "the_tube_goes_west",
+      "when_gone": { "say": true },
       "label": "The rocket battery pulls back west",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "battery", "to": "battery_west" },

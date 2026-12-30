@@ -9399,6 +9399,41 @@ describe('a trigger over nobody (GH-3338)', () => {
     return { trigger: evs.filter((e) => e.kind === 'trigger'), said: evs.filter((e) => e.kind === 'say') };
   };
 
+  // GH-3340: a trigger whose words are about more than the move says what is still told when nobody is left.
+  type WhenGone = NonNullable<NonNullable<MissionJson['triggers']>[number]['when_gone']>;
+  const other = { speaker: 'idit', text: 'The crossing is open.' };
+  const KEPT: readonly [string, WhenGone, boolean, readonly string[]][] = [
+    ['say: true speaks its own line', { say: true }, true, ['They are moving.']],
+    ['a line of its own is spoken instead', { say: other }, true, ['The crossing is open.']],
+    ['label: true shows the message, with no line', { label: true }, false, []],
+    ['both', { label: true, say: true }, false, ['They are moving.']],
+  ];
+  const withRule = (when_gone: WhenGone): World =>
+    makeWorld(
+      baseMission({
+        objectives: [{ id: 'hold', type: 'survive_until', primary: true, seconds: 600 }],
+        starting_force: [{ unit: 'm_squad', count: 1, at: [2, 2] }],
+        enemy: { garrison: [{ unit: 'm_squad', count: 2, at: [24, 5], group: 'reserve' }] },
+        triggers: [{ id: 'push', label: 'The reserve moves', say: { speaker: 'idit', text: 'They are moving.' }, when_gone, on: { kind: 'timer_s', value: 2 }, do: ORDERS[0][1] }],
+      }),
+      { markers: { gate: [20, 8] } },
+    );
+  for (const [name, rule, marked, lines] of KEPT) {
+    it(`when_gone, ${name}`, () => {
+      const w = withRule(rule);
+      for (const id of reserve(w)) w.sim.debugKill(id);
+      const got = told(w);
+      expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push', ...(marked ? { nobody: true } : {}) }]);
+      expect(got.said.map((e) => (e.kind === 'say' ? e.text : ''))).toEqual(lines);
+    });
+  }
+
+  it('when_gone changes nothing while the group lives: one message, its own line once', () => {
+    const got = told(withRule({ label: true, say: other }));
+    expect(got.trigger).toEqual([{ kind: 'trigger', tick: 2 * TICKS_PER_SECOND, id: 'push' }]);
+    expect(got.said.map((e) => (e.kind === 'say' ? e.text : ''))).toEqual(['They are moving.']);
+  });
+
   for (const [name, order] of ORDERS) {
     it(`${name}: with the whole group dead it fires, marked, and speaks no line`, () => {
       const w = build(order);

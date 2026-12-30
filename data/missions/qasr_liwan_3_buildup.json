@@ -388,6 +388,7 @@
     },
     {
       "id": "the_pause_ends",
+      "when_gone": { "label": true },
       "label": "The pause is over",
       "on": {
         "kind": "timer_s",
@@ -405,6 +406,7 @@
     },
     {
       "id": "ours_over_the_south_street",
+      "when_gone": { "label": true, "say": true },
       "label": "Our units are over the south street",
       "on": {
         "kind": "zone_entered",

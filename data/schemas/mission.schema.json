@@ -933,6 +933,16 @@
           "say": {
             "$ref": "#/$defs/say",
             "description": "Story voice: fires the tick this trigger fires, right after the trigger event it annotates."
+          },
+          "when_gone": {
+            "type": "object",
+            "description": "GH-3340: what is still told when this order reaches a group that is already gone, for words about more than the move. commit, withdraw_to, dismount and abduct only. label: true keeps the feed message; say: true speaks this trigger's own line, or a line given here is spoken instead.",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "label": { "const": true },
+              "say": { "oneOf": [{ "const": true }, { "$ref": "#/$defs/say" }] }
+            }
           }
         }
       }

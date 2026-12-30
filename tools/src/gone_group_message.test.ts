@@ -39,3 +39,34 @@ describe('Deir Amun II: the pump house party falls back (GH-3338)', () => {
     expect(events.filter((e) => e.kind === 'say' && e.text === text)).toHaveLength(1);
   });
 });
+
+// GH-3340: a message that says more than the move is still told. Umm Zeitoun IV's line is the player's clue that an observer on
+// the hill calls the tube; the battery is one launcher.
+describe('Umm Zeitoun IV: the clue about the observer (GH-3340)', () => {
+  const run = (batteryDead: number): { events: MissionEvent[]; text: string } => {
+    const w = missionWorld('umm_zeitoun_4_clearance', {});
+    const trigger = (w.mission.triggers ?? []).find((t) => t.id === 'the_tube_goes_west');
+    if (!trigger?.say) throw new Error('the trigger or its line is gone');
+    const battery = (w.runtime as unknown as { groups: Map<string, number[]> }).groups.get('battery') ?? [];
+    expect(battery).toHaveLength(1);
+    const enemies = [...Array(w.sim.entityCount).keys()].filter((i) => w.sim.state.side[i] === 1);
+    const need = Math.ceil((enemies.length * (trigger.on.value ?? 0)) / 100);
+    const dead = [...battery.slice(0, batteryDead), ...enemies.filter((i) => !battery.includes(i))].slice(0, need);
+    for (const id of dead) w.sim.debugKill(id);
+    return { events: w.runtime.step(w.sim.tick()), text: trigger.say.text };
+  };
+  const heard = (r: { events: MissionEvent[]; text: string }): number => r.events.filter((e) => e.kind === 'say' && e.text === r.text).length;
+
+  it('with the battery gone the clue is heard, and the pull-back is not announced', () => {
+    const r = run(1);
+    expect(r.events.filter((e) => e.kind === 'trigger' && e.id === 'the_tube_goes_west')).toEqual([expect.objectContaining({ nobody: true })]);
+    expect(r.text).toContain('that has been on the hill');
+    expect(heard(r)).toBe(1);
+  });
+
+  it('with the battery alive the message shows and the line is heard once', () => {
+    const r = run(0);
+    expect(r.events.filter((e) => e.kind === 'trigger' && e.id === 'the_tube_goes_west')[0]).not.toHaveProperty('nobody');
+    expect(heard(r)).toBe(1);
+  });
+});

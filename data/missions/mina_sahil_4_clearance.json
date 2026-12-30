@@ -401,6 +401,7 @@
     },
     {
       "id": "ms4_the_hour",
+      "when_gone": { "say": true },
       "label": "The hour: the cells fall back from the Line",
       "on": {
         "kind": "timer_s",

@@ -346,6 +346,7 @@
   "triggers": [
     {
       "id": "kr4_street_wakes",
+      "when_gone": { "label": true },
       "label": "The second floor has opened fire",
       "on": {
         "kind": "group_fired",
