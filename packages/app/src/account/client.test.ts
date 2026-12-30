@@ -135,6 +135,9 @@ describe('results', () => {
     expect(await client.deleteIdentity('i')).toEqual({ error: 'reauth', status: 403 });
     expect(await client.exportData()).toEqual({ error: 'reauth', status: 403 });
   });
+  it('GH-3385: `me` says whether the server answered with an error or nothing answered at all', async () => {
+    expect(await make('?accounts', () => json(503, {})).client.me()).toEqual({ kind: 'off', answered: true });
+  });
   it('a thrown fetch is a network error, not a throw', async () => {
     const client = createAccountClient({ enabled: true, fetch: (() => Promise.reject(new Error('x'))) as unknown as typeof fetch, newOpId: () => 'o' });
     expect(await client.patchProfile({ showRecord: false })).toEqual({ error: 'network', status: 0 });
