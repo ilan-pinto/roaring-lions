@@ -33,6 +33,7 @@
  */
 import { mapManifest, type MapSummary, type ParsedMap } from '@lions/data';
 import { FlowField } from '@lions/sim';
+import { ORCHARD_GROVE } from './terrain-themes';
 
 /**
  * The rule's two distances, in tiles, on one line: how far a trunk stays from every protected place (see the header for
@@ -135,6 +136,17 @@ export const FORMED_UP: Readonly<Record<string, readonly (readonly [number, numb
     [21, 42], [22, 42], [24, 42], [26, 42], [27, 42], [28, 42], [30, 42], [32, 42], [16, 44], [18, 44], [20, 44], [22, 44],
     [24, 44], [26, 44], [28, 44], [30, 44], [32, 44], [22, 46], [24, 46], [26, 46],
   ],
+  // prettier-ignore
+  umm_zeitoun: [
+    [8, 7], [14, 7], [13, 9], [23, 9], [6, 11], [8, 11], [10, 11], [2, 12], [3, 12], [13, 12], [20, 12], [8, 13],
+    [9, 13], [10, 13], [12, 13], [14, 13], [16, 13], [15, 14], [9, 15], [12, 15], [15, 15], [11, 17], [19, 17], [6, 18],
+    [12, 18], [15, 18], [18, 18], [21, 18], [8, 19], [9, 19], [25, 19], [8, 20], [17, 21], [30, 22], [36, 22], [37, 22],
+    [8, 23], [10, 23], [37, 23], [14, 24], [23, 27], [30, 30], [6, 32], [23, 33], [14, 35], [15, 35], [17, 35], [24, 36],
+    [17, 37], [20, 37], [23, 37], [26, 37], [29, 37], [24, 38], [18, 39], [21, 39], [24, 39], [27, 39], [30, 39], [23, 40],
+    [14, 41], [15, 42], [17, 42], [19, 42], [21, 42], [23, 42], [24, 42], [25, 42], [26, 42], [27, 42], [29, 42], [31, 42],
+    [16, 43], [15, 44], [17, 44], [19, 44], [21, 44], [22, 44], [23, 44], [24, 44], [25, 44], [26, 44], [27, 44], [28, 44],
+    [29, 44], [31, 44], [25, 45], [28, 45],
+  ],
 };
 
 /** `authored` with the tiles code stands a force on (`FORMED_UP`) beside it; the very object for a map with none. */
@@ -150,7 +162,7 @@ export function authoredFor(id: string): AuthoredTiles {
   return written === undefined ? NONE : withFormedUp(id, written);
 }
 
-type MaskMap = Pick<ParsedMap, 'width' | 'height' | 'blocked' | 'boulder' | 'elevation' | 'markers' | 'zones' | 'tunnels'>;
+type MaskMap = Pick<ParsedMap, 'width' | 'height' | 'blocked' | 'boulder' | 'elevation' | 'markers' | 'zones' | 'tunnels' | 'grove'>;
 
 /**
  * The tiles of the cheapest route on wheels from `(sx, sy)` to the goal `field` was computed for, both ends included:
@@ -292,12 +304,17 @@ export function treeClearMask(
   grow(kept.camps, campClear, width, height, near);
   // Where code stands a body is a camp's ground in small: no tree of a group within a tile, and a grove tile within a
   // tile draws its shrub. An authored grove tile's tree is not a tree of a group, so the first bit alone would leave it.
-  grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
+  // In an olive basin the groves are the cover and are planted close, so there a stood body clears those tiles and no
+  // more (they join after the spread below). Spread as a camp's ground it took 14 of Umm Zeitoun's 33 olives where 3
+  // stood over a body.
+  const orchard = map.grove === ORCHARD_GROVE;
+  if (!orchard) grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
   // A place on a camp's ground is part of the camp (a unit the mission places at the edge of its force), so the ground
   // within `placeClear` of it is the camp's too.
   const edge = new Uint8Array(width * height);
   for (let t = 0; t < edge.length; t++) edge[t] = near[t] !== 0 && kept.places[t] !== 0 ? 1 : 0;
   grow(edge, placeClear, width, height, near);
+  if (orchard) grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
   for (let t = 0; t < out.length; t++) if (near[t] !== 0) out[t] = 1 + TREE_CLEAR_CAMP;
   // Every such tile is within `TREE_CLEAR_TILES` of its marker already, so the bit never turns a 0 into a kept tile.
   const reach = Math.floor(TREE_MIDDLE_TILES);

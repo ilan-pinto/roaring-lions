@@ -249,13 +249,14 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     /** Old olives off the grove tiles: the tree groups' and the lone ones (a grove tile's are the orchard rows', below). */
     const olives = (c: { input: TerrainInput; decor: readonly DecorPlacement[] }): string[] =>
       c.decor.filter((p) => p.family === 'old_olive' && !groveAt(c.input, Math.floor(p.x), Math.floor(p.z))).map(tileOf);
-    /** The four, as literals (x,y): north of the hamlet road, the western slope, beside the wells grove, the south-west corner. */
-    const LONE = ['22,7', '15,14', '18,33', '6,45'];
+    /** The three, as literals (x,y): north of the hamlet road, beside the wells grove, the south-west corner. A fourth, on
+     *  the western slope at 15,14, stands aside for a Free play force (`FORMED_UP`). */
+    const LONE = ['22,7', '18,33', '6,45'];
 
-    it('Umm Zeitoun: four more old olives than its tree groups draw, 14 for 10, on these four tiles', () => {
+    it('Umm Zeitoun: three more old olives than its tree groups draw, 13 for 10, on these three tiles', () => {
       // Falsify: in `emitOpenScatter`, `const lone = c.edgeDist !== null && !treesStay && !tilled && loneTree(c, x, y)` -> `const lone = false`.
       expect(olives(off)).toHaveLength(10);
-      expect(olives(now)).toHaveLength(14);
+      expect(olives(now)).toHaveLength(13);
       const groups = new Set(olives(off));
       expect(olives(now).filter((t) => !groups.has(t)).sort()).toEqual([...LONE].sort());
     });
@@ -282,9 +283,9 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       expect(now.decor.length).toBeLessThanOrEqual(off.decor.length);
     });
 
-    it('about a third of the tiles that could hold one: with every roll kept the map draws 18 old olives, not 14', () => {
-      // Falsify: `LONE_TREE_P = 0.3` -> `1` draws 18 old olives; `LONE_TREE_APART = 8` -> `0` draws more than 14.
-      expect(olives(now).length).toBe(14);
+    it('about a third of the tiles that could hold one: 13 old olives, not one on every such tile', () => {
+      // Falsify: `LONE_TREE_P = 0.3` -> `1`, or `LONE_TREE_APART = 8` -> `0`: either draws more than 13.
+      expect(olives(now).length).toBe(13);
     });
 
     it('a map without the olive grove key draws none: Tel Marum II\'s old olives are its groups\' alone', () => {
@@ -303,12 +304,12 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     const count = (c: { decor: readonly DecorPlacement[] }, family: string): number => c.decor.filter((p) => p.family === family).length;
     const groveTiles = (c: { input: TerrainInput }): number => (c.input.decor as Uint8Array).reduce((n, d) => n + (d === 2 ? 1 : 0), 0);
 
-    it('Umm Zeitoun, 31 grove tiles: 19 old olives on them, 12 by the wells, 6 by the hamlet and 1 between, and no small olive left', () => {
+    it('Umm Zeitoun, 31 grove tiles: 17 old olives on them, 10 by the wells, 6 by the hamlet and 1 between, and no small olive left', () => {
       // Falsify: in `decorContext`, `orchardRows: input.landTilled === true && ...` -> `orchardRows: false`.
       expect(groveTiles(now)).toBe(31);
       const at = rows(now).map((p) => [Math.floor(p.x), Math.floor(p.z)] as const);
-      expect(at).toHaveLength(19);
-      expect(at.filter(([x, y]) => x >= 11 && x <= 17 && y >= 32 && y <= 38)).toHaveLength(12);
+      expect(at).toHaveLength(17);
+      expect(at.filter(([x, y]) => x >= 11 && x <= 17 && y >= 32 && y <= 38)).toHaveLength(10);
       expect(at.filter(([, y]) => y === 29 || y === 30)).toHaveLength(6);
       expect(at.filter(([x, y]) => x === 20 && y === 32)).toHaveLength(1);
       expect(count(now, 'tree')).toBe(0);
@@ -325,7 +326,9 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
           // The open middle round the wells, `uz_wells` at 14,35, holds none (below).
           const middle = Math.hypot(x - 14, y - 35) <= 2;
           if ((x + y) % 3 === 2) gaps++;
-          expect(held.get(`${x},${y}`) ?? 0, `${x},${y}`).toBe((x + y) % 3 === 2 || middle ? 0 : 1);
+          // And two tiles where a mission's force is stood (`FORMED_UP`): no crown over a man at the start.
+          const stood = (x === 17 && y === 35) || (x === 16 && y === 36);
+          expect(held.get(`${x},${y}`) ?? 0, `${x},${y}`).toBe((x + y) % 3 === 2 || middle || stood ? 0 : 1);
         }
       }
       expect(gaps).toBe(7);
@@ -346,9 +349,9 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       // Falsify: in `decorContext`, drop `extra?.tree === 'old_olive' &&`; or `input.landTilled === true &&`.
       const noKey = compose('umm_zeitoun' as MapId, true, 'high', { cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
       expect(rows(noKey)).toHaveLength(0);
-      expect(count(noKey, 'tree')).toBe(15);
+      expect(count(noKey, 'tree')).toBe(14);
       expect(rows(off)).toHaveLength(0);
-      expect(count(off, 'tree')).toBe(15);
+      expect(count(off, 'tree')).toBe(14);
     });
 
     it('a bigger grove keeps the thinned grove: Umm Zeitoun III has 165 grove tiles for the limit of 40, and no row tree', () => {

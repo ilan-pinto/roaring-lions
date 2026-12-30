@@ -227,6 +227,7 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       markers,
       zones: {},
       tunnels: [],
+      grove: null,
     });
     // The first two bits: kept clear and camp ground. The third (a marker's open middle) is the next test's.
     const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + ((b & 3) === v ? 1 : 0), 0);
@@ -252,6 +253,33 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
     expect(count(off, 1)).toBe(25 - 2 * 5);
   });
 
+  it('GH-3389: a stood body by a place clears a camp\'s ground, and in an olive basin its own 3 by 3 and no more', () => {
+    // Falsify: in `treeClearMask`, `const orchard = map.grove === ORCHARD_GROVE` -> `const orchard = false` (the basin
+    // spreads), -> `true` (the plain map stops spreading); or drop `if (orchard) grow(kept.formed, ...)`.
+    const W = 24;
+    const camp = (grove: 'olive' | null): string[] => {
+      const map = {
+        width: W,
+        height: W,
+        blocked: new Uint8Array(W * W),
+        boulder: new Uint8Array(W * W),
+        elevation: new Uint8Array(W * W),
+        markers: { a: [10, 10] as [number, number] },
+        zones: {},
+        tunnels: [],
+        grove,
+      };
+      const m = treeClearMask(map, { starts: [], points: [], formed: [[10, 10]] });
+      const out: string[] = [];
+      for (let t = 0; t < m.length; t++) if (((m[t] as number) & 2) !== 0) out.push(`${t % W},${Math.floor(t / W)}`);
+      return out;
+    };
+    // Plain ground: the body stands on the marker, a place, so that tile spreads 2 more: 5 by 5.
+    expect(camp(null)).toHaveLength(25);
+    // The basin: 3 by 3 round the body.
+    expect(camp('olive')).toEqual(['9,9', '10,9', '11,9', '9,10', '10,10', '11,10', '9,11', '10,11', '11,11']);
+  });
+
   it('the mask, on a hand-made map: 2 tiles round a place, a zone of 100 tiles and not one of 101, a lane 3 wide and no more', () => {
     const W = 24;
     const flat = (markers: Record<string, [number, number]>, zones: Record<string, [number, number, number, number]>, tunnels: ParsedMap['tunnels'] = []) => ({
@@ -263,6 +291,7 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       markers,
       zones,
       tunnels,
+      grove: null,
     });
     const on = (m: Uint8Array): string[] => {
       const out: string[] = [];
