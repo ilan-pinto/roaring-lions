@@ -2768,6 +2768,14 @@ fieldset.rl-report-dialog__reasons {
     margin-inline-start: 0;
   }
 }
+
+/* GH-3387: the larger text brings the hold clock over the commander's line on wide screens too. */
+:root[data-text='large'] .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__quote {
+  margin-top: var(--s3);
+}
+:root[data-text='large'] .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__page {
+  margin-inline-start: 0;
+}
 /* The portrait frame. Hatched whenever the current speaker has no portrait
    -- authored or not, on disk or not, an empty box reads as a bug and the
    hatch reads as "reserved". `.rl-cmd__face-img` sits on top of the hatch
@@ -3296,6 +3304,33 @@ fieldset.rl-report-dialog__reasons {
   justify-content: center;
   row-gap: var(--s2);
   column-gap: var(--s1);
+}
+
+/* GH-3387: at 115% and 130% text the cards keep one row, which scrolls sideways (`card-row.ts` turns the wheel). Two or
+   three rows of them pushed the order buttons up over the messages at the top right. */
+:root[data-text='large'] .rl-cluster {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  padding: var(--s1); /* room for the focus ring inside the box that clips */
+  pointer-events: auto;
+}
+:root[data-text='large'] .rl-cluster > * {
+  flex: 0 0 auto;
+}
+/* Its bar stays on screen, as the dock's does, to say there is more. */
+@supports selector(::-webkit-scrollbar) {
+  :root[data-text='large'] .rl-cluster::-webkit-scrollbar {
+    height: 0.375rem;
+  }
+  :root[data-text='large'] .rl-cluster::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+  }
+  :root[data-text='large'] .rl-cluster::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
 }
 
 /* --- multi-select: one chip per unit type ----------------------------- */

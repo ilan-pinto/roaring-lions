@@ -34,6 +34,7 @@ import type { RosterEntry } from '../ledger-store';
 import type { HintLine } from './hint-model';
 import type { AlertTier } from './alerts';
 import { bearingBetween } from './alert-place';
+import { showCard, sidewaysWheel } from './card-row';
 import { placePhrase } from './mission-notice';
 import { FeedModel } from './feed-model';
 import { t } from '../i18n/t';
@@ -1056,6 +1057,7 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
+    this.tipDisposers.push(sidewaysWheel(this.cluster));
     this.orderRows = document.createElement('div');
     this.orderRows.className = 'rl-sel__orders';
     this.orderRows.append(this.formationBar, this.orderBar);
@@ -1284,6 +1286,8 @@ export class Hud {
     chips.forEach((el, i) => {
       el.dataset.focus = i === this.chipFocus ? '1' : '0';
     });
+    const picked = chips[this.chipFocus];
+    if (picked !== undefined) showCard(this.cluster, picked);
   }
 
   /** Mission start punctuation. `dispatch` is the story voice (GDD §11):

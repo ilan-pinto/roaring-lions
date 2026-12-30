@@ -1513,6 +1513,26 @@ function clusterRig(
 }
 
 describe('multi-select chips', () => {
+  // GH-3387: at the larger text sizes the row scrolls sideways. jsdom lays nothing out, so its widths are given.
+  it('takes the wheel sideways and brings a card picked by key into view', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    Object.defineProperty(row, 'scrollWidth', { value: 900 });
+    Object.defineProperty(row, 'clientWidth', { value: 100 });
+    row.getBoundingClientRect = () => ({ left: 0, right: 100 }) as DOMRect;
+    r.chips().forEach((chip, i) => {
+      chip.getBoundingClientRect = () => ({ left: i * 80, right: i * 80 + 60 }) as DOMRect;
+    });
+    expect(r.hud.cycleChipFocus()).toBe(true);
+    expect(row.scrollLeft).toBe(40);
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+    r.hud.destroy();
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+  });
+
   it('draws one chip per unit type, with the count and the name', () => {
     const world = makeForce();
     const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
