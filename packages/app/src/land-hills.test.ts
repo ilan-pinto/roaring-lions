@@ -40,7 +40,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['long_crest', 96, 287078, 311222, 6046, 4610],
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
-  ['umm_zeitoun', 48, 61153, 67259, 1784, 1518],
+  ['umm_zeitoun', 48, 61153, 67259, 1784, 1523],
   ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1599],
   ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2116],
   ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1685],

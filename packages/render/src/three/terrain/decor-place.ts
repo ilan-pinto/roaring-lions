@@ -91,6 +91,12 @@ import {
   TREE_GROUP_CELL,
   TREE_GROUP_EDGE_TILES,
   LONE_TREE_P,
+  ORCHARD_ROWS_MAX_TILES,
+  ORCHARD_ROW_EVERY,
+  ORCHARD_ROW_GAP,
+  ORCHARD_SCALE_MIN,
+  ORCHARD_SCALE_MAX,
+  ORCHARD_JITTER,
   LONE_TREE_APART,
   TREE_GROUP_MAX,
   TREE_GROUP_MIN,
@@ -639,6 +645,8 @@ interface DecorContext {
   readonly cliff: CliffContext | null;
   /** GH-3187: whether a grove tile's tree is drawn or left out for a nearer one (`groveTreeKept`), by tile. */
   readonly groveKept: Map<number, boolean>;
+  /** GH-3389: whether this map's groves are planted in rows of the old olive (`orchardRow`, `clumps.ts`). */
+  readonly orchardRows: boolean;
 }
 
 /**
@@ -1201,6 +1209,7 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     edgeDist,
     grassShare: edgeDist !== null ? clumpGrassShare(input, edgeDist) : 1,
     groveKept: new Map(),
+    orchardRows: input.landTilled === true && extra?.tree === 'old_olive' && groveTiles(input) <= ORCHARD_ROWS_MAX_TILES,
     cliff: cliffContext(input, surface),
   };
 }
@@ -1388,6 +1397,14 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // whether a tile is "pebbled" tells nothing about whether it also
   // gets a rock, a bush or a tree, whatever that family's density is.
   if (tileHash(x + 449, y + 823) >= tileDensity) return;
+
+  // GH-3389: a small worked orchard is planted in rows of the old olive, with no thinning. A tile between rows, or on a
+  // camp's ground, draws no tree; by a road or a building it keeps the verge shrub.
+  if (c.orchardRows && family === grove) {
+    if (!onCamp(input, t) && orchardRow(x, y)) emitOrchardTree(c, x, y, out);
+    else if (nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
+    return;
+  }
 
   // GH-3187 (clumps): old trees stand apart. A grove tile whose tree would stand under `TREE_APART_TILES` from a nearer
   // grove tile's draws a low shrub in its place: the tile is still cover, and still reads as growth.
@@ -1931,6 +1948,35 @@ function treeGroupSpot(x: number, y: number, k: number): readonly [number, numbe
   const a = (turn + k / 3 + (tileHash(x * 7 + k + 27011, y * 5 + k + 27103) - 0.5) * TREE_GROUP_TURN_JITTER) * TAU;
   const r = k === 0 ? 0 : TREE_GROUP_R_MIN + tileHash(x * 5 + k + 27211, y * 3 + k + 27329) * (TREE_GROUP_R_MAX - TREE_GROUP_R_MIN);
   return [x + 0.5 + (tileHash(x + 8101, y + 2207) - 0.5) * 0.7 + Math.cos(a) * r, y + 0.5 + (tileHash(x + 2207, y + 8101) - 0.5) * 0.7 + Math.sin(a) * r];
+}
+
+/** How many grove tiles the map has. */
+function groveTiles(input: TerrainInput): number {
+  const { decor } = input;
+  if (!decor) return 0;
+  let n = 0;
+  for (let t = 0; t < decor.length; t++) if (decor[t] === DECOR_GROVE) n++;
+  return n;
+}
+
+/** Whether tile `(x, y)` lies on an orchard row: every diagonal of tiles but one in `ORCHARD_ROW_EVERY`. */
+export function orchardRow(x: number, y: number): boolean {
+  return (x + y) % ORCHARD_ROW_EVERY !== ORCHARD_ROW_GAP;
+}
+
+/** The old olive of an orchard row tile: near the tile's centre, so a row stays a row, at the orchard's own size. */
+function emitOrchardTree(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const px = x + 0.5 + (tileHash(x + 38011, y + 38113) - 0.5) * ORCHARD_JITTER;
+  const pz = y + 0.5 + (tileHash(x + 38201, y + 38303) - 0.5) * ORCHARD_JITTER;
+  out.push({
+    family: 'old_olive',
+    variant: Math.floor(tileHash(x + 38431, y + 38501) * VARIANTS_PER_FAMILY),
+    x: px,
+    z: pz,
+    y: surfaceWorldY(c.surface, px, pz),
+    yawTurns: tileHash(x + 38603, y + 38707),
+    scale: ORCHARD_SCALE_MIN + tileHash(x + 38803, y + 38917) * (ORCHARD_SCALE_MAX - ORCHARD_SCALE_MIN),
+  });
 }
 
 /** Whether tile `t` is a camp's ground: the second bit of the map's keep-clear mask (the app's `TREE_CLEAR_CAMP`, 2). */

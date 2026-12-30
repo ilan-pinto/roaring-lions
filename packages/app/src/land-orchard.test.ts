@@ -137,8 +137,14 @@ describe('GH-3389: the land field under a grove', () => {
 describe('GH-3389: a worked orchard keeps its floor bare', () => {
   const BG = paletteColor('shadow.1');
   /** Umm Zeitoun III with the block, as the renderer composes it; `tilled: false` takes the switch off, the control. */
-  function compose(id: MapId, tilled: boolean, quality: 'high' | 'low' = 'high', land: 'calm' | 'own' | 'none' = 'calm'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
-    const json = { ...(shipped[id] as MapJson), ...(land === 'calm' ? { land: CALM } : {}) };
+  function compose(
+    id: MapId,
+    tilled: boolean,
+    quality: 'high' | 'low' = 'high',
+    land: 'calm' | 'own' | 'none' | NonNullable<MapJson['land']> = 'calm',
+    camp = false
+  ): { input: TerrainInput; decor: readonly DecorPlacement[] } {
+    const json = { ...(shipped[id] as MapJson), ...(land === 'calm' ? { land: CALM } : typeof land === 'object' ? { land } : {}) };
     if (land === 'none') delete json.land;
     const parsed = parseMap(json);
     const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
@@ -149,6 +155,8 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     const all = landTonesFor(parsed, quality);
     const tones = { ...all };
     if (!tilled) delete tones.landTilled;
+    // `2` is the keep-clear mask's camp bit, a literal: every tile a camp's ground.
+    if (camp) tones.treeClear = new Uint8Array(parsed.width * parsed.height).fill(2);
     const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
     const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
     return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements };
@@ -238,7 +246,9 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     const off = compose('umm_zeitoun' as MapId, false, 'high', 'own');
     const today = compose('umm_zeitoun' as MapId, true, 'high', 'none');
     const tileOf = (p: DecorPlacement): string => `${Math.floor(p.x)},${Math.floor(p.z)}`;
-    const olives = (c: { decor: readonly DecorPlacement[] }): string[] => c.decor.filter((p) => p.family === 'old_olive').map(tileOf);
+    /** Old olives off the grove tiles: the tree groups' and the lone ones (a grove tile's are the orchard rows', below). */
+    const olives = (c: { input: TerrainInput; decor: readonly DecorPlacement[] }): string[] =>
+      c.decor.filter((p) => p.family === 'old_olive' && !groveAt(c.input, Math.floor(p.x), Math.floor(p.z))).map(tileOf);
     /** The four, as literals (x,y): north of the hamlet road, the western slope, beside the wells grove, the south-west corner. */
     const LONE = ['22,7', '15,14', '18,33', '6,45'];
 
@@ -282,6 +292,72 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
       const tm = compose('tel_marum_2' as MapId, true, 'high', 'own');
       expect(tm.input.landTilled).toBeUndefined();
       expect(olives(tm)).toHaveLength(TEL_MARUM_2_OLIVES);
+    });
+  });
+
+  describe('a small orchard is planted in rows of the old olive', () => {
+    const now = compose('umm_zeitoun' as MapId, true, 'high', 'own');
+    const off = compose('umm_zeitoun' as MapId, false, 'high', 'own');
+    const rows = (c: { input: TerrainInput; decor: readonly DecorPlacement[] }): DecorPlacement[] =>
+      c.decor.filter((p) => p.family === 'old_olive' && groveAt(c.input, Math.floor(p.x), Math.floor(p.z)));
+    const count = (c: { decor: readonly DecorPlacement[] }, family: string): number => c.decor.filter((p) => p.family === family).length;
+    const groveTiles = (c: { input: TerrainInput }): number => (c.input.decor as Uint8Array).reduce((n, d) => n + (d === 2 ? 1 : 0), 0);
+
+    it('Umm Zeitoun, 31 grove tiles: 24 old olives on them, 17 by the wells, 6 by the hamlet and 1 between, and no small olive left', () => {
+      // Falsify: in `decorContext`, `orchardRows: input.landTilled === true && ...` -> `orchardRows: false`.
+      expect(groveTiles(now)).toBe(31);
+      const at = rows(now).map((p) => [Math.floor(p.x), Math.floor(p.z)] as const);
+      expect(at).toHaveLength(24);
+      expect(at.filter(([x, y]) => x >= 11 && x <= 17 && y >= 32 && y <= 38)).toHaveLength(17);
+      expect(at.filter(([, y]) => y === 29 || y === 30)).toHaveLength(6);
+      expect(at.filter(([x, y]) => x === 20 && y === 32)).toHaveLength(1);
+      expect(count(now, 'tree')).toBe(0);
+    });
+
+    it('two diagonals of tiles in three hold a tree and the third none: no tree on a tile whose x + y leaves 2 over 3, one on every other', () => {
+      // Falsify: `ORCHARD_ROW_GAP = 2` -> `0`, or `ORCHARD_ROW_EVERY = 3` -> `2`.
+      const held = new Map<string, number>();
+      for (const p of rows(now)) held.set(`${Math.floor(p.x)},${Math.floor(p.z)}`, (held.get(`${Math.floor(p.x)},${Math.floor(p.z)}`) ?? 0) + 1);
+      let gaps = 0;
+      for (let y = 0; y < now.input.height; y++) {
+        for (let x = 0; x < now.input.width; x++) {
+          if (!groveAt(now.input, x, y)) continue;
+          if ((x + y) % 3 === 2) gaps++;
+          expect(held.get(`${x},${y}`) ?? 0, `${x},${y}`).toBe((x + y) % 3 === 2 ? 0 : 1);
+        }
+      }
+      expect(gaps).toBe(7);
+    });
+
+    it('each is 0.55 to 0.65 of the old olive, 2.75 to 3.25 m tall, and within 0.15 of a tile of its tile\'s centre', () => {
+      // Falsify: `ORCHARD_SCALE_MAX = 0.65` -> `1`, or `ORCHARD_JITTER = 0.3` -> `0.9`.
+      for (const p of rows(now)) {
+        expect(p.scale).toBeGreaterThanOrEqual(0.55);
+        expect(p.scale).toBeLessThanOrEqual(0.65);
+        expect(Math.abs(p.x - Math.floor(p.x) - 0.5)).toBeLessThanOrEqual(0.15);
+        expect(Math.abs(p.z - Math.floor(p.z) - 0.5)).toBeLessThanOrEqual(0.15);
+      }
+      expect(Math.max(...rows(now).map((p) => p.scale)) - Math.min(...rows(now).map((p) => p.scale))).toBeGreaterThan(0.05);
+    });
+
+    it('not where the map\'s open tree is not the old olive, and not without the tilled floor: the grove keeps its own small olive', () => {
+      // Falsify: in `decorContext`, drop `extra?.tree === 'old_olive' &&`; or `input.landTilled === true &&`.
+      const noKey = compose('umm_zeitoun' as MapId, true, 'high', { cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
+      expect(rows(noKey)).toHaveLength(0);
+      expect(count(noKey, 'tree')).toBe(15);
+      expect(rows(off)).toHaveLength(0);
+      expect(count(off, 'tree')).toBe(15);
+    });
+
+    it('a bigger grove keeps the thinned grove: Umm Zeitoun III has 165 grove tiles for the limit of 40, and no row tree', () => {
+      // Falsify: `ORCHARD_ROWS_MAX_TILES = 40` -> `400`.
+      expect(groveTiles(bare)).toBe(165);
+      expect(rows(bare)).toHaveLength(0);
+    });
+
+    it('no row tree on a camp\'s ground', () => {
+      // Falsify: in `emitTerrainDecor`'s orchard line, `!onCamp(input, t) && orchardRow(x, y)` -> `orchardRow(x, y)`.
+      expect(rows(compose('umm_zeitoun' as MapId, true, 'high', 'own', true))).toHaveLength(0);
     });
   });
 
