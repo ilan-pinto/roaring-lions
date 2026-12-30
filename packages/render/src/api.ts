@@ -143,6 +143,11 @@ export interface TerrainTones {
    */
   cliffsWorn?: true;
   /**
+   * GH-3187: how much the cut cliffs' outline curves (a map's `land.outline`), handed to the terrain builders as
+   * `TerrainInput.cliffsRound`. Absent: it follows the tiles.
+   */
+  cliffsRound?: 'gentle' | 'strong';
+  /**
    * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
    * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
    * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.

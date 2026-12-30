@@ -7,6 +7,7 @@
  * these rather than redeclaring them.
  */
 import type { GroveFamily, OpenScatter, TerrainTones } from '../../api';
+import type { RoundStrength } from './cliff-round';
 
 /** Plain-array geometry. No three.js types, so builders stay headless. */
 export interface MeshData {
@@ -72,6 +73,8 @@ export interface RidgeHumps {
   readonly top: Float32Array;
   /** Per tile, 1 where the tile is rock (`^`) and NOT a hump: a hump's flank never runs into it (`surface.ts`). */
   readonly rock: Uint8Array;
+  /** How much the mounds' outline curves (`TerrainInput.cliffsRound`). Absent: they stand on their tiles' lines. */
+  readonly bend?: RoundStrength;
 }
 
 export interface TerrainInput {
@@ -152,6 +155,11 @@ export interface TerrainInput {
   cliffs?: true;
   /** GH-3389: with `cliffs`, the cut is a wind-worn bank (`cliff.ts`, THE WORN BANK). From a map's `land.cliffs: "worn"`. */
   cliffsWorn?: true;
+  /**
+   * GH-3187: the outline of the cut cliffs and of the one-tile mounds curves (a map's `land.outline`, `cliff-round.ts`).
+   * Absent: they stand on their tiles' lines.
+   */
+  cliffsRound?: RoundStrength;
   /**
    * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
    * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at

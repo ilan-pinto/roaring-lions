@@ -75,6 +75,7 @@ import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
 import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffStones, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
+import { BEND_UNDER_SINK, bendVertices, pushRoundFloor } from './cliff-bend';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -382,6 +383,22 @@ export function groundTileEmitter(
     }
   };
 
+  /**
+   * GH-3187, where the rock's outline curves: rock's own tone under the rock, a little below the ground. Two blocks that met along
+   * one straight line meet along two slightly different ones once each is bent by its own corners, and through a slit a
+   * tenth of a pixel wide the camera saw the dark behind the map.
+   */
+  const pushUnderlay = (x: number, y: number, color: [number, number, number]): void => {
+    // Each corner lies under the lowest ground within a tile of it. So no part of the piece stands over the curving ground,
+    // and two tiles side by side agree on their corners and leave no step.
+    const at = (px: number, pz: number): [number, number, number] => {
+      let low = Infinity;
+      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) low = Math.min(low, smoothLevel(surface, px + i / 2, pz + j / 2));
+      return [px, low * WORLD_PER_LEVEL - 2 * BEND_UNDER_SINK, pz];
+    };
+    pushQuad(at(x, y), at(x + 1, y), at(x + 1, y + 1), at(x, y + 1), color, false);
+  };
+
   return (target: TileSink, x: number, y: number): void => {
     sink = target;
     const { positions, colors, indices } = target;
@@ -399,8 +416,15 @@ export function groundTileEmitter(
       cliffShared !== null && input.decor !== null && input.decor[ti] === DECOR_RIDGE ? cliffShared.top : hexToUnit(tileBaseToneHex(input, tones, ti, background));
 
     if (cliff !== null && cliffShared !== null && cliff.mask[ti] !== 0) {
+      const from = positions.length / 3;
       pushCliffTile(target, cliff, x, y, cliffShared);
       pushCliffStones(target, cliff, input, x, y, cliffShared);
+      if (cliff.round !== null) {
+        // GH-3187: the rock's outline curves, and the open ground runs in to its foot.
+        if (cliff.round.live[ti] !== 0) bendVertices(target, from, cliff.round, surface);
+        pushUnderlay(x, y, cliffShared.tread);
+        pushRoundFloor(target, cliff.round, cliff.mask, surface, x, y, shoreOpen, WALL_ALBEDO_TOP);
+      }
       return;
     }
 
@@ -454,6 +478,7 @@ export function groundTileEmitter(
       pushQuad([x, topY, y], [x + 1, topY, y], [x + 1, topY, y + 1], [x, topY, y + 1], toneColor, false);
       // THE WORN BANK: the line of low stones along a rock tile's side that has no drop (`pushCliffStones`).
       if (cliff !== null && cliffShared !== null) pushCliffStones(target, cliff, input, x, y, cliffShared);
+      if (cliff !== null && cliff.round !== null && cliffShared !== null && ridgeAt(x, y)) pushUnderlay(x, y, cliffShared.tread);
     } else {
       pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
     }

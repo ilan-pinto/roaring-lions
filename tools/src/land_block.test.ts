@@ -118,6 +118,9 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...level, land: { cliffs: 'blocks' } }, 'level.json')).toEqual([
       'level.json: land.cliffs is set but the map has no elevation grid, so no "^" tile stands above its neighbours',
     ]);
+    // `outline` curves the cut cliffs, so without `cliffs` it would do nothing.
+    expect(landFailures({ ...RIDGE, land: { outline: 'strong' } }, 'ridge.json')).toEqual(["ridge.json: land.outline curves the cut cliffs' outline, but land.cliffs is not set, so nothing is cut"]);
+    expect(landFailures({ ...RIDGE, land: { cliffs: 'blocks', outline: 'gentle' } }, 'ridge.json')).toEqual([]);
     expect(landFailures({ ...flat, land: { plants: 'clumps', ground: 'calm' } }, 'flat.json')).toEqual([]);
     expect(landFailures({ ...level, land: { plants: 'clumps', ground: 'calm' } }, 'level.json')).toEqual([]);
   });

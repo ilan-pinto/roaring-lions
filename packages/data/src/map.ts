@@ -218,6 +218,7 @@ export const WIND_STRENGTH_MAX = 2;
 /** A map's `land` block as a JSON module types it: plain strings, checked by `parseMap`. */
 export interface MapLandJson {
   cliffs?: string;
+  outline?: string;
   plants?: string;
   ground?: string;
   trees?: string;
@@ -232,6 +233,9 @@ export interface MapLand {
   /** `^` cliff edges cut, with fallen stone at the foot: `blocks` into stepped, jointed limestone; `worn` into a wind-worn
    *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
   cliffs?: 'blocks' | 'worn';
+  /** How much the cut cliffs' outline curves, seen from above. Without it the outline follows the tiles. Never by as much as
+   *  half a tile, and the blocked tiles stay what they are. */
+  outline?: 'gentle' | 'strong';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
@@ -242,7 +246,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks', 'worn'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
 
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
  *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme

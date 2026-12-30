@@ -31,6 +31,7 @@ import {
 import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
+import { bendPoint } from './cliff-bend';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -740,7 +741,9 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
   const what = tileHash(s.key + 18013, 8009);
   if (what >= CLIFF_RIM_GRAVEL_P) return;
   const plants = what < CLIFF_RIM_PLANT_P;
-  const n = plants ? 2 + Math.floor(tileHash(s.key + 18119, 8111) * 2) : 3 + Math.floor(tileHash(s.key + 18211, 8209) * 2);
+  // GH-3187: where the outline curves a wall steps back less, so more of the top is free: one thing fewer in a group.
+  const fewer = cliff.round === null ? 0 : 1;
+  const n = (plants ? 2 + Math.floor(tileHash(s.key + 18119, 8111) * 2) : 3 + Math.floor(tileHash(s.key + 18211, 8209) * 2)) - fewer;
   const bush = plants && tileHash(s.key + 18301, 8311) < CLIFF_RIM_BUSH_SHARE;
   for (let k = 0; k < n; k++) {
     const turn = tileHash(s.key + 18401 + k * 31, 8419 + k * 37) * 2 * Math.PI;
@@ -1230,7 +1233,24 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
   };
 }
 
+/**
+ * GH-3187: tile `(x, y)`'s objects of one pass, and where the rock's outline curves (`cliff-round.ts`) each is moved as the
+ * rock beside it is: what lay at a wall's foot lies at its foot, and nothing ends up inside it.
+ */
 function emitTile(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
+  const from = out.length;
+  emitTilePass(c, pass, x, y, out);
+  for (const f of [c.cliff?.round ?? null, c.surface.humpRound ?? null]) {
+    if (f === null) continue;
+    for (let i = from; i < out.length; i++) {
+      const p = out[i] as DecorPlacement;
+      const [px, py, pz] = bendPoint(f, c.surface, p.x, p.y, p.z);
+      if (px !== p.x || pz !== p.z) out[i] = { ...p, x: px, y: py, z: pz };
+    }
+  }
+}
+
+function emitTilePass(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
   if (pass === 0) emitTerrainDecor(c, x, y, out);
   else if (pass === 1) emitOpenGround(c, x, y, out);
   else if (pass === 2) {

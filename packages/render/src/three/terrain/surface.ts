@@ -91,6 +91,7 @@
  * change while `relief` moves wholesale.
  */
 import { boxBlur, fbm2 } from './noise';
+import { buildRoundField, roundFrom, type RoundField } from './cliff-round';
 import { WORLD_PER_LEVEL } from './shared';
 import type { RidgeHumps, TerrainInput } from './types';
 
@@ -345,6 +346,8 @@ export interface TerrainSurface {
   readonly flat: boolean;
   /** GH-3187: the map's one-tile ridges drawn as humps (`humpRise`). Absent on a map with none. */
   readonly humps?: RidgeHumps;
+  /** GH-3187: the field the humps are bent by (`RidgeHumps.bend`, `cliff-round.ts`). Absent where they stand on their tiles. */
+  readonly humpRound?: RoundField;
 }
 
 /**
@@ -537,11 +540,17 @@ function humpShare(s: TerrainSurface, h: RidgeHumps, x: number, z: number): numb
   return humpEase(t) * sag;
 }
 
+/** The place on the humps as they stand on their tiles that is drawn at `(x, z)`: itself, where their outline does not curve. */
+function humpCutAt(s: TerrainSurface, x: number, z: number): [number, number] {
+  return s.humpRound === undefined ? [x, z] : roundFrom(s.humpRound, x, z);
+}
+
 /** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 beyond its flank's foot. */
 function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): number {
-  const share = humpShare(s, h, x, z);
+  const [qx, qz] = humpCutAt(s, x, z);
+  const share = humpShare(s, h, qx, qz);
   if (share <= 0) return 0;
-  const rise = humpTopAt(s, h, x, z) - base;
+  const rise = humpTopAt(s, h, qx, qz) - base;
   return rise > 0 ? rise * share : 0;
 }
 
@@ -551,9 +560,10 @@ function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: 
  */
 export function humpRockAt(s: TerrainSurface, x: number, z: number): number {
   if (s.flat || s.humps === undefined) return 0;
-  const share = humpShare(s, s.humps, x, z);
+  const [qx, qz] = humpCutAt(s, x, z);
+  const share = humpShare(s, s.humps, qx, qz);
   if (share <= 0) return 0;
-  const w = (share + HUMP_ROCK_WANDER * humpNoise(x, z, HUMP_ROCK_PERIOD, HUMP_ROCK_SEED) - HUMP_ROCK_LO) / (HUMP_ROCK_HI - HUMP_ROCK_LO);
+  const w = (share + HUMP_ROCK_WANDER * humpNoise(qx, qz, HUMP_ROCK_PERIOD, HUMP_ROCK_SEED) - HUMP_ROCK_LO) / (HUMP_ROCK_HI - HUMP_ROCK_LO);
   const c = w < 0 ? 0 : w > 1 ? 1 : w;
   return c * c * (3 - 2 * c);
 }
@@ -1019,7 +1029,8 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
     filled.set(nextFilled);
   }
 
-  return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false, ...(humps !== null ? { humps } : {}) };
+  const humpRound = humps === null || humps.bend === undefined ? null : buildRoundField(humps.mask, width, height, humps.bend, humps.mask.map((m, t) => (m === 0 && ((terrace[t] as number) !== 0 || (humps.rock[t] as number) !== 0) ? 1 : 0)));
+  return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false, ...(humps !== null ? { humps } : {}), ...(humpRound !== null ? { humpRound } : {}) };
 }
 
 /**

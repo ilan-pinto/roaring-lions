@@ -37,6 +37,9 @@ export function landFailures(m, label) {
       if (land.trees !== undefined) out.push(`${label}: land.trees is not legal on a "${theme}" map: it keeps its own tree`);
     }
   }
+  if (land.outline !== undefined && land.cliffs === undefined) {
+    out.push(`${label}: land.outline curves the cut cliffs' outline, but land.cliffs is not set, so nothing is cut`);
+  }
   if (land.cliffs !== undefined) {
     const rows = Array.isArray(m.rows) ? m.rows : [];
     if (!rows.some((row) => typeof row === 'string' && row.includes('^'))) {

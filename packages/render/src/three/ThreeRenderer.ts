@@ -2506,7 +2506,7 @@ export class ThreeRenderer implements Renderer {
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
       // The levels the cliffs were cut from: under a hump, the ground's beside it (`drawnRidges`).
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true, ...(this.opts.terrainTones.cliffsRound !== undefined ? { cliffsRound: this.opts.terrainTones.cliffsRound } : {}) };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -9460,7 +9460,7 @@ export class ThreeRenderer implements Renderer {
   /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
    *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
   private drawnRidges(): DrawnRidges | null {
-    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height);
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height, this.opts.terrainTones.cliffsRound);
   }
 
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
@@ -19577,7 +19577,7 @@ export function composeTerrainFrom(
   // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
   const cut = tones.cliffs === true;
   const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
-  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height, tones.cliffsRound);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
@@ -19613,6 +19613,8 @@ export function composeTerrainFrom(
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
     // GH-3389: and worn round, a sandstone bank.
     ...(tones.cliffsWorn === true ? { cliffsWorn: true as const } : {}),
+    // GH-3187: and its outline curved; no key at all on a map without `land.outline`.
+    ...(tones.cliffsRound !== undefined ? { cliffsRound: tones.cliffsRound } : {}),
     // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.

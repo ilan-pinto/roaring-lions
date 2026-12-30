@@ -59,6 +59,8 @@ export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): Terrain
     ...(cliffs ? { cliffs: true as const } : {}),
     // GH-3389: the same cut worn round, for a sandstone bank (`TerrainTones.cliffsWorn`).
     ...(cut === 'worn' ? { cliffsWorn: true as const } : {}),
+    // GH-3187: the cut rock's outline curves (`TerrainTones.cliffsRound`).
+    ...(cliffs && map.land?.outline !== undefined ? { cliffsRound: map.land.outline } : {}),
     // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
     ...(quality === 'high' ? {} : { landDetail: quality }),
   };
