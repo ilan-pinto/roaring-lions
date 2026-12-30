@@ -1590,7 +1590,99 @@ scene (`art/src/units/inf_squad.blend`, which now carries the forward clips and 
 `tools/src/mesh_gait.test.ts` ("how the dead rest") reads, in every `fall`, `fallAlt`, `wreck` and `wreckAlt` clip on disk, the
 four things the sink gates above cannot see: the rifle's top at the corpse's rest (limit 200 mm), the rifle's float (limit 20 mm),
 the `uniform` mesh's float (limit 30 mm) and what sinks at the groin plate, battle belt, night-vision sets and left hand (limit 0).
-Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 39 lines, `WEAPON_REST_FLOATING` 12, `BODY_FLOATING` 15,
-`KIT_SINK_UNDER` 37; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
+Today's faults are debt tables that may only shrink (`WEAPON_TOP_ABOVE` 21 lines, `WEAPON_REST_FLOATING` none, `BODY_FLOATING` 9,
+`KIT_SINK_UNDER` 10; 39, 12, 15 and 37 before GH-2961's first two teams; each a two-sided 1 mm pin). The ragdoll (GH-2960) has its own test; this one reads the baked clips only.
 The limits are a carbine's own size, not a photograph: no public photo was found of how a rifle lies beside a fallen soldier.
 The fix (GH-2961) deletes the lines; a model change that does not clear a line fails "shrink the line".
+
+### A dead man lets go of his rifle: `pnpm rest:meshes` (GH-2961, 23 Dec 2026, 0 credits)
+
+`tools/src/meshes/death-rest-pass.ts` (the maths in `motion/death-rest.ts`, the posed triangles in `motion/posed-mesh.ts`) runs
+after `kit:meshes` and before `encode:meshes`, on the teams in `REST_TEAMS`: `inf_squad` and `sarim_rifles` so far. It writes the
+death clips alone: the root's height, the weapon bone's place and turn, and where the table asks the turns of his limbs and the places of his headcloth and of what he wears in front. Everything else in the file is
+compared byte for byte before it is written (`restProof`), and a file already through it (`extras.rl_rest`) is refused; re-run it with
+`--from=<rev>`. A kitted team without its kit is refused too, because the kit's parts decide what may touch the ground.
+
+- **The man** is raised or lowered so his lowest piece just touches (0.4 mm), on the smoothest curve that never lets a piece under
+  (`solveLift`). At rest the Rifle Squad comes up 54 / 40 / 19 mm and Sarim's backward fall down 60 mm. The largest lift is
+  150 mm, f0 at 1.6 s, where his groin plate was 150 mm under. Up to 57 mm of air (f2) is left mid-fall: the price of no bounce.
+- **The rifle** is held as before until he lets go, then is a body of its own (`tumble`): it falls freely and keeps its spin
+  until a corner touches, the ground pushes that corner up (and never pulls), the push tips it over, and friction takes its speed
+  along the ground, most of it in the slap that ends the tip. It stops on the facet its own weight settles it on. What is given
+  and not simulated: it turns the shortest way to how it will lie, and nothing bounces. The release and the lie are searched for
+  the cheapest pair (a jolt as he lets go, a lie far from his hand or near another man's, the open side of a cut sculpt showing,
+  a lie that copies the man before).
+  The first build turned it at an even rate and made its height follow the ground: the physics review read 4.6 to 9.0 g downward
+  and 0.14 to 0.21 m of slide once flat. Now no more than its weight ever pulls it, and it slides 4 mm at most.
+- **An approved lie is data** (`RestTeam.approved`): the lead approved how these nine lie, so only the release and the way down
+  are searched, and `mesh_death_rest.test.ts` holds three points of each rifle to 0.5 mm. Still open: as he lets go the spin still
+  jumps from the hand's to the turn's own axis (100 to 910 degrees a second, f1 the most).
+- **His legs, and on his back his head, lie down with him** (`RestTeam.laid`, `motion/dead-limbs.ts`). The lift is one number for the whole man, so he touched
+  with his trunk while his boots hung 50 to 90 mm up, which the lead saw at once from the side. Each thigh is turned at the hip, in
+  the plane the leg hangs in, until the first of the leg touches: 3.4 to 8.4 degrees on the Rifle Squad until it was laid down whole (below), 4.6 and 8.5 on Sarim's `fall`, whose head tips
+  back 16 degrees at the neck. Knees and ankles keep their
+  bend, nothing above the hips moves, and the turn comes in on the widest even curve that keeps every leg vertex over the ground.
+- **A man on his face is laid down whole** (`RestTeam.prone`, `motion/dead-prone.ts`; Sarim's `fallAlt`). The bought fall folds his
+  left arm under him and below the floor, so the lift held all of him 142 mm (chest) to 238 mm (a thigh) up on that arm. Before
+  the lift is asked, his trunk is turned 11 degrees onto the face its weight settles it on, and each part outwards from it goes
+  straight up or down at its own joint until it touches. The outline from above is kept: no joint moves more than 40 mm along the
+  ground. His right arm falls last (0.35 s after his head), because laid down at once it swept through the rifle. Three rifles
+  had to make room for an arm that now reaches the ground: 85, 35 and 120 mm from where the lead approved them. **Commit
+  "the Sarim man face down" holds all of it; the lead decides it from a picture, and it comes out alone (revert, rebuild, encode).**
+- **The Rifle Squad lies down whole too** (`RIFLE_PRONE`). With its boots down it still did a push-up: chest 115 to 142 mm up, hips
+  135 to 163, on his helmet, one hand and his boots. Hips and chest are each turned square to the ground, he gives at the waist (25 to 28
+  degrees) until both touch, his face turns to the side, and the rest goes down from the trunk outwards as above. No joint moves
+  more than 95 mm along the ground but the hand he flung out (153 to 177), which hung 190 to 214 mm up and now lies. The
+  rifles stay where the lead put them, to 0.5 mm. `fromS` on the third keeps him from letting go with the rifle over his head: the
+  smoothest moment was one, and it flew 1.6 m. **Commit "the Rifle Squad lies flat" holds all of it; the lead decides it from a
+  picture, and it comes out alone (revert, rebuild, encode).**
+- **Nobody comes to rest inside another man** (`goesOn`, 23 Dec 2026). The rear man's head lay in the front man's shin and boot, on
+  dev too (`f0` in `f1`, `sar0` in `sar1`). The front man now goes on 0.28 m (`f1`) and 0.29 m (`sar1`) while he pitches forward, his
+  rifle with him: just enough to clear every part of the other man, kit and rifle, with 14 mm (`f1`) and 18 mm (`sar1`) to
+  spare along the way he went. Of the spots that clear, `sar1`'s is one where his muzzle does not point at `sar0`'s hand. The falls were baked with the hips held over one spot, so this also takes 0.2 m off the way his
+  planted boot dragged back. Mid-fall the two still graze with their legs in the air (24 and 27 triangles at worst, 330 and 120
+  before): the test names both numbers. The Rifle Squad would need 0.40 m to clear that too; no way up to 0.40 m clears the Sarim men.
+- **What he wears in front gives way under him** (`RestTeam.fronts`, `motion/worn-front.ts`). What held him up was mostly nothing
+  one could see: the kit's groin plate, 170 mm further out than his hips, hidden on a squad without the kit and yet in the lift,
+  because all kits share one clip. Kit that stands out further than his body at the same height, and a loose scrap of magazine the
+  sculpt left at his belly, has bones of its own, and the ground presses it straight into him (vest 0 to 23 mm, scrap 63, belt and
+  plate 154 to 230). Two traps. The uniform's weights are soft: only the bone is swapped, since a rigid rebind moved a living man
+  28 mm in `fire`. And a leaf 0.35 m long is a thing on a strap to the ragdoll (`LIMB_LEAF_M`): a vest in one piece would have
+  dropped off him, at some armour tiers and not at others, so there are five short bones a man and `ragdoll-rig.test.ts` counts
+  the bodies in all 64 kits. His ragdoll's trunk is 23 to 26 mm a side shorter for it; no other body changed, and 192 deaths settle as before.
+- **A headcloth hangs** (`RestTeam.cloth`, `motion/headcloth.ts`). kit.py's scarf was one stiff sheet on the head bone, and a head
+  thrown back swung its hem 63 degrees (`fall`) and 80 (`fallAlt`) out from hanging, like a board. What hangs below the head joint
+  (146 vertices a man; whole sheets only, so the wrap round the crown stays) has its own bone, `<man>_cloth`; binding stays rigid,
+  one vertex to one bone, and the faces between brow and chin stretch as a boot's do at the ankle. It hangs on the NECK, never the
+  head: a head with a bone child is a ragdoll body. Living clips copy the head's keys, so nothing moves in them (proved by position,
+  `clothFaults`). In a fall it is a critically damped weight on a string that cannot enter his chest, the ground or a lying rifle.
+  Two traps: over ground that rises under it, free swings on both sides of a bump threw it across at 4,700 to 8,600 degrees a second
+  until it was drawn back in time; and its ragdoll head is one capsule now (it was two), which settled the same or lower (192 deaths,
+  highest body point 587 mm from 887).
+- **The two times that bound the release.** Nothing before 0.3 s moves, because a ragdoll starts from this clip at 0.20 s. And he
+  lets go before the held rifle would be buried.
+- **The Rifle Squad lets go late, as his arm comes down** (1.44 / 1.52 / 1.63 s of 2.38), and the rifle lies 0.45 to 0.52 m
+  from there, still at 1.57 / 1.65 / 2.02 s. The first cut let go at 0.85 s, at the top of the arm's swing: with its upward
+  4.6 m/s cut to nothing, the rifle hung at head height and drifted 1.1 m, and it read as a throw.
+- **What a dropped rifle crosses.** It is excused 0.1 s to leave the trunk and legs and 0.2 s to leave the hands and forearms it
+  was drawn inside; after that it crosses no triangle of any man, at every key and midpoint.
+
+- **It reaches for nobody** (`reachesForHand`). A rifle 450 mm clear of the next man's hand still read as a bar between the two
+  men, because the camera looks along the gap. So from all four corners of the camera a lying rifle keeps `pictureRoomM` from
+  every other man's hand IN THE PICTURE, and none lies ahead of its muzzle within its own length and 40 degrees to either side.
+  At 80 mm the Rifle Squad's left man still held out his bar, so that team asks 150; the Sarim rifles lie along their own men
+  and keep 80.
+- **168 faces of sleeve come off the Rifle Squad's rifles** (`motion/seam-scraps.ts`, 15 / 80 / 73 a man, before the fall is
+  solved). The bought sculpt was cut in two along the seam between rifle and man, and the faces on the seam went to both sides
+  (`_split_roles`); in his hands the rifle's copy lies on the man's, on the ground it was a shred of cloth hanging off a rifle.
+  The copies over a hand stay, because they close the handguard while he fires. Measured on the final bytes, bare squad, 8
+  facings x 6 instants x 3 men, zoom 2.5 on a 2x screen (75.4 px a metre): holes of at most 1 px in `fire`, 2 in `idle`,
+  `moveFire` and `pinned`, 3 in `kneelOut`, 4 in `move`, `kneel` and `kneelIn`, 5 in `down` (means 0.03 to 0.58). The ragged butt
+  that is left is the sculpt's own open rim.
+  The kit was fitted to the body with the scraps on, so the pass writes both body hashes on the scene (`rl_rest.body`), and
+  `infantry-kit-shipped.test.ts` holds one to the kit's source and the other to the file. Fit a new kit to the file BEFORE this
+  pass (`rest:meshes` starts again from it), never to the finished one.
+
+`tools/src/mesh_death_rest.test.ts` asks the shipped files what the resting gate cannot: that he lets go, that the loose rifle
+crosses nobody, that in the air it answers to gravity alone and on the ground nothing pulls it down either, that it lies within 300 mm of his firing hand and nearer it than any
+other man's, closed side up, and that the fall ends on the corpse to 0.1 mm.

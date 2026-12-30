@@ -1611,7 +1611,7 @@ export function measureHeldWeaponInBody(path: string, clip: string, figure: stri
   return measureMountedPartInBody(path, clip, {
     roles: ['weapon', 'metal'],
     joint,
-    bodyJoint: (name) => name === `${figure}_head` || name === `${figure}_neck` || name === `${figure}_spine`,
+    bodyJoint: (name) => isTrunk(name, figure),
   });
 }
 
@@ -2071,7 +2071,7 @@ export function measureArmInBody(path: string, clip: string, figure: string): Ar
   const meshes = glb.json.meshes ?? [];
   const { tracks, start, end } = readClip(glb, clip);
   const armRe = new RegExp(`^${figure}_(upperarm|forearm)_[LR]$`);
-  const isBody = (n: string) => n === `${figure}_head` || n === `${figure}_neck` || n === `${figure}_spine`;
+  const isBody = (n: string) => isTrunk(n, figure);
   interface Part {
     pos: Accessor; joints: Accessor; weights: Accessor; skin: { joints: number[] }; ibm: Accessor | null;
     verts: number[]; tris: [number, number, number][];
@@ -3790,4 +3790,13 @@ export function findGearBones(path: string): GearBone[] {
     }
   }
   return [...found.values()].sort((a, b) => a.bone.localeCompare(b.bone));
+}
+
+/**
+ * Whether a vertex on this joint is of the man's head, neck or trunk. What gives way or hangs on its own when he dies has a bone of its
+ * own that rides the trunk in every living clip (the Rifle Squad's front, the Sarim headcloth; GH-2961), so it is still his trunk: without
+ * it the Rifle Squad's belly had a hole, and 6 vertices of a still arm changed sides.
+ */
+function isTrunk(joint: string, figure: string): boolean {
+  return joint.startsWith(`${figure}_`) && /^(head|neck|spine|cloth|frontscrap|frontvest_[LR])$/.test(joint.slice(figure.length + 1));
 }
