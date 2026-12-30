@@ -507,14 +507,15 @@ describe('OFFERED for the mirror only (GH-2003, the lead\'s ruling of 2 Dec 2026
     expect(places.maps[ID]).toBe('The Long Crest');
   });
 
-  it('is offered for the MIRROR (a fair map, a 35-minute cap twin of its rules file) and for NO faction matchup, win mode, computer-opponent cell or flag set-up', () => {
+  it('is offered for the MIRROR (a fair map, a 35-minute cap twin of its rules file) and for NO faction matchup, win mode or flag set-up; its one computer-opponent cell is the mirror annihilation (GH-2356)', () => {
     expect(VERSUS_FAIR_MAPS).toContain(ID);
     expect(MAP_CAP_MINUTES[ID]).toBe(rules.cap_minutes);
     expect(rules.cap_minutes).toBe(35);
     expect(FACTION_MATCHUP_MAPS).not.toContain(ID); // KDF v Sarim is report-only here
     for (const mode of ['camp', 'points', 'flag'] as const) expect(WIN_MODE_FAIR_MAPS[mode], mode).not.toContain(ID);
     expect(FLAG_SETUP_MAPS).not.toContain(ID);
-    expect(OPEN_COMPUTER_CELLS.some((c) => c.map === ID)).toBe(false);
+    // GH-2356: the commander probe read the mirror annihilation (48 games at seat 1, 0 away-from-home stalls), so that one cell opened; nothing else on this map did.
+    expect(OPEN_COMPUTER_CELLS.filter((c) => c.map === ID)).toEqual([{ map: ID, matchup: 'mirror', winModes: [null] }]);
     expect(existsSync(join(ROOT, 'data', 'versus', 'modes', `${ID}.json`))).toBe(false); // flag, points and camp stay CLOSED (D6)
   });
 

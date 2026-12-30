@@ -1,7 +1,7 @@
 # Where the lobby seats the computer (GH-1390)
 
-**Status (20 Nov 2026):** the lobby offers "Play a basic computer opponent" on **all 31** cells a versus room can play (it was 7, then 25: the lead ruled on 20 Nov that a
-guard held at home is not a stall, which opened the last six; see "The 20 Nov re-read"). Until that ruling six were closed, and the table below keeps the 18 Nov reading. The table is `packages/app/src/net/computer/open-cells.ts`; the evidence is `pnpm commander:probe` (method and the earlier matrix:
+**Status (15 Dec 2026):** the lobby offers "Play a basic computer opponent" on **all 32** cells a versus room can play. It was 7, then 25, then all 31 (the lead ruled on 20 Nov that a
+guard held at home is not a stall, which opened the last six; see "The 20 Nov re-read"). The 32nd, The Long Crest's mirror annihilation, arrived closed with the map (GH-2003, no probe read) and opened at GH-2356 when the probe read it (see "The Long Crest read"). Until the 20 Nov ruling six were closed, and the table below keeps the 18 Nov reading. The table is `packages/app/src/net/computer/open-cells.ts`; the evidence is `pnpm commander:probe` (method and the earlier matrix:
 `commander-coverage.md`). No `tuning.ts`, no unit data, no sim change.
 
 ## The rule
@@ -97,3 +97,30 @@ The stall rule now counts an idle, able unit only when it stands beyond the comm
 What the table does not say, and the 18 Nov doc already did: in all six newly opened cells the match mostly runs to the clock (`time` decided 38 of 48 on Tel Marum KDF, 48 of 48 on Wadi Tarfan (large) KDF and Sarim, 46 and 42 on Wadi Tarfan). The seat does not stall there; it also does not win the economy on its own. The table opens the cells, it does not say the seat plays them well.
 
 Falsification of the rule (`commander-open-cells.test.ts`): the old any-idle rule restored (1 red), away stalls not counted (2), seat 0 games counted (1), games not played ignored (1). Of the table (`open-cells.test.ts`): a cell dropped (2), a mode removed (2), a bogus mode listed (2), a closed cell listed (3).
+
+## The Long Crest read (GH-2356, 15 Dec 2026)
+
+The Long Crest (`long_crest`, 96x96, opened for the mirror at GH-2003) brought one new cell, the mirror annihilation, and it arrived in `CLOSED_COMPUTER_CELLS` because no commander probe had played it. Read at dev `ab0fb0bfb`, under the rule above (the lead's 20 Nov ruling: a cell is closed when, in the games with the commander at seat 1, the seat STOPPED PLAYING in any of them, the away-from-home idle stall: 60 s with no order while an able, idle unit stood by beyond `RUSH_HOME_TILES` of the camp).
+
+`pnpm commander:probe -- --commander=slice1 --maps=long_crest --seeds=24 --jobs=3 --open-cells`: the commander the lobby arms with no level (`createCommander()`), in both seats, against both baselines, 24 seeds each (three times the default 8), **96 games, 96 played, 0 errors.** The default-seeds run (`--seeds=8`) is the first 8 seeds of the same games: 32 played, 16 at seat 1, the same verdict.
+
+| map | human plays | win mode | games | stopped playing (idle, away from home) | idle at home or away | literal 60 s | decided by | verdict |
+|---|---|---|---|---|---|---|---|---|
+| long_crest | mirror | annihilation | 48 | 0 | 0 | 47 | annihilation 48 | open |
+
+The per-seat rows (seat 0 does not decide the cell, it is here for the record):
+
+| commander (seat, faction) | vs | games | literal 60 s | idle unit | idle unit away from home | median first order | median length | orders a minute | W / L / D | decided by |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0, kdf | passive | 24 | 24 | 0 | 0 | 5 s | 247 s | 0.4 | 10 / 14 / 0 | annihilation 24 |
+| 0, kdf | rush | 24 | 24 | 0 | 0 | 5 s | 163 s | 0.6 | 12 / 12 / 0 | annihilation 24 |
+| 1, kdf | passive | 24 | 24 | 0 | 0 | 5 s | 254 s | 0.4 | 6 / 18 / 0 | annihilation 24 |
+| 1, kdf | rush | 24 | 23 | 0 | 0 | 5 s | 163 s | 0.4 | 12 / 12 / 0 | annihilation 24 |
+
+The margin is wide: the longest away-from-home idle silence in any seat-1 game is 100 ticks (5 s) against the 1,200-tick (60 s) window. So the cell opens, and nothing else moved.
+
+Beside the gate, not deciding it (8 seeds, both seats, both baselines, seat-1 games only): the bare `rush` script (the probe's default commander) plays every one of the 32 games exactly as `slice1` does (length, orders, stalls, winner; only the sight columns, which the probe records for a commander alone, differ), as in every mirror; and the commander under each level's behaviour options (`commanderOptionsOf`: easy, medium, hard; the probe does not model a level's withheld units) had 0 away-from-home stalls in 16 of 16 games at each level, with the same 100-tick longest silence. Two easy, two medium and one hard seat-1 games went to the 35-minute clock (`time`); none stalled.
+
+What the table does not say: the seat loses most of its games to the `passive` baseline at seat 1 (6 of 24 won), as it does elsewhere: it attack-moves into a force that holds and fires back. The read opens the cell; it does not say the seat plays The Long Crest well.
+
+Falsification of the pins (`open-cells.test.ts`, `long_crest.test.ts`, `skirmish.test.ts`): with the cell moved and the old pins in place, 4 red (32 open against 31, the closed list no longer `['long_crest|mirror|null']`, the map's cell no longer absent, the Long Crest button enabled); with the new pins, the cell put back in `CLOSED_COMPUTER_CELLS`, 5 red; a bogus `points` mode listed for the cell, 2 red.
