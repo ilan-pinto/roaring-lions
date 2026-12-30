@@ -103,7 +103,18 @@ in step with it.
   (any side), at anything. Being shot at is not firing. A Remetz laser's `beam` and an air `strike`
   are not `fire` events and do not count, and a carrier's embarked `passengers` are not members of
   the carrier's group (a passenger placement that names its own `group` is a member of that one).
-  A cue line, not a tactic.
+  A cue line, not a tactic. `tag_killed` (GH-298) waits for every unit of a tag to die.
+  Two more cue conditions (GH-3015, radio lines): `tag_identified` fires once, the first time
+  the player's side newly identifies an enemy unit carrying the tag (a unit a last mission's recon
+  pre-marked starts identified and never fires it; a wounded man is not an identification), and
+  `group_down` fires once, the first time a man of the group goes down wounded (a man falls from
+  a squad of the group, a member goes down in place, or a squad's last man falls). A man killed
+  outright does not count (a failed wound roll, the 24-wounded-a-side cap, riders lost with an
+  airborne carrier), so a one-squad group can be wiped out without the cue ever firing: hang
+  nothing essential on it. A carrier's ungrouped passengers are not members of the carrier's
+  group. Each waits for a tag or group nothing has spawned yet, and `validate:data` refuses a
+  tag or group no placement declares, a `tag_identified` tag no enemy placement carries, and a
+  `group_down` group none of whose unit types has `hull.wounds`.
   That is the whole
   AI. Design inside it and name what falls outside as a gap.
 - **Eleven live objective types.** `locate eliminate_hvt capture hold_for

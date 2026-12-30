@@ -77,6 +77,42 @@ export function tagKilledFailures(mission, file) {
   return out;
 }
 
+/**
+ * GH-3015: `tag_identified` and `group_down` triggers that could never fire. An identification is the player's side seeing an ENEMY
+ * unit, so a tag no enemy placement carries (only the player's own, or civilians') waits for ever, as does a tag nothing declares.
+ */
+export function tagIdentifiedFailures(mission, file) {
+  const out = [];
+  const tags = unitTags(mission);
+  for (const t of mission.triggers ?? []) {
+    if (t.on?.kind !== 'tag_identified') continue;
+    const head = `${file}: tag_identified trigger "${t.id ?? '(unnamed)'}" watches tag "${t.on.tag}"`;
+    if (!tags.has(t.on.tag)) out.push(`${head}, which no placement declares`);
+    else if (!tagKilledUse(mission, t.on.tag).sides.has(1)) out.push(`${head}, which no enemy placement carries -- only an enemy can be identified`);
+  }
+  return out;
+}
+
+/**
+ * GH-3015: a `group_down` trigger watches a group no placement declares, or one none of whose unit types can go down wounded. A man
+ * goes down wounded only from a type with `hull.wounds` (GH-707): a group of vehicles never fires it. `canWound(unitId)` says
+ * whether a type carries them.
+ */
+export function groupDownFailures(mission, file, canWound) {
+  const out = [];
+  const members = new Map(); // group -> the unit ids placed in it
+  for (const p of unitPlacements(mission)) {
+    if (p.group) members.set(p.group, [...(members.get(p.group) ?? []), p.unit]);
+  }
+  for (const t of mission.triggers ?? []) {
+    if (t.on?.kind !== 'group_down') continue;
+    const head = `${file}: group_down trigger "${t.id ?? '(unnamed)'}" watches group "${t.on.group}"`;
+    if (!members.has(t.on.group)) out.push(`${head}, which no placement declares`);
+    else if (!members.get(t.on.group).some(canWound)) out.push(`${head}, none of whose unit types can go down wounded (no hull.wounds)`);
+  }
+  return out;
+}
+
 /** A mission that declares it consumes or produces `intel.marked_positions` but tags nothing is a no-op: the requirement reads a
  *  list that can never match anything it places. Invisible in play, which is the failure the carry-over spine exists to remove. */
 export function intelTagFailures(mission, file) {
