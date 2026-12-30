@@ -365,7 +365,35 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
       equals 48x48's.
     - The 48x48 world had no tick over 8 ms after the order tick in the same diagnostic.
     - Whether the group scene's max has the same cause was not checked. Neither was the like-for-like size scaling
-      of a repair.
+      of a repair. (The sizes were compared since: GH-3327, next.)
+  - **A building falling, on both sizes (GH-3327, 30 Dec 2026), a measurement, not a rule.**
+    - **No fix slice is worth filing yet:** the worst step read was 26 ms of the 50 ms budget, and 64x64 was no worse
+      than 48x48.
+    - **The scene.** `npx tsx src/perf/collapse-stall.ts --runs=9`, in `tools/`. The spike's two maps, roster and
+      orders at 300 units: 5 warmup ticks, the order, 10 ticks. The timed step is then `debugDestroyStructure` on one
+      standing structure plus one tick, for each structure in turn (7 on 48x48, 14 on 64x64). The quiet step is the
+      same tick with nothing removed. Each cell below spans two runs of 9 passes.
+
+| map | order | routes held | quiet step ms | step ms, median structure | step ms, worst structure | routes repaired | full rebuilds, worst | repair ms, worst | tiles flipped, max |
+|---|---|---|---|---|---|---|---|---|---|
+| 48x48 | scatter | 251 | 9.8-10.8 | 16.4-17.8 | 20.5-24.1 | 225 | 3 | 10.2-10.7 | 20 |
+| 48x48 | group | 242 | 10.1-10.3 | 15.9-17.6 | 25.3-26.4 | 216 | 19 | 14.4-14.9 | 20 |
+| 64x64 | scatter | 250 | 9.7-10.0 | 15.3-16.9 | 23.5-25.6 | 228 | 2 | 15.1-15.4 | 20 |
+| 64x64 | group | 219 | 9.5-11.2 | 14.1-17.8 | 18.7-25.9 | 196 | 2 | 8.9-11.3 | 20 |
+
+    - A fall added up to about 16 ms to the step. Every followed route that the change touches is repaired in that one
+      step.
+    - The building's size matters more than the map's. The three 64x64 buildings that opened 3-4 tiles cost about a
+      quiet step, with under 1.2 ms of repair.
+    - The counts were the same in both runs, and the bare and wrapped readings ended on the same state hash.
+    - **Not measured:** two buildings falling in one step (each fall runs its own repair, so the repair part should
+      add up); a slower machine (at half this one's speed the worst step would be about the whole budget); drawing.
+    - A step over 16.7 ms is longer than one frame at 60 fps: 26 of the 42 falls (7 and 14 buildings, two orders)
+      were in one run, and 12 in the other.
+    - **The machine.** A cloud container: Intel Xeon at 2.60 GHz, 4 cores, Node 22.23.5, CPU only. Load average at
+      1 min was 0.7 at the start of each run and 1.0 at the end. Commit de8869d81 (`dev` 6f887fff4 plus the tool).
+      GH-2779 was still open, so field building and repair are as `dev` has them.
+    - The spike's 17.7 ms above was one reading on an M5 Pro. It is not repeated here: this is another machine.
   - **The draw-call census on both maps.** These are calls counted, not frame time.
     - **Commands**, run in `tools/`:
       - `npx tsx src/perf/backend-curve-gate.ts --only=census --gpu=swiftshader --repeat=2`;
