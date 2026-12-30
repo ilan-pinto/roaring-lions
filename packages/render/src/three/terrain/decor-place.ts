@@ -31,6 +31,7 @@ import {
 import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
+import { lowBankAt, lowPlanOf } from './low-ground';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -1668,7 +1669,8 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   // dropped or turned into scrub there; the scrub and the stones still gather.
   const treesStay = input.landFields === true;
   if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
-  if (c.edgeDist !== null && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
+  // GH-3394: no loose stone group on a wadi or a salt flat, where a heap on open ground would read as something to hide behind.
+  if (c.edgeDist !== null && input.lowGround === undefined && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
   const chipP = foot ? s.chipFoothill : s.chipPlain;
   const scaleRoll = tileHash(x + 303, y + 7001);
@@ -1740,6 +1742,8 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     family = 'boulder';
     scale = 0.45 + scaleRoll * 0.6;
   } else if (roll < treeP + boulderP + s.bush) {
+    // GH-3394: a wadi's shrubs stand in a line at the foot of the bank and nowhere else on open ground.
+    if (input.lowGround !== undefined && !lowBankAt(lowPlanOf(input), width, input.height, x, y)) return;
     // GH-3187 (clumps): the bush band keeps its width, so no other family's tile moves; a second roll on its own stream
     // keeps the bush near an edge and drops it on the open field, and a kept one is a group of low cushions.
     if (c.edgeDist !== null) {

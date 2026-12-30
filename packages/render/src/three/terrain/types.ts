@@ -171,6 +171,9 @@ export interface TerrainInput {
   landform?: true;
   /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
   landFields?: true;
+  /** GH-3394: with `landFields`, the field's two bytes lie on the map's low ground instead (`low-ground.ts`): a wadi's bars and
+   *  bed, or a salt flat's crust and damp rim. */
+  lowGround?: 'gravel' | 'salt';
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,

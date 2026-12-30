@@ -1,5 +1,6 @@
 /**
- * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text) or `"coast"` (GH-3325, further down).
+ * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text), `"coast"` (GH-3325, further down), or
+ * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`).
  *
  * What the player is to see (the picture the lead approved on Tel Marum): a quiet, less saturated open ground with fine
  * stones where the cobble image was, so a unit stands out from it; weak brown earth at the foot of the cliffs and in the pass;
@@ -27,6 +28,7 @@
 import type { RendererOptions } from '@lions/render';
 import { paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
+import { isLowGround, lowGroundTones } from './land-low-ground';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -130,14 +132,16 @@ export function withLandGround(
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
   const asked = map.land?.ground;
-  if (asked !== 'calm' && asked !== 'coast') return { options, ground: 'none' };
+  if (asked !== 'calm' && asked !== 'coast' && !isLowGround(asked)) return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = asked === 'coast';
   // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
   const rockStep = map.land?.rockStep ?? 0;
-  const tones = coast
+  const tones = isLowGround(asked)
+    ? lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep)
+    : coast
     ? {
         ...options.terrainTones,
         open: color(dusk ? COAST_GROUND_OPEN_DUSK : COAST_GROUND.open),

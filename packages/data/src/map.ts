@@ -238,20 +238,21 @@ export interface MapLand {
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
    *  field soil in patches and dust near buildings (GH-3325). */
-  ground?: 'calm' | 'coast';
+  ground?: 'calm' | 'coast' | 'gravel' | 'salt';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
   /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
    *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
    *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
-   *  and the app then draws the Beit Sahwan ground's own number. The data gate allows them with `ground: 'coast'` only. */
+   *  and the app then draws the Beit Sahwan ground's own number. On `gravel` and `salt` (GH-3394) `soil` is
+   *  the gravel's or the crust's strength and `dust` the pale bed's or the damp rim's. The data gate refuses all three on `calm`. */
   soil?: number;
   dust?: number;
   rockStep?: number;
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {
@@ -260,13 +261,16 @@ export const LAND_NUMBERS = {
   rock_step: { min: 0, max: 2, whole: true, as: 'rockStep' },
 } as const;
 
-/** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
- *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme
- *  needs its own tones first. On a theme whose ground is not the highland's, a block must name that ground (the cut cliffs
+/** The themes a `land` block is legal on, each with the `ground`s its maps may name: the look was made for the Sur
+ *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325), as are a wadi's gravel and a
+ *  salt flat (`gravel`, `salt`, GH-3394); every other theme needs its own tones first. On a theme that is not the highland, a block must name its ground (the cut cliffs
  *  and the clumps are drawn in its tones) and may not name `trees` (the theme keeps its own tree). The data gate enforces
  *  all of it (`tools/validate_land.mjs` keeps a twin, held equal by `tools/src/land_block.test.ts`); `parseMap` does not
  *  read it, as it does not read `THEME_SYMBOLS`. */
-export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, NonNullable<MapLand['ground']>>>> = { highland: 'calm', arid: 'coast' };
+export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, readonly NonNullable<MapLand['ground']>[]>>> = {
+  highland: ['calm'],
+  arid: ['coast', 'gravel', 'salt'],
+};
 export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 
 export interface ParsedMap {

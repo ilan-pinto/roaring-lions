@@ -83,11 +83,11 @@
       "properties": {
         "cliffs": { "type": "string", "enum": ["blocks"] },
         "plants": { "type": "string", "enum": ["clumps"] },
-        "ground": { "type": "string", "enum": ["calm", "coast"] },
+        "ground": { "type": "string", "enum": ["calm", "coast", "gravel", "salt"] },
         "trees": { "type": "string", "enum": ["olive"] },
-        "soil": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-3390, with ground 'coast' only: how strongly the red-brown field soil is mixed over the sand where a field lies, 0 (none) to 1. Absent: 0.55, the Beit Sahwan ground the lead approved." },
-        "dust": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-3390, with ground 'coast' only: how strongly the grey dust is mixed over the sand at a building's wall, 0 (none) to 1. Absent: 0.85." },
-        "rock_step": { "type": "integer", "minimum": 0, "maximum": 2, "description": "GH-3390, with ground 'coast' only: how many steps down its own palette ramp the plain's rock is drawn, lit and shaded alike, so a wide level rock top does not read as open sand. Absent: 0." }
+        "soil": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-3390, not with ground 'calm': how strongly the ground's first layer is mixed over the open ground, 0 (none) to 1. 'coast': the red-brown field soil where a field lies; absent: 0.55, the Beit Sahwan ground the lead approved. 'gravel': the grey bars in the stream bed; absent: 0.6. 'salt': the pale crust; absent: 0.65." },
+        "dust": { "type": "number", "minimum": 0, "maximum": 1, "description": "GH-3390, not with ground 'calm': how strongly the ground's second layer is mixed over the open ground, 0 (none) to 1. 'coast': the grey dust at a building's wall; absent: 0.85. 'gravel': the pale silt of the stream bed; absent: 0.7. 'salt': the damp rim round the crust; absent: 0.45." },
+        "rock_step": { "type": "integer", "minimum": 0, "maximum": 2, "description": "GH-3390, not with ground 'calm': how many steps down its own palette ramp the rock is drawn, lit and shaded alike, so a wide level rock top does not read as open sand. Absent: 0." }
       }
     },
     "backdrop": {

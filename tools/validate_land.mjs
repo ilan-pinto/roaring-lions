@@ -10,14 +10,16 @@
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name. Twin of `LAND_GROUND_BY_THEME` in
  *  packages/data/src/map.ts, held equal by tools/src/land_block.test.ts (this script runs with no build step and cannot
  *  import the package). */
-export const LAND_GROUND_BY_THEME = { highland: 'calm', arid: 'coast' };
+export const LAND_GROUND_BY_THEME = { highland: ['calm'], arid: ['coast', 'gravel', 'salt'] };
 export const LAND_THEMES = Object.keys(LAND_GROUND_BY_THEME);
 /** The theme whose land the block was first made for: its maps may name any part alone. */
 const FIRST_THEME = 'highland';
-/** GH-3390: the numbers of the coast ground's own mix, and the one ground they belong to. Twin of the keys of `LAND_NUMBERS`
+/** GH-3390: the numbers of a ground's own mix, and the grounds that read them (GH-3394: the wadi and the salt flat too). Twin of the keys of `LAND_NUMBERS`
  *  in packages/data/src/map.ts, held equal by tools/src/land_block.test.ts. */
 export const LAND_MIX_KEYS = ['soil', 'dust', 'rock_step'];
-export const LAND_MIX_GROUND = 'coast';
+export const LAND_MIX_GROUNDS = ['coast', 'gravel', 'salt'];
+/** `"a"`, `"a" or "b"`, `"a", "b" or "c"`. */
+const either = (names) => names.map((n) => `"${n}"`).join(', ').replace(/, ([^,]*)$/, ' or $1');
 
 export function landFailures(m, label) {
   const out = [];
@@ -31,20 +33,20 @@ export function landFailures(m, label) {
         `but this map's terrain is "${theme}" (its look needs that theme's own tones first)`
     );
   } else {
-    const ground = LAND_GROUND_BY_THEME[theme];
-    if (land.ground !== undefined && land.ground !== ground) {
-      out.push(`${label}: land.ground "${land.ground}" is not this theme's: a "${theme}" map's ground is "${ground}"`);
+    const grounds = LAND_GROUND_BY_THEME[theme];
+    if (land.ground !== undefined && !grounds.includes(land.ground)) {
+      out.push(`${label}: land.ground "${land.ground}" is not this theme's: a "${theme}" map's ground is ${either(grounds)}`);
     }
     if (theme !== FIRST_THEME) {
       // The cut cliffs and the clumps are drawn in the ground's tones; without it they would wear the theme's old ones.
-      if (land.ground === undefined) out.push(`${label}: a land block on a "${theme}" map must name ground: "${ground}"`);
+      if (land.ground === undefined) out.push(`${label}: a land block on a "${theme}" map must name ground: ${either(grounds)}`);
       if (land.trees !== undefined) out.push(`${label}: land.trees is not legal on a "${theme}" map: it keeps its own tree`);
     }
   }
   for (const key of LAND_MIX_KEYS) {
     // A number the ground does not read would draw nothing, and in a picture that is a setting that looks set.
-    if (land[key] !== undefined && land.ground !== LAND_MIX_GROUND) {
-      out.push(`${label}: land.${key} is read by ground: "${LAND_MIX_GROUND}" alone, but this block's ground is ${land.ground === undefined ? 'not named' : `"${land.ground}"`}`);
+    if (land[key] !== undefined && !LAND_MIX_GROUNDS.includes(land.ground)) {
+      out.push(`${label}: land.${key} is read by ground: ${either(LAND_MIX_GROUNDS)} alone, but this block's ground is ${land.ground === undefined ? 'not named' : `"${land.ground}"`}`);
     }
   }
   if (land.cliffs !== undefined) {

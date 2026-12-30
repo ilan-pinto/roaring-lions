@@ -28,6 +28,7 @@
  */
 import { DECOR_RIDGE } from './shared';
 import { fbm2 } from './noise';
+import { lowGroundAt, lowPlanOf, openShares } from './low-ground';
 import type { TerrainInput } from './types';
 
 /** Texels a side, stretched over the map like the macro field (5.3 a tile on a 48-tile map). */
@@ -281,6 +282,8 @@ export function landEarthAt(px: number, pz: number, dist: number, pass: number):
 export function landGravelAt(input: TerrainInput, x: number, y: number): boolean {
   const px = x + 0.5;
   const pz = y + 0.5;
+  // GH-3394: a wadi's loose stones lie on its bars, and a salt flat has none.
+  if (input.lowGround !== undefined) return input.lowGround === 'gravel' && lowGroundAt('gravel', lowPlanOf(input), input.width, input.height, px, pz)[0] > 0.4;
   // The tile's centre is half a tile from its own edge, so "within N tiles of the foot" is N - 0.5 from the centre.
   if (landCliffDistance(input, px, pz) <= LAND_GRAVEL_CLIFF_TILES - 0.5) return true;
   return fbm2(px, pz, LAND_GRAVEL_TILES, 2, SEED_GRAVEL) > LAND_GRAVEL_CUT;
@@ -331,6 +334,9 @@ export function buildLandField(input: TerrainInput): LandField {
   const size = LAND_SIZE;
   const fields = input.landFields === true;
   const passes = fields ? new Float32Array(0) : landPasses(input);
+  const low = fields ? input.lowGround : undefined;
+  const plan = low !== undefined ? lowPlanOf(input) : null;
+  const openShare = low !== undefined ? openShares(input) : null;
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
   for (let j = 0; j < size; j++) {
@@ -344,6 +350,13 @@ export function buildLandField(input: TerrainInput): LandField {
       if (fields) {
         // GH-3325: field soil and house dust on ground that is neither cliff nor building; nothing else.
         if (top || isHouse(input, tx, tz)) continue;
+        if (low !== undefined && plan !== null && openShare !== null) {
+          // GH-3394: a wadi's gravel or a salt flat's crust, on the map's low ground.
+          const [r, g] = lowGroundAt(low, plan, width, height, px, pz);
+          data[o] = byte(r);
+          data[o + 1] = byte(g * tileBilinear(openShare, width, height, px, pz));
+          continue;
+        }
         const house = landHouseDistance(input, px, pz);
         data[o] = byte(landFieldAt(px, pz, house) * smoothstep(0, LAND_FIELD_CAMP_TILES, landCampDistance(input, px, pz)));
         data[o + 1] = byte(landDustAt(px, pz, house));

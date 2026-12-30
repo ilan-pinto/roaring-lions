@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { LAND_GROUND_BY_THEME, LAND_NUMBERS, LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_MIX_GROUND, LAND_MIX_KEYS, LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
+import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_MIX_GROUNDS, LAND_MIX_KEYS, LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const schema = JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'map.schema.json'), 'utf8')) as {
@@ -105,23 +105,23 @@ describe('the data gate on a land block', () => {
   });
 
   it('GH-3325: each theme has its own ground, and an arid block must name it and may not name a tree', () => {
-    // Falsify, one line each in validate_land.mjs: drop the `land.ground !== ground` test (the two "not this theme's" lines
+    // Falsify, one line each in validate_land.mjs: drop the `!grounds.includes(land.ground)` test (the two "not this theme's" lines
     // read []); drop the `land.ground === undefined` test (the "must name" lines read []); drop the `land.trees` test.
     const arid = { ...RIDGE, terrain: 'arid' };
     expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
     expect(landFailures({ ...arid, land: { ground: 'coast' } }, 'a.json')).toEqual([]);
     expect(landFailures({ ...arid, land: { plants: 'clumps', ground: 'calm' } }, 'a.json')).toEqual([
-      'a.json: land.ground "calm" is not this theme\'s: a "arid" map\'s ground is "coast"',
+      'a.json: land.ground "calm" is not this theme\'s: a "arid" map\'s ground is "coast", "gravel" or "salt"',
     ]);
     expect(landFailures({ ...RIDGE, land: { plants: 'clumps', ground: 'coast' } }, 'h.json')).toEqual([
       'h.json: land.ground "coast" is not this theme\'s: a "highland" map\'s ground is "calm"',
     ]);
     // The cut cliffs and the clumps are drawn in the ground's tones, so on arid neither may come without it.
     for (const land of [{ plants: 'clumps' }, { cliffs: 'blocks' }]) {
-      expect(landFailures({ ...arid, land }, 'a.json'), JSON.stringify(land)).toEqual(['a.json: a land block on a "arid" map must name ground: "coast"']);
+      expect(landFailures({ ...arid, land }, 'a.json'), JSON.stringify(land)).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel" or "salt"']);
     }
     // The absent theme is arid.
-    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'a.json')).toEqual(['a.json: a land block on a "arid" map must name ground: "coast"']);
+    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'a.json')).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel" or "salt"']);
     expect(landFailures({ ...without('terrain'), land: { plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
     // No olive on the plain: an arid map keeps its own tree. The highland may still name any part alone.
     expect(landFailures({ ...arid, land: { ground: 'coast', trees: 'olive' } }, 'a.json')).toEqual([
@@ -130,23 +130,24 @@ describe('the data gate on a land block', () => {
     for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
   });
 
-  it('GH-3390: the three numbers of the mix are read by the coast ground alone, so a block with another ground may not name one', () => {
+  it('GH-3390, GH-3394: the three numbers of the mix are read by the arid grounds, so a highland block may not name one', () => {
     // Falsify: drop the `LAND_MIX_KEYS` loop from validate_land.mjs: the three highland lines read [].
     const arid = { ...RIDGE, terrain: 'arid' };
     expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json')).toEqual([]);
+    for (const ground of ['gravel', 'salt']) expect(landFailures({ ...arid, land: { ground, soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json'), ground).toEqual([]);
     for (const key of ['soil', 'dust', 'rock_step']) {
       expect(landFailures({ ...RIDGE, land: { ground: 'calm', [key]: 1 } }, 'h.json'), key).toEqual([
-        `h.json: land.${key} is read by ground: "coast" alone, but this block's ground is "calm"`,
+        `h.json: land.${key} is read by ground: "coast", "gravel" or "salt" alone, but this block's ground is "calm"`,
       ]);
     }
     expect(landFailures({ ...RIDGE, land: { plants: 'clumps', soil: 0.4 } }, 'h.json')).toEqual([
-      'h.json: land.soil is read by ground: "coast" alone, but this block\'s ground is not named',
+      'h.json: land.soil is read by ground: "coast", "gravel" or "salt" alone, but this block\'s ground is not named',
     ]);
     // The same keys as @lions/data, and the ground is one the schema knows.
     expect(LAND_MIX_KEYS).toEqual(Object.keys(LAND_NUMBERS));
     expect(LAND_MIX_KEYS).toEqual(['soil', 'dust', 'rock_step']);
-    expect(LAND_MIX_GROUND).toBe('coast');
-    expect(LAND_VALUES.ground).toContain(LAND_MIX_GROUND);
+    expect(LAND_MIX_GROUNDS).toEqual(['coast', 'gravel', 'salt']);
+    for (const ground of LAND_MIX_GROUNDS) expect(LAND_VALUES.ground).toContain(ground);
   });
 
   it('refuses cliffs on a map with no ridge tile or no elevation grid, and asks neither of the other two parts', () => {
@@ -162,12 +163,12 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...level, land: { plants: 'clumps', ground: 'calm' } }, 'level.json')).toEqual([]);
   });
 
-  it('keeps the same theme list, and the same ground for each theme, as @lions/data', () => {
+  it('keeps the same theme list, and the same grounds for each theme, as @lions/data', () => {
     expect(GATE_LAND_THEMES).toEqual([...LAND_THEMES]);
     expect(GATE_LAND_GROUND_BY_THEME).toEqual({ ...LAND_GROUND_BY_THEME });
     // Literals: the two themes and their grounds, and every ground is a value the schema and parseMap know.
-    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: 'calm', arid: 'coast' });
-    expect(Object.values(GATE_LAND_GROUND_BY_THEME).sort()).toEqual([...LAND_VALUES.ground].sort());
+    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: ['calm'], arid: ['coast', 'gravel', 'salt'] });
+    expect(Object.values(GATE_LAND_GROUND_BY_THEME).flat().sort()).toEqual([...LAND_VALUES.ground].sort());
   });
 
   it('is called by the gate on every map file', () => {
@@ -219,6 +220,25 @@ describe('a land block never reaches the sim', () => {
     const bare = { ...file };
     delete bare.land;
     expect(parseMap(bare).land).toBeNull();
+    const plain = world(bare);
+    const drawn = world(file);
+    for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
+    expect(drawn.hash()).toBe(plain.hash());
+    for (let k = 0; k < 40; k++) {
+      plain.tick();
+      drawn.tick();
+    }
+    expect(drawn.hash()).toBe(plain.hash());
+  });
+
+  // GH-3394: the same for the wadi and the salt flat, which are online maps. Falsify: raise one tile's elevation in `world`
+  // when the file has a land block: the elevation grids differ.
+  it.each([['wadi_tarfan', 'gravel'], ['milh_flats', 'salt']] as const)('%s with its %s block is the same sim as without one', (id, ground) => {
+    const file = maps[id as MapId] as MapJson;
+    expect(file.land).toEqual({ plants: 'clumps', ground });
+    expect(landFailures(file, id)).toEqual([]);
+    const bare = { ...file };
+    delete bare.land;
     const plain = world(bare);
     const drawn = world(file);
     for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
