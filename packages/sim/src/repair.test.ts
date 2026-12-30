@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DW_DEVICE } from './device-world.test-helper';
 import { fx, type Fx } from './fixed';
 import type { FormationJson } from './formation-template';
 import { Sim, type SimEvent, type UnitTypeJson } from './sim';
@@ -398,6 +399,75 @@ describe('GH-10 S2: the order and its walk', () => {
     run(sim, 1);
     expect(sim.repairTargetOf(eng)).toBe(-1);
     expect(sim.repairJobOf(hull)).toBeNull();
+  });
+});
+
+// One designation at a time (the device design's §6.1): every accepted order that gives a team other work ends its defuse order and
+// zeroes that clock (a shift-appended move, smoke and dig-in leave it). Of those, the repair order was the one that did not. No shipped type can both defuse and repair, so the world here authors
+// one: a sapper with both, standing where it is beside the hull (a 0.48 gap) and inside the device's one-tile reach (0.95 from its
+// centre, outside the 0.75 trigger).
+// Mutations: the `defuseOrder` clear dropped from `beginRepair` (the team clears the device while it repairs: the first test red);
+// the `defuseTicks` clear dropped (the clock reads 10 after the order: the first test red); the clear moved above the gate in the
+// order's loop (a refused order ends the defuse: the second red); `defuse` added to the kinds the repair release skips (the third red).
+describe('GH-7 x GH-10: a repair order ends a defuse order, and a refused one does not', () => {
+  const SAPPER: UnitTypeJson = { ...ENGINEER, id: 'r_sapper', abilities: ['repair', 'defuse'], defuse_time_s: 3 };
+
+  function sapperBay(opts: { slowed: boolean }) {
+    const { sim, u } = world();
+    const sapperType = sim.addUnitType(SAPPER);
+    sim.addDeviceType(DW_DEVICE);
+    const device = sim.addDevice('dw_charge', 20, 17, 1); // side 1's, centre (20.5, 17.5)
+    const hull = sim.spawn(u.lavi, 0, fx.from(20.5), fx.from(15.5), 0);
+    if (opts.slowed) sim.state.mobilityDamaged[hull] = 1;
+    const sapper = sim.spawn(sapperType, 0, fx.from(20.5), fx.from(16.55));
+    sim.queueCommand({ kind: 'defuse', ids: [sapper], device });
+    let guard = 0;
+    while (sim.defuseTicks[sapper] < 10 && guard++ < 200) sim.tick();
+    return { sim, hull, sapper, device };
+  }
+  const defused = (events: SimEvent[]): number => events.filter((e) => e.kind === 'deviceDefused').length;
+
+  it('ten ticks into a 60-tick defuse, a repair order ends it: the clock is zero, the device stays, and the hull is worked', () => {
+    const { sim, hull, sapper, device } = sapperBay({ slowed: true });
+    expect(sim.defuseTicks[sapper]).toBe(10);
+    expect(sim.defuseTarget(sapper)).toBe(device);
+    expect(sim.canRepairHull(sapper, hull)).toBe(true);
+    sim.queueCommand({ kind: 'repair', ids: [sapper], target: hull });
+    const first = run(sim, 1);
+    expect(sim.repairTargetOf(sapper)).toBe(hull);
+    expect(sim.defuseTarget(sapper)).toBe(-1);
+    expect(sim.defuseTicks[sapper]).toBe(0);
+    const later = run(sim, 100); // the 50 ticks the defuse had left, twice over
+    expect(defused([...first, ...later])).toBe(0);
+    expect(sim.deviceAlive(device)).toBe(true);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_GEAR, by: sapper, ticks: 101 });
+  });
+
+  it('a refused repair (a sound hull) changes nothing: the defuse runs on and clears the device on its own clock', () => {
+    const { sim, hull, sapper, device } = sapperBay({ slowed: false });
+    expect(sim.canRepairHull(sapper, hull)).toBe(false);
+    sim.queueCommand({ kind: 'repair', ids: [sapper], target: hull });
+    run(sim, 1);
+    expect(sim.repairTargetOf(sapper)).toBe(-1);
+    expect(sim.defuseTarget(sapper)).toBe(device);
+    expect(sim.defuseTicks[sapper]).toBe(11);
+    const later = run(sim, 49); // 60 in all
+    expect(defused(later)).toBe(1);
+    expect(sim.deviceAlive(device)).toBe(false);
+  });
+
+  it('the other way round already held: a defuse order takes the sapper off its repair job', () => {
+    const { sim, hull, sapper, device } = sapperBay({ slowed: true });
+    sim.queueCommand({ kind: 'repair', ids: [sapper], target: hull });
+    run(sim, 20);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_GEAR, by: sapper });
+    sim.queueCommand({ kind: 'defuse', ids: [sapper], device });
+    run(sim, 2);
+    expect(sim.repairTargetOf(sapper)).toBe(-1);
+    expect(sim.repairJobOf(hull)).toBeNull();
+    expect(sim.defuseTarget(sapper)).toBe(device);
+    const later = run(sim, 60);
+    expect(defused(later)).toBe(1);
   });
 });
 
