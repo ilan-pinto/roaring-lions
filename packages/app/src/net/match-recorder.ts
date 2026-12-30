@@ -37,7 +37,8 @@ export class RecorderError extends Error {
  *  other match, an offline one with no special included, is scrubbed exactly as before. */
 export function scrubbedConfig(config: MatchConfig): MatchConfig {
   const c = structuredClone(config);
-  const fieldsSpecials = c.seats.some((s) => s.unlocks.length > 0);
+  // GH-3349: a seat's `swaps` hold the config to the offline word for the same reason (`offlineSwapsAllowed`).
+  const fieldsSpecials = c.seats.some((s) => s.unlocks.length > 0 || s.swaps !== undefined);
   c.matchId = fieldsSpecials ? OFFLINE_MATCH_CODE : 'replay';
   c.code = fieldsSpecials ? OFFLINE_MATCH_CODE : 'REPLAY';
   c.seats[0] = { ...c.seats[0], player: 'seat-0', callsign: 'Seat 0' };

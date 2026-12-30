@@ -347,6 +347,24 @@ Nothing reaches a player until S2, so S1 can land and be measured first.
 - S3: the probe prints the tables of section 5 from fresh seeds; S1 passes if "swap, both sides" stays within 8 points of
   "standard kit" at every level over the seven maps.
 
+**S1 as built (GH-3349).**
+
+- The field is `SeatConfig.swaps`: the specials a seat fields, absent for the standard force. An empty list is refused, so
+  "none" has one spelling.
+- The room guard has two halves. `packages/net` knows where a swap may ride (`offlineSwapsAllowed`: the offline code, no
+  camp, a KDF seat facing the computer, and a computer's seat naming nothing the player's seat does not). The app knows the
+  pairs and the force (`swapsRefusal` in `packages/app/src/net/offline-swaps.ts`): a unit with no partner, a partner the
+  seat's level left at home, and a computer that makes fewer swaps than it can. `buildMatchWorld` throws on a refused
+  config, so a swap is never quietly dropped.
+- The pairs are `data/computer/swaps.json`. `validate:data` holds each special to a Store special and each base to a
+  placement of the KDF placed force.
+- `versusForceOf` puts the special on the FIRST placement of its partner that the level left, on that placement's own
+  offsets. Entity ids and every other placement stay where they were; the assembly layout then seats the body by its own
+  class (`tools/src/skirmish_swaps_layout.test.ts`: no overlap on the nine kinds, at every level).
+- `offlineConfig` takes the player's picks as `OfflineRequest.swaps`. **Absent means no swap**, although the shell already
+  hands over what the player owns: S2's tick list is what passes it, so nothing reaches a player before S2.
+- A replay of a match with swaps keeps the offline word, like one with camp-menu specials, so its config still validates.
+
 **Not in these slices, each its own later piece:**
 
 | Piece | Size | Why later |
