@@ -2,7 +2,7 @@
 // Task 2.12 (GH-1075 A2, GH-1142): coin Buys, coupons and the reset through the sync loop's barrier, with the screens drawing them
 // pending. Every spec drives the REAL Garage (`showBrigade`) over the real account store, sync loop and spend flow; only the
 // Worker is a fake (`sync-kit.ts`, with `spend`, `coupon` and `reset-free` given a body here).
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { units, type UpgradableUnit } from '@lions/data';
 import type { CampaignView, CoinAskWire, WalletView } from '@lions/economy';
 import { emptyAccount } from '@lions/economy';
@@ -272,6 +272,94 @@ describe('A2-29 server_ops_need_a_synced_outbox', () => {
     expect(q(h, '.rl-garage__redeem-go').title).toBe(t('stores.offlineNow'));
     expect(q(h, '.rl-garage__reset').title).toBe(t('stores.offlineNow'));
     expect(r.server.calls.filter((c) => c.name.startsWith('POST'))).toEqual([]);
+  });
+
+  // GH-3229: nothing else tells the Garage. The heartbeat only writes to storage and the retry timer runs only after a failed
+  // flush, so with an empty outbox the browser's own `online` and `offline` events are the one word of a connection change.
+  // Each spec changes the connection and fires that event, and nothing else: no `flow.notify()`, no store write, no timer.
+  const connection = (r: Rig, on: boolean): void => {
+    r.online.on = on;
+    window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+  };
+  const serverControlsOf = (h: HTMLElement): HTMLButtonElement[] => [coinStores(h), q(h, '.rl-garage__redeem-go'), q(h, '.rl-garage__reset')];
+
+  it('GH-3229: drawn offline, the connection returns with no other event, and all three open', async () => {
+    const r = rig();
+    r.online.on = false;
+    const h = garage(r);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(true);
+      expect(b.title).toBe(t('stores.offlineNow'));
+    }
+    connection(r, true);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(false);
+      expect(b.title).not.toBe(t('stores.offlineNow'));
+    }
+    expect(r.server.calls.filter((c) => c.name.startsWith('POST'))).toEqual([]);
+  });
+
+  it('GH-3229: drawn online, the connection drops with no other event, and all three close with stores.offlineNow', async () => {
+    const r = rig();
+    const h = garage(r);
+    for (const b of serverControlsOf(h)) expect(b.disabled).toBe(false);
+    connection(r, false);
+    for (const b of serverControlsOf(h)) {
+      expect(b.disabled).toBe(true);
+      expect(b.title).toBe(t('stores.offlineNow'));
+    }
+  });
+
+  it('GH-3229: the flow listens only while a screen reads the gate, once however many read it, and a left Garage hears nothing', async () => {
+    const heard = (): string[] => added.filter((l) => !removed.includes(l)).map((l) => l.type);
+    const added: { type: string; cb: unknown }[] = [];
+    const removed: { type: string; cb: unknown }[] = [];
+    const add = vi.spyOn(window, 'addEventListener').mockImplementation((type: string, cb: unknown) => void added.push({ type, cb }));
+    const remove = vi.spyOn(window, 'removeEventListener').mockImplementation((type: string, cb: unknown) => {
+      const at = added.findIndex((l) => l.type === type && l.cb === cb && !removed.includes(l));
+      if (at >= 0) removed.push(added[at] as { type: string; cb: unknown });
+    });
+    try {
+      const r = rig();
+      expect(heard()).toEqual([]); // a flow nobody reads listens to nothing
+      let told = 0;
+      const first = r.flow.gate.subscribe?.(() => told++);
+      const second = r.flow.gate.subscribe?.(() => told++);
+      expect(heard().sort()).toEqual(['offline', 'online']);
+      for (const l of added) (l.cb as () => void)();
+      expect(told).toBe(4); // both events, both readers
+      first?.();
+      expect(heard().sort()).toEqual(['offline', 'online']); // one reader is still there
+      second?.();
+      second?.(); // a second call takes nothing more down
+      expect(heard()).toEqual([]);
+      const again = r.flow.gate.subscribe?.(() => told++);
+      expect(heard().sort()).toEqual(['offline', 'online']); // and a reader who comes back is heard again
+      again?.();
+      expect(heard()).toEqual([]);
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
+  it('GH-3229: the Garage\'s own disposer takes the listeners down', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const of = (spy: typeof add | typeof remove, type: string): unknown[] => spy.mock.calls.filter((c) => c[0] === type).map((c) => c[1]);
+    try {
+      const r = rig();
+      garage(r);
+      expect(of(add, 'online')).toHaveLength(1);
+      expect(of(add, 'offline')).toHaveLength(1);
+      expect(of(remove, 'online')).toHaveLength(0);
+      for (const d of mounted.splice(0)) d();
+      expect(of(remove, 'online')).toEqual(of(add, 'online'));
+      expect(of(remove, 'offline')).toEqual(of(add, 'offline'));
+    } finally {
+      add.mockRestore();
+      remove.mockRestore();
+    }
   });
 
   it('an empty outbox and a connection: the coin Buy shows stores.pending until the answer lands, and every other coin Buy is held', async () => {

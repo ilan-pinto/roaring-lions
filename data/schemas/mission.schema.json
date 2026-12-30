@@ -471,7 +471,8 @@
           },
           "seconds": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "A clock in seconds of sim time, read per type: how long a hold lasts (hold_for, capture), when a survive_until completes, or a deadline from mission start that fails the objective (evacuate_before, raze, collapse). On an escort (GH-3189) it is a deadline from mission start and needs `until`: the escort fails the tick the clock reaches it with the escort still incomplete (one that completes on that tick completes). validate:data refuses it with no `until`, when time_limit_s does not clear it by 60 s, and when it comes before an objective in `until` can finish."
           },
           "threshold": {
             "type": "integer",
@@ -525,6 +526,10 @@
           {
             "if": { "properties": { "type": { "const": "escort" } }, "required": ["type"] },
             "else": { "not": { "anyOf": [{ "required": ["fail_after_losses"] }, { "required": ["until"] }] } }
+          },
+          {
+            "if": { "properties": { "type": { "const": "escort" } }, "required": ["type", "seconds"] },
+            "then": { "required": ["until"] }
           },
           {
             "if": { "properties": { "type": { "const": "raze" } }, "required": ["type"] },

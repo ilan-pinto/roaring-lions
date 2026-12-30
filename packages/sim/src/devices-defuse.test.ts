@@ -235,6 +235,54 @@ describe('the clock holds, and resets on every interruption (test 10, the lead\'
     expect(f.sim.defuseTarget(f.team)).toBe(-1);
   });
 
+  // GH-3277: giving up ends it. Only side 1 gives up, so this is a side-1 team on a side-0 device (nothing ships either). The
+  // first half is the real path: the rout that comes before every surrender has ended the order already. The second half writes
+  // the order back on the routed man, a state no order can reach (a routed man is given none), to show that giving up ends it
+  // by its own two lines. Without them the order stands on the prisoner, and once he unpins and his captor has walked off
+  // (a prisoner beside his captor is sent to the rear, away from the device) he works the device he stands beside and clears
+  // it: the captor is sent away below so that the last two assertions can see that (a sim-guard read found them unable to
+  // fail while the captor stayed; with the two lines dropped the device is cleared 256 ticks after he gives up).
+  // Mutations: the two lines dropped from `trySurrender`, and each alone (the order or the clock stands; with the first two
+  // assertions set aside, the device is cleared and the last two are red).
+  it('a team that gives up holds no defuse order, and a prisoner in reach of the device never clears it', () => {
+    const sim = new Sim({ seed: 0x7008, width: 24, height: 12, capacity: 16 });
+    const teamType = sim.addUnitType({ ...DF_TEAM, defuse_time_s: 3 });
+    const squad = sim.addUnitType(DW_SQUAD);
+    sim.addDeviceType(DW_DEVICE);
+    sim.enableSurrender();
+    const device = sim.addDevice('dw_charge', 12, 6, 0); // side 0's
+    const team = sim.spawn(teamType, 1, at(11.6), at(6.5)); // 0.9 from its centre: in reach, outside the trigger
+    const captor = sim.spawn(squad, 0, at(10.4), at(6.5));
+    const cols = internals(sim) as unknown as { defuseOrder: Int32Array; defuseTicks: Int32Array };
+    sim.queueCommand({ kind: 'defuse', ids: [team], device });
+    let guard = 0;
+    while (sim.defuseTicks[team] < 5 && guard++ < 100) sim.tick();
+    expect(sim.defuseTicks[team]).toBe(5);
+    let routed = false;
+    for (let k = 0; k < 400 && !routed; k++) {
+      sim.debugSuppress(team, at(2));
+      for (const e of sim.tick()) if (e.kind === 'routed' && e.entity === team) routed = true;
+    }
+    expect(routed).toBe(true);
+    expect(sim.defuseTarget(team)).toBe(-1); // the rout
+    // The unreachable state, on purpose: the order back on the routed man, in reach of the device.
+    cols.defuseOrder[team] = device;
+    cols.defuseTicks[team] = 7;
+    const events: SimEvent[] = [];
+    for (let k = 0; k < 400 && !sim.isPrisoner(team); k++) {
+      sim.identifyTo(0, team);
+      if (k % 10 === 0) sim.queueCommand({ kind: 'move', ids: [captor], x: sim.state.posX[team], y: sim.state.posY[team] });
+      events.push(...sim.tick());
+    }
+    expect(sim.isPrisoner(team)).toBe(true);
+    expect(sim.defuseTarget(team)).toBe(-1);
+    expect(sim.defuseTicks[team]).toBe(0);
+    sim.queueCommand({ kind: 'move', ids: [captor], x: at(1.5), y: at(6.5) });
+    for (let k = 0; k < 300; k++) events.push(...sim.tick());
+    expect(events.filter((e) => e.kind === 'deviceDefused')).toEqual([]);
+    expect(sim.deviceAlive(device)).toBe(true);
+  });
+
   it('a held stance ends it', () => {
     const f = field();
     f.sim.queueCommand({ kind: 'defuse', ids: [f.team], device: f.device });
