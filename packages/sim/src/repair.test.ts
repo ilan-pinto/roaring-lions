@@ -54,6 +54,9 @@ interface Internals {
   repairTicks: Int32Array;
   repairLive: boolean;
   routed: Uint8Array;
+  carriedBy: Int32Array;
+  garrisonedIn: Int32Array;
+  tunnelIn: Int32Array;
 }
 const I = (sim: Sim): Internals => sim as unknown as Internals;
 
@@ -178,6 +181,50 @@ describe('GH-10 S2: the gate (canRepairHull)', () => {
     expect(sim.canRepairHull(eng, hull)).toBe(false);
     expect(sim.canRepairHull(-1, hull)).toBe(false);
     expect(sim.canRepairHull(eng, 999)).toBe(false);
+  });
+});
+
+// The design's §2.2: both the repairer and the hull must be on the surface, not carried, not garrisoned and not underground. No order
+// puts a unit in any of those places without first ending its job (any later order does), and no vehicle is ever carried or housed,
+// so the columns are written directly: these are the gate's own six terms and nothing else reaches them.
+// Mutations, one each: `this.carriedBy[r] < 0`, `this.garrisonedIn[r] < 0` or `this.tunnelIn[r] < 0` dropped from `repairerFit` (its
+// own gate line and its own job line below go red); the same three for `p` dropped from `repairHull` (its own line, and no other).
+describe('GH-10 design §2.2: the gate asks that both are on the surface', () => {
+  const places = ['carriedBy', 'garrisonedIn', 'tunnelIn'] as const;
+
+  it.each(places)('refuses a repairer whose %s says it is off the surface, and takes it again once it is back', (col) => {
+    const { sim, hull, eng } = bay({ stuck: true });
+    expect(sim.canRepairHull(eng, hull)).toBe(true);
+    I(sim)[col][eng] = hull; // carried by the hull (id 0), or in house or route 0
+    expect(sim.canRepairHull(eng, hull)).toBe(false);
+    I(sim)[col][eng] = -1;
+    expect(sim.canRepairHull(eng, hull)).toBe(true);
+  });
+
+  it.each(places)('refuses a hull whose %s says it is off the surface, and takes it again once it is back', (col) => {
+    const { sim, hull, eng } = bay({ stuck: true });
+    I(sim)[col][hull] = col === 'carriedBy' ? eng : 0; // carried by the engineer (never by itself), or in house or route 0
+    expect(sim.canRepairHull(eng, hull)).toBe(false);
+    I(sim)[col][hull] = -1;
+    expect(sim.canRepairHull(eng, hull)).toBe(true);
+  });
+
+  // The job, not only the order: a worker found off the surface is no longer a repairer, and its job ends on the next tick with no
+  // `done`. Mutation: `stepRepairers` no longer ending the job of a repairer `repairerFit` refuses (the job then stands for good).
+  it.each(places)('a worker whose %s goes off the surface mid-step loses the job on the next tick, with no done', (col) => {
+    const { sim, hull, eng } = bay({ slowed: true });
+    // Structure 0, far from the bay, so that "garrisoned in 0" names a house that exists.
+    sim.addStructure(sim.addStructureType({ id: 'r_house', hp_per_tile: 260, garrison_slots: 2 }), [28 * sim.width + 40], { owner: 0 });
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 100);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_GEAR, ticks: 100, by: eng });
+    I(sim)[col][eng] = col === 'carriedBy' ? hull : 0;
+    const after = run(sim, 2);
+    expect(sim.repairTargetOf(eng)).toBe(-1);
+    expect(sim.repairJobOf(hull)).toBeNull();
+    expect(I(sim).repairTicks[hull]).toBe(0);
+    expect(after.filter((e) => e.kind === 'repaired')).toEqual([]);
+    expect(sim.state.mobilityDamaged[hull]).toBe(1);
   });
 });
 
@@ -509,6 +556,67 @@ describe('GH-10 S2: adjacent, still and quiet (D5)', () => {
     expect(sim.state.moving[eng]).toBe(0);
     expect(I(sim).repairAdjacent(eng, hull)).toBe(true);
     expect(I(sim).repairTicks[hull]).toBeGreaterThan(0);
+  });
+});
+
+// The design's §2.4: beside a field work, the hull heals at the larger of the two rates and to the larger of the two ceilings, never
+// their sum. The job is 1% a second (33 raw a tick, 99000 on 3000 hp) to 0.85; the workshop here is authored faster or slower than
+// that, to 1.0. Rates as the loader rounds them: 2%/s is (1311 + 10) / 20 = 66, 0.75%/s is (492 + 10) / 20 = 25. The slow rate
+// is 25 and not a rounder 16 (0.5%/s) on purpose: the hull's own field regen is 16 a tick, so a 16 would read the same with no
+// workshop at all (sim-guard found exactly that in this file's first draft).
+// Mutations in the regen branch of `stepUpkeep`: `auraRate = auraRate + job.hpRate` (a sum: 99 and 58 a tick, both lines red);
+// `if (job.hpRate < auraRate)` (the smaller: the slow workshop line red); the job's cap taken as the smaller (`<`): the last line red.
+describe('GH-10 design §2.4: beside a workshop the hull heals at the larger rate, never the sum', () => {
+  function withWorkshop(perS: number, cap?: number) {
+    const b = bay({ hpFrac: 0.5 });
+    const ws = b.sim.addStructureType({
+      id: 'r_rate_shop', hp_per_tile: 300, aura: { area: [{ radius: 4, affects: 'vehicle', repair_per_s: perS, ...(cap === undefined ? {} : { heal_cap: cap }) }] },
+    });
+    const tiles: number[] = [];
+    for (let ty = 18; ty < 20; ty++) for (let tx = 20; tx < 22; tx++) tiles.push(ty * b.sim.width + tx);
+    b.sim.addStructure(ws, tiles, { owner: 0 });
+    return b;
+  }
+  const perTick = (sim: Sim, hull: number): number => {
+    const h0 = sim.state.hp[hull];
+    run(sim, 10);
+    return (sim.state.hp[hull] - h0) / 10;
+  };
+
+  // Mutation (in this file, not the sim): the workshop's radius cut to 0.1, so it does not reach the hull. All three lines red:
+  // the two workshops then read the field regen's 48000, and the bare bay is the only one that should.
+  it('the control: the workshop alone heals at its own rate, 2% a second (198000 a tick) and 0.75% (75000); no workshop, 48000', () => {
+    const fast = withWorkshop(0.02);
+    run(fast.sim, 20); // past the aura cadence
+    expect(perTick(fast.sim, fast.hull)).toBe(3000 * 66);
+    const slow = withWorkshop(0.0075);
+    run(slow.sim, 20);
+    expect(perTick(slow.sim, slow.hull)).toBe(3000 * 25);
+    const bare = bay({ hpFrac: 0.5 });
+    run(bare.sim, 220); // past the regen delay
+    expect(perTick(bare.sim, bare.hull)).toBe(3000 * 16); // the hull's own field regen, REGEN_FRAC
+  });
+
+  it('a faster workshop with the job: the workshop\'s rate, not the two added', () => {
+    const { sim, hull, eng } = withWorkshop(0.02);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 20);
+    expect(sim.repairJobOf(hull)).toMatchObject({ step: REPAIR_STEP_HP, by: eng });
+    expect(perTick(sim, hull)).toBe(3000 * 66);
+  });
+
+  it('a slower workshop with the job: the job\'s rate, not the two added and not the workshop\'s', () => {
+    const { sim, hull, eng } = withWorkshop(0.0075);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 20);
+    expect(perTick(sim, hull)).toBe(3000 * 33); // not 25, and not 58
+  });
+
+  it('a workshop that stops at 0.75 with the job: the hull goes on to the job\'s 0.85, the larger ceiling', () => {
+    const { sim, hull, eng } = withWorkshop(0.02, 0.75);
+    sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    run(sim, 1500);
+    expect(sim.state.hp[hull]).toBe(fx.mul(fx.fromInt(3000), 55706));
   });
 });
 
