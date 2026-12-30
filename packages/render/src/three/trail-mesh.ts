@@ -61,8 +61,8 @@
  *
  * ## Only the tiles a route crosses are looked at (GH-3329)
  *
- * Pixi's `drawTrail` looked at every tile of the map once per route, five
- * times a second. A route never moves once the sim has it, so the tiles it
+ * Pixi's `drawTrail` looked at every tile of the map once per found route,
+ * five times a second. A route never moves once the sim has it, so the tiles it
  * crosses are listed once (`trailTilesOf`) and a redraw walks that list. The
  * marks written, their order and their count are the old loop's:
  * `trail-mesh.test.ts` keeps that loop as the reference.

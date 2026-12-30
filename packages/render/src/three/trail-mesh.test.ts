@@ -40,13 +40,13 @@ function buffers(capacity: number): TrailInstanceBuffers {
   };
 }
 
-/** A one-route input with every gate open by default -- individual tests
- *  override just the field(s) they care about, so a wrong default can never
- *  silently make an unrelated test pass. */
 interface Routes {
   routeCount: number;
   tunnelUnderTile: (route: number, x: number, y: number) => boolean;
 }
+/** A one-route input with every gate open by default -- individual tests
+ *  override just the field(s) they care about, so a wrong default can never
+ *  silently make an unrelated test pass. */
 function baseInput(overrides: Partial<Omit<TrailInstanceInput, 'route'> & Routes> = {}): TrailInstanceInput {
   const { routeCount = 1, tunnelUnderTile = () => false, ...rest } = overrides;
   return {

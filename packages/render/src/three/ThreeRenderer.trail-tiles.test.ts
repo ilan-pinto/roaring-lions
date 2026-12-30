@@ -1,5 +1,5 @@
 /**
- * GH-3329: a redraw of the spoil marks asks the sim about no tile at all once the routes' tiles are listed, and the list is made again
+ * GH-3329: a redraw of the spoil marks asks the sim for no route under any tile once the routes' tiles are listed, and the list is made again
  * for another battlefield and for a route the sim gets later. Driven by a real `Sim` through the renderer's own input and mesh.
  *
  * Harness copied from `ThreeRenderer.tunnel-xray.test.ts`: a faked `WebGLRenderer`, and `frame()`'s own refresh line called directly.

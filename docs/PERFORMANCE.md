@@ -3902,11 +3902,12 @@ foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a
 ## The tunnel spoil marks (GH-3329, 28 Dec 2026)
 
 Five times a second the renderer rewrites the marks of disturbed earth over the tunnel routes a player has found
-(`writeTrailInstances`). It used to look at every tile of the map once per route. It now walks a list of the tiles the routes run
+(`writeTrailInstances`). It used to look at every tile of the map once per found route. It now walks a list of the tiles the routes run
 under, made once a battlefield. The marks, their strengths, their order and their count are the same.
 
 **Conditions.** Apple M5 Pro (18 cores), Node v26.13.1, CPU only (no browser, no GPU: the upload and the draw are not in it), a busy
-machine at load average 27 to 34, base 1676c8bc8. The old and the new code ran in turn, three times each, in the same four minutes. Read
+machine at load average 27 to 34, base 1676c8bc8. The old and the new code ran in turn, three times each, in the same four minutes. The script times the
+code it is committed with; "before" is the same worlds and the same loop over a copy of the base's `trail-mesh.ts`, which is not committed. Read
 the ratios, not the microseconds. `npx tsx src/perf/trail-redraw-cost.ts` in `tools/`: a real `Sim`, every route found and
 covered in fresh spoil, which is the most a redraw can have to write. "Units" is what the game asks: `Sim.sideSeesTile` with 40 units.
 "All seen" leaves that question out, so it is the walk and the writing alone. Median of 600 redraws, the middle one of the three runs:
@@ -3919,6 +3920,6 @@ covered in fresh spoil, which is the most a redraw can have to write. "Units" is
 | 96x96 | 16 | 748 | 1,905 us | 20 us | 2,265 us | 296 us |
 
 Making the list costs about one old redraw (0.2 ms at 48x48 with 4 routes, 2.6 ms at 96x96 with 16), at the first redraw of a battlefield
-and again only if the sim is given another route. What is left on a found route is the sight question, one a tile with spoil on it.
+and again only if the sim is given another route. A battlefield whose routes are never found pays it too, once; it paid nothing before. What is left on a found route is the sight question, one a tile with spoil on it.
 
 **Not measured:** the frame in a browser, and the buffer upload, which still sends the whole map's worth of instances at each redraw.
