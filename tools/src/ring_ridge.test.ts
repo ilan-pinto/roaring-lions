@@ -43,8 +43,11 @@ const ACROSS = 1.05 * 1.25;
 const HEADINGS = [0, 1, 2, 3].map((h) => (h / 4) * Math.PI);
 const OFFSETS: readonly (readonly [number, number])[] = [[0, 0], [-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
 
+/** GH-3325: tel_marum_2's FILE carries no land block until the rounder cliffs (the lead, 30 December 2026), and it is the
+ *  one map with one-tile ridges. These tests write the block here, as tel_marum_1's file has it, so the code stays held.
+ *  The curves' change puts the block back in the file and drops this. */
 function world(id: 'tel_marum_2') {
-  const parsed = parseMap(maps[id] as MapJson);
+  const parsed = parseMap({ ...(maps[id] as MapJson), land: (maps.tel_marum_1 as MapJson).land });
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();

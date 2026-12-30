@@ -59,6 +59,11 @@ const METRE = 1 / 3;
  * more lower and are open ground, and that is not one of the map's small smooth summits. tel_marum_1's eight such tiles are
  * all summits already; tel_marum_3's five (row 17, columns 0 to 4) are a spine on a plateau, rock on both sides.
  */
+/** GH-3325: tel_marum_2's FILE carries no land block until the rounder cliffs (the lead, 30 December 2026), and it is the
+ *  one map with one-tile ridges. These tests write the block here, as tel_marum_1's file has it, so the code stays held.
+ *  The curves' change puts the block back in the file and drops this. */
+const mapOf = (id: string): MapJson =>
+  (id === 'tel_marum_2' ? { ...(maps.tel_marum_2 as MapJson), land: (maps.tel_marum_1 as MapJson).land } : (maps[id as MapId] as MapJson)) as MapJson;
 const HUMPS: Record<string, number> = { tel_marum: 0, tel_marum_1: 0, tel_marum_2: 95, tel_marum_3: 0 };
 const IDS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const;
 const WITH_HUMPS = ['tel_marum_2'] as const;
@@ -80,7 +85,7 @@ function compose(id: string, quality: 'high' | 'medium' | 'low' = 'high', bare =
   const key = `${id}:${quality}:${bare}`;
   const held = cache.get(key);
   if (held !== undefined) return held;
-  const json = { ...(maps[id as MapId] as MapJson) };
+  const json = { ...mapOf(id) };
   if (bare) delete json.land;
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
@@ -141,7 +146,7 @@ describe('GH-3187 a one-tile ridge is a hump: which tiles, and the sim is not as
 
   it.each(WITH_HUMPS)('%s: a hump is rock the sim still blocks, drawn smooth, and the map\'s own grid is not written', (id) => {
     const b = compose(id);
-    const fresh = parseMap(maps[id as MapId] as MapJson);
+    const fresh = parseMap(mapOf(id));
     expect(Array.from(b.parsed.elevation as Uint8Array)).toEqual(Array.from(fresh.elevation as Uint8Array));
     expect(Array.from(b.lifted)).toEqual(Array.from(liftCrowns(fresh.elevation, b.crown)));
     const mask = humpMask(b);
