@@ -250,6 +250,43 @@ describe('a team sent to the tile a knocked-out hull was bound for (GH-3322)', (
   });
 });
 
+// GH-3293: a halted body kept the tile it had been sent to, so the next one sent there took it for the head of a queue,
+// stopped behind it and counted its own order as done, however far short. Tanks did this before teams had bodies.
+describe('a unit sent to the tile a halted unit was bound for goes on to it', () => {
+  type Order = (sim: Sim, id: number) => void;
+  const move: Order = (sim, id) => go(sim, id, 30.5, 10.5);
+  // The order a camp gives everyone it builds, to one rally point.
+  const rally: Order = (sim, id) => sim.queueCommand({ kind: 'attackMove', ids: [id], x: f(30.5), y: f(10.5) });
+  const team40 = team('fs5_r40', 0.4);
+  // Ticks: 26 tiles is 520 at a team's 0.05 a tick and 174 at a hull's 0.15; the rest is the way round.
+  it.each([
+    ['a team behind a team', team40, team40, move, 700],
+    ['a hull behind a hull', CARRIER, CARRIER, move, 400],
+    ['a team behind a hull', CARRIER, team40, move, 700],
+    ['two teams to one rally point', team40, team40, rally, 700],
+  ] as const)('%s', (_name, firstType, secondType, order, ticks) => {
+    const sim = new Sim({ seed: 3, width: 48, height: 32, capacity: 8 });
+    const a = sim.addUnitType(firstType);
+    const b = firstType === secondType ? a : sim.addUnitType(secondType);
+    const first = sim.spawn(a, 0, f(8.5), f(10.5), EAST);
+    order(sim, first);
+    for (let tick = 0; tick < 60; tick++) sim.tick();
+    sim.queueCommand({ kind: 'halt', ids: [first] });
+    sim.tick();
+    const [x0, y0] = [sim.state.posX[first], sim.state.posY[first]];
+    expect(x0).toBeGreaterThan(f(11)); // it was on its way
+    expect(x0).toBeLessThan(f(20)); // and is well short
+    const second = sim.spawn(b, 0, f(4.5), f(10.5), EAST);
+    order(sim, second);
+    for (let tick = 0; tick < ticks; tick++) sim.tick();
+    expect(sim.state.moving[second]).toBe(0);
+    expect(Math.abs(sim.state.posX[second] - f(30.5))).toBeLessThanOrEqual(f(0.1));
+    expect(Math.abs(sim.state.posY[second] - f(10.5))).toBeLessThanOrEqual(f(0.1));
+    // The halted one stays halted, where it stood.
+    expect([sim.state.moving[first], sim.state.posX[first], sim.state.posY[first]]).toEqual([0, x0, y0]);
+  });
+});
+
 describe('the circle fast path, a circle against a hull (GH-1360 §3.3 item 1)', () => {
   // The hull at (10, 10) facing east: segment x 9.5..10.5 on y = 10 (half length 1.0 less half width 0.5), radius
   // 0.5. A circle of r 0.5 is in contact with it at 1.0 tile from the segment.

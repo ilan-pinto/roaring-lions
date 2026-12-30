@@ -7529,6 +7529,15 @@ export class Sim {
     this.wpCount[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
+    // GH-3293: a unit with a body drops the place it was bound for as well. `sepAtContact` reads a stopped body's goal:
+    // one bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. A
+    // halted one heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any
+    // distance short. Only a body is ever read that way; for the rest a goal nobody reads is left as it was.
+    const t = this.unitTypes[this.typeIdx[id]];
+    if (t.sepHalfWid > 0 && !t.isAir) {
+      this.goalX[id] = this.posX[id];
+      this.goalY[id] = this.posY[id];
+    }
     // A halted unit stays halted (the lead's ruling, 2026-10-11). The
     // attack-move latch has to go with `moving`: left set, stepSweep
     // read an idle attack-mover with a remembered contact and walked it
