@@ -965,7 +965,9 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
       if (k >= 0 && k < pts.length && Math.hypot(fx.toNumber(sim.state.posX[lead]) - pts[k][0], fx.toNumber(sim.state.posY[lead]) - pts[k][1]) > 0.35) {
         // Ordered again every 5 s until it arrives, as a player clicks again: in the bought run on seed 424242 the first
         // order was dropped (the team stood at (29, 19) for the rest of the mission).
-        if (++waited % 5 === 0) sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
+        // GH-3293: and at once when the team stands still short of it: a team that lost five seconds to a dropped order was still on the lane, in the
+        // open, when the counter-wave of 135 s came in along row 23 (Harder, seed 7).
+        if (++waited % 5 === 0 || sim.state.moving[lead] === 0) sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
         return false;
       }
       k++;
@@ -1011,6 +1013,15 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
       // Not onto the road while a fighting enemy is on it or near it (the rocket team at the west mouth, or a counter-wave
       // up the haul road: in the bought run on seed 424242 one met the team alone at (40, 20) and killed it), until the cap.
       if (!beltDuty && hostileNear(38.5, 19.5, 7) && sec < PIT_CAP_S) return;
+      // GH-3293: nor a second time. A team driven off before it reached the road comes back after the wave of 135 s, and walked into the last of it at
+      // (41.7, 23.4) (bought run, Harder, seed 7). It waits beside the Eitan, which goes toward the road and takes what is left
+      // from (33, 22.5): two tiles short of the lane's first point, which a hull parked on it would close to the team.
+      const eastLead = east.find((i) => sim.state.alive[i] === 1);
+      if (beltDuty && !eastAtGate && sec >= 140 && sec < PIT_CAP_S && eastLead !== undefined && fx.toNumber(sim.state.posX[eastLead]) < 37 && hostileNear(38.5, 19.5, 7)) {
+        if (sec % 5 === 0) sim.queueCommand({ kind: 'move', ids: east, ...M(30, 23.5) });
+        if (sec % 10 === 0) sim.queueCommand({ kind: 'attackMove', ids: eitan, ...M(33, 22.5) });
+        return;
+      }
       beltDuty = true;
       if (!eastAtGate) {
         eastAtGate = eastLeg(EAST_LANE) || sim.deviceContactLevel(0, 2) === 2;

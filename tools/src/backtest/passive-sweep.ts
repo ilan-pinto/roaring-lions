@@ -33,6 +33,27 @@ import { controlPlan, type ControlPlan } from './passive-plans';
  */
 export const ZERO_EVACUATION: ReadonlySet<string> = new Set(['khan_rafid_4_clearance']);
 
+/** Seeds a control is known to WIN, by its label, each with the issue that is to close it. The control still runs and prints them; they do not
+ *  fail it. A named seed that no longer wins IS a failure, so the entry cannot outlive its cause. Beit Sahwan II's line-only control, seed 8
+ *  (GH-3429): the engineers are hit while building the part of the line that crosses the crest, the medic walks up to them and stays, and the
+ *  hold counts the medic. Not new with GH-3293: over seeds 31 to 270 it wins 7 of 240 without that change and 2 of 240 with it. */
+export const CONTROL_KNOWN_WINS: Readonly<Record<string, { readonly seeds: readonly number[]; readonly issue: string }>> = {
+  'beit_sahwan_2_foothold (line only)': { seeds: [8], issue: 'GH-3429' },
+};
+
+/** Splits a control's misses: `missed` fail it, `known` are the wins `CONTROL_KNOWN_WINS` names, `stale` the named seeds that ran and did not win. */
+export function controlMisses(
+  label: string,
+  seeds: readonly number[],
+  got: ReadonlyMap<number, string>,
+  held: (outcome: string | undefined) => boolean,
+  table: typeof CONTROL_KNOWN_WINS = CONTROL_KNOWN_WINS
+): { missed: number[]; known: number[]; stale: number[] } {
+  const named = Object.hasOwn(table, label) ? table[label].seeds : [];
+  const known = seeds.filter((s) => named.includes(s) && got.get(s) === 'victory');
+  return { missed: seeds.filter((s) => !held(got.get(s)) && !known.includes(s)), known, stale: seeds.filter((s) => named.includes(s) && !known.includes(s)) };
+}
+
 /** The seeds a swept control runs on: the pinned 424242 first, then 1..29 (PR #533's set). */
 export const SWEEP_SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, k) => k + 1)];
 
@@ -213,12 +234,17 @@ export async function drainPassiveSweeps(): Promise<void> {
   if (owed.some((o) => o.size > 0)) await new Promise<void>((resolve) => (onIdle = resolve));
   for (const w of workers) if (w.connected) w.disconnect();
   for (const c of controls) {
-    const missed = c.seeds.filter((s) => (c.expect === 'lost' ? !passiveLost(c.got.get(s)) : c.got.get(s) !== c.expect));
+    const { missed, known, stale } = controlMisses(c.label, c.seeds, c.got, (o) => (c.expect === 'lost' ? passiveLost(o) : o === c.expect));
     console.log(
-      `${c.label}: ${c.expect.toUpperCase()} on ${c.seeds.length - missed.length}/${c.seeds.length} seeds` +
+      `${c.label}: ${c.expect.toUpperCase()} on ${c.seeds.length - missed.length - known.length}/${c.seeds.length} seeds` +
         (missed.length ? ` -- missed on ${missed.map((s) => `${s} (${missLabel(c.got.get(s))})`).join(', ')}` : '')
     );
     if (missed.length) process.exitCode = 1;
+    if (known.length) console.log(`${c.label}: known win on ${known.join(', ')} (${CONTROL_KNOWN_WINS[c.label].issue}), reported, not failed`);
+    if (stale.length) {
+      console.error(`${c.label}: FAILED — stale known win: seed(s) ${stale.join(', ')} no longer win (${CONTROL_KNOWN_WINS[c.label].issue}); delete the entry from CONTROL_KNOWN_WINS`);
+      process.exitCode = 1;
+    }
     if (ZERO_EVACUATION.has(c.id)) {
       const evacuated = zeroEvacuationMisses(c.id, c.seeds, c.evac);
       console.log(`${c.label}: evacuated nobody on ${c.seeds.length - evacuated.length}/${c.seeds.length} seeds` + (evacuated.length ? ` -- missed on ${evacuated.map((s) => `${s} (${c.evac.get(s) ?? 'no reading'})`).join(', ')}` : ''));

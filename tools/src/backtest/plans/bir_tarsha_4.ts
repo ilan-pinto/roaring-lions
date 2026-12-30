@@ -206,9 +206,10 @@ export const bt4Plan: Plan = (sim, rt, ids, at) => {
         const idle = sim.state.moving[team] === 0;
         // nothing hostile within nine tiles of the mouth (a cell in a firing position reaches seven), and for the east mouth no barrier team
         const open = foesIn(sim, [mx - 9, 19, 18, 12]).length === 0 && (k !== 2 || westBar.length === 0);
-        // On the road side of the mouth and within five tiles of it: from there the mouth is the nearest tile of the route. (Not "at the
-        // road point": a parked hull can cover that, and a walk to a covered point ends where the team meets the hull.)
-        const byRoad = py(team) >= my + 0.25 && Math.hypot(px(team) - mx - 0.5, py(team) - my - 0.5) <= 5;
+        // Level with the mouth or on the road side of it, and within five tiles of it: from there the mouth is the nearest tile of the route.
+        // (Not "at the road point": a parked hull can cover that, and a walk to a covered point ends where the team meets the hull. Nor a
+        // quarter tile below the mouth: on Easier, seed 1, the hull stopped the team 0.2 below it, for the rest of the mission.)
+        const byRoad = py(team) >= my && Math.hypot(px(team) - mx - 0.5, py(team) - my - 0.5) <= 5;
         if (open && byRoad) {
           if (idle) sim.queueCommand({ kind: 'chargeTunnel', ids: [team], tunnel: k });
           continue;
