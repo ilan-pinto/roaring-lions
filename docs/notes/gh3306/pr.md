@@ -57,6 +57,11 @@ automatic charge or blade.
 - No golden hash moves: `pnpm test:determinism` passed three times, 204 tests each, with no pin edited.
 - No snapshot column, tuning or content change; `SIM_EPOCH` stays 11.
 
+## Release note
+
+The line is in GH-3289's fragment (`data/release-notes/next.d/GH-3289.json`): one line for GH-3289 and GH-3306 together,
+approved by the lead word for word on 30 Dec 2026. This slice adds no fragment of its own.
+
 ## Checks
 
 - `pnpm playtest` output is byte-identical to the base (`f97046031`), all 2,044 lines.
