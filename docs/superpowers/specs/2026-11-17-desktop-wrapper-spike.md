@@ -488,9 +488,9 @@ makes every check itself. `windows-launch` (a dispatch) does not retry.
 - **Versus** (question 3): the menu still offers Play with a friend; the lobby reaches the scheme's `/api/` 404 and
   fails cleanly. Hiding it is an app change and a lead call.
 - **Notices** (9.2): built 20 Nov; the three helpers count the desktop build as a real host, telemetry does not.
-- **In-app licence links**: the Credits screen opens a library's bundled licence text with `target="_blank"` on the
-  app's own origin; the window-open handler drops it (it is not an external https link), so the link does nothing on
-  desktop. The URI stays readable on the screen.
+- **In-app licence links** (fixed, GH-3397): a library's bundled licence text no longer asks for a new window (the
+  window-open handler dropped it, so the link did nothing on desktop). It opens inside the Credits screen, in the panel
+  the font licences use, read from the copy that ships with the game. The window and page rules did not change.
 - **Crash reporting** (GH-1414): built, off unless packaged with `--crash-reports`, and the Worker endpoint is closed
   until the lead opens it. See 9.6.
 - Real GPU, Steam overlay switches, Steam Linux Runtime and the Deck: questions 2, 4 and 6, unchanged.
