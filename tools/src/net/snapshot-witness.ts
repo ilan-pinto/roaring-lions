@@ -1268,6 +1268,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'fields one, and no shipped mission has a slot. Their restore is forked in the sim package (`PRIORITY_WORLD` in `snapshot-witness-runtime.test.ts`: poisoned, cut ' +
       'before, between and after two calls, and a self-check). Covered by a mission replay whose fires officer calls'
   ),
+  ...rows(
+    'runtime.tunnelsSeen',
+    'the tunnel routes a collapse objective has seen identified (GH-3374), read by the objective line alone: no witness world has a collapse objective. Its save and restore ' +
+      'are proved in the sim package (`mission.test.ts`, "the tunnel count"). Covered by a mission replay that identifies a route'
+  ),
 ];
 
 export interface CensusVerdict {
