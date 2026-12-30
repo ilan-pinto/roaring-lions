@@ -121,6 +121,28 @@ const ALSO = landViews('also');
  *  selection ring lies on the ground beside a ridge. Every other land picture is taken with nothing selected. Each shot
  *  records how many units were selected (`rings`); nothing is refused on it, so read the record. */
 const RINGED = landViews('ringed');
+/** `--squads=<map>:<unit id>,<side>,<x>,<y>;...`: units stood on an `--also` map's page AFTER its own pictures, and its first
+ *  view taken again with them (`<tag>-<map>-squads-1.png`): whether what grows there hides a man (GH-3389, the orchard's
+ *  crowns). They are spawned at tick 0 and nothing is stepped. The id must be one the sandbox page has registered. */
+const SQUADS = arg('squads', '')
+  .split(';')
+  .filter((v) => v !== '')
+  .map((v) => {
+    const [map, rest] = v.split(':');
+    const [type, ...numbers] = (rest ?? '').split(',');
+    const n = numbers.map(Number);
+    if (map === undefined || type === undefined || !/^[a-z0-9_]+$/.test(type) || n.length !== 3 || n.some((k) => !Number.isFinite(k))) {
+      console.error(`land: --squads takes <map>:<unit id>,<side>,<x>,<y> entries joined by ';', not "${v}"`);
+      process.exit(2);
+    }
+    return { map, type, side: n[0] as number, x: n[1] as number, y: n[2] as number };
+  });
+for (const u of SQUADS) {
+  if (!ALSO.some((a) => a.map === u.map)) {
+    console.error(`land: --squads names ${u.map}, which has no --also view: the squads stand on an --also page`);
+    process.exit(2);
+  }
+}
 /** `--soil=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` map's page with another earth (see the header). */
 const SOIL = landViews('soil');
 const SOIL_TONE = arg('soil-tone', '');
@@ -689,6 +711,27 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
     const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-ringed-${++m}.png`), true);
     ringed.push(seen);
     console.log(`[ringed] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
+  }
+  const units = SQUADS.filter((a) => a.map === map);
+  const first = ALSO.find((a) => a.map === map);
+  if (units.length > 0 && first !== undefined) {
+    const stood = await o.page.evaluate((list) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const L = (window as any).__lions;
+      const out = list.map((u) => {
+        const type = (L.sim.unitTypes as { id: string }[]).findIndex((t) => t.id === u.type);
+        if (type < 0) return { ...u, id: -1 };
+        return { ...u, id: L.sim.spawn(type, u.side, Math.round(u.x * 65536), Math.round(u.y * 65536)) as number };
+      });
+      L.renderer.snapshot();
+      return out;
+    }, units);
+    const unknown = stood.filter((u) => u.id < 0);
+    if (unknown.length > 0) await fail(`${TAG} ${map}: --squads names ${unknown.map((u) => u.type).join(', ')}, which this page has not registered`, 2);
+    const seen = await landShot(o.page, first, path.join(out, `${TAG}-${map}-squads-1.png`));
+    if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
+    also.push(seen);
+    console.log(`[squads] ${TAG} ${map}: ${JSON.stringify({ ...seen, stood })}`);
   }
   const soilViews = SOIL.filter((a) => a.map === map);
   if (soilViews.length > 0) {
