@@ -230,8 +230,10 @@ function playChecked(req: OfflineRequest, ticks: number): { checked: number; rem
 describe('real rooms: the memory never holds a contact the seat\'s own sight did not show', () => {
   const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'mirror', callsign: 'Ari', computerName: 'Basic computer', build: 'test+0', seed: 1234 };
 
-  // Hard seeds chosen because on them a swept order does go out with nobody in sight (on 1234 and 1239 none does, and that check would have nothing to read).
-  it.each([['medium', 1234], ['medium', 1236], ['hard', 1235], ['hard', 1241]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
+  // Hard seeds: on them a swept order does go out with nobody in sight (on 1234 none does, and that check would have nothing to read). 1238 and 1239 are the
+  // first two from 1230 that do on the tree with GH-3156 (they were 1235 and 1241): with its shared march legs fewer contacts leave the seat's sight alive, and of
+  // seeds 1230 to 1259, 9 qualify where 14 did.
+  it.each([['medium', 1234], ['medium', 1236], ['hard', 1238], ['hard', 1239]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
     const r = playChecked({ ...REQ, level, seed }, 6000);
     expect(r.problems).toEqual([]);
     // Not vacuous: the seat did remember something, at more than a few decisions.

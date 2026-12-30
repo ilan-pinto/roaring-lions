@@ -121,6 +121,17 @@ What the table does not say:
 - **More games run to the cap against `passive`** (22, was 5): the guard is an armed unit at home, so losing the field force no longer ends the room by annihilation.
 - In every room that is not a flag room the seat's orders did not change by a byte: the probe now records a digest of every order with its tick (`orderDigest`), and 336 games (224 with the probe's commander at both seats in annihilation, points and camp on every map, 112 with Hard's options) give the same digest, length and winner before and after.
 
+### Read again on dev (GH-3399, dev 6f887fff4)
+
+The same rooms and seeds, after GH-3296 was joined with a later dev. Flag matches still read as above, within the noise of these counts:
+
+- the 128 games: 57 decided by the flag (55), 53 by annihilation (51), 18 on time (22); the commander wins 79 (75), 64 of 64 against `rush` (64); 0 stalls away from home;
+- by level, computer wins Easy / Medium / Hard: passive 2.5 / 5 / 22.5% (0 / 5 / 22.5), rush 0 / 67.5 / 100% (2.5 / 72.5 / 100), sensible 0 / 82.5 / 100% (0 / 85 / 100). The order gate fails on the same line as before;
+- flags lost of 64 against the commander with its raid, armoured guard / cheapest / none: 0 / 7 / 18 (0 / 3 / 17);
+- Medium against Medium: seat 1 wins 77 of 128 (68 of 127), 86 decided by the flag (81). Medium itself has changed on dev since (it remembers, and its march leads less).
+
+Dev's simulation moves the scripted games, so five of `commander-scenarios.test.ts`'s flag tests were re-read, with new seeds where the old ones no longer showed their scenario.
+
 ### By level (`pnpm computer:ladder -- --cells=<map>:mirror:flag`, the four rooms, 10 seeds, 40 games a figure)
 
 The ladder's default run does not play flag rooms, and its orders there are unchanged. On the flag rooms, computer wins:
