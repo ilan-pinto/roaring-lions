@@ -84,6 +84,7 @@ import { releaseNotesFailures } from './validate_release_notes.mjs';
 import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
+import { duplicateKeyFailures } from './validate_duplicate_keys.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
@@ -1412,6 +1413,12 @@ const garrisonableSymbols = new Set(
       failures.push(...englishPlaceFailures('data/locales/en/places.json', null, worldJson, []));
     }
   }
+}
+
+// --- a key written twice in a locale file (GH-2994) ------------------------
+// Read as TEXT: JSON.parse keeps the last of two and says nothing, so no check over the parsed documents can see it.
+for (const file of [...jsonFilesIn(join(ROOT, 'packages/app/src/i18n')), ...jsonFilesIn(join(ROOT, 'data/locales'))]) {
+  failures.push(...duplicateKeyFailures(rel(file), readFileSync(file, 'utf8')));
 }
 
 // --- chrome catalogues (GH-1406) --------------------------------------------
