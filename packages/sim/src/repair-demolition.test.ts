@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import { Sim, type SimEvent, type UnitTypeJson } from './sim';
-import { encodeSim, restoreSim } from './snapshot';
+import { encodeSim, internals, restoreSim } from './snapshot';
 import type { StructureTypeJson } from './structures';
 
 const W = 48;
@@ -255,7 +255,7 @@ describe('GH-3290: after the repair the team is held, as after a breach', () => 
     expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
   });
 
-  it('a shift-appended move sends it somewhere too: queued on the walk to the hull, it releases the hold', () => {
+  it('a shift-appended move sends it somewhere too: queued on the walk to the hull, it releases the hold when the leg is taken', () => {
     // The team starts 5 tiles south of its flank point and is ordered to repair; at tick 20, still walking, the player shift-clicks
     // a point beside a second house. The job is dropped (any order drops it), the team walks its leg and then the appended one.
     const w = bay({ at: [20.28, 21.32] });
@@ -275,6 +275,24 @@ describe('GH-3290: after the repair the team is held, as after a breach', () => 
     expect(who).toBe(`${second} by ${w.team}`);
     expect(Number(tick)).toBeGreaterThan(120);
     expect(w.sim.structureAt(NEAR[0], NEAR[1])).toBe(w.shack);
+  });
+
+  it('a shift-appended move that is never walked releases nothing: halted beside a house before the leg is taken, the team lets it stand', () => {
+    // The same walk, with the first house beside the point where the halt stops it. The hold is the breach's mode, 2: it stands on the
+    // click, and the halt drops the queue.
+    const w = bay({ at: [20.28, 21.32], tile: [21, 20] });
+    const mode = (): number => (internals(w.sim).demoMode as Int32Array)[w.team];
+    const seen = play(w.sim, 400, {
+      0: repair(w, [w.team]),
+      20: () => w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(26.28), y: fx.from(21.32), append: true }),
+      21: () => {
+        expect.soft(mode()).toBe(2);
+        expect(w.sim.state.moving[w.team]).toBe(1);
+        w.sim.queueCommand({ kind: 'halt', ids: [w.team] });
+      },
+    });
+    expect.soft(mode()).toBe(2);
+    expect(seen.fell).toEqual([]);
   });
 
   it('a team that cannot demolish is not touched: its repair runs, and the world keeps no demolition mode', () => {

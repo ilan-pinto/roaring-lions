@@ -16,7 +16,7 @@ import type { StructureTypeJson } from './structures';
 
 const at = (n: number): number => fx.from(n);
 /** The state the sim has no public read for. */
-const col = (sim: Sim, name: 'stAlive' | 'tnAlive' | 'garrisonedIn' | 'carriedBy' | 'boardGoal' | 'routed' | 'stHp' | 'stance', i: number): number => (internals(sim)[name] as Int32Array)[i];
+const col = (sim: Sim, name: 'stAlive' | 'tnAlive' | 'garrisonedIn' | 'carriedBy' | 'boardGoal' | 'routed' | 'stHp' | 'stance' | 'demoMode' | 'wpCount', i: number): number => (internals(sim)[name] as Int32Array)[i];
 const unitType = (json: unknown): UnitTypeJson => json as UnitTypeJson;
 const structureType = (id: keyof typeof structuresJson.types): StructureTypeJson => structuresJson.types[id] as unknown as StructureTypeJson;
 
@@ -262,6 +262,93 @@ describe('a breach with legs queued (GH-3306)', () => {
     expect(atBreach, 'premise: the second is still well short when the first is at work').toBeLessThan(at(9));
     expect(r.done).toBeGreaterThan(0);
     inOrder(r);
+  });
+});
+
+// GH-3290 with GH-3306 (the manager's ruling of 28 Dec 2026, applied to queued orders on 30 Dec): a demolisher held off the automatic
+// demolition since a breach is released when an order SENDS it somewhere, and a queued leg does that when it is taken, not when it is
+// clicked. So one walk ends one way however the move was given. Before, a leg queued with the breach was walked still held, and a leg
+// clicked on the walk in released a squad that then never left. `demoMode` 2 is the hold.
+describe('the hold after a breach ends when a queued leg is taken (GH-3290, GH-3306)', () => {
+  const HOLD = 2;
+  /** The house on (12, 6) with `men` inside, and a second one on `tile`; the shipped squad 4 tiles west of the first, its breach not yet
+   *  ordered. A spare man of side 1 stands at the first house's east wall. */
+  function twoHouses(men: number, tile: [number, number]) {
+    const sim = new Sim({ seed: 0x3306, width: W, height: H, capacity: 16, breach: true });
+    const squad = sim.addUnitType(unitType(demoSquadJson));
+    const cell = sim.addUnitType({ ...unitType(yahalomJson), id: 'jq_cell', abilities: ['garrison'], weapons: [] });
+    const type = sim.addStructureType(structureType('house'));
+    const first = sim.addStructure(type, [6 * W + 12]);
+    const second = sim.addStructure(type, [tile[1] * W + tile[0]]);
+    const cells = Array.from({ length: men }, () => sim.spawn(cell, 1, at(14.5), at(6.5)));
+    if (men > 0) sim.queueCommand({ kind: 'garrison', ids: cells, structure: first });
+    for (let i = 0; i < 100; i++) sim.tick();
+    const spare = sim.spawn(cell, 1, at(13.4), at(7.4));
+    const unit = sim.spawn(squad, 0, at(8.5), at(6.5));
+    const breach = (): void => sim.queueCommand({ kind: 'demolish', ids: [unit], structure: first, mode: 'breach' });
+    const move = (append: boolean): void => sim.queueCommand({ kind: 'move', ids: [unit], x: at(B[0]), y: at(B[1]), ...(append ? { append: true } : {}) });
+    /** Tick until the charge fires, and give its tick; -1 when it does not within `n`. */
+    const untilBreached = (n = 600): number => {
+      for (let i = 0; i < n; i++) if (sim.tick().some((e) => e.kind === 'structureBreached')) return i;
+      return -1;
+    };
+    const standing = (s: number): boolean => col(sim, 'stAlive', s) === 1;
+    const run = (n: number): void => {
+      for (let i = 0; i < n; i++) sim.tick();
+    };
+    return { sim, unit, first, second, spare, breach, move, untilBreached, standing, run };
+  }
+  /** Beside B, its centre one tile south of it. */
+  const BESIDE_B: [number, number] = [18, 12];
+
+  it('a plain move after the breach: the squad levels the house where it stops', () => {
+    const w = twoHouses(1, BESIDE_B);
+    w.breach();
+    expect(w.untilBreached()).toBeGreaterThan(0);
+    w.run(20);
+    expect(col(w.sim, 'demoMode', w.unit)).toBe(HOLD);
+    w.move(false);
+    w.run(900);
+    expect(w.standing(w.second)).toBe(false);
+    expect(w.standing(w.first)).toBe(true);
+  });
+
+  it('a Shift move given with the breach is the same walk and ends the same way', () => {
+    const w = twoHouses(1, BESIDE_B);
+    w.breach();
+    w.move(true);
+    expect(w.untilBreached()).toBeGreaterThan(0);
+    w.run(900);
+    expect(w.standing(w.second)).toBe(false);
+    expect(w.standing(w.first)).toBe(true);
+  });
+
+  it('a breach that finds nobody inside: the queued leg releases the squad there too', () => {
+    const w = twoHouses(0, BESIDE_B);
+    w.breach();
+    w.move(true);
+    expect(w.untilBreached(900), 'premise: nothing is breached').toBe(-1);
+    expect(w.standing(w.second)).toBe(false);
+    expect(w.standing(w.first)).toBe(true);
+  });
+
+  it('a Shift move clicked on the walk in, and the door refuses the squad: it stands where it was, held, and levels nothing', () => {
+    const w = twoHouses(1, [10, 5]); // its centre (10.5, 5.5) is inside the 2-tile reach of the west door
+    w.breach();
+    expect(w.untilBreached()).toBeGreaterThan(0);
+    w.sim.queueCommand({ kind: 'garrison', ids: [w.spare], structure: w.first });
+    w.move(true);
+    w.run(1);
+    expect(col(w.sim, 'garrisonedIn', w.spare), 'premise: the spare man is in first').toBe(w.first);
+    expect(col(w.sim, 'wpCount', w.unit), 'premise: the leg is queued on the walk in').toBe(1);
+    expect.soft(col(w.sim, 'demoMode', w.unit)).toBe(HOLD);
+    w.run(600);
+    expect(col(w.sim, 'garrisonedIn', w.unit), 'premise: the door refused the squad').toBe(-1);
+    expect(col(w.sim, 'wpCount', w.unit)).toBe(0);
+    expect(w.sim.state.moving[w.unit]).toBe(0);
+    expect.soft(col(w.sim, 'demoMode', w.unit)).toBe(HOLD);
+    expect(w.standing(w.second)).toBe(true);
+    expect(w.standing(w.first)).toBe(true);
   });
 });
 

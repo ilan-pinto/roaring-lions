@@ -25,7 +25,8 @@ building. The order given by hand wins over the automatic walk-in. With nothing 
 
 **Also worth knowing:** `halt` leaves a demolish and a charge order on the unit (on dev). A team halted short of the job
 takes a Shift move as a new order, as before; one halted at the job keeps working and queues it. A team that walks legs
-after a breach stays held off the automatic demolition until its next plain order, as after any breach.
+after a breach is free to demolish by itself again from the moment it takes the first leg, as after a plain move (the
+manager, 30 Dec 2026; the first version kept it held until its next plain order, against GH-3290's rule).
 
 ## For the joins: lines of `stepDemolition` changed
 

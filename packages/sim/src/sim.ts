@@ -7954,11 +7954,8 @@ export class Sim {
         // N3 Task 9: an appended leg is a new order too -- the patrol ends, and the
         // unit walks its current leg and then the appended route.
         this.dropPatrol(id);
-        // GH-3290: a queued leg sends the unit somewhere, so a demolisher held off the automatic demolition is released, as a
-        // fresh move releases it below. A repairer on its walk to the hull is the case: the generic release above has ended
-        // its job, and without this it arrived at the appended point still held. A breach under way (mode 1) and a
-        // demolition designation are left standing, as this path has always left them.
-        if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACHED) this.demoMode[id] = DEMO_MODE_NONE;
+        // GH-3290: a demolisher held off the automatic demolition is not released here but when the leg is taken (`advanceLeg`):
+        // a queue can still be lost to a halt or a refused door, and then nothing has sent the unit anywhere.
         // GH-3306: and any order overrides a held stance. A mover never holds one, but a team standing at its job can
         // (`setStance` leaves a charge and a demolition live), and it would walk its legs still in ambush.
         this.stance[id] = 0;
@@ -11077,7 +11074,8 @@ export class Sim {
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
    * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`) and the repair order (GH-3290,
-   * which holds too: `repairHolds`), `garrison` and `load` among them (through `dropJob`). Reads nothing in a world where the
+   * which holds too: `repairHolds`), `garrison` and `load` among them (through `dropJob`). A queued move releases it when its leg
+   * is taken (`advanceLeg`), not when it is given. Reads nothing in a world where the
    * column was never used (no breach order, and no repair order to a demolisher).
    */
   private breachOrderEnds(id: number): void {
@@ -11226,18 +11224,19 @@ export class Sim {
       if (this.demoMode[j] !== DEMO_MODE_BREACH || this.demolishOrder[j] !== s) continue;
       this.endBreach(j);
       // GH-3306: a team given legs behind the breach walks them; it does not walk in.
-      if (out >= 0 && this.wpCount[j] === 0 && this.canGarrisonOrder(j)) {
+      const walksIn = out >= 0 && this.wpCount[j] === 0 && this.canGarrisonOrder(j);
+      if (walksIn) {
         this.sendToGarrison(j, s, false);
       } else {
         // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
         // its goal is the middle of a standing house, which it would walk at for ever.
         this.moving[j] = 0;
         this.fieldRef[j] = -1;
-        this.releaseQueue(j);
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
-      // neighbour until an order sends it elsewhere (design section 8, trap 2).
+      // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
       if (this.unitTypes[this.typeIdx[j]].canDemolish) this.demoMode[j] = DEMO_MODE_BREACHED;
+      if (!walksIn) this.releaseQueue(j);
     }
     this.pendingEvents.push({ kind: 'structureBreached', tick: this.tickCount, structure: s, by: i });
   }
@@ -18913,6 +18912,9 @@ export class Sim {
       this.domainOf(i)
     );
     this.engaging[i] = 0;
+    // GH-3290, GH-3306: a queued order sends the unit somewhere on the tick it is taken, so it ends the hold after a breach or a
+    // repair here, as a plain order does at once (`breachOrderEnds`). A breach under way (mode 1) is not this path's to end.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_NONE;
   }
 
   /** GH-859 P1b, Ruling 6: whether a formation member that has reached a goal waits for the group's dress
