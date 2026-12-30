@@ -24,7 +24,10 @@
 // (`refuseUnlessSpikeSize`, GH-2766's red-first acceptance).
 //
 // Usage (from tools/):
-//   npx tsx src/perf/map64-spike.ts [--target=300] [--runs=3] [--ticks=100] [--warmup=5]
+//   npx tsx src/perf/map64-spike.ts [--target=300] [--runs=3] [--ticks=100] [--warmup=5] [--side=64]
+//
+// GH-3348: `--side=<n>` (49 to 128, default 64) measures the same scenes on the base folded out to n x n, for the plan to
+// draw every map at 124x124: `--side=96`, `--side=124`, `--side=128`. The refusal then holds the side that was asked for.
 //
 // The output opens with the capture-conditions block (GH-1411). Quote it with any figure.
 
@@ -33,7 +36,7 @@ import type { MapJson, ParsedMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { MAP_ID, buildWorld, computeAnchors, createSpawner, livingCount, spawnUpTo, summarize, type SampleStats } from './three-units';
 import { orderConverge } from './sim-scaling';
-import { refuseUnlessBaseline, refuseUnlessSpikeSize, scratchMap64 } from './map64-spike-map';
+import { MAX_SIDE, SPIKE_SIZE, refuseUnlessBaseline, refuseUnlessSide, scratchMap64 } from './map64-spike-map';
 import { NODE_ENV, conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { isMain } from '../../is-main.mjs';
 
@@ -48,6 +51,8 @@ export interface SpikeArgs {
   runs: number;
   ticks: number;
   warmup: number;
+  /** The scratch map's side (GH-3348). Absent means the spike's own 64. */
+  side?: number;
 }
 
 export function parseArgs(argv: readonly string[]): SpikeArgs {
@@ -59,7 +64,7 @@ export function parseArgs(argv: readonly string[]): SpikeArgs {
         return [k, v ?? 'true'] as const;
       })
   );
-  const known = new Set(['target', 'runs', 'ticks', 'warmup']);
+  const known = new Set(['target', 'runs', 'ticks', 'warmup', 'side']);
   for (const k of flags.keys()) if (!known.has(k)) throw new Error(`map64-spike: unknown flag --${k} (known: ${[...known].map((n) => `--${n}`).join(', ')})`);
   const int = (name: string, fallback: number, min: number): number => {
     const raw = flags.get(name);
@@ -67,7 +72,9 @@ export function parseArgs(argv: readonly string[]): SpikeArgs {
     if (!Number.isInteger(n) || n < min) throw new Error(`map64-spike: --${name}="${raw}" must be an integer >= ${min}`);
     return n;
   };
-  return { target: int('target', 300, 2), runs: int('runs', 3, 1), ticks: int('ticks', 100, 1), warmup: int('warmup', 5, 0) };
+  const side = int('side', SPIKE_SIZE, 49);
+  if (side > MAX_SIDE) throw new Error(`map64-spike: --side="${side}" must be at most ${MAX_SIDE} (the map schema's largest side)`);
+  return { target: int('target', 300, 2), runs: int('runs', 3, 1), ticks: int('ticks', 100, 1), warmup: int('warmup', 5, 0), side };
 }
 
 /** Every living ground unit (air excluded), each ordered to an open tile of its own. Goals are spread evenly over the
@@ -305,10 +312,11 @@ export function reportLines(arms: readonly ArmReport[], args: SpikeArgs): string
 }
 
 /** The whole measurement. Refuses (throws, having printed no table) unless every world built on `scratch` parses to
- *  64x64 and every world built on `base` to 48x48: the guards read the PARSED maps, and the first spike world is built
+ *  the side asked for (`args.side`, 64x64 when absent) and every world built on `base` to 48x48: the guards read the PARSED maps, and the first spike world is built
  *  before any tick is timed. `main` prints the capture-conditions block before it calls this. */
 export function measureSpike(base: MapJson, scratch: MapJson, args: SpikeArgs, log: (line: string) => void): ArmReport[] {
-  const arms = measureArms(base, scratch, args, refuseUnlessSpikeSize, refuseUnlessBaseline);
+  const side = args.side ?? 64; // a literal of its own, as `REQUIRED_SIDE` is: it must not follow `SPIKE_SIZE` down
+  const arms = measureArms(base, scratch, args, (m) => refuseUnlessSide(m, side), refuseUnlessBaseline);
   for (const line of reportLines(arms, args)) log(line);
   return arms;
 }
@@ -322,7 +330,7 @@ function main(): void {
   const args = parseArgs(process.argv.slice(2));
   const base = maps[MAP_ID] as MapJson;
   try {
-    measureSpike(base, scratchMap64(base), args, (line) => console.log(line));
+    measureSpike(base, scratchMap64(base, args.side), args, (line) => console.log(line));
   } catch (e) {
     console.error(e instanceof Error ? e.message : String(e));
     process.exitCode = 1;

@@ -15,9 +15,11 @@ import type { MapJson } from '@lions/data';
 /** The spike's map side, in tiles. */
 export const SPIKE_SIZE = 64;
 
-/** Index `i` of a mirror extension of a run of length `n`: the base for `i < n`, then the base reflected about its edge. */
+/** Index `i` of a mirror extension of a run of length `n`: the base for `i < n`, then the base reflected about its edge,
+ *  then (GH-3348, sides past twice the base) the base again, and so on: a fold, so every seam is a reflection. */
 function mirrorIndex(i: number, n: number): number {
-  return i < n ? i : 2 * n - 1 - i;
+  const k = i % (2 * n);
+  return k < n ? k : 2 * n - 1 - k;
 }
 
 function mirrorGrid(rows: readonly string[], size: number): string[] {
@@ -32,12 +34,15 @@ function mirrorGrid(rows: readonly string[], size: number): string[] {
   return out;
 }
 
-/** The scratch map: `base` mirror-extended to `size` x `size` (64 by default). Throws if `base` is not square and at
- *  least half of `size` (a reflection deeper than the base would read off its far edge). */
+/** The largest side a map file may have (`map.schema.json`'s maximum for width and height). */
+export const MAX_SIDE = 128;
+
+/** The scratch map: `base` mirror-extended to `size` x `size` (64 by default; GH-3348: up to `MAX_SIDE`, folding the
+ *  base as often as the side needs). Throws if `base` is not square or `size` is outside [base, MAX_SIDE]. */
 export function scratchMap64(base: MapJson, size: number = SPIKE_SIZE): MapJson {
   if (base.width !== base.height) throw new Error(`map64-spike: base ${base.id} is ${base.width}x${base.height}, not square`);
-  if (size < base.width || size > 2 * base.width) {
-    throw new Error(`map64-spike: cannot mirror ${base.id} (${base.width}) to ${size}: the size must lie in [${base.width}, ${2 * base.width}]`);
+  if (!Number.isInteger(size) || size < base.width || size > MAX_SIDE) {
+    throw new Error(`map64-spike: cannot mirror ${base.id} (${base.width}) to ${size}: the size must lie in [${base.width}, ${MAX_SIDE}]`);
   }
   const out: MapJson = {
     ...base,
@@ -60,10 +65,14 @@ const REQUIRED_SIDE = 64;
 /** The red-first guard (GH-2766): a spike report on a map that is not 64x64 measures nothing the issue asked about, so
  *  the measuring script refuses to print one. Called on the PARSED map the world was built on, not on the JSON. */
 export function refuseUnlessSpikeSize(map: { id: string; width: number; height: number }): void {
-  if (map.width !== REQUIRED_SIDE || map.height !== REQUIRED_SIDE) {
-    throw new Error(
-      `map64-spike: refusing to report: the scratch map ${map.id} is ${map.width}x${map.height}, not ${REQUIRED_SIDE}x${REQUIRED_SIDE}`
-    );
+  refuseUnlessSide(map, REQUIRED_SIDE);
+}
+
+/** The same guard for a side asked for with `--side=` (GH-3348: the 300-unit order on a 96, 124 or 128 map). `side` is
+ *  the number the caller was ASKED for, never one read back from the scratch map it guards. */
+export function refuseUnlessSide(map: { id: string; width: number; height: number }, side: number): void {
+  if (map.width !== side || map.height !== side) {
+    throw new Error(`map64-spike: refusing to report: the scratch map ${map.id} is ${map.width}x${map.height}, not ${side}x${side}`);
   }
 }
 
