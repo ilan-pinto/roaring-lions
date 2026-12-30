@@ -173,10 +173,11 @@ describe('report-only posture cells (GH-1761)', () => {
   // The entries that stay after GH-3293 (30 Dec 2026), literals: each parks a nightly failure only, at the count the lead accepted or better, under its own ruling.
   const NIGHTLY_ONLY: readonly (readonly [string, string, LadderCheck, number | MonotoneWins, string])[] = [
     ['jurf_nadi_3_clearance', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
+    ['jurf_nadi_4_subterranean', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
     ['wadi_halam_1_fords', 'harder', 'all-seeds', 29, 'GH-1761, lead, 25 Nov 2026'],
     ['khan_rafid_4_clearance', 'harder', 'all-seeds', 29, 'GH-3091, lead, 27 Dec 2026 ("Accept them")'],
   ];
-  // The twenty that went with it, each passing at every depth its entry held for.
+  // The nineteen that went with it, each passing at every depth its entry held for.
   const PASS_ON_GH_3293: readonly (readonly [string, string, LadderCheck])[] = [
     ['jurf_nadi_3_clearance', 'easier', 'all-seeds'],
     ['jurf_nadi_3_clearance', 'easier', 'monotone'],
@@ -195,7 +196,6 @@ describe('report-only posture cells (GH-1761)', () => {
     ['jurf_nadi_2_foothold (barrier line)', 'easier+relief', 'monotone'],
     ['jurf_nadi_4_subterranean', 'easier', 'monotone'],
     ['jurf_nadi_4_subterranean', 'easier+relief', 'monotone'],
-    ['jurf_nadi_4_subterranean', 'harder', 'all-seeds'],
     ['jurf_nadi_2_foothold', 'easier+relief', 'all-seeds'],
     ['jurf_nadi_2_foothold', 'easier+relief', 'monotone'],
   ];

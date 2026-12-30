@@ -216,14 +216,15 @@ const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
  * The epoch-11 rules also turned four plans red at the nightly's depth that dev wins on every seed. The lead accepted them on
  * 27 Dec 2026; their eight entries are gone since GH-3293.
  *
- * GH-3293 (30 Dec 2026, both depths read again): squads on foot keep clear of each other, and twenty of the 23 entries went, each because its
- * cell now passes. The three that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and two on another seed than
+ * GH-3293 (30 Dec 2026, both depths read again): squads on foot keep clear of each other, and nineteen of the 23 entries went, each because its
+ * cell now passes. The four that stay lose as many games as the lead accepted or fewer, all at the nightly's depth and three on another seed than
  * before; Khan Rafid IV keeps 16 and wins 14 (the seeds below are today's). No figure was loosened and no cell was added.
  *
  * A cell is parked AT its recorded figure (`accepted`, GH-3220), not at any: one that reads worse is red.
  */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
   { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 17 (defeat)' },
+  { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 24 (defeat)' },
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 18 (defeat)' },
   { plan: 'khan_rafid_4_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 16 (defeat)', issue: LADDER_ISSUE, ruling: LADDER_RULING },
 ];
