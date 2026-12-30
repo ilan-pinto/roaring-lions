@@ -377,7 +377,7 @@
      reserves rather than inventing a second set. */
   --hud-strip-h: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
   --tile: 3.75rem;
-  --cmd-w: 28rem; /* the commander's box; the messages keep clear of it (GH-3347) */
+  --cmd-w: 32rem; /* the commander's box; narrower wraps a radio line once more and grows it down into the dock (GH-3347) */
   --card-w: 28.75rem;
   --minimap: 13.125rem;
   /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
@@ -2867,7 +2867,8 @@ fieldset.rl-report-dialog__reasons {
    because that slot is a physical `left`. */
 .rl-feed {
   position: absolute;
-  top: calc(var(--hud-strip-h) + 0.625rem);
+  /* Below the hold clock's row (`.rl-clock`): at 1280 wide a long message reaches under the clock. */
+  top: calc(var(--hud-strip-h) + var(--s2) + var(--t-clock) + var(--s2));
   right: var(--s2);
   width: min(25rem, calc(100vw - min(32.5rem, 55vw) - 4 * var(--s2)));
   display: flex;
@@ -3366,12 +3367,15 @@ fieldset.rl-report-dialog__reasons {
 .rl-chip__top {
   position: absolute;
   top: calc(var(--s1) + 2.25rem);
-  inset-inline-end: calc(50% - 1.125rem);
+  inset-inline: 1px; /* the role sign at one corner, the count at the other: side by side they read as one word */
   transform: translateY(-100%);
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  padding: 0 1px;
   line-height: 1.2;
+}
+.rl-chip__top > * {
+  padding: 0 1px;
   background: var(--panel-bg);
 }
 .rl-chip__name {

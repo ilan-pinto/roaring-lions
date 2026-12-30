@@ -2959,10 +2959,13 @@ describe('the smaller battle screen (GH-3347)', () => {
     const feed = rule('.rl-feed');
     expect(feed.get('position')).toBe('absolute');
     expect(feed.get('right')).toBe('var(--s2)');
-    expect(feed.get('top')).toBe('calc(var(--hud-strip-h) + 0.625rem)');
+    // Below the hold clock's row: the clock starts one --s2 under the strip and is --t-clock tall.
+    expect(feed.get('top')).toBe('calc(var(--hud-strip-h) + var(--s2) + var(--t-clock) + var(--s2))');
+    expect(rule('.rl-clock').get('top')).toBe('calc(var(--hud-strip-h) + 0.5rem)');
     // Clear of the commander's slot at its widest: the tutorial panel's 32.5rem.
     expect(feed.get('width')).toBe('min(25rem, calc(100vw - min(32.5rem, 55vw) - 4 * var(--s2)))');
     expect(rule('.rl-cmd').get('width')).toBe('min(var(--cmd-w), 55vw)');
+    expect([...css().matchAll(/--cmd-w:\s*([^;]+);/g)].map((m) => m[1])).toEqual(['32rem']); // 28rem wrapped a radio line once more
     expect(rule('.rl-notice').get('font-size')).toBe('var(--t-read)'); // moved, not shrunk
   });
 
@@ -2975,7 +2978,10 @@ describe('the smaller battle screen (GH-3347)', () => {
   });
 
   it('keeps the count on the picture and the loan words inside the card', () => {
-    expect(rule('.rl-chip__top').get('inset-inline-end')).toBe('calc(50% - 1.125rem)'); // half the picture
+    const top = rule('.rl-chip__top');
+    expect(top.get('inset-inline')).toBe('1px'); // the row spans the card
+    expect(top.get('justify-content')).toBe('space-between'); // role sign and count at opposite corners
+    expect(rule('.rl-chip__top > *').get('background')).toBe('var(--panel-bg)');
     const loan = rule('.rl-chip .rl-loan--tab');
     expect(loan.get('position')).toBe('static');
     expect(loan.get('max-width')).toBe('3rem');
