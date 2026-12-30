@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
 import { Sim, fx, type UnitTypeJson } from '@lions/sim';
-import { Hud, type MissionView } from './hud';
+import { Hud, type HudDeps, type MissionView } from './hud';
 
 // Comments blanked first: prose never counts as a declaration.
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
@@ -25,7 +25,7 @@ function narrowBlock(): { inside: string; outside: string } {
     let i = at + open.length;
     for (; i < css.length && depth > 0; i++) depth += css[i] === '{' ? 1 : css[i] === '}' ? -1 : 0;
     const inside = css.slice(at + open.length, i - 1);
-    if (inside.includes('.rl-strip::after')) return { inside, outside: css.slice(0, at) + css.slice(i) };
+    if (inside.includes('::after') && inside.includes('.rl-strip__right')) return { inside, outside: css.slice(0, at) + css.slice(i) };
   }
   throw new Error('theme.css has no narrow block for the strip');
 }
@@ -43,6 +43,9 @@ const rules = (text: string): [selector: string, decls: Map<string, string>][] =
   ]);
 
 const { inside, outside } = narrowBlock();
+/** Every strip but a sandbox's, which carries the "Free play" label (GH-3384). */
+const S = '.rl-strip:not(:has([data-free-play]))';
+const HEIGHT = 'body:has(> .rl-strip :is(.rl-strip__obj:not([data-free-play]), .rl-strip__more))';
 /** Every declaration the narrow block gives exactly this selector (alone or in a list), later rules winning. */
 const narrow = (selector: string): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -54,8 +57,14 @@ const narrow = (selector: string): Record<string, string> => {
 };
 
 describe('the second row of the top strip on a narrow window (GH-3384)', () => {
+  it('has no rule that reaches a sandbox strip', () => {
+    const all = rules(inside).flatMap(([sel]) => (sel.includes(':is(') ? [sel] : sel.split(',').map(squash)));
+    expect(all.length).toBeGreaterThan(8);
+    expect(all.filter((sel) => sel !== HEIGHT && !sel.startsWith(S))).toEqual([]);
+  });
+
   it('makes the strip one row taller only while it has something for that row', () => {
-    expect(narrow('body:has(> .rl-strip :is(.rl-strip__obj, .rl-strip__more))')).toEqual({
+    expect(narrow(HEIGHT)).toEqual({
       '--hud-strip-h': 'calc(var(--hud-strip-row) + var(--hud-strip-row-2))',
     });
   });
@@ -68,34 +77,35 @@ describe('the second row of the top strip on a narrow window (GH-3384)', () => {
   });
 
   it('breaks the line before the second row and keeps the first row its old height', () => {
-    expect(narrow('.rl-strip')).toEqual({ 'flex-wrap': 'wrap', 'align-content': 'flex-start', 'row-gap': '0' });
-    expect(narrow('.rl-strip::after')).toEqual({ content: "''", order: '1', flex: '0 0 100%' });
-    expect(narrow('.rl-strip__right')).toEqual({ height: 'calc(var(--hud-strip-row) - 1px)' });
+    expect(narrow(S)).toEqual({ 'flex-wrap': 'wrap', 'align-content': 'flex-start', 'row-gap': '0' });
+    expect(narrow(`${S}::after`)).toEqual({ content: "''", order: '1', flex: '0 0 100%' });
+    expect(narrow(`${S} .rl-strip__right`)).toEqual({ height: 'calc(var(--hud-strip-row) - 1px)' });
   });
 
   it('puts the objective lines and the list control after the break', () => {
-    expect(narrow('.rl-strip__obj').order).toBe('2');
-    expect(narrow('.rl-strip__limit')).toEqual({ order: '2', flex: 'none' });
-    expect(narrow('.rl-strip__tally')).toEqual({ order: '2', flex: 'none' });
-    expect(narrow('.rl-strip__more')).toEqual({ order: '2', flex: 'none' });
+    expect(narrow(`${S} .rl-strip__obj`).order).toBe('2');
+    expect(narrow(`${S} .rl-strip__limit`)).toEqual({ order: '2', flex: 'none' });
+    expect(narrow(`${S} .rl-strip__tally`)).toEqual({ order: '2', flex: 'none' });
+    expect(narrow(`${S} .rl-strip__more`)).toEqual({ order: '2', flex: 'none' });
   });
 
   it('gives the objective in hand the room first, and cuts a long line instead of wrapping it', () => {
-    expect(narrow('.rl-strip__obj')).toEqual({
+    expect(narrow(`${S} .rl-strip__obj`)).toEqual({
       order: '2',
       flex: '100 1 0',
       'max-width': 'max-content',
       'line-height': 'var(--hud-strip-row-2)',
     });
-    expect(narrow('.rl-strip__deadline')).toEqual({ 'flex-grow': '1', 'min-width': '9rem' });
+    expect(narrow(`${S} .rl-strip__deadline`)).toEqual({ 'flex-grow': '1', 'min-width': '9rem' });
     // Same specificity: the deadline's and the limit's rules have to come after the shared one to win.
-    const at = (sel: string): number => rules(inside).findIndex(([s]) => s.split(',').map(squash).includes(sel));
-    expect(at('.rl-strip__deadline')).toBeGreaterThan(at('.rl-strip__obj'));
-    expect(at('.rl-strip__limit')).toBeGreaterThan(at('.rl-strip__obj'));
+    const at = (name: string): number => rules(inside).findIndex(([s]) => s.split(',').map(squash).includes(`${S} .rl-strip__${name}`));
+    expect(at('obj')).toBeGreaterThanOrEqual(0);
+    expect(at('deadline')).toBeGreaterThan(at('obj'));
+    expect(at('limit')).toBeGreaterThan(at('obj'));
   });
 
   it('lets the mission name give way before a button leaves the screen', () => {
-    expect(narrow('.rl-strip__name')).toEqual({
+    expect(narrow(`${S} .rl-strip__name`)).toEqual({
       flex: '1 1 0',
       'min-width': '6rem',
       'max-width': 'max-content',
@@ -152,6 +162,42 @@ describe('the strip markup the second row relies on (GH-3384)', () => {
     } finally {
       hud.destroy();
     }
+  });
+
+  // The visual gate's frames are sandboxes: a row given to their label covered a strip of the ground (GH-3384).
+  it('gives a sandbox nothing of the second row, and a mission or a versus room its row', () => {
+    const sim = new Sim({ seed: 1, width: 8, height: 8, capacity: 8 });
+    const rowFor = (over: Partial<HudDeps>, lines = 1): [boolean, boolean] => {
+      const hud = new Hud(document.body, {
+        sim,
+        getSelection: () => [],
+        getMission: () => null,
+        hoverStructure: () => -1,
+        hoverEntity: () => -1,
+        gameVersion: '0.1',
+        commander: {
+          shai: { name: 'Shai Hammai', plate: 'Hammai', rank: 'Captain', stars: 2 },
+          idit: { name: 'Idit Zohar', plate: 'Zohar' },
+        },
+        placeName: 'Beit Sahwan',
+        ...over,
+      });
+      try {
+        hud.onTick();
+        const strip = document.body.querySelector(':scope > .rl-strip')!;
+        expect(strip.querySelectorAll('.rl-strip__obj').length).toBe(lines);
+        return [document.body.matches(HEIGHT), strip.matches(S)];
+      } finally {
+        hud.destroy();
+        document.body.replaceChildren();
+      }
+    };
+    expect(rowFor({})).toEqual([false, false]);
+    expect(rowFor({ versusFaction: 'kdf' })).toEqual([true, true]);
+    // A mission with no objective line yet (the tutorial's first steps) keeps the first-row rules and gets no height.
+    expect(rowFor({ getMission: () => ({ name: 'Tel Marum II', result: 'ongoing', objectives: [] }) }, 0)).toEqual([false, true]);
+    const mission: MissionView = { name: 'Tel Marum II', result: 'ongoing', objectives: [{ id: 'a', text: 'Hold the west', primary: true, status: 'active' }] };
+    expect(rowFor({ getMission: () => mission })).toEqual([true, true]);
   });
 
   it('is mounted straight on the body by the game, which the height rule needs', () => {

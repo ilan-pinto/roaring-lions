@@ -2650,46 +2650,47 @@ fieldset.rl-report-dialog__reasons {
 
 /* GH-3384: below 1600 wide the strip's fixed items take the whole width, the objective lines shrank to nothing and at
    1280 two buttons left the screen. The objective lines and the control that opens the list move to a second row. The
-   height is set on `body`, so the clock, the commander box and the messages move down with it. Nothing is removed. */
+   height is set on `body`, so the clock, the commander box and the messages move down with it. Nothing is removed. A
+   sandbox's "Free play" label is not an objective: every rule here skips the strip that carries it. */
 @media (max-width: 1599px) { /* px-ok */
-  body:has(> .rl-strip :is(.rl-strip__obj, .rl-strip__more)) {
+  body:has(> .rl-strip :is(.rl-strip__obj:not([data-free-play]), .rl-strip__more)) {
     --hud-strip-h: calc(var(--hud-strip-row) + var(--hud-strip-row-2));
   }
-  .rl-strip {
+  .rl-strip:not(:has([data-free-play])) {
     flex-wrap: wrap;
     align-content: flex-start;
     row-gap: 0;
   }
   /* Always there, so it gives the first row the height the whole strip had (less the strip's 1px edge). */
-  .rl-strip__right {
+  .rl-strip:not(:has([data-free-play])) .rl-strip__right {
     height: calc(var(--hud-strip-row) - 1px);
   }
   /* A full-width line of no height: nothing ordered after it can share the first row. */
-  .rl-strip::after {
+  .rl-strip:not(:has([data-free-play]))::after {
     content: '';
     order: 1;
     flex: 0 0 100%;
   }
   /* A basis of 0 up to the content's width: a long line cuts with an ellipsis instead of wrapping to a third row. The
      objective in hand takes the room first; a deadline beside it keeps at least its clock, which is written first. */
-  .rl-strip__obj {
+  .rl-strip:not(:has([data-free-play])) .rl-strip__obj {
     order: 2;
     flex: 100 1 0;
     max-width: max-content;
     line-height: var(--hud-strip-row-2);
   }
-  .rl-strip__deadline {
+  .rl-strip:not(:has([data-free-play])) .rl-strip__deadline {
     flex-grow: 1;
     min-width: 9rem;
   }
-  .rl-strip__limit,
-  .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
-  .rl-strip__more {
+  .rl-strip:not(:has([data-free-play])) .rl-strip__limit,
+  .rl-strip:not(:has([data-free-play])) .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__more {
     order: 2;
     flex: none;
   }
   /* The mission name gives way before a button is pushed off the first row. */
-  .rl-strip__name {
+  .rl-strip:not(:has([data-free-play])) .rl-strip__name {
     flex: 1 1 0;
     min-width: 6rem;
     max-width: max-content;
