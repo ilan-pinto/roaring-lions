@@ -2471,6 +2471,16 @@ const qarnHadid3Plan: Plan = (sim, rt, ids, at) => {
         sim.queueCommand({ kind: 'attackMove', ids: col, ...M(x, y) });
       }
     });
+  // GH-3293: on seed 9 on Harder the crew at the relay outlived the first pass (the column was called on to the notch at 110 s with one team of it still
+  // standing), and once the village was held nobody had an order: the tank and three carriers stood on the square until the clock ran out. A player with the
+  // village in hand and the relay still up goes back for it, with every hull that is not on the families.
+  for (let when = 200; when <= 1190; when += 10)
+    at(when, () => {
+      if (rt.objectiveStatus('take_the_village') !== 'complete' || rt.objectiveStatus('kill_the_relay') !== 'active') return;
+      const busy = carriersWithFamilies();
+      const free = main.filter((i) => sim.state.alive[i] === 1 && sim.state.moving[i] === 0 && !busy.has(i) && !(fetching.has(i) && rt.objectiveStatus('get_the_families_clear') === 'active'));
+      if (free.length > 0) sim.queueCommand({ kind: 'attackMove', ids: free, ...M(10, 16) });
+    });
 };
 
 run(
