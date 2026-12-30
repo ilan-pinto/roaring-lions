@@ -3944,7 +3944,7 @@ it takes nothing from a mission now.
 | Draw calls, passes, programs: +0 | +0 calls in every pass, +0 triangles, +0 programs, in all 24 views of all 3 rounds | **Met** |
 | Field preparation on 96x96, at most 20 ms | 22.2 to 26.7 ms over 20 boots of two maps | **Not met** |
 | Field preparation on 48x48, at most 5 ms | 10.6 to 12.7 ms over 10 boots | **Not met** |
-| Texture memory: +144 KiB (48x48), +576 KiB (96x96) | field +147,456 and +589,824 bytes, plus one 1x1 texture of 5 bytes (by the code, the stand-in `heightBlendPlaceholder`) | **Met** on bytes; 2 textures where the design says 1 |
+| Texture memory: +144 KiB (48x48), +576 KiB (96x96) | field +147,456 and +589,824 bytes, plus one 1x1 texture of 5 bytes, not identified | **Met** on bytes; 2 textures where the design says 1 |
 
 **Conditions.** Apple M3 Pro (12 cores, 36 GB), macOS 27.3.1, headless Chromium, ANGLE on Metal, backend `node-webgpu`
 (adapter "apple / metal-3"), Vite dev server, 1280x720 at DPR 2 (canvas 2560x1440), music off, one browser, sim at tick 0,
@@ -3997,15 +3997,18 @@ where `medium` was asked, `high` built where `low` was asked, and an off frame o
 | `milh_flats_l` | low | z2.5 | +0.82 / +1.56 / +1.61 | +1.56 | inconclusive | -0.65 / -0.35 / -0.80 | +2.10 (1.80) | inconclusive |
 | `milh_flats_l` | low | z0.5, 300 figures | +0.58 / +0.79 / +0.66 | +0.66 | inconclusive | +0.17 / +0.28 / -0.10 | +1.45 (0.00) | not met |
 
-**Why the frame readings are rough.** The time of a frame sat in one of two states about twice apart (for example 9 and 18 ms,
-or 24 and 54 ms with 300 figures) and moved between them in the middle of a view, in all three pages. At 300 figures the change is regular: in all 18 readings the
-first off page went slow at its 5th block of 8 and the other two pages at their 6th, which points at the harness rather than
-at other load. The cause was not found,
-so none of these is a safe figure for what a frame takes. On many views the two off pages differ by more than 0.3 ms. `low`
-also reads higher than `medium` overall (+0.63 against +0.45 ms) although it compiles less of the stage, which says the same.
-Looked at afterwards, and not part of the marks: counting only the blocks where all three pages were in the same state, on
-minus off has a median of +0.55 ms at `medium` (above 0 in 82% of 245 blocks) and +0.66 ms at `low` (80% of 248), against
-+0.10 ms between the two off pages (58% and 57%). So the blend does take time; this method cannot say how much to 0.3 ms.
+**Why the frame readings are rough.** On several views the time of a frame sat in one of two states about twice apart (for
+example 9 and 18 ms, or 24 and 54 ms with 300 figures) and moved between them in the middle of a view. At 300 figures the
+change is regular: in all 18 readings the first off page went slow at its 5th block of 8 and the other two pages at their 6th,
+which points at the harness rather than at other load. The cause was not found, so none of these is a safe figure for what a
+frame takes. In 34 of the 72 readings the two off pages differ by more than 0.3 ms. `low` also reads higher than `medium`
+although it compiles less of the stage, which says the same: the median of the 36 round readings in the table is +0.63 ms at
+`low` against +0.45 ms at `medium` (their means, +0.71 against +0.36).
+
+Looked at afterwards, and not part of the marks: keeping only the blocks where the three pages' block medians were within 1.3
+times of each other, the median over those blocks of on minus the mean of the two off pages is +0.55 ms at `medium` (above 0
+in 82% of 245 blocks of 288) and +0.66 ms at `low` (80% of 248), against +0.10 ms for the second off page minus the first (above
+0 in 58% and 57%). So the blend does take time; this method cannot say how much to 0.3 ms.
 
 **Preparation.** The first bake of the field on a fresh page of the game itself (`?sandbox=<map>&gpu=webgpu`), five boots each.
 The bake call only: not the lazy import, the texture or the upload. A dev-server build; a production build was not timed. The
