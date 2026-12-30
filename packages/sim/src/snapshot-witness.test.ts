@@ -531,7 +531,8 @@ describe('snapshot format pin', () => {
     // 937504772 again (watched), so the move is exactly the new rows. 3938442614 is read off a fresh run. No golden hash moved: nothing
     // folds the columns until a type with a magazine AND a type with a `restock_s` effect are both registered. The save epoch moves
     // with these rows (to 12) and is NOT closed by this change: it is closed once, on the joined tree.
-    expect(h >>> 0).toBe(3938442614);
+    // Was 3938442614. Save epoch 12, closed once on the joined tree of 30 Dec 2026. Play changes for a save an earlier build made: a repair order holds a demolisher (GH-3290); a Shift move waits behind a defuse, a charge, a demolition or a breach (GH-3289, GH-3306); an order to go inside or aboard ends the old job (GH-3320), and one to a carrier ends the one to a house (GH-3331); a hull sent where a knocked-out hull stands gets past it (GH-3322); an aircraft down on its formation's call is released (GH-2415, GH-3254); First Light has wire outside its wall (GH-3271, data/missions/beit_sahwan_breach.json). Seven snapshot rows are appended, three for the restock (GH-3282) and four for the sortie (GH-3261), and one runtime row, tunnelsSeen (GH-3374), so an older mid-mission save is refused. Three golden pins are ADDED and none moved: WING_WORLD_PIN, the replay with a fixed-wing type in it (GH-3260), SORTIE_WORLD_PIN (GH-3261) and RESTOCK_WORLD_PIN (GH-3282). tuning.ts gains AIR_WANT_EGRESS, AIR_WANT_REARM and AIR_WANT_REARM_ORDERED. No shipped unit flies fixed-wing, has a sortie or restocks yet. Rows appended: auraRestock, restockClock, restockLive, sortieHome, sortieHomeX, sortieHomeY, sortieLive. 194989695 is read off a fresh run.
+    expect(h >>> 0).toBe(194989695);
   });
 });
 
