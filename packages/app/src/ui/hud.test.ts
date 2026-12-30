@@ -4921,10 +4921,11 @@ describe('the tunnel count on the strip', () => {
     expect(block?.[1]).toMatch(/flex-shrink:\s*0;/);
   });
 
-  it('is hidden below 1600 wide, where it would push the strip buttons off the screen', () => {
-    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
-    const narrow = css.match(/@media \(max-width: 1599px\) \{ \/\* px-ok \*\/\s*\.rl-strip__tally \{([^}]*)\}/);
-    expect(narrow?.[1]).toMatch(/display:\s*none;/);
+  it('is hidden at no width: below 1600 it stands on the second row (GH-3384, GH-3439)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const blocks = [...css.matchAll(/([^{}]*\.rl-strip__tally[^{}]*)\{([^{}]*)\}/g)].map((m) => m[2]);
+    expect(blocks.length).toBeGreaterThanOrEqual(2); // its own rule, and the second row's
+    expect(blocks.filter((b) => /display:\s*none/.test(b))).toEqual([]);
   });
 });
 
