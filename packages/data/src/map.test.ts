@@ -202,9 +202,9 @@ describe('the land block (GH-3187)', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
     // GH-3389: the limestone hills' maps carry the hills' whole block; the lead approved the look on Umm Zeitoun.
     expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']);
-    // GH-3187: the four Tel Marum maps' cut rock has strong round ends as well (the lead's ruling).
+    // GH-3187: the four Tel Marum maps' cut rock has strong round ends as well (the lead's ruling), and since GH-3389's second step so do the hill maps'.
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
-    for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });
 
   it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {

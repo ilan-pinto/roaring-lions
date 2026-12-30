@@ -84,7 +84,8 @@ describe('GH-3389: a hill map\'s file carries the block and nothing else in it m
   it.each(UNCHANGED)('%s: with the block left out, the file is the one of the revision before (sha-256 of its JSON, a literal)', (id, digest) => {
     // Falsify: change one character of a row, a level, a marker or a zone in the map's file.
     const file = shipped[id] as MapJson;
-    expect(file.land).toEqual(BLOCK);
+    // The files also round the rock's ends (GH-3389, step 2). This file measures the straight cut; `land-round.test.ts` the round one.
+    expect(file.land).toEqual({ ...BLOCK, outline: 'strong' });
     const bare = { ...file };
     delete bare.land;
     // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.

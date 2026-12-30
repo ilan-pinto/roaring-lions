@@ -7,6 +7,7 @@
   "grove": "olive",
   "land": {
     "cliffs": "blocks",
+    "outline": "strong",
     "plants": "clumps",
     "ground": "calm",
     "trees": "olive"
