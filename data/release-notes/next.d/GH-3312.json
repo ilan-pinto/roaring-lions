@@ -1,5 +1,5 @@
 {
-  "$comment": "GH-3312. Draft, HOLD FOR LEAD: copy.",
+  "$comment": "GH-3312. Approved by the lead, 30 December 2026, word for word.",
   "units": [],
   "rules": [],
   "fixes": ["The Reduce motion setting now also stops the camera shake and the short freeze when something explodes."]
