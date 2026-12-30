@@ -36,6 +36,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun', 'a2f4be48215391a7695ec989b8d24b717713904c0b272e57dd1145c2c0f0176f'],
   ['umm_zeitoun_2', '5978875ae2e0c76d532ffbada941bc8bff0e09cec5965551182ba65f99d57d18'],
   ['umm_zeitoun_3', '4704ff3c204d0e07e770e13914fdb9013ea855778d3d18b9a5b701e8a951664d'],
+  ['umm_zeitoun_4', '93d504410edb9d092f4ebc385a697841a4f21ca81c661bd8b50b8aaa76f175ba'],
 ];
 
 /**
@@ -51,7 +52,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['umm_zeitoun', 48, 61153, 67259, 1784, 1517],
   ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1583],
   ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2109],
-  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1685],
+  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1676],
   ['qarn_hadid', 48, 67286, 94833, 1619, 1571],
   // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
   // plain it adds 57,075.

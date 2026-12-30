@@ -153,7 +153,7 @@ describe('GH-3187 land.plants: dark on every shipped map, and one switch', () =>
     const ids = Object.keys(shipped) as (keyof typeof shipped)[];
     expect(ids.length).toBeGreaterThan(40);
     // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
-    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3']);
+    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']);
     expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED);
     for (const id of ids) {
       const parsed = parseMap(shipped[id] as MapJson);
