@@ -8,7 +8,7 @@
  * computer's in the frame of the tick they were decided for. The battlefield runs it down the same path as a room (`runFrames`,
  * `applyFrame`'s ownership check, the hash-tick outcome), and local pacing, pause and speed apply as in single-player.
  */
-import { canonicalOrder, callsignOrDefault, factionsOfMatchup, flagSetupFor, offlineSpecialsAllowed, sidesOfFactions, validateConfig, type Frame, type Matchup, type MatchConfig, type MatchTransport, type Seat, type Stamped, type TransportStatus, type WinMode } from '@lions/net';
+import { canonicalOrder, callsignOrDefault, factionsOfMatchup, flagSetupFor, offlineSpecialsAllowed, offlineSwapsAllowed, sidesOfFactions, validateConfig, type Frame, type Matchup, type MatchConfig, type MatchTransport, type Seat, type Stamped, type TransportStatus, type WinMode } from '@lions/net';
 import type { Command } from '@lions/sim';
 import { computerLevelOf, withholdOf, type ComputerLevelId } from '@lions/data';
 import { createCommander } from './computer/commander';
@@ -18,6 +18,7 @@ import { computerSeatOpen } from './computer/open-cells';
 import type { MatchWorld } from './match-world';
 import { OFFLINE_CODE, armOffline, type OfflineHandle } from './offline-slot';
 import { ownedOfflineSpecials } from './offline-specials';
+import { pickedOfflineSwaps, swapsAfterLevel } from './offline-swaps';
 
 /** The human's seat. The computer takes the other. */
 export const HUMAN_SEAT: Seat = 0;
@@ -83,6 +84,12 @@ export interface OfflineRequest {
    *  or bought with coins). The Store specials among them join the HUMAN seat's camp menu (`unlocks`), only where `offlineSpecialsAllowed`
    *  says so: a KDF human against Sarim, to annihilation. Absent or empty, the config is the one it always was. */
   owned?: Iterable<string>;
+  /** GH-3349: the owned Store specials the player chose to field in place of standard units, for a match with no camp (a mirror or a
+   *  goal match, the player on KDF). Only those also in `owned`, with a partner (`data/computer/swaps.json`), are written; in KDF
+   *  against KDF the computer's seat gets the same list, less the ones its level left no partner for. Absent or empty, or in a match
+   *  where a swap is not allowed (`offlineSwapsAllowed`), the config is the one it always was. No caller passes it yet: the Skirmish
+   *  screen's list is the next slice. */
+  swaps?: Iterable<string>;
 }
 
 /** The match both sides run: matched kits, real time, the human at the host end. */
@@ -116,10 +123,28 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
   // Sarim human or a win-mode match gets none and is the config it always was. No special owned is no change at all.
   const specials = r.owned === undefined ? [] : ownedOfflineSpecials(r.owned);
   const human = c.seats[HUMAN_SEAT];
+  // GH-3349: where the match has no camp, the player's picked specials take standard units' places instead (never both: a swap is
+  // refused in an economy match, `offlineSwapsAllowed`, and a camp menu needs one).
+  const swapped = withSwaps(c, r);
+  if (swapped !== null) return swapped;
   if (specials.length === 0 || !offlineSpecialsAllowed(c, human)) return c;
   const withSpecials = validateConfig({ ...c, seats: c.seats.map((s) => (s === human ? { ...s, unlocks: specials } : s)) });
   if (withSpecials === null) throw new Error(`offline match: the config for ${r.map} (${r.matchup}) with Store specials did not validate`);
   return withSpecials;
+}
+
+/** GH-3349: `c` with the request's picked swaps on the human seat (and the computer's, in KDF against KDF), or `null` when the request
+ *  picks none the player owns or this match takes none. What it writes is what `swapsRefusal` accepts (the world reads that again). */
+function withSwaps(c: MatchConfig, r: OfflineRequest): MatchConfig | null {
+  const picked = r.owned === undefined || r.swaps === undefined ? [] : pickedOfflineSwaps(r.owned, r.swaps);
+  if (picked.length === 0) return null;
+  const bot = c.seats[COMPUTER_SEAT];
+  const mirrored = bot.faction === 'kdf' ? swapsAfterLevel(picked, bot.withhold) : [];
+  const candidate = { ...c, seats: c.seats.map((s) => (s.seat === HUMAN_SEAT ? { ...s, swaps: picked } : mirrored.length > 0 ? { ...s, swaps: mirrored } : s)) as unknown as MatchConfig['seats'] };
+  if (!offlineSwapsAllowed(candidate, candidate.seats[HUMAN_SEAT])) return null;
+  const out = validateConfig(candidate);
+  if (out === null) throw new Error(`offline match: the config for ${r.map} (${r.matchup}) with swaps does not validate`);
+  return out;
 }
 
 /** The transport and config for a request, not yet armed. */

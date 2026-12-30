@@ -43,6 +43,7 @@ import type { AccountLedgerStore } from './account-store';
 import { clearBinding, clearDeviceId, readBinding, writeBinding } from './binding';
 import { ACCOUNT_CACHE_KEY, writeCache } from './cache';
 import { isDayLimit, type AccountClient, type AccountError, type CallResult, type CampaignOp, type CouponAnswer, type CreditSettleOp, type ResetFreeAnswer, type SlotPutOp, type VictoryAnswer, type VictoryOp } from './client';
+import type { ConnectionEvents } from './connection';
 import { addHeld, dropHeld, readHeld, removeHeld, type HeldItem } from './local-held';
 import { carriesCampaign, clearTab, heartbeatKey, holdOf, orphanedOutboxes, outboxOwner, outboxTabs, readOutbox, type OutboxOp } from './outbox';
 import { resolveSignedIn, sha256Hex } from './signed-in';
@@ -108,6 +109,8 @@ export interface SyncOptions {
   onVictory?: (opId: string, answer: VictoryAnswer) => void;
   /** Connection state; defaults to `navigator.onLine`. */
   online?: () => boolean;
+  /** GH-3385: where the browser says the connection came back (`window`). Absent, a queued write waits for its own retry. */
+  events?: ConnectionEvents | null;
   newId?: () => string;
   /** This loop's place in `REST_SPREAD_MS`, 0 to 1, read once; defaults to a random one. */
   spread?: () => number;
@@ -229,6 +232,15 @@ export function startSync(o: SyncOptions): SyncHandle {
   const rest = (seconds: number): void => {
     restUntil = o.now() + Math.min(seconds * 1000, REST_MAX_MS) + restSpread;
   };
+  /** GH-3385. The last request got no answer at all, as offline: only a wait that follows one of these may be cut short. */
+  let noAnswer = false;
+  let mayHurry = false;
+  /** The connection came back while a request was still in the air. */
+  let cameBack = false;
+  /** When the retry now waiting is due, and until when no other is brought forward (the due time of the last one that was). Both on
+   *  `mono`: the device's clock can be set while a retry waits. */
+  let retryAt = 0;
+  let spentUntil = 0;
   /** GH-1680 C10: this loop has queued (or found queued) its one `credits.settle`. */
   let settleQueued = false;
 
@@ -311,6 +323,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     const before = readBinding(storage);
     const res = await resolveSignedIn(client, storage);
     if (stopped) return false;
+    noAnswer = res.kind === 'signedOut' && res.off === true && res.answered !== true;
     if (res.kind === 'deleted') {
       wipe();
       mode = 'deleted';
@@ -515,6 +528,7 @@ export function startSync(o: SyncOptions): SyncHandle {
   async function onOk(op: OutboxOp, body: unknown): Promise<Next> {
     if (malformed(op, body)) return failOp(op, true);
     backoff = BACKOFF_START_MS;
+    spentUntil = 0;
     failures.delete(op.opId);
     switch (op.kind) {
       case 'campaign': {
@@ -622,6 +636,7 @@ export function startSync(o: SyncOptions): SyncHandle {
 
   async function onFail(op: OutboxOp, r: Extract<CallResult<unknown>, { ok: false }>): Promise<Next> {
     const err = errorOf(r.body);
+    noAnswer = r.status === 0;
     if (r.status === 401) {
       // The same member still signed in (a cookie that lagged): back off, never retry at once.
       return (await recheck()) ? 'wait' : 'halt';
@@ -750,13 +765,44 @@ export function startSync(o: SyncOptions): SyncHandle {
     if (cancelRetry !== null || stopped) return;
     // A rest is waited out in looks of at most `REST_LOOK_MS`, and the backoff is left where it was for afterwards.
     const left = restLeft();
-    const ms = left > 0 ? Math.min(left, REST_LOOK_MS) : backoff;
+    // GH-3385: a retry that went early and failed used up its own turn, so the next wait begins where that turn was due.
+    const ms = left > 0 ? Math.min(left, REST_LOOK_MS) : backoff + Math.max(0, spentUntil - mono());
     if (left <= 0) backoff = Math.min(backoff * 2, BACKOFF_MAX_MS);
+    mayHurry = left <= 0 && noAnswer;
+    retryAt = mono() + ms;
+    setRetry(ms);
+    if (cameBack) onOnline();
+  }
+  function setRetry(ms: number): void {
     cancelRetry = o.schedule(ms, () => {
       cancelRetry = null;
       void flush();
     });
   }
+
+  /**
+   * GH-3385: the connection came back. A retry that waits because nothing answered goes `BACKOFF_START_MS` from now, not at
+   * the end of a backoff that may have grown to a minute. It is that retry sent early, not one more: when it fails too, the
+   * next is due when it would have been, and until its own turn has passed no other is brought forward, however often the
+   * connection comes and goes. A server that said "later" (429, 503), a day's rest and a held win are left to their own timers.
+   */
+  function onOnline(): void {
+    cameBack = cancelRetry === null && running !== null;
+    if (cancelRetry === null || !mayHurry || mono() < spentUntil) return;
+    const due = retryAt;
+    if (due - mono() <= BACKOFF_START_MS) return;
+    cancelRetry();
+    cancelRetry = o.schedule(BACKOFF_START_MS, () => {
+      cancelRetry = null;
+      if (!online()) {
+        setRetry(Math.max(0, due - mono())); // gone again before anything was sent: the retry keeps its turn
+        return;
+      }
+      spentUntil = due;
+      void flush();
+    });
+  }
+  o.events?.addEventListener('online', onOnline);
 
   /** NB1: an unanswered `GET me` leaves the loop unverified; ask again on the backoff (2 s doubling to 60 s), never at once (`kick` stays out while the timer is set). */
   function retryIfUnverified(): void {
@@ -765,6 +811,7 @@ export function startSync(o: SyncOptions): SyncHandle {
 
   async function drain(): Promise<void> {
     holding = false; // before any return: whoever waits a hold out must not wait on one that is over
+    noAnswer = cameBack = false;
     if (stopped || mode === 'deleted') return;
     if (mode !== 'active' && !(await recheck())) {
       retryIfUnverified();
@@ -778,6 +825,7 @@ export function startSync(o: SyncOptions): SyncHandle {
     }
     cancelRetry?.();
     cancelRetry = null;
+    mayHurry = false;
     if (restLeft() > 0) {
       scheduleRetry(); // refused for the day: nothing is sent, whoever asked for this flush
       return;
@@ -943,6 +991,7 @@ export function startSync(o: SyncOptions): SyncHandle {
       mode = mode === 'deleted' ? mode : 'stopped';
       for (const c of [cancelRetry, cancelDebounce, cancelBeat]) c?.();
       cancelRetry = cancelDebounce = cancelBeat = null;
+      o.events?.removeEventListener('online', onOnline);
     },
     letGo() {
       holds = false;
@@ -953,6 +1002,8 @@ export function startSync(o: SyncOptions): SyncHandle {
       stopped = false;
       mode = 'unverified';
       backoff = BACKOFF_START_MS;
+      spentUntil = 0;
+      o.events?.addEventListener('online', onOnline);
       beat();
       kick();
     },

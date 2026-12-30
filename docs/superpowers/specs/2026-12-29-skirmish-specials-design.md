@@ -347,6 +347,24 @@ Nothing reaches a player until S2, so S1 can land and be measured first.
 - S3: the probe prints the tables of section 5 from fresh seeds; S1 passes if "swap, both sides" stays within 8 points of
   "standard kit" at every level over the seven maps.
 
+**S1 as built (GH-3349).**
+
+- The field is `SeatConfig.swaps`: the specials a seat fields, absent for the standard force. An empty list is refused, so
+  "none" has one spelling.
+- The room guard has two halves. `packages/net` knows where a swap may ride (`offlineSwapsAllowed`: the offline code, no
+  camp, a KDF seat facing the computer, and a computer's seat naming nothing the player's seat does not). The app knows the
+  pairs and the force (`swapsRefusal` in `packages/app/src/net/offline-swaps.ts`): a unit with no partner, a partner the
+  seat's level left at home, and a computer that makes fewer swaps than it can. `buildMatchWorld` throws on a refused
+  config, so a swap is never quietly dropped.
+- The pairs are `data/computer/swaps.json`. `validate:data` holds each special to a Store special and each base to a
+  placement of the KDF placed force.
+- `versusForceOf` puts the special on the FIRST placement of its partner that the level left, on that placement's own
+  offsets. Entity ids and every other placement stay where they were; the assembly layout then seats the body by its own
+  class (`tools/src/skirmish_swaps_layout.test.ts`: no overlap on the nine kinds, at every level).
+- `offlineConfig` takes the player's picks as `OfflineRequest.swaps`. **Absent means no swap**, although the shell already
+  hands over what the player owns: S2's tick list is what passes it, so nothing reaches a player before S2.
+- A replay of a match with swaps keeps the offline word, like one with camp-menu specials, so its config still validates.
+
 **Not in these slices, each its own later piece:**
 
 | Piece | Size | Why later |
@@ -401,12 +419,55 @@ not change. Under option C it would have to.
 ## 14. What was not measured
 
 - A person. Every number is one commander against another. The stand-in uses no ability and buys like the computer.
-- "Swap, both sides" in the three goal modes. It was played to annihilation only, on all seven maps.
+- "Swap, both sides" in the three goal modes. It was played to annihilation only, on all seven maps. (Measured since, by
+  the probe: section 15.)
 - The Long Crest, which is closed to the computer.
 - KDF against Sarim to annihilation on Wadi Tarfan (large) has 8 seeds a cell, not 16: a match there takes about ten seconds.
 - Anything in a browser. No screen was opened.
 
 ---
+
+## 15. The probe's reading (GH-3351, S3)
+
+`pnpm skirmish:probe` plays the tables of section 5 that the game itself can play, through the real swap field and the real
+camp menu, with no patch. It is report only. Each match is the shipped offline skirmish with the computer's seat armed by
+`offlineMatch`; the player is the same stand-in as in section 5.
+
+The run: `pnpm skirmish:probe -- --jobs=2 --out=<json>`, 3,528 games, seeds 335100 to 335111 (12 a cell; used by no earlier
+run), 1,244 seconds on two jobs. `pnpm skirmish:probe -- --from=<json>` prints the tables again from the saved games.
+
+Each cell is the player's wins against Easy / Medium / Hard, and the swap row less the standard row in points.
+
+| Table | Games a cell | Standard kit | Swap | Difference |
+|---|---|---|---|---|
+| KDF against KDF, annihilation (7 maps) | 168 | 99 / 83 / 61 | 93 / 83 / 59 | -6.0 / 0.0 / -2.4 |
+| KDF against KDF, points (7 maps) | 168 | 96 / 84 / 65 | 94 / 78 / 60 | -2.4 / -6.0 / -6.0 |
+| KDF against KDF, flag (4 maps) | 96 | 100 / 94 / 48 | 100 / 83 / 57 | 0.0 / -10.4 / +9.4 |
+| KDF against KDF, camp (3 maps) | 72 | 99 / 83 / 65 | 93 / 86 / 57 | -5.6 / +2.8 / -8.3 |
+| KDF against Sarim, camp (2 maps) | 48 | 71 / 42 / 46 | 92 / 58 / 69 | +20.8 / +16.7 / +22.9 |
+| KDF against Sarim, annihilation: the camp menu (3 maps) | 36 | 86 / 53 / 25 | 86 / 56 / 25 | 0.0 / +2.8 / 0.0 |
+
+In KDF against KDF the swap is on both sides, by the rule. In the last row "swap" is all twelve on the camp menu.
+
+Read:
+
+- **The S3 gate holds.** Over the seven maps, with the swap on both sides, every level is within 8 points of the standard
+  force. So does the points race.
+- **Flag and camp are outside 8 points at some levels and inside what their games can tell apart.** Flag has 96 games a
+  cell (about 11 points) and reads -10.4 against Medium and +9.4 against Hard, in opposite directions. Camp has 72 (about
+  12 points) and reads -8.3 against Hard. Neither is a finding at this count; more seeds would settle them.
+- **Easy gets a little harder for the player, not easier** (99% to 93% to annihilation and to the camp). The Easy computer
+  keeps its level's handicap and gains seven specials.
+- KDF against Sarim to the camp is about 20 points easier at every level, as section 5.2 found and the lead accepted.
+- The camp menu changes nothing in the stand-in's hands, as section 5.3 found.
+
+Not played, because the game has no input for them: the "add for free" rows, the one-unit rows, the "save for one unit" rows
+and the medical table. Those came from the trial patch of the appendix.
+
+**No reward, end to end.** `packages/app/src/net/offline-no-reward.test.ts` closes the gap of section 8: it plays an offline
+match with swaps to a win and then walks the shell's end-of-match steps, with a wallet, an account, a ledger, the saves and
+the settings in a counting storage and every network door counted. Nothing is written and nothing is called. The guard that
+an offline match has no room to report to is now a function of its own (`reportingRoom`), so the test can drop it.
 
 ## Appendix: the trial, so it can be run again
 

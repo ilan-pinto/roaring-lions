@@ -4,7 +4,7 @@
 
 Written 18 Nov 2026 by an AI coding assistant from the repository at `origin/dev` `e1845a77e` and the head of PR 1481 (`cl/privacy-form`, `1f4e9749d`). It replaces the 15 Nov proposal (PR 1475, `privacy-contact-proposal.md`), which the lead ruled on (C1 to C5, below). Nothing here changes the Worker or the game.
 
-**Third draft, 18 Dec 2026:** re-checked against `dev` of 18 Dec 2026 and the head of PR 1502 on that day. A section marked **[changed 18 Dec]** differs from the second draft; `README.md` in this folder lists each change and why. The paragraph in section 2 and the names in section 5 are unchanged on `dev`: the files PR 1481 added (`privacy-request.ts`, `SECURITY.md`, `security-txt.ts`) have not changed since its head `1f4e9749d`. **Updated 22 Dec 2026 (GH-2938):** the parts marked **[changed 22 Dec]** re-checked against `dev` `48f12dd4b`.
+**Third draft, 18 Dec 2026:** re-checked against `dev` of 18 Dec 2026 and the head of PR 1502 on that day. A section marked **[changed 18 Dec]** differs from the second draft; `README.md` in this folder lists each change and why. The paragraph in section 2 and the names in section 5 are unchanged on `dev`: the files PR 1481 added (`privacy-request.ts`, `SECURITY.md`, `security-txt.ts`) have not changed since its head `1f4e9749d`. **Updated 22 Dec 2026 (GH-2938):** the parts marked **[changed 22 Dec]** re-checked against `dev` `48f12dd4b`. **Updated 30 Dec 2026 (GH-1417):** the parts marked **[changed 30 Dec]** re-checked against `main` `5a628ce8b`. No paragraph was reworded.
 
 **Rule for this file:** every name, route and sentence below is copied from PR 1481 (and, for chat reports, **[changed 22 Dec]** from `dev` as GH-2249 landed it), and nothing is reworded, **except section 3**. Section 3 is a deliberate shortening for other places, and says so. If a PR's wording changes before it merges, this file must follow it, not the other way round. No email address and no legal entity are invented. Brackets mark what only the lead can supply.
 
@@ -15,7 +15,7 @@ Written 18 Nov 2026 by an AI coding assistant from the repository at `origin/dev
 - **The form has shipped.** PR 1481 merged on 23 Nov and went live with the v0.135.0 deploy of 24 Nov (PR 1760). `/privacy` now carries the paragraph in section 2, and `/privacy/request`, `SECURITY.md` and `/.well-known/security.txt` exist on `dev` and `main`.
 - **C4 (no interim change)** is spent: the page kept the GitHub-issue sentence until the form shipped.
 - **Migration `0007_feedback_privacy.sql` and the wording read** moved to the promotion checklist by the lead's ruling of 23 Nov on GH-1417, and the v0.135.0 deploy (PR 1760) recorded `gh1417-d1-0007`, `gh1417-privacy-read` and `gh1417-legal-read` as done.
-- **[changed 22 Dec]** **PR 1502** (chat Block and Report) closed unmerged. GH-2249 rebuilt it on GH-2877's report (PRs 2928 and 2930, merged to `dev` 22 Dec, not on `main`). Its own `/privacy` paragraph, approved on 17 Nov, is replaced by two bullets the lead approved on 22 Dec (section 4).
+- **[changed 30 Dec]** **PR 1502** (chat Block and Report) closed unmerged. GH-2249 rebuilt it on GH-2877's report (PRs 2928 and 2930, merged to `dev` 22 Dec; on `main` on 30 Dec). Its own `/privacy` paragraph, approved on 17 Nov, is replaced by two bullets the lead approved on 22 Dec (section 4).
 
 ## 2. The paragraph on `/privacy` (from PR 1481)
 
@@ -25,7 +25,7 @@ Heading "Contact and minimum age". The words "private request form" are the link
 >
 > The minimum age to sign in is 16.
 
-*Source:* PR 1481, `packages/worker/src/privacy-page.ts` (`PRIVACY_CONTACT = 'private request form'`, the `<a href="/privacy/request">` in "Contact and minimum age"; `PRIVACY_MIN_AGE = 16`; `PRIVACY_UPDATED` 2026-11-16, to be re-bumped at merge). **[changed 22 Dec]** `PRIVACY_UPDATED` is now `'2026-12-22'` on `dev` (PR 2928, pinned by `privacy-page.test.ts`); it had stayed at 16 Nov while the page changed.
+*Source:* PR 1481, `packages/worker/src/privacy-page.ts` (`PRIVACY_CONTACT = 'private request form'`, the `<a href="/privacy/request">` in "Contact and minimum age"; `PRIVACY_MIN_AGE = 16`; `PRIVACY_UPDATED` 2026-11-16, to be re-bumped at merge). **[changed 30 Dec]** `PRIVACY_UPDATED` is `'2026-12-27'` on `main` (pinned by `privacy-page.test.ts`); it had stayed at 16 Nov while the page changed, until PR 2928.
 
 ## 3. The same contact, short, for the terms and a store page
 
@@ -39,7 +39,7 @@ For `terms-of-use-draft.md` section 13, and a store page's privacy or support fi
 
 ## 4. The chat-report text (GH-2249, replacing PR 1502's paragraph) **[changed 22 Dec]**
 
-PR 1502's own section, "Reports of another player's chat", did not survive. Its refresh (GH-2249) put chat reports on the report GH-2877 shipped, which names no session, map or guest, so that paragraph would no longer be true. On `/privacy` the chat now has two bullets under "Public matches, reports and queue locks", quoted here from `packages/worker/src/privacy-page.ts` on `dev`. The lead approved both as written on 22 Dec (the commit of PR 2928 records it):
+PR 1502's own section, "Reports of another player's chat", did not survive. Its refresh (GH-2249) put chat reports on the report GH-2877 shipped, which names no session, map or guest, so that paragraph would no longer be true. On `/privacy` the chat now has two bullets under "Public matches, reports and queue locks", quoted here from `packages/worker/src/privacy-page.ts`. **[changed 30 Dec]** Both match `main` word for word. The lead approved both as written on 22 Dec (the commit of PR 2928 records it):
 
 > You can report another member from a public match. A report holds the reported member's Player ID, a reason and an optional note. A report made from the chat also holds the room's last messages as your game received them: at most ten, yours included, and any you had muted or blocked, unchecked. A report holds nothing that names you: no account, no Player ID of yours, no random ID from the usage reports, no address. Only the person who runs Roaring Lions reads it, it is never posted to GitHub, nothing is done to a member automatically, and after 180 days the reported Player ID, the messages and your note are removed.
 >
@@ -47,7 +47,7 @@ PR 1502's own section, "Reports of another player's chat", did not survive. Its 
 
 "The project lead" (PR 1502's phrase) is gone with it; the bullets say "the person who runs Roaring Lions", as PR 1481 does.
 
-**One wording mismatch to settle, now three names** **[changed 22 Dec]****:** PR 1481 says "the person who runs Roaring Lions"; `/privacy` on `dev` also says (since 15 Nov: missed by the second draft) "The Roaring Lions team" ("What the team can see"), while `SECURITY.md` says "the maintainer". They mean the same person (C3). Which phrase the page uses is the lead's choice (open question 1).
+**One wording mismatch to settle, now three names** **[changed 22 Dec]****:** PR 1481 says "the person who runs Roaring Lions"; `/privacy` (**[changed 30 Dec]** on `main`) also says (since 15 Nov: missed by the second draft) "The Roaring Lions team" ("What the team can see"), while `SECURITY.md` says "the maintainer". They mean the same person (C3). Which phrase the page uses is the lead's choice (open question 1).
 
 ## 5. Names, routes and rules (identical everywhere)
 
@@ -55,7 +55,7 @@ PR 1502's own section, "Reports of another player's chat", did not survive. Its 
 |---|---|---|---|
 | Privacy page | `/privacy`, title "How your data is kept - Roaring Lions" | What is stored, for how long; script-free, cookie-free | `packages/worker/src/privacy-page.ts` |
 | Request form | `/privacy/request`, title "Privacy request - Roaring Lions", heading "Send a privacy request" | Four choices: access, export, deletion, correction. Optional display name or Player ID, details, optional contact. Needs JavaScript | `packages/worker/src/privacy-request.ts` (PR 1481) |
-| Where it goes | `POST /api/feedback`, `category: "privacy"`, `source: "privacy"` | Same origin check, caps, kill switch; its own 30-a-day bucket. No player, session or tester id; no picture or replay | PR 1481 (`feedback-meta.ts`, `feedback-ingest.ts`, `data/schemas/feedback.schema.json`) |
+| Where it goes | `POST /api/feedback`, `category: "privacy"`, `source: "privacy"` | Same origin check, caps, kill switch; its own 30-a-day bucket. **[changed 30 Dec]** Past it, an address's first request of the day still lands, from a reserve of 70. No player, session or tester id; no picture or replay | PR 1481 (`feedback-meta.ts`, `feedback-ingest.ts`, `data/schemas/feedback.schema.json`); `FIRST_OF_DAY_RESERVE` |
 | Who reads it | "the person who runs Roaring Lions" | The lead alone (C3), on the password-protected `/stats` feedback page. Never a GitHub issue link | PR 1481 (`feedback-page.ts`, `feedback-triage.ts`) |
 | Retention | 180 days, then "cut down to the type of request" | **[changed 18 Dec]** Two steps. The contact and ids go at 180 days, with every feedback note, in the daily purge (`purgeExpired`). The text and the lead's note are cut down by the privacy trim, `purgePrivacyRequests`, which since PR 1864 (27 Nov) runs only on the cron's "retention" pass, every other day (by the count of days since 1 Jan 1970, not by calendar date; the cron runs at 03:17 UTC). So a request is cut down within just under 182 days of arriving. A first line that is not one of the four types becomes "Request" | `packages/worker/src/feedback-triage.ts`; `packages/worker/src/cron.ts` (`passOf`); `wrangler.jsonc` (`crons`) |
 | Reference shown | "Sent. Your reference is FB-nnnn." | The requester's receipt | `privacy-request.ts` (PR 1481) |

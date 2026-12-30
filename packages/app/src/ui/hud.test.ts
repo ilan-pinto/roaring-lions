@@ -240,6 +240,75 @@ describe('top strip', () => {
     expect(r.host.querySelector('.rl-clock')!.textContent).toBe('1:30');
   });
 
+  // GH-3258: the count beside the objective in hand is that objective's own, whatever row is listed before it. Tel Marum I
+  // lists its optional screen before its evacuation; the strip showed the evacuation with no count while the screen ran.
+  it('stamps the count of the objective in hand when an earlier row is still counting', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'screen', type: 'survive_until', text: 'Stay in the field', primary: false, status: 'active', ticksLeft: 172 * 20 },
+          { id: 'evac', type: 'evacuate_before', text: 'Get them out', primary: true, status: 'active', ticksLeft: 232 * 20 },
+        ],
+      })
+    );
+    const row = r.host.querySelector('[data-obj="evac"]');
+    expect(row?.textContent).toContain('Get them out');
+    expect(row?.querySelector('b')?.textContent).toBe('3:52');
+    expect(r.host.querySelectorAll('.rl-strip__deadline')).toHaveLength(0);
+    expect(r.strip()).not.toContain('2:52'); // the screen's own count is the big clock's, not the strip's
+    expect(r.host.querySelector('.rl-clock')!.textContent).toBe('2:52');
+  });
+
+  // GH-3258, seen in the browser: Tel Marum I's evacuation text is long enough to be cut at 1440 px, and the count rode at the
+  // END of the same shrinking span, so the ellipsis took the count with it ("...muster ground insid…") and the strip looked
+  // exactly as it did before. The count is a stamp beside the text, outside what shrinks: the text gets its own span.
+  describe('the count beside the objective in hand is never part of what the ellipsis cuts (GH-3258)', () => {
+    const timed = () =>
+      rig(
+        mission({
+          objectives: [
+            { id: 'screen', type: 'survive_until', text: 'Stay in the field', primary: false, status: 'active', ticksLeft: 172 * 20 },
+            { id: 'evac', type: 'evacuate_before', text: 'Get them out', primary: true, status: 'active', ticksLeft: 232 * 20 },
+          ],
+        })
+      );
+
+    it('puts the text, with its mark, in a span of its own and the count after it, as the row\'s own child', () => {
+      const row = timed().host.querySelector('[data-obj="evac"]')!;
+      expect(row.classList.contains('rl-strip__obj--counted')).toBe(true);
+      const kids = [...row.children];
+      expect(kids.map((k) => k.tagName)).toEqual(['SPAN', 'B']);
+      expect(kids[0].className).toBe('rl-strip__obj-text');
+      expect(kids[0].textContent).toContain('Get them out');
+      expect(kids[0].textContent).not.toContain('3:52');
+      expect(kids[0].querySelector('svg')?.getAttribute('data-symbol')).toBe('objectiveOpen');
+      expect(kids[1].textContent).toBe('3:52');
+      // Nothing loose in the row: every character is in one of the two.
+      expect([...row.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim() !== '')).toEqual([]);
+    });
+
+    it('leaves a row with no count exactly as it was: no extra span, no extra class', () => {
+      const untimed = mission({ objectives: [{ id: 'town', type: 'capture', text: 'Take the town', primary: true, status: 'active' }] });
+      const row = rig(untimed).host.querySelector('.rl-strip__obj')!;
+      expect(row.className.trim()).toBe('rl-strip__obj');
+      expect([...row.children].map((k) => k.tagName.toLowerCase())).toEqual(['svg']);
+      expect(row.textContent).toContain('Take the town');
+      expect(row.querySelector('.rl-strip__obj-text')).toBeNull();
+      expect(row.querySelector('b')).toBeNull();
+    });
+
+    // What a DOM test cannot see is the cut itself; the rules that make it are read back off theme.css.
+    it('theme.css lets only the text shrink: the row lays the two side by side, and the count keeps its width', () => {
+      const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+      const rule = (sel: string): string => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+      expect(rule('.rl-strip__obj--counted')).toMatch(/display:\s*flex/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/min-width:\s*0/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/overflow:\s*hidden/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/text-overflow:\s*ellipsis/);
+      expect(rule('.rl-strip__obj--counted > b')).toMatch(/flex:\s*none/);
+    });
+  });
+
   it('marks a failed primary with the readable red, not the fill-only one', () => {
     const r = rig(
       mission({
@@ -4811,5 +4880,82 @@ describe('the enemy card: a prisoner', () => {
     const head = clusterRig(() => [world.at], { hoverEntity: () => enemy }, world).host.querySelector<HTMLElement>('.rl-fire .rl-label')!;
     expect(head.querySelector('.rl-fire__note')!.textContent).toBe(t('unit.state.prisoner'));
     expect(head.querySelector('[data-symbol="pinned"]')).toBeNull();
+  });
+});
+
+// GH-3374: the strip's short form of the same count, as its own segment after the line it belongs to.
+describe('the tunnel count on the strip', () => {
+  const seal = (found: number, down: number) => ({
+    id: 'seal', type: 'collapse', text: 'Close the routes', primary: true, status: 'active', tunnels: { total: 4, found, down },
+  });
+  const tally = (r: Rig, id = 'seal'): string | null => r.host.querySelector(`[data-tally="${id}"]`)?.textContent ?? null;
+
+  it('reads each state', () => {
+    expect(tally(rig(mission({ objectives: [seal(0, 0)] })))).toBe('tunnels 0/4');
+    expect(tally(rig(mission({ objectives: [seal(2, 0)] })))).toBe('tunnels 2/4');
+    expect(tally(rig(mission({ objectives: [seal(3, 1)] })))).toBe('tunnels 3/4 · 1 down');
+    expect(tally(rig(mission({ objectives: [seal(4, 4)] })))).toBe('tunnels 4/4 down');
+  });
+
+  it('follows the deadline line when the strip is showing another objective', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'hold', type: 'hold_for', text: 'Hold the gate', primary: true, status: 'active' },
+          { ...seal(2, 0), ticksLeft: 90 * 20 },
+        ],
+      })
+    );
+    const segment = r.host.querySelector('[data-tally="seal"]')!;
+    expect(segment.previousElementSibling?.getAttribute('data-obj')).toBe('seal');
+    expect(segment.textContent).toBe('tunnels 2/4');
+  });
+
+  it('draws nothing for an objective without a count', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    expect(r.host.querySelector('[data-tally]')).toBeNull();
+  });
+
+  it('never shrinks, since the line beside it can be cut to nothing', () => {
+    const block = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').match(/\n\.rl-strip__tally \{([^}]*)\}/);
+    expect(block?.[1]).toMatch(/flex-shrink:\s*0;/);
+  });
+
+  it('is hidden below 1600 wide, where it would push the strip buttons off the screen', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    const narrow = css.match(/@media \(max-width: 1599px\) \{ \/\* px-ok \*\/\s*\.rl-strip__tally \{([^}]*)\}/);
+    expect(narrow?.[1]).toMatch(/display:\s*none;/);
+  });
+});
+
+// GH-3374: the count beside it takes room, so the line is shorter. The words give it up, never the time. On the joined tree the
+// box is GH-3258's (`rl-strip__obj--counted`, `rl-strip__obj-text`), which landed first; GH-3374's own pair of classes is gone.
+describe('an objective line that carries its clock', () => {
+  const sheet = (): string => readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+  const decls = (selector: string): string => sheet().split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+
+  it('boxes the words and leaves the clock outside the box', () => {
+    const r = rig(mission());
+    const line = r.host.querySelector('[data-obj="hold_west"]')!;
+    expect(line.classList.contains('rl-strip__obj--counted')).toBe(true);
+    const words = line.querySelector(':scope > .rl-strip__obj-text')!;
+    expect(words.textContent?.trim()).toBe('Hold the west');
+    expect(words.querySelector('b')).toBeNull();
+    expect(line.querySelector(':scope > b')?.textContent).toContain('2:40');
+  });
+
+  it('leaves a line without a clock as one run of text', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    const line = r.host.querySelector('[data-obj="a"]')!;
+    expect(line.classList.contains('rl-strip__obj--counted')).toBe(false);
+    expect(line.querySelector('.rl-strip__obj-text')).toBeNull();
+  });
+
+  it('cuts the words with an ellipsis and never shrinks the clock', () => {
+    expect(decls('.rl-strip__obj--counted')).toMatch(/display:\s*flex;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/min-width:\s*0;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/overflow:\s*hidden;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(decls('.rl-strip__obj--counted > b')).toMatch(/flex:\s*none;/);
   });
 });

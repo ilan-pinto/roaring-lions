@@ -199,7 +199,7 @@ import { briefingBeats, briefingHoldsDeployment, broughtFor, showDownloadProgres
 import { INTRO_MS, foldGeometry, introCamera, introPlan, introStartPose, introToward, type IntroCamera } from './ui/mission-intro';
 import { runMissionIntro, type IntroRun } from './ui/mission-intro-run';
 import { briefingGlance, objectiveClock } from './ui/briefing-glance';
-import { groundMarks } from './ui/ground-marks';
+import { briefingObjectives, groundMarks } from './ui/ground-marks';
 import { briefingSections, pickBriefingImage } from './ui/briefing-sections';
 import { deployRosterView } from './ui/deploy-roster';
 import { deployedLedger, type DeploySelection } from './ui/deploy-select';
@@ -299,7 +299,6 @@ import {
 } from './sandbox-force';
 import {
   RIGGED_UNIT_MESHES,
-  VEHICLE_UNIT_MESHES,
   BUILDING_MESHES,
   VFX_MESHES,
   meshUrl,
@@ -311,6 +310,9 @@ import {
   riggedUnitFiles,
   civilianFiguresOf,
   meshManifestFor,
+  vehicleMeshUrl,
+  unitMeshUrl,
+  MISSION_UNIT_PICTURES,
   dracoDecoderPath,
 } from './mesh-catalogue';
 import { rendererOptionsFor } from './renderer-options';
@@ -2537,7 +2539,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** This battlefield's room, when it is one seat of a match (N1b task 8):
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
-  const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -3032,7 +3034,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -3069,7 +3071,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.
-  const meshManifest = meshManifestFor(meshPlan);
+  // GH-3179: a mission's units (foot teams, civilians, the wounded and vehicles) come from the half-size set.
+  const meshManifest = meshManifestFor(meshPlan, MISSION_UNIT_PICTURES);
   /**
    * Types whose mesh is fetched AFTER the mission is running rather than
    * before it starts.
@@ -3271,8 +3274,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // player orders one (`warmUnitMesh`, per tick below) -- most are never
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
-      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
-      : three.loadVehicleMesh(typeId, meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
+      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map((file) => unitMeshUrl(file, MISSION_UNIT_PICTURES)), rigged.faction, { cold })
+      : three.loadVehicleMesh(typeId, vehicleMeshUrl(typeId, MISSION_UNIT_PICTURES), { cold });
     job.then(
       () => {
         if (!disposed) meshReady.add(typeId);
@@ -3362,7 +3365,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const m = resolvedMission;
         const mapMeta = m.map as { time_of_day?: string; player_start?: number[] };
         const sections = briefingLayout(mission)?.sections ?? null;
-        const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
+        const glanceObjectives = briefingObjectives(m.objectives);
         return {
           glance: briefingGlance({
             mapName: mapName(mapJson.id, mapJson.name),
@@ -3830,7 +3833,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // can be made before it. Fails soft: a call then flies what loaded.
   afterFirstFrame.push(() => {
     three
-      .loadSupportAircraftMeshes(meshUrl(VEHICLE_UNIT_MESHES.heli_peten_gunship), meshUrl(VFX_MESHES.strikeJet))
+      .loadSupportAircraftMeshes(vehicleMeshUrl('heli_peten_gunship', MISSION_UNIT_PICTURES), meshUrl(VFX_MESHES.strikeJet))
       .catch((err: unknown) => console.error('support aircraft meshes failed to load', err));
   });
   /** H3: with an intro, the batch starts when the intro ENDS instead (the
