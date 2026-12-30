@@ -84,6 +84,7 @@
         "cliffs": { "type": "string", "enum": ["blocks"] },
         "plants": { "type": "string", "enum": ["clumps"] },
         "ground": { "type": "string", "enum": ["calm", "coast"] },
+        "soil": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "GH-3325: a coast map's field soil, over the sand. Left out, the ground's own strength (0.55)." },
         "trees": { "type": "string", "enum": ["olive"] }
       }
     },

@@ -19625,6 +19625,10 @@ export function composeTerrainFrom(
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
+  // GH-3325: where the ground program does not read the land field (Low), the build lays it into the vertex colours. The
+  // field is the mission's: made at the first build and carried in the state, as the land program's texture is made once.
+  const landBake = tones.landBake === true ? (prev?.landBake ?? buildLandField(input)) : null;
+  if (landBake !== null) input.landBake = landBake;
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
@@ -19697,7 +19701,10 @@ export function composeTerrainFrom(
       decorPlacements: decorTiled.placements,
       propPlacements: propPlacements(input),
     },
-    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+    state: {
+      ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+      ...(landBake !== null ? { landBake } : {}),
+    },
     rebuiltTiles,
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,

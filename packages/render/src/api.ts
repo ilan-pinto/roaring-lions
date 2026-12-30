@@ -179,6 +179,10 @@ export interface TerrainTones {
   earthStrength?: number;
   landDust?: string;
   landDustStrength?: number;
+  /** GH-3325: the ground program in use does not read the land field (Low, `&terrain2=0`), so the ground build lays its soil
+   *  and dust into the vertex colours (`TerrainInput.landBake`). Only `land-ground.ts` sets it, and never beside a land
+   *  program, which would draw both twice. */
+  landBake?: true;
   calmScatter?: readonly [string, string];
   soilSoft?: true;
   /**
