@@ -160,7 +160,8 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     let beside = 0;
     for (const p of c.decor) {
       if (p.family === 'tree' || p.family === 'old_olive') trees++;
-      if (p.family !== 'bush' || p.small === true || p.foot === true) continue;
+      // A small bush on a rock top is the rim's; on open ground it is a cushion of the plain, and counts.
+      if (p.family !== 'bush' || (p.small === true && c.input.blocked[Math.floor(p.z) * c.input.width + Math.floor(p.x)] !== 0) || p.foot === true) continue;
       const x = Math.floor(p.x);
       const y = Math.floor(p.z);
       if (groveAt(c.input, x, y)) onGrove++;
@@ -205,7 +206,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     expect(census(control).onGrove).toBe(250);
     expect(census(bare).onGrove).toBe(18);
     for (const p of bare.decor) {
-      if (p.family !== 'bush' || p.small === true || p.foot === true) continue;
+      if (p.family !== 'bush' || (p.small === true && bare.input.blocked[Math.floor(p.z) * bare.input.width + Math.floor(p.x)] !== 0) || p.foot === true) continue;
       const x = Math.floor(p.x);
       const y = Math.floor(p.z);
       if (!groveAt(bare.input, x, y)) continue;

@@ -1480,27 +1480,33 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
 
-  it('the small objects alone stay out of the shadow pass: nothing taller than 0.5 m, and no scrub, tree or boulder among them', () => {
+  it('the small objects alone stay out of the shadow pass: nothing a metre tall, and no oak scrub, tree or boulder among them', () => {
     // `small` is what keeps an object out of the sun's map and the AO pre-pass (`decor-mesh.ts`). No map draws one without the
     // block. Model heights at scale 1 as in the rim test above: grass 0.40 m, bush 0.90 m, rock 0.552 m; a fallen slab lies
     // flat, at scale 1 or under.
     expect(today.decor.filter((p) => p.small === true).length).toBe(0);
     const small = both.decor.filter((p) => p.small === true);
     const count: Record<string, number> = {};
+    let lowBushes = 0;
     for (const p of small) {
       count[p.family] = (count[p.family] ?? 0) + 1;
       expect(['grass', 'bush', 'rock', 'slab']).toContain(p.family);
       if (p.family === 'rock') expect(0.552 * p.scale).toBeLessThanOrEqual(0.34);
-      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      // A bush: a rim's cushion under half a metre, or a cushion of the open ground, 0.45 to 0.7 m. Never a metre.
+      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.9 * 0.77 + 1e-9);
+      // On open ground a small bush is a cushion of the plain; on a rock top it is the rim's.
+      if (p.family === 'bush' && both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] === 0) lowBushes++;
+      else if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'grass') expect(0.4 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'slab') expect(p.scale).toBeLessThanOrEqual(1);
     }
     // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeGreaterThanOrEqual(100);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
     // And no more than the frame can pay for: 119 plants and 256 stones on this map since the rim's shares were cut (they
     // were 0.035 and 0.05, and the rim alone drew 361 objects here) and the fans of fallen stone made smaller.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
+    // The plain's cushions are counted apart: they were drawn before, and are only out of the sun's map now.
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeLessThanOrEqual(135);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(266);
     // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
     // and every object of the open ground that today's map draws too.
@@ -1516,6 +1522,16 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
         expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
       }
     }
+    // The open ground's cushions (three to five bushes of 0.5 to 0.77 of the model, `clumps.ts`): every one is small, so
+    // none is drawn into the sun's map or the AO pre-pass. Oak scrub, a metre tall and more, still is.
+    let cushions = 0;
+    for (const p of both.decor) {
+      if (p.family !== 'bush' || p.scale > 0.77 + 1e-9 || todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) continue;
+      cushions++;
+      expect(p.small, `cushion at ${p.x},${p.z} scale ${p.scale}`).toBe(true);
+    }
+    note(`[small tel_marum] bushes of a cushion's size that are not today's ${cushions}, small bushes on open ground ${lowBushes}`);
+    expect(lowBushes).toBeGreaterThanOrEqual(CUSHIONS_FLOOR);
     note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes 0.9 m tall or more, ${kept} of today's objects`);
     expect(tallBushes).toBeGreaterThanOrEqual(50);
     expect(kept).toBeGreaterThanOrEqual(300);
@@ -1919,9 +1935,11 @@ describe('GH-3187 land on Medium and Low: less of the small growth, by the playe
   const known = new Set([...cliffs.decor, ...clumps.decor].map(key));
   /** The scrub against the walls: bushes that only a map with both keys draws, a metre tall or more. */
   const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && p.small !== true && !known.has(key(p)));
+  /** A small bush on open ground is a cushion of the plain (out of the sun's map, and drawn on every preset), not the rim's. */
+  const onRock = (p: DecorPlacement): boolean => both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] !== 0;
   /** What stands on the rims: every small plant, and the small stones of a gravel patch (0.25 of the model or under; a
    *  fallen stone is 0.3 or over). No `landform` here, so no shrub of a top's earth is among them. */
-  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || p.family === 'bush' || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
+  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || (p.family === 'bush' && onRock(p)) || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
   const fallenOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'slab' || (p.family === 'rock' && p.scale > 0.25 + 1e-9)));
 
   it('a map without the block is the same on every preset: no key, the same objects', () => {
@@ -2912,3 +2930,6 @@ describe('GH-3187 land.cliffs: the checks that count over the four maps had some
     expect(scrubPlants).toBeLessThanOrEqual(SCRUB_PLANTS * 1.05);
   });
 });
+
+/** Tel Marum's bushes under a metre that today's map does not draw: 91 measured. */
+const CUSHIONS_FLOOR = 80;

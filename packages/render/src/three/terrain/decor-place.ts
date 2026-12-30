@@ -1765,6 +1765,9 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           y: surfaceWorldY(surface, cx, cz),
           yawTurns: fanYaw(tileHash(x * 29 + k + 17609, y * 31 + k + 17707)),
           scale: CUSHION_SCALE_MIN + tileHash(x * 37 + k + 17807, y * 41 + k + 17903) * (CUSHION_SCALE_MAX - CUSHION_SCALE_MIN),
+          // Under a metre (0.45 to 0.7 m): its shadow is a few pixels at its own foot, and drawing it into the sun's map
+          // and the AO pre-pass cost more than it showed (Tel Marum II's frame). Same count, same places.
+          small: true,
         });
       }
       return;
