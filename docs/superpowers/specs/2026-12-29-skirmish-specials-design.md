@@ -365,6 +365,24 @@ Nothing reaches a player until S2, so S1 can land and be measured first.
   hands over what the player owns: S2's tick list is what passes it, so nothing reaches a player before S2.
 - A replay of a match with swaps keeps the offline word, like one with camp-menu specials, so its config still validates.
 
+**S2 as built (GH-3350).**
+
+- One tick list behind both doors (`packages/app/src/ui/skirmish-specials.ts`): step 4 of the Skirmish screen, and the
+  versus screen's computer section, above its button. Each row is a native checkbox inside its label, so a mouse, a finger
+  and the keyboard all tick it. Every row starts ticked, and a tick is kept while the screen is up.
+- What the list offers is plain data (`skirmish-specials-model.ts`): a camp match lists every owned special ("Joins your
+  camp menu"); a match with no camp lists the owned ones with a partner ("Replaces the ...") and names the rest as staying
+  home; as Sarim there is no list, and one line says the standard kit is fielded. It decides nothing: a test builds the real
+  config for each of the 31 kinds and holds what the screen says to what that config carries.
+- The screens send the ticked ids (`specials`). The shell turns them into the request with the account's own list
+  (`fieldedRequest`): a screen cannot grant a unit. The ticks go on as both `owned` and `swaps`; which one a match reads is
+  still `offlineConfig`'s rule. So in a camp match an unticked special now stays off the camp menu.
+- The Stores line for the eight with a partner is a second key, `stores.adds.where.skirmishSwap`.
+- The lead approved the screen, every text and the release line on 30 Dec ("Approve all", on GH-3350). "Easier" is said
+  only against Sarim, where the probe measured it.
+  The paragraph under the title is now two short sentences, not section 12's draft: the list says the rest.
+- Not built: a tick remembered between visits, and "How it is won" on the Skirmish screen.
+
 **Not in these slices, each its own later piece:**
 
 | Piece | Size | Why later |
@@ -379,6 +397,9 @@ Today, of 13 kinds on the Skirmish screen, 3 field what the player bought. After
 player is on KDF. The three Sarim kinds say why not. Through the versus screen's button the count goes from 3 of 31 to 26.
 
 ## 12. Text drafts
+
+These are the design's first drafts, kept for the record. The texts that ship are the eleven the lead approved on 30 Dec
+(his comment on GH-3350); `packages/app/src/i18n/en.json` holds them, and section 10's as-built notes say what changed.
 
 `skirmish.specials`, today:
 

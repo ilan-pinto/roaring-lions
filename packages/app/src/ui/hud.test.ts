@@ -1582,6 +1582,54 @@ function clusterRig(
 }
 
 describe('multi-select chips', () => {
+  // GH-3387: at the larger text sizes the row scrolls sideways. jsdom lays nothing out, so its widths are given.
+  it('takes the wheel sideways and brings a card picked by key into view', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    Object.defineProperty(row, 'scrollWidth', { value: 900 });
+    Object.defineProperty(row, 'clientWidth', { value: 100 });
+    row.getBoundingClientRect = () => ({ left: 0, right: 100 }) as DOMRect;
+    r.chips().forEach((chip, i) => {
+      chip.getBoundingClientRect = () => ({ left: i * 80, right: i * 80 + 60 }) as DOMRect;
+    });
+    expect(r.hud.cycleChipFocus()).toBe(true);
+    expect(row.scrollLeft).toBe(40);
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+    r.hud.destroy();
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+  });
+
+  it('starts a new selection’s row at its left end, and leaves it where it was when a unit dies', () => {
+    const world = makeForce();
+    let list = [...world.squads, world.at];
+    const r = clusterRig(() => list, {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    // The card redraws on every fifth tick.
+    const redraw = (): void => {
+      for (let i = 0; i < 5; i++) r.tick();
+    };
+    const scrolledThen = (change: () => void): number => {
+      row.scrollLeft = 30;
+      change();
+      redraw();
+      return row.scrollLeft;
+    };
+    expect(scrolledThen(() => {})).toBe(30);
+    expect(scrolledThen(() => (world.sim.state.alive[world.at] = 0))).toBe(30);
+    // One more unit: a new selection.
+    expect(scrolledThen(() => (list = [...world.squads, world.namer]))).toBe(0);
+    // A living unit let go: a new selection too.
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    // Nothing selected, then the same units again.
+    list = [];
+    redraw();
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    r.hud.destroy();
+  });
+
   it('draws one chip per unit type, with the count and the name', () => {
     const world = makeForce();
     const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
@@ -4873,10 +4921,11 @@ describe('the tunnel count on the strip', () => {
     expect(block?.[1]).toMatch(/flex-shrink:\s*0;/);
   });
 
-  it('is hidden below 1600 wide, where it would push the strip buttons off the screen', () => {
-    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
-    const narrow = css.match(/@media \(max-width: 1599px\) \{ \/\* px-ok \*\/\s*\.rl-strip__tally \{([^}]*)\}/);
-    expect(narrow?.[1]).toMatch(/display:\s*none;/);
+  it('is hidden at no width: below 1600 it stands on the second row (GH-3384, GH-3439)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const blocks = [...css.matchAll(/([^{}]*\.rl-strip__tally[^{}]*)\{([^{}]*)\}/g)].map((m) => m[2]);
+    expect(blocks.length).toBeGreaterThanOrEqual(2); // its own rule, and the second row's
+    expect(blocks.filter((b) => /display:\s*none/.test(b))).toEqual([]);
   });
 });
 

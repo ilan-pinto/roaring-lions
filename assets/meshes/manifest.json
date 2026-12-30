@@ -2,7 +2,7 @@
   "sources": {
     "at_nlos_team.glb": "5bf77b42a5fe05ba4d130e890c8af3e3b97e6ecb648bb6052ed641e93c77c696",
     "at_team.glb": "dfd31fb20d23c5ea329156d42da0e245626c870fa7bb037e2aca56648c0dbab4",
-    "atgm_cell.glb": "e57c668de1d0dd2f0cf6677c2deabb597be52d5edf080d6f6ee4e794e896d78a",
+    "atgm_cell.glb": "93fdb29c3308b1e091df8cce49becce770bf838a457feb0a6051db29af2a7d0d",
     "backdrop/wadi_halam_kit.glb": "fa6f668d9a4e58bc9596f6a9251a723fe433dc5608dbcf1279be7e1b19f7a5e5",
     "breach_team.glb": "a25e100ba4f36155309212fb5269ede6fc88bb19dc8df298016b87aa72ee385b",
     "buildings/apartment.glb": "805112e4a89a1cdddd1d12790bfe7439e553593c16bf67e2260e27ff7d5cb901",
@@ -208,8 +208,8 @@
         "sha": "943ebcf74bd1d358cc3d2efcf94d872bc6226004840d31fa83957c99fca4709f"
       },
       "atgm_cell.glb": {
-        "from": "8fa8f84803bea591fb603db079d5fca931771527833d43302ee3dbaa361b3b24",
-        "sha": "f478ab1252e9644c15297f05ca275c2cec2c00b6566ce4c95e8f568d4a452f73"
+        "from": "dbaf33b1e0f13ad1b0d4500aa942f82367caa6cf471d323389c0ad6ea7f3dd19",
+        "sha": "2968bcb0c24b71392e139a019eb98575fe59975cc91d81ba106f2a64352c3277"
       },
       "breach_team.glb": {
         "from": "3891d52381c4766c64e866d9e40ee443cf197ab66c9b9d52dcac46b955e44263",

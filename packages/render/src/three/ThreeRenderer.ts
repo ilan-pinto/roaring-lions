@@ -422,6 +422,7 @@ import {
   type SwayRecord,
   type SwayUniforms,
 } from './terrain/decor-mesh';
+import { buildFarDecor, farDecorWanted, type FarDecor } from './terrain/decor-far';
 import {
   decorSpliceRadiusFor,
   SCATTER_DENSITY,
@@ -1731,6 +1732,13 @@ export class ThreeRenderer implements Renderer {
    *  `rebuildTerrain` alongside ground/scatter/buildings. `null`
    *  before the first rebuild. */
   private decorGroup: THREE.Group | null = null;
+  /** GH-3403: the instanced twin of `decorGroup`'s batches, drawn in their place while the camera is far out (`terrain/decor-far.ts`).
+   *  Null on a map of 48 x 48 or less and on a node boot, which draw the batches at every zoom. */
+  private farDecor: FarDecor | null = null;
+  private farDecorOn = false;
+  /** Its programs still have to be compiled (`warmFarDecorPrograms`), and how many builds have been. */
+  private farDecorCold = false;
+  private farDecorBuilds = 0;
   /** The textured half of the decor set -- geometry AND its own baked map,
    *  kept apart from `decorSet` because the two are consumed by different
    *  builders through different materials (`terrain/textured-decor.ts`'s own
@@ -5408,6 +5416,15 @@ export class ThreeRenderer implements Renderer {
     // already-running hit-stop (and ages a live shake) early rather than
     // stretching either one out over the extra virtual frames a clamp would
     // manufacture once a backgrounded tab resumes.
+    // Reduced motion is asked ONCE a frame, live, for the shake and the freeze here and for the wind, the rain and the ripples
+    // below. GH-3312: a player who asked for it gets neither: whatever a blast asked for since the last frame, or was still
+    // playing when the setting changed, is dropped before it is stepped. One place, so every blast site is covered. The
+    // light, the dust, the debris and the marks are not this check's business and play as they always do.
+    const reducedPref = this.opts.reducedMotion?.() === true;
+    if (reducedPref) {
+      this.shakeState = initShakeState();
+      this.hitStop = { remainingMs: 0 };
+    }
     const stop = stepHitStop(this.hitStop, dtMs);
     this.hitStop = stop.state;
     if (stop.frozen) {
@@ -5441,6 +5458,7 @@ export class ThreeRenderer implements Renderer {
     this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
+    this.stepFarDecor();
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
     this.stepGrassField();
     // After the rebuild, not inside it: `groundPhoto` can build the terrain
@@ -5450,6 +5468,7 @@ export class ThreeRenderer implements Renderer {
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
     this.updateFarShadow();
     this.warmBlastPrograms();
+    this.warmFarDecorPrograms();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -5538,13 +5557,13 @@ export class ThreeRenderer implements Renderer {
     // The wind plays unless the player asked for no motion, asked LIVE once a frame (like `reducedNow`,
     // but on every map: the sway has always run on dry ones). Reduced motion keeps today's sway and
     // adds nothing new (GH-984 decision 6), so mode 0 is the legacy branch of the shader.
-    const reducedPref = this.opts.reducedMotion?.() === true;
+    // `reducedPref` is the answer asked at the top of this method.
     this.windU.mode.value = reducedPref ? 0 : 1;
     // GH-984 N2: the vehicles' disturbers, from the sim's interpolated positions and the tick ring. Reduced motion
     // keeps the bend but as a static displacement (no spring) and drops the clods (`updateVehicleClods`).
     this.reducedPrefNow = reducedPref;
     this.updateDisturbers(alpha, reducedPref);
-    // Reduced motion is asked ONCE a frame (`reducedPref`, just above, which the wind shares), live (a settings change mid-mission takes effect at
+    // Reduced motion is asked ONCE a frame (`reducedPref`, at the top of this method, which the wind shares), live (a settings change mid-mission takes effect at
     // the next frame), and the answer is shared by the rain-visibility write and the ripple
     // amplitude write below (GH-871 P4 T9, R-9). Both are per-frame writes; the debug toggles
     // call them between frames and read the last answer, so a show never turns motion back on.
@@ -14082,6 +14101,29 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /** GH-3403: which of the two decor sets draws at this zoom. */
+  private stepFarDecor(): void {
+    const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
+    if (on === this.farDecorOn) return;
+    this.farDecorOn = on;
+    this.farDecor?.set(on);
+  }
+
+  /**
+   * GH-3403: the far set is hidden at boot, so its first draw would compile its programs inside the frame the camera pulls back (47 to
+   * 53 ms once, on `long_crest`). Compiled here instead, in the frame that built it. After EVERY rebuild, under a key of its own: a
+   * rebuild makes new materials, and disposing the old ones after this frame's draw (`disposeRetired`) would delete the programs
+   * nothing else holds. Both sets, not the far one alone: a house that falls while the far set draws leaves the new BATCHES undrawn, and
+   * the next zoom in would pay for them.
+   */
+  private warmFarDecorPrograms(): void {
+    if (this.decorGroup === null || !this.farDecorCold) return;
+    this.farDecorCold = false;
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.decorGroup, this.viewCamera, this.scene);
+  }
+
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'
    *  share of it (`fx`, the `fx:` keys of `warmBlastPrograms`) on its own (a perf tool reads it). */
   programWarmStats(): { programs: number; ms: number; fx: { programs: number; ms: number } } {
@@ -18950,6 +18992,13 @@ export class ThreeRenderer implements Renderer {
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the
     // environment below, so the class table adopts the material that draws. A no-op on legacy.
     this.adoptNodeMaterials(this.decorGroup);
+    // GH-3403: read back out of the batches just built, so a collapse and a late decor GLB rebuild it with them.
+    this.farDecor = null;
+    if (!this.nodeWanted && chunkGridFor(this.sim.width, this.sim.height, 'ground') !== null) {
+      this.farDecor = buildFarDecor(this.decorGroup);
+      this.farDecor.set(this.farDecorOn);
+      this.farDecorCold = true;
+    }
     // GH-1167 S5: the field, from the very input and surface the ground was just built from. Spliced on a collapse.
     this.syncGrassField(grassTones, composed.input, build.state.surface, build.dirtyTiles);
     // GH-1226 S5: the height-blend field, from the very surface the ground was just built from. Spliced on a collapse.
