@@ -213,7 +213,7 @@ describe('the land block (GH-3187)', () => {
     expect(parseMap(maps.beit_sahwan_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
     expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
     // GH-3390: the first two of the plain's own maps; the wide bank of `deir_amun_3` is drawn a step down the rock's ramp.
-    expect(parseMap(maps.deir_amun_3 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', rockStep: 1 });
+    expect(parseMap(maps.deir_amun_3 as MapJson).land).toEqual({ cliffs: 'worn', plants: 'clumps', ground: 'coast', rockStep: 1 });
     expect(parseMap(maps.mina_sahil as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
     // `coast` is a value like any other: an unknown one is still refused by name.
     expect(() => parseMap({ ...(maps.beit_sahwan_3 as MapJson), land: { ground: 'shore' } } as unknown as MapJson)).toThrow(/land ground must be 'calm' or 'coast', got 'shore'/);

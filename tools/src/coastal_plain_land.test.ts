@@ -27,7 +27,8 @@ import { landFailures } from '../validate_land.mjs';
 
 type Block = NonNullable<MapJson['land']>;
 const FLAT: Block = { plants: 'clumps', ground: 'coast' };
-const CUT: Block = { cliffs: 'blocks', plants: 'clumps', ground: 'coast' };
+// The plain's rock is wind-worn sandstone (kurkar), not jointed limestone: the worn cut of GH-3389, not the blocks.
+const CUT: Block = { cliffs: 'worn', plants: 'clumps', ground: 'coast' };
 /** LITERALS, from the issue: the thirteen maps, each with the block it is to carry. The three with `^` tiles and an
  *  elevation grid have their banks cut; the other ten have no rock to cut. */
 const GROUP: Readonly<Record<string, Block>> = {
@@ -123,7 +124,7 @@ describe('GH-3390: the group, and which of its files carry the block', () => {
       expect(landFailures(withBlock(id), id), id).toEqual([]);
       // A map is given cut banks exactly when it has rock to cut and levels for it to stand on.
       const rock = file.rows.some((row) => row.includes('^')) && Array.isArray(file.elevation);
-      expect((GROUP[id] as Block).cliffs === 'blocks', id).toBe(rock);
+      expect((GROUP[id] as Block).cliffs === 'worn', id).toBe(rock);
     }
   });
 
@@ -203,7 +204,7 @@ describe.each(Object.keys(GROUP))('GH-3390: %s with its block', (id) => {
       }
     }
     expect(openMoved).toBe(0);
-    const cuts = (GROUP[id] as Block).cliffs === 'blocks';
+    const cuts = (GROUP[id] as Block).cliffs === 'worn';
     if (cuts) {
       // Not vacuous: the least of the three is deir_amun, 33 tiles of its 99 with lower ground beside them.
       expect(cut).toBeGreaterThan(20);

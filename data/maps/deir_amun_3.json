@@ -5,7 +5,7 @@
   "height": 48,
   "terrain": "arid",
   "land": {
-    "cliffs": "blocks",
+    "cliffs": "worn",
     "plants": "clumps",
     "ground": "coast",
     "rock_step": 1

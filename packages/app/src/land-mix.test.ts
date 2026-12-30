@@ -99,7 +99,7 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     // The handed tone is not the drawn one: the top is the blocked tone 0.4 of the way to the lit rock, snapped to the palette.
     // Falsify: step `rockLit` and `rock` alone (drop the `blocked` line): the second line reads #B8A182.
     const json = maps.deir_amun_3 as MapJson;
-    expect(json.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', rock_step: 1 });
+    expect(json.land).toEqual({ cliffs: 'worn', plants: 'clumps', ground: 'coast', rock_step: 1 });
     expect(rockTop(withLand(json, { rock_step: 0 }))).toBe('#B8A182');
     expect(rockTop(json)).toBe('#A28C6E');
   });
