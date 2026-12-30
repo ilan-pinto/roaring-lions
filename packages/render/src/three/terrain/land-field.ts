@@ -282,8 +282,8 @@ export function landEarthAt(px: number, pz: number, dist: number, pass: number):
 export function landGravelAt(input: TerrainInput, x: number, y: number): boolean {
   const px = x + 0.5;
   const pz = y + 0.5;
-  // GH-3394: a wadi's loose stones lie on its bars, and a salt flat has none.
-  if (input.lowGround !== undefined) return input.lowGround === 'gravel' && lowGroundAt('gravel', lowPlanOf(input), input.width, input.height, px, pz)[0] > 0.4;
+  // GH-3394: a wadi and a salt flat have marks of their own (`low-marks.ts`).
+  if (input.lowGround !== undefined) return false;
   // The tile's centre is half a tile from its own edge, so "within N tiles of the foot" is N - 0.5 from the centre.
   if (landCliffDistance(input, px, pz) <= LAND_GRAVEL_CLIFF_TILES - 0.5) return true;
   return fbm2(px, pz, LAND_GRAVEL_TILES, 2, SEED_GRAVEL) > LAND_GRAVEL_CUT;

@@ -245,7 +245,7 @@ export interface MapLand {
    *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
    *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
    *  and the app then draws the Beit Sahwan ground's own number. On `gravel` and `salt` (GH-3394) `soil` is
-   *  the gravel's or the crust's strength and `dust` the pale bed's or the damp rim's. The data gate refuses all three on `calm`. */
+   *  the bank's soil line's or the crust's strength and `dust` the pale bed's or the damp rim's. The data gate refuses all three on `calm`. */
   soil?: number;
   dust?: number;
   rockStep?: number;
