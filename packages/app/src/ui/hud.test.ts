@@ -240,6 +240,75 @@ describe('top strip', () => {
     expect(r.host.querySelector('.rl-clock')!.textContent).toBe('1:30');
   });
 
+  // GH-3258: the count beside the objective in hand is that objective's own, whatever row is listed before it. Tel Marum I
+  // lists its optional screen before its evacuation; the strip showed the evacuation with no count while the screen ran.
+  it('stamps the count of the objective in hand when an earlier row is still counting', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'screen', type: 'survive_until', text: 'Stay in the field', primary: false, status: 'active', ticksLeft: 172 * 20 },
+          { id: 'evac', type: 'evacuate_before', text: 'Get them out', primary: true, status: 'active', ticksLeft: 232 * 20 },
+        ],
+      })
+    );
+    const row = r.host.querySelector('[data-obj="evac"]');
+    expect(row?.textContent).toContain('Get them out');
+    expect(row?.querySelector('b')?.textContent).toBe('3:52');
+    expect(r.host.querySelectorAll('.rl-strip__deadline')).toHaveLength(0);
+    expect(r.strip()).not.toContain('2:52'); // the screen's own count is the big clock's, not the strip's
+    expect(r.host.querySelector('.rl-clock')!.textContent).toBe('2:52');
+  });
+
+  // GH-3258, seen in the browser: Tel Marum I's evacuation text is long enough to be cut at 1440 px, and the count rode at the
+  // END of the same shrinking span, so the ellipsis took the count with it ("...muster ground insid…") and the strip looked
+  // exactly as it did before. The count is a stamp beside the text, outside what shrinks: the text gets its own span.
+  describe('the count beside the objective in hand is never part of what the ellipsis cuts (GH-3258)', () => {
+    const timed = () =>
+      rig(
+        mission({
+          objectives: [
+            { id: 'screen', type: 'survive_until', text: 'Stay in the field', primary: false, status: 'active', ticksLeft: 172 * 20 },
+            { id: 'evac', type: 'evacuate_before', text: 'Get them out', primary: true, status: 'active', ticksLeft: 232 * 20 },
+          ],
+        })
+      );
+
+    it('puts the text, with its mark, in a span of its own and the count after it, as the row\'s own child', () => {
+      const row = timed().host.querySelector('[data-obj="evac"]')!;
+      expect(row.classList.contains('rl-strip__obj--counted')).toBe(true);
+      const kids = [...row.children];
+      expect(kids.map((k) => k.tagName)).toEqual(['SPAN', 'B']);
+      expect(kids[0].className).toBe('rl-strip__obj-text');
+      expect(kids[0].textContent).toContain('Get them out');
+      expect(kids[0].textContent).not.toContain('3:52');
+      expect(kids[0].querySelector('svg')?.getAttribute('data-symbol')).toBe('objectiveOpen');
+      expect(kids[1].textContent).toBe('3:52');
+      // Nothing loose in the row: every character is in one of the two.
+      expect([...row.childNodes].filter((n) => n.nodeType === 3 && n.textContent!.trim() !== '')).toEqual([]);
+    });
+
+    it('leaves a row with no count exactly as it was: no extra span, no extra class', () => {
+      const untimed = mission({ objectives: [{ id: 'town', type: 'capture', text: 'Take the town', primary: true, status: 'active' }] });
+      const row = rig(untimed).host.querySelector('.rl-strip__obj')!;
+      expect(row.className.trim()).toBe('rl-strip__obj');
+      expect([...row.children].map((k) => k.tagName.toLowerCase())).toEqual(['svg']);
+      expect(row.textContent).toContain('Take the town');
+      expect(row.querySelector('.rl-strip__obj-text')).toBeNull();
+      expect(row.querySelector('b')).toBeNull();
+    });
+
+    // What a DOM test cannot see is the cut itself; the rules that make it are read back off theme.css.
+    it('theme.css lets only the text shrink: the row lays the two side by side, and the count keeps its width', () => {
+      const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+      const rule = (sel: string): string => new RegExp(`(?:^|\\n)${sel.replace(/[.*+?^${}()|[\]\\>]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+      expect(rule('.rl-strip__obj--counted')).toMatch(/display:\s*flex/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/min-width:\s*0/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/overflow:\s*hidden/);
+      expect(rule('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/text-overflow:\s*ellipsis/);
+      expect(rule('.rl-strip__obj--counted > b')).toMatch(/flex:\s*none/);
+    });
+  });
+
   it('marks a failed primary with the readable red, not the fill-only one', () => {
     const r = rig(
       mission({

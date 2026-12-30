@@ -2526,6 +2526,22 @@ fieldset.rl-report-dialog__reasons {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The objective in hand with its own count beside it (GH-3258). The count is a
+   stamp like every other in the strip: only the words shrink, so a long
+   objective is cut before its count and never with it. */
+.rl-strip__obj--counted {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1h);
+}
+.rl-strip__obj--counted > .rl-strip__obj-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl-strip__obj--counted > b {
+  flex: none;
+}
 /* A failable primary's clock running while the strip shows another primary
    (Tel Marum II, 2026-09-06). Same shrink rule as the objective it rides
    beside; the rule keeps the two from reading as one sentence. Also the time
@@ -9956,6 +9972,11 @@ fieldset.rl-versus__maps {
   fill: color-mix(in srgb, var(--info) 16%, transparent);
   stroke: var(--info);
   stroke-width: 0.25;
+}
+/* Ground drawn as the one side a unit can cross (GH-3258): a line carries the whole mark, so it is heavier than a box's side. */
+.rl-ground__zone--edge {
+  fill: none;
+  stroke-width: 0.4;
 }
 .rl-ground__zone--nofire {
   stroke: var(--bad);

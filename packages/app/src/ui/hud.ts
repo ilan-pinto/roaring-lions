@@ -1839,24 +1839,32 @@ export class Hud {
           `<span data-tip="conduct" tabindex="0"><b class="rl-${roeTone(m.roe)}" data-roe>${m.roe}</b> <span class="rl-dim">${t('hud.strip.conduct')}</span></span>`
         );
       }
-      const { primary, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
-      const hold = this.shown('clock') ? holdClock(m) : null;
+      const { primary, clock, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
+      const hold = this.shown('clock') ? clock : null;
       if (primary && this.shown('objective')) {
-        // The clock is stamped inline ONLY when it belongs to this objective.
-        // A hold running on a secondary while the strip shows a primary would
-        // otherwise read as the primary's own timer.
-        const inline =
-          hold && hold.id === primary.id
-            ? ` <b class="${textToneClass(hold.tone)}">${hold.text}</b>`
-            : '';
+        // The count stamped inline is this objective's OWN (GH-3258), never
+        // another row's: a hold running on a secondary while the strip shows
+        // a primary would otherwise read as the primary's own timer, and a
+        // timed secondary listed first must not take the primary's count away.
         const tone =
           primary.status === 'complete' ? 'rl-good' : primary.status === 'failed' ? 'rl-bad-text' : '';
+        const words = `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}`;
         // `tabindex="0"`: the row is reachable by Tab, so a keyboard or
         // screen-reader player can land on the objective and have it read --
         // and so the focus `renderStrip` restores below has somewhere to go.
+        // With a count, the words get a span of their own: this row is the one
+        // field that shrinks, and the count riding at the end of the same text
+        // was what the ellipsis cut first (Tel Marum I's evacuation at 1440 px,
+        // seen in the browser: the strip read exactly as it had before
+        // GH-3258). theme.css shrinks the words and never the count. The space
+        // between the two draws nothing in a flex row and is there for what
+        // READS the row as text (a screen reader, a copy). A row with no count
+        // is written as it always was.
         rows.push(
-          `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">` +
-            `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}${inline}</span>`
+          hold
+            ? `<span class="rl-strip__obj rl-strip__obj--counted ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">` +
+                `<span class="rl-strip__obj-text">${words}</span> <b class="${textToneClass(hold.tone)}">${hold.text}</b></span>`
+            : `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">${words}</span>`
         );
       }
       if (deadline && this.shown('objective') && this.shown('clock')) {

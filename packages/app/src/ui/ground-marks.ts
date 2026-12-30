@@ -32,10 +32,52 @@ export interface Rect {
 export interface GroundMarkInputs {
   playerStart?: readonly number[];
   zones: Readonly<Record<string, readonly number[]>>;
-  /** In the order the briefing lists them (primaries first, stable). */
-  objectives: readonly (GlanceObjective & { target?: string })[];
+  /** In the order the briefing lists them (primaries first, stable). `zone` is an
+   *  escort's destination (GH-3258); no other type is read by it. */
+  objectives: readonly BriefingObjective[];
   flaggedZones?: readonly string[];
   zoneName?: (zoneId: string) => string | null;
+}
+
+/** One objective as the briefing reads it. */
+export type BriefingObjective = GlanceObjective & { target?: string; zone?: string };
+
+/** The mission's objectives as the briefing's glance card and ground marks read them: the seven fields and nothing else. One
+ *  function (GH-3258), because the list was written out inline in main.ts and left an escort's `zone` behind, so the briefing
+ *  could not mark where an escort goes whatever `groundMarks` did. */
+export function briefingObjectives(
+  objectives: readonly { type: string; primary: boolean; carries?: boolean; text?: string; seconds?: number; target?: string; zone?: string }[]
+): BriefingObjective[] {
+  return objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target, zone: o.zone }));
+}
+
+/** One side of a mark, in tile units, and which way the mark's ground lies from it. */
+export interface CrossingEdge {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  inside: 'north' | 'east' | 'south' | 'west';
+}
+
+/** The one side of a mark a unit can cross, or null (GH-3258). A side that lies on the map's border is the map's edge, not a
+ *  line anyone crosses; when three of the four do, the box drawn round the ground is the map's own frame plus one line, and
+ *  that line is all the mark says (Mina Sahil IV's ground behind the Line is the east half of the map). Three exactly: a strip
+ *  across the map has two sides to cross and a corner has two, and each still reads as a box; the whole map has none. */
+export function crossingEdge(r: Rect, mapWidth: number, mapHeight: number): CrossingEdge | null {
+  const west = r.x <= 0;
+  const north = r.y <= 0;
+  const east = r.x + r.w >= mapWidth;
+  const south = r.y + r.h >= mapHeight;
+  if (Number(west) + Number(north) + Number(east) + Number(south) !== 3) return null;
+  const x0 = Math.max(0, r.x);
+  const y0 = Math.max(0, r.y);
+  const x1 = Math.min(mapWidth, r.x + r.w);
+  const y1 = Math.min(mapHeight, r.y + r.h);
+  if (!west) return { x1: x0, y1: y0, x2: x0, y2: y1, inside: 'east' };
+  if (!east) return { x1, y1: y0, x2: x1, y2: y1, inside: 'west' };
+  if (!north) return { x1: x0, y1: y0, x2: x1, y2: y0, inside: 'south' };
+  return { x1: x0, y1, x2: x1, y2: y1, inside: 'north' };
 }
 
 const rectOf = (z: readonly number[] | undefined): Rect | null =>
@@ -45,12 +87,16 @@ export function groundMarks(m: GroundMarkInputs): GroundMark[] {
   const marks: GroundMark[] = [];
   const byZone = new Map<string, Extract<GroundMark, { kind: 'objective' }>>();
   m.objectives.forEach((o, i) => {
-    if (o.target === undefined) return;
-    const rect = rectOf(m.zones[o.target]);
+    // The ground an objective is about: its `target`, except an escort's, whose `target` is the TAG of who is escorted and
+    // whose ground is `zone`, where they have to arrive (GH-3258; the sim reads it the same way, `objectiveList`'s `zone`).
+    // The escort's own text names that ground ("through to the far gate"), so marking it reveals nothing.
+    const ground = o.type === 'escort' ? o.zone : o.target;
+    if (ground === undefined) return;
+    const rect = rectOf(m.zones[ground]);
     if (rect === null) return; // a tag, not ground: never pinned (see header)
     const clock = objectiveClock(o);
     const evac = o.type === 'evacuate_before';
-    const at = byZone.get(o.target);
+    const at = byZone.get(ground);
     if (at) {
       at.numbers.push(i + 1);
       if (clock !== null && !at.clocks.includes(clock)) at.clocks.push(clock);
@@ -58,8 +104,8 @@ export function groundMarks(m: GroundMarkInputs): GroundMark[] {
       at.refuge &&= evac;
       return;
     }
-    const mark = { kind: 'objective' as const, zone: o.target, rect, numbers: [i + 1], clocks: clock !== null ? [clock] : [], primary: o.primary, refuge: evac };
-    byZone.set(o.target, mark);
+    const mark = { kind: 'objective' as const, zone: ground, rect, numbers: [i + 1], clocks: clock !== null ? [clock] : [], primary: o.primary, refuge: evac };
+    byZone.set(ground, mark);
     marks.push(mark);
   });
   for (const z of m.flaggedZones ?? []) {
