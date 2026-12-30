@@ -113,10 +113,12 @@ export const jn2Plan: Plan = (sim, rt, ids, at) => {
     const p = posOf(sim, i);
     return p.x >= 27 && p.x < 35 && p.y >= 32 && p.y < 39;
   };
+  // A man who is down holds nothing (GH-707), so he does not count: on seed 21 one lay in the zone from the first push on, and with
+  // the crossing lost nobody was ever sent back to it (GH-3293).
   for (let s = 120; s < 700; s += 5)
     at(s, () => {
       const mine: number[] = [];
-      for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1 && !sim.unitTypes[sim.state.typeIdx[i]].isAir) mine.push(i);
+      for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1 && !sim.outOfFight(i) && !sim.unitTypes[sim.state.typeIdx[i]].isAir) mine.push(i);
       if (mine.some((i) => inZone(i) && sim.unitTypes[sim.state.typeIdx[i]].id !== 'jeep_shoded')) return;
       // The hull goes in with the rifles: nothing in the lane can hurt it, and its rounds on the ring road land outside the quarter.
       sim.queueCommand({ kind: 'move', ids: aliveOf(sim, [...shepherds, ...seen, ...lavi]), ...M(31.5, 35.5) });
