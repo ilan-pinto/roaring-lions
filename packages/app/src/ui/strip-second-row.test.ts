@@ -63,7 +63,7 @@ describe('the second row of the top strip on a narrow window (GH-3384)', () => {
   it('leaves the height alone at 1600 and wider: one row of 2.625rem', () => {
     expect(outside).toContain('--hud-strip-row: 2.625rem;');
     expect(outside).toContain('--hud-strip-h: var(--hud-strip-row);');
-    const wide = rules(outside).filter(([sel]) => sel.split(',').some((s) => /^\.rl-strip(__(obj|deadline|limit|more|name|right))?$/.test(squash(s))));
+    const wide = rules(outside).filter(([sel]) => sel.split(',').some((s) => /^\.rl-strip(__(obj|deadline|limit|tally|more|name|right))?$/.test(squash(s))));
     expect(wide.filter(([, d]) => d.has('order') || d.has('flex-wrap'))).toEqual([]);
   });
 
@@ -76,6 +76,7 @@ describe('the second row of the top strip on a narrow window (GH-3384)', () => {
   it('puts the objective lines and the list control after the break', () => {
     expect(narrow('.rl-strip__obj').order).toBe('2');
     expect(narrow('.rl-strip__limit')).toEqual({ order: '2', flex: 'none' });
+    expect(narrow('.rl-strip__tally')).toEqual({ order: '2', flex: 'none' });
     expect(narrow('.rl-strip__more')).toEqual({ order: '2', flex: 'none' });
   });
 

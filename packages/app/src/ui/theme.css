@@ -2682,6 +2682,7 @@ fieldset.rl-report-dialog__reasons {
     min-width: 9rem;
   }
   .rl-strip__limit,
+  .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
   .rl-strip__more {
     order: 2;
     flex: none;
