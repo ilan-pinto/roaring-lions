@@ -369,12 +369,14 @@ export const SEP_THRU_HALT_TILES_SQ = 147456;
  *  (`sepMayRefuse`). It limits no refusal while it runs: a halt has SEP_THRU_HALT_TILES_SQ, and the clearing at
  *  the end of a leg needs no distance limit. (It was first the halt's own limit too: the manager's number, 22 Dec.) */
 export const SEP_THRU_TILES_SQ = 1638400;
-/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+/** `sepThru` values, for a hull (a team on foot has its own, below). 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
  *  refused (it is accepted at SEP_THRU_HALT_TICKS, so nothing writes above that). SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
  *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
  *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
  *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
- *  Nothing writes 41..126, 128 or 249..254. */
+ *  Nothing writes 41..126, 128 or 249..254 for a hull. A team on foot (a circle, GH-3293) counts its pass through a
+ *  crossing team in the same column: 1..SEP_THRU_TICKS, the ticks since the pass began plus one, and SEP_THRU_HELD once it
+ *  has run out. So 41..120 are taken, and only 121..126, 128 and 249..254 are free. */
 export const SEP_THRU_HOLD = 127;
 export const SEP_THRU_CLEAR = 128;
 export const SEP_THRU_HELD = 255;

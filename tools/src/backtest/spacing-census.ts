@@ -818,7 +818,7 @@ export function playTable(accs: readonly PlayAcc[]): string[] {
   lines.push('');
   const pt = sumTallies(accs.map((a) => a.pairTicks));
   lines.push(`Overlapping pair-ticks (bodies): foot-foot ${pt['foot-foot']}, foot-vehicle ${pt['foot-vehicle']}, vehicle-vehicle ${pt['vehicle-vehicle']}`);
-  lines.push(`Valve opens ${sum((a) => a.valve)} (${per1000(sum((a) => a.valve), all)} per 1,000 unit-ticks); legs ended at contact ${sum((a) => a.contact)} (${per1000(sum((a) => a.contact), all)} per 1,000). Both count participants only: vehicles today.`);
+  lines.push(`Valve opens ${sum((a) => a.valve)} (${per1000(sum((a) => a.valve), all)} per 1,000 unit-ticks); legs ended at contact ${sum((a) => a.contact)} (${per1000(sum((a) => a.contact), all)} per 1,000). Both count participants only: vehicles, and since GH-3293 teams on foot.`);
   const fm = sum((a) => a.footMoving);
   lines.push(`Foot unit-ticks under a move order: ${fm}. Speed-zero runs of 1-2 ticks inside a moving leg: ${sum((a) => a.zeroRuns)} (${per1000(sum((a) => a.zeroRuns), foot)} per 1,000 foot unit-ticks; S7's bar is a real count).`);
   lines.push(`Facing reversals over 30 degrees within 3 ticks: ${sum((a) => a.reversals)} (${per1000(sum((a) => a.reversals), foot)} per 1,000 foot unit-ticks; S7's bar is 1).`);

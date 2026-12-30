@@ -2717,10 +2717,11 @@ export class Sim {
    *  hull is going round a parked one (GH-2962): the count is then never paid off. Hashed, after `sepWait`. */
   private readonly sepLast: Uint8Array;
   /** GH-2990, the pass-through rule: what a hull owes before it may stop (`SEP_THRU_*` in tuning.ts). A stop of the
-   *  sim's own making is refused while the hull is inside a standing hull, and is never revoked once accepted.
+   *  sim's own making is refused while the hull is inside a standing hull, and is never revoked once accepted. On a team
+   *  on foot it is that team's pass through a crossing one (GH-3293, `sepAgePasses`).
    *  Hashed, after `sepLast`, once `sepThruLive`. */
   private readonly sepThru: Uint8Array;
-  /** GH-2990: the hash latch for `sepThru`, set by the first stop the rule refuses and never cleared. A world in
+  /** GH-2990: the hash latch for `sepThru`, set by the first stop the rule refuses (or the first pass of a team on foot, GH-3293) and never cleared. A world in
    *  which no stop was ever refused hashes as it did before the rule (accepted stops, 255, are written there too,
    *  and join the hash with the first refusal). */
   private sepThruLive = false;

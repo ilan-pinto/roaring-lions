@@ -2062,7 +2062,7 @@ The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What 
   that halts this tick must be a standing team for all of it, or id order decides whether it walks.
 - **The limit is six seconds (`SEP_THRU_TICKS`), not a hull halt's two.** With two, the urban smoke row left about
   one pair a run down inside each other (25 pair-seconds a run; 2 with six) and no row moved.
-- **The snapshot bytes pin moved once** (937504772 to 3396416308): four scratch rows change the schema digest, so
+- **The snapshot bytes pin moved once** (194989695 to 94221712, read on the tree with save epoch 12): four scratch rows change the schema digest, so
   a save from before is refused by digest. No golden hash moved (no pinned world has two foot bodies crossing).
 
 The §5.7 urban rows, 2:1, base roster. Sixty gate seeds (62000 to 62059) and 240 fresh ones (62300 to 62539), with
