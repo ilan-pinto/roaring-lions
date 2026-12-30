@@ -12021,6 +12021,15 @@ fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabl
   background: var(--well);
   box-shadow: 0 calc(-1 * var(--s2)) 0 0 var(--well), 0 var(--s3) 0 0 var(--well);
 }
+/* GH-3350: with the list of special units the setup panel scrolls at every text size, and the lower shadow above reaches only the
+   panel's own padding: the rows under the block showed through below the button, down to the foot of the window. The fill now runs
+   from the block's foot for a whole window's height, and the panel clips it to itself, so at rest it paints the same padding as
+   before. `clip` and not `hidden`: `hidden` would make the panel a scroller, and the block would hold to it and never stick. A
+   browser without `clip` keeps the shadow alone. */
+@supports (overflow: clip) {
+  .rl-skirmish__rail { overflow: clip; }
+  .rl-skirmish__go::after { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 100vh; background: var(--well); }
+}
 .rl-skirmish__summary { margin: 0; font-size: var(--t-body); color: var(--ink-mute); }
 .rl-skirmish__start.rl-menu__item {
   width: 100%;
