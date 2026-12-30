@@ -57,6 +57,7 @@ import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repai
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
+import { roundsCardLines, roundsFacts } from './rounds-card';
 import type { FormationClosedReason } from '../net/versus-formations';
 import { patchChildren } from './dom-patch';
 import {
@@ -2796,6 +2797,8 @@ export class Hud {
         ...(type.hasAps
           ? { aps: { ammo: st.apsAmmo[i], magazine: type.apsMagazine, ...(type.apsReserve >= 0 ? { reserve: st.apsReserveLeft[i] } : {}) } }
           : {}),
+        // GH-3264: the rounds left in weapons that can run out. Our own units only: an enemy's count is not ours to read.
+        ...(isOwnSide(st.side[i], this.viewer) ? { rounds: roundsFacts(type.weapons, st.storesLeft, i) } : {}),
       };
     });
     const chips = groupChips(facts);
@@ -3116,6 +3119,13 @@ export class Hud {
           ? t('selection.chip.apsReserve', { ammo: st.apsAmmo[id], magazine: type.apsMagazine, reserve: st.apsReserveLeft[id] })
           : t('selection.chip.aps', { ammo: st.apsAmmo[id], magazine: type.apsMagazine });
       flags.push(`<span class="rl-info">${apsText}</span>`);
+    }
+    // GH-3264: the rounds left in each weapon that can run out, read from the sim's stores (own units only; card text, never a world
+    // mark). An empty weapon says so in words and carries `data-rounds="empty"`, so it does not rest on its ink.
+    if (own) {
+      for (const line of roundsCardLines(roundsFacts(type.weapons, st.storesLeft, id), type.weapons.length, (w) => escapeHtml(weaponName(w)))) {
+        flags.push(`<span class="${line.state === 'empty' ? 'rl-warn' : 'rl-info'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
+      }
     }
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
