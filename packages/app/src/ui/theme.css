@@ -1355,8 +1355,9 @@ body {
    colour with `outline: none`, so a keyboard player saw a different focus on
    each; they keep their hover edge and gain the ring. The only thing a rule
    may change is WHERE the ring sits: `outline-offset` inward, for a control
-   inside a box that would clip an outset ring (`.rl-garage__model`, and the
-   garage rail's cards and rungs, which live in a scroll region).
+   inside a box that would clip an outset ring (`.rl-garage__model`, the
+   garage rail's cards and rungs, which live in a scroll region, and the dock's
+   tiles while its grid scrolls).
    `chrome-register.test.ts` holds all of it.
    `.country-hit` (theme.css ~272) is NOT the same case, whatever an earlier
    version of this comment said (fix round 1) -- its `outline: none` is flat
@@ -4029,6 +4030,13 @@ fieldset.rl-report-dialog__reasons {
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
   pointer-events: auto;
+  /* A lock word may run a pixel or two past its tile (`.rl-tile__lock`); the right-hand column's must not be cut. */
+  padding-inline-end: var(--s1);
+  scrollbar-gutter: stable;
+}
+/* Inward, since the scroll box would cut a ring drawn outside an edge tile (VR-28). */
+.rl-dock__grid[data-scroll] .rl-tile:focus-visible {
+  outline-offset: -2px; /* px-ok */
 }
 .rl-dock__grid[data-scroll] > * {
   scroll-snap-align: start;

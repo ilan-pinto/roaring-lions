@@ -262,4 +262,11 @@ describe('the scrolling grid in the stylesheet', () => {
     expect(rule('.rl-dock__grid[data-scroll] > *')).toBe('scroll-snap-align: start;');
     expect(rule('.rl-dock__grid[data-scroll] > .rl-dock__group')).toContain('min-height: var(--tile);');
   });
+
+  it('cuts nothing at its edges: room on the right for a long lock word and the bar, the focus ring inward', () => {
+    const grid = rule('.rl-dock__grid[data-scroll]');
+    expect(grid).toContain('padding-inline-end: var(--s1);');
+    expect(grid).toContain('scrollbar-gutter: stable;');
+    expect(rule('.rl-dock__grid[data-scroll] .rl-tile:focus-visible')).toBe('outline-offset: -2px;');
+  });
 });
