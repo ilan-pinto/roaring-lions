@@ -102,7 +102,8 @@ describe('an arm is what it claims', () => {
     // The standard arm on the same seed is another match: its config carries nothing.
     const s = playSkirmish('mirror', cell, 'easy', 'standard', SEED_BASE, 'hard');
     expect([s.swaps, s.menu, armFault(s)]).toEqual([[0, 0], 0, null]);
-  });
+    // Four whole matches: 3.3 s measured, and past the default 5 s on a busy machine (5.9 s and 9.7 s seen).
+  }, 120_000);
 });
 
 describe('an incomplete set is refused', () => {
