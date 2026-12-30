@@ -2537,7 +2537,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** This battlefield's room, when it is one seat of a match (N1b task 8):
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
-  const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
