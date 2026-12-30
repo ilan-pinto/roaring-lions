@@ -16,6 +16,11 @@ export interface UnitAnimInput {
   alive: number;
   routed: number;
   pinned: number;
+  /**
+   * GH-18 B3b: the sim's `state.prisoner` column (1 once he has given himself up; it stays 1 on his corpse). Read
+   * as its own input, never folded into `pinned`: the sim clears `routed` at the surrender and lets `pinned` decay.
+   */
+  prisoner: number;
   /** Measured ground speed in tiles/s, not the move order. */
   speed: number;
   /** True while the one-shot fire clip is still latched. */
@@ -44,17 +49,22 @@ export const ROUT_CADENCE = 1.6;
  *
  *   1. dead      — outranks everything; a corpse's last speed reading is a
  *                  stale tick delta that would otherwise walk it off
- *   2. routed    — rout is what pinning escalates into, so showing the huddle
+ *   2. prisoner  — the kneeling huddle, held for as long as he is a prisoner
+ *                  (GH-18 B3b: until the `surrender` clip exists, design §8.1)
+ *   3. routed    — rout is what pinning escalates into, so showing the huddle
  *                  here would hide the more important state
- *   3. pinned    — the suppression read (GDD 5.5)
- *   4. working   — below the three above (a pinned, broken or dead man is not
- *                  working) and ABOVE fire — see the comment in the body
- *   5. firing    — loses to pinned: being suppressed interrupts the shot
- *   6. moving    — measured speed, so a blocked unit does not walk on the spot
- *   7. idle
+ *   4. pinned    — the suppression read (GDD 5.5)
+ *   5. working   — below the four above (a prisoner, a pinned, broken or dead
+ *                  man is not working) and ABOVE fire — see the comment in the body
+ *   6. firing    — loses to pinned: being suppressed interrupts the shot
+ *   7. moving    — measured speed, so a blocked unit does not walk on the spot
+ *   8. idle
  */
 export function resolveClip(u: UnitAnimInput): ClipName {
   if (u.alive === 0) return 'down';
+  // GH-18 B3b: a prisoner kneels in the lead-ruled huddle (7 Oct) whatever else his columns say. When B4's `surrender`
+  // clip exists it replaces this return; until then a GLB with no `pinned` falls back as a pinned man's does.
+  if (u.prisoner === 1) return 'pinned';
   // Pass C2/C4 (PA-31): a pinned man, and a broken one standing still, HUDDLE
   // -- `pinned` -- and never `down`, which on 17 of the 20 infantry rigs that
   // carry it is keyframe-for-keyframe the corpse (`wreck`). A GLB with no

@@ -18,6 +18,17 @@ export interface IdentityView {
 export interface AccountError {
   error: string;
   status: number;
+  /** The answer's `retry-after`, in seconds, when it carried one: `isDayLimit` reads it. */
+  retryAfter?: number;
+}
+
+/**
+ * GH-3004: true when the server refused this call because the member is at one of their day limits: a 429 that says when to come
+ * back (midnight UTC). The per-minute limit's 429 says nothing of the kind, and a network failure is status 0, so neither is
+ * mistaken for it. The screens use it for wording; the sync loop rests until then (GH-3131).
+ */
+export function isDayLimit(r: { status: number; retryAfter?: number }): boolean {
+  return r.status === 429 && r.retryAfter !== undefined;
 }
 
 export type MeResult =
@@ -26,7 +37,7 @@ export type MeResult =
   | { kind: 'off' };
 
 /** The A2 routes' answers (GH-1075 A2): a 200 with its body, or any other status with whatever the server said. Network failure is status 0. */
-export type CallResult<T> = { ok: true; status: 200; body: T } | { ok: false; status: number; body: unknown };
+export type CallResult<T> = { ok: true; status: 200; body: T } | { ok: false; status: number; body: unknown; retryAfter?: number };
 
 export interface VictoryAnswer {
   coins: number;
@@ -55,6 +66,7 @@ export type VictoryOp = Extract<OutboxOp, { kind: 'victory' }>;
 export type SlotPutOp = Extract<OutboxOp, { kind: 'slot.put' }>;
 export type SlotDeleteOp = Extract<OutboxOp, { kind: 'slot.delete' }>;
 export type CreditSettleOp = Extract<OutboxOp, { kind: 'credits.settle' }>;
+export type MissionStartOp = Extract<OutboxOp, { kind: 'mission.start' }>;
 
 export interface AccountClient {
   enabled: boolean;
@@ -77,7 +89,8 @@ export interface AccountClient {
   // The A2 routes. `base` is the campaign revision at SEND time, never at queue time.
   state(): Promise<CallResult<ServerState>>;
   slot(id: string): Promise<CallResult<{ slot: SlotMetaView; body: SaveSlot }>>;
-  missionStart(missionId: string): Promise<CallResult<{ start: string; missionId: string; at: number }>>;
+  /** `opId` (GH-3131) is the start's id when the caller keeps it to send the same start again; absent, the client makes one. */
+  missionStart(missionId: string, opId?: string): Promise<CallResult<{ start: string; missionId: string; at: number }>>;
   victory(op: VictoryOp, base: number): Promise<CallResult<VictoryAnswer>>;
   /** GH-1680 C6: `credits` is the member's row while `flags.credits` is open (seeded by this PUT when there was none). */
   putCampaign(op: CampaignOp, base: number): Promise<CallResult<{ campaign: CampaignView | { revision: number; digest: string }; credits?: CreditsView }>>;
@@ -138,6 +151,11 @@ export const ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S = 32_768;
 export function accountCallDeadlineMs(bodyBytes: number): number {
   return ACCOUNT_CALL_DEADLINE_MS + Math.floor(bodyBytes / ACCOUNT_UPLOAD_FLOOR_BYTES_PER_S) * 1000;
 }
+/** The answer's `retry-after` as a field to spread: nothing when it has none, or one that is not whole seconds. */
+function retryAfterOf(res: Response): { retryAfter?: number } {
+  const v = res.headers.get('retry-after');
+  return v !== null && /^\d{1,9}$/.test(v) ? { retryAfter: Number(v) } : {};
+}
 const OFF: AccountError = { error: 'off', status: 0 };
 
 export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; newOpId: () => string }): AccountClient {
@@ -179,7 +197,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     } catch {
       /* a non-JSON body keeps the generic code */
     }
-    return { error, status: res.status };
+    return { error, status: res.status, ...retryAfterOf(res) };
   }
   async function okOrError(method: string, path: string, body?: unknown): Promise<'ok' | AccountError> {
     if (!o.enabled) return OFF;
@@ -204,7 +222,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       } catch {
         /* a non-JSON body is null */
       }
-      return res.status === 200 ? { ok: true, status: 200, body: parsed as T } : { ok: false, status: res.status, body: parsed };
+      return res.status === 200 ? { ok: true, status: 200, body: parsed as T } : { ok: false, status: res.status, body: parsed, ...retryAfterOf(res) };
     } catch {
       return { ok: false, status: 0, body: { error: 'network' } };
     }
@@ -278,7 +296,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
     deleteAccount: (a) => okOrError('POST', 'delete', a.telemetryPlayer === undefined ? {} : { telemetryPlayer: a.telemetryPlayer }),
     state: () => result('GET', 'state'),
     slot: (id) => result('GET', slotPath(id)),
-    missionStart: (missionId) => result('POST', 'mission/start', { op_id: o.newOpId(), missionId }),
+    missionStart: (missionId, opId) => result('POST', 'mission/start', { op_id: opId ?? o.newOpId(), missionId }),
     victory: (op, base) =>
       result('POST', 'victory', { op_id: op.opId, missionId: op.missionId, stars: op.stars, start: op.start, base, campaign: op.campaign, challenge: op.challenge, credit: op.credit }),
     putCampaign: (op, base) => result('PUT', 'campaign', { op_id: op.opId, base, ...op.campaign }),

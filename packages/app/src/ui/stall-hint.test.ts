@@ -135,6 +135,8 @@ describe('tickIsActive', () => {
     expect(tickIsActive([{ kind: 'destroyed' }], [])).toBe(true);
     expect(tickIsActive([{ kind: 'contact', side: 0, level: 'identified' }], [])).toBe(true);
     expect(tickIsActive([], [{ kind: 'objective' }])).toBe(true);
+    // GH-18: an enemy who gave up is one fewer to find, and at full Conduct no mission event says so.
+    expect(tickIsActive([{ kind: 'surrendered' }], [])).toBe(true);
   });
   it('does not count a shot, the enemy seeing us, a lost contact, or nothing', () => {
     expect(tickIsActive([{ kind: 'fire' }], [])).toBe(false);

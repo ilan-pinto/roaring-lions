@@ -143,6 +143,20 @@ centre chunk, a full one; the collapse it was quoted beside happened to fall in 
 the touched chunks' re-emit over frames (a chunk stays one frame stale) only if the collapse frame is over about 50 ms on
 Metal, a behaviour change this cut does not make.
 
+**The cut is about a fifth of that since GH-3100 (23 Dec 2026).** RL Old Mac's profile of a fight on Long Crest (96x96, 300
+units, high, Metal) put a collapse frame at 50 to 72 ms, 26 to 30 of it this cut, and nearly all of the cut in `composite` and
+`quantise` (`terrain/tones.ts`): the builders asked them the same hundred or so questions for every tile, and each answer
+parsed its colour strings and searched the palette again (one full cut of milh_flats_l: 3.47 million parses and 56,020
+searches). Both are pure, so `tones.ts` now remembers the parsed colour and, per palette, the nearest entry. Node, the least
+of 12 runs a chunk, ground and scatter together: 58 to 70 ms before, 12 to 16 after (a full 32x32 chunk, long_crest,
+milh_flats_l, wadi_tarfan_l). Every chunk of both layers of the four chunked maps has the same SHA-256 either way.
+`chunk-build.test.ts` gates the count (a clock cannot be gated on a shared machine), read after a full build as a collapse
+is in the game: every chunk of both layers of milh_flats_l under 2,000 parses and searches in all, and none when cut again.
+The answers are kept per palette array, so a palette must not be changed after it has first been asked about (none is). What is left of a cut is the surface itself
+(`pushSmoothTile`, `fieldAt`, `normalOfField`), spread flat. Not done, and why: taking the untouched tiles from the OLD chunk
+needs that chunk's bytes, which cuts B and C freed (38.8 MiB at 96x96, against a ceiling the 96x96 maps sit 1.5 MiB under
+with B alone). The browser's frame is not measured here.
+
 ### Pacing: one chunk a frame (review of PR 1862, measured on Metal)
 
 RL Mac measured the unpaced cut on Metal (M5 Pro, 1080p, high; the collapse frame, median of 3), against dev:

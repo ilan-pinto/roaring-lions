@@ -25,6 +25,7 @@ OKFOL taken as 1.6) [S5]. Pressure-versus-impulse equivalence differs by ±15%, 
 | Item | Filling (as published) | W, kg TNT eq [derived] | Commonly cited radius | Source and confidence |
 |---|---|---|---|---|
 | M67 hand grenade | 180 g Comp B (400 g total) | 0.24 | fatality 5 m, injury 15 m; some fragments to 230 m | [S18a] Wikipedia |
+| 40 mm HE, M406 (M79 and M203 launcher round) | 32 g Comp B | 0.043 | none found | [S40] Bullet Picker, after TM 43-0001-28 |
 | 60 mm mortar, M888 | 0.36 kg Comp B | 0.48 | none found | [S18b] Wikipedia (M224) |
 | 81 mm mortar, M252 HE (generic) | "0.7 kg of explosive filler", 4.5 kg round | 0.93 (Comp B assumed) | "effective kill radius" 35 m | [S18c] Wikipedia (M252) |
 | 82 mm mortar, O-832DU | ~0.40 kg TD-42 (a TNT form), 3.1 kg bomb | 0.40 | none found | [S21] vendor page + Metis; **single secondary source** |
@@ -61,6 +62,7 @@ All derived from `physics.md`. Formulas:
 | Item | W (kg TNT) | Fireball D (m) | Fireball t, upper (s) | 10 psi r (m) | 5 psi r (m) | 1 psi r (m) | Crater D, dry (m) | Dense column (m) [est.] | Church top, upper (m) | Shock to 5 psi (ms) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | M67 grenade | 0.24 | 2.0 / 2.1 | 0.12 | 2.5 | 3.5 | 10 | 0.50 / 0.32 | 6 | 65 | 6 |
+| 40 mm HE, M406 | 0.043 | 1.12 / 1.16 | 0.07 | 1.4 | 1.9 | 5.7 | 0.28 / 0.18 | 3.5 | 42 | 3 |
 | 60 mm mortar | 0.48 | 2.5 / 2.6 | 0.15 | 3.1 | 4.4 | 13 | 0.63 / 0.40 | 8 | 77 | 7 |
 | 81 mm mortar | 0.93 | 3.1 / 3.3 | 0.20 | 3.9 | 5.4 | 16 | 0.78 / 0.50 | 10 | 91 | 9 |
 | 82 mm mortar | 0.40 | 2.4 / 2.5 | 0.15 | 2.9 | 4.1 | 12 | 0.59 / 0.38 | 7 | 74 | 7 |
@@ -153,6 +155,8 @@ Understated: the real fragment hazard reach (about an order of magnitude beyond 
 
 ## 6. Other classes, briefly
 
+- **The game's grenade is a 40 mm round.** `gl_40` is a launcher round with about a sixth of an M67's charge, so
+  `pnpm realism` reads the `grenade` class against the 40 mm row. The M67 row stays for reference.
 - **82 mm against 155 mm.** Physics says the 155's radii are 2.6x the 82 mm's (cube root of the mass
   ratio 17) [derived]. The sim splash gives 1.2x (2.4 against 2.0 tiles), and the design fireball gives
   2.1x (1.2 against 0.56 t). So **the mortar's rings are generous relative to the 155**: an 82 mm's real 10
@@ -186,6 +190,8 @@ Understated: the real fragment hazard reach (about an order of magnitude beyond 
 - [S11] Schneider et al. (2019). *CET* 77. http://www.aidic.it/cet/19/77/037.pdf
 - [S15] DIRT crater data, DTIC ADA111994 (via search). https://apps.dtic.mil/sti/tr/pdf/ADA111994.pdf
 - [S16] Luther et al. (2018). EPSC2018-139. https://meetingorganizer.copernicus.org/EPSC2018/EPSC2018-139.pdf
+- [S40] Bullet Picker, "Cartridge, 40mm HE, M406" (filler Composition B, 32 g; it cites TM 43-0001-28, which was
+  not read). https://www.bulletpicker.com/cartridge_-40mm-he_-m406.html (the page opened and read, 28 Dec 2026).
 - [S18a] Wikipedia, "M67 grenade". https://en.wikipedia.org/wiki/M67_grenade
 - [S18b] Wikipedia, "M224 mortar". https://en.wikipedia.org/wiki/M224_mortar
 - [S18c] Wikipedia, "M252 mortar". https://en.wikipedia.org/wiki/M252_mortar

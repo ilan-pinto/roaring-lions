@@ -156,14 +156,14 @@ export interface RuntimeRow {
   readonly kind: RuntimeKind;
   /** A top-level row that belongs to ONE kind of runtime only: `worksOnly` is a works-only runtime's (versus field works,
    *  `MissionContext.worksOnly`), `abduct` one whose mission has an `abduct` trigger (GH-1438 E8 pacing), `officer` one with
-   *  an officer in its slot (`MissionContext.officer`, GH-298 S7). Elsewhere the row is
-   *  not written, not read and not folded into `runtimeSchemaDigest`, so a runtime of any other kind has the section and the
+   *  an officer in its slot (`MissionContext.officer`, GH-298 S7), `surrender` one whose context turns surrender on
+   *  (`MissionContext.surrender`, GH-18 B2). Elsewhere the row is   *  not written, not read and not folded into `runtimeSchemaDigest`, so a runtime of any other kind has the section and the
    *  digest it had before the row existed. */
   readonly when?: RuntimeWhen;
 }
 
 /** The kinds of runtime a `when` row can belong to (`RuntimeRow.when`). */
-export type RuntimeWhen = 'worksOnly' | 'abduct' | 'officer';
+export type RuntimeWhen = 'worksOnly' | 'abduct' | 'officer' | 'surrender';
 
 // --- kind builders ---------------------------------------------------------------------
 
@@ -251,6 +251,9 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   { name: 'roeGainTotal', cls: 'state', kind: SCALAR },
   { name: 'roeGainJudged', cls: 'state', kind: set(SCALAR) },
   { name: 'aimedAtWounded', cls: 'state', kind: set(SCALAR) },
+  // GH-18 B2: prisoners a player round was aimed at (the -5's memory). Only a runtime with surrender on can fill it, so only
+  // that one carries it: every versus room, free-play works runtime and earlier save keeps the digest it had before.
+  { name: 'aimedAtPrisoner', cls: 'state', kind: set(SCALAR), when: 'surrender' },
   { name: 'promotedValue', cls: 'state', kind: SCALAR },
   { name: 'purse', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },
   { name: 'earnedUnits', cls: 'state', kind: typed('Int32Array', { fixed: 2 }) },

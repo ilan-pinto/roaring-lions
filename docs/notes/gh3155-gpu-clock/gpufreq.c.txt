@@ -1,0 +1,31 @@
+// Read-only: GPU performance-state residency, power, every 250 ms, through IOReport (the source powermetrics uses). No root.
+#include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOKitLib.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <unistd.h>
+typedef void *Sub;
+static CFMutableDictionaryRef (*CopyGroup)(CFStringRef, CFStringRef, uint64_t, uint64_t, uint64_t);
+static void (*Merge)(CFMutableDictionaryRef, CFMutableDictionaryRef, CFTypeRef);
+static Sub (*Create)(void *, CFMutableDictionaryRef, CFMutableDictionaryRef *, uint64_t, CFTypeRef);
+static CFDictionaryRef (*Samples)(Sub, CFMutableDictionaryRef, CFTypeRef);
+static CFDictionaryRef (*Delta)(CFDictionaryRef, CFDictionaryRef, CFTypeRef);
+static int (*StateCount)(CFDictionaryRef); static CFStringRef (*StateName)(CFDictionaryRef, int); static int64_t (*Resid)(CFDictionaryRef, int);
+static CFStringRef (*ChName)(CFDictionaryRef), (*SubGroup)(CFDictionaryRef), (*Unit)(CFDictionaryRef); static int64_t (*Simple)(CFDictionaryRef, int);
+static double freqs[64]; static int nf;
+static void dvfs(void) { io_iterator_t it; IOServiceGetMatchingServices(0, IOServiceMatching("AppleARMIODevice"), &it); io_object_t o; while ((o = IOIteratorNext(it))) { io_name_t n; IORegistryEntryGetName(o, n);
+  if (!strcmp(n, "pmgr")) { CFDataRef d = IORegistryEntryCreateCFProperty(o, CFSTR("voltage-states9"), 0, 0); if (d) { const uint32_t *p = (const uint32_t *)CFDataGetBytePtr(d); int k = (int)CFDataGetLength(d) / 8; for (int i = 0; i < k && i < 64; i++) freqs[nf++] = p[i * 2] / 1e6; CFRelease(d); } } IOObjectRelease(o); } }
+int main(int c, char **v) { double secs = c > 1 ? atof(v[1]) : 5; void *h = dlopen("/usr/lib/libIOReport.dylib", RTLD_NOW); if (!h) { puts("no IOReport"); return 1; }
+#define G(x, n) *(void **)&x = dlsym(h, n); if (!x) { printf("missing %s\n", n); return 1; }
+  G(CopyGroup, "IOReportCopyChannelsInGroup") G(Merge, "IOReportMergeChannels") G(Create, "IOReportCreateSubscription") G(Samples, "IOReportCreateSamples") G(Delta, "IOReportCreateSamplesDelta") G(StateCount, "IOReportStateGetCount") G(StateName, "IOReportStateGetNameForIndex") G(Resid, "IOReportStateGetResidency") G(ChName, "IOReportChannelGetChannelName") G(SubGroup, "IOReportChannelGetSubGroup") G(Unit, "IOReportChannelGetUnitLabel") G(Simple, "IOReportSimpleGetIntegerValue")
+  dvfs(); printf("# states MHz:"); for (int i = 0; i < nf; i++) printf(" %.0f", freqs[i]); puts("");
+  CFMutableDictionaryRef a = CopyGroup(CFSTR("GPU Stats"), CFSTR("GPU Performance States"), 0, 0, 0), e = CopyGroup(CFSTR("Energy Model"), 0, 0, 0, 0); Merge(a, e, 0); CFMutableDictionaryRef sub = 0; Sub s = Create(0, a, &sub, 0, 0); if (!s) { puts("no subscription"); return 1; }
+  CFDictionaryRef p = Samples(s, sub, 0); struct timeval t; gettimeofday(&t, 0); double t0 = t.tv_sec + t.tv_usec / 1e6, tp = t0;
+  while (tp - t0 < secs) { usleep(250000); CFDictionaryRef q = Samples(s, sub, 0), d = Delta(p, q, 0); gettimeofday(&t, 0); double tn = t.tv_sec + t.tv_usec / 1e6; CFArrayRef r = CFDictionaryGetValue(d, CFSTR("IOReportChannels")); printf("%.3f", tn);
+    for (CFIndex i = 0; i < CFArrayGetCount(r); i++) { CFDictionaryRef ch = CFArrayGetValueAtIndex(r, i); char n[64] = ""; CFStringRef cn = ChName(ch); if (cn) CFStringGetCString(cn, n, 64, kCFStringEncodingUTF8);
+      if (!strcmp(n, "GPUPH")) { int k = StateCount(ch); double tot = 0, act = 0, f = 0; for (int j = 0; j < k; j++) { double x = Resid(ch, j); char sn[32] = ""; CFStringRef z = StateName(ch, j); if (z) CFStringGetCString(z, sn, 32, kCFStringEncodingUTF8); tot += x; if (strcmp(sn, "OFF") && strcmp(sn, "IDLE") && strcmp(sn, "DOWN")) { act += x; int st = atoi(sn + 1); f += x * (st < nf ? freqs[st] : 0); } } printf(" active %.0f%% MHz %.0f", tot ? 100 * act / tot : 0, act ? f / act : 0); }
+      if (!strcmp(n, "GPU Energy") || !strcmp(n, "CPU Energy")) { char u[16] = ""; CFStringRef z = Unit(ch); if (z) CFStringGetCString(z, u, 16, kCFStringEncodingUTF8); double m = u[0] == 'n' ? 1e-9 : u[0] == 'u' ? 1e-6 : 1e-3; printf(" %.3s W %.1f", n, Simple(ch, 0) * m / (tn - tp)); if (getenv("RAW")) printf("(%s %lld)", u, Simple(ch, 0)); } }
+    puts(""); fflush(stdout); CFRelease(d); CFRelease(p); p = q; tp = tn; } return 0; }

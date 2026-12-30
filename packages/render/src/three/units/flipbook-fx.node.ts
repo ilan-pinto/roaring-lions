@@ -13,8 +13,10 @@
  * UNCONDITIONALLY, before anything selects (`.toVar()` makes each tap a statement in uniform control flow: the legacy shader samples
  * inside `if (vType < 0.5)` on a varying, after a divergent discard, which WGSL rejects), then the type picked by a `select` and the
  * fire, smoke, dirt and spark colours (`flipbookShadeOps`). The two discards are the `maskNode`. The twin carries no shading term of
- * its own: every one, GH-1705's soot-less fire included, is the shared `flipbookShadeOps` the legacy GLSL is pinned against, so a
- * second copy here would apply it twice.
+ * its own: every one is in the shared `flipbookShadeOps` the legacy GLSL is pinned against, so a second copy here would apply it twice.
+ * That covers GH-1705's soot-less fire and GH-3199's three terms: the fire's core broken up after its flash (`mottle`, from the
+ * cover's noise `b`, timed by `age`), the dark lumps thinning as they cool, and the oily smoke's glow broken into embers (one finer
+ * value noise on `uv`, `b`, `age` and `seed`). What the twin owes them is those inputs, on both passes.
  *
  * **The clock** is the legacy record's `uTime` (the FRAME clock `FlipbookFx.step` writes, so hit-stop freezes it), re-read every
  * render; the twin invents none. A zero-time repaint moves nothing.

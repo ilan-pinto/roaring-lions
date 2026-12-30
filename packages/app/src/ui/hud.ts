@@ -53,10 +53,11 @@ import type { CursorName } from '../input/cursor';
 import { ORDER_SIGHT } from './order-sight';
 import { isMountCarrier, roleBadgeSvg, roleBucket } from './role';
 import { HALF_INK_CLASS, slowedSymbolSvg, symbolLabel, symbolSvg, type SymbolId } from './symbol';
-import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairResetByFire, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
+import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repairTicksLeft, suppressionMeter, SHAKEN_FROM, vehicleDamage } from './combat-state';
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
+import { roundsCardLines, roundsFacts } from './rounds-card';
 import type { FormationClosedReason } from '../net/versus-formations';
 import { patchChildren } from './dom-patch';
 import {
@@ -74,8 +75,9 @@ import {
 import { formationCheckpointOf, formationMemberView, formationOfUnit, formationUnitFacts } from './formation-sim';
 import { formationGlyphHtml, formationTipHtml } from './formation-view';
 import { heldHoverTarget, heldReadout, silentInBuilding, type HeldReadout } from './held-readout';
-import { auraChipKey, type WorksCardModel } from './works-model';
+import { auraChipKey, worksCardProgressText, type WorksCardModel } from './works-model';
 import { medicCardLine } from './medic-card';
+import { engineerChip, patientStepLine, repairerCardLine, repairResetCue } from './repair-card';
 import {
   beatDwellMs,
   clockText,
@@ -99,6 +101,7 @@ import {
 } from './hud-model';
 import {
   ORDERS,
+  breachButton,
   groupChips,
   hpTone,
   orderRow,
@@ -149,6 +152,8 @@ export interface HudCommanderInfo {
 /** The feed is punctuation, not a log. Four lines is what fits above the dock
  *  without the stack reaching the reinforcements tiles. */
 const FEED_LINES = 4;
+/** GH-3347: hands each HUD its own `data-battle` value. */
+let battleMarks = 0;
 
 /** How long a feed line stays, by tier (WP-P5, C3). The untiered 9 s is what
  *  every line held before tiers existed; a minor line goes sooner, a major
@@ -369,6 +374,10 @@ export interface HudDeps {
   orders?: OrderHandlers;
   /** Which order is armed and waiting for a click on the map, if any. */
   armedOrder?: () => OrderId | null;
+  /** The Breach button (GH-3031 slice 4), at the end of the order row: whether this boot offers it, whether the room
+   *  takes a breach, whether it is armed, and what a press does. Absent (every test that does not exercise it, and
+   *  every boot that does not offer the breach): the button never shows. */
+  breach?: { offered: () => boolean; open: () => boolean; armed: () => boolean; press: () => void };
   /** The formation row's buttons (GH-859 P1a), one handler per formation: the very objects the
    *  keys R/T/Y call, so a button and its key are one function (as `orders`). Absent in tests that
    *  do not exercise the row: the buttons then render and do nothing. */
@@ -538,8 +547,16 @@ export class Hud {
   private readonly muteChip: HTMLButtonElement;
   /** The bottom-centre cluster: the order row over the chips or the card. */
   private readonly sel: HTMLDivElement;
+  /** GH-3347: the formation row and the order row, side by side where they fit. */
+  private readonly orderRows: HTMLDivElement;
+  /** GH-3347: the card or the chips, with the hint line beside them where it fits. */
+  private readonly cardRow: HTMLDivElement;
+  /** GH-3347: this HUD's own value of the root's `data-battle` mark (see the constructor). */
+  private readonly battleMark = String(++battleMarks);
   private readonly orderBar: HTMLDivElement;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
+  /** GH-3031 slice 4: the Breach button, after the order row's own. Built once, repainted by `renderOrders`. */
+  private readonly breachBtn: HTMLButtonElement;
   /** The formation row above the order row (GH-859 P1a): built once, repainted at 4 Hz like the orders. */
   private readonly formationBar: HTMLDivElement;
   private readonly formationTagEl: HTMLSpanElement;
@@ -972,6 +989,21 @@ export class Hud {
       this.tipDisposers.push(bindTip(b, () => this.orderTipHtml(spec), { host: this.strip }));
     }
 
+    // GH-3031 slice 4: the Breach button, last in the row. Hidden until `renderOrders` shows it (a boot that offers the
+    // breach, a selection that can). Its word alone: the breach has no approved mark yet.
+    this.breachBtn = document.createElement('button');
+    this.breachBtn.type = 'button';
+    this.breachBtn.className = 'rl-btn rl-order';
+    this.breachBtn.dataset.order = 'breach';
+    this.breachBtn.style.display = 'none';
+    this.breachBtn.addEventListener('click', () => {
+      // As the order row's: an inert button still calls its handler, which says why in the feed.
+      this.deps.breach?.press();
+      this.breachBtn.blur(); // keep the keyboard on the battlefield
+    });
+    this.orderBar.appendChild(this.breachBtn);
+    this.tipDisposers.push(bindTip(this.breachBtn, () => this.breachTipHtml(), { host: this.strip }));
+
     // GH-859 P1a: the formation row, led by its tag, above the order row. Built once, repainted only.
     this.formationBar = document.createElement('div');
     this.formationBar.className = 'rl-orders rl-orders--formation';
@@ -1024,7 +1056,13 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
-    this.sel.append(this.formationBar, this.orderBar, this.cluster);
+    this.orderRows = document.createElement('div');
+    this.orderRows.className = 'rl-sel__orders';
+    this.orderRows.append(this.formationBar, this.orderBar);
+    this.cardRow = document.createElement('div');
+    this.cardRow.className = 'rl-sel__cards';
+    this.cardRow.append(this.cluster);
+    this.sel.append(this.orderRows, this.cardRow);
 
     this.clock = document.createElement('div');
     // A number over the world too -- the plate through the same class rather
@@ -1034,26 +1072,20 @@ export class Hud {
 
     this.feed = document.createElement('div');
     this.feed.className = 'rl-feed';
-    // First child of .rl-sel: with that container's `flex-direction: column`
-    // the feed sits above the order row and the card, separated by the
-    // column's own gap, rather than floating over either at a fixed offset.
-    this.sel.prepend(this.feed);
-    // WP-AU1 D8: the caption slot goes right after the feed, never inside
-    // it -- a caption is not a notice, and the feed's own `note()` prepends
-    // and caps at FEED_LINES, which would eventually push a caption element
-    // living among the notices clean off the end.
-    this.feed.after(this.captionBox.el);
+    // GH-3347: the messages stand at the top right, off the units and the
+    // order row, so the feed is a pane of its own on the host (`roots`).
+    // WP-AU1 D8: the caption is not a notice and stays with the bottom stack,
+    // above the order row.
+    this.sel.prepend(this.captionBox.el);
 
     this.hint = document.createElement('div');
     // A plate, not the shadow halo -- .rl-onmap alone measured ~1.3:1 over
     // sand for this line. The halo stays available through .rl-onmap for
     // glyph-only marks; the hint no longer uses it.
     this.hint.className = 'rl-hint rl-plate';
-    // Last child of .rl-sel, the same stack the feed is the first child of
-    // (fix round 1): with nothing selected the column reads feed-over-hint;
-    // with a selection it reads feed-over-orders-over-card-over-hint (Task 9:
-    // `renderHint` no longer hides this element on a selection at all).
-    this.sel.append(this.hint);
+    // Beside the card or chips, in the last row of the stack (GH-3347): it
+    // takes a row of its own only when there is no room beside them.
+    this.cardRow.append(this.hint);
 
     this.fire = document.createElement('div');
     this.fire.className = 'rl-fire';
@@ -1159,11 +1191,14 @@ export class Hud {
       this.setInvoiceOpen(!this.invoiceOpen);
     });
 
-    // The six panes this HUD owns on the host. Recorded as they are appended
-    // -- `destroy()` walks `roots`, so a seventh pane added here is torn down
+    // The panes this HUD owns on the host. Recorded as they are appended
+    // -- `destroy()` walks `roots`, so a pane added here is torn down
     // by construction rather than by remembering to name it twice.
-    this.roots.push(this.strip, this.cmd, this.clock, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
+    this.roots.push(this.strip, this.cmd, this.clock, this.feed, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
     host.append(...this.roots);
+    // GH-3347: theme.css reads this to step the automatic UI scale by the screen's
+    // height as well as its width while a battle is up.
+    document.documentElement.dataset.battle = this.battleMark;
   }
 
   /**
@@ -1225,6 +1260,8 @@ export class Hud {
     this.title = null;
     for (const off of this.tipDisposers) off();
     for (const root of this.roots) root.remove();
+    // Identity-scoped: a late `destroy()` of an older HUD leaves a newer one's mark.
+    if (document.documentElement.dataset.battle === this.battleMark) delete document.documentElement.dataset.battle;
   }
 
   /**
@@ -1427,6 +1464,14 @@ export class Hud {
     this.renderHint();
     this.renderFire();
     this.renderHeld();
+    this.placeFeed();
+  }
+
+  /** GH-3347: the messages stand at the top right. A versus room's score table stands there too
+   *  (`ui/net-score.ts`), so while it is up they start below it. */
+  private placeFeed(): void {
+    const box = document.querySelector<HTMLElement>('.rl-net-score:not([hidden])');
+    this.feed.style.top = box ? `calc(${Math.ceil(box.getBoundingClientRect().bottom)}px + var(--s2))` : '';
   }
 
   /**
@@ -2269,6 +2314,17 @@ export class Hud {
       const man = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
       return `<div class="rl-label">${t('hud.rescue.heading', { target: escapeHtml(man) })}</div><div class="rl-fire__click">${t('hud.rescue.click')}</div>`;
     }
+    // GH-2951: over an own damaged vehicle that no selected engineer or D9 can reach with a clear line (the lead's ruling: no wall or
+    // building between), the right-click does nothing, and the panel says why. The sim decides (`repairNoClearSpot`); a selection one of
+    // which can repair it draws the repair cursor instead, and says nothing here.
+    if (
+      this.deps.hoverCursor?.() !== 'repair' &&
+      isOwnSide(sim.state.side[hoverId], this.viewer) &&
+      sel.some((i) => sim.repairNoClearSpot(i, hoverId))
+    ) {
+      const hull = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
+      return `<div class="rl-fire__click rl-bad">${t('hud.repair.refused', { name: escapeHtml(hull) })}</div>`;
+    }
 
     const MAX_ROWS = 6;
     const rows: string[] = [];
@@ -2328,8 +2384,10 @@ export class Hud {
     const target = sim.unitTypes[sim.state.typeIdx[hoverId]].name;
     // Pass C2/C4 (D4): a pinned target cannot shoot back -- the tutorial's
     // own lesson (`hud.hint.first.pins`), said where the shot is weighed.
-    const targetPinned =
-      sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
+    // GH-18 B3a: a prisoner is named as one instead, whatever his decaying suppression still says.
+    const targetPinned = sim.state.prisoner[hoverId] === 1
+      ? ` <span class="rl-info rl-fire__note">${t('unit.state.prisoner')}</span>`
+      : sim.state.pinned[hoverId] === 1 && sim.state.routed[hoverId] !== 1
         ? ` <span class="rl-hot rl-fire__note">${symbolSvg('pinned', STRIP_GLYPH_PX)} ${t('hud.fire.targetPinned')}</span>`
         : '';
     const head = `<div class="rl-label">${t('hud.fire.heading', { target: escapeHtml(target) })}${targetPinned}</div>`;
@@ -2448,6 +2506,14 @@ export class Hud {
   // must survive an empty selection exactly as well as a full one.
   // ------------------------------------------------------------------
 
+  /** What the cluster holds, kept in the field and on the element: theme.css narrows the hint
+   *  only where there is something for it to stand beside. */
+  private shows(view: 'card' | 'chips' | 'works' | null): void {
+    this.clusterShows = view;
+    if (view === null) delete this.cluster.dataset.view;
+    else this.cluster.dataset.view = view;
+  }
+
   private renderCard(): void {
     const sim = this.deps.sim;
     // Alive only. A selection outlives its units by up to a tick, and a chip
@@ -2471,18 +2537,18 @@ export class Hud {
           this.worksCardKey = key;
         } else {
           const pct = this.cluster.querySelector('.rl-card__hp');
-          if (pct) pct.textContent = t('hud.works.progress', { n: card.percent });
+          if (pct) pct.textContent = worksCardProgressText(card);
           const fill = this.cluster.querySelector<HTMLElement>('.rl-track > i');
           if (fill) fill.style.width = `${card.percent}%`;
           const btn = this.cluster.querySelector('[data-works-cancel]');
           if (btn) btn.textContent = t('hud.works.cancel', { n: card.refund });
         }
         this.cluster.style.display = '';
-        this.clusterShows = 'works';
+        this.shows('works');
         return;
       }
       this.cluster.style.display = 'none';
-      this.clusterShows = null;
+      this.shows(null);
       this.worksCardKey = '';
       return;
     }
@@ -2507,7 +2573,7 @@ export class Hud {
       const html = this.cardHtml(sel[0]);
       if (this.clusterShows === 'card' && this.clusterCardUnit === sel[0]) patchChildren(this.cluster, html);
       else this.cluster.innerHTML = html;
-      this.clusterShows = 'card';
+      this.shows('card');
       this.clusterCardUnit = sel[0];
       // "Survived" means the focused node is still in the cluster AND still
       // the same flag. Since `patchChildren` treats `data-tip` as identity a
@@ -2577,8 +2643,10 @@ export class Hud {
       mountAboard: 0,
       riders: 0,
     };
+    let breachers = 0;
     for (const i of mine) {
       const type = sim.unitTypes[st.typeIdx[i]];
+      if (type.canBreach) breachers++;
       if (st.moving[i] === 1 || sim.waypointCount(i) > 0) facts.underway++;
       if (type.canSmoke) facts.smokers++;
       if (type.canEmbark) facts.riders++;
@@ -2628,6 +2696,27 @@ export class Hud {
       // instead, so the tooltip's "why inert" clause is never one tick stale
       // behind this repaint.
     }
+    // GH-3031 slice 4: the Breach button. Shown only where the boot offers the breach and somebody selected can.
+    const breach = this.deps.breach;
+    const view = breachButton({ offered: breach?.offered() ?? false, open: breach?.open() ?? false, breachers, armed: breach?.armed() ?? false });
+    if (view === null) {
+      this.breachBtn.style.display = 'none';
+    } else {
+      this.breachBtn.style.display = '';
+      this.breachBtn.dataset.armed = view.armed ? '1' : '0';
+      this.breachBtn.dataset.inert = view.inert ? '1' : '0';
+      if (view.inertReason !== undefined) this.breachBtn.dataset.inertReason = view.inertReason;
+      else delete this.breachBtn.dataset.inertReason;
+      this.breachBtn.textContent = t('order.breach');
+    }
+  }
+
+  /** The Breach button's tooltip: what a breach does and, while the room is closed to it, the line that says so
+   *  (read off the button at show time, as `orderTipHtml` does). */
+  private breachTipHtml(): string {
+    const reasonKey = this.breachBtn.dataset.inert === '1' ? this.breachBtn.dataset.inertReason : undefined;
+    const why = reasonKey !== undefined ? `<div class="rl-tip__blurb rl-dim">${t(reasonKey)}</div>` : '';
+    return `<div class="rl-tip__head"><span class="rl-tip__name">${t('order.breach')}</span></div><div class="rl-tip__blurb">${t('hud.order.tip.breach')}</div>${why}`;
   }
 
   /**
@@ -2737,6 +2826,8 @@ export class Hud {
         ...(type.hasAps
           ? { aps: { ammo: st.apsAmmo[i], magazine: type.apsMagazine, ...(type.apsReserve >= 0 ? { reserve: st.apsReserveLeft[i] } : {}) } }
           : {}),
+        // GH-3264: the rounds left in weapons that can run out. Our own units only: an enemy's count is not ours to read.
+        ...(isOwnSide(st.side[i], this.viewer) ? { rounds: roundsFacts(type.weapons, st.storesLeft, i) } : {}),
       };
     });
     const chips = groupChips(facts);
@@ -2749,7 +2840,7 @@ export class Hud {
     // back one, not throw it to the front of the row.
     if (this.chipFocus >= chips.length) this.chipFocus = Math.max(0, chips.length - 1);
 
-    this.clusterShows = 'chips';
+    this.shows('chips');
     this.cluster.innerHTML = chips
       .map((c, i) => {
         const tone = c.statusTone === null ? 'rl-dim' : textToneClass(c.statusTone);
@@ -2774,12 +2865,16 @@ export class Hud {
           // `.rl-chip__name > span`), so "AH-64 Peten" was being cut to
           // "AH-64 Pete" with no ellipsis glyph at all before it had one.
           `<span class="rl-chip__name">${roleBadgeSvg(c.bucket, CHIP_BADGE)}` +
-          `<span>${escapeHtml(c.name)}</span></span>` +
+          `<span class="rl-sr-only">${escapeHtml(c.name)}</span></span>` +
           `<b>×${c.count}</b>` +
           `</div>` +
+          // The unit's name on a wide screen (theme.css); hidden from readers, which have it above.
+          `<span class="rl-chip__label" aria-hidden="true">${escapeHtml(c.name)}</span>` +
           `<div class="rl-track"><i class="rl-fill-${c.hpTone}" ` +
           `style="width:${(c.hpPct * 100).toFixed(0)}%"></i></div>` +
-          `<div class="rl-chip__status ${tone}"${
+          // GH-3347: a small card shows a combat state, with the second one under way dimmed, or the rounds left
+          // (GH-3264); a calm line ("holding" and the like) is read out and on the hover tip.
+          `<div class="rl-chip__status ${tone}${c.line === 'calm' ? ' rl-sr-only' : ''}"${
             c.mark === 'pinned' ? ' data-tip="pinned" tabindex="0"' : ''
           }>${c.status}${c.detail !== null ? ` <span class="rl-dim">· ${c.detail}</span>` : ''}</div>` +
           `</div>` +
@@ -2806,11 +2901,16 @@ export class Hud {
     // the type-id lookup below, rather than in a second resolver.
     if (this.clusterTipQuiet) return null;
     if (typeId === 'pinned') return t('hud.pinned.explain');
+    // GH-18 B3a: the enemy card's "Prisoner", by the same delegation.
+    if (typeId === 'prisoner') return t('unit.state.prisoner.tip');
     // The single-unit card's "On loan" stamp: same delegation, same reason.
     if (typeId === 'onLoan') return t('hud.onLoan.tip');
     const chip = this.chipViews.find((c) => c.typeId === typeId);
     if (!chip) return null;
-    const base = t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count });
+    const state = chip.detail === null ? chip.status : `${chip.status} · ${chip.detail}`;
+    const base =
+      t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count }) +
+      `<div class="rl-tip__blurb rl-dim">${state}</div>`;
     if (chip.loaned === 0) return base;
     // Q3: every stamped chip says how many of it are lent, then why.
     return (
@@ -2863,7 +2963,7 @@ export class Hud {
     return (
       `<div class="rl-card rl-card--works"><div class="rl-card__body">` +
       `<div class="rl-card__top"><span class="rl-card__name">${escapeHtml(card.name)}</span>` +
-      `<span class="rl-card__hp rl-dim">${t('hud.works.progress', { n: card.percent })}</span></div>` +
+      `<span class="rl-card__hp rl-dim">${worksCardProgressText(card)}</span></div>` +
       `<div class="rl-track"><i class="rl-fill-good" style="width:${card.percent}%"></i></div>` +
       `<button type="button" class="rl-btn rl-btn--danger" data-works-cancel="${s}">${t('hud.works.cancel', { n: card.refund })}</button>` +
       `</div></div>`
@@ -2930,12 +3030,16 @@ export class Hud {
     const pinned = st.pinned[id] === 1;
     // GH-1946: a man lying wounded is not broken: the sim flags him routed, and the card must not say he is running.
     const routed = st.routed[id] === 1 && !this.isDown(id);
-    const band = combatBand(supp, pinned, routed);
+    // GH-18 B3a: a prisoner is out of the fight, so his decaying suppression is nobody's business: no band, no "up in ~n s",
+    // no "may break", no meter and no corner mark. The word below says all of it.
+    const prisoner = st.prisoner[id] === 1;
+    const band = prisoner ? 'steady' : combatBand(supp, pinned, routed);
     const damage = vehicleDamage(st.mobilityKilled[id] === 1, st.firepowerKilled[id] === 1, st.mobilityDamaged[id] === 1);
-    const state = (cls: string, word: string, mark?: string, tip?: 'pinned'): string =>
+    const state = (cls: string, word: string, mark?: string, tip?: 'pinned' | 'prisoner'): string =>
       `<span class="rl-card__state ${cls}"${tip ? ` data-tip="${tip}" tabindex="0"` : ''}>${mark ?? ''}${mark ? ' ' : ''}${word}</span>`;
     const flags: string[] = [];
     const why: string[] = [];
+    if (prisoner) flags.push(state('rl-info', t('unit.state.prisoner'), undefined, 'prisoner'));
     if (band === 'broken') {
       flags.push(state('rl-bad-text', t('hud.state.broken'), symbolSvg('broken', STRIP_GLYPH_PX)));
       flags.push(`<span class="rl-dim">${t('hud.state.broken.why')}</span>`);
@@ -2969,12 +3073,23 @@ export class Hud {
     // GH-706: a stuck GROUND hull of ours counts down its crew's field fix, from
     // the sim's hashed clock at the sim's own rate (2 while an engineer
     // assists). `fieldFixRate` is 0 for an aircraft, so it never shows there.
+    // GH-10 S4: with an ordered repairer in place that rate is the job's (`fieldFixRate` 3), so this same line counts at it.
     const repairLeft = own && st.mobilityKilled[id] === 1 ? repairTicksLeft(st.fieldFixTicks[id], sim.fieldFixRate(id), FIELD_FIX_TICKS) : null;
+    // GH-10 S4: the ordered repair on this hull (`repairJobOf`, null with no repairer in place), and its crew's last hit (GH-2939,
+    // `repairCrewTicksSinceHit`: the worker or a stand-by in reach), which zeroes the clock as the hull's own does (§2.5): the cue answers both.
+    const job = own ? sim.repairJobOf(id) : null;
+    const resetCue = repairResetCue(sim.ticksSinceDamaged(id), job === null ? null : sim.repairCrewTicksSinceHit(id));
     if (repairLeft !== null) {
       flags.push(`<span class="rl-info">${t('hud.state.repairing', { left: clockText(repairLeft) })}</span>`);
       // GH-560 N-4: a hit, or a bounce that could have come through, zeroes the clock (the sim's
       // stepFieldFix). Say why the countdown is not moving, only while fire is what holds it.
-      if (repairResetByFire(sim.ticksSinceDamaged(id))) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
+    }
+    // GH-10 S4: the job's next two steps, running gear then the gun, each its own countdown at the job's rate (card text, never a mark).
+    const stepLine = patientStepLine({ job });
+    if (stepLine !== null) {
+      flags.push(`<span class="rl-info">${t(stepLine.key, { left: clockText(stepLine.left) })}</span>`);
+      if (resetCue) flags.push(`<span class="rl-warn">${t('hud.state.repairReset')}</span>`);
     }
     if (st.garrisonedIn[id] >= 0) {
       flags.push(`<span class="rl-live">${t('hud.card.inBuilding')}</span>`);
@@ -3009,9 +3124,30 @@ export class Hud {
         })
       : null;
     if (auraChip !== null) flags.push(`<span class="rl-good">${t(auraChip)}</span>`);
+    // GH-10 S4: an engineer (or a D9) at work on this hull, as the workshop's chip says the workshop is.
+    if (engineerChip(job)) flags.push(`<span class="rl-good">${t('hud.card.chip.engineer')}</span>`);
     // GH-1946: a medic with the tend job says what it is doing (own units only; card text, never a world mark).
     const medicLine = own && type.rescue !== null ? medicCardLine({ tendRadiusSq: type.rescue.tendRadiusSq, state: st.medState[id], patientName: st.medTarget[id] >= 0 ? sim.unitTypes[st.typeIdx[st.medTarget[id]]].name : null }) : null;
     if (medicLine !== null) flags.push(t(medicLine.key, medicLine.params));
+    // GH-10 S4: a repairer with a job says what it is repairing and the step's time left, or why it waits (own units only; card text).
+    const repairTarget = own && type.repair !== null ? sim.repairTargetOf(id) : -1;
+    if (repairTarget >= 0) {
+      const line = repairerCardLine({
+        self: id,
+        selfMoving: st.moving[id] !== 0,
+        target: repairTarget,
+        // The type's display name, escaped as the card's own name is (`rl-card__name`).
+        hullName: escapeHtml(sim.unitTypes[st.typeIdx[repairTarget]].name),
+        job: sim.repairJobOf(repairTarget),
+        hullMoving: st.moving[repairTarget] !== 0 && st.mobilityKilled[repairTarget] === 0,
+        sinceHitCrew: sim.repairCrewTicksSinceHit(repairTarget),
+        sinceHitHull: sim.ticksSinceDamaged(repairTarget),
+      });
+      if (line !== null) {
+        const text = line.key === 'hud.repair.by' ? t(line.key, { name: line.params.name, left: clockText(line.params.left) }) : t(line.key, line.params);
+        flags.push(`<span class="${line.tone === 'warn' ? 'rl-warn' : line.tone === 'dim' ? 'rl-dim' : 'rl-info'}">${text}</span>`);
+      }
+    }
     if (type.hasAps) {
       // GH-884: a type with a reserve names it (card text only, never a world mark).
       const apsText =
@@ -3020,10 +3156,17 @@ export class Hud {
           : t('selection.chip.aps', { ammo: st.apsAmmo[id], magazine: type.apsMagazine });
       flags.push(`<span class="rl-info">${apsText}</span>`);
     }
+    // GH-3264: the rounds left in each weapon that can run out, read from the sim's stores (own units only; card text, never a world
+    // mark). An empty weapon says so in words and carries `data-rounds="empty"`, so it does not rest on its ink.
+    if (own) {
+      for (const line of roundsCardLines(roundsFacts(type.weapons, st.storesLeft, id), type.weapons.length, (w) => escapeHtml(weaponName(w)))) {
+        flags.push(`<span class="${line.state === 'empty' ? 'rl-warn' : 'rl-info'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
+      }
+    }
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
     // The meter (D2): shown from the first band up, never on a steady unit.
-    const meter = supp >= SHAKEN_FROM || pinned || routed ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
+    const meter = !prisoner && (supp >= SHAKEN_FROM || pinned || routed) ? suppressionMeterHtml(suppressionMeter(supp, pinned, routed)) : '';
     // GH-707 P2: a down wounded's remaining bleed. Null (so nothing is drawn) for every other unit.
     const bleed = bleedView(sim, id);
     const bleedHtml = bleed === null ? '' : bleedRingHtml(bleed);
@@ -3174,11 +3317,13 @@ export class Hud {
     const hold = holdClock(this.deps.getMission());
     if (!hold) {
       this.clock.style.display = 'none';
+      delete this.clock.dataset.up;
       return;
     }
     this.clock.textContent = hold.text;
     this.clock.dataset.tone = hold.tone;
     this.clock.classList.toggle('rl-pulse', hold.contested);
     this.clock.style.display = 'block';
+    this.clock.dataset.up = '1'; // theme.css keeps the commander's line under it
   }
 }

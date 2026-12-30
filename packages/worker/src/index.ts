@@ -11,7 +11,7 @@ import { handleSecurityTxt } from './security-txt';
 import { accountDepsFor, handleAccount, type WaitUntilCtx } from './account/routes';
 import { handleMatch } from './match/routes';
 import { handleQueue, QUEUE_PATH } from './queue/upgrade';
-import { passOf, runCronPass } from './cron';
+import { runCron } from './cron';
 import { errorSummary } from './match/error-summary';
 
 /** N0: the one Durable Object class; wrangler.jsonc's `net-v1` migration names it. */
@@ -30,7 +30,7 @@ function internalError(): Response {
 
 /** The Worker's own routes: the answer before its security headers, or null for a path that is the game's files. */
 async function ownRoute(req: Request, env: Env, ctx: WaitUntilCtx | undefined, pathname: string): Promise<Response | null> {
-  if (pathname === '/api/events') return handleIngest(req, env, Date.now());
+  if (pathname === '/api/events') return handleIngest(req, env, Date.now(), ctx);
   if (pathname === '/api/feedback') return handleFeedback(req, env, Date.now());
   // GH-1414: the desktop build's crash reports. Closed until the lead opens flags.crash.
   if (pathname === '/api/crash') return handleCrash(req, env, Date.now());
@@ -74,9 +74,8 @@ export default {
    *  the account sweeps and tombstone reconcile (GH-1075), and the 180-day trim of private privacy requests (GH-1417). The work is split
    *  into two passes on alternate UTC days to stay under the Free plan's 50 D1 queries an invocation (`cron.ts`): an odd day runs the
    *  retention pass, an even day the main one. Within a pass each sweep runs whatever the other does -- a missing table on one side
-   *  must not keep the other's data -- and a failure still fails the run. */
-  async scheduled(_controller: unknown, env: Env): Promise<void> {
-    const now = Date.now();
-    await runCronPass(env, now, passOf(now));
+   *  must not keep the other's data -- and a failure still fails the run. GH-3004: the hourly line of `triggers.crons` runs the /stats totals alone (`runCron`). */
+  async scheduled(controller: { cron?: unknown } | undefined, env: Env): Promise<void> {
+    await runCron(env, Date.now(), controller?.cron);
   },
 };

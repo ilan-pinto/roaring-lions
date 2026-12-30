@@ -25,7 +25,7 @@ import {
 import { fx, HALF, ONE, type Fx } from './fixed';
 import { HASH_SEED, hashWord } from './hash';
 import { starsFor, betterResult, type Stars, type MissionResult } from './grade';
-import { DOMAIN_VEHICLE, TICKS_PER_SECOND, type PlacementRefusal, type Sim, type SimEvent } from './sim';
+import { DOMAIN_VEHICLE, TICKS_PER_SECOND, runDx, runDy, type PlacementRefusal, type Sim, type SimEvent } from './sim';
 import { advance, cancel, enqueue, lineContested, spendDown, type LineItem, type ProductionLine } from './production';
 import { highGroundRises } from './intel-earn';
 import {
@@ -33,6 +33,8 @@ import {
   CONDUCT_GAIN_CAP,
   CONDUCT_GAIN_CIVILIAN,
   CONDUCT_GAIN_ENEMY,
+  CONDUCT_GAIN_PRISONER,
+  CONDUCT_KILL_PRISONER,
   CONDUCT_KILL_WOUNDED_ENEMY,
   CONTEST_RADIUS_SQ,
   CORRIDOR_RECHECK_TICKS,
@@ -49,6 +51,7 @@ import {
   INTEL_PER_RISE,
   MAX_LINE_QUEUE,
   MAX_PRODUCTION_LINES,
+  MAX_RUN_TILES,
   WOUND_ADMITTED,
   WOUND_DOWN,
   WOUND_GONE,
@@ -220,8 +223,12 @@ export interface LedgerData {
   'campaign.mission_results'?: Record<string, MissionResult>;
   /** People the enemy took who a mission brought back, keyed by mission id, best-of (max)
    *  so a replay never double-counts. The app sums it and subtracts from world.json's
-   *  `taken` for the board's account of the taken (spec §4.4). */
+   *  `taken` for the board's account of the taken (spec §4.4). Everyone who came in, not
+   *  the target the objective asked for (GH-3023). */
   'civ.hostages_recovered'?: Record<string, number>;
+  /** GH-18: enemy who gave themselves up to the player's men in a mission (on the board at its end, sent to the rear,
+   *  or taken and later killed: each was taken), keyed by mission id, best-of (max) so a replay never double-counts. */
+  'prisoners.taken'?: Record<string, number>;
   /** How many civilian units got out — reached the refuge zone, latched, so
    *  dying afterwards does not un-count them. Written by missions whose
    *  premise includes an evacuation (the breach), read by later missions
@@ -237,8 +244,9 @@ export interface ObjectiveJson {
   /** A secondary whose result a later mission reads; the third star needs every one
    *  of these complete. Schema-enforced never on a primary. */
   carries?: boolean;
-  /** This evacuation brings back people the enemy TOOK (spec §4.4). On completion its
-   *  `count` is written to `civ.hostages_recovered` for this mission. */
+  /** This evacuation brings back people the enemy TOOK (spec §4.4). Once complete, the people of its scope who came in
+   *  are written to `civ.hostages_recovered` for this mission (`hostagesRecoveredHere`, GH-3023): `count` is what winning
+   *  needs, not what is written. */
   hostages?: boolean;
   /** `evacuate_before` only (E3, GH-1438, the civilian drama design §10.2 and §11.3): the civilian groups this evacuation
    *  counts, one name or several. Each is a `group` on a `civilians.groups` placement (`start()` refuses any other). The
@@ -564,6 +572,14 @@ export interface MissionContext {
   /** GH-976: the value of a unit type id, whole numbers, for a `score`'s `per_value_destroyed`. Required by
    *  a `score` objective. A construction constant, not hashed. */
   unitValueOf?: (unitId: string) => number;
+  /** GH-18 B2 (the lead, 20 Dec, Q2/Q6): surrender and prisoners are on. The runtime calls `sim.enableSurrender()` at
+   *  construction iff this is set. Set by the campaign mission start (the tutorial included), the playtest run path and
+   *  the mission harness, and by the tools that claim to copy the campaign's world (`fl_ladder`, `wh_pacing`, `walk_world`,
+   *  the tutorial worlds); never by a versus room or Skirmish (`buildMatchWorld`), free play's works runtime or a perf tool
+   *  (`income-cost` and the spacing census take it out of the harness's context: `withoutSurrender`).
+   *  Refused with `goalsOnly` or `worksOnly`, the two versus runtimes. A construction constant, not hashed here: the sim's
+   *  own fold carries it (`surrenderLive`). */
+  surrender?: true;
 }
 
 /**
@@ -779,7 +795,22 @@ export type MissionEventKindsAreExhaustive = AssertNoMissingMissionKind<MissingM
 export type DefeatCause = 'force_destroyed' | 'roe_collapse' | 'withdrawn' | { objective: string };
 
 /** Why a field work is refused (`MissionRuntime.constructReason`), in the order it is checked. */
-export type WorksRefusal = 'not_listed' | 'none_left' | 'no_line_slot' | 'locked' | 'unaffordable' | 'needs_engineers' | PlacementRefusal;
+export type WorksRefusal =
+  | 'not_listed'
+  | 'none_left'
+  | 'no_line_slot'
+  | 'locked'
+  | 'unaffordable'
+  | 'needs_engineers'
+  /** GH-73 (B4): blade work (the berm) and no blade unit (the D9) to give it to. */
+  | 'needs_blade'
+  | 'protected_zone'
+  | PlacementRefusal;
+
+/** GH-73 (B3): what a seal anchor stands for, by where the runtime registered it (`registerSealAnchors`; an appended line's
+ *  exit is a `line`). The app names the ground a refused run would wall off from it; a `wave` is the enemy's own approach
+ *  and is never named. */
+export type SealAnchorKind = 'start' | 'wave' | 'supply' | 'objective' | 'line';
 
 /** The reason `buildBlockedReason` returns when the unit is not on the menu of the line asked about
  *  (a production building with `production.roles`). A CODE, not a sentence: the dock words it. */
@@ -794,6 +825,19 @@ const VERSUS_WORKS_MARK = 0x56465731;
 export const WORKS_ONLY_AUTHORED_LINES = 0;
 
 /** One row of the dock's "Field works" group (`MissionRuntime.worksOffers`). */
+/** `MissionRuntime.worksAt`: what the runtime knows of a field work the player raised. `logistics` and `intel` are what the
+ *  structure cost (a run tile's share, GH-73 B2), 0 once it is complete. `run` is set for an unfinished run tile: the run's
+ *  tile count, the tiles finished, and whole logistics a cancel of the run gives back now. */
+export interface WorksAt {
+  typeId: string;
+  name: string;
+  site: number;
+  done: boolean;
+  logistics: number;
+  intel: number;
+  run: { tiles: number; built: number; refund: number } | null;
+}
+
 export interface WorksOffer {
   typeId: string;
   name: string;
@@ -821,6 +865,9 @@ interface WorksCharge {
   structType: number;
   x: number;
   y: number;
+  /** The whole charge. For a run (GH-73 B1) that is `len` times the per-tile price, so a tile's share is an exact division
+   *  by the run's length, which the sim's site table and its run events carry: the record keeps no shape of its own, so
+   *  the runtime snapshot's table, and every shipped mission's runtime schema digest, are unchanged. */
   logistics: number;
   intel: number;
 }
@@ -1140,6 +1187,10 @@ export class MissionRuntime {
    *  their death by player fire costs Conduct; a splash kill beside a legitimate target does
    *  not. Grows only with wound content; derived from sim events, so not hashed. */
   private readonly aimedAtWounded = new Set<number>();
+  /** GH-18 (the lead, 20 Dec, Q3): prisoners a player round was AIMED at after they gave up. Only their death by player
+   *  fire costs Conduct (`CONDUCT_KILL_PRISONER`); splash beside a legitimate target does not, and a round fired in the
+   *  tick he surrendered was aimed at a combatant. Grows only with surrender on; derived from sim events, so not hashed. */
+  private readonly aimedAtPrisoner = new Set<number>();
   /** Survivors that came back a stripe more veteran this mission; set in checkEnd. */
   private promotedValue = 0;
   /** The logistics purse, per side, in 1/2400ths of a logistics. Integer on purpose:
@@ -1349,6 +1400,12 @@ export class MissionRuntime {
     // satisfy, so its families move only under fire (GH-279 ruling b).
     this.civFlight = new CivilianFlight({ shepherd: missionShepherds(mission.objectives) });
     if (ctx.worksOnly === true && ctx.goalsOnly === true) throw new Error(`mission ${mission.id}: a runtime is works-only or goals-only, not both`);
+    if (ctx.surrender === true) {
+      if (ctx.worksOnly === true || ctx.goalsOnly === true) {
+        throw new Error(`mission ${mission.id}: surrender is never on in a versus runtime (goals-only or works-only)`);
+      }
+      sim.enableSurrender();
+    }
     for (const def of mission.objectives) {
       if (!SUPPORTED.has(def.type)) {
         throw new Error(
@@ -1524,7 +1581,8 @@ export class MissionRuntime {
       posY: st.posY,
       tunnelIn: st.tunnelIn,
       isAir: (i: number) => sim.unitTypes[st.typeIdx[i]].isAir,
-      isDown: (i: number) => sim.isDown(i),
+      // GH-18: a prisoner contests no income zone and no production line either (`outOfFight` = down or a prisoner).
+      isDown: (i: number) => sim.outOfFight(i),
       width: sim.width,
       get tunnelCount() {
         return sim.tunnelCount;
@@ -1854,6 +1912,10 @@ export class MissionRuntime {
     }
     this.lines[side].push({ side, anchor: s, queue: [], current: null, ticksLeft: 0, rally: null });
     anchors.push(s);
+    // GH-73 (B1): the new line's exit is a seal anchor from now on (design §2.3). The sim keeps the anchor table as state,
+    // so a snapshot restore carries it and `restoreAppendedLines` need not register it again.
+    const [ex, ey] = this.sim.structureExit(s);
+    this.sim.addSealAnchor(ex >> 16, ey >> 16);
     return true;
   }
 
@@ -2240,7 +2302,7 @@ export class MissionRuntime {
         case 'support': ok = side === 0 && this.requestSupport(c.support, c.x, c.y); break;
         case 'priorityCall': ok = side === 0 && this.requestPriorityCall(c.x, c.y); break;
         // Field works run for side 0, and for side 1 only in a works-only runtime (versus field works, `ctx.worksOnly`).
-        case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side); break;
+        case 'raiseWorks': ok = (side === 0 || this.worksBothSides) && this.requestConstruct(c.works, c.x, c.y, c.ids.length > 0 ? c.ids : undefined, side, c.dir, c.len); break;
         case 'cancelWorks': ok = (side === 0 || this.worksBothSides) && this.requestCancelWorks(c.site, side); break;
         default: { const unreachable: never = c; return unreachable; }
       }
@@ -2410,10 +2472,13 @@ export class MissionRuntime {
 
   /** The live site of `side` raising this type at exactly this origin, or -1: a request naming it
    *  JOINS that site (the sim's rule), so it is neither charged nor counted. */
-  private liveSiteAt(structType: number, tx: number, ty: number, side: 0 | 1 = 0): number {
+  private liveSiteAt(structType: number, tx: number, ty: number, side: 0 | 1 = 0, dir = 0, len = 1): number {
     const w = this.sim.works;
+    // GH-73 (B1): a run joins only a run of the same direction and length, as the sim's join does.
+    const run = this.sim.structureTypes[structType].buildable?.run === true;
     for (let k = 0; k < w.alive.length; k++) {
-      if (w.alive[k] === 1 && w.side[k] === side && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty) return k;
+      if (w.alive[k] === 1 && w.side[k] === side && w.type[k] === structType && w.x[k] === tx && w.y[k] === ty &&
+          (!run || (w.dir[k] === dir && w.len[k] === len))) return k;
     }
     return -1;
   }
@@ -2430,14 +2495,16 @@ export class MissionRuntime {
     return false;
   }
 
-  /** A unit the sim would take a `construct` order from: alive, of `side`, a `construct` type,
-   *  on the surface, not routed and not riding. */
-  private canBuildWith(id: number, side: 0 | 1 = 0): boolean {
+  /** A unit the sim would take a `construct` order for `structType` from: alive, of `side`, a `construct` type,
+   *  on the surface, not routed and not riding, and a blade unit when the type is blade work (GH-73 B4, the berm). */
+  private canBuildWith(id: number, side: 0 | 1, structType: number): boolean {
     const st = this.sim.state;
     if (id < 0 || id >= this.sim.entityCount) return false;
     if (st.alive[id] === 0 || st.side[id] !== side || st.routed[id] === 1) return false;
     if (st.carriedBy[id] >= 0 || st.tunnelIn[id] >= 0) return false;
-    return this.sim.unitTypes[st.typeIdx[id]].canConstruct;
+    const unit = this.sim.unitTypes[st.typeIdx[id]];
+    if (!unit.canConstruct) return false;
+    return this.sim.structureTypes[structType].buildable?.bladeOnly !== true || unit.bladeDemolition;
   }
 
   /**
@@ -2448,7 +2515,7 @@ export class MissionRuntime {
   private chooseBuilders(entry: WorksEntry, tx: number | undefined, ty: number | undefined, passed?: readonly number[], side: 0 | 1 = 0): number[] {
     const picked: number[] = [];
     if (passed !== undefined) {
-      for (const id of passed) if (this.canBuildWith(id, side)) picked.push(id);
+      for (const id of passed) if (this.canBuildWith(id, side, entry.structType)) picked.push(id);
       if (picked.length > 0) return picked;
     }
     const b = this.sim.structureTypes[entry.structType].buildable;
@@ -2462,7 +2529,7 @@ export class MissionRuntime {
     const n = this.worksBothSides ? this.sim.entityCount : this.playerIds.length;
     for (let k = 0; k < n; k++) {
       const id = this.worksBothSides ? k : this.playerIds[k];
-      if (!this.canBuildWith(id, side) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
+      if (!this.canBuildWith(id, side, entry.structType) || st.moving[id] === 1 || st.buildSite[id] >= 0) continue;
       if (tx === undefined) return [id];
       const dx = (st.posX[id] - cx) >> 8;
       const dy = (st.posY[id] - cy) >> 8;
@@ -2481,33 +2548,120 @@ export class MissionRuntime {
    * the type and origin of a live site of its own joins it: no count, no price, no placement
    * (that site's own footprint would read `overlap`).
    */
-  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side: 0 | 1 = 0): WorksRefusal | null {
-    return this.worksReason(typeId, tx, ty, builders, side);
+  constructReason(typeId: string, tx?: number, ty?: number, builders?: readonly number[], side: 0 | 1 = 0, dir?: number, len?: number): WorksRefusal | null {
+    return this.worksReason(typeId, tx, ty, builders, side, dir, len);
   }
 
-  private worksReason(typeId: string, tx: number | undefined, ty: number | undefined, passed: readonly number[] | undefined, side: 0 | 1 = 0): WorksRefusal | null {
+  /** GH-73 (B1): the shape a request asks for, normalised: a run type's `dir` and `len` (absent: 0 and 1), or null when the
+   *  request names a shape its type cannot take (a footprint work with either, or a run out of range). */
+  private runShape(structType: number, dir: number | undefined, len: number | undefined): { dir: number; len: number } | null {
+    const b = this.sim.structureTypes[structType].buildable;
+    if (b === null || !b.run) return dir === undefined && len === undefined ? { dir: 0, len: 1 } : null;
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (!Number.isInteger(d) || d < 0 || d > 3 || !Number.isInteger(n) || n < 1 || n > MAX_RUN_TILES) return null;
+    return { dir: d, len: n };
+  }
+
+  /** GH-73 (B3): whether a work of `structType` at (tx, ty) (a run: `dir`, `len`) has a tile inside one of the mission's
+   *  flagged ROE zones. Pure. A footprint work is its `fw` x `fh` from (tx, ty); a run is its `len` tiles along `dir`. */
+  private worksInProtectedZone(structType: number, tx: number, ty: number, dir: number, len: number): boolean {
+    // ROE switched off protects nothing, as in `stepRoe`.
+    if (this.mission.roe?.enabled === false) return false;
+    const names = this.mission.roe?.flagged_zones;
+    if (names === undefined || names.length === 0) return false;
+    const b = this.sim.structureTypes[structType].buildable;
+    if (b === null) return false;
+    const tiles = b.run ? len : b.fw * b.fh;
+    for (const name of names) {
+      const zone = this.ctx.zones[name];
+      if (zone === undefined) continue;
+      for (let k = 0; k < tiles; k++) {
+        const x = b.run ? tx + runDx(dir) * k : tx + (k % b.fw);
+        const y = b.run ? ty + runDy(dir) * k : ty + ((k - (k % b.fw)) / b.fw);
+        if (zoneContains(zone, x, y)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * GH-73 (B3): the kind of ground a placement refused as `seals_passage` would wall off, for the app's refusal line: of the
+   * anchor pairs it cuts apart (`Sim.sealCutPairs`, every one), the first with no wave in it names its later anchor's kind; a
+   * cut between the player's ground and a wave is the enemy's approach, never named. Null when it cuts no anchor, only cuts
+   * waves off, or the anchor table does not line up with the registration (an anchor dropped for having no open tile on
+   * either mask): the refusal then keeps its plain line. Pure.
+   */
+  sealCutKind(typeId: string, tx: number, ty: number, dir?: number, len?: number): SealAnchorKind | null {
+    const i = this.worksIndex(typeId);
+    if (i < 0) return null;
+    const pairs = this.sim.sealCutPairs(this.works()[i].structType, tx, ty, dir, len);
+    if (pairs === null) return null;
+    // A pair with a wave in it is the enemy's approach being cut, which is never named: the first pair of the player's own
+    // ground names its later anchor (the earlier is nearly always the start, which registers first). None: the plain line.
+    for (const [earlier, later] of pairs) {
+      const ke = this.sealAnchorKind(earlier);
+      const kl = this.sealAnchorKind(later);
+      if (ke === null || kl === null) return null;
+      if (ke !== 'wave' && kl !== 'wave') return kl;
+    }
+    return null;
+  }
+
+  /** The kind of seal anchor `k`, derived again from the mission (nothing is stored, so the snapshot carries nothing new):
+   *  the start, wave, supply and objective anchors are `sealAnchorTiles`' and come first, and every later one is a line's
+   *  exit (registered at start or appended by `appendLine`). Null when the sim skipped an anchor (a tile closed on a mask),
+   *  since the indices may then not line up: the refusal keeps its plain line. */
+  private sealAnchorKind(k: number): SealAnchorKind | null {
+    if (this.sim.sealAnchors.skipped !== 0) return null;
+    const { kinds } = this.sealAnchorTiles();
+    return k < kinds.length ? kinds[k] : 'line';
+  }
+
+  private worksReason(
+    typeId: string,
+    tx: number | undefined,
+    ty: number | undefined,
+    passed: readonly number[] | undefined,
+    side: 0 | 1 = 0,
+    dir?: number,
+    len?: number
+  ): WorksRefusal | null {
     // Side 1 raises only in a works-only runtime (versus field works): everywhere else it has no list at all.
     if (side === 1 && !this.worksBothSides) return 'not_listed';
     const i = this.worksIndex(typeId);
     if (i < 0) return 'not_listed';
     const entry = this.works()[i];
+    // GH-73 (B1): a shape the type cannot be laid in is not on the list in that shape.
+    const shape = this.runShape(entry.structType, dir, len);
+    if (shape === null) return 'not_listed';
+    const run = this.sim.structureTypes[entry.structType].buildable?.run === true;
     const offer = this.offerOf(i, side);
     const placed = tx !== undefined && ty !== undefined;
-    const join = placed && this.liveSiteAt(entry.structType, tx, ty, side) >= 0;
+    const join = placed && this.liveSiteAt(entry.structType, tx, ty, side, shape.dir, shape.len) >= 0;
     if (!join) {
-      if (offer.left < 1) return 'none_left';
+      // A run of `len` tiles takes `len` of the offer's tiles and costs `len` times its price (design §4).
+      if (offer.left < shape.len) return 'none_left';
       if (this.sim.structureTypes[entry.structType].production !== null && this.lineSlotsLeft(side) < 1) return 'no_line_slot';
       const b = this.sim.structureTypes[entry.structType].buildable;
       const gate = b === null ? undefined : worksUnlock(b.unlock);
       const locked = unlockReason(gate, this.ctx.ledger);
       if (locked !== null) return 'locked';
       // Intel is side 0's alone (`spend`): side 1 has none, so a work that asks for any is out of its reach.
-      const intelShort = side === 0 ? this.intelValue < offer.intel : offer.intel > 0;
-      if (this.purse[side] < offer.logistics * PURSE_UNITS || intelShort) return 'unaffordable';
+      const intelShort = side === 0 ? this.intelValue < offer.intel * shape.len : offer.intel > 0;
+      if (this.purse[side] < offer.logistics * shape.len * PURSE_UNITS || intelShort) return 'unaffordable';
     }
-    if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) return 'needs_engineers';
+    if (this.chooseBuilders(entry, tx, ty, passed, side).length === 0) {
+      return this.sim.structureTypes[entry.structType].buildable?.bladeOnly === true ? 'needs_blade' : 'needs_engineers';
+    }
     if (placed && !join && this.worksBothSides && this.otherSidePending(entry.structType, tx, ty, side)) return 'overlap';
-    if (placed && !join) return this.sim.placementReason(entry.structType, tx, ty, side);
+    // GH-73 (B3): no player work, of either side, on a tile of a flagged ROE zone (a protected site's ground).
+    if (placed && !join && this.worksInProtectedZone(entry.structType, tx, ty, shape.dir, shape.len)) return 'protected_zone';
+    if (placed && !join) {
+      return run
+        ? this.sim.placementReason(entry.structType, tx, ty, side, shape.dir, shape.len)
+        : this.sim.placementReason(entry.structType, tx, ty, side);
+    }
     return null;
   }
 
@@ -2532,22 +2686,32 @@ export class MissionRuntime {
    * (`constructQueued` / `constructRefused`) settles it in `step`. A join of a live site
    * charges nothing. Refusal changes nothing.
    */
-  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[], side: 0 | 1 = 0): boolean {
+  requestConstruct(typeId: string, tx: number, ty: number, builders?: readonly number[], side: 0 | 1 = 0, dir?: number, len?: number): boolean {
     if (this.ended) return false;
-    if (this.worksReason(typeId, tx, ty, builders, side) !== null) return false;
+    if (this.worksReason(typeId, tx, ty, builders, side, dir, len) !== null) return false;
     const i = this.worksIndex(typeId);
     if (i < 0) return false;
     const entry = this.works()[i];
+    const shape = this.runShape(entry.structType, dir, len);
+    if (shape === null) return false;
+    const run = this.sim.structureTypes[entry.structType].buildable?.run === true;
     const offer = this.offerOf(i, side);
     const ids = this.chooseBuilders(entry, tx, ty, builders, side);
     if (ids.length === 0) return false;
-    if (this.liveSiteAt(entry.structType, tx, ty, side) < 0) {
-      this.purse[side] -= offer.logistics * PURSE_UNITS;
-      if (side === 0) this.intelValue -= offer.intel;
-      offer.left--;
-      this.pendingOf(side).push({ typeId, structType: entry.structType, x: tx, y: ty, logistics: offer.logistics, intel: side === 0 ? offer.intel : 0 });
+    if (this.liveSiteAt(entry.structType, tx, ty, side, shape.dir, shape.len) < 0) {
+      // GH-73 (B1): a run is charged at request for every tile (design §4), and takes as many of the offer's tiles.
+      const logistics = offer.logistics * shape.len;
+      const intel = side === 0 ? offer.intel * shape.len : 0;
+      this.purse[side] -= logistics * PURSE_UNITS;
+      if (side === 0) this.intelValue -= intel;
+      offer.left -= shape.len;
+      this.pendingOf(side).push({ typeId, structType: entry.structType, x: tx, y: ty, logistics, intel });
     }
-    this.sim.queueCommand({ kind: 'construct', ids, structType: entry.structType, x: tx, y: ty });
+    this.sim.queueCommand(
+      run
+        ? { kind: 'construct', ids, structType: entry.structType, x: tx, y: ty, dir: shape.dir, len: shape.len }
+        : { kind: 'construct', ids, structType: entry.structType, x: tx, y: ty }
+    );
     return true;
   }
 
@@ -2555,41 +2719,82 @@ export class MissionRuntime {
    *  covers tile (tx, ty): its site row, type name and what it cost. Null if none. Read-only; the
    *  app uses it so an unstaked site can be selected and cancelled. */
   unstakedWorksAt(tx: number, ty: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
+    const w = this.sim.works;
     for (const [site, c] of this.sitesOf(side)) {
       const b = this.sim.structureTypes[c.structType].buildable;
-      if (b === null || tx < c.x || ty < c.y || tx >= c.x + b.fw || ty >= c.y + b.fh) continue;
+      if (b === null) continue;
+      if (b.run) {
+        // GH-73 (B1): a run's unstaked tiles, from the cursor on (past it once the cursor tile is staked).
+        const dir = w.dir[site];
+        const dx = dir === 0 ? 1 : dir === 2 ? -1 : 0;
+        const dy = dir === 1 ? 1 : dir === 3 ? -1 : 0;
+        const k = dx !== 0 ? (ty === c.y ? (tx - c.x) * dx : -1) : tx === c.x ? (ty - c.y) * dy : -1;
+        const first = w.cursor[site] + (w.structure[site] >= 0 ? 1 : 0);
+        if (k < first || k >= w.len[site]) continue;
+      } else if (tx < c.x || ty < c.y || tx >= c.x + b.fw || ty >= c.y + b.fh) {
+        continue;
+      }
       const u = this.unstakedWorksAtSite(site, side);
       if (u !== null) return u;
     }
     return null;
   }
 
-  /** The same record by site row; null once the site is staked, gone, or not `side`'s. */
+  /** The same record by site row; null once the site is staked, gone, or not `side`'s. A run (GH-73 B1) answers while it has
+   *  an unstaked tile, with `logistics` what a cancel now gives back (`runCancelRefund`): its unstaked tiles in full and,
+   *  once the cursor tile is staked, that tile's unbuilt fraction (GH-73 B2, the sim-guard's L5). */
   unstakedWorksAtSite(site: number, side: 0 | 1 = 0): { site: number; name: string; logistics: number } | null {
     const w = this.sim.works;
     const c = this.sitesOf(side).get(site);
-    if (c === undefined || w.alive[site] === 0 || w.side[site] !== side || w.structure[site] >= 0) return null;
+    if (c === undefined || w.alive[site] === 0 || w.side[site] !== side) return null;
+    const len = w.len[site];
+    const unstaked = len - w.cursor[site] - (w.structure[site] >= 0 ? 1 : 0);
+    if (unstaked < 1) return null;
     const entry = this.worksEntry(c.typeId);
-    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: c.logistics };
+    return { site, name: entry === null ? c.typeId : entry.offer.name, logistics: this.runCancelRefund(site, c.logistics) };
+  }
+
+  /** GH-73 (B2): whole logistics a cancel of run site `site` (charged `cost` for all its tiles) gives back now, as the
+   *  `runEnded cancelled` settlement computes it: every unstaked tile in full, and the staked cursor tile's unbuilt
+   *  fraction, truncated. A read for the works card; the settlement itself stays in `step`. */
+  private runCancelRefund(site: number, cost: number): number {
+    const w = this.sim.works;
+    const len = w.len[site];
+    const per = cost / len;
+    const st = w.structure[site];
+    const unstaked = len - w.cursor[site] - (st >= 0 ? 1 : 0);
+    return per * unstaked + (st >= 0 ? worksRefund(per, this.sim.structures.progress[st]) : 0);
   }
 
   /** What the runtime knows of a field work the player raised, by its structure row: its type,
    *  its site row (what `requestCancelWorks` takes), whether it is complete, and what it cost
    *  (0 once complete: nothing is refundable then). Null for any other structure. Read-only. In a works-only runtime
    *  (`ctx.worksOnly`) it answers only for a work `side` owns: the other seat's works are not its to cancel. */
-  worksAt(structure: number, side: 0 | 1 = 0): { typeId: string; name: string; site: number; done: boolean; logistics: number; intel: number } | null {
+  worksAt(structure: number, side: 0 | 1 = 0): WorksAt | null {
     const w = this.worksStructures.get(structure);
     if (w === undefined) return null;
     if (this.worksBothSides && this.sim.structures.owner[structure] !== side) return null;
     const charge = w.done ? undefined : this.sitesOf(side).get(w.site);
     const entry = this.worksEntry(w.typeId);
+    const name = entry === null ? w.typeId : entry.offer.name;
+    // GH-73 (B2, the sim-guard's L5): a run tile's price is ITS share of the run's charge, never the run's whole cost, and
+    // the run block says how far the run has got and what a cancel of it gives back now.
+    const runTile = this.sim.structureTypes[this.sim.structures.typeIdx[structure]].buildable?.run === true;
+    if (runTile && charge !== undefined) {
+      const ws = this.sim.works;
+      const len = ws.len[w.site];
+      return {
+        typeId: w.typeId, name, site: w.site, done: false,
+        logistics: charge.logistics / len,
+        intel: charge.intel / len,
+        run: { tiles: len, built: ws.cursor[w.site], refund: this.runCancelRefund(w.site, charge.logistics) },
+      };
+    }
     return {
-      typeId: w.typeId,
-      name: entry === null ? w.typeId : entry.offer.name,
-      site: w.site,
-      done: w.done,
+      typeId: w.typeId, name, site: w.site, done: w.done,
       logistics: charge === undefined ? 0 : charge.logistics,
       intel: charge === undefined ? 0 : charge.intel,
+      run: null,
     };
   }
 
@@ -2610,19 +2815,20 @@ export class MissionRuntime {
     return site >= 0 && site < w.alive.length && w.alive[site] !== 0 && w.side[site] === side;
   }
 
-  /** Give a charge back to `side`: whole logistics `refundLogistics` to its purse, `intel` to intel (side 0's alone), and the
-   *  count when `count`. */
-  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: boolean, side: 0 | 1 = 0): void {
+  /** Give a charge back to `side`: whole logistics `refundLogistics` to its purse, `intel` to intel (side 0's alone), and
+   *  `count` of the offer's count (a run's tiles, GH-73 B1; 1 or 0 for a footprint work), never past its maximum. */
+  private returnWorks(c: WorksCharge, refundLogistics: number, refundIntel: number, count: number, side: 0 | 1 = 0): void {
     this.purse[side] += refundLogistics * PURSE_UNITS;
     if (side === 0) this.intelValue += refundIntel;
-    if (!count) return;
+    if (count < 1) return;
     const i = this.worksIndex(c.typeId);
     if (i < 0) return;
     const offer = this.offerOf(i, side);
-    if (offer.left < offer.max) offer.left++;
+    offer.left = offer.left + count > offer.max ? offer.max : offer.left + count;
   }
 
-  /** The oldest pending charge of `side` for this request's type and origin, removed from the list. */
+  /** The oldest pending charge of `side` for this request's type and origin, removed from the list. Oldest first is exact for
+   *  two runs from one origin too (GH-73 B1): the sim answers its commands in the order they were queued. */
   private takePending(structType: number, x: number, y: number, side: 0 | 1 = 0): WorksCharge | null {
     const pending = this.pendingOf(side);
     for (let i = 0; i < pending.length; i++) {
@@ -2649,8 +2855,8 @@ export class MissionRuntime {
         const charge = this.takePending(e.structType, e.x, e.y, side);
         if (e.joined) {
           // Two requests for one new site in one tick: the second was charged before the
-          // first had opened it. It joined, so it pays nothing.
-          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
+          // first had opened it. It joined, so it pays nothing (a run gives back each of its tiles' counts).
+          if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, e.len ?? 1, side);
           continue;
         }
         if (this.sim.works.side[e.site] !== side) continue;
@@ -2666,7 +2872,7 @@ export class MissionRuntime {
           charge = this.takePending(e.structType, e.x, e.y, 1);
           if (charge !== null) side = 1;
         }
-        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, true, side);
+        if (charge !== null) this.returnWorks(charge, charge.logistics, charge.intel, e.len ?? 1, side);
         out.push({ kind: 'works', tick, phase: 'refused', typeId, site: -1, builder: -1, refund: charge === null ? 0 : charge.logistics, reason: e.reason, ...(both ? { side } : {}) });
       } else if (e.kind === 'constructStaked') {
         const c = this.worksSites.get(e.site) ?? (both ? this.worksSites1.get(e.site) : undefined);
@@ -2695,15 +2901,46 @@ export class MissionRuntime {
         // Whole units back for what is left unbuilt, truncated: (cost x (ONE - progress)) >> 16.
         const logistics = worksRefund(c.logistics, e.progress);
         const intel = worksRefund(c.intel, e.progress);
-        this.returnWorks(c, logistics, intel, true, side);
+        this.returnWorks(c, logistics, intel, 1, side);
         out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, ...(both ? { side } : {}) });
+      } else if (e.kind === 'constructTileComplete') {
+        // GH-73 (B1): one tile of a run is done; the run's charge stays until `runEnded`.
+        const known = this.worksStructures.get(e.structure);
+        if (known !== undefined) known.done = true;
+      } else if (e.kind === 'runEnded') {
+        // GH-73 (B1), design §4: settle a run. Its unstaked tiles come back in full; a staked cursor tile the sim took
+        // down (a cancel, or GH-2957 nobody left who can reach it) comes back for its unbuilt fraction, and its count with it. A wrecked tile and every finished one are spent.
+        const side = this.siteOwner(e.site);
+        if (side === -1) continue;
+        const sites = this.sitesOf(side);
+        const c = sites.get(e.site);
+        if (c === undefined) continue;
+        sites.delete(e.site);
+        const perL = c.logistics / e.len;
+        const perI = c.intel / e.len;
+        const removed = e.structure >= 0;
+        if (removed) this.worksStructures.delete(e.structure);
+        const logistics = perL * e.unstaked + (removed ? worksRefund(perL, e.progress) : 0);
+        const intel = perI * e.unstaked + (removed ? worksRefund(perI, e.progress) : 0);
+        this.returnWorks(c, logistics, intel, e.unstaked + (removed ? 1 : 0), side);
+        const sideTag = both ? { side } : {};
+        if (e.reason === 'complete') {
+          out.push({ kind: 'works', tick, phase: 'complete', typeId: c.typeId, site: e.site, builder: -1, refund: 0, ...sideTag });
+        } else if (e.reason === 'cancelled') {
+          out.push({ kind: 'works', tick, phase: 'cancelled', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, ...sideTag });
+        } else if (e.reason === 'sealed') {
+          out.push({ kind: 'works', tick, phase: 'refused', typeId: c.typeId, site: e.site, builder: -1, refund: logistics, reason: 'seals_passage', ...sideTag });
+        }
+        // 'wrecked': the tile's `structureDestroyed` has already said `destroyed`; the refund is silent.
       } else if (e.kind === 'structureDestroyed') {
         const w = this.worksStructures.get(e.structure);
         if (w === undefined) continue;
         this.worksStructures.delete(e.structure);
         const side = both && this.sim.structures.owner[e.structure] === 1 ? 1 : 0;
-        // A wreck mid-build frees the row in the sim; the runtime forgets its payment with it.
-        if (!w.done) this.sitesOf(side).delete(w.site);
+        // A wreck mid-build frees the row in the sim; the runtime forgets its payment with it. A run's charge is kept for its
+        // `runEnded` (GH-73 B1), which refunds the tiles never staked: deleting it here would lose them.
+        const wasRun = this.sim.structureTypes[this.sim.structures.typeIdx[e.structure]].buildable?.run === true;
+        if (!w.done && !wasRun) this.sitesOf(side).delete(w.site);
         out.push({ kind: 'works', tick, phase: 'destroyed', typeId: w.typeId, site: w.site, builder: -1, refund: 0, ...(both ? { side } : {}) });
       }
     }
@@ -3159,6 +3396,7 @@ export class MissionRuntime {
     }
     // A works-only room's list is built at start, not on the dock's first read: `economyHash` folds both sides' counts.
     if (this.ctx.worksOnly === true) this.works();
+    this.registerSealAnchors();
     // High ground (D4): read once, from the map with the mission's own buildings
     // standing. A flat map has no rise and the per-tick pass never runs. The
     // table is built ONCE, here: a structure that collapses later is deliberately
@@ -4000,6 +4238,52 @@ export class MissionRuntime {
     const h = this.sim.height;
     const mask = this.sim.blockedVehicle;
     if (x < 0 || y < 0 || x >= w || y >= h || mask[y * w + x] === 0) return;
+    const best = this.nearestOpenTile(mask, x, y);
+    if (best >= 0) {
+      this.rearX[side] = best % w;
+      this.rearY[side] = (best - (best % w)) / w;
+    }
+  }
+
+  /** 1 on the largest stretch of ground open in `mask`, joined edge to edge (a flow field never cuts a corner, so that is
+   *  what a unit can drive); the first in tile order among equals. */
+  private mainGround(mask: Uint8Array): Uint8Array {
+    const w = this.sim.width;
+    const n = mask.length;
+    const region = new Int32Array(n).fill(-1);
+    const queue = new Int32Array(n);
+    let best = -1;
+    let bestSize = 0;
+    for (let start = 0; start < n; start++) {
+      if (mask[start] !== 0 || region[start] >= 0) continue;
+      region[start] = start;
+      queue[0] = start;
+      let tail = 1;
+      for (let head = 0; head < tail; head++) {
+        const t = queue[head];
+        const x = t % w;
+        for (const u of [x > 0 ? t - 1 : -1, x < w - 1 ? t + 1 : -1, t - w, t + w]) {
+          if (u < 0 || u >= n || mask[u] !== 0 || region[u] >= 0) continue;
+          region[u] = start;
+          queue[tail++] = u;
+        }
+      }
+      if (tail > bestSize) {
+        bestSize = tail;
+        best = start;
+      }
+    }
+    const out = new Uint8Array(n);
+    for (let t = 0; t < n; t++) if (region[t] === best && best >= 0) out[t] = 1;
+    return out;
+  }
+
+  /** The tile open in `mask` nearest (x, y) by straight-line distance, the lowest tile index among equals; -1 when the
+   *  map has none. `openRear`'s rule, shared with a finished unit whose tile is closed to it (GH-3309), which also
+   *  passes `only`: the tiles it may take. */
+  private nearestOpenTile(mask: Uint8Array, x: number, y: number, only?: Uint8Array): number {
+    const w = this.sim.width;
+    const h = this.sim.height;
     const maxR = w > h ? w : h;
     let best = -1;
     let bestD = 0;
@@ -4012,6 +4296,7 @@ export class MissionRuntime {
           if (tx < 0 || tx >= w || mask[ty * w + tx] !== 0) continue;
           const d = (tx - x) * (tx - x) + (ty - y) * (ty - y);
           const t = ty * w + tx;
+          if (only !== undefined && only[t] === 0) continue;
           // Rings are not in index order, so a tie compares the index itself.
           if (best < 0 || d < bestD || (d === bestD && t < best)) {
             best = t;
@@ -4020,10 +4305,7 @@ export class MissionRuntime {
         }
       }
     }
-    if (best >= 0) {
-      this.rearX[side] = best % w;
-      this.rearY[side] = (best - (best % w)) / w;
-    }
+    return best;
   }
 
   /** Copy the last `corridorCut` span into `store`, or null when it found none. */
@@ -4086,28 +4368,49 @@ export class MissionRuntime {
    * own tile. Residual risk accepted: an overflowing garrison waits outside,
    * and nothing checks that the tile it waits on is passable.
    */
-  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number): void {
+  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number, shift?: Map<number, number>): void {
     // GH-1360 S1: a wheeled or tracked body is also refused a boulder tile (`blocked | boulder`), the wall it
     // would otherwise be born inside. Air flies over a boulder, so only the vehicle move domain reads that mask.
     const own = this.sim.unitTypes[this.ctx.typeIdOf(unitId)];
     const mask = own !== undefined && own.moveDomain === DOMAIN_VEHICLE ? this.sim.blockedVehicle : this.sim.blocked;
+    const w = this.sim.width;
+    const tileX = (k: number): number => fx.add(bx, (k % 3) * SPREAD) >> 16;
+    const tileY = (k: number): number => fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+    const closed: number[] = [];
+    const clear: number[] = [];
     for (let k = 0; k < count; k++) {
-      const tx = fx.add(bx, (k % 3) * SPREAD) >> 16;
-      const ty = fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+      const tx = tileX(k);
+      const ty = tileY(k);
       if (tx < 0 || ty < 0 || tx >= this.sim.width || ty >= this.sim.height) {
         throw new Error(
           `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
             `(${tx},${ty}), off the ${this.sim.width}x${this.sim.height} map`
         );
       }
-      if (mask[ty * this.sim.width + tx] !== 0) {
-        throw new Error(
-          `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
-            `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
-            `apart, so a clear declared position does not mean clear ground`
-        );
-      }
+      if (mask[ty * w + tx] === 0) clear.push(ty * w + tx);
+      else if (shift === undefined) throw this.blockedSpawn(unitId, k, count, tx, ty);
+      else closed.push(k);
     }
+    if (closed.length === 0) return;
+    // GH-3309, GH-3310: play can close an arrival tile (a work over a marker or `player_start`, a camp exit on a
+    // boulder), and that must not stop the mission. Each such body takes the nearest tile it can stand on and drive away
+    // from, not one another body of this placement stands on; authored placements stay strict.
+    const free = this.mainGround(mask);
+    for (const t of clear) free[t] = 0;
+    for (const k of closed) {
+      const near = this.nearestOpenTile(mask, tileX(k), tileY(k), free);
+      if (near < 0) throw this.blockedSpawn(unitId, k, count, tileX(k), tileY(k));
+      shift?.set(k, near);
+      free[near] = 0;
+    }
+  }
+
+  private blockedSpawn(unitId: string, k: number, count: number, tx: number, ty: number): Error {
+    return new Error(
+      `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
+        `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
+        `apart, so a clear declared position does not mean clear ground`
+    );
   }
 
   /**
@@ -4196,6 +4499,62 @@ export class MissionRuntime {
     return startFrontDerivations(this.mission, this.ctx, this.sim.width, this.sim.height, pts).chosen;
   }
 
+  /**
+   * GH-73 (B1), design §2.3: hand the sim the tiles a player run may not cut apart, once, at start: `player_start`, every
+   * wave entry's marker, `supply_entry`, each objective zone's centre tile and each production line's exit, in that order.
+   * A line a forward camp appends later adds its own (`appendLine`). The sim snaps each to open ground and folds the table
+   * into hash() only once a run is accepted, so registering it moves nothing in a world without one. A marker this
+   * mission names but the map lacks is reported where it is used, not here: it is skipped.
+   */
+  private registerSealAnchors(): void {
+    const { tiles, add } = this.sealAnchorTiles();
+    for (const side of [0, 1] as const) {
+      for (const line of this.lines[side]) {
+        if (line.anchor < 0) continue;
+        const [ex, ey] = this.sim.structureExit(line.anchor);
+        add(ex >> 16, ey >> 16);
+      }
+    }
+    this.sim.setSealAnchors(tiles);
+  }
+
+  /** The seal anchors that come from the mission itself, in registration order (player_start, wave `from` markers, the supply
+   *  entry, objective zone centres), one a tile, each with its kind (GH-73 B3); `add` appends more with the same de-duplication.
+   *  Pure: it reads the mission and the context, never the sim's table. */
+  private sealAnchorTiles(): { tiles: [number, number][]; kinds: SealAnchorKind[]; add: (x: number, y: number) => void } {
+    const tiles: [number, number][] = [];
+    const w = this.sim.width;
+    const h = this.sim.height;
+    // One anchor a tile: every unit entry of every wave names its `from` marker, so the same tile comes up many times.
+    const seen = new Set<number>();
+    const kinds: SealAnchorKind[] = [];
+    let kind: SealAnchorKind = 'start';
+    const add = (x: number, y: number): void => {
+      if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h || seen.has(y * w + x)) return;
+      seen.add(y * w + x);
+      tiles.push([x, y]);
+      kinds.push(kind);
+    };
+    const marker = (name: string | undefined): void => {
+      const m = name === undefined ? undefined : this.ctx.markers[name];
+      if (m !== undefined) add(m[0], m[1]);
+    };
+    const ps = this.mission.map.player_start;
+    if (ps !== undefined && ps.length >= 2) add(ps[0] | 0, ps[1] | 0);
+    kind = 'wave';
+    for (const wave of this.mission.enemy?.waves ?? []) for (const u of wave.units) marker(u.from);
+    kind = 'supply';
+    marker(this.mission.resources?.supply_entry);
+    kind = 'objective';
+    for (const o of this.mission.objectives) {
+      const name = o.type === 'escort' ? o.zone : o.type === 'capture' || o.type === 'hold_for' || o.type === 'raze' || o.type === 'collapse' || o.type === 'evacuate_before' ? o.target : undefined;
+      const z = name === undefined ? undefined : this.ctx.zones[name];
+      if (z !== undefined) add(z[0] + ((z[2] - (z[2] % 2)) / 2), z[1] + ((z[3] - (z[3] % 2)) / 2));
+    }
+    kind = 'line';
+    return { tiles, kinds: [...kinds], add };
+  }
+
   private markerPos(name: string): [Fx, Fx] {
     const m = this.ctx.markers[name];
     if (!m) throw new Error(`mission ${this.mission.id}: unknown marker "${name}"`);
@@ -4239,6 +4598,7 @@ export class MissionRuntime {
     carrier: number,
     passengers: readonly PlacementJson[],
     side: number,
+    soft: boolean,
   ): void {
     const at: readonly [Fx, Fx] = [this.sim.state.posX[carrier], this.sim.state.posY[carrier]];
     for (const q of passengers) {
@@ -4247,7 +4607,9 @@ export class MissionRuntime {
           `mission ${this.mission.id}: ${q.unit} is a passenger and cannot carry passengers itself`,
         );
       }
-      for (const pid of this.spawnPlacement(q, side, at)) {
+      // A runtime carrier's riders (`soft`) skip the ground check: each is seated the moment he exists, so his spread
+      // tile, which may be closed or off the map beside a carrier that was moved, is never stood on (GH-3310).
+      for (const pid of this.spawnPlacement(q, side, at, false, soft)) {
         if (!this.sim.embarkAtSpawn(carrier, pid)) {
           throw new Error(
             `mission ${this.mission.id}: cannot seat ${q.unit} in ${this.mission.id}'s carrier ` +
@@ -4406,7 +4768,14 @@ export class MissionRuntime {
     }
   }
 
-  private spawnPlacement(p: PlacementJson, side: number, origin?: readonly [Fx, Fx], soft = false): number[] {
+  private spawnPlacement(
+    p: PlacementJson,
+    side: number,
+    origin?: readonly [Fx, Fx],
+    soft = false,
+    /** A rider of a runtime carrier, never checked against the ground it is seated from. */
+    seated = false
+  ): number[] {
     // A runtime spawn (wave, spawn/reinforce trigger, production deploy) at the sim's entity
     // capacity is skipped per PLACEMENT (whole, never half-placed), rather than thrown. A wave with no body
     // spawned raises no wave event and no say; a spawn/reinforce trigger still shows its own label.
@@ -4481,8 +4850,10 @@ export class MissionRuntime {
     // the declared tile, and they come back up at the vent — surface clearance
     // where they were authored proves nothing. Everything else must land on
     // ground it can move off.
-    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0) {
-      this.assertGroundClear(p.unit, bx, by, drawn.length);
+    // A runtime spawn moves a body off ground play has closed (GH-3309, GH-3310); a placement at start never does.
+    const shifted = soft ? new Map<number, number>() : undefined;
+    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0 && !seated) {
+      this.assertGroundClear(p.unit, bx, by, drawn.length, shifted);
     }
 
     // GH-1438 E6: only an enemy placement fires on civilians. `start()` refuses the flag on every player and civilian
@@ -4497,11 +4868,19 @@ export class MissionRuntime {
       const ox = (k % 3) * SPREAD;
       const oy = ((k - (k % 3)) / 3) * SPREAD;
       const origin = drawn[k];
-      const id = this.sim.spawn(typeIdx, side, fx.add(bx, ox), fx.add(by, oy), facing, origin?.veterancy ?? 0);
+      let x = fx.add(bx, ox);
+      let y = fx.add(by, oy);
+      const moved = shifted?.get(k);
+      if (moved !== undefined) {
+        const col = moved % this.sim.width;
+        x = fx.add(fx.fromInt(col), HALF);
+        y = fx.add(fx.fromInt((moved - col) / this.sim.width), HALF);
+      }
+      const id = this.sim.spawn(typeIdx, side, x, y, facing, origin?.veterancy ?? 0);
       ids.push(id);
       if (origin !== null) this.entityRoster.set(id, origin);
       // Each carrier gets the declared load, not a share of it.
-      if (p.passengers) this.embarkPassengers(id, p.passengers, side);
+      if (p.passengers) this.embarkPassengers(id, p.passengers, side, soft);
       (side === 0 ? this.playerIds : side === 1 ? this.enemyIds : this.civIds).push(id);
       if (p.group) {
         const g = this.groups.get(p.group) ?? [];
@@ -4636,6 +5015,14 @@ export class MissionRuntime {
       ) {
         this.aimedAtWounded.add(e.target);
       }
+      // GH-18: the same for a prisoner. Read after the tick resolved, so a man who gave up THIS tick (in stepUpkeep, after
+      // stepCombat fired) was a combatant when the round was aimed, and is not recorded.
+      if (
+        e.kind === 'fire' && e.target >= 0 && st.side[e.shooter] === 0 && st.side[e.target] === 1 &&
+        this.sim.isPrisoner(e.target) && !simEvents.some((d) => d.kind === 'surrendered' && d.entity === e.target)
+      ) {
+        this.aimedAtPrisoner.add(e.target);
+      }
       if (e.kind === 'structureDestroyed') {
         // Only the player's demolitions are judged: the enemy wrecking its
         // own town is their affair, not a mark against your restraint.
@@ -4649,6 +5036,17 @@ export class MissionRuntime {
         // Round half up without Math (invariant 2): (2v + 1) / 2 truncated.
         const cost = ((type.roePenalty * mult * 2 + 1) / 2) | 0;
         if (cost > 0) deduct(cost, `${type.id.charAt(0).toUpperCase()}${type.id.slice(1)} destroyed`);
+      } else if (e.kind === 'structureBreached') {
+        // GH-3031 (design section 5): a breach leaves the building standing, so without a rule it would be free. Each
+        // breach costs a third of levelling, after the mission's multiplier. Judged as a demolition is: the player's
+        // only, and a raze target costs nothing (breaching one does not complete the raze: the building stands).
+        if (e.by < 0 || st.side[e.by] !== 0) continue;
+        if (this.razeExempt.has(e.structure)) continue;
+        const mult = roe?.structure_penalty_mult ?? 1;
+        const type = this.sim.structureTypes[this.sim.structures.typeIdx[e.structure]];
+        // A third, rounded half up without Math (invariant 2): (2v + 3) / 6 truncated.
+        const cost = ((type.roePenalty * mult * 2 + 3) / 6) | 0;
+        if (cost > 0) deduct(cost, `${type.id.charAt(0).toUpperCase()}${type.id.slice(1)} breached`);
       } else if (e.kind === 'destroyed' && this.civIds.includes(e.entity)) {
         // A civilian downed in place keeps his entity and `by` is the man who downed him, so
         // this fires at his DEATH (bled out or finished), never at the hit, and a rescued
@@ -4666,6 +5064,13 @@ export class MissionRuntime {
         if (down && this.aimedAtWounded.has(e.entity) && !simEvents.some((b) => b.kind === 'bledOut' && b.entity === e.entity)) {
           deduct(CONDUCT_KILL_WOUNDED_ENEMY, 'wounded enemy killed');
         }
+        // GH-18: player fire killing a prisoner a player round was aimed at. Splash alone is collateral (as for the wounded).
+        if (this.aimedAtPrisoner.has(e.entity)) deduct(CONDUCT_KILL_PRISONER, 'prisoner killed');
+      } else if (e.kind === 'surrendered' && e.by >= 0 && st.side[e.by] === 0) {
+        // GH-18: an enemy who gave himself up to the player's men. Once per man, in the rescues' cap.
+        if (this.roeGainJudged.has(e.entity)) continue;
+        this.roeGainJudged.add(e.entity);
+        credit(CONDUCT_GAIN_PRISONER, 'prisoner taken');
       } else if ((e.kind === 'woundAdmitted' || e.kind === 'woundEvacuated') && e.side === 0) {
         if (this.roeGainJudged.has(e.entity)) continue;
         this.roeGainJudged.add(e.entity);
@@ -4820,6 +5225,8 @@ export class MissionRuntime {
       // the patrol resumed from an arbitrary leg when the route vented — and
       // queued one dead command per tick for the whole mission meanwhile.
       if (this.sim.state.tunnelIn[p.id] >= 0) continue;
+      // GH-18: nor does a prisoner walk his beat: the sim refuses his orders, so the same churn would follow.
+      if (this.sim.isPrisoner(p.id)) continue;
       // Contact. A patroller that halts to fire walks its beat on a plain
       // move, and a plain move never stops to shoot (spec
       // 2026-10-05-infantry-halt-to-fire §3) -- so without this it would walk
@@ -4856,7 +5263,7 @@ export class MissionRuntime {
     for (let f = 0; f < this.sim.entityCount; f++) {
       if (st.alive[f] === 0 || st.side[f] !== 0 || !tileInZone(st, f, zone)) continue;
       if (st.tunnelIn[f] >= 0) continue;
-      if (this.sim.isDown(f)) continue; // GH-707: a man down holds nothing to contest
+      if (this.sim.outOfFight(f)) continue; // GH-707: a man down holds nothing to contest; GH-18: nor does a prisoner
       if (groundOnly && this.skipsGround(f)) continue;
       if (this.enemyNear(f, zone, groundOnly)) return true;
     }
@@ -4880,7 +5287,7 @@ export class MissionRuntime {
       if (zone !== undefined && !tileInZone(st, e, zone)) continue;
       if (st.tunnelIn[e] >= 0) continue;
       // GH-707 (the lead, 22 Oct): a wounded enemy contests no ground.
-      if (this.sim.isDown(e)) continue;
+      if (this.sim.outOfFight(e)) continue;
       if (groundOnly && this.skipsGround(e)) continue;
       const dx = (fx.sub(st.posX[e], st.posX[f]) >> 8) | 0;
       const dy = (fx.sub(st.posY[e], st.posY[f]) >> 8) | 0;
@@ -4936,7 +5343,7 @@ export class MissionRuntime {
       if (this.sim.unitTypes[st.typeIdx[id]].isAir) continue;
       if (st.garrisonedIn[id] >= 0) continue;
       if (st.carriedBy[id] >= 0) continue;
-      if (this.sim.isDown(id)) continue; // GH-707: a man down holds no rise
+      if (this.sim.outOfFight(id)) continue; // GH-707: a man down holds no rise; GH-18: nor does a prisoner
       const rise = this.riseUnder(id);
       // Seen anywhere but the rise it started on: from here on it can earn.
       if (this.spawnRise[id] !== rise) this.spawnRise[id] = -1;
@@ -4980,7 +5387,7 @@ export class MissionRuntime {
   /** Whether entity `id` is standing in `zone`, by `livingIn`'s rule: alive, on the surface, not down. */
   private standsIn(id: number, zone: readonly number[]): boolean {
     const st = this.sim.state;
-    if (st.alive[id] === 0 || st.tunnelIn[id] >= 0 || this.sim.isDown(id)) return false;
+    if (st.alive[id] === 0 || st.tunnelIn[id] >= 0 || this.sim.outOfFight(id)) return false;
     const tx = st.posX[id] >> 16;
     const ty = st.posY[id] >> 16;
     return tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3];
@@ -4995,7 +5402,7 @@ export class MissionRuntime {
       // is not standing on.
       if (st.tunnelIn[i] >= 0) continue;
       // GH-707 (the lead, 22 Oct): nor does a man down.
-      if (this.sim.isDown(i)) continue;
+      if (this.sim.outOfFight(i)) continue;
       if (groundOnly && this.skipsGround(i)) continue;
       const tx = st.posX[i] >> 16;
       const ty = st.posY[i] >> 16;
@@ -5011,7 +5418,7 @@ export class MissionRuntime {
     const st = this.sim.state;
     for (let k = 0; k < ids.length; k++) {
       const i = ids[k];
-      if (st.alive[i] === 0 || st.tunnelIn[i] >= 0 || this.sim.isDown(i)) continue;
+      if (st.alive[i] === 0 || st.tunnelIn[i] >= 0 || this.sim.outOfFight(i)) continue;
       const tx = st.posX[i] >> 16;
       const ty = st.posY[i] >> 16;
       if (tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3]) return true;
@@ -5025,7 +5432,7 @@ export class MissionRuntime {
     const st = this.sim.state;
     for (const id of this.playerIds) {
       if (st.alive[id] === 0 || st.tunnelIn[id] >= 0) continue;
-      if (this.sim.isDown(id)) continue; // GH-707: same rule as livingIn
+      if (this.sim.outOfFight(id)) continue; // GH-707: same rule as livingIn
       const tx = st.posX[id] >> 16;
       const ty = st.posY[id] >> 16;
       if (tx >= zone[0] && tx < zone[0] + zone[2] && ty >= zone[1] && ty < zone[1] + zone[3]) out.push(id);
@@ -5154,7 +5561,8 @@ export class MissionRuntime {
           // that can, so a "50% casualties" trigger is not satisfied by the
           // enemy quietly losing a man to a `remove` trigger of its own.
           for (const id of this.enemyAtStart) {
-            if (this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) dead++;
+            // GH-18: a prisoner is a loss to the enemy, as armies count; one sent to the rear is `alive` 0, never `removed`.
+            if ((this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) || this.sim.isPrisoner(id)) dead++;
           }
           fire = dead * 100 >= (t.on.value ?? 100) * initial;
         }
@@ -5330,7 +5738,7 @@ export class MissionRuntime {
       if (t.do.kind !== 'abduct' || !this.firedTriggers[i]) continue;
       let leader = -1;
       for (const id of this.groups.get(t.do.group ?? '') ?? []) {
-        if (st.alive[id] !== 1 || st.side[id] !== 1 || st.tunnelIn[id] >= 0 || this.sim.isDown(id)) continue;
+        if (st.alive[id] !== 1 || st.side[id] !== 1 || st.tunnelIn[id] >= 0 || this.sim.outOfFight(id)) continue;
         if (leader < 0 || id < leader) leader = id;
       }
       const zone = this.zone(t.do.zone);
@@ -5524,6 +5932,33 @@ export class MissionRuntime {
     return n;
   }
 
+  /** `civ.hostages_recovered` for this mission (GH-3023, the lead, 22 Dec 2026: "Count everyone"): the people the enemy took
+   *  who CAME IN, over the completed `hostages` evacuations, and not their `count`, which is only what winning needs.
+   *  Someone came in when he was counted out (latched, so dying afterwards does not un-count him) or when he stands alive in
+   *  the evacuation's zone at the end, by the rule `collect` counts an arrival by (a downed or buried one has not arrived): a scoped evacuation stops collecting once it is complete (N32), so the last of a
+   *  group that walks in after "six of the eight" has been met stands there uncollected, and is still a person who came in.
+   *  Nobody is counted twice, however many evacuations name him. A mission with no completed one writes 0. Read once, at
+   *  the end; it reads the sim and writes nothing. */
+  private hostagesRecoveredHere(): number {
+    const done = this.objectives.filter((o) => o.def.hostages === true && o.status === 'complete');
+    if (done.length === 0) return 0;
+    const st = this.sim.state;
+    const came = new Set<number>();
+    for (const o of done) {
+      const z = this.zone(o.def.target);
+      const g = o.def.group;
+      const people: readonly number[][] = g === undefined ? [this.civIds] : typeof g === 'string' ? [this.groups.get(g) ?? []] : g.map((name) => this.groups.get(name) ?? []);
+      for (const ids of people) {
+        for (const id of ids) {
+          if (came.has(id)) continue;
+          if (this.civFlight.hasEvacuated(id)) came.add(id);
+          else if (z !== undefined && st.alive[id] === 1 && this.civFlight.standsIn(this.sim, id, z)) came.add(id);
+        }
+      }
+    }
+    return came.size;
+  }
+
   private stepObjectivePass(tick: number, out: MissionEvent[], pass: 0 | 1 | 2): void {
     for (const o of this.objectives) {
       if (o.status !== 'active') continue;
@@ -5532,7 +5967,8 @@ export class MissionRuntime {
       let complete = false;
       let failed = false;
       if (d.type === 'destroy_all') {
-        complete = this.enemyIds.length > 0 && this.enemyIds.every((id) => this.sim.state.alive[id] === 0);
+        // GH-18: a prisoner is out of the fight for good, so he counts as done (one sent to the rear is `alive` 0 already).
+        complete = this.enemyIds.length > 0 && this.enemyIds.every((id) => this.sim.state.alive[id] === 0 || this.sim.isPrisoner(id));
       } else if (d.type === 'raze') {
         const targets = this.razeTargets.get(d.id) ?? [];
         complete =
@@ -5608,9 +6044,11 @@ export class MissionRuntime {
         // abduction) sets `alive` to 0 exactly as a death does and also sets `removed`,
         // the one flag that tells the two apart (`casualties_pct` reads it the same way).
         // GH-815: reading `alive` alone ticked the objective for a target who got away.
+        // GH-18 (the lead, 20 Dec, Q4): a captured target completes it too, "captured or killed" (the narrative contract):
+        // a prisoner on the board, or one sent to the rear (`alive` 0, never `removed`, so the killed test takes him).
         complete =
           ids.length > 0 &&
-          ids.every((id) => this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1);
+          ids.every((id) => (this.sim.state.alive[id] === 0 && this.sim.state.removed[id] !== 1) || this.sim.isPrisoner(id));
         // And a target who got away cannot be killed afterwards, so the objective is
         // permanently impossible: fail it now, as `evacuate_before` fails at its deadline.
         // Left active, a primary would hang until the time limit and end as "withdrawn",
@@ -5836,11 +6274,9 @@ export class MissionRuntime {
 
     // Best-of per mission, sorted keys -- the same shape as `ratings` and `results`
     // above. Counted from completed `hostages` evacuations only, so a mission with
-    // none writes 0 rather than leaving the key absent.
-    let recoveredHere = 0;
-    for (const o of this.objectives) {
-      if (o.def.hostages === true && o.status === 'complete') recoveredHere += o.def.count ?? 1;
-    }
+    // none writes 0 rather than leaving the key absent. The people who came in, not
+    // the objective's `count` (GH-3023).
+    const recoveredHere = this.hostagesRecoveredHere();
     const prevRecovered = this.ctx.ledger?.['civ.hostages_recovered'];
     const mergedRecovered: Record<string, number> = {};
     if (prevRecovered !== null && typeof prevRecovered === 'object') {
@@ -5853,6 +6289,21 @@ export class MissionRuntime {
     }
     const recovered: Record<string, number> = {};
     for (const k of Object.keys(mergedRecovered).sort()) recovered[k] = mergedRecovered[k];
+
+    // GH-18: prisoners taken here, best-of per mission, sorted keys -- `civ.hostages_recovered`'s shape and reasoning. Read
+    // from the sim's own columns (carried by its snapshot), so a resumed mission counts the men taken before the save.
+    let takenHere = 0;
+    for (const id of this.enemyIds) if (this.sim.isPrisoner(id) || this.sim.wasSentToRear(id)) takenHere++;
+    const prevTaken = this.ctx.ledger?.['prisoners.taken'];
+    const mergedTaken: Record<string, number> = {};
+    if (prevTaken !== null && typeof prevTaken === 'object') {
+      const prior = prevTaken as Record<string, number>;
+      for (const k of Object.keys(prior)) mergedTaken[k] = prior[k];
+    }
+    const priorTaken = mergedTaken[this.mission.id];
+    if (typeof priorTaken !== 'number' || takenHere > priorTaken) mergedTaken[this.mission.id] = takenHere;
+    const taken: Record<string, number> = {};
+    for (const k of Object.keys(mergedTaken).sort()) taken[k] = mergedTaken[k];
 
     const produced: LedgerData = {};
     for (const key of this.mission.ledger.produces) {
@@ -5867,6 +6318,7 @@ export class MissionRuntime {
       else if (key === 'roe.mission_ratings') produced[key] = ratings;
       else if (key === 'campaign.mission_results') produced[key] = results;
       else if (key === 'civ.hostages_recovered') produced[key] = recovered;
+      else if (key === 'prisoners.taken') produced[key] = taken;
       else if (key === 'campaign.completed_missions') {
         const prevDone = this.ctx.ledger?.['campaign.completed_missions'];
         const done = Array.isArray(prevDone) ? [...prevDone] : [];

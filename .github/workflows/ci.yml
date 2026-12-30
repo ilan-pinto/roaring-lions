@@ -133,6 +133,11 @@ jobs:
       # test also scans every tracked tools/**/*.py for a home-path literal,
       # and (GH-2470) for an art/blend path built without the helper.
       - run: python3 tools/test_blend_source_root.py
+      # GH-3315: the art pipeline's own Python tests that no other gate runs (the sun rig, the infantry kit's tables and
+      # texels, the card and wetland art). No Blender, nothing rendered. scipy is theirs alone, so it is installed here
+      # and not in requirements-ci.txt. tools/src/ci/python-tests.test.ts is red on a test_*.py that nothing runs.
+      - run: pip install -r tools/ci/requirements-py-tests.txt
+      - run: pnpm test:py
       # Level load time, step 4: `art/meshes/` is the uncompressed source of
       # record and `assets/meshes/` is the Draco-compressed copy that SHIPS.
       # Every other mesh gate reads the source, so a shipped file that is
@@ -294,7 +299,7 @@ jobs:
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
         run: python tools/validate_balance.py --units data/units
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
-        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --also docs/campaign/special_units/gh57
       # Brigade economy Task 5: the same cost-curve check, run again against every
       # KDF unit patched to its own maximum tiers (tools/validate_balance.py's
       # `--max-tier`), cost bumped by `--upgrade-cost-factor K` * that unit's own
@@ -310,9 +315,9 @@ jobs:
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
         run: python tools/validate_balance.py --units data/units --max-tier --upgrade-cost-factor 0.02 --branch=2
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
-        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=1
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --also docs/campaign/special_units/gh57 --max-tier --upgrade-cost-factor 0.02 --branch=1
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
-        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --max-tier --upgrade-cost-factor 0.02 --branch=2
+        run: python tools/validate_balance.py --units data/units --also docs/campaign/special_units/e5 --also docs/campaign/special_units/gh709 --also docs/campaign/special_units/gh1382 --also docs/campaign/special_units/gh57 --max-tier --upgrade-cost-factor 0.02 --branch=2
       - if: ${{ !cancelled() && env.RUN_SIM == 'true' }}
         run: pnpm balance
       # The full snapshot witness (tools/src/net/snapshot-witness.ts, net sim snapshot S1): restore a
@@ -1604,7 +1609,8 @@ jobs:
           retention-days: 1
 
   # GH-469. What one JS realm holds at the menu, the campaign board and the
-  # three heaviest missions after two minutes of sim time each, and whether
+  # missions of `DEFAULT_MISSIONS` after two minutes of sim time each, the graphics card
+  # alone for `HEAVIEST_MISSION` with everything it loads seen (GH-3173), and whether
   # leaving a mission (softly, through the router) gives it back
   # (`tools/src/perf/memory.ts`; budgets and their readings in
   # `memory-budgets.ts` and docs/PERFORMANCE.md, "Memory").
@@ -1720,9 +1726,14 @@ jobs:
       - name: memory -- build the production bundle
         if: env.RUN_SLOW == 'true'
         run: pnpm build
+      # GH-3071: the gate walks with the browser's network inspector OFF (`--inspector=off`, the default). Playwright keeps that inspector on in every
+      # page and service worker, and it holds a copy of every download (about 200 MiB of the process total after the first mission, about 750 after the
+      # third leave), so the process ceilings used to carry the measuring tool's own memory. Driven over the DevTools protocol with no Network domain
+      # (`tools/src/perf/raw-cdp.ts`), the reading is the game's. The process ceilings are CI's own: the largest of 3 jobs x 3 missions, x 1.07
+      # (`PREVIEW_MEMORY_BUDGETS`, `docs/PERFORMANCE.md`). The inspector-on walk, and its old ceilings, are `--inspector=on`, kept for the A/B.
       - name: memory -- the walk, and the leave
         if: env.RUN_SLOW == 'true'
-        run: pnpm perf:memory -- --gate --serve=preview --port=5179 --out=memory-output/memory.json
+        run: pnpm perf:memory -- --gate --serve=preview --inspector=off --port=5179 --out=memory-output/memory.json
       - name: Upload the readings
         if: ${{ always() && env.RUN_SLOW == 'true' }}
         continue-on-error: true

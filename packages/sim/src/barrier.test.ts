@@ -320,6 +320,8 @@ describe('the barrier block is refused where it makes no sense, by name', () => 
 
   it('a type with no barrier block parses as it always did', () => {
     const t = structureTypeFromJson({ id: 'plain', hp_per_tile: 100 }, TICKS_PER_SECOND);
+    expect(t.barrier).toBe(false);
+    expect(structureTypeFromJson(JERSEY, TICKS_PER_SECOND).barrier).toBe(true); // GH-73 B2: the app reads a breach off it
     expect(t.barrierWheeled).toBe(false);
     expect(t.resist).toBeNull();
   });
@@ -327,5 +329,307 @@ describe('the barrier block is refused where it makes no sense, by name', () => 
   it('WEAPON_CLASS_NAMES is the sim\'s own WEAPON_CLASS, in index order', () => {
     const byIndex = Object.entries(WEAPON_CLASS).sort((x, y) => x[1] - y[1]).map(([name]) => name);
     expect([...WEAPON_CLASS_NAMES]).toEqual(byIndex);
+  });
+});
+
+// GH-73 B1: three of the four gaps the S1 sim-guard read found (sim-and-orders.md, "Known gaps"; the breach scan's, which reads
+// `blocked` and so never sees a wheeled barrier, is B6's). Each test is red under the one-line mutation named in the commit.
+describe('GH-73 B1: resist is read where fire is chosen (gap 2 in the S1 notes)', () => {
+  /** A gunner with a rifle in slot 0 and an RPG in slot 1. */
+  const MIXED: UnitTypeJson = {
+    ...RPG,
+    id: 'b_mixed',
+    weapons: [
+      { id: 'rifle', type: 'small_arms', range_tiles: 5, effective_range_tiles: 4, accuracy: 0.5, penetration: 5, damage: 30, suppression: 5, rof_per_min: 60, can_target: ['ground', 'structure'] },
+      ...(RPG.weapons ?? []),
+    ],
+  };
+
+  /** Every round fired at a structure in 60 s by a unit attack-moving into the line of `spec`, as `weaponId` -> count. */
+  function rounds(spec: StructureTypeJson, unit: UnitTypeJson): Record<string, number> {
+    const { sim } = sealedWith(spec);
+    const t = sim.addUnitType(unit);
+    const u = sim.spawn(t, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    const out: Record<string, number> = {};
+    for (let i = 0; i < 60 * TICKS_PER_SECOND; i++) {
+      for (const e of sim.tick()) if (e.kind === 'fire' && e.shooter === u && e.target === -1) out[e.weaponId] = (out[e.weaponId] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  it('a rifle the panel shrugs off (small_arms 0) never fires at it; the RPG beside it does', () => {
+    const r = rounds(FENCE_R({ small_arms: 0 }), MIXED);
+    expect(r.rifle ?? 0).toBe(0);
+    expect(r.rpg7 ?? 0).toBeGreaterThan(0);
+  });
+
+  it('control: with no resist the rifle fires at the panel too (small arms do 0.01 of their damage to a structure)', () => {
+    expect(rounds(FENCE_R(), MIXED).rifle ?? 0).toBeGreaterThan(0);
+  });
+
+  it('a unit none of whose weapons hurt the line cuts nothing and fires no round at it', () => {
+    expect(rounds(FENCE_R({ rpg: 0 }), RPG)).toEqual({});
+  });
+
+  it('it cuts a panel it CAN hurt: a line of rpg-proof panels with one plain panel, off its axis, is cut at the plain one', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const proof = sim.addStructureType(FENCE_R({ rpg: 0 }));
+    const plain = sim.addStructureType({ ...FENCE_R(), id: 'fence_plain' });
+    const walls: number[] = [];
+    for (let y = 0; y < H; y++) walls.push(sim.addStructure(y === 10 ? plain : proof, [y * W + 16]));
+    const t = sim.addUnitType(RPG);
+    const u = sim.spawn(t, 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(8.5) });
+    let hitPlain = false;
+    for (let i = 0; i < 60 * TICKS_PER_SECOND && !hitPlain; i++) {
+      for (const e of sim.tick()) if (e.kind === 'structureHit' && e.structure === walls[10]) hitPlain = true;
+    }
+    expect(hitPlain).toBe(true);
+  });
+});
+
+describe('GH-73 B1: resist is read where a structure is chosen as a target (gap 2, the target filter)', () => {
+  /** Rounds an idle side-1 RPG gunner fires in 30 s at a side-0 fence tile of `spec` 3 tiles off: an owned enemy work is a
+   *  target in its own right once seen (#277). */
+  function roundsAtOwned(spec: StructureTypeJson): number {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 8 });
+    const type = sim.addStructureType(spec);
+    sim.addStructure(type, [8 * W + 16], { owner: 0 });
+    const u = sim.spawn(sim.addUnitType(RPG), 1, fx.from(13.5), fx.from(8.5));
+    let n = 0;
+    for (let i = 0; i < 30 * TICKS_PER_SECOND; i++) for (const e of sim.tick()) if (e.kind === 'fire' && e.shooter === u && e.target === -1) n++;
+    return n;
+  }
+
+  it('control: a plain owned fence is shot at', () => {
+    expect(roundsAtOwned(FENCE_R())).toBeGreaterThan(0);
+  });
+
+  it('an owned fence the RPG cannot hurt (rpg 0) is never chosen', () => {
+    expect(roundsAtOwned(FENCE_R({ rpg: 0 }))).toBe(0);
+  });
+});
+
+describe('GH-73 B1: a snapshot split mid-mission by a staked wheeled barrier restores onto a fresh target (gap 3)', () => {
+  const ENGINEER: UnitTypeJson = { ...FOOT, id: 'b_engineer', role: 'engineer', abilities: ['construct'] };
+  const JERSEY_RUN: StructureTypeJson = { ...JERSEY, id: 'jersey_run', owner: 0, buildable: { cost: { logistics: 20 }, build_time_s: 2, footprint: [1, 1], run: true } };
+
+  function fresh(): { sim: Sim; type: number; eng: number } {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY_RUN);
+    const eng = sim.addUnitType(ENGINEER);
+    return { sim, type, eng };
+  }
+
+  it('the source split when the first tile staked; the target, set up without one, splits on restore and plays on alike', () => {
+    const a = fresh();
+    const b = a.sim.spawn(a.eng, 0, fx.from(4.5), fx.from(5.5));
+    a.sim.queueCommand({ kind: 'construct', ids: [b], structType: a.type, x: 6, y: 5, dir: 0, len: 2 });
+    run(a.sim, 30);
+    expect((internals(a.sim) as { hasBoulders: boolean }).hasBoulders).toBe(true);
+    const target = fresh();
+    target.sim.spawn(target.eng, 0, fx.from(4.5), fx.from(5.5));
+    expect((internals(target.sim) as { hasBoulders: boolean }).hasBoulders).toBe(false);
+    restoreSim(target.sim, encodeSim(a.sim));
+    expect(target.sim.hash()).toBe(a.sim.hash());
+    expect((internals(target.sim) as { hasBoulders: boolean }).hasBoulders).toBe(true);
+    expect(internals(target.sim).blockedVehicleMask).not.toBe(internals(target.sim).blocked);
+    run(a.sim, 100);
+    run(target.sim, 100);
+    expect(target.sim.hash()).toBe(a.sim.hash());
+  });
+});
+
+describe('GH-73 B1: exitTile never sets a unit down on a wheeled barrier tile (gap 4)', () => {
+  it('a Jersey on the first tile of the scan: the exit is the next tile open to wheels as well', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 8 });
+    const house = sim.addStructureType({ id: 'b_house', hp_per_tile: 200, garrison_slots: 2 });
+    const jersey = sim.addStructureType(JERSEY);
+    const s = sim.addStructure(house, [5 * W + 5]);
+    sim.addStructure(jersey, [4 * W + 4]); // (4, 4): the top-left neighbour, the scan's first tile
+    const self = internals(sim) as unknown as { exitTile(s: number): [number, number] };
+    const [x, y] = self.exitTile.call(sim, s);
+    expect([fx.toNumber(x), fx.toNumber(y)]).toEqual([5.5, 4.5]);
+  });
+});
+
+describe('GH-73 B1: the restore split is refused when the vehicle mask is not the target\'s ground', () => {
+  it('a source split by boulders (and holding a barrier) onto a target set up without the boulders', () => {
+    const { sim: source } = sealedWith(JERSEY);
+    source.setBoulder(3, 3, true);
+    // sealedWith(JERSEY) splits the source at set-up (its barrierLive is 1); a fresh target with no barrier and no boulder is unsplit.
+    const fresh = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    fresh.addStructureType(JERSEY);
+    expect((internals(fresh) as { hasBoulders: boolean }).hasBoulders).toBe(false);
+    expect(() => restoreSim(fresh, encodeSim(source))).toThrow(/boulders differ/);
+  });
+});
+
+// GH-73 B6 (known gap 1 in sim-and-orders.md's S1 notes; the design's §2.6 gap 3): the scan and the low-wall ray read
+// `barrierWheel` for a unit on the vehicle mask, and only for it. The six mutations in the commit each turn at least one of
+// the four rule tests red (the truck that cuts, the team at the face, the truck fighting beyond the line, the man fighting
+// beyond a Jersey). The four controls (own-side line, near gap, fence at the face, fence on the ray) hold what the breach
+// rule already did; each is red under its own mutation of that rule, also named in the commit.
+describe('GH-73 B6: the AI breach scan sees a wheeled barrier, for vehicles only', () => {
+  /** A wheeled gun truck: on the vehicle mask, with a recoilless gun that hurts a Jersey (no rpg resist). */
+  const GUN_TRUCK: UnitTypeJson = {
+    ...TRUCK,
+    id: 'b_gun_truck',
+    hull: { hp: 900, armor: { front: 30, side: 30, rear: 30 } },
+    weapons: RPG.weapons,
+  };
+  /** The ray's question only shows on a unit with a slot free for the wall while it fights: a gun for the target (ground
+   *  only) and a charge thrower for the wall (structures only), so the wall round is not just the target round, later. */
+  const SPLIT = (base: UnitTypeJson, id: string): UnitTypeJson => ({
+    ...base,
+    id,
+    weapons: [
+      { id: 'mg', type: 'hmg', range_tiles: 8, effective_range_tiles: 6, accuracy: 0.5, penetration: 20, damage: 20, suppression: 10, rof_per_min: 120, can_target: ['ground'] },
+      { id: 'charge', type: 'rpg', range_tiles: 5, effective_range_tiles: 4, accuracy: 0.5, penetration: 500, damage: 300, suppression: 40, rof_per_min: 4, can_target: ['structure'] },
+    ],
+  });
+  /** A target nothing here can kill: the rounds that hit it bounce. */
+  const ROCK: UnitTypeJson = { ...FOOT, id: 'b_rock', hull: { hp: 4000, armor: { front: 2000, side: 2000, rear: 2000 } } };
+
+  /** A Jersey line at x = 16 from y = 0 to y = 14, open at y = 15 only: going round from y = 2 is ~17 tiles over the
+   *  straight line, past the 10-tile slack. Foot crosses it anywhere. */
+  function longLine(): { sim: Sim; walls: Set<number> } {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY);
+    const walls = new Set<number>();
+    for (let y = 0; y < H - 1; y++) walls.add(sim.addStructure(type, [y * W + 16]));
+    return { sim, walls };
+  }
+
+  /** Rounds unit `u` fires at a structure, and hits on the line, over `seconds`. */
+  function watch(sim: Sim, u: number, walls: Set<number>, seconds: number): { rounds: number; lineHits: number } {
+    let rounds = 0;
+    let lineHits = 0;
+    for (let i = 0; i < seconds * TICKS_PER_SECOND; i++) {
+      for (const e of sim.tick()) {
+        if (e.kind === 'fire' && e.shooter === u && e.target === -1) rounds++;
+        if (e.kind === 'structureHit' && walls.has(e.structure)) lineHits++;
+      }
+    }
+    return { rounds, lineHits };
+  }
+
+  it('an AI gun truck sent across the line, with the gap ~17 tiles out of its way, cuts it', () => {
+    const { sim, walls } = longLine();
+    const u = sim.spawn(sim.addUnitType(GUN_TRUCK), 1, fx.from(13.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(2.5) });
+    const r = watch(sim, u, walls, 30);
+    expect(r.rounds).toBeGreaterThan(0);
+    expect(r.lineHits).toBeGreaterThan(0);
+  });
+
+  it('control: the truck never cuts a line its own side owns, and drives round', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY);
+    const walls = new Set<number>();
+    for (let y = 0; y < H - 1; y++) walls.add(sim.addStructure(type, [y * W + 16], { owner: 1 }));
+    const u = sim.spawn(sim.addUnitType(GUN_TRUCK), 1, fx.from(13.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(2.5) });
+    expect(watch(sim, u, walls, 40)).toEqual({ rounds: 0, lineHits: 0 });
+    expect(fx.toNumber(sim.state.posX[u])).toBeGreaterThan(27);
+  });
+
+  it('control: with the gap inside the slack (at y = 4, two tiles off its line) the truck drives round and cuts nothing', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(JERSEY);
+    const walls = new Set<number>();
+    for (let y = 0; y < H; y++) if (y !== 4) walls.add(sim.addStructure(type, [y * W + 16]));
+    const u = sim.spawn(sim.addUnitType(GUN_TRUCK), 1, fx.from(13.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(2.5) });
+    expect(watch(sim, u, walls, 30)).toEqual({ rounds: 0, lineHits: 0 });
+    expect(fx.toNumber(sim.state.posX[u])).toBeGreaterThan(27);
+  });
+
+  it('an AI RPG team at the same line walks over it and fires nothing at it', () => {
+    const { sim, walls } = longLine();
+    const u = sim.spawn(sim.addUnitType(RPG), 1, fx.from(13.5), fx.from(2.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(28.5), y: fx.from(2.5) });
+    const r = watch(sim, u, walls, 30);
+    expect(r).toEqual({ rounds: 0, lineHits: 0 });
+    expect(fx.toNumber(sim.state.posX[u])).toBeGreaterThan(27);
+  });
+
+  it('an AI RPG team sent to the face of the line (arrived, still attack-moving) does not cut it either', () => {
+    const { sim, walls } = longLine();
+    const u = sim.spawn(sim.addUnitType(RPG), 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) });
+    expect(watch(sim, u, walls, 20)).toEqual({ rounds: 0, lineHits: 0 });
+  });
+
+  it('control: the same team at the face of a plain fence line (blocks all) does cut it', () => {
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const type = sim.addStructureType(FENCE_R());
+    const walls = new Set<number>();
+    for (let y = 0; y < H - 1; y++) walls.add(sim.addStructure(type, [y * W + 16]));
+    const u = sim.spawn(sim.addUnitType(RPG), 1, fx.from(13.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) });
+    expect(watch(sim, u, walls, 20).lineHits).toBeGreaterThan(0);
+  });
+
+  /** From `u`'s first round at `target` on: its rounds at a structure, and hits on `walls`. Before it has seen the target
+   *  it has none, and the scan alone decides; the ray only speaks while there is a target. */
+  function whileFighting(sim: Sim, u: number, target: number, walls: Set<number>, seconds: number): { atTarget: number; atStructure: number; wallHits: number } {
+    let atTarget = 0;
+    let atStructure = 0;
+    let wallHits = 0;
+    for (let i = 0; i < seconds * TICKS_PER_SECOND; i++) {
+      for (const e of sim.tick()) {
+        if (e.kind === 'fire' && e.shooter === u && e.target === target) atTarget++;
+        if (atTarget > 0 && e.kind === 'fire' && e.shooter === u && e.target === -1) atStructure++;
+        if (atTarget > 0 && e.kind === 'structureHit' && walls.has(e.structure)) wallHits++;
+      }
+    }
+    return { atTarget, atStructure, wallHits };
+  }
+
+  it('a target beyond the line does not distract the truck from cutting it: for wheels the line is a low wall on the ray', () => {
+    const { sim, walls } = longLine();
+    const u = sim.spawn(sim.addUnitType(SPLIT(TRUCK, 'b_split_truck')), 1, fx.from(13.5), fx.from(8.5));
+    const rock = sim.spawn(sim.addUnitType(ROCK), 0, fx.from(18.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) });
+    const r = whileFighting(sim, u, rock, walls, 40);
+    expect(r.atTarget).toBeGreaterThan(0);
+    expect(r.wallHits).toBeGreaterThan(0);
+  });
+
+  it('for a man on foot a target beyond a wheeled line is in reach: he fights it, and cuts nothing on the way', () => {
+    // A plain fence line at x = 14 behind him (open at y = 15), a Jersey line at x = 16 in front, the target at x = 18.5.
+    // The team was sent to where it stands, so it is an attack-mover that has arrived, a breach candidate. Its ray to the
+    // target crosses the Jersey only. On foot that is no wall: the target is reachable, so he fights it and the fence
+    // within reach behind him is left alone. Were the Jersey a low wall on his ray, he would cut the fence while fighting.
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const fence = sim.addStructureType(FENCE_R());
+    const jersey = sim.addStructureType(JERSEY);
+    const fences = new Set<number>();
+    for (let y = 0; y < H - 1; y++) fences.add(sim.addStructure(fence, [y * W + 14]));
+    for (let y = 0; y < H - 1; y++) sim.addStructure(jersey, [y * W + 16]);
+    const u = sim.spawn(sim.addUnitType(SPLIT(RPG, 'b_split_team')), 1, fx.from(15.5), fx.from(8.5));
+    const rock = sim.spawn(sim.addUnitType(ROCK), 0, fx.from(18.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) });
+    const r = whileFighting(sim, u, rock, fences, 40);
+    expect(r.atTarget).toBeGreaterThan(0);
+    expect({ atStructure: r.atStructure, wallHits: r.wallHits }).toEqual({ atStructure: 0, wallHits: 0 });
+  });
+
+  it('control: with a plain fence on the ray instead of the Jersey, the same team cuts a fence while it fights', () => {
+    // The ray says the target is walled off, so it is no distraction and the breach goes on: what the Jersey must not do
+    // to a man on foot, and what it must do to a truck.
+    const sim = new Sim({ seed: 11, width: W, height: H, capacity: 32 });
+    const fence = sim.addStructureType(FENCE_R());
+    const fences = new Set<number>();
+    for (let y = 0; y < H - 1; y++) fences.add(sim.addStructure(fence, [y * W + 14]));
+    for (let y = 0; y < H - 1; y++) fences.add(sim.addStructure(fence, [y * W + 16]));
+    const u = sim.spawn(sim.addUnitType(SPLIT(RPG, 'b_split_team')), 1, fx.from(15.5), fx.from(8.5));
+    const rock = sim.spawn(sim.addUnitType(ROCK), 0, fx.from(18.5), fx.from(8.5));
+    sim.queueCommand({ kind: 'attackMove', ids: [u], x: fx.from(15.5), y: fx.from(8.5) });
+    const r = whileFighting(sim, u, rock, fences, 40);
+    expect(r.atTarget).toBeGreaterThan(0);
+    expect(r.wallHits).toBeGreaterThan(0);
   });
 });

@@ -33,7 +33,7 @@ only. Nothing here changes the game.
 |---|---|
 | Themes (`TerrainTheme`) | `arid` (the schema default), `green`, `highland`, `wetland` |
 | Grove species override (map) | `grove: olive \| desert \| cedar`. Only the Umm Zeitoun family sets it (olive) |
-| Decor families | grass, sand, bush, wet_grass, shrub, reed, tree (olive), desert_tree, cedar, oak, willow, rock, slab, boulder, ditch. GLBs exist for tree, desert_tree, cedar, bush, grass, wet_grass, reed, rock, slab, boulder, sand and ditch. There is **no `oak_*` or `willow_*` GLB** in `assets/meshes/decor/`, so those families still draw their stand-ins (cedar and desert tree) |
+| Decor families | grass, sand, bush, wet_grass, shrub, reed, tree (olive), desert_tree, cedar, oak, willow, rock, slab, boulder, ditch. Every one of them has its GLBs in `assets/meshes/decor/`. The oak (Tabor oak), the willow (white willow) and the shrub (lentisk) are the rain maps' own since GH-3059, three sizes each |
 | Props | water_tank, satellite_dish, laundry_line, tyre_pile, rebar, jersey_barrier, wrecked_car, round_bale, culvert_pipe, tunnel parts. Roof clutter (a tank or vent) on healthy roofs |
 | Structures | shanty `s`, house `h`, apartment `a`, warehouse `w`, concrete `#`, wall `=`, civic hall `m`, camp, clinic, fence, relay, pump house, HESCO, T-wall, sandbags, KDF and militia buildings |
 | Ground images | desert_sand_tile (mean `#CBA76F`), green_basin, highland_v2 (terra rossa between grey chips), wetland_open, plus slot tiles for rock, scrub, grove and knoll |
@@ -57,7 +57,7 @@ only. Nothing here changes the game.
 | `arid` | Marj (Beit Sahwan, Khan Rafid, Deir Amun, Marj Perimeter), Milh Flats, Rujm Sawda, Wadi Tarfan, tutorial and tile studies | **Four different real landscapes**: a sandy coastal plain with kurkar ridges [S5], loess and salt flats (northern Negev, Arava), basalt harra (eastern Jordan), and desert wadis (Negev, Sinai) | **Weak.** One bundle (sand image, acacia-like grove, cream limestone rock, orange haze) cannot be all four. See gaps G1, G2 and G8 |
 | `highland` | Sur (Tel Marum, Qarn Hadid, Umm Zeitoun) | Upper Galilee and south Lebanon (Jabal Amel), with Hermon foothills for the high massif | **Good rock** (grey karst over terra rossa is exactly right [S10]). **Wrong tree** (cedar, G3). Earth is too ochre (G6) |
 | `green` | Naharin, Wadi Halam I-V | Lower Galilee, Jezreel and Beit She'an side valleys, the Yarmouk and south Golan pasture, in the **winter-spring flush** | **Fair.** The idea is right. The green is too saturated and lawn-like (G7). The poplar crown is European (G7) |
-| `wetland` | Ein Qasab, Ein Qasab III, Jebel Matar | **Hula valley in winter**: marsh, basalt boulders, oak copses on the Naftali and Golan foot, rain [S18][S25] | **Good.** fen.0 is ΔE 3.8 from a Levantine winter sward. Basalt boulders. The oak and willow GLBs are still stand-ins |
+| `wetland` | Ein Qasab, Ein Qasab III, Jebel Matar | **Hula valley in winter**: marsh, basalt boulders, oak copses on the Naftali and Golan foot, rain [S18][S25] | **Good.** fen.0 is ΔE 3.8 from a Levantine winter sward. Basalt boulders. Its own Tabor oaks, white willows and lentisk shrubs since GH-3059 |
 
 ---
 
@@ -169,8 +169,8 @@ assets.
     valley maps. Keep cedar only on a map framed as high mountain: `tel_marum_3`
     "Massif", and only if the story puts it above about 1,500 m.
   - **(b) [art: lead approval]**
-    - The `oak` GLB (*Q. calliprinos*: dark, dense, rounded, 2-5 m). The wetland already
-      names the `oak` family and draws a cedar stand-in, so one asset fixes both themes.
+    - The `oak` GLB (*Q. calliprinos*: dark, dense, rounded, 2-5 m). The wetland's
+      `oak` family has drawn its own Tabor oak (*Q. ithaburensis*) since GH-3059; Sur still draws cedar.
     - An Aleppo pine variant for hilltop plantations (dark, in rows [S64]).
   - **(c) Palette.** Foliage stays scrub.1 (VR-05). The research supports dark foliage:
     calliprinos `#3F4A2B` is ΔE 4.3 from olive.2, and pine is ΔE 3.5 from olive.2. The

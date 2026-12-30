@@ -92,8 +92,12 @@ describe('an economy room with purchases, recorded live, replays to the live end
     expect(match.builds.map((b) => [b.seat, b.unit, b.logistics])).toEqual([
       [0, 'jeep_shoded', 317], [0, 'recon_drone', 210], [1, 'gun_truck', 324], [1, 'recoilless_team', 205],
     ]);
-    expect(match.earned).toEqual([9, 26]);
-    expect(match.purse).toEqual([982, 1897]);
+    // Re-read for GH-2962 / GH-2990: the purchases and their prices do not move; the income does, by 4 a seat (were [9, 26] and [982, 1897]). The match is tick for tick
+    // the same to 192. At 193 a Sarim gun truck halts to fire 0.74 tile inside the hull of the gun truck held behind it; with the change it rolls on seven ticks, until it is
+    // under 0.1 tile inside, and halts there, half a tile further on. The fight at the ford goes another way from that tick: KDF takes its near farm at tick 561 and not at 212
+    // (Sarim holds it from 395 to 453), and Sarim does not get the centre ford back at 509. The same two pairs read with and without Sarim's own starting tables (GH-2990).
+    expect(match.earned).toEqual([5, 22]);
+    expect(match.purse).toEqual([978, 1893]);
   });
 
   it('the replayed end tick, hash and economy equal the live ones, from the held file and from the file read back', () => {

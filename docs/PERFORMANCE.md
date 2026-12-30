@@ -374,6 +374,12 @@ npx tsx tools/src/perf/three-units.ts
 - **40 timed ticks, 180 timed render frames per checkpoint**, after 5 tick /
   10 frame warmup respectively — unchanged from the harness's existing
   constants, not tuned for this doc.
+- **Time in short blocks, with the GPU clock beside the frames (GH-3155).** On an M3 Pro a headless loop that waits for the GPU after
+  every frame can lose three quarters of its clock after about 20 s, in one run and not in the next, and gets it back slowly. Keep a run under 15 s, alternate the arms, and
+  drop any block whose clock moved. The reader and the runs: `docs/notes/gh3155-gpu-clock/`.
+- **One `frame()` per animation frame on the node renderer.** On WebGPU and on its WebGL2 fallback, a second `frame()` in the same
+  animation frame does not draw the scene (21 render passes, then 1). Count the passes, and stop the run if a frame has fewer. The old
+  renderer draws every call.
 
 ---
 
@@ -892,10 +898,9 @@ recommendation either way.
   pattern (the same one the renderer curve uses, for comparability), not
   a real mission — the largest authored mission (65 units) is nowhere near
   either curve's tested range, so nothing here has been cross-checked
-  against real mission content at scale. `drawTrail` — CLAUDE.md's fourth
-  named debt, "O(width × height × routes) at 5 Hz" — is a render-side cost
-  and out of this section's ownership (`packages/render/`, not
-  `packages/sim/`); not measured here at all.
+  against real mission content at scale. `drawTrail`, the fourth named debt
+  ("O(width × height × routes) at 5 Hz"), is a render-side cost: measured and
+  removed on 28 Dec 2026, see "The tunnel spoil marks" (GH-3329).
 - **Not wired into CI or `pnpm test`** either, same as the harness above —
   a manual `npx tsx` command.
 
@@ -1910,7 +1915,12 @@ check failed), **2 the instrument failed** (bad argument, a boot that never
 finished, a readback that came back empty), **3** `--gate` with no budget for
 this capture environment.
 
-**Which missions.** All 27 missions are played on 48x48 maps, so map size separates nothing. The
+**Which missions.** (Since GH-3173, 24 Dec 2026, the walk is followed by a page of its own for `beit_sahwan_3_clearance`, the most any of the 49
+missions puts on the graphics card. It is read twice, for the card alone: `start`, as it opens, and `late`, once every unit type the
+mission loads and both fire-support aircraft have been in view and one building of every type has been seen close up and has fallen
+(`memory-late.ts`). Both are held to the mission's GPU ceiling. A page of its own because the browser's total grows by about 100 MiB a
+mission played in one tab, whichever it is, and the ceilings were measured over three. `--late` reads any missions so; the table of
+all 49 is in `docs/notes/gh3173-graphics-memory/`.) All 27 missions are played on 48x48 maps, so map size separates nothing. The
 default three are the top three of 27 by the GLB payload their roster,
 structures and decor plan (`meshPlanFor`): `qarn_hadid_3_clearance` 26.0 MiB on
 disk / 58 GLBs / 33 placed units, `umm_zeitoun_4_clearance` 24.5 / 59 / 39,
@@ -2005,6 +2015,55 @@ allocators and caches (Chromium's allocator does not return freed pages
 promptly; ANGLE and the shader cache keep what they built). That is why the
 leak checks below read JS and GL, never the process total.
 
+### A long sitting in one tab: the growth is the instrument (GH-3180, 25 Dec 2026)
+
+Driven through Playwright (`--inspector=on`, the only way before GH-3071), `perf:memory`'s process total climbs by about 100 MiB with every
+mission played in one tab. **A player's browser does not.** Playwright switches Chromium's network inspection on for the page, the service worker
+and the Draco workers. An inspected browser keeps copies of what it downloaded, as blobs in the **browser process**, and no player runs one.
+
+Ten missions, then the same two quiet minutes and a `critical` memory-pressure signal, both ways. Game code `dev` a7046a608, production build,
+`HeadlessChrome/159.0.8154.6`, ANGLE/Metal on an M3 Pro, macOS 27.3, 1400x900 @1x, quality High, 120 s of sim a mission (tick about 2,440),
+n=1 each. MiB after two forced GCs; **page** is the renderer process, **script** is V8's heap plus ArrayBuffers, **graphics** the GL ledger. The
+total also holds the network, audio and (once a memory dump has run) tracing processes. **Player** means `tab-memory.ts`: a bare DevTools client
+on a headless shell with a profile on disk and nothing inspecting it, not somebody's own Chrome. **Tool** is `perf:memory` through Playwright, off the record;
+its quiet, pressure, disk-profile and memory-dump readings, here and below, were taken with switches that were not kept.
+
+| menu reading | player total | browser | GPU proc | page | script | graphics | tool total | browser | GPU proc | page | script | graphics |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| first menu | 982 | 22 | 693 | 251 | 41 | 242 | 1,077 | 64 | 672 | 300 | 41 | 242 |
+| first menu, after the self-check's two dumps | 1,137 | 76 | 687 | 277 | 41 | 242 | - | - | - | - | - | - |
+| menu after 1 (`beit_sahwan_1_recon`) | 1,342 | 76 | 773 | 393 | 47 | 242 | 1,680 | 228 | 774 | 603 | 50 | 242 |
+| menu after 2 (`khan_rafid_1_recon`) | 1,337 | 79 | 825 | 335 | 49 | 242 | 1,781 | 329 | 812 | 566 | 51 | 242 |
+| menu after 3 (`umm_zeitoun_1_recon`) | 1,331 | 78 | 817 | 336 | 50 | 242 | 1,853 | 418 | 780 | 584 | 53 | 242 |
+| menu after 4 (`deir_amun_1_recon`) | 1,351 | 79 | 829 | 344 | 50 | 242 | 1,989 | 515 | 796 | 606 | 53 | 242 |
+| menu after 5 (`qarn_hadid_1_recon`) | 1,230 | 64 | 785 | 284 | 51 | 242 | 1,974 | 592 | 766 | 553 | 53 | 242 |
+| menu after 6 (`bir_tarsha_1_recon`) | 1,225 | 64 | 776 | 290 | 51 | 242 | 2,087 | 682 | 777 | 559 | 54 | 242 |
+| menu after 7 (`ein_qasab_1_recon`) | 1,227 | 61 | 799 | 273 | 51 | 242 | 2,173 | 757 | 772 | 574 | 55 | 242 |
+| menu after 8 (`jurf_nadi_1_recon`) | 1,286 | 64 | 836 | 291 | 50 | 242 | 2,288 | 837 | 810 | 573 | 55 | 242 |
+| menu after 9 (`qasr_liwan_1_recon`) | 1,235 | 62 | 787 | 291 | 51 | 242 | 2,386 | 923 | 830 | 566 | 56 | 242 |
+| menu after 10 (`tel_marum_1_recon`) | 1,269 | 65 | 836 | 273 | 52 | 242 | 2,409 | 997 | 779 | 564 | 56 | 242 |
+| 11, replay of 1 | 1,267 | 65 | 817 | 290 | 52 | 242 | - | - | - | - | - | - |
+| 12, replay of 2 | 1,235 | 64 | 800 | 276 | 51 | 242 | - | - | - | - | - | - |
+| two quiet minutes, then GC | 1,140 | 65 | 744 | 238 | 51 | 242 | 2,307 | 997 | 708 | 533 | 56 | 242 |
+| after critical memory pressure | 1,140 | 65 | 742 | 238 | 51 | 242 | 2,260 | 997 | 706 | 533 | 56 | 242 |
+
+- **What an evening of ten missions costs a player: nothing that keeps growing.** The menu reads 1,225-1,351 MiB after each mission and 1,140 MiB
+  after two quiet minutes. Against the menu before any mission: 1,137 MiB once the tracing service is running (+132 after the tenth, +3 after the
+  quiet), or 982 MiB before the self-check's dumps started it (+287 and +158 as read, about +220 and +90 without that service's 70 MiB). The
+  browser process holds 61-79 MiB across the missions, and replaying two of them adds nothing.
+- **The tool's extra is blob storage in the browser process.** Over three missions (a memory-infra dump at each menu) it read 61 -> 134 -> 228 ->
+  305 MiB under Playwright. In the bare client it stays at 0.1 MiB, with no `Blob` alive in the page. Switching `Network.enable` on for the page
+  alone gives 9 -> 41 -> 69 -> 94; for the page, the service worker and the workers 21 -> 96 -> 187 -> 261, the tool's own slope. A disk profile
+  under Playwright grows the same way (browser process 91 -> 177 -> 273 -> 352), so it is not the off-the-record cache.
+- **So every process total taken from a Playwright walk includes those copies**: in the browser process, which
+  grows with every mission, and in the page process (564 MiB against 273 after ten missions, about as high from the first mission on). That includes the service-worker readings
+  under "The CI gate". Script and graphics memory, which the leak checks judge, read about the same both ways. No ceiling is changed here;
+  GH-3071 took the copies out of the gate.
+
+```bash
+pnpm build && pnpm --filter @lions/tools exec tsx src/perf/tab-memory.ts --port=<n> --quiet-s=120 --pressure --out=<file>
+```
+
 ### Where it goes (attribution)
 
 `qarn_hadid_3_clearance` at 120 s, Metal, 1400x900 @1x, n=1 (the other two
@@ -2014,7 +2073,7 @@ missions are within 9% on every row):
 |---|---|---|---|
 | **Decoded GLB textures (ImageBitmaps)** | **972** (70 bitmaps) | renderer process, CPU | GLTFLoader decodes every texture of every loaded GLB. **440 MiB** (30) are the CPU copies of textures also on the GPU; **532 MiB** (40) belong to templates never drawn -- building wrecks, buildables not yet fielded -- and were never uploaded at all. Menu: 184 MiB (12). |
 | **GLB textures on the GPU** | **587** (30) | GPU | almost all 2048x2048 RGBA8 at 21.3 MiB each with mips: building facades, vehicle and infantry bakes (base colour, normal, metal/rough). Menu: 245 (12). |
-| **Shadow map** | **128** | GPU | 4096x4096: a 64 MiB colour target AND a 64 MiB DEPTH24 renderbuffer. Same on the menu. |
+| **Shadow map** | **128** (80 since GH-3173) | GPU | 4096x4096: a 64 MiB colour target AND a 64 MiB depth texture. Nothing reads the colour one, so since GH-3173 it is one byte a texel, 16 MiB (`leanShadowMap`, `lighting.ts`). Same on the menu, at its own size. |
 | Screen-sized targets | ~41 + 48 est. | GPU | four 1400x900 composer/AO/SMAA targets (38.5) and two half-size depth renderbuffers (2.4), plus the ESTIMATED default framebuffer (`antialias: true`, 4x MSAA) at 48. About x4 at dpr 2. |
 | JS heap | 43 | JS | |
 | ArrayBuffers | 85 | JS | scene geometry 43, mesh templates 19 (the same arrays are also on the GPU: buffers 31.5 MiB) |
@@ -2035,13 +2094,128 @@ what a player's Activity Monitor would show.
 | 2 | **Do not decode textures nobody draws**: load building wrecks and unfielded buildables' GLBs on first use, or close their bitmaps and re-decode on demand | ~530 MiB process | medium: a first-wreck or first-build hitch; the wreck swap is under a shroud today | M |
 | 3 | **Halve GLB texture resolution in `encode:meshes`** (2048 -> 1024; the `art/` sources untouched) | GPU ~440 MiB, bitmaps ~730 MiB, menu ~185 + ~140 (not additive with 1 and 2: it shrinks what they free) | visual: a unit is 25-60 px on screen, but the garage viewer and the 600 px unit plates read the same GLBs; "models at max detail" means this is the lead's call. KTX2/Basis (GPU-compressed, keeps 2048) is the higher-effort variant with no CPU copy at all | M (L for KTX2) |
 | 4 | **A lighter menu scene host** (its own quality preset: 2048 shadow, no AO/SMAA, smaller textures -- or the plate by default) | up to ~0.8 GB process at the menu (the plate; the menu reads 1.43-1.47 GB, the board 0.61-0.65) | design: the live diorama was the lead's choice | S-M |
-| 5 | **Shadow map 4096 -> 2048 at `high`** | 96 MiB GPU, menu and mission alike | visual: softer shadow edges (`medium` already does this) | XS |
+| 5 | **Shadow map 4096 -> 2048 at `high`** | 96 MiB GPU (60 since GH-3173), menu and mission alike | visual: softer shadow edges (`medium` already does this) | XS |
 | 6 | `antialias: false` on the context (the composer's SMAA already antialiases) | ~34 MiB at 1x, ~140 at dpr 2 (the ledger's framebuffer estimate) | low; costs 0.5 ms p95 to keep (see above) | XS |
 | 7 | Drop geometry arrays from the JS heap after upload (`onUploadCallback`) | ~40-60 MiB JS | high: picking, bounds and cloning read those arrays | M |
 
 Candidates 1 and 2 are invisible on screen and together are about **a third
 of the process total**. 3 is the largest single lever and the only one that
 needs an art decision.
+
+### The browser's network inspector is in every figure before GH-3071 (GH-3071, 23 Dec 2026)
+
+Playwright turns the browser's network inspector on in every page and in every service worker it drives, and the inspector keeps a
+copy of every download (the GLBs, the textures, the scripts) for as long as the page lives. `pnpm perf:memory` drove the game through
+Playwright, so its **process** total (every Chromium process, PSS on Linux, `phys_footprint` on a Mac) counted the measuring tool's
+copies as well as the game. GH-2933 found it on a Mac: about 200 MiB in the renderer after a mission, and +63.6 MiB in the service
+worker's own process (+75 MiB after a mission with the inspector on, +8 without). **On CI's production-bundle walk the effect is larger:
+370 to 770 MiB** (the on-minus-off per mission read 372 to 412 after the first, 546 to 586 after the second, 737 to 768 after the third;
+the table below), and it lives in the browser process as well as the renderer (the browser process alone grows about 115 MiB a mission with
+the inspector on and sits flat at 46 to 48 MiB with it off).
+
+**Every process figure in this document written before GH-3071 was read with the inspector on**: the GH-469 readings and its three
+savings, the CI gate's ceilings (GH-469, GH-1818, GH-2177's ratchet, GH-2905's production-bundle ceilings and the service worker's
+cost, GH-2929's 94 MiB, GH-2933), the "Memory" subsection of Defilade T4, and the numbers other sections quote from `perf:memory`.
+Read each as "the game, plus the browser's own copies": about 200 MiB on a Mac's first mission (GH-2933), and 370 to 770 MiB on the
+Linux runner's production walk, growing with every mission left. Only the process total moves: the JS heap
+and its ArrayBuffers, the GL ledger, the decoded bitmaps and the DOM counts are logical readings the inspector does not add to, so
+those figures and the desktop tab budget stand.
+
+`perf:memory --inspector=off` (the default since GH-3071) launches Chromium itself and drives it over the DevTools protocol with
+`tools/src/perf/raw-cdp.ts`, which refuses to send any `Network.*` command (`raw-cdp.test.ts` drives that refusal and watches it go
+red without it). With no network agent there are no copies, in the page or in the worker. `--inspector=on` is the Playwright walk the
+old figures were read with, kept for the A/B. A budget carries the inspector it was measured with, and `--gate` judges a walk only by a
+budget measured the same way (`memoryBudgetFor`; a mismatch is exit 3, never a pass). `--inject-leak-mib=N` holds N MiB of canvas pixels
+after the first mission is left: the process total grows and the JS heap and the GL ledger do not, which is the falsification input for
+a process ceiling.
+
+First reading, one walk each on this session's container (Linux, SwiftShader, 1400x900 @1x, `--serve=dev`, one mission,
+`qarn_hadid_3_clearance`, 10 s of play; n=1, not CI, and on the dev server, so it is the size of the effect and not a number to gate by).
+Process total, MiB:
+
+| checkpoint | inspector on | inspector off | the inspector's copies |
+|---|---|---|---|
+| menu | 821.9 | 762.9 | 59.0 |
+| board | 651.1 | 581.1 | 70.0 |
+| menu again, after the board | 883.8 | 762.7 | 121.1 |
+| mission, after 10 s | 1871.2 | 1652.8 | 218.4 |
+
+The JS and the GL ledger read the same on both to within a MiB (menu 50.3 and 242.4 MiB with it off, 51.1 and 242.4 on). That rules out a
+different game state; it cannot say what the difference IS, because no ledger sees the browser, renderer and network processes where it
+sits. `--inject-leak-mib=200` read 1001.6 MiB at the menu after the mission against 798.0 without it: +203.6 MiB of process, JS 58.2 against 58.3,
+GL 242.4 against 242.4.
+
+**Is it the inspector, or the launcher?** The off walk differs from the Playwright walk in more than the inspector: Playwright's own launch flags,
+its off-the-record browser context (in-memory cache and Cache Storage), its injected script world (JS reads +0.4 to +2.6 MiB higher and 13 more
+listeners per page with it on, in every one of CI's 27 paired readings). So the A/B alone does not name the cause, and three more walks were taken
+to (this container, `--serve=dev`, two missions, 10 s of play, n=1 each; `RL_RAW_DIAG` below). Process total, MiB:
+
+| checkpoint | Playwright, inspector on | raw launcher + `Network.enable` | raw launcher, off-the-record context, no Network | raw launcher (the new walk) |
+|---|---|---|---|---|
+| menu | 826.2 | 824.0 | 828.4 | 762.6 |
+| board | 659.3 | 656.8 | 638.2 | 584.3 |
+| menu again | 885.9 | 885.1 | 821.6 | 765.9 |
+| mission 1 | 1878.4 | 1841.3 | 1701.3 | 1653.3 |
+| menu after leave 1 | 1101.3 | 1059.6 | 849.0 | 799.7 |
+| mission 2 | 2068.5 | 2029.5 | 1782.4 | 1736.8 |
+| menu after leave 2 | 1176.3 | 1132.1 | 881.8 | 824.3 |
+
+Turning the inspector on in the raw launcher gives back Playwright's totals to within 4%, and by process type it reproduces the browser process
+(89 and 125 MiB at the two missions against Playwright's 91 and 127; 48 off) and the renderer (596 and 713 against 570 and 687; 450 and 495 off).
+The off-the-record context alone adds a roughly constant 46 MiB, all in the network service (77 against 31), and none of the browser or renderer
+growth. So of the 352 MiB between the Playwright walk and the new walk at the second leave, 308 are the inspector and about 44 are the
+context and launch flags. The new walk is on a disk profile in the default context, which is what a player's browser is; the Playwright walk was never that.
+
+**CI's own readings, inspector on and off (PR 3079, run 51234202386, three attempts of the `memory` job, three missions each; process total, MiB).**
+Both walks ran in each attempt, on the same runner and the same bundle. Largest, smallest and mean of each kind over the three attempts
+(menu n=6: the first menu and the one after the board, for each attempt; board n=3; mission n=9; menu after a leave n=9; sd is the sample sd, n-1):
+
+| kind | on: min..max (mean) | off: min..max (mean, sd) | the inspector's copies, mean |
+|---|---|---|---|
+| menu | 904..1057 (965) | 765.5..838.4 (795, 26) | 170 |
+| board | 677..696 (684) | 537..561 (546, 13) | 138 |
+| mission | 2130..2532 (2357) | 1724..1873 (1788, 47) | 569 |
+| menu after a leave | 1356..1683 (1517) | 867..916 (893, 19) | 624 |
+
+The copies are not a constant: with the inspector on, the menu after the first, second and third leave read 1368, 1509, 1659 (attempt 1) while
+with it off the same three read 872, 901, 906. The game's own process total after a leave grows too, by 34 to 47 MiB from the first leave to
+the third (872 to 906, 867 to 913, 871 to 907 over the three attempts), far less than the old gate's 150 MiB a leave. Its menu-after ceiling (1959)
+therefore had about 1,000 MiB of room over what the game itself holds. JS and the GL ledger read the
+same both ways (JS within 1 to 3 MiB, GPU to the byte), so none of their ceilings moved.
+
+The new process ceilings are each kind's largest off reading x `MARGIN.processOff` 1.07, rounded up: menu 898 (was 1299), menu after a leave 981
+(was 1959), board 601 (was 810), mission 2004 (was 3037). Only down. **Why 1.07:** leaving one attempt out and ceiling-ing from the other two's
+largest reading, the unseen attempt's largest read at most 1.038 over it (menu 1.037, board 1.038, mission 1.020, menu after 1.010), so 1.07 is
+1.9 times the worst run-to-run excess seen, and each ceiling sits 7% above the largest reading of its kind. **The odds, honestly:** the three
+attempts share one commit, one runner image and one afternoon, so twelve leave-one-out trials say less than they seem to (none exceeded 1.07;
+the rule of three puts the true chance of one at up to 25% a trial at 95% confidence, from this sample alone). Each ceiling is 4.0 to 4.6
+sample standard deviations over its kind's mean, but with n=3 to 9 the plug-in normal tail is not a forecast; a Student-t on the same numbers
+gives per-reading chances from about 1 in 30 (the board, n=3, two degrees of freedom) to about 1 in 750 (mission and menu after, n=9). Plan on
+a red by chance in the low hundreds of runs, not millions: the answer to one is a re-run of the job, not a wider ceiling, and the figures are
+provisional until about ten off-walk runs have been read (the first run of this gate is its first out-of-sample test: the ceilings come from
+the same readings the stage-1 report-only walk took). A tighter
+margin (1.05) would catch a 100 MiB leak on every baseline but leaves 1.4 times the worst excess for the menu and board; 1.10 is safer against
+chance and misses a 100 MiB leak on 7 baselines in 9 (per reading; see below for per walk). The forced garbage collection before every reading is already in the walk (the JS ledger
+is collected twice); the run-to-run spread is in native memory, which a collection does not move.
+
+**What the new gate catches that the old one does not.** A leak that survives a mission's leave adds its size to the menu-after reading:
+- today's gate (inspector on, ceiling 1959) misses a leak of up to 276 MiB on the tightest third-leave reading (attempt 2: 1959 - 1682.9; 299 on attempt 1's), and up to about 600 on the first leave;
+- the new gate (ceiling 981), per reading: red on every baseline from +115 MiB, on six of the nine baseline readings at +100 MiB (the other three read 867 to 872) and on the highest from +66 MiB. A
+  leak that persists shows in all three post-leave readings of a walk and the gate is red if any one is, so per WALK it is red at +100 MiB on all three attempts, and +76 MiB is the smallest leak red on every attempt.
+
+`memory-budgets.test.ts` holds both as literals (attempt 1's readings, plus an injected 125 MiB: the old budget passes it, the new one reports
+`menu after a: all Chromium processes 1031.0 MiB <= 981`), and a one-line mutation of either ceiling turns it red. A leak that exists only
+inside a mission (gone at the leave) is judged by the mission ceiling, 2004, which a 100 MiB leak does not cross: the leave is what this gate
+sees. A cheap reading for it, named and not built (the lead's rule: a follow-up): the second mission's reading against the first's, since the
+game's own total grows by 34 to 47 MiB from the first leave to the third, and a leak inside one mission would show as growth beyond that.
+
+**Diagnosis switch, `RL_RAW_DIAG=network,otr`** (environment variable, refused by `--gate`, never set in CI): `network` sends `Network.enable` on the raw
+launcher's page (the one place the `Network.*` refusal is lifted, `Connection.allowNetwork`), `otr` opens the page in an off-the-record context. They
+exist to keep the table above reproducible and the attribution honest; the refusal itself is covered by `raw-cdp.test.ts`.
+
+**What this walk still does not show:** whether the production bundle's service worker registers and fills its cache on the raw launcher
+(the walk now prints `service worker: {...}` for each arm; the first CI run will say), and an independent oracle for the process total
+(cgroup `memory.current`, or `Private_Dirty` from `smaps_rollup`). The inspector-off walk always ran second in the job.
 
 ### The CI gate
 
@@ -2087,8 +2261,68 @@ keeps the worker on. Linux process ceilings, the largest reading of CI run
 50863353431 x 1.25, rounded up, from ONE run (re-derive at the next re-measure):
 menu 1299 (dev 1406), the menu after a mission 1959 in its own field
 (`menuAfterProcessMiB`, so the first menu stays tighter), board 810 (the dev
-ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin keeps the dev
-process ceilings, not re-measured on this basis.
+ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin: see below.
+
+#### This Mac's process totals, re-read on the production bundle (GH-3174, 27 Dec 2026)
+
+Read before GH-3071 merged: `perf:memory` below is the inspected walk, today's `--inspector=on`. The darwin budget is marked
+`on`, so on this Mac `--gate` judges only that walk; the default (`off`) walk has no darwin budget and exits 3.
+
+M3 Pro (Mac15,7, 36 GB), macOS 27.3, `dev` a7046a608, ANGLE/Metal, 1400x900 @1x,
+120 s of sim a mission, `high`, service worker on, mains power, no thermal
+warning, 81% memory free, 1-minute load 2.1 to 3.5, no other session's work
+running, though the Mac's own background software was busy (02:29 to 02:38). Nine walks, three of each, taking turns. All Chromium
+processes, MiB, the three walks in order. `perf:memory` is what the gate reads;
+**uninspected** is `tab-memory.ts` (GH-3180, branch `claude/gh3180-tab-memory`
+at 3709bd508, with a board visit and a reading in every mission added for this
+run); **control** is the same reader with `--network=all`.
+
+| checkpoint | `perf:memory` | uninspected | control | ceiling |
+|---|---|---|---|---|
+| menu | 1110 / 1060 / 1069 | 1146 / 1142 / 1153 | 1266 / 1269 / 1259 | 1743 |
+| board | 670 / 632 / 638 | 680 / 683 / 682 | 839 / 834 / 838 | 662 |
+| menu, again | 1266 / 1230 / 1272 | 1209 / 1211 / 1187 | 1439 / 1423 / 1423 | 1743 |
+| mission `qarn_hadid_3` | 2584 / 2561 / 2563 | 2342 / 2329 / 2355 | 2759 / 2752 / 2747 | 2880 |
+| menu after it | 1723 / 1705 / 1784 | 1310 / 1274 / 1312 | 1853 / 1846 / 1844 | 1743 |
+| mission `umm_zeitoun_4` | 2850 / 2835 / 2849 | 2366 / 2387 / 2391 | 3043 / 3065 / 3033 | 2880 |
+| menu after it | 1811 / 1822 / 1838 | 1361 / 1357 / 1352 | 2045 / 1979 / 2038 | 1743 |
+| mission `khan_rafid_3` | 2950 / 2984 / 3018 | 2392 / 2400 / 2384 | 3227 / 3156 / 3186 | 2880 |
+| menu after it | 1999 / 2023 / 2050 | 1401 / 1380 / 1349 | 2251 / 2187 / 2230 | 1743 |
+
+- **Spread** between walks, largest over smallest: uninspected 0.4 to 3.8%,
+  control 0.4 to 3.3%, `perf:memory` 0.5 to 6.1% (the board is the widest).
+- **No ceiling moved.** The board is over 662 both ways (680 to 683 without
+  inspection; `perf:memory` 670.4 in one walk of three). The file's rule would
+  give 838, and it is not applied: the growth over the reading behind 662 is
+  only partly explained.
+- **What is and is not known about the board's extra 140 MiB.** 662 is 529.5 x
+  1.25: this Mac, 9 October (efc36d4f3), the **dev server** (no service worker),
+  Playwright 1.62.1; now it is the production bundle and Playwright 1.65.2. What
+  the game counts has not grown: the GL ledger reads 138.2 both times, no
+  bitmaps, script no higher. The change of reading accounts for part: the other
+  Mac (M5 Pro, one walk each, 21 and 22 December) read 666 on the dev server and
+  732 to 754 on the production bundle, +66 to +88, although the service worker
+  alone costs 135 there ("The process ceilings, and the service worker"). The
+  rest, some 50 to 75 MiB, no record accounts for: the parts of the 529.5 were
+  not kept, so the browser update and the tree cannot be told apart. A board
+  walk on this Mac of today's dev server and of efc36d4f3's, both under today's
+  Playwright, would separate them.
+- **The `perf:memory` readings over 2880 and 1743 are the inspected browser's
+  copies.** Its browser process goes 116 -> 233 -> 345 -> 465 MiB from the menu
+  before the first mission to the menu after the third (means); uninspected it
+  holds 76 to 80. No ceiling is raised for them, so `--gate` still fails on this
+  Mac: 4 checks in walks 1 and 3 (walk 1's includes the board), 3 in walk 2.
+- **The menu still climbs without inspection, by less each time:** 1202, 1299,
+  1357, 1377 (means: before the missions and after each). The GL ledger stays
+  242.4 and script memory goes 42.2, 47.6, 48.4, 49.0; the growth is in the GPU
+  process (725 -> 869) and the renderer (303 -> 330). No walk's climb is larger
+  than the one before. Three visits to three different missions cannot show
+  where it levels off; GH-3180's ten-mission run on this reader did level off.
+- `perf:memory`'s own leak checks passed in all three walks.
+
+What the file's rule (largest reading x 1.25, rounded up) would give on the
+uninspected readings, for the choice of basis, none of it applied: menu 1514,
+menu after a mission 1752, board 854, mission 3000.
 
 The paragraphs below describe the dev-server gate as it ran until GH-2905.
 
@@ -3619,3 +3853,79 @@ resolve it more finely. No shader, gain or preset was changed.
 A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
 
 Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 1.4 to 1.8.
+
+**A run's stake is a 1x1** (`pnpm perf:recompute -- --size=1`, new flag; the default is still the 2x2). Medians, add / remove,
+CPU time, 50 runs after 3 warm-ups:
+
+| Case | 1x1 | 2x2 (same run, same box) |
+|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.071 / 0.088 ms | 0.157 / 0.262 ms |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.80 / 0.93 ms | 2.62 / 1.39 ms |
+
+**The anchor labelling** (a throwaway probe, not a tool): `placementReason` of an accepted 12-tile wire run (both masks, two
+labellings each) nearest the centre of `wadi_tarfan` stretched to 80x80, 550 calls after 3 warm-ups: median 0.174 ms, p95 0.207 ms
+with 10 anchors (the most any shipped mission registers); 0.172 / 0.201 ms with 64 (`MAX_SEAL_ANCHORS`). It runs at a request,
+once per accepted run at `applyConstruct`, and again at each stake: well under 1% of a 50 ms tick.
+
+**Own units shut in (GH-2957, 22 Dec 2026).** A throwaway probe on the same machine at load 30 to 50, so read the differences,
+not the levels: `placementReason` of a 12-tile wall on an open 96x96 map (400 calls, two runs), before and after. Median 0.53 to
+0.59 ms -> 0.84 to 0.86 ms with 10 anchors, about 0 -> 0.27 to 0.31 ms with none; the same for a line that closes nothing and one
+that closes a dead end, and the same at 40 and 300 units (the cost is one flood a mask, not the unit scan). A tick that stakes or
+advances a tile: median 1.24 to 1.29 -> 1.36 to 1.58 ms with 10 anchors, 0.72 to 1.09 -> 1.15 to 1.43 ms with none, under 3% of a
+50 ms tick, about twice in a tile's build time. A refused drag asks prefix by prefix (`planRun`), so its hover pays up to 12 of
+these.
+
+Where each builder goes next is asked per builder as a tile is finished: on an open 96x96 with 10 anchors at load 23, a 12-tile
+wall, two runs, median 0.38 to 0.48 -> 0.63 to 0.67 ms with one builder, 0.72 to 0.73 -> 1.78 to 1.79 ms with six (worst single
+tick 2.07 ms), once per tile laid. When a tile stakes the builders are asked once a tick, one flood for all on the same ground,
+so the ceiling (`MAX_SITES` 8 lines, all in step) does not grow with stakes times builders: stake and finish ticks, median 10.7
+-> 10.6 ms with 6 builders a line and 10.5 -> 9.9 ms with 12, worst 17.3 -> 14.2 and 16.0 -> 23.3 ms. An earlier cut asked at
+every stake and read 43 and 71 ms there at a lower load.
+
+## The foot cost's repair (GH-73 B5, 21 Dec 2026)
+
+**Conditions.** Apple M3 Pro (12 cores), Node v26.13.1, one process, no browser or GPU, load average 3.0 to 3.3 (falling from
+a busy hour: 9.6 over five minutes).
+
+A costed barrier's stake and removal flip the foot COST of its tile, not the foot mask: foot fields take the cost repair
+(`FlowField.repair(..., costOnly)`), vehicle fields the ordinary closing and opening one (a costed barrier is wheeled).
+`pnpm perf:recompute -- --size=1 --type=<id>` (the new `--type` flag) stakes and removes one tile of that catalogue type with the
+pool full; the first column is the default type (`shanty`, the catalogue's first: it blocks like any wall), read in the same minute. Medians, add / remove, CPU time, 50 runs after 3
+warm-ups:
+
+| Case | `shanty` 1x1 (blocks) | `concertina_wire` 1x1 (30) | `earth_berm` 1x1 (10) |
+|---|---|---|---|
+| `beit_sahwan_outskirts` 48x48, first spot, 128 followed | 0.073 / 0.090 ms (`t_wall` 0.071 / 0.088) | 0.071 / 0.088 ms | (not read) |
+| `wadi_tarfan` stretched to 80x80, centre, 100 followed | 1.88 / 0.94 ms | 2.00 / 0.99 ms | 2.07 / 1.04 ms |
+
+The cost repair costs what a blocking stake's does, within 10%: no fallback to a full compute is needed, and a run of wire laid a tile at
+a time pays the per-tile figure above per stake, as B1's walls do. The movement term is one byte read and one `fx.mul` per
+foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a world without one runs no new instruction.
+
+## The tunnel spoil marks (GH-3329, 28 Dec 2026)
+
+Five times a second the renderer rewrites the marks of disturbed earth over the tunnel routes a player has found
+(`writeTrailInstances`). It used to look at every tile of the map once per found route. It now walks a list of the tiles the routes run
+under, made once a battlefield. The marks, their strengths, their order and their count are the same.
+
+**Conditions.** Apple M5 Pro (18 cores), Node v26.13.1, CPU only (no browser, no GPU: the upload and the draw are not in it), a busy
+machine at load average 27 to 34, base 1676c8bc8. The old and the new code ran in turn, three times each, in the same four minutes. The script times the
+code it is committed with; "before" is the same worlds and the same loop over a copy of the base's `trail-mesh.ts`, which is not committed. Read
+the ratios, not the microseconds. `npx tsx src/perf/trail-redraw-cost.ts` in `tools/`: a real `Sim`, every route found and
+covered in fresh spoil, which is the most a redraw can have to write. "Units" is what the game asks: `Sim.sideSeesTile` with 40 units.
+"All seen" leaves that question out, so it is the walk and the writing alone. Median of 600 redraws, the middle one of the three runs:
+
+| Map | Routes | Tiles under a route | All seen: before | after | Units: before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| 48x48 | 4 | 95 | 119 us | 4 us | 144 us | 19 us |
+| 48x48 | 16 | 364 | 447 us | 9 us | 511 us | 69 us |
+| 96x96 | 4 | 191 | 697 us | 5 us | 778 us | 64 us |
+| 96x96 | 16 | 748 | 1,905 us | 20 us | 2,265 us | 296 us |
+
+Making the list costs about one old redraw (0.2 ms at 48x48 with 4 routes, 2.6 ms at 96x96 with 16), at the first redraw of a battlefield
+and again only if the sim is given another route. A battlefield whose routes are never found pays it too, once; it paid nothing before. What is left on a found route is the sight question, one a tile with spoil on it.
+
+**Not measured:** the frame in a browser, and the buffer upload, which still sends the whole map's worth of instances at each redraw.

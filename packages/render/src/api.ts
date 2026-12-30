@@ -126,6 +126,45 @@ export interface TerrainTones {
    */
   openScatter?: OpenScatter;
   /**
+   * GH-3187: plants in clumps (a map's `land.plants: "clumps"`), handed to the terrain builders as `TerrainInput.clumps`.
+   * Absent on every map without that key. `treeClear` is the map's keep-clear mask for the clumps' tree groups, one byte a
+   * tile (`TerrainInput.treeClear`); the app makes it from the map's markers, zones, authored positions and lanes.
+   */
+  clumps?: true;
+  treeClear?: Uint8Array;
+  /**
+   * GH-3187: cliffs cut into blocks (a map's `land.cliffs: "blocks"`), handed to the terrain builders as
+   * `TerrainInput.cliffs`. Absent on every map without that key.
+   */
+  cliffs?: true;
+  /**
+   * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
+   * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
+   * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
+   * GH-3187: how hard the OPEN ground's image is driven, as a share of that image's own gain (`GROUND_ALBEDOS`): 1 is the
+   * image as made, 0 is the flat tone. Absent is 1. It multiplies the one strength the ground program already has for the
+   * slot (`uSandStrength`), so it adds no program and no per-frame cost, and it cannot move the ground's average colour.
+   * The app sets it where a land block's calm colours are drawn on today's ground program (the Low preset): today's
+   * highland image at full strength under those colours read as cobbled paving. No other slot is touched.
+   */
+  openGrain?: number;
+  /**
+   * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
+   * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
+   * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,
+   * and a terrain2 ground with `soilSoft` reads the field: the theme's `earth` at the foot of a cliff and in a pass, and in
+   * the joints near a rock top's edge. Handed to the builders as `TerrainInput.landform`.
+   * `calmScatter`: the open ground's stone flecks at half their number, in these two tones only (`[darker, lighter]`, each
+   * one palette step from the ground), cut as irregular chips, with no highlight and no bush mark.
+   * `soilSoft`: a terrain2 ground fades the soil patch's TONE over the macro field's own band and not on the height-cut edge.
+   */
+  landform?: true;
+  calmScatter?: readonly [string, string];
+  soilSoft?: true;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.
@@ -239,9 +278,12 @@ export interface OpenScatter {
  * `three/terrain/decor-place.ts` so `TerrainTones` -- which every backend
  * reads -- does not depend on a three-only module; `DecorFamily` imports it
  * back, so the two cannot drift. `cedar` is the Sur highland's Cedrus libani
- * (GH-322).
+ * (GH-322). `old_olive` is the old olive of those hills (GH-3187): a map's
+ * `land.trees: "olive"` draws it in the cedar's place, 5 m tall
+ * under a crown 5 m across. It is not `tree`, the small grove olive a map's
+ * `grove: "olive"` plants on its `o` tiles.
  */
-export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow';
+export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow' | 'old_olive';
 
 /**
  * The ring(s) under an armed fire-support cursor (GH-113, S-F Task 1). `x`/`y`
@@ -269,6 +311,9 @@ export interface PlacementPreview {
   readonly w: number;
   readonly h: number;
   readonly valid: boolean;
+  /** GH-73 (B2): a barrier run, drawn tile by tile, each tile tinted by its own `valid` (the pad's `valid` then says
+   *  whether any of it would be laid). Absent for a footprint work, which draws as one `w` x `h` pad. */
+  readonly tiles?: readonly { readonly x: number; readonly y: number; readonly valid: boolean }[];
 }
 
 /** Field works (#277): one aura ring, centre and radius in tiles. `dotted` is
@@ -693,8 +738,13 @@ export interface Renderer {
    * passes it in: a backend that reads its own would make a frame depend on
    * when it happened to be drawn, which the Phase B golden-image diff cannot
    * work with.
+   *
+   * `live` (GH-3168): true ONLY from a running frame loop, which will call again about a frame later. Work a backend
+   * spreads over frames to keep each one short (a building picture sent to the graphics card in parts) is spread on live
+   * frames alone. Every other paint (a capture tool's, the console's `step` and `paint`, a boot frame) draws complete, so
+   * a photograph never catches a half-way state. Absent: not live.
    */
-  frame(alpha: number, dtMs: number): void;
+  frame(alpha: number, dtMs: number, live?: boolean): void;
   /** Latch current sim positions as the previous frame's, before the next tick. */
   snapshot(): void;
   /**
@@ -832,7 +882,9 @@ export interface Renderer {
    * GH-2190: a building type's wreck template loads at the first hit on the type, not at level load, so whether one has landed
    * depends on play. This starts every wreck still deferred and resolves once none is in flight: `true` when each has its
    * template, `false` when a load failed. Only a capture awaits it, before it settles, so a photographed frame never depends on
-   * when a load lands; nothing at boot does.
+   * when a load lands; nothing at boot does. GH-3146: it also empties the queue of ruin textures going to the graphics card in
+   * tiles (a started one is finished in the call, an unstarted one is uploaded whole at its first draw, as before), so a run
+   * that awaits this before a building falls does not measure the tiled upload.
    */
   wrecksReady(): Promise<boolean>;
   /**

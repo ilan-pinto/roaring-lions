@@ -17,7 +17,7 @@
  * read, as `credits/spend`: the app drops the op and re-reads the state. The app's sync loop sends it once a state read says
  * `credits: null` with a campaign to migrate (the marker the claim's answer carries); it is idempotent by op id and by effect.
  */
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { readCampaign, seedWrite, storedBrigade } from './campaign';
 import { readWallet, walletGuard } from './coin';
 import { brigadeGuard, creditsViewOf } from './credit';
@@ -51,5 +51,5 @@ export async function creditSettle(ctx: AccountCtx): Promise<Response> {
       seed !== null ? [...seedWrite(db, memberId, camp, row, seed, ctx.now), walletGuard(db, wallet)] : row.branchSettle !== undefined ? brigadeGuard(db, memberId, row, ctx.now) : [];
     return { statements, status: 200, response: { credits: creditsViewOf(row, row.revision) } };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

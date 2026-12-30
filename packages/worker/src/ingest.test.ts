@@ -101,6 +101,19 @@ describe('POST /api/events', () => {
     expect(row).toMatchObject({ player: P, seconds_played: 180, missions_won: 3, last_won: 'm1', dev: 0 });
   });
 
+  it('GH-3129: heartbeats that arrive together count the same as one a request: six in one request are 360 s, added to what was there', async () => {
+    const h = setup();
+    const played = () => (h.db.raw.prepare('SELECT seconds_played AS n FROM players WHERE player = ?').get(P) as { n: number }).n;
+    await h.post({ events: [hb(1)] });
+    await h.post({ events: [hb(2)] });
+    expect(played()).toBe(120);
+    // The same six minutes, sent the new way: one request, with the event that caused the send.
+    await h.post({ events: [hb(3), hb(4), hb(5), hb(6), hb(7), hb(8), win] });
+    expect(played()).toBe(120 + 360);
+    expect(h.count('SELECT COUNT(*) AS n FROM event_batch')).toBe(3);
+    expect(h.count("SELECT COUNT(*) AS n FROM events_all WHERE type = 'heartbeat'")).toBe(8);
+  });
+
   it('never stores the IP', async () => {
     const h = setup();
     await h.post({ events: [hb(1)] });

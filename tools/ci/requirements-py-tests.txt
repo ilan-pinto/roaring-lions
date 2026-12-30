@@ -1,0 +1,3 @@
+# What `pnpm test:py` needs on top of requirements-ci.txt (GH-3315), pinned exactly. Installed by the one ci.yml step
+# that runs it, so the other Python jobs do not pay for it.
+scipy==1.18.1

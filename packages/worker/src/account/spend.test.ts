@@ -277,6 +277,21 @@ describe('POST reset-free', () => {
     expect(await brigadeOf(s)).toEqual(emptyAccount());
   });
 
+  it('a reset that moves no coins writes no journal row, and is still a whole reset', async () => {
+    const s = setup();
+    const { cookie } = await seedWalletMember(s.h.db, 'm1', T0);
+    const earn = JSON.stringify({ welcomed: true, campaignDone: false, backfilled: false, missions: { [M1]: { won: true, stars: 2 } } });
+    await s.h.db.prepare("UPDATE wallet SET earn = ?1, earn_lifetime = ?1 WHERE member_id = 'm1'").bind(earn).run();
+    await seedCampaign(s, { ...emptyAccount(), balance: 300 }, { 'campaign.flag': 1 });
+    const r = await reset(s, cookie, 1);
+    const body = (await r.json()) as { wallet: { free: number; revision: number }; campaign: { brigade: { balance: number } } };
+    expect([r.status, body.wallet.free, body.wallet.revision, body.campaign.brigade.balance]).toEqual([200, 0, 1, 0]);
+    expect(await journal(s)).toEqual([]);
+    const row = await one<{ earn: string; earn_lifetime: string; revision: number }>(s, 'SELECT earn, earn_lifetime, revision FROM wallet');
+    expect([JSON.parse(row.earn), row.earn_lifetime, row.revision]).toEqual([{ welcomed: false, campaignDone: false, backfilled: true, missions: {} }, earn, 1]);
+    expect(await sumOf(s)).toBe(0);
+  });
+
   it('with no campaign row it creates none and answers campaign null; coupon_use is untouched', async () => {
     const s = setup();
     const { cookie } = await seedWalletMember(s.h.db, 'm1', T0, { free: 9 });
