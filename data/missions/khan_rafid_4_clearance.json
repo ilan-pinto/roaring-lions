@@ -346,7 +346,7 @@
   "triggers": [
     {
       "id": "kr4_street_wakes",
-      "when_gone": { "label": true },
+      "when_gone": { "label": true, "say": { "speaker": "idit", "text": "The second floor is firing." } },
       "label": "The second floor has opened fire",
       "on": {
         "kind": "group_fired",

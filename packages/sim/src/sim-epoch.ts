@@ -265,6 +265,7 @@
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
 // Epoch 11, fingerprint 2592454389: messages that say more than the move are still told over a gone group (GH-3340): seven triggers in six missions gain `when_gone`. It changes what the player hears, never what an order does: no snapshot row, golden pin, `tuning.ts` export or mission state moves, and a save plays the same hashes, so the epoch stays 11 (747294806 -> 2592454389).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2592454389 } as const;
+// Epoch 11, fingerprint 2382870398: drafts for the lead on top of GH-3340: replacement lines for a gone group (`when_gone.say`) on seven triggers. Words only reach the player; no state, pin or export moves, so the epoch stays 11 (2592454389 -> 2382870398).
+export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 2382870398 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

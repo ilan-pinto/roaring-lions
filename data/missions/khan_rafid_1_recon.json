@@ -85,6 +85,7 @@
       "do": { "kind": "spawn", "units": [{ "unit": "militia_cell", "count": 1, "marker": "ward_north_gate" }] },
       "say": { "speaker": "idit", "text": "There is a section coming in through the north gate. The compound was never empty — he has been walking men through it since before we crossed the perimeter." } },
     { "id": "he_gives_up_the_crossing",
+      "when_gone": { "say": { "speaker": "net", "text": "The crossing is open." } },
       "label": "Cells forward of the ward fall back to the souk",
       "on": { "kind": "casualties_pct", "value": 35 },
       "do": { "kind": "withdraw_to", "group": "ward_party", "to": "souk_alley" },

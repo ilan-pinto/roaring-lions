@@ -93,6 +93,7 @@
   },
   "triggers": [
     { "id": "the_village_comes_down_to_the_yard",
+      "when_gone": { "say": { "speaker": "idit", "text": "There are nine houses up there and not one person in them." } },
       "label": "Fighters come down the lane from the village",
       "on": { "kind": "zone_entered", "zone": "pump_yard" },
       "do": { "kind": "commit", "group": "hamlet", "to": "pump_gate" },

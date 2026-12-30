@@ -590,6 +590,7 @@
     },
     {
       "id": "ms3_square_reacts",
+      "when_gone": { "say": { "speaker": "idit", "text": "The mortar behind the square has it laid." } },
       "label": "The square's garrison comes out",
       "on": {
         "kind": "zone_entered",

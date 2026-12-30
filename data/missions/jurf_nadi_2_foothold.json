@@ -490,6 +490,7 @@
     },
     {
       "id": "jn2_orchard_meets",
+      "when_gone": { "say": { "speaker": "idit", "text": "The mortar stays where it is." } },
       "label": "Cells come out of the orchard to meet you",
       "on": {
         "kind": "zone_entered",

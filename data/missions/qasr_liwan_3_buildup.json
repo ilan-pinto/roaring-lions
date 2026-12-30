@@ -371,6 +371,7 @@
   "triggers": [
     {
       "id": "the_handover_party_steps_back",
+      "when_gone": { "say": { "speaker": "idit", "text": "Nobody is standing over the four now." } },
       "label": "The party at the handover steps back",
       "on": {
         "kind": "timer_s",

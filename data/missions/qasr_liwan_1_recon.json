@@ -277,6 +277,7 @@
   "triggers": [
     {
       "id": "the_street_heard_the_courtyard",
+      "when_gone": { "say": { "speaker": "idit", "text": "The mortar on the edge is laid on that courtyard, and every second in it is a second under that tube." } },
       "label": "The street wakes to movement over the courtyard",
       "on": {
         "kind": "zone_entered",
