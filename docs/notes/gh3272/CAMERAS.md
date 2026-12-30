@@ -1,6 +1,6 @@
 # Cameras for the lead's pictures and the frame cost (GH-3272)
 
-For a Mac on Metal. Every shot is the sandbox by day (`/?sandbox=<map>`), 1440x900 at 2x, `high`, music off, frame loop frozen, HUD hidden. Take each one twice: this branch, and `1676c8bc8` as "before".
+For a Mac on Metal. Every shot is the sandbox by day (`/?sandbox=<map>`), 1440x900 at 2x, `high`, music off, frame loop frozen, HUD hidden. Take each one twice: this branch, and `origin/dev` as "before".
 
 Set the camera from the console, in map tiles:
 
@@ -16,6 +16,8 @@ const r = __lions.renderer; Object.assign(r.camera, { x: 32, y: 1.5, zoom: 0.7 }
 | `wadi_halam_5` (V) | 1.5, 32, 0.7 | low walls, the side valley late in the west | 1.5, 40, 1 |
 | `tile_green` | 1.5, 1.5, 0.5 | two side valleys, west and north | 1.5, 14, 1 |
 | `ein_qasab` | 1.5, 1.5, 0.5 | the lowest walls, two side valleys, in rain | 1.5, 36, 1 |
+| `ein_qasab_3` | 1.5, 1.5, 0.5 | two side valleys, both early, in rain (hills already shipped, now its own) | 1.5, 34, 1 |
+| `jebel_matar` | 1.5, 1.5, 0.5 | two side valleys, both late, in rain (hills already shipped, now its own) | 1.5, 24, 1 |
 | `wadi_halam_4` (IV) | 16, 1.5, 0.7 | the control: must be the same as before | 1.5, 24, 1 |
 
 For every map, also one shot fully zoomed out (24, 24, 0.35) and one at the south edge (24, 46.5, 1), the side that faces away from the sun.

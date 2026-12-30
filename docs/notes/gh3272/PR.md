@@ -10,6 +10,7 @@ Six more maps end in hills, terraces and farmhouses instead of a flat brown skir
 - **The grass outside meets the grass inside.** A map's block may now carry an `edge`: the palette colour the outside grass has at the map's rim, and how many tiles out it is the kit's own green again. Only green ground is tinted, not rock, earth, roofs or trees. The kit file and the maps' own ground are untouched.
 - **Wadi Halam IV has no `edge` and keeps its piece list.** Five views of it, before and after, differ by 0 pixels.
 - **Ein Qasab** is in commits of its own, because the issue holds that map for the new rain-map trees (GH-3059). Drop those (the two whose title ends "on Ein Qasab") to ship the other five first.
+- **Ein Qasab III and Jebel Matar** already had hills on `dev`, but they were Wadi Halam IV's: 44 and 45 of 46 pieces the same. Each now has its own, with no edge colour. This is one commit of its own, "Ein Qasab III and Jebel Matar get their own skyline"; drop it, and the two maps from the test, to leave them as shipped.
 
 Closes GH-3272
 
@@ -28,6 +29,8 @@ Part of GH-1402.
 | Wadi Halam V | west, tile 32 | 0.8 | 6 |
 | Green ground map | west 32 and north 16 | 1.0 | 4 |
 | Ein Qasab | west 16 and north 32 | 0.75 | 4 |
+| Ein Qasab III (shipped, rearranged) | west 16 and north 16 | 0.85 | 4 |
+| Jebel Matar (shipped, rearranged) | west 32 and north 32 | 1.1 | 4 |
 
 ## Colour at the rim
 

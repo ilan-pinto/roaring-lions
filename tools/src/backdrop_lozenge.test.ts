@@ -127,9 +127,9 @@ describe('the backdrop never covers the playable lozenge', () => {
   });
 });
 
-// GH-3272: the five Wadi Halam missions are played in a row, and Ein Qasab beside them. The FAR side (rot 0 and 90) is the skyline.
-describe('no two of these missions share a skyline (GH-3272)', () => {
-  const MISSION_MAPS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'ein_qasab'] as const;
+// GH-3272: every map with this kit, so no two show the same hills. The FAR side (rot 0 and 90) is the skyline.
+describe('no two maps share a skyline (GH-3272)', () => {
+  const MISSION_MAPS = ['wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'ein_qasab', 'ein_qasab_3', 'jebel_matar', 'tile_green'] as const;
   const far = (id: string): BackdropSpec['pieces'] => ((maps as Record<string, MapJson>)[id].backdrop as unknown as BackdropSpec).pieces.filter((p) => p.rot === 0 || p.rot === 90);
   /** What is seen against the sky: where the side valley cuts in, the walls' height, and each crest's place, variant and height. */
   const skyline = (id: string): string[] =>
@@ -165,8 +165,8 @@ describe('no two of these missions share a skyline (GH-3272)', () => {
     expect(Math.min(...lit)).toBeGreaterThan(0.99);
     expect(Math.min(...was)).toBeLessThan(0.98);
   });
-  it('the grass meets the map on each of them but Wadi Halam IV, whose look is approved', () => {
-    for (const id of MISSION_MAPS) expect((maps as Record<string, MapJson>)[id].backdrop?.edge === undefined, id).toBe(id === 'wadi_halam_4');
+  it('the grass meets the map on each of GH-3272\'s six, and the three maps that had hills before it keep their colour', () => {
+    for (const id of MISSION_MAPS) expect((maps as Record<string, MapJson>)[id].backdrop?.edge === undefined, id).toBe(['wadi_halam_4', 'ein_qasab_3', 'jebel_matar'].includes(id));
   });
 });
 

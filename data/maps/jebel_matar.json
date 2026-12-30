@@ -7,7 +7,7 @@
   "backdrop": {
     "valley": "ns",
     "crest": 48,
-    "seed": 7,
+    "seed": 114,
     "kit": "wadi_halam_kit",
     "pieces": [
       {
@@ -16,31 +16,26 @@
           0,
           0
         ],
-        "rot": 0
-      },
-      {
-        "id": "bd_wall_far_c",
-        "at": [
-          0,
-          8
-        ],
-        "rot": 0
+        "rot": 0,
+        "ys": 1.1
       },
       {
         "id": "bd_wall_far_b",
         "at": [
           0,
-          24
+          8
         ],
-        "rot": 0
+        "rot": 0,
+        "ys": 1.1
       },
       {
-        "id": "bd_wall_far_a",
+        "id": "bd_head_wall",
         "at": [
           0,
-          40
+          32
         ],
-        "rot": 0
+        "rot": 0,
+        "ys": 1.1
       },
       {
         "id": "bd_taper",
@@ -49,31 +44,8 @@
           56
         ],
         "rot": 0,
-        "mirror": true
-      },
-      {
-        "id": "bd_head_wall",
-        "at": [
-          16,
-          0
-        ],
-        "rot": 90
-      },
-      {
-        "id": "bd_wall_far_c",
-        "at": [
-          40,
-          0
-        ],
-        "rot": 90
-      },
-      {
-        "id": "bd_taper",
-        "at": [
-          56,
-          0
-        ],
-        "rot": 90
+        "mirror": true,
+        "ys": 1.1
       },
       {
         "id": "bd_outer_corner",
@@ -82,71 +54,8 @@
           64
         ],
         "rot": 0,
-        "mirror": true
-      },
-      {
-        "id": "bd_outer_corner",
-        "at": [
-          64,
-          0
-        ],
-        "rot": 90
-      },
-      {
-        "id": "bd_slope_near_b",
-        "at": [
-          49,
-          8
-        ],
-        "rot": 180
-      },
-      {
-        "id": "bd_slope_near_a",
-        "at": [
-          48,
-          24
-        ],
-        "rot": 180
-      },
-      {
-        "id": "bd_slope_near_b",
-        "at": [
-          48,
-          40
-        ],
-        "rot": 180
-      },
-      {
-        "id": "bd_slope_near_a",
-        "at": [
-          8,
-          48
-        ],
-        "rot": 270
-      },
-      {
-        "id": "bd_slope_near_b",
-        "at": [
-          24,
-          48
-        ],
-        "rot": 270
-      },
-      {
-        "id": "bd_slope_near_a",
-        "at": [
-          40,
-          48
-        ],
-        "rot": 270
-      },
-      {
-        "id": "bd_slope_corner",
-        "at": [
-          48,
-          48
-        ],
-        "rot": 180
+        "mirror": true,
+        "ys": 1.1
       },
       {
         "id": "bd_terrace_a",
@@ -156,24 +65,16 @@
         ],
         "rot": 0,
         "mirror": true,
-        "lift": 5.31
+        "lift": 5.933
       },
       {
-        "id": "bd_terrace_a",
-        "at": [
-          74,
-          0
-        ],
-        "rot": 90,
-        "lift": 5.31
-      },
-      {
-        "id": "bd_terrace_a",
+        "id": "bd_terrace_b",
         "at": [
           -0.52,
           4
         ],
-        "rot": 0
+        "rot": 0,
+        "mirror": true
       },
       {
         "id": "bd_terrace_b",
@@ -184,7 +85,7 @@
         "rot": 0
       },
       {
-        "id": "bd_terrace_a",
+        "id": "bd_terrace_b",
         "at": [
           -0.52,
           20
@@ -192,15 +93,16 @@
         "rot": 0
       },
       {
-        "id": "bd_terrace_b",
+        "id": "bd_terrace_end",
         "at": [
           -0.52,
           28
         ],
-        "rot": 0
+        "rot": 0,
+        "mirror": true
       },
       {
-        "id": "bd_terrace_a",
+        "id": "bd_terrace_end",
         "at": [
           -0.52,
           36
@@ -208,15 +110,16 @@
         "rot": 0
       },
       {
-        "id": "bd_terrace_b",
+        "id": "bd_terrace_a",
         "at": [
           -0.52,
           44
         ],
-        "rot": 0
+        "rot": 0,
+        "mirror": true
       },
       {
-        "id": "bd_terrace_a",
+        "id": "bd_terrace_b",
         "at": [
           -0.52,
           52
@@ -232,6 +135,82 @@
         "rot": 0
       },
       {
+        "id": "bd_scree_c",
+        "at": [
+          -7,
+          10
+        ],
+        "rot": 0,
+        "lift": 1.684
+      },
+      {
+        "id": "bd_crest_a",
+        "at": [
+          -27,
+          10
+        ],
+        "rot": 0,
+        "mirror": true,
+        "ys": 1.1,
+        "lift": 13.341
+      },
+      {
+        "id": "bd_crest_b",
+        "at": [
+          -27,
+          52
+        ],
+        "rot": 0,
+        "mirror": true,
+        "ys": 0.85,
+        "lift": 13.341
+      },
+      {
+        "id": "bd_wall_far_c",
+        "at": [
+          8,
+          0
+        ],
+        "rot": 90,
+        "ys": 1.1
+      },
+      {
+        "id": "bd_head_wall",
+        "at": [
+          32,
+          0
+        ],
+        "rot": 90,
+        "ys": 1.1
+      },
+      {
+        "id": "bd_taper",
+        "at": [
+          56,
+          0
+        ],
+        "rot": 90,
+        "ys": 1.1
+      },
+      {
+        "id": "bd_outer_corner",
+        "at": [
+          64,
+          0
+        ],
+        "rot": 90,
+        "ys": 1.1
+      },
+      {
+        "id": "bd_terrace_a",
+        "at": [
+          74,
+          0
+        ],
+        "rot": 90,
+        "lift": 5.933
+      },
+      {
         "id": "bd_terrace_a",
         "at": [
           4,
@@ -240,7 +219,7 @@
         "rot": 90
       },
       {
-        "id": "bd_terrace_end",
+        "id": "bd_terrace_b",
         "at": [
           12,
           -0.52
@@ -248,9 +227,25 @@
         "rot": 90
       },
       {
-        "id": "bd_terrace_end",
+        "id": "bd_terrace_a",
         "at": [
           20,
+          -0.52
+        ],
+        "rot": 90
+      },
+      {
+        "id": "bd_terrace_end",
+        "at": [
+          28,
+          -0.52
+        ],
+        "rot": 90
+      },
+      {
+        "id": "bd_terrace_end",
+        "at": [
+          36,
           -0.52
         ],
         "rot": 90,
@@ -259,26 +254,11 @@
       {
         "id": "bd_terrace_b",
         "at": [
-          28,
-          -0.52
-        ],
-        "rot": 90
-      },
-      {
-        "id": "bd_terrace_a",
-        "at": [
-          36,
-          -0.52
-        ],
-        "rot": 90
-      },
-      {
-        "id": "bd_terrace_b",
-        "at": [
           44,
           -0.52
         ],
-        "rot": 90
+        "rot": 90,
+        "mirror": true
       },
       {
         "id": "bd_terrace_a",
@@ -286,7 +266,8 @@
           52,
           -0.52
         ],
-        "rot": 90
+        "rot": 90,
+        "mirror": true
       },
       {
         "id": "bd_terrace_b",
@@ -299,101 +280,94 @@
       {
         "id": "bd_scree_a",
         "at": [
-          -7,
-          20
-        ],
-        "rot": 0,
-        "lift": 1.531
-      },
-      {
-        "id": "bd_scree_c",
-        "at": [
-          -7,
-          42
-        ],
-        "rot": 0,
-        "lift": 1.531
-      },
-      {
-        "id": "bd_scree_b",
-        "at": [
-          30,
+          6,
           -8
         ],
         "rot": 90,
-        "lift": 1.764
+        "lift": 1.94
       },
       {
         "id": "bd_crest_a",
         "at": [
-          -28,
-          0
+          -2,
+          -25
         ],
-        "rot": 0,
-        "lift": 12.116
+        "rot": 90,
+        "mirror": true,
+        "ys": 0.9,
+        "lift": 13.341
       },
       {
         "id": "bd_crest_b",
         "at": [
-          -28,
-          16
-        ],
-        "rot": 0,
-        "lift": 12.116
-      },
-      {
-        "id": "bd_crest_a",
-        "at": [
-          -28,
-          32
-        ],
-        "rot": 0,
-        "lift": 12.116
-      },
-      {
-        "id": "bd_crest_b",
-        "at": [
-          -28,
-          48
-        ],
-        "rot": 0,
-        "lift": 12.116
-      },
-      {
-        "id": "bd_crest_b",
-        "at": [
-          -28,
-          -16
-        ],
-        "rot": 0,
-        "lift": 12.116
-      },
-      {
-        "id": "bd_crest_b",
-        "at": [
-          0,
+          12,
           -24
         ],
         "rot": 90,
-        "lift": 12.116
+        "mirror": true,
+        "ys": 1.2,
+        "lift": 13.341
       },
       {
-        "id": "bd_crest_a",
+        "id": "bd_slope_near_b",
         "at": [
-          32,
-          -24
+          49,
+          8
         ],
-        "rot": 90,
-        "lift": 12.116
+        "rot": 180,
+        "mirror": true
       },
       {
-        "id": "bd_crest_b",
+        "id": "bd_slope_near_a",
         "at": [
           48,
-          -24
+          24
         ],
-        "rot": 90,
-        "lift": 12.116
+        "rot": 180
+      },
+      {
+        "id": "bd_slope_near_b",
+        "at": [
+          48,
+          40
+        ],
+        "rot": 180,
+        "mirror": true
+      },
+      {
+        "id": "bd_slope_near_b",
+        "at": [
+          8,
+          48
+        ],
+        "rot": 270,
+        "mirror": true
+      },
+      {
+        "id": "bd_slope_near_a",
+        "at": [
+          24,
+          48
+        ],
+        "rot": 270,
+        "mirror": true
+      },
+      {
+        "id": "bd_slope_near_b",
+        "at": [
+          40,
+          48
+        ],
+        "rot": 270,
+        "mirror": true
+      },
+      {
+        "id": "bd_slope_corner",
+        "at": [
+          48,
+          48
+        ],
+        "rot": 180
       }
     ]
   },
