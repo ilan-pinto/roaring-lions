@@ -2872,11 +2872,11 @@ export class Hud {
           `<span class="rl-chip__label" aria-hidden="true">${escapeHtml(c.name)}</span>` +
           `<div class="rl-track"><i class="rl-fill-${c.hpTone}" ` +
           `style="width:${(c.hpPct * 100).toFixed(0)}%"></i></div>` +
-          // GH-3347: a small card shows only a combat state; "holding" and the like are
-          // read out and on the hover tip.
-          `<div class="rl-chip__status ${tone}${c.statusTone === null ? ' rl-sr-only' : ''}"${
+          // GH-3347: a small card shows a combat state or the rounds left (GH-3264); a calm line
+          // ("holding" and the like) is read out and on the hover tip.
+          `<div class="rl-chip__status ${tone}${c.line === 'calm' ? ' rl-sr-only' : ''}"${
             c.mark === 'pinned' ? ' data-tip="pinned" tabindex="0"' : ''
-          }>${c.status}${c.detail !== null ? ` <span class="rl-sr-only">· ${c.detail}</span>` : ''}</div>` +
+          }>${c.status}${c.detail !== null ? ` <span class="${c.line === 'rounds' ? 'rl-dim' : 'rl-sr-only'}">· ${c.detail}</span>` : ''}</div>` +
           `</div>` +
           // A child of the chip FRAME, after the body: not in `.rl-chip__top`
           // (the name column would lose its width and wrap, measured in the

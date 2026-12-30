@@ -269,6 +269,8 @@ export interface UnitFacts {
   onLoan: boolean;
 }
 
+export type ChipLine = 'combat' | 'rounds' | 'calm';
+
 export interface ChipView {
   typeId: string;
   name: string;
@@ -280,6 +282,9 @@ export interface ChipView {
   /** The chip's one line of condition, and what colour it is in. */
   status: string;
   statusTone: ChipTone;
+  /** What the line is, whatever its ink: a combat state, the rounds left, or a calm state ("holding" and the like).
+   *  A small card shows the first two and only reads the third out. */
+  line: ChipLine;
   /** Every unit in the chip is the player's -- the kit sign's guard (plan 2b). */
   own: boolean;
   /** Draw the pinned mark on the chip art (GH-262): at least one unit is
@@ -409,7 +414,7 @@ export function groupChips(units: UnitFacts[]): ChipView[] {
     }
     const pct = hpMax > 0 ? Math.max(0, Math.min(1, hp / hpMax)) : 0;
     const own = group.every((u) => u.own === true);
-    const { status, statusTone, mark, detail } = chipStatus({
+    const { status, statusTone, line, mark, detail } = chipStatus({
       count: group.length,
       routed,
       pinned,
@@ -434,6 +439,7 @@ export function groupChips(units: UnitFacts[]): ChipView[] {
       hpTone: hpTone(pct, own),
       status,
       statusTone,
+      line,
       own,
       pinned: mark === 'pinned',
       mark,
@@ -490,14 +496,15 @@ const COMBAT_STATES: readonly {
 /** The single condition line, exported so its precedence can be tested without
  *  assembling a group around it. The worst combat state present wins the
  *  line and the mark; the next one down, if any, is the muted `detail`. */
-export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipTone; mark: ChipMark | null; detail: string | null } {
+export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipTone; line: ChipLine; mark: ChipMark | null; detail: string | null } {
   const present = COMBAT_STATES.filter((s) => (c[s.key] ?? 0) > 0);
   const detail = present.length > 1 ? t(present[1].label, { n: c[present[1].key] ?? 0 }) : null;
   if (present.length > 0) {
     const top = present[0];
-    return { status: t(top.label, { n: c[top.key] ?? 0 }), statusTone: top.tone, mark: top.mark, detail };
+    return { status: t(top.label, { n: c[top.key] ?? 0 }), statusTone: top.tone, line: 'combat', mark: top.mark, detail };
   }
-  const plain = (status: string): { status: string; statusTone: ChipTone; mark: null; detail: null } => ({ status, statusTone: null, mark: null, detail: null });
+  const plain = (status: string): { status: string; statusTone: ChipTone; line: ChipLine; mark: null; detail: null } =>
+    ({ status, statusTone: null, line: 'calm', mark: null, detail: null });
   if (c.aboard > 0) return plain(t('selection.chip.aboard', { n: c.aboard }));
   // GH-3264: the rounds left, over APS (a unit that cannot shoot is the nearer trouble) and under every combat state. The sum alone
   // would hide one empty unit among full ones, so an empty unit is counted in words beside it, and the line takes the warm ink.
@@ -508,6 +515,7 @@ export function chipStatus(c: StatusCounts): { status: string; statusTone: ChipT
     return {
       status: b === undefined ? t('hud.rounds.count', { left: a.left, full: a.full }) : t('hud.rounds.count2', { left: a.left, full: a.full, left2: b.left, full2: b.full }),
       statusTone: c.rounds.empty > 0 ? 'hot' : null,
+      line: 'rounds',
       mark: null,
       detail: c.rounds.empty > 0 && c.count > 1 ? t('hud.rounds.emptyUnits', { n: c.rounds.empty }) : null,
     };

@@ -208,6 +208,27 @@ describe('the rounds left, on a group\'s chip (GH-3264)', () => {
     ]);
   });
 
+  // The small card (GH-3347) reads calm lines out and draws the rest. Neither the ink nor the words say which is which.
+  it('on the small card the rounds line and its count of empty units are drawn, and "holding" is only read out', () => {
+    const w = field();
+    w.sim.state.storesLeft[w.crew2 * 2] = 1;
+    const drawn = (): [string | null, string, boolean][] =>
+      w.chips([w.crew, w.crew2, w.rifles]).map((c) => [c.type, c.text, !c.cls.split(' ').includes('rl-sr-only')]);
+    expect(drawn()).toEqual([['rl_crew', 'Rounds 4 of 6', true], ['rl_rifles', 'holding', false]]);
+    // "Shaken" has no ink either, and it is a combat state.
+    w.sim.state.suppression[w.rifles] = fx.from(0.2);
+    expect(drawn()[1]).toEqual(['rl_rifles', '1 shaken', true]);
+    w.sim.state.suppression[w.rifles] = 0;
+    const second = (): Element => w.show([w.crew, w.crew2]).querySelector('.rl-chip__status span')!;
+    w.sim.state.storesLeft[w.crew2 * 2] = 0;
+    expect(second().textContent).toBe('· 1 empty');
+    expect(second().classList.contains('rl-sr-only')).toBe(false);
+    // A second combat state under the first stays off the card, as before.
+    w.sim.state.pinned[w.crew] = 1;
+    w.sim.state.suppression[w.crew2] = fx.from(1);
+    expect(second().classList.contains('rl-sr-only')).toBe(true);
+  });
+
   it('an enemy\'s chip shows no count', () => {
     const w = field();
     expect(w.chips([w.foe, w.rifles]).map((c) => [c.type, c.text])).toEqual([['rl_crew', 'holding'], ['rl_rifles', 'holding']]);
