@@ -427,4 +427,24 @@ describe('GH-3385: the board\'s credit Buy keeps the focus across offline and on
     connection(true);
     expect(document.activeElement).toBe(rung(h));
   });
+
+  it('a player who clicked away from the track head is not pulled back, however many redraws follow', () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    const connection = (on: boolean): void => {
+      r.online.on = on;
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    };
+    rung(h).focus();
+    connection(false);
+    const parked = document.activeElement as HTMLElement;
+    expect(parked).toBe(q(h, `[data-focus-key="track:${TRACK}"]`)); // premise
+    parked.blur();
+    connection(true);
+    expect(parked.isConnected).toBe(false); // premise: the first redraw drew the track anew
+    expect(document.activeElement).toBe(document.body);
+    connection(true);
+    expect(document.activeElement).toBe(document.body);
+  });
 });

@@ -652,6 +652,24 @@ describe('GH-3385: the keyboard focus across offline and online', () => {
     expect(focused()).toBe(document.body);
   });
 
+  // The stand-in here is a card the Stores draws anew each time, so after one redraw it is off the page as it would be had the
+  // redraw itself taken it from under the focus. The wait must have ended by then, or the second redraw focuses the Buy.
+  it('a player who clicked away is not pulled back by any later redraw either: a coin Buy in the Stores', () => {
+    const r = rig();
+    const h = garage(r);
+    q(h, '[data-view="stores"]').click();
+    coinStores(h).focus();
+    connection(r, false);
+    const parked = focused();
+    expect(parked.dataset.focus).toBe(`card:tiers:${UNIT}`); // premise: it waits on the card
+    parked.blur();
+    connection(r, true);
+    expect(parked.isConnected).toBe(false); // premise: the first redraw drew the card anew
+    expect(focused()).toBe(document.body);
+    connection(r, true);
+    expect(focused()).toBe(document.body);
+  });
+
   it('Saves: a row\'s button keeps the focus across both', async () => {
     const r = rig();
     saveSlot(r.store, 'a', 'Alpha', readActive(r.store), 'b', 1);

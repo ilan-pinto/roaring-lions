@@ -798,6 +798,7 @@ export function showBrigade(host: HTMLElement, opts: BrigadeOptions): Disposer {
     const now = document.activeElement;
     // Still parked: the focus is on the stand-in, or a redraw took the stand-in away and left it on the page.
     const parked = owed !== null && (now === owed.standIn || (now === document.body && !owed.standIn.isConnected)) ? owed : null;
+    if (parked === null) owed = null; // the player left it: no later redraw may take the focus back
     const had = parked ?? (now instanceof HTMLElement && wrap.contains(now) ? { el: now, key: focusKeyOf(now) } : null);
     draw();
     if (had === null) return;
