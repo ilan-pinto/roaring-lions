@@ -1,9 +1,9 @@
 // The sortie rules validate_data.mjs checks and the schema cannot (GH-57 S1, the lead's ruling of 28 Nov 2026: a ground-attack strike
 // aircraft that flies one pass, lands and rearms). Its own module because validate_data.mjs runs its whole sweep at import time and exits,
 // so a test cannot import it. The sim reads a weapon's `magazine` (GH-3016), `flight` (GH-3260) and `sortie` (GH-3261), and its loader refuses what it could not honour.
-// The magazine rules (R8), the fixed-wing ones (R1, R2, R2b, R4 to R4c), the sortie ones (R5 to R7) and the resupply rules (`hold_last` and R10, GH-3282) are the sim loader's own,
-// repeated here so a bad file fails `validate:data` and not a mission's boot. R3 and the wing with no `sortie` are the roster's rules alone: the engine flies an armed-for-air wing
-// (GDD section 10), or one with no `sortie`, as readily. The number R9 names two rules below, one from each slice that joined here (the wing with no `sortie`, GH-3261; `hold_last`, GH-3282).
+// The magazine rules (R8), the fixed-wing ones (R1, R2, R2b, R4 to R4c), the sortie ones (R5 to R7) and the resupply ones (R9, R10, GH-3282) are the sim loader's own,
+// repeated here so a bad file fails `validate:data` and not a mission's boot. R3 and R11 are the roster's rules alone: the engine flies an armed-for-air wing
+// (GDD section 10), or one with no `sortie`, as readily.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -41,7 +41,7 @@ export function sortieFailures(unit, file) {
         out.push(`${file}: ${id} is fixed_wing and weapons[${i}] "${w.id}" can target "air" -- a fixed-wing unit is ground-attack only (GDD section 10)`);
       }
     });
-    // R9: with no sortie to go home on it would stand still in the air where its orders end, which no jet can do (GH-3261's physics review).
+    // R11: with no sortie to go home on it would stand still in the air where its orders end, which no jet can do (GH-3261's physics review).
     if (unit.sortie === undefined) out.push(`${file}: ${id} is fixed_wing and has no "sortie" block -- it would hang in the air where its orders end`);
     // R4: a wing cannot hover, so it cannot land to load or unload passengers.
     if (seats > 0) out.push(`${file}: ${id} is fixed_wing and has "hull.transport_slots" ${seats} -- the carrier landing states assume a unit that can hover`);
