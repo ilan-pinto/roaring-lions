@@ -1802,3 +1802,35 @@ works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to 
 - **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
   chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
   radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.
+
+## A prisoner does no work (GH-3255, part of GH-18)
+
+A prisoner holds still, and one job in the sim needs nothing more than that: `stepDemolition`'s automatic branch sets a charge for any
+demolisher holding still within 2 tiles of a house, with no order. The step did not ask whether the man was a prisoner, so a sapper who
+gave up beside a house levelled it as soon as he was no longer pinned. It now skips a prisoner and throws away any count on him. A
+second job needs only presence: a unit that can repair, standing still within 2 tiles of a stuck hull of its side, doubles the crew's
+field fix (`fieldFixRate`'s assist). A prisoner no longer counts there either. No
+shipped content could show either fault (only side 1 surrenders, surrender is off in versus rooms, and no side-1 unit can demolish); it has
+to be right before one can.
+
+What was checked, and what holds each (`packages/sim/src/prisoner-work.test.ts` plays the first five):
+
+| Work | Why a prisoner does none | Held by |
+|---|---|---|
+| Automatic demolition | the prisoner skip in `stepDemolition` (this change) | played, red without it |
+| An ordered demolition or breach | the surrender clears the designation (a plain one outlives the rout); two gates refuse a new one, either enough: the filter that takes a prisoner out of every order (`applyCommands`), and the demolish order's own test. A breach under way has already ended at the rout (`startRout`), and the surrender takes its hold off | played; red with the clear out, and with both gates out |
+| Repair | the job ends when the repairer breaks (`repairerFit` refuses a routed unit), a man must break before he can give up, nothing picks a job on its own, and the order filter refuses him. `repairerFit` itself does not ask about a prisoner: the order filter is the only gate there | played; red with either out |
+| The field-fix assist | the prisoner test in `fieldFixRate` (this change) | played, red without it |
+| Field works | the surrender clears `buildSite`; `canTakeConstruct` refuses a prisoner | played; red with the clear out |
+| Defusing | the order ends at the rout (`startRout`), and the order filter refuses him | read; `devices-defuse.test.ts`, "a rout ends it" |
+| A tunnel charge | the surrender clears `chargeOrder`; the order has its own prisoner test | read |
+| Digging | `stepDigging` skips a prisoner | `surrender.test.ts`, "a digger who surrenders digs no further" |
+| A medic's rescue | the surrender ends it (`medicIdle`); `stepMedics` drops a prisoner | read |
+| Opening a gate, spotting, a kamikaze run | each has its own prisoner test | read |
+
+**Left as they are, each by presence alone and none reachable in shipped content** (no unit that can surrender has the ability):
+- a unit's aura: `stepUnitAuras` has no prisoner test, so a prisoner whose type carries an `aura` or a `hostile_area` still projects it;
+- a medic's presence: a prisoner medic within reach still stops a wounded man of his side bleeding (`woundTended`);
+- finding things: a prisoner still finds devices (`deviceEye`) and senses tunnel routes (`trailStrengthFor`, `markerSeeingRoute`).
+  "A prisoner spots nothing for his side" holds for unit contacts only.
+Whether a captured medic should go on treating his own wounded is a design question, not a bug.
