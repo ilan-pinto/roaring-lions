@@ -97,10 +97,9 @@ function cornerTouches(rows: readonly string[]): [number, number][] {
   return out;
 }
 
-/** Every map whose file asks for the curve is held here, as its file asks for it. */
+/** The maps held here with strong ends. The four Tel Marum files ask for them; the hill maps' do not yet (GH-3389, step 2). */
 const TEL_MARUM = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
 const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
-const SHIPPED = [...TEL_MARUM, ...HILLS];
 
 /**
  * What the suite must find on each hill map, or a check that found nothing to look at would pass: cut tiles, cut tiles the
@@ -146,8 +145,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps and the seven hill maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(SHIPPED.map((id) => `${id} strong`).sort());
+  it('the four Tel Marum maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(TEL_MARUM.map((id) => `${id} strong`).sort());
   });
 });
 

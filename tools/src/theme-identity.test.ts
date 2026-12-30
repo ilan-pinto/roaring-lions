@@ -155,6 +155,11 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * same fields with that group and those three meshes taken off: all four of GH-3098's digests came back.
  *      arid, green and highland: c255f8507ae3. Was 93d9f4057df4.
  *      wetland:                  1ec02d14d1a7. Was 497cd14ec67d.
+ * GH-3187 (small plants draw as instances): `scene` only, regenerated the same way. The plants' program gains the branch that reads an
+ * instance's own place (`wind.ts`, `disturb.ts`), which no plant of these maps compiles. Checked by taking the two branches out: all
+ * four of GH-3031's digests came back.
+ *      arid, green and highland: 52c16448a187. Was c255f8507ae3.
+ *      wetland:                  a8c7d610ac94. Was 1ec02d14d1a7.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

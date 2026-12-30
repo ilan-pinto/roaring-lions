@@ -40,6 +40,9 @@ export function landFailures(m, label) {
   if (land.outline !== undefined && land.cliffs === undefined) {
     out.push(`${label}: land.outline curves the cut cliffs' outline, but land.cliffs is not set, so nothing is cut`);
   }
+  if (land.soil !== undefined && land.ground !== 'coast') {
+    out.push(`${label}: land.soil is the coast ground's field soil: it needs ground: "coast"`);
+  }
   if (land.cliffs !== undefined) {
     const rows = Array.isArray(m.rows) ? m.rows : [];
     if (!rows.some((row) => typeof row === 'string' && row.includes('^'))) {

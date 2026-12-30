@@ -222,6 +222,7 @@ export interface MapLandJson {
   plants?: string;
   ground?: string;
   trees?: string;
+  soil?: number;
 }
 
 /**
@@ -243,6 +244,8 @@ export interface MapLand {
   ground?: 'calm' | 'coast';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
+  /** A coast map's field soil, 0 to 1 over the sand, in place of the ground's own strength (GH-3325). */
+  soil?: number;
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
@@ -456,10 +459,15 @@ function parseLand(json: MapJson): MapLand | null {
     throw new Error(`map ${json.id}: land ${what}`);
   };
   if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
-  const out: Record<string, string> = {};
+  const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(l)) {
+    if (key === 'soil') {
+      if (typeof value !== 'number' || !(value > 0 && value <= 1)) bad(`soil must be a number over 0 and at most 1, got '${String(value)}'`);
+      else out[key] = value;
+      continue;
+    }
     const legal: readonly string[] | undefined = (LAND_VALUES as Readonly<Record<string, readonly string[]>>)[key];
-    if (legal === undefined) bad(`has no part '${key}' (parts: ${Object.keys(LAND_VALUES).join(', ')})`);
+    if (legal === undefined) bad(`has no part '${key}' (parts: ${[...Object.keys(LAND_VALUES), 'soil'].join(', ')})`);
     else if (typeof value !== 'string' || !legal.includes(value)) bad(`${key} must be ${legal.map((v) => `'${v}'`).join(' or ')}, got '${String(value)}'`);
     else out[key] = value;
   }
