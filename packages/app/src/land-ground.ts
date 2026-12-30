@@ -25,7 +25,7 @@
  * is handed back the SAME options object, so its boot is today's to the bit. Presentation only: nothing here reaches the sim.
  */
 import type { RendererOptions } from '@lions/render';
-import { paletteColor, type ParsedMap } from '@lions/data';
+import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 
@@ -43,10 +43,19 @@ export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.7', 'li
 export const CALM_GROUND_DUSK_STEPS = 1;
 export const CALM_GROUND_DUSK = 'dusk';
 
-/** `key` moved `steps` down its ramp: `limestone.6` and 1 give `limestone.7`. */
+/**
+ * `key` moved `steps` down its ramp: `limestone.6` and 1 give `limestone.7`. A ramp ends, and the step stops at its last
+ * key (and at its first): one step down from `terracotta.2`, the darkest of three, is `terracotta.2`. Past the end there
+ * is no colour, and the palette answers its missing-key magenta for one, which is what every coast map's field soil was
+ * at dusk (RL Mac's finding, 30 Dec 2026). A key that is on no ramp is stepped as before.
+ */
 export function rampStep(key: string, steps: number): string {
   const dot = key.lastIndexOf('.');
-  return `${key.slice(0, dot)}.${Number(key.slice(dot + 1)) + steps}`;
+  const band = key.slice(0, dot);
+  const at = Number(key.slice(dot + 1)) + steps;
+  const ramps = palette.ramps as Readonly<Record<string, { readonly colors: readonly string[] }>>;
+  const last = Object.hasOwn(ramps, band) ? (ramps[band] as { readonly colors: readonly string[] }).colors.length - 1 : null;
+  return `${band}.${last === null ? at : Math.min(Math.max(at, 0), last)}`;
 }
 
 /**
