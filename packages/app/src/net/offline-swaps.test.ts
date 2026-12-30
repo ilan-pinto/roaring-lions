@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateConfig, type MatchConfig } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from './match-world';
-import { offlineConfig, COMPUTER_SEAT, HUMAN_SEAT, type OfflineRequest } from './offline-match';
+import { fieldedRequest, offlineConfig, COMPUTER_SEAT, HUMAN_SEAT, type OfflineRequest } from './offline-match';
 import { offlineSwapsBySide, pickedOfflineSwaps, swapsAfterLevel, swapsRefusal, SWAP_PAIRS } from './offline-swaps';
 import { scrubbedConfig } from './match-recorder';
 
@@ -240,12 +240,49 @@ describe('the shell', () => {
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
     expect(main).toMatch(/versusUnitTypes\(versusFactions, versusWorld\?\.swapsBySide\)/);
   });
-  it("nothing reaches a player yet: playComputer passes no picks (the Skirmish screen's list, the next slice, is what changes this line)", async () => {
+  it("GH-3350: playComputer turns the screen's ticks into the request through fieldedRequest, with the ACCOUNT's list, and writes neither field itself", async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
-    const play = main.slice(main.indexOf('playComputer: async (req) => {'), main.indexOf('discardComputer: () => dropOffline()'));
-    expect(play).toMatch(/owned: accountState\(\)\.boughtUnits/);
-    expect(play).not.toMatch(/swaps/);
+    const from = main.indexOf('playComputer: async ({ specials, ...req }) => {');
+    expect(from).toBeGreaterThan(0);
+    const play = main.slice(from, main.indexOf('discardComputer: () => dropOffline()'));
+    expect(play).toContain('...fieldedRequest(accountState().boughtUnits, specials),');
+    expect(play).not.toMatch(/\bowned:/);
+    expect(play).not.toMatch(/\bswaps:/);
+    // Both doors are handed the same account list to draw from.
+    expect(main.match(/ownedUnits: \(\) => accountState\(\)\.boughtUnits,/g)).toHaveLength(1);
+    expect(main).toContain('ownedUnits: versusDeps.ownedUnits,');
+  });
+});
+
+describe('fieldedRequest: a setup screen\'s ticks become a request (GH-3350)', () => {
+  const BOUGHT = new Set(['mbt_lavi_camo', 'demo_tzav', 'spg_cluster', 'mbt_lavi']);
+  it('the ticked ids the account owns, as both the camp-menu list and the swap list', () => {
+    expect(fieldedRequest(BOUGHT, ['demo_tzav', 'spg_cluster'])).toEqual({ owned: ['demo_tzav', 'spg_cluster'], swaps: ['demo_tzav', 'spg_cluster'] });
+    expect(fieldedRequest(BOUGHT, [])).toEqual({ owned: [], swaps: [] });
+  });
+  it('a screen cannot grant a unit: a ticked id the account does not own is dropped', () => {
+    expect(fieldedRequest(BOUGHT, ['heli_peten_gunship', 'demo_tzav'])).toEqual({ owned: ['demo_tzav'], swaps: ['demo_tzav'] });
+    expect(fieldedRequest([], ['demo_tzav'])).toEqual({ owned: [], swaps: [] });
+  });
+  it('a caller with no tick list is the request it always was: everything owned, and no swap', () => {
+    const r = fieldedRequest(BOUGHT, undefined);
+    expect([...(r.owned ?? [])].sort()).toEqual(['demo_tzav', 'mbt_lavi', 'mbt_lavi_camo', 'spg_cluster']);
+    expect('swaps' in r).toBe(false);
+  });
+  it('through to the world: an unticked special is not fielded, a ticked one is, and one never bought is not, in both kinds of match', () => {
+    const ticks = ['demo_tzav', 'heli_peten_gunship', 'spg_cluster'];
+    // No camp: demo_tzav swaps in; mbt_lavi_camo, owned and unticked, does not; heli_peten_gunship, ticked and not owned, does not.
+    const mirror = offlineConfig({ ...REQ, ...fieldedRequest(BOUGHT, ticks) });
+    expect(mirror.seats[0].swaps).toEqual(['demo_tzav']);
+    expect(mirror.seats[1].swaps).toEqual(['demo_tzav']);
+    expect(mirror.seats[0].unlocks).toEqual([]);
+    expect(buildMatchWorld(mirror).swapsBySide).toEqual([[['demo_tzav', 'dozer_d9']], [['demo_tzav', 'dozer_d9']]]);
+    // A camp: the two ticked and owned join the menu, and nothing swaps.
+    const camp = offlineConfig({ ...REQ, map: 'tel_marum', matchup: 'kdf', ...fieldedRequest(BOUGHT, ticks) });
+    expect([...camp.seats[0].unlocks].sort()).toEqual(['demo_tzav', 'spg_cluster']);
+    expect(camp.seats[0].swaps).toBeUndefined();
+    expect(camp.seats[1].swaps).toBeUndefined();
   });
 });
