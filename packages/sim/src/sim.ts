@@ -14662,6 +14662,13 @@ export class Sim {
     if (!this.airLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || !this.unitTypes[this.typeIdx[i]].isAir) continue;
+      // GH-2415, GH-3254: one brought down away on a formation's call (out, or on its way home) will never arrive, and
+      // arriving or the recall is all that ends that duty. It leaves its group where it comes down (`fmForget`, the one
+      // exit): no duty, no longer away, no event. Out of the group, fire on it where it lies is not the group's contact,
+      // so it does not put off the recall of the others. Whatever its air state: the landing below can find nowhere to
+      // set down, and a save made before this rule can hold one already down and still on its call. One brought down on
+      // the march stays a member (M-5, GH-2297): nothing counts it as away.
+      if (this.mobilityKilled[i] === 1 && this.fmDuty[i] >= FM_DUTY_OUT) this.fmForget(i);
       let st = this.airState[i];
       if (st === AIR_AIRBORNE) {
         // A hull that cannot move never reaches an LZ, so it would hover for

@@ -531,7 +531,18 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   queue) except in a halt row (above).
 - **The return.** `stepFormationMarch` counts `fgQuiet` up for a CONTACT or SPRUNG row. At `quiet_s` x 20 ticks with
   `fgCalled === 1`, `fmRecall` sends every OUT aircraft home (`fmReturnHome`: goal = `fmHome`, `attackMove` 0, duty
-  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`.
+  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`. An
+  aircraft that is mobility-killed while away on a call, OUT or RETURN, LEAVES its group on the next tick (GH-2415,
+  GH-3254; one line in `stepAirCarriers`, whatever the air state, through `fmForget`): no duty, `fgAway--`, one member
+  fewer, no event, and a row it was the last of is freed. It can never come home to be counted back, and while it was
+  a member every round landing beside it was the group's contact (`fmPend` asks only for a group), so the quiet clock
+  started again and the group's other aircraft stayed out: in the test world the drone was recalled on tick 699, not
+  317. Out of the group it is not called again and its fire and the fire on it are nobody's contact. It lies
+  where it came down for good: nothing mends an aircraft (M-5 below). The air step runs before the march step in a
+  tick, so one brought down on the tick before the recall has left before the recall looks (a test pins that order).
+  One brought down on the march, or waiting at a checkpoint, stays a member (M-5, GH-2297): only a call takes it out.
+  Epoch: no snapshot row and no pin moves, so the epoch gate cannot see this rule, but a save holding an aircraft down
+  on a call resumes into different play (it leaves its group on the first tick).
   `finishLeg` on a RETURN member sets duty NONE, `fgAway--` and `attackMove` = the formation's verb, then runs the
   ordinary march logic. A medic is not recalled: he comes home through `medicIdle` (rescue done, not routed, nobody
   carried) or from `stepMedics`' idle pick. Residual: a contact while the only aircraft are RETURN raises the bit on
