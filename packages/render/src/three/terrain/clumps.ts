@@ -113,6 +113,14 @@ export const GROVE_SHRUB_R_MIN = 0.25;
 export const GROVE_SHRUB_R_MAX = 0.4;
 export const TREE_GROUP_EDGE_TILES = 3;
 /**
+ * GH-3389 (an olive basin, `TerrainInput.landTilled`): a lone tree. The plain of a clumps map has no single tree, and on
+ * Umm Zeitoun that left the western and southern slopes with none at all. There, a tile where today's map rolls its tree
+ * keeps ONE old olive when its own roll is under `LONE_TREE_P`, it is not kept clear (`treeClear`), no tilled strip lies on
+ * it, and no tree group is anchored within `LONE_TREE_APART` tiles: a lone tree stands on empty ground, not beside a group.
+ */
+export const LONE_TREE_P = 0.3;
+export const LONE_TREE_APART = 8;
+/**
  * The tree and bush models are flat fans (the olive 3.0 m wide and 1.1 m deep, the bushes 0.4 to 1.8 m wide and 0.1 to
  * 0.4 m deep), and a random turn stands half of them edge-on to the camera, which never turns: a crown reads as a stick and
  * the scrub is not seen. A fan is turned to FACE the camera, which looks from +X and +Z (`FAN_FACE_TURNS`, an eighth of a

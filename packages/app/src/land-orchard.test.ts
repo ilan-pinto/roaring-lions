@@ -19,7 +19,7 @@ import { withTerrain2 } from './terrain2-flag';
 type Preset = 'high' | 'medium' | 'low';
 const CALM = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 
-function tonesOf(json: MapJson, preset: Preset): { landOrchard?: true } {
+function tonesOf(json: MapJson, preset: Preset): { landOrchard?: true; earthStrength?: number } {
   const parsed = parseMap(json);
   const params = new URLSearchParams();
   const before = withTerrain2(rendererOptionsFor(parsed, { colorVision: 'default', quality: preset }, '/'), params, false, { theme: parsed.terrain, preset }).options;
@@ -32,6 +32,14 @@ describe('GH-3389: which maps get the orchard floor', () => {
     expect(tonesOf(shipped.umm_zeitoun as MapJson, 'high').landOrchard).toBe(true);
     expect(tonesOf(shipped.umm_zeitoun as MapJson, 'medium').landOrchard).toBe(true);
     expect(tonesOf(shipped.umm_zeitoun as MapJson, 'low').landOrchard).toBeUndefined();
+  });
+
+  it('its earth is one step stronger, 0.7 for the land program\'s own 0.55; a map without the key names no strength', () => {
+    // Falsify: drop `earthStrength: ORCHARD_EARTH_STRENGTH` from the same spread in `withLandGround`.
+    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'high').earthStrength).toBe(0.7);
+    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'medium').earthStrength).toBe(0.7);
+    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'low').earthStrength).toBeUndefined();
+    expect(tonesOf(shipped.tel_marum as MapJson, 'high').earthStrength).toBeUndefined();
   });
 
   it('no map without the olive grove key: Tel Marum has the calm ground and no key, Qarn Hadid with the block has none either', () => {
@@ -56,6 +64,8 @@ describe('GH-3389: which maps get the orchard floor', () => {
 
 const W = 48;
 const SIZE = 256;
+/** Tel Marum II's old olives today, all in tree groups. */
+const TEL_MARUM_2_OLIVES = 39;
 /** A 3 x 3 grove at tiles (20..22, 20..22), `2` being DECOR_GROVE as a literal, and one building tile at (23, 21). */
 function grove(over: Partial<TerrainInput> = {}): TerrainInput {
   const decor = new Uint8Array(W * W);
@@ -127,8 +137,10 @@ describe('GH-3389: the land field under a grove', () => {
 describe('GH-3389: a worked orchard keeps its floor bare', () => {
   const BG = paletteColor('shadow.1');
   /** Umm Zeitoun III with the block, as the renderer composes it; `tilled: false` takes the switch off, the control. */
-  function compose(id: MapId, tilled: boolean, quality: 'high' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
-    const parsed = parseMap({ ...(shipped[id] as MapJson), land: CALM });
+  function compose(id: MapId, tilled: boolean, quality: 'high' | 'low' = 'high', land: 'calm' | 'own' | 'none' = 'calm'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
+    const json = { ...(shipped[id] as MapJson), ...(land === 'calm' ? { land: CALM } : {}) };
+    if (land === 'none') delete json.land;
+    const parsed = parseMap(json);
     const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
     applyTerrain(parsed, sim);
     const typeIdx = new Map<string, number>();
@@ -219,6 +231,58 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     // Falsify: take `if (tilled) return;` out of the cushion branch of `emitOpenScatter`.
     expect(census(control).beside).toBe(33);
     expect(census(bare).beside).toBe(0);
+  });
+
+  describe('lone olives on the empty slopes', () => {
+    const now = compose('umm_zeitoun' as MapId, true, 'high', 'own');
+    const off = compose('umm_zeitoun' as MapId, false, 'high', 'own');
+    const today = compose('umm_zeitoun' as MapId, true, 'high', 'none');
+    const tileOf = (p: DecorPlacement): string => `${Math.floor(p.x)},${Math.floor(p.z)}`;
+    const olives = (c: { decor: readonly DecorPlacement[] }): string[] => c.decor.filter((p) => p.family === 'old_olive').map(tileOf);
+    /** The four, as literals (x,y): north of the hamlet road, the western slope, beside the wells grove, the south-west corner. */
+    const LONE = ['22,7', '15,14', '18,33', '6,45'];
+
+    it('Umm Zeitoun: four more old olives than its tree groups draw, 14 for 10, on these four tiles', () => {
+      // Falsify: in `emitOpenScatter`, `const lone = c.edgeDist !== null && !treesStay && !tilled && loneTree(c, x, y)` -> `const lone = false`.
+      expect(olives(off)).toHaveLength(10);
+      expect(olives(now)).toHaveLength(14);
+      const groups = new Set(olives(off));
+      expect(olives(now).filter((t) => !groups.has(t)).sort()).toEqual([...LONE].sort());
+    });
+
+    it('each stands where today\'s map has a cedar, at the single tree\'s own size, 0.85 to 1.15', () => {
+      // Falsify: in `openTreeBand`'s caller, give the lone tree a tile of its own: `loneTree(c, x, y)` -> `loneTree(c, x + 1, y)`.
+      const cedars = new Set(today.decor.filter((p) => p.family === 'cedar').map(tileOf));
+      expect(cedars.size).toBe(41);
+      for (const t of LONE) expect(cedars.has(t), t).toBe(true);
+      for (const p of now.decor.filter((q) => q.family === 'old_olive' && LONE.includes(tileOf(q)))) {
+        expect(p.scale, tileOf(p)).toBeGreaterThanOrEqual(0.85);
+        expect(p.scale, tileOf(p)).toBeLessThanOrEqual(1.15);
+      }
+    });
+
+    it('none on ground kept clear for the fight, and no bush or stone shares its tile', () => {
+      // Falsify: in `loneTree`, drop the `treeClear` line.
+      const mask = now.input.treeClear as Uint8Array;
+      for (const t of LONE) {
+        const [x, y] = t.split(',').map(Number) as [number, number];
+        expect(mask[y * now.input.width + x], t).toBe(0);
+      }
+      expect(olives(now).filter((t) => !new Set(olives(off)).has(t)).every((t) => LONE.includes(t))).toBe(true);
+      expect(now.decor.length).toBeLessThanOrEqual(off.decor.length);
+    });
+
+    it('about a third of the tiles that could hold one: with every roll kept the map draws 18 old olives, not 14', () => {
+      // Falsify: `LONE_TREE_P = 0.3` -> `1` draws 18 old olives; `LONE_TREE_APART = 8` -> `0` draws more than 14.
+      expect(olives(now).length).toBe(14);
+    });
+
+    it('a map without the olive grove key draws none: Tel Marum II\'s old olives are its groups\' alone', () => {
+      // Falsify: in `loneTree`, `if (input.landTilled !== true) return false` -> dropped.
+      const tm = compose('tel_marum_2' as MapId, true, 'high', 'own');
+      expect(tm.input.landTilled).toBeUndefined();
+      expect(olives(tm)).toHaveLength(TEL_MARUM_2_OLIVES);
+    });
   });
 
   it('on Low too, where the ground draws no tilled earth: the floor is bare and the map draws fewer objects than on High', () => {

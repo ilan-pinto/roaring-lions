@@ -90,6 +90,8 @@ import {
   stoneGroupCandidate,
   TREE_GROUP_CELL,
   TREE_GROUP_EDGE_TILES,
+  LONE_TREE_P,
+  LONE_TREE_APART,
   TREE_GROUP_MAX,
   TREE_GROUP_MIN,
   TREE_GROUP_P,
@@ -1680,8 +1682,10 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   let family: DecorFamily;
   let scale: number;
   if (band.tree) {
+    // GH-3389: an olive basin's lone olive stands where today's tree does, at the foot of relief or on the plain (`loneTree`).
+    const lone = c.edgeDist !== null && !treesStay && !tilled && loneTree(c, x, y);
     // GH-3187 (clumps): at the foot of relief the roll is a clump of low evergreen bush and no tree.
-    if (c.edgeDist !== null && !treesStay && foot) {
+    if (c.edgeDist !== null && !treesStay && foot && !lone) {
       if (tilled) return;
       const n = MAQUIS_MIN + Math.floor(tileHash(x + 21001, y + 21101) * (MAQUIS_MAX - MAQUIS_MIN + 1));
       for (let k = 0; k < n; k++) {
@@ -1706,7 +1710,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
       return;
     }
     // GH-3187 (clumps): no single tree on the plain; the groups above are its trees.
-    if (c.edgeDist !== null && !treesStay) return;
+    if (c.edgeDist !== null && !treesStay && !lone) return;
     family = s.tree;
     scale = 0.85 + scaleRoll * 0.3;
   } else if (roll < treeP + boulderP) {
@@ -1891,6 +1895,28 @@ function treeGroupAnchorOf(c: DecorContext, cx: number, cy: number): readonly [n
     if (groupGroundStatic(c, tx, ty)) return [tx, ty];
   }
   return null;
+}
+
+/**
+ * GH-3389: whether a tile of an olive basin that rolls today's tree keeps it as a lone olive (`LONE_TREE_P`,
+ * `LONE_TREE_APART` in `clumps.ts`). Read from the map's own grids and the group anchors, which no collapse moves.
+ */
+export function loneTree(c: DecorContext, x: number, y: number): boolean {
+  const { input } = c;
+  if (input.landTilled !== true) return false;
+  const t = y * input.width + x;
+  if (input.treeClear !== undefined && input.treeClear !== null && (input.treeClear[t] as number) !== 0) return false;
+  if (tileHash(x + 36607, y + 36709) >= LONE_TREE_P) return false;
+  const cx = Math.floor(x / TREE_GROUP_CELL);
+  const cy = Math.floor(y / TREE_GROUP_CELL);
+  const reach = Math.ceil(LONE_TREE_APART / TREE_GROUP_CELL);
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const a = treeGroupAnchorOf(c, cx + dx, cy + dy);
+      if (a !== null && Math.hypot(a[0] - x, a[1] - y) < LONE_TREE_APART) return false;
+    }
+  }
+  return true;
 }
 
 /** How many trees the group anchored on `(x, y)` rolls. */
