@@ -17,7 +17,7 @@ import type { Document, Node } from '@gltf-transform/core';
 import { addBone, rebind, writeTrack } from './edit';
 import { describeHold, followForearm, followHand, MAX_GRIP_GAP_M, resetHoldMemory, setHoldDt, holdMemory, setHoldMemory, solveHold, type HoldMemory, weaponRest, type HoldFigure } from './hold';
 import { clipRange, keyTimes, restVertices, Rig, tracksOf, type Pose } from './rig';
-import type { Q } from './math';
+import type { Q, V3 } from './math';
 import type { MotionTeam } from './teams';
 
 /** The longest a held clip may go between two keys: a hand that is on its station at both keys can be off it between them. */
@@ -73,7 +73,12 @@ export function applyHold(doc: Document, id: string, spec: MotionTeam): { line: 
   let rig = new Rig(doc);
   const verts = restVertices(rig);
   const armed = spec.figures.filter((f) => f.weapon);
-  const holds = armed.map((f) => describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling));
+  const holds = armed.map((f): HoldFigure => {
+    const h = describeHold(rig, verts, f.prefix, f.weapon!, !!spec.sling);
+    // GH-2841: a figure whose shoulder joint is not where the formula pockets were measured from (`FigureSpec.pocketShift`).
+    const v = (s: readonly [number, number, number]): V3 => [s[0], s[1], s[2]];
+    return f.pocketShift ? { ...h, pocketShift: { ready: v(f.pocketShift.ready), aim: v(f.pocketShift.aim) } } : h;
+  });
   // Bones first, then the rig is rebuilt so it knows them.
   const moved: number[] = [];
   for (const h of holds) {

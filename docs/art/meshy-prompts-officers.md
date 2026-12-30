@@ -18,9 +18,8 @@ claims them at Stage 5 (spec §8.2 E1). Two consequences are stated rather than 
   The officer teams walk with a rifle company, so the importer reads **`inf_squad.json`'s
   `speed_tiles_s`** through `rig.unit_speed_tiles_s("inf_squad")` and says so in its log. When
   the staged JSON lands with a different speed, re-run the importer.
-- `pnpm gait:meshes` is scoped to `RIGGED_UNIT_MESHES`, so a held team GLB carries no
-  `rl_gait` extra until Stage 5 adds its catalogue entry and re-runs the pass. The runtime
-  reads a missing gait as "no rate-match", nothing worse (`mesh-unit.ts`).
+- `pnpm gait:meshes` reads `RIGGED_UNIT_MESHES` plus its own `HELD_GAIT_MESHES`, which names the
+  three officer teams until their types land (GH-2841), so their GLBs declare `rl_gait`.
 
 ## Credits, planned against the 155
 
@@ -65,7 +64,7 @@ material, as the mesh contract and `import_meshy_kdf_team.py`'s own join check r
 
 | item | number |
 |---|---|
-| figures | `maya` standing at (0.16, −0.36), 1.68 m, no rifle (map case in her hands is the bake's); `sig` (at_team remesh) standing at (−0.24, 0.36), 1.78 m, kit rifle at the hung right hand, whip antenna 0.85 m rising from the rucksack top |
+| figures | `maya` standing at (0.16, −0.42), 1.68 m, the KDF carbine slung across her chest (GH-2841, 22 Dec; `art/parts/kdf_carbine`, 0 credits), hands empty; `sig` (at_team remesh) standing at (−0.24, 0.49), 1.78 m, kit rifle in both hands, whip antenna 0.85 m rising from the rucksack top |
 | headgear | soft olive patrol cap (the one deviation from the KDF faction line's helmet clause, for the headgear tell the brief asks for) |
 | nearest neighbours | `yahalom_engineer` (two standing, horizontal mast), `meshy_soldier` (three standing), `officer_engineer` (below). Levers: side-by-side pair, the whip's height doubling the frame, the map case |
 | IoU | measured by `pnpm validate:meshes`; anchors are free to move if it reads ≥ 0.88 |
@@ -105,7 +104,7 @@ text or markings of any kind.
 
 | item | number |
 |---|---|
-| figures | `dalia` standing at (0.50, −0.14), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held a third of the way down in the right hand, pitched 35° down and yawed 35° toward the camera, swept ahead of her; `sap` (demo_squad remesh) standing at (−0.42, 0.24), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
+| figures | `dalia` standing at (0.28, −0.34), 1.70 m, a mine probe (kit tube 1.30 m, r 0.022) held near its tail (0.10 of its length) in the left hand, pitched 35° down and yawed 10° to her left, clear of her own leg; `sap` (demo_squad remesh) standing at (−0.60, 0.55) (S8, GH-2841: both pairs stand apart so that no rifleman aims within 0.4 m of his officer), 1.78 m, kit rifle, a satchel charge (`kit.box` 0.34 × 0.14 × 0.24, role `charge`) slung on the left hip, whip antenna 0.85 m |
 | headgear | helmet with a bulky headset over it (the helmet clause kept; the headset widens the head profile) |
 | nearest neighbours | `officer_infantry` (two standing + whip), `yahalom_engineer`, `demo_squad`. Levers: the pair is IN FILE along `+X` rather than side by side, the diagonal probe, the satchel |
 | IoU | measured by the gate |
@@ -160,7 +159,8 @@ the A-pose; a sleeve badge on every figure) were absorbed in the importer. Captu
 gameplay scale, zoom 2.5 and as 64 px silhouettes are in the task's scratchpad
 (`officers-art/captures/`, `index.md`).
 
-Things a Stage 5 reader should know: the teams' stride is `inf_squad`'s; `pnpm gait:meshes`
-has not run on them (catalogue-scoped); `officer_fires`' `fire` clip animates the radio
-operator only (Sagi holds his rifle still); the importer's sleeve scrub replaces 1,285 / 186 /
+Things a Stage 5 reader should know: the teams' stride is `inf_squad`'s; `officer_fires`' `fire`
+clip animates the radio operator only (Sagi holds his rifle still); the GH-2841 rework (motion,
+gait, `moveFire`, Sagi's walker, portraits) is in `docs/agent-notes/mesh-units.md`, "The officer
+teams"; the importer's sleeve scrub replaces 1,285 / 186 /
 262 texels of the three officers' upper sleeves with the sleeve median.

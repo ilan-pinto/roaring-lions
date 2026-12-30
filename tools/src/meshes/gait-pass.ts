@@ -441,10 +441,22 @@ export const GAIT_CRAWL_ONLY: Readonly<Record<string, string>> = {
   wounded_sarim: 'crawl is authored at 0.12 tile/s (0.36 m/s) and is not a locomotion clip',
 };
 
+/**
+ * HELD rigged art (`HELD_MESH_FILES`): no catalogue entry, so named here or the
+ * pass would never declare a gait for it. A type leaves this table the day it
+ * enters `RIGGED_UNIT_MESHES` (GH-2841; the officers, until their types land).
+ */
+export const HELD_GAIT_MESHES: Readonly<Record<string, { readonly files: readonly string[] }>> = {
+  officer_infantry: { files: ['officer_infantry.glb'] },
+  officer_fires: { files: ['officer_fires.glb'] },
+  officer_engineer: { files: ['officer_engineer.glb'] },
+};
+
 export async function runGaitPass(ids: readonly string[] | 'all'): Promise<void> {
-  const wanted = ids === 'all' ? Object.keys(RIGGED_UNIT_MESHES) : ids;
+  const meshes: Readonly<Record<string, { readonly files: readonly string[] }>> = { ...HELD_GAIT_MESHES, ...RIGGED_UNIT_MESHES };
+  const wanted = ids === 'all' ? Object.keys(meshes) : ids;
   for (const id of wanted) {
-    if (!Object.prototype.hasOwnProperty.call(RIGGED_UNIT_MESHES, id)) {
+    if (!Object.prototype.hasOwnProperty.call(meshes, id)) {
       throw new Error(`no rigged mesh entry for "${id}" -- known types: ${KNOWN()}`);
     }
   }
@@ -453,7 +465,7 @@ export async function runGaitPass(ids: readonly string[] | 'all'): Promise<void>
   let declared = 0;
   let skipped = 0;
   for (const id of wanted) {
-    const entry = RIGGED_UNIT_MESHES[id];
+    const entry = meshes[id];
     if (id in GAIT_CRAWL_ONLY) {
       skipped += entry.files.length;
       for (const file of entry.files) console.log(`GAIT_PASS_SKIP ${id} (${file}): ${GAIT_CRAWL_ONLY[id]}`);

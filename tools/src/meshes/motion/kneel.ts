@@ -162,6 +162,8 @@ export interface Kneeler {
   readonly bodyVerts: Pt[];
   /** Each arm's vertices (upper arm and forearm), with its shoulder. */
   readonly arms: { upper: Node; pts: Pt[] }[];
+  /** GH-2841: a held item rested on the ground in the kneel (`restItem`, `FigureSpec.kneelRests`). */
+  readonly rests?: { bone: Node; pts: Pt[] };
 }
 
 /** A rest point carried by `joint` -- or, on a smooth-skinned rig, blended
@@ -296,6 +298,45 @@ export function liftArm(rig: Rig, pose: Pose, arm: { upper: Node; pts: Pt[] }): 
   at(hi);
 }
 
+/**
+ * GH-2841 (`FigureSpec.kneelRests`): a long item held in one hand, on a bone of its own (Dalia's mine probe), where the
+ * kneel carries its tip under the ground: turned about its own grip, tip up, until its lowest vertex is
+ * `KNEEL_GROUND_CLEAR` off the ground -- the least turn that clears it, by bisection, as `liftArm` does -- so a kneeling
+ * sapper rests the probe's tip on the ground ahead of her. Above the ground it is left as the clip has it.
+ */
+export function restItem(rig: Rig, pose: Pose, item: { bone: Node; pts: Pt[] }): void {
+  if (lowestY(rig, pose, item.pts) >= KNEEL_GROUND_CLEAR) return;
+  const cache = new Map<Node, Xf>();
+  const world = (n: Node): Xf => rig.worldOf(n, pose, cache);
+  const at = world(item.bone).t;
+  // The far end: the vertex furthest from the grip. The turn is about the level axis square to it.
+  let tip: V3 = at;
+  for (const b of item.pts) {
+    const w = carry(rig, world, b.joint, b.p);
+    if (len(sub(w, at)) > len(sub(tip, at))) tip = w;
+  }
+  const d = sub(tip, at);
+  const flat = len([d[0], 0, d[2]]);
+  if (flat < 1e-6) throw new Error(`kneel: ${item.bone.getName()} hangs straight down; it cannot be turned onto the ground`);
+  // Raising a point ahead along (dx, 0, dz) is a turn about (-dz, 0, dx).
+  const axis: V3 = [-d[2] / flat, 0, d[0] / flat];
+  const base = pose.get(item.bone)!;
+  const low = (rad: number): number => {
+    pose.set(item.bone, base);
+    rotateWorld(rig, pose, item.bone, qaxis(axis, rad));
+    return lowestY(rig, pose, item.pts);
+  };
+  let lo = 0;
+  let hi = Math.atan2(-d[1], flat); // level
+  if (!(hi > 0) || low(hi) < KNEEL_GROUND_CLEAR) throw new Error(`kneel: ${item.bone.getName()} cannot be turned clear of the ground`);
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    if (low(mid) < KNEEL_GROUND_CLEAR) lo = mid;
+    else hi = mid;
+  }
+  low(hi);
+}
+
 function lerpPose(a: Pose, b: Pose, nodes: Node[], u: (n: Node) => number): Pose {
   const out: Pose = new Map(a);
   for (const n of nodes) {
@@ -373,7 +414,12 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
             hold: { ...h.hold, fromJoint: rig.node(h.hold.fromJoint.getName()), eyeJoint: rig.node(h.hold.eyeJoint.getName()) },
           }
         : undefined;
-      return kneelerOf(rig, f.prefix, verts, hold);
+      const k = kneelerOf(rig, f.prefix, verts, hold);
+      if (!f.kneelRests) return k;
+      const bone = rig.node(`${f.prefix}_${f.kneelRests}`);
+      const pts = verts.filter((v) => v.joint === bone).map((v) => ({ joint: v.joint, p: v.p }));
+      if (pts.length < 6) throw new Error(`${id}: ${bone.getName()} carries ${pts.length} vertices; nothing to rest on the ground`);
+      return { ...k, rests: { bone, pts } };
     });
 
   const kneelingRaw = (t: number): Pose => {
@@ -398,12 +444,13 @@ export function applyKneel(doc: Document, id: string, spec: MotionTeam, holds: r
       } else {
         rotateWorld(rig, p, rig.node(`${k.prefix}_spine`), qaxis([0, 0, 1], -deg(KNEEL_UNARMED_LEAN) * kneelOf(k)));
         for (const arm of k.arms) liftArm(rig, p, arm);
+        if (k.rests) restItem(rig, p, k.rests);
       }
     }
     return worst;
   };
   // Every node idle keys, plus the weapon bones the hold added.
-  const nodes = [...new Set([...animated, ...holds.map((h) => rig.node(h.weaponName))])];
+  const nodes = [...new Set([...animated, ...holds.map((h) => rig.node(h.weaponName)), ...kneelers.flatMap((k) => (k.rests ? [k.rests.bone] : []))])];
   const lines: string[] = [];
 
   // The loop: idle's own duration, so the breath carries over.

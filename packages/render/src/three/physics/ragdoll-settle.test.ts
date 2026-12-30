@@ -45,7 +45,7 @@ const WEAPON_TOP_MM = 850;
  * The teams whose weapon is no bone of its own but part of a forearm's mesh: it stays in the hand, wherever the arm ends up
  * (medians 621 to 701). Named, and held to their own reading: when one lies down, its line below fails and its name comes out.
  */
-const WEAPON_ON_FOREARM = new Set(['officer_engineer', 'officer_fires', 'officer_infantry', 'recoilless_team']);
+const WEAPON_ON_FOREARM = new Set(['recoilless_team']);
 
 interface PushJson {
   readonly horizontal_m_s: number;
