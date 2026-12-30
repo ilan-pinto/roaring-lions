@@ -5,7 +5,7 @@
  * What these serve: what the player sees equals what the sim does. The block changes no tile, cover or level the sim
  * reads; a drawn tile stays inside its own outline and a cut cliff never rises above its own level; and the cost in
  * triangles is known for each of the eight maps before a browser is spent on one. The Long Crest is first: it is 96x96
- * and drawn in chunks.
+ * and drawn in chunks. And the cliffs' budget: cutting a map's cliffs adds 60,000 triangles to its ground at the most.
  *
  * Oracles are literals: the digest is of the file at the revision before the block, and the counts are typed from the
  * census run of 30 Dec 2026 (`tools/src/perf/land-census.test.ts`), not read back from the build under test.
@@ -19,7 +19,7 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps as shipped } from '@lions/data/content';
 import { maps } from './land-before.fixture';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildGroundTiled, cliffContext, buildTerrainSurface, crownMask, liftCrowns, type TerrainInput } from '@lions/render/terrain';
+import { buildGroundTiled, cliffContext, cliffCost, buildTerrainSurface, crownMask, liftCrowns, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor } from './renderer-options';
 
 const note = (line: string): void => {
@@ -41,7 +41,9 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2384],
   ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1965],
   ['qarn_hadid', 48, 67286, 94833, 1619, 1572],
-  ['qarn_hadid_2', 48, 55971, 123676, 1377, 1574],
+  // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
+  // plain it adds 57,075.
+  ['qarn_hadid_2', 48, 55971, 113046, 1377, 1574],
   ['qarn_hadid_3', 48, 65666, 98702, 1345, 1204],
 ];
 
@@ -120,5 +122,88 @@ describe.each(HILLS)('GH-3389: %s (%i a side) with the hills\' land block', (id,
     // objects than today (Tel Marum's rule is a fifth: Umm Zeitoun III and IV are over that, at +33% and +26%).
     expect(Math.abs(land.decor - decorLand)).toBeLessThanOrEqual(Math.ceil(decorLand * 0.01));
     expect(land.decor).toBeLessThanOrEqual(Math.floor(decorToday * 1.34));
+  });
+});
+
+/**
+ * THE BUDGET (`CLIFF_BUDGET_TRIANGLES` in `cliff.ts`). 60,000 is the cap Tel Marum's own test holds (`land-cliffs.test.ts`),
+ * typed here. Qarn Hadid II's ridge is a stepped massif, 622 tiles of rock rising a level a row, and cut whole it added
+ * 67,705. So a map that would go over leaves bench steps plain: a tile of the rock one level over ROCK on every lower
+ * side, the ones whose drop the camera never sees (north and west) first, the deepest in the rock first.
+ */
+const CAP = 60000;
+/** The four Tel Marum maps and the eight hill maps: every map the block is written for. */
+const LAND_MAPS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', ...HILLS.map((h) => h[0])] as const;
+
+describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a map\'s ground at the most', () => {
+  const built = new Map(LAND_MAPS.map((id) => {
+    const today = compose(id as MapId, null);
+    const land = compose(id as MapId, BLOCK);
+    const ctx = cliffContext(land.input, buildTerrainSurface(land.input));
+    if (ctx === null) throw new Error(`${id} has no cliff tile`);
+    let added = 0;
+    for (let t = 0; t < land.input.width * land.input.height; t++) {
+      if (ctx.mask[t] !== 0) added += ((land.ground.indexStart[t + 1] as number) - (land.ground.indexStart[t] as number) - (today.ground.indexStart[t + 1] as number) + (today.ground.indexStart[t] as number)) / 3;
+    }
+    return [id, { land, ctx, added }] as const;
+  }));
+
+  it.each(LAND_MAPS)('%s: its cut tiles add no more than 60,000 triangles, and no more than the builder\'s own estimate', (id) => {
+    // Falsify: `CLIFF_BUDGET_TRIANGLES` -> 600000 (Qarn Hadid II adds 67,705); or `CLIFF_COST_SEEN_LOW` -> 100 (the
+    // estimate falls under what several maps add).
+    const b = built.get(id);
+    if (b === undefined) throw new Error(id);
+    const estimate = cliffCost(b.land.input, b.ctx.mask, b.ctx.levels);
+    note(`[budget] ${id}: cut tiles add ${b.added}; the estimate is ${estimate}`);
+    expect(b.added).toBeLessThanOrEqual(CAP);
+    expect(b.added).toBeLessThanOrEqual(estimate);
+    expect(estimate).toBeLessThanOrEqual(CAP);
+  });
+
+  it('eleven of the twelve fit and are cut whole, as before the budget: nothing is left plain on them', () => {
+    // Falsify: `CLIFF_BUDGET_TRIANGLES` -> 20000 (Tel Marum I, III and others are over that).
+    for (const id of LAND_MAPS) {
+      if (id === 'qarn_hadid_2') continue;
+      expect(built.get(id)?.ctx.spared, id).toBeNull();
+    }
+  });
+
+  it('Qarn Hadid II leaves 90 bench steps plain: each one level over rock on every lower side, with no drop to the east or south, three tiles or more inside the rock', () => {
+    // Falsify: `for (const seen of [false, true])` -> `[true, false]` (the seen steps go first); or drop `!k.bench ||`
+    // from `cliffSpare` (walls over open ground go plain).
+    const b = built.get('qarn_hadid_2');
+    if (b === undefined || b.ctx.spared === null) throw new Error('Qarn Hadid II left nothing plain');
+    const { width, height } = b.land.input;
+    const decor = b.land.input.decor as Uint8Array;
+    const L = b.ctx.levels;
+    let spared = 0;
+    for (let t = 0; t < width * height; t++) {
+      if (b.ctx.spared[t] === 0) continue;
+      spared++;
+      expect(b.ctx.mask[t]).toBe(0);
+      const x = t % width;
+      const y = (t - x) / width;
+      // `4` is DECOR_RIDGE, a literal.
+      expect(decor[t]).toBe(4);
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const n = ny * width + nx;
+          // Three tiles or more inside the rock: every tile within two of it is rock.
+          if (Math.max(Math.abs(dx), Math.abs(dy)) <= 2 && decor[n] !== 4) throw new Error(`${x},${y} is left plain within two tiles of ground that is not rock`);
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== 1) continue;
+          const drop = (L[t] as number) - (L[n] as number);
+          if (drop > 1) throw new Error(`${x},${y} is left plain over a drop of ${drop}`);
+          if (drop === 1 && ((dx === 1 && dy === 0) || (dx === 0 && dy === 1))) throw new Error(`${x},${y} is left plain with a face the camera sees`);
+        }
+      }
+    }
+    expect(spared).toBe(90);
+    // 466 cliff tiles cut whole (a literal, from the census): 376 are still cut.
+    let cut = 0;
+    for (const v of b.ctx.mask) cut += v;
+    expect(cut).toBe(376);
   });
 });

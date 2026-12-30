@@ -224,6 +224,8 @@ export interface CliffContext {
   readonly height: number;
   /** 1 on every tile this module draws. */
   readonly mask: Uint8Array;
+  /** 1 on every bench step the budget left plain (`CLIFF_BUDGET_TRIANGLES`); null on a map that fits it, which is most. */
+  readonly spared: Uint8Array | null;
   readonly levels: Uint8Array;
   readonly surface: TerrainSurface;
   /** Each tile's seeds before the guards its neighbours' bays add (`cliffSeeds`), and after. */
@@ -302,7 +304,137 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
       }
     }
   }
-  return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } : null;
+  if (!any) return null;
+  const spared = cliffSpare(input, mask, levels);
+  return { width, height, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
+}
+
+/**
+ * THE BUDGET (GH-3389). Cutting a map's cliffs may add `CLIFF_BUDGET_TRIANGLES` to its ground and no more. A ridge that is
+ * one long wall fits with room to spare (the four Tel Marum maps add 9,000 to 45,000). A ridge that is a broad stepped
+ * massif does not: Qarn Hadid II has 466 cliff tiles, and 292 of them are BENCH STEPS, a tile of the rock one level over
+ * rock on every side that is lower, never over open ground. Cut, they added 48,000 of that map's 67,705 triangles.
+ *
+ * So a map is costed before it is cut, each cliff tile at its kind's price (`CLIFF_COST_*`: what such a tile adds, measured
+ * on the twelve maps that carry the block, taken high). A map that fits is cut whole, exactly as it was before this rule.
+ * A map that does not fit leaves bench steps plain, a kind at a time, until it does:
+ *
+ *   1. the benches whose drop faces north or west, the deepest in the rock first. The camera looks from the south-east
+ *      and never sees those faces; plain, such a step is the straight terrace every map without the block draws, a
+ *      quarter of a level's shadow on rock of its own tone;
+ *   2. then the benches with a face the camera does see, the deepest first, and never one within `CLIFF_SPARE_SEEN_DEPTH`
+ *      tiles of ground that is not rock: the steps a unit stands beside stay cut.
+ *
+ * "Deep" is the tile's distance, counted in tiles with diagonals, to the nearest tile that is not ridge rock. A whole depth
+ * is taken at a time, so no line of the massif is half cut. A tile over open ground is never left plain: a map whose
+ * walls alone do not fit is over the budget and `land-hills.test.ts` says so.
+ *
+ * Reads the map's own symbols and levels alone, which no running mission changes, so every caller agrees on the tiles
+ * (`ground.ts`, `scatter.ts`, `decor-place.ts`, the renderer's marks).
+ */
+export const CLIFF_BUDGET_TRIANGLES = 60000;
+/** A cliff tile with a drop across its east or south side: the largest drop round it is one level, or more. */
+export const CLIFF_COST_SEEN_LOW = 225;
+export const CLIFF_COST_SEEN_TALL = 145;
+/** A cliff tile whose drops are all across its north or west side, or across a corner. */
+export const CLIFF_COST_FAR_LOW = 145;
+export const CLIFF_COST_FAR_TALL = 100;
+export const CLIFF_SPARE_SEEN_DEPTH = 2;
+
+/** What `cliffSpare` reads of each cliff tile. */
+interface CliffKind {
+  readonly seen: boolean;
+  readonly low: boolean;
+  readonly bench: boolean;
+}
+
+function cliffKind(input: TerrainInput, levels: Uint8Array, x: number, y: number): CliffKind {
+  const { width, height } = input;
+  const decor = input.decor as Uint8Array;
+  const top = levels[y * width + x] as number;
+  let seen = false;
+  let most = 0;
+  let bench = true;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const drop = top - (levels[ny * width + nx] as number);
+      if (drop < CLIFF_MIN_DROP_LEVELS) continue;
+      if (drop > most) most = drop;
+      if (decor[ny * width + nx] !== DECOR_RIDGE) bench = false;
+      if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) seen = true;
+    }
+  }
+  return { seen, low: most <= 1, bench: bench && most <= 1 };
+}
+
+/** The estimate `cliffSpare` holds to the budget: every cliff tile of `mask` at its kind's price. */
+export function cliffCost(input: TerrainInput, mask: Uint8Array, levels: Uint8Array): number {
+  const { width, height } = input;
+  let cost = 0;
+  for (let t = 0; t < width * height; t++) {
+    if (mask[t] === 0) continue;
+    const k = cliffKind(input, levels, t % width, Math.floor(t / width));
+    cost += k.seen ? (k.low ? CLIFF_COST_SEEN_LOW : CLIFF_COST_SEEN_TALL) : k.low ? CLIFF_COST_FAR_LOW : CLIFF_COST_FAR_TALL;
+  }
+  return cost;
+}
+
+/** Takes the bench steps a map cannot afford out of `mask` (see THE BUDGET) and returns them, or null when it took none. */
+function cliffSpare(input: TerrainInput, mask: Uint8Array, levels: Uint8Array): Uint8Array | null {
+  let cost = cliffCost(input, mask, levels);
+  if (cost <= CLIFF_BUDGET_TRIANGLES) return null;
+  const { width, height } = input;
+  const decor = input.decor as Uint8Array;
+  // Each tile's distance to the nearest tile that is not ridge rock, diagonals counting one: a walk outward from them all.
+  const depth = new Int32Array(width * height).fill(-1);
+  let ring: number[] = [];
+  for (let t = 0; t < width * height; t++) {
+    if (decor[t] !== DECOR_RIDGE) {
+      depth[t] = 0;
+      ring.push(t);
+    }
+  }
+  let deepest = 0;
+  while (ring.length > 0) {
+    const next: number[] = [];
+    for (const t of ring) {
+      const x = t % width;
+      const y = (t - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const n = ny * width + nx;
+          if (depth[n] !== -1) continue;
+          depth[n] = (depth[t] as number) + 1;
+          deepest = depth[n] as number;
+          next.push(n);
+        }
+      }
+    }
+    ring = next;
+  }
+  const spared = new Uint8Array(width * height);
+  let any = false;
+  for (const seen of [false, true]) {
+    for (let d = deepest; d >= (seen ? CLIFF_SPARE_SEEN_DEPTH : 1) && cost > CLIFF_BUDGET_TRIANGLES; d--) {
+      for (let t = 0; t < width * height; t++) {
+        if (mask[t] === 0 || depth[t] !== d) continue;
+        const k = cliffKind(input, levels, t % width, Math.floor(t / width));
+        if (!k.bench || k.seen !== seen) continue;
+        mask[t] = 0;
+        spared[t] = 1;
+        any = true;
+        cost -= seen ? CLIFF_COST_SEEN_LOW : CLIFF_COST_FAR_LOW;
+      }
+    }
+  }
+  return any ? spared : null;
 }
 
 /**
