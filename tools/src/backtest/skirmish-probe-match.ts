@@ -1,7 +1,7 @@
 // The skirmish probe's match and its tables (GH-3351, slice S3 of the GH-3345 design; `skirmish-probe.ts` is the command).
 //
 // ONE MATCH is the shipped offline skirmish: `offlineConfig` writes the config exactly as the lobby does, `buildMatchWorld`
-// builds it, and the computer's seat is armed as the lobby arms it at its level. THE PLAYER IS A STAND-IN: the shipped
+// builds it, and the computer's seat is the one `offlineMatch` arms for that config. THE PLAYER IS A STAND-IN: the shipped
 // commander on the human seat, with the behaviour of a named level (Hard's, or Easy's). No patch, no test switch: an arm
 // differs from its neighbour only in what the request hands `offlineConfig`.
 //
@@ -18,7 +18,7 @@ import type { Command } from '@lions/sim';
 import { matchCapTicksOf, type MatchConfig, type Matchup, type Stamped, type WinMode } from '@lions/net';
 import type { ComputerLevelId } from '@lions/data';
 import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-world';
-import { offlineConfig, HUMAN_SEAT, COMPUTER_SEAT, type OfflineRequest } from '../../../packages/app/src/net/offline-match';
+import { offlineMatch, HUMAN_SEAT, COMPUTER_SEAT, type OfflineRequest } from '../../../packages/app/src/net/offline-match';
 import { STORE_SPECIAL_IDS } from '../../../packages/app/src/net/offline-specials';
 import { OPEN_COMPUTER_CELLS } from '../../../packages/app/src/net/computer/open-cells';
 import { runFrames, seatWorldFor } from '../../../packages/app/src/net/frame-step';
@@ -149,7 +149,8 @@ export function armFault(r: Pick<SkirmishRun, 'arm' | 'matchup' | 'level' | 'swa
 
 /** One match, played to the sim's own result or to the room's cap (decided there on standing value by the same rule). */
 export function playSkirmish(table: string, cell: ProbeCell, level: ProbeLevel, arm: Arm, seed: number, standIn: StandIn): SkirmishRun {
-  const config = offlineConfig(requestOf(cell, level, arm, seed));
+  // The config AND the computer's seat come from `offlineMatch`, the lobby's own function: the seat is armed for the level the config names.
+  const { config, computer } = offlineMatch(requestOf(cell, level, arm, seed));
   const hs = config.seats[HUMAN_SEAT].side;
   const cs = config.seats[COMPUTER_SEAT].side;
   const world = buildMatchWorld(config);
@@ -165,8 +166,6 @@ export function playSkirmish(table: string, cell: ProbeCell, level: ProbeLevel, 
     decidesAt: (t) => inner.decidesAt(t),
     commandsFor: (tick): Stamped[] => inner.commandsFor(tick),
   };
-  // The computer, armed as `offlineMatch` arms it: the level the config names, and that level's commander.
-  const computer = new ComputerSeat({ seat: COMPUTER_SEAT, side: cs, level: level as ComputerLevelId, commander: createCommander(commanderOptionsOf(level as ComputerLevelId)) });
   const transport = new PairTransport([player, computer], (seat, _tick, cmd) => count(seat === HUMAN_SEAT ? 0 : 1, cmd));
   transport.attach(world);
   const cap = matchCapTicksOf(config);
@@ -251,6 +250,25 @@ export function readingOf(t: TableSpec, runs: readonly SkirmishRun[]): Reading[]
 /** How far apart two rates of `games` games must be to differ for real: 8 points at 168 games, growing as the games fall (the design, section 5). */
 export const trustPoints = (games: number): number => (games <= 0 ? 100 : READING_POINTS * Math.sqrt(READING_GAMES / games));
 
+/** The whole report: the header that names the seeds, then each table, or why a table is not a reading. `short` when any set is incomplete. */
+export function report(tables: readonly TableSpec[], runs: readonly SkirmishRun[], seeds: number, base: number, how: string): { text: string; short: boolean } {
+  const out: string[] = [];
+  out.push(`skirmish probe (GH-3351): ${tables.length} table(s), ${runs.length} games, ${how}`);
+  out.push(`seeds ${base} to ${base + seeds - 1}, ${seeds} a cell; the same seeds for every arm, level and stand-in, so two arms of a cell differ by the arm alone`);
+  out.push('the player is a stand-in: the shipped commander on the human seat, once with the behaviour of Hard and once of Easy. It uses no ability and buys as the computer buys.');
+  out.push('not played (no input in the game for them): the design\'s add-for-free rows, its one-unit rows, its save-for-one-unit rows, the medical table');
+  let short = false;
+  for (const t of tables) {
+    out.push('');
+    const gaps = shortfalls(t, runs, seeds, base);
+    if (gaps.length > 0) {
+      short = true;
+      out.push(`## ${t.title}`, 'NOT A READING: the set is incomplete.', ...gaps.map((g) => `  ${g}`));
+    } else out.push(tableText(t, runs));
+  }
+  return { text: out.join('\n'), short };
+}
+
 const ARM_LABEL: Record<Arm, string> = { standard: 'standard kit', swap: 'swap', menu: 'all twelve on the camp menu' };
 const cellText = (r: Rate): string => `${pct(r).toFixed(0)}%`.padStart(4);
 
@@ -283,9 +301,12 @@ export function tableText(t: TableSpec, runs: readonly SkirmishRun[]): string {
   }
   if (t.reading) {
     const out8 = reading.filter((r) => !r.within);
+    // A table with fewer games than the 168 the 8 points were stated for cannot tell 8 points from none: say which of the
+    // levels outside 8 are also past what its own games can tell apart, so a small table's noise is not read as a finding.
+    const real = out8.filter((r) => Math.abs(r.diff) > trustPoints(r.games));
     out.push(out8.length === 0
       ? `READING: within ${READING_POINTS} points at every level`
-      : `READING: OUTSIDE ${READING_POINTS} points at ${out8.map((r) => r.level).join(', ')}`);
+      : `READING: OUTSIDE ${READING_POINTS} points at ${out8.map((r) => r.level).join(', ')}; past what ${games} games a cell can tell apart (about ${trustPoints(games).toFixed(0)} points): ${real.length === 0 ? 'none' : real.map((r) => r.level).join(', ')}`);
   }
   return out.join('\n');
 }

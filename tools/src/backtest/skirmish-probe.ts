@@ -1,6 +1,7 @@
 // The skirmish probe (GH-3351, slice S3 of the GH-3345 design): what do the Store specials do to a skirmish against the computer?
 //
 //   pnpm skirmish:probe [-- --tables=mirror,mirror-points,...] [--seeds=12] [--seed-base=335100] [--jobs=2] [--out=<json>]
+//   pnpm skirmish:probe -- --from=<json>      print the tables again from a saved run's games; nothing is played
 //
 // REPORT ONLY. It tunes nothing, changes no data and gates nothing: it prints the tables of the design's section 5 that the
 // game itself can play, from seeds it names, and the S3 reading beside them (with the swap on both sides, each level stays
@@ -19,10 +20,10 @@
 //
 // Cells run in child processes, at most `--jobs` at a time (default 2), each printing one JSON line a match.
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Matchup, WinMode } from '@lions/net';
-import { PROBE_LEVELS, SEEDS_A_CELL, SEED_BASE, TABLES, cellsOf, planRefusal, playSkirmish, shortfalls, tableText, type ProbeCell, type SkirmishRun, type TableSpec } from './skirmish-probe-match';
+import { PROBE_LEVELS, SEEDS_A_CELL, SEED_BASE, TABLES, cellsOf, planRefusal, playSkirmish, report, type ProbeCell, type SkirmishRun, type TableSpec } from './skirmish-probe-match';
 
 function arg(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -64,6 +65,22 @@ async function main(): Promise<void> {
     worker(t, { map, matchup: t.matchup as Matchup, winMode: t.winMode as WinMode | null }, seeds, base);
     return;
   }
+  // A saved run, printed again: its own tables, seeds and games, held to the same completeness check as a fresh one.
+  const from = arg('from');
+  const saved = from === undefined ? null : (JSON.parse(readFileSync(from, 'utf8')) as { seeds: number; base: number; tables: string[]; runs: SkirmishRun[] });
+  if (saved !== null) {
+    const tables = TABLES.filter((t) => saved.tables.includes(t.id));
+    const refused = planRefusal({ tables, maps: null, levels: [...PROBE_LEVELS], seeds: saved.seeds, base: saved.base });
+    if (refused !== null) {
+      process.stderr.write(`skirmish probe: refused. ${refused}\n`);
+      process.exitCode = 2;
+      return;
+    }
+    const printed = report(tables, saved.runs, saved.seeds, saved.base, `printed again from a saved run, nothing played`);
+    process.stdout.write(`${printed.text}\n`);
+    if (printed.short) process.exitCode = 1;
+    return;
+  }
   const names = (arg('tables') ?? TABLES.map((t) => t.id).join(',')).split(',').filter(Boolean);
   const unknown = names.filter((n) => !TABLES.some((t) => t.id === n));
   const tables = TABLES.filter((t) => names.includes(t.id));
@@ -86,24 +103,11 @@ async function main(): Promise<void> {
       runs.push(...got);
     }
   }));
-  const out: string[] = [];
-  out.push(`skirmish probe (GH-3351): ${tables.length} table(s), ${runs.length} games, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-  out.push(`seeds ${base} to ${base + seeds - 1}, ${seeds} a cell; the same seeds for every arm, level and stand-in, so two arms of a cell differ by the arm alone`);
-  out.push('the player is a stand-in: the shipped commander on the human seat, once with the behaviour of Hard and once of Easy. It uses no ability and buys as the computer buys.');
-  out.push('not played (no input in the game for them): the design\'s add-for-free rows, its one-unit rows, its save-for-one-unit rows, the medical table');
-  let short = false;
-  for (const t of tables) {
-    out.push('');
-    const gaps = shortfalls(t, runs, seeds, base);
-    if (gaps.length > 0) {
-      short = true;
-      out.push(`## ${t.title}`, `NOT A READING: the set is incomplete.`, ...gaps.map((g) => `  ${g}`));
-    } else out.push(tableText(t, runs));
-  }
-  process.stdout.write(`${out.join('\n')}\n`);
+  const printed = report(tables, runs, seeds, base, `${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  process.stdout.write(`${printed.text}\n`);
   const json = arg('out');
   if (json !== undefined) writeFileSync(json, `${JSON.stringify({ seeds, base, tables: tables.map((t) => t.id), runs })}\n`);
-  if (short) process.exitCode = 1;
+  if (printed.short) process.exitCode = 1;
 }
 
 main().catch((e: unknown) => {

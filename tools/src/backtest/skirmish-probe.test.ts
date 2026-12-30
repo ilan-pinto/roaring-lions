@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { offlineConfig } from '../../../packages/app/src/net/offline-match';
 import {
   ARMS, PROBE_LEVELS, READING_GAMES, READING_POINTS, SEEDS_A_CELL, SEED_BASE, STAND_INS, TABLES,
-  armFault, askedOf, carriedBy, cellsOf, planRefusal, playSkirmish, pooled, readingOf, requestOf, runKey, shortfalls, tableText, trustPoints,
+  armFault, askedOf, carriedBy, cellsOf, planRefusal, playSkirmish, pooled, readingOf, report, requestOf, runKey, shortfalls, tableText, trustPoints,
   type Arm, type ProbeLevel, type SkirmishRun, type StandIn, type TableSpec,
 } from './skirmish-probe-match';
 
@@ -95,6 +95,10 @@ describe('an arm is what it claims', () => {
     expect(a.by).not.toBe('none');
     expect(a.ticks).toBeGreaterThan(200);
     expect(playSkirmish('mirror', cell, 'easy', 'swap', SEED_BASE, 'hard')).toEqual(a);
+    // The stand-in's brain is the one named: Easy's plays the same seed another way.
+    const e = playSkirmish('mirror', cell, 'easy', 'swap', SEED_BASE, 'easy');
+    expect(e.standIn).toBe('easy');
+    expect([e.ticks, e.verdict, e.by]).not.toEqual([a.ticks, a.verdict, a.by]);
     // The standard arm on the same seed is another match: its config carries nothing.
     const s = playSkirmish('mirror', cell, 'easy', 'standard', SEED_BASE, 'hard');
     expect([s.swaps, s.menu, armFault(s)]).toEqual([[0, 0], 0, null]);
@@ -176,15 +180,40 @@ describe('the tables and the reading', () => {
     expect(text).toContain('| tel_marum | 75% / 75% / 75% | 75% / 83% / 67% |');
     expect(text).toContain('medium: swap, both sides 83% against standard kit 75%: +8.3 points (168 games a cell; two rates differ for real past about 8)');
     expect(text).toContain('hard: swap, both sides 67% against standard kit 75%: -8.3 points');
-    expect(text).toContain('READING: OUTSIDE 8 points at medium, hard');
+    expect(text).toContain('READING: OUTSIDE 8 points at medium, hard; past what 168 games a cell can tell apart (about 8 points): medium, hard');
     expect(tableText(t, runsFor(t, 12, ({ n }) => n < 9))).toContain('READING: within 8 points at every level');
     // Against Sarim the computer swaps nothing, so the row is "swap", and a table that takes no reading prints none.
     const camp = tableText(table('kdf-camp'), runsFor(table('kdf-camp'), 12, ({ arm, n }) => (arm === 'standard' ? n < 6 : n < 9)));
     expect(camp).toContain('| swap |  75% |  75% |  75% |');
     expect(camp).toContain('hard: swap 75% against standard kit 50%: +25.0 points (48 games a cell; two rates differ for real past about 15)');
     expect(camp).not.toContain('READING');
+    // A small table: 3 maps x 2 stand-ins x 12 seeds is 72 games a cell, which cannot tell 8 points from none (about 12).
+    // Hard is 9 of 12 against 8 of 12: -8.3 points, outside 8 and inside 12. Medium is 9 against 7: -16.7, past both.
+    const small = table('mirror-camp');
+    const smallText = tableText(small, runsFor(small, 12, ({ arm, level, n }) => (arm === 'standard' ? n < 9 : level === 'hard' ? n < 8 : level === 'medium' ? n < 7 : n < 9)));
+    expect(smallText).toContain('READING: OUTSIDE 8 points at medium, hard; past what 72 games a cell can tell apart (about 12 points): medium');
+    expect(tableText(small, runsFor(small, 12, ({ arm, level, n }) => (arm === 'standard' ? n < 9 : level === 'hard' ? n < 8 : n < 9)))).toContain('READING: OUTSIDE 8 points at hard; past what 72 games a cell can tell apart (about 12 points): none');
     const menu = tableText(table('kdf-menu'), runsFor(table('kdf-menu'), 16, () => false));
     expect(menu).toContain('3 map(s) x 1 stand-in(s): 48 games a cell.');
     expect(menu).toContain('| all twelve on the camp menu |   0% |   0% |   0% |');
+  });
+});
+
+describe('the report', () => {
+  it('names its seeds and prints each table, or says why one is not a reading', () => {
+    const t = table('mirror-camp');
+    const whole = runsFor(t, 2, () => true);
+    const ok = report([t], whole, 2, SEED_BASE, '3 s');
+    expect(ok.short).toBe(false);
+    expect(ok.text.split('\n')[0]).toBe('skirmish probe (GH-3351): 1 table(s), 72 games, 3 s');
+    expect(ok.text).toContain('seeds 335100 to 335101, 2 a cell');
+    expect(ok.text).toContain('## KDF against KDF, camp');
+    expect(ok.text).toContain('| swap, both sides | 100% | 100% | 100% |');
+    const cut = report([t, table('kdf-camp')], whole.slice(1), 2, SEED_BASE, '3 s');
+    expect(cut.short).toBe(true);
+    expect(cut.text).toContain('NOT A READING: the set is incomplete.\n  1 of 72 game(s) not played, first mirror-camp|milh_flats|easy|hard|standard|335100');
+    expect(cut.text).toContain('  48 of 48 game(s) not played, first kdf-camp|wadi_tarfan_l|easy|hard|standard|335100');
+    // No table is printed for a set that is not whole.
+    expect(cut.text).not.toContain('| standard kit |');
   });
 });
