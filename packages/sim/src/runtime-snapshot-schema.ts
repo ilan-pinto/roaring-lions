@@ -423,7 +423,7 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   // GH-1438 E8 pacing: one word per trigger (the length `start()` builds, as `firedTriggers`), an abduct's escort state:
   // walking, off, or a halt or a walk-on with its tick. Written by `stepAbductPace` and `abductOrdered`, read next tick.
   // Every runtime HAS it; only one whose mission has an `abduct` trigger writes it, so only that one carries it: no shipped
-  // mission authors an abduct, and every shipped mission's runtime digest stays the one an earlier build wrote (65675699).
+  // mission authors an abduct, and every shipped mission's runtime digest stayed the one an earlier build wrote (65675699; 2496806230 since GH-3374's `tunnelsSeen`).
   { name: 'abductPace', cls: 'state', kind: array(SCALAR), when: 'abduct' },
   // GH-298 (officers S7): config, for `start()` alone writes it, from `ctx.officer`, which the target of a restore is built
   // with. Every runtime HAS it (empty); only one with an officer fielded folds it, so every shipped mission's runtime
@@ -432,6 +432,9 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   // GH-298 (officers S6): the fires officer's priority call: how many were made (the first is free), and when the next may be.
   { name: 'priorityCalls', cls: 'state', kind: SCALAR, when: 'officer' },
   { name: 'priorityReadyTick', cls: 'state', kind: SCALAR, when: 'officer' },
+  // GH-3374: the counted collapse routes side 0 has identified at least once. In every runtime, so it moves the schema
+  // digest: it is one of the rows that share save epoch 12.
+  { name: 'tunnelsSeen', cls: 'state', kind: set(SCALAR) },
 ];
 
 // --- the objects a runtime owns -------------------------------------------------------------
