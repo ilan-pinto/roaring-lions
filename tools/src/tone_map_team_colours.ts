@@ -125,6 +125,82 @@ export function listed(rows: readonly Row[]): Row[] {
   return rows.filter((r) => r.after.some((d) => underFloor(d) || losesOverATenth(r.before, d)));
 }
 
+/**
+ * GH-3326: THE GATE over what the reading found. The grade gate (`grade_team_colours.ts`) starts from a colour taken as already
+ * tone mapped, so it read 32.7 where a deuteranope's enemy colour against the warning yellow is 23.6 on screen at dawn. This
+ * holds the grade gate's own rule (`FLOOR`, `KEEP`, its three levels) AFTER the mapper, by day as well as under each grade on
+ * disk, at the two strengths the grade gate reads.
+ *
+ * The colours are the four a player has to tell apart, per colour set: their own, the enemy's, the civilians' (the third slot
+ * of `paletteTeamColors`: `limestone.0` in every set, never `team.neutral`) and the warning yellow (`team.neutral`: an HP bar's
+ * middle band, an unheld objective zone, a cut supply route). Every pair of the four is held.
+ *
+ * As in the report, these are figures computed from the swatches: the light's colour, a blend over the ground, haze, vignette
+ * and bloom are not in them. A picture of 30 Dec 2026 (deuteranopia, dawn) read the warning yellow against the enemy colour at
+ * 26.8 as an unheld zone's tint where this reads 23.6 (strength 1).
+ */
+export const SCREEN_ROLES = ['own', 'enemy', 'civilian', 'warning'] as const;
+export type ScreenRole = (typeof SCREEN_ROLES)[number];
+export interface ScreenSet {
+  readonly name: string;
+  readonly kind: CvdKind | null;
+  readonly colors: Readonly<Record<ScreenRole, string>>;
+}
+export const SCREEN_STRENGTHS: readonly number[] = [1, 1.5];
+
+/** The four colours of each set on disk. `civilian` is passed in: the caller reads it where the renderer does. */
+export function screenSets(civilian: string): ScreenSet[] {
+  return TEAM_SETS.map((s) => ({ name: s.name, kind: s.kind, colors: { own: s.colors.kedem, enemy: s.colors.hostile, civilian, warning: s.colors.neutral } }));
+}
+
+export interface ScreenReading {
+  readonly set: string;
+  readonly level: number;
+  readonly pair: string;
+  /** `day`, or `<grade>@<strength>`. */
+  readonly stage: string;
+  readonly before: number;
+  readonly after: number;
+  readonly need: number;
+}
+
+/** Every (set, level, pair, stage) as that set's player sees it: before the mapper, and on screen. */
+export function screenReadings(sets: readonly ScreenSet[], tonemap: Tonemap = acesFilmic): ScreenReading[] {
+  const mapped = (s: Rgb): Rgb => map3(tonemap(s), encode);
+  const stages: [string, (s: Rgb) => Rgb][] = [['day', mapped]];
+  for (const strength of SCREEN_STRENGTHS) {
+    for (const g of gradesOnDisk()) {
+      const resolved = resolveGrade(g, strength);
+      stages.push([`${g.id}@${strength}`, (s) => gradeColor(mapped(s), resolved)]);
+    }
+  }
+  const out: ScreenReading[] = [];
+  for (const set of sets) {
+    for (const level of LEVELS) {
+      const scene = (role: ScreenRole): Rgb => map3(map3(toRgb(set.colors[role]), (v) => v * level), decode);
+      const plain = (role: ScreenRole): string => toHex(map3(scene(role), encode));
+      for (let i = 0; i < SCREEN_ROLES.length; i++) {
+        for (let j = i + 1; j < SCREEN_ROLES.length; j++) {
+          const [a, b] = [SCREEN_ROLES[i], SCREEN_ROLES[j]];
+          const before = seen(plain(a), plain(b), set.kind);
+          const need = before >= FLOOR ? FLOOR : before * KEEP;
+          for (const [stage, f] of stages) {
+            out.push({ set: set.name, level, pair: `${a}/${b}`, stage, before, after: seen(toHex(f(scene(a))), toHex(f(scene(b))), set.kind), need });
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Every reading that breaks the rule. Empty is a pass. */
+export function screenFailures(sets: readonly ScreenSet[], tonemap: Tonemap = acesFilmic): string[] {
+  return screenReadings(sets, tonemap)
+    .filter((r) => r.after < r.need)
+    .map((r) => `${r.set} level ${r.level} ${r.stage}: ${r.pair} is ${r.after.toFixed(1)} on screen (${r.before.toFixed(1)} before the mapper); needs ${r.need.toFixed(1)}`);
+}
+
 const n = (v: number): string => v.toFixed(1);
 const vision = (v: CvdKind | null): string => v ?? 'plain';
 

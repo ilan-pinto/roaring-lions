@@ -35,7 +35,7 @@ describe('bindLiveTeamColors (VR-01)', () => {
     // The resolver is variant-aware: what the HP bar, the silhouettes and
     // the objective tint ask for by key.
     expect(resolve('team.kedem')).toBe('#0072B2');
-    expect(resolve('team.neutral')).toBe('#F0E442');
+    expect(resolve('team.neutral')).toBe('#F5EB6E');
     // Non-team keys are the plain palette.
     expect(resolve('scrub.0')).toBe('#6B8A4A');
     // The SAME array to both, so a dot and a ring cannot disagree.
