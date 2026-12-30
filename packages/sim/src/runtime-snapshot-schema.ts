@@ -432,6 +432,9 @@ export const RUNTIME_SNAPSHOT_SCHEMA: readonly RuntimeRow[] = [
   // GH-298 (officers S6): the fires officer's priority call: how many were made (the first is free), and when the next may be.
   { name: 'priorityCalls', cls: 'state', kind: SCALAR, when: 'officer' },
   { name: 'priorityReadyTick', cls: 'state', kind: SCALAR, when: 'officer' },
+  // GH-3374: the counted collapse routes side 0 has identified at least once. In every runtime, so it moves the schema
+  // digest: it is one of the rows that share save epoch 12.
+  { name: 'tunnelsSeen', cls: 'state', kind: set(SCALAR) },
 ];
 
 // --- the objects a runtime owns -------------------------------------------------------------
