@@ -1,5 +1,7 @@
 // packages/app/src/ui/objectives.test.ts
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { clockText } from './hud-model';
 import { objectivesPanel, type ObjectiveRow } from './objectives';
@@ -248,6 +250,15 @@ describe('the tunnel count under an objective', () => {
       p.refresh();
       expect(line()).toBe(words);
     }
+    p.dispose();
+  });
+
+  it('starts the count under the words, not under the icon', () => {
+    const host = document.createElement('div');
+    const p = objectivesPanel(host, { rows: () => [collapse(2, 0)], paysCredits: true });
+    expect(p.el.querySelector('.rl-obj__tally')?.parentElement?.className).toBe('rl-obj__text');
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+    expect(css.match(/\n\.rl-obj__tally \{([^}]*)\}/)?.[1]).toMatch(/display:\s*block;/);
     p.dispose();
   });
 

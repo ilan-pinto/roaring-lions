@@ -4810,3 +4810,34 @@ describe('the tunnel count on the strip', () => {
     expect(narrow?.[1]).toMatch(/display:\s*none;/);
   });
 });
+
+// GH-3374: the count beside it takes room, so the line is shorter. The words give it up, never the time.
+describe('an objective line that carries its clock', () => {
+  const sheet = (): string => readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+  const decls = (selector: string): string => sheet().split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+
+  it('boxes the words and leaves the clock outside the box', () => {
+    const r = rig(mission());
+    const line = r.host.querySelector('[data-obj="hold_west"]')!;
+    expect(line.classList.contains('rl-strip__obj--timed')).toBe(true);
+    const words = line.querySelector(':scope > .rl-strip__words')!;
+    expect(words.textContent?.trim()).toBe('Hold the west');
+    expect(words.querySelector('b')).toBeNull();
+    expect(line.querySelector(':scope > b')?.textContent).toContain('2:40');
+  });
+
+  it('leaves a line without a clock as one run of text', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    const line = r.host.querySelector('[data-obj="a"]')!;
+    expect(line.classList.contains('rl-strip__obj--timed')).toBe(false);
+    expect(line.querySelector('.rl-strip__words')).toBeNull();
+  });
+
+  it('cuts the words with an ellipsis and never shrinks the clock', () => {
+    expect(decls('.rl-strip__obj--timed')).toMatch(/display:\s*flex;/);
+    expect(decls('.rl-strip__words')).toMatch(/min-width:\s*0;/);
+    expect(decls('.rl-strip__words')).toMatch(/overflow:\s*hidden;/);
+    expect(decls('.rl-strip__words')).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(decls('.rl-strip__obj--timed b')).toMatch(/flex:\s*none;/);
+  });
+});

@@ -1859,16 +1859,20 @@ export class Hud {
         // otherwise read as the primary's own timer.
         const inline =
           hold && hold.id === primary.id
-            ? ` <b class="${textToneClass(hold.tone)}">${hold.text}</b>`
+            ? `<b class="${textToneClass(hold.tone)}">${hold.text}</b>`
             : '';
+        // GH-3374: with a clock on the line, the words get a box of their own, so a short strip cuts them and never
+        // the time.
+        const words = `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}`;
+        const line = inline === '' ? words : `<span class="rl-strip__words">${words}</span> ${inline}`;
         const tone =
           primary.status === 'complete' ? 'rl-good' : primary.status === 'failed' ? 'rl-bad-text' : '';
         // `tabindex="0"`: the row is reachable by Tab, so a keyboard or
         // screen-reader player can land on the objective and have it read --
         // and so the focus `renderStrip` restores below has somewhere to go.
         rows.push(
-          `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">` +
-            `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}${inline}</span>`
+          `<span class="rl-strip__obj ${inline === '' ? '' : 'rl-strip__obj--timed '}${tone}" ` +
+            `data-obj="${escapeHtml(primary.id)}" tabindex="0">${line}</span>`
         );
         rows.push(...tallySegment(primary));
       }

@@ -207,12 +207,12 @@ export function objectivesPanel(
         }
       }
 
-      // GH-3374: on a line of its own under the objective it counts.
+      // GH-3374: on a line of its own under the words of the objective it counts, so it starts where they do.
       if (o.tunnels) {
         const tally = document.createElement('span');
         tally.className = 'rl-obj__tally';
         tally.textContent = tunnelTallyText(o.tunnels, 'panel');
-        li.appendChild(tally);
+        text.appendChild(tally);
       }
 
       list.appendChild(li);

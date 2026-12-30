@@ -2228,9 +2228,10 @@ fieldset.rl-report-dialog__reasons {
   flex: 1 1 auto;
   color: var(--ink-dim);
 }
-/* GH-3374: the route count takes a line of its own under the objective. */
+/* GH-3374: the route count takes a line of its own under the objective's words, inside their column. */
 .rl-obj__tally {
-  flex-basis: 100%;
+  display: block;
+  font-weight: 400;
   color: var(--ink-dim);
 }
 .rl-obj[data-primary='1'] .rl-obj__text {
@@ -2530,6 +2531,20 @@ fieldset.rl-report-dialog__reasons {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* GH-3374: an objective line that carries its own clock. Only the words shrink and cut; the time keeps its width. */
+.rl-strip__obj--timed {
+  display: flex;
+  align-items: baseline;
+  column-gap: 0.3em; /* a word space: the one between the two spans is not drawn in a flex box */
+}
+.rl-strip__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl-strip__obj--timed b {
+  flex: none;
 }
 /* A failable primary's clock running while the strip shows another primary
    (Tel Marum II, 2026-09-06). Same shrink rule as the objective it rides
