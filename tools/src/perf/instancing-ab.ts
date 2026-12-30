@@ -55,7 +55,9 @@ if (refusal !== null) {
 }
 const port = await claimPort('instancing-ab', 'INSTANCING_AB_PORT', INSTANCING_DEFAULT_PORT);
 const map = arg('map', 'milh_flats_l');
-const out = path.resolve(arg('out', 'instancing-ab'));
+/** This checkout's root, which a relative `--out` resolves from (GH-2681); `--root` may serve another checkout. */
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..');
+const out = path.resolve(REPO_ROOT, arg('out', '.superpowers/instancing-ab'));
 const views = arg('views', 'centre,1')
   .split(';')
   .map((v) => v.split(','))

@@ -269,6 +269,7 @@ import json
 import math
 import os
 import struct
+import sys
 import tempfile
 from collections import Counter
 
@@ -276,20 +277,21 @@ import bpy
 import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 
-#: The supplied blends live in the MAIN repo only -- `art/blend/` is gitignored
-#: and is not present in a worktree, which is why this is an absolute path to the
-#: main checkout rather than `REPO`-relative like every other tool here.
-SRC_BLEND = (
-    "/Users/ilpinto/dev/roaring-lions/art/blend/KDF/mortor team/"
-    "Meshy_AI_mortar_crew_loading_0831170353_image-to-3d-texture.blend"
+#: The supplied blends are local-only -- `art/blend/` is gitignored -- so they are
+#: read under RL_BLEND_SOURCE_ROOT when that is set, else under this repository.
+SRC_BLEND = blend_source(
+    "art", "blend", "KDF", "mortor team",
+    "Meshy_AI_mortar_crew_loading_0831170353_image-to-3d-texture.blend",
 )
 #: The travel-pose sibling -- `move`'s geometry. See "The limbered state" in the
 #: module docstring for why this file used to declare it and never open it, and what
 #: that cost.
-SRC_STANDING = (
-    "/Users/ilpinto/dev/roaring-lions/art/blend/KDF/mortor team/"
-    "Meshy_AI_mortar_crew_standing_0831170455_image-to-3d-texture.blend"
+SRC_STANDING = blend_source(
+    "art", "blend", "KDF", "mortor team",
+    "Meshy_AI_mortar_crew_standing_0831170455_image-to-3d-texture.blend",
 )
 
 #: Which supplied blend each clip's geometry comes from.
@@ -955,9 +957,8 @@ def check_clip_sources():
             f"SOURCE_BLEND declares {unused}, which no clip reads -- this is the "
             f"exact shape of issue #145. Wire it to a clip or delete it."
         )
-    for name, path in SOURCE_BLEND.items():
-        if not os.path.exists(path):
-            raise RuntimeError(f"source blend {name!r} missing: {path}")
+    for path in SOURCE_BLEND.values():
+        require_blend_source(path)  # GH-2449: exits naming the path and RL_BLEND_SOURCE_ROOT
     print("clip sources:", {c: CLIP_SOURCES[c] for c in CLIP_ORDER})
 
 
@@ -995,7 +996,7 @@ def append_standing_mesh():
     deleted, so a stray empty or a display plinth cannot be mistaken for a figure by
     the connected-component split."""
     before = set(bpy.data.objects.keys())
-    with bpy.data.libraries.load(SRC_STANDING, link=False) as (src, dst):
+    with bpy.data.libraries.load(require_blend_source(SRC_STANDING), link=False) as (src, dst):
         dst.objects = list(src.objects)
     added = [bpy.data.objects[n] for n in set(bpy.data.objects.keys()) - before]
     for ob in added:
@@ -1875,7 +1876,7 @@ def prepare_loading():
     """The kneeling tableau -- unchanged from the revision that shipped, lifted out of
     `main` only so a second source can run beside it. Returns the decimated role
     meshes, the per-figure frames, the emplaced weapon's anchor and the head gate."""
-    bpy.ops.wm.open_mainfile(filepath=SRC_BLEND)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_BLEND))
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
     mesh_obj = max(meshes, key=lambda o: len(o.data.vertices))
     print(f"loading source: {mesh_obj.name}, {len(mesh_obj.data.vertices)} verts, "

@@ -181,12 +181,13 @@ describe('whoami (S2)', () => {
     const k = await seeded();
     await k.db.prepare("DELETE FROM admin_member").run();
     const who = async (game?: string) => (await k.call('GET', '/stats/api/members/whoami', { game })).json();
-    expect(await who()).toEqual({ admin: false, publicId: null, open: false });
-    expect(await who(k.admin)).toEqual({ admin: false, publicId: 'ADMQ0001', open: false });
+    const casual = { value: 'closed', effective: 'closed', openOk: false };   // GH-2877: the casual switch, closed and with no pepper
+    expect(await who()).toEqual({ admin: false, publicId: null, open: false, casual });
+    expect(await who(k.admin)).toEqual({ admin: false, publicId: 'ADMQ0001', open: false, casual });
     await k.db.prepare("INSERT INTO admin_member VALUES ('adm', 1)").run();
     await k.flag('open');
-    expect(await who(k.admin)).toEqual({ admin: true, publicId: 'ADMQ0001', open: true });
-    expect(await who(k.player)).toEqual({ admin: false, publicId: 'PQYR0002', open: true });
+    expect(await who(k.admin)).toEqual({ admin: true, publicId: 'ADMQ0001', open: true, casual });
+    expect(await who(k.player)).toEqual({ admin: false, publicId: 'PQYR0002', open: true, casual });
   });
 
   it('needs the password session', async () => {

@@ -26,8 +26,10 @@ export const VEHICLE_SPACING = 2;
 export const VEHICLE_RANK_DEPTH = 3;
 /** One team per tile, ranks one tile apart. */
 export const INFANTRY_SPACING = 1;
-/** The first infantry rank sits this many rows behind the last vehicle rank. */
-export const VEHICLE_TO_INFANTRY_GAP = 1;
+/** The first infantry rank sits this many rows behind the last vehicle rank. 2 since GH-1360 S5b (design D10): a team's circle (r up to 0.45) must clear the
+ *  longest hull's capsule at the first rank, and a Namer is 1.22 long (1.22 + 0.45 = 1.67), a Tzav, the longest, 1.42 (1.87), so one row (1 tile) put a team inside
+ *  its own column's hull. It makes every mixed group one row deeper. Held by `tools/src/formation_infantry_gap.test.ts` against every shipped footprint. */
+export const VEHICLE_TO_INFANTRY_GAP = 2;
 /** Ranks are tried this far behind the click first. A group the grid cannot seat
  *  inside it is not dropped at the click (GH-929): the search is run again with
  *  the radius doubled, up to MAX_SEARCH_RADIUS, so the radius follows the need. */

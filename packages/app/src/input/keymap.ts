@@ -161,14 +161,41 @@ function holder(b: Bindings, key: string, modifier: 'ctrl' | undefined, except?:
   return null;
 }
 
+/** The first two actions, in `ACTIONS` order, bound to one key with one modifier; `null` when the table has none. */
+function firstClash(b: Bindings): [Action, Action] | null {
+  for (let i = 0; i < ACTIONS.length; i++) {
+    const a = ACTIONS[i];
+    const later = holder(b, b[a.id], a.modifier, a.id);
+    if (later !== null) return [a.id, later];
+  }
+  return null;
+}
+
+/**
+ * The stored overrides (`lions.settings`), laid over the defaults (GH-2560). Every valid override goes on first, and
+ * collisions are resolved in the FINAL table, the one `rebind` checked when the player made them: applied one at a
+ * time against the defaults, Mute to K then Halt to M read Halt's M as Mute's and dropped it on every reload. A
+ * collision sends the overridden action back to its default, and when both are overridden, the later one in `ACTIONS`
+ * order. Each revert removes one override and the all-defaults table has no collision (pinned in keymap.test.ts), so
+ * the loop ends.
+ */
 export function bindingsFrom(overrides: Record<string, string>): Bindings {
   const out = Object.fromEntries(ACTIONS.map((a) => [a.id, a.key])) as Record<Action, string>;
-  for (const [id, key] of Object.entries(overrides)) {
-    if (!isAction(id) || !spec(id).rebindable) continue;
-    const k = norm(key);
-    if (!isKeyName(k) || unassignable(k)) continue;
-    if (holder(out, k, spec(id).modifier, id) !== null) continue;
-    out[id] = k;
+  const moved = new Set<Action>();
+  for (const a of ACTIONS) {
+    if (!a.rebindable || !Object.hasOwn(overrides, a.id)) continue;
+    const k = norm(overrides[a.id]);
+    if (!isKeyName(k) || unassignable(k) || k === a.key) continue;
+    out[a.id] = k;
+    moved.add(a.id);
+  }
+  for (let clash = firstClash(out); clash !== null; clash = firstClash(out)) {
+    const [early, late] = clash;
+    const back = moved.has(late) ? late : early;
+    // Never reached while the defaults are collision-free; a guard against looping if that pin is ever broken.
+    if (!moved.has(back)) break;
+    out[back] = spec(back).key;
+    moved.delete(back);
   }
   return out;
 }

@@ -35,7 +35,7 @@
 // First Light's passive control is seed-sensitive (see
 // `first_light_fence.test.ts`) and 424242 is the seed its verdict is pinned at.
 
-import { applyTerrain, assemblyLayout, parseMap, roadMaskOf, structures as structureCatalogue, units } from '@lions/data';
+import { applyTerrain, assemblyLayout, deviceTypes, parseMap, roadMaskOf, structures as structureCatalogue, units } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import type { ParsedMap } from '@lions/data';
 import {
@@ -140,6 +140,8 @@ export function missionStage(
   }
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u as Parameters<typeof sim.addUnitType>[0]));
+  // GH-7 S4: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
 
   const context = (ledger: LedgerData): MissionContext => ({
     typeIdOf: (id) => {

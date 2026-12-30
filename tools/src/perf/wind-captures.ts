@@ -45,9 +45,9 @@ if (refusal !== null) {
   process.exit(2);
 }
 const { port: PORT } = await claimPortOrAttach(TAG, 'WIND_CAPTURE_PORT', 5181);
-const OUT = resolve(arg('out', 'wind-sheets-out'));
-const ONLY = arg('only', 'arid,green,highland,wetland').split(',');
 const ROOT = resolve(import.meta.dirname, '../../..');
+const OUT = resolve(ROOT, arg('out', '.superpowers/wind-sheets'));
+const ONLY = arg('only', 'arid,green,highland,wetland').split(',');
 mkdirSync(OUT, { recursive: true });
 const lines: string[] = [];
 const say = (s: string): void => {

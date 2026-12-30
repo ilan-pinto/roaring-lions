@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { MAYA, officerRuntimeWorld } from './officer-runtime-world.test-helper';
 import { describe, expect, it } from 'vitest';
 import {
   ECONOMY_SEED,
@@ -106,7 +107,7 @@ const EXPECT: Readonly<Record<'MissionRuntime' | RowSetName, { config: string[];
     config: [
       'sim', 'mission', 'ctx', 'startingIds', 'enemyAtStart', 'civIds', 'razeTargets', 'razeExempt', 'onLoan', 'collapseTargets',
       'convoyEntry', 'zoneTiles', 'zoneRects', 'holdView', 'routeSource', 'enemyMenu', 'enemyMinCost', 'marked', 'riseOf', 'riseCount',
-      'authoredLines0',
+      'authoredLines0', 'officerIds',
     ],
     scratch: ['ventOut', 'zoneStateOut', 'cutSpan', 'fromTile', 'rearTile', 'incomeRead', 'refusedByPopulation', 'riseHolder'],
     derived: [],
@@ -228,13 +229,14 @@ describe('runtime snapshot schema: completeness over the versus works world', ()
 });
 
 describe('runtime snapshot schema: the table itself', () => {
-  it('the 105 rows are in creation order, each name once', () => {
+  it('the 108 rows are in creation order, each name once', () => {
     // 100, then the four side-1 works rows of a works-only runtime (versus field works), which every runtime HAS, then
-    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger).
+    // E8's `abductPace` (GH-1438, the escort's pacing word per trigger), then officers S7's `officerIds` and S6's
+    // two priority-call words (GH-298).
     const { rt } = economySetup(ECONOMY_SEED);
     expect(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).toEqual(Object.keys(rt));
-    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(105);
-    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(105);
+    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(108);
+    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(108);
   });
 
   it('the classes are exactly the ones the design names; everything else is state', () => {
@@ -430,6 +432,9 @@ describe('runtime snapshot schema: the census', () => {
     walkSink((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkForward((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkVersusWorks((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
+    // The officer world (GH-298 S7) alone fills `officerIds`; the complaints are read, for no other spec walks it.
+    const officer = officerRuntimeWorld(MAYA);
+    expect(checkRuntime('officer@0', officer.rt, officer.sim, seen)).toEqual([]);
     const unexercised = ALL_KEYS.filter((k) => !seen.has(k)).sort();
     // A row that appears here has only ever been checked against an empty container or a null: its
     // kind is the schema's claim from reading `mission.ts`, not something a live value confirmed.
@@ -824,7 +829,7 @@ const ROWS_ONLY_THE_SINK_WORLD_FILLS: readonly string[] = [
   'CivilianFlight.evacuatedSet', 'CivilianFlight.fledSet', 'MissionRuntime.aimedAtWounded', 'MissionRuntime.appendedAnchors', 'MissionRuntime.civIds',
   'MissionRuntime.collapseTargets', 'MissionRuntime.enemyLast', 'MissionRuntime.enemyMenu', 'MissionRuntime.entityRoster',
   'MissionRuntime.abductPace', 'MissionRuntime.externallyCompleted', 'MissionRuntime.firedTriggers', 'MissionRuntime.marked', 'MissionRuntime.markedThisMission',
-  'MissionRuntime.onLoan', 'MissionRuntime.patrols', 'MissionRuntime.pendingIntelEvents', 'MissionRuntime.razeExempt',
+  'MissionRuntime.officerIds', 'MissionRuntime.onLoan', 'MissionRuntime.patrols', 'MissionRuntime.pendingIntelEvents', 'MissionRuntime.razeExempt',
   'MissionRuntime.razeTargets', 'MissionRuntime.rescuedBack', 'MissionRuntime.roeGainJudged', 'MissionRuntime.rosterPool',
   'MissionRuntime.routeFoundBy', 'MissionRuntime.spawnedWaves', 'MissionRuntime.tags', 'MissionRuntime.ventXY',
   'MissionRuntime.worksList', 'MissionRuntime.worksOfferList', 'MissionRuntime.worksPending', 'MissionRuntime.worksSites',

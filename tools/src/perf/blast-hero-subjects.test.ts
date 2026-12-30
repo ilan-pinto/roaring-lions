@@ -8,6 +8,8 @@ import { applyTerrain, parseMap, units, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { fx } from '../../../packages/sim/src/fixed';
 import { Sim, type UnitTypeJson } from '../../../packages/sim/src/sim';
+import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
+import { sandboxSpawns } from '../../../packages/app/src/sandbox-spawn';
 import {
   BLAST_SUBJECTS,
   HERO_SUBJECTS,
@@ -189,6 +191,63 @@ describe('C1: a body goes down (the rifle section dies, so a ragdoll is offered)
       expect(ticks.filter((t) => t < 0), `kill ticks by seed: ${ticks.join(' ')}`).toEqual([]);
     }, 60_000);
   }
+});
+
+describe("on the real sandbox, only the subject's own shooters fire until its target is destroyed", () => {
+  const PIN = 400; // `HERO_PIN_TICK`, and the app's `SIM_SEED`: the world a capture is staged in.
+  const SEED = 20260727;
+
+  /** The capture's staging over the sandbox's own force (`spawnSubjects`, then `triggerVolley` or `triggerKill`). */
+  function stage(s: BlastSubject): { killed: number; own: number; strangers: string[] } {
+    const map = parseMap(maps[s.map as keyof typeof maps] as MapJson);
+    const sim = new Sim({ seed: SEED, width: map.width, height: map.height, capacity: 512 });
+    applyTerrain(map, sim);
+    const idx = new Map<string, number>();
+    for (const u of Object.values(units) as UnitTypeJson[]) idx.set(u.id, sim.addUnitType(u));
+    sandboxSpawns(sim, idx, sandboxAnchors(map), { tunnel: false, sur: false, civ: false, works: false });
+    for (let k = 0; k < PIN; k++) sim.tick();
+    const st = sim.state;
+    const sandboxBodies = sim.entityCount;
+    for (let e = 0; e < sandboxBodies; e++) {
+      const far = Math.hypot(st.posX[e] / 65536 - s.x, st.posY[e] / 65536 - s.y) > (s.clearTiles ?? 0);
+      if (st.alive[e] === 1 && (st.side[e] === 1 || !far)) sim.removeFromPlay(e);
+    }
+    const put = (id: string | undefined, side: 0 | 1, x: number, y: number): number => {
+      const i = idx.get(String(id));
+      if (i === undefined) throw new Error(`no unit ${String(id)}`);
+      return sim.spawn(i, side, fx.from(x), fx.from(y));
+    };
+    if (s.spotter !== undefined) sim.debugDisableFirepower(put(s.spotter.typeId, 0, s.x + s.spotter.at[0], s.y + s.spotter.at[1]));
+    const guns = s.mode === 'volley'
+      ? volleyShooterTiles(s).map(([x, y]) => put(s.shooterId, 0, x, y))
+      : [put(s.typeId, 0, s.x - (s.standoffTiles ?? 6), s.y)];
+    const target = put(s.mode === 'volley' ? s.typeId : s.baitId, 1, s.x, s.y);
+    sim.debugDisableFirepower(target);
+    let own = 0;
+    const strangers: string[] = [];
+    for (let k = 1; k <= TRIGGER_TICK_CAP; k++) {
+      const events = sim.tick() as { kind: string; entity?: number; shooter?: number; weaponId?: string }[];
+      for (const e of events) {
+        if (e.kind !== 'fire' || e.shooter === undefined) continue;
+        if (guns.includes(e.shooter)) own++;
+        else strangers.push(`${String(e.weaponId)} at tick ${k}`);
+      }
+      if (events.some((e) => e.kind === 'destroyed' && e.entity === target)) return { killed: k, own, strangers };
+    }
+    return { killed: -1, own, strangers };
+  }
+
+  // One zoom of each geometry: a z1 and a z2.5 subject differ in the camera alone.
+  const geometries = HERO_SUBJECTS.filter((s) => !s.id.endsWith('_z2.5'));
+  it('covers the seven geometries', () => {
+    expect(geometries.length).toBe(7);
+  });
+  it.each(geometries.map((s) => [s.id, s] as const))('%s', (_id, s) => {
+    const r = stage(s);
+    expect(r.strangers).toEqual([]);
+    expect(r.own).toBeGreaterThan(0);
+    expect(r.killed).toBeGreaterThan(0);
+  }, 60_000);
 });
 
 describe('--pin (GH-1785): opt-in, and a default run is untouched without it', () => {

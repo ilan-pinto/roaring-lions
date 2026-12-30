@@ -138,13 +138,20 @@ export function stateKey(mesh: THREE.SkinnedMesh, m: THREE.MeshStandardMaterial)
 const bakeOf = (p: RolePart): THREE.Texture | null => (p.material.map && p.mesh.geometry.getAttribute('uv') ? p.material.map : null);
 
 /**
+ * GH-2210: whether a part carries an environment class. The merged material is stamped with `MERGED_ENV_CLASS` when ANY part
+ * does, so a group must agree on this: an untagged part drawn unmerged has no environment at all, and must not gain one by merging.
+ */
+const carriesEnv = (p: RolePart): boolean => surfaceLookOf(p.material).envClass !== null;
+
+/**
  * How `parts` split into draws: the groups of `parts` (in the order their first part appears, a group's parts in their own order)
- * that share one `stateKey` and at most one textured base. A part with no bake joins the first group of its state. Pure.
+ * that share one `stateKey`, agree on carrying an environment class (`carriesEnv`, GH-2210: a mixed group is SPLIT, one draw more,
+ * never merged under one class), and have at most one textured base. A part with no bake joins the first group of its state. Pure.
  */
 export function planRoleMerge(parts: readonly RolePart[]): RolePart[][] {
   const byState = new Map<string, RolePart[]>();
   for (const p of parts) {
-    const key = stateKey(p.mesh, p.material);
+    const key = `${stateKey(p.mesh, p.material)}|${carriesEnv(p) ? 'env' : 'no-env'}`;
     const list = byState.get(key);
     if (list) list.push(p);
     else byState.set(key, [p]);
@@ -173,9 +180,12 @@ function isIdentity(o: THREE.Object3D): boolean {
   );
 }
 
-/** The environment intensity a part wants over the merged material's own (`MERGED_ENV_CLASS`'s). 1 when no part is tagged (no environment). */
+/**
+ * The environment intensity a part wants over the merged material's own (`MERGED_ENV_CLASS`'s). An untagged part wants NONE: 0, so even
+ * a merged material that carries the class gives it no sky (GH-2210). A group of untagged parts only carries no class, so its 0 is unread.
+ */
 function envMultOf(envClass: string | null): number {
-  if (envClass === null) return 1;
+  if (envClass === null) return 0;
   return envSpecFor(envClass).intensity / envSpecFor(MERGED_ENV_CLASS).intensity;
 }
 
@@ -193,6 +203,8 @@ export function mergeRoleMeshes(parts: readonly RolePart[], base: THREE.MeshStan
   // One group is one state and at most one bake (`planRoleMerge`): a caller that hands over a mixed set is wrong, and says so here.
   const key = stateKey(first, parts[0].material);
   if (parts.some((p) => stateKey(p.mesh, p.material) !== key)) throw new Error('role-merge: the parts differ in a state one draw must share');
+  // GH-2210: and one answer to "does it carry an environment class" (`planRoleMerge` splits the two apart).
+  if (new Set(parts.map(carriesEnv)).size > 1) throw new Error('role-merge: the parts disagree on carrying an environment class');
   const mappedParts = parts.filter((p) => bakeOf(p) !== null);
   if (new Set(mappedParts.map((p) => p.material.map)).size > 1) throw new Error('role-merge: more than one distinct textured base in one group');
   if (mappedParts.length > 0 && (!base || base.map !== mappedParts[0].material.map)) {

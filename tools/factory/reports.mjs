@@ -15,7 +15,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 /** The two artifacts, as the workflows upload them (pinned against the workflow files by a test). */
 export const REPORTS = [
@@ -88,4 +88,4 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main(process.argv.slice(2));
+if (isMain(import.meta.url, process.argv[1])) main(process.argv.slice(2));

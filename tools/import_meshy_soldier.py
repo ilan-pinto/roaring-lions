@@ -279,6 +279,9 @@ import numpy as np
 from mathutils.bvhtree import BVHTree
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2470: where art/blend/ is read from
+
 #: Corrected 2026-09-15, the same correction `import_meshy_soldier_irregular.py`
 #: already records making for the Sarim asset: the supplied character sits two
 #: grouping folders deeper than this constant used to claim (`art/blend/
@@ -286,9 +289,10 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: was a `FileNotFoundError` waiting for the first person to re-run this
 #: script), under Meshy's own full export names. Verified against the real
 #: directory -- all seven files listed and their mesh bytes compared -- not
-#: assumed.
-SRC_DIR = os.path.join(
-    REPO, "art", "blend", "KDF", "soldier", "Meshy_AI_lowpoly_mideast_soldi_biped"
+#: assumed. `art/blend/` is gitignored and local-only: `blend_source` reads it
+#: under RL_BLEND_SOURCE_ROOT when that is set, else under this repository.
+SRC_DIR = blend_source(
+    "art", "blend", "KDF", "soldier", "Meshy_AI_lowpoly_mideast_soldi_biped"
 )
 #: Meshy's own per-animation filename prefix, factored out only because it is
 #: 44 characters long and repeated on every source below.
@@ -2732,13 +2736,13 @@ def main():
     # `texture_0`. Measured, not assumed, because a silent vertex reorder
     # here would silently reassign every role. -----------------------------
     scratch_arm, scratch_mesh, move_src = import_base_clip(
-        os.path.join(SRC_DIR, CLIP_SOURCES["move"]), "move_src"
+        require_blend_source(os.path.join(SRC_DIR, CLIP_SOURCES["move"])), "move_src"
     )
     move_fire_src = import_clip(
-        os.path.join(SRC_DIR, CLIP_SOURCES["moveFire"]), "move_fire_src"
+        require_blend_source(os.path.join(SRC_DIR, CLIP_SOURCES["moveFire"])), "move_fire_src"
     )
-    turn_src = import_clip(os.path.join(SRC_DIR, TURN_SOURCE), "turn_src")
-    fall_src = import_clip(os.path.join(SRC_DIR, FALL_SOURCE), "fall_src")
+    turn_src = import_clip(require_blend_source(os.path.join(SRC_DIR, TURN_SOURCE)), "turn_src")
+    fall_src = import_clip(require_blend_source(os.path.join(SRC_DIR, FALL_SOURCE)), "fall_src")
 
     # --- 2. classify every vertex's rl_role from the mesh's OWN base-color
     # texture, BEFORE the material is stripped -- it is the only route to

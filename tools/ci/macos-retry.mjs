@@ -6,13 +6,17 @@
 // completed `ci` run, whether to re-run that ONE job, and does it. It never re-runs a job whose steps ran, a superseded run (a
 // newer push to the same branch landed: the `dev-push` and `pr-N` concurrency groups cancel those, and the cancel is correct),
 // any other job, a main push (re-running a job re-runs its dependents, and `version`, which cuts a release on main, needs the
-// determinism legs), a run from a fork, or a run already at attempt MAX_RETRIES + 1.
+// determinism legs), a run from a fork, a run already at attempt MAX_RETRIES + 1, or (GH-2259) a run where another REQUIRED job
+// ended failed: the merge gate is red whatever the macOS leg does, so the retry would spend a macOS runner, the short resource, for
+// nothing. A failed job the gate does not require (visual-parity, visual-backends) does not stop it: the gate still waits on the leg.
 //
 // `decide` is pure and takes literals (tools/src/ci/macos-retry.test.ts). `main` reads the run, its jobs, the job's annotations
-// and the branch's newer runs from the API, and POSTs one job re-run. Node built-ins only, so the workflow needs no install.
+// and the branch's newer runs from the API, and POSTs one job re-run. Node built-ins and the repository's own gatekeeper module
+// only (the workflow checks the repository out), so the workflow needs no install.
 // Workflow: .github/workflows/ci-macos-retry.yml, which runs from the DEFAULT branch's copy (workflow_run).
 import { appendFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { REQUIRED_RUNS, SKIPPABLE_RUNS } from '../factory/gatekeeper.mjs';
+import { isMain } from '../is-main.mjs';
 
 /** The workflow whose runs are read: its `name:` and its path. */
 export const CI_NAME = 'ci';
@@ -23,6 +27,10 @@ export const TARGET_JOB = 'determinism (macos-latest)';
 export const MAX_RETRIES = 2;
 /** GitHub's annotation on a job no hosted runner picked up. */
 export const NOT_ACQUIRED = /was not acquired by Runner/;
+/** GH-2259: the jobs the merge gate requires, from the gatekeeper's one list (required, plus the two it lets skip). */
+export const REQUIRED_JOBS = [...REQUIRED_RUNS, ...SKIPPABLE_RUNS];
+/** GH-2259: the job conclusions that make a required job red whatever the macOS leg does. `cancelled` and `skipped` are not among them. */
+export const FAILED_CONCLUSIONS = ['failure', 'timed_out'];
 /** GitHub's annotation on a job a concurrency group cancelled for a newer run. */
 export const SUPERSEDED_NOTE = /higher priority waiting request/;
 /** Waits before the 2nd and 3rd try of an API call that failed with a retryable status. */
@@ -72,6 +80,9 @@ export function decide({ run, jobs, annotations, superseded }) {
   if (annotations.some((a) => SUPERSEDED_NOTE.test(a))) return skip('superseded: a concurrency group cancelled it for a newer run');
   if (superseded) return skip('superseded: a newer run of this branch exists');
   if (!annotations.some((a) => NOT_ACQUIRED.test(a))) return skip('no "not acquired by Runner" annotation');
+  // The target itself is `cancelled` by this line (checked above), so a filter over the required jobs sees the others alone.
+  const failed = jobs.filter((j) => REQUIRED_JOBS.includes(j.name) && FAILED_CONCLUSIONS.includes(j.conclusion ?? '')).map((j) => j.name).sort();
+  if (failed.length > 0) return skip(`another required job ended failed (${failed.join(', ')}): the run is red whatever ${TARGET_JOB} does`);
   return { action: 'rerun', jobId: job.id, reason: `${TARGET_JOB} was never acquired by a runner (attempt ${run.run_attempt})` };
 }
 
@@ -135,7 +146,7 @@ async function main(runId) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const runId = process.argv.slice(2).find((a) => a.startsWith('--run='))?.slice('--run='.length);
   main(runId).catch((err) => {
     console.error(`macos-retry: ${err instanceof Error ? err.message : String(err)}`);

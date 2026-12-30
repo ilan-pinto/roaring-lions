@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import AjvModule from 'ajv/dist/2020.js';
-import { challengeFailures, restrictionFailure } from '../validate_challenges.mjs';
+import { applyOps } from '@lions/data';
+import { challengeFailures, identityOn, restrictionFailure } from '../validate_challenges.mjs';
 
 const ROOT = join(__dirname, '..', '..');
 const readJson = (p: string): unknown => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
@@ -217,5 +218,104 @@ describe('add_wave carries mission.schema.json\'s wave shape', () => {
     expect(validate(withWave({ at_seconds: 60, units: [{ unit: 'sarim_rifles', count: 2 }] }))).toBe(true);
     expect(validate(withWave({ units: [{ unit: 'sarim_rifles', count: 2 }] }))).toBe(false);
     expect(validate(withWave({ at_seconds: 60, units: [], double_pay: true }))).toBe(false);
+  });
+});
+
+// GH-2563: an own amendment that scales or shifts waves on a mission it cannot touch changes nothing, so it is refused like
+// the other identity offers. The missions are literals; only the one offer's "changes nothing" line is read.
+describe('a wave amendment on a mission whose waves it cannot touch is refused as the identity', () => {
+  type Wave = { at_seconds: number; to: string; trigger?: string; units: { unit: string; count: number; from: string; tag?: string }[] };
+  const withWaves = (waves: Wave[] | undefined): unknown => ({
+    id: 'beit_sahwan_1_recon', ledger: { produces: ['x'] }, objectives: [], ...(waves === undefined ? {} : { enemy: { waves } }),
+  });
+  const offering = (op: Record<string, unknown>) => {
+    const s = bs1();
+    s.doc.own = [{ id: 'own_waves', label: 'Heavier waves', blurb: 'More of them, sooner.', ops: [op] }];
+    s.doc.offers = [...s.doc.offers, 'own_waves'];
+    return s;
+  };
+  const identity = (op: Record<string, unknown>, waves: Wave[] | undefined): string[] =>
+    challengeFailures({ library, files: [offering(op)], missions: { ...missions, beit_sahwan_1_recon: withWaves(waves) } })
+      .filter((f: string) => f.includes('"own_waves", which changes nothing'));
+  const SCALE = { op: 'scale_waves', num: 3, den: 2, skip_tagged: true };
+  const SHIFT = { op: 'shift_waves', seconds: -30 };
+  const wave = (at: number, units: Wave['units'], trigger?: string): Wave => ({ at_seconds: at, to: 'm', ...(trigger ? { trigger } : {}), units });
+  const u = (count: number, tag?: string) => ({ unit: 'militia_cell', count, from: 'e', ...(tag ? { tag } : {}) });
+
+  it('a mission with no waves refuses both', () => {
+    expect(identity(SCALE, undefined)).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: it has no enemy wave',
+    ]);
+    expect(identity(SHIFT, [])).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: it has no enemy wave',
+    ]);
+  });
+  it('scale_waves: one untagged wave unit it grows is accepted; waves of tagged units only are refused', () => {
+    expect(identity(SCALE, [wave(60, [u(2)])])).toEqual([]);
+    expect(identity(SCALE, [wave(60, [u(3, 'hvt')])])).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: its waves have no untagged body it would add to',
+    ]);
+  });
+  it('scale_waves: a ratio that rounds every untagged entry back to its own count is refused (one body at x5/4 stays one)', () => {
+    expect(identity({ ...SCALE, num: 5, den: 4 }, [wave(60, [u(1)])])).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: its waves have no untagged body it would add to',
+    ]);
+    expect(identity({ ...SCALE, num: 5, den: 4 }, [wave(60, [u(1), u(1)]), wave(90, [u(2)])])).toEqual([]);
+  });
+  it('shift_waves: a mission whose only wave is keyed to a trigger refuses it; one untriggered wave accepts it', () => {
+    expect(identity(SHIFT, [wave(60, [u(2)], 'gate_opens')])).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: every wave is keyed to a trigger or already at 0 s',
+    ]);
+    expect(identity(SHIFT, [wave(60, [u(2)], 'gate_opens'), wave(45, [u(1)])])).toEqual([]);
+  });
+  it('shift_waves: an untriggered wave already at 0 s cannot come sooner, so it is refused', () => {
+    expect(identity(SHIFT, [wave(0, [u(2)])])).toEqual([
+      'data/challenges/beit_sahwan_1_recon.json: offers "own_waves", which changes nothing on beit_sahwan_1_recon: every wave is keyed to a trigger or already at 0 s',
+    ]);
+  });
+});
+
+// GH-2563: `identityOn` restates two cases of overlays.ts's applier in plain JS (validate_data.mjs cannot import TypeScript).
+// The real applier is the oracle: over a grid of literal wave shapes and the restricting ops, `identityOn` says "changes
+// nothing" exactly when `applyOps` returns a mission equal to the one it was given.
+describe('identityOn agrees with the applier on the wave ops', () => {
+  // 'hvt' adds a tagged unit, '' a unit whose tag is the empty string: the applier tests `tag !== undefined`, so an empty
+  // tag is still a tag (and an empty `trigger` still a trigger). The ops are the restricting ones an amendment may carry
+  // (num > den, seconds < 0), so the floor of 1 never decides a result here; restrictionFailure refuses the others.
+  const units = [[], [1], [2], [1, 1], [1, 'hvt'], [3, 'hvt'], [2, ''], [1, 2, 3], [5]] as const;
+  const waveSets: unknown[][] = [[]];
+  for (const us of units) {
+    const list = us.filter((x) => typeof x === 'number').map((count) => ({ unit: 'militia_cell', count, from: 'e' }));
+    const tagged = (us as readonly (number | string)[]).filter((x) => typeof x === 'string').map((tag) => ({ unit: 'militia_cell', count: 1, from: 'e', tag }));
+    for (const at of [0, 30]) {
+      for (const trigger of [undefined, 'gate', '']) {
+        const w = { at_seconds: at, to: 'm', ...(trigger !== undefined ? { trigger } : {}), units: [...list, ...tagged] };
+        waveSets.push([w], [w, { at_seconds: 90, to: 'm', trigger: 'late', units: [{ unit: 'militia_cell', count: 1, from: 'e' }] }]);
+      }
+    }
+  }
+  const ops = [
+    { op: 'scale_waves', num: 3, den: 2, skip_tagged: true },
+    { op: 'scale_waves', num: 5, den: 4, skip_tagged: true },
+    { op: 'scale_waves', num: 9, den: 8, skip_tagged: true },
+    { op: 'scale_waves', num: 2, den: 1, skip_tagged: true },
+    { op: 'shift_waves', seconds: -10 },
+    { op: 'shift_waves', seconds: -60 },
+  ];
+  it('on every mission of the grid, for every op', () => {
+    let identities = 0;
+    let bites = 0;
+    for (const waves of waveSets) {
+      const m = { id: 'x', objectives: [], ...(waves.length ? { enemy: { waves } } : {}) };
+      for (const op of ops) {
+        const unchanged = JSON.stringify(applyOps(m as never, [op as never])) === JSON.stringify(m);
+        expect(identityOn(m, op) !== null, `${JSON.stringify(op)} on ${JSON.stringify(waves)}`).toBe(unchanged);
+        if (unchanged) identities++;
+        else bites++;
+      }
+    }
+    // both answers occur, so the agreement is not one-sided
+    expect(identities).toBeGreaterThan(20);
+    expect(bites).toBeGreaterThan(20);
   });
 });

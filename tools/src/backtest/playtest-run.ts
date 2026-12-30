@@ -39,6 +39,7 @@ import {
   type ChallengeTerm,
   type BranchPick,
   type PostureId,
+  deviceTypes,
 } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { withReliefOnLoan } from '../../../packages/app/src/posture';
@@ -412,6 +413,8 @@ export function run(
     registeredUnits.set(u.id, registered as unknown as UnitTypeJson);
     typeOf.set(u.id, sim.addUnitType(registered));
   }
+  // GH-7 S4: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   // `upgrades_to` resolved once, before the runtime is built, exactly as main.ts
   // does it -- so a placed force fields the earned unit here too and the spawner
   // stays gate-blind.

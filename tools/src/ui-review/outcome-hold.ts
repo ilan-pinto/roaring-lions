@@ -9,7 +9,10 @@
 //  - `OUTCOME_HOLD_INIT_SCRIPT` goes in with `addInitScript`, so it wraps `setTimeout`/`clearTimeout` before any app script runs. Unarmed it
 //    passes every call straight through.
 //  - `ARM_OUTCOME_HOLD_SCRIPT`, sent before the step that ends the mission, makes a timer whose delay is exactly `OUTCOME_HOLD_MS` PARK
-//    instead of running: it gets a negative id (a real one is always positive) and its callback waits.
+//    instead of running: it gets a negative id (a real one is always positive, and each parked one has its own) and its callback waits.
+//    Only the moment's own timer parks (GH-2570): `outcomeMoment` mounts its `.rl-outcome` before it starts that timer, so a 2600 ms
+//    timer parks only while a `.rl-outcome` is in the document and nothing is parked yet. Another 2600 ms timer, before the moment or
+//    beside a held one, runs on time.
 //  - `RELEASE_OUTCOME_HOLD_SCRIPT` disarms and runs whatever is still parked. A skip click before it has already taken the timer off through
 //    `clearTimeout`, which the wrapper honours for a parked id.
 //
@@ -31,7 +34,7 @@ export const OUTCOME_HOLD_INIT_SCRIPT = `(() => {
   const hold = { armed: false, parked: new Map(), next: -1 };
   window.${KEY} = hold;
   window.setTimeout = function (fn, delay, ...args) {
-    if (hold.armed && delay === ${HELD_TIMER_MS} && typeof fn === 'function') {
+    if (hold.armed && delay === ${HELD_TIMER_MS} && typeof fn === 'function' && hold.parked.size === 0 && document.querySelector('.rl-outcome') !== null) {
       const id = hold.next--;
       hold.parked.set(id, () => fn(...args));
       return id;

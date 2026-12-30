@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { missions } from '@lions/data/content';
 import { creditsFor } from '../../../packages/sim/src/credits';
 import type { MissionJson, PlacementJson } from '../../../packages/sim/src/mission';
+import { isMain } from '../../is-main.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 export const CREDIT_BOUNDS_PATH = resolve(ROOT, 'data/accounts/credit_bounds.json');
@@ -61,7 +62,7 @@ export function buildCreditBounds(all: Readonly<Record<string, MissionJson>> = m
 
 export const creditBoundsText = (): string => JSON.stringify(buildCreditBounds(), null, 2) + '\n';
 
-const invoked = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invoked = isMain(import.meta.url, process.argv[1]);
 if (invoked) {
   const text = creditBoundsText();
   writeFileSync(CREDIT_BOUNDS_PATH, text);

@@ -35,6 +35,7 @@ import {
 import { runBattle, units } from './harness';
 import { applyUpgrades, maxPicks, maxTiers, type UpgradableUnit } from '@lions/data';
 import { START_LAYOUT } from '../mission-harness';
+import { isMain } from '../../is-main.mjs';
 
 const WEST = 32768;
 /** First simulation seed of probe 12's drills; the other probes keep their own fixed seeds. 0 unless a held-out read sets SU_SEED0. */
@@ -1221,4 +1222,4 @@ export function main(argv: readonly string[] = process.argv.slice(2)): string[] 
   return fails;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
+if (isMain(import.meta.url, process.argv[1])) main();

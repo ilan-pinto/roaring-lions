@@ -73,6 +73,17 @@ describe('#559 M-3: /api/events write budget', () => {
     expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(INGEST_DAY.ip + 1);
   }, 30_000);
 
+  it('GH-2901: an IPv6 client rotating addresses inside its /64 is one address; another /64 still lands', async () => {
+    const h = setup('ticket-secret');
+    await h.post([hb(1, 1)], '2001:db8:9:9::1');
+    // That /64's day is spent (the cap written straight in: 600 hashed posts are what the test above already pays for).
+    h.db.raw.prepare("UPDATE rate_day SET n = ? WHERE scope = 'ingest-ip'").run(INGEST_DAY.ip);
+    await h.post([hb(2, 2)], '2001:db8:9:9:abcd::2');
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(1);
+    await h.post([hb(3, 3)], '2001:db8:9:a::1');
+    expect(h.n('SELECT COUNT(*) AS n FROM event_batch')).toBe(2);
+  });
+
   it('the same address hashes differently on another day', async () => {
     const h = setup('ticket-secret');
     await h.post([hb(1, 1)], '198.51.100.7', NOW);

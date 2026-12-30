@@ -115,8 +115,17 @@ letters or digits: `data/units/x.json`, but also "CI/CD", "and/or" and "24/7": r
 
 Before it matches, the gate folds the entry to NFKC and removes format characters, so fullwidth "ＣＩ" and "D１" read as
 "CI" and "D1". A zero-width space or a soft hyphen hidden inside a word ("C<zero-width space>loudflare") is refused for
-itself, and the word it hid is refused too. **Known gap:** a look-alike letter from another script (a Cyrillic "С" in
-place of a Latin "C") is not folded, and there is no script check. The lead's review is the net for that.
+itself, and the word it hid is refused too. A look-alike letter from another script (a Cyrillic "С" in place of a
+Latin "C") is not folded, so the gate refuses any word that holds both a Latin letter and a Cyrillic or Greek letter
+(GH-2374): "Сloudflare" is refused for the mix, with its own reason. A word wholly in Cyrillic or Greek is not refused
+by that rule, and NFKC turns a micro sign into a Greek mu, so write "microseconds", never "5µs". A combining mark,
+visible or not, counts as part of the word, so it cannot split a mixed word in two. Every other code point a renderer
+draws as nothing (Unicode's default-ignorable set: the combining grapheme joiner U+034F, all the variation selectors,
+the Mongolian ones included, the Khmer inherent vowels and the Hangul fillers) is removed by the fold (GH-2427), so
+"C<U+034F>loudflare" is read, and refused, as "Cloudflare". They are not refused for themselves: an emoji's variation
+selector is ordinary text. **Known gap:** a look-alike from any other
+script (Armenian, Cherokee and the like), or a word written wholly in look-alikes, is not caught. The lead's review is
+the net for that.
 
 ## Good and bad
 

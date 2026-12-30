@@ -41,8 +41,10 @@ export interface SocketLike {
 export interface WsTransportHooks {
   /** `factions`, by seat: the room's matchup (absent from an older room: the mirror).
    *  `kit`: the room's kit rule; only `matched` exists since GH-2045 (absent is matched). */
-  /** `fieldWorks` (versus field works): the host opened the room with them; absent is off. */
-  onLobby?(seats: SeatState[], you: Seat, map: string, factions?: [Faction, Faction], kit?: LobbyKit, winMode?: WinMode, fieldWorks?: true): void;
+  /** `fieldWorks` (versus field works): the host opened the room with them; absent is off.
+   *  `chat` (GH-2719, GH-1417 S4): `false` when the operator's chat kill switch is on and the room drops every chat and quick-chat
+   *  line; absent is open. */
+  onLobby?(seats: SeatState[], you: Seat, map: string, factions?: [Faction, Faction], kit?: LobbyKit, winMode?: WinMode, fieldWorks?: true, chat?: false): void;
   /** `fromLog`: the room answered the hello with its log (this seat joined a match already under way), not a live `start`. */
   onStart(config: MatchConfig, fromLog?: boolean): void;
   onDesync?(tick: number, hashes: [number, number]): void;
@@ -50,6 +52,9 @@ export interface WsTransportHooks {
   /** A seat paused: how long the room will hold the pause, and each seat's pauses left. */
   onPaused?(seat: Seat, remainingMs: number, pausesLeft: [number, number]): void;
   onChat?(seat: Seat, text: string): void;
+  /** GH-2736 (GH-1417 S4): whether the room's chat is open, as its last lobby or `chatState` said it; replayed by `setHooks`, so
+   *  the battlefield hears what the lobby (or a reload's log) learned. */
+  onChatState?(open: boolean): void;
   /** A seat said a preset phrase (GH-1417 S1b): its id, drawn in this client's own language. */
   onQuick?(seat: Seat, id: QuickChatId): void;
   /** The room dropped a command this seat sent, because a pause was in force (an order in flight when it began). */
@@ -60,6 +65,9 @@ export interface WsTransportHooks {
   onAdvisor?(from: 'human' | 'advisor', a: AdvisorMsg): void;
   /** The advisor scope each seat has seated, or null (N4a). */
   onAdvisors?(present: [AdvisorScope | null, AdvisorScope | null]): void;
+  /** Frames arrived and are held for `take` (a `frame`, or a reconnect's `log`): GH-2958's hidden-tab driver runs them from here,
+   *  since a hidden tab gets no animation frames. Called after the transport's own state is updated; never for a gap. */
+  onFrame?(): void;
 }
 
 type Stalled = Extract<TransportStatus, { kind: 'stalled' }>;
@@ -122,6 +130,8 @@ export class WsTransport implements MatchTransport {
   private ending: { reason: string; seat?: Seat } | null = null;
   /** Each seat's pauses left, from the last `paused`: what `setHooks` replays with it. */
   private pausesLeft: [number, number] | null = null;
+  /** GH-2736: whether chat is open, as the room last said it (a lobby, or a `chatState`); null before it has said. Replayed. */
+  private chatNow: boolean | null = null;
   /** The advisors the room last named (or this seat cleared on a relink): what `setHooks` replays to a new `onAdvisors`. */
   private advisorsNow: [AdvisorScope | null, AdvisorScope | null] | null = null;
   /** The tick this seat's sim decided the match on, once reported (`over`, L-1). */
@@ -179,6 +189,12 @@ export class WsTransport implements MatchTransport {
     if (hooks.onEnded && this.ending !== null) hooks.onEnded(this.ending.reason, this.ending.seat);
     // The battlefield's hook arrives after the lobby heard the badges: it must hear them too (N4a task 10).
     if (hooks.onAdvisors && this.advisorsNow !== null) hooks.onAdvisors([this.advisorsNow[0], this.advisorsNow[1]]);
+    if (hooks.onChatState && this.chatNow !== null) hooks.onChatState(this.chatNow);
+  }
+
+  private setChat(open: boolean): void {
+    this.chatNow = open;
+    this.hooks.onChatState?.(open);
   }
 
   private setAdvisors(present: [AdvisorScope | null, AdvisorScope | null]): void {
@@ -267,6 +283,9 @@ export class WsTransport implements MatchTransport {
   private begin(config: MatchConfig, fromLog: boolean): void {
     this.config = config;
     this.clock = new LockstepClock(config.bufferTicks, fromLog ? (this.startFrom ?? 0) : 0);
+    // GH-2594: a live start is the whole match from tick 0, so a reconnect before frame 0 must not ask for the stale `from`
+    // (the room would answer an empty log and every later frame would be a gap), exactly as `restartFromZero` clears it.
+    if (!fromLog) this.startFrom = undefined;
     this.hooks.onStart(config, fromLog);
   }
   /** Desync and closed are final: nothing the room says afterwards revives the transport. */
@@ -285,8 +304,10 @@ export class WsTransport implements MatchTransport {
           if (this.droppedAt !== null) this.setAdvisors([null, null]);
           this.relinked(); this.setStalled(null); this.st = { kind: 'waiting' };
         }
-        this.hooks.onLobby?.(msg.seats, msg.you, msg.map, msg.factions, msg.kit, msg.winMode, msg.fieldWorks);
+        this.hooks.onLobby?.(msg.seats, msg.you, msg.map, msg.factions, msg.kit, msg.winMode, msg.fieldWorks, msg.chat);
+        this.setChat(msg.chat !== false);
         return;
+      case 'chatState': this.setChat(msg.chat); return;
       case 'start':
         this.begin(msg.config, false);
         this.st = { kind: 'live', behind: 0 };
@@ -309,12 +330,14 @@ export class WsTransport implements MatchTransport {
         // A report sent while the link was down was lost with it: the room has
         // this seat back now, and keeps only a seat's first report anyway.
         if (this.overTick !== null && this.overResult !== null) this.send({ t: 'over', tick: this.overTick, result: this.overResult });
+        this.hooks.onFrame?.();
         return;
       case 'frame': {
         const r = this.clock.push({ tick: msg.tick, cmds: msg.cmds });
         if (r === 'gap') { this.sock?.close(); return; }   // the reconnect fetches the log
         // A pause outlasts the frames in flight: only the room's `resume` ends it.
         if (this.stalled === null && this.st.kind !== 'paused') this.st = { kind: 'live', behind: this.clock.behind() };
+        this.hooks.onFrame?.();
         return;
       }
       case 'stall': {
@@ -458,14 +481,18 @@ export class WsTransport implements MatchTransport {
     if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
     this.sock?.close();
     this.setStalled(null);
-    this.st = { kind: 'closed', reason: 'detached' };
+    if (!this.terminal()) this.st = { kind: 'closed', reason: 'detached' }; // GH-2594: a terminal status is kept
   }
+  /** Says `bye` and stops. Idempotent, as `detach` is (GH-2594): once the status is terminal no `bye` is sent and that
+   *  status is kept. After a desync or an `ended` the room has already let the seat go; after a `detach` or a `replaced`
+   *  close it has not, and a `bye` would surrender a seat that was handed on or is now held by another socket. */
   close(): void {
     this.closed = true;
     if (this.reconnectTimer !== null) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-    if (this.role === 'seat') this.send({ t: 'bye' });
+    const terminal = this.terminal();
+    if (this.role === 'seat' && !terminal) this.send({ t: 'bye' });
     this.sock?.close();
     this.setStalled(null);
-    this.st = { kind: 'closed', reason: 'left' };
+    if (!terminal) this.st = { kind: 'closed', reason: 'left' };
   }
 }

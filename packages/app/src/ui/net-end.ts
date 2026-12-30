@@ -7,6 +7,7 @@
 // match is not a campaign mission and pays nothing (spec §2.3); the test
 // beside this file spies on storage to hold that.
 
+import type { ReportState } from '../feedback/report-once';
 import { t } from '../i18n/t';
 import type { Faction } from '@lions/net';
 import type { MatchResult } from '../net/outcome';
@@ -25,6 +26,11 @@ export interface NetEndDeps {
   menu(): void;
   /** GH-2062: open the replay viewer on this match. Absent when the match was not recorded whole (a rejoin), and then no button is drawn. */
   replay?(): void;
+  /** GH-2911: Report the other player. Present only for a PUBLIC match (`net/report-target.ts`); absent, no button is drawn. The
+   *  caller opens the report dialog (`report-dialog.ts`) over this panel. */
+  report?(): void;
+  /** GH-2249 (GH-2920 part 2): one report per match. While one is on its way the Report button is disabled; once sent it says so, live. */
+  reportState?: ReportState;
   /** The match's scoreboard as it stood when the result was decided
    *  (`net/scoreboard.ts`): the full table under the reason line. */
   score?: { readonly score: MatchScore; readonly names: ScoreNames };
@@ -63,6 +69,7 @@ export function netEndReason(o: MatchResult, viewer: 0 | 1): string {
 
 /** Mounts the panel on `host`; the disposer removes it and releases its focus trap. */
 export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, deps: NetEndDeps): Disposer {
+  let unwatchReport: (() => void) | null = null;
   const verdict = verdictOf(o, viewer);
   const p = panel({ rank: 'mission', title: t('versus.end.title', { verdict }), mark: true });
   p.el.classList.add('rl-net-end');
@@ -102,6 +109,24 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   again.textContent = t('versus.end.again');
   again.addEventListener('click', () => deps.again());
   foot.start.append(menu);
+  if (deps.report !== undefined) {
+    const report = document.createElement('button');
+    report.type = 'button';
+    report.className = 'rl-btn';
+    report.dataset.act = 'report';
+    const open = deps.report;
+    const state = deps.reportState;
+    const paint = (): void => {
+      report.textContent = t(state?.sent() === true ? 'report.done' : 'report.open');
+      report.disabled = state?.busy() === true;
+    };
+    paint();
+    unwatchReport = state?.onChange(paint) ?? null;
+    report.addEventListener('click', () => {
+      if (state?.busy() !== true) open();
+    });
+    foot.start.append(report);
+  }
   if (deps.replay !== undefined) {
     const replay = document.createElement('button');
     replay.type = 'button';
@@ -117,6 +142,7 @@ export function showNetEnd(host: HTMLElement, o: MatchResult, viewer: 0 | 1, dep
   mountEndPanel(host, p, foot.el, again);
   const releaseTrap = focusTrap(p.el);
   return () => {
+    unwatchReport?.();
     releaseTrap();
     p.el.remove();
   };

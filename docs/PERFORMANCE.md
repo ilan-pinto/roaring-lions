@@ -71,7 +71,15 @@ Falsified 2026-11-19, each mutation one line, run through `pnpm perf:census` on 
 - **Green:** 12.348, exit 0, two pages agreeing.
 - **GH-2099 (6 Dec, vehicle parts instanced), re-pinned to 7.764 and 2.221:** 3,391 calls (12.210 a unit) down to 2,204 (7.764) on the same tree, SwiftShader, two pages agreeing; the shadow pass 1,019 down to 624. The one-line mutation `const through = instances.isEnabled;` to `const through = false;` (`units/vehicle-instances.ts`) reads 3,391 again, OVER the new band (7.376-8.152), through `censusVerdict` on that run's report. (The local run reports INSTRUMENT FAILURE from one 403 on a file outside the worktree's Vite root; the counts and the verdict function are the gate's own.)
 - **GH-2099 follow-up (8 Dec, the running gear of moving hulls instanced), re-pinned to 7.614 and 2.169:** 2,204 calls down to 2,164 (7.764 to 7.614 a unit), the shadow pass 624 down to 610, on SwiftShader, two pages agreeing; small because the census frame has 7 of 147 hulls moving. The moving-force saving is read on Metal (the Old Mac A/B), not here.
-  - **What this gate does not see.** The moving case is not gated in CI: only 7 of the 147 hulls move at the census frame, so the gear path is a small part of what the band measures. The one-line mutation `if (part.gear && gear !== undefined)` to `if (false && part.gear && gear !== undefined)` (`syncVehicleParts`, `units/vehicle-instances.ts`; a moving hull's wheels and tread then go through the plain rigid set and stand frozen) was run through `pnpm perf:census` on this tree, SwiftShader, two pages agreeing, 9 Dec, against 2,164 calls and 610 shadow calls with the gear path intact (782aeef03, clean tree): it reads **2,131 calls (7.491 a unit) and a shadow pass of 599 (2.127 a unit)**, PASS, inside the total band (7.233-7.995) and above the shadow floor (2.125) by 0.002 a unit. The frozen wheels read as a small SAVING, which a two-sided band cannot call a fault. Reverting the whole gear path to the per-entity clone path reads 7.764, inside the total band as well, with a shadow pass of about 593 against the ceiling of 590.6, which is the only band that would hold it, by about 0.4% (the steward's read of that revert, not re-run here). The evidence for the moving case is the Metal A/B by hand (Old Mac, `--moving`, 129 of 134 hulls moving at 300 living): at 300 living the synced frame reads 25.60 to 24.70 ms at zoom 0.5 and 33.40 to 31.90 ms at zoom 1, calls -30% and -32%. This is a saving in calls and a few percent of the frame, **not a fix**: the synced frame is still over 16.7 ms.
+  - **What this gate does not see.** (Since GH-2295 a moving-force reading is PRINTED beside the parked lines, REPORT-ONLY and NOT GATED: the next bullet.) The moving case is not gated in CI: only 7 of the 147 hulls move at the census frame, so the gear path is a small part of what the band measures. The one-line mutation `if (part.gear && gear !== undefined)` to `if (false && part.gear && gear !== undefined)` (`syncVehicleParts`, `units/vehicle-instances.ts`; a moving hull's wheels and tread then go through the plain rigid set and stand frozen) was run through `pnpm perf:census` on this tree, SwiftShader, two pages agreeing, 9 Dec, against 2,164 calls and 610 shadow calls with the gear path intact (782aeef03, clean tree): it reads **2,131 calls (7.491 a unit) and a shadow pass of 599 (2.127 a unit)**, PASS, inside the total band (7.233-7.995) and above the shadow floor (2.125) by 0.002 a unit. The frozen wheels read as a small SAVING, which a two-sided band cannot call a fault. Reverting the whole gear path to the per-entity clone path reads 7.764, inside the total band as well, with a shadow pass of about 593 against the ceiling of 590.6, which is the only band that would hold it, by about 0.4% (the steward's read of that revert, not re-run here). The evidence for the moving case is the Metal A/B by hand (Old Mac, `--moving`, 129 of 134 hulls moving at 300 living): at 300 living the synced frame reads 25.60 to 24.70 ms at zoom 0.5 and 33.40 to 31.90 ms at zoom 1, calls -30% and -32%. This is a saving in calls and a few percent of the frame, **not a fix**: the synced frame is still over 16.7 ms.
+  - **The moving reading (GH-2295, 15 Dec): printed, REPORT-ONLY, NOT GATED.** `pnpm perf:census` now runs one more page AFTER the parked pages (so no parked world is touched; the parked verdict, `CENSUS_BUDGET` and the exit code are byte-for-byte what they were): `measureThreeMesh` with `movingCensus` walks 65, 150 and 300 with ticks alone (the same spawns and ticks as the parked pages: 267 living at tick 135 before the orders), queues one `move` Command per living ground hull (`moveDomain` vehicle, not air; 113 of them here) to a goal 20 tiles along y, runs 40 ticks, and draws the census of the force on the move (`moving-census.ts`, `three-units.ts` `measureMovingCensus`). It prints the hulls whose renderer `entitySpeed` is above 0 beside the sim's own count of hulls the last tick displaced, the calls, the shadow pass and per-unit figures, next to the parked line, under the label "REPORT-ONLY, NOT GATED". `exitWithMoving` returns the exit code unchanged; a moving page that fails prints why and changes nothing (`--no-moving` turns it off, `--moving` turns it on without `--gate`). It has no band, ceiling or floor, and any future band on it is the steward's and the lead's numbers decision, taken from several runs, not from these two. Why 40 ticks: for the first 20 ticks after the orders only about 30 of 111 hulls are displaced a tick (read in Node, per tick), then about 100 from the 21st for the next 120 ticks, so a frame drawn at tick 20 reads "30 of 111 moving" (that was the first run of this change, and is why the settle is 40). The moving page took 46 s of a 5 m 52 s run under heavy machine load (load average 16-27, other jobs running; the unmodified gate took 2 m 53 s at load 6-12), so expect about +45 s on a CI step of about 3 m.
+    - **Unmutated, 15 Dec, SwiftShader (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0)...`), 1280x720 at DPR 1, `high`, exit 0:** parked 1,048 calls at 267 living, tick 135 (3.434 a unit, shadow 238, 0.775 a unit), two pages agreeing; moving 896 calls at 250 living, tick 175, with 100 of 110 living hulls moving (3.060 a unit, shadow 190, 0.636 a unit): 0.374 calls a unit and 0.139 shadow a unit below the parked reading.
+    - **Gear path off (`if (false && part.gear && gear !== undefined)`), same conditions, exit 1:** parked 1,015 calls (3.311 a unit, shadow 227, 0.734 a unit), UNDER both the shadow floor (0.760) and the far-zoom shadow band (0.262 against 0.297): on this tree the parked bands DO catch the mutation, which the 9 Dec reading above (before the shadow band was re-pinned at 0.775) did not; moving 875 calls at 250 living, 100 of 110 hulls moving (2.976 a unit, shadow 183, 0.608 a unit). The moving reading moves by 21 calls (0.084 a unit) against the parked reading's 33 (0.123 a unit): in this world the moving reading is NOT a more sensitive witness of the gear path than the parked one, and frozen wheels still read as a SAVING. Do not read the moving line as a gear-path gate. The Metal A/B by hand above remains the evidence for the moving frame.
+    - **Not the Old Mac world.** The Old Mac `--moving` run had 129 of 134 hulls moving at 300 living, in a harness that is not in this tree; this one orders 113 ground hulls, 110 living at the frame, 250 living. The figures are comparable with each other, not with that A/B.
+  - **The gear witness (GH-2651, 17 Dec): structural, no band, and it votes.** The moving page now also counts what the gear path drew (`three-units.ts` `readGearCounts`, carried out as `MovingCensusReport.gear`): the gear instances the renderer's sets hold for the frame (`VehicleInstances.gearInstances`), and, from the renderer's vehicle entities and their parts table (`vehiclePartsOf`), the visible running-gear parts of every drawn hull its state marks `moved`, with the hulls whose gear stays on their own clone (`vehicleKeepsGearOnClone`) and the hulls fog or a tunnel hides counted apart and out of the sum. `gearWitness` (`moving-census.ts`) PASSES when the instances equal those parts exactly and at least one hull on the move carries a gear part; anything else is a FAIL, and under `--gate` a FAIL raises the exit code to at least 1 (`exitWithGear`). A moving page that is unavailable, a report with no gear counts, or a renderer with vehicle instancing off votes nothing and prints why. `CENSUS_BUDGET` and the parked verdict are byte-for-byte unchanged, and the moving calls and shadow figures stay report-only (`exitWithMoving`).
+    - **The relation, as found on this tree:** gear instances = the gear parts of the drawn moved hulls, exactly. A hull keeps its gear instance once it has moved, stopped or not, so the sum is over `moved`, not over `entitySpeed > 0`; in this world every moved gear hull is also moving at the frame, so the two sums agree (124 and 124), but only the `moved` sum is pinned. The two classes apart are named and counted on every line; on this tree no hull keeps its gear on the clone (0) and 13 moved gear hulls are not drawn at the frame.
+    - **Unmutated, 17 Dec, SwiftShader (`ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0)...`), 1280x720 at DPR 1, `high`, two runs agreeing, exit 0:** `gear witness ... PASS, 124 gear instances drawn; 124 gear parts on 76 drawn moved hulls (124 on the 76 of them moving at the frame); apart: 0 with gear on the clone, 13 not drawn`. The parked verdict read as before: 1,048 calls at 267 living (3.434 a unit, shadow 0.775).
+    - **Gear path off (`if (false && part.gear && gear !== undefined)` in `syncVehicleParts`), same conditions, exit 1:** `gear witness ... FAIL, the gear instances drawn are not the moved hulls' gear parts (0 != 124)`. The parked bands fail too on this tree (3.311 a unit, shadow 0.734 under 0.760, as the 15 Dec reading above found), but the witness does not lean on them: it reads the count the break zeroes, not a figure the break nudges, and its right-hand side (124 parts) is read from the parts table, which the mutation does not touch. The verdict's own mutations are in `moving-census.test.ts`'s literal reports.
 - **GH-2066 (role meshes merged by draw state), first pinned at 8.030 and 2.307:** exit 0, two pages agreeing (2,275 calls, the shadow pass 2.307; it was 12.348, 3,428 calls, before a team's role meshes were merged). Read on dev `07e585d` plus the GH-2066 branch, with PR 2142 (vehicle instancing) NOT merged: it will move this figure again and re-pins it. It is 8.030 and not the 7.772 of the first merge because a team is one mesh per DRAW STATE, not one mesh: a textured team's bake parts are DoubleSide and its ramp parts FrontSide, so it draws two.
 - **GH-2066 merged with dev's GH-2099 (13 Dec), re-pinned to 3.434 and 0.775:** 1,048 calls at the 300 checkpoint (empty scene 131), the shadow pass 238 (empty 31), 267 living, CI run 49153139901, SwiftShader, two pages agreeing to the call. The role-mesh merge and the instanced vehicle parts each took their own share (3,428 to 2,275 and 3,428 to 2,164 alone). `draw-census.test.ts` holds the shipped pin against that reading as literals, and refuses dev's own reading (2,164 and 610) as the merge undone.
 - **Merge undone** (GH-2066, `mesh-unit.ts`, `ROLE_MERGE_ENABLED` set to `false`): under today's pins (3.434 and 0.775) the merge undone is dev's own reading, 2,164 calls and 610 shadow (7.614 and 2.169 a unit), OVER the ceilings of 3.606 and 0.791; `draw-census.test.ts` holds that against the shipped pin. Before dev's vehicle instancing (2026-12-08, pinned at 8.030) the same mutation read 3,391 calls, 12.210 a unit, OVER that pin's ceiling, exit 1, and the shadow pass 3.700 a unit, OVER too.
@@ -221,8 +229,12 @@ Not 300-unit figures, kept here because they are quoted beside them: GH-829's 19
 | C6c | amortised 0.07-0.15 ms a tick on the mean (quiet pass 0.09-0.10), 0.06-0.12 on the median; presence test 38-45 us a tick (4 zones x 300 units); a recheck 0.53-0.94 ms median steady and 1.1-2.4 ms interdicted, ~80% of it `FlowField.compute` (2-3 computes, ~0.2-0.3 ms each); a flapping holder ~0.7 ms a tick on the median when quiet (1.2-1.4 loaded); `control` worst tick 19.6 ms (`node --trace-gc`: longest scavenge 3.76 ms) | `MissionRuntime.stepIncome`, Task 10's reading, before Task 11 | 300 living | `deir_amun_2`, the older staging (no `roadMask` line, the old `held4-interdict`) | CPU only; machine **unknown** (not stated for Task 10); load 11-44 | n/a | three passes, 5 runs of 2,000 ticks | date not recorded (before Task 11, 2026-10-15); harness `752e78d0` | `income-cost.ts`; "Held-ground income", "Task 10's reading" | history: superseded by C6 |
 | C7 | 4.5 ms | sim tick | 324 | **unknown** | **unknown** | n/a | **unknown** | 2026-11-15 | the readiness audit of 15 Nov (the page GH-1411 links); tool, machine, statistic and commit not recorded in the repository | not re-read: its conditions are unknown; C8 is a reading with them |
 | C8 | **avg 4.35 / 3.93, p95 5.09 / 4.66, max 5.32 / 4.67 ms** (two fresh processes) | as C1 | 300 / 295 | as C1 | CPU only, node v22.23.4, `Intel(R) Xeon(R) Processor @ 2.30GHz`, 4 cores (a cloud container, not the M3 Pro: **not comparable with C1 to C7**); load (1 / 5 / 15 min) 2.97 / 4.69 / 2.59 before and after run 1, 2.89 / 4.65 / 2.59 before and after run 2 | n/a | 40 timed after 5 warm-up, checkpoints 150, 300, 600 | 2026-11-17, origin/main `1e6d60b3` plus this change (tools only; `packages/sim` unchanged) | `pnpm --filter @lions/tools exec tsx src/perf/sim-scaling.ts --checkpoints=150,300,600 --ticks=40 --warmup=5`, which now prints its conditions block first (GH-1411) | measured here |
+| C9 | base avg 2.82 / 2.21, p95 5.22 / 3.02 ms; with one Ronen 2.31 / 2.21, p95 3.35 / 3.09 ms (runs 1 and 3 base, 2 and 4 officers; run 1 the coldest) | as C1, without and with `--officers` (GH-298 S4: one staged `officer_armour` at the friendly anchor, so `officerLive` is on and 55 vehicles are flagged for fire distribution) | 300 / 300 | as C1 | CPU only, Node v25.9.0, Apple M3 Pro (12 cores, 36 GB), macOS 27.3, on AC power (RL Old Mac); **not quiet: load (1 min) 9.3-11.8**, Spotlight, another session's git and other apps busy, so absolute ms are noisy | n/a | 200 timed after 20 warm-up, checkpoints 300 and 600, four fresh processes alternating base / officers / base / officers | 2026-12-21, `27280d0fb` (clean) | `pnpm --filter @lions/tools exec tsx src/perf/sim-scaling.ts --checkpoints=300,600 --ticks=200 --warmup=20 --select-target` (and `--officers`); the paragraph under C8's | measured here; runs 3 and 4 are the like-for-like pair |
+| C9a | `fillFirstEngager` 0.0007-0.0011 ms a tick: 0.02-0.04% of the tick, 0.03-0.08% of `stepCombat` | GH-298 S4's O(n) pass at the head of `stepCombat` alone (`--officers`' table), with 55 flagged; the `taken` read inside `selectTarget` is in C9's `selectTarget` column | 300 / 300 and 600 / 518 | as C9 | as C9 | n/a | as C9 | as C9 | as C9 | measured here |
 
 C8's other checkpoints, run 1 / run 2: 150 / 150 living, avg 1.95 / 2.05, p95 4.99 / 5.76 ms; 600 / 539 living, avg 11.14 / 10.91, p95 12.74 / 12.45 ms. At 300 units the tick uses **8-9% of its 50 ms budget on the average and 9-10% at p95** on this container; detection's pair scan (1.91-2.16 ms) and `stepCombat` (1.32-1.41 ms) are about 80% of it.
+
+C9's selectTarget and 600 checkpoint (GH-2836, officers S4), run by run in the order base, officers, base, officers: `stepCombat` 1.421 / 1.167 / 1.147 / 1.116 ms and `selectTarget` 1.358 / 1.125 / 1.106 / 1.079 ms at 300 (223 / 220 / 223 / 220 calls a tick, 48-50% of the tick); at 600 the tick reads 5.82 / 5.29 / 5.21 / 5.21 ms avg (p95 7.80 / 6.64 / 6.47 / 6.39), `stepCombat` 3.549 / 3.255 / 3.221 / 3.194 and `selectTarget` 3.460 / 3.187 / 3.152 / 3.128 ms (388 calls, about 60% of the tick). **The 600 rows are not like for like**: the officers arm has 518 living units against the base arm's 509 (the extra Ronen changes the fight before the checkpoint). Read with that and the load: **the fire-distribution fill costs about a microsecond a tick (C9a), and no officers-minus-base difference in the tick, `stepCombat` or `selectTarget` stands out above run-to-run noise** (runs 3 and 4 at 300: tick 2.21 against 2.21 ms, `selectTarget` 1.106 against 1.079). The design's estimate was under 1% of `stepCombat` (spec 2026-09-30 §2.3); C9a reads under 0.1%.
 
 ### Why the figures disagree
 
@@ -239,7 +251,7 @@ C8's other checkpoints, run 1 / run 2: 150 / 150 living, avg 1.95 / 2.05, p95 4.
 - F10 against F12: the same n300 scene read twice in one hold, to find what moved;
 - a live fight (every 300-unit frame figure above is parked or held still);
 - any GPU other than this one Apple M3 Pro: a Windows or Linux machine, an integrated GPU, a discrete one. CI reads SwiftShader only, which is not a frame-time instrument;
-- the sim tick on the M3 Pro on the current build (C5, 22 Oct, is the last), with `sim-scaling.ts`'s conditions block quoted beside it.
+- ~~the sim tick on the M3 Pro on the current build (C5, 22 Oct, is the last), with `sim-scaling.ts`'s conditions block quoted beside it~~: read 2026-12-21 as C9, on a loaded machine (load 9-12); a quiet re-read is still wanted.
 
 **Last measured:** each section below is dated on its own; the first pass is 2026-08-30, this branch's HEAD (`15bd819` + this session's
 uncommitted `tools/src/perf/` changes). **Re-run before quoting these numbers
@@ -2033,6 +2045,53 @@ needs an art decision.
 
 ### The CI gate
 
+**Since GH-2905 (21 Dec 2026) the gate walks the production bundle.** The job
+runs `pnpm build`, then `pnpm perf:memory -- --gate --serve=preview`, and judges
+the walk against `PREVIEW_MEMORY_BUDGETS`. The dev server served every module
+unbundled, and V8 keeps each module's source text alive with every comment in
+it (sim.ts is ~349 KB of comments in 762 KB), so a comment added to sim code
+moved the board's JS reading on 21 Dec. The production bundle is minified and
+comment-free: 100 KB of comments appended to `sim.ts` leaves every built chunk
+byte-identical (same SHA, 6,424,484 bytes of JS either way). The draw-call census
+stays on the dev server, since it counts calls, not bytes. `MEMORY_BUDGETS`, and
+the history below, are the dev-server basis, kept for a local `--serve=dev` walk.
+A budget only ever judges a walk on its own basis (`memoryBudgetFor`, picked in
+`memory-args.ts`'s `gateFor`), and no budget for the pair is exit 3. The JS, GPU
+and bitmap ceilings are min(today's dev ceiling, GH-2070's 8 Dec production
+reading x the same margin), accepted by the lead on 22 Dec: linux JS menu 64,
+menu after a leave 75, board 20, mission 149; GPU and bitmaps the dev numbers;
+leak bounds the dev ones.
+
+**The process ceilings, and the service worker (lead's ruling (a), 22 Dec: measure
+what ships).** A production build registers the service worker
+(`service-worker.ts` is PROD only), and it costs process memory the dev server
+never showed. Everything the page measures (JS heap, GL ledger, bitmaps) is the
+same; the cost is in the renderer and browser processes. On CI (n=1, PR 2913) the
+menu after a mission read 1413 / 1504 / 1567 MiB against the dev server's 1152 /
+1223 / 1276. A Metal walk of each kind, menu, board and one mission (M5 Pro,
+1400x900, production build), all Chromium processes, MiB, total / renderer / browser:
+
+| reading | worker on (the gate) | worker blocked | worker on, persistent profile |
+|---|---|---|---|
+| menu | 1033 / 322 / 52 | 922 / 232 / 31 | 1152 / 421 / 36 |
+| board | 732 / 294 / 60 | 597 / 184 / 33 | 854 / 404 / 37 |
+| menu, again | 1228 / 423 / 70 | 1068 / 297 / 46 | 1396 / 601 / 50 |
+| mission | 2490 / 791 / 129 | 2252 / 569 / 71 | 2741 / 1083 / 79 |
+| menu after the mission | 1681 / 706 / 148 | 1391 / 454 / 85 | 1974 / 1084 / 94 |
+
+The worker cached 49.7 MiB (152 entries); the walk's context is off-the-record,
+so Cache Storage sits in the browser process, about the browser share. Most of
+the cost is the renderer's, about 250 MiB after a mission, which a player with a
+normal profile pays too (the persistent profile reads more, not less). The gate
+keeps the worker on. Linux process ceilings, the largest reading of CI run
+50863353431 x 1.25, rounded up, from ONE run (re-derive at the next re-measure):
+menu 1299 (dev 1406), the menu after a mission 1959 in its own field
+(`menuAfterProcessMiB`, so the first menu stays tighter), board 810 (the dev
+ceiling; 680 x 1.25 would be 851), mission 3037 (dev 2511). Darwin keeps the dev
+process ceilings, not re-measured on this basis.
+
+The paragraphs below describe the dev-server gate as it ran until GH-2905.
+
 A `memory` job in `ci.yml` runs `pnpm perf:memory -- --gate` on every PR and
 push to main, on its own dev server (:5179), and uploads the walk's JSON as
 the `memory-output` artifact. Budgets live in `tools/src/perf/memory-budgets.ts`,
@@ -2232,9 +2291,9 @@ run over it: 26 red, one survivor (a strict `<` on the tab total: an at-the-ceil
 
 **In CI**: the `tab-memory` job of `.github/workflows/desktop.yml`, its own job with a 30-minute timeout, on a push to dev or main, on a
 pull request that touches the desktop wrapper or `tools/src/perf/memory*.ts`, and on dispatch. It is not a step of `ci.yml`'s `memory` job
-(that one judges the dev server on every pull request, and its GPU and bitmap ceilings are the same logical bytes).
+(that one judged the dev server on every pull request until GH-2905 and walks the production bundle since; its GPU and bitmap ceilings are the same logical bytes).
 
-**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate`, same container, SwiftShader)
+**Already red on the dev walk, reported and not changed.** On the dev server (`pnpm perf:memory -- --gate --serve=dev` today, same container, SwiftShader)
 the CI ceilings all hold (board JS 26.4 against 27; menu after a mission 68.4 / 69.9 / 70.4 against 78). The Metal ceilings, the
 `darwin-arm64-metal` block, are 26 for the board and 68 for the menu after a mission, so the same readings read 26.4 > 26 and 68.4-70.4 > 68
 there: that is the failure the lead sees on a Mac, and it is not new. Neither ceiling moved in this change; a ceiling change is the lead's.
@@ -3391,6 +3450,96 @@ Whole frame, `ein_qasab` against `wadi_halam_basin` (baseline medians, ms, ein v
 `_coord/wet-theme/p4/cost/run4-final.txt` (with `uptime-run4-before.txt`, `uptime-run4-after.txt`). The earlier tables
 above are kept; their loaded readings of `medium` (inside budget) did not reproduce on the quiet machine.
 
+## What the staged redos spend their extra centre-view time on (GH-2956, part of GH-974, 22 Dec 2026)
+
+M10 (GH-2247) read all three staged redos 0.5 to 0.7 ms over `milh_flats` at the centre. This splits that delta by layer. Report only: the three staged
+`map.json` files were copied over `data/maps/` in a worktree for the run and copied back after; no map, rules, renderer or tuning change is committed.
+
+**Conditions.** ANGLE Metal on an Apple M3 Pro, 1440x900 at DPR 2, one browser, own dev server, music off, sim frozen at the sandbox boot (tick 25 to 30,
+30 entities), 12 rounds of 20 synced frames, each cell one span (the timer steps 0.1 ms), 1-minute load 2.9 to 4.5. Camera on each map's `centre` marker.
+Calls and triangles match M10's redo rows (Rujm 150 calls and 1,468k against its 1,474k, Milh 117 and 1,521k against 1,517k, Tarfan 129 and 1,510k against
+1,513k; control 115 calls), so the staged maps were what drew.
+
+**Method.** Per round and map: the baseline, each layer, the baseline again (the null). The shadow part is the baseline with the shadow map frozen; every
+other geometry layer is hidden with the map frozen, so casting is counted once. A part is (redo's saving) minus (control's saving) in the same round.
+Hiding `backdrop`, which none of these maps draws, reads as an instrument fault, as it should.
+
+ms, mean and 95% half-width; "other layers" is the range of the means of ground, scatter, decor, props, overlays, decals, AO and post:
+
+| Redo | preset | zoom | total over control | structures | shadow casting | other layers | unattributed |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda | high | 1 | 0.59 ±0.16 | 0.30 ±0.18 | 0.33 ±0.24 | -0.20 to 0.04 | 1.08 ±0.76 |
+| Rujm Sawda | high | 1.6 | 0.57 ±0.10 | 0.48 ±0.20 | 0.18 ±0.17 | -0.27 to 0.25 | 0.03 ±0.99 |
+| Milh Flats (large) | high | 1 | 0.57 ±0.15 | 0.91 ±0.39 | 0.11 ±0.29 | -0.17 to 0.14 | -0.58 ±1.53 |
+| Milh Flats (large) | high | 1.6 | 0.49 ±0.12 | 0.47 ±0.50 | 0.23 ±0.49 | -0.52 to 0.07 | 1.00 ±2.53 |
+| Wadi Tarfan (large) | high | 1 | 0.58 ±0.18 | 0.32 ±0.34 | 0.43 ±0.30 | -0.12 to 0.09 | 0.12 ±1.54 |
+| Wadi Tarfan (large) | high | 1.6 | 0.45 ±0.16 | 0.22 ±0.29 | 0.26 ±0.23 | -0.33 to 0.02 | 0.72 ±0.93 |
+| Rujm Sawda | medium | 1 | 0.48 ±0.10 | 0.44 ±0.09 | 0.09 ±0.15 | 0.01 to 0.20 | -0.38 ±0.52 |
+| Rujm Sawda | medium | 1.6 | 0.53 ±0.15 | 0.36 ±0.20 | 0.31 ±0.13 | -0.17 to 0.07 | 0.22 ±0.91 |
+| Milh Flats (large) | medium | 1 | 0.49 ±0.12 | 0.49 ±0.16 | 0.24 ±0.12 | -0.18 to 0.09 | 0.18 ±0.79 |
+| Milh Flats (large) | medium | 1.6 | 0.42 ±0.14 | 0.60 ±0.23 | 0.14 ±0.27 | -0.32 to 0.10 | 0.21 ±0.69 |
+| Wadi Tarfan (large) | medium | 1 | 0.60 ±0.11 | 0.14 ±0.23 | 0.33 ±0.15 | -0.06 to 0.08 | 0.14 ±0.77 |
+| Wadi Tarfan (large) | medium | 1.6 | 0.59 ±0.19 | 0.43 ±0.32 | 0.22 ±0.32 | -0.20 to 0.26 | -0.30 ±1.86 |
+
+**Read.** Structures are the larger of the two costs in 8 of 12 cells and shadow casting in the other 4; both are positive in all twelve. Nothing else is consistently above 0.
+`units` reads about -0.3 at zoom 1 because only the control draws units there. CPU submit is not higher on the redos, so this is not scene traversal. Each
+part is only good to about 0.2 to 0.6 ms, and the parts do not add up exactly (the unattributed column), so trust the ranking more than a cell.
+
+Draw calls / triangles each layer takes out of the `high` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 12 / 321k, 12 / 321k | 14 / 457k, 14 / 457k | 14 / 459k, 14 / 459k | 2 / 147k, 2 / 147k |
+| structures | 48 / 215k, 46 / 200k | 24 / 223k, 24 / 223k | 32 / 156k, 24 / 130k | 20 / 63k, 18 / 57k |
+| scatter | 12 / 81k, 12 / 81k | 14 / 116k, 14 / 116k | 14 / 119k, 14 / 119k | 2 / 39k, 2 / 39k |
+| decor | 8 / 422k, 8 / 160k | 8 / 324k, 8 / 85k | 8 / 396k, 8 / 130k | 10 / 383k, 10 / 187k |
+| props | 2 / 7k, 2 / 5k | 2 / 14k, 2 / 9k | 2 / 7k, 2 / 5k | 2 / 9k, 2 / 8k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 15 / 66k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 371k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 46 / 523k, 45 / 384k | 36 / 566k, 36 / 444k | 40 / 569k, 36 / 421k | 29 / 346k, 22 / 219k |
+| post-rest | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k | 17 / 0k, 17 / 0k |
+
+Draw calls / triangles each layer takes out of the `medium` frame when hidden, zoom 1 then zoom 1.6 (the same every round):
+
+| Layer | Rujm Sawda | Milh Flats (large) | Wadi Tarfan (large) | control |
+|---|---|---|---|---|
+| ground | 6 / 161k, 6 / 161k | 7 / 228k, 7 / 228k | 7 / 230k, 7 / 230k | 1 / 74k, 1 / 74k |
+| structures | 24 / 108k, 23 / 100k | 12 / 111k, 12 / 111k | 16 / 78k, 12 / 65k | 10 / 32k, 9 / 29k |
+| scatter | 6 / 40k, 6 / 40k | 7 / 58k, 7 / 58k | 7 / 60k, 7 / 60k | 1 / 20k, 1 / 20k |
+| decor | 4 / 211k, 4 / 80k | 4 / 162k, 4 / 42k | 4 / 198k, 4 / 65k | 5 / 191k, 5 / 93k |
+| props | 1 / 4k, 1 / 3k | 1 / 7k, 1 / 4k | 1 / 3k, 1 / 2k | 1 / 5k, 1 / 4k |
+| units | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 9 / 41k, 0 / 0k |
+| overlays | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 6 / 1k, 6 / 1k | 9 / 18k, 6 / 1k |
+| decals | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k | 2 / 0k, 2 / 0k |
+| shadow-pass | 30 / 420k, 28 / 275k | 17 / 387k, 17 / 238k | 21 / 372k, 18 / 225k | 26 / 322k, 16 / 193k |
+| ao | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k | 0 / 0k, 0 / 0k |
+| post-rest | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k | 4 / 0k, 4 / 0k |
+
+On `high` the geometry rows count the AO pre-pass as well as the main pass, so they are about double `medium`'s.
+
+**Where the structure triangles are.** A wall is one mesh per tile; every other building is one mesh per building, whatever its footprint. Walls, shanties and
+houses already draw a lighter twin below zoom 2.0 (310, 2,878 and 516 triangles); pump houses (7,594) and concrete (7,155) have none. Over the whole map,
+meshes times triangles at these zooms:
+
+| Map | wall | shanty | pump house | concrete | house | all | in view (`medium`, measured) |
+|---|---|---|---|---|---|---|---|
+| Rujm Sawda redo | 64k (208) | 23k (8) | 30k (4) | 0 | 1k (2) | 119k | 108k |
+| Milh Flats (large) redo | 53k (172) | 46k (16) | 15k (2) | 14k (2) | 3k (6) | 132k | 111k |
+| Wadi Tarfan (large) redo | 55k (176) | 23k (8) | 15k (2) | 0 | 1k (2) | 94k | 78k |
+| `milh_flats` | 4k (12) | 12k (4) | 0 | 14k (2) | 2k (4) | 32k | 32k |
+
+**What each fix would be.** None is made here, and which redo opens is the lead's call.
+
+1. *Lighter art at play zoom*: new twins for the pump house and concrete, a leaner one for the shanty, and possibly a leaner wall, which is the largest
+   share. Art work per building (mesh, one catalogue line, `validate:meshes`); no map, rule or balance change. In the picture: simpler buildings below zoom 2.0.
+   `milh_flats` draws the same art, so the gap closes less than the redos' own saving.
+2. *No shadow, or a cheaper caster, for small structures*: a small renderer change, no art. It can give back at most the shadow part (about 0.25 ms). In the
+   picture: walls and sheds stop grounding, so yards look flatter, on every map that uses them.
+3. *Fewer structure meshes in the redos*: `map.json` edits. It changes cover and the fight, so the versus probes run again. In the picture: emptier yards. A
+   pump house costs about 24 wall tiles and a shanty about 9, but there are 172 to 208 wall tiles on each map.
+
 ## Wetland cheap wet (GH-871 cheap-wet follow-up, 1 Nov 2026)
 
 P4 merged with `medium` over its wet budget (NET total wet 0.9 / 1.0 ms at zoom 1.6 / 2.5 against 0.7) and `low` at or over its 0.4. This follow-up gives
@@ -3433,3 +3582,40 @@ ms resolution), and the cost is not additive: removing ANY of them recovers most
 **Not measured:** a GPU with nothing else on it, program and texture counts, the whole-frame `ein_qasab` against `wadi_halam_basin` line, `--pairs` as a budget
 estimator (its cells read about 2x the sustained medians on this machine at times: block alternation is a different clock regime, so it ranks terms and does
 not replace the budget rows), and tick time. The 525-drop step on `low` is the one P4 shipped unmeasured: it reads rain 0.0 here.
+
+## Sun glint on unit metal and glass (GH-1361 slice 1, G-cost, GH-2954, 22 Dec 2026)
+
+The design estimates the lobe at **under 0.05 ms** (`docs/superpowers/specs/2026-11-16-sun-glint-design.md` section 6).
+
+**Hiding the `glint` layer cannot measure it.** The layer writes 0 into the gain uniform and every glint program still computes the lobe. The `-glint` row of
+`perf:fx --breakdown` exists, but the cost is read by `--glint-pairs=<blocks>x<frames>`, which times four arms against the baseline in ABBA blocks: `null`
+(baseline against itself), `glint` (the layer hidden), `glint-program` (the glint materials recompiled on the live page without the lobe) and `glint-same` (the
+same recompile with nothing changed). Differences are baseline minus arm, so a cost is positive. The verdict rule was written and tested before the run: under or
+over 0.05 ms only when the pooled 95% interval clears it and both control arms' intervals include 0.
+
+**Conditions.** ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro), 1440x900 at DPR 2 (canvas 2880x1800), sim frozen at tick 160 (161 on arid day `high`), own
+dev server, music off, one browser, tree `ebdc71f90`. 1-minute load 2.8 to 4.5 during the runs (5-minute 3.1 to 7.6; no other measurement was running). 28 blocks
+of 16 synced frames, each block timed as one span because `performance.now` steps 0.1 ms here. Views: the force (the side-0 unit nearest its median tile) at zoom
+1, 1.6 and 2.5; arid is `beit_sahwan_outskirts`, dusk the same with `&tod=dusk`, rain `ein_qasab`. 16 glint clones; 12 materials drawn without the lobe in every
+view of the `glint-program` arm. On the arid views hiding the layer drops the pre-bloom peak from 1.9 to 4.8 down to about 0.6 to 0.7, and compiling the lobe out
+lands on the same figure.
+
+Pooled over the three zooms (n=84), mean and 95% half-width, ms:
+
+| Scene, preset | frame at zoom 1 | null | layer hidden | same-shader recompile | **lobe compiled out** | rule says |
+|---|---|---|---|---|---|---|
+| arid day, high | 17.2 | 0.019 ±0.063 | -0.117 ±0.179 | 0.082 ±0.066 | **0.094 ±0.073** | not resolved (a control reads nonzero) |
+| arid day, medium | 13.2 | 0.079 ±0.052 | 0.087 ±0.049 | -0.024 ±0.049 | **0.097 ±0.048** | not resolved (a control reads nonzero) |
+| arid dusk, high | 17.1 | 0.029 ±0.062 | 0.068 ±0.051 | -0.019 ±0.060 | **0.131 ±0.052** | over 0.05 |
+| arid dusk, medium | 13.5 | 0.020 ±0.053 | 0.023 ±0.056 | -0.011 ±0.049 | **0.073 ±0.048** | not resolved |
+| rain, high | 15.8 | 0.022 ±0.066 | -0.057 ±0.063 | -0.054 ±0.063 | **0.057 ±0.063** | not resolved |
+| rain, medium | 12.4 | -0.003 ±0.046 | 0.022 ±0.045 | 0.006 ±0.047 | **0.035 ±0.052** | not resolved |
+
+**Read.** By the rule, one of six is over the estimate, none is under, five are not resolved. Taken together (an average made after the run, not part of the rule):
+the compiled-out arm averages 0.08 ms against 0.00 for the same-shader recompile and 0.03 for the null, and is positive in all six. So the lobe probably costs
+about 0.05 to 0.1 ms, at or above the estimate, about half a percent of a 16.7 ms frame. The control arms reach 0.08 by themselves, so this instrument cannot
+resolve it more finely. No shader, gain or preset was changed.
+
+A first run the same day, timing frame by frame, is not a result: its differences were multiples of the 0.1 ms step.
+
+Not measured: `low`, any GPU but the M3 Pro, the WebGPU path (the node twin of the lobe is not built), and a force larger than the sandbox's.

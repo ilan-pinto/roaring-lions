@@ -61,7 +61,6 @@ const CARBINE_TEAMS = ['demo_squad', 'inf_squad', 'yahalom_squad'];
  */
 const PENDING_REBUILD: Record<string, number> = {
   'yahalom_squad yah_b': 17.82,
-  'demo_squad demo_b': 21.35,
   'inf_squad f1': 5.76,
   'inf_squad f2': 24.56,
 };

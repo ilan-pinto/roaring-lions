@@ -9,6 +9,7 @@
  * re-run when they need re-deriving.
  *
  *   npx tsx src/perf/relief-read-signal.ts --port=<n> --attach [--runs=3] [--scenario=relief,aftermath] [--layers=slope-light,height-contours] [--out-dir=...]
+ *   Output lands in --out-dir, read from the repo root (default .superpowers/relief-read-signal there), wherever the tool is run from (GH-2448).
  *
  * `--layers=crown` measures the crown summits' toggle (`terrain/crown.ts`) the same way.
  *
@@ -19,6 +20,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   captureScript,
   layerToggleScript,
@@ -38,7 +40,8 @@ if (!port) throw new Error('--port=<n> is required: the dev server this measures
 await requireAttach('relief-read-signal', [port]);
 const runs = Number(arg('runs', '3'));
 const wanted = arg('scenario', 'relief,aftermath').split(',');
-const outDir = path.resolve(arg('out-dir', '.superpowers/relief-read-signal'));
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const outDir = path.resolve(REPO_ROOT, arg('out-dir', '.superpowers/relief-read-signal'));
 const LAYERS = arg('layers', 'slope-light,height-contours').split(',');
 const PIXELMATCH_THRESHOLD = 0.1; // the gate's own
 

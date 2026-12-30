@@ -834,6 +834,37 @@ describe('failures', () => {
     }
   });
 
+  it('GH-2482/GH-2483: the Worker\'s answer to a stored row that does not read back (500 { error: storage }) is a strike: five file the op as refused and the queue moves on', async () => {
+    const r = rig();
+    r.server.failWith.set('X', 500);
+    r.server.failBody.set('X', { error: 'storage' });
+    r.store.sync.setOps([camp('X', 1), { kind: 'slot.put', opId: 'Y', slotId: 's1', slot: slotOf('s1'), origin: 'player' }]);
+    await r.sync.flush();
+    for (let i = 0; i < 4; i++) {
+      await r.sched.advance(60_000);
+      await r.sync.idle();
+    }
+    expect(r.server.count('PUT campaign')).toHaveLength(5);
+    expect(readHeld(r.storage).map((h) => [h.id, h.reason, h.kind])).toEqual([['X', 'refused', 'campaign']]);
+    expect(r.server.count('PUT slot').map((c) => c.opId)).toEqual(['Y']);
+    expect(r.store.outboxSize()).toBe(0);
+  });
+
+  it('GH-2482: why not a 503: the same body on a 503 backs off and never files, so the op is retried for ever (each retry one of the day\'s ops)', async () => {
+    const r = rig();
+    r.server.failWith.set('X', 503);
+    r.server.failBody.set('X', { error: 'storage' });
+    r.store.sync.setOps([camp('X', 1)]);
+    await r.sync.flush();
+    for (let i = 0; i < 8; i++) {
+      await r.sched.advance(60_000);
+      await r.sync.idle();
+    }
+    expect(r.server.count('PUT campaign').length).toBeGreaterThanOrEqual(8);
+    expect(readHeld(r.storage)).toEqual([]);
+    expect(r.store.outboxSize()).toBe(1);
+  });
+
   it('R16: a 403 five times files the op as refused and the next op is sent', async () => {
     const r = rig();
     r.server.failWith.set('X', 403);

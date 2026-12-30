@@ -21,6 +21,7 @@ import type { TerrainInput } from '../../packages/render/src/three/terrain/types
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isMain } from '../is-main.mjs';
 
 export type Vec3 = readonly [number, number, number];
 
@@ -215,7 +216,7 @@ export function mapEnergy(surface: TerrainSurface, normalAt: (x: number, z: numb
   return { hp, band, ratio: hp / band };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (isMain(import.meta.url, process.argv[1])) {
   const ids = process.argv.slice(2).length > 0 ? process.argv.slice(2) : ['wadi_tarfan', 'milh_flats', 'qarn_hadid'];
   for (const id of ids) {
     const { surface, input, sim, tones, background } = groundOf(id);

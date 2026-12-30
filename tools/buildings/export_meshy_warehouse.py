@@ -273,13 +273,14 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import textured  # noqa: E402 -- tools/buildings/textured.py, the shipped-material path
 
 REPO = os.path.dirname(TOOLS)
-# `art/blend/` is gitignored and local-only -- see export_meshy_apartment.py's
-# own note on this, identical reasoning. Trailing space in "building 3 " is in
-# the source tree, not a typo.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/enemy/building 3 "
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
+# Trailing space in "building 3 " is in the source tree, not a typo.
+SRC_DIR = blend_source("art", "blend", "enemy", "building 3 ")
 SRC_INTACT = os.path.join(SRC_DIR, "Meshy_AI_warehouse_intact_0901053151_image-to-3d-texture.blend")
 SRC_WRECK = os.path.join(SRC_DIR, "Meshy_AI_warehouse_destroyed_0901053104_image-to-3d-texture.blend")
 
@@ -392,7 +393,7 @@ def _measure_existing_extent(glb_path):
 
 
 def _open_source(path, label):
-    bpy.ops.wm.open_mainfile(filepath=path)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(path))
     ob = bpy.data.objects["mesh_node"]
     if ob.modifiers:
         raise SystemExit(f"warehouse {label}: mesh_node carries {len(ob.modifiers)} modifier(s)")

@@ -35,11 +35,10 @@
 // Nothing here asserts a level except the gates in `vehicle-health-probe.test.ts` (the Lavi
 // v Lavi duel has no luck deaths; the S5 rows hold a technical off a flat floor; the S6 rows hold a
 // MANPAD at two hits on a Peten). Float maths is fine: this file is a tool, never the sim.
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
 import { Sim, fx, TICKS_PER_SECOND, type SimEvent, type UnitTypeJson } from '@lions/sim';
 import { units as baseUnits } from '@lions/data';
 import { unitsAtMaxTier } from './harness';
+import { isMain } from '../../is-main.mjs';
 
 const WEST = 32768;
 const EAST = 0;
@@ -540,6 +539,6 @@ export function runAll(argv: string[], log: (line: string) => void): void {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   runAll(process.argv.slice(2), (line) => console.log(line));
 }

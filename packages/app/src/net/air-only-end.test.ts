@@ -2,7 +2,7 @@
 // after a 1,200-tick grace, unless it fields a ground unit inside the window. The CHECK is `outcomeOf` (this package); the CLOCK is the sim's
 // (`Sim.setAirOnlyRule`, its own tests in packages/sim/src/air-only-rule.test.ts). Campaign missions end on their objectives and never reach it.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Frame, MatchTransport } from '@lions/net';
 import { fx } from '@lions/sim';
@@ -126,17 +126,19 @@ describe('what the rule applies to', () => {
   });
 
   it('campaign missions are unchanged: nothing outside match-world.ts turns the rule on, so a mission world keeps it at 0', () => {
-    const roots = [join(__dirname, '..', '..', '..'), join(__dirname, '..', '..', '..', '..', 'tools')];
+    // The one other caller is a tool, never a mission world: versus:probe plays the rule under --air-only (GH-2298).
+    const repo = join(__dirname, '..', '..', '..', '..');
+    const roots = [join(repo, 'packages'), join(repo, 'tools')];
     const hits: string[] = [];
     const walk = (dir: string): void => {
       for (const name of readdirSync(dir)) {
         if (name === 'node_modules' || name === 'dist') continue;
         const p = join(dir, name);
         if (statSync(p).isDirectory()) walk(p);
-        else if (/\.(ts|tsx|mjs)$/.test(name) && !/\.test\.|test-helper/.test(name) && /\bsetAirOnlyRule\s*\(/.test(readFileSync(p, 'utf8'))) hits.push(p.slice(p.indexOf('packages/') >= 0 ? p.indexOf('packages/') : 0));
+        else if (/\.(ts|tsx|mjs)$/.test(name) && !/\.test\.|test-helper/.test(name) && /\bsetAirOnlyRule\s*\(/.test(readFileSync(p, 'utf8'))) hits.push(relative(repo, p).split(sep).join('/'));
       }
     };
     for (const r of roots) walk(r);
-    expect(hits.map((h) => h.replace(/^.*(packages\/[^]*)$/, '$1')).sort()).toEqual(['packages/app/src/net/match-world.ts', 'packages/sim/src/sim.ts']);
+    expect(hits.sort()).toEqual(['packages/app/src/net/match-world.ts', 'packages/sim/src/sim.ts', 'tools/src/backtest/versus-probe.ts']);
   });
 });

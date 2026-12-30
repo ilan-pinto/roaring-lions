@@ -131,30 +131,23 @@ REPO = os.path.dirname(TOOLS)
 #: Corrected 2026-09-07: this used to read "art/blend/tank/..." (no `KDF`
 #: segment), a path that has never existed -- the real source has always
 #: lived at "art/blend/KDF/tank/...". Harmless before now because nothing
-#: reachable from a worktree ran this far enough to notice; see `_resolve`
-#: below for why it still runs from a worktree at all.
+#: reachable from a worktree ran this far enough to notice.
 #: 2 Nov 2026 (GH-943 L3): the supplied Meshy file is now TRACKED, copied byte for
 #: byte from art/blend/KDF/tank/Meshy_AI_A_3D_low_poly_futuris_0829201559_texture.blend,
 #: so this GLB has a source in git (CLAUDE.md: no mesh without its .blend).
 SRC = os.path.join(REPO, "art", "src", "vehicles", "mbt_lavi.blend")
-#: The .blend files are gitignored and live only in the MAIN checkout, not
-#: in a worktree -- same fallback convention `export_meshy_paramotor.py`'s
-#: `_resolve` and `export_meshy_rocket_battery.py`'s `SRC_FALLBACK` already
-#: use.
-SRC_FALLBACK_ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+#: Because `SRC` is tracked under `art/src/`, it is read from THIS checkout, not
+#: through `tools/blend_source_root.py`: that root is for the git-ignored
+#: `art/blend/` tree, and redirecting a tracked file to another checkout could
+#: read a different revision of it (GH-2449 retired the home-path fallback here).
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "mbt_lavi.glb")
 
 
 def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
+    if not os.path.exists(path):
+        raise SystemExit(f"source not found: {path} (tracked in git under art/src/: restore it in this checkout)")
+    return path
 
 #: mbt_lavi's EXPORT extent, metres: the 6.32 m this script used to read from
 #: the TNK_HULL sprite manifest (`realMetres`, deleted with the sheets in

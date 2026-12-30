@@ -10,6 +10,7 @@
 import { memoryUsage } from 'node:process';
 import { runSeat, type SeatJob, type SeatRun } from './soak-host';
 import type { SeatReport } from './soak-plan';
+import { isMain } from '../../is-main.mjs';
 
 export const PROGRESS_MS = 30_000;
 
@@ -48,6 +49,6 @@ async function main(): Promise<number> {
   return 0;
 }
 
-if (process.argv[1] !== undefined && /soak-child\.[tj]s$/.test(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().then((c) => { process.exit(c); }, (e: unknown) => { process.stderr.write(`${e instanceof Error ? e.stack : String(e)}\n`); process.exit(2); });
 }

@@ -4,7 +4,7 @@
  *
  * WHY. One `scheduled()` invocation may make 50 D1 queries on the Free plan, and `cron-budget.test.ts` meters it per statement and holds
  * it strictly under 50. The sweeps already spend 49 on their worst day, so the 180-day retention work for private privacy requests
- * (and PR 1502's report delete after it) has no room beside them. It does not get room by raising a limit and it does not get a second
+ * has no room beside them. It does not get room by raising a limit and it does not get a second
  * Cron Trigger (a `wrangler.jsonc` change): it gets its own DAY.
  *
  *   - an ODD UTC day runs the RETENTION pass: the privacy trim (`purgePrivacyRequests`) plus the DAILY set below;
@@ -17,7 +17,7 @@
  *   feedback purge (`purgeExpired`), raw events and the ID clean-up (`purgeEvents`, `purgePlayers`), the day counters (`purgeRateDays`
  *   and the accounts side's expiry batch, `accountExpiry`, which also holds the session, challenge and request-log deletes), and the
  *   admin view log (`sweepAdminViews`). Each is an idempotent DELETE or slice of what is already past its time: 24 statements at the
- *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2, and 27 with PR 1502's report delete. The main pass
+ *   worst (6 + 4 + 7 + 1 + 5 + 1), so the retention pass totals 26 with the trim's 2 and 27 with GH-2877's expired identity locks (retention pass only; a chat report's lines need no statement of their own, GH-2249). The main pass
  *   is the same 49 it always was: its account cron already starts with the same expiry batch, so it is not run twice.
  *
  * Each pass is metered on its own by `cron-budget.test.ts` and stays strictly under 50. The split is by `dayOf(now) % 2`, a pure
@@ -34,8 +34,9 @@
  *     nothing but the day a 180-day-old row goes (181, not 180).
  *   - the idle-member sweep: 20 members a run (`SWEEP_MEMBERS_PER_RUN`), so 10 a day on average where it was 20, against members idle
  *     for 36 months (`MEMBER_IDLE_DAYS`), of which there are none yet (the game's accounts began in 2026).
- *   - the tombstone reconcile: two pages of 90 (`RECONCILE_PAGES`), so 180 tombstones read every two days where it was 180 a day,
- *     against tombstones that last 90 days and are made at the rate of member deletions.
+ *   - the tombstone reconcile: two pages of 1,000 keys (`RECONCILE_PAGES` x `LIST_PAGE`, GH-2310), acting on at most 180 live
+ *     tombstones a run (`SCAN_LIVE_MAX`), every two days, against tombstones that last 90 days and are made at the rate of member
+ *     deletions: the listing wraps inside 90 days while `keys / 2,000 + live / 40` is at most 45 runs (90,000 tombstones).
  * The feedback purge, whose slice IS sized by ingest (1,000 notes a run against the 500 a day the anonymous and global buckets admit,
  * and 30 a day more for privacy requests), is in the daily set for that reason, so it keeps its capacity. To rebalance, move a sweep
  * between the passes in `runCronPass`; never raise a slice past the budget.
@@ -46,36 +47,66 @@ import { purgeRateDays, dayOf } from './rate-day';
 import { purgeExpired, purgePrivacyRequests } from './feedback-triage';
 import { accountCron, accountExpiry } from './account/sweep';
 import { sweepAdminViews } from './admin/view-sweep';
+import { sweepQueueLocks } from './queue/lock-sweep';
 import { purgeDesyncs } from './match/desync-log';
 import { purgeSnapMismatches } from './match/snap-mismatch-log';
+import { errorSummary } from './match/error-summary';
 
 export type CronPass = 'main' | 'retention';
 
 /** Which pass a UTC day runs: odd days the retention pass, even days the main pass. */
 export const passOf = (now: number): CronPass => (dayOf(now) % 2 === 1 ? 'retention' : 'main');
 
+/** One sweep of a pass: its name, for the log, and its run. */
+type Sweep = readonly [name: string, run: Promise<unknown>];
+
+/**
+ * Every sweep settled, then every failure logged by name, then the run failed (GH-2486). One failure rejects with one error, two or more with an
+ * AggregateError of one per failure, whose message carries each one's, so a second failing sweep on the same day (a missed privacy
+ * delete behind the first) still reaches the log. GH-2738: what is thrown is made here, from each reason's `errorSummary`, never the
+ * reason itself: `scheduled()` does not catch, so the runtime logs it whole, and a sweep's reason can quote a stored value (a
+ * corrupt KV cursor's `JSON.parse` failure quotes the member hashes in it).
+ */
+async function settleSweeps(sweeps: readonly Sweep[]): Promise<void> {
+  const runs = await Promise.allSettled(sweeps.map(([, run]) => run));
+  const named: string[] = [];
+  runs.forEach((r, i) => {
+    if (r.status === 'fulfilled') return;
+    const name = sweeps[i][0];
+    console.error(`cron: ${name} failed`, errorSummary(r.reason));
+    named.push(`${name}: ${errorSummary(r.reason)}`);
+  });
+  if (named.length === 1) throw new Error(`cron: ${named[0]}`);
+  if (named.length > 1) throw new AggregateError(named.map((n) => new Error(n)), `cron: ${named.length} sweeps failed -- ${named.join('; ')}`);
+}
+
 /**
  * One pass, every sweep of it settled before any failure is raised (a missing table on one side must not keep the other's data, and a
- * failure still fails the run, as `scheduled()` always did).
+ * failure still fails the run, as `scheduled()` always did). Each sweep is started here, in this order, before any is awaited.
  */
 export async function runCronPass(env: Env, now: number, pass: CronPass): Promise<void> {
   const accountDb = env.ACCOUNTS;
   const tombs = env.ACCOUNT_TOMBSTONES;
   // The daily set, on BOTH passes: the telemetry side...
-  const daily: Promise<unknown>[] = [purgeExpired(env, now), purgeEvents(env.DB, now), purgePlayers(env.DB, now), purgeRateDays(env.DB, now)];
-  let runs: PromiseSettledResult<unknown>[];
+  const daily: Sweep[] = [
+    ['purgeExpired', purgeExpired(env, now)],
+    ['purgeEvents', purgeEvents(env.DB, now)],
+    ['purgePlayers', purgePlayers(env.DB, now)],
+    ['purgeRateDays', purgeRateDays(env.DB, now)],
+  ];
   if (pass === 'retention') {
     // ...and the accounts side (its expiry batch carries the day counter, "credits earned today", and the sessions; the admin view log),
-    // then the trim. PR 1502's report delete (one statement a run) joins the trim here, not in the main pass.
-    if (accountDb !== undefined) daily.push(accountExpiry(accountDb, now), sweepAdminViews(accountDb, now));
-    runs = await Promise.allSettled([...daily, purgePrivacyRequests(env, now)]);
+    // then the trim.
+    // GH-2877: the identity locks past their term (one statement; the main pass has no room for it, so it runs here, every other day).
+    if (accountDb !== undefined) daily.push(['accountExpiry', accountExpiry(accountDb, now)], ['sweepAdminViews', sweepAdminViews(accountDb, now)], ['sweepQueueLocks', sweepQueueLocks(accountDb, now)]);
+    await settleSweeps([...daily, ['purgePrivacyRequests', purgePrivacyRequests(env, now)]]);
   } else {
     // GH-1432: the sweep and the reconciler share ONE member delete batch (a delete is 19 statements), and the reconciler's scan runs
     // even if the sweep fails. Every share of the 50 D1 queries an invocation may make is pinned by `cron-budget.test.ts`. A member
     // whose delete keeps failing is isolated by `accountCron`'s fallback (GH-1530), whose runs reject here while it is recorded, so it is seen.
     // `accountCron` starts with the same expiry batch `accountExpiry` is, so the main pass does not run it twice.
-    const accounts = accountDb !== undefined && tombs !== undefined ? [accountCron(accountDb, now, tombs), sweepAdminViews(accountDb, now)] : [];
-    runs = await Promise.allSettled([...daily, purgeDesyncs(env.DB, now), purgeSnapMismatches(env.DB, now), ...accounts]);
+    const accounts: Sweep[] =
+      accountDb !== undefined && tombs !== undefined ? [['accountCron', accountCron(accountDb, now, tombs)], ['sweepAdminViews', sweepAdminViews(accountDb, now)]] : [];
+    await settleSweeps([...daily, ['purgeDesyncs', purgeDesyncs(env.DB, now)], ['purgeSnapMismatches', purgeSnapMismatches(env.DB, now)], ...accounts]);
   }
-  for (const r of runs) if (r.status === 'rejected') throw r.reason;
 }

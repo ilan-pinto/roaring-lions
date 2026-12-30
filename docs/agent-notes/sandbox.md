@@ -39,7 +39,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   flagged ground (the map's own `clinic`/`hall`/`refuge` zone where it has
   one, otherwise a 4×4 synthesised midway between the two anchors); `&tunnel`
   appends a pre-dug route from the hostile side toward the friendly one and adds
-  two `yahalom_squad`; `&sur` adds the four Sarim units no mission fields
+  two `yahalom_squad`; `&sur` adds four Sarim unit types (riflemen, a recoilless team, a MANPAD team, a Grad battery), which the Sur missions field too
   (`sarim_rifles` ×2, `recoilless_team`, `manpad_team`, `rocket_battery`);
   `&civ` puts eight civilians on the midpoint of the anchor axis and synthesises
   a refuge; `&ditch` cuts an anti-tank ditch across that axis. Combine them —

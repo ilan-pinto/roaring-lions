@@ -10,7 +10,8 @@ import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
 import { doctrinePrepass, NO_PICKS, type DoctrinePicks } from '../doctrine-prepass';
 import { factionsBySide, versusSpawns } from './versus-force';
 import { roomReserved } from './versus-reserved';
-import { versusRoster } from './versus-roster';
+import { versusRoster, withoutTend } from './versus-roster';
+import { offlineSpecialsBySide } from './offline-specials';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
 
@@ -31,6 +32,9 @@ export interface MatchWorld {
   /** Each SIDE's prepass over the whole roster, with no bought tier and no pick on either side (GH-2045: the standard kit
    *  only), so the two are equal. */
   kitBySide: readonly [UpgradePrepass<RosterUnit>, UpgradePrepass<RosterUnit>];
+  /** GH-2362: the Store specials each SIDE may build (`offlineSpecialsBySide`): the human KDF seat's owned ones in an offline
+   *  economy match against the computer, on that side's menu after its doctrine's own. `[[], []]` in every room. */
+  specialsBySide: readonly [readonly string[], readonly string[]];
   /** Each SIDE's resolved doctrine (GH-1383 slice 2, `doctrine-prepass.ts`): the ONE source of a side's camp menu, population
    *  cap, purse and prices. Every reader of "what may this side build" reads this and never a faction's base file directly (T7). A side
    *  with no pick holds its faction's base, by reference (T2). Unreachable with a pick until slice 3 puts one in the config. */
@@ -91,7 +95,8 @@ export const AIR_ONLY_GRACE_TICKS = 1200;
  * The statements are `bootBattlefield`'s own, in its order: the sim, the map's
  * terrain and buildings, the map's own tunnel routes, the unit types the
  * browser's prepass registers (the base ladder alone: GH-2045, every room is
- * a standard-kit room), the anchors, then the two forces, each
+ * a standard-kit room; GH-2362: an offline skirmish against the computer appends
+ * the human's owned Store specials after it), the anchors, then the two forces, each
  * side through its own type map. Throws on a sandbox
  * config, and on a map that is not shipped (the browser's quiet fall-back to
  * another map would put the two machines on different worlds).
@@ -132,12 +137,17 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
     if (got !== i) throw new Error(`tunnel "${tunnelRoutes[i].id}" registered as route ${got}, expected ${i}`);
   }
 
-  // GH-2045: every seat fields the standard kit, so both sides register exactly the roster (`versusRoster()`: the shipped units
-  // minus `VERSUS_HELD_UNITS`) and nothing else. There is no bought tier, no branch pick and no Store special to read from the config.
-  const baseRoster: readonly RosterUnit[] = versusRoster();
+  // GH-2045: every seat of a ROOM fields the standard kit, so both sides register exactly the roster (`versusRoster()`: the shipped
+  // units minus `VERSUS_HELD_UNITS`) and nothing else. There is no bought tier and no branch pick to read from the config.
+  // GH-2362: an offline match against the computer adds the human KDF seat's owned Store specials (`offlineSpecialsBySide`, the
+  // room guard: `[[], []]` for every room). A held one is APPENDED after the roster, so every type index a room has is unchanged.
+  const specialsBySide = offlineSpecialsBySide(config);
+  const baseRoster: readonly RosterUnit[] = withSpecials(versusRoster(), specialsBySide);
   // GH-1383 slice 2: the doctrine FIRST (a pick's prices), the kit second. With no pick `registered` and both catalogues ARE
   // `baseRoster`, by reference, so every type below is the unit it always was.
-  const doctrinal = doctrinePrepass(baseRoster, factions, picks);
+  const prepassed = doctrinePrepass(baseRoster, factions, picks);
+  // GH-2362: the specials join their side's menu after the doctrine's own (a no-op, by reference, for a side with none).
+  const doctrinal = { ...prepassed, doctrineBySide: [menuWith(prepassed.doctrineBySide[0], specialsBySide[0]), menuWith(prepassed.doctrineBySide[1], specialsBySide[1])] as const };
   const roster: readonly RosterUnit[] = doctrinal.registered;
   const seats = seatsBySide(config);
   const kit = upgradePrepass(roster, {}, {});
@@ -170,7 +180,26 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // GH-976 v2: the set-up, after the forces and the runtime and before any tick. A restored world is built through this same path, so
   // the region and the kit's type indices (config, not state) are what the source had. A v1 flag room takes none of it.
   const setup = flagSetupRoom(config) ? beginMatchSetup(sim, config.map, map, anchors, endOfSide, structTypes) : null;
-  return { sim, typeOf, typeOfBySide, kitBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
+  return { sim, typeOf, typeOfBySide, kitBySide, specialsBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
+}
+
+/** GH-2362: `roster` with each Store special either side fields that it lacks (the held ones, `VERSUS_HELD_UNITS`) appended, in
+ *  `units` order (`specialsBySide` already is), through `withoutTend` as every versus type is. `roster` ITSELF when none is
+ *  appended, so a room registers exactly the array it always did. */
+function withSpecials(roster: readonly RosterUnit[], specialsBySide: readonly [readonly string[], readonly string[]]): readonly RosterUnit[] {
+  const fielded = new Set([...specialsBySide[0], ...specialsBySide[1]]);
+  if (fielded.size === 0) return roster;
+  const inRoster = new Set(roster.map((u) => u.id));
+  const all = units as Readonly<Record<string, RosterUnit>>;
+  const appended = Object.keys(units).filter((id) => fielded.has(id) && !inRoster.has(id)).map((id) => withoutTend(all[id]));
+  return appended.length === 0 ? roster : [...roster, ...appended];
+}
+
+/** GH-2362: `doctrine` with `specials` appended to its menu, each once and in the order given; `doctrine` ITSELF, by reference, when
+ *  that adds nothing, so a side with no special holds its faction's resolved doctrine as before. */
+function menuWith(doctrine: ResolvedDoctrine, specials: readonly string[]): ResolvedDoctrine {
+  const added = specials.filter((id) => !doctrine.menu.includes(id));
+  return added.length === 0 ? doctrine : { ...doctrine, menu: [...doctrine.menu, ...added] };
 }
 
 /**

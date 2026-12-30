@@ -51,6 +51,10 @@ GLB = os.environ.get("RL_PIERCE_GLB") or os.path.join(REPO, "art", "meshes", "in
 #: (idle forearm 113-133 against 86-153, fire forearm 54-124 against 179-189); the groin apron's rows are the same named item.
 TEAMS = {
     "inf_squad": ("inf_kit_pierce_ratchet.json", ("f0", "f1", "f2"), None),
+    # GH-2694 (20 Dec 2026): 27 rows lowered to their readings once the apron and bag detail was rebuilt to add no pierce (the shield narrowed
+    # along the shell, the bag binding an open U): the groin_thigh rows fell most (demo_a kneel/pinned/work 94 -> 64), the forearm rows next.
+    # GH-2694, the lead's ruling of 20 Dec: demo_b|kneelIn|upperarm 74 -> 76 and demo_b|kneelOut|forearm 33 -> 34 (the JSON holds no comments).
+    # Both come from GH-1573 (his fist on his own sculpted grip moves the arm path), not from any new part: read the same with the detail off.
     "demo_squad": ("inf_kit_pierce_ratchet_demo_squad.json", ("demo_a", "demo_b"),
                    ("idle", "move", "fire", "moveFire", "kneel", "kneelIn", "kneelOut", "pinned", "work")),
     # GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body in its own two scalings, in the same carrier: the same

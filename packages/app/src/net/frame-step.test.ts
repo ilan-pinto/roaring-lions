@@ -34,6 +34,7 @@ function fakeSim() {
     height: 40,
     structureCount: 3,
     tunnelCount: 1,
+    deviceCount: 3,
     state: { side },
     tunnelOwner(r: number) { return r === 0 ? 1 : -1; },
     queueCommand(cmd: Command) { s.queued.push(cmd); },
@@ -262,6 +263,9 @@ describe('seatWorldFor', () => {
     expect([0, 1, -1].map((i) => w.tunnelExists(i))).toEqual([true, false, false]);
     expect(w.structureExists(1.5)).toBe(false);
     expect(w.tunnelExists(NaN)).toBe(false);
+    // GH-7 S3: the device table, by the same rule.
+    expect([0, 2, 3, -1].map((i) => w.deviceExists(i))).toEqual([true, true, false, false]);
+    expect(w.deviceExists(0.5)).toBe(false);
   });
   it('reads the structure and tunnel counts live: the world is built before they are added', () => {
     const sim = fakeSim();
@@ -270,6 +274,9 @@ describe('seatWorldFor', () => {
     sim.structureCount = 4;
     sim.tunnelCount = 2;
     expect([w.structureExists(3), w.tunnelExists(1)]).toEqual([true, true]);
+    expect(w.deviceExists(3)).toBe(false);
+    sim.deviceCount = 4; // devices are placed at start(), after this world is built
+    expect(w.deviceExists(3)).toBe(true);
   });
   it('a room: each seat is the side its config names', () => {
     const sim = fakeSim();

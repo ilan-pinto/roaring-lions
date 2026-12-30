@@ -27,6 +27,7 @@
 // A map with NO grid is flat by omission and is not compared.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isMain } from '../is-main.mjs';
 
 export const ROOT = join(import.meta.dirname, '..', '..');
 const read = (p: string) => JSON.parse(readFileSync(join(ROOT, p), 'utf8'));
@@ -238,7 +239,7 @@ export function report(rows: readonly PairRow[]): string {
   return lines.join('\n');
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').slice(-1)[0])) {
+if (isMain(import.meta.url, process.argv[1])) {
   const rows = allPairs(campaignMissions());
   const worst = [...rows].sort((x, y) => y.cmp.feature - x.cmp.feature);
   console.log(report(rows) || '(no pair over the gate)');

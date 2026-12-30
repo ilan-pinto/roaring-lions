@@ -3,6 +3,7 @@ import { readCookie } from '../auth';
 import type { D1Like } from '../d1';
 import { ACCOUNT_RETURN_PATH, CHALLENGE_MS, STEAM_OP, accountOrigins, preCookieName } from './config';
 import { randomB64url, sha256Hex } from './crypto';
+import { readCappedText } from './google-oidc';
 import { accountJson, readAccountBody } from './http';
 import { newAccountBudget, perMinute, startBudget } from './limits';
 import { accountsOpen, createMember, memberForIdentity, sessionFor, steamOpen } from './member';
@@ -23,6 +24,11 @@ const OPENID_KEYS = [
 ];
 const SIGNED_ALLOWED = ['signed', 'ns', 'mode', ...SIGNED_REQUIRED];
 const C_SHAPE = /^[A-Za-z0-9_-]{43}$/;
+/** GH-2417: the most of Steam's check_authentication answer ever read, as Google's answers are capped. The real answer
+ *  is a few `key:value` lines (`ns:http://specs.openid.net/auth/2.0`, `is_valid:true`, perhaps `invalidate_handle:...`),
+ *  about 50 bytes, and under 400 even with a 255-character handle; 1 KiB leaves room for that and never buffers an
+ *  answer that is not one. */
+const STEAM_ANSWER_CAP = 1024;
 
 const preAttrs = 'Secure; HttpOnly; SameSite=Lax; Path=/';
 const preCookie = (c: string, value: string, maxAge: number): string => `${preCookieName(c)}=${value}; ${preAttrs}; Max-Age=${maxAge}`;
@@ -89,7 +95,12 @@ export async function verifyOpenId(
       warnSteam({ status: res.status, location: hostOf(res.headers.get('location')), ms: Date.now() - t0 });
       return { refused: 'steam' };
     }
-    text = await res.text();
+    const capped = await readCappedText(res, STEAM_ANSWER_CAP);
+    if (capped === null) {
+      warnSteam({ status: res.status, error: 'too_large', ms: Date.now() - t0 });
+      return { refused: 'steam' };
+    }
+    text = capped;
   } catch (err) {
     warnSteam({ error: err instanceof Error ? err.name : typeof err, ms: Date.now() - t0 });
     return { refused: 'steam' };

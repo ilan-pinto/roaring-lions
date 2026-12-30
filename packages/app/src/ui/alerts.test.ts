@@ -716,6 +716,65 @@ describe('alertsForTick — a tunnel found (GH-471)', () => {
   });
 });
 
+describe('alertsForTick — an explosive device (GH-7 S5)', () => {
+  /** A Q16.16 tile point, written as the sim's events carry it. */
+  const q = (v: number): number => Math.round(v * 65536);
+  const off = (trigger: number, x = 3.5, y = 10.5): SimEvent =>
+    ({ kind: 'deviceDetonated', tick: 0, device: 0, typeId: 'roadside_charge', x: q(x), y: q(y), trigger }) as SimEvent;
+  const cleared = (by: number, x = 3.5, y = 10.5): SimEvent => ({ kind: 'deviceDefused', tick: 0, device: 0, x: q(x), y: q(y), by }) as SimEvent;
+
+  it('one of ours setting one off is important and bad, rings at the device, and says where', () => {
+    const { alerts } = alertsForTick(initAlertState(), [off(2)], [], world, 40);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      kind: 'device',
+      tier: 'important',
+      tone: 'bad',
+      cue: 'alert.important',
+      at: { x: 3.5, y: 10.5 },
+      line: { key: 'alert.deviceDetonated', params: { n: 1 }, tone: 'bad', place: ['here'] },
+      count: 1,
+    });
+    expect(alerts[0].marks).toEqual([{ x: 3.5, y: 10.5 }]);
+  });
+
+  it('a team of ours clearing one is minor and good, at the device (east of the camera here)', () => {
+    const { alerts } = alertsForTick(initAlertState(), [cleared(4, 20.5, 6.5)], [], world, 40);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      kind: 'device',
+      tier: 'minor',
+      tone: 'good',
+      cue: 'alert.minor',
+      at: { x: 20.5, y: 6.5 },
+      line: { key: 'alert.deviceDefused', params: { n: 1 }, tone: 'good', place: ['e'] },
+    });
+  });
+
+  it('two in one tick are one line with a count', () => {
+    const { alerts } = alertsForTick(initAlertState(), [off(2), off(3, 8.5, 10.5)], [], world, 40);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ count: 2, line: { params: { n: 2 } } });
+    expect(alerts[0].marks).toHaveLength(2);
+  });
+
+  it('is not the viewer\'s news when the enemy set it off or cleared it (x-ray), or nobody did', () => {
+    expect(alertsForTick(initAlertState(), [off(12)], [], world, 40).alerts).toEqual([]);
+    expect(alertsForTick(initAlertState(), [off(-1)], [], world, 40).alerts).toEqual([]);
+    expect(alertsForTick(initAlertState(), [cleared(14)], [], world, 40).alerts).toEqual([]);
+  });
+
+  it('has its lines in the catalogue, in the lead\'s words and never the acronym (D12)', () => {
+    const cat = en as Record<string, string>;
+    expect(cat['alert.deviceDetonated']).toMatch(/one \{explosive device went off\}/);
+    expect(cat['alert.deviceDefused']).toMatch(/one \{explosive device defused\}/);
+    for (const k of ['alert.deviceDetonated', 'alert.deviceDefused', 'intent.defuse', 'intent.defuse.refused', 'dock.tag.defuses']) {
+      expect(cat[k]).toBeDefined();
+      expect(cat[k]).not.toMatch(/\bIED\b/i);
+    }
+  });
+});
+
 // N1a task 6: in a versus room seat 1 commands sim side 1, so "ours" is
 // entities 10-29 here and side 0 (0-9) is the enemy. Every branch that asked
 // "is this side 0" now asks the world's viewer; each case below is a branch.

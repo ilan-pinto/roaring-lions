@@ -34,6 +34,11 @@
  * accessor payloads are compressed -- so the shipped file carries the same
  * contract; it is the vertex POSITIONS that are approximated.
  *
+ * ## Colour profiles
+ *
+ * An image that carries one is stripped here, in the source and so in what ships (`image-profile.ts`, GH-3007): this is
+ * the one step every mesh goes through, whichever exporter wrote it. `--check` fails on a source that still has one.
+ *
  * ## Determinism
  *
  * Same input, same bytes out: asserted by `encode-meshes.test.ts`, which
@@ -58,6 +63,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { KHRDracoMeshCompression, ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { draco } from '@gltf-transform/functions';
 import draco3d from 'draco3dgltf';
+import { stripGlbProfiles } from './image-profile';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const SRC = path.join(REPO, 'art', 'meshes');
@@ -108,6 +114,7 @@ async function main(): Promise<number> {
   const manifest = readManifest();
   const next: Record<string, string> = {};
   const stale: string[] = [];
+  const profiled: string[] = [];
   let wrote = 0;
   let srcBytes = 0;
   let outBytes = 0;
@@ -115,7 +122,18 @@ async function main(): Promise<number> {
   for (const rel of rels) {
     const srcPath = path.join(SRC, rel);
     const outPath = path.join(OUT, rel);
-    const srcBuf = readFileSync(srcPath);
+    let srcBuf: Buffer = readFileSync(srcPath);
+    // GH-3007: an embedded image ships no colour profile. Taken out of the SOURCE too, so both trees stay the same image.
+    const stripped = stripGlbProfiles(srcBuf);
+    if (stripped.changed > 0) {
+      if (check) {
+        profiled.push(rel);
+      } else {
+        srcBuf = stripped.glb;
+        writeFileSync(srcPath, srcBuf);
+        console.log(`${rel}: took the colour profile out of ${stripped.changed} image(s) in art/meshes`);
+      }
+    }
     const hash = sha(srcBuf);
     next[rel] = hash;
     srcBytes += srcBuf.length;
@@ -163,7 +181,7 @@ async function main(): Promise<number> {
   }
 
   if (check) {
-    if (stale.length === 0 && orphans.length === 0) {
+    if (stale.length === 0 && orphans.length === 0 && profiled.length === 0) {
       console.log(`mesh encode gate passed: ${rels.length} mesh(es), assets/meshes is current`);
       return 0;
     }
@@ -172,6 +190,9 @@ async function main(): Promise<number> {
     }
     if (orphans.length) {
       console.error(`assets/meshes has ${orphans.length} orphan(s) with no source: ${orphans.join(', ')}`);
+    }
+    if (profiled.length) {
+      console.error(`art/meshes embeds a colour profile in ${profiled.length} mesh(es): ${profiled.join(', ')} (GH-3007)`);
     }
     console.error('run `pnpm encode:meshes` and commit the result');
     return 1;

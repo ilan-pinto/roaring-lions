@@ -1,4 +1,5 @@
-// The `gates` aggregate (tools/ci/gates-aggregate.mjs): the required status check now sits over six slices and the test shards.
+// The `gates` aggregate (tools/ci/gates-aggregate.mjs): the required status check now sits over five slices (gates-core holds three
+// since GH-2546 round 2) and the test shards.
 // Every case is a literal. The CLI cases run the real script with a real NEEDS_JSON and a real directory of count files, so the
 // exit code the workflow sees is the one asserted.
 import { spawnSync } from 'node:child_process';
@@ -6,13 +7,14 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { SLICES, countFileName, countFilesFromJson, decide } from '../../ci/gates-aggregate.mjs';
+import { DRAFT_REASON, SLICES, countFileName, countFilesFromJson, decide, decideDraft, draftFlag } from '../../ci/gates-aggregate.mjs';
+import { fileURLToPath } from 'node:url';
 
-const SCRIPT = new URL('../../ci/gates-aggregate.mjs', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../../ci/gates-aggregate.mjs', import.meta.url));
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
 const ALL_OK = Object.fromEntries(
-  ['gates-static', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-audio', 'gates-sim', 'gates-playtest'].map((id) => [id, { result: 'success' }]),
+  ['gates-core', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-playtest'].map((id) => [id, { result: 'success' }]),
 );
 const COUNTS4: Record<string, string> = {
   'shard-1-of-4.count': '120\n',
@@ -26,9 +28,9 @@ describe('decide', () => {
     expect(decide({ needs: ALL_OK, counts: COUNTS4 })).toMatchObject({ ok: true, problems: [] });
   });
   it('is red when a slice failed', () => {
-    const r = decide({ needs: { ...ALL_OK, 'gates-sim': { result: 'failure' } }, counts: COUNTS4 });
+    const r = decide({ needs: { ...ALL_OK, 'gates-core': { result: 'failure' } }, counts: COUNTS4 });
     expect(r.ok).toBe(false);
-    expect(r.problems).toEqual(['gates-sim did not succeed (failure)']);
+    expect(r.problems).toEqual(['gates-core did not succeed (failure)']);
   });
   it('is red when a slice was cancelled', () => {
     expect(decide({ needs: { ...ALL_OK, 'gates-playtest': { result: 'cancelled' } }, counts: COUNTS4 }).problems).toEqual([
@@ -36,7 +38,7 @@ describe('decide', () => {
     ]);
   });
   it('is red when a slice was skipped, or is missing from needs', () => {
-    expect(decide({ needs: { ...ALL_OK, 'gates-audio': { result: 'skipped' } }, counts: COUNTS4 }).ok).toBe(false);
+    expect(decide({ needs: { ...ALL_OK, 'gates-core': { result: 'skipped' } }, counts: COUNTS4 }).ok).toBe(false);
     const rest: Record<string, { result: string }> = { ...ALL_OK };
     delete rest['gates-meshes'];
     expect(decide({ needs: rest, counts: COUNTS4 }).problems).toEqual(['gates-meshes did not succeed (missing from needs)']);
@@ -101,10 +103,12 @@ describe('the CLI the workflow runs', () => {
     const d = tmp();
     const link = path.join(d, 'link-aggregate.mjs');
     symlinkSync(SCRIPT, link);
+    // The copy keeps the tree's shape (ci/ beside the shared entry test it imports, GH-2591), under a folder with a space.
     const spaced = path.join(d, 'with space');
-    mkdirSync(spaced);
-    const copy = path.join(spaced, 'gates-aggregate.mjs');
+    mkdirSync(path.join(spaced, 'ci'), { recursive: true });
+    const copy = path.join(spaced, 'ci', 'gates-aggregate.mjs');
     copyFileSync(SCRIPT, copy);
+    copyFileSync(fileURLToPath(new URL('../../is-main.mjs', import.meta.url)), path.join(spaced, 'is-main.mjs'));
     for (const script of [link, copy]) {
       // a NEEDS_JSON that is not JSON: the real script exits 2; a script that never ran main() would exit 0
       const bad = spawnSync('node', [script, 'check'], { env: { ...process.env, NEEDS_JSON: 'not json' }, encoding: 'utf8' });
@@ -126,6 +130,56 @@ describe('the CLI the workflow runs', () => {
   });
 });
 
+// GH-2546 round 2: on a draft pull request every slice is skipped at the job level, and `gates` must still report: red, never green,
+// because the draft's run shares the head sha with the run that `ready_for_review` starts, whose `gates` check appears only when it
+// is scheduled.
+describe('decideDraft (a draft pull request) and the --draft flag', () => {
+  const SKIPPED = Object.fromEntries(SLICES.map((id) => [id, { result: 'skipped' }]));
+  it('is red even when every slice was skipped as designed, and says why first', () => {
+    const v = decideDraft({ needs: SKIPPED, slices: SLICES });
+    expect(v).toMatchObject({ ok: false, problems: [DRAFT_REASON] });
+    expect(DRAFT_REASON).toMatch(/^draft pull request: no gate ran/);
+    expect(v.summary).toEqual(['draft pull request: the slices do not run until it is marked ready for review', ...SLICES.map((id) => `${id}: skipped`)]);
+  });
+  it('names a slice that failed or was cancelled on a draft, or is missing from needs', () => {
+    expect(decideDraft({ needs: { ...SKIPPED, 'gates-core': { result: 'failure' } }, slices: SLICES }).problems).toEqual([
+      DRAFT_REASON,
+      'gates-core on a draft: failure (skipped or success expected)',
+    ]);
+    expect(decideDraft({ needs: { ...SKIPPED, 'gates-test': { result: 'cancelled' } }, slices: SLICES }).ok).toBe(false);
+    const rest: Record<string, { result: string }> = { ...SKIPPED };
+    delete rest['gates-meshes'];
+    expect(decideDraft({ needs: rest, slices: SLICES }).ok).toBe(false);
+  });
+  it('the flag is true only for exactly `true`; absent or `false` is false; anything else is a usage error', () => {
+    expect(draftFlag(['check', '--draft=true'])).toBe(true);
+    expect(draftFlag(['check', '--draft=false'])).toBe(false);
+    expect(draftFlag(['check'])).toBe(false);
+    expect(draftFlag(['check', '--draft='])).toBeNull();
+    expect(draftFlag(['check', '--draft=TRUE'])).toBeNull();
+    expect(draftFlag(['check', '--draft=1'])).toBeNull();
+  });
+  it('the CLI: an all-skipped run is red with or without --draft=true (and says it is a draft), and a bad flag exits 2', () => {
+    const d = mkdtempSync(path.join(os.tmpdir(), 'gates-draft-'));
+    try {
+      const env = { ...process.env, NEEDS_JSON: JSON.stringify(SKIPPED) };
+      const run = (...extra: string[]) => spawnSync('node', [SCRIPT, 'check', `--counts-dir=${path.join(d, 'none')}`, ...extra], { env, encoding: 'utf8' }).status;
+      expect(run()).toBe(1);
+      expect(run('--draft=false')).toBe(1);
+      expect(run('--draft=true')).toBe(1);
+      const r = spawnSync('node', [SCRIPT, 'check', '--draft=true'], { env, encoding: 'utf8' });
+      expect(r.stderr).toContain(`::error::${DRAFT_REASON}`);
+      expect(r.stdout).toContain('gates-core: skipped');
+      expect(run('--draft=yes')).toBe(2);
+      // a draft run in which a slice DID run and failed stays red
+      const failed = spawnSync('node', [SCRIPT, 'check', '--draft=true'], { env: { ...process.env, NEEDS_JSON: JSON.stringify({ ...SKIPPED, 'gates-core': { result: 'failure' } }) }, encoding: 'utf8' }).status;
+      expect(failed).toBe(1);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('ci.yml wires the aggregate in', () => {
   const job = (id: string): string => {
     const at = ci.indexOf(`\n  ${id}:\n`);
@@ -140,12 +194,14 @@ describe('ci.yml wires the aggregate in', () => {
     // GH-2108: `always()` on a PR or main run, cancelled on a dev run (tools/src/ci/dev-push-release.test.ts evaluates the condition).
     expect(g).toMatch(/\n {4}if: \$\{\{ !cancelled\(\) \|\| /);
     expect(g).toContain('node tools/ci/gates-aggregate.mjs check');
+    // the draft flag is the PR payload's own field, compared to true, so a push (no pull_request) reads false
+    expect(g).toContain('--draft=${{ github.event.pull_request.draft == true }}');
   });
   it('every slice id exists as a job', () => {
     for (const id of SLICES) expect(job(id).length).toBeGreaterThan(20);
   });
-  it('gates-static does not run the whole suite again: the shards own `pnpm test`', () => {
-    expect(job('gates-static')).not.toMatch(/^\s+- run: pnpm test\s*$/m);
+  it('gates-core does not run the whole suite again: the shards own `pnpm test`', () => {
+    expect(job('gates-core')).not.toMatch(/^\s+- run: pnpm test\s*$/m);
     expect(ci).not.toMatch(/^\s+- run: pnpm test\s*$/m);
   });
   it('`version` still needs gates', () => {

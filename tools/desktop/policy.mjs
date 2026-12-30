@@ -123,15 +123,54 @@ export const ELECTRON_SHA256 = Object.freeze({
   'electron-v45.2.1-linux-arm64.zip': 'e04e635e7312f4b361664e18319aefddbcaaebfdee9c8d9a521e520aa8d385bb',
   // darwin-arm64: the developer's own Apple Silicon Mac, unsigned and local only (hostSupported). Same SHASUMS256.txt.
   'electron-v45.2.1-darwin-arm64.zip': 'a9a1a0a5b64df714957f83467c84823cb34792205922c6f136550b2403605922',
+  // win32-x64: cross-built and unsigned (packageTarget, GH-2953). Same SHASUMS256.txt, read 22 Dec 2026.
+  'electron-v45.2.1-win32-x64.zip': '7c342aee45d5b4ccafe5dfe9037028796b082735a576e21e2b4e2d8422ebb727',
 });
 
 /**
- * The hosts `build-local.mjs` builds on (and for: it packages for the host's own platform and arch). Linux x64 and arm64,
- * and darwin-arm64 LOCAL ONLY (an unsigned bundle for the developer's own Mac; never signed, notarised or published).
- * Windows and Intel macOS are refused, never silently built as something else.
+ * The hosts `build-local.mjs` builds ON. Linux x64 and arm64, and darwin-arm64 LOCAL ONLY (an unsigned bundle for the
+ * developer's own Mac; never signed, notarised or published). Windows and Intel macOS are refused, never silently built
+ * as something else: the Windows package is cross-built from one of these three (`packageTarget`).
  */
 export function hostSupported(platform, arch) {
   return (platform === 'linux' && (arch === 'x64' || arch === 'arm64')) || (platform === 'darwin' && arch === 'arm64');
+}
+
+/** The flag that asks for the Windows package instead of the host's own (GH-2953). */
+export const WINDOWS_FLAG = '--win32-x64';
+
+/**
+ * What a run of `build-local.mjs` packages: the host's own platform and arch, or, with `--win32-x64`, an UNSIGNED Windows
+ * x64 package cross-built from any supported host (the packager edits the .exe's resources in JavaScript, so no Windows
+ * and no Wine is needed). Every other host and target is refused.
+ */
+export function packageTarget(platform, arch, flags) {
+  if (!hostSupported(platform, arch)) {
+    throw new Error(
+      `the desktop build runs on linux-x64, linux-arm64 and (local, unsigned) darwin-arm64 only (this is ${platform}-${arch}); the Windows package is cross-built there with ${WINDOWS_FLAG}. See the spec, sections 6 and 9`,
+    );
+  }
+  if (!flags.has(WINDOWS_FLAG)) return { platform, arch };
+  for (const f of ['--smoke', '--smoke-crash']) {
+    if (flags.has(f)) throw new Error(`${f} launches the package, and ${platform}-${arch} cannot launch a Windows one: run ${WINDOWS_FLAG} without it`);
+  }
+  return { platform: 'win32', arch: 'x64' };
+}
+
+/** Fail closed: the pinned SHA-256 of the Electron zip a target is made from. A target with no pin is never built. */
+export function pinnedElectron(platform, arch, pins = ELECTRON_SHA256) {
+  const zip = `electron-v${ELECTRON_VERSION}-${platform}-${arch}.zip`;
+  const sum = Object.hasOwn(pins, zip) ? pins[zip] : undefined;
+  if (typeof sum !== 'string' || !/^[0-9a-f]{64}$/.test(sum)) throw new Error(`policy.mjs pins no SHA-256 for ${zip}: refusing to build ${platform}-${arch}`);
+  return sum;
+}
+
+/**
+ * Does this environment variable redirect @electron/get's download: a mirror, another directory, file name or VERSION, in
+ * any spelling it reads? `build-local.mjs` deletes every one. The version matters most: below 1.3.2 it checks no sum at all.
+ */
+export function redirectsElectron(name) {
+  return /^(npm_(package_)?config_)?electron_(nightly_?mirror|mirror|custom_?(dir|filename|version))$/i.test(name);
 }
 
 /**

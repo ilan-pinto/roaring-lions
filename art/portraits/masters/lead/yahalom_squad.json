@@ -2,7 +2,7 @@
   "unit": "yahalom_squad",
   "variant": "lead",
   "source": "assets/meshes/yahalom_squad.glb",
-  "source_sha256": "f160662b385c97730f67928174bea4b55469219d77bb2a675fb8eb0d4901fc07",
+  "source_sha256": "81a113f475a35fbc5b20395d3f7e5d6aa622a3b47247b768996786fecc8f68bc",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

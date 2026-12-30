@@ -176,13 +176,14 @@ describe('decorPlacements', () => {
   });
 
   describe('the grove twin tree (retiring buildGroves must not thin the canopy)', () => {
-    // grove.ts's own twin rule: `tileHash(x * 3, y * 7) > 0.62`, second tree
-    // at 0.68 scale. Retiring the procedural canopy (Task 7) means
+    // The retired grove.ts's twin rule: `tileHash(x * 3, y * 7) > 0.62`, second
+    // tree at 0.68 scale. GH-2257 deleted grove.ts and its test, so these
+    // tests are now the rule's only pin. Retiring the procedural canopy (Task 7) means
     // decor-place.ts is now the ONLY source of grove trees, so it must
     // reproduce that rule itself rather than silently dropping to one tree
     // per tile everywhere. (0, 0) sits below the threshold (single tree),
     // (2, 0) sits above it (twin) -- the same two fixture coordinates
-    // grove.test.ts already uses, picked by brute force over the real hash.
+    // grove.test.ts used (deleted, GH-2257), picked by brute force over the real hash.
     const SINGLE_X = 0, SINGLE_Y = 0;
     const TWIN_X = 2, TWIN_Y = 0;
 

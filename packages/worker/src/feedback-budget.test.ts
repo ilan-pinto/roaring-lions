@@ -44,6 +44,18 @@ describe('#559 M-4: feedback budgets', () => {
     expect((await handleFeedback(post({ ...META, player: uuid(98) }, '198.51.100.7'), env, NOW + 86_400_000)).status).toBe(201);
   });
 
+  it('GH-2901: an IPv6 client rotating addresses inside its /64 is one address; another /64 is not', async () => {
+    const db = openTestD1();
+    const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: 'ticket-secret' };
+    const statuses: number[] = [];
+    for (let i = 0; i < FEEDBACK_IP_PER_DAY + 2; i++) {
+      statuses.push((await handleFeedback(post({ ...META, player: uuid(i) }, `2001:db8:7:7::${(i + 1).toString(16)}`), env, NOW + i)).status);
+    }
+    expect(statuses.filter((s) => s === 201)).toHaveLength(FEEDBACK_IP_PER_DAY);
+    expect(statuses.slice(FEEDBACK_IP_PER_DAY)).toEqual([429, 429]);
+    expect((await handleFeedback(post({ ...META, player: uuid(99) }, '2001:db8:7:8::1'), env, NOW + 50)).status).toBe(201);
+  });
+
   it('a note refused by another limit spends nothing of its address\'s day', async () => {
     const db = openTestD1();
     const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') }, TICKET_SECRET: 'ticket-secret' };

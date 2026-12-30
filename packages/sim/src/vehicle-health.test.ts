@@ -124,7 +124,8 @@ const THREAT_GUN: UnitTypeJson = { ...HEAVY_GUN, id: 'vh_threat_gun', weapons: g
 const RIFLE: UnitTypeJson = { ...HEAVY_GUN, id: 'vh_rifle', weapons: gun('rifle', 8, 1, 600) };
 
 interface Internals {
-  rollComponent(target: number, shooter: number, z: Fx): void;
+  /** GH-7 S1: the caller passes the one draw, from the shooter's stream (here the stubbed one). */
+  rollComponent(target: number, z: Fx, u32: number): void;
   applyDamage(t: number, d: Fx, by: number): void;
 }
 
@@ -202,7 +203,7 @@ describe('the component draw: one per penetration, over 92 - shift (GH-560)', ()
       calls++;
       return u32;
     };
-    (sim as unknown as Internals).rollComponent(id, id, z);
+    (sim as unknown as Internals).rollComponent(id, z, rng.nextU32(id));
     expect(calls).toBe(1);
     const evs = sim.tick();
     return {

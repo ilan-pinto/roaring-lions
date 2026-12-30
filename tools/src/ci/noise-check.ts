@@ -12,9 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { bitIdenticalVerdict } from '../golden-diff/backend-gates';
 import { parseGpuArm } from '../golden-diff/backend';
+import { isMain } from '../../is-main.mjs';
 
 const TAG = 'noise-check';
 const TOOLS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -62,6 +63,6 @@ export function main(argv: readonly string[]): number {
   return noiseExit(hashes, runs, failures);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = main(process.argv.slice(2));
 }

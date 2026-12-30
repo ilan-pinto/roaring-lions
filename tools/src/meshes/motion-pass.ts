@@ -57,6 +57,7 @@ import { applyCrewFire, applyCrewPinned } from './motion/crew-fire';
 import { applyMortarCrew } from './motion/mortar-crew';
 import { addFeet } from './motion/feet';
 import { MOTION_TEAMS, MOTION_VERSION, recoilOf, type MotionTeam } from './motion/teams';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -168,7 +169,7 @@ async function main(): Promise<void> {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (isMain(import.meta.url, process.argv[1])) {
   main().catch((e) => {
     console.error(e);
     process.exit(1);

@@ -78,7 +78,7 @@ describe('unchangedLine and waitingLine', () => {
 });
 
 describe('decide (steward review of PR 1871: a dispatch must never cancel the tip\'s own run)', () => {
-  const r = (status: string, conclusion: string | null, created_at: string) => ({ status, conclusion, created_at });
+  const r = (status: string, conclusion: string | null, created_at: string, event = 'workflow_dispatch') => ({ status, conclusion, created_at, event });
   const TODAY = '2026-11-29';
   it('waits while any run of the tip is queued or in progress, even behind a newer completed one', () => {
     expect(decide([r('in_progress', null, '2026-11-29T05:00:00Z')], TODAY).action).toBe('wait');
@@ -94,6 +94,19 @@ describe('decide (steward review of PR 1871: a dispatch must never cancel the ti
   });
   it('dispatches when the tip has no run at all', () => {
     expect(decide([], TODAY)).toEqual({ action: 'dispatch' });
+  });
+  // GH-2546 cut 2: a dev push no longer runs visual-backends, visual-parity or visual-shots, so a green push run is not the full suite.
+  it('dispatches over a push run that passed, today or earlier: only a dispatched run is the full suite', () => {
+    expect(decide([r('completed', 'success', '2026-11-29T04:10:00Z', 'push')], TODAY)).toEqual({ action: 'dispatch' });
+    expect(decide([r('completed', 'success', '2026-11-27T20:00:00Z', 'push')], TODAY)).toEqual({ action: 'dispatch' });
+  });
+  it('reads the newest DISPATCHED run past newer push runs, either way', () => {
+    const passed = r('completed', 'success', '2026-11-28T06:00:00Z');
+    expect(decide([r('completed', 'failure', '2026-11-29T04:00:00Z', 'push'), passed], TODAY)).toEqual({ action: 'unchanged', run: passed });
+    expect(decide([r('completed', 'success', '2026-11-29T04:00:00Z', 'push'), r('completed', 'failure', '2026-11-28T06:00:00Z')], TODAY).action).toBe('dispatch');
+  });
+  it('still waits behind a push run in progress (a dispatch would cancel it)', () => {
+    expect(decide([r('in_progress', null, '2026-11-29T05:00:00Z', 'push')], TODAY).action).toBe('wait');
   });
 });
 
@@ -132,7 +145,10 @@ describe('dev-nightly-verdict.yml', () => {
 describe('ci.yml', () => {
   it('can be dispatched (the nightly starts it), and keeps its push and PR triggers', () => {
     const code = wf('ci.yml');
-    expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main, dev\]\n {2}pull_request:\n {2}workflow_dispatch: \{\}\n/m);
+    // GH-2546 round 2: the pull_request trigger lists its types (ready_for_review added), with comments between the keys.
+    expect(code).toMatch(/^on:\n {2}push:\n {4}branches: \[main, dev\]\n/m);
+    expect(code).toMatch(/^ {2}pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review\]\n/m);
+    expect(code).toMatch(/^ {2}workflow_dispatch: \{\}\n/m);
   });
   it('is named ci, the name the verdict workflow listens for', () => {
     expect(wf('ci.yml')).toMatch(/^name: ci$/m);

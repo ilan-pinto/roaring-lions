@@ -91,9 +91,26 @@ export function abductRuntime(rt: unknown): boolean {
   return Array.isArray(triggers) && triggers.some((t) => props(props(t).do).kind === 'abduct');
 }
 
+/** Has `rt` an officer in its slot (GH-298, officers S7)? Its `when: 'officer'` rows are read and folded into the schema digest;
+ *  every other runtime's are not. Asked of the CONTEXT, never of the mission's `officer_slots`: a mission that only offers a
+ *  slot must keep the digest, and so the saves, it had before it offered one. */
+export function officerRuntime(rt: unknown): boolean {
+  const officer = props(props(rt).ctx).officer;
+  return officer !== undefined && officer !== null;
+}
+
 /** Is `row` one of the runtime's, for a runtime of these kinds? */
-function rowIsOn(row: RuntimeRow, worksOnly: boolean, abduct: boolean): boolean {
-  return row.when === undefined || (row.when === 'worksOnly' ? worksOnly : abduct);
+function rowIsOn(row: RuntimeRow, worksOnly: boolean, abduct: boolean, officer: boolean): boolean {
+  switch (row.when) {
+    case undefined:
+      return true;
+    case 'worksOnly':
+      return worksOnly;
+    case 'abduct':
+      return abduct;
+    case 'officer':
+      return officer;
+  }
 }
 
 /** The top-level state rows a runtime's section carries: every row, less the `when` rows that are not this runtime's. */
@@ -106,7 +123,8 @@ function topRows(rt: Props): readonly RuntimeRow[] {
 export function runtimeRowsFor(rt: unknown, cls: RuntimeRow['cls']): RuntimeRow[] {
   const works = worksOnlyRuntime(rt);
   const abduct = abductRuntime(rt);
-  return RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.cls === cls && rowIsOn(r, works, abduct));
+  const officer = officerRuntime(rt);
+  return RUNTIME_SNAPSHOT_SCHEMA.filter((r) => r.cls === cls && rowIsOn(r, works, abduct, officer));
 }
 
 const stateRowsCache = new Map<string, readonly RuntimeRow[]>();
@@ -166,8 +184,8 @@ function kindString(kind: RuntimeKind): string {
   }
 }
 
-/** One slot per kind of runtime: bit 0 works-only, bit 1 abduct. */
-const digestCache: (number | null)[] = [null, null, null, null];
+/** One slot per kind of runtime: bit 0 works-only, bit 1 abduct, bit 2 officer. */
+const digestCache: (number | null)[] = new Array<number | null>(8).fill(null);
 
 /**
  * The sim's own `hashWord` folded over every row of the runtime table (name, class, kind), every owned
@@ -175,8 +193,8 @@ const digestCache: (number | null)[] = [null, null, null, null];
  * in their order, gets another number, and `restoreSim` refuses it. Lazy and cached: `snapshot.ts` and this
  * file import each other, so nothing here may run at module load.
  */
-export function runtimeSchemaDigest(worksOnly = false, abduct = false): number {
-  const slot = (worksOnly ? 1 : 0) | (abduct ? 2 : 0);
+export function runtimeSchemaDigest(worksOnly = false, abduct = false, officer = false): number {
+  const slot = (worksOnly ? 1 : 0) | (abduct ? 2 : 0) | (officer ? 4 : 0);
   const cached = digestCache[slot];
   if (cached !== null) return cached;
   let h = HASH_SEED;
@@ -186,7 +204,7 @@ export function runtimeSchemaDigest(worksOnly = false, abduct = false): number {
   // A `when` row is folded only for the runtime it belongs to (with its condition), so every other runtime's digest is the
   // one it had before the row existed: a snapshot an earlier build wrote of it still restores.
   for (const row of RUNTIME_SNAPSHOT_SCHEMA) {
-    if (!rowIsOn(row, worksOnly, abduct)) continue;
+    if (!rowIsOn(row, worksOnly, abduct, officer)) continue;
     fold(`MissionRuntime.${row.name}|${row.cls}|${kindString(row.kind)}${row.when === undefined ? '' : `|when:${row.when}`}\n`);
   }
   for (const name of Object.keys(RUNTIME_ROW_SETS) as RowSetName[]) {
@@ -199,7 +217,7 @@ export function runtimeSchemaDigest(worksOnly = false, abduct = false): number {
 
 /** The runtime schema digest `rt`'s snapshot carries, and a restore onto `rt` requires: the table's, for its kind of runtime. */
 export function runtimeSchemaDigestOf(rt: unknown): number {
-  return runtimeSchemaDigest(worksOnlyRuntime(rt), abductRuntime(rt));
+  return runtimeSchemaDigest(worksOnlyRuntime(rt), abductRuntime(rt), officerRuntime(rt));
 }
 
 // ---- the world a section is read against ------------------------------------------------------
@@ -400,6 +418,8 @@ const NONNEG_PATHS: ReadonlySet<string> = new Set([
   'MissionRuntime.roeGainTotal',
   'MissionRuntime.terrainVersion',
   'MissionRuntime.ventsKnown',
+  'MissionRuntime.priorityCalls',
+  'MissionRuntime.priorityReadyTick',
   'ObjectiveState.holdTicks',
   'LineItem.logistics',
   'LineItem.intel',
@@ -757,6 +777,10 @@ export function planRuntime(rt: MissionRuntime, sim: Sim, section: unknown): Run
       const max = builtOffers[i].max as number;
       if (left < 0 || left > max) refuse('WorksOffer.left', `${left} is outside 0..${max}`);
     }
+  }
+  // `digest()` folds the priority call's two words only once a call was made, so it cannot see this one.
+  if (d.rows.priorityCalls === 0 && d.rows.priorityReadyTick !== 0) {
+    refuse('MissionRuntime.priorityReadyTick', `${String(d.rows.priorityReadyTick)} with no call made`);
   }
   const objectiveIds = new Set((props(f.rt.mission).objectives as { id: string }[]).map((o) => o.id));
   for (const id of d.rows.externallyCompleted as string[]) {

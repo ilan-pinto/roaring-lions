@@ -176,6 +176,9 @@ export function lockLabel(unlock: UnlockGate | undefined, ledger: LedgerData | u
 const ABILITY_TAGS: readonly (readonly [string, string])[] = [
   ['demolish', 'dock.tag.demolition'],
   ['tunnel_charge', 'dock.tag.demolition'],
+  // GH-7 S5: the EOD work, the Yahalom team's own (D1). Above `garrison`, so with the bucket and `demolition` it is one of the
+  // three the line has room for: the Yahalom tile reads `soft · demolition · defuses devices`, where it read `garrisons`.
+  ['defuse', 'dock.tag.defuses'],
   ['breach', 'dock.tag.breach'],
   ['garrison', 'dock.tag.garrisons'],
   ['mark_tunnel', 'dock.tag.findsTunnels'],

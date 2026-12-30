@@ -83,6 +83,8 @@ interface Priv {
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
   updateBuildingMeshes(): void;
+  buildingMeshBounds: Map<string, THREE.Vector3>;
+  buildingMeshIdleEntities: Map<number, THREE.Object3D>;
   stampGroundDecal(s: DecalStamp): boolean;
   flipbook: { setAtlases(a: THREE.Texture, b: THREE.Texture): void; spawnRecipe(layers: readonly { count: number }[], ...rest: unknown[]): number };
 }
@@ -191,6 +193,35 @@ describe('a collapse throws its masonry under the shroud (design 3.3)', () => {
     const { sim, r, p, s } = world({ quality: QUALITY_PRESETS.low });
     collapse(sim, r, s);
     expect(p.debris).toBeNull();
+    r.dispose();
+  });
+});
+
+describe('the roof fallback of a building with bounds but no drawn clone (GH-2328, GH-1958)', () => {
+  it('launches from the DRAWN roof (template height times the plot fit), not the template height', () => {
+    // No `updateBuildingMeshes`, so the structure has NO clone; only the type's measured bounds are set.
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
+    const house = sim.addStructureType({ id: 'house', hp_per_tile: 400, height_px: 30, color: 'limestone.3' });
+    const tiles: number[] = [];
+    for (let y = 20; y <= 22; y++) for (let x = 20; x <= 22; x++) tiles.push(y * W + x);
+    const s = sim.addStructure(house, tiles);
+    const r = new ThreeRenderer(sim, makeOpts());
+    r.snapshot();
+    r.snapshot();
+    const p = r as unknown as Priv;
+    // A house modelled 4.5 x 4 x 6 tiles (W x H x D) on a 3 x 3 plot, default fit `stretch`. Not square, so a height scaled by
+    // the plan's x or z scale, or by the larger of the two, reads differently from the rule (`units/building-fit.ts` header).
+    p.buildingMeshBounds.set('house', new THREE.Vector3(4.5, 4, 6));
+    expect(p.buildingMeshIdleEntities.has(s)).toBe(false);
+    collapse(sim, r, s);
+    // Literal oracle, by hand: ax = 3/4.5 = 0.667, az = 3/6 = 0.5; height follows the smaller, lo = 0.5;
+    // floor = min(1, 1.2/4) = 0.3; sy = max(0.5, 0.3) = 0.5; drawn height = 4 * 0.5 = 2 tiles. Wrong answers: the template's
+    // own height 4; a height scaled by the x plan scale, or by the larger plan scale, 4 * 0.667 = 2.667.
+    // Read where it lands: every chunk launches from roof + half its size and rests on the ground + half its size, and the
+    // ground is flat at 0, so launch y - rest y is the roof (float32 attributes: 4 places).
+    const all = pieces(p.debris!);
+    expect(all.length).toBeGreaterThan(0);
+    for (const c of all) expect(c.p0[1] - c.rest.y).toBeCloseTo(2, 4);
     r.dispose();
   });
 });

@@ -22,3 +22,7 @@ export declare function checkBundleCut(demo: DemoConfig, text: string | null): v
 export declare const ELECTRON_VERSION: string;
 export declare const ELECTRON_SHA256: Readonly<Record<string, string>>;
 export declare function hostSupported(platform: string, arch: string): boolean;
+export declare function redirectsElectron(name: string): boolean;
+export declare const WINDOWS_FLAG: '--win32-x64';
+export declare function packageTarget(platform: string, arch: string, flags: ReadonlySet<string>): { platform: string; arch: string };
+export declare function pinnedElectron(platform: string, arch: string, pins?: Readonly<Record<string, string>>): string;

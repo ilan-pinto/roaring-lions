@@ -36,7 +36,7 @@ import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Sim, MissionRuntime, resolveUpgrades, TICKS_PER_SECOND, type MissionJson } from '@lions/sim';
-import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf } from '@lions/data';
+import { units, structures as structureCatalogue, parseMap, applyTerrain, roadMaskOf, deviceTypes } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { SWEEP_SEEDS } from './passive-sweep';
 import { telMarum3Plan } from './plans/tel_marum';
@@ -80,6 +80,8 @@ function runOne(job: Job): Reply {
   }
   const typeOf = new Map<string, number>();
   for (const u of Object.values(units)) typeOf.set(u.id, sim.addUnitType(u as Parameters<typeof sim.addUnitType>[0]));
+  // GH-7 S6: the device types, in `deviceTypes`' order, as main.ts registers them, before `start()` places a mission's devices.
+  for (const d of deviceTypes) sim.addDeviceType(d);
   const data = units as unknown as Record<string, { faction: string; cost: { logistics: number; build_time_s?: number; population?: number } } | undefined>;
   const rt = new MissionRuntime(sim, resolveUpgrades(mission, {}, () => undefined), {
     startLayout: START_LAYOUT, // GH-1360 S3b: shipped missions start in the assembly layout

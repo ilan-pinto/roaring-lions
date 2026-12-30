@@ -278,20 +278,19 @@ sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
 import kit as building_kit  # noqa: E402 -- tools/buildings/kit.py, ROLES
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import textured  # noqa: E402 -- tools/buildings/textured.py, the shipped-material path
 
 REPO = os.path.dirname(TOOLS)
-# `art/blend/` is gitignored (blanket rule, too large for git) and therefore
-# does not exist inside a worktree checkout at all -- these sources live
-# only in the main repo's own local, untracked working directory, the exact
-# absolute path this task was given. NOT derived from REPO for that reason.
+# `art/blend/` is gitignored and local-only: `blend_source` reads it under
+# RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 # Corrected during GH #142's glass-role pass: this constant had drifted to
 # ".../art/blend/enemy building 1" (missing the "enemy/" segment), a stale
 # path from before the source tree was reorganised into one "enemy/" parent
 # alongside apartment's and warehouse's own siblings -- confirmed against
 # the actual tree (`ls art/blend/enemy/`) rather than assumed, and the
 # script would not run at all against the old value.
-SRC_DIR = "/Users/ilpinto/dev/roaring-lions/art/blend/enemy/enemy building 1"
+SRC_DIR = blend_source("art", "blend", "enemy", "enemy building 1")
 SRC_INTACT = os.path.join(SRC_DIR, "Meshy_AI_levantine_house_intac_0830152052_image-to-3d-texture.blend")
 SRC_DESTR = os.path.join(SRC_DIR, "Meshy_AI_levantine_house_destr_0830152122_image-to-3d-texture.blend")
 
@@ -721,7 +720,7 @@ def export():
     print(f"[house] real_metres (frozen, see REAL_METRES_HOUSE's own comment): {real_metres:.4f}")
 
     # ---------------- INTACT ----------------
-    bpy.ops.wm.open_mainfile(filepath=SRC_INTACT)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_INTACT))
     src_obj = bpy.data.objects["mesh_node"]
     if src_obj.modifiers:
         raise SystemExit(f"house intact: mesh_node carries {len(src_obj.modifiers)} modifier(s)")
@@ -797,7 +796,7 @@ def export():
     print(f"[house] wrote {OUT_IDLE} ({idle_size} bytes, {idle_v} verts, {idle_p} polys, roles={idle_roles})")
 
     # ---------------- DESTROYED ----------------
-    bpy.ops.wm.open_mainfile(filepath=SRC_DESTR)
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_DESTR))
     wreck_src = bpy.data.objects["mesh_node"]
     if wreck_src.modifiers:
         raise SystemExit(f"house destroyed: mesh_node carries {len(wreck_src.modifiers)} modifier(s)")

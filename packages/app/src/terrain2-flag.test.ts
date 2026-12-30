@@ -71,7 +71,19 @@ describe('&terrain2 (SPIKE)', () => {
     const none = arid();
     expect(withTerrain2(none, P(''), true).options).toBe(none);
   });
-  it('refused outside a sandbox and on a rain map, with a warning, changing nothing', () => {
+  it('an explicit on in a mission keeps the default: a default-on boot keeps terrain2, any other keeps its options, both warn (GH-2617)', () => {
+    // Falsify: return the options unchanged for an on value outside a sandbox again (the arid/high cases lose terrain2).
+    for (const flag of ['?terrain2', '?terrain2=1']) {
+      const r = withTerrain2(arid(), P(flag), false, { theme: 'arid', preset: 'high' });
+      expect(r.options.terrain2, `arid/high mission ${flag}`).toBe(true);
+      expect(r.warning, flag).toBe('&terrain2 (on) is sandbox-only; a mission keeps its default ground');
+    }
+    const o = arid();
+    const r = withTerrain2(o, P('?terrain2'), false, { theme: 'highland', preset: 'high' });
+    expect(r.options).toBe(o);
+    expect(r.warning).toBe('&terrain2 (on) is sandbox-only; a mission keeps its default ground');
+  });
+  it('an explicit on with no default-on candidate, and any on over a rain map, change nothing and warn', () => {
     // Falsify: drop the rain check.
     const o = arid();
     expect(withTerrain2(o, P('?terrain2'), false).options).toBe(o);

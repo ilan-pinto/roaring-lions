@@ -49,6 +49,43 @@ describe('a raze zone holding low-profile or per-tile works', () => {
     expect(failuresFor('..........', razeOf(), mi)[0]).toContain('placed by the mission');
     expect(failuresFor('..........', razeOf({ by_order: true }), mi)).toEqual([]);
   });
+  // GH-2596: a placement with no `size` is raised at 2x2 (`MissionRuntime.raiseMissionStructures`, `spec.size ?? [2, 2]`;
+  // mission.schema.json documents the same default), so one placed a tile up and left of the zone still reaches into it.
+  describe('a mission structure placed with no size is seen at its 2x2 runtime footprint (GH-2596)', () => {
+    const YARD = { zones: { yard: [10, 10, 4, 4] }, rows: Array.from({ length: 20 }, () => '.'.repeat(20)) };
+    const yardRaze = razeOf({ target: 'yard' });
+    const run = (structures: Obj[]): string[] =>
+      razeZoneFailures(yardRaze, { map: { file: 'fx' }, structures }, YARD, catalogue, symbols, PROTECTED, 'fx.json');
+    it('refuses a size-less wall at (9,9): its 2x2 covers (10,10), inside the zone, for both of the wall\'s reasons', () => {
+      expect(run([{ type: 'wall', at: [9, 9] }])).toEqual([
+        'fx.json: raze "clear" zone "yard" contains "wall" -- low_profile at (10,10), placed by the mission\'s "structures". ' +
+          'A demolisher will not level it unattended (set "by_order": true if one demolish order each is meant).',
+        'fx.json: raze "clear" zone "yard" contains "wall" -- per_tile at (10,10), placed by the mission\'s "structures": every tile is its ' +
+          'own structure, so this raze zone is N separate demolish orders, not one (set "by_order": true if that is meant).',
+      ]);
+    });
+    it('refuses a size-less protected work placed the same way', () => {
+      const f = run([{ type: 'hall', at: [9, 9] }]);
+      expect(f).toHaveLength(1);
+      expect(f[0]).toContain('protected (roe_penalty 20) at (10,10)');
+    });
+    it('passes the same placement with an explicit size of [1, 1], which stays outside the zone', () => {
+      expect(run([{ type: 'wall', at: [9, 9], size: [1, 1] }])).toEqual([]);
+      expect(run([{ type: 'hall', at: [9, 9], size: [1, 1] }])).toEqual([]);
+    });
+    it('passes a size-less placement two tiles out, which even 2x2 does not reach', () => {
+      expect(run([{ type: 'wall', at: [8, 8] }])).toEqual([]);
+      expect(run([{ type: 'wall', at: [14, 14] }])).toEqual([]);
+    });
+    it('needs both axes: off the diagonal, a size-less work beside the zone is refused, and one past its far edge is not', () => {
+      // one tile left of the zone, inside it vertically (and one tile above, inside it horizontally): 2x2 reaches in
+      expect(run([{ type: 'fence', at: [9, 12] }])[0]).toContain('per_tile at (10,12)');
+      expect(run([{ type: 'fence', at: [12, 9] }])[0]).toContain('per_tile at (12,10)');
+      // inside the zone on one axis, past its far edge on the other: no overlap, whichever axis is the far one
+      expect(run([{ type: 'fence', at: [9, 14] }])).toEqual([]);
+      expect(run([{ type: 'fence', at: [14, 9] }])).toEqual([]);
+    });
+  });
   it('does not excuse a plain work: a house is fine either way', () => {
     expect(failuresFor('..h.......', razeOf())).toEqual([]);
     expect(failuresFor('..h.......', razeOf({ by_order: true }))).toEqual([]);

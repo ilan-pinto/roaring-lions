@@ -2,6 +2,7 @@
  * GH-2053 (Visual A5): read the never-seen fog tier off a capture, with and without the floor.
  *
  *   npx tsx src/perf/fog-floor-measure.ts --port=<n> --attach [--scenario=fog-floor,fogged] [--runs=1] [--out-dir=...]
+ *   Output lands in --out-dir, read from the repo root (default .superpowers/fog-floor-measure there), wherever the tool is run from (GH-2448).
  *
  * The gate's own capture (URL, capture script, freeze, zero-time repaint), then the page's own fog grid and `worldToScreen` say which
  * tiles are never seen, explored-free and in sight (`golden-diff/fog-floor.ts`), and the frame is read at those points, once as shipped and
@@ -13,6 +14,7 @@
 import { mkdirSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { captureScript, layerToggleScript, REPAINT_SCRIPT, SCENARIOS, threeUrl } from '../golden-diff/capture-protocol';
 import { CAPTURE_VIEWPORT, capture, launchCaptureBrowser, readUnmaskedRenderer, rephotograph } from '../golden-diff/browser';
@@ -26,7 +28,8 @@ if (!port) throw new Error('--port=<n> is required: the dev server this measures
 await requireAttach('fog-floor-measure', [port]);
 const runs = Number(arg('runs', '1'));
 const wanted = arg('scenario', 'fog-floor').split(',');
-const outDir = path.resolve(arg('out-dir', '.superpowers/fog-floor-measure'));
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const outDir = path.resolve(REPO_ROOT, arg('out-dir', '.superpowers/fog-floor-measure'));
 
 const readPng = (file: string): { data: Uint8Array; width: number; height: number } => {
   const png = PNG.sync.read(readFileSync(file));

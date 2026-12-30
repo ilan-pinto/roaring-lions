@@ -242,6 +242,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
 from dimetric import metres_per_unit  # noqa: E402
+from blend_source_root import blend_source, require_blend_source  # noqa: E402 -- GH-2449: where art/blend/ is read from
 import kit as vehicle_kit  # noqa: E402 -- ROLES, the closed vehicle role vocabulary
 
 from export_mesh_vehicle import _bake_scale, _extent  # noqa: E402 -- shared helpers
@@ -253,19 +254,17 @@ REPO = os.path.dirname(TOOLS)
 #: never existed in this repository (see `export_meshy_tank.py`'s identical
 #: fix). The part-segmentation file is opened FIRST, read-only, for its
 #: labels; nothing from it ships.
-SRC_PARTSEG = os.path.join(
-    REPO, "art", "blend", "KDF", "Shodeed jeep",
+SRC_PARTSEG = blend_source(
+    "art", "blend", "KDF", "Shodeed jeep",
     "Meshy_AI_military_vehicle_spli_0830115629_part-segmentation.blend",
 )
 #: What ships, since 2026-09-07 -- see module docstring's top note.
-SRC_TEXTURED = os.path.join(
-    REPO, "art", "blend", "KDF", "Shodeed jeep",
+SRC_TEXTURED = blend_source(
+    "art", "blend", "KDF", "Shodeed jeep",
     "Meshy_AI_military_utility_vehi_0907064115_image-to-3d-texture.blend",
 )
-#: `art/blend/` is untracked and the story worktree's copy is a partial
-#: snapshot; the main checkout is the library -- same fallback as
-#: `export_meshy_apache.py`.
-SRC_FALLBACK_ROOTS = (REPO, "/Users/ilpinto/dev/roaring-lions")
+#: `art/blend/` is gitignored and local-only: `blend_source` reads it under
+#: RL_BLEND_SOURCE_ROOT when that is set, else under this repository (GH-2449).
 OUT_DIR = os.path.join(REPO, "art", "meshes", "vehicles")
 OUT_PATH = os.path.join(OUT_DIR, "jeep_shoded.glb")
 
@@ -462,17 +461,6 @@ def _validate_mesh(ob, label):
     return changed
 
 
-def _resolve(path):
-    if os.path.exists(path):
-        return path
-    tail = os.path.relpath(path, REPO)
-    for root in SRC_FALLBACK_ROOTS:
-        alt = os.path.join(root, tail)
-        if os.path.exists(alt):
-            return alt
-    raise SystemExit(f"source not found: {path} (also tried {SRC_FALLBACK_ROOTS})")
-
-
 def _make_wheel_face_test(scale, offset):
     """`X_REAR`/`X_FRONT`/`Y_WHEEL_MIN`/`Z_WHEEL_CUT` were measured in the
     part-segmentation frame (module docstring "THE CUT"); the textured mesh
@@ -504,10 +492,10 @@ def export():
     # ships) -- module docstring's top note. Its three objects are the SAME
     # MESH as the textured file's one `mesh_node`, split.
     partseg_boxes, partseg_verts, partseg_labels = segmentation.partseg_census(
-        _resolve(SRC_PARTSEG), _PARTSEG_NAMES, _PARTSEG_LABEL, tag="jeep_shoded"
+        require_blend_source(SRC_PARTSEG), _PARTSEG_NAMES, _PARTSEG_LABEL, tag="jeep_shoded"
     )
 
-    bpy.ops.wm.open_mainfile(filepath=_resolve(SRC_TEXTURED))
+    bpy.ops.wm.open_mainfile(filepath=require_blend_source(SRC_TEXTURED))
     src_obj = bpy.data.objects["mesh_node"]
     if src_obj.modifiers:
         raise SystemExit(f"mesh_node carries {len(src_obj.modifiers)} modifier(s) -- apply before cutting")

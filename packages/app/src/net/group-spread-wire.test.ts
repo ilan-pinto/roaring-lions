@@ -44,6 +44,7 @@ function machine() {
     width: 48, height: 32,
     structureExists: (s) => s >= 0 && s < houses.length,
     tunnelExists: () => false,
+    deviceExists: () => false,
     factionOfSeat: () => 'kdf',
     tunnelOwner: () => -1,
     versus: true,

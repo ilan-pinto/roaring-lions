@@ -26,14 +26,14 @@
  * too: what a real client prints, a JSON object with `usage` (this one spends
  * no tokens, so both are 0). Every log line goes to stderr.
  */
-import { readFileSync, realpathSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Command } from '@lions/sim';
 import { CRITERION_IDS } from './match-score';
 import { rush } from './players';
 import type { SideView } from './view';
+import { isMain } from '../../is-main.mjs';
 
 const log = (line: string): void => { process.stderr.write(`test-mcp-client: ${line}\n`); };
 
@@ -142,16 +142,7 @@ async function main(argv: readonly string[]): Promise<void> {
   finalLine(outcome, outcome.startsWith('failed') ? 1 : 0);
 }
 
-function isEntry(): boolean {
-  const entry = process.argv[1];
-  if (entry === undefined) return false;
-  try {
-    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
-  } catch {
-    return false;
-  }
-}
-if (isEntry()) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).then(
     () => { /* `finalLine` exits */ },
     (err: unknown) => { log(err instanceof Error ? err.message : String(err)); process.exit(1); },

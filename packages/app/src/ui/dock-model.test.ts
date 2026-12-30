@@ -90,7 +90,7 @@ describe('doctrineTags', () => {
   // The spec's own tooltip, drawn against the shipped unit's real abilities.
   it('draws the spec’s line for the unit the spec drew it for', () => {
     const yahalom = units.yahalom_squad;
-    expect(doctrineTags('soft', yahalom.abilities)).toEqual(['soft', 'demolition', 'garrisons']);
+    expect(doctrineTags('soft', yahalom.abilities)).toEqual(['soft', 'demolition', 'defuses devices']);
   });
 
   it('leads with the bucket, always', () => {

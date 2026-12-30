@@ -11,6 +11,7 @@
 import { missions } from '@lions/data/content';
 import { PROTECTED_ROE as SIM_PROTECTED_ROE } from '@lions/sim';
 import { missionWorld } from '../mission-harness';
+import { probeMissionIds, structureFireExitCode } from './probe-guards';
 
 const arg = (name: string, d: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? d;
 const SEEDS = arg('seeds', '1,2,3').split(',').map(Number);
@@ -20,10 +21,12 @@ const PROTECTED_ROE = Number(arg('protected-roe', String(SIM_PROTECTED_ROE)));
 
 interface Hit { mission: string; seed: number; tick: number; cls: string; shooter: string; shooterSide: number; type: string; owner: number; occupants: number; garrisonSlots: number; roe: number; world: string; count: number; struct: number; hp0: number; endHp: number; endAlive: number; sim?: unknown }
 const hits = new Map<string, Hit>();
-for (const id of Object.keys(missions).filter((m) => ONLY.length === 0 || ONLY.includes(m)).sort()) {
+/** GH-2456: a world that did not build is a row of its own, and fails the run, not a mission silently skipped. */
+const unbuilt: { cls: 'unbuilt'; mission: string; seed: number; message: string }[] = [];
+for (const id of probeMissionIds(ONLY, Object.keys(missions))) {
   for (const seed of SEEDS) {
     let w;
-    try { w = missionWorld(id, {}, seed); } catch { continue; }
+    try { w = missionWorld(id, {}, seed); } catch (e) { unbuilt.push({ cls: 'unbuilt', mission: id, seed, message: (e as Error).message.slice(0, 120) }); continue; }
     const { sim, runtime } = w;
     const S = sim.state as unknown as Record<string, ArrayLike<number>>;
     const st = sim.structures;
@@ -57,6 +60,7 @@ for (const id of Object.keys(missions).filter((m) => ONLY.length === 0 || ONLY.i
 console.log('class | mission | seed | first tick | shooter (side) | structure type (owner) | shots | structure hp first shot -> end (alive) | world at the first shot');
 const rows = [...hits.values()].sort((a, b) => a.cls.localeCompare(b.cls) || a.mission.localeCompare(b.mission) || a.seed - b.seed || a.tick - b.tick);
 for (const h of rows) console.log(`${h.cls} | ${h.mission} | ${h.seed} | ${h.tick} | ${h.shooter} (s${h.shooterSide}) | ${h.type} (owner ${h.owner}) | ${h.count} | ${h.hp0}% -> ${h.endHp}% (${h.endAlive === 1 ? 'standing' : 'DESTROYED'}) | ${h.world}`);
+for (const u of unbuilt) console.log(`unbuilt | ${u.mission} | ${u.seed} | - | - | - | - | - | world did not build: ${u.message}`);
 const bad = rows.filter((h) => h.cls === 'own' || h.cls === 'protected');
-console.log(`\n${rows.length} (mission, seed, shooter type, structure type) rows; ${bad.length} own or protected.`);
-process.exitCode = bad.length > 0 ? 1 : 0;
+console.log(`\n${rows.length} (mission, seed, shooter type, structure type) rows; ${bad.length} own or protected.${unbuilt.length > 0 ? ` ${unbuilt.length} (mission, seed) world(s) did not build.` : ''}`);
+process.exitCode = structureFireExitCode([...rows, ...unbuilt]);

@@ -86,12 +86,14 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     // `gates` is the aggregate since the 25 Nov split (under 1 min of work). The slices' floors are the slowest slice
     // of run 45558010457 (25 Nov), summed from its step durations: setup+pip+install ~3.5 min (3 without Python) plus the steps.
     gates: 1,
-    'gates-static': 13, // lint 0.9 + typecheck 1.3 + audit/validators/encode check/validate:ui/build/bundle/twin ~7.3 + setup 3.5
+    // GH-2546 round 2: gates-static, gates-audio and gates-sim are one job, gates-core, paying one setup. Its worst case is the sum
+    // of the three old floors less the two setups it no longer pays: static 13 (lint 0.9 + typecheck 1.3 + audit/validators/
+    // encode check/validate:ui/build/bundle/twin ~7.3 + setup 3.5) + audio's slow mirror 10.5 (26 Nov, PR 1815: 14 less setup
+    // 3.5) + sim 9.5 (balance 3.1 + snapshot:witness 3.2 + perf:units and six validate_balance.py ~3; 13 less setup 3.5).
+    'gates-core': 33,
     'gates-test': 16, // pnpm test 40.8 / 4 shards ~10.2 + setup 3.5, ~2 for an uneven shard (GH-2032: one shard read 24 min of tests + 3.5 with the held-out file in it, now its own job)
     'gates-heldout': 19, // GH-2032: tel_marum_heldout.test.ts MEASURED 15.1 min (run 47149216003, shard 2) + setup ~3 (no Python)
     'gates-meshes': 17, // validate:meshes 12.7 + Blender restore 0.2 + setup 3.5, ~0.6 spare
-    'gates-audio': 14, // healthy ~6; a slow mirror (26 Nov, PR 1815): ffmpeg 9 + setup 1 + validate:audio 1.1, then cancelled at 12 in the Playwright install
-    'gates-sim': 13, // balance 3.1 + snapshot:witness 3.2 + perf:units and six validate_balance.py ~3 + setup 3.5
     'gates-playtest': 29, // playtest 25.1 + setup ~3 (no Python)
     // `visual` is the aggregate since the 25 Nov split (under 1 min of work). Its slices' floors are the step times of run 45558010457
     // (63 min: golden-baseline 19.2, ui:routes 21.5, ui:shots 19, net:engines 1.5) scaled by 93/63 to the slowest healthy run, plus setup.
@@ -108,7 +110,7 @@ describe('ci.yml jobs are not sized below their measured worst case', () => {
     version: 1,
   };
 
-  it('ci.yml has exactly the nineteen jobs the table knows', () => {
+  it('ci.yml has exactly the seventeen jobs the table knows', () => {
     const jobs = jobTimeouts(readFileSync(new URL('ci.yml', WORKFLOWS), 'utf8')).map((j) => j.job);
     expect([...jobs].sort()).toEqual(Object.keys(SLOWEST).sort());
   });

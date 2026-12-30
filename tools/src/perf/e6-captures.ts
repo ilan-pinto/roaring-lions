@@ -92,6 +92,7 @@ import {
   type Verdict,
 } from './e6-floors';
 import { parseSettleResult, settleLine, settleScript } from './blast-captures';
+import { isMain } from '../../is-main.mjs';
 
 // ---------------------------------------------------------------------------
 // The pure half. Imported by `e6-captures.test.ts`, which must not pull playwright into
@@ -1559,7 +1560,7 @@ function writeSheet(
 }
 
 // Only when run as a script: the spec imports the pure half.
-const invokedDirectly = process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const invokedDirectly = isMain(import.meta.url, process.argv[1]);
 if (invokedDirectly) {
   main().then(
     () => process.exit(process.exitCode ?? 0),

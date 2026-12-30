@@ -51,6 +51,7 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 import { inLostTyre, lostTyre } from './lost-tyre';
 import { DAMAGE_RECIPES, type BendMast, type BreakBarrel, type DamageOp, type BlowOut, type DropTyre, type PeelPlate, type Simplify, type SnapRotor, type ThrowTrack } from './damage-recipes';
+import { isMain } from '../../is-main.mjs';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 const VEHICLES = path.join(REPO, 'art', 'meshes', 'vehicles');
@@ -838,8 +839,7 @@ export async function runDamagePass(ids: readonly string[] | 'all', dir = VEHICL
   }
 }
 
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : '';
-if (entry === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   runDamagePass(parseDamageArgs(process.argv.slice(2))).then(
     () => process.exit(0),
     (err: unknown) => {

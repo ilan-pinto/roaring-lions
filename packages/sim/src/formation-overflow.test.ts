@@ -91,13 +91,13 @@ describe('assignFormation seats every unit of a big order (GH-929)', () => {
     const slots = run(W, H, openMap(W, H), units);
     expectSeatedOnce(slots, units, W, openMap(W, H));
     expectInRank(slots, 8);
-    // Oracle: vehicles 3 wide on ranks 0, 3, 6 (3 + 3 + 2); infantry starts at rank 7, 7 wide: 7 + 7 + 4.
+    // Oracle: vehicles 3 wide on ranks 0, 3, 6 (3 + 3 + 2); infantry starts 2 rows behind the last vehicle rank (GH-1360 S5b: the gap was 1, rank 7), at rank 8, 7 wide: 7 + 7 + 4.
     const rows = new Map<number, number>();
     for (const s of slots) if (s.id >= 8) rows.set(s.y - CLICK_Y, (rows.get(s.y - CLICK_Y) ?? 0) + 1);
     expect([...rows.entries()].sort((a, b) => a[0] - b[0])).toEqual([
-      [7, 7],
       [8, 7],
-      [9, 4],
+      [9, 7],
+      [10, 4],
     ]);
     // Nobody is at the click except the lead vehicle.
     expect(slots.filter((s) => s.x === CLICK_X && s.y === CLICK_Y).map((s) => s.id)).toEqual([0]);
@@ -186,15 +186,15 @@ describe('assignFormation seats every unit of a big order (GH-929)', () => {
     expect(run(W, H, mask, units)).toEqual(a);
   });
 
-  it('is unchanged for an order the first pass seats: 15 units fit at SEARCH_RADIUS exactly as before', () => {
+  it('is the same shape for an order the first pass seats: 15 units fit at SEARCH_RADIUS, one row deeper since GH-1360 S5b', () => {
     const units = mix(4, 11);
     const mask = openMap(W, H);
     const slots = run(W, H, mask, units);
     expectInRank(slots, 4);
-    // Vehicles 3 on the click row, the fourth one VEHICLE_RANK_DEPTH back; infantry 7 + 4 from rank 4.
+    // Vehicles 3 on the click row, the fourth one VEHICLE_RANK_DEPTH back; infantry 7 + 4 from rank 5 (the last vehicle rank 3, plus the 2-row gap; rank 4 before S5b).
     const m = new Map(slots.map((s) => [s.id, s]));
     expect(m.get(3)).toMatchObject({ x: CLICK_X, y: CLICK_Y + VEHICLE_RANK_DEPTH });
-    expect(Math.max(...slots.map((s) => s.y - CLICK_Y))).toBe(5);
+    expect(Math.max(...slots.map((s) => s.y - CLICK_Y))).toBe(6); // was 5: the 11 infantry stand on ranks 5 and 6 (4 and 5 before S5b)
   });
 
   it('when the ground really is full the rest still overflow, bounded, and no search runs away', () => {

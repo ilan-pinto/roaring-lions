@@ -82,8 +82,8 @@ permissions:
 jobs:
   bless:
     runs-on: ubuntu-latest
-    # last 12 runs 4-19 min for ONE capture; Q6 takes three (about 57 min at the slowest), 1.8x that
-    timeout-minutes: 105
+    # one capture took about 46 min on 22 Dec (run 51140288046; the earlier runs were 4-19 min); Q6 takes three, about 138 min, so 180 (1.3x)
+    timeout-minutes: 180
     permissions:
       contents: write
       pull-requests: write
@@ -124,7 +124,11 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
-        run: pnpm --filter @lions/tools exec playwright install --with-deps chromium
+        run: |
+          # GH-2760: the runner's Microsoft apt source answered 403 "no longer signed" on some edges (19 Dec), and apt exits 100 on it.
+          # This moves that one source aside; every other apt failure still fails the install.
+          bash tools/ci/apt-drop-microsoft.sh
+          pnpm --filter @lions/tools exec playwright install --with-deps chromium
 
       # Q6 (the lead, 24 Nov 2026, code factory design §0): capture RUNS times and refuse unless every baseline PNG is
       # byte-identical across the runs. A scene that differs between two captures of one commit is a bimodal frame, a bug
