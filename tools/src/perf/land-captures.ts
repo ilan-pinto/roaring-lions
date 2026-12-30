@@ -8,6 +8,7 @@
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--ringed=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--soil=<map>:<x>,<y>[,<zoom>][;...] --soil-tone=<palette key> --soil-strength=<0..1>]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -46,6 +47,16 @@
  * compared in one run. REFUSED for these pages, as for today's: a ground program whose key ends `-land` (the flag did
  * nothing); the JSON is still written and the exit code is 3.
  *
+ * ANOTHER EARTH ON THE SAME PAGE (`--soil`, with `--soil-tone` and `--soil-strength`; GH-3389). LAST on an `--also` map's
+ * page, the land program's two earth uniforms are set from here, `uSoilTone` to the palette key's colour (as linear light)
+ * and `uLandEarthTone` to the strength, and each tile given is photographed: `<tag>-<map>-soil-<n>.png`. It is a look at
+ * a candidate earth colour beside the built one in one run, with no change to the game: nothing in the tree reads these
+ * flags. It moves EVERY earth that page draws: the cliff feet and the soil patches as well as a grove's tilled floor.
+ * REFUSED (exit 2, before a browser starts): a tone that is no palette key, a strength outside 0..1, a map with no
+ * `--also` view. REFUSED on the page (the JSON is still written, exit 3): a ground with no land program; uniforms that do
+ * not hold the asked values after the frames were painted (something wrote them back); a picture that is byte for byte
+ * the `--also` picture of the same view (the change drew nothing).
+ *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
  * other unit of the other side inside a view; a console error; with `--same-as`, units that ended anywhere but where that
@@ -58,6 +69,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { paletteColor } from '@lions/data';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
@@ -109,6 +121,37 @@ const ALSO = landViews('also');
  *  selection ring lies on the ground beside a ridge. Every other land picture is taken with nothing selected. Each shot
  *  records how many units were selected (`rings`); nothing is refused on it, so read the record. */
 const RINGED = landViews('ringed');
+/** `--soil=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` map's page with another earth (see the header). */
+const SOIL = landViews('soil');
+const SOIL_TONE = arg('soil-tone', '');
+const SOIL_STRENGTH = Number(arg('soil-strength', 'NaN'));
+/** The tone as linear light, the form `uSoilTone` holds (`hexToLinear` in the renderer; restated, not imported). */
+let soilLinear: [number, number, number] = [0, 0, 0];
+if (SOIL.length > 0) {
+  let hex = '';
+  try {
+    hex = paletteColor(SOIL_TONE);
+  } catch {
+    hex = '';
+  }
+  // `paletteColor` answers an unknown key with its magenta sentinel and does not throw.
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex) || hex.toUpperCase() === '#FF00FF') {
+    console.error(`land: --soil needs --soil-tone=<a palette key>; '${SOIL_TONE}' is none`);
+    process.exit(2);
+  }
+  if (!(SOIL_STRENGTH >= 0 && SOIL_STRENGTH <= 1)) {
+    console.error(`land: --soil needs --soil-strength=<0..1>; got '${arg('soil-strength', '')}'`);
+    process.exit(2);
+  }
+  for (const v of SOIL) {
+    if (!ALSO.some((a) => a.map === v.map)) {
+      console.error(`land: --soil names ${v.map}, which has no --also view: the earth is changed on an --also page`);
+      process.exit(2);
+    }
+  }
+  const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  soilLinear = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
+}
 /** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
 const PLAIN = landViews('plain');
 /** `--medium=...` and `--low=...`: the same, booted on that quality preset and not on High. `<tag>-<preset>-<map>-<n>.png`.
@@ -624,6 +667,9 @@ async function landShot(page: Page, view: LandView, file: string, ringed: boolea
 }
 
 const also: LandShot[] = [];
+/** The `--soil` pictures, each with the uniforms read back after its frames. */
+const soil: (LandShot & { tone: string; strength: number; held: boolean; same: boolean })[] = [];
+let soilRefused = '';
 /** The `--ringed` pictures of the `--also` pages, then of today's. */
 const ringed: LandShot[] = [];
 const ringedToday: LandShot[] = [];
@@ -643,6 +689,40 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
     const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-ringed-${++m}.png`), true);
     ringed.push(seen);
     console.log(`[ringed] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
+  }
+  const soilViews = SOIL.filter((a) => a.map === map);
+  if (soilViews.length > 0) {
+    // Last on the page: nothing after it reads the ground's own earth.
+    const set = await o.page.evaluate(
+      ([rgb, strength]) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const u = (window as any).__lions.renderer.groundMat.uniforms;
+        if (u.uSoilTone === undefined || u.uLandEarthTone === undefined) return false;
+        u.uSoilTone.value.set(rgb[0], rgb[1], rgb[2]);
+        u.uLandEarthTone.value = strength;
+        return true;
+      },
+      [soilLinear, SOIL_STRENGTH] as const
+    );
+    let k = 0;
+    for (const view of soilViews) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-soil-${++k}.png`));
+      const now = await o.page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const u = (window as any).__lions.renderer.groundMat.uniforms;
+        return { tone: u.uSoilTone === undefined ? [] : (u.uSoilTone.value.toArray() as number[]), strength: Number(u.uLandEarthTone?.value ?? -1) };
+      });
+      const held = set && now.strength === SOIL_STRENGTH && now.tone.length === 3 && now.tone.every((c, i) => Math.abs(c - (soilLinear[i] as number)) < 1e-6);
+      const twin = also.find((a) => a.map === map && a.x === view.x && a.y === view.y && a.zoom === view.zoom);
+      const same = twin !== undefined && readFileSync(twin.file).equals(readFileSync(seen.file));
+      soil.push({ ...seen, tone: SOIL_TONE, strength: SOIL_STRENGTH, held, same });
+      console.log(`[soil] ${TAG} ${map} ${k}: ${JSON.stringify({ ...seen, tone: SOIL_TONE, strength: SOIL_STRENGTH, held, same })}`);
+      const why = !seen.key.endsWith('-land') ? `the ground program is ...${seen.key}, which draws no land earth` : !held ? 'the earth uniforms did not hold the asked values' : same ? 'the picture is the --also picture of the same view, byte for byte' : '';
+      if (why !== '') {
+        soilRefused = soilRefused === '' ? `${map} ${k}: ${why}` : `${soilRefused}; ${map} ${k}: ${why}`;
+        console.error(`[soil] ${TAG}: REFUSED: ${map} ${k}: ${why}`);
+      }
+    }
   }
   if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
   for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
@@ -755,6 +835,7 @@ writeFileSync(
       facts,
       shots,
       also,
+      soil: { tone: SOIL_TONE, strength: SOIL_STRENGTH, shots: soil, ...(soilRefused === '' ? {} : { refused: soilRefused }) },
       ringed: { shots: ringed, today: ringedToday },
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
@@ -767,4 +848,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' ? 0 : 3);
+process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' && soilRefused === '' ? 0 : 3);
