@@ -1909,6 +1909,8 @@ export type SimEvent =
   /** GH-1438 E1: gate `structure` finished swinging shut: its tiles are blocked from this tick. */
   | { kind: 'gateClosed'; tick: number; structure: number }
   | { kind: 'garrison'; tick: number; entity: number; structure: number; entered: boolean }
+  /** GH-3405: a `garrison` order named a building that is no longer standing. One per order, for `side`. */
+  | { kind: 'garrisonRefused'; tick: number; side: number; structure: number; reason: 'gone' }
   | { kind: 'transport'; tick: number; entity: number; carrier: number; loaded: boolean }
   | { kind: 'ventOpened'; tick: number; tunnel: number }
   | {
@@ -2054,7 +2056,7 @@ export type SimEvent =
  */
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
-  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison',
+  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison', 'garrisonRefused',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'surrendered', 'prisonerTaken', 'pinned', 'unpinned', 'destroyed',
   'fieldFixed', 'repaired', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
@@ -6124,6 +6126,14 @@ export class Sim {
     return s >= 0 && this.stAlive[s] === 1 ? s : -1;
   }
 
+  /** GH-3405: the building that stood on a tile and has fallen, or -1. A collapse leaves its tiles naming it.
+   *  Integer tile coordinates, as `structureAt` takes. */
+  fallenStructureAt(x: number, y: number): number {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return -1;
+    const s = this.structureOfTile[y * this.width + x];
+    return s >= 0 && this.stAlive[s] === 0 ? s : -1;
+  }
+
   /** Living, player-identified tunnel route under a tile, or -1.
    *
    *  The identification gate lives here on purpose. The app used to test
@@ -8684,7 +8694,11 @@ export class Sim {
         }
       } else if (cmd.kind === 'garrison') {
         const s = cmd.structure;
-        if (s < 0 || s >= this.structureCount_ || this.stAlive[s] === 0) continue;
+        if (s < 0 || s >= this.structureCount_) continue;
+        if (this.stAlive[s] === 0) {
+          this.refuseGarrison(cmd.ids, s);
+          continue;
+        }
         // Field works: nobody moves into a building that is still going up
         // (and `removeStructure` relies on it: an unfinished one is empty).
         if (this.stProgress[s] < ONE) continue;
@@ -15257,6 +15271,16 @@ export class Sim {
     if (id < 0 || id >= this.count) return false;
     if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) return false;
     return this.unitTypes[this.typeIdx[id]].canGarrison;
+  }
+
+  /** GH-3405: `s` fell (or was taken down) between the order being given and being applied, or a mission gave its stance
+   *  late. Nothing changes for anyone: the refusal is reported once, if a unit named could have gone in. */
+  private refuseGarrison(ids: readonly number[], s: number): void {
+    for (const id of ids) {
+      if (!this.canGarrisonOrder(id)) continue;
+      this.pendingEvents.push({ kind: 'garrisonRefused', tick: this.tickCount, side: this.side[id], structure: s, reason: 'gone' });
+      return;
+    }
   }
 
   /** Send one unit to walk into structure `s`; the body `garrison` always had. */
