@@ -122,7 +122,7 @@ const ALSO = landViews('also');
  *  records how many units were selected (`rings`); nothing is refused on it, so read the record. */
 const RINGED = landViews('ringed');
 /** `--squads=<map>:<unit id>,<side>,<x>,<y>;...`: units stood on an `--also` map's page AFTER its own pictures, and its first
- *  view taken again with them (`<tag>-<map>-squads-1.png`): whether what grows there hides a man (GH-3389, the orchard's
+ *  view taken again with them (`<tag>-<map>-squads-1.png`; on a `--today` page of the map too, `<tag>-today-<map>-squads-1.png`): whether what grows there hides a man (GH-3389, the orchard's
  *  crowns). They are spawned at tick 0 and nothing is stepped. The id must be one the sandbox page has registered. */
 const SQUADS = arg('squads', '')
   .split(';')
@@ -688,6 +688,29 @@ async function landShot(page: Page, view: LandView, file: string, ringed: boolea
   return { ...view, file: await shot(page, file), ...seen };
 }
 
+/** `--squads`: stands the map's units on a page that has already taken its own pictures, and takes `first` again with them.
+ *  Null for a map with none. */
+async function squadsShot(page: Page, map: string, first: LandView, file: string): Promise<{ seen: LandShot; stood: ((typeof SQUADS)[number] & { id: number })[] } | null> {
+  const units = SQUADS.filter((a) => a.map === map);
+  if (units.length === 0) return null;
+  const stood = await page.evaluate((list) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const L = (window as any).__lions;
+    const out = list.map((u) => {
+      const type = (L.sim.unitTypes as { id: string }[]).findIndex((t) => t.id === u.type);
+      if (type < 0) return { ...u, id: -1 };
+      return { ...u, id: L.sim.spawn(type, u.side, Math.round(u.x * 65536), Math.round(u.y * 65536)) as number };
+    });
+    L.renderer.snapshot();
+    return out;
+  }, units);
+  const unknown = stood.filter((u) => u.id < 0);
+  if (unknown.length > 0) await fail(`${TAG} ${map}: --squads names ${unknown.map((u) => u.type).join(', ')}, which this page has not registered`, 2);
+  const seen = await landShot(page, first, file);
+  if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
+  return { seen, stood };
+}
+
 const also: LandShot[] = [];
 /** The `--soil` pictures, each with the uniforms read back after its frames. */
 const soil: (LandShot & { tone: string; strength: number; held: boolean; same: boolean })[] = [];
@@ -712,26 +735,11 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
     ringed.push(seen);
     console.log(`[ringed] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
   }
-  const units = SQUADS.filter((a) => a.map === map);
   const first = ALSO.find((a) => a.map === map);
-  if (units.length > 0 && first !== undefined) {
-    const stood = await o.page.evaluate((list) => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const L = (window as any).__lions;
-      const out = list.map((u) => {
-        const type = (L.sim.unitTypes as { id: string }[]).findIndex((t) => t.id === u.type);
-        if (type < 0) return { ...u, id: -1 };
-        return { ...u, id: L.sim.spawn(type, u.side, Math.round(u.x * 65536), Math.round(u.y * 65536)) as number };
-      });
-      L.renderer.snapshot();
-      return out;
-    }, units);
-    const unknown = stood.filter((u) => u.id < 0);
-    if (unknown.length > 0) await fail(`${TAG} ${map}: --squads names ${unknown.map((u) => u.type).join(', ')}, which this page has not registered`, 2);
-    const seen = await landShot(o.page, first, path.join(out, `${TAG}-${map}-squads-1.png`));
-    if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
-    also.push(seen);
-    console.log(`[squads] ${TAG} ${map}: ${JSON.stringify({ ...seen, stood })}`);
+  const squads = first === undefined ? null : await squadsShot(o.page, map, first, path.join(out, `${TAG}-${map}-squads-1.png`));
+  if (squads !== null) {
+    also.push(squads.seen);
+    console.log(`[squads] ${TAG} ${map}: ${JSON.stringify({ ...squads.seen, stood: squads.stood })}`);
   }
   const soilViews = SOIL.filter((a) => a.map === map);
   if (soilViews.length > 0) {
@@ -852,6 +860,13 @@ try {
       if (seen.key.endsWith('-land')) throw new Error(`${map}: the ground program is ...${seen.key}: the land block was drawn after all`);
       today.push(seen);
       console.log(`[today] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
+    }
+    // The same squads in today's land, so the two pictures of the first view differ in the land alone.
+    const first = TODAY.find((a) => a.map === map);
+    const squads = first === undefined ? null : await squadsShot(o.page, map, first, path.join(out, `${TAG}-today-${map}-squads-1.png`));
+    if (squads !== null) {
+      today.push(squads.seen);
+      console.log(`[today squads] ${TAG} ${map}: ${JSON.stringify({ ...squads.seen, stood: squads.stood, rev: TODAY_REV })}`);
     }
     let m = 0;
     for (const view of RINGED.filter((a) => a.map === map)) {
