@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "On the Credits screen, the terms of a library the game uses now open in place, not in a new window."
+    "On the Credits screen, a library's terms now open on the same page, not in a new window."
   ]
 }
