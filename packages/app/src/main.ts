@@ -668,16 +668,6 @@ function downloadFile(name: string, json: string, type = 'application/json'): vo
   URL.revokeObjectURL(url);
 }
 
-/** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
- *  `<details>` is opened. Rejects on a network failure or a non-OK response
- *  (a 404 for a licence file that moved) -- that screen turns either into
- *  "licence text unavailable offline" rather than an unhandled rejection. */
-async function fetchLicenceText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return res.text();
-}
-
 /**
  * The mission-text locale overlay (`data/locales/<lang>/missions.json`,
  * `data/locales/README.md`), for `applyMissionLocale`'s second argument.
@@ -1811,7 +1801,7 @@ async function main(): Promise<void> {
         name: 'credits',
         pattern: '/credits',
         mount: (host) =>
-          importWithRetry(() => import('./ui/credits')).then(({ showCredits }) =>
+          importWithRetry(() => import('./ui/credits')).then(({ showCredits, fetchLicenceText }) =>
             showCredits(host, {
               base: BASE,
               build: __APP_BUILD__,
