@@ -13,6 +13,9 @@ import { withLandGround } from './land-ground';
 import { authoredFor } from './tree-clear';
 
 const COAST_MAPS = ['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4'] as const;
+/** GH-3390: the coastal plain's first two maps name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts:
+ *  the floors below are Beit Sahwan's (Mina Sahil grows no tree at all, and Deir Amun's bank is far more rock). */
+const NAMED = [...COAST_MAPS, 'deir_amun_3', 'mina_sahil'] as const;
 
 function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'high'): ReturnType<typeof withLandGround> & { before: ReturnType<typeof rendererOptionsFor> } {
   const parsed = parseMap(json);
@@ -22,11 +25,11 @@ function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'hi
 const tones = (timeOfDay?: string): ReturnType<typeof choice>['options']['terrainTones'] => choice(maps.beit_sahwan_outskirts as MapJson, timeOfDay).options.terrainTones;
 
 describe('GH-3325: the coastal plain\'s ground is chosen by the map\'s own block', () => {
-  it('the four Beit Sahwan maps name it, and no other shipped map does', () => {
+  it('the four Beit Sahwan maps and the coastal plain\'s first two (GH-3390) name it, and no other shipped map does', () => {
     // Falsify: take `ground` out of one of the four blocks: the list is one short.
     const named = Object.entries(maps).filter(([, m]) => (m as MapJson).land?.ground === 'coast').map(([id]) => id);
-    expect(named.sort()).toEqual([...COAST_MAPS].sort());
-    for (const id of COAST_MAPS) expect(choice(maps[id] as MapJson).ground, id).toBe('land');
+    expect(named.sort()).toEqual([...NAMED].sort());
+    for (const id of NAMED) expect(choice(maps[id] as MapJson).ground, id).toBe('land');
   });
 
   it('reads the block and nothing else: the same map with the highland\'s ground, with no ground, and another id', () => {
