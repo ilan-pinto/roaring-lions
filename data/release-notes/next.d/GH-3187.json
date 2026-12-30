@@ -1,5 +1,5 @@
 {
   "units": [],
-  "rules": [],
-  "fixes": ["On the Low graphics setting, the rock on Tel Marum's cliff tops is calmer and no longer looks like paving."]
+  "rules": ["On the Low graphics setting, the rock on Tel Marum's cliff tops is calmer and no longer looks like paving."],
+  "fixes": []
 }
