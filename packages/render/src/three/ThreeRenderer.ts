@@ -5406,6 +5406,15 @@ export class ThreeRenderer implements Renderer {
     // already-running hit-stop (and ages a live shake) early rather than
     // stretching either one out over the extra virtual frames a clamp would
     // manufacture once a backgrounded tab resumes.
+    // Reduced motion is asked ONCE a frame, live, for the shake and the freeze here and for the wind, the rain and the ripples
+    // below. GH-3312: a player who asked for it gets neither: whatever a blast asked for since the last frame, or was still
+    // playing when the setting changed, is dropped before it is stepped. One place, so every blast site is covered. The
+    // light, the dust, the debris and the marks are not this check's business and play as they always do.
+    const reducedPref = this.opts.reducedMotion?.() === true;
+    if (reducedPref) {
+      this.shakeState = initShakeState();
+      this.hitStop = { remainingMs: 0 };
+    }
     const stop = stepHitStop(this.hitStop, dtMs);
     this.hitStop = stop.state;
     if (stop.frozen) {
@@ -5538,13 +5547,13 @@ export class ThreeRenderer implements Renderer {
     // The wind plays unless the player asked for no motion, asked LIVE once a frame (like `reducedNow`,
     // but on every map: the sway has always run on dry ones). Reduced motion keeps today's sway and
     // adds nothing new (GH-984 decision 6), so mode 0 is the legacy branch of the shader.
-    const reducedPref = this.opts.reducedMotion?.() === true;
+    // `reducedPref` is the answer asked at the top of this method.
     this.windU.mode.value = reducedPref ? 0 : 1;
     // GH-984 N2: the vehicles' disturbers, from the sim's interpolated positions and the tick ring. Reduced motion
     // keeps the bend but as a static displacement (no spring) and drops the clods (`updateVehicleClods`).
     this.reducedPrefNow = reducedPref;
     this.updateDisturbers(alpha, reducedPref);
-    // Reduced motion is asked ONCE a frame (`reducedPref`, just above, which the wind shares), live (a settings change mid-mission takes effect at
+    // Reduced motion is asked ONCE a frame (`reducedPref`, at the top of this method, which the wind shares), live (a settings change mid-mission takes effect at
     // the next frame), and the answer is shared by the rain-visibility write and the ripple
     // amplitude write below (GH-871 P4 T9, R-9). Both are per-frame writes; the debug toggles
     // call them between frames and read the last answer, so a show never turns motion back on.
