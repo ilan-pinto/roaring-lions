@@ -196,6 +196,11 @@ function diamondCorners(rx: number, ry: number): readonly (readonly [number, num
 export function calmFleckCount(rnd: number): number {
   return Math.ceil(stoneFleckCount(rnd) / 2);
 }
+/** GH-3394: 10 to 15 stones on a tile of a wadi's gravel bar, each the calm ground's flat chip (nothing to hide behind). */
+export const BAR_STONES_MIN = 10;
+export function barStoneCount(rnd: number): number {
+  return BAR_STONES_MIN + Math.floor(rnd * 6);
+}
 export const CALM_FLECK_R_MIN = 1;
 export const CALM_FLECK_R_SPAN = 1.8;
 /** How far a chip's corner may turn off its quarter, as a share of a quarter turn each way. */
@@ -727,7 +732,8 @@ export function scatterTileEmitter(
           // land field the chips lie in gravel (a cliff's foot, a patch) and the worn ground between is bare.
           const calm = tones.calmScatter;
           const bare = calm !== undefined && tones.landform === true && !landGravelAt(input, x, y);
-          const n = bare ? 0 : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
+          // GH-3394: a wadi's bar is stones lying in the bed, so its tiles (the only ones there not `bare`) hold many.
+          const n = bare ? 0 : input.lowGround === 'gravel' && calm !== undefined ? barStoneCount(rnd) : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
           for (let k = 0; k < n; k++) {
             const a = tileHash(x * 19 + k * 7, y * 23 + k * 5);
             const b = tileHash(x * 41 + k * 3, y * 7 + k * 11);

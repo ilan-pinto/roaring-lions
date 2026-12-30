@@ -39,8 +39,8 @@ export const LOW_EDGE_TILES = 1.6;
 /** Gravel bars: a noise `BAR_ACROSS` tiles a cycle across the bed and `BAR_ALONG` along it, over `BAR_LO`, full at `BAR_HI`. */
 export const BAR_ACROSS = 2.6;
 export const BAR_ALONG = 15;
-export const BAR_LO = -0.06;
-export const BAR_HI = 0.14;
+export const BAR_LO = -0.02;
+export const BAR_HI = 0.1;
 /** No bar within this many tiles of the bank: the silt shows between, where the shrubs stand. */
 export const BAR_BANK_TILES = 0.6;
 /** Crust: from this far inside the low ground, full `CRUST_EDGE` further in. The rim between is damp. */

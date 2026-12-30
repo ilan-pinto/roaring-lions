@@ -7,7 +7,7 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildLandField, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildLandField, buildScatterTiled, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -18,7 +18,8 @@ function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'hi
   const parsed = parseMap(json);
   return withLandGround(rendererOptionsFor(parsed, { colorVision: 'default', quality }, '/'), parsed, { preset: quality, ...(timeOfDay === undefined ? {} : { timeOfDay }) });
 }
-function compose(id: Id): { input: TerrainInput; decor: readonly DecorPlacement[] } {
+type Tones = ReturnType<typeof choice>['options']['terrainTones'];
+function compose(id: Id): { input: TerrainInput; tones: Tones; decor: readonly DecorPlacement[] } {
   const parsed = parseMap(maps[id as MapId] as MapJson);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
@@ -28,7 +29,7 @@ function compose(id: Id): { input: TerrainInput; decor: readonly DecorPlacement[
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const tones = choice(maps[id as MapId] as MapJson).options.terrainTones;
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, paletteColor('shadow.1'), crown, false);
-  return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements };
+  return { input: built.composed.input as TerrainInput, tones, decor: built.composed.decorPlacements };
 }
 
 describe('GH-3394: the tones, by the map\'s own block', () => {
@@ -55,18 +56,18 @@ describe('GH-3394: the tones, by the map\'s own block', () => {
     }
   });
 
-  it('gravel is karst.1 at 0.6 on a limestone.1 bed at 0.7; the crust is limestone.0 at 0.65 in a karst.2 rim at 0.45', () => {
+  it('gravel is karst.0 at 0.55 on a limestone.1 bed at 0.7; the crust is limestone.0 at 0.65 in a karst.2 rim at 0.3', () => {
     // Falsify: any one number of `LOW_GROUNDS`.
     const read = (id: Id): unknown[] => {
       const t = choice(maps[id as MapId] as MapJson).options.terrainTones;
       return [t.earth, t.earthStrength, t.landDust, t.landDustStrength];
     };
-    expect(read('wadi_tarfan')).toEqual(['#ABA698', 0.6, '#E6D8BE', 0.7]);
-    expect(read('milh_flats')).toEqual(['#F2E8D5', 0.65, '#8A857A', 0.45]);
+    expect(read('wadi_tarfan')).toEqual(['#CFCBBF', 0.55, '#E6D8BE', 0.7]);
+    expect(read('milh_flats')).toEqual(['#F2E8D5', 0.65, '#8A857A', 0.3]);
   });
 
   it('the block\'s own numbers win, and a rock step moves the rock alone', () => {
-    // Falsify: `land.soil ?? g.soil` -> `g.soil`: the first line reads 0.6.
+    // Falsify: `land.soil ?? g.soil` -> `g.soil`: the first line reads 0.55.
     const json = maps.wadi_tarfan as MapJson;
     const t = choice({ ...json, land: { plants: 'clumps', ground: 'gravel', soil: 0.2, dust: 0, rock_step: 1 } }).options.terrainTones;
     expect([t.earthStrength, t.landDustStrength]).toEqual([0.2, 0]);
@@ -105,6 +106,29 @@ describe('GH-3394: the two maps as they compose', () => {
     }
     expect(bars).toBeGreaterThan(100);
     expect(bars).toBeLessThan(500);
+  });
+
+  it('wadi: a bar is many small stones, and the bed and the salt hold none', () => {
+    // Falsify: `barStoneCount(rnd)` -> `calmFleckCount(rnd)` in scatter.ts: a bar tile holds one or two. Drop `bare ? 0 :` there:
+    // the bed fills with stones.
+    const stones = (m: typeof wadi): number[] => {
+      const built = buildScatterTiled(m.input, m.tones, '#3E3427', undefined, { swardMarks: false });
+      return Array.from({ length: 2304 }, (_, t) => ((built.vertexStart[t + 1] as number) - (built.vertexStart[t] as number)) / 4);
+    };
+    const w = stones(wadi);
+    let bar = 0;
+    for (let t = 0; t < 2304; t++) {
+      if (wadi.input.cover[t] !== 0 || wadi.input.blocked[t] !== 0 || wadi.input.boulder?.[t] || wadi.input.decor?.[t]) continue;
+      if (at(wadi.input, t % 48, Math.floor(t / 48), 0) === 255) {
+        bar++;
+        expect(w[t] as number, `bar ${t}`).toBeGreaterThanOrEqual(10);
+      } else if (at(wadi.input, t % 48, Math.floor(t / 48), 1) > 230) expect(w[t] as number, `bed ${t}`).toBeLessThan(4);
+    }
+    expect(bar).toBeGreaterThan(60);
+    // Plain ground only: a cover tile keeps its own rubble marks, and the last row and column the map's cut edge, both today's.
+    const plain = stones(milh).filter((_, t) => t % 48 < 47 && t < 47 * 48 && milh.input.cover[t] === 0 && milh.input.blocked[t] === 0 && !milh.input.boulder?.[t] && !milh.input.decor?.[t]);
+    expect(plain.length).toBeGreaterThan(1000);
+    expect(Math.max(...plain)).toBeLessThan(6);
   });
 
   it('salt: crust and damp ground both show, and the crust is not the whole map', () => {
@@ -150,6 +174,8 @@ describe('GH-3394: the two maps as they compose', () => {
       for (const family of ['boulder', 'desert_tree', 'slab', 'ditch', 'rock'] as const) {
         expect(now.decor.filter((d) => d.family === family).length, `${id} ${family}`).toBe(before.filter((d) => d.family === family).length);
       }
+      // Falsify: `sandKeep: 0` -> 1: the arid theme's tan discs lie on the pale ground.
+      expect(now.decor.filter((d) => d.family === 'sand').length, `${id} sand`).toBe(0);
       const open = (d: DecorPlacement): boolean => d.family === 'bush' && now.input.cover[Math.floor(d.z) * 48 + Math.floor(d.x)] === 0;
       const shrubs = now.decor.filter(open);
       if (id === 'milh_flats') expect(shrubs.length).toBe(before.filter(open).length);
