@@ -83,7 +83,7 @@ describe('theme.css at the larger text sizes', () => {
   };
 
   it('keeps the cards in one row that scrolls, and every card in reach', () => {
-    const cluster = rule(":root[data-text='large'] .rl-cluster");
+    const cluster = rule(":root[data-text='large'] .rl-cluster[data-view='chips']");
     expect(cluster).toContain('flex-wrap: nowrap;');
     expect(cluster).toContain('overflow-x: auto;');
     // Plain `center` would push the first cards off the left end, where no scroll reaches them.
@@ -91,9 +91,16 @@ describe('theme.css at the larger text sizes', () => {
     // The scrollbar needs the pointer, and the focus ring needs room inside a box that clips.
     expect(cluster).toContain('pointer-events: auto;');
     expect(cluster).toContain('padding: var(--s1);');
-    expect(rule(":root[data-text='large'] .rl-cluster > *, :root[data-text='large'] .rl-cluster > .rl-chip")).toBe(
-      'flex: 0 0 auto;'
-    );
+    expect(rule(":root[data-text='large'] .rl-cluster[data-view='chips'] > .rl-chip")).toBe('flex: 0 0 auto;');
+  });
+
+  // One card alone must keep shrinking to the row, as at 100%: nothing that stops it may reach it.
+  it('leaves the single unit’s card and the works card to their own rules', () => {
+    const large = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+      .flatMap((m) => m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' ')))
+      .filter((s) => s.startsWith(":root[data-text='large'] .rl-cluster"));
+    expect(large.length).toBeGreaterThan(3);
+    expect(large.filter((s) => !s.includes("[data-view='chips']"))).toEqual([]);
   });
 
   it('outweighs every other rule that sizes a card, so a card keeps its own width', () => {
@@ -103,7 +110,7 @@ describe('theme.css at the larger text sizes', () => {
       .filter((m) => /(^|;)\s*flex\s*:/.test(m[2]!))
       .flatMap((m) => m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' ')))
       .filter((s) => /> \.rl-chip$/.test(s));
-    const large = ":root[data-text='large'] .rl-cluster > .rl-chip";
+    const large = ":root[data-text='large'] .rl-cluster[data-view='chips'] > .rl-chip";
     const others = sizing.filter((s) => s !== large);
     expect(sizing).toContain(large);
     expect(others.length).toBeGreaterThan(0);

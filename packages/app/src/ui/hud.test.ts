@@ -1533,6 +1533,34 @@ describe('multi-select chips', () => {
     expect(row.scrollLeft).toBe(90);
   });
 
+  it('starts a new selection’s row at its left end, and leaves it where it was when a unit dies', () => {
+    const world = makeForce();
+    let list = [...world.squads, world.at];
+    const r = clusterRig(() => list, {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    // The card redraws on every fifth tick.
+    const redraw = (): void => {
+      for (let i = 0; i < 5; i++) r.tick();
+    };
+    const scrolledThen = (change: () => void): number => {
+      row.scrollLeft = 30;
+      change();
+      redraw();
+      return row.scrollLeft;
+    };
+    expect(scrolledThen(() => {})).toBe(30);
+    expect(scrolledThen(() => (world.sim.state.alive[world.at] = 0))).toBe(30);
+    // One more unit: a new selection.
+    expect(scrolledThen(() => (list = [...world.squads, world.namer]))).toBe(0);
+    // A living unit let go: a new selection too.
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    // Nothing selected, then the same units again.
+    list = [];
+    redraw();
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    r.hud.destroy();
+  });
+
   it('draws one chip per unit type, with the count and the name', () => {
     const world = makeForce();
     const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);

@@ -584,6 +584,8 @@ export class Hud {
    *  fill (which eases its width) does not slide from one unit's health to
    *  another's. */
   private clusterCardUnit = -1;
+  /** The selection the card row was last drawn for (GH-3387). */
+  private rowSel = new Set<number>();
   /** The chip row's own data from the last `renderChips`, so the delegated
    *  chip tooltip (bound once, in the constructor) can look a hovered chip's
    *  name and count back up by `data-tip` at SHOW time, rather than needing
@@ -2529,6 +2531,7 @@ export class Hud {
       this.formationBar.style.display = 'none';
       this.chipTypes = [];
       this.clusterCardUnit = -1;
+      this.rowSel.clear();
       // Field works: a selected own works under construction gets its card here.
       const ws = this.deps.selectedWorks?.() ?? -1;
       const card = ws !== -1 ? (this.deps.worksCardOf?.(ws) ?? null) : null;
@@ -2562,6 +2565,11 @@ export class Hud {
 
     this.renderOrders(sel);
     this.renderFormations(sel);
+    // GH-3387: a new selection starts the card row at its left end. A unit that dies leaves the row where it was.
+    const picked = new Set(sel);
+    const dropped = [...this.rowSel].some((i) => !picked.has(i) && sim.state.alive[i] === 1);
+    if (dropped || sel.some((i) => !this.rowSel.has(i))) this.cluster.scrollLeft = 0;
+    this.rowSel = picked;
     if (sel.length === 1) {
       this.chipTypes = [];
       // The card is PATCHED in place when the last render was also a card

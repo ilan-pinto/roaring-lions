@@ -3308,7 +3308,7 @@ fieldset.rl-report-dialog__reasons {
 
 /* GH-3387: at 115% and 130% text the cards keep one row, which scrolls sideways (`card-row.ts` turns the wheel). Two or
    three rows of them pushed the order buttons up over the messages at the top right. */
-:root[data-text='large'] .rl-cluster {
+:root[data-text='large'] .rl-cluster[data-view='chips'] {
   flex-wrap: nowrap;
   justify-content: safe center;
   overflow-x: auto;
@@ -3317,21 +3317,21 @@ fieldset.rl-report-dialog__reasons {
   padding: var(--s1); /* room for the focus ring inside the box that clips */
   pointer-events: auto;
 }
-/* The second selector outweighs the shared-row rule from 1440 wide (`flex: 1 1 0`, below), which would otherwise shrink
-   every card in a row that scrolls to its narrowest and cut the names. */
-:root[data-text='large'] .rl-cluster > *,
-:root[data-text='large'] .rl-cluster > .rl-chip {
+/* Only the small cards: the single unit's card keeps its own rules, or it could not shrink to the row. This also
+   outweighs the shared-row rule from 1440 wide (`flex: 1 1 0`, below), which would shrink every card in a row that
+   scrolls to its narrowest and cut the names. */
+:root[data-text='large'] .rl-cluster[data-view='chips'] > .rl-chip {
   flex: 0 0 auto;
 }
 /* Its bar stays on screen, as the dock's does, to say there is more. */
 @supports selector(::-webkit-scrollbar) {
-  :root[data-text='large'] .rl-cluster::-webkit-scrollbar {
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar {
     height: 0.375rem;
   }
-  :root[data-text='large'] .rl-cluster::-webkit-scrollbar-track {
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar-track {
     background: var(--scroll-track);
   }
-  :root[data-text='large'] .rl-cluster::-webkit-scrollbar-thumb {
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar-thumb {
     background: var(--scroll-thumb);
   }
 }
