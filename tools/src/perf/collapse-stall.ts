@@ -9,8 +9,9 @@
 //   scatter -- every living ground unit to a goal of its own (`orderScatter`): the most fields, the issue's scene.
 //   group   -- one plain group move a side (`orderGroups`): what a box-select and a right-click do.
 //
-// Every reading is taken twice, BARE (nothing wrapped; the times printed come from here) and WRAPPED (`FlowField.repair`
-// and `FlowField.compute` wrapped from outside, for the counts), and the two must end on the same `sim.hash()`. No sim
+// Every reading is taken twice, BARE (nothing wrapped; the step times printed come from here) and WRAPPED (`FlowField.repair`
+// and `FlowField.compute` wrapped from outside, for the counts and the repair time), and the two must end on the same
+// `sim.hash()`. No sim
 // edit: everything is read through the public class and two prototype wraps that are put back.
 //
 // It REFUSES to print a table (exit 1) when a removal repaired no field, when the two hashes differ, or when the worlds are
@@ -196,54 +197,66 @@ export function refuseUnlessSameHash(bare: number, wrapped: number, where: strin
   if (bare !== wrapped) throw new Error(`collapse-stall: ${where}: the wrapped run ended on hash ${wrapped}, the bare run on ${bare}`);
 }
 
-/** The whole measurement over `jsons` (base first). `remove` false leaves the removal out: the refusal's red case. */
+/**
+ * The whole measurement over `jsons` (base first). `remove` false leaves the removal out: the refusal's red case.
+ *
+ * Every BARE reading is taken before anything is wrapped: swapping a method on the class throws optimised code away, so
+ * a time read after a swap is of a colder game. Each pass goes round every map and order once, so a slow spell on the
+ * machine lands on all of them and not on one row.
+ */
 export function measure(jsons: readonly MapJson[], args: StallArgs, opts: { remove?: boolean; structures?: number } = {}): MapReport[] {
   const remove = opts.remove ?? true;
-  const reports: MapReport[] = [];
   // Warm the JIT once on every (map, order) before anything is kept.
   for (const json of jsons) for (const order of ORDERS) takeStep(json, order, remove ? 0 : null, args);
-  for (const json of jsons) {
+  const reports: MapReport[] = [];
+  const cells = jsons.flatMap((json) => {
     const first = takeStep(json, 'scatter', null, args);
     const count = Math.min(first.structures, opts.structures ?? first.structures);
-    const map: MapReport = { mapId: json.id, width: first.width, height: first.height, structures: first.structures, orders: [] };
-    for (const order of ORDERS) {
-      const control: number[] = [];
-      const times: number[][] = Array.from({ length: count }, () => []);
-      const repairTimes: number[][] = Array.from({ length: count }, () => []);
-      const counts: StepCounts[] = [];
-      const flipped: number[] = [];
-      let living = 0;
-      let fields = 0;
-      for (let run = 0; run < args.runs; run++) {
-        control.push(takeStep(json, order, null, args).stepMs);
-        for (let s = 0; s < count; s++) {
-          const structure = remove ? s : null;
-          const bare = takeStep(json, order, structure, args);
-          const wrap = instrumentFields();
-          let wrapped: Reading;
-          try {
-            wrapped = takeStep(json, order, structure, args, () => wrap.reset());
-          } finally {
-            wrap.restore();
-          }
-          refuseUnlessSameHash(bare.hash, wrapped.hash, `${first.width}x${first.height} ${order} structure ${s}`);
-          times[s].push(bare.stepMs);
-          repairTimes[s].push(wrap.counts.repairMs);
-          counts[s] = { ...wrap.counts };
-          flipped[s] = bare.flipped;
-          living = bare.living;
-          fields = bare.fields;
+    reports.push({ mapId: json.id, width: first.width, height: first.height, structures: first.structures, orders: [] });
+    const map = reports[reports.length - 1];
+    return ORDERS.map((order) => ({
+      json,
+      map,
+      order,
+      control: [] as number[],
+      bare: Array.from({ length: count }, () => [] as Reading[]),
+      wrapped: Array.from({ length: count }, () => [] as StepCounts[]),
+    }));
+  });
+  for (let run = 0; run < args.runs; run++) {
+    for (const c of cells) {
+      c.control.push(takeStep(c.json, c.order, null, args).stepMs);
+      for (let s = 0; s < c.bare.length; s++) c.bare[s].push(takeStep(c.json, c.order, remove ? s : null, args));
+    }
+  }
+  const wrap = instrumentFields();
+  try {
+    for (const c of cells) takeStep(c.json, c.order, remove ? 0 : null, args);
+    for (let run = 0; run < args.runs; run++) {
+      for (const c of cells) {
+        for (let s = 0; s < c.bare.length; s++) {
+          const reading = takeStep(c.json, c.order, remove ? s : null, args, () => wrap.reset());
+          refuseUnlessSameHash(c.bare[s][run].hash, reading.hash, `${c.map.width}x${c.map.height} ${c.order} structure ${s}`);
+          c.wrapped[s].push({ ...wrap.counts });
         }
       }
-      map.orders.push({
-        order,
-        living,
-        fields,
-        controlMs: median(control),
-        rows: times.map((t, s) => ({ structure: s, stepMs: median(t), counts: { ...counts[s], repairMs: median(repairTimes[s]) }, flipped: flipped[s] })),
-      });
     }
-    reports.push(map);
+  } finally {
+    wrap.restore();
+  }
+  for (const c of cells) {
+    c.map.orders.push({
+      order: c.order,
+      living: c.bare[0]?.[0].living ?? 0,
+      fields: c.bare[0]?.[0].fields ?? 0,
+      controlMs: median(c.control),
+      rows: c.bare.map((readings, s) => ({
+        structure: s,
+        stepMs: median(readings.map((r) => r.stepMs)),
+        counts: { ...c.wrapped[s][0], repairMs: median(c.wrapped[s].map((w) => w.repairMs)) },
+        flipped: readings[0].flipped,
+      })),
+    });
   }
   return reports;
 }
@@ -254,7 +267,7 @@ export function reportLines(reports: readonly MapReport[], args: StallArgs): str
   out.push(`Target ${args.target} spawned, ${args.warmup} warmup ticks, the order, ${args.settle} ticks, then the step (remove one structure + 1 tick).`);
   out.push(`Times are the bare run's, median of ${args.runs} fresh worlds; counts are the wrapped run's. Budget: 50 ms a step.`);
   out.push('');
-  out.push('| map | order | living | fields | structures | quiet step ms | step ms, median structure | step ms, worst | routes repaired, worst | rebuilt, all | whole builds, max | repair ms, worst | tiles flipped, max |');
+  out.push('| map | order | living | fields | structures | quiet step ms | step ms, median structure | step ms, worst | routes repaired, worst | full rebuilds, worst | whole builds, max | repair ms, worst | tiles flipped, max |');
   out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const m of reports) {
     for (const o of m.orders) {
@@ -262,7 +275,7 @@ export function reportLines(reports: readonly MapReport[], args: StallArgs): str
       out.push(
         `| ${m.width}x${m.height} | ${o.order} | ${o.living} | ${o.fields} | ${m.structures} | ${o.controlMs.toFixed(2)} | ` +
           `${median(o.rows.map((r) => r.stepMs)).toFixed(2)} | ${max((r) => r.stepMs).toFixed(2)} | ${max((r) => r.counts.repaired)} | ` +
-          `${o.rows.reduce((n, r) => n + r.counts.rebuilt, 0)} | ${max((r) => r.counts.builds)} | ${max((r) => r.counts.repairMs).toFixed(2)} | ${max((r) => r.flipped)} |`
+          `${max((r) => r.counts.rebuilt)} | ${max((r) => r.counts.builds)} | ${max((r) => r.counts.repairMs).toFixed(2)} | ${max((r) => r.flipped)} |`
       );
     }
   }
