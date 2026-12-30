@@ -223,10 +223,12 @@ describe('the rounds left, on a group\'s chip (GH-3264)', () => {
     w.sim.state.storesLeft[w.crew2 * 2] = 0;
     expect(second().textContent).toBe('· 1 empty');
     expect(second().classList.contains('rl-sr-only')).toBe(false);
-    // A second combat state under the first stays off the card, as before.
+    // A second combat state is drawn under the first, dimmed.
     w.sim.state.pinned[w.crew] = 1;
     w.sim.state.suppression[w.crew2] = fx.from(1);
-    expect(second().classList.contains('rl-sr-only')).toBe(true);
+    expect(second().textContent).toBe('· 1 suppressed');
+    expect(second().classList.contains('rl-sr-only')).toBe(false);
+    expect(second().classList.contains('rl-dim')).toBe(true);
   });
 
   it('an enemy\'s chip shows no count', () => {
