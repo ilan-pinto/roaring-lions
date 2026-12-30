@@ -3929,3 +3929,104 @@ Making the list costs about one old redraw (0.2 ms at 48x48 with 4 routes, 2.6 m
 and again only if the sim is given another route. A battlefield whose routes are never found pays it too, once; it paid nothing before. What is left on a found route is the sight question, one a tile with spoil on it.
 
 **Not measured:** the frame in a browser, and the buffer upload, which still sends the whole map's worth of instances at each redraw.
+
+## The hill colouring at medium and low (GH-3333, 30 Dec 2026)
+
+The rock and hollow blending (GH-1226) had been timed on `high` only. This is `medium` and `low`. It is drawn only on the
+WebGPU path, which a mission cannot use today (`&gpu=` is read in the sandbox alone, and the legacy renderer has no blend), so
+it takes nothing from a mission now.
+
+| Target (GH-1226 design, sections 3.5 and 5) | Reading | Mark |
+|---|---|---|
+| Frame median, on minus off, at most +0.3 ms at `medium` | 12 views: 4 over (+0.36 to +0.60 ms, two of them by 0.06 ms), 8 inconclusive, none met. In 6 of the 12 every round was over. | **Not met** in 4 views; the size is rough, see below |
+| Frame median at `low`, at most +0.15 ms (over it, the design says `low` builds no stage) | 12 views, all inconclusive. In 6 of the 12 every round was over. | **Inconclusive** |
+| Frame p95, at most +0.5 ms | `medium`: 1 view met, 3 not, 8 inconclusive. `low`: 2 met, 3 not, 7 inconclusive. | **Not met** in 6 views |
+| Draw calls, passes, programs: +0 | +0 calls in every pass, +0 triangles, +0 programs, in all 24 views of all 3 rounds | **Met** |
+| Field preparation on 96x96, at most 20 ms | 22.2 to 26.7 ms over 20 boots of two maps | **Not met** |
+| Field preparation on 48x48, at most 5 ms | 10.6 to 12.7 ms over 10 boots | **Not met** |
+| Texture memory: +144 KiB (48x48), +576 KiB (96x96) | field +147,456 and +589,824 bytes, plus one 1x1 texture of 5 bytes (by the code, the stand-in `heightBlendPlaceholder`) | **Met** on bytes; 2 textures where the design says 1 |
+
+**Conditions.** Apple M3 Pro (12 cores, 36 GB), macOS 27.3.1, headless Chromium, ANGLE on Metal, backend `node-webgpu`
+(adapter "apple / metal-3"), Vite dev server, 1280x720 at DPR 2 (canvas 2560x1440), music off, one browser, sim at tick 0,
+base 6f887fff4. Load (1 minute) 1.2 to 4.3 while timing (each new set of pages waited for 4 or less) and 2.2 to 4.0 at the boots;
+other work on the Mac was asked to stop for the run. Memory is three's own byte count, not a reading from the GPU.
+
+**Method.** Frame times come from the perf harness's renderer and world (`tools/src/perf/webgpu-page.ts`) on the backend
+the game takes with `&gpu=webgpu`, not from the game's own page: arid base ground tones on every map, no
+environment light, the units held still. A view has no figures unless it says so. The blend's tones are the map's own theme, so `qarn_hadid` and `umm_zeitoun`
+(highland) have the red-soil joint step and `milh_flats_l` (arid) does not. "Off" is a boot with no blend tones, so the ground
+compiles without the stage; the `height-blend` debug layer is not used, because it sets the amount to 0 and leaves the shader
+running. Each map and preset had three live pages, booted in this order: off, on, a second off. Each view ran 8 blocks of 30
+frames a page, in rotating order; a frame is timed from its start to GPU idle, on a timer that steps in 0.1 ms. A round's
+reading is the median over blocks of on minus the mean of the two off pages. Three rounds. The rule was fixed before them:
+rounds spread (largest minus smallest) wider than the target is inconclusive, otherwise the median of the rounds is held to
+the target.
+
+**On is on and off is off.** Each page's ground record was read back (on: the baked field, amount 1, the preset's options;
+off: no record), a `medium` or `low` page had to draw no ambient occlusion, and for each map and preset in each round the on
+frame differed from off by 673,599 to 896,073 pixels while the second off differed by 0. Before the rounds, five bad inputs
+were run and each was refused: the off switch ignored ("the ground still has a record"), the field never baked, `high` built
+where `medium` was asked, `high` built where `low` was asked, and an off frame offered as the on frame.
+
+**Frame time, on minus off, in ms.** "Off2" is the second off page against the first: what the method reads when nothing differs.
+
+| Map | Preset | View | Rounds 1 / 2 / 3 | Median | Mark | Off2, rounds | p95 median (spread) | p95 mark |
+|---|---|---|---|---:|---|---|---:|---|
+| `qarn_hadid` | medium | z0.5 | +1.40 / +0.05 / +0.16 | +0.16 | inconclusive | +0.48 / +0.08 / -0.42 | -0.25 (2.25) | inconclusive |
+| `qarn_hadid` | medium | z1 | +0.66 / +1.00 / +0.91 | +0.91 | inconclusive | +0.53 / -0.15 / +0.02 | +0.95 (0.95) | inconclusive |
+| `qarn_hadid` | medium | z2.5 | +0.19 / +0.74 / +0.84 | +0.74 | inconclusive | +0.42 / -0.07 / -0.02 | +0.75 (0.80) | inconclusive |
+| `qarn_hadid` | medium | z0.5, 300 figures | +0.35 / +0.36 / +0.55 | +0.36 | not met | +0.45 / +0.33 / +0.15 | +0.90 (0.50) | not met |
+| `qarn_hadid` | low | z0.5 | +1.04 / -0.11 / +2.20 | +1.04 | inconclusive | +1.12 / +0.40 / -0.02 | +1.00 (3.50) | inconclusive |
+| `qarn_hadid` | low | z1 | +1.39 / -0.30 / +1.91 | +1.39 | inconclusive | +0.90 / +0.17 / +0.88 | +1.00 (1.55) | inconclusive |
+| `qarn_hadid` | low | z2.5 | +1.36 / +0.23 / +0.49 | +0.49 | inconclusive | +0.15 / -0.17 / +0.10 | +0.85 (1.80) | inconclusive |
+| `qarn_hadid` | low | z0.5, 300 figures | +0.18 / +0.24 / +0.87 | +0.24 | inconclusive | +0.53 / +0.15 / +0.55 | +1.05 (0.30) | not met |
+| `umm_zeitoun` | medium | z0.5 | +0.54 / -0.37 / +0.00 | +0.00 | inconclusive | +0.35 / +0.60 / -0.65 | -0.05 (1.75) | inconclusive |
+| `umm_zeitoun` | medium | z1 | +0.12 / +0.75 / -0.96 | +0.12 | inconclusive | +0.28 / +0.00 / -1.90 | +0.05 (1.00) | inconclusive |
+| `umm_zeitoun` | medium | z2.5 | +0.31 / +0.42 / +0.49 | +0.42 | not met | -0.02 / -0.05 / -0.03 | +0.40 (0.20) | met |
+| `umm_zeitoun` | medium | z0.5, 300 figures | +0.14 / +0.47 / +0.05 | +0.14 | inconclusive | +0.52 / +0.50 / +0.05 | +0.80 (0.40) | not met |
+| `umm_zeitoun` | low | z0.5 | +0.26 / -0.92 / +1.25 | +0.26 | inconclusive | -0.08 / -0.60 / +0.55 | +0.65 (4.05) | inconclusive |
+| `umm_zeitoun` | low | z1 | +1.50 / +1.31 / +1.26 | +1.31 | inconclusive | -0.87 / +0.70 / -0.82 | +0.80 (0.25) | not met |
+| `umm_zeitoun` | low | z2.5 | +0.46 / +0.83 / +0.59 | +0.59 | inconclusive | -0.08 / +0.32 / +0.40 | +0.50 (0.20) | met |
+| `umm_zeitoun` | low | z0.5, 300 figures | +0.54 / -0.18 / -0.06 | -0.06 | inconclusive | +0.30 / -0.10 / +0.28 | +0.50 (1.70) | inconclusive |
+| `milh_flats_l` | medium | z0.5 | -0.76 / -2.98 / -1.60 | -1.60 | inconclusive | -2.48 / -0.57 / +1.82 | -2.45 (5.15) | inconclusive |
+| `milh_flats_l` | medium | z1 | +0.59 / +0.83 / +0.60 | +0.60 | not met | -0.10 / -0.02 / +0.20 | +0.60 (0.55) | inconclusive |
+| `milh_flats_l` | medium | z2.5 | +2.19 / +2.82 / +0.75 | +2.19 | inconclusive | +0.17 / -0.05 / -0.05 | +1.15 (0.90) | inconclusive |
+| `milh_flats_l` | medium | z0.5, 300 figures | +0.56 / +0.36 / +0.34 | +0.36 | not met | +0.15 / -0.03 / +0.18 | +1.35 (0.50) | not met |
+| `milh_flats_l` | low | z0.5 | -2.06 / +1.69 / +2.84 | +1.69 | inconclusive | +1.53 / +2.62 / -0.15 | +2.95 (6.80) | inconclusive |
+| `milh_flats_l` | low | z1 | +0.14 / +0.45 / +0.31 | +0.31 | inconclusive | -0.25 / -0.32 / +0.30 | +0.35 (0.20) | met |
+| `milh_flats_l` | low | z2.5 | +0.82 / +1.56 / +1.61 | +1.56 | inconclusive | -0.65 / -0.35 / -0.80 | +2.10 (1.80) | inconclusive |
+| `milh_flats_l` | low | z0.5, 300 figures | +0.58 / +0.79 / +0.66 | +0.66 | inconclusive | +0.17 / +0.28 / -0.10 | +1.45 (0.00) | not met |
+
+**Why the frame readings are rough.** The time of a frame sat in one of two states about twice apart (for example 9 and 18 ms,
+or 24 and 54 ms with 300 figures) and moved between them in the middle of a view, in all three pages. At 300 figures the change is regular: in all 18 readings the
+first off page went slow at its 5th block of 8 and the other two pages at their 6th, which points at the harness rather than
+at other load. The cause was not found,
+so none of these is a safe figure for what a frame takes. On many views the two off pages differ by more than 0.3 ms. `low`
+also reads higher than `medium` overall (+0.63 against +0.45 ms) although it compiles less of the stage, which says the same.
+Looked at afterwards, and not part of the marks: counting only the blocks where all three pages were in the same state, on
+minus off has a median of +0.55 ms at `medium` (above 0 in 82% of 245 blocks) and +0.66 ms at `low` (80% of 248), against
++0.10 ms between the two off pages (58% and 57%). So the blend does take time; this method cannot say how much to 0.3 ms.
+
+**Preparation.** The first bake of the field on a fresh page of the game itself (`?sandbox=<map>&gpu=webgpu`), five boots each.
+The bake call only: not the lazy import, the texture or the upload. A dev-server build; a production build was not timed. The
+game built the full stage at `medium` (joints on highland) and tone only at `low`.
+
+| Map | Size | `medium`: median (range), ms | `low`: median (range), ms |
+|---|---|---|---|
+| `milh_flats_l` | 96x96 | 24.1 (24.0 to 25.2) | 25.6 (24.6 to 26.7) |
+| `long_crest` | 96x96 | 25.1 (23.8 to 25.7) | 24.2 (22.2 to 24.8) |
+| `qarn_hadid` | 48x48 | 12.2 (10.6 to 12.7) | 10.9 (10.7 to 11.8) |
+
+**Follow-ups proposed.** No look or preset is changed here.
+
+1. Preparation is over on both sizes. Profile the bake, then make it cheaper or take it off the loading path. Where its time
+   goes was not measured.
+2. Before anyone sheds part of the stage: a way of timing that can resolve 0.3 ms, starting with the two states.
+3. If the frame stays over, the design's order is: `medium` goes tone only; then joints on `high` only; then `low` builds no
+   stage; each read again, and the lead picks. These numbers do not pick a step: `low`, already tone only, reads no lighter.
+4. The `webgpu:abba --height-blend` column draws every map with the arid blend tones, has no preset option, and takes its z1
+   and z2.5 views after the first figure count. The 2 Dec table on GH-1226 came from it, so its highland rows had no joint
+   step; if it ran with 0 and 300 figures, as its columns suggest, its z1 and z2.5 views had no figures.
+
+**Not measured:** z1 and z2.5 with 300 figures (the 2 Dec table heads those columns "last"), `high` with the map's own tones, a collapse splice, a production build, another GPU, the JavaScript heap, and
+80x80 (the one map of that size is opted out of the blend). The driver that took these readings is not committed.
