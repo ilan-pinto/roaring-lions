@@ -426,6 +426,67 @@ D9's approach to an aid post): the D9 never builds in 144 of them with no foot b
 GH-2962's) and in 148 with them; none walks without end. And a group sent to the centre of a small zone mostly stands outside it (six
 squads onto a 3 x 3 with one body inside: 2 inside against 6); one body inside still holds or takes the zone.
 
+#### Crossing courses (GH-3293, the manager's order of 30 Dec 2026)
+
+**Two teams on foot, both walking, on courses more than 45 degrees apart, to different places, do not hold
+each other off: each walks through the other.** For a second or so the two are inside each other. That is
+the price, and it is paid on purpose.
+
+Why. A force sent to several places down one road crosses its own paths, and with bodies one team of every
+crossing pair stood until the other had passed. In §5.7's urban row (twelve squads dealt in turn into three
+groups down one column) six of the twelve stood for a second or more on the approach, 2.8 s a squad on
+average, twenty tiles from the enemy. The 2:1 row went from 30% to 83%, and 2:1 with smoke from 100% to 68%
+(a miss of its 90%): the screen blinds for about twelve seconds, and the late squads came out of it short of
+the front. With this rule the rows read 38% and 98% (the gate's sixty seeds, base tier; the table is in
+`docs/agent-notes/sim-and-orders.md`). The plain row is easier than on dev, and stays so on fresh seeds.
+
+The rule, in `sepPairBlocks`' circle path, asked only of a step that would otherwise be blocked:
+
+- **Who.** Two circles of the foot domain, both walking as every body reads walking (`sepMoves`). Never a
+  team that stands, has halted to fire, is down on a knee, has gone to ground or runs; never a vehicle, a
+  round-bodied one included; never a hull. Against any of those a team is held off exactly as before.
+- **Course.** The way a team's road goes from where it stands: its flow field's direction on its tile, or on
+  the last stretch the line to its goal (`sepSetCourse`, the choice `stepMovement` itself makes). Not its
+  facing, which a team covering a threat turns up to 45 degrees off its march.
+- **Crossing.** More than 45 degrees between the two courses, compared exactly with no sine or cosine
+  (a . b < 0, or 2 (a . b)^2 < |a|^2 |b|^2). Two field directions one step of the compass apart are exactly
+  45 degrees and do not cross: neighbours fanning out of a column still follow and steer.
+- **Different places.** Two teams whose goals are nearer than their bodies touch do not cross, whatever their
+  courses: both would end inside each other. They queue and stop at contact as before.
+- **One answer for both.** The course and the place are read once, when the tick's grid is built
+  (`sepCrsX/Y`, `sepDstX/Y`, scratch), and `sepCrossing` reads nothing else. It is symmetric in the two teams,
+  so the answer does not depend on which is handled first or on what the other did earlier in the tick. It
+  draws no random number.
+
+**A team in a pass gets clear before it stops.** Both teams are in a pass from the tick either's step is let
+through. On a circle, `sepThru` (a hull's pass-through column, GH-2990; no circle ever holds one of a hull's
+states) is 0, or 1 to 120 (in a pass: one more than the ticks since it began), or 255 (a pass that ran out).
+While it is 1 to 120 the team does not get down (`stepBrace`) and does not halt to fire (`sepHaltRefused`):
+it walks on along its order. Once a tick, before anything moves, a team that is clear of every round body is
+in no pass any more (`sepAgePasses`). Two limits:
+
+- **Six seconds at most** (`SEP_THRU_TICKS`, the hull rule's own number for the end of a leg). A pass that is
+  still not clear then has run out: the team stops like any other, where it is, and stays "run out" until it is
+  clear, so the same overlap never buys a second six seconds. Not the two seconds a hull's halt to fire gets
+  (`SEP_THRU_HALT_TICKS`): a crossing can take longer than that (two teams at 0.45 tile/s at a right angle are
+  inside each other for 57 ticks, and a team held up by a third in mid-pass for longer). With two seconds the
+  smoke row left about one pair a run down inside each other, 25 pair-seconds a run; with six, 2. No row moved
+  between the two (240 fresh seeds: plain 44.2% both, smoke 98.3% and 98.8%).
+- **Time on the ground does not count.** A team that goes to ground in mid-pass cannot walk clear; when it
+  gets up it still owes the rest of its pass.
+
+What this does not close, each measured or constructed:
+
+- **A stop a player orders is obeyed at once.** Two teams halted by an order in mid-pass stand inside each
+  other until either is sent on. (A vehicle's ordered stop inside another is refused, GH-2990; that
+  machinery is a hull's and is not extended here.)
+- **A pass that runs out** leaves two teams down inside each other: two teams whose orders were changed in
+  mid-pass to the same way, or two held up in mid-pass for six seconds by other bodies.
+- **Two teams that run** (a rout) from inside each other run side by side and stop side by side.
+- **A team that walks into a STANDING team through the valve and then halts to fire** rests inside it, as
+  it did before this rule (GH-421's valve). That is most of what rests overlapped in a firefight, with or
+  without this rule; the numbers are in the agent notes.
+
 ### 3.4 The free spot: one deterministic placement helper
 
 `freeSpotNear(x, y, typeIdx, side, reach, facing = 0)` is a pure method on `Sim`, used by every place a unit appears:

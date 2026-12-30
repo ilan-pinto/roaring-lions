@@ -2618,6 +2618,14 @@ export class Sim {
    *  body for that tick (it is put down beside, or on, the hull). Zeroed at the top of every tick, set by
    *  `disembark`, read by `stepMovement`: scratch, never hashed, never encoded. */
   private readonly sepOff: Uint8Array;
+  /** GH-3293: per circle in the foot grid, the way its road goes this tick (`sepSetCourse`; (0, 0) for one that is not
+   *  a team on foot, walking) and the place it is bound for, both as they stood when `buildSepGrid` ran. `sepCrossing`
+   *  reads nothing else, so a pair gets one answer whichever of the two is handled first. Scratch: written for every
+   *  circle `buildSepGrid` puts in the foot grid, before any read; never hashed, never encoded. */
+  private readonly sepCrsX: Int32Array;
+  private readonly sepCrsY: Int32Array;
+  private readonly sepDstX: Int32Array;
+  private readonly sepDstY: Int32Array;
   private readonly sepCap = new Int32Array(15);
   /** GH-2962: the goal point and a parked hull, apart from `sepCap`, whose 0 and 5 hold the mover's own step. */
   private readonly sepGoalCap = new Int32Array(10);
@@ -3477,6 +3485,10 @@ export class Sim {
       this.sepFootCols * ((config.height + SEP_FOOT_CELL_TILES - 1) >> SEP_FOOT_CELL_SHIFT_TILES)
     ).fill(-1);
     this.sepOff = new Uint8Array(n);
+    this.sepCrsX = new Int32Array(n);
+    this.sepCrsY = new Int32Array(n);
+    this.sepDstX = new Int32Array(n);
+    this.sepDstY = new Int32Array(n);
     this.aimTurned = new Uint8Array(n);
     this.aimDesired = new Int32Array(n);
     this.aimFrom = new Int32Array(n);
@@ -11487,6 +11499,9 @@ export class Sim {
       } else {
         down = false; // nothing to shoot and somewhere to be
       }
+      // GH-3293: a team walking through another on a crossing course gets clear of it before it gets down (two
+      // seconds at most, `sepPassOwed`). A team that has stopped (`moving` 0, above) is never put off.
+      if (down && b === BRACE_NONE && this.moving[i] === 1 && this.sepPassOwed(i)) down = false;
 
       if (b === BRACE_NONE) {
         if (!down) {
@@ -16871,7 +16886,10 @@ export class Sim {
   private stepMovement(): void {
     const w = this.width;
     this.displaced.fill(0);
-    if (this.sepLive) this.buildSepGrid();
+    if (this.sepLive) {
+      this.buildSepGrid();
+      if (this.sepThruLive) this.sepAgePasses();
+    }
     // GH-976 (R0.4): while a set-up is active a unit of side 0 or 1 may not step onto a tile outside its region.
     const tight = this.setupActive;
     const region = this.setupRegion;
@@ -16917,6 +16935,9 @@ export class Sim {
         pass = 0;
         this.sepThru[i] = 0;
       }
+      // GH-3293: on a team on foot the column is its crossing pass (`sepPassOwed`, `sepAgePasses`), none of the hull's
+      // states read below: gone to ground it keeps its pass, and nothing here counts it or ends it.
+      if (pass !== 0 && !this.sepIsHull(i)) pass = 0;
       if (pass !== 0 && pass <= SEP_THRU_TICKS && this.pinned[i] === 1) {
         // Gone to ground while passing: the stop is accepted where it is. (A pin drops `engaging`, so this is read
         // before the target is.)
@@ -17288,10 +17309,11 @@ export class Sim {
         } else {
           this.finishLeg(i);
         }
-      } else if ((mvx !== 0 || mvy !== 0) && this.sepThru[i] === SEP_THRU_HELD && !this.sepInside(i)) {
+      } else if ((mvx !== 0 || mvy !== 0) && this.sepThru[i] === SEP_THRU_HELD && this.sepIsHull(i) && !this.sepInside(i)) {
         // GH-2990: an accepted stop is forgotten once the hull has really driven off: a step that leaves it clear
         // of every standing hull. Until then a new halt is accepted untested, so a target lost for a step (or a
-        // pinned crawl) never re-opens the question with a friend parked in it.
+        // pinned crawl) never re-opens the question with a friend parked in it. (GH-3293: a team on foot whose pass
+        // ran out is forgotten by `sepAgePasses`, once it is clear of every round body.)
         this.sepThru[i] = 0;
       }
     }
@@ -17324,12 +17346,147 @@ export class Sim {
         this.sepNext[i] = this.sepFootHead[cell];
         this.sepFootHead[cell] = i;
         this.sepFootN++;
+        this.sepSetCourse(i, t);
         continue;
       }
       const cell = (this.posY[i] >> SEP_CELL_SHIFT_RAW) * this.sepCols + (this.posX[i] >> SEP_CELL_SHIFT_RAW);
       this.sepNext[i] = this.sepHead[cell];
       this.sepHead[cell] = i;
     }
+  }
+
+  /**
+   * GH-3293: the way circle i's road goes from where it stands, into `sepCrsX/Y`, and the place it is bound for, into
+   * `sepDstX/Y`. The course is the direction `stepMovement` will ask for this tick: its flow field's at the tile it
+   * stands on, or on the last stretch the line to its goal (each axis cut to three tiles, as the step's is; a vector
+   * shorter than a tile is doubled until it is not, so its square does not vanish in Q16.16). (0, 0) for anything
+   * that is not a team on foot, walking (`sepMoves`): a vehicle, however round, and every team that stands, fires,
+   * kneels, has gone to ground or runs. Reads state only; draws nothing.
+   */
+  private sepSetCourse(i: number, t: UnitType): void {
+    this.sepDstX[i] = this.goalX[i];
+    this.sepDstY[i] = this.goalY[i];
+    this.sepCrsX[i] = 0;
+    this.sepCrsY[i] = 0;
+    if (t.moveDomain !== DOMAIN_FOOT || !this.sepMoves(i)) return;
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const tileX = px >> 16;
+    const tileY = py >> 16;
+    if (tileX !== this.goalX[i] >> 16 || tileY !== this.goalY[i] >> 16) {
+      const fRef = this.fieldRef[i];
+      if (fRef >= 0) {
+        const d = this.fields[fRef].dirs[tileY * this.width + tileX];
+        if (d !== DIR_NONE) {
+          this.sepCrsX[i] = DIR_VX[d];
+          this.sepCrsY[i] = DIR_VY[d];
+          return;
+        }
+      }
+    }
+    const LIM = 3 * ONE;
+    let dx = fx.clamp(fx.sub(this.goalX[i], px), -LIM, LIM);
+    let dy = fx.clamp(fx.sub(this.goalY[i], py), -LIM, LIM);
+    const ax = dx < 0 ? -dx : dx;
+    const ay = dy < 0 ? -dy : dy;
+    for (let m = ax > ay ? ax : ay; m !== 0 && m < ONE; m <<= 1) {
+      dx <<= 1;
+      dy <<= 1;
+    }
+    this.sepCrsX[i] = dx;
+    this.sepCrsY[i] = dy;
+  }
+
+  /**
+   * GH-3293: are circles i and j two teams on foot, both walking, on crossing courses to different places? `rs` is the
+   * sum of their radii. Crossing is MORE than 45 degrees between the two courses, compared exactly with no sine or
+   * cosine: a . b < 0, or 2 (a . b)^2 < |a|^2 |b|^2. Two flow-field directions one step of the compass apart are
+   * exactly 45 degrees and do not cross. Bound for the same place (goals nearer than the two bodies touch) they do
+   * not cross either: both would end inside each other. Symmetric in i and j, and it reads only what `buildSepGrid`
+   * wrote (`sepSetCourse`), so the answer does not depend on which of the two is handled first, or on what the other
+   * did earlier in the tick. Draws nothing.
+   */
+  private sepCrossing(i: number, j: number, rs: Fx): boolean {
+    const ax = this.sepCrsX[i];
+    const ay = this.sepCrsY[i];
+    const bx = this.sepCrsX[j];
+    const by = this.sepCrsY[j];
+    if ((ax | ay) === 0 || (bx | by) === 0) return false;
+    let gx = this.sepDstX[i] - this.sepDstX[j];
+    let gy = this.sepDstY[i] - this.sepDstY[j];
+    if (gx < 0) gx = -gx;
+    if (gy < 0) gy = -gy;
+    // One place when nearer than the two bodies touch. Squared only within four tiles (a foot body's radius is under
+    // one): Q16.16 does not hold the square of a map's width.
+    const NEAR = 4 * ONE;
+    if (gx < NEAR && gy < NEAR && fx.mul(gx, gx) + fx.mul(gy, gy) < fx.mul(rs, rs)) return false;
+    const dot = fx.mul(ax, bx) + fx.mul(ay, by);
+    if (dot < 0) return true;
+    const d2 = fx.mul(dot, dot);
+    return d2 + d2 < fx.mul(fx.mul(ax, ax) + fx.mul(ay, ay), fx.mul(bx, bx) + fx.mul(by, by));
+  }
+
+  /**
+   * GH-3293: is foot team i in a crossing pass that still puts its stops off? On a circle `sepThru` is 0 (in no pass),
+   * 1 to SEP_THRU_TICKS (in a pass: one more than the ticks since it began), or SEP_THRU_HELD (a pass that ran out
+   * with the team still inside another body: it stops like anyone). Six seconds, not a hull's two for a halt
+   * (SEP_THRU_HALT_TICKS): two seconds is shorter than a crossing can take (two teams at 0.45 tile/s crossing at a
+   * right angle are inside each other for 57 ticks), and with it the smoke row of the urban backtest left a pair a
+   * run down inside each other (25 pair-seconds a run; 2 with six seconds, and no row moved). Read by `stepBrace` (it does not get down) and by
+   * `stepMovement`'s halt to fire (it does not halt); `sepOwes` already makes every other body count it as walking.
+   * A hull's states in the same column are its own (`sepIsHull`): no circle is ever given one of them.
+   */
+  private sepPassOwed(i: number): boolean {
+    const p = this.sepThru[i];
+    if (p === 0 || p > SEP_THRU_TICKS) return false;
+    const t = this.unitTypes[this.typeIdx[i]];
+    return t.sepHalfLen <= t.sepHalfWid;
+  }
+
+  /**
+   * GH-3293: once a tick, with this tick's grid and before any body moves (so both teams of a pair read the same
+   * distance): a team in a pass that is clear of every round body is in no pass any more; one that is not counts a
+   * tick, and after SEP_THRU_TICKS its pass has run out (SEP_THRU_HELD) and no longer puts a stop off. A team
+   * gone to ground does not count: it cannot walk clear, and when it gets up it still owes the rest of its pass.
+   */
+  private sepAgePasses(): void {
+    for (let i = 0; i < this.count; i++) {
+      const p = this.sepThru[i];
+      if (p === 0) continue;
+      const t = this.unitTypes[this.typeIdx[i]];
+      if (t.sepHalfLen > t.sepHalfWid) continue;
+      if (!this.sepParticipates(i) || !this.sepFootTouches(i, t)) {
+        this.sepThru[i] = 0;
+        continue;
+      }
+      if (p <= SEP_THRU_TICKS && this.pinned[i] === 0) this.sepThru[i] = p < SEP_THRU_TICKS ? p + 1 : SEP_THRU_HELD;
+    }
+  }
+
+  /** GH-3293: is circle i, where it stands, strictly inside contact with any other circle in the foot grid? Touching is
+   *  apart, as it is for a step. Writes the capsule scratch at 0 and 10 before it reads it; allocates nothing. */
+  private sepFootTouches(i: number, ti: UnitType): boolean {
+    const cap = this.sepCap;
+    const px = this.posX[i];
+    const py = this.posY[i];
+    this.sepPlace(px, py, this.facing[i], ti, 0);
+    const fcx = px >> SEP_FOOT_CELL_SHIFT_RAW;
+    const fcy = py >> SEP_FOOT_CELL_SHIFT_RAW;
+    const cols = this.sepFootCols;
+    const frows = this.sepFootHead.length / cols;
+    for (let gy = fcy - SEP_FOOT_VISIT_CIRCLE; gy <= fcy + SEP_FOOT_VISIT_CIRCLE; gy++) {
+      if (gy < 0 || gy >= frows) continue;
+      for (let gx = fcx - SEP_FOOT_VISIT_CIRCLE; gx <= fcx + SEP_FOOT_VISIT_CIRCLE; gx++) {
+        if (gx < 0 || gx >= cols) continue;
+        for (let j = this.sepFootHead[gy * cols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (j === i) continue;
+          this.sepPlace(this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 10);
+          const rs = fx.add(cap[4], cap[14]);
+          if (bodyGapSq(cap, 0, 10, this.sepOut) < fx.mul(rs, rs)) return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** A participant's body into the capsule scratch at o: a centred circle as a point (`pointBody`, no sine or
@@ -17659,7 +17816,9 @@ export class Sim {
    * that carries a hull on towards its target. (A pinned unit holds no target, so none reaches here.)
    */
   private sepHaltRefused(i: number): boolean {
-    if (!this.sepIsHull(i)) return false;
+    // GH-3293: a team on foot in a crossing pass walks on until it is clear (`sepPassOwed`); any other body that is
+    // not a hull halts where it stands, as before.
+    if (!this.sepIsHull(i)) return this.sepPassOwed(i);
     const p = this.sepThru[i];
     // A stop is not carried into a one-tile passage: with one ahead the halt is accepted where the hull stands, as
     // before the rule (`sepGateAhead`, asked last: only of a hull that would otherwise be refused).
@@ -17901,7 +18060,18 @@ export class Sim {
       // step that is no deeper is never refused, so bodies that start inside each other can part.
       const rs = fx.add(cap[9], cap[14]);
       const newSq = bodyGapSq(cap, 5, 10, this.sepOut);
-      if (newSq < fx.mul(rs, rs) && newSq < bodyGapSq(cap, 0, 10, this.sepOut)) return mover ? 1 : 2;
+      if (newSq < fx.mul(rs, rs) && newSq < bodyGapSq(cap, 0, 10, this.sepOut)) {
+        // GH-3293: two teams on foot, both walking, on crossing courses to different places do not hold each other
+        // off: each walks through. Asked only of a step that would otherwise be blocked, and both are then in a pass
+        // (`sepThru` 1, counted by `sepAgePasses`) from this same tick, whichever of them asked.
+        if (circI && tj.sepHalfLen <= tj.sepHalfWid && this.sepCrossing(i, j, rs)) {
+          if (this.sepThru[i] === 0) this.sepThru[i] = 1;
+          if (this.sepThru[j] === 0) this.sepThru[j] = 1;
+          this.sepThruLive = true;
+          return 0;
+        }
+        return mover ? 1 : 2;
+      }
       return 0;
     }
     hullCapsule(jx, jy, this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 10);

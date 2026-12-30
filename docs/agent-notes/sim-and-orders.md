@@ -1874,3 +1874,48 @@ in GH-421's separation as vehicles do: no push, stop at contact, the valve. The 
   the hand-over at a carrier's tail needs no valve.
 - `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
   type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.
+
+### Two teams on crossing courses walk through each other (GH-3293, 30 Dec 2026)
+
+The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What to know before touching it:
+
+- **It is the one place two bodies are let inside each other on purpose.** Two foot circles, both walking
+  (`sepMoves`), courses more than 45 degrees apart, goals further apart than the bodies touch. Everything else is
+  held off as before: a standing, halted, kneeling, pinned or routed team, any vehicle (a round one included), any
+  hull, two teams walking the same way, two teams bound for one point.
+- **Course is the road, not the facing**: the flow field's direction on the team's tile, or the line to the goal on
+  the last stretch (`sepSetCourse`, read once a tick in `buildSepGrid` into the scratch rows `sepCrsX/Y` and
+  `sepDstX/Y`). `sepCrossing` reads only those, so the answer is the same for both teams whichever is stepped first.
+  It draws no random number. Exactly 45 degrees is NOT crossing (two field directions one compass step apart).
+- **`sepThru` on a circle is the pass**: 0, or 1 to 120 (ticks since the pass began, plus one), or 255 (ran out). A
+  hull's states in the same column are gated by `sepIsHull`; no circle is ever given one. While 1 to 120 the team
+  does not kneel (`stepBrace`) and does not halt to fire (`sepHaltRefused`). `sepAgePasses` runs once a tick before
+  anything moves: clear of every round body ends the pass; time pinned does not count.
+- **The limit is six seconds (`SEP_THRU_TICKS`), not a hull halt's two.** With two, the urban smoke row left about
+  one pair a run down inside each other (25 pair-seconds a run; 2 with six) and no row moved.
+- **The snapshot bytes pin moved once** (937504772 to 3396416308): four scratch rows change the schema digest, so
+  a save from before is refused by digest. No golden hash moved (no pinned world has two foot bodies crossing).
+
+The §5.7 urban rows, 2:1, base roster. Sixty gate seeds (62000 to 62059) and 240 fresh ones (62300 to 62539), with
+exact 95% ranges:
+
+| | plain, gate seeds | smoke, gate seeds | plain, 240 fresh | smoke, 240 fresh |
+|---|---|---|---|---|
+| dev (no foot bodies) | 30% (19 to 43) | 100% (94 to 100) | 28.8% (23.1 to 34.9) | 98.8% (96.4 to 99.7) |
+| foot bodies, no crossing rule | 83% (72 to 92) | 68% MISS (55 to 80) | 73.8% (67.7 to 79.2) | 73.8% (67.7 to 79.2) |
+| foot bodies with the crossing rule | 38% (26 to 52) | 98% (91 to 100) | 44.2% (37.8 to 50.7) | 98.8% (96.4 to 99.7) |
+
+**The plain row is easier than on dev with the rule: 8 points on the gate seeds, 15 on the fresh ones, and the
+fresh ranges do not overlap.** Both are inside the band (at most 85%, and 15 points under 3:1's 100%). At max tier
+the gate seeds read 45% and 100% (dev 42% and 93%).
+
+What still rests overlapped in those rows (squad-pair seconds a run, both standing): dev 710, bodies with no
+crossing rule 173, with the rule 309 plain and 76 with smoke. Nearly all of it is GH-421's valve (a team that
+walks into a STANDING team, waits two seconds and goes through, then halts to fire inside it), which the rule
+makes more of in the plain row because more squads reach the fight. The rule's own residue, pairs that came out of
+a pass both stopped: 1.8 pair-seconds a run plain, 2.1 with smoke.
+
+Not closed, each constructed or seen: a player's stop order to both teams in mid-pass (obeyed at once); a pass
+that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
+from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
+would close all three and the valve's residue with them; it is not built.

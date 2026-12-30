@@ -526,6 +526,13 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
   { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
   { name: 'footCostLive', cls: 'state', kind: SCALAR },
+  // GH-3293 (teams on foot on crossing courses), APPENDED. Each foot-grid circle's course and the place it is bound for,
+  // as they stood when `buildSepGrid` ran: written there for every circle in the foot grid, at the top of every
+  // stepMovement, before `sepCrossing` reads them. The pass itself is `sepThru`, already state above.
+  { name: 'sepCrsX', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepCrsY', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepDstX', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepDstY', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */
