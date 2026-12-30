@@ -822,3 +822,19 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **The menu's backdrop** draws `beit_sahwan_outskirts` with the block left out (`front/diorama.ts`), so the menu and its plate are as they were.
 - **Cost:** the ground's triangles are unchanged on the two flat maps and up 5% and 8% on the two with cliffs (68,931 to 72,349 and 68,433 to 73,804); decor placements go from 1,456, 1,306, 1,167 and 1,514 to 1,412, 1,362, 1,086 and 1,565. Frame time and memory are RL Old Mac's to measure.
 - **The visual gate.** `beit_sahwan_outskirts` is the map of most gated captures (`quiet`, `vehicle` and the frames built on them) and of the draw-call census, and `beit_sahwan_3` of `combat`. Their baselines move with this ground and are blessed from CI, after a look at the pictures.
+
+## Low grounds: a wadi and a salt flat (GH-3394, 30 Dec 2026)
+
+`land.ground: "gravel"` is a desert wadi (`wadi_tarfan`, `wadi_tarfan_l`) and `"salt"` a salt flat (`milh_flats`, `milh_flats_l`), both with `plants: "clumps"`. The lead approved the look of the two small maps on 30 Dec 2026. The block chooses the ground, never a map id, and the data gate allows both on arid maps only.
+
+- **No shader change.** Both are the land program's two layers with other tones (`land-low-ground.ts`) and another layout (`low-ground.ts`, read by `buildLandField`). Everything finer than the layers is flat marks in the scatter mesh (`low-marks.ts`): no texture, no draw call of their own, nothing that stands up.
+- **The layout is read from the elevation grid.** A wadi's bed is the lowest level alone (`BED_LEVELS` 0); a salt flat's low ground is the lowest two (`LOW_LEVELS` 1), and pans of crust lie on its plain too. Ground three or more levels up stays bare.
+- **A wadi:** R is a thin broken line of soil along both banks (`limestone.7` at 0.7), G the silt of the bed (`limestone.1` at 0.8), full in three winding channels and a quarter of it on the bars between. **The bars are stones and no paint**: painted grey they read as shade.
+- **A salt flat:** R is the crust (`limestone.0` at 0.65), G the damp rim round it (`karst.2` at 0.3), and the crust is cut by thin `limestone.2` cracks into plates of about 3 m. At a rim of 0.5 units stood out less than before the change.
+- **`soil` and `dust` in the block** are those two strengths (R, then G), as on `coast`.
+- **Nothing on open ground may look like cover.** Small stones that stand up (`emitBarRocks`) lie on `b` tiles alone, which stop a vehicle already; the shrubs added on open ground are under 0.7 m. The tan sand discs are gone (`sandKeep: 0`).
+- **Rocks** take Tel Marum's grey through `decorColors`, on these maps only.
+- **A map's cracks are cut once**, kept by the plan, which is kept by the elevation array. Cut tile by tile they took the large salt map 746 ms to build and up to 32 ms when a building fell; they take 112 and 6. A new mark that looks round its tile belongs in the same cache.
+- **Not drawn:** on Low neither layer and no program of its own, though the plants, rocks and marks are the same; on the WebGPU path neither layer.
+- **Cost against dev** (two small maps, High): 0.3 to 0.6 ms a frame less, 15 to 17 MiB less graphics memory. Objects: 1,514 to 1,385 on Wadi Tarfan, 1,440 to 992 on Milh Flats.
+- **The visual gate** frames none of the four maps.
