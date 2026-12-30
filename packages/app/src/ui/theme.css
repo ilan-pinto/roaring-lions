@@ -375,7 +375,9 @@
      five are the measurements the whole layout is built from, so a later slice
      (chips, dock tiles, minimap) sizes itself from the same numbers this one
      reserves rather than inventing a second set. */
-  --hud-strip-h: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row-2: 1.75rem; /* the objective's own row on a narrow window (GH-3384) */
+  --hud-strip-h: var(--hud-strip-row); /* everything that hangs under the strip reads this */
   --tile: 3.75rem;
   --cmd-w: 32rem; /* the commander's box; narrower wraps a radio line once more and grows it down into the dock (GH-3347) */
   --card-w: 28.75rem;
@@ -1353,8 +1355,9 @@ body {
    colour with `outline: none`, so a keyboard player saw a different focus on
    each; they keep their hover edge and gain the ring. The only thing a rule
    may change is WHERE the ring sits: `outline-offset` inward, for a control
-   inside a box that would clip an outset ring (`.rl-garage__model`, and the
-   garage rail's cards and rungs, which live in a scroll region).
+   inside a box that would clip an outset ring (`.rl-garage__model`, the
+   garage rail's cards and rungs, which live in a scroll region, and the dock's
+   tiles while its grid scrolls).
    `chrome-register.test.ts` holds all of it.
    `.country-hit` (theme.css ~272) is NOT the same case, whatever an earlier
    version of this comment said (fix round 1) -- its `outline: none` is flat
@@ -2682,6 +2685,57 @@ fieldset.rl-report-dialog__reasons {
   color: var(--live);
 }
 
+/* GH-3384: below 1600 wide the strip's fixed items take the whole width, the objective lines shrank to nothing and at
+   1280 two buttons left the screen. The objective lines and the control that opens the list move to a second row. The
+   height is set on `body`, so the clock, the commander box and the messages move down with it. Nothing is removed. A
+   sandbox's "Free play" label is not an objective: every rule here skips the strip that carries it. */
+@media (max-width: 1599px) { /* px-ok */
+  body:has(> .rl-strip :is(.rl-strip__obj:not([data-free-play]), .rl-strip__more)) {
+    --hud-strip-h: calc(var(--hud-strip-row) + var(--hud-strip-row-2));
+  }
+  .rl-strip:not(:has([data-free-play])) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0;
+  }
+  /* Always there, so it gives the first row the height the whole strip had (less the strip's 1px edge). */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__right {
+    height: calc(var(--hud-strip-row) - 1px);
+  }
+  /* A full-width line of no height: nothing ordered after it can share the first row. */
+  .rl-strip:not(:has([data-free-play]))::after {
+    content: '';
+    order: 1;
+    flex: 0 0 100%;
+  }
+  /* A basis of 0 up to the content's width: a long line cuts with an ellipsis instead of wrapping to a third row. The
+     objective in hand takes the room first; a deadline beside it keeps at least its clock, which is written first. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__obj {
+    order: 2;
+    flex: 100 1 0;
+    max-width: max-content;
+    line-height: var(--hud-strip-row-2);
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__deadline {
+    flex-grow: 1;
+    min-width: 9rem;
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__limit,
+  .rl-strip:not(:has([data-free-play])) .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__more {
+    order: 2;
+    flex: none;
+  }
+  /* The mission name gives way before a button is pushed off the first row. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__name {
+    flex: 1 1 0;
+    min-width: 6rem;
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* --- hold clock ------------------------------------------------------- */
 
 /* No FRAME any more: the number IS the object, not a panel with a number in
@@ -4005,6 +4059,48 @@ fieldset.rl-report-dialog__reasons {
   display: grid;
   grid-template-columns: repeat(5, var(--tile));
   gap: var(--s1);
+}
+/* GH-3384: on a short window the grid keeps the whole rows that fit under the radio box and scrolls (`dock-fit.ts`
+   sets the height and this attribute). Every row is snapped to, so no tile rests cut in half; the gaps take the
+   wheel here, or it would fall through to the map. */
+.rl-dock__grid[data-scroll] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  pointer-events: auto;
+  /* A lock word may run a pixel or two past its tile (`.rl-tile__lock`); the right-hand column's must not be cut. */
+  padding-inline-end: var(--s1);
+  scrollbar-gutter: stable;
+}
+/* Inward, since the scroll box would cut a ring drawn outside an edge tile (VR-28). */
+.rl-dock__grid[data-scroll] .rl-tile:focus-visible {
+  outline-offset: -2px; /* px-ok */
+}
+.rl-dock__grid[data-scroll] > * {
+  scroll-snap-align: start;
+}
+/* The group heading takes a whole row while scrolling, so the rows stay one height. */
+.rl-dock__grid[data-scroll] > .rl-dock__group {
+  min-height: var(--tile);
+  display: flex;
+  align-items: flex-end;
+}
+/* Its bar stays on screen, to say there is more: Chromium and Safari draw the `::-webkit-scrollbar` one (below) at all
+   times, where the standard properties would give the system's overlay bar, hidden until scrolled. */
+@supports selector(::-webkit-scrollbar) {
+  .rl-dock__grid[data-scroll] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar {
+    width: 0.375rem;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
 }
 
 /* --- F4: one row per camp (WP-S-F GH-184, the lead's direction B) ----------
