@@ -1519,19 +1519,22 @@ async function main(): Promise<void> {
       });
     },
     // GH-1388: a match against the computer seat, offline. The script, its view and its fog load only now.
-    playComputer: async (req) => {
-      const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
+    playComputer: async ({ specials, ...req }) => {
+      const { armOfflineMatch, fieldedRequest } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
         // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
         // bought with coins) join their camp menu in this offline match against the computer, and in no room.
-        owned: accountState().boughtUnits,
+        // GH-3350 (the ruling of 29 Dec on GH-3345): of those, the ones left ticked on the setup screen; where the match has no
+        // camp they take a standard unit's place. Both doors send the ticks; the account's own list is read here, never theirs.
+        ...fieldedRequest(accountState().boughtUnits, specials),
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,
       });
     },
     discardComputer: () => dropOffline(),
+    ownedUnits: () => accountState().boughtUnits,
     maps: versusMaps(),
     callsign: {
       get: () => versusStore?.getItem(VERSUS_CALLSIGN_KEY) ?? '',
@@ -1888,6 +1891,7 @@ async function main(): Promise<void> {
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
               discardComputer,
+              ownedUnits: versusDeps.ownedUnits,
               callsign: () => versusDeps.callsign.get(),
               navigate: (href) => void router.navigate(href),
               back: routes.menu(),

@@ -9366,6 +9366,64 @@ fieldset.rl-versus__maps {
 .rl-versus__cpu-msg[data-tone='bad'] {
   color: var(--bad-text);
 }
+/* GH-3350: the tick list of owned Store specials, one block behind both doors (ui/skirmish-specials.ts). A row is a label that
+   holds its own checkbox, so the whole row is the target (touch) and Tab and Space work it (keyboard). */
+.rl-versus__cpu-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  max-width: var(--menu-col);
+}
+.rl-versus__cpu-field-legend {
+  padding: 0;
+  margin-bottom: var(--s1);
+  font-family: var(--font-display);
+  font-size: var(--t-s);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.rl-specials {
+  display: grid;
+  gap: var(--s1);
+  text-align: start;
+}
+.rl-specials__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rl-specials__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--panel-rule);
+  cursor: pointer;
+  font-size: var(--t-body);
+}
+.rl-specials__row:has(input:focus-visible) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.rl-specials__box {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--good);
+}
+.rl-specials__name { color: var(--ink); }
+.rl-specials__note { color: var(--ink-mute); font-size: var(--t-s); text-align: end; }
+.rl-specials__line {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--ink-mute);
+}
+.rl-specials__easier { color: var(--warn); }
+fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabled-opacity); }
 /* GH-2250: Find an opponent (`ui/versus-public.ts`), its states laid out with the host screen's own pieces. */
 .rl-versus__public-lead,
 .rl-versus__public-notice,
