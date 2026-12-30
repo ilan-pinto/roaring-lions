@@ -442,8 +442,10 @@ the front. With this rule the rows read 38% and 98% (the gate's sixty seeds, bas
 
 The rule, in `sepPairBlocks`' circle path, asked only of a step that would otherwise be blocked:
 
-- **Who.** Two circles of the foot domain, both walking as every body reads walking (`sepMoves`). Never a
-  team that stands, has halted to fire, is down on a knee, has gone to ground or runs; never a vehicle, a
+- **Who.** Two circles of the foot domain, of ONE side, both walking as every body reads walking
+  (`sepMoves`). Never two of different sides: a pass puts a team's fire off, and enemies do not walk through
+  each other (a squad and a group of civilians are different sides too, and hold each other off as before).
+  Never a team that stands, has halted to fire, is down on a knee, has gone to ground or runs; never a vehicle, a
   round-bodied one included; never a hull. Against any of those a team is held off exactly as before.
 - **Course.** The way a team's road goes from where it stands: its flow field's direction on its tile, or on
   the last stretch the line to its goal (`sepSetCourse`, the choice `stepMovement` itself makes). Not its
@@ -462,8 +464,10 @@ The rule, in `sepPairBlocks`' circle path, asked only of a step that would other
 through. On a circle, `sepThru` (a hull's pass-through column, GH-2990; no circle ever holds one of a hull's
 states) is 0, or 1 to 120 (in a pass: one more than the ticks since it began), or 255 (a pass that ran out).
 While it is 1 to 120 the team does not get down (`stepBrace`) and does not halt to fire (`sepHaltRefused`):
-it walks on along its order. Once a tick, before anything moves, a team that is clear of every round body is
-in no pass any more (`sepAgePasses`). Two limits:
+it walks on along its order. Once a tick, before anything moves, a team that is clear of every round body
+(not only of the team it crossed) is in no pass any more (`sepAgePasses`). A team whose pass ends or runs out
+there has its course read again, so one that halts to fire this tick is a standing team for all of it,
+whichever of a pair is stepped first. A member held at a formation checkpoint owes no pass. Two limits:
 
 - **Six seconds at most** (`SEP_THRU_TICKS`, the hull rule's own number for the end of a leg). A pass that is
   still not clear then has run out: the team stops like any other, where it is, and stays "run out" until it is
@@ -478,7 +482,11 @@ in no pass any more (`sepAgePasses`). Two limits:
 What this does not close, each measured or constructed:
 
 - **A stop a player orders is obeyed at once.** Two teams halted by an order in mid-pass stand inside each
-  other until either is sent on. (A vehicle's ordered stop inside another is refused, GH-2990; that
+  other until either is sent on. So is the stop of an attack order in reach of its target (`stepFocus`): two
+  teams attacking different targets can stop inside each other.
+- **A mark on a step not taken.** The pair test is also asked for steps a team tries and does not take (a
+  follow's shorter step, a steering probe). Two teams that never touch can be put in a pass by one; the next
+  tick's count finds them clear and ends it. The cost is one tick's delay of a kneel. (A vehicle's ordered stop inside another is refused, GH-2990; that
   machinery is a hull's and is not extended here.)
 - **A pass that runs out** leaves two teams down inside each other: two teams whose orders were changed in
   mid-pass to the same way, or two held up in mid-pass for six seconds by other bodies.

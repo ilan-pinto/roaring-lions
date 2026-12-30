@@ -62,8 +62,11 @@ interface Internals {
   sepThruLive: boolean;
   fieldRef: Int32Array;
   fields: { dirs: Uint8Array }[];
+  fmDuty: Uint8Array;
   buildSepGrid(): void;
   sepAgePasses(): void;
+  sepPassOwed(i: number): boolean;
+  sepHaltRefused(i: number): boolean;
   sepBlockedBy(i: number, px: Fx, py: Fx, nx: Fx, ny: Fx): number;
 }
 const raw = (sim: Sim): Internals => sim as unknown as Internals;
@@ -179,6 +182,10 @@ function step(opts: {
   bTo: [number, number];
   before?: (r: Internals, a: number, b: number) => void;
   after?: (r: Internals, a: number, b: number) => void;
+  /** b's side (a is side 0). */
+  bSide?: number;
+  /** Count the tick's passes after the grid is built, as `stepMovement` does when any pass is live. */
+  age?: boolean;
 }): { blockedBy: number; stationary: boolean; a: number; b: number; r: Internals } {
   const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 8 });
   const aType = opts.aType ?? TEAM;
@@ -186,7 +193,7 @@ function step(opts: {
   const ta = sim.addUnitType(aType);
   const tb = bType === aType ? ta : sim.addUnitType(bType);
   const a = sim.spawn(ta, 0, f(20), f(20), EAST);
-  const b = sim.spawn(tb, 0, f(21), f(20), EAST);
+  const b = sim.spawn(tb, opts.bSide ?? 0, f(21), f(20), EAST);
   const r = raw(sim);
   r.moving[a] = 1;
   r.goalX[a] = f(20 + opts.aTo[0]);
@@ -196,6 +203,7 @@ function step(opts: {
   r.goalY[b] = f(20 + opts.bTo[1]);
   opts.before?.(r, a, b);
   r.buildSepGrid();
+  if (opts.age) r.sepAgePasses();
   opts.after?.(r, a, b);
   const blockedBy = r.sepBlockedBy(b, f(21), f(20), f(20.8), f(20));
   return { blockedBy, stationary: r.sepHitStationary, a, b, r };
@@ -364,7 +372,7 @@ describe('when a pass is over (GH-3293)', () => {
     };
     expect(aged(CONTACT)).toEqual([0, 0]);
     expect(aged(CONTACT - 1)).toEqual([6, 8]);
-    // And the count ends at forty: the forty-first tick is a pass that ran out.
+    // And the count ends at a hundred and twenty: the tick after is a pass that ran out.
     const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 8 });
     const t = sim.addUnitType(TEAM);
     const a = sim.spawn(t, 0, f(20), f(20), EAST);
@@ -543,6 +551,77 @@ describe('two passing teams that both want to stop while they overlap get clear 
     expect(raw(pair.sim).brace[pair.east]).toBe(BRACE_KNEELING);
     expect(raw(pair.sim).brace[pair.south]).toBe(BRACE_KNEELING);
     expect(pair.dists[400]).toBeGreaterThanOrEqual(CONTACT);
+  });
+});
+
+describe('a pass that ends this tick, a held formation member, and the other side (GH-3293, from the sim-guard read)', () => {
+  const haltingInPass = (mark: number) => (r: Internals, a: number): void => {
+    r.attackMove[a] = 1;
+    r.engaging[a] = 1;
+    r.sepThru[a] = mark;
+  };
+
+  it('a team whose pass ended at the top of this tick, and which now halts to fire, stands for the whole tick: it is held off and not put back in a pass', () => {
+    // a is in a pass (5) only by its count: it is on an attack-move with a target, a tile from b and so clear of it.
+    // Without the tick's count a still owes its pass and counts as walking (the test above this group, mark 2).
+    const stale = step({ aTo: [0, 10], bTo: [-10, 0], before: haltingInPass(5) });
+    expect(stale.blockedBy).toBe(-1);
+    // With it the pass is over before anything moves: a halts this tick, so b is held off a standing team, a is
+    // in no pass, and a's own halt is not refused. Whichever of the two is stepped first, a does not walk.
+    const done = step({ aTo: [0, 10], bTo: [-10, 0], before: haltingInPass(5), age: true });
+    expect(done.blockedBy).toBe(done.a);
+    expect(done.stationary).toBe(true);
+    expect(done.r.sepThru[done.a]).toBe(0);
+    expect(done.r.sepThru[done.b]).toBe(0);
+    expect(done.r.sepHaltRefused(done.a)).toBe(false);
+  });
+
+  it('the same when its pass ran out at the top of this tick with the other still touching it', () => {
+    const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 8 });
+    const t = sim.addUnitType(TEAM);
+    const a = sim.spawn(t, 0, f(20), f(20), EAST);
+    // b is one raw unit inside contact with a, and walks west, deeper into it. a's road goes south.
+    const b = sim.spawn(t, 0, f(20) + CONTACT - 1, f(20), EAST);
+    const r = raw(sim);
+    r.moving[a] = 1;
+    r.goalX[a] = f(20);
+    r.goalY[a] = f(30);
+    haltingInPass(PASS_TICKS)(r, a);
+    r.moving[b] = 1;
+    r.goalX[b] = f(10);
+    r.goalY[b] = f(20);
+    r.buildSepGrid();
+    r.sepAgePasses();
+    expect(r.sepThru[a]).toBe(PASS_OVER);
+    const by = r.sepBlockedBy(b, f(20) + CONTACT - 1, f(20), f(20) + CONTACT - 1 - 3277, f(20));
+    expect(by).toBe(a);
+    expect(r.sepHitStationary).toBe(true);
+    expect(r.sepThru[b]).toBe(0);
+    expect(r.sepHaltRefused(a)).toBe(false);
+  });
+
+  it('a member held at a formation checkpoint owes no pass: it goes nowhere, so nothing of its is put off', () => {
+    const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 8 });
+    const t = sim.addUnitType(TEAM);
+    const a = sim.spawn(t, 0, f(20), f(20), EAST);
+    const r = raw(sim);
+    r.moving[a] = 1;
+    r.sepThru[a] = 5;
+    expect(r.sepPassOwed(a)).toBe(true);
+    r.fmDuty[a] = 1; // FM_DUTY_WAIT, written out
+    expect(r.sepPassOwed(a)).toBe(false);
+    expect(r.sepHaltRefused(a)).toBe(false);
+  });
+
+  it('never two teams of different sides: they hold each other off as before, on the same courses that let two of one side through', () => {
+    expect(step({ aTo: [0, 10], bTo: [-10, 0] }).blockedBy).toBe(-1);
+    const foes = step({ aTo: [0, 10], bTo: [-10, 0], bSide: 1 });
+    expect(foes.blockedBy).toBe(foes.a);
+    expect(foes.stationary).toBe(false);
+    expect(foes.r.sepThru[foes.a]).toBe(0);
+    expect(foes.r.sepThru[foes.b]).toBe(0);
+    // Head-on too.
+    expect(step({ aTo: [10, 0], bTo: [-10, 0], bSide: 1 }).blockedBy).not.toBe(-1);
   });
 });
 

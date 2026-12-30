@@ -1879,8 +1879,9 @@ in GH-421's separation as vehicles do: no push, stop at contact, the valve. The 
 
 The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What to know before touching it:
 
-- **It is the one place two bodies are let inside each other on purpose.** Two foot circles, both walking
-  (`sepMoves`), courses more than 45 degrees apart, goals further apart than the bodies touch. Everything else is
+- **It is the one place two bodies are let inside each other on purpose.** Two foot circles of one side, both
+  walking (`sepMoves`), courses more than 45 degrees apart, goals further apart than the bodies touch. Never two
+  sides (enemies; a squad and civilians). Everything else is
   held off as before: a standing, halted, kneeling, pinned or routed team, any vehicle (a round one included), any
   hull, two teams walking the same way, two teams bound for one point.
 - **Course is the road, not the facing**: the flow field's direction on the team's tile, or the line to the goal on
@@ -1890,7 +1891,9 @@ The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What 
 - **`sepThru` on a circle is the pass**: 0, or 1 to 120 (ticks since the pass began, plus one), or 255 (ran out). A
   hull's states in the same column are gated by `sepIsHull`; no circle is ever given one. While 1 to 120 the team
   does not kneel (`stepBrace`) and does not halt to fire (`sepHaltRefused`). `sepAgePasses` runs once a tick before
-  anything moves: clear of every round body ends the pass; time pinned does not count.
+  anything moves: clear of every round body ends the pass; time pinned does not count. **When it ends or runs
+  out a pass there it reads the team's course again**: the grid read it while the pass was still owed, and a team
+  that halts this tick must be a standing team for all of it, or id order decides whether it walks.
 - **The limit is six seconds (`SEP_THRU_TICKS`), not a hull halt's two.** With two, the urban smoke row left about
   one pair a run down inside each other (25 pair-seconds a run; 2 with six) and no row moved.
 - **The snapshot bytes pin moved once** (937504772 to 3396416308): four scratch rows change the schema digest, so

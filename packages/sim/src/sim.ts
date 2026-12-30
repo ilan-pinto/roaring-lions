@@ -11499,7 +11499,7 @@ export class Sim {
       } else {
         down = false; // nothing to shoot and somewhere to be
       }
-      // GH-3293: a team walking through another on a crossing course gets clear of it before it gets down (two
+      // GH-3293: a team walking through another on a crossing course gets clear of it before it gets down (six
       // seconds at most, `sepPassOwed`). A team that has stopped (`moving` 0, above) is never put off.
       if (down && b === BRACE_NONE && this.moving[i] === 1 && this.sepPassOwed(i)) down = false;
 
@@ -17439,6 +17439,8 @@ export class Sim {
   private sepPassOwed(i: number): boolean {
     const p = this.sepThru[i];
     if (p === 0 || p > SEP_THRU_TICKS) return false;
+    // A member held at a formation checkpoint keeps `moving` 1 and goes nowhere: it has no pass to finish.
+    if (this.fmDuty[i] === FM_DUTY_WAIT) return false;
     const t = this.unitTypes[this.typeIdx[i]];
     return t.sepHalfLen <= t.sepHalfWid;
   }
@@ -17448,6 +17450,7 @@ export class Sim {
    * distance): a team in a pass that is clear of every round body is in no pass any more; one that is not counts a
    * tick, and after SEP_THRU_TICKS its pass has run out (SEP_THRU_HELD) and no longer puts a stop off. A team
    * gone to ground does not count: it cannot walk clear, and when it gets up it still owes the rest of its pass.
+   * Clear means clear of every round body in the foot grid, not only of the team it crossed.
    */
   private sepAgePasses(): void {
     for (let i = 0; i < this.count; i++) {
@@ -17455,11 +17458,24 @@ export class Sim {
       if (p === 0) continue;
       const t = this.unitTypes[this.typeIdx[i]];
       if (t.sepHalfLen > t.sepHalfWid) continue;
-      if (!this.sepParticipates(i) || !this.sepFootTouches(i, t)) {
+      if (!this.sepParticipates(i)) {
         this.sepThru[i] = 0;
         continue;
       }
-      if (p <= SEP_THRU_TICKS && this.pinned[i] === 0) this.sepThru[i] = p < SEP_THRU_TICKS ? p + 1 : SEP_THRU_HELD;
+      if (!this.sepFootTouches(i, t)) {
+        // The grid read this team's course while it still owed its pass (`sepMoves`). It owes none now: a team that
+        // halts to fire this tick is a standing team for all of it, whichever of a pair is stepped first.
+        this.sepThru[i] = 0;
+        this.sepSetCourse(i, t);
+        continue;
+      }
+      if (p <= SEP_THRU_TICKS && this.pinned[i] === 0) {
+        if (p < SEP_THRU_TICKS) this.sepThru[i] = p + 1;
+        else {
+          this.sepThru[i] = SEP_THRU_HELD;
+          this.sepSetCourse(i, t); // as above: the pass ran out before anything moved
+        }
+      }
     }
   }
 
@@ -18061,10 +18077,11 @@ export class Sim {
       const rs = fx.add(cap[9], cap[14]);
       const newSq = bodyGapSq(cap, 5, 10, this.sepOut);
       if (newSq < fx.mul(rs, rs) && newSq < bodyGapSq(cap, 0, 10, this.sepOut)) {
-        // GH-3293: two teams on foot, both walking, on crossing courses to different places do not hold each other
-        // off: each walks through. Asked only of a step that would otherwise be blocked, and both are then in a pass
-        // (`sepThru` 1, counted by `sepAgePasses`) from this same tick, whichever of them asked.
-        if (circI && tj.sepHalfLen <= tj.sepHalfWid && this.sepCrossing(i, j, rs)) {
+        // GH-3293: two teams on foot of one side, both walking, on crossing courses to different places do not hold
+        // each other off: each walks through. Asked only of a step that would otherwise be blocked, and both are
+        // then in a pass (`sepThru` 1, counted by `sepAgePasses`) from this same tick, whichever of them asked.
+        // Never two of different sides: a pass puts a team's fire off, and enemies do not walk through each other.
+        if (circI && tj.sepHalfLen <= tj.sepHalfWid && this.side[i] === this.side[j] && this.sepCrossing(i, j, rs)) {
           if (this.sepThru[i] === 0) this.sepThru[i] = 1;
           if (this.sepThru[j] === 0) this.sepThru[j] = 1;
           this.sepThruLive = true;
