@@ -15,6 +15,65 @@ export const DEFAULT_MISSIONS = ['qarn_hadid_3_clearance', 'umm_zeitoun_4_cleara
  *  by about 100 MiB a mission played in one tab, whichever it is, and the walk's ceilings were measured over three. */
 export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
 
+/** GH-3179: the dearest vehicles a player can order on top of what a mission fields. The set is the most graphics memory
+ *  `mina_sahil_1`'s logistics pay for by its 14th minute (both income zones held), chosen with the full-size pictures; the
+ *  brigade account that reads it owns these nine. A page of its own loads the mission with that account, puts every loaded
+ *  type in view (`memory-late.ts`) and is judged on the card against the mission ceiling. With the pictures at full size it
+ *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: `MIXED_ORDERS_READING` does. */
+export const ORDERS_READING = {
+  mission: 'mina_sahil_1_buildup',
+  vehicles: [
+    'aa_remetz',
+    'air_medevac_heli',
+    'apc_kipod',
+    'heli_yanshuf',
+    'recon_drone',
+    'scout_shachaf',
+    'spg_cluster',
+    'spg_long_range',
+    'veh_ambulance',
+  ],
+} as const;
+
+/** Whether a fetch is a unit's full-size file (a foot team or a wounded figure at the root, a civilian, a vehicle), which a
+ *  mission must never ask for (GH-3179). Buildings, decor and the rest have no half set and load from `meshes/` rightly. */
+export const isFullUnitFile = (url: string): boolean => /\/meshes\/(?:vehicles\/|civilians\/)?[^/]+\.glb(?:\?|$)/.test(url);
+
+/** One fetch of a page, as its own resource timing has it: the address, and when it started (ms since the document). */
+export interface Fetched {
+  url: string;
+  at: number;
+}
+/** GH-3179: what the page has fetched since its document loaded. Read in the page because the raw walk never enables the
+ *  Network domain (GH-3071), so nothing outside the page hears a request. An entry is there whoever answered the fetch
+ *  (the server, the HTTP cache or the service worker). */
+export const FETCHED_SCRIPT = '(() => performance.getEntriesByType("resource").map((e) => ({ url: e.name, at: e.startTime })))()';
+/** The page keeps 250 entries unless told otherwise, and a mission fetches more: past the limit the later ones are DROPPED,
+ *  which would read as "nothing fetched". Run before any of the page's scripts. */
+export const RESOURCE_BUFFER_INIT_SCRIPT = 'try { performance.setResourceTimingBufferSize(50000); } catch (e) {}';
+/** Empties the page's storage before anything reads it: a page that carries a brigade account starts from that alone. */
+export const CLEAR_STORAGE_INIT_SCRIPT = 'try { localStorage.clear(); } catch (e) {}';
+/** The full-size unit files among `fetched` that started at or after `since`, as paths under `base`. */
+export function fullUnitFiles(fetched: readonly Fetched[], since: number, base: string): string[] {
+  return fetched.filter((f) => f.at >= since && isFullUnitFile(f.url)).map((f) => f.url.replace(base, ''));
+}
+
+/** GH-3179: the dearest set of vehicles and foot teams ordered together that the money buys (3,705 of the 3,720 the mission
+ *  pays by minute 14), so the case closest to the ceiling: 821.7 MiB on Metal with half-size pictures (26 Dec 2026). It is
+ *  mostly vehicles, which cost the most graphics memory now that foot teams are halved too. Read the way `ORDERS_READING` is,
+ *  and judged against the same ceiling; a mission that fetches any of them full size fails the walk. */
+export const MIXED_ORDERS_READING = {
+  mission: 'mina_sahil_1_buildup',
+  vehicles: ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'heli_peten_gunship', 'heli_yanshuf', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
+  infantry: ['ugv_recon_dog', 'yahalom_squad'],
+} as const;
+
+/** The readings of ordered units, in walk order. `label` starts the reading's name, which is how the judge finds it. */
+export const ORDERED_READINGS: readonly { label: 'orders' | 'mixed'; mission: string; vehicles: readonly string[]; infantry: readonly string[] }[] = [
+  { label: 'orders', ...ORDERS_READING, infantry: [] },
+  { label: 'mixed', ...MIXED_ORDERS_READING },
+];
+
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}
 
