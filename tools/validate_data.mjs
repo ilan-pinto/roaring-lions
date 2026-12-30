@@ -123,6 +123,7 @@ import {
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
+  whenGoneFailures,
 } from './validate_narrative.mjs';
 import { chromeCatalogueFailures, chromeSourceFailures } from './validate_chrome_catalogue.mjs';
 import { shippedLocaleIds, stagingOpts } from './locale_staging.mjs';
@@ -1081,6 +1082,8 @@ const garrisonableSymbols = new Set(
     // human label. T1-a: `(mission, file)`, matching removeTriggerFailures/
     // narrativeTextFailures above -- this call had the two reversed.
     failures.push(...triggerLabelFailures(mi, rel(file)));
+    // GH-3340: `when_gone` only where the runtime reads it.
+    failures.push(...whenGoneFailures(mi, rel(file)));
     // GH-2455: a labelled or speaking trigger has an id, and objective and trigger ids are unique, or the locale
     // catalogue (keyed by id) silently drops or merges the line.
     failures.push(...narrativeIdFailures(mi, rel(file)));

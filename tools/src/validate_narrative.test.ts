@@ -36,6 +36,7 @@ import {
   unitOverlayFailures,
   removeTriggerFailures,
   triggerLabelFailures,
+  whenGoneFailures,
 } from '../validate_narrative.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -387,6 +388,24 @@ describe('narrativeIdFailures (GH-2455)', () => {
     const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
     expect(files.length).toBeGreaterThan(40);
     expect(files.flatMap((f) => narrativeIdFailures(JSON.parse(readFileSync(join(dir, f), 'utf8')), f))).toEqual([]);
+  });
+});
+
+describe('whenGoneFailures (GH-3340)', () => {
+  const trigger = (kind: string, over: object = {}) => ({ id: 'a', label: 'x', on: { kind: 'timer_s', value: 5 }, do: { kind, group: 'g' }, ...over });
+  const line = { speaker: 'idit', text: 'x' };
+  it('passes the four orders, with their own line or another', () => {
+    const triggers = ['commit', 'withdraw_to', 'dismount', 'abduct'].map((k) => trigger(k, { say: line, when_gone: { say: true } }));
+    triggers.push(trigger('commit', { when_gone: { say: line } }), trigger('commit', { when_gone: { label: true } }), trigger('spawn'));
+    expect(whenGoneFailures({ triggers }, 'm.json')).toEqual([]);
+  });
+  it('refuses it on a trigger that orders nobody, and say: true with no line', () => {
+    const triggers = [trigger('spawn', { when_gone: { label: true } }), trigger('remove', { when_gone: { label: true } }), trigger('commit', { when_gone: { say: true } })];
+    expect(whenGoneFailures({ triggers }, 'm.json')).toEqual([
+      'm.json: trigger "a" (spawn) has when_gone, which only an order to a group reads',
+      'm.json: trigger "a" (remove) has when_gone, which only an order to a group reads',
+      'm.json: trigger "a" has when_gone.say true and no say of its own',
+    ]);
   });
 });
 

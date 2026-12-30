@@ -100,6 +100,22 @@ export function removeTriggerFailures(mission, label) {
   return out;
 }
 
+/** GH-3340: `when_gone` is read only for an order to a group (`MissionRuntime.ordersTheGone`); anywhere else it would do
+ *  nothing and read as if it did. `say: true` speaks the trigger's own line, so there has to be one. */
+export function whenGoneFailures(mission, file) {
+  mustBeMissionObject(mission, 'whenGoneFailures');
+  const out = [];
+  for (const [i, t] of (mission.triggers ?? []).entries()) {
+    if (t.when_gone === undefined) continue;
+    const name = t.id ?? `trigger_${i}`;
+    if (!['commit', 'withdraw_to', 'dismount', 'abduct'].includes(t.do?.kind)) {
+      out.push(`${file}: trigger "${name}" (${t.do?.kind}) has when_gone, which only an order to a group reads`);
+    }
+    if (t.when_gone.say === true && t.say === undefined) out.push(`${file}: trigger "${name}" has when_gone.say true and no say of its own`);
+  }
+  return out;
+}
+
 /** Every trigger a player can see fire carries a human label (spec §5: no id
  *  reaches the DOM). `remove` is silent housekeeping and is exempt.
  *
