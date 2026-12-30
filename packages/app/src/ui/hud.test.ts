@@ -2989,6 +2989,35 @@ describe('the smaller battle screen (GH-3347)', () => {
     expect(loan.get('min-width')).toBe('min-content'); // one long word widens the card instead
   });
 
+  it('names each card with today\'s name, hidden from a reader that already has it', () => {
+    const world = makeForce();
+    const r = clusterRig(() => world.squads, {}, world);
+    const chips = [...r.host.querySelectorAll<HTMLElement>('.rl-cluster .rl-chip')];
+    expect(chips.length).toBeGreaterThan(0);
+    for (const chip of chips) {
+      const label = chip.querySelector('.rl-chip__label')!;
+      expect(label.textContent).toBe(chip.querySelector('.rl-chip__name .rl-sr-only')!.textContent);
+      expect(label.textContent).not.toBe('');
+      expect(label.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
+  it('shows the names only from 1440 wide, in one row, cut with an ellipsis', () => {
+    expect(rule('.rl-chip__label').get('display')).toBe('none');
+    const wide = css().match(/@media \(min-width: 1440px\) \{\s*((?:[^{}]*\{[^{}]*\})*)\s*\}/)?.[1] ?? '';
+    const inside = new Map(
+      [...wide.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2].replace(/\s+/g, ' ').trim()])
+    );
+    const few = ':not(:has(> :nth-child(13)))'; // thirteen kinds or more: no names, and the row wraps as before
+    expect(inside.get(`.rl-cluster[data-view='chips']${few}`)).toBe('flex-wrap: nowrap; min-width: 0;');
+    expect(inside.get(`.rl-cluster${few} > .rl-chip`)).toBe('max-width: 8rem;');
+    expect(inside.get(`.rl-cluster${few} > .rl-chip:has(.rl-chip__status:not(.rl-sr-only))`)).toBe('min-width: 5rem;');
+    expect(inside.get(`.rl-cluster${few} .rl-chip__label`)).toBe(
+      'display: block; align-self: stretch; text-align: center; overflow: hidden; text-overflow: ellipsis; ' +
+        'white-space: nowrap; font-size: var(--t-s); line-height: 1.2;'
+    );
+  });
+
   it('gives the hint a place beside the cards, not a row of its own', () => {
     expect(rule('.rl-sel__cards > .rl-cluster[data-view] + .rl-hint').get('flex')).toBe('1 1 8rem');
     const world = makeForce();

@@ -3362,8 +3362,8 @@ fieldset.rl-report-dialog__reasons {
   align-self: stretch;
   text-align: center;
 }
-/* The role sign and the count, on the picture's lower right (the status mark has the lower left).
-   Measured from the card's middle, so a card widened by its state keeps them on the picture. */
+/* The role sign and the count, at the two lower corners of the card, level with the foot of the picture. The
+   status mark shares the sign's corner; a card with a mark shows its state too, which widens it. */
 .rl-chip__top {
   position: absolute;
   top: calc(var(--s1) + 2.25rem);
@@ -3405,6 +3405,34 @@ fieldset.rl-report-dialog__reasons {
 }
 .rl-chip__status {
   white-space: nowrap;
+}
+/* The unit's name under its picture, so that two infantry teams can be told apart. Only where the row has room
+   for it: from 1440 wide, and for at most twelve kinds. The row then stays one line and the cards share it, so a
+   long name is cut with an ellipsis. Narrower screens keep the picture and the hover tip. */
+.rl-chip__label {
+  display: none;
+}
+@media (min-width: 1440px) { /* px-ok */
+  .rl-cluster[data-view='chips']:not(:has(> :nth-child(13))) {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .rl-cluster:not(:has(> :nth-child(13))) > .rl-chip {
+    max-width: 8rem;
+  }
+  .rl-cluster:not(:has(> :nth-child(13))) > .rl-chip:has(.rl-chip__status:not(.rl-sr-only)) {
+    min-width: 5rem; /* "1 suppressed" */
+  }
+  .rl-cluster:not(:has(> :nth-child(13))) .rl-chip__label {
+    display: block;
+    align-self: stretch; /* the card's width, not the name's, or nothing is ever cut */
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--t-s);
+    line-height: 1.2;
+  }
 }
 
 /* S3e: a mark from the G1 sheet (`ui/symbol.ts`) standing in for a character

@@ -2865,6 +2865,8 @@ export class Hud {
           `<span class="rl-sr-only">${escapeHtml(c.name)}</span></span>` +
           `<b>×${c.count}</b>` +
           `</div>` +
+          // The unit's name on a wide screen (theme.css); hidden from readers, which have it above.
+          `<span class="rl-chip__label" aria-hidden="true">${escapeHtml(c.name)}</span>` +
           `<div class="rl-track"><i class="rl-fill-${c.hpTone}" ` +
           `style="width:${(c.hpPct * 100).toFixed(0)}%"></i></div>` +
           // GH-3347: a small card shows only a combat state; "holding" and the like are
