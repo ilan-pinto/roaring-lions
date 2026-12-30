@@ -6126,12 +6126,14 @@ export class Sim {
     return s >= 0 && this.stAlive[s] === 1 ? s : -1;
   }
 
-  /** GH-3405: the building that stood on a tile and has fallen, or -1. A collapse leaves its tiles naming it.
-   *  Integer tile coordinates, as `structureAt` takes. */
-  fallenStructureAt(x: number, y: number): number {
+  /** GH-3405: the first building ever raised over a tile, standing or not, or -1. A field work can later stand on its
+   *  rubble, or be taken off again, and both rewrite the tile's own record; each building keeps its footprint. Scans
+   *  them all, so it is for a late order and not for every tick. Integer tile coordinates, as `structureAt` takes. */
+  firstStructureOn(x: number, y: number): number {
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) return -1;
-    const s = this.structureOfTile[y * this.width + x];
-    return s >= 0 && this.stAlive[s] === 0 ? s : -1;
+    const t = y * this.width + x;
+    for (let s = 0; s < this.structureCount_; s++) if (this.stTiles[s].includes(t)) return s;
+    return -1;
   }
 
   /** Living, player-identified tunnel route under a tile, or -1.

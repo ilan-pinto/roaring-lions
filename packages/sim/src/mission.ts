@@ -4929,10 +4929,11 @@ export class MissionRuntime {
         if (b === undefined) {
           throw new Error(`mission ${this.mission.id}: garrison stance for ${p.unit} needs "building"`);
         }
-        // GH-3405: a building that fell before a run-time arrival: the order is still given, and the sim refuses it with a
-        // reason. A tile that never had a building is still an authoring error.
-        let s = this.sim.structureAt(b[0] | 0, b[1] | 0);
-        if (s < 0) s = this.sim.fallenStructureAt(b[0] | 0, b[1] | 0);
+        // GH-3405: the tile names the building the author put there. If that one fell before a run-time arrival, the order
+        // is still given and the sim refuses it with a reason, whatever was raised on the rubble since. A tile that never
+        // had a building is still an authoring error.
+        const first = this.sim.firstStructureOn(b[0] | 0, b[1] | 0);
+        const s = first >= 0 && this.sim.structures.alive[first] === 0 ? first : this.sim.structureAt(b[0] | 0, b[1] | 0);
         if (s < 0) {
           throw new Error(
             `mission ${this.mission.id}: no building at (${b[0]},${b[1]}) for ${p.unit} to garrison`

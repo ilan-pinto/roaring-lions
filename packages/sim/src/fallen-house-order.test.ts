@@ -77,6 +77,23 @@ describe('an order into a fallen building (GH-3405)', () => {
     expect(w.sim.state.garrisonedIn[w.id]).toBe(w.far);
   });
 
+  it('changes nothing: the world hashes as its twin that was given no order, and the refusal carries its tick', () => {
+    const a = world();
+    const b = world();
+    for (const w of [a, b]) {
+      w.sim.queueCommand({ kind: 'attackMove', ids: [w.id], x: fx.from(15), y: fx.from(8) });
+      w.run(10);
+      w.sim.debugDestroyStructure(w.near);
+      w.run(1);
+    }
+    a.sim.queueCommand({ kind: 'garrison', ids: [a.id], structure: a.near });
+    const tick = a.sim.tickCount;
+    const got = a.run(1).filter((e) => e.kind === 'garrisonRefused');
+    b.run(1);
+    expect(got.map((e) => e.tick)).toEqual([tick]);
+    expect(a.sim.hash()).toBe(b.sim.hash());
+  });
+
   it('nothing that could have gone in: no refusal to report', () => {
     const w = world();
     w.sim.debugDestroyStructure(w.near);
@@ -89,7 +106,7 @@ describe('an order into a fallen building (GH-3405)', () => {
 function missionWorld(kind: 'spawn' | 'reinforce', stanceAt: [number, number]) {
   const sim = new Sim({ seed: 9, width: 40, height: 12, capacity: 16 });
   const squad = sim.addUnitType(SQUAD);
-  sim.addStructureType(HOUSE);
+  const houseType = sim.addStructureType(HOUSE);
   const mission: MissionJson = {
     id: 'fall', map: { file: 'none', player_start: [3, 8] },
     ledger: { requires: [], produces: [] },
@@ -108,7 +125,9 @@ function missionWorld(kind: 'spawn' | 'reinforce', stanceAt: [number, number]) {
       rt.step(ev);
     }
   };
-  return { sim, step, events };
+  /** Raise a second building on the fallen one's rubble, as a field work does. */
+  const onRubble = (): number => sim.addStructure(houseType, [3 * 40 + 20, 3 * 40 + 21, 4 * 40 + 20, 4 * 40 + 21]);
+  return { sim, step, events, onRubble };
 }
 
 describe('a mission stance into a fallen building, given while the mission runs (GH-3405)', () => {
@@ -122,6 +141,18 @@ describe('a mission stance into a fallen building, given while the mission runs 
     expect(w.sim.state.garrisonedIn[arrived]).toBe(-1);
     expect([w.sim.state.posX[arrived], w.sim.state.posY[arrived]]).toEqual([fx.from(12), fx.from(8)]);
     expect(refusals(w.events)).toEqual([{ kind: 'garrisonRefused', tick: 0, side: kind === 'spawn' ? 1 : 0, structure: house, reason: 'gone' }]);
+  });
+
+  it.each(['taken down again', 'left standing'] as const)('a work raised on the rubble and %s: still the fallen house the stance names', (after) => {
+    const w = missionWorld('spawn', [20, 3]);
+    const house = w.sim.structureAt(20, 3);
+    w.sim.debugDestroyStructure(house);
+    const work = w.onRubble();
+    if (after === 'taken down again') w.sim.removeStructure(work);
+    expect(() => w.step(200)).not.toThrow();
+    const arrived = w.sim.entityCount - 1;
+    expect(w.sim.state.garrisonedIn[arrived]).toBe(-1);
+    expect(refusals(w.events)).toEqual([{ kind: 'garrisonRefused', tick: 0, side: 1, structure: house, reason: 'gone' }]);
   });
 
   it('a stance that names a tile with no building, standing or fallen, is still an authoring error', () => {
