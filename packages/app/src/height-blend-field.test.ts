@@ -109,7 +109,8 @@ const CENSUS: Record<string, readonly [number, number]> = {
   umm_zeitoun_4: [6.7, 3.9],
   beit_sahwan_2: [4.2, 3.9],
   beit_sahwan_4: [18.0, 8.8],
-  deir_amun: [15.6, 7.8],
+  // 15.6 before GH-3321: the rest was painted along its ruler-straight one-level steps, which are soil now.
+  deir_amun: [11.4, 7.8],
   deir_amun_2: [19.0, 10.6],
   deir_amun_3: [11.0, 6.3],
   khan_rafid_2: [4.8, 1.2],
