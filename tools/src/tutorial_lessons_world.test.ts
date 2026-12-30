@@ -477,7 +477,7 @@ describe('tutorial beats 5 and 6 when the range is cleared first (GH-1408)', () 
 /** The census `main.ts` feeds the reducer every tutorial tick, over the world's own sim and the shipped map's zones. */
 function censusIn(w: World): TutorialInput {
   const s = w.sim.state;
-  return fieldCensus(s.side, s.alive, w.sim.entityCount, (id) => w.sim.isDown(id), {
+  return fieldCensus(s.side, s.alive, w.sim.entityCount, (id) => w.sim.outOfFight(id), {
     zones: w.zones,
     tileX: (id) => s.posX[id] >> 16,
     tileY: (id) => s.posY[id] >> 16,
@@ -585,6 +585,20 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
     expect(r.billed).toBe(false);
   });
 
+  // GH-3188: surrender is on in the tutorial, and a prisoner is alive but never fights: a round on him is refused, so a prisoner
+  // left at the clinic would hold the beat as the wounded man did. No scripted run takes one, so he is marked here by hand.
+  it('a prisoner is out of the census as a wounded man is: alive, still fielded, and no reason to wait', () => {
+    const w = world();
+    w.sim.queueCommand({ kind: 'attackMove', ids: w.ids('inf_squad'), x: fx.from(26), y: fx.from(24) });
+    until(w, () => livingEnemies(w).length > 1, 120);
+    const before = censusIn(w) as { alive: number; spawned: number };
+    const [man] = livingEnemies(w);
+    (w.sim.state.prisoner as Uint8Array)[man] = 1;
+    expect(w.sim.state.alive[man]).toBe(1);
+    expect(w.sim.isDown(man)).toBe(false);
+    expect(censusIn(w)).toMatchObject({ alive: before.alive - 1, spawned: before.spawned });
+  });
+
   // GH-1408: the clinic is empty but an enemy still lives on the range, so the whole-field leaf never matches and nothing the
   // nudge asks for can bill a round. Measured over 20 seeds of each play on dev: these two never cleared before the mission's
   // 720 s end (nudged for 435 s and 528 s), and five more sat 10 to 70 s under the nudge with nobody at the clinic.
@@ -615,7 +629,7 @@ describe('the app feeds the field census to the tutorial (GH-1408)', () => {
     // GH-2683: with the sim's own down read, so a wounded man is not counted as alive.
     // GH-1408: and with the map's zones, so a lesson can ask about one place.
     expect(src).toMatch(
-      /fieldCensus\(sim\.state\.side,\s*sim\.state\.alive,\s*sim\.entityCount,\s*\(id\)\s*=>\s*sim\.isDown\(id\),\s*\{\s*zones:\s*map\.zones,\s*tileX:\s*\(id\)\s*=>\s*sim\.state\.posX\[id\]\s*>>\s*16,\s*tileY:\s*\(id\)\s*=>\s*sim\.state\.posY\[id\]\s*>>\s*16,?\s*\}\s*\)/
+      /fieldCensus\(sim\.state\.side,\s*sim\.state\.alive,\s*sim\.entityCount,\s*\(id\)\s*=>\s*sim\.outOfFight\(id\),\s*\{\s*zones:\s*map\.zones,\s*tileX:\s*\(id\)\s*=>\s*sim\.state\.posX\[id\]\s*>>\s*16,\s*tileY:\s*\(id\)\s*=>\s*sim\.state\.posY\[id\]\s*>>\s*16,?\s*\}\s*\)/
     );
   });
 });

@@ -350,12 +350,12 @@ export function productionInputs(
  * dead man stays in the count). Pure and read-only, like `productionInputs`:
  * the tutorial still holds no `Sim` and can queue nothing.
  *
- * GH-2683: `down` is the sim's own "out of the fight" read (`sim.isDown`). A
- * man who is down (a wounded man) is not counted as alive: nothing may fire on
- * him, and he never gets up, so he is not a reason for a lesson that needs a
- * live enemy to hold. (He can still be hovered: the enemy pick has no wound
- * check, so a hover leaf may still be met on him.) He still counts as fielded.
- * Absent, every living man counts.
+ * GH-2683, GH-3188: `down` is the sim's own "out of the fight" read
+ * (`sim.outOfFight`): a wounded man or a prisoner. He is not counted as alive:
+ * nothing may fire on him, and he never fights again, so he is not a reason for
+ * a lesson that needs a live enemy to hold. (A wounded man can still be hovered:
+ * the enemy pick has no wound check, so a hover leaf may still be met on him.)
+ * He still counts as fielded. Absent, every living man counts.
  *
  * GH-1408: `places` counts each named zone as well, by the tile a man stands on
  * or lies on now (`zoneContains`, the rule the Conduct bill itself uses). So a

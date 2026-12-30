@@ -7670,12 +7670,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
         // GH-1408: whether the enemy is all gone, for a lesson that needs a
-        // live one. Read-only, like the line above. GH-2683: a man who is down
-        // (wounded) is out of the fight and does not count as alive. The map's
-        // zones are counted too, for a lesson about one place.
+        // live one. Read-only, like the line above. GH-2683, GH-3188: a man who
+        // is out of the fight (wounded, or a prisoner) does not count as alive.
+        // The map's zones are counted too, for a lesson about one place.
         tut = advance(
           tut,
-          fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.isDown(id), {
+          fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.outOfFight(id), {
             zones: map.zones,
             tileX: (id) => sim.state.posX[id] >> 16,
             tileY: (id) => sim.state.posY[id] >> 16,
