@@ -1,8 +1,9 @@
 # Every map at 124x124 tiles: the plan (GH-3348, part of GH-161)
 
-**Status, 30 Dec 2026:** parts 1 to 3 below (the map table, the hard limits, the effect on a mission). Still to
-come, after the manager's answer on the pilot: the measured cost on High, Medium and Low, the pilot map and its
-pictures, and the recommendation with the order of the maps. Nothing shipped changes in this slice.
+**Status, 30 Dec 2026:** sections 1 to 4 (the map table, the hard limits, the effect on a mission, the pilot
+choice) and, since the manager's answer, sections 5 to 8: the pilot as built and its seeds, the two alternatives,
+the 112 or 120 row, and what must come first. Still to come: the measured cost on High, Medium and Low, the
+pilot's pictures, and the order of the maps. Nothing shipped changes: the pilot lives on its own branch.
 
 **Wanted (the lead, 29 Dec):** all maps bigger, 124x124 tiles.
 
@@ -317,3 +318,169 @@ Three ways to spend the room, for the lead to choose between. They can differ by
 Second choice: `bir_tarsha_4_clearance` (18 units, 8 vehicles, an escort): the clearest case for vehicles and
 the heaviest load on path fields, but its escort makes the clock the whole question. Third:
 `wadi_halam_basin` (a third ford), which would also bring the green theme's grass cost into the pilot.
+
+---
+
+## 5. The pilot as built (branch `claude/gh3348-pilot-qarn-hadid-2`, on that branch only)
+
+**Ruled by the manager, 30 Dec:** the pilot is `qarn_hadid_2`; it keeps 5 to 7 minutes and the fight about today's
+size, and spends the new ground on the flank, the depth and the vehicles; 124x124 is the lead's number and stays.
+
+### 5.1 What was drawn
+
+`tools/maps/qarn_hadid_2/build.mjs` writes the map (`--check`, `--print`), as the 96x96 generators do. It reads
+nothing from the 48x48 file. It uses the 48x48 map's own symbols and no new kind of content, so that the frame-time
+reading measures the size.
+
+- **The fight keeps its distances.** The switchback, its gate and the road up from the start line are drawn from
+  the same sketch, moved by (+21, +50).
+- **The flank.** The notch is 51 tiles east of the shoulder gate (20 before). A rock spur north of the wall stands
+  between the two gate fields; the lateral road goes round its tip.
+- **Depth.** 62 rows north of the wall (12 before), in three steps: the gate fields at level 1, a terrace at 2,
+  the village plateau at 3. The village has 19 buildings (8 before).
+- **Room for vehicles.** A south plain of 46 rows by 124 columns, a track of 41 tiles from the start line to the
+  notch mouth past the hollow and under the boulder bench, and cover clumps on a nine-tile grid outside the
+  fight's own ground.
+
+| Walked with the game's own path field, in steps | 48x48 | 124x124 |
+|---|---|---|
+| Start line to the shoulder gate, on wheels | 38 | 38 |
+| North junction to the shoulder gate, on foot | 12 | 12 |
+| Start line to the north junction with the shoulder shut (round by the notch), on foot | 40 | 99 |
+| Start line to the hollow, on foot | 15 | 27 |
+| Village square to the notch, on foot | 19 | 57 |
+
+The mission: every position moved with the ground it stood on. The two waves from the village start 55 s and
+50 s earlier (185 s and 280 s), because their walk is 47 tiles longer and they should arrive when they did.
+Nothing else in the mission changed: the same objectives, clocks, force and enemy.
+
+### 5.2 The seeds and the length of a win (measured)
+
+The campaign's winning plans on the 30 sweep seeds, three seed processes at a time, against
+`tools/src/backtest/win_times.json` (CPU only, Apple M5 Pro, Node 26.13.1):
+
+| Line | wins | middle, s | fastest, s | slowest, s |
+|---|---|---|---|---|
+| `qarn_hadid_2_foothold`, 48x48 (on file) | 30 of 30 | 210.4 | 210.4 | 210.4 |
+| `qarn_hadid_2_foothold`, 124x124 | 30 of 30 | 213.15 | 210.8 | 215.35 |
+| `qarn_hadid_3_clearance`, played on the ledger II hands it | 30 of 30 | 208.05 (unchanged) | 196.7 to 204.95 | 257.55 to 262.65 |
+
+5 of the 79 lines moved, all of them Qarn Hadid II or III; every line still wins 30 of 30.
+
+**A win takes the same time: +1%.** That is what "keep the fight today's size" buys, and it is also a limit on
+what this reading can say: this mission's win is its 180-second hold plus about half a minute, so the clock
+never measured the walk. A mission won by reaching something would move with the distance. Why the time now
+varies by up to 5 s between seeds, where it did not vary at all, is **not established**.
+
+The marker-based ladder (`qh_ladder.ts`, 6 seeds): no orders 0 of 6, one attack-move 0 of 6, the sensible plan 6 of
+6 in 3.5 minutes. I did not run the same ladder on the 48x48 map.
+
+**What a person would notice, which no seed measures:** the enemy cell that walks from the shoulder to the road
+by the notch now has about 70 tiles further to go (32 + 28 tiles before, 72 + 60 now, by my own distance
+script). It was the main danger to the demolition party. The mission is easier there, by the map alone.
+
+### 5.3 What the redraw cost in the repository
+
+Measured by running the whole suite on the pilot branch (three workers; 43,793 tests). One redrawn map and
+its mission moved **eleven files**:
+
+| File | Why it moved |
+|---|---|
+| `tools/maps/qarn_hadid_2/build.mjs` and `build.d.mts` | New: the generator. |
+| `data/maps/qarn_hadid_2.json` | Written by the generator (33 kB against 6 kB). |
+| `data/missions/qarn_hadid_2_foothold.json` | Positions; two wave times. |
+| `tools/src/backtest/playtest.ts` | The winning plan's tiles. |
+| `tools/src/qarn_hadid_ground.test.ts` | The map's own ground facts. |
+| `tools/src/high_ground_maps.test.ts` | Rises: 17 to 1. The three steps north of the wall lift the middle open level, so less ground counts as high. |
+| `packages/sim/src/sim-epoch.ts` | The fingerprint folds every map and mission file. |
+| `packages/app/src/sandbox-anchors.pinned.json` | The sandbox's two anchors. |
+| `packages/app/src/terrain-defaults.fixture.json` | The recorded terrain digest. |
+| `packages/app/src/height-blend-field.test.ts` | Rock 16.2 to 4.3 and hollow 7.7 to 2.2 (share of the ground). |
+
+Nine tests in four files were red before the pins moved, and none after. `tools/src/backtest/win_times.json`
+is a report, not a gate, and is not rewritten on the pilot branch.
+
+**Three things the pins showed, each a cost for every later map:**
+
+- **The intel rule reads the map's middle level.** A redraw that adds ground at a new level changes how many
+  "rises" the map has (17 to 1 here), and the intel earn rule reads them (`intel-earn.ts`). The pilot's
+  mission still wins; whether a redraw changes a mission's intel income is **not measured**.
+- **The sandbox starts its two forces out of contact.** Its rule puts the opposition at the marker nearest
+  60% of the map's side from the start: 29 tiles away on the 48x48 map, 78 on this one. The free-play
+  walk of a 124 map needs measured seats, and the frame-time command below photographs two forces that
+  cannot see each other unless it is given them.
+- **The sim-epoch fingerprint moves with every map.** The epoch itself need not: a save suspended on the old
+  size is refused by its size. Each landing slice must say so in the history, and the promotion decides.
+
+A redraw of this kind is one slice a map: one generator, one mission, one plan, about ten pins. Maps of one
+arc share a ledger and a plan chain (Qarn Hadid III moved when II did), so an arc should land together or in
+order.
+
+### 5.4 Still to do in the pilot
+
+- **Frame time, memory and loading time** on High, Medium and Low, against the 48x48 map and `long_crest`: RL
+  Old Mac, with the commands in the slice's note. Not run.
+- **The three play-zoom pictures** beside today's: one Metal run, on the manager's word.
+- **The 300-unit order at 124:** the tool takes `--side=124` now (`map64-spike.ts`); the run itself goes with
+  the Old Mac numbers, and again on PR 2784's branch.
+- **How far outside the map a unit can stand** (2.1, the distance wrap): not looked at yet.
+- **What a player finds in the new ground.** In this mission, nothing calls him there: every enemy, wave and
+  objective stands where it did, on the shoulder, at the notch and in the hollow. North of the wall there are
+  the two gate fields, the terrace, a scree field, one rock horn and the village; south of the start there
+  are cover clumps, the road and one more step down. The top-down sheet shows it as mostly empty, and it is.
+  Whether that land needs content of its own (a second objective, a patrol, a reason to drive the track) is
+  the first question for the pictures, and it is the same question as section 6.
+
+---
+
+## 6. The two alternatives to "keep the fight today's size", and what each would cost
+
+The pilot took the first of the three ways in 3.1. The other two, for the lead:
+
+| | Longer missions on big maps | Mounted starts |
+|---|---|---|
+| What changes for the player | A mission of 10 to 12 minutes. 49 missions at five more minutes each is about four more hours of campaign. | The force starts in its carriers at the map edge and rides to a dismount point. |
+| Rule changes | `target_minutes` is 5 to 7 in the mission schema, by the lead's ruling; `time_limit_s` is at least twice it. Both move, and the one named exemption (the tutorial) stops being one. | None in the schema. A mission needs seats for its teams. |
+| What the data has today | The scripted plan's slowest win is 228 s inside the limit on the tightest mission (`bir_tarsha_2`). | By two rough counts, between 28 and 31 of the 49 missions issue seats for every team on foot; 8 issue no ground carrier at all. |
+| Work a mission | Every wave, deadline and hold re-timed; the plan re-proved on 30 seeds; `win_times.json`; the time-limit table in `validate_time_limit.test.ts`. | A new start layout and a plan that begins with a dismount; more carriers issued where seats are short, which changes the force and so the balance. |
+| Hidden costs | The mid-mission save and an online replay both grow with minutes (the command log is capped at 2,000,000 characters). The playtest and its 30-seed sweep take longer in CI in proportion. | A dismount is instant today, half a tile from the hull (the infantry-movement skill's gap 4), so a mounted start would show that at the start of every mission. |
+| Sim change | None. | None needed; the ramp dismount would be one. |
+
+My reading: longer missions are the lead's call on the campaign's rhythm and nothing else stands in their way.
+Mounted starts fit the ground best and cost the most design work a mission.
+
+## 7. If the size were 112 or 120 (information only; the plan's size is the lead's 124)
+
+| | 112x112 | 120x120 | 124x124 |
+|---|---|---|---|
+| Tiles, against today | 12,544 (5.4) | 14,400 (6.25) | 15,376 (6.7) |
+| The sim's distance limit (32,768) | 25,088: fits | 28,800: fits | 30,752: fits |
+| `pnpm backdrop:layout` (multiples of 16) | accepted | refused | refused |
+| Ground chunks of 32 | 3.5 a side | 3.75 a side | 3.875 a side |
+| A whole multiple of 48 | no (2.33) | no (2.5: two sketch cells make five tiles) | no (2.58) |
+| One path field, by tiles | about 0.8 of 124's | about 0.94 | 1 |
+
+112 removes one blocker (the valley tool) and saves about a fifth of every cost. 120 removes none. Neither
+changes anything else in this plan.
+
+## 8. What must come first, before the other maps
+
+Stated plainly. None of these is needed for the pilot; each is needed before the maps it names.
+
+1. **PR 2784** (a group order's path fields spread over ticks). Without it one order to 240 units is about 110 ms
+   in a 50 ms tick at 124. Needed before **any** 124 map ships.
+2. **The scatter order.** A separate command for each unit is not spread by PR 2784: about 128 ms at 124. It needs
+   its own budget in the sim. Needed before any 124 map ships, because a player can do it on any map.
+3. **The 256-structure cap.** `khan_rafid_3` has 219 at 48x48. Raising the cap is a sim change, a snapshot format
+   change and a sim-epoch change. Needed before any town map grows: the Khan Rafid arc, `beit_sahwan_2` and
+   `_3`, `deir_amun_2`, `wadi_halam_5`.
+4. **The valley tool.** `pnpm backdrop:layout` refuses a side that is not a multiple of 16, and the valley kit and
+   the land look of GH-3187 and GH-3325 were drawn for today's edges (the land field falls from 5.3 to 2.1 texels a
+   tile). Needed before the three maps with a valley (`jebel_matar`, `ein_qasab_3`, `wadi_halam_4`), and before the
+   lead judges the look of any 124 map as final.
+
+Also before the first map ships, though smaller: a frame-cost gate that reads a 124 map (nothing gates one
+today), and the lead's choice among the three ways to spend the room (3.1 and 6).
+
+The order of the maps and the size of a slice wait for the Old Mac numbers and the pictures. What the pilot
+already says about a slice is in 5.3.
