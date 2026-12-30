@@ -225,6 +225,55 @@ describe.each(Object.keys(GROUP))('GH-3390: %s with its block', (id) => {
   });
 });
 
+describe('GH-3390: where the bank meets the map\'s border it is one plain cut', () => {
+  it('a border rock tile is never cut by the worn bank, and below its top nothing of it stands inside its own outline', () => {
+    // The manager, from deir_amun_3's east end (30 Dec 2026): the worn bank ran off the map and ended in a face towards
+    // nothing, broken into slabs with a dark streak down each gap. On the border the bank is to be the plain terrace a map
+    // without the block draws, and the worn shape starts one tile inside.
+    // Falsify: take the `worn && (x === 0 || ...)` line out of `cliffContext`: border tiles are cut, and deir_amun_3 alone
+    // has vertices inside the outline of its four border cliff tiles.
+    // 0.05 of a level is typed here: a low stone on a rock edge is sunk 0.01 of a level, so it is not taken for a face.
+    const insideLow = (land: Drawn, cutToo: boolean): { tiles: number; cut: number; low: number } => {
+      const { width, height } = land.input;
+      const decor = land.input.decor as Uint8Array;
+      const elevation = land.input.elevation as Uint8Array;
+      const ctx = cliffContext(land.input, buildTerrainSurface(land.input));
+      const P = land.ground.mesh.positions;
+      let tiles = 0;
+      let cut = 0;
+      let low = 0;
+      for (let t = 0; t < width * height; t++) {
+        const x = t % width;
+        const y = (t - x) / width;
+        if (decor[t] !== 4 || (x > 0 && y > 0 && x < width - 1 && y < height - 1)) continue;
+        tiles++;
+        if (ctx !== null && ctx.mask[t] !== 0) cut++;
+        if (!cutToo && ctx !== null && ctx.mask[t] !== 0) continue;
+        const top = (elevation[t] as number) * LEVEL;
+        for (let v = land.ground.vertexStart[t] as number; v < (land.ground.vertexStart[t + 1] as number); v++) {
+          if ((P[v * 3 + 1] as number) >= top - 0.05 * LEVEL) continue;
+          const px = (P[v * 3] as number) - x;
+          const pz = (P[v * 3 + 2] as number) - y;
+          if (Math.min(px, 1 - px, pz, 1 - pz) > 1e-4) low++;
+        }
+      }
+      return { tiles, cut, low };
+    };
+    let seenByBlocks = 0;
+    for (const id of Object.keys(GROUP).filter((k) => (GROUP[k] as Block).cliffs === 'worn')) {
+      const worn = insideLow(draw(withBlock(id)), true);
+      // Literals, counted off the map files: `^` tiles on the map's border.
+      expect(worn.tiles, id).toBe(({ deir_amun: 6, deir_amun_2: 52, deir_amun_3: 13 } as Record<string, number>)[id]);
+      expect(worn.cut, `${id}: border tiles cut`).toBe(0);
+      expect(worn.low, `${id}: vertices inside a border tile's outline, below its top`).toBe(0);
+      // The same map with the blocks, which still cut a border tile: the reading can see a cut tile when there is one.
+      const blocks = insideLow(draw({ ...withBlock(id), land: { ...(GROUP[id] as Block), cliffs: 'blocks' } }), true);
+      seenByBlocks += blocks.cut > 0 && blocks.low > 0 ? 1 : 0;
+    }
+    expect(seenByBlocks).toBeGreaterThan(0);
+  });
+});
+
 describe('GH-3390: the numbers, for the report', () => {
   it('writes them where GH3390_NUMBERS says, and nowhere otherwise', () => {
     const out = process.env.GH3390_NUMBERS;

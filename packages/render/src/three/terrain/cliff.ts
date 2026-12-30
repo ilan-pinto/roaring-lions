@@ -283,11 +283,17 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
   const { width, height } = input;
   const levels = surface.levels;
   const mask = new Uint8Array(width * height);
+  const worn = input.cliffsWorn === true;
   let any = false;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const t = y * width + x;
       if (input.decor[t] !== DECOR_RIDGE || !isTerrace(surface, x, y)) continue;
+      // THE WORN BANK stops one tile short of the map's border (GH-3390). A bank that runs off the map ended there in a
+      // face towards nothing: set back, in slabs, with a dark streak down each gap (the manager, from the picture of
+      // deir_amun_3's east end, 30 Dec 2026). A border tile is left the plain terrace every map without the block draws,
+      // one straight cut flush with the map's own edge, and the worn shape starts on the tile inside it.
+      if (worn && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) continue;
       const top = levels[t] as number;
       let foot = false;
       for (let dy = -1; dy <= 1 && !foot; dy++) {
@@ -310,7 +316,7 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
   }
   if (!any) return null;
   const spared = cliffSpare(input, mask, levels);
-  return { width, height, worn: input.cliffsWorn === true, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
+  return { width, height, worn, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
 }
 
 /**
