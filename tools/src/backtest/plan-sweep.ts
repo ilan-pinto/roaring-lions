@@ -52,6 +52,7 @@ import {
 import { challengeMissionIds } from '@lions/data';
 import { challengeLine, challengePlanVerdict, GATED_CHALLENGE_PLANS, isChallengePlan, tallyChallenge } from './challenge-reading';
 import { sweepVerdict } from './sweep-rate-bound';
+import { recordWinTimes } from './win-times';
 
 /** True inside a seed's child process. */
 export const PLAN_CHILD = process.env.PT_PLAN_CHILD === '1';
@@ -256,6 +257,7 @@ export async function drainPlanSweeps(
     reportLimitHeadroom([runLog]);
     reportMinWin([runLog], 1);
     const only = new Map([[seeds[0], runLog.slice()]]);
+    if (recordWinTimes(process.argv, seeds, only, [], true)) process.exitCode = 1;
     // GH-1395 slice 2: on the one seed, the challenge plans must still beat their challenge.
     reportChallengePlans([seeds[0]], only, runLog.filter((r) => r.expect === 'victory').map((r) => r.label));
     return only;
@@ -309,6 +311,8 @@ export async function drainPlanSweeps(
   }
   reportLimitHeadroom(bySeed.values());
   reportMinWin(bySeed.values(), seeds.length);
+  // GH-3335: `--win-times` writes the record of how long each winning plan takes (report only; `win-times.ts`).
+  if (recordWinTimes(process.argv, seeds, bySeed, [...failedSeeds.keys()], false)) process.exitCode = 1;
   // GH-1395 slice 2: a challenge plan is judged on its challenge's own terms at Standard (above), not on the posture
   // ladder or the report-only reading, whose children never play it.
   const plain = labels.filter((l) => !isChallengePlan(l));

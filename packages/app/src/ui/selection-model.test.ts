@@ -246,7 +246,7 @@ describe('chips — the one status line', () => {
   it('reports the worst thing true of the group, broken first', () => {
     expect(s({ count: 3, routed: 1, pinned: 2, aboard: 0, moving: 3 })).toEqual({
       status: '1 BROKEN',
-      statusTone: 'bad',
+      statusTone: 'bad', line: 'combat',
       mark: 'broken',
       detail: '2 PINNED',
     });
@@ -255,7 +255,7 @@ describe('chips — the one status line', () => {
   it('reports pinned over anything recoverable, in the warmer ink', () => {
     expect(s({ count: 3, routed: 0, pinned: 1, aboard: 1, moving: 2 })).toEqual({
       status: '1 PINNED',
-      statusTone: 'hot',
+      statusTone: 'hot', line: 'combat',
       mark: 'pinned',
       detail: null,
     });
@@ -265,7 +265,7 @@ describe('chips — the one status line', () => {
     // The spec's own reading: its Namer chip says `APS 3/4` while the card
     // beside it says the same unit is moving.
     expect(s({ count: 1, routed: 0, pinned: 0, aboard: 0, moving: 1, aps: { ammo: 3, magazine: 4 } })
-    ).toEqual({ status: 'APS 3/4', statusTone: null, mark: null, detail: null });
+    ).toEqual({ status: 'APS 3/4', statusTone: null, line: 'calm', mark: null, detail: null });
   });
 
   // Pass C2/C4 (D5, PA-33): a gunless Lavi read "APS 3/3". Break: drop the
@@ -273,7 +273,7 @@ describe('chips — the one status line', () => {
   it('puts the vehicle damage under pinned and over everything recoverable, with its mark', () => {
     expect(s({ count: 1, routed: 0, pinned: 0, gunOut: 1, aboard: 0, moving: 0, aps: { ammo: 3, magazine: 3 } })).toEqual({
       status: '1 GUN OUT',
-      statusTone: 'bad',
+      statusTone: 'bad', line: 'combat',
       mark: 'gunOut',
       detail: null,
     });
@@ -287,7 +287,7 @@ describe('chips — the one status line', () => {
   it('puts slowed under immobilised and over suppression, with its mark', () => {
     expect(s({ count: 1, routed: 0, pinned: 0, slowed: 1, aboard: 0, moving: 1 })).toEqual({
       status: '1 SLOWED',
-      statusTone: 'hot',
+      statusTone: 'hot', line: 'combat',
       mark: 'slowed',
       detail: null,
     });
@@ -312,7 +312,7 @@ describe('chips — the one status line', () => {
   it('names suppression and shaken under the damage, with no mark', () => {
     expect(s({ count: 3, routed: 0, pinned: 0, suppressed: 1, shaken: 2, aboard: 0, moving: 3 })).toEqual({
       status: '1 suppressed',
-      statusTone: 'hot',
+      statusTone: 'hot', line: 'combat',
       mark: null,
       detail: '2 shaken',
     });
@@ -342,6 +342,69 @@ describe('chips — the one status line', () => {
     ]);
     expect(chips[0].status).toBe('APS 4/6 +11');
     expect(s({ count: 1, routed: 0, pinned: 0, aboard: 0, moving: 0, aps: { ammo: 0, magazine: 3, reserve: 0 } }).status).toBe('APS 0/3 +0');
+  });
+});
+
+// GH-3264: the rounds left in weapons that can run out. Every oracle is a literal line.
+describe('chips — rounds left (GH-3264)', () => {
+  const s = (over: Parameters<typeof chipStatus>[0]) => chipStatus(over);
+  const base = { count: 3, routed: 0, pinned: 0, aboard: 0, moving: 0 };
+
+  it('says the group\'s rounds, with no tone and no second clause while nobody is empty', () => {
+    expect(s({ ...base, rounds: { slots: [{ left: 5, full: 12 }], empty: 0 } })).toEqual({ status: 'Rounds 5 of 12', statusTone: null, line: 'rounds', mark: null, detail: null });
+  });
+
+  it('an empty unit is counted in words beside the sum, in the warm ink: the sum alone would hide it', () => {
+    expect(s({ ...base, rounds: { slots: [{ left: 5, full: 12 }], empty: 1 } })).toEqual({ status: 'Rounds 5 of 12', statusTone: 'hot', line: 'rounds', mark: null, detail: '1 empty' });
+    expect(s({ ...base, rounds: { slots: [{ left: 0, full: 12 }], empty: 3 } })).toMatchObject({ status: 'Rounds 0 of 12', detail: '3 empty' });
+  });
+
+  it('a chip that stands for ONE unit does not count it as empty: "Rounds 0 of 4" already says it, and keeps the warm ink', () => {
+    expect(s({ ...base, count: 1, rounds: { slots: [{ left: 0, full: 4 }], empty: 1 } })).toEqual({ status: 'Rounds 0 of 4', statusTone: 'hot', line: 'rounds', mark: null, detail: null });
+    expect(s({ ...base, count: 1, rounds: { slots: [{ left: 12, full: 40 }, { left: 0, full: 8 }], empty: 1 } })).toEqual({ status: 'Rounds 12 of 40 · 0 of 8', statusTone: 'hot', line: 'rounds', mark: null, detail: null });
+    // Two units is where the sum can hide one: the count comes back.
+    expect(s({ ...base, count: 2, rounds: { slots: [{ left: 0, full: 8 }], empty: 2 } }).detail).toBe('2 empty');
+    expect(s({ ...base, count: 2, rounds: { slots: [{ left: 4, full: 8 }], empty: 1 } }).detail).toBe('1 empty');
+    expect(groupChips([unit({ typeId: 'crew', rounds: [{ left: 0, full: 4 }] })])[0]).toMatchObject({ status: 'Rounds 0 of 4', statusTone: 'hot', detail: null });
+  });
+
+  it('a type with two magazines says both sums, in the weapons\' order', () => {
+    expect(s({ ...base, rounds: { slots: [{ left: 3, full: 8 }, { left: 2, full: 4 }], empty: 0 } }).status).toBe('Rounds 3 of 8 · 2 of 4');
+  });
+
+  it('sits under every combat state and under "aboard", and over APS, a formation and "moving"', () => {
+    const rounds = { slots: [{ left: 5, full: 12 }], empty: 0 };
+    expect(s({ ...base, pinned: 1, rounds }).status).toBe('1 PINNED');
+    expect(s({ ...base, shaken: 1, rounds }).status).toBe('1 shaken');
+    expect(s({ ...base, aboard: 2, rounds }).status).toBe('2 aboard');
+    expect(s({ ...base, rounds, aps: { ammo: 3, magazine: 3 } }).status).toBe('Rounds 5 of 12');
+    expect(s({ ...base, rounds, formation: { column: 3 } }).status).toBe('Rounds 5 of 12');
+    expect(s({ ...base, moving: 3, rounds }).status).toBe('Rounds 5 of 12');
+  });
+
+  it('sums the sub-group: 4, 1 and 0 of 4 are 5 of 12 with one empty', () => {
+    const crew = (left: number): UnitFacts => unit({ typeId: 'crew', rounds: [{ left, full: 4 }] });
+    const [chip] = groupChips([crew(4), crew(1), crew(0)]);
+    expect(chip).toMatchObject({ status: 'Rounds 5 of 12', statusTone: 'hot', detail: '1 empty', mark: null, pinned: false });
+  });
+
+  it('sums each weapon on its own, and a unit with either weapon at zero counts as empty once', () => {
+    const jet = (a: number, b: number): UnitFacts => unit({ typeId: 'jet', rounds: [{ left: a, full: 4 }, { left: b, full: 2 }] });
+    const [chip] = groupChips([jet(4, 2), jet(0, 0), jet(1, 0)]);
+    expect(chip).toMatchObject({ status: 'Rounds 5 of 12 · 2 of 6', detail: '2 empty' });
+  });
+
+  it('a mixed selection: the chip of a type with no magazine is the chip it was, beside one that counts rounds', () => {
+    const plain = groupChips([unit(), unit({ moving: true })]);
+    const mixed = groupChips([unit(), unit({ typeId: 'crew', rounds: [{ left: 2, full: 4 }] }), unit({ moving: true })]);
+    expect(mixed.map((c) => c.typeId)).toEqual(['inf_squad', 'crew']);
+    expect(mixed[0]).toEqual(plain[0]);
+    expect(plain[0].status).toBe('1 moving');
+    expect(mixed[1].status).toBe('Rounds 2 of 4');
+  });
+
+  it('a unit that says it has no magazine (an empty list) counts no rounds', () => {
+    expect(groupChips([unit({ rounds: [] })])[0].status).toBe('holding');
   });
 });
 

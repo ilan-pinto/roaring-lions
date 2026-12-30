@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { QUALITY_PRESETS } from '../../../packages/render/src/quality';
+import { structureSize } from '../../validate_structure_size.mjs';
 import {
   backendRefusal,
   bufferRefusal,
@@ -82,7 +83,7 @@ function missionFacts(id: string): MissionFacts {
       const fromGrid = spec(bySymbol.get(map.rows[y]?.[x] ?? '.'));
       if (fromGrid) return fromGrid;
       for (const s of m.structures ?? []) {
-        const [w, h] = s.size ?? [1, 1];
+        const [w, h] = structureSize(s);
         if (x >= s.at[0] && x < s.at[0] + w && y >= s.at[1] && y < s.at[1] + h) return spec(byType.get(s.type));
       }
       return null;

@@ -313,6 +313,29 @@ describe('a member whose credits the server holds (flags.credits open, a row)', 
     expect(r.asks).toEqual([]);
   });
 
+  it('GH-3229: drawn offline, the connection returns with no other event, and the credit Buy opens', async () => {
+    const r = rig({ credits: row(), online: false });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(true);
+    r.online.on = true;
+    window.dispatchEvent(new Event('online'));
+    expect(rung(h).disabled).toBe(false);
+    expect(rung(h).title).not.toBe(t('stores.offlineCredits'));
+    expect(r.asks).toEqual([]);
+  });
+
+  it('GH-3229: drawn online, the connection drops with no other event, and the credit Buy closes with stores.offlineCredits', async () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(false);
+    r.online.on = false;
+    window.dispatchEvent(new Event('offline'));
+    expect(rung(h).disabled).toBe(true);
+    expect(rung(h).title).toBe(t('stores.offlineCredits'));
+  });
+
   it('with no flow (the offline Garage), the gate no longer exempts a credit Buy, and a stale handle writes nothing', async () => {
     const r = rig({ credits: row() });
     const h = garage(r, null);

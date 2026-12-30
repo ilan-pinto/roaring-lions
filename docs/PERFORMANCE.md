@@ -374,6 +374,12 @@ npx tsx tools/src/perf/three-units.ts
 - **40 timed ticks, 180 timed render frames per checkpoint**, after 5 tick /
   10 frame warmup respectively — unchanged from the harness's existing
   constants, not tuned for this doc.
+- **Time in short blocks, with the GPU clock beside the frames (GH-3155).** On an M3 Pro a headless loop that waits for the GPU after
+  every frame can lose three quarters of its clock after about 20 s, in one run and not in the next, and gets it back slowly. Keep a run under 15 s, alternate the arms, and
+  drop any block whose clock moved. The reader and the runs: `docs/notes/gh3155-gpu-clock/`.
+- **One `frame()` per animation frame on the node renderer.** On WebGPU and on its WebGL2 fallback, a second `frame()` in the same
+  animation frame does not draw the scene (21 render passes, then 1). Count the passes, and stop the run if a frame has fewer. The old
+  renderer draws every call.
 
 ---
 
@@ -892,10 +898,9 @@ recommendation either way.
   pattern (the same one the renderer curve uses, for comparability), not
   a real mission — the largest authored mission (65 units) is nowhere near
   either curve's tested range, so nothing here has been cross-checked
-  against real mission content at scale. `drawTrail` — CLAUDE.md's fourth
-  named debt, "O(width × height × routes) at 5 Hz" — is a render-side cost
-  and out of this section's ownership (`packages/render/`, not
-  `packages/sim/`); not measured here at all.
+  against real mission content at scale. `drawTrail`, the fourth named debt
+  ("O(width × height × routes) at 5 Hz"), is a render-side cost: measured and
+  removed on 28 Dec 2026, see "The tunnel spoil marks" (GH-3329).
 - **Not wired into CI or `pnpm test`** either, same as the harness above —
   a manual `npx tsx` command.
 
@@ -3899,3 +3904,28 @@ warm-ups:
 The cost repair costs what a blocking stake's does, within 10%: no fallback to a full compute is needed, and a run of wire laid a tile at
 a time pays the per-tile figure above per stake, as B1's walls do. The movement term is one byte read and one `fx.mul` per
 foot unit per tick, and only once a costed barrier has stood (`footCostLive`); a world without one runs no new instruction.
+
+## The tunnel spoil marks (GH-3329, 28 Dec 2026)
+
+Five times a second the renderer rewrites the marks of disturbed earth over the tunnel routes a player has found
+(`writeTrailInstances`). It used to look at every tile of the map once per found route. It now walks a list of the tiles the routes run
+under, made once a battlefield. The marks, their strengths, their order and their count are the same.
+
+**Conditions.** Apple M5 Pro (18 cores), Node v26.13.1, CPU only (no browser, no GPU: the upload and the draw are not in it), a busy
+machine at load average 27 to 34, base 1676c8bc8. The old and the new code ran in turn, three times each, in the same four minutes. The script times the
+code it is committed with; "before" is the same worlds and the same loop over a copy of the base's `trail-mesh.ts`, which is not committed. Read
+the ratios, not the microseconds. `npx tsx src/perf/trail-redraw-cost.ts` in `tools/`: a real `Sim`, every route found and
+covered in fresh spoil, which is the most a redraw can have to write. "Units" is what the game asks: `Sim.sideSeesTile` with 40 units.
+"All seen" leaves that question out, so it is the walk and the writing alone. Median of 600 redraws, the middle one of the three runs:
+
+| Map | Routes | Tiles under a route | All seen: before | after | Units: before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| 48x48 | 4 | 95 | 119 us | 4 us | 144 us | 19 us |
+| 48x48 | 16 | 364 | 447 us | 9 us | 511 us | 69 us |
+| 96x96 | 4 | 191 | 697 us | 5 us | 778 us | 64 us |
+| 96x96 | 16 | 748 | 1,905 us | 20 us | 2,265 us | 296 us |
+
+Making the list costs about one old redraw (0.2 ms at 48x48 with 4 routes, 2.6 ms at 96x96 with 16), at the first redraw of a battlefield
+and again only if the sim is given another route. A battlefield whose routes are never found pays it too, once; it paid nothing before. What is left on a found route is the sight question, one a tile with spoil on it.
+
+**Not measured:** the frame in a browser, and the buffer upload, which still sends the whole map's worth of instances at each redraw.
