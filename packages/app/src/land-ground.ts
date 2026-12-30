@@ -28,6 +28,7 @@ import type { RendererOptions } from '@lions/render';
 import { paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
+import { ORCHARD_GROVE } from './terrain-themes';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
 export const CALM_GROUND_TILE = 'gravelly_sand';
@@ -111,6 +112,8 @@ export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
+export { ORCHARD_GROVE } from './terrain-themes';
+
 export interface LandGroundChoice {
   readonly options: RendererOptions;
   /** What was drawn: the land program (High, Medium), today's program with the calm tones, or nothing of it. */
@@ -124,7 +127,7 @@ export interface LandGroundChoice {
  */
 export function withLandGround(
   options: RendererOptions,
-  map: Pick<ParsedMap, 'land'>,
+  map: Pick<ParsedMap, 'land'> & Partial<Pick<ParsedMap, 'grove'>>,
   at: { preset: string; timeOfDay?: string },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
@@ -137,6 +140,7 @@ export function withLandGround(
   const coast = asked === 'coast';
   // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
   const rockStep = map.land?.rockStep ?? 0;
+  const orchard = !coast && map.grove === ORCHARD_GROVE;
   const tones = coast
     ? {
         ...options.terrainTones,
@@ -188,7 +192,9 @@ export function withLandGround(
       ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
-      terrainTones: { ...tones, soilSoft: true as const },
+      // GH-3389: an olive basin's groves stand on tilled earth. Keyed on the map's own `grove` key, and set here alone,
+      // where the land program is drawn: today's program has a grove floor image of its own and reads no land field.
+      terrainTones: { ...tones, soilSoft: true as const, ...(orchard ? { landOrchard: true as const } : {}) },
     },
     ground: 'land',
   };

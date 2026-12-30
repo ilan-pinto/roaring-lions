@@ -26,7 +26,7 @@
  * Everything here is a pure function of the map's grids and of a world position, so a decor rule can ask the same question
  * the ground does (`landTopPocketAt`). Presentation only: nothing here is read by the sim.
  */
-import { DECOR_RIDGE } from './shared';
+import { DECOR_GROVE, DECOR_RIDGE } from './shared';
 import { fbm2 } from './noise';
 import type { TerrainInput } from './types';
 
@@ -100,6 +100,16 @@ export const LAND_HOUSE_REACH = 6;
 /** Round 2: no field soil on a camp's ground (`TerrainInput.treeClear`'s second bit), and it is back in full this many tiles
  *  out. Run 12's assembly area lay on the biggest field, so the force stood on the darkest ground of the map. */
 export const LAND_FIELD_CAMP_TILES = 2;
+/**
+ * GH-3389, the olive basin (`TerrainInput.landOrchard`). A worked grove stands on tilled earth: R is `LAND_ORCHARD_SHARE` on
+ * a grove tile and gone `LAND_ORCHARD_REACH` tiles past its edge, thinned by a noise of `LAND_ORCHARD_BREAK_TILES` a cycle,
+ * never below `LAND_ORCHARD_BREAK_FLOOR`. Where a cliff's foot or a pass asks for more, that stands.
+ */
+export const LAND_ORCHARD_SHARE = 0.95;
+export const LAND_ORCHARD_REACH = 0.9;
+export const LAND_ORCHARD_BREAK_TILES = 2.7;
+export const LAND_ORCHARD_BREAK_FLOOR = 0.75;
+const SEED_ORCHARD = 3251;
 const SEED_FIELD = 3221;
 const SEED_DUST = 3229;
 const SEED_GRAVEL = 3217;
@@ -181,6 +191,32 @@ export function landFieldAt(px: number, pz: number, house: number): number {
 export function landFieldEdgeAt(px: number, pz: number): boolean {
   const share = smoothstep(LAND_FIELD_LO, LAND_FIELD_HI, fbm2(px, pz, LAND_FIELD_TILES, 2, SEED_FIELD));
   return share > 0.1 && share < 0.9;
+}
+
+/** Tiles from a world point to the nearest grove tile's edge (0 on one), or Infinity when none is within a tile. */
+export function landGroveDistance(input: TerrainInput, px: number, pz: number): number {
+  const decor = input.decor;
+  if (decor === undefined || decor === null) return Infinity;
+  const hx = Math.floor(px);
+  const hz = Math.floor(pz);
+  let best = Infinity;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = hx + dx;
+      const tz = hz + dz;
+      if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || decor[tz * input.width + tx] !== DECOR_GROVE) continue;
+      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** The tilled-earth share at a world point, `grove` tiles from the nearest grove tile's edge: 0 to `LAND_ORCHARD_SHARE`. */
+export function landOrchardAt(px: number, pz: number, grove: number): number {
+  if (!(grove < LAND_ORCHARD_REACH)) return 0;
+  const fine = 0.5 + 0.5 * fbm2(px, pz, LAND_ORCHARD_BREAK_TILES, 2, SEED_ORCHARD);
+  return LAND_ORCHARD_SHARE * (1 - smoothstep(0, LAND_ORCHARD_REACH, grove)) * (LAND_ORCHARD_BREAK_FLOOR + (1 - LAND_ORCHARD_BREAK_FLOOR) * Math.min(1, Math.max(0, fine)));
 }
 
 /** The dust share at a world point of open ground, `house` tiles from the nearest building: 0 to 1, 0 from the reach on. */
@@ -330,6 +366,7 @@ export function buildLandField(input: TerrainInput): LandField {
   const { width, height } = input;
   const size = LAND_SIZE;
   const fields = input.landFields === true;
+  const orchard = input.landOrchard === true;
   const passes = fields ? new Float32Array(0) : landPasses(input);
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
@@ -349,7 +386,10 @@ export function buildLandField(input: TerrainInput): LandField {
         data[o + 1] = byte(landDustAt(px, pz, house));
         continue;
       }
-      data[o] = top ? 0 : byte(landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz)));
+      const earth = top ? 0 : landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz));
+      // GH-3389: tilled earth under a grove, where the map is an olive basin; a building's pad takes none.
+      const tilled = orchard && !top && input.blocked[tz * width + tx] === 0 ? landOrchardAt(px, pz, landGroveDistance(input, px, pz)) : 0;
+      data[o] = byte(Math.max(earth, tilled));
       data[o + 2] = top ? byte(landTopPocketAt(input, px, pz)) : 0;
     }
   }

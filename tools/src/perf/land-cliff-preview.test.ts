@@ -3,12 +3,16 @@
  *
  *   LAND_CLIFF_PREVIEW=tel_marum_2:20,28,48,44 LAND_CLIFF_PREVIEW_OUT=/abs/path.ppm \
  *     node_modules/.bin/vitest run tools/src/perf/land-cliff-preview.test.ts --disable-console-intercept
- *       [LAND_CLIFF_PREVIEW_ZOOM=2] [LAND_CLIFF_PREVIEW_LAND=today]
+ *       [LAND_CLIFF_PREVIEW_ZOOM=2] [LAND_CLIFF_PREVIEW_LAND=today] [LAND_CLIFF_PREVIEW_CLIFFS=worn] [LAND_CLIFF_PREVIEW_SHADE=vertex]
  *
  * A TOOL IN A TEST FILE, skipped unless `LAND_CLIFF_PREVIEW` is set (`land-census.test.ts` says why). It asserts nothing.
  * It builds the ground mesh the renderer builds (`buildGroundTiled`), and draws the triangles of the tiles `x0,y0` to
  * `x1,y1` with a z-buffer, in the game's own dimetric view (2:1, 10 px a level at zoom 1), each triangle in its vertex
  * colour under one sun and a flat sky.
+ *
+ * `LAND_CLIFF_PREVIEW_CLIFFS` is the value of `land.cliffs` the map is cut with (`blocks` when absent). `LAND_CLIFF_PREVIEW_SHADE=vertex`
+ * lights each corner of a triangle with the normal the mesh carries there and blends across it, as the game's light does
+ * (GH-3389: a worn bank's brow is a curve only in its normals); absent, each triangle is lit flat by its own plane.
  *
  * WHAT IT IS NOT. No ground image, no grain, no shadow, no ambient occlusion, no plants, no units, no tone mapping: the
  * shapes and their light and shade, nothing of the surface. It is a way to see whether a rule reads as posts or as one rib
@@ -27,6 +31,8 @@ const ASKED = process.env.LAND_CLIFF_PREVIEW;
 const OUT = process.env.LAND_CLIFF_PREVIEW_OUT;
 const ZOOM = Number(process.env.LAND_CLIFF_PREVIEW_ZOOM ?? '2');
 const TODAY = process.env.LAND_CLIFF_PREVIEW_LAND === 'today';
+const CLIFFS = process.env.LAND_CLIFF_PREVIEW_CLIFFS ?? 'blocks';
+const SHADE_VERTEX = process.env.LAND_CLIFF_PREVIEW_SHADE === 'vertex';
 /** The day sun, as `lighting.ts` has it (restated: this file must not import three). */
 const SUN = [-0.406, 0.819, 0.406] as const;
 const AMBIENT = 0.38;
@@ -40,7 +46,7 @@ describe.skipIf(ASKED === undefined || OUT === undefined)('GH-3187 cut rock, pre
     const [id, box] = (ASKED as string).split(':') as [string, string];
     const [x0, y0, x1, y1] = box.split(',').map(Number) as [number, number, number, number];
     const json = maps[id as MapId] as MapJson & { land?: Record<string, string> };
-    const parsed = parseMap(TODAY ? ({ ...json, land: undefined } as MapJson) : ({ ...json, land: { ...(json.land ?? {}), cliffs: 'blocks' } } as MapJson));
+    const parsed = parseMap(TODAY ? ({ ...json, land: undefined } as MapJson) : ({ ...json, land: { ...(json.land ?? {}), cliffs: CLIFFS } } as MapJson));
     const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
     applyTerrain(parsed, sim);
     const typeIdx = new Map<string, number>();
@@ -55,6 +61,7 @@ describe.skipIf(ASKED === undefined || OUT === undefined)('GH-3187 cut rock, pre
     const P = g.mesh.positions;
     const C = g.mesh.colors;
     const I = g.mesh.indices;
+    const N = g.mesh.normals;
 
     const sx = (x: number, z: number): number => (x - z) * HALF_W * ZOOM;
     const sy = (x: number, z: number, h: number): number => (x + z) * HALF_H * ZOOM - h * UP * ZOOM;
@@ -89,9 +96,11 @@ describe.skipIf(ASKED === undefined || OUT === undefined)('GH-3187 cut rock, pre
           nx /= nl; ny /= nl; nz /= nl;
           if (ny < -1e-6 || (Math.abs(ny) <= 1e-6 && nx + nz < 0)) { nx = -nx; ny = -ny; nz = -nz; }
           const light = AMBIENT + (1 - AMBIENT) * Math.max(0, nx * SUN[0] + ny * SUN[1] + nz * SUN[2]) / Math.hypot(...SUN);
-          const r = toByte(lin(C[a * 3] as number) * light);
-          const gr = toByte(lin(C[a * 3 + 1] as number) * light);
-          const bl = toByte(lin(C[a * 3 + 2] as number) * light);
+          // Each corner's own light, from the normal the mesh carries there.
+          const own = (of: ArrayLike<number>, v: number): number =>
+            AMBIENT + ((1 - AMBIENT) * Math.max(0, (of[v * 3] as number) * SUN[0] + (of[v * 3 + 1] as number) * SUN[1] + (of[v * 3 + 2] as number) * SUN[2])) / Math.hypot(...SUN);
+          const lights = SHADE_VERTEX && N !== undefined ? [own(N, a), own(N, b), own(N, c)] : [light, light, light];
+          const base = [lin(C[a * 3] as number), lin(C[a * 3 + 1] as number), lin(C[a * 3 + 2] as number)];
           const px = [sx(ax, az) - left, sx(bx, bz) - left, sx(cx, cz) - left];
           const py = [sy(ax, az, ah) - top, sy(bx, bz, bh) - top, sy(cx, cz, ch) - top];
           const pd = [ax + az + ah * 2, bx + bz + bh * 2, cx + cz + ch * 2];
@@ -111,9 +120,10 @@ describe.skipIf(ASKED === undefined || OUT === undefined)('GH-3187 cut rock, pre
               const at = v * W + u;
               if (d <= (depth[at] as number)) continue;
               depth[at] = d;
-              rgb[at * 3] = r;
-              rgb[at * 3 + 1] = gr;
-              rgb[at * 3 + 2] = bl;
+              const l = w0 * (lights[0] as number) + w1 * (lights[1] as number) + w2 * (lights[2] as number);
+              rgb[at * 3] = toByte((base[0] as number) * l);
+              rgb[at * 3 + 1] = toByte((base[1] as number) * l);
+              rgb[at * 3 + 2] = toByte((base[2] as number) * l);
             }
           }
           drawn++;

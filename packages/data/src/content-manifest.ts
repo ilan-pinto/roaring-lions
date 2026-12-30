@@ -74,7 +74,7 @@ export const mapManifest = {
   tile_road: {"name":"Tile Study — Road Track"},
   tile_scrub: {"name":"Tile Study — Rough Scrub"},
   tutorial_ground: {"name":"Tutorial Ground"},
-  umm_zeitoun: {"name":"Umm Zeitoun — The Basin"},
+  umm_zeitoun: {"name":"Umm Zeitoun — The Basin","authored":{"starts":[[24,45]],"points":[[14,7],[20,12],[30,22],[36,22],[10,23],[37,23],[23,33],[14,35],[14,41],[24,42],[26,42],[27,42],[22,44],[24,44],[26,44],[28,44],[24,45]]}},
   umm_zeitoun_2: {"name":"Umm Zeitoun — The South Rim"},
   umm_zeitoun_3: {"name":"Umm Zeitoun — Between the Horns"},
   umm_zeitoun_4: {"name":"Umm Zeitoun — Shelf and Summit"},

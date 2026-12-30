@@ -19611,11 +19611,17 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3389: and worn round, a sandstone bank.
+    ...(tones.cliffsWorn === true ? { cliffsWorn: true as const } : {}),
     // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
     ...(tones.landFields === true ? { landFields: true as const } : {}),
+    // GH-3389: tilled earth under an olive grove.
+    ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
+    // GH-3389: and no wild shrub on its floor, on every preset.
+    ...(tones.landTilled === true ? { landTilled: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

@@ -150,6 +150,8 @@ export interface TerrainInput {
    * every other map, and `false` is never written, so their input is byte-for-byte what it was.
    */
   cliffs?: true;
+  /** GH-3389: with `cliffs`, the cut is a wind-worn bank (`cliff.ts`, THE WORN BANK). From a map's `land.cliffs: "worn"`. */
+  cliffsWorn?: true;
   /**
    * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
    * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
@@ -171,6 +173,11 @@ export interface TerrainInput {
   landform?: true;
   /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
   landFields?: true;
+  /** GH-3389 (the olive basin): tilled earth under a grove and a little past its edge (`land-field.ts`, `landOrchardAt`), and a
+   *  grove tile's ground is the open ground's slot, so that earth is drawn on it (`control-map.ts`, `tileSurface`). */
+  landOrchard?: true;
+  /** GH-3389: a worked orchard's floor carries no wild shrub (`decor-place.ts`, `tilledFloor`). From `TerrainTones.landTilled`. */
+  landTilled?: true;
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,
