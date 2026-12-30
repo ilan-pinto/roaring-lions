@@ -97,8 +97,10 @@ import {
   flightKey,
   ridersOf,
   type MissionView,
+  type ObjectiveView,
   type Tone,
 } from './hud-model';
+import { tunnelTallyText } from './tunnel-tally';
 import {
   ORDERS,
   breachButton,
@@ -531,6 +533,16 @@ export interface HudDeps {
   /** The friendly unit under the pointer (`Renderer.rangeRingPreview`), -1
    *  for none: hovering one inside a building shows that building's count. */
   hoverFriendly?: () => number;
+}
+
+/** GH-3374: a collapse objective's route count, as a segment of its own after the line it belongs to. Outside that
+ *  line because the line is the strip's one shrinking field and is cut to nothing on a narrow screen. */
+function tallySegment(o: ObjectiveView): string[] {
+  if (!o.tunnels) return [];
+  return [
+    `<span class="rl-strip__obj rl-strip__tally" data-tally="${escapeHtml(o.id)}">` +
+      `${escapeHtml(tunnelTallyText(o.tunnels, 'strip'))}</span>`,
+  ];
 }
 
 export class Hud {
@@ -1866,6 +1878,7 @@ export class Hud {
                 `<span class="rl-strip__obj-text">${words}</span> <b class="${textToneClass(hold.tone)}">${hold.text}</b></span>`
             : `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">${words}</span>`
         );
+        rows.push(...tallySegment(primary));
       }
       if (deadline && this.shown('objective') && this.shown('clock')) {
         // A failable primary's clock, running out while the strip shows a
@@ -1880,6 +1893,7 @@ export class Hud {
             `<b class="${textToneClass(deadline.tone)}">${escapeHtml(deadline.text)}</b> ` +
             `${escapeHtml(deadline.objective.text)}</span>`
         );
+        rows.push(...tallySegment(deadline.objective));
       }
       // GH-540: the time limit's last minute (Ruling (lead, 2026-10-13), D2). Its own segment, after
       // the deadline line, so it never displaces an objective's clock.

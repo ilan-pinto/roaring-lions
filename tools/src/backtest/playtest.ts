@@ -4499,11 +4499,14 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // mission's line is dev's to the byte. Stars did not move. Was 11227. `CAMPAIGN_CREDITS` moves with it, 11227 -> 11287. One `min_win_seconds` floor is lowered
 // to a quarter of the fastest win (jurf_nadi_4 48 -> 47, fastest 191 s). These are dev-tip numbers: a branch that lands beside another ladder move (save epoch 11)
 // is re-measured on the merged tree, never summed by hand.
-// GH-1387 (Tel Marum III, the purse trial) on the epoch-11 tree: -212, 11269 -> 11057, the printed per-mission credits of a full playtest of the
+// GH-3271 (2026-12-28, concertina wire outside First Light's wall): +10, 11269 -> 11279, read off the printed per-mission credits of a full playtest on the branch against a full
+// playtest of its base (dev 1676c8bc8, seed 424242). One mission moves: beit_sahwan_breach 190 -> 200, the loaned medic squad survives. Over the 30 swept seeds the plan's own losses do not move (3.23 a run
+// with and without the wire). Stars (113) did not move. Was 11269. `CAMPAIGN_CREDITS` moves with it. No `min_win_seconds` floor moved.
+// GH-1387 (Tel Marum III, the purse trial) on the epoch-12 tree: -212, 11279 -> 11067, the printed per-mission credits of a full playtest of the
 // merged tree against dev's own (seed 424242). Four missions move: tel_marum_3_clearance 295 -> 133 (two stars, a dearer win on a smaller loan),
 // qarn_hadid_2_foothold 220 -> 190, qarn_hadid_3_clearance 219 -> 209 and umm_zeitoun_4_clearance 245 -> 235 (the lighter roster it hands on).
-// Stars 113 -> 112. Was 11269. `CAMPAIGN_CREDITS` moves with it.
-const LADDER_CREDITS = 11057;
+// Stars 113 -> 112. Was 11279. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11067;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

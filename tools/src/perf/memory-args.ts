@@ -122,6 +122,10 @@ export interface Args {
    *  the process total grows, the JS heap and the GL ledger do not. The falsification input for the process ceilings: the leak a ceiling that
    *  carries 200 MiB of the browser's own inspector copies cannot see. 0 (default) injects nothing. */
   injectLeakMiB: number;
+  /** `--part=walk|orders` (GH-3430): read only that half of the default walk and write it with `--out`, unjudged. `all` (default): the whole walk. */
+  part: 'all' | 'walk' | 'orders';
+  /** `--judge=<walk.json>,<orders.json>` (GH-3430): no browser; judge the two parts together, with `--gate`. */
+  judgeFiles: string[];
 }
 
 /** The walk's arguments. `repoRoot` resolves `--out` and `--heap-snapshots` (the npm script's cwd is tools/). */
@@ -150,6 +154,14 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   // `pnpm --filter @lions/tools`, whose cwd is tools/ (the golden gate's
   // `--out-dir` was bitten by exactly this).
   const out = get('out');
+  const part = get('part') ?? 'all';
+  if (part !== 'all' && part !== 'walk' && part !== 'orders') throw new InstrumentError(`--part must be walk or orders, got ${part}`);
+  // A part is half of the walk CI gates: it is judged only beside its other half, and only the default missions have one.
+  if (part !== 'all' && (argv.includes('--gate') || desktop || chosen)) throw new InstrumentError('--part reads half of the default walk: it takes no --gate, --desktop, --missions or --sandbox');
+  const judgeFiles = get('judge')?.split(',').filter(Boolean).map((f) => path.resolve(repoRoot, f)) ?? [];
+  if (get('judge') !== undefined && (!argv.includes('--gate') || judgeFiles.length === 0 || part !== 'all')) {
+    throw new InstrumentError('--judge=<walk.json>,<orders.json> needs --gate and takes no --part');
+  }
   return {
     missions,
     sandboxes,
@@ -168,6 +180,8 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
     desktop,
     inspector,
     injectLeakMiB,
+    part,
+    judgeFiles,
   };
 }
 

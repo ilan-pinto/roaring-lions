@@ -200,4 +200,4 @@ describe('versus field works: the snapshot carries side 1 only for a works-only 
 /** `runtimeSchemaDigest()` with the table as it stood at 93448908f (measured by restoring that file and reading it). Unmoved by
  *  GH-1438 E8 pacing: an unconditional `abductPace` row moved it to 170229527 (PR 1663's first head, 12faf7407), the
  *  `when: 'abduct'` form leaves it here (the PM ruling, option (b), 19 Nov 2026). */
-const RUNTIME_DIGEST_BEFORE_ROWS = 65675699;
+const RUNTIME_DIGEST_BEFORE_ROWS = 2496806230; // GH-3374's row `tunnelsSeen` (epoch 12) moved it from 65675699
