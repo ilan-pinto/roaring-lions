@@ -7533,8 +7533,11 @@ export class Sim {
     // one bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. A
     // halted one heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any
     // distance short. Only a body is ever read that way; for the rest a goal nobody reads is left as it was.
+    // A medic dragging a man keeps his: `medicDrag` reads it to know where to put the man down, and a Column's drill
+    // halts him in mid-drag (`stepFormationContact`). `stepTunnelEntry` reads "stopped at the goal" as arrival, so a
+    // halt that is not an order must drop `tunnelGoal` itself (`identifyDevice`, `trySurrender`).
     const t = this.unitTypes[this.typeIdx[id]];
-    if (t.sepHalfWid > 0 && !t.isAir) {
+    if (t.sepHalfWid > 0 && !t.isAir && this.medState[id] !== MED_DRAGGING) {
       this.goalX[id] = this.posX[id];
       this.goalY[id] = this.posY[id];
     }
@@ -15786,6 +15789,7 @@ export class Sim {
       }
       this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
       this.defuseTicks[i] = 0;
+      if (this.tnOrderLive) this.tunnelGoal[i] = -1; // GH-3293: nor on its way underground, as the halt order ends that too
       if (this.repairLive) this.repairTarget[i] = -1; // GH-10 x GH-7 (save epoch 11): a repairer off its job, as the halt order takes it (else stepRepairers walks him on this tick)
       this.haltUnit(i);
     }

@@ -3,8 +3,11 @@
 // footprint here is a TEST-ONLY literal, and every expected number is a literal with its arithmetic beside it; the
 // shipped types' circles (S5c, GH-3293) are tested in tools/src/foot_footprint.test.ts. Raw Q16.16 throughout: 65536
 // is one tile, 3277 is 0.05 tile.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { DW_DEVICE } from './device-world.test-helper';
 import { fx, type Fx } from './fixed';
+import type { FormationJson } from './formation-template';
 import { Sim, type UnitTypeJson } from './sim';
 import { SEP_VALVE_TICKS } from './tuning';
 import { forkWitnessSeries } from './snapshot-witness';
@@ -284,6 +287,77 @@ describe('a unit sent to the tile a halted unit was bound for goes on to it', ()
     expect(Math.abs(sim.state.posY[second] - f(10.5))).toBeLessThanOrEqual(f(0.1));
     // The halted one stays halted, where it stood.
     expect([sim.state.moving[first], sim.state.posX[first], sim.state.posY[first]]).toEqual([0, x0, y0]);
+  });
+});
+
+// The halt above writes the unit's own position as its goal, so "stopped at its goal" is true of it wherever it stands. Two
+// steps ask exactly that, and each has a halt that is not a player's order: the find of a device, and a Column's contact drill.
+describe('a halt on the way is not an arrival (GH-3293)', () => {
+  it.each([['no body', 0], ['a body', 0.4]] as const)('%s: a team halted by its find of a device, bound for its tunnel, does not go under there', (_n, r) => {
+    const sim = new Sim({ seed: 5, width: 40, height: 14, capacity: 16, humanHeld: [true, true] });
+    const route = sim.addTunnel({ id: 't', points: [[30, 6], [36, 6]], dig_tiles_per_s: 1, pre_dug: true, side: 1 });
+    const body = r > 0 ? { footprint: { half_length_tiles: r, half_width_tiles: r } } : {};
+    const type = sim.addUnitType({ ...team('fs5_finder', 0.4), sensors: { optics: 1, sight_tiles: 6, signature: 1 }, abilities: ['defuse'], mobility: { speed_tiles_s: 1, ...body } });
+    sim.addDeviceType(DW_DEVICE);
+    sim.addDevice('dw_charge', 14, 6, 0);
+    const u = sim.spawn(type, 1, f(4.5), f(6.5));
+    sim.queueCommand({ kind: 'enterTunnel', ids: [u], tunnel: route });
+    let found = false;
+    for (let tick = 0; tick < 200; tick++) found = sim.tick().some((e) => e.kind === 'deviceContact' && e.level === 'identified') || found;
+    expect(found).toBe(true);
+    expect(sim.state.moving[u]).toBe(0);
+    expect(sim.state.posX[u]).toBeLessThan(f(12)); // the mouth is at tile 30
+    expect(sim.state.tunnelIn[u]).toBe(-1);
+    // And its order is over, as a halt order ends it: put on the mouth later, it does not go under either.
+    sim.state.posX[u] = f(30.5);
+    sim.tick();
+    expect(sim.state.tunnelIn[u]).toBe(-1);
+  });
+
+  interface Med {
+    medState: Uint8Array;
+    medTarget: Int32Array;
+    fmDuty: Uint8Array;
+    fgState: Uint8Array;
+    startDrag(m: number, w: number, tile: number): void;
+  }
+  it.each([['no body', 0], ['a body', 0.45]] as const)("%s: a medic dragging a man clear when his Column halts takes him the whole way", (_n, r) => {
+    const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 32 });
+    sim.addUnitType({ id: 'fs5_down', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true }, mobility: { speed_tiles_s: 0.12 }, sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 } });
+    const body = r > 0 ? { footprint: { half_length_tiles: r, half_width_tiles: r } } : {};
+    const rifles = sim.addUnitType({ ...team('fs5_rifles', 0.4), hull: { ...SOFT, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type: 'fs5_down' } }, mobility: { speed_tiles_s: 1 } });
+    const medic = sim.addUnitType({
+      ...team('fs5_medic', 0.45), abilities: ['rescue'], hull: { ...SOFT, hp: 200, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+      mobility: { speed_tiles_s: 1, ...body }, rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+    });
+    sim.addFormationType(JSON.parse(readFileSync(new URL('../../../data/formations/column.json', import.meta.url), 'utf8')) as FormationJson);
+    const a = sim.spawn(rifles, 0, f(24.5), f(30.5));
+    const b = sim.spawn(rifles, 0, f(25.5), f(30.5));
+    const m = sim.spawn(medic, 0, f(24.5), f(31.5));
+    sim.queueCommand({ kind: 'move', ids: [a, b, m], x: f(24.5), y: f(8.5), formation: 'column' });
+    for (let tick = 0; tick < 30; tick++) sim.tick();
+    // One man of `a` goes down with nobody to blame for it, so the Column marches on and the medic is called out to him.
+    sim.debugSplash(sim.state.posX[a], sim.state.posY[a], fx.fromInt(100), fx.fromInt(100), f(0.2), -1, -1);
+    const med = sim as unknown as Med;
+    for (let tick = 0; tick < 10 && med.medTarget[m] < 0; tick++) sim.tick();
+    const w = med.medTarget[m];
+    expect(w).toBeGreaterThanOrEqual(0);
+    expect(med.fmDuty[m]).toBe(2); // OUT
+    // Poked: he takes hold of the man at once, with a tile two west to drag him to (the sim's own writer of a drag).
+    sim.state.posX[w] = sim.state.posX[m];
+    sim.state.posY[w] = sim.state.posY[m];
+    const tx = (sim.state.posX[m] >> 16) - 2;
+    med.startDrag(m, w, (sim.state.posY[m] >> 16) * 48 + tx);
+    const dragging = med.medState[m];
+    expect(med.fgState[0]).toBe(1); // marching
+    // An enemy's round lands by `b`: that is the contact, and its halt drill runs over every member, the medic too.
+    const foe = sim.spawn(rifles, 1, f(40.5), f(40.5));
+    sim.debugSplash(sim.state.posX[b], sim.state.posY[b], fx.fromInt(1), 0, f(0.2), foe, -1);
+    for (let tick = 0; tick < 3; tick++) sim.tick();
+    expect(med.fgState[0]).toBe(3); // in contact
+    expect(med.medState[m]).toBe(dragging);
+    for (let tick = 0; tick < 300 && med.medState[m] === dragging; tick++) sim.tick();
+    expect(sim.state.posX[m]).toBe(fx.fromInt(tx) + 32768);
   });
 });
 
