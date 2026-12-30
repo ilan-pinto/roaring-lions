@@ -1,8 +1,8 @@
 /**
  * GH-3390: the coastal plain's thirteen maps with the land block each is to carry, checked with no browser.
  *
- * Two of them carry the block in their files today (`deir_amun_3`, `mina_sahil`: the picture for the lead). The other
- * eleven are given theirs here, in memory, so that the three promises of the task are measured on every map of the group
+ * Five of them carry the block in their files today (`deir_amun_3` and the four Mina Sahil maps). The other
+ * eight are given theirs here, in memory, so that the three promises of the task are measured on every map of the group
  * before any of them ships:
  *  - no tile, cover or height change: the same sim to the hash, at once and after two seconds;
  *  - the drawn rock keeps the blocked tiles' outline: nothing of a cut tile is drawn outside it or above its own level, a
@@ -48,7 +48,7 @@ const GROUP: Readonly<Record<string, Block>> = {
   tutorial_ground: FLAT,
 };
 /** The maps whose FILES carry the block today (the picture's two). The pin a map's turning-on edits. */
-const IN_FILE = ['deir_amun_3', 'mina_sahil'];
+const IN_FILE = ['deir_amun_3', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'];
 /** One elevation level in world units, restated: 0.7655 m at 3 m a tile. */
 const LEVEL = 0.255155;
 const BG = paletteColor('shadow.1');
@@ -128,7 +128,7 @@ describe('GH-3390: the group, and which of its files carry the block', () => {
     }
   });
 
-  it('two files carry it today, with exactly the block written here, and the other eleven carry none', () => {
+  it('five files carry it today, with exactly the block written here, and the other eight carry none', () => {
     const carrying = Object.keys(GROUP).filter((id) => fileOf(id).land !== undefined);
     expect(carrying).toEqual(IN_FILE);
     for (const id of IN_FILE) expect(fileOf(id).land, id).toEqual(GROUP[id]);

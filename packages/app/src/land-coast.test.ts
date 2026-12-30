@@ -13,9 +13,9 @@ import { rampStep, withLandGround } from './land-ground';
 import { authoredFor } from './tree-clear';
 
 const COAST_MAPS = ['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4'] as const;
-/** GH-3390: the coastal plain's first two maps name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts:
+/** GH-3390: `deir_amun_3` and the four Mina Sahil maps name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts:
  *  the floors below are Beit Sahwan's (Mina Sahil grows no tree at all, and Deir Amun's bank is far more rock). */
-const NAMED = [...COAST_MAPS, 'deir_amun_3', 'mina_sahil'] as const;
+const NAMED = [...COAST_MAPS, 'deir_amun_3', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'] as const;
 
 function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'high'): ReturnType<typeof withLandGround> & { before: ReturnType<typeof rendererOptionsFor> } {
   const parsed = parseMap(json);

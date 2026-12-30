@@ -198,11 +198,11 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on the four Tel Marum maps and Umm Zeitoun, whole and with the olive, and on six more: each map gets its block after the lead has seen its picture', () => {
+  it('is on the four Tel Marum maps and Umm Zeitoun, whole and with the olive, and on nine more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    // GH-3390: `deir_amun_3` and `mina_sahil` carry theirs for the lead's picture of the coastal plain.
+    // GH-3390: `deir_amun_3` and the four Mina Sahil maps carry theirs.
     // GH-3389: Umm Zeitoun is the first of the limestone hills' maps, with the hills' whole block (its picture is still owed).
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'deir_amun_3', 'mina_sahil', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun']);
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'deir_amun_3', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun']);
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });
 
@@ -214,7 +214,7 @@ describe('the land block (GH-3187)', () => {
     expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
     // GH-3390: the first two of the plain's own maps; the wide bank of `deir_amun_3` is drawn a step down the rock's ramp.
     expect(parseMap(maps.deir_amun_3 as MapJson).land).toEqual({ cliffs: 'worn', plants: 'clumps', ground: 'coast', rockStep: 1 });
-    expect(parseMap(maps.mina_sahil as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
+    for (const id of ['mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ plants: 'clumps', ground: 'coast' });
     // `coast` is a value like any other: an unknown one is still refused by name.
     expect(() => parseMap({ ...(maps.beit_sahwan_3 as MapJson), land: { ground: 'shore' } } as unknown as MapJson)).toThrow(/land ground must be 'calm' or 'coast', got 'shore'/);
   });
