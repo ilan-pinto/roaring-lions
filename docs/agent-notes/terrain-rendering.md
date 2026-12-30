@@ -647,6 +647,17 @@ Where it could change: the walk grows with map AREA and a chunk's cost does not,
 there (`perf:cullpan`, then this experiment), do not extrapolate from here. A cheaper cull would be a three change (a cached world
 sphere per instance), not a chunk.
 
+**That finding is about zoom 1 and closer. Zoomed right out, the decor is drawn by instancing (GH-3403, `terrain/decor-far.ts`).** At zoom
+0.35 nearly every instance is in view, so no cull can shorten the list: 12,500 entries a frame on `long_crest`, 8 ms of the frame.
+`buildFarDecor` reads the batches back into one `InstancedMesh` a model, and `stepFarDecor` draws that set at zoom 0.50 and further out,
+the batches again above 0.55. Zoomed in it would lose, because an `InstancedMesh` is not culled per instance. Three rules:
+- **One set is visible, never both**: `FarDecor.set` is the only writer. The `decor` debug layer hides the group they both stand in.
+- **Warm BOTH sets after EVERY rebuild** (`warmFarDecorPrograms`, a new key each time). A rebuild makes new materials, and disposing the old ones
+  deletes the programs nothing else holds, so a once-only warm-up brings the first-switch stutter back after the first collapse.
+- **A shader that reads `batchingMatrix` needs its `USE_INSTANCING` branch** (`wind.ts` and `disturb.ts` have one), or a far plant bends
+  as if it stood at the map's origin. The node foliage twin has none, so a node boot builds no far set.
+Maps of 48x48 or less build none (`chunkGridFor`). Numbers and the options not taken: `docs/superpowers/specs/2026-12-30-far-zoom-decor.md`.
+
 **Memory cost.** Before, `toGeometry` wrapped the whole-map arrays without copying them (only the linearised colours were new). A chunk
 is a copy of its tiles' range, so a chunked map holds the ground and scatter mesh twice in the JS heap: the whole-map `TiledMeshData`
 the splice needs as `prev` (required, and kept before this change too) plus the per-chunk attribute and index arrays. Measured on Rujm
