@@ -226,10 +226,10 @@ describe('officers S7: the men of his team (D2)', () => {
 });
 
 /** The runtime schema digest of every shipped mission's runtime but an abducting one (`abduct-snapshot-row.test.ts`). */
-const DIGEST_BEFORE = 65675699;
+const DIGEST_BEFORE = 2496806230; // GH-3374's row `tunnelsSeen` (epoch 12) moved it from 65675699
 /** An officer runtime's: the table with `officerIds|when:officer` folded in (measured, then pinned). S6 added
  *  `priorityCalls` and `priorityReadyTick`. Was 2173986392. */
-const DIGEST_OFFICER = 4133808249;
+const DIGEST_OFFICER = 1340507428; // the same row: was 4133808249
 const headerDigest = (bytes: Uint8Array): number => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(SNAPSHOT_FIXED_HEADER_BYTES - 4, true);
 const idsOf = (rt: MissionRuntime): number[] => (rt as unknown as { officerIds: number[] }).officerIds;
 
