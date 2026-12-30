@@ -196,10 +196,10 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on the four Tel Marum maps, whole and with the olive, and on eight more: each map gets its block after the lead has seen its picture', () => {
+  it('is on the four Tel Marum maps, whole and with the olive, and on ten more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
     // GH-3390: `deir_amun_3` and `mina_sahil` carry theirs for the lead's picture of the coastal plain.
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'deir_amun_3', 'milh_flats', 'mina_sahil', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan']);
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'deir_amun_3', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });
 

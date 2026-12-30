@@ -4,6 +4,7 @@
   "width": 96,
   "height": 96,
   "terrain": "arid",
+  "land": { "plants": "clumps", "ground": "gravel" },
   "markers": {
     "bluff_far_0": [64, 14],
     "bluff_far_1": [31, 81],

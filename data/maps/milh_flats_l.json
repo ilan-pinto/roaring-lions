@@ -4,6 +4,7 @@
   "width": 96,
   "height": 96,
   "terrain": "arid",
+  "land": { "plants": "clumps", "ground": "salt" },
   "markers": {
     "cairn_0": [37, 69],
     "cairn_1": [58, 26],

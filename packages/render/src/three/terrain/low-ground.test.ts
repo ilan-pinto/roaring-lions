@@ -1,6 +1,6 @@
 /** GH-3394: the wadi's gravel and the salt flat's crust lie on the map's low ground. Each spec names its one-line falsification. */
 import { describe, expect, it } from 'vitest';
-import { barShareAt, channelEdgeAt, lowBankAt, lowGroundAt, lowGroundPlan, lowInside, lowPlanOf, lowTiles, openShares } from './low-ground';
+import { barShareAt, bedNear, channelEdgeAt, lowBankAt, lowGroundAt, lowGroundPlan, lowInside, lowPlanOf, lowTiles, openShares } from './low-ground';
 import { BAR_STONE_R_MIN, BAR_STONE_R_SPAN, barStones, crustCracks, type LowMark } from './low-marks';
 import type { TerrainInput } from './types';
 
@@ -159,7 +159,7 @@ describe('GH-3394: the flat marks', () => {
   const e = new Uint8Array(N * N).fill(2);
   for (let y = 16; y < 32; y++) e.fill(0, y * N, (y + 1) * N);
   const input = (lowGround: 'gravel' | 'salt'): TerrainInput => ({ width: N, height: N, elevation: e, lowGround }) as unknown as TerrainInput;
-  const each = (f: (x: number, y: number) => LowMark[]): { x: number; z: number; m: LowMark }[] => {
+  const each = (f: (x: number, y: number) => readonly LowMark[]): { x: number; z: number; m: LowMark }[] => {
     const out: { x: number; z: number; m: LowMark }[] = [];
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (const m of f(x, y)) out.push({ x: x + 0.5 + m.dx, z: y + 0.5 + m.dz, m });
     return out;
@@ -180,6 +180,31 @@ describe('GH-3394: the flat marks', () => {
     }
     // 3 m to a tile: no stone is wider than half a metre.
     expect(2 * (BAR_STONE_R_MIN + BAR_STONE_R_SPAN) * 3).toBeLessThan(0.5);
+  });
+
+  it('a tile is passed over only where no part of it is bar', () => {
+    // Falsify: `most + 2 * LOW_WANDER + 0.7 > 0.1` -> `most > 2`: tiles at the bank are passed over.
+    const p = lowPlanOf(input('gravel'));
+    let passed = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (bedNear(p, N, N, x, y)) continue;
+      passed++;
+      for (let v = 0.05; v < 1; v += 0.1) for (let u = 0.05; u < 1; u += 0.1) expect(barShareAt(p, N, N, x + u, y + v), `${x},${y}`).toBe(0);
+    }
+    expect(passed).toBeGreaterThan(400);
+  });
+
+  it('a map\'s cracks are cut once: a rebuild after a building falls reads the same marks', () => {
+    // Falsify: drop `CRACKS.set`: the second read is another list (and a fallen building costs a frame on a salt map).
+    const first = input('salt');
+    let some = 0;
+    for (let y = 16; y < 32; y++) for (let x = 0; x < N; x++) {
+      const marks = crustCracks(first, x, y);
+      if (marks.length === 0) continue;
+      some++;
+      expect(crustCracks({ ...first }, x, y)).toBe(marks);
+    }
+    expect(some).toBeGreaterThan(100);
   });
 
   it('cracks lie on the crust alone, each once, and cut it into plates of 2 to 4 m', () => {

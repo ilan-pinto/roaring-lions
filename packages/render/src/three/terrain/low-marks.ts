@@ -4,7 +4,7 @@
  * and nothing that stands up from the ground.
  */
 import { tileHash } from '../../tile-hash';
-import { barShareAt, lowGroundAt, lowPlanOf } from './low-ground';
+import { barShareAt, bedNear, lowGroundAt, lowPlanOf, type LowGroundPlan } from './low-ground';
 import type { TerrainInput } from './types';
 
 /** One mark: its centre in tiles from the tile's own centre, its four corners in tiles from that, and which of the two tones. */
@@ -24,7 +24,7 @@ export const BAR_STONE_R_SPAN = 0.05;
 export function barStones(input: TerrainInput, x: number, y: number): LowMark[] {
   const out: LowMark[] = [];
   const plan = lowPlanOf(input);
-  if (!plan.any) return out;
+  if (!bedNear(plan, input.width, input.height, x, y)) return out;
   for (let k = 0; k < BAR_STONES; k++) {
     const dx = tileHash(x * 7 + k * 131 + 34019, y * 5 + k + 34123) - 0.5;
     const dz = tileHash(x * 5 + k + 34211, y * 7 + k * 137 + 34303) - 0.5;
@@ -57,18 +57,35 @@ const seedAt = (i: number, j: number): readonly [number, number] => [
   (j + 0.12 + 0.76 * tileHash(i + 35407, j + 35509)) * PLATE_TILES,
 ];
 
-/** The cracks whose middle lies on tile `(x, y)`: the edges between the plates of a Voronoi pattern, each made once. */
-export function crustCracks(input: TerrainInput, x: number, y: number): LowMark[] {
-  const out: LowMark[] = [];
+/** The cracks whose middle lies on tile `(x, y)`. The whole map's are worked out once and kept by its plan: a fallen building
+ *  re-emits some eighty tiles, and must not cut the pattern again. */
+const CRACKS = new WeakMap<LowGroundPlan, ReadonlyMap<number, LowMark[]>>();
+export function crustCracks(input: TerrainInput, x: number, y: number): readonly LowMark[] {
   const plan = lowPlanOf(input);
-  const crust = (px: number, pz: number): number => lowGroundAt('salt', plan, input.width, input.height, px, pz)[0];
-  if (crust(x + 0.5, y + 0.5) <= 0) return out;
-  const i0 = Math.floor((x + 0.5) / PLATE_TILES);
-  const j0 = Math.floor((y + 0.5) / PLATE_TILES);
-  for (let j = j0 - 2; j <= j0 + 2; j++) for (let i = i0 - 2; i <= i0 + 2; i++) {
-    const [ax, az] = seedAt(i, j);
+  let all = CRACKS.get(plan);
+  if (all === undefined) CRACKS.set(plan, (all = mapCracks(plan, input.width, input.height)));
+  return all.get(y * input.width + x) ?? [];
+}
+
+/** The edges between the plates of a Voronoi pattern, each made once and filed under the tile its middle lies on. */
+function mapCracks(plan: LowGroundPlan, width: number, height: number): Map<number, LowMark[]> {
+  const out = new Map<number, LowMark[]>();
+  const crust = (px: number, pz: number): number => lowGroundAt('salt', plan, width, height, px, pz)[0];
+  // Seeds: one more ring than the pairs and their cutters reach, so no edge of the map is short of one.
+  const RING = 6;
+  const across = Math.ceil(width / PLATE_TILES) + 2 * RING;
+  const down = Math.ceil(height / PLATE_TILES) + 2 * RING;
+  const seeds = new Float64Array(across * down * 2);
+  for (let j = 0; j < down; j++) for (let i = 0; i < across; i++) seeds.set(seedAt(i - RING, j - RING), (j * across + i) * 2);
+  const at = (i: number, j: number): number => ((j + RING) * across + i + RING) * 2;
+  for (let j = -2; j < down - 2 * RING + 2; j++) for (let i = -2; i < across - 2 * RING + 2; i++) {
+    const a = at(i, j);
+    const ax = seeds[a] as number;
+    const az = seeds[a + 1] as number;
     for (let v = 0; v <= 2; v++) for (let u = v === 0 ? 1 : -2; u <= 2; u++) {
-      const [bx, bz] = seedAt(i + u, j + v);
+      const b = at(i + u, j + v);
+      const bx = seeds[b] as number;
+      const bz = seeds[b + 1] as number;
       // The line halfway between the two seeds, cut by every nearer seed: what is left is their plates' shared edge.
       const mx = (ax + bx) / 2;
       const mz = (az + bz) / 2;
@@ -79,7 +96,9 @@ export function crustCracks(input: TerrainInput, x: number, y: number): LowMark[
       let hi = 3;
       for (let n = -3; n <= 3 && lo < hi; n++) for (let m = -3; m <= 3; m++) {
         if ((m === 0 && n === 0) || (m === u && n === v)) continue;
-        const [cx, cz] = seedAt(i + m, j + n);
+        const c = at(i + m, j + n);
+        const cx = seeds[c] as number;
+        const cz = seeds[c + 1] as number;
         // |m + t*T - a|^2 <= |m + t*T - c|^2, linear in t.
         const k = 2 * (tx * (cx - ax) + tz * (cz - az));
         const rhs = (mx - cx) ** 2 + (mz - cz) ** 2 - (mx - ax) ** 2 - (mz - az) ** 2;
@@ -91,11 +110,13 @@ export function crustCracks(input: TerrainInput, x: number, y: number): LowMark[
       if (hi - lo < 0.06) continue;
       const px = mx + ((lo + hi) / 2) * tx;
       const pz = mz + ((lo + hi) / 2) * tz;
-      if (Math.floor(px) !== x || Math.floor(pz) !== y) continue;
+      const x = Math.floor(px);
+      const y = Math.floor(pz);
+      if (x < 0 || y < 0 || x >= width || y >= height || crust(x + 0.5, y + 0.5) <= 0) continue;
       if (crust(mx + lo * tx, mz + lo * tz) < CRACK_CRUST || crust(mx + hi * tx, mz + hi * tz) < CRACK_CRUST) continue;
       const w = CRACK_HALF_MIN + CRACK_HALF_SPAN * tileHash(i * 3 + u + 35603, j * 5 + v + 35711);
       const h = (hi - lo) / 2;
-      out.push({
+      const mark: LowMark = {
         dx: px - x - 0.5,
         dz: pz - y - 0.5,
         corners: [
@@ -105,7 +126,10 @@ export function crustCracks(input: TerrainInput, x: number, y: number): LowMark[
           [-tx * h - tz * w, -tz * h + tx * w],
         ],
         tone: 1,
-      });
+      };
+      const list = out.get(y * width + x);
+      if (list === undefined) out.set(y * width + x, [mark]);
+      else list.push(mark);
     }
   }
   return out;

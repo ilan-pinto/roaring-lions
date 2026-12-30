@@ -261,7 +261,18 @@ function barIn(plan: LowGroundPlan, px: number, pz: number): number {
 /** How much of a gravel bar a world point is, 0 to 1: where the stones lie. */
 export function barShareAt(plan: LowGroundPlan, width: number, height: number, px: number, pz: number): number {
   if (!plan.any || bilinear(plan.high, width, height, px, pz) > 0.1) return 0;
-  return smoothstep(0.1, 0.4, bedInside(plan, width, height, px, pz)) * barIn(plan, px, pz);
+  const bed = smoothstep(0.1, 0.4, bedInside(plan, width, height, px, pz));
+  return bed <= 0 ? 0 : bed * barIn(plan, px, pz);
+}
+
+/** False on a tile no part of which can be bed, whatever the noise says: nearly every tile of the plain. */
+export function bedNear(plan: LowGroundPlan, width: number, height: number, x: number, y: number): boolean {
+  if (!plan.any) return false;
+  let most = -Infinity;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    most = Math.max(most, plan.inside[Math.min(height - 1, Math.max(0, y + dy)) * width + Math.min(width - 1, Math.max(0, x + dx))] as number);
+  }
+  return most + 2 * LOW_WANDER + 0.7 > 0.1;
 }
 
 /** Whether a channel's edge crosses a tile of the bed: where a few of the bed's shrubs stand. */
