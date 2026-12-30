@@ -318,6 +318,18 @@ describe('the answer: a raid on the seat\'s own flag', () => {
     expect([over.keep.has(3), over.keep.has(6)]).toEqual([false, false]); // let go: idle in the field, they are the sweep's again
   });
 
+  it('aircraft idle at home cannot hold the ground and are not counted: two ground units are still called back', () => {
+    const c = commander({ flagGuard: 'none', flagRaid: 'none' });
+    const out = (air: string[]): UnitLine[] => [
+      unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(3, 'inf_squad', [30, 30], ['moving']), unit(6, 'mortar_team', [20, 20], ['moving']),
+      unit(7, 'heli_peten', [36, 37], air), unit(8, 'recon_drone', [38, 37], air),
+    ];
+    c(view({ units: out(['moving', 'aircraft']) }), ctx());
+    const r = c(view({ tick: 200, units: out(['idle', 'aircraft']), flags: board('raiding') }), ctx());
+    expect(moves(r)).toEqual([{ ids: [3, 6], to: MINE_CENTRE }]);
+    expect(marches(r).filter((m) => m.to[0] === MINE_CENTRE[0] && m.to[1] === MINE_CENTRE[1])).toEqual([]);
+  });
+
   it('one of the two is lost on the way: the next nearest is called to make two again', () => {
     const c = commander();
     const out: UnitLine[] = [unit(1, 'mbt_lavi', [12, 12], ['engaging']), unit(3, 'inf_squad', [30, 30], ['moving']), unit(6, 'mortar_team', [20, 20], ['moving'])];

@@ -474,7 +474,8 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
           const u = byId.get(id);
           if (u !== undefined && idle(u) && !inside(mineAt, u.tile)) send(u, mineTo);
         }
-        const ids = idleHome();
+        // Only those that can stand on the ground: an aircraft cannot hold it, and counted here it would keep the ground units in the field.
+        const ids = atHomeFree().map((u) => u.id);
         if (ids.length > 0) {
           commands.push(...march(ids, mineTo, true));
           for (const id of ids) { taken.add(id); answering.add(id); hold(id); }
