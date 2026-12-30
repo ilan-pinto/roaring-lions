@@ -1795,6 +1795,7 @@ run(
       let k = 0;
       let phase: 'go' | 'charge' = 'go';
       let since = 0;
+      let down = false;
       for (let s = 0; s <= 280; s++) {
         at(s, () => {
           const live = team.filter((i) => sim.state.alive[i] === 1);
@@ -1805,7 +1806,16 @@ run(
               sim.queueCommand({ kind: 'attackMove', ids: escort, ...M(leg.mouth[0], leg.mouth[1]) });
               // The foot of each ravine is a stocked vent (the north route's in the west chute, the
               // east route's on the road): the escort goes down first and the charge crew follows.
-              if (k > 0 || s >= LEAD) sim.queueCommand({ kind: 'move', ids: live, ...M(leg.mouth[0], leg.mouth[1]) });
+              // GH-3293: the crews come down the EAST road, behind the armour. The west chute is one lane of boulders
+              // with a stocked vent at its foot; while squads had no bodies the crews walked through the escort held
+              // there, and with bodies they wait behind it under the vent's fire (both down by 70 s on seeds 5 and 14).
+              if (k === 0 && !down) {
+                const y = Number(sim.state.posY[live[0]]) / 65536;
+                const x = Number(sim.state.posX[live[0]]) / 65536;
+                if (y >= 19 || s - since > 70) down = true;
+                else if (s >= LEAD) sim.queueCommand({ kind: 'move', ids: live, ...(x >= 37.5 ? M(39, 20) : M(39, 11)) });
+              }
+              if (k > 0 || (down && s >= LEAD)) sim.queueCommand({ kind: 'move', ids: live, ...M(leg.mouth[0], leg.mouth[1]) });
             }
             const px = Number(sim.state.posX[live[0]]) / 65536;
             const py = Number(sim.state.posY[live[0]]) / 65536;
