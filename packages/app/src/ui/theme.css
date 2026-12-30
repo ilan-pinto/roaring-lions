@@ -3317,7 +3317,10 @@ fieldset.rl-report-dialog__reasons {
   padding: var(--s1); /* room for the focus ring inside the box that clips */
   pointer-events: auto;
 }
-:root[data-text='large'] .rl-cluster > * {
+/* The second selector outweighs the shared-row rule from 1440 wide (`flex: 1 1 0`, below), which would otherwise shrink
+   every card in a row that scrolls to its narrowest and cut the names. */
+:root[data-text='large'] .rl-cluster > *,
+:root[data-text='large'] .rl-cluster > .rl-chip {
   flex: 0 0 auto;
 }
 /* Its bar stays on screen, as the dock's does, to say there is more. */

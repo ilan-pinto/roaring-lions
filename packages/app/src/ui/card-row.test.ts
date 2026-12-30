@@ -91,7 +91,23 @@ describe('theme.css at the larger text sizes', () => {
     // The scrollbar needs the pointer, and the focus ring needs room inside a box that clips.
     expect(cluster).toContain('pointer-events: auto;');
     expect(cluster).toContain('padding: var(--s1);');
-    expect(rule(":root[data-text='large'] .rl-cluster > *")).toBe('flex: 0 0 auto;');
+    expect(rule(":root[data-text='large'] .rl-cluster > *, :root[data-text='large'] .rl-cluster > .rl-chip")).toBe(
+      'flex: 0 0 auto;'
+    );
+  });
+
+  it('outweighs every other rule that sizes a card, so a card keeps its own width', () => {
+    // Classes, attributes, `:root` and `:nth-child`: enough to weigh the selectors this sheet gives a card.
+    const weight = (selector: string): number => (selector.match(/\.[a-z]|\[|:root|:nth-child/g) ?? []).length;
+    const sizing = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /(^|;)\s*flex\s*:/.test(m[2]!))
+      .flatMap((m) => m[1]!.split(',').map((s) => s.trim().replace(/\s+/g, ' ')))
+      .filter((s) => /> \.rl-chip$/.test(s));
+    const large = ":root[data-text='large'] .rl-cluster > .rl-chip";
+    const others = sizing.filter((s) => s !== large);
+    expect(sizing).toContain(large);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((s) => weight(s) >= weight(large))).toEqual([]);
   });
 
   it('drops the commander’s line under the hold clock at any width', () => {
