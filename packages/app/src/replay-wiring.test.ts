@@ -42,7 +42,11 @@ describe('the replay viewer\'s edit points', () => {
     expect(main).toMatch(/\.\.\.\(recording !== null \? \{ beforeFrame: recording\.beforeFrame \} : missionRec !== null \? \{ beforeFrame: missionRec\.beforeFrame \} : \{\}\),/);
     expect(main).toMatch(/const kept = recording !== null && netConfig !== null \? recording\.finish\(sim, result, netConfig, versusWorld\?\.runtime \?\? null\) : null;/);
     // Finished BEFORE the panel, so the button the panel draws is only drawn for a replay that was kept.
-    expect(main.indexOf('recording.finish(sim, result, netConfig)')).toBeLessThan(main.indexOf('netEnd = rk().showNetEnd('));
+    const closed = main.indexOf('recording.finish(sim, result, netConfig,');
+    const panel = main.indexOf('netEnd = rk().showNetEnd(');
+    expect(closed, 'the search for the recording\'s close found nothing, so the order below would prove nothing').toBeGreaterThan(-1);
+    expect(panel, 'the search for the end panel found nothing').toBeGreaterThan(-1);
+    expect(closed).toBeLessThan(panel);
     expect(main).toMatch(/\.\.\.\(kept !== null \? \{ replay: \(\) => req\.navigate\(routes\.replay\(\)\) \} : \{\}\),/);
   });
 

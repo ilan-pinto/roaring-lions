@@ -306,6 +306,36 @@ describe('the economy word at the end (GH-2316)', () => {
     expect(v.kind).toBe('desync');
     if (v.kind === 'desync') expect(v.replayed).toEqual(file.end.referee);
   });
+  // The report used to print two identical hashes and "the end hash does not" match, and never named what did differ.
+  it('the report names the economy with both words, and claims no divergence of a sim that agreed throughout', () => {
+    const word = (economy + 1) >>> 0;
+    const forged: ReplayFile = { ...file, end: { ...file.end, economy: word } };
+    const v = verifyFile(forged);
+    expect(v).toMatchObject({ kind: 'desync', checked: 59, divergence: null, economy: { recorded: word, replayed: economy } });
+    const text = describeVerdict(v, 'x', BUILD);
+    expect(text).toContain(`economy at the end: recorded ${word}, replayed ${economy}`);
+    expect(text).toMatch(/not located \(every state hash matches: only the economy differs/);
+    expect(text).toMatch(/DESYNC: the recording does not re-sim to its recorded economy$/);
+    expect(text).not.toMatch(/the end hash does not|the file has no checkpoints/);
+    const json = runVerifyCli(['rec.jsonl', '--json'], { read: () => serializeReplay(forged), build: () => BUILD });
+    expect(json.code).toBe(1);
+    expect(JSON.parse(json.out)).toMatchObject({ verdict: 'desync', divergence: null, economy: { recorded: word, replayed: economy } });
+  });
+  it('a file with no checkpoints whose economy alone differs is not told that checkpoints would have found it', () => {
+    const v1: ReplayFile = { ...file, header: { ...file.header, v: 1 }, end: { ...file.end, economy: (economy + 1) >>> 0 } };
+    delete v1.end.checks;
+    expect(describeVerdict(verifyFile(v1), 'x', BUILD)).toMatch(/only the economy differs/);
+  });
+  it('a sim that ends elsewhere is still located, with the economy named only where that differs too', () => {
+    const referee = { tick: file.end.referee.tick, hash: file.end.referee.hash ^ 1 };
+    const sim = verifyFile({ ...file, end: { ...file.end, referee } });
+    expect(sim).toMatchObject({ kind: 'desync', divergence: { atEnd: true }, economy: null });
+    expect(describeVerdict(sim, 'x', BUILD)).not.toContain('economy');
+    const both = describeVerdict(verifyFile({ ...file, end: { ...file.end, referee, economy: (economy + 1) >>> 0 } }), 'x', BUILD);
+    expect(both).toContain('economy at the end: recorded');
+    expect(both).toMatch(/the end hash does not/);
+    expect(both).toMatch(/recorded state$/);
+  });
   it('the same recording with no word (an old file) verifies ok', () => {
     const end = { ...file.end };
     delete end.economy;
