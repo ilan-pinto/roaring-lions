@@ -138,6 +138,11 @@ export interface TerrainTones {
    */
   cliffs?: true;
   /**
+   * GH-3389: the cut cliffs are a wind-worn sandstone bank and not jointed limestone (a map's `land.cliffs: "worn"`, which
+   * sets `cliffs` too): `TerrainInput.cliffsWorn`. Absent on every other map.
+   */
+  cliffsWorn?: true;
+  /**
    * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
    * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
    * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.

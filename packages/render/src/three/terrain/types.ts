@@ -150,6 +150,8 @@ export interface TerrainInput {
    * every other map, and `false` is never written, so their input is byte-for-byte what it was.
    */
   cliffs?: true;
+  /** GH-3389: with `cliffs`, the cut is a wind-worn bank (`cliff.ts`, THE WORN BANK). From a map's `land.cliffs: "worn"`. */
+  cliffsWorn?: true;
   /**
    * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
    * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at

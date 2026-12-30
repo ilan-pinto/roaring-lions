@@ -48,7 +48,8 @@ export interface RendererSettings {
 export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): TerrainTones {
   const tones = terrainTonesFor(map);
   const clumps = map.land?.plants === 'clumps';
-  const cliffs = map.land?.cliffs === 'blocks';
+  const cut = map.land?.cliffs;
+  const cliffs = cut === 'blocks' || cut === 'worn';
   if (!clumps && !cliffs) return tones;
   return {
     ...tones,
@@ -56,6 +57,8 @@ export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): Terrain
     // GH-3389: a map whose own groves are worked orchards keeps their floor bare (`TerrainTones.landTilled`), on every preset.
     ...(clumps && map.grove === ORCHARD_GROVE ? { landTilled: true as const } : {}),
     ...(cliffs ? { cliffs: true as const } : {}),
+    // GH-3389: the same cut worn round, for a sandstone bank (`TerrainTones.cliffsWorn`).
+    ...(cut === 'worn' ? { cliffsWorn: true as const } : {}),
     // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
     ...(quality === 'high' ? {} : { landDetail: quality }),
   };

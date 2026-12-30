@@ -229,8 +229,9 @@ export interface MapLandJson {
  * outline, so nothing here can make an open tile look blocked or a blocked tile look open.
  */
 export interface MapLand {
-  /** `^` cliff edges cut into stepped blocks, with fallen stone at the foot. */
-  cliffs?: 'blocks';
+  /** `^` cliff edges cut, with fallen stone at the foot: `blocks` into stepped, jointed limestone; `worn` into a wind-worn
+   *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
+  cliffs?: 'blocks' | 'worn';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
@@ -241,7 +242,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
 
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
  *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme

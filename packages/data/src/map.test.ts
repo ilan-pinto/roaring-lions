@@ -181,7 +181,9 @@ describe('the land block (GH-3187)', () => {
     expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'olive', got 'cedar'/);
     // The terebinth was a value while the lead chose between the two trees; it left with its model.
     expect(() => parseMap(land({ trees: 'terebinth' }))).toThrow(/land trees must be 'olive', got 'terebinth'/);
-    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
+    // GH-3389: two cuts, the limestone's blocks and the sandstone's worn bank.
+    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks' or 'worn', got 'steps'/);
+    expect(parseMap(land({ cliffs: 'worn' })).land).toEqual({ cliffs: 'worn' });
     expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
     expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);
   });
