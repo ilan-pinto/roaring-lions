@@ -57,6 +57,11 @@
  * not hold the asked values after the frames were painted (something wrote them back); a picture that is byte for byte
  * the `--also` picture of the same view (the change drew nothing).
  *
+ * THE CLIFFS' OUTLINE (`--outline=<map>:<x>,<y>[,<zoom>];...`). Each map named is booted three times in the same browser, its
+ * committed file answered with the land block's `outline` taken out, then `gentle`, then `strong`, and nothing else changed:
+ * `<tag>-outline-<none|gentle|strong>-<map>-<n>.png`. The map's `--squads` stand in all three, selected, so their rings are
+ * drawn. REFUSED: a page whose renderer was not handed the outline asked for.
+ *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
  * other unit of the other side inside a view; a console error; with `--same-as`, units that ended anywhere but where that
@@ -116,6 +121,9 @@ function landViews(name: string): LandView[] {
 }
 /** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
 const ALSO = landViews('also');
+/** `--outline=<map>:<x>,<y>[,<zoom>];...`: the map with its cliffs' outline straight, gentle and strong (see the header). */
+const OUTLINE = landViews('outline');
+const OUTLINES = ['none', 'gentle', 'strong'] as const;
 /** `--ringed=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` or `--today` map's page, with the units the page
  *  had selected when it booted selected again (`<tag>-<map>-ringed-<n>.png`, `<tag>-today-<map>-ringed-<n>.png`): how a
  *  selection ring lies on the ground beside a ridge. Every other land picture is taken with nothing selected. Each shot
@@ -138,8 +146,8 @@ const SQUADS = arg('squads', '')
     return { map, type, side: n[0] as number, x: n[1] as number, y: n[2] as number };
   });
 for (const u of SQUADS) {
-  if (!ALSO.some((a) => a.map === u.map)) {
-    console.error(`land: --squads names ${u.map}, which has no --also view: the squads stand on an --also page`);
+  if (![...ALSO, ...OUTLINE].some((a) => a.map === u.map)) {
+    console.error(`land: --squads names ${u.map}, which has no --also or --outline view: the squads stand on one of those pages`);
     process.exit(2);
   }
 }
@@ -688,11 +696,8 @@ async function landShot(page: Page, view: LandView, file: string, ringed: boolea
   return { ...view, file: await shot(page, file), ...seen };
 }
 
-/** `--squads`: stands the map's units on a page that has already taken its own pictures, and takes `first` again with them.
- *  Null for a map with none. */
-async function squadsShot(page: Page, map: string, first: LandView, file: string): Promise<{ seen: LandShot; stood: ((typeof SQUADS)[number] & { id: number })[] } | null> {
-  const units = SQUADS.filter((a) => a.map === map);
-  if (units.length === 0) return null;
+/** Stands the map's `--squads` on the page, at tick 0, and answers their entity ids. */
+async function standSquads(page: Page, map: string): Promise<((typeof SQUADS)[number] & { id: number })[]> {
   const stood = await page.evaluate((list) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const L = (window as any).__lions;
@@ -703,9 +708,18 @@ async function squadsShot(page: Page, map: string, first: LandView, file: string
     });
     L.renderer.snapshot();
     return out;
-  }, units);
+  }, SQUADS.filter((a) => a.map === map));
   const unknown = stood.filter((u) => u.id < 0);
   if (unknown.length > 0) await fail(`${TAG} ${map}: --squads names ${unknown.map((u) => u.type).join(', ')}, which this page has not registered`, 2);
+  return stood;
+}
+
+/** `--squads`: stands the map's units on a page that has already taken its own pictures, and takes `first` again with them.
+ *  Null for a map with none. */
+async function squadsShot(page: Page, map: string, first: LandView, file: string): Promise<{ seen: LandShot; stood: ((typeof SQUADS)[number] & { id: number })[] } | null> {
+  const units = SQUADS.filter((a) => a.map === map);
+  if (units.length === 0) return null;
+  const stood = await standSquads(page, map);
   const seen = await landShot(page, first, file);
   if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
   return { seen, stood };
@@ -816,6 +830,49 @@ for (const preset of ['medium', 'low'] as const) {
   }
 }
 
+// -- the cliffs' outline: one map file in three ways, in the same browser ----------------------------------------------------------
+const outlined: (LandShot & { outline: string })[] = [];
+let outlineRefused = '';
+for (const map of [...new Set(OUTLINE.map((a) => a.map))]) {
+  for (const outline of OUTLINES) {
+    try {
+      const json = JSON.parse(readFileSync(path.join(root, `data/maps/${map}.json`), 'utf8')) as { land?: Record<string, string> };
+      if (json.land?.cliffs === undefined) throw new Error(`data/maps/${map}.json cuts no cliffs, so it has no outline to change`);
+      delete json.land.outline;
+      if (outline !== 'none') json.land.outline = outline;
+      const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map, async (page) => {
+        await page.route(new RegExp(`/data/maps/${map}\\.json(\\?|$)`), async (route) => {
+          await route.fulfill({ status: 200, contentType: 'text/javascript', body: `export default ${JSON.stringify(json)};\n` });
+        });
+      });
+      if (gpu === '') gpu = o.gpu;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const handed = await o.page.evaluate(() => String((window as any).__lions.renderer.opts?.terrainTones?.cliffsRound ?? 'none'));
+      if (handed !== outline) throw new Error(`${map}: the renderer was handed the outline "${handed}", not "${outline}"`);
+      const stood = await standSquads(o.page, map);
+      await o.page.evaluate((ids) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__landSelected = ids;
+      }, stood.map((u) => u.id));
+      let n = 0;
+      for (const view of OUTLINE.filter((a) => a.map === map)) {
+        const seen = await landShot(o.page, view, path.join(out, `${TAG}-outline-${outline}-${map}-${++n}.png`), true);
+        if (seen.tick !== 0) throw new Error(`${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+        if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) throw new Error(`${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`);
+        outlined.push({ ...seen, outline });
+        console.log(`[outline] ${TAG} ${map} ${outline} ${n}: ${JSON.stringify(seen)}`);
+      }
+      if (o.errors.length > 0) throw new Error(`${map} ${outline}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+      for (const w of o.warnings) console.log(`[warn] ${TAG} outline ${outline} ${map}: ${w}`);
+      await o.page.close();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      outlineRefused = outlineRefused === '' ? why : `${outlineRefused}; ${why}`;
+      console.error(`[outline] ${TAG}: REFUSED: ${why}`);
+    }
+  }
+}
+
 // -- today's land of the same places: the map file as `--today-rev` holds it, in the same browser -------------------------------
 const today: LandShot[] = [];
 const plain: LandShot[] = [];
@@ -897,6 +954,7 @@ writeFileSync(
       ringed: { shots: ringed, today: ringedToday },
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
+      outline: { shots: outlined, ...(outlineRefused === '' ? {} : { refused: outlineRefused }) },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
@@ -906,4 +964,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' && soilRefused === '' ? 0 : 3);
+process.exit(outlineRefused === '' && todayRefused === '' && plainRefused === '' && presetRefused === '' && soilRefused === '' ? 0 : 3);
