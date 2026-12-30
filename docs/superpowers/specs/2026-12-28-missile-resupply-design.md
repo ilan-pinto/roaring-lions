@@ -239,6 +239,8 @@ intended change and it is why the data slice, not the engine slice, moves the sh
 `restock_s` effect is registered. The columns fold behind `storesLive` and `restockLive` together. Behind `storesLive` alone they would
 have moved `MAGAZINE_WORLD_PIN`, whose world has magazines and no supply point. Rule 7 is section 8's halt: the order is kept, so the
 team walks on when that enemy leaves or dies, and a move order, a halt or an order to board takes it away at once.
+The lead settled rule 7's last sentence on 30 Dec 2026: "Yes, only in range", to "Should an empty missile team wait only while that
+enemy is in range?" (ruling on GH-3282). The accepted draft had said "It holds there until told otherwise".
 
 ## 10. Build slices
 
