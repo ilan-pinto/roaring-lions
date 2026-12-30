@@ -1,5 +1,5 @@
 import { emptyAccount } from '@lions/economy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { bootAccount, bootAccountLazy, FIRST_STATE_MS } from './boot';
 import { readBinding, writeBinding } from './binding';
 import { readCache } from './cache';
@@ -63,6 +63,37 @@ describe('bootAccount (§0.11, Task 2.12)', () => {
     await again.sync?.idle();
     expect(server.count('POST victory')).toHaveLength(1);
     again.sync?.stop();
+  });
+
+  it('the booted loop hears the browser say the connection is back, and sends what waited (GH-3385)', async () => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    try {
+      const s = claimedNoCache();
+      const server = new FakeServer();
+      const sched = makeScheduler();
+      const line = { on: true };
+      const booted = await bootAccount({ selected: select(s, 'accounts'), reselect: () => select(s, 'accounts'), client: clientFor(server), storage: s, now: sched.now, schedule: sched.schedule, online: () => line.on });
+      if (!isAccountStore(booted.selected.store)) throw new Error('premise');
+      line.on = false;
+      server.failWith.set('W', 0);
+      booted.selected.store.sync.setOps([{ kind: 'campaign', opId: 'W', campaign: { ledger: {}, brigade: emptyAccount(), tutorialDone: false } }]);
+      await booted.sync?.flush();
+      for (let i = 0; i < 6; i++) {
+        await sched.advance(2 ** (i + 1) * 1000); // 2, 4, 8, 16, 32 s, and one more: the wait is now a minute
+        await booted.sync?.idle();
+      }
+      expect(booted.selected.store.outboxSize()).toBe(1);
+      line.on = true;
+      server.failWith.delete('W');
+      page.dispatchEvent(new Event('online'));
+      await sched.advance(2000);
+      await booted.sync?.idle();
+      expect(booted.selected.store.outboxSize()).toBe(0);
+      booted.sync?.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a state that does not arrive in 5 s is unreachable: no store, no loop', async () => {

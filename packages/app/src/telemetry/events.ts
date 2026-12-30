@@ -150,9 +150,10 @@ export function orderVerbOf(i: PlayerIntent): TelemetryOrderVerb | null {
     case 'order':
       return i.verb;
     case 'demolish':
-      // GH-3031: a breach is not a demolition (the building stands) and is not one of the contract's verbs yet, so it is
-      // not counted as either. Adding a `breach` verb is a telemetry schema change.
-      return i.mode === 'breach' ? null : i.kind;
+      // GH-3031, GH-3252: a breach is not a demolition (the building stands), so it has its own count, the contract's
+      // `breach` verb. Only a click that was sent gets here: a refused one resolves to no intent, and a room that drops the
+      // order returns from `dispatch` before any observer.
+      return i.mode === 'breach' ? 'breach' : i.kind;
     case 'attack':
     case 'garrison':
     case 'chargeTunnel':

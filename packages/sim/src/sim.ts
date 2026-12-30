@@ -239,6 +239,9 @@ import {
   AIR_WANT_UNLOAD,
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
+  AIR_WANT_EGRESS,
+  AIR_WANT_REARM,
+  AIR_WANT_REARM_ORDERED,
   MAX_EVAC_POINTS,
   EVAC_REJOIN_TICKS,
   ADMITTED_AT_FIELD,
@@ -295,6 +298,7 @@ import {
   DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
+import { WING_RADIUS_MAX, WING_RADIUS_STEPS, wingLandWay, wingRadius, wingShort, wingTurnWay } from './wing';
 
 /** GH-698: unloadAir's spread, the LZ and its 8 neighbours in (distance, tile
  *  index) order: the centre, the four edge neighbours, the four corners. */
@@ -333,6 +337,8 @@ export interface WeaponJson {
   magazine?: number;
   /** Read only to refuse it beside `magazine`: nothing reloads a weapon in the field yet (GH-3016). */
   reload_s?: number;
+  /** GH-3282: the last rounds of the `magazine` this weapon keeps for vehicles and aircraft. Absent: it saves none. */
+  hold_last?: number;
   min_range_tiles?: number;
   can_target?: string[];
   collateral_risk?: number;
@@ -456,6 +462,9 @@ export interface UnitTypeJson {
     speed_tiles_s: number;
     turn_rate_deg_s?: number;
     domain?: string;
+    /** GH-3260: how an aircraft flies, `rotary` (absent: it hovers) or `fixed_wing`. Schema-constrained;
+     *  typed loosely for the same JSON-widening reason as `domain`. See `UnitType.fixedWing`. */
+    flight?: string;
     /** Rides on wheels or tracks, so a boulder field stops it. Absent means
      *  `!FOOT_ROLES.has(role)` — see UnitType.wheeled for why role alone is
      *  not enough and this field has to exist. */
@@ -471,6 +480,8 @@ export interface UnitTypeJson {
      *  typed loosely for the same JSON-widening reason as `domain`. */
     gear?: string;
   };
+  /** GH-3261: it flies sorties: home when its magazines are empty or its orders run out, then `rearm_s` on the ground. See `UnitType.sortie`. */
+  sortie?: { rearm_s: number; egress_tiles?: number };
   sensors: {
     optics: number;
     sight_tiles: number;
@@ -693,6 +704,9 @@ export interface WeaponStats {
   /** GH-3016: rounds a unit spawns with in this slot, or -1 for the unlimited stock (every weapon without `magazine`).
    *  The rounds LEFT are `storesLeft`. */
   magazine: number;
+  /** GH-3282: with this many rounds or fewer left, the unit's OWN choice of target passes over men on foot and buildings
+   *  (`savedFor`); an ordered target is fired on whatever it is. 0 for every weapon without `hold_last`. */
+  holdLast: number;
 }
 
 /** E3's bomblet block, loaded. `supp` is already per-stat-divided, like
@@ -707,6 +721,15 @@ export interface SubmunitionStats {
 
 /** GH-3016: the most rounds a weapon's `magazine` may hold. The schema says the same. */
 export const MAX_MAGAZINE = 10000;
+
+/** GH-3282: where a unit's restock stands (`Sim.restockState`). NONE: nothing to fill. NO_SUPPLY: no supply point covers it.
+ *  MOVING, FIRED, HIT: covered, and the clock is held at zero by that. COUNTING: the clock runs (`Sim.restockTicksLeft`). */
+export const RESTOCK_NONE = 0;
+export const RESTOCK_NO_SUPPLY = 1;
+export const RESTOCK_MOVING = 2;
+export const RESTOCK_FIRED = 3;
+export const RESTOCK_HIT = 4;
+export const RESTOCK_COUNTING = 5;
 
 /** Bomblets a round may carry. The schema says the same; the loader holds it
  *  because a count is a loop bound per landing. */
@@ -831,6 +854,11 @@ export interface UnitType {
    * means mechanically.
    */
   isAir: boolean;
+  /** GH-3260 (GH-57 E2): flies as a wing does. It moves along its heading at its full step, turns at its own rate, and never stops
+   *  for a target, turns on the spot or goes to ground: `flyWing`, in place of the whole of `stepMovement`. False for every shipped type. */
+  fixedWing: boolean;
+  /** GH-3260: the radius of its turning circle, tiles; 0 for anything else. */
+  wingRadius: Fx;
   /**
    * Rides on wheels or tracks: a boulder field (`b`) is a wall to it, and
    * open ground to everything else.
@@ -906,6 +934,9 @@ export interface UnitType {
   /** GH-698: an air type with seats (`isAir && transportSlots > 0`). The first one
    *  registered turns on the air block's hash fold (`airLive`, see hash()). */
   isAirCarrier: boolean;
+  /** GH-3261 (GH-57 E3): `sortie` in ticks and tiles, null for every other type. The first one registered turns the air fold and the sortie
+   *  fold on (`airLive`, `sortieLive`). Not a carrier: a carrier lands for its seats. */
+  sortie: { readonly rearmTicks: number; readonly egress: Fx } | null;
   /** Dismounted element: can ride inside a transport. */
   canEmbark: boolean;
   /** Trained observer (the `mark_target` ability). Since F1 nothing in the sim
@@ -1002,6 +1033,8 @@ export interface UnitType {
   rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
+  /** GH-3282: one of the two weapons that fire has a `magazine`, so a restock effect has something to fill. */
+  stocked: boolean;
   /** GH-298 (officers S3): the type carries an `officer` block. Spawning one sets `officerLive`. */
   isOfficer: boolean;
   /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
@@ -1272,7 +1305,26 @@ function weaponFromJson(w: WeaponJson): WeaponStats {
     coverIgnore: coverIgnoreFromJson(w.id, w.cover_ignore, w.submunitions),
     beam: beamFromJson(w, cls),
     magazine: magazineFromJson(w, cls),
+    holdLast: holdLastFromJson(w),
   };
+}
+
+/** GH-3282: `hold_last`, loaded: a whole number of rounds from 1 to the weapon's own `magazine`, or 0 when absent. Refused
+ *  without a magazine: there would be no count to hold back. */
+function holdLastFromJson(w: WeaponJson): number {
+  const h = w.hold_last;
+  if (h === undefined) return 0;
+  if (w.magazine === undefined) throw new Error(`weapon ${w.id}: hold_last needs a magazine`);
+  if (!Number.isInteger(h) || h < 1 || h > w.magazine) throw new Error(`weapon ${w.id}: hold_last must be a whole number in 1-${w.magazine} (its magazine), got ${h}`);
+  return h;
+}
+
+/** GH-3282: `hold_last` is a single-weapon unit's. Beside a second weapon the unit's target (`leadSlot`) would be the saving
+ *  slot's, which picks nothing among men while the other slot fires at them: the hull would not turn to the fight and the
+ *  "nothing in the open" fallbacks (the building, the wall) would run in the middle of it. Refused until a unit needs it. */
+function singleSaver(id: string, weapons: WeaponStats[]): WeaponStats[] {
+  if (weapons.length > 1 && weapons.some((w) => w.holdLast > 0)) throw new Error(`unit ${id}: hold_last is for a unit with one weapon`);
+  return weapons;
 }
 
 /** GH-3016: `magazine`, loaded: a whole number of rounds, 1 to MAX_MAGAZINE, or -1 when absent (unlimited). Two pairs are
@@ -1417,6 +1469,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     throw new Error(`unit ${json.id}: a kamikaze fires no rounds, so its weapon takes no magazine`);
   }
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
+  const fixedWing = fixedWingFromJson(json, isAir, isKamikaze);
   const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
@@ -1438,6 +1491,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     ),
     isKamikaze,
     isAir,
+    fixedWing,
+    wingRadius: 0, // below, once the step is known
     wheeled,
     fmClass: formationClassOf(json, wheeled),
     fmCall: isAir ? aircraftCallOf(json) : FM_CALL_STAY,
@@ -1456,6 +1511,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     population,
     transportSlots: json.hull.transport_slots ?? 0,
     isAirCarrier: isAir && (json.hull.transport_slots ?? 0) > 0,
+    sortie: sortieFromJson(json, isAir),
     // GH-581: on foot AND a foot role. A vehicle never embarks, so the default is decided by the
     // same `wheeled` answer that picks the movement domain -- a launcher on a 6x6 (role
     // `artillery`) or a bulldozer (role `engineer`) that omits `can_embark` is still refused.
@@ -1496,7 +1552,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     signature: fx.from(json.sensors.signature ?? 1),
     firingSigMult: fx.from(json.sensors.firing_signature_mult ?? 4),
     thermal: json.sensors.thermal ?? false,
-    weapons: (json.weapons ?? []).map(weaponFromJson),
+    weapons: singleSaver(json.id, (json.weapons ?? []).map(weaponFromJson)),
     figures: figuresFromJson(json),
     wounds: woundsFromJson(json),
     woundedTypeIdx: -1,
@@ -1515,6 +1571,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
+    stocked: (json.weapons ?? []).some((w, slot) => slot < 2 && w.magazine !== undefined),
     isOfficer: json.officer !== undefined,
     hostileArea: unitHostileAreaFromJson(json),
     orders: officerOrdersFromJson(json),
@@ -1527,7 +1584,59 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
     if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
   }
+  if (fixedWing) {
+    // Both would round to nothing long before a schema bound stops them: a wing that takes no step hangs, one that cannot turn never comes back.
+    if (type.stepPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.speed_tiles_s above 0, got ${json.mobility.speed_tiles_s}`);
+    if (turnPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.turn_rate_deg_s above 0, got ${turnDeg}`);
+    type.wingRadius = wingRadius(type.stepPerTick, type.turnPerTick);
+    // The flight rule holds for a circle that is many steps round and fits a map several times over (see `WING_RADIUS_MAX`).
+    if (type.wingRadius > WING_RADIUS_MAX || type.wingRadius < WING_RADIUS_STEPS * type.stepPerTick) {
+      throw new Error(`unit ${json.id}: a fixed-wing unit's turning circle (mobility.speed_tiles_s over turn_rate_deg_s) must be ${WING_RADIUS_STEPS} ticks' flight to ${WING_RADIUS_MAX / ONE} tiles in radius`);
+    }
+  }
   return type;
+}
+
+/** GH-3261: `sortie`. The rules are `tools/validate_sortie.mjs`'s (R5 to R7) and the schema's bounds, said here too so that no type is sent home
+ *  that could not land, or has nothing to fill when it has. */
+function sortieFromJson(json: UnitTypeJson, isAir: boolean): { rearmTicks: number; egress: Fx } | null {
+  const s = json.sortie;
+  if (s === undefined) return null;
+  const where = `unit ${json.id}`;
+  if (!isAir) throw new Error(`${where}: a sortie needs mobility.domain air`);
+  if (!(json.weapons ?? []).slice(0, 2).some((w) => w.magazine !== undefined)) throw new Error(`${where}: a sortie needs a weapon with a magazine (there is nothing to rearm)`);
+  if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a sortie takes no hull.transport_slots (a carrier lands for its seats)`);
+  // (A kamikaze is refused above: its weapon takes no magazine.)
+  if (json.swarm !== undefined) throw new Error(`${where}: a swarm flies no sortie (it never comes home)`);
+  if (!(s.rearm_s > 0 && s.rearm_s <= 600)) throw new Error(`${where}: sortie.rearm_s must be above 0 and at most 600, got ${s.rearm_s}`);
+  const egress = s.egress_tiles ?? 0;
+  if (!(egress >= 0 && egress <= 48)) throw new Error(`${where}: sortie.egress_tiles must be 0..48, got ${egress}`);
+  return { rearmTicks: fx.toInt(fx.mul(fx.from(s.rearm_s), fx.fromInt(TICKS_PER_SECOND))), egress: fx.from(egress) };
+}
+
+/** GH-3261: how many steps short of its glide's full length a wing may still start down. It then sets off that much slower than it flew. */
+const WING_RUN_SLACK = 3;
+/** GH-3260: the abilities a wing may have, those used in passing. Every other one is a job a unit stops for, and a wing cannot stop. */
+const WING_ABILITIES: readonly string[] = ['smoke', 'mark_target', 'mark_tunnel', 'call_strike'];
+
+/** GH-3260: `mobility.flight`. The rules are `tools/validate_sortie.mjs`'s (R1, R2, R2b, R4 to R4c), said here too so that no type reaches the flight
+ *  code that could not fly by it: a wing is an aircraft with a turn rate somebody chose, no seats, no halt to fire and no dive of its own. */
+function fixedWingFromJson(json: UnitTypeJson, isAir: boolean, isKamikaze: boolean): boolean {
+  const f = json.mobility.flight ?? 'rotary';
+  if (f === 'rotary') return false;
+  const where = `unit ${json.id}`;
+  if (f !== 'fixed_wing') throw new Error(`${where}: mobility.flight must be rotary or fixed_wing, got ${f}`);
+  if (!isAir) throw new Error(`${where}: a fixed-wing unit needs mobility.domain air`);
+  if (json.mobility.turn_rate_deg_s === undefined) throw new Error(`${where}: a fixed-wing unit needs its own mobility.turn_rate_deg_s (its turning circle is speed over turn rate)`);
+  if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a fixed-wing unit takes no hull.transport_slots (a carrier hovers to land)`);
+  if (json.mobility.halts_to_fire === true) throw new Error(`${where}: a fixed-wing unit cannot have mobility.halts_to_fire`);
+  const job = (json.abilities ?? []).find((a) => a !== 'kamikaze' && !WING_ABILITIES.includes(a));
+  if (job !== undefined) throw new Error(`${where}: a fixed-wing unit cannot have the ${job} ability (it is done standing still)`);
+  if (json.rescue !== undefined || json.hull.can_embark === true || json.hull.wounds !== undefined || FOOT_ROLES.has(json.role ?? '')) {
+    throw new Error(`${where}: a fixed-wing unit is not on foot: no rescue, hull.can_embark, hull.wounds or foot role`);
+  }
+  if (isKamikaze || json.swarm !== undefined) throw new Error(`${where}: a fixed-wing unit is no kamikaze and no swarm (a dive steers by its own rule)`);
+  return true;
 }
 
 /**
@@ -1960,6 +2069,11 @@ export type SimEvent =
    *  hull is sound and at the job's ceiling, and the job ended). `by` is the repairer that worked it. Stuck to slowed is the
    *  crew's own `fieldFixed`, counted faster while the job is in place. */
   | { kind: 'repaired'; tick: number; entity: number; by: number; step: 'gear' | 'gun' | 'done' }
+  /** GH-3282: unit `entity` fired the last round of the `magazine` in `slot` (weapon `weaponId`). Once a time it empties. */
+  | { kind: 'storesEmpty'; tick: number; entity: number; slot: number; weaponId: string }
+  /** GH-3282: a supply point handed unit `entity` one round for `slot` (weapon `weaponId`): it now holds `left` of `of`.
+   *  One event a round; `left === of` is the unit full again. */
+  | { kind: 'restocked'; tick: number; entity: number; slot: number; weaponId: string; left: number; of: number }
   | { kind: 'rallied'; tick: number; entity: number }
   /** GH-18 (surrender, design GH-2794 §2.3): routed `entity` gave himself up to side-0 foot unit `by`, who held him
    *  identified within reach while no hostile fire had landed on him. Only in a world that called `enableSurrender()`. */
@@ -2060,7 +2174,7 @@ export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
   'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison',
   'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'surrendered', 'prisonerTaken', 'pinned', 'unpinned', 'destroyed',
-  'fieldFixed', 'repaired', 'beam',
+  'fieldFixed', 'repaired', 'storesEmpty', 'restocked', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
@@ -2301,6 +2415,12 @@ function distSqFx(dx: Fx, dy: Fx): Fx {
   return (x * x + y * y) | 0;
 }
 
+/** GH-3260: how near a wing must pass a point to have reached it, squared: its turning circle and one step (see `Sim.flyWing`). */
+function wingReachSq(type: UnitType): Fx {
+  const r = fx.add(type.wingRadius, type.stepPerTick);
+  return fx.mul(r, r);
+}
+
 /** Vehicle-separation diagnostics for tools (GH-421): see `Sim.sepDiag`. */
 export interface SepDiag {
   on: boolean;
@@ -2324,8 +2444,9 @@ const DET_SCAN = new WeakMap<object, DetectionScan>();
 const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
-/** A demolisher that has breached, or whose breach ended: no automatic demolition until an order sends it somewhere. `halt`, a
- *  held stance and a fire order keep the hold (design section 8, trap 2; `breachOrderEnds` and `breachStops`). */
+/** A demolisher that has breached, or whose breach ended, or that took a repair order (GH-3290, `repairHolds`): no automatic
+ *  demolition until an order sends it somewhere. `halt`, a held stance and a fire order keep the hold (design section 8,
+ *  trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
@@ -2478,6 +2599,13 @@ export class Sim {
    *  non-carrier aircraft leaves AIRBORNE. hash() folds the air block only while set,
    *  so no world without either moves any pin. Same shape as field works' `fwLive` (D1). */
   private airLive = false;
+  // GH-3261 (GH-57 E3): where an aircraft with a `sortie` block goes home to. `sortieHome` is the structure whose line built it, -1 for one that
+  // no camp built; `sortieHomeX`/`sortieHomeY` that camp's exit, or where it spawned. Written at spawn and by
+  // `setSortieHome`, never by the flight itself. Folded into hash() only once `sortieLive` is set: the first type with a `sortie`.
+  private readonly sortieHome: Int32Array;
+  private readonly sortieHomeX: Int32Array;
+  private readonly sortieHomeY: Int32Array;
+  private sortieLive = false;
   // GH-707 (wounded and rescue, P1 engine). Every column below is folded into hash() only
   // once `woundLive` is set -- the `airLive`/`fwLive` deferred fold -- so a world with no
   // wound-related type moves no pin. Defaults are written in `spawn`.
@@ -3088,6 +3216,16 @@ export class Sim {
   private readonly storesLeft: Int32Array;
   /** GH-3016: true once a type with a weapon `magazine` is registered (the deferred fold, `apsStockLive`'s shape). */
   private storesLive = false;
+  /** GH-3282 (missile resupply S2): ticks a round of restock takes for this unit under the best supply point covering
+   *  it, 0 when none does. An aura column: rewritten by stepAuras every AURA_CADENCE_TICKS, and only for a `stocked`
+   *  type. Hashed behind `storesLive && restockLive`. */
+  private readonly auraRestock: Int32Array;
+  /** GH-3282: ticks counted toward this unit's next round, 0..auraRestock - 1 (`stepRestock`). Hashed with `auraRestock`. */
+  private readonly restockClock: Int32Array;
+  /** GH-3282: true once a unit or structure type with a `restock_s` effect is registered (the deferred fold, `storesLive`'s
+   *  shape). The restock pass, its two columns and their fold all wait for this AND `storesLive`: a world with magazines
+   *  and no supply point (the magazine world) and one with supply points and no magazine both play and hash as before. */
+  private restockLive = false;
   /** contact confidence and state per (side, target): index side*capacity+target */
   private readonly contact: Int32Array;
   private readonly contactState: Uint8Array;
@@ -3359,7 +3497,8 @@ export class Sim {
   private readonly humanHeldBySide = new Uint8Array(3);
   /** GH-3031: this world takes breach orders (`SimConfig.breach`). */
   private readonly breachOpen: boolean;
-  /** GH-3031: set by the first accepted breach order; every breach read and the hash fold sit behind it. */
+  /** GH-3031: set by the first accepted breach order, and (GH-3290) by the first repair order a demolisher takes, which
+   *  holds it in the same mode: "the `demoMode` column is in use". Every read of the column and the hash fold sit behind it. */
   private breachLive = false;
 
   constructor(config: SimConfig) {
@@ -3425,6 +3564,9 @@ export class Sim {
     this.airState = new Uint8Array(n);
     this.airTimer = new Uint16Array(n);
     this.airWant = new Uint8Array(n);
+    this.sortieHome = new Int32Array(n).fill(-1);
+    this.sortieHomeX = new Int32Array(n);
+    this.sortieHomeY = new Int32Array(n);
     this.figuresUp = new Uint8Array(n);
     this.scars = new Uint8Array(n);
     this.woundParent = new Int32Array(n).fill(-1);
@@ -3604,6 +3746,8 @@ export class Sim {
     this.apsLastTick = new Int32Array(n).fill(-100000);
     this.apsReserveLeft = new Int32Array(n);
     this.storesLeft = new Int32Array(n * 2);
+    this.auraRestock = new Int32Array(n);
+    this.restockClock = new Int32Array(n);
     this.apsRearmClock = new Int32Array(n);
     this.repairTarget = new Int32Array(n).fill(-1);
     this.repairBy = new Int32Array(n).fill(-1);
@@ -3746,10 +3890,17 @@ export class Sim {
     const type = unitTypeFromJson(json);
     // GH-698, Q-A: the first air carrier type turns the air block's hash fold on.
     if (type.isAirCarrier) this.airLive = true;
+    // GH-3261: the first type that flies sorties turns on the air block, which holds its landing, and the sortie block, which holds its home.
+    if (type.sortie !== null) {
+      this.airLive = true;
+      this.sortieLive = true;
+    }
     // GH-884: the first type with an APS reserve turns the stock fold on. Never `hasAps`.
     if (type.apsReserve >= 0) this.apsStockLive = true;
     // GH-3016: the first type with a weapon magazine turns the stores fold on.
     if (type.weapons.some((w) => w.magazine >= 0)) this.storesLive = true;
+    // GH-3282: the first type that restocks (a carrier's effect) turns the restock fold on, with `storesLive`.
+    if (type.aura !== null && type.aura.some((e) => e.restockTicks > 0)) this.restockLive = true;
     // GH-707: the first wound-related type turns the wound block's hash fold on.
     if (type.wounds !== null || type.rescue !== null || type.canCarry !== null || type.isWounded) {
       this.woundLive = true;
@@ -4053,6 +4204,9 @@ export class Sim {
     // (`addStructure`), not here: every world registers the whole structure catalogue (`standMapStructures`), so
     // a registration trigger would fold the block into every versus world (a mission registers the
     // wounded types and folds from tick 0 anyway).
+    // GH-3282: a structure type that restocks turns the restock fold on, with `storesLive`. At REGISTRATION, unlike the aid post
+    // above: nothing folds or runs until a type with a magazine is registered too, and a versus room is handed neither.
+    if (type.aura !== null && type.aura.supplies) this.restockLive = true;
     this.structureTypes.push(type);
     return this.structureTypes.length - 1;
   }
@@ -6324,6 +6478,9 @@ export class Sim {
     this.airState[id] = 0; // AIR_AIRBORNE
     this.airTimer[id] = 0;
     this.airWant[id] = 0; // AIR_WANT_NONE
+    this.sortieHome[id] = -1;
+    this.sortieHomeX[id] = type.sortie !== null ? this.posX[id] : 0;
+    this.sortieHomeY[id] = type.sortie !== null ? this.posY[id] : 0;
     this.figuresUp[id] = type.figures;
     this.scars[id] = 0;
     this.woundParent[id] = -1;
@@ -6552,6 +6709,7 @@ export class Sim {
       // A LANDING aircraft ignores a move (applyMove), so a leg would leave `moving` 0 and
       // advance the index -- with a formation pass -- every tick of the descent. Hold instead.
       if (this.airState[i] === AIR_LANDING && this.unitTypes[this.typeIdx[i]].isAir) continue;
+      if (this.rearming(i)) continue; // GH-3261: nor one whose stores are being filled: it starts its beat when they are
       const n = this.patrolCount[i];
       if ((this.curTarget[i] >= 0 || this.curStructure[i] >= 0) && this.unitTypes[this.typeIdx[i]].haltsToFire) {
         if (this.moving[i] === 1) {
@@ -6792,6 +6950,8 @@ export class Sim {
     this.stepTunnelEntry();
     // Field works: before upkeep, which reads the aura arrays every tick.
     this.stepAuras();
+    // GH-3282: after the aura pass (this tick's cover) and after combat and movement (this tick's shot, hit and step).
+    if (this.storesLive && this.restockLive) this.stepRestock();
     // E6 G1: fuses burn BEFORE stepDemolition, so a charge set on tick T first loses a tick on
     // T+1 and falls on T + fuse_s * 20 exactly (8 s = 160 ticks).
     this.stepCharges();
@@ -7496,6 +7656,7 @@ export class Sim {
       // nothing written below. #706: any air type, since a forced landing
       // brings a gunship down too.
       if (utype.isAir && this.airState[id] === AIR_LANDING) continue;
+      if (this.sortieDeaf(id, cmd.formation !== undefined)) continue; // GH-3261
       const front = utype.isAir || utype.moveDomain === DOMAIN_VEHICLE;
       const member: FormationUnit = { id, domain: utype.isAir ? DOMAIN_FOOT : utype.moveDomain, front };
       members.push(member);
@@ -7504,7 +7665,7 @@ export class Sim {
       // centroid is the only thing that fixes which way the ranks face,
       // so an appended leg has to be measured from the end of the leg
       // before it and not from a unit still standing on the start line.
-      const queued = cmd.append === true && this.moving[id] === 1;
+      const queued = cmd.append === true && (this.underWay(id) || this.jobHolds(id));
       const n = this.wpCount[id];
       const fromX = queued
         ? n > 0
@@ -7720,8 +7881,10 @@ export class Sim {
       // is always NONE, so only the LANDING rule bites).
       if (utype.isAir) {
         if (this.airState[id] === AIR_LANDING) continue;
+        if (this.sortieDeaf(id, cmd.formation !== undefined)) continue; // GH-3261
         const want = this.airWant[id];
         if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
+        this.sortieCancel(id);
       }
       const slot = exact ? undefined : slots.get(id);
       // GH-859: a unit the formation leaves out has its plain slot and nothing of the march: it goes straight to it,
@@ -7788,7 +7951,8 @@ export class Sim {
       }
       // Appending to a unit already under way queues the point instead of
       // overriding it: that is how a player draws a route round a block.
-      if (cmd.append === true && this.moving[id] === 1) {
+      // GH-3289, GH-3306: so does a team standing at the job its order names (`jobHolds`), which is not done with that order.
+      if (cmd.append === true && (this.underWay(id) || this.jobHolds(id))) {
         const n = this.wpCount[id];
         if (n < MAX_WAYPOINTS) {
           const k = id * MAX_WAYPOINTS + n;
@@ -7802,10 +7966,13 @@ export class Sim {
           if (placed !== null && !looseId) written.push(id);
         }
         // N3 Task 9: an appended leg is a new order too -- the patrol ends, and the
-        // unit walks its current leg and then the appended route. (This fast-path
-        // never reached the stance reset below, so a hold or ambush, which never
-        // has `moving` 1, could not notice; a patroller nearly always does.)
+        // unit walks its current leg and then the appended route.
         this.dropPatrol(id);
+        // GH-3290: a demolisher held off the automatic demolition is not released here but when the leg is taken (`advanceLeg`):
+        // a queue can still be lost to a halt or a refused door, and then nothing has sent the unit anywhere.
+        // GH-3306: and any order overrides a held stance. A mover never holds one, but a team standing at its job can
+        // (`setStance` leaves a charge and a demolition live), and it would walk its legs still in ambush.
+        this.stance[id] = 0;
         continue;
       }
       // (A passenger never reached here: the guard above turned it away —
@@ -8139,10 +8306,12 @@ export class Sim {
             this.fmHomeX[i] = this.posX[i];
             this.fmHomeY[i] = this.posY[i];
           }
-          if ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i)) {
+          if (ut.fixedWing || ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i))) {
             // It answers the call, so it is not halted; but a halted group has no march to rejoin (Ruling 13): its queue goes
-            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there.
+            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there. A wing that does not answer (GH-3260:
+            // its bombs are gone) cannot halt either: it flies the leg it is on and no further, nor hunts at the end of it.
             this.wpCount[i] = 0;
+            if (ut.fixedWing) this.sweepOrder[i] = 0;
             continue;
           }
           this.haltUnit(i);
@@ -8164,7 +8333,7 @@ export class Sim {
 
   /** Whether group member `i` is an aircraft the formation's contact call sends out (Ruling 12): `strike` or `spot`
    *  by its type, in an element that is on call for contact, and free to take an order (not coming down). The halt
-   *  drill leaves exactly these flying, because the call is about to give them somewhere to go. A `strike` with every
+   *  drill leaves these flying (and a wing, which cannot halt), because the call is about to give them somewhere to go. A `strike` with every
    *  weapon dry (GH-3016) has nothing to strike with and stays with the group. */
   private fmAnswersCall(tpl: CompiledFormation, i: number): boolean {
     if (this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE && this.allDry(i)) return false;
@@ -8534,10 +8703,12 @@ export class Sim {
           // world that never ordered a repair touches nothing.
           if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
-            if (this.focusTarget[id] >= 0) {
+            // GH-3260: a wing cannot stop because its fire order went: it flies its run out (a halt stops it, below).
+            if (this.focusTarget[id] >= 0 && !this.isWing(id)) {
               this.moving[id] = 0;
               this.fieldRef[id] = -1;
             }
+            if (this.focusTarget[id] >= 0) this.sortieUnhold(id); // GH-3261: on its pad the chase is the order it holds
             this.focusTarget[id] = -1;
             this.focusLost[id] = 0;
           }
@@ -8865,6 +9036,7 @@ export class Sim {
             if (this.airState[id] === AIR_LANDING) continue;
             const want = this.airWant[id];
             if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
+            this.sortieCancel(id);
           }
           // GH-2990, site C: whether it is under way. Going somewhere, as the hull grid reads every other body,
           // AND either it really moved on the last tick or a stop of its is being refused: `moving` alone is also
@@ -8908,7 +9080,8 @@ export class Sim {
           // has `moving` 1 and stands, and has no stop to refuse. Nor is it only "moved on the last tick": a hull
           // whose step was refused for a tick in the middle of a refused halt is under way still. A standing
           // hull's accepted stop is never re-opened; one that has since driven off it is under way like any other.
-          if (!this.sepClearing(id)) {
+          // GH-3260: nor is a wing stopped by an order to fire: `stepFocus` gives it its goal, or it keeps the one it has.
+          if (!this.sepClearing(id) && !this.isWing(id)) {
             if (underWay && this.sepIsHull(id) && this.sepMayRefuse(id)) {
               this.sepThru[id] = SEP_THRU_HOLD;
             }
@@ -8964,6 +9137,7 @@ export class Sim {
           this.defuseOrder[id] = -1; // GH-7 S3: a held stance is not a defuse
           this.defuseTicks[id] = 0;
           this.breachStops(id); // GH-3031: nor a breach
+          if (this.homeward(id) && (cmd.stance !== 'patrol' || this.sortieDeaf(id, false))) continue; // GH-3261: it is going home already
           this.haltUnit(id);
           this.haltAir(id);
           if (cmd.stance === 'ambush') this.setAmbush(id, cmd.radius ?? AMBUSH_RADIUS_DEFAULT);
@@ -8979,6 +9153,7 @@ export class Sim {
           // GH-3031: and a breach, or a halted team still blows the charge and is billed for it. Not in haltUnit, for the
           // defuse's reason; a plain demolition is left standing on purpose (haltUnit).
           if (id >= 0 && id < this.count) this.breachStops(id);
+          if (this.homeward(id)) continue; // GH-3261: a halt is what sends an aircraft home, and this one is on its way
           this.haltUnit(id);
           this.haltAir(id);
         }
@@ -8995,6 +9170,12 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- detection
+
+  /** GH-3260: a fixed-wing aircraft (`mobility.flight`). It cannot stop in the air, so nothing that ends an order may just write `moving` 0
+   *  for it, as everything may for a unit that stands: only a halt (or a held stance) and the end of its own leg stop it. */
+  private isWing(i: number): boolean {
+    return this.unitTypes[this.typeIdx[i]].fixedWing;
+  }
 
   /** Actually displacing this tick — not merely under a move order. An
    *  attack-mover halted to fight counts as stationary for stance, target
@@ -9014,6 +9195,8 @@ export class Sim {
     // how hard he is to hit.
     // GH-2990: a hull whose stop was refused is on the move, whatever `engaging` says: it fires, is fired on and is
     // seen as a mover until its stop is accepted.
+    // GH-3260: a wing fires on the run, whatever `engaging` says, and one whose leg has just ended with another to come has not stopped.
+    if (this.isWing(i)) return this.moving[i] === 1 || this.displaced[i] === 1;
     return this.moving[i] === 1 && (this.sepOwes(i) || !(this.attackMove[i] === 1 && this.engaging[i] === 1));
   }
 
@@ -10493,7 +10676,10 @@ export class Sim {
     }
   }
 
-  private selectTarget(shooter: number, w: WeaponStats): number {
+  /** `saving` (GH-3282, rule 4): the slot is down to the rounds it keeps for vehicles and aircraft, so the unit's own scan
+   *  passes over every other target (`savedFor`) and never falls back on a civilian. The ordered target is not the unit's
+   *  own choice and is returned whatever it is. False for every weapon without `hold_last`. */
+  private selectTarget(shooter: number, w: WeaponStats, saving = false): number {
     // An ORDERED target first (GH-420, ruling R-2): the focus wins this slot
     // only if the slot could have picked it anyway AND can hurt it from here.
     // A slot that cannot -- a rifle at a tank's front, a gun that cannot
@@ -10527,6 +10713,7 @@ export class Sim {
       // GH-18: a prisoner is never picked on a gunner's initiative. HERE, in the scan only, not in `engageable`: an
       // ordered `attack` on him (the focus path above, `canFocus`) stays possible, and the mission prices it.
       if (this.prisoner[t] === 1) continue;
+      if (saving && !this.savedFor(t)) continue;
       if (!this.engageable(shooter, w, t)) continue;
       const dSq = this.engageDSq;
       // "Can this weapon hurt that?" — the real penetration chance against the
@@ -10591,7 +10778,7 @@ export class Sim {
     // identified, standing civilian this weapon may engage (`engageable`'s whole filter, side 2 instead of the enemy: a
     // man down is hors de combat and never picked, so the fallen lie still). Ascending ids, nearest first, ties to the
     // lower id. No draw: the shot resolves through the same per-entity stream as any other.
-    if (best === -1 && this.civFireLive && this.civFire[shooter] === 1) {
+    if (best === -1 && !saving && this.civFireLive && this.civFire[shooter] === 1) {
       for (let t = 0; t < this.count; t++) {
         if (!this.engageable(shooter, w, t, true)) continue;
         if (best === -1 || this.engageDSq < bestDistSq) {
@@ -10900,8 +11087,10 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`), and by `garrison` and
-   * `load`, which leave a plain demolition standing. Reads nothing in a world that never took a breach.
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`) and the repair order (GH-3290,
+   * which holds too: `repairHolds`), `garrison` and `load` among them (through `dropJob`). A queued move releases it when its leg
+   * is taken (`advanceLeg`), not when it is given. Reads nothing in a world where the
+   * column was never used (no breach order, and no repair order to a demolisher).
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;
@@ -10923,6 +11112,25 @@ export class Sim {
    */
   private breachStops(id: number): void {
     if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
+  }
+
+  /**
+   * GH-3290 (the manager's ruling, 28 Dec 2026): an accepted `repair` reached unit `id`. A breach it was on is over with no
+   * charge, as under `halt`, and a demolisher is HELD off the automatic demolition from this tick: through the job, and
+   * after it until an order sends it somewhere (`breachOrderEnds`) or designates a building (`demolish` writes the mode).
+   * A player who asked for a repair did not ask for the house beside the tank to fall, during the job or five seconds
+   * after it. A squad already held since a breach stays held (the order used to release it). The hold is the breach's own
+   * mode, so `halt`, a held stance and a fire order keep it, exactly as after a breach.
+   *
+   * It latches `breachLive`, whose meaning is "the `demoMode` column is in use": the hash folds the column from here, so
+   * the hold is never unhashed state. Only a demolisher latches it; the repair world's engineers cannot demolish, and its
+   * pin does not move.
+   */
+  private repairHolds(id: number): void {
+    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreach(id);
+    if (!this.unitTypes[this.typeIdx[id]].canDemolish) return;
+    this.demoMode[id] = DEMO_MODE_BREACHED;
+    this.breachLive = true;
   }
 
   /** GH-3031: is a living man of another fighting side inside structure `s`? */
@@ -11029,7 +11237,9 @@ export class Sim {
       if (this.alive[j] === 0 || this.side[j] !== mySide) continue;
       if (this.demoMode[j] !== DEMO_MODE_BREACH || this.demolishOrder[j] !== s) continue;
       this.endBreach(j);
-      if (out >= 0 && this.canGarrisonOrder(j)) {
+      // GH-3306: a team given legs behind the breach walks them; it does not walk in.
+      const walksIn = out >= 0 && this.wpCount[j] === 0 && this.canGarrisonOrder(j);
+      if (walksIn) {
         this.sendToGarrison(j, s, false);
       } else {
         // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
@@ -11038,8 +11248,9 @@ export class Sim {
         this.fieldRef[j] = -1;
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
-      // neighbour until an order sends it elsewhere (design section 8, trap 2).
+      // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
       if (this.unitTypes[this.typeIdx[j]].canDemolish) this.demoMode[j] = DEMO_MODE_BREACHED;
+      if (!walksIn) this.releaseQueue(j);
     }
     this.pendingEvents.push({ kind: 'structureBreached', tick: this.tickCount, structure: s, by: i });
   }
@@ -11103,11 +11314,12 @@ export class Sim {
       ny = fx.div(dy, d);
       found = true;
     }
+    if (this.sortieRouts(i)) found = false; // GH-3261: asked with nobody to run from too, since it drops the order and the way home
     if (!found) {
       // Nowhere to run from: hold. No goal is written; `moving` 0 is what
       // keeps it still. sweepOrder goes with attackMove, as in the flight
       // branch, so a wave unit that rallies here does not resume a sweep.
-      this.moving[i] = 0;
+      if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies the leg it is on
       this.fieldRef[i] = -1;
       this.attackMove[i] = 0;
       this.sweepOrder[i] = 0;
@@ -11166,6 +11378,7 @@ export class Sim {
   /** Rotate `id` toward `desired` at its turn rate. */
   private turnToward(id: number, desired: Fx): void {
     const type = this.unitTypes[this.typeIdx[id]];
+    if (type.fixedWing) return; // GH-3260: a wing turns only as it flies (`flyWing`), never on the spot to aim or to face its slot
     const da = fx.angleDiff(desired, this.facing[id]);
     const cap = type.turnPerTick;
     const step = fx.clamp(da, -cap, cap);
@@ -11207,7 +11420,42 @@ export class Sim {
 
   /** GH-3016: one round leaves `slot`. Called by every path that fires a round (`fireAt`, `fireAtStructure`). */
   private spendRound(id: number, slot: number, w: WeaponStats): void {
-    if (w.magazine >= 0) this.storesLeft[id * 2 + slot]--;
+    if (w.magazine < 0) return;
+    // GH-3282: the round that empties the weapon says so, once (the feed's "last missile"). An event only: nothing reads it back.
+    if (--this.storesLeft[id * 2 + slot] === 0) {
+      this.pendingEvents.push({ kind: 'storesEmpty', tick: this.tickCount, entity: id, slot, weaponId: w.id });
+    }
+  }
+
+  /** GH-3282 (rule 4): is `slot` of unit `id` down to the rounds weapon `w` keeps for vehicles and aircraft? Never true for
+   *  a weapon with no `hold_last`. A dry weapon is asked about first, everywhere (`dry`). */
+  private saving(id: number, slot: number, w: WeaponStats): boolean {
+    return w.holdLast > 0 && this.storesLeft[id * 2 + slot] <= w.holdLast;
+  }
+
+  /** GH-3282 (rule 4): is `t` worth one of the rounds a weapon saves -- a ground vehicle or an aircraft, flying or landed?
+   *  Men on foot are not (`moveDomain` is DOMAIN_FOOT for every aircraft too, so `isAir` is asked first). */
+  private savedFor(t: number): boolean {
+    const type = this.unitTypes[this.typeIdx[t]];
+    return type.isAir || type.moveDomain === DOMAIN_VEHICLE;
+  }
+
+  /** GH-3282 (rule 7): would weapon `w` of unit `i` hold a target inside effective range if it had a round to spend on it?
+   *  The pick is `selectTarget`'s own with nothing saved, and the range test is the one that latches `engaging` for a unit
+   *  that fires. Reads only; the scratch it leaves is `selectTarget`'s and `eyePoint`'s. */
+  /** GH-3282 (rule 7): is every weapon unit `id` fires with empty or saving? Only such a unit "will not shoot". One with a
+   *  weapon left to fight with (a tank's coax beside an empty gun) keeps closing to that weapon's range, as GH-3016 set. */
+  private allHeld(id: number, type: UnitType): boolean {
+    const n = type.weapons.length < 2 ? type.weapons.length : 2;
+    for (let s = 0; s < n; s++) if (!this.dry(id, s, type.weapons[s]) && !this.saving(id, s, type.weapons[s])) return false;
+    return n > 0;
+  }
+
+  private stockHeld(i: number, w: WeaponStats): boolean {
+    const t = this.selectTarget(i, w, false);
+    if (t < 0) return false;
+    this.eyePoint(i, this.posX[t], this.posY[t]);
+    return distSqFx(fx.sub(this.posX[t], this.eyeX), fx.sub(this.posY[t], this.eyeY)) <= this.effSq(i, w);
   }
 
   private stepCombat(): void {
@@ -11269,6 +11517,13 @@ export class Sim {
       }
       const type = this.unitTypes[this.typeIdx[i]];
       if (type.weapons.length === 0) continue;
+      // GH-3261: a wing drops its bombs in passing, and none from the ground.
+      if (type.fixedWing && type.sortie !== null && !this.isAirborne(i)) {
+        this.engaging[i] = 0;
+        this.curTarget[i] = -1;
+        this.curStructure[i] = -1;
+        continue;
+      }
       // GH-867: a loitering munition's warhead is delivered by stepKamikaze's terminal strike and by
       // nothing else. Let it through here and it fires the warhead as an ordinary round inside its
       // weapon range (or at a building, indefinitely), the strike destroys it, and the round lands
@@ -11302,16 +11557,27 @@ export class Sim {
       this.curStructure[i] = -1;
       const inside = this.garrisonedIn[i] >= 0;
       const lead = this.leadSlot(i, type); // GH-3016: 0 for every unit whose first weapon is not dry
+      // GH-3282 (rule 7): a ground unit on an attack-move that will not fire for want of rounds (empty, or saving its
+      // last for a vehicle) still halts where it would have halted to fire: `stockHeld` and its building twin below feed
+      // `engagedClose` and nothing else, so it picks no target and fires nothing. Never for an aircraft (GH-57 has its
+      // own rearm) or a man inside a building, never off an attack-move, where the latch is read by nothing, and never
+      // while one of its weapons can still fight (`allHeld`): that unit closes to the range of the weapon it has.
+      const stockHalt = this.storesLive && this.attackMove[i] === 1 && !inside && !type.isAir && this.allHeld(i, type);
       for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
         const w = type.weapons[slot];
         // Indirect fire does not go out of a window (G4), and a dry weapon picks nothing (GH-3016).
         if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) {
           if (slot === lead) this.curTarget[i] = -1;
+          if (stockHalt && this.stockHeld(i, w)) engagedClose = true;
           continue;
         }
-        const target = this.selectTarget(i, w);
+        const saving = this.saving(i, slot, w);
+        const target = this.selectTarget(i, w, saving);
         if (slot === lead) this.curTarget[i] = target;
-        if (target < 0) continue;
+        if (target < 0) {
+          if (saving && stockHalt && this.stockHeld(i, w)) engagedClose = true;
+          continue;
+        }
         anyTarget = true;
         // From the window, for a man inside (G1).
         this.eyePoint(i, this.posX[target], this.posY[target]);
@@ -11343,9 +11609,18 @@ export class Sim {
         for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
-          if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
+          if (inside && !w.firesFromBuilding) continue;
+          // GH-3282 (rule 4): a saved round is not spent on a building by the unit's own choice, as an empty weapon
+          // spends none (GH-3016). Rule 7: either still counts the building for the halt.
+          const held = this.dry(i, slot, w) || this.saving(i, slot, w);
+          if (held && (!stockHalt || engagedClose)) continue; // nothing more to learn once the latch is set
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
+          if (held) {
+            this.eyePoint(i, this.stCx[s], this.stCy[s]);
+            if (this.structDistSq(s, this.eyeX, this.eyeY) <= this.effSq(i, w)) engagedClose = true;
+            continue;
+          }
           anyTarget = true;
           // Same test the unit path makes above, for the same reason: selection
           // reaches to MAXIMUM range, and latching `engaging` on selection stalls
@@ -11395,6 +11670,7 @@ export class Sim {
               const w = type.weapons[slot];
               if (!this.hurtsStructure(w.cls, s)) continue;
               if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
+              if (this.saving(i, slot, w)) continue; // GH-3282 (rule 4): a wall in the way is a building too
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
@@ -14402,12 +14678,24 @@ export class Sim {
     if (!this.airLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || !this.unitTypes[this.typeIdx[i]].isAir) continue;
+      // GH-2415, GH-3254: one brought down away on a formation's call (out, or on its way home) will never arrive, and
+      // arriving or the recall is all that ends that duty. It leaves its group where it comes down (`fmForget`, the one
+      // exit): no duty, no longer away, no event. Out of the group, fire on it where it lies is not the group's contact,
+      // so it does not put off the recall of the others. Whatever its air state: the landing below can find nowhere to
+      // set down, and a save made before this rule can hold one already down and still on its call. One brought down on
+      // the march stays a member (M-5, GH-2297): nothing counts it as away.
+      if (this.mobilityKilled[i] === 1 && this.fmDuty[i] >= FM_DUTY_OUT) this.fmForget(i);
       let st = this.airState[i];
       if (st === AIR_AIRBORNE) {
         // A hull that cannot move never reaches an LZ, so it would hover for
         // good with its riders shut in (4 of 160 probe runs): it comes down.
         if (this.mobilityKilled[i] === 1) {
           this.forcedLanding(i);
+          if (this.homewardWant(i)) this.airWant[i] = AIR_WANT_NONE; // GH-3261: it is down where it fell, and nobody rearms it there
+          continue;
+        }
+        if (this.unitTypes[this.typeIdx[i]].sortie !== null) {
+          this.stepSortie(i);
           continue;
         }
         const want = this.airWant[i];
@@ -14459,13 +14747,20 @@ export class Sim {
       }
       if (st === AIR_LANDING) {
         this.moving[i] = 0; // a move while landing is ignored
+        const sortie = this.unitTypes[this.typeIdx[i]].sortie;
+        if (sortie !== null) this.glideIn(i);
         const t = this.airTimer[i] - 1;
         this.airTimer[i] = t;
         if (t > 0) continue;
         this.airState[i] = AIR_LANDED;
+        if (sortie !== null && this.airWant[i] === AIR_WANT_REARM) {
+          this.airTimer[i] = sortie.rearmTicks;
+          continue;
+        }
         st = AIR_LANDED; // and the LANDED rules, this same tick
       }
       if (st === AIR_LANDED) {
+        if (this.rearming(i) && !this.stepRearm(i)) continue;
         if (this.airTimer[i] > 0) this.airTimer[i]--; // R3: ground time after an unload
         if (this.airWant[i] === AIR_WANT_UNLOAD) {
           this.unloadAir(i);
@@ -14511,6 +14806,289 @@ export class Sim {
       // A `load` while lifting keeps its plan: orderLand already set the LZ goal.
       this.moving[i] = 1;
     }
+  }
+
+  // ---- sorties (GH-3261, GH-57 E3; docs/design/f35-strike.md 2.4). An aircraft whose type has a `sortie` block flies out, and comes home by
+  // itself when its magazines are empty or it has nothing left to do: straight on for `egress_tiles` (EGRESS), to a pad by its home (REARM), down,
+  // `rearm_s` on the ground, and there it stays until it is ordered. No rng: every choice is a fixed scan order.
+
+  /** Every magazine it has is empty (of the two weapons that fire). A gun without one does not keep it out: there is nothing to go home for. */
+  private storesOut(i: number): boolean {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    let any = false;
+    for (let s = 0; s < weapons.length && s < 2; s++) {
+      if (weapons[s].magazine < 0) continue;
+      if (this.storesLeft[i * 2 + s] > 0) return false;
+      any = true;
+    }
+    return any;
+  }
+
+  private homewardWant(i: number): boolean {
+    return this.airWant[i] === AIR_WANT_EGRESS || this.airWant[i] === AIR_WANT_REARM;
+  }
+
+  /** In the air and on its way home. */
+  private homeward(i: number): boolean {
+    return this.homewardWant(i) && this.airState[i] === AIR_AIRBORNE;
+  }
+
+  /** On the ground with its stores being filled, whether or not an order is waiting. */
+  private rearming(i: number): boolean {
+    return this.airState[i] === AIR_LANDED && (this.airWant[i] === AIR_WANT_REARM || this.airWant[i] === AIR_WANT_REARM_ORDERED);
+  }
+
+  /** On a leg, or holding one until its stores are full (GH-3261): what an appended order is added to. */
+  private underWay(i: number): boolean {
+    return this.moving[i] === 1 || (this.sortieLive && this.airState[i] === AIR_LANDED && this.airWant[i] === AIR_WANT_REARM_ORDERED);
+  }
+
+  /** An order this aircraft does not take. In the air with empty magazines it is going home, and an order taken there would start its way home again
+   *  at every click; and one whose stores are being filled joins no formation, which would stand waiting for it. */
+  private sortieDeaf(i: number, formation: boolean): boolean {
+    if (this.unitTypes[this.typeIdx[i]].sortie === null) return false;
+    return this.airState[i] === AIR_AIRBORNE ? this.storesOut(i) : formation && this.rearming(i);
+  }
+
+  /** An order it did take, in the air on its way home with bombs left: it is not going home any more. */
+  private sortieCancel(i: number): void {
+    if (this.homeward(i)) this.airWant[i] = AIR_WANT_NONE;
+  }
+
+  /** The order it is holding while its stores are filled is called off: they still are, and it stays. */
+  private sortieUnhold(i: number): void {
+    if (this.airWant[i] === AIR_WANT_REARM_ORDERED) this.airWant[i] = AIR_WANT_REARM;
+  }
+
+  /** A broken aircraft with a `sortie`: true when it is on the ground or coming down, where it stays. In the air it flees as any does, and sets out
+   *  for home again when it rallies. Either way the order it held is dropped, as every broken unit's is. */
+  private sortieRouts(i: number): boolean {
+    if (this.unitTypes[this.typeIdx[i]].sortie === null) return false;
+    if (this.airState[i] === AIR_LANDING || this.airState[i] === AIR_LANDED) {
+      this.sortieUnhold(i);
+      return true;
+    }
+    this.sortieCancel(i);
+    return false;
+  }
+
+  /** One tick of an airborne aircraft with a `sortie`. Broken, it flies its flight out first. */
+  private stepSortie(i: number): void {
+    if (this.routed[i] === 1 || this.setupActive) return;
+    if (this.homewardWant(i)) {
+      if (this.airWant[i] === AIR_WANT_EGRESS) {
+        if (this.moving[i] === 0) this.flyHome(i);
+      } else if (this.isWing(i)) this.runIn(i);
+      else if (this.moving[i] === 0) this.touchDown(i);
+      return;
+    }
+    // The recall is this same line: a halt, or the end of its orders, leaves it with nowhere to go.
+    if (!this.storesOut(i) && (this.moving[i] === 1 || this.hoversToFire(i))) return;
+    if (this.fmLive) this.fmForget(i); // it answers to no formation from here on: a call it was away on is over (`fgAway`)
+    this.wpCount[i] = 0;
+    this.attackMove[i] = 0;
+    this.sweepOrder[i] = 0;
+    this.engaging[i] = 0;
+    this.stance[i] = 0;
+    this.focusTarget[i] = -1;
+    this.focusLost[i] = 0;
+    const type = this.unitTypes[this.typeIdx[i]];
+    if (type.sortie === null || type.sortie.egress === 0) {
+      this.flyHome(i);
+      return;
+    }
+    // Straight on, as far as the map goes.
+    const ux = fx.cos(this.facing[i]);
+    const uy = fx.sin(this.facing[i]);
+    let d = type.sortie.egress;
+    // Never less than none: it may stand in the half tile outside the edge it is held to.
+    const roomX = fx.max(0, ux > 0 ? fx.sub(this.clampX(FX_MAX), this.posX[i]) : fx.sub(this.posX[i], this.clampX(0)));
+    const roomY = fx.max(0, uy > 0 ? fx.sub(this.clampY(FX_MAX), this.posY[i]) : fx.sub(this.posY[i], this.clampY(0)));
+    // Divided only where the way out is longer than the room, so the divisor is not 0 and the quotient is less than `d`.
+    if (fx.mul(d, fx.abs(ux)) > roomX) d = fx.div(roomX, fx.abs(ux));
+    if (fx.mul(d, fx.abs(uy)) > roomY) d = fx.div(roomY, fx.abs(uy));
+    this.airWant[i] = AIR_WANT_EGRESS;
+    this.sortieLeg(i, this.clampX(fx.add(this.posX[i], fx.mul(ux, d))), this.clampY(fx.add(this.posY[i], fx.mul(uy, d))));
+  }
+
+  /** A helicopter standing still in the air because it is shooting: at the target it was ordered to, or at one its sweep came to. Its order is not
+   *  over. One whose guns are gone, or empty for that target, has nothing to stand there for; a wing never stands. */
+  private hoversToFire(i: number): boolean {
+    if (this.isWing(i) || this.firepowerKilled[i] === 1) return false;
+    const t = this.focusTarget[i];
+    if (t >= 0) return !this.outOfRoundsFor(i, t);
+    return this.sweepOrder[i] === 1 && (this.curTarget[i] >= 0 || this.curStructure[i] >= 0);
+  }
+
+  private sortieLeg(i: number, x: Fx, y: Fx): void {
+    this.goalX[i] = x;
+    this.goalY[i] = y;
+    this.fieldRef[i] = this.isWing(i) ? -1 : this.fieldFor(fx.toInt(x), fx.toInt(y), DOMAIN_AIR);
+    this.moving[i] = 1;
+  }
+
+  /** Whether structure `s` is a finished camp of `side`, standing or not (a destroyed one keeps its row): one the map gives the side, or a production
+   *  work it built itself (GH-277's forward camp), which has its line by its type and its side by its owner. */
+  private isCampOf(s: number, side: number): boolean {
+    if (this.stProgress[s] !== ONE) return false;
+    return this.stProducesFor[s] === side || (this.stOwner[s] === side && this.structureTypes[this.stTypeIdx[s]].production !== null);
+  }
+
+  /** Whether a camp of `side` stands: 1 yes, 0 the side has never had one, -1 it had and has none left. */
+  private campOf(side: number): number {
+    let had = 0;
+    for (let s = 0; s < this.structureCount_; s++) {
+      if (!this.isCampOf(s, side)) continue;
+      if (this.stAlive[s] === 1) return 1;
+      had = -1;
+    }
+    return had;
+  }
+
+  /** The leg home: to the clear pad nearest the exit of the camp that built it. With that camp gone, the living camp of its side nearest to where it
+   *  is (tile distance, lowest id on a tie); with none, or for one no camp built, the ground it was delivered on. */
+  private flyHome(i: number): void {
+    let camp = this.sortieHome[i];
+    if (camp >= 0 && this.stAlive[camp] === 0) {
+      camp = -1;
+      let bestSq = 0;
+      for (let s = 0; s < this.structureCount_; s++) {
+        if (this.stAlive[s] === 0 || !this.isCampOf(s, this.side[i])) continue;
+        const dx = fx.toInt(this.stCx[s]) - fx.toInt(this.posX[i]);
+        const dy = fx.toInt(this.stCy[s]) - fx.toInt(this.posY[i]);
+        const sq = dx * dx + dy * dy;
+        if (camp < 0 || sq < bestSq) {
+          camp = s;
+          bestSq = sq;
+        }
+      }
+    }
+    const [hx, hy] = camp >= 0 ? this.structureExit(camp) : [this.sortieHomeX[i], this.sortieHomeY[i]];
+    this.airWant[i] = AIR_WANT_REARM;
+    this.findPad(i, hx, hy);
+    this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
+  }
+
+  /** Into `snapX`/`snapY`, where to come down: the clear pad nearest (x, y), else the one nearest where it is, else the open tile nearest where it
+   *  is. There is always an answer, so it never waits in the air for one. */
+  private findPad(i: number, x: Fx, y: Fx): void {
+    if (this.lzFor(x, y, i, true) || this.lzFor(this.posX[i], this.posY[i], i, true)) return;
+    this.snapOpenTile(fx.toInt(this.posX[i]), fx.toInt(this.posY[i]), this.blocked);
+  }
+
+  /** A helicopter's leg home has ended over its pad: it comes down on it, or on another if that one is no longer clear (`glideIn` takes it there). */
+  private touchDown(i: number): void {
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      this.findPad(i, this.goalX[i], this.goalY[i]);
+      this.goalX[i] = fx.add(fx.fromInt(this.snapX), HALF);
+      this.goalY[i] = fx.add(fx.fromInt(this.snapY), HALF);
+    }
+    this.airState[i] = AIR_LANDING;
+    this.wpCount[i] = 0;
+    this.fieldRef[i] = -1;
+    // The two sides added are never less than the way itself, so this needs no square root.
+    const way = fx.add(fx.abs(fx.sub(this.goalX[i], this.posX[i])), fx.abs(fx.sub(this.goalY[i], this.posY[i])));
+    const step = this.baseStep(i);
+    const ticks = step > 0 ? (way - (way % step)) / step + 1 : 0;
+    this.airTimer[i] = fx.clamp(ticks, AIR_LAND_TICKS, 0xffff);
+  }
+
+  /** How far from its pad a wing starts down: what it covers slowing evenly from its flight to a stand in `AIR_LAND_TICKS` (5.6 tiles at 5.5 a
+   *  second). One so fast that this is more than the widest turning circle starts there, and slows harder at first. */
+  private glideReach(step: Fx): Fx {
+    return fx.min((step * (AIR_LAND_TICKS + 1)) >> 1, WING_RADIUS_MAX);
+  }
+
+  /** One tick of a wing's leg home: `flyWing` brings it round onto a straight run to its pad (`wingLandWay`), and with its nose on the pad and the
+   *  glide's length left it starts down, slowing from this very tick. Too near when its nose comes on, it flies over and comes round again. A pad
+   *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first. With none it comes down where it was going, or, that tile
+   *  built over, on the open one nearest it: an open tile is given up only for a clear pad, so it cannot be sent on for ever. */
+  private runIn(i: number): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const step = this.baseStep(i);
+    const reach = this.glideReach(step);
+    const dx = fx.sub(this.goalX[i], this.posX[i]);
+    const dy = fx.sub(this.goalY[i], this.posY[i]);
+    this.moving[i] = 1;
+    if (dx > reach || dx < -reach || dy > reach || dy < -reach) return;
+    const sq = distSqFx(dx, dy);
+    const least = fx.sub(reach, WING_RUN_SLACK * step);
+    if (sq > fx.mul(reach, reach) || sq < fx.mul(least, least)) return;
+    const nose = fx.atan2(dy, dx);
+    const da = fx.angleDiff(nose, this.facing[i]);
+    if (da > type.turnPerTick || da < -type.turnPerTick) return;
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      const gx = fx.toInt(this.goalX[i]);
+      const gy = fx.toInt(this.goalY[i]);
+      this.findPad(i, this.goalX[i], this.goalY[i]);
+      let on = this.footprintClear(this.snapX, this.snapY, i, true);
+      if (!on && this.blocked[gy * this.width + gx] !== 0) {
+        this.snapOpenTile(gx, gy, this.blocked);
+        on = this.blocked[this.snapY * this.width + this.snapX] === 0;
+      }
+      if (on) {
+        this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
+        return;
+      }
+    }
+    this.airState[i] = AIR_LANDING;
+    this.wpCount[i] = 0;
+    this.fieldRef[i] = -1;
+    this.moving[i] = 0;
+    this.facing[i] = nose;
+    this.airTimer[i] = AIR_LAND_TICKS;
+    this.glideIn(i);
+    this.airTimer[i]--;
+  }
+
+  /** One tick of the descent, the last one ending on its pad. A wing slows evenly to a stand, its nose where it was when it started down. A helicopter
+   *  takes an even share of what is left of the way, its nose coming round as it can. */
+  private glideIn(i: number): void {
+    const dx = fx.sub(this.goalX[i], this.posX[i]);
+    const dy = fx.sub(this.goalY[i], this.posY[i]);
+    if (dx === 0 && dy === 0) return;
+    const t = this.airTimer[i];
+    if (this.isWing(i)) {
+      // Speeds of t, t - 1, .. 1 parts: with t ticks left this one is t parts of the t (t + 1) / 2 still to go.
+      this.posX[i] = fx.add(this.posX[i], (2 * dx - ((2 * dx) % (t + 1))) / (t + 1));
+      this.posY[i] = fx.add(this.posY[i], (2 * dy - ((2 * dy) % (t + 1))) / (t + 1));
+      return;
+    }
+    this.posX[i] = fx.add(this.posX[i], (dx - (dx % t)) / t);
+    this.posY[i] = fx.add(this.posY[i], (dy - (dy % t)) / t);
+    const turn = this.unitTypes[this.typeIdx[i]].turnPerTick;
+    const da = fx.angleDiff(fx.atan2(dy, dx), this.facing[i]);
+    this.facing[i] = (this.facing[i] + (da > turn ? turn : da < -turn ? -turn : da)) & 0xffff;
+  }
+
+  /** One tick on its pad. An order given meanwhile is held (`AIR_WANT_REARM_ORDERED`, its goal and its queue as they were given) and flown when the
+   *  stores are full. The clock stands while its side has lost its camps and has none. True when it is done and an order is to be taken up. */
+  private stepRearm(i: number): boolean {
+    if (this.moving[i] === 1) {
+      this.airWant[i] = AIR_WANT_REARM_ORDERED;
+      this.moving[i] = 0;
+    }
+    if (this.airTimer[i] > 0) {
+      if (this.campOf(this.side[i]) < 0) return false;
+      this.airTimer[i]--;
+      if (this.airTimer[i] > 0) return false;
+    }
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (weapons[s].magazine >= 0) this.storesLeft[i * 2 + s] = weapons[s].magazine;
+    const ordered = this.airWant[i] === AIR_WANT_REARM_ORDERED;
+    this.airWant[i] = AIR_WANT_NONE;
+    if (ordered) this.moving[i] = 1;
+    return ordered;
+  }
+
+  /** GH-3261: the camp whose line built `id`, its home from now on, and the exit it was delivered at. The production delivery calls it. Nothing for a type without a `sortie`. */
+  setSortieHome(id: number, structure: number): void {
+    if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].sortie === null) return;
+    if (structure < 0 || structure >= this.structureCount_) throw new Error(`setSortieHome: no structure ${structure}`);
+    const [x, y] = this.structureExit(structure);
+    this.sortieHome[id] = structure;
+    this.sortieHomeX[id] = x;
+    this.sortieHomeY[id] = y;
   }
 
   /**
@@ -14595,16 +15173,27 @@ export class Sim {
     return !this.lzTaken(cx, cy, self);
   }
 
+  /** An aircraft that lands on a pad of its own choosing, and so holds one: a carrier (GH-698), or one that flies sorties (GH-3261). */
+  private landsOnPads(j: number): boolean {
+    const t = this.unitTypes[this.typeIdx[j]];
+    return t.isAirCarrier || t.sortie !== null;
+  }
+
+  /** The tile of the pad a grounded aircraft holds, on one axis: where it is; or, for one with a `sortie` that is still gliding in, its goal. */
+  private padTile(j: number, pos: Int32Array, goal: Int32Array): number {
+    return fx.toInt(this.airState[j] === AIR_LANDING && this.unitTypes[this.typeIdx[j]].sortie !== null ? goal[j] : pos[j]);
+  }
+
   /** GH-698 arrival re-check: another living air carrier of EITHER side is physically on the ground
    *  (LANDING, LANDED or LIFTING, read at its position) within Chebyshev 2 of (cx, cy). Plans are never
    *  read. Id order; no allocation. */
   private lzGroundHeld(cx: number, cy: number, self: number): boolean {
     for (let j = 0; j < this.count; j++) {
-      if (j === self || this.alive[j] === 0 || !this.unitTypes[this.typeIdx[j]].isAirCarrier) continue;
+      if (j === self || this.alive[j] === 0 || !this.landsOnPads(j)) continue;
       const st = this.airState[j];
       if (st !== AIR_LANDING && st !== AIR_LANDED && st !== AIR_LIFTING) continue;
-      const px = fx.toInt(this.posX[j]) - cx;
-      const py = fx.toInt(this.posY[j]) - cy;
+      const px = this.padTile(j, this.posX, this.goalX) - cx;
+      const py = this.padTile(j, this.posY, this.goalY) - cy;
       if (px >= -2 && px <= 2 && py >= -2 && py <= 2) return true;
     }
     return false;
@@ -14622,7 +15211,7 @@ export class Sim {
   private lzTaken(cx: number, cy: number, self: number): boolean {
     const mySide = self >= 0 ? this.side[self] : -1;
     for (let j = 0; j < this.count; j++) {
-      if (j === self || this.alive[j] === 0 || !this.unitTypes[this.typeIdx[j]].isAirCarrier) continue;
+      if (j === self || this.alive[j] === 0 || !this.landsOnPads(j)) continue;
       const st = this.airState[j];
       if (mySide >= 0 && this.side[j] !== mySide) {
         // GH-698: the other side's carrier occupies a footprint only PHYSICALLY: it is on the ground
@@ -14630,15 +15219,17 @@ export class Sim {
         // land, a lift bound for a chosen point) is its own plan, and must neither deny my landing nor
         // tell me where it is going (versus: a plan is hidden information).
         if (st !== AIR_LANDING && st !== AIR_LANDED && st !== AIR_LIFTING) continue;
-        const px = fx.toInt(this.posX[j]) - cx;
-        const py = fx.toInt(this.posY[j]) - cy;
+        const px = this.padTile(j, this.posX, this.goalX) - cx;
+        const py = this.padTile(j, this.posY, this.goalY) - cy;
         if (px >= -2 && px <= 2 && py >= -2 && py <= 2) return true;
         continue;
       }
       const want = this.airWant[j];
-      if (st !== AIR_LANDING && st !== AIR_LANDED && want !== AIR_WANT_LOAD && want !== AIR_WANT_UNLOAD && want !== AIR_WANT_UNLOAD_AT) continue;
-      const gx = fx.toInt(this.goalX[j]) - cx;
-      const gy = fx.toInt(this.goalY[j]) - cy;
+      if (st !== AIR_LANDING && st !== AIR_LANDED && want !== AIR_WANT_LOAD && want !== AIR_WANT_UNLOAD && want !== AIR_WANT_UNLOAD_AT && want !== AIR_WANT_REARM) continue;
+      // GH-3261: a landed aircraft with a `sortie` holds the ground it is on; its goal may be an order it is waiting to fly.
+      const here = st === AIR_LANDED && this.unitTypes[this.typeIdx[j]].sortie !== null;
+      const gx = fx.toInt(here ? this.posX[j] : this.goalX[j]) - cx;
+      const gy = fx.toInt(here ? this.posY[j] : this.goalY[j]) - cy;
       if (gx >= -2 && gx <= 2 && gy >= -2 && gy <= 2) return true;
     }
     return false;
@@ -14653,7 +15244,7 @@ export class Sim {
    */
   settleOnGround(id: number): boolean {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
-    if (!this.unitTypes[this.typeIdx[id]].isAirCarrier || this.airState[id] !== AIR_AIRBORNE) return false;
+    if (!this.landsOnPads(id) || this.airState[id] !== AIR_AIRBORNE) return false;
     // The camp's exit tile is the corner beside the building, so its own 3x3 always holds a
     // building tile and can never pass: the pad is the nearest clear footprint to the spawn
     // (ring 0 is the spawn tile itself), and the carrier is set down on its centre.
@@ -14820,7 +15411,7 @@ export class Sim {
       this.goalX[id] = this.posX[id];
       this.goalY[id] = this.posY[id];
       this.airWant[id] = AIR_WANT_DEPART;
-    }
+    } else this.sortieUnhold(id);
   }
 
   /**
@@ -15278,10 +15869,13 @@ export class Sim {
   // machine could resolve differently. See docs/agent-notes/sim-and-orders.md.
   // ---------------------------------------------------------------------------------------------
 
-  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison). */
+  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison, not aboard). */
   private canGarrisonOrder(id: number): boolean {
     if (id < 0 || id >= this.count) return false;
     if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) return false;
+    // GH-3331: a team aboard is held by its carrier until it is unloaded. Taken, the order let it enter the house as the
+    // carrier passed the door, and it was inside and aboard at once.
+    if (this.carriedBy[id] >= 0) return false;
     return this.unitTypes[this.typeIdx[id]].canGarrison;
   }
 
@@ -15289,9 +15883,7 @@ export class Sim {
   private sendToGarrison(id: number, s: number, spread: boolean): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
-    this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
-    this.defuseTicks[id] = 0;
-    this.breachOrderEnds(id); // GH-3031: and a breach (a plain demolition keeps today's behaviour)
+    this.dropJob(id); // GH-3320
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -15443,6 +16035,8 @@ export class Sim {
    * nothing written, when there is none: it then keeps today's behaviour (wait at the door, order kept).
    */
   private redirectSpread(i: number, s: number): boolean {
+    // GH-3331: a team bound for a carrier is not moved on to another house. Only a save made before that can ask.
+    if (this.boardGoal[i] >= 0) return false;
     const side = this.side[i];
     let best = -1;
     let bestD = 0;
@@ -15484,9 +16078,8 @@ export class Sim {
   /** Send one rider to walk to carrier `car` (whose position, or LZ, is `gx, gy`); the body `load` always had. */
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
-    this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
-    this.defuseTicks[id] = 0;
-    this.breachOrderEnds(id); // GH-3031: and a breach
+    this.dropJob(id); // GH-3320
+    this.garrisonGoal[id] = -1; // GH-3331: the house it was sent to is dropped, as `garrison` drops a pending `load`
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -15610,6 +16203,17 @@ export class Sim {
       }
       const type = this.structureTypes[this.stTypeIdx[s]];
       const atDoor = this.structDistSq(s, this.posX[i], this.posY[i]) <= GARRISON_ENTER_RANGE_SQ;
+      // GH-3331: no order leaves a house goal on a team aboard, or bound for a carrier. A save made before that can.
+      if (this.carriedBy[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+        continue;
+      }
+      if (atDoor && this.boardGoal[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        continue;
+      }
       // GH-3057 (the lead's ruling, 22 Dec 2026; design GH-3032 rule A): a man is refused at the door of a house in
       // which a living man of the other side is seated. A LIVE scan, not the cached ledger (`enterStructure` never
       // updates it): this loop runs by ascending id and a man who gets in is seated at once, so when two enemies reach
@@ -15677,6 +16281,14 @@ export class Sim {
       // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
       const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
       if (!type.canDemolish && !breaching) continue;
+      // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
+      // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
+      // was no longer pinned. Any count on him is thrown away, as a pinned man's is.
+      if (this.prisoner[i] === 1) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -15715,12 +16327,20 @@ export class Sim {
       // A designation outlives arrival but not the building: once it is rubble
       // the order has been carried out and must not latch onto a neighbour.
       const ordered = this.demolishOrder[i];
+      const gone = ordered >= 0 && this.stAlive[ordered] === 0;
       if (ordered >= 0 && this.stAlive[ordered] === 0) this.demolishOrder[i] = -1;
       // GH-3031: a breach whose building is gone, or whose order was cleared elsewhere, is over. It never falls through
       // to the automatic search below, on this tick or (a demolisher is held) on a later one: that search would level
       // whatever stands beside the team.
       if (breaching && this.demolishOrder[i] < 0) {
         this.endBreachHeld(i);
+        if (gone) this.releaseQueue(i); // GH-3306
+        continue;
+      }
+      // GH-3306: a team that sets off on its legs is leaving: no automatic charge or blade on this tick.
+      if (gone && this.releaseQueue(i)) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
         continue;
       }
 
@@ -15738,6 +16358,7 @@ export class Sim {
         // the wall (never on the walk, where the team cannot know) and on any tick of the clock.
         if (breaching && inReach && !this.structureTypes[this.stTypeIdx[s]].perTile && !this.enemyInside(s, this.side[i])) {
           this.endBreachHeld(i);
+          this.releaseQueue(i); // GH-3306
           continue;
         }
         if (!blocked && inReach) {
@@ -15745,7 +16366,10 @@ export class Sim {
         }
       } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
-        // that sends it somewhere releases it (`breachOrderEnds`). `halt`, a held stance and a fire order do not (`breachStops`).
+        // that sends it somewhere releases it (`breachOrderEnds`; a queued move, when its leg is taken: `advanceLeg`). `halt`, a held stance and a fire order do not (`breachStops`).
+        // GH-3290: a repair order holds a demolisher the same way (`repairHolds`), through the job and after it: in place on
+        // its hull it stands still, which is all the search below asks, and the engineer squad and the D9 levelled the house
+        // beside the tank they were mending. Charges it was counting when the order came are dropped below.
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
@@ -15812,6 +16436,7 @@ export class Sim {
           // demolisher is held off the automatic search as after any breach (the fence beside the gap is not next).
           this.endBreachHeld(i);
           this.destroyStructure(best, i);
+          this.releaseQueue(i); // GH-3306: after the tile has fallen, so the next leg's field reads the new ground
         } else if (type.placed !== null) {
           // The charge is SET, not the building taken: it falls when the fuse runs out
           // (stepCharges). The order is done, and the carrier backs away on its own.
@@ -15888,7 +16513,7 @@ export class Sim {
         gy = fx.add(fx.fromInt(gty), HALF);
       }
     }
-    this.wpCount[i] = 0;
+    // GH-3306: the queue is kept: legs added with Shift behind the order are walked after the retreat.
     this.boardGoal[i] = -1;
     this.garrisonGoal[i] = -1;
     this.goalX[i] = gx;
@@ -15951,6 +16576,7 @@ export class Sim {
       if (r < 0 || this.tnAlive[r] === 0) {
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        if (r >= 0) this.releaseQueue(i); // GH-3306: the route is gone
         continue;
       }
       // A route nobody has found cannot be charged: they would be digging at
@@ -16000,6 +16626,7 @@ export class Sim {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
   }
@@ -16021,6 +16648,7 @@ export class Sim {
       if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
         this.defuseOrder[i] = -1;
         this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
         continue;
       }
       const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
@@ -16042,8 +16670,52 @@ export class Sim {
         this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
         this.defuseOrder[i] = -1;
         this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
+  }
+
+  /** GH-3289, GH-3306: whether i is within reach of the job its order names -- a device to defuse, a route to charge, a
+   *  building to demolish or breach -- there, working it or waiting to. The three orders share this and `releaseQueue`. */
+  private jobHolds(i: number): boolean {
+    if (!this.jobFree(i)) return false;
+    const d = this.defuseOrder[i];
+    if (d >= 0) return distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i])) <= DEFUSE_RANGE_SQ;
+    const r = this.chargeOrder[i];
+    if (r >= 0) return this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ;
+    const st = this.demolishOrder[i];
+    return st >= 0 && this.structDistSq(st, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
+  }
+
+  /** GH-3320: `garrison` and `load` end the unit's job order (a charge, a demolition or breach, a defuse) and the moves
+   *  queued behind it, as a plain move does. A unit with no job keeps its queue. */
+  private dropJob(i: number): void {
+    if (this.demolishOrder[i] >= 0 || this.chargeOrder[i] >= 0 || this.defuseOrder[i] >= 0) this.wpCount[i] = 0;
+    this.demolishOrder[i] = -1;
+    this.breachOrderEnds(i); // GH-3031: ends a breach, or releases a squad held after one
+    this.chargeOrder[i] = -1;
+    this.chargeTicks[i] = 0;
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
+  }
+
+  /** GH-3306: a unit inside a building or a carrier, or bound for one, or broken is not at its job, whatever order it still
+   *  carries. A rout leaves a demolish or a charge order on a unit. Since GH-3320 `garrison` and `load` do not (`dropJob`), but
+   *  a save made before that can restore one, and `demolish` and `chargeTunnel` are still accepted aboard. */
+  private jobFree(i: number): boolean {
+    return (
+      this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0
+    );
+  }
+
+  /** GH-3289, GH-3306: unit i's job order is over (done, or its target gone) and the caller has cleared it. A unit standing
+   *  with legs queued behind the order sets off on the first; one still walking finishes that walk and takes them as any
+   *  mover does. A dead or a broken unit takes nothing. True when it set off. */
+  private releaseQueue(i: number): boolean {
+    if (this.alive[i] !== 1 || this.moving[i] !== 0 || this.wpCount[i] === 0 || !this.jobFree(i)) return false;
+    this.moving[i] = 1;
+    this.advanceLeg(i);
+    return true;
   }
 
   private collapseTunnel(r: number, by: number): void {
@@ -16292,11 +16964,14 @@ export class Sim {
         }
       }
       // GH-2990: a hull clearing the hull it stands in finishes first (the skip below); its order ends when it is clear.
+      const wing = this.isWing(i);
       if (ended && !this.sepClearing(i)) {
         this.focusTarget[i] = -1;
         this.focusLost[i] = 0;
         this.attackMove[i] = 1;
         this.sweepOrder[i] = 0;
+        this.sortieUnhold(i);
+        if (wing) continue; // GH-3260: it cannot stop here: it flies its run out to where the target was, and that ends the leg
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -16305,7 +16980,7 @@ export class Sim {
         this.garrisonedIn[i] >= 0 ||
         this.carriedBy[i] >= 0 ||
         this.tunnelIn[i] >= 0 ||
-        this.pinned[i] === 1 ||
+        (this.pinned[i] === 1 && !wing) || // GH-3260: nothing pins an aircraft that cannot stop
         this.routed[i] === 1 ||
         this.prisoner[i] === 1 ||
         this.mobilityKilled[i] === 1 ||
@@ -16317,6 +16992,24 @@ export class Sim {
       // from here it would step out of reach, chase back in and start its count again, with no end. At most
       // SEP_THRU_TICKS; then it is at rest and the code below takes it up as it always has.
       if (this.sepClearing(i)) continue;
+      if (wing) {
+        // GH-3260: a wing never stops for its target. While the order stands it is flown over it, turned round and flown over it again
+        // (`flyWing` ends no leg under a fire order). Guns gone or empty, there is no next pass: the order is dropped and the run it is on is
+        // its last. With no memory to fly at (a sweeper searched the spot) it holds the goal it has.
+        if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
+          this.focusTarget[i] = -1;
+          this.focusLost[i] = 0;
+          this.sortieUnhold(i);
+          continue;
+        }
+        if (this.lastSeenValid[k] !== 0) {
+          this.goalX[i] = this.lastSeenX[k];
+          this.goalY[i] = this.lastSeenY[k];
+          this.fieldRef[i] = -1; // it flies straight and follows no field
+          this.moving[i] = 1;
+        }
+        continue;
+      }
       if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
         // Its guns are gone, or empty (GH-3016): the order stands (the target may still die, or
         // be lost, and hand it back), but it is not walked a step closer to
@@ -16614,6 +17307,7 @@ export class Sim {
       // 19 KDF types stood 8-28 tiles from the clicked tile ten seconds after
       // reaching it, walking at whatever contact the side remembered.
       if (this.sweepOrder[i] === 0) continue;
+      if (this.rearming(i)) continue; // GH-3261: the order it holds is flown when its stores are full, to where it was given
       if (this.garrisonedIn[i] >= 0 || this.routed[i] === 1 || this.prisoner[i] === 1 || this.pinned[i] === 1) continue;
       // Busy shooting something -- but only inside EFFECTIVE range counts.
       // An attack-mover that has arrived with its target out in the band
@@ -16640,6 +17334,10 @@ export class Sim {
       }
       const side = this.side[i];
 
+      // Anything we are standing on has been searched. A wing passes a point within its turning circle and cannot come closer at will
+      // (GH-3260), so that far is searched too: a memory between the two would be flown at, and never reached, for ever.
+      const wingType = this.unitTypes[this.typeIdx[i]];
+      const searchedSq = wingType.fixedWing ? fx.max(SWEEP_ARRIVE_SQ, wingReachSq(wingType)) : SWEEP_ARRIVE_SQ;
       // Anything we are standing on has been searched. GH-3322: so has the spot this sweeper walked to and was stopped
       // short of by a body standing on it (its own side's hull, parked over the place the enemy was last seen): with
       // bodies it cannot stand within SWEEP_ARRIVE of that spot, and it would walk at it again every tick for good.
@@ -16651,7 +17349,7 @@ export class Sim {
           fx.sub(this.lastSeenX[k], this.posX[i]),
           fx.sub(this.lastSeenY[k], this.posY[i])
         );
-        if (d <= SWEEP_ARRIVE_SQ) this.lastSeenValid[k] = 0;
+        if (d <= searchedSq) this.lastSeenValid[k] = 0;
         else if (this.lastSeenX[k] === this.goalX[i] && this.lastSeenY[k] === this.goalY[i]) {
           if (covered < 0) covered = this.sepGoalCovered(i) ? 1 : 0;
           if (covered === 1) this.lastSeenValid[k] = 0;
@@ -16771,6 +17469,25 @@ export class Sim {
   }
 
   /**
+   * GH-3282: is an empty weapon the ONE thing between `shooter` and a fire order on `target`? True when `canFocus`
+   * refuses the pair and would accept it with every magazine full. Public and read-only, for the app: a click on that
+   * enemy must not fall through to the attack-move that walks an empty team at it (design section 5). False in a world
+   * with no magazine, so every click there resolves as before.
+   */
+  emptyFor(shooter: number, target: number): boolean {
+    if (!this.storesLive || this.canFocus(shooter, target)) return false;
+    if (shooter < 0 || shooter >= this.count || target < 0 || target >= this.count) return false;
+    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.prisoner[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
+    const sType = this.unitTypes[this.typeIdx[shooter]];
+    if (sType.weapons.length === 0 || sType.isKamikaze) return false;
+    const sSide = this.side[shooter];
+    if (sSide > 1) return false;
+    if (!this.focusStillTargetable(sSide, target)) return false;
+    if (this.contact[sSide * this.capacity + target] < IDENTIFIED_AT) return false;
+    return this.couldEngage(shooter, target, true);
+  }
+
+  /**
    * The target half of canFocus, without the identification clause: is
    * `target` still something side `sSide` may hold a fire order on? False
    * once it is dead, on that side or a civilian, or inside a building, a
@@ -16870,13 +17587,14 @@ export class Sim {
    *  worth walking toward only if, once there, combat could take the shot.
    *  A weapon that does not fire from a building does not count for a
    *  garrisoned unit. */
-  private couldEngage(i: number, t: number): boolean {
+  private couldEngage(i: number, t: number, stocked = false): boolean {
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
     const air = this.isAirborne(t);
     const weapons = this.unitTypes[this.typeIdx[i]].weapons;
     for (let s = 0; s < weapons.length && s < 2; s++) {
       if (this.garrisonedIn[i] >= 0 && !weapons[s].firesFromBuilding) continue;
-      if (this.dry(i, s, weapons[s])) continue; // GH-3016: so a dry unit takes no fire order and does not sweep
+      // GH-3016: so a dry unit takes no fire order and does not sweep. `stocked` (GH-3282) asks as if every magazine were full.
+      if (!stocked && this.dry(i, s, weapons[s])) continue;
       if (air ? weapons[s].canTargetAir : weapons[s].canTargetGround) return true;
     }
     return false;
@@ -16928,6 +17646,12 @@ export class Sim {
       // autonomous setter could -- a rout from long pinning is one -- and he crawls only by
       // stepWounded's own step.
       if (this.woundLive && this.woundState[i] !== WOUND_NONE) continue;
+      // GH-3260: a wing flies by its own rule and none of what follows is about it: no halt to fight, no crawl under fire, no field, no
+      // wall, no hull to steer round.
+      if (this.unitTypes[this.typeIdx[i]].fixedWing) {
+        this.flyWing(i, tight, region);
+        continue;
+      }
       // GH-2990: a hull whose leg would have ended inside a standing hull clears it first. Ahead of the halt to
       // fire below, so a clearing attack-mover that holds a target is not frozen where it stands.
       let pass = this.sepThru[i];
@@ -17318,6 +18042,79 @@ export class Sim {
         this.sepThru[i] = 0;
       }
     }
+  }
+
+  /**
+   * GH-3260 (GH-57 E2): one tick of a fixed-wing aircraft under way. It turns toward its goal by at most its own rate and then flies its whole
+   * step along its nose: it never slows, stands, spins or reverses. `wingTurnWay` picks the side, so a goal inside its turning circle is
+   * swung round to and not circled.
+   *
+   * Its leg ends when it has PASSED the goal (the goal is no longer ahead) within its turning circle, one step wider because the circle is
+   * flown in steps: whatever it was given to reach, turning at full rate brings it by the goal at least that close, so no leg lasts for ever.
+   * It also ends there when flying on would leave it no room to turn about before the map's edge, so a goal at the edge is reached with the
+   * way back open. Under a fire order no leg ends: it comes round for another pass until the order does (`stepFocus`).
+   *
+   * Going home to land (GH-3261) it comes round onto a straight run to its pad instead (`wingLandWay`), and the leg ends in `runIn`.
+   *
+   * At the edge itself (it was put there nose to it, or flew over a target there) the edge holds it as it holds any aircraft: only the part of
+   * its step along the edge counts, so it slows there until its nose is round. In a set-up it holds at its region's line, as every unit does.
+   */
+  private flyWing(i: number, tight: boolean, region: Int8Array): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const h0 = this.facing[i];
+    const step = this.baseStep(i);
+    const radius = type.wingRadius;
+    const hiX = this.clampX(FX_MAX);
+    const hiY = this.clampY(FX_MAX);
+    // Aimed half a turning circle in from the edges, so that it passes a goal at the edge with room to turn and never flies into a corner.
+    // To land it aims at the pad itself: it comes to a stand on it.
+    const lands = this.airWant[i] === AIR_WANT_REARM;
+    const inset = lands ? 0 : HALF + (radius >> 1);
+    const gx = fx.clamp(this.goalX[i], inset, fx.sub(fx.fromInt(this.width), inset));
+    const gy = fx.clamp(this.goalY[i], inset, fx.sub(fx.fromInt(this.height), inset));
+
+    let h = h0;
+    // A pad at the very edge can be where the edge holds it: right over it, it has still to turn away and come round.
+    const there = gx === px && gy === py;
+    if (!there || lands) {
+      const da = fx.angleDiff(fx.atan2(fx.sub(gy, py), fx.sub(gx, px)), h0);
+      if (!there && da <= type.turnPerTick && da >= -type.turnPerTick) {
+        h = (h0 + da) & 0xffff;
+      } else if (lands) {
+        const round = step === type.stepPerTick ? radius : wingRadius(step, type.turnPerTick); // a slowed one turns tighter
+        const reach = fx.sub(this.glideReach(step), (WING_RUN_SLACK - 1) * step);
+        h = (h0 + wingLandWay(px, py, h0, gx, gy, round, type.turnPerTick, reach, fx.add(round, step), hiX, hiY) * type.turnPerTick) & 0xffff;
+      } else {
+        h = (h0 + wingTurnWay(px, py, h0, gx, gy, radius, type.turnPerTick, hiX, hiY) * type.turnPerTick) & 0xffff;
+      }
+    }
+    const ux = fx.cos(h);
+    const uy = fx.sin(h);
+    let nx = this.clampX(fx.add(px, fx.mul(ux, step)));
+    let ny = this.clampY(fx.add(py, fx.mul(uy, step)));
+    const sd = this.side[i];
+    if (tight && sd <= 1 && region[(ny >> 16) * this.width + (nx >> 16)] !== sd) {
+      nx = px;
+      ny = py;
+    }
+    if (nx !== px || ny !== py) this.displaced[i] = 1;
+    this.facing[i] = h;
+    this.posX[i] = nx;
+    this.posY[i] = ny;
+
+    if (this.focusTarget[i] >= 0 || lands) return;
+    const dx = fx.sub(gx, nx);
+    const dy = fx.sub(gy, ny);
+    if (distSqFx(fx.sub(this.goalX[i], nx), fx.sub(this.goalY[i], ny)) > wingReachSq(type)) return;
+    const passed = fx.add(fx.mul(dx, ux), fx.mul(dy, uy)) <= 0;
+    if (!passed) {
+      const room = fx.add(radius, step); // a step to spare: this is asked after the step that would use it up
+      const short = wingShort(nx, ny, h, room, hiX, hiY);
+      if (short === 0 || short <= wingShort(px, py, h0, room, hiX, hiY)) return;
+    }
+    this.finishLeg(i);
   }
 
   /** GH-421: a participant is a living, surface, un-boarded, un-garrisoned, ground unit with a footprint. */
@@ -18261,6 +19058,12 @@ export class Sim {
   private finishLeg(i: number): void {
     // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
     this.sepEndPass(i);
+    // GH-3289: a team that has come to its job keeps what Shift added behind the order; `releaseQueue` takes it.
+    if (this.jobHolds(i)) {
+      this.moving[i] = 0;
+      this.fieldRef[i] = -1;
+      return;
+    }
     if (this.fmLive && this.fmGroup[i] >= 0) {
       // GH-859 P1b (Ruling 12): a member away on a call stops where it was sent and never takes its queue.
       const duty = this.fmDuty[i];
@@ -18312,6 +19115,10 @@ export class Sim {
       this.domainOf(i)
     );
     this.engaging[i] = 0;
+    // GH-3290, GH-3306: a queued order ends the hold after a breach or a repair when it is taken, as a plain order does when it is
+    // given (`breachOrderEnds`). Taken is not yet gone: like a plain attack-move, one with an enemy in sight stops to fire where
+    // it stands, free to demolish. A breach under way (mode 1) is not this path's to end.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_NONE;
   }
 
   /** GH-859 P1b, Ruling 6: whether a formation member that has reached a goal waits for the group's dress
@@ -18373,15 +19180,22 @@ export class Sim {
    * counter and is not touched here. Returns at once unless `fwLive` (D1); allocates nothing.
    */
   private stepAuras(): void {
-    if (!this.fwLive) return;
+    // GH-3282: the restock cover is an aura column like the others, but it must not wait for `fwLive`: a plain camp has no
+    // owner, so a world may hold a supply point and no field work. With `fwLive` off no structure is owned and no unit
+    // carries an aura, so the pass below then writes the restock column and nothing else.
+    const restock = this.storesLive && this.restockLive;
+    if (!this.fwLive && !restock) return;
     if (this.tickCount % AURA_CADENCE_TICKS !== 0) return;
     const n = this.count;
-    for (let i = 0; i < n; i++) {
-      this.auraHealRate[i] = 0;
-      this.auraHealCap[i] = 0;
-      this.auraCompAt[i] = 0;
-      this.auraAccMult[i] = ONE;
+    if (this.fwLive) {
+      for (let i = 0; i < n; i++) {
+        this.auraHealRate[i] = 0;
+        this.auraHealCap[i] = 0;
+        this.auraCompAt[i] = 0;
+        this.auraAccMult[i] = ONE;
+      }
     }
+    if (restock) this.auraRestock.fill(0, 0, n);
     if (this.officerLive) {
       for (let i = 0; i < n; i++) {
         this.auraSuppDecay[i] = SUPP_DECAY;
@@ -18394,15 +19208,20 @@ export class Sim {
     }
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || this.stProgress[s] !== ONE) continue;
-      const owner = this.stOwner[s];
-      if (owner !== 0 && owner !== 1) continue;
       const aura = this.structureTypes[this.stTypeIdx[s]].aura;
       if (aura === null) continue;
+      const stOwner = this.stOwner[s];
+      const owned = stOwner === 0 || stOwner === 1;
+      // GH-3282: a structure with no owner projects its restock effects alone, to the side it produces for (`aidSideOf`:
+      // the plain camp, which stays unowned and so is no target). Every other field stays an owned structure's.
+      const owner = owned ? stOwner : restock && aura.supplies ? this.aidSideOf(s) : -1;
+      if (owner !== 0 && owner !== 1) continue;
       const area = aura.area;
       const cx = this.stCx[s];
       const cy = this.stCy[s];
       for (let k = 0; k < area.length; k++) {
         const e = area[k];
+        if (!owned && e.restockTicks === 0) continue;
         for (let i = 0; i < n; i++) {
           if (this.alive[i] === 0 || this.side[i] !== owner) continue;
           if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
@@ -18411,6 +19230,8 @@ export class Sim {
           if (e.affects === AFFECTS_FOOT && t.moveDomain !== DOMAIN_FOOT) continue;
           if (e.affects === AFFECTS_VEHICLE && t.moveDomain !== DOMAIN_VEHICLE) continue;
           if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
+          if (restock && e.restockTicks > 0) this.coverRestock(i, t, e.restockTicks);
+          if (!owned) continue;
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -18473,6 +19294,8 @@ export class Sim {
             if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
           }
           if (this.woundLive && this.horsDeCombat(i)) continue;
+          // GH-3282: a standing carrier's restock (`restock_s` is refused at load unless the effect is `stationary`).
+          if (e.restockTicks > 0 && this.storesLive) this.coverRestock(i, this.unitTypes[this.typeIdx[i]], e.restockTicks);
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -18488,6 +19311,82 @@ export class Sim {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ restock (GH-3282, missile resupply S2)
+  //
+  // The design the lead accepted on 28 Dec 2026 (GH-3190, section 1): a unit whose weapon has a `magazine` gets rounds back
+  // by standing in a supply point's `restock_s` effect -- a standing carrier (riding inside counts), or a building. One
+  // round every `restock_s` after REGEN_DELAY_TICKS of quiet; moving, firing or being hit zeroes the count toward the round
+  // in hand, and rounds already handed over stay. Two supply points do not add up: the shortest covering time wins.
+  // No RNG, no float, no allocation; nothing here runs or folds until `storesLive && restockLive`.
+
+  /** GH-3282: unit `i` (of type `t`) stands in a restock effect of `ticks` a round: keep the shortest. Only a type with a
+   *  magazine is written, so the column is 0 for everything a supply point cannot fill. */
+  private coverRestock(i: number, t: UnitType, ticks: number): void {
+    if (!t.stocked) return;
+    if (this.auraRestock[i] === 0 || ticks < this.auraRestock[i]) this.auraRestock[i] = ticks;
+  }
+
+  /** GH-3282: the first of unit `i`'s two firing slots whose magazine is below its load, -1 when none is (or it has none). */
+  private restockSlot(i: number): number {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let slot = 0; slot < weapons.length && slot < 2; slot++) {
+      if (weapons[slot].magazine >= 0 && this.storesLeft[i * 2 + slot] < weapons[slot].magazine) return slot;
+    }
+    return -1;
+  }
+
+  /** GH-3282: where unit `i`'s restock stands, a RESTOCK_* code. The one rule, read by `stepRestock` and by the card
+   *  (`restockState`). In order: nothing to fill, or nobody to hand it to (a prisoner, a team that is down); no supply
+   *  point covering it; on the move (displacing: an attack-mover halted to fight, or held by rule 7, stands); fired within
+   *  REGEN_DELAY_TICKS; hit within it; else counting. */
+  private restockWhy(i: number): number {
+    if (this.alive[i] === 0 || this.restockSlot(i) < 0) return RESTOCK_NONE;
+    if (this.prisoner[i] === 1 || (this.woundLive && this.horsDeCombat(i))) return RESTOCK_NONE;
+    if (this.auraRestock[i] === 0) return RESTOCK_NO_SUPPLY;
+    if (this.isEffectivelyMoving(i)) return RESTOCK_MOVING;
+    if (this.tickCount - this.lastFired[i] < REGEN_DELAY_TICKS) return RESTOCK_FIRED;
+    if (this.tickCount - this.lastDamagedTick[i] < REGEN_DELAY_TICKS) return RESTOCK_HIT;
+    return RESTOCK_COUNTING;
+  }
+
+  /** GH-3282: one tick of every covered unit's restock clock. A unit that is not counting has no round in hand: its clock
+   *  is 0. One that is counts a tick, and on the `auraRestock`-th hands a round to its first slot below its load. The cover
+   *  is the aura pass's, so it follows a unit or a carrier to within AURA_CADENCE_TICKS, as every aura does. */
+  private stepRestock(): void {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) {
+        this.auraRestock[i] = 0;
+        this.restockClock[i] = 0;
+        continue;
+      }
+      const rate = this.auraRestock[i];
+      if (rate === 0 && this.restockClock[i] === 0) continue;
+      if (this.restockWhy(i) !== RESTOCK_COUNTING) {
+        this.restockClock[i] = 0;
+        continue;
+      }
+      if (++this.restockClock[i] < rate) continue;
+      this.restockClock[i] = 0;
+      const slot = this.restockSlot(i);
+      const w = this.unitTypes[this.typeIdx[i]].weapons[slot];
+      const left = ++this.storesLeft[i * 2 + slot];
+      this.pendingEvents.push({ kind: 'restocked', tick: this.tickCount, entity: i, slot, weaponId: w.id, left, of: w.magazine });
+    }
+  }
+
+  /** GH-3282: where unit `id`'s restock stands, for its card: RESTOCK_NONE (nothing to fill, or not a unit), NO_SUPPLY,
+   *  MOVING, FIRED, HIT or COUNTING. Read-only; it is `stepRestock`'s own rule, so the card cannot disagree with the clock. */
+  restockState(id: number): number {
+    if (id < 0 || id >= this.count || !this.storesLive || !this.restockLive) return RESTOCK_NONE;
+    return this.restockWhy(id);
+  }
+
+  /** GH-3282: ticks until unit `id`'s next round while it is counting (`restockState` is RESTOCK_COUNTING), else 0. */
+  restockTicksLeft(id: number): number {
+    if (this.restockState(id) !== RESTOCK_COUNTING) return 0;
+    return this.auraRestock[id] - this.restockClock[id];
   }
 
   /** GH-298 (officers S3): one officer's `hostile_area` (Dalia's prove-the-route): every living ENEMY unit of the
@@ -18582,9 +19481,14 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
-    this.breachOrderEnds(id); // GH-3031 x GH-10 (rehearsal): the repair order takes a breach team off its breach, as every other clear does
+    this.repairHolds(id); // GH-3290: off its breach, and held; a repair is not an order that sends a demolisher somewhere
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    // GH-3277 (GH-7 x GH-10): one designation at a time. Every accepted order that gives a team other work ends its defuse and zeroes that
+    // clock (a shift-appended move, smoke and dig-in are not other work, and leave it); without these two a
+    // team beside both went on clearing the device while it repaired. No shipped type has both abilities.
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
     this.attackMove[id] = 0;
@@ -19056,6 +19960,7 @@ export class Sim {
       if (
         rate === 2 ||
         this.moving[j] !== 0 ||
+        this.prisoner[j] === 1 || // GH-3255: a prisoner lends no hand, however near he stands
         this.carriedBy[j] >= 0 ||
         this.garrisonedIn[j] >= 0 ||
         this.tunnelIn[j] >= 0 ||
@@ -19139,6 +20044,10 @@ export class Sim {
     this.breachOrderEnds(i); // GH-3031 x GH-18 (rehearsal): a prisoner's cleared demolition order ends a breach, as every clear does
     this.chargeOrder[i] = -1;
     this.chargeTicks[i] = 0;
+    // GH-3277: and a defuse order. The rout before every surrender ends one already (`startRout`), and a routed man is given none,
+    // so this changes nothing a unit can reach today; it is here so that giving up ends it by its own rule, as it ends the rest.
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
     if (this.tnOrderLive) this.tunnelGoal[i] = -1;
     if (this.fwLive) this.buildSite[i] = -1;
     if (this.homeTunnel[i] >= 0) this.endRaid(i); // a raider who gives up stays up: no seat takes him below again
@@ -19153,9 +20062,11 @@ export class Sim {
       this.focusLost[j] = 0;
       this.attackMove[j] = 1;
       this.sweepOrder[j] = 0;
+      this.sortieUnhold(j); // GH-3261
       // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
       // its order is over either way, and the clearing stops it when it is clear.
-      if (!this.sepClearing(j)) {
+      // GH-3260: and a wing flies its run out, as `stepFocus` lets it.
+      if (!this.sepClearing(j) && !this.isWing(j)) {
         this.moving[j] = 0;
         this.fieldRef[j] = -1;
       }
@@ -19218,7 +20129,7 @@ export class Sim {
         if (this.routed[i] === 1) {
           // The fire lifted: rally where they stand and await orders.
           this.routed[i] = 0;
-          this.moving[i] = 0;
+          if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies its flight out
           this.fieldRef[i] = -1;
           this.pendingEvents.push({ kind: 'rallied', tick: this.tickCount, entity: i });
         }
@@ -19585,6 +20496,13 @@ export class Sim {
       h = hashWord(h, 0x53543016); // 'ST' GH-3016
       h = hashArray(h, this.storesLeft);
     }
+    // Restock (GH-3282): the same deferred fold, behind BOTH latches. A world with magazines and no supply point (the magazine
+    // world) folds nothing more than before, so MAGAZINE_WORLD_PIN does not move; the columns leave zero only where both are set.
+    if (this.storesLive && this.restockLive) {
+      h = hashWord(h, 0x52533282); // 'RS' GH-3282
+      h = hashArray(h, this.auraRestock);
+      h = hashArray(h, this.restockClock);
+    }
     // Mobility kills (#706): the deferred fold, field works' D1 shape. The two
     // columns are folded only once a mobility result (stuck or slowed) has been
     // applied, and nothing at all before that, so a world that never sees one
@@ -19607,6 +20525,13 @@ export class Sim {
       h = hashArray(h, this.airState);
       h = hashArray(h, this.airTimer);
       h = hashArray(h, this.airWant);
+    }
+    // Sorties (GH-3261): the deferred fold, as above. Nothing until a type with a `sortie` is registered.
+    if (this.sortieLive) {
+      h = hashWord(h, 0x534f3261); // 'SO' GH-3261
+      h = hashArray(h, this.sortieHome);
+      h = hashArray(h, this.sortieHomeX);
+      h = hashArray(h, this.sortieHomeY);
     }
     // Beams (E6, GH-274 item 3): the deferred fold. Nothing (no marker, no length word) until a
     // beam weapon has first been on a target, so registering the type moves no pin. Every

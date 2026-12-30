@@ -174,6 +174,15 @@ describe('order verbs (GH-254, D2: per intent)', () => {
     expect(ev.orderVerbOf({ kind: 'support', call: 'air_strike', x: 0, y: 0, accepted: false })).toBeNull();
   });
 
+  // GH-3252: the list is written out here, in order. A verb moved, renamed or dropped orphans every count stored under it,
+  // and a verb added in the middle is told apart from one appended. A new verb goes at the end, here and there.
+  it('the order verbs are these, in this order, with breach where it has been since it was added', () => {
+    expect([...TELEMETRY_ORDER_VERBS]).toEqual([
+      'move', 'attackMove', 'attack', 'garrison', 'demolish', 'chargeTunnel', 'mount', 'dismount', 'smoke', 'halt',
+      'strike', 'sweep', 'barrage', 'smokeScreen', 'breach',
+    ]);
+  });
+
   it('maps an accepted support call of each kind to its table verb, a refused one to null (S-F)', () => {
     for (const call of SUPPORT_KINDS) {
       const verb = ev.orderVerbOf({ kind: 'support', call, x: 0, y: 0, accepted: true });

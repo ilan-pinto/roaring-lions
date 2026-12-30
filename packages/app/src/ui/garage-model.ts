@@ -41,6 +41,22 @@ export function restoreFocus(asked: string | null, present: readonly string[], s
   return has(card) ? card : null;
 }
 
+/** GH-3385: where the focus waits while the control `key` names is drawn disabled, nearest first: its track's head, its
+ *  unit's card, then the tab of the view, which is in the header and always in sight (the unit list and the shelves
+ *  scroll). A Garage with no Stores has no such tab: the selected unit's card, then its shelf's tab. Never a control that
+ *  spends: a key press while the connection is away must cost nothing. */
+export function focusStandIns(key: string | null, at: { unit: string; bucket: string; view: string }): string[] {
+  const track = key?.match(/^(?:buy|rung|branch|legacy):([^:]+)/)?.[1];
+  const unit = key?.match(/^(?:unit|tier|credits):([^.:]+)/)?.[1];
+  return [
+    ...(track !== undefined ? [`track:${track}`] : []),
+    ...(unit !== undefined ? [`card:${unit}`, `card:tiers:${unit}`] : []),
+    `view:${at.view}`,
+    `card:${at.unit}`,
+    `tab:${at.bucket}`,
+  ];
+}
+
 /** A roving tab stop's next position (WP-S3g T9, F8): the arrows move and
  *  wrap, `Home`/`End` jump to an end, and everything else is not this
  *  control's key. `at` of `-1` (nothing in this list is focused yet) starts

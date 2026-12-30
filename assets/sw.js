@@ -66,7 +66,7 @@ const BASE = new URL('./', self.location.href).pathname;
 
 /** Directories under `BASE` whose contents are large, unhashed, and worth
  *  keeping. `video/` is deliberately ABSENT -- see rule 4 above. */
-const PUBLIC_DIRS = ['meshes/', 'textures/', 'fonts/', 'audio/', 'ui/', 'campaign/', 'draco/'];
+const PUBLIC_DIRS = ['meshes/', 'meshes-half/', 'textures/', 'fonts/', 'audio/', 'ui/', 'campaign/', 'draco/'];
 
 /**
  * Which strategy a request gets: `'network-first'`, `'cache-first'`,

@@ -69,7 +69,11 @@ import {
   civilianFiguresOf,
   CHILD_FIGURE_FILES,
   meshUrl,
+  vehicleMeshUrl,
+  unitMeshUrl,
+  MISSION_UNIT_PICTURES,
 } from './mesh-catalogue';
+import { garageModelSource } from './garage-model-source';
 
 const MESH_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -189,10 +193,10 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     expect(BUILDING_MESHES.shanty.lod1).toBe('buildings/shanty_lod1.glb');
     expect('shanty_lod1' in BUILDING_MESHES).toBe(false);
     expect(claimedMeshFiles().has('buildings/shanty_lod1.glb')).toBe(true);
-    const houseManifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['house']));
+    const houseManifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['house']), 'full');
     expect(houseManifest.buildings.find((b) => b.id === 'house')?.lod1).toBe(meshUrl('buildings/house_lod1.glb'));
     // It reaches the loader, under the SHIPPED root.
-    const manifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['wall']));
+    const manifest = meshManifestFor(meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), ['wall']), 'full');
     expect(manifest.buildings.find((b) => b.id === 'wall')?.lod1).toBe(meshUrl('buildings/wall_lod1.glb'));
   });
 
@@ -200,11 +204,11 @@ describe('mesh catalogue: every shipped GLB is accounted for', () => {
     expect(DECOR_LOD1).toEqual({ ditch: 'decor/ditch_lod1.glb' });
     expect(DECOR_MESHES.ditch).toEqual(['decor/ditch_0.glb']); // the placements still name variant 0 only
     expect(claimedMeshFiles().has('decor/ditch_lod1.glb')).toBe(true);
-    const manifest = meshManifestFor({ ...meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []), decor: new Set(['ditch']) } as ReturnType<typeof meshPlanFor>);
+    const manifest = meshManifestFor({ ...meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []), decor: new Set(['ditch']) } as ReturnType<typeof meshPlanFor>, 'full');
     expect([...manifest.decor.keys()].sort()).toEqual(['ditch_0', 'ditch_lod1']);
     expect(manifest.decor.get('ditch_lod1')).toBe(meshUrl('decor/ditch_lod1.glb'));
     // a family with no twin gets no such key
-    const grass = meshManifestFor({ ...meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []), decor: new Set(['grass']) } as ReturnType<typeof meshPlanFor>);
+    const grass = meshManifestFor({ ...meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []), decor: new Set(['grass']) } as ReturnType<typeof meshPlanFor>, 'full');
     expect([...grass.decor.keys()].some((k) => k.endsWith('_lod1'))).toBe(false);
   });
 
@@ -614,7 +618,7 @@ describe('meshPlanFor', () => {
   // GH-1438 E14 (D18, Option A): `civilians.figures: "adults"` leaves the child figure out of the civilians' variants.
   describe('civilians.figures (GH-1438 E14)', () => {
     const urlsOf = (figures: 'all' | 'adults' | undefined): readonly string[] =>
-      meshManifestFor(meshPlanFor(map, new Set(['civilians']), [], figures)).rigged.find((r) => r.id === 'civilians')?.urls ?? [];
+      meshManifestFor(meshPlanFor(map, new Set(['civilians']), [], figures), 'full').rigged.find((r) => r.id === 'civilians')?.urls ?? [];
     it('adults: the three adult figures, in catalogue order, and never the child', () => {
       // Literals, not the catalogue: the oracle must not import the list it checks.
       expect(urlsOf('adults').map((u) => u.replace(/^.*\/civilians\//, ''))).toEqual(['civilian_woman.glb', 'office_worker.glb', 'farm_worker.glb']);
@@ -657,7 +661,7 @@ describe('meshPlanFor', () => {
         expect(args.split(',').at(-1)?.trim()).toBe(figuresVar);
       });
       it('the late load calls riggedUnitFiles with the same variable, never the raw rigged file list', () => {
-        expect(main).toContain(`three.loadMeshUnit(typeId, riggedUnitFiles(typeId, ${figuresVar}).map(meshUrl)`);
+        expect(main).toContain(`three.loadMeshUnit(typeId, riggedUnitFiles(typeId, ${figuresVar}).map((file) => unitMeshUrl(file, MISSION_UNIT_PICTURES))`);
         expect(main.split('riggedUnitFiles(').length - 1).toBe(1);
         expect(main).not.toMatch(/rigged\.files|RIGGED_UNIT_MESHES\[[^\]]*\]\.files/);
       });
@@ -680,13 +684,74 @@ describe('meshPlanFor', () => {
     expect([...plan.buildings].sort()).toEqual(
       ['apartment', 'clinic', 'hall', 'house', 'kdf_intel_centre', 'kdf_medic_station', 'shanty']
     );
-    const built = meshManifestFor(plan).buildings;
+    const built = meshManifestFor(plan, 'full').buildings;
     expect(built.find((b) => b.id === 'kdf_medic_station')?.construction).toMatch(/kdf_medic_station_construction\.glb$/);
     expect(built.find((b) => b.id === 'house')?.construction).toBeUndefined();
   });
 
   it('takes its decor from decorFamiliesFor, never from a second rule', () => {
     expect(meshPlanFor(map, new Set()).decor).toEqual(decorFamiliesFor(map));
+  });
+});
+
+describe('which pictures a unit is loaded with (GH-3179)', () => {
+  const APP = path.dirname(fileURLToPath(import.meta.url));
+  const source = (rel: string): string => readFileSync(path.join(APP, rel), 'utf8');
+  const onDisk = (url: string): string => path.resolve(APP, '../../../assets', url.replace(import.meta.env.BASE_URL, ''));
+  const half = (file: string): string => `${import.meta.env.BASE_URL}meshes-half/${file}`;
+  const emptyPlan = (): ReturnType<typeof meshPlanFor> => meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []);
+
+  it('a mission takes the half-size set, and every vehicle type has its file there', () => {
+    expect(MISSION_UNIT_PICTURES).toBe('half');
+    const ids = Object.keys(VEHICLE_UNIT_MESHES);
+    expect(ids.length).toBeGreaterThan(20);
+    for (const id of ids) {
+      expect(vehicleMeshUrl(id, 'half'), id).toBe(half(VEHICLE_UNIT_MESHES[id]!));
+      expect(vehicleMeshUrl(id, 'full'), id).toBe(meshUrl(VEHICLE_UNIT_MESHES[id]!));
+      expect(existsSync(onDisk(vehicleMeshUrl(id, 'half'))), `${id}: no half-size file`).toBe(true);
+    }
+    const manifest = meshManifestFor({ ...emptyPlan(), vehicles: new Set(['mbt_lavi']) }, 'half');
+    expect(manifest.vehicles).toEqual([{ id: 'mbt_lavi', url: half('vehicles/mbt_lavi.glb') }]);
+  });
+
+  it('every foot team, civilian and wounded figure has its file there too', () => {
+    const files = Object.values(RIGGED_UNIT_MESHES).flatMap((e) => e.files);
+    expect(files).toEqual(expect.arrayContaining(['inf_squad.glb', 'wounded_kdf.glb', 'civilians/farm_worker.glb']));
+    for (const file of files) {
+      expect(unitMeshUrl(file, 'half'), file).toBe(half(file));
+      expect(unitMeshUrl(file, 'full'), file).toBe(meshUrl(file));
+      expect(existsSync(onDisk(unitMeshUrl(file, 'half'))), `${file}: no half-size file`).toBe(true);
+    }
+  });
+
+  it("a mission's manifest asks for a team's half-size files, and a full one for its full files", () => {
+    const plan = { ...emptyPlan(), rigged: new Set(['inf_squad', 'wounded_kdf']) };
+    const urls = (pictures: 'half' | 'full'): string[] => meshManifestFor(plan, pictures).rigged.flatMap((r) => r.urls);
+    expect(urls('half')).toEqual([half('inf_squad.glb'), half('wounded_kdf.glb')]);
+    expect(urls('full')).toEqual([meshUrl('inf_squad.glb'), meshUrl('wounded_kdf.glb')]);
+  });
+
+  it('refuses a type it has no model for, by name', () => {
+    expect(() => vehicleMeshUrl('mbt_nobody', 'half')).toThrow(/mbt_nobody/);
+  });
+
+  it('every mission load in main.ts asks for the mission set, and main.ts spells no unit URL of its own', () => {
+    const main = source('main.ts');
+    expect(main).not.toContain('VEHICLE_UNIT_MESHES');
+    expect(main).not.toContain('.map(meshUrl)');
+    const calls = [...main.matchAll(/\b(vehicleMeshUrl|unitMeshUrl|meshManifestFor)\(([^()]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
+    expect(calls).toEqual([
+      'meshManifestFor(meshPlan, MISSION_UNIT_PICTURES)',
+      'unitMeshUrl(file, MISSION_UNIT_PICTURES)',
+      'vehicleMeshUrl(typeId, MISSION_UNIT_PICTURES)',
+      "vehicleMeshUrl('heli_peten_gunship', MISSION_UNIT_PICTURES)",
+    ]);
+  });
+
+  it('the menu scene and the garage keep the full pictures', () => {
+    expect(source('front/diorama.ts')).toContain("meshManifestFor(w.plan, 'full')");
+    expect(garageModelSource('mbt_lavi')).toEqual({ kind: 'vehicle', url: meshUrl('vehicles/mbt_lavi.glb') });
+    expect(garageModelSource('inf_squad')).toMatchObject({ kind: 'rigged', url: meshUrl('inf_squad.glb') });
   });
 });
 
@@ -700,7 +765,7 @@ describe('meshManifestFor', () => {
       decor: new Set(['rock'] as const),
       props: new Set(['tyre_pile'] as const),
       backdrop: null,
-    });
+    }, 'full');
     expect(m.rigged).toEqual([{ id: 'civilians', urls: RIGGED_UNIT_MESHES.civilians.files.map(meshUrl), faction: 'civilian' }]);
     expect(m.vehicles).toEqual([{ id: 'mbt_lavi', url: meshUrl('vehicles/mbt_lavi.glb') }]);
     expect(m.buildings).toEqual([{ id: 'house', url: meshUrl('buildings/house.glb'), lod1: meshUrl('buildings/house_lod1.glb') }]);
@@ -727,9 +792,9 @@ describe('mesh catalogue: the valley backdrop kit (GH-161)', () => {
 
   it('resolves the kit to its served URL, and a kit with no entry to nothing', () => {
     const plan = meshPlanFor(parseMap(maps.wadi_halam_4), new Set());
-    expect(meshManifestFor(plan).backdrop).toBe(meshUrl('backdrop/wadi_halam_kit.glb'));
-    expect(meshManifestFor({ ...plan, backdrop: 'no_such_kit' }).backdrop).toBeNull();
-    expect(meshManifestFor({ ...plan, backdrop: null }).backdrop).toBeNull();
+    expect(meshManifestFor(plan, 'full').backdrop).toBe(meshUrl('backdrop/wadi_halam_kit.glb'));
+    expect(meshManifestFor({ ...plan, backdrop: 'no_such_kit' }, 'full').backdrop).toBeNull();
+    expect(meshManifestFor({ ...plan, backdrop: null }, 'full').backdrop).toBeNull();
   });
 
   it('claims the kit file, so the completeness gate sees art/meshes/backdrop', () => {
@@ -804,7 +869,7 @@ describe('mesh catalogue: props (ground plan 2, Task 4)', () => {
 
   it('meshManifestFor(plan).props maps <kind> to meshUrl(PROP_MESHES[kind])', () => {
     const plan = meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set());
-    const manifest = meshManifestFor(plan);
+    const manifest = meshManifestFor(plan, 'full');
     expect(manifest.props.size).toBe(plan.props.size);
     for (const [kind, url] of manifest.props) {
       expect(url).toBe(meshUrl(PROP_MESHES[kind]));

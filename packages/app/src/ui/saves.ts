@@ -529,10 +529,35 @@ export function showSaves(stage: HTMLElement, deps: SavesDeps): Disposer {
   foot.start.appendChild(footBack(t('nav.backToMenu'), deps.back, 'rl-btn rl-saves__back'));
   p.el.appendChild(foot.el);
 
+  /**
+   * GH-3385: a redraw the screen did not ask for (the connection, the sync loop) keeps the keyboard focus: the same row's same
+   * button, or, when that row has left the lists (a held campaign that uploaded), the one now in its place.
+   */
+  const keepingFocus = (draw: () => void): void => {
+    const rows = (): HTMLElement[] => [...wrap.querySelectorAll<HTMLElement>('.rl-saves__row')];
+    const had = document.activeElement;
+    const row = had instanceof HTMLElement && wrap.contains(had) ? had.closest<HTMLElement>('.rl-saves__row') : null;
+    if (row === null) {
+      draw();
+      return;
+    }
+    const at = rows().indexOf(row);
+    const { slot, held } = row.dataset;
+    const action = (had as HTMLElement).dataset.action;
+    draw();
+    const now = rows();
+    const same = now.find((r) => (slot !== undefined ? r.dataset.slot === slot : r.dataset.held === held));
+    const next = same ?? now[Math.min(at, now.length - 1)];
+    const target =
+      next?.querySelector<HTMLButtonElement>(`button[data-action="${action}"]:not(:disabled)`) ??
+      next?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    (target ?? nameInput).focus({ preventScroll: true });
+  };
+
   renderList();
   const unsubscribe = deps.subscribe?.(() => {
     syncFrozen();
-    renderList();
+    keepingFocus(renderList);
   });
 
   stagger(wrap);

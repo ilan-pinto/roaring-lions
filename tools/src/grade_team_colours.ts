@@ -47,19 +47,19 @@ export const TEAM_SETS: readonly TeamSet[] = [
   { name: 'tritanopia', colors: palette.reserved.team.variants.tritanopia, kind: 'tritanopia' },
 ];
 
-const PAIRS: readonly (readonly [string, string])[] = [
+export const PAIRS: readonly (readonly [string, string])[] = [
   ['kedem', 'hostile'],
   ['kedem', 'neutral'],
   ['hostile', 'neutral'],
 ];
 
-const toRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as unknown as Rgb;
-const toHex = (c: Rgb): string =>
+export const toRgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as unknown as Rgb;
+export const toHex = (c: Rgb): string =>
   '#' + c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('');
 const srgbToLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 /** CIE76 delta E between two hex colours as `kind` (or normal vision) sees them. */
-function seen(a: string, b: string, kind: CvdKind | null): number {
+export function seen(a: string, b: string, kind: CvdKind | null): number {
   return kind === null
     ? labDistance(toRgb(a).map(srgbToLinear) as unknown as Rgb, toRgb(b).map(srgbToLinear) as unknown as Rgb)
     : labDistance(simulate(a, kind), simulate(b, kind));

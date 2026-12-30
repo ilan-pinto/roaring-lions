@@ -19,6 +19,7 @@ export {
   type MissionOfficer,
   type MissionEvent,
   type ObjectiveStatus,
+  type TunnelTally,
   type PlacementJson,
   type SayJson,
   type LedgerData,

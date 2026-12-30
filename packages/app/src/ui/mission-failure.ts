@@ -57,7 +57,8 @@ interface DeadlineRow {
 
 /**
  * The deadlines that have just come within a minute of losing the mission:
- * active `raze`/`collapse`/`evacuate_before` objectives with a visible clock
+ * active objectives of a deadline type (`DEADLINE_TYPES`: `raze`, `collapse`,
+ * `evacuate_before`, and an `escort` that carries one) with a visible clock
  * at or under `DEADLINE_WARN_TICKS` (and not yet expired), not already in
  * `warned`. Returns the rows to warn about and the updated warned set; the
  * caller keeps the set, so each deadline warns exactly once per mission.
