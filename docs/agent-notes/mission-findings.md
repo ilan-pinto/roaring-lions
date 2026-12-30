@@ -415,10 +415,12 @@ it had before (pinned by literals recorded on `main` before the change, `mission
   lists a primary one under "avoid", the strip gives it the deadline line, and the feed warns at one minute, all in the texts the
   other deadlines use. An escort with no deadline is unchanged, because every reader asks for the clock as well as the type; the
   stall hint asked for the type alone, so it asks for an escort's clock too (`hintTarget`). `escort-deadline.test.ts` reads all
-  of it off the real runtime. **Still open, for every deadline type and not new with this one** (read from the code, not played):
-  the strip stamps a count inline only when it is the FIRST active timed row (`holdClock`), so a deadline that is the primary in
-  hand loses its inline count while an earlier row, a timed secondary say, is still counting; the tracker and the one-minute
-  warning still show it. The ground marks never pin an escort (its `target` is a tag, not ground). **The first mission also needs
+  of it off the real runtime. **The app is done (GH-3258 closed the two gaps GH-3257 found, for every deadline
+  type):** the strip stamps the count of the objective it shows (`stripObjectives` gives it as `clock`), so a deadline that is the
+  primary in hand keeps its count while an earlier row, a timed secondary say, is still counting; the big centre clock is still the
+  first timed row's. The briefing's ground marks read an escort by its `zone` (its `target` is a tag, not ground), so where it has to
+  arrive is marked; ground that runs off the map on three sides is drawn as the one side a unit can cross (`crossingEdge`).
+  **The first mission also needs
   an epoch decision:** adding `seconds` to a shipped escort changes how an old save of that mission plays (it can fail on resume),
   and only the epoch refuses an old save. Load checks: the runtime and the schema refuse
   `seconds` with no `until` (R8). `validate:data` alone holds the two timing rules: `time_limit_s` clears a PRIMARY escort's deadline by
