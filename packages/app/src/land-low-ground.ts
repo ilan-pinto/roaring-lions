@@ -14,17 +14,19 @@ type Tones = RendererOptions['terrainTones'];
 export type LowGroundName = 'gravel' | 'salt';
 
 export const LOW_GROUNDS = {
-  // Pale silt bed, grey gravel bars along it, browner loess banks (Nahal Paran). The bars are karst.0 and no darker: at karst.1 the
-  // Lavi stood out 30.8 L* from them and a KDF squad 31.4, against 33.4 and 34.8 on today's ground. Their stones are what is dark.
-  gravel: { open: 'limestone.3', macro: ['limestone.2', 'dust.2'], layer1: 'karst.0', soil: 0.55, layer2: 'limestone.1', dust: 0.7, flecks: ['karst.2', 'karst.1'], haze: 'limestone.1' },
-  // Pale crust, a dark damp rim round it, loess between (Sebkha Rharra).
+  // Pale silt channels, gravel bars between them that are the open ground's tone under many grey stones, and a broken line of darker
+  // soil along both banks (Nahal Paran). No grey paint on a bar: it read as cloud shade, and the units stood out less on it.
+  gravel: { open: 'limestone.3', macro: ['limestone.2', 'dust.2'], layer1: 'limestone.7', soil: 0.7, layer2: 'limestone.1', dust: 0.8, flecks: ['karst.2', 'karst.1'], haze: 'limestone.1' },
+  // Pale crust in plates (the second fleck tone is the cracks'), a dark damp rim round it, loess between (Sebkha Rharra).
   salt: { open: 'limestone.3', macro: ['limestone.2', 'limestone.4'], layer1: 'limestone.0', soil: 0.65, layer2: 'karst.2', dust: 0.3, flecks: ['limestone.4', 'limestone.2'], haze: 'limestone.1' },
 } as const;
 /** Lit and shaded rock, the rock top's blocked tone and the dry tufts: the coast's own keys. */
+/** The rock MODELS, in the grey the highland's rocks have at Tel Marum and not the arid theme's brown, which reads as basalt. */
+export const LOW_ROCK_MODELS = { 'boulder:rock': 'karst.2', 'rock:rock': 'karst.2', 'slab:rock': 'karst.3' } as const;
 export const LOW_ROCK = { lit: 'limestone.3', shade: 'limestone.5', top: 'limestone.4', tuft: 'limestone.5' } as const;
 /**
- * The wadi's shrubs: `bush` is the chance a tile of the bank's foot holds a group of low cushions, all under 0.7 m; no other open
- * tile holds any (`decor-place.ts`). Today's desert bush: we have no tamarisk. No tree, boulder or chip is added.
+ * The wadi's shrubs: `bush` is the chance a tile of the bank holds a group of low cushions, all under 0.7 m, thinned along the
+ * channels and out on the plain (`decor-place.ts`). Today's desert bush: we have no tamarisk. No tree or boulder is added.
  */
 export const GRAVEL_SCATTER = {
   tree: 'desert_tree', treePlain: 0, treeFoothill: 0, boulderPlain: 0, boulderFoothill: 0, bush: 0.45, chipPlain: 0, chipFoothill: 0, chipCluster: 0, sandKeep: 0,
@@ -53,7 +55,7 @@ export function lowGroundTones(ground: LowGroundName, base: Tones, land: MapLand
     rockLit: tone(step(LOW_ROCK.lit, rockStep)),
     ...(rockStep > 0 ? { blocked: tone(step(LOW_ROCK.top, rockStep)) } : {}),
     haze: tone(g.haze),
-    decorColors: { ...base.decorColors, 'grass:foliage': tone(LOW_ROCK.tuft) },
+    decorColors: { ...base.decorColors, 'grass:foliage': tone(LOW_ROCK.tuft), ...Object.fromEntries(Object.entries(LOW_ROCK_MODELS).map(([k, v]) => [k, tone(v)])) },
     openScatter: ground === 'gravel' ? GRAVEL_SCATTER : SALT_SCATTER,
     landform: true,
     landFields: true,

@@ -7,7 +7,7 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildLandField, buildScatterTiled, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildLandField, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -56,18 +56,18 @@ describe('GH-3394: the tones, by the map\'s own block', () => {
     }
   });
 
-  it('gravel is karst.0 at 0.55 on a limestone.1 bed at 0.7; the crust is limestone.0 at 0.65 in a karst.2 rim at 0.3', () => {
+  it('a wadi is a limestone.1 bed at 0.8 with a limestone.7 bank line at 0.7; the crust is limestone.0 at 0.65 in a karst.2 rim at 0.3', () => {
     // Falsify: any one number of `LOW_GROUNDS`.
     const read = (id: Id): unknown[] => {
       const t = choice(maps[id as MapId] as MapJson).options.terrainTones;
       return [t.earth, t.earthStrength, t.landDust, t.landDustStrength];
     };
-    expect(read('wadi_tarfan')).toEqual(['#CFCBBF', 0.55, '#E6D8BE', 0.7]);
+    expect(read('wadi_tarfan')).toEqual(['#75624A', 0.7, '#E6D8BE', 0.8]);
     expect(read('milh_flats')).toEqual(['#F2E8D5', 0.65, '#8A857A', 0.3]);
   });
 
   it('the block\'s own numbers win, and a rock step moves the rock alone', () => {
-    // Falsify: `land.soil ?? g.soil` -> `g.soil`: the first line reads 0.55.
+    // Falsify: `land.soil ?? g.soil` -> `g.soil`: the first line reads 0.7.
     const json = maps.wadi_tarfan as MapJson;
     const t = choice({ ...json, land: { plants: 'clumps', ground: 'gravel', soil: 0.2, dust: 0, rock_step: 1 } }).options.terrainTones;
     expect([t.earthStrength, t.landDustStrength]).toEqual([0.2, 0]);
@@ -95,40 +95,21 @@ describe('GH-3394: the two maps as they compose', () => {
   const wadi = compose('wadi_tarfan');
   const milh = compose('milh_flats');
 
-  it('wadi: gravel lies in the valley and on no high ground', () => {
-    // Falsify: `HIGH_LEVELS` -> 9: gravel climbs the bluff at 16,22.
-    let bars = 0;
-    for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {
-      const e = (wadi.input.elevation as Uint8Array)[y * 48 + x] as number;
-      const r = at(wadi.input, x, y, 0);
-      if (r > 127) bars++;
-      if (e >= 4) expect(r, `${x},${y}`).toBe(0);
-    }
-    expect(bars).toBeGreaterThan(100);
-    expect(bars).toBeLessThan(500);
+  it('the rock models are the grey of Tel Marum\'s on both maps', () => {
+    // Falsify: 'boulder:rock' -> 'karst.4'.
+    for (const { tones } of [wadi, milh]) expect(['boulder:rock', 'rock:rock', 'slab:rock'].map((k) => tones.decorColors?.[k])).toEqual(['#8A857A', '#8A857A', '#6E6960']);
   });
 
-  it('wadi: a bar is many small stones, and the bed and the salt hold none', () => {
-    // Falsify: `barStoneCount(rnd)` -> `calmFleckCount(rnd)` in scatter.ts: a bar tile holds one or two. Drop `bare ? 0 :` there:
-    // the bed fills with stones.
-    const stones = (m: typeof wadi): number[] => {
-      const built = buildScatterTiled(m.input, m.tones, '#3E3427', undefined, { swardMarks: false });
-      return Array.from({ length: 2304 }, (_, t) => ((built.vertexStart[t + 1] as number) - (built.vertexStart[t] as number)) / 4);
-    };
-    const w = stones(wadi);
-    let bar = 0;
-    for (let t = 0; t < 2304; t++) {
-      if (wadi.input.cover[t] !== 0 || wadi.input.blocked[t] !== 0 || wadi.input.boulder?.[t] || wadi.input.decor?.[t]) continue;
-      if (at(wadi.input, t % 48, Math.floor(t / 48), 0) === 255) {
-        bar++;
-        expect(w[t] as number, `bar ${t}`).toBeGreaterThanOrEqual(10);
-      } else if (at(wadi.input, t % 48, Math.floor(t / 48), 1) > 230) expect(w[t] as number, `bed ${t}`).toBeLessThan(4);
+  it('wadi: the bed is the lowest level, and neither the silt nor the soil line climbs high ground', () => {
+    // Falsify: `BED_LEVELS` -> 1: half as much silt again. `HIGH_LEVELS` -> 9 reads in `low-ground.test.ts`.
+    let silt = 0;
+    for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {
+      const e = (wadi.input.elevation as Uint8Array)[y * 48 + x] as number;
+      if (at(wadi.input, x, y, 1) > 50) silt++;
+      if (e >= 3) expect([at(wadi.input, x, y, 0), at(wadi.input, x, y, 1)], `${x},${y}`).toEqual([0, 0]);
     }
-    expect(bar).toBeGreaterThan(60);
-    // Plain ground only: a cover tile keeps its own rubble marks, and the last row and column the map's cut edge, both today's.
-    const plain = stones(milh).filter((_, t) => t % 48 < 47 && t < 47 * 48 && milh.input.cover[t] === 0 && milh.input.blocked[t] === 0 && !milh.input.boulder?.[t] && !milh.input.decor?.[t]);
-    expect(plain.length).toBeGreaterThan(1000);
-    expect(Math.max(...plain)).toBeLessThan(6);
+    expect(silt).toBeGreaterThan(150);
+    expect(silt).toBeLessThan(420);
   });
 
   it('salt: crust and damp ground both show, and the crust is not the whole map', () => {
@@ -156,9 +137,9 @@ describe('GH-3394: the two maps as they compose', () => {
     }
   });
 
-  it('nothing new to hide behind: no stone and no tree is added, and an open-ground shrub is low and at the bank', () => {
-    // Falsify: drop the `lowBankAt` return in `emitOpenScatter`: shrubs stand on the plain. Drop `lowGround === undefined`
-    // from the stone groups' line: the boulder count grows.
+  it('nothing new to hide behind: no boulder and no tree is added, a new stone stands on a boulder tile alone, and a shrub is low', () => {
+    // Falsify: drop `lowGround === undefined` from the stone groups' line: the boulder count grows. Drop the boulder test in
+    // `emitBarRocks`: stones stand on open ground. `LOW_SHRUB_SHARE` -> 1: twice the shrubs.
     const bare = (id: Id): readonly DecorPlacement[] => {
       const parsed = parseMap({ ...(maps[id as MapId] as MapJson), land: undefined } as MapJson);
       const sim = new Sim({ seed: 1, width: 48, height: 48, capacity: 64 });
@@ -171,19 +152,24 @@ describe('GH-3394: the two maps as they compose', () => {
     };
     for (const [id, now] of [['wadi_tarfan', wadi], ['milh_flats', milh]] as const) {
       const before = bare(id);
-      for (const family of ['boulder', 'desert_tree', 'slab', 'ditch', 'rock'] as const) {
+      for (const family of ['boulder', 'desert_tree', 'slab', 'ditch'] as const) {
         expect(now.decor.filter((d) => d.family === family).length, `${id} ${family}`).toBe(before.filter((d) => d.family === family).length);
       }
       // Falsify: `sandKeep: 0` -> 1: the arid theme's tan discs lie on the pale ground.
       expect(now.decor.filter((d) => d.family === 'sand').length, `${id} sand`).toBe(0);
+      expect(now.decor.length / before.length, `${id} objects`).toBeLessThan(1.2);
+      const onBoulder = (d: DecorPlacement): boolean => now.input.boulder?.[Math.floor(d.z) * 48 + Math.floor(d.x)] === 1;
+      const rocks = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((d) => d.family === 'rock' && !onBoulder(d));
+      expect(rocks(now.decor).length, `${id} loose rocks`).toBe(rocks(before).length);
+      for (const d of now.decor) if (d.family === 'rock' && onBoulder(d)) expect(d.scale).toBeLessThan(0.6);
       const open = (d: DecorPlacement): boolean => d.family === 'bush' && now.input.cover[Math.floor(d.z) * 48 + Math.floor(d.x)] === 0;
       const shrubs = now.decor.filter(open);
       if (id === 'milh_flats') expect(shrubs.length).toBe(before.filter(open).length);
       else {
-        expect(shrubs.length).toBeGreaterThan(30);
+        expect(shrubs.length).toBeGreaterThan(100);
+        expect(shrubs.length).toBeLessThan(300);
         for (const s of shrubs) {
           expect(s.scale).toBeLessThan(0.78);
-          expect((now.input.elevation as Uint8Array)[Math.floor(s.z) * 48 + Math.floor(s.x)], `${s.x},${s.z}`).toBeLessThanOrEqual(3);
         }
       }
     }
