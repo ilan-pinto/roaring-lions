@@ -19618,6 +19618,8 @@ export function composeTerrainFrom(
     ...(tones.landFields === true ? { landFields: true as const } : {}),
     // GH-3389: tilled earth under an olive grove.
     ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
+    // GH-3389: and no wild shrub on its floor, on every preset.
+    ...(tones.landTilled === true ? { landTilled: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

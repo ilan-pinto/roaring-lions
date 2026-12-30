@@ -32,20 +32,26 @@ const BLOCK = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'oliv
 
 /**
  * The eight maps, The Long Crest first, with the ground's triangles today and with the block, and the decor objects
- * today and with it. LITERALS, typed from the census (High preset).
+ * today and with it. LITERALS (High preset): the triangles typed from the census, the objects from this rig's own run
+ * (the census composes a map as the boot does, with the land ground and the mission's keep-clear tiles, and counts a
+ * few objects more or fewer).
  */
 const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
-  ['long_crest', 96, 287078, 311222, 6046, 4611],
-  ['umm_zeitoun', 48, 61153, 67259, 1784, 1574],
-  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1810],
-  ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2384],
-  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1965],
-  ['qarn_hadid', 48, 67286, 94833, 1619, 1572],
+  ['long_crest', 96, 287078, 311222, 6046, 4610],
+  // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
+  // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
+  ['umm_zeitoun', 48, 61153, 67259, 1784, 1523],
+  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1601],
+  ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2116],
+  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1685],
+  ['qarn_hadid', 48, 67286, 94833, 1619, 1571],
   // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
   // plain it adds 57,075.
-  ['qarn_hadid_2', 48, 55971, 113046, 1377, 1574],
+  ['qarn_hadid_2', 48, 55971, 113046, 1377, 1589],
   ['qarn_hadid_3', 48, 65666, 98702, 1345, 1204],
 ];
+/** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
+const OBJECTS_MORE = 1.2;
 
 function compose(id: MapId, land: typeof BLOCK | null): { sim: Sim; input: TerrainInput; decor: number; ground: ReturnType<typeof buildGroundTiled> } {
   const bare = maps[id] as MapJson;
@@ -112,16 +118,13 @@ describe.each(HILLS)('GH-3389: %s (%i a side) with the hills\' land block', (id,
   });
 
   it('the cost in triangles and objects is the census\'s: the ground today and with the block, the decor today and with it', () => {
-    // Falsify: change any one of the first three literals of this map's row, or its fourth by more than 1%.
+    // Falsify: change any one of the four literals of this map's row.
     const a = today.ground.mesh.indices.length / 3;
     const b = land.ground.mesh.indices.length / 3;
     note(`[hills] ${id}: ground ${a} -> ${b} triangles (+${b - a}); decor ${today.decor} -> ${land.decor} objects`);
-    expect([a, b, today.decor]).toEqual([groundToday, groundLand, decorToday]);
-    // The census counts the block's objects as the boot composes them (the land ground and the mission's keep-clear
-    // tiles with it), so its figure is a few objects off this rig's: within 1%. And no map draws more than a third more
-    // objects than today (Tel Marum's rule is a fifth: Umm Zeitoun III and IV are over that, at +33% and +26%).
-    expect(Math.abs(land.decor - decorLand)).toBeLessThanOrEqual(Math.ceil(decorLand * 0.01));
-    expect(land.decor).toBeLessThanOrEqual(Math.floor(decorToday * 1.34));
+    expect([a, b, today.decor, land.decor]).toEqual([groundToday, groundLand, decorToday, decorLand]);
+    // Falsify: `OBJECTS_MORE` -> 1.15 (Umm Zeitoun III and Qarn Hadid II draw 18% and 15% more).
+    expect(land.decor).toBeLessThanOrEqual(Math.floor(decorToday * OBJECTS_MORE));
   });
 });
 

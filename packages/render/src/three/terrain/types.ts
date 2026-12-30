@@ -174,6 +174,8 @@ export interface TerrainInput {
   /** GH-3389 (the olive basin): tilled earth under a grove and a little past its edge (`land-field.ts`, `landOrchardAt`), and a
    *  grove tile's ground is the open ground's slot, so that earth is drawn on it (`control-map.ts`, `tileSurface`). */
   landOrchard?: true;
+  /** GH-3389: a worked orchard's floor carries no wild shrub (`decor-place.ts`, `tilledFloor`). From `TerrainTones.landTilled`. */
+  landTilled?: true;
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,

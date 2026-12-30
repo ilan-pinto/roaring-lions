@@ -28,6 +28,7 @@ import type { RendererOptions } from '@lions/render';
 import { paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
+import { ORCHARD_GROVE } from './terrain-themes';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
 export const CALM_GROUND_TILE = 'gravelly_sand';
@@ -99,8 +100,7 @@ export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
-/** GH-3389: the `grove` key of a map whose groves are worked orchards: the calm ground lays tilled earth under them. */
-export const ORCHARD_GROVE = 'olive';
+export { ORCHARD_GROVE } from './terrain-themes';
 
 export interface LandGroundChoice {
   readonly options: RendererOptions;

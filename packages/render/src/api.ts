@@ -175,6 +175,13 @@ export interface TerrainTones {
    */
   landOrchard?: true;
   /**
+   * GH-3389: the map's groves are worked orchards, so no wild shrub grows on their tilled floor: a grove tile whose tree
+   * is left out draws its low shrub only beside a road or a building, and an open tile beside a grove draws no bush
+   * (`TerrainInput.landTilled`). Only the app's `landTonesFor` sets it, with `clumps`, on a map whose own `grove` key is
+   * the olive, and on every preset: it is what holds such a map to a fifth more objects than it draws without the block.
+   */
+  landTilled?: true;
+  /**
    * GH-3325 (the coastal plain's ground, `land.ground: "coast"`); only the app's `land-ground.ts` sets these four.
    * `landFields`: the land field lays out field soil in patches and dust near buildings (`TerrainInput.landFields`), today's
    * trees stay where they stand, and the map's own edge takes the open ground's tone. `earthStrength`: how much of the

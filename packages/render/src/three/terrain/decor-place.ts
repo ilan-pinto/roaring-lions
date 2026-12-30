@@ -1392,7 +1392,8 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // And a grove tile on a camp's ground (`TerrainInput.treeClear`, its second bit) draws the shrub too: no crown over a
   // force where it forms up.
   if (input.clumps === true && input.landFields !== true && family === grove && (onCamp(input, t) || !groveTreeKept(c, x, y))) {
-    emitGroveShrub(c, x, y, out);
+    // GH-3389: a worked orchard's floor is tilled earth, and the shrub stands only on a road's verge or against a building.
+    if (input.landTilled !== true || nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
     return;
   }
 
@@ -1667,6 +1668,8 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   // GH-3325 (the coastal plain): today's tree stays where it stands (the ruling on GH-3248, 28 Dec 2026), so no tree is grouped,
   // dropped or turned into scrub there; the scrub and the stones still gather.
   const treesStay = input.landFields === true;
+  // GH-3389: the strip of tilled earth round a worked grove grows no bush (trees and stones are not touched).
+  const tilled = tilledFloor(input, x, y);
   if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
   if (c.edgeDist !== null && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
@@ -1679,6 +1682,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   if (band.tree) {
     // GH-3187 (clumps): at the foot of relief the roll is a clump of low evergreen bush and no tree.
     if (c.edgeDist !== null && !treesStay && foot) {
+      if (tilled) return;
       const n = MAQUIS_MIN + Math.floor(tileHash(x + 21001, y + 21101) * (MAQUIS_MAX - MAQUIS_MIN + 1));
       for (let k = 0; k < n; k++) {
         const a = tileHash(x * 7 + k + 21211, y * 5 + k + 21313) * TAU;
@@ -1743,6 +1747,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     // GH-3187 (clumps): the bush band keeps its width, so no other family's tile moves; a second roll on its own stream
     // keeps the bush near an edge and drops it on the open field, and a kept one is a group of low cushions.
     if (c.edgeDist !== null) {
+      if (tilled) return;
       const g = clumpGain(c.edgeDist[t] as number);
       if (tileHash(x + 16631, y + 16741) >= g / CLUMP_NEAR_GAIN) return;
       const n = g < CLUMP_NEAR_GAIN ? 2 : CUSHION_MIN + Math.floor(tileHash(x + 16843, y + 16927) * (CUSHION_MAX - CUSHION_MIN + 1));
@@ -2134,6 +2139,25 @@ function nearRelief(input: TerrainInput, x: number, y: number): boolean {
       const nd = decor ? decor[nt] : 0;
       if (nd === DECOR_RIDGE || nd === DECOR_KNOLL) return true;
       if (elevation && elevation[nt] > h0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * GH-3389: whether open tile `(x, y)` is on a worked orchard's tilled floor (`TerrainInput.landTilled`): a grove tile among
+ * its eight neighbours. The land field's earth reaches 0.9 of a tile past a grove (`LAND_ORCHARD_REACH`), so this is the
+ * ground the player sees tilled. Reads the map's own symbols alone.
+ */
+function tilledFloor(input: TerrainInput, x: number, y: number): boolean {
+  if (input.landTilled !== true || input.decor === null) return false;
+  const { width, height, decor } = input;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      if (decor[ny * width + nx] === DECOR_GROVE) return true;
     }
   }
   return false;
