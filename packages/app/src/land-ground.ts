@@ -102,10 +102,11 @@ export const COAST_GROUND = {
 /** The sand's own palette ramp, which the coast ground names so that the ground build may snap to it (`theme_only`). */
 export const COAST_GROUND_RAMP = 'sand';
 /**
- * The sand at dusk. `sand` has one entry, so it has no next step down: the dusk sand is `limestone.4`, the step below the
- * darker of the two keys the sand was mixed from. Every other coast key steps down its own ramp, as the calm ground's do.
+ * The sand at dusk. `sand` has one entry, so it has no next step down: the dusk sand is `limestone.3`, the darker of the two
+ * keys the sand was mixed from. `limestone.4` drew the ground 31% darker than the arid ground it replaces, which cost the
+ * olive vehicles; this one is 5 to 8% darker (Beit Sahwan II and IV). Every other coast key steps down its own ramp.
  */
-export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
+export const COAST_GROUND_OPEN_DUSK = 'limestone.3';
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
