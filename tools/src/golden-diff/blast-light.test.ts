@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
 import { AFTERMATH_SCENARIO, BLAST_LIGHT_SCENARIO, QARN_CLEAR, SCENARIOS, threeUrl } from './capture-protocol';
+import type { DiffSummary } from './diff';
 import { BASELINES, evaluateLayerCheck, isGated, votingFailures } from './baseline';
 
 const landing = BLAST_LIGHT_SCENARIO.orders?.commands[3] ?? '';
@@ -73,9 +74,12 @@ describe('the blast-light scenario (GH-3328)', () => {
     const c = spec.layerChecks?.[0];
     if (c === undefined) throw new Error('no check');
     expect(c.region).toEqual({ x: 0, y: 48, w: 1170, h: 852 });
-    const base = { width: 1170, height: 852, totalPixels: 996840, diffPixelPct: 0, changedPixels: 0, maxChannelDelta: 0 };
-    const dark = evaluateLayerCheck({ ...base, diffPixels: 0, meanAbsChannelDelta: 0 } as Parameters<typeof evaluateLayerCheck>[0], c);
-    const lit = evaluateLayerCheck({ ...base, diffPixels: 28653, meanAbsChannelDelta: 2.0358 } as Parameters<typeof evaluateLayerCheck>[0], c);
+    const base: DiffSummary = {
+      baseline: 'a.png', candidate: 'b.png', region: null, width: 1170, height: 852, totalPixels: 996_840, diffPixels: 0,
+      diffPixelPct: 0, changedPixels: 0, meanAbsChannelDelta: 0, maxAbsChannelDelta: 0, thresholdUsed: 0.1, diffImagePath: null,
+    };
+    const dark = evaluateLayerCheck(base, c);
+    const lit = evaluateLayerCheck({ ...base, diffPixels: 28653, meanAbsChannelDelta: 2.0358 }, c);
     expect([dark.ok, lit.ok]).toEqual([false, true]);
     expect(votingFailures(dark)).toEqual([]);
   });
