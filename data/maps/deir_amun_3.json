@@ -7,7 +7,8 @@
   "land": {
     "cliffs": "blocks",
     "plants": "clumps",
-    "ground": "coast"
+    "ground": "coast",
+    "rock_step": 1
   },
   "rows": [
     "................................................",

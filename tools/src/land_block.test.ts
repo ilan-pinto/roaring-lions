@@ -11,13 +11,13 @@ import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
-import { LAND_GROUND_BY_THEME, LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
+import { LAND_GROUND_BY_THEME, LAND_NUMBERS, LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
+import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_MIX_GROUND, LAND_MIX_KEYS, LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const schema = JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'map.schema.json'), 'utf8')) as {
-  properties: { land: { properties: Record<string, { enum: string[] }> } };
+  properties: { land: { properties: Record<string, { enum?: string[]; type: string; minimum?: number; maximum?: number }> } };
 };
 const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
 type Validator = ((d: unknown) => boolean) & { errors?: { instancePath: string }[] | null };
@@ -63,8 +63,29 @@ describe('the land block in map.schema.json', () => {
   });
 
   it('names the same parts and values as parseMap does', () => {
-    const inSchema = Object.fromEntries(Object.entries(schema.properties.land.properties).map(([part, s]) => [part, s.enum]));
+    const inSchema = Object.fromEntries(Object.entries(schema.properties.land.properties).filter(([, s]) => s.type === 'string').map(([part, s]) => [part, s.enum]));
     expect(inSchema).toEqual(LAND_VALUES);
+  });
+
+  it('GH-3390: takes the coast ground\'s three numbers inside their bounds and refuses them outside, and its bounds are parseMap\'s', () => {
+    // Falsify: `"maximum": 1` -> `"maximum": 2` on soil in map.schema.json: the first refusal reads [] and the table differs.
+    const coast = { ...RIDGE, terrain: 'arid', land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast' } };
+    const withNumbers = (more: Record<string, unknown>): unknown => ({ ...coast, land: { ...coast.land, ...more } });
+    expect(faults(withNumbers({ soil: 0, dust: 1, rock_step: 2 }))).toEqual([]);
+    expect(faults(withNumbers({ soil: 0.55, dust: 0.85, rock_step: 0 }))).toEqual([]);
+    expect(faults(withNumbers({ soil: 1.01 }))).toEqual(['/land/soil']);
+    expect(faults(withNumbers({ dust: -0.01 }))).toEqual(['/land/dust']);
+    expect(faults(withNumbers({ rock_step: 3 }))).toEqual(['/land/rock_step']);
+    expect(faults(withNumbers({ rock_step: 0.5 }))).toEqual(['/land/rock_step']);
+    expect(faults(withNumbers({ soil: '0.5' }))).toEqual(['/land/soil']);
+    const inSchema = Object.fromEntries(
+      Object.entries(schema.properties.land.properties)
+        .filter(([, s]) => s.type !== 'string')
+        .map(([part, s]) => [part, { min: s.minimum, max: s.maximum, whole: s.type === 'integer' }])
+    );
+    expect(inSchema).toEqual(Object.fromEntries(Object.entries(LAND_NUMBERS).map(([part, n]) => [part, { min: n.min, max: n.max, whole: n.whole }])));
+    // Literals: the three, and their bounds.
+    expect(inSchema).toEqual({ soil: { min: 0, max: 1, whole: false }, dust: { min: 0, max: 1, whole: false }, rock_step: { min: 0, max: 2, whole: true } });
   });
 });
 
@@ -107,6 +128,25 @@ describe('the data gate on a land block', () => {
       'a.json: land.trees is not legal on a "arid" map: it keeps its own tree',
     ]);
     for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
+  });
+
+  it('GH-3390: the three numbers of the mix are read by the coast ground alone, so a block with another ground may not name one', () => {
+    // Falsify: drop the `LAND_MIX_KEYS` loop from validate_land.mjs: the three highland lines read [].
+    const arid = { ...RIDGE, terrain: 'arid' };
+    expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json')).toEqual([]);
+    for (const key of ['soil', 'dust', 'rock_step']) {
+      expect(landFailures({ ...RIDGE, land: { ground: 'calm', [key]: 1 } }, 'h.json'), key).toEqual([
+        `h.json: land.${key} is read by ground: "coast" alone, but this block's ground is "calm"`,
+      ]);
+    }
+    expect(landFailures({ ...RIDGE, land: { plants: 'clumps', soil: 0.4 } }, 'h.json')).toEqual([
+      'h.json: land.soil is read by ground: "coast" alone, but this block\'s ground is not named',
+    ]);
+    // The same keys as @lions/data, and the ground is one the schema knows.
+    expect(LAND_MIX_KEYS).toEqual(Object.keys(LAND_NUMBERS));
+    expect(LAND_MIX_KEYS).toEqual(['soil', 'dust', 'rock_step']);
+    expect(LAND_MIX_GROUND).toBe('coast');
+    expect(LAND_VALUES.ground).toContain(LAND_MIX_GROUND);
   });
 
   it('refuses cliffs on a map with no ridge tile or no elevation grid, and asks neither of the other two parts', () => {

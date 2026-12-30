@@ -221,6 +221,9 @@ export interface MapLandJson {
   plants?: string;
   ground?: string;
   trees?: string;
+  soil?: number;
+  dust?: number;
+  rock_step?: number;
 }
 
 /**
@@ -238,10 +241,24 @@ export interface MapLand {
   ground?: 'calm' | 'coast';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
+  /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
+   *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
+   *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
+   *  and the app then draws the Beit Sahwan ground's own number. The data gate allows them with `ground: 'coast'` only. */
+  soil?: number;
+  dust?: number;
+  rockStep?: number;
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
 export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
+/** Each `land` key that takes a number (GH-3390), as the file spells it: its least and greatest value, whether it is a whole
+ *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
+export const LAND_NUMBERS = {
+  soil: { min: 0, max: 1, whole: false, as: 'soil' },
+  dust: { min: 0, max: 1, whole: false, as: 'dust' },
+  rock_step: { min: 0, max: 2, whole: true, as: 'rockStep' },
+} as const;
 
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
  *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme
@@ -451,10 +468,18 @@ function parseLand(json: MapJson): MapLand | null {
     throw new Error(`map ${json.id}: land ${what}`);
   };
   if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
-  const out: Record<string, string> = {};
+  const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(l)) {
+    const num: { min: number; max: number; whole: boolean; as: string } | undefined = (LAND_NUMBERS as Readonly<Record<string, { min: number; max: number; whole: boolean; as: string }>>)[key];
+    if (num !== undefined) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < num.min || value > num.max || (num.whole && !Number.isInteger(value))) {
+        bad(`${key} must be a ${num.whole ? 'whole ' : ''}number from ${num.min} to ${num.max}, got '${String(value)}'`);
+      }
+      out[num.as] = value as number;
+      continue;
+    }
     const legal: readonly string[] | undefined = (LAND_VALUES as Readonly<Record<string, readonly string[]>>)[key];
-    if (legal === undefined) bad(`has no part '${key}' (parts: ${Object.keys(LAND_VALUES).join(', ')})`);
+    if (legal === undefined) bad(`has no part '${key}' (parts: ${[...Object.keys(LAND_VALUES), ...Object.keys(LAND_NUMBERS)].join(', ')})`);
     else if (typeof value !== 'string' || !legal.includes(value)) bad(`${key} must be ${legal.map((v) => `'${v}'`).join(' or ')}, got '${String(value)}'`);
     else out[key] = value;
   }

@@ -37,7 +37,8 @@ const GROUP: Readonly<Record<string, Block>> = {
   khan_rafid_4: FLAT,
   deir_amun: CUT,
   deir_amun_2: CUT,
-  deir_amun_3: CUT,
+  // The widest bank of the group: 279 rock tiles, its top drawn a step down the ramp so it does not read as open sand.
+  deir_amun_3: { ...CUT, rock_step: 1 },
   mina_sahil: FLAT,
   mina_sahil_2: FLAT,
   mina_sahil_3: FLAT,
@@ -137,7 +138,8 @@ describe.each(Object.keys(GROUP))('GH-3390: %s with its block', (id) => {
   it('is the same sim as without one: four grids and the hash, at once and after two seconds', () => {
     const plain = world(bare(id));
     const drawn = world(withBlock(id));
-    expect(parseMap(withBlock(id)).land).toEqual(GROUP[id]);
+    const { rock_step: step, ...parts } = GROUP[id] as Block;
+    expect(parseMap(withBlock(id)).land).toEqual(step === undefined ? parts : { ...parts, rockStep: step });
     expect(parseMap(bare(id)).land).toBeNull();
     for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
     expect(drawn.hash()).toBe(plain.hash());

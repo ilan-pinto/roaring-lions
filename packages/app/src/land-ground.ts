@@ -86,6 +86,9 @@ export const COAST_GROUND = {
   dust: 'karst.1',
   rockLit: 'limestone.3',
   rock: 'limestone.5',
+  // The arid theme's own blocked tone, named here for `land.rock_step` alone (GH-3390): a rock top is drawn in the blocked tone
+  // lifted toward the lit rock and snapped to the palette, so it moves a step only when both keys do.
+  rockTop: 'limestone.4',
   tuft: 'limestone.5',
   haze: 'limestone.1',
 } as const;
@@ -96,6 +99,15 @@ export const COAST_GROUND_RAMP = 'sand';
  * darker of the two keys the sand was mixed from. Every other coast key steps down its own ramp, as the calm ground's do.
  */
 export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
+/**
+ * How strongly the field soil and the dust are mixed over the sand, where the map's block does not say (GH-3390: `land.soil`,
+ * `land.dust`). These two are the Beit Sahwan ground the lead approved. `land.rock_step` moves the kurkar down its ramp:
+ * the lit key, the shaded key and the blocked tone the rock top is lifted from, all three, because the top is drawn as the
+ * blocked tone 0.4 of the way to the lit rock, snapped to the palette, and stays where it was unless both move. On
+ * `deir_amun_3` the bank's top is 279 blocked tiles; at step 0 it is `limestone.4` and measured 3.4 to 10.9 L* under the
+ * open ground in a real frame (20 to 24 before the land block), which read as ground a unit could be sent onto. At step 1
+ * it is `limestone.5`.
+ */
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
@@ -123,6 +135,8 @@ export function withLandGround(
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = asked === 'coast';
+  // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
+  const rockStep = map.land?.rockStep ?? 0;
   const tones = coast
     ? {
         ...options.terrainTones,
@@ -132,15 +146,17 @@ export function withLandGround(
         macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
         earth: tone(COAST_GROUND.earth),
         calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,
-        rock: tone(COAST_GROUND.rock),
-        rockLit: tone(COAST_GROUND.rockLit),
+        rock: tone(rampStep(COAST_GROUND.rock, rockStep)),
+        rockLit: tone(rampStep(COAST_GROUND.rockLit, rockStep)),
+        // Not at step 0, and never stepped again at dusk: a map that names no step keeps its theme's own blocked tone.
+        ...(rockStep > 0 ? { blocked: color(rampStep(COAST_GROUND.rockTop, rockStep)) } : {}),
         haze: tone(COAST_GROUND.haze),
         decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
         landform: true as const,
         landFields: true as const,
-        earthStrength: COAST_EARTH_STRENGTH,
+        earthStrength: map.land?.soil ?? COAST_EARTH_STRENGTH,
         landDust: tone(COAST_GROUND.dust),
-        landDustStrength: COAST_DUST_STRENGTH,
+        landDustStrength: map.land?.dust ?? COAST_DUST_STRENGTH,
       }
     : {
         ...options.terrainTones,

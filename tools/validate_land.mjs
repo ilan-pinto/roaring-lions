@@ -14,6 +14,10 @@ export const LAND_GROUND_BY_THEME = { highland: 'calm', arid: 'coast' };
 export const LAND_THEMES = Object.keys(LAND_GROUND_BY_THEME);
 /** The theme whose land the block was first made for: its maps may name any part alone. */
 const FIRST_THEME = 'highland';
+/** GH-3390: the numbers of the coast ground's own mix, and the one ground they belong to. Twin of the keys of `LAND_NUMBERS`
+ *  in packages/data/src/map.ts, held equal by tools/src/land_block.test.ts. */
+export const LAND_MIX_KEYS = ['soil', 'dust', 'rock_step'];
+export const LAND_MIX_GROUND = 'coast';
 
 export function landFailures(m, label) {
   const out = [];
@@ -35,6 +39,12 @@ export function landFailures(m, label) {
       // The cut cliffs and the clumps are drawn in the ground's tones; without it they would wear the theme's old ones.
       if (land.ground === undefined) out.push(`${label}: a land block on a "${theme}" map must name ground: "${ground}"`);
       if (land.trees !== undefined) out.push(`${label}: land.trees is not legal on a "${theme}" map: it keeps its own tree`);
+    }
+  }
+  for (const key of LAND_MIX_KEYS) {
+    // A number the ground does not read would draw nothing, and in a picture that is a setting that looks set.
+    if (land[key] !== undefined && land.ground !== LAND_MIX_GROUND) {
+      out.push(`${label}: land.${key} is read by ground: "${LAND_MIX_GROUND}" alone, but this block's ground is ${land.ground === undefined ? 'not named' : `"${land.ground}"`}`);
     }
   }
   if (land.cliffs !== undefined) {
