@@ -2619,7 +2619,8 @@ export class Sim {
    *  `disembark`, read by `stepMovement`: scratch, never hashed, never encoded. */
   private readonly sepOff: Uint8Array;
   /** GH-3293: per circle in the foot grid, the way its road goes this tick (`sepSetCourse`; (0, 0) for one that is not
-   *  a team on foot, walking) and the place it is bound for, both as they stood when `buildSepGrid` ran. `sepCrossing`
+   *  a team on foot, walking) and the place it is bound for, both as they stood before anything moved: written by
+   *  `buildSepGrid`, and once more by `sepAgePasses` for a team whose pass ends or runs out there. `sepCrossing`
    *  reads nothing else, so a pair gets one answer whichever of the two is handled first. Scratch: written for every
    *  circle `buildSepGrid` puts in the foot grid, before any read; never hashed, never encoded. */
   private readonly sepCrsX: Int32Array;
@@ -17402,8 +17403,8 @@ export class Sim {
    * sum of their radii. Crossing is MORE than 45 degrees between the two courses, compared exactly with no sine or
    * cosine: a . b < 0, or 2 (a . b)^2 < |a|^2 |b|^2. Two flow-field directions one step of the compass apart are
    * exactly 45 degrees and do not cross. Bound for the same place (goals nearer than the two bodies touch) they do
-   * not cross either: both would end inside each other. Symmetric in i and j, and it reads only what `buildSepGrid`
-   * wrote (`sepSetCourse`), so the answer does not depend on which of the two is handled first, or on what the other
+   * not cross either: both would end inside each other. Symmetric in i and j, and it reads only what `sepSetCourse`
+   * wrote before anything moved (from `buildSepGrid`, and again from `sepAgePasses`), so the answer does not depend on which of the two is handled first, or on what the other
    * did earlier in the tick. Draws nothing.
    */
   private sepCrossing(i: number, j: number, rs: Fx): boolean {
