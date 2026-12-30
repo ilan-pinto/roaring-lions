@@ -3307,11 +3307,13 @@ export class Hud {
     const hold = holdClock(this.deps.getMission());
     if (!hold) {
       this.clock.style.display = 'none';
+      delete this.clock.dataset.up;
       return;
     }
     this.clock.textContent = hold.text;
     this.clock.dataset.tone = hold.tone;
     this.clock.classList.toggle('rl-pulse', hold.contested);
     this.clock.style.display = 'block';
+    this.clock.dataset.up = '1'; // theme.css keeps the commander's line under it
   }
 }

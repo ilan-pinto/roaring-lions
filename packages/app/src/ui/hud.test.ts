@@ -3002,20 +3002,45 @@ describe('the smaller battle screen (GH-3347)', () => {
     }
   });
 
-  it('shows the names only from 1440 wide, in one row, cut with an ellipsis', () => {
+  // jsdom lays nothing out, so the sheet is read. A real layout found what these two declarations guard:
+  // a row that may not wrap, or a card with a fixed narrowest width, runs past the row or spills its state word.
+  it('shows the names only from 1440 wide; a card never goes under its content and the name gives way', () => {
     expect(rule('.rl-chip__label').get('display')).toBe('none');
     const wide = css().match(/@media \(min-width: 1440px\) \{\s*((?:[^{}]*\{[^{}]*\})*)\s*\}/)?.[1] ?? '';
     const inside = new Map(
       [...wide.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2].replace(/\s+/g, ' ').trim()])
     );
-    const few = ':not(:has(> :nth-child(13)))'; // thirteen kinds or more: no names, and the row wraps as before
-    expect(inside.get(`.rl-cluster[data-view='chips']${few}`)).toBe('flex-wrap: nowrap; min-width: 0;');
-    expect(inside.get(`.rl-cluster${few} > .rl-chip`)).toBe('max-width: 8rem;');
-    expect(inside.get(`.rl-cluster${few} > .rl-chip:has(.rl-chip__status:not(.rl-sr-only))`)).toBe('min-width: 5rem;');
+    const few = ':not(:has(> :nth-child(13)))'; // thirteen kinds or more: no names, and the cards are as before
+    expect(inside.get(`.rl-cluster[data-view='chips']${few}`)).toBe('min-width: 0;'); // and may still wrap
+    expect(inside.get(`.rl-cluster${few} > .rl-chip`)).toBe('flex: 1 1 0; min-width: min-content; max-width: max-content;');
     expect(inside.get(`.rl-cluster${few} .rl-chip__label`)).toBe(
-      'display: block; align-self: stretch; text-align: center; overflow: hidden; text-overflow: ellipsis; ' +
-        'white-space: nowrap; font-size: var(--t-s); line-height: 1.2;'
+      'display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; ' +
+        'align-self: stretch; min-width: 3rem; max-width: 7rem; text-align: center; font-size: var(--t-s); line-height: 1.2;'
     );
+  });
+
+  it('keeps the commander\'s line under the hold clock while it is up, and only on a narrower window', () => {
+    const up = '.rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden]))';
+    const narrow = css().match(/@media \(max-width: 1679px\) \{\s*((?:[^{}]*\{[^{}]*\})*)\s*\}/)?.[1] ?? '';
+    const inside = new Map(
+      [...narrow.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1].trim(), m[2].replace(/\s+/g, ' ').trim()])
+    );
+    expect(inside.get(`${up} .rl-cmd__quote`)).toBe('margin-top: var(--s3);');
+    expect(inside.get(`${up} .rl-cmd__page`)).toBe('margin-inline-start: 0;');
+  });
+
+  it('marks the clock up only while a hold is on, after the commander in the page', () => {
+    let state = mission();
+    const r = rig(state, { getMission: () => state });
+    const clock = r.host.querySelector<HTMLElement>('.rl-clock')!;
+    const cmd = r.host.querySelector<HTMLElement>('.rl-cmd')!;
+    expect(cmd.compareDocumentPosition(clock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy(); // the rule uses `~`
+    expect(cmd.parentElement).toBe(clock.parentElement);
+    expect(clock.dataset.up).toBe('1');
+    state = mission({ objectives: [] });
+    for (let i = 0; i < 5; i++) r.tick();
+    expect(clock.style.display).toBe('none');
+    expect(clock.hasAttribute('data-up')).toBe(false);
   });
 
   it('gives the hint a place beside the cards, not a row of its own', () => {

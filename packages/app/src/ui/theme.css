@@ -2703,6 +2703,17 @@ fieldset.rl-report-dialog__reasons {
 .rl-cmd button {
   pointer-events: auto;
 }
+/* The hold clock is centred, so under 1680 wide it reaches the commander's slot. While it is up his line starts under
+   it and the pager stands beside his name. The box does not move: lower, it would lie over the reinforcements dock at
+   720 high. */
+@media (max-width: 1679px) { /* px-ok */
+  .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__quote {
+    margin-top: var(--s3);
+  }
+  .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__page {
+    margin-inline-start: 0;
+  }
+}
 /* The portrait frame. Hatched whenever the current speaker has no portrait
    -- authored or not, on disk or not, an empty box reads as a bug and the
    hatch reads as "reserved". `.rl-cmd__face-img` sits on top of the hatch
@@ -3414,22 +3425,25 @@ fieldset.rl-report-dialog__reasons {
 }
 @media (min-width: 1440px) { /* px-ok */
   .rl-cluster[data-view='chips']:not(:has(> :nth-child(13))) {
-    flex-wrap: nowrap;
     min-width: 0;
   }
+  /* The row breaks only when the cards at their narrowest do not fit. Until then they share it: a card never goes
+     under its state or loan word, never over its own content, and the name is what gives way. */
   .rl-cluster:not(:has(> :nth-child(13))) > .rl-chip {
-    max-width: 8rem;
-  }
-  .rl-cluster:not(:has(> :nth-child(13))) > .rl-chip:has(.rl-chip__status:not(.rl-sr-only)) {
-    min-width: 5rem; /* "1 suppressed" */
+    flex: 1 1 0;
+    min-width: min-content;
+    max-width: max-content;
   }
   .rl-cluster:not(:has(> :nth-child(13))) .rl-chip__label {
-    display: block;
-    align-self: stretch; /* the card's width, not the name's, or nothing is ever cut */
-    text-align: center;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1; /* one line with an ellipsis, and no share in the card's narrowest width */
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    word-break: break-all;
+    align-self: stretch; /* the card's width, not the name's, or nothing is ever cut */
+    min-width: 3rem;
+    max-width: 7rem;
+    text-align: center;
     font-size: var(--t-s);
     line-height: 1.2;
   }
