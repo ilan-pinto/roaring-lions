@@ -1068,16 +1068,21 @@ describe('colour-vision variants -- team.* follows the setting (Q9)', () => {
   });
 
   it('merges variants whose markup is byte-identical into one selector list', () => {
-    // deuteranopia and protanopia share every team hex, so every rule that
-    // names one names the other in the same selector list -- one image, not
-    // two copies of it.
+    // deuteranopia and protanopia share every team hex but the warning yellow (GH-3326 lightened deuteranopia's). So where
+    // they draw the same image one selector list names both -- one image, not two copies of it -- and only the cursors that
+    // draw the warning yellow have a rule each. Those are typed here: the same four tritanopia swaps.
     const lines = css.split('\n').filter((l) => l.includes('data-cvd'));
     expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) {
-      const deut = line.includes(":root[data-cvd='deuteranopia']");
-      const prot = line.includes(":root[data-cvd='protanopia']");
-      expect({ line: selectorOf(line), deut, prot }).toEqual({ line: selectorOf(line), deut: prot, prot: deut });
+    const named = (variant: string): ParsedSelector[] => sheet.filter((s) => s.cvd === variant);
+    const slot = (s: ParsedSelector): string => `${s.key}/${s.frame}`;
+    const apart = new Set<string>();
+    for (const d of named('deuteranopia')) {
+      const p = named('protanopia').find((s) => slot(s) === slot(d));
+      if (p === undefined || p.url !== d.url) apart.add(d.key);
+      else expect({ slot: slot(d), oneList: p.order === d.order }).toEqual({ slot: slot(d), oneList: true });
     }
+    // By family, as the tritanopia test above reads them (`charge-soft` is charge's).
+    expect(new Set([...apart].map((k) => k.split('-')[0]))).toEqual(new Set(['costly', 'charge', 'defuse', 'formationAmbush']));
     // and no variant emits a rule that draws what the default already draws
     for (const s of sheet.filter((x) => x.cvd !== null)) {
       const same = sheet.some((d) => d.cvd === null && d.key === s.key && d.frame === s.frame && d.url === s.url);
