@@ -13,6 +13,7 @@ import { maps as shipped } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
 import { buildLandField, tileSurface, crownMask, liftCrowns, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
+import { landTonesWritten } from './land-written.fixture';
 import { withLandGround } from './land-ground';
 import { withTerrain2 } from './terrain2-flag';
 // The maps as they were before any `land` block, for the questions about a map that has none.
@@ -20,6 +21,8 @@ import { maps as before } from './land-before.fixture';
 
 type Preset = 'high' | 'medium' | 'low';
 const CALM = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
+/** Umm Zeitoun with the hills' block: its own file waits for the round ends (GH-3389, step 2). */
+const UMM = { ...(shipped.umm_zeitoun as MapJson), land: CALM } as MapJson;
 
 function tonesOf(json: MapJson, preset: Preset): { landOrchard?: true; earthStrength?: number } {
   const parsed = parseMap(json);
@@ -31,16 +34,16 @@ function tonesOf(json: MapJson, preset: Preset): { landOrchard?: true; earthStre
 describe('GH-3389: which maps get the orchard floor', () => {
   it('Umm Zeitoun on High and Medium, by its own grove key; not on Low, where the land program is not drawn', () => {
     // Falsify: drop `...(orchard ? { landOrchard: true as const } : {})` in `withLandGround`.
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'high').landOrchard).toBe(true);
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'medium').landOrchard).toBe(true);
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'low').landOrchard).toBeUndefined();
+    expect(tonesOf(UMM, 'high').landOrchard).toBe(true);
+    expect(tonesOf(UMM, 'medium').landOrchard).toBe(true);
+    expect(tonesOf(UMM, 'low').landOrchard).toBeUndefined();
   });
 
   it('its earth is one step stronger, 0.7 for the land program\'s own 0.55; a map without the key names no strength', () => {
     // Falsify: drop `earthStrength: ORCHARD_EARTH_STRENGTH` from the same spread in `withLandGround`.
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'high').earthStrength).toBe(0.7);
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'medium').earthStrength).toBe(0.7);
-    expect(tonesOf(shipped.umm_zeitoun as MapJson, 'low').earthStrength).toBeUndefined();
+    expect(tonesOf(UMM, 'high').earthStrength).toBe(0.7);
+    expect(tonesOf(UMM, 'medium').earthStrength).toBe(0.7);
+    expect(tonesOf(UMM, 'low').earthStrength).toBeUndefined();
     expect(tonesOf(shipped.tel_marum as MapJson, 'high').earthStrength).toBeUndefined();
   });
 
@@ -154,7 +157,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
     const typeIdx = new Map<string, number>();
     for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
     for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-    const all = landTonesFor(parsed, quality);
+    const all = landTonesWritten(parsed, quality);
     const tones = { ...all };
     if (!tilled) delete tones.landTilled;
     // `2` is the keep-clear mask's camp bit, a literal: every tile a camp's ground.
@@ -241,8 +244,8 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   });
 
   describe('lone olives on the empty slopes', () => {
-    const now = compose('umm_zeitoun' as MapId, true, 'high', 'own');
-    const off = compose('umm_zeitoun' as MapId, false, 'high', 'own');
+    const now = compose('umm_zeitoun' as MapId, true, 'high', 'calm');
+    const off = compose('umm_zeitoun' as MapId, false, 'high', 'calm');
     const today = compose('umm_zeitoun' as MapId, true, 'high', 'none');
     const tileOf = (p: DecorPlacement): string => `${Math.floor(p.x)},${Math.floor(p.z)}`;
     /** Old olives off the grove tiles: the tree groups' and the lone ones (a grove tile's are the orchard rows', below). */
@@ -296,8 +299,8 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
   });
 
   describe('a small orchard is planted in rows of the old olive', () => {
-    const now = compose('umm_zeitoun' as MapId, true, 'high', 'own');
-    const off = compose('umm_zeitoun' as MapId, false, 'high', 'own');
+    const now = compose('umm_zeitoun' as MapId, true, 'high', 'calm');
+    const off = compose('umm_zeitoun' as MapId, false, 'high', 'calm');
     const rows = (c: { input: TerrainInput; decor: readonly DecorPlacement[] }): DecorPlacement[] =>
       c.decor.filter((p) => p.family === 'old_olive' && groveAt(c.input, Math.floor(p.x), Math.floor(p.z)));
     const count = (c: { decor: readonly DecorPlacement[] }, family: string): number => c.decor.filter((p) => p.family === family).length;
@@ -395,7 +398,7 @@ describe('GH-3389: a worked orchard keeps its floor bare', () => {
 
     it('no row tree on a camp\'s ground', () => {
       // Falsify: in `emitTerrainDecor`'s orchard line, `!onCamp(input, t) && orchardRow(x, y)` -> `orchardRow(x, y)`.
-      expect(rows(compose('umm_zeitoun' as MapId, true, 'high', 'own', true))).toHaveLength(0);
+      expect(rows(compose('umm_zeitoun' as MapId, true, 'high', 'calm', true))).toHaveLength(0);
     });
   });
 

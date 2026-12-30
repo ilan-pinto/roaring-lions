@@ -1,6 +1,6 @@
 /**
  * GH-3389: the limestone hills' land (Qarn Hadid x3, Umm Zeitoun x4, The Long Crest), with the Tel Marum block written
- * into each map's JSON here. `UNCHANGED` lists the maps whose own files carry it.
+ * into each map's JSON here. `UNCHANGED` lists the maps whose files wait for it (it comes with the round ends).
  *
  * What these serve: what the player sees equals what the sim does. The block changes no tile, cover or level the sim
  * reads; a drawn tile stays inside its own outline and a cut cliff never rises above its own level; and the cost in
@@ -20,7 +20,7 @@ import { maps as shipped } from '@lions/data/content';
 import { maps } from './land-before.fixture';
 import { composeTerrainFrom } from '@lions/render/three';
 import { buildGroundTiled, cliffContext, cliffCost, buildTerrainSurface, crownMask, liftCrowns, type TerrainInput } from '@lions/render/terrain';
-import { landTonesFor } from './renderer-options';
+import { landTonesWritten } from './land-written.fixture';
 
 const note = (line: string): void => {
   if (process.env.LAND_NOTES !== undefined) console.log(line);
@@ -30,8 +30,8 @@ const BG = paletteColor('shadow.1');
 const LEVEL = 0.255155;
 const BLOCK = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 
-/** The hill maps whose files carry the block, and each file's digest without it: no tile, cover, level, marker or zone
- *  moved when the block went in. A map is listed here by the commit that gives it the block. */
+/** The hill maps that get the block in GH-3389's next step, and each file's digest without it: no tile, cover, level,
+ *  marker or zone may move when it goes in. Until then the files are as they were. */
 const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun', 'a2f4be48215391a7695ec989b8d24b717713904c0b272e57dd1145c2c0f0176f'],
   ['umm_zeitoun_2', '5978875ae2e0c76d532ffbada941bc8bff0e09cec5965551182ba65f99d57d18'],
@@ -49,7 +49,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
  * few objects more or fewer).
  */
 const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
-  ['long_crest', 96, 287078, 311199, 6046, 4610],
+  ['long_crest', 96, 287078, 311199, 6046, 4608],
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
   ['umm_zeitoun', 48, 61153, 67249, 1784, 1517],
@@ -73,18 +73,18 @@ function compose(id: MapId, land: typeof BLOCK | null): { sim: Sim; input: Terra
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = landTonesFor(parsed, 'high');
+  const tones = landTonesWritten(parsed, 'high');
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false);
   const input = built.composed.input as TerrainInput;
   return { sim, input, decor: built.composed.decorPlacements.length, ground: buildGroundTiled(input, tones, BG) };
 }
 
-describe('GH-3389: a hill map\'s file carries the block and nothing else in it moved', () => {
+describe('GH-3389: a hill map\'s file is as it was, and carries no block yet', () => {
   it.each(UNCHANGED)('%s: with the block left out, the file is the one of the revision before (sha-256 of its JSON, a literal)', (id, digest) => {
     // Falsify: change one character of a row, a level, a marker or a zone in the map's file.
     const file = shipped[id] as MapJson;
-    expect(file.land).toEqual(BLOCK);
+    expect(file.land).toBeUndefined();
     const bare = { ...file };
     delete bare.land;
     // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.

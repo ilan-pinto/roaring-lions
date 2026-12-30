@@ -228,8 +228,7 @@ describe('a collapse splices a clumped map to the bytes a full rebuild makes (GH
     const at = (radius: number) =>
       spliceDecorPlacements(before.state.decorPlacements, spliceMask(changed, input.width, input.height, radius), input, surface).placements;
     expect(decorSpliceRadiusFor(input)).toBe(4);
-    // umm_zeitoun_2 carries no land block (umm_zeitoun's own file has one since GH-3389).
-    expect(decorSpliceRadiusFor(rig('umm_zeitoun_2').build(null).composed.input)).toBe(DECOR_SPLICE_RADIUS_TILES);
+    expect(decorSpliceRadiusFor(rig('umm_zeitoun').build(null).composed.input)).toBe(DECOR_SPLICE_RADIUS_TILES);
     expect(at(decorSpliceRadiusFor(input))).toEqual(full.composed.decorPlacements);
     expect(at(2)).not.toEqual(full.composed.decorPlacements);
   }, 60_000);

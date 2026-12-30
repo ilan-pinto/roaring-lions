@@ -32,7 +32,7 @@ import {
   type TerrainInput,
 } from '@lions/render/terrain';
 import { openSightLines } from './land-sight.fixture';
-import { landTonesFor } from './renderer-options';
+import { landTonesWritten } from './land-written.fixture';
 
 const BG = paletteColor('shadow.1');
 const raw = maps as unknown as Record<string, MapJson>;
@@ -47,8 +47,9 @@ interface Built {
 
 function build(id: string, outline?: Outline, cut = true): Built {
   const file = raw[id] as MapJson;
-  // Deir Amun III is the coast's worn bank; its file carries no land block on this branch.
-  const land: NonNullable<MapJson['land']> = id === 'deir_amun_3' ? { cliffs: 'worn', plants: 'clumps', ground: 'coast' } : { ...file.land };
+  // Deir Amun III is the coast's worn bank, and the hill maps get their block with the round ends (GH-3389): neither
+  // file carries one yet.
+  const land: NonNullable<MapJson['land']> = id === 'deir_amun_3' ? { cliffs: 'worn', plants: 'clumps', ground: 'coast' } : HILLS.includes(id) ? { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } : { ...file.land };
   delete land.outline;
   if (!cut) delete land.cliffs;
   const parsed = parseMap({ ...file, land: { ...land, ...(outline !== undefined ? { outline } : {}) } });
@@ -57,7 +58,7 @@ function build(id: string, outline?: Outline, cut = true): Built {
   const typeIdx = new Map<string, number>();
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
-  const tones = landTonesFor(parsed, 'high');
+  const tones = landTonesWritten(parsed, 'high');
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
   const composed = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, BG, crown, false).composed;
   const input = composed.input as TerrainInput;
