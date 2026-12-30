@@ -739,6 +739,8 @@ Measured on the four Tel Marum maps with the key written in (open-ground trees: 
 
 A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jointed, bedded limestone (`terrain/cliff.ts`). The four Tel Marum maps (`tel_marum`, `_1`, `_2`, `_3`) carry the key, and a map without it builds what it did before, to the byte. The sim's blocked tiles, elevation and sight are untouched: nothing is drawn outside a blocked tile or above its level, and a blocked tile never ramps down to open ground.
 
+`land.outline: "strong"` (or `"gentle"`; it needs `cliffs`) rounds the outline of that rock (`terrain/cliff-round.ts`): the four Tel Marum maps carry it. A field of small shifts moves the whole cut, never over a tile line that a unit or a sight line depends on. A wall drawn in steps of changing length (5, 4, 3, 2, 1, 1, 2) reads as one sweep; an even staircase reads as a staircase, and rock one tile thick as a mound, so draw the tiles that way. A thin ledge is drawn at the top's height only where it reaches a block of the top (`cliffSliver`); drawn so everywhere it stood as needles.
+
 **What is cut.** A cliff tile is a ridge terrace tile with a neighbour one level or more lower (`cliffContext`). Each is cut into the Voronoi cells of seeds; a cell is floor (open ground carried in), a ledge on a bedding plane, or top. `pushCliffTile` draws it, `cliffHeightAt` answers its height, and the rock tiles behind the edge stay plain.
 
 **The three rules that fixed the first cut's faults** (each measured off the drawn mesh on all four Tel Marum maps, `packages/app/src/land-cliffs.test.ts`):

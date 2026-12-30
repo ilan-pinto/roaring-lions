@@ -86,10 +86,11 @@ describe('the breach intent on its way to the sim', () => {
     expect('mode' in s.out[1]).toBe(false);
   });
 
-  // Mutation: the breach counted under `demolish` (the stats page would report houses levelled that still stand).
-  it('telemetry counts a demolition and does not count a breach as one', () => {
+  // Mutations: the breach counted under `demolish` (the stats page would report houses levelled that still stand); the
+  // breach not counted at all (GH-3252).
+  it('telemetry counts a demolition as a demolition and a breach as a breach', () => {
     expect(orderVerbOf({ kind: 'demolish', ids: [1], structure: 3 })).toBe('demolish');
-    expect(orderVerbOf({ kind: 'demolish', ids: [1], structure: 3, mode: 'breach' })).toBeNull();
+    expect(orderVerbOf({ kind: 'demolish', ids: [1], structure: 3, mode: 'breach' })).toBe('breach');
   });
 });
 

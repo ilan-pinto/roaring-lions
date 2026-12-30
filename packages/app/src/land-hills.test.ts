@@ -49,18 +49,18 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
  * few objects more or fewer).
  */
 const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
-  ['long_crest', 96, 287078, 311222, 6046, 4610],
+  ['long_crest', 96, 287078, 311199, 6046, 4610],
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
-  ['umm_zeitoun', 48, 61153, 67259, 1784, 1517],
-  ['umm_zeitoun_2', 48, 57467, 75821, 1712, 1560],
-  ['umm_zeitoun_3', 48, 65167, 85979, 1792, 2109],
-  ['umm_zeitoun_4', 48, 64996, 96043, 1556, 1658],
-  ['qarn_hadid', 48, 67286, 94833, 1619, 1570],
+  ['umm_zeitoun', 48, 61153, 67249, 1784, 1517],
+  ['umm_zeitoun_2', 48, 57467, 75839, 1712, 1560],
+  ['umm_zeitoun_3', 48, 65167, 85959, 1792, 2109],
+  ['umm_zeitoun_4', 48, 64996, 95979, 1556, 1658],
+  ['qarn_hadid', 48, 67286, 94804, 1619, 1570],
   // Qarn Hadid II is the one map over the cliffs' budget: cut whole it added 67,705 (123,676); with 90 bench steps left
   // plain it adds 57,075.
-  ['qarn_hadid_2', 48, 55971, 113046, 1377, 1584],
-  ['qarn_hadid_3', 48, 65666, 98702, 1345, 1203],
+  ['qarn_hadid_2', 48, 55971, 112950, 1377, 1584],
+  ['qarn_hadid_3', 48, 65666, 98681, 1345, 1203],
 ];
 /** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
 const OBJECTS_MORE = 1.2;

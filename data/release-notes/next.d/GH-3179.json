@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Missions now use less graphics memory, even when you order many different vehicles."
+  ]
+}

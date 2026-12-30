@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roaringlions.dev/schemas/skirmish_swaps.schema.json",
+  "title": "Skirmish swaps",
+  "description": "GH-3349 (the lead's ruling of 29 Dec 2026 on GH-3345: \"Yes, swap them\"): the Store specials that can take the place of a standard unit in the KDF placed force (`VERSUS_KDF`), in an offline match against the computer that has no camp. One row a pair: `special` stands where one `base` placement stood, and that `base` stays home. A Store special with no row here (the cluster howitzer and the three medical units) has no partner and stays on the camp menu only. Read by the app only (`offline-swaps.ts`); the sim never learns a swap exists, only which units were spawned. The cross-file rules are in `tools/validate_skirmish_swaps.mjs`: every `special` is a KDF unit whose only gate is a price, every `base` is a placement of the KDF placed force and not a special itself, and no unit is named twice.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pairs"],
+  "properties": {
+    "pairs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/pair" }
+    }
+  },
+  "$defs": {
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["special", "base"],
+      "properties": {
+        "special": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The Store special that is fielded." },
+        "base": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The unit of the KDF placed force whose place it takes." }
+      }
+    }
+  }
+}

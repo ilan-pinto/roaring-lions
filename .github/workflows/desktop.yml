@@ -103,6 +103,8 @@ jobs:
             echo "no kernel.apparmor_restrict_unprivileged_userns on this runner; nothing to lift"
           fi
       # The whole check. A non-zero exit here fails the job: there is no continue-on-error on this step, and no `|| true`.
+      # GH-3249: when the smoke run ends in the one known graphics error (`Error: UnknownVizError`), the packager starts the same bundle again, at most
+      # twice (tools/desktop/smoke-retry.mjs). Any other failure is red at once. Each time leaves a warning on the job and a line in its summary.
       - name: Package the desktop build and boot First Light offline
         timeout-minutes: 9
         env:

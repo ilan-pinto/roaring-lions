@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { fx, MissionRuntime, Sim, TICKS_PER_SECOND, type MissionJson, type UnitTypeJson } from '@lions/sim';
+import { objectiveFailures } from '../validate_objectives.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const load = (rel: string): object => JSON.parse(readFileSync(join(ROOT, rel), 'utf8')) as object;
@@ -142,6 +143,85 @@ describe('the escort data contract (GH-2)', () => {
         Object.assign(m.objectives[1], patch);
         expect(validate(m), JSON.stringify(patch)).toBe(false);
       }
+    });
+  });
+
+  describe('the deadline (GH-3189)', () => {
+    /** Two engineers 8 tiles out, an escort that waits on a 10 s work and must be home by `seconds`. */
+    function withDeadline(seconds: unknown): Fixture {
+      const m = mission();
+      m.starting_force = [
+        { unit: 'ec_squad', count: 2, at: [12, 5], tag: 'vip' },
+        { unit: 'ec_squad', count: 1, at: [3, 9] },
+      ];
+      m.objectives = [
+        { id: 'vip', type: 'escort', primary: true, target: 'vip', zone: 'pump', until: ['work'], seconds, text: 'Bring the engineers to the pump house' },
+        { id: 'work', type: 'survive_until', primary: true, seconds: 10 },
+      ];
+      return m;
+    }
+    const play = (m: Fixture, walk: boolean): { done: string[]; result: string } => {
+      const { sim, runtime } = runtimeFor(m);
+      if (walk) sim.queueCommand({ kind: 'move', ids: [0, 1], x: fx.from(21.5), y: fx.from(5.5) });
+      const done: string[] = [];
+      for (let t = 0; t < 90 * TICKS_PER_SECOND && runtime.result === 'ongoing'; t++) {
+        for (const e of runtime.step(sim.tick())) if (e.kind === 'objective') done.push(`${e.id}:${e.status}@${e.tick}`);
+      }
+      return { done, result: runtime.result };
+    };
+    it('passes the schema, and the very same object plays both ways: home in time it completes, left out it fails on the deadline tick', () => {
+      const m = withDeadline(30);
+      expect(validate(m)).toBe(true);
+      expect(validate.errors ?? []).toEqual([]);
+      const home = play(m, true);
+      expect(home.done.map((d) => d.split('@')[0])).toEqual(['work:complete', 'vip:complete']);
+      expect(home.result).toBe('victory');
+      const out = play(withDeadline(30), false);
+      expect(out.done).toEqual(['work:complete@200', 'vip:failed@600']);
+      expect(out.result).toBe('defeat');
+    });
+    it('the schema refuses seconds on an escort with no until, and a deadline that is not a whole number of at least 1', () => {
+      const noUntil = withDeadline(30);
+      delete noUntil.objectives[0].until;
+      expect(validate(noUntil)).toBe(false);
+      expect(validate(withDeadline(0))).toBe(false);
+      expect(validate(withDeadline(1.5))).toBe(false);
+      // Controls: the same escort with neither field, and one with an until and no deadline, both pass.
+      const bare = withDeadline(30);
+      delete bare.objectives[0].until;
+      delete bare.objectives[0].seconds;
+      expect(validate(bare)).toBe(true);
+      const waits = withDeadline(30);
+      delete waits.objectives[0].seconds;
+      expect(validate(waits)).toBe(true);
+    });
+    // The validator's floor under a deadline copies three runtime defaults (validate_objectives.mjs, EARLIEST_FINISH_DEFAULT_S).
+    // This plays them: with no `seconds`, a capture held from the first tick completes at 10 s, a hold_for and a survive_until at
+    // 60 s. Then the same three objects go through the validator, which refuses a deadline one second short of each.
+    it("the runtime's default clocks are the ones the validator's floor assumes: capture 10 s, hold_for and survive_until 60 s", () => {
+      const m = mission();
+      m.starting_force = [{ unit: 'ec_squad', count: 1, at: [21, 5] }];
+      const clocks = [
+        { id: 'take', type: 'capture', primary: true, target: 'pump' },
+        { id: 'keep', type: 'hold_for', primary: true, target: 'pump' },
+        { id: 'last', type: 'survive_until', primary: true },
+      ];
+      m.objectives = clocks;
+      expect(play(m, false).done).toEqual(['take:complete@200', 'keep:complete@1200', 'last:complete@1200']);
+      const floor = (id: string, seconds: number): string[] => {
+        const vip = { id: 'vip', type: 'escort', primary: true, target: 'vip', zone: 'pump', until: [id], seconds };
+        const mi = { starting_force: [{ unit: 'ec_squad', count: 1, at: [3, 5], tag: 'vip' }], objectives: [vip, ...clocks] };
+        return objectiveFailures(vip, mi, { zones: { pump: [20, 2, 5, 7] } }, 'fx.json');
+      };
+      for (const [id, at] of [['take', 10], ['keep', 60], ['last', 60]] as const) {
+        expect(floor(id, at - 1), id).toEqual([`fx.json: escort "vip" deadline of ${at - 1} s comes before "${id}" can finish (${at} s), so the escort could only fail`]);
+        expect(floor(id, at), id).toEqual([]);
+      }
+    });
+    it('and the runtime refuses the same object the schema refuses', () => {
+      const noUntil = withDeadline(30);
+      delete noUntil.objectives[0].until;
+      expect(() => runtimeFor(noUntil)).toThrow(/escort "vip" takes seconds only with an until/);
     });
   });
 

@@ -43,6 +43,7 @@ const ACROSS = 1.05 * 1.25;
 const HEADINGS = [0, 1, 2, 3].map((h) => (h / 4) * Math.PI);
 const OFFSETS: readonly (readonly [number, number])[] = [[0, 0], [-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
 
+/** The map as the renderer composes it. The rings lie on the mounds' own shape, so the curve (`land.outline`) is left out. */
 function world(id: 'tel_marum_2') {
   const parsed = parseMap(maps[id] as MapJson);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
