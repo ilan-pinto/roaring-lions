@@ -378,7 +378,8 @@ Nothing reaches a player until S2, so S1 can land and be measured first.
   (`fieldedRequest`): a screen cannot grant a unit. The ticks go on as both `owned` and `swaps`; which one a match reads is
   still `offlineConfig`'s rule. So in a camp match an unticked special now stays off the camp menu.
 - The Stores line for the eight with a partner is a second key, `stores.adds.where.skirmishSwap`.
-- Every text is a draft and waits for the lead. "Easier" is said only against Sarim, where the probe measured it.
+- The lead approved the screen, every text and the release line on 30 Dec ("Approve all", on GH-3350). "Easier" is said
+  only against Sarim, where the probe measured it.
   The paragraph under the title is now two short sentences, not section 12's draft: the list says the rest.
 - Not built: a tick remembered between visits, and "How it is won" on the Skirmish screen.
 
@@ -396,6 +397,9 @@ Today, of 13 kinds on the Skirmish screen, 3 field what the player bought. After
 player is on KDF. The three Sarim kinds say why not. Through the versus screen's button the count goes from 3 of 31 to 26.
 
 ## 12. Text drafts
+
+These are the design's first drafts, kept for the record. The texts that ship are the eleven the lead approved on 30 Dec
+(his comment on GH-3350); `packages/app/src/i18n/en.json` holds them, and section 10's as-built notes say what changed.
 
 `skirmish.specials`, today:
 
