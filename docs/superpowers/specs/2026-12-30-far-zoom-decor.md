@@ -1,6 +1,6 @@
 # Rocks and trees at the far zoom (GH-3403): what they cost, and three options
 
-30 December 2026, RL Old Mac. Design and measurements; nothing is built. Part of GH-3348 and GH-974.
+30 December 2026, RL Old Mac. Design and measurements; option 1 was then built (section 7), options 2 and 3 were not. Part of GH-3348 and GH-974.
 
 **In short.** On a map larger than 48x48, zoomed right out, the decor batches (rocks, bushes, trees) are 7.6 to 9.5 ms of an
 18 to 23 ms frame. Most of that is the number of draws, not the triangles. Drawing the same models with true instancing at
@@ -135,8 +135,12 @@ above, on dev `01984436f`; 4 rounds of 20 frames, load average 1.9 to 4.3. ms a 
 - **Picture against dev** (High, 5.18 M pixels): 0 to 17 pixels differ on the large maps, at most one of them by more than 8 of 255.
   `beit_sahwan_outskirts` (48x48) is the same to the pixel at zoom 1 and 0.35, and has no far set.
 - **First switch.** `long_crest`: no program compiled and 33 ms, against 5 programs and 53 ms with the warm-up off. The rest of that frame
-  is the first upload of the matrices and the wider view. The warm-up takes 3 to 4 ms, in the frame that builds the set.
+  is mostly the wider view: `beit_sahwan_outskirts`, with no far set, takes 24 ms there against 13 after. The warm-up takes 3 to 4 ms, in the frame that builds the set.
 - **Found on the way, not from this change.** On `milh_flats_l` the first zoom right out compiles 11 programs in about 160 ms, on dev and
   here alike: soldiers and buildings that come into view for the first time.
 - **Left out: the WebGPU path.** A node boot builds no far set and draws the batches at every zoom, as today.
-- **A collapse.** Each rebuild makes new materials, so the programs are warmed after every one (section 5 did not say so).
+- **Off centre**, High, where fewer plants are in view (a corner, the far corner, the middle of an edge; saved, ms): zoom 0.50 on
+  `long_crest` 0.25 to 0.60, 1.00 to 1.10, 0.55 to 0.70, on `rujm_sawda` 0.55 to 1.55, 1.20 to 2.10, 0.60 to 1.10; zoom 0.35 1.20 to 2.75 on both.
+  So the zoom alone is a good enough rule: no view measured on these maps loses.
+- **A collapse.** Each rebuild makes new materials, so the programs of BOTH sets are warmed after every one (section 5 did not say so).
+  A house that fell while far out, then a zoom in: 0 programs compiled, against 3 when only the far set was warmed.

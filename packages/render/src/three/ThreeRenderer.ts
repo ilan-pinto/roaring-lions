@@ -14085,14 +14085,15 @@ export class ThreeRenderer implements Renderer {
    * GH-3403: the far set is hidden at boot, so its first draw would compile its programs inside the frame the camera pulls back (47 to
    * 53 ms once, on `long_crest`). Compiled here instead, in the frame that built it. After EVERY rebuild, under a key of its own: a
    * rebuild makes new materials, and disposing the old ones after this frame's draw (`disposeRetired`) would delete the programs
-   * nothing else holds.
+   * nothing else holds. Both sets, not the far one alone: a house that falls while the far set draws leaves the new BATCHES undrawn, and
+   * the next zoom in would pay for them.
    */
   private warmFarDecorPrograms(): void {
-    if (this.farDecor === null || !this.farDecorCold) return;
+    if (this.decorGroup === null || !this.farDecorCold) return;
     this.farDecorCold = false;
     if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
     this.programWarmer ??= new ProgramWarmer(this.glRenderer);
-    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.farDecor.group, this.viewCamera, this.scene);
+    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.decorGroup, this.viewCamera, this.scene);
   }
 
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'

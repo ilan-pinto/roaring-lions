@@ -652,7 +652,7 @@ sphere per instance), not a chunk.
 `buildFarDecor` reads the batches back into one `InstancedMesh` a model, and `stepFarDecor` draws that set at zoom 0.50 and further out,
 the batches again above 0.55. Zoomed in it would lose, because an `InstancedMesh` is not culled per instance. Three rules:
 - **One set is visible, never both**: `FarDecor.set` is the only writer. The `decor` debug layer hides the group they both stand in.
-- **Warm it after EVERY rebuild** (`warmFarDecorPrograms`, a new key each time). A rebuild makes new materials, and disposing the old ones
+- **Warm BOTH sets after EVERY rebuild** (`warmFarDecorPrograms`, a new key each time). A rebuild makes new materials, and disposing the old ones
   deletes the programs nothing else holds, so a once-only warm-up brings the first-switch stutter back after the first collapse.
 - **A shader that reads `batchingMatrix` needs its `USE_INSTANCING` branch** (`wind.ts` and `disturb.ts` have one), or a far plant bends
   as if it stood at the map's origin. The node foliage twin has none, so a node boot builds no far set.

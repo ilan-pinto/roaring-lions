@@ -158,18 +158,18 @@ describe('the far-zoom decor set', { timeout: 15_000 }, () => {
     r.dispose();
   });
 
-  it('80 x 80: its programs are warmed after every rebuild, before the replaced set is released, and once each', () => {
+  it('80 x 80: the programs of both sets are warmed after every rebuild, before the replaced set is released, and once each', () => {
     const { r, priv, sim } = setUp(80);
     const warmed: { key: string; root: THREE.Object3D }[] = [];
     priv.programWarmer = { warm: (key: string, root: THREE.Object3D) => { if (key.startsWith('decor-far')) warmed.push({ key, root }); return 0; }, dispose: () => {}, byKey: new Map() };
-    const farOf = (): THREE.Object3D => (priv.decorGroup as THREE.Group).children.find((c) => c.name === 'decor-far') as THREE.Object3D;
     let released = 0;
     for (const c of (priv.decorGroup as THREE.Group).children) if ((c as THREE.Mesh).isMesh) ((c as THREE.Mesh).material as THREE.Material).addEventListener('dispose', () => { released++; if (warmed.length === 0) released = NaN; });
     sim.debugDestroyStructure(0);
     r.applyStructureDestroyed(0);
     r.frame(1, 0);
     r.frame(1, 0);
-    expect(warmed.map((w) => w.root)).toEqual([farOf()]);
+    // The whole group, not the far set alone: whichever set is hidden when the house falls has new materials no draw has compiled.
+    expect(warmed.map((w) => w.root)).toEqual([priv.decorGroup]);
     expect(released).toBeGreaterThan(0);
     // The warmer compiles a key once, so a second rebuild needs a key of its own.
     priv.decorSet.parts.delete('rock_0');
