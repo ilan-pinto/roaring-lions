@@ -68,6 +68,7 @@ import { CIV_FIRE_WORLD_TICKS, civFireWorld as simCivFireWorld } from '../../../
 import { AIR_ONLY_WORLD_TICKS, airOnlyWorld as simAirOnlyWorld } from '../../../packages/sim/src/air-only-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld as simDeviceWorld } from '../../../packages/sim/src/device-world.test-helper';
 import { REPAIR_WORLD_TICKS, repairWorld as simRepairWorld } from '../../../packages/sim/src/repair-world.test-helper';
+import { SORTIE_WORLD_TICKS, sortieWorld as simSortieWorld } from '../../../packages/sim/src/sortie-world.test-helper';
 import { MAGAZINE_WORLD_TICKS, magazineWorld as simMagazineWorld } from '../../../packages/sim/src/magazine-world.test-helper';
 import { BREACH_WORLD_TICKS, breachWorld as simBreachWorld } from '../../../packages/sim/src/breach-world.test-helper';
 import { RESTOCK_WORLD_TICKS, restockWorld as simRestockWorld } from '../../../packages/sim/src/restock-world.test-helper';
@@ -460,6 +461,15 @@ export function repairWorld(): SnapWorld {
   return simWorld(w.sim, w.drive);
 }
 /**
+ * The sortie world (GH-3261): a jet and a helicopter bomb a hulk, fly home, land and are armed again. The only world with a type that has a `sortie`,
+ * and so the one in which the home columns and `airWant` move. It is the sim package's own (`sortie-world.test-helper.ts`, which `SORTIE_WORLD_PIN`
+ * and `sortie.test.ts` also run).
+ */
+export function sortieWorld(): SnapWorld {
+  const w = simSortieWorld();
+  return simWorld(w.sim, w.drive);
+}
+/**
  * The magazine world (GH-3016): a truck's cannon and a crew's launcher run dry. The only world with a weapon `magazine`, and so the one in
  * which `storesLeft` moves; its launcher also gives `prStructure` a shell in flight at a house. The world is the sim package's own (`magazine-world.test-helper.ts`, which `MAGAZINE_WORLD_PIN` and
  * `magazine.test.ts` also run).
@@ -814,6 +824,13 @@ export function worldSpecs(): WorldSpec[] {
         ? 'the repair world stopped finishing its job: a gun is still out at its end'
         : null;
     },
+  });
+  out.push({
+    id: `sorties (${SORTIE_WORLD_TICKS})`,
+    // On its pad (0), out, on the way home, gliding in, being armed, with an order waiting, out again, and waiting where its camp was.
+    plan: { Ts: [0, 60, 150, 220, 330, 430, 600, 760, 900, 1200], horizon: 150, tailFrom: 200, end: SORTIE_WORLD_TICKS },
+    build: sortieWorld,
+    exercised: (a) => (a.sim.state.airState[0] === 2 && a.sim.state.airWant[0] === 6 ? null : 'the sortie world stopped bringing its jet home to wait for a camp'),
   });
   out.push({
     id: `magazines (${MAGAZINE_WORLD_TICKS})`,
@@ -1182,7 +1199,7 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
   ...rows('boardGoal', 'embarking onto a transport: no witness driver issues board or air-carrier orders. Covered by a world that loads infantry into a carrier'),
   ...rows('patrolX patrolY patrolCount patrolIdx patrolLive patrolLegIds', 'patrol stances: no witness driver or placement sets one (the ambush stance, `stance` and `ambushRadiusSq`, moves in the golden formation world). Covered by a world whose units patrol'),
   ...rows('smoke smokeCooldown pendingStrikes', 'abilities reachable only from the player UI (smoke, fire-support strikes): no witness driver calls them. Covered by a world whose driver lays smoke and calls a strike'),
-  ...rows('airWant', 'air carriers (GH-698): the air units of the witness worlds are drones, which never take a load or unload order. Covered by an air-carrier world'),
+  // (airWant left this list at GH-3261: the sortie world's aircraft want EGRESS and REARM.)
   ...rows(
     'runtimeQueue',
     'runtime commands (build, setRally, cancelBuild) queued through `queueCommand`: every witness driver calls the runtime directly (`requestBuild`), and the golden economy\'s `command` variant ' +
@@ -1212,6 +1229,11 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       '(the device world places its three before tick 0; dvAlive and dvRng DO move there, at the two detonations, and so do GH-7 S2\'s dvContact and dvContactState, at the find, and GH-7 S3\'s defuseOrder and defuseTicks, at the defuse). Their RESTORE is proved by the poisoned fork like ' +
       'every state row, and by the sim package\'s `devices.test.ts` (forks cut before, between and after the detonations; a malformed table is refused). ' +
       'Covered by no world while devices are load-time only, which is the design (invariant 4: nothing outside the sim plants one mid-match)'
+  ),
+  ...rows(
+    'sortieLive',
+    'sorties (GH-3261): set once, by addUnitType, when a registered type has a `sortie`, so it holds its build value at every cut (the home ' +
+      'columns DO move: the sortie world is delivered a second jet). Its RESTORE is proved by the poisoned fork like every state row. Covered by a world that registers its first such type mid-match'
   ),
   ...rows(
     'storesLive',

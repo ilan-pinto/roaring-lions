@@ -1569,6 +1569,69 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
 - **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
   The type-level reads of the section above still do not know a unit is empty.
 
+## Fixed-wing flight (GH-3260, GH-57 E2)
+
+- **The rule.** `mobility.flight: "fixed_wing"` (air only) flies by `Sim.flyWing`, in place of the whole of `stepMovement`: turn toward the goal by
+  at most `turnPerTick`, then a full step along `facing`. No halt for a target, no pivot (`turnToward` returns at once for it, so aiming and a
+  formation's rest facing do nothing), no reverse, no pin or rout slowdown, no flow field. No shipped unit has it.
+- **It saves nothing.** The turn is chosen afresh each tick from position, heading and goal (`wing.ts`), so there is no column, no snapshot row and
+  no latch in hash(): the type is the latch. `WING_WORLD_PIN` is the replay that sees it.
+- **Why it cannot circle for ever.** A goal inside one turning circle is outside the other, so `wingTurnWay` turns the other way. The leg ends when
+  the goal is no longer ahead and within the turning circle plus a step (`wingReachSq`), or, that near, when flying on would leave no room to turn.
+- **The edge.** It aims half a turning circle in from the edges. An edge holds it as it holds a rotor (`clampX`), so put down nose to one it slows
+  there until its nose is round. Do not make it slide along the edge at full speed: the ground that covers undoes the choice of turn, and it
+  looped for ever; a rule that then chose by the nose alone passed the grid tests and still looped, once in 37,000 random flights. Repeat
+  that search before changing `wing.ts`: it is `wing.test.ts`'s "random search", 4,000 flights a run, circles of 1 to 11.4 tiles, maps of 48 to 128.
+- **The turning circle is bounded**, four ticks' flight to 12 tiles in radius (`WING_RADIUS_MAX`; the loader and the validator's R2b). A radius
+  of more than half the map has no room to come about, and some of its legs never end.
+- **Nothing but a halt, a held stance or the end of its own leg stops it.** Code that ends an order writes `moving = 0`, which is right for every
+  unit that can stand and wrong for this one, so each such place that can reach an aircraft asks `isWing` first: an `attack` order (pinned or
+  not), any order that takes a fire order away, a target that surrenders, a rout and its rally, a formation's halt drill. A NEW one must ask too. The jobs done
+  standing still (garrison, demolish, repair, rescue and the rest) are refused on a wing by the loader and the validator (`WING_ABILITIES`),
+  and so is anything of a man on foot (`rescue`, `hull.wounds`, `hull.can_embark`, a foot role).
+- **A fire order** ends none of its legs: it flies over the target, comes about and flies over again. When the target dies, is lost or gives
+  itself up, or its own weapons are gone or empty, the order goes and the run it is on is its last.
+- **What a player will notice.** A goal within its turning circle and already behind it counts as reached at once, so a click just behind it
+  does nothing. At the end of a leg (a move, a halt, a formation call) it stands in the air, unless it has a `sortie` (below). Held at a
+  formation checkpoint it circles there. It fires in any direction, behind it too: no rule ties a wing's weapon to its nose.
+
+## Sorties: home, down, armed again (GH-3261, GH-57 E3)
+
+- **The rule.** A type with a `sortie` block (`{ rearm_s, egress_tiles }`, any aircraft, with a weapon `magazine`) goes home by itself: when every
+  magazine it has is empty, or when it is in the air with nothing to do. There is no recall order: a `halt` leaves it with nothing to do, and so does
+  the end of its orders. A jet that is not broken therefore never stands in the air; a helicopter does while it is shooting at the target it was
+  ordered to, or at one its sweep came to (`hoversToFire`: `moving` is 0 there and its order is not over). `Sim.stepSortie`, called from `stepAirCarriers`, after every
+  setter of the tick.
+- **Waiting is not an order.** An ambush stance, or a formation that stands and waits (the Ambush ring), leaves it with nowhere to go, so it goes home.
+- **The phases are `airWant` values**, no column: EGRESS (straight on for `egress_tiles`, less at the map's edge), REARM (bound for its pad, coming
+  down, or on it while `airTimer` counts `rearm_s`), REARM_ORDERED (the same with an order waiting). Then NONE, landed, until it is ordered.
+- **What it saves:** `sortieHome` (a structure, -1 none), `sortieHomeX`, `sortieHomeY` and the `sortieLive` latch, set by registering such a type (which
+  also sets `airLive`). `SORTIE_WORLD_PIN` is the replay that sees the fold.
+- **Home** is the camp whose line built it (`setSortieHome`, from the production delivery): the exit it has now. One no camp built goes to where it
+  spawned. With its camp gone: the living camp of its side nearest to it when it turns for home, else where the exit stood. A camp is what the map
+  gives the side (`produces_for`) or a finished production work it owns (the forward camp, GH-277): ask `isCampOf`, never `stProducesFor` alone. A side that has
+  had a camp and has none left arms nobody (`campOf`): the clock stands until one is up; a side that never had one arms them where they spawned.
+- **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. The pad is re-read when it is
+  about to start down: no longer clear, it goes to the clear one nearest that, else nearest itself. With none, a helicopter goes to the open tile nearest itself; a wing comes
+  down where it was going, or on the open tile nearest that if a wall stands there now. It never waits in the air for one, so it cannot circle.
+- **A wing comes in nose first** (the manager's ruling on GH-3261, after the physics review: it used to pass over its pad, stop dead and turn round on
+  it). `wingLandWay` steers its leg home onto a straight run to the pad: turning at full rate, the straight it is left with once its nose is on is the tangent from
+  the pad to its turning circle, and that length does not change on the way round, so it is asked before the turn. The short way if it leaves the
+  glide's length, else the long way, else straight on, over the pad and away, until one does. `runIn` starts it down with its nose on the pad and the
+  glide's length to go (`glideReach`: 20.5 steps, 5.6 tiles at 5.5 a second, 12 at most), slowing evenly over `AIR_LAND_TICKS`.
+- **A helicopter** ends its leg over its pad and comes down there. Either way its position is not its pad all the way down, so who holds a pad is asked
+  through `padTile`; do not read `posX` for it.
+- **Orders.** In the air with nothing left to drop it takes none (`sortieDeaf`): each would start its way home again, and clicks could keep it up
+  for ever. Recalled with bombs left it obeys. Coming down it ignores them, as any aircraft. On the ground a move is held until it is armed: one
+  appended joins it (`underWay`), a halt or a held stance calls it off, and a chase goes with its attack order (`sortieUnhold`): that order lapses like any
+  other when its target is out of sight for `FOCUS_LOST_TICKS`, so one given on the pad is flown only if somebody watches the target meanwhile. A formation order
+  is not held (nobody waits 40 s for it), and an attack order on a named target is dropped while it is dry (`canFocus`).
+- **Formations.** Turning for home it leaves its group (`fmForget`), which is what brings `fgAway` back to zero, on a call or not.
+- **On the ground** it is a ground target like a landed carrier. A fixed-wing one fires nothing there; a helicopter may, and one that empties itself
+  so is armed after its next flight. Knocked down in the field (a mobility kill) it lies there and nobody arms it.
+- **Broken** on the ground it stays, its held order dropped. In the air it flees and waits there until it rallies, as any aircraft does (a jet
+  too), and then goes home.
+
 ## A goal just past a parked hull: drive round (GH-2962)
 
 The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary

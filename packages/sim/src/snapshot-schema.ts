@@ -533,6 +533,12 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'auraRestock', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'restockClock', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'restockLive', cls: 'state', kind: SCALAR },
+  // GH-3261 (sorties), APPENDED: the structure an aircraft with a `sortie` calls home (-1: none), the ground it was delivered on, and the
+  // `sortieLive` hash latch. Encoded even when no type has a `sortie`, so the format pin moves by exactly these four rows.
+  { name: 'sortieHome', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeY', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

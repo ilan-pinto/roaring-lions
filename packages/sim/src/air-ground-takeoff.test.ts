@@ -21,10 +21,10 @@ const HELO: UnitTypeJson = {
 const CAMP = { id: 'camp', name: 'Field Camp', hp_per_tile: 300, garrison_slots: 3, rubble_cover: 2, produces_for: 0 };
 
 /** A 40 x 20 map, one camp at (10,3), a helo that costs 300 and builds in 2 s. */
-function world(prep?: (sim: Sim) => void) {
+function world(prep?: (sim: Sim) => void, built: UnitTypeJson = HELO) {
   const sim = new Sim({ seed: 21, width: 40, height: 20, capacity: 32 });
   const squad = sim.addUnitType(SQUAD);
-  const helo = sim.addUnitType(HELO);
+  const helo = sim.addUnitType(built);
   sim.addStructureType(CAMP);
   prep?.(sim);
   const mission: MissionJson = {
@@ -43,6 +43,37 @@ function world(prep?: (sim: Sim) => void) {
   const step = (n: number): void => { for (let i = 0; i < n; i++) events.push(...rt.step(sim.tick())); };
   return { sim, rt, step, events, helo };
 }
+
+describe('GH-3261: a production-built aircraft that flies sorties', () => {
+  const JET: UnitTypeJson = {
+    ...HELO, role: 'gunship', hull: { hp: 600, armor: { front: 24, side: 18, rear: 14 } }, sortie: { rearm_s: 5 },
+    weapons: [{ id: 'gt_bomb', type: 'he', range_tiles: 8, accuracy: 0.9, penetration: 250, damage: 450, rof_per_min: 60, magazine: 2 }],
+  };
+  it('stands on the pad, and comes home to the camp that built it and not to the player start', () => {
+    const w = world(undefined, JET);
+    expect(w.rt.requestBuild('gt_helo', 0)).toBe(true);
+    w.step(41);
+    const id = w.sim.entityCount - 1;
+    expect(w.sim.state.airState[id]).toBe(AIR_LANDED);
+    const at = (): number[] => [fx.toNumber(w.sim.state.posX[id]), fx.toNumber(w.sim.state.posY[id])];
+    const pad = at();
+    w.sim.queueCommand({ kind: 'move', ids: [id], x: fx.from(35.5), y: fx.from(15.5) });
+    w.step(60);
+    expect(w.sim.state.airState[id]).toBe(AIR_AIRBORNE);
+    w.step(600);
+    expect(w.sim.state.airState[id]).toBe(AIR_LANDED);
+    expect(at()).toEqual(pad);
+    // The camp itself is its home, not only the ground: with that camp gone it goes to the other one.
+    const camp = w.sim.addStructureType({ ...CAMP, id: 'gt_other' });
+    w.sim.addStructure(camp, [12 * 40 + 30, 12 * 40 + 31, 13 * 40 + 30, 13 * 40 + 31]);
+    w.step(110);
+    w.sim.debugDestroyStructure(0);
+    w.sim.queueCommand({ kind: 'move', ids: [id], x: fx.from(35.5), y: fx.from(5.5) });
+    w.step(600);
+    expect(w.sim.state.airState[id]).toBe(AIR_LANDED);
+    expect(Math.hypot(at()[0] - 31, at()[1] - 13)).toBeLessThan(5);
+  });
+});
 
 describe('GH-1007 R1: a production-built carrier takes off from the ground', () => {
   it('is LANDED on its deploy tick and LIFTING for exactly AIR_LIFT_TICKS after the rally', () => {
