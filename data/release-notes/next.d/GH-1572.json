@@ -1,0 +1,6 @@
+{
+  "$comment": "HOLD FOR LEAD: copy (GH-1572). The same change as GH-2961 on four more teams.",
+  "units": [],
+  "rules": [],
+  "fixes": ["Fallen engineers, Grenadiers and mortar crews now let go of their weapons and lie on the ground, clear of one another."]
+}
