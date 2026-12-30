@@ -71,7 +71,7 @@ import {
   SURFACE_SUBDIVISIONS,
   type TerrainSurface,
 } from './surface';
-import { SCRUB_TIER_STRENGTH, tileSurface } from './control-map';
+import { SCRUB_TIER_STRENGTH, surfaceWeightsAt, tileSurface } from './control-map';
 import type { MeshData, TerrainInput } from './types';
 import { landBakedColour, landBakeVaries, landSample, landSoilShare, LAND_EARTH_TONE, type LandField } from './land-field';
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
@@ -387,20 +387,26 @@ export function groundTileEmitter(
   const dustTone = tones.landDust === undefined ? soilTone : hexToUnit(tones.landDust);
   const soilStrength = tones.earthStrength ?? LAND_EARTH_TONE;
   const dustStrength = tones.landDust === undefined ? 0 : (tones.landDustStrength ?? 0);
-  /** Recolours the top's vertices from `first` on. A cover tile takes the soil too: left out, it showed as a hard square
-   *  of sand in a patch. */
-  const bakeTop = (target: TileSink, first: number): void => {
+  /** The soil's share and the dust's at a point of tile `(x, y)`'s top. The soil is gated by the open-ground weight, as
+   *  High gates it (`rlSoilWide = rlW0 * rlAtLand.r`), so a grove or cover tile shades off it. The weight is read inside
+   *  the tile: a vertex on the edge of a blocked tile takes its own side. */
+  const sharesIn =
+    (x: number, y: number) =>
+    (px: number, pz: number): [number, number] => {
+      const [r, g] = landSample(bake as LandField, width, height, px, pz);
+      let soil = landSoilShare(r, soilStrength);
+      if (soil > 0) {
+        soil *= surfaceWeightsAt(input, Math.min(Math.max(px, x + 0.001), x + 0.999), Math.min(Math.max(pz, y + 0.001), y + 0.999)).open;
+      }
+      return [soil, dustStrength * g];
+    };
+  /** Recolours the top's vertices from `first` on. */
+  const bakeTop = (target: TileSink, first: number, shares: (px: number, pz: number) => [number, number]): void => {
     const { positions, colors } = target;
     for (let v = first; v < positions.length / 3; v++) {
       const o = v * 3;
-      const [r, g] = landSample(bake as LandField, width, height, positions[o] as number, positions[o + 2] as number);
-      const c = landBakedColour(
-        [colors[o] as number, colors[o + 1] as number, colors[o + 2] as number],
-        soilTone,
-        landSoilShare(r, soilStrength),
-        dustTone,
-        dustStrength * g
-      );
+      const [soil, dust] = shares(positions[o] as number, positions[o + 2] as number);
+      const c = landBakedColour([colors[o] as number, colors[o + 1] as number, colors[o + 2] as number], soilTone, soil, dustTone, dust);
       colors[o] = c[0];
       colors[o + 1] = c[1];
       colors[o + 2] = c[2];
@@ -479,7 +485,7 @@ export function groundTileEmitter(
       // untextured palette ground while `qarn_hadid` and `tel_marum` were
       // sand.
       // GH-3325: a flat tile the baked soil or dust changes across is cut as a smooth one is; every other keeps its quad.
-      if (baked && !isTerrace(surface, x, y) && landBakeVaries(bake, width, height, x, y, SURFACE_SUBDIVISIONS)) {
+      if (baked && !isTerrace(surface, x, y) && landBakeVaries(sharesIn(x, y), x, y, SURFACE_SUBDIVISIONS)) {
         pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
       } else {
         pushQuad([x, topY, y], [x + 1, topY, y], [x + 1, topY, y + 1], [x, topY, y + 1], toneColor, false);
@@ -487,7 +493,7 @@ export function groundTileEmitter(
     } else {
       pushSmoothTile(positions, colors, normals, wallAlbedo, groundUv, indices, surface, x, y, toneColor);
     }
-    if (baked) bakeTop(target, firstTopVertex);
+    if (baked) bakeTop(target, firstTopVertex, sharesIn(x, y));
 
     if (surface.flat) {
       // No relief: `levelAt` is 0 everywhere on and off the map, so no drop

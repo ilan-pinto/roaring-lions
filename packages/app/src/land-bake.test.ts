@@ -38,10 +38,14 @@ function world(id: MapId, preset: 'low' | 'high', bake = true) {
 }
 
 /** Every open-ground top vertex of a flat map's build, with the field's earth and dust under it. */
-function tops(build: ComposedTerrainBuild): { r: number; g: number; c: [number, number, number]; cover: number }[] {
+function tops(build: ComposedTerrainBuild): { r: number; g: number; c: [number, number, number]; plain: boolean; cover: number }[] {
   const { input, ground } = build.composed;
   const field = buildLandField(input);
-  const out: { r: number; g: number; c: [number, number, number]; cover: number }[] = [];
+  const out: { r: number; g: number; c: [number, number, number]; plain: boolean; cover: number }[] = [];
+  const plainAt = (x: number, z: number): boolean => {
+    const t = z * input.width + x;
+    return x >= 0 && z >= 0 && x < input.width && z < input.height && input.blocked[t] === 0 && input.cover[t] === 0 && input.decor?.[t] === 0;
+  };
   for (let v = 0; v < ground.positions.length / 3; v++) {
     const x = ground.positions[v * 3] as number;
     const z = ground.positions[v * 3 + 2] as number;
@@ -53,7 +57,8 @@ function tops(build: ComposedTerrainBuild): { r: number; g: number; c: [number, 
     if (input.blocked[t] !== 0) continue;
     const [r, g] = landSample(field, input.width, input.height, x, z);
     const c = [0, 1, 2].map((k) => ground.colors[v * 3 + k] as number) as [number, number, number];
-    out.push({ r, g, c, cover: input.cover[t] as number });
+    const around = [-1, 0, 1].every((dz) => [-1, 0, 1].every((dx) => plainAt(tx + dx, tz + dz)));
+    out.push({ r, g, c, plain: around, cover: input.cover[t] as number });
   }
   return out;
 }
@@ -71,18 +76,40 @@ describe('the coast ground on the Low preset (GH-3325)', () => {
 
   it('lays red-brown soil where the field is full, and leaves the plain its sand', () => {
     const baked = tops(world('beit_sahwan_outskirts', 'low').build(null));
-    const soil = baked.filter((v) => v.cover === 0 && v.r > 0.999 && v.g === 0);
-    const plain = baked.filter((v) => v.cover === 0 && v.r === 0 && v.g === 0);
+    const soil = baked.filter((v) => v.plain && v.r > 0.999 && v.g === 0);
+    const plain = baked.filter((v) => v.plain && v.r === 0 && v.g === 0);
     expect(soil.length).toBeGreaterThan(100);
     expect(plain.length).toBeGreaterThan(100);
     for (const v of soil) v.c.forEach((c, k) => expect(c).toBeCloseTo(SOILED[k] as number, 3));
     for (const v of plain) v.c.forEach((c, k) => expect(c).toBeCloseTo(SAND[k] as number, 3));
   });
 
-  it('soils a cover tile inside a patch too, so no square of sand shows through', () => {
-    const covered = tops(world('beit_sahwan_outskirts', 'low').build(null)).filter((v) => v.cover > 0 && v.r > 0.999 && v.g === 0);
-    expect(covered.length).toBeGreaterThan(0);
-    for (const v of covered) expect(v.c[1]).toBeLessThan((SAND[1] as number) - 0.1);
+  it('soils none of the middle of a grove or a cover tile, as High soils none, and shades off toward the open ground', () => {
+    // beit_sahwan_3 (2, 5) is a grove with the field full under it: the High program gives it no open-ground weight.
+    const green = (bake: boolean): { centre: number; edges: number[] } => {
+      const w = world('beit_sahwan_3', 'low', bake);
+      const { input } = w.build(null).composed;
+      const t = 5 * input.width + 2;
+      expect(input.decor?.[t]).toBe(2);
+      expect(landSample(buildLandField(input), input.width, input.height, 2.5, 5.5)[0]).toBeGreaterThan(0.95);
+      const { mesh, vertexStart } = buildGroundTiled(input, w.tones, BACKGROUND);
+      let centre = -1;
+      const edges: number[] = [];
+      for (let v = vertexStart[t] as number; v < (vertexStart[t + 1] as number); v++) {
+        const x = mesh.positions[v * 3] as number;
+        const z = mesh.positions[v * 3 + 2] as number;
+        const g = mesh.colors[v * 3 + 1] as number;
+        if (x === 2.5 && z === 5.5) centre = g;
+        else if (x === 2 || x === 3 || z === 5 || z === 6) edges.push(g);
+      }
+      return { centre, edges };
+    };
+    const baked = green(true);
+    // The control build keeps the tile one quad of one tone, and has no centre vertex.
+    const [tone] = green(false).edges;
+    expect(tone).toBeDefined();
+    expect(baked.centre).toBeCloseTo(tone as number, 3);
+    expect(Math.min(...baked.edges)).toBeLessThan((tone as number) - 0.03);
   });
 
   it('greys the sand against a building, between the sand and the concrete', () => {
@@ -98,7 +125,7 @@ describe('the coast ground on the Low preset (GH-3325)', () => {
   });
 
   it('is the only thing that moves: without it every open vertex is plain sand', () => {
-    const plain = tops(world('beit_sahwan_outskirts', 'low', false).build(null)).filter((v) => v.cover === 0);
+    const plain = tops(world('beit_sahwan_outskirts', 'low', false).build(null)).filter((v) => v.plain);
     for (const v of plain) v.c.forEach((c, k) => expect(c).toBeCloseTo(SAND[k] as number, 3));
   });
 

@@ -377,22 +377,23 @@ export function landSample(field: LandField, width: number, height: number, px: 
   return [channel(0), channel(1)];
 }
 
-/** A change of the field under this across a tile draws as none: the tile keeps one colour and stays one quad. */
-const LAND_BAKE_FLAT = 1 / 32;
+/** A change of a tone's share under this across a tile draws as none: the tile keeps one colour and stays one quad. */
+const LAND_BAKE_FLAT = 1 / 64;
 
-/** Whether the field changes across tile `(x, y)` enough to be drawn, read at the vertices a cut tile would have. */
-export function landBakeVaries(field: LandField, width: number, height: number, x: number, y: number, n: number): boolean {
+/** Whether what is laid over tile `(x, y)` changes across it enough to be drawn, read at the vertices a cut tile would
+ *  have. `shares` gives the soil's share and the dust's at a point. */
+export function landBakeVaries(shares: (px: number, pz: number) => readonly [number, number], x: number, y: number, n: number): boolean {
   let lo0 = 1;
   let hi0 = 0;
   let lo1 = 1;
   let hi1 = 0;
   for (let j = 0; j <= n; j++) {
     for (let i = 0; i <= n; i++) {
-      const [r, g] = landSample(field, width, height, x + i / n, y + j / n);
-      lo0 = Math.min(lo0, r);
-      hi0 = Math.max(hi0, r);
-      lo1 = Math.min(lo1, g);
-      hi1 = Math.max(hi1, g);
+      const [soil, dust] = shares(x + i / n, y + j / n);
+      lo0 = Math.min(lo0, soil);
+      hi0 = Math.max(hi0, soil);
+      lo1 = Math.min(lo1, dust);
+      hi1 = Math.max(hi1, dust);
     }
   }
   return hi0 - lo0 > LAND_BAKE_FLAT || hi1 - lo1 > LAND_BAKE_FLAT;
