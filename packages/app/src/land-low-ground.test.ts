@@ -7,7 +7,7 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildLandField, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildLandField, crownMask, liftCrowns, landFieldSize, lowGroundAt, lowPlanOf, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -87,9 +87,10 @@ describe('GH-3394: the tones, by the map\'s own block', () => {
 describe('GH-3394: the four maps as they compose', () => {
   const at = (input: TerrainInput, x: number, y: number, c: 0 | 1): number => {
     const f = (field.get(input) ?? field.set(input, buildLandField(input).data).get(input)) as Uint8Array;
-    const i = Math.floor(((x + 0.5) / input.width) * LAND_SIZE);
-    const j = Math.floor(((y + 0.5) / input.height) * LAND_SIZE);
-    return f[(j * LAND_SIZE + i) * 4 + c] as number;
+    const size = Math.sqrt(f.length / 4);
+    const i = Math.floor(((x + 0.5) / input.width) * size);
+    const j = Math.floor(((y + 0.5) / input.height) * size);
+    return f[(j * size + i) * 4 + c] as number;
   };
   const field = new Map<TerrainInput, Uint8Array>();
   const WADIS = (['wadi_tarfan', 'wadi_tarfan_l'] as const).map((id) => ({ id, ...compose(id) }));
@@ -116,6 +117,31 @@ describe('GH-3394: the four maps as they compose', () => {
       expect(silt, id).toBeGreaterThan(scaled(input, 150));
       expect(silt, id).toBeLessThan(scaled(input, 420));
     }
+  });
+
+  it('wadi: the bank is as sharp a line on the large map as on the small one', () => {
+    // Falsify: `LAND_SIZE * Math.max(1, ...)` -> `LAND_SIZE`: the large map keeps 0.68 of its line. `ceil` -> `floor`: a 64-tile map gets 256.
+    // Read as the ground's shader reads it, between four texels, wherever the soil line is drawn at more than 0.8.
+    const kept = WADIS.map(({ input }) => {
+      const { size, data } = buildLandField(input);
+      const plan = lowPlanOf(input);
+      let [line, drawn] = [0, 0];
+      for (let z = 1; z < input.height - 1; z += 0.13) for (let x = 1; x < input.width - 1; x += 0.13) {
+        const want = lowGroundAt('gravel', plan, input.width, input.height, x, z)[0];
+        if (want <= 0.8) continue;
+        const [u, v] = [(x / input.width) * size - 0.5, (z / input.height) * size - 0.5];
+        const [i, j] = [Math.floor(u), Math.floor(v)];
+        const r = (a: number, b: number): number => (data[((j + b) * size + i + a) * 4] as number) / 255;
+        line += want;
+        drawn += (r(0, 0) * (1 - u + i) + r(1, 0) * (u - i)) * (1 - v + j) + (r(0, 1) * (1 - u + i) + r(1, 1) * (u - i)) * (v - j);
+      }
+      expect(line).toBeGreaterThan(50);
+      return drawn / line;
+    });
+    expect(kept[0]).toBeGreaterThan(0.78);
+    expect(kept[1]).toBeGreaterThan(0.78);
+    const side = (n: number, lowGround?: 'gravel' | 'salt'): number => landFieldSize({ width: n, height: n, ...(lowGround === undefined ? {} : { lowGround }) });
+    expect([side(48, 'gravel'), side(64, 'gravel'), side(96, 'gravel'), side(96, 'salt'), side(96)]).toEqual([256, 512, 512, 256, 256]);
   });
 
   it('salt: crust and damp ground both show, and the crust is not the whole map', () => {

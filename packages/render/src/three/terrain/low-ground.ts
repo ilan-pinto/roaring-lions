@@ -290,8 +290,8 @@ export function lowGroundAt(kind: LowGround, plan: LowGroundPlan, width: number,
   if (kind === 'gravel') {
     const edge = bedInside(plan, width, height, px, pz);
     const bed = smoothstep(0, BED_EDGE_TILES, edge);
-    const gap = smoothstep(BANK_GAP, BANK_GAP + 0.06, fbm2(px, pz, BANK_GAP_TILES, 2, SEED_GAP));
-    const line = smoothstep(-BANK_OUT, -BANK_OUT / 2, edge) * (1 - smoothstep(-0.1, 0.05, edge)) * gap;
+    let line = smoothstep(-BANK_OUT, -BANK_OUT / 2, edge) * (1 - smoothstep(-0.1, 0.05, edge));
+    if (line > 0) line *= smoothstep(BANK_GAP, BANK_GAP + 0.06, fbm2(px, pz, BANK_GAP_TILES, 2, SEED_GAP));
     if (bed <= 0 && line <= 0) return [0, 0];
     return [line * ground, bed * (1 - (1 - BAR_SILT) * barIn(plan, px, pz)) * ground];
   }

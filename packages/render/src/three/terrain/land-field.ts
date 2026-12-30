@@ -28,11 +28,15 @@
  */
 import { DECOR_RIDGE } from './shared';
 import { fbm2 } from './noise';
-import { lowGroundAt, lowPlanOf, openShares } from './low-ground';
+import { bedNear, lowGroundAt, lowPlanOf, openShares } from './low-ground';
 import type { TerrainInput } from './types';
 
 /** Texels a side, stretched over the map like the macro field (5.3 a tile on a 48-tile map). */
 export const LAND_SIZE = 256;
+/** GH-3394: the texels a side of one map's field. `LAND_SIZE`, but a wadi gets as many again for each 48 tiles past the first
+ *  48: its cut bank is a line a third of a tile wide, and at 2.7 texels a tile a large map lost a third of it. */
+export const landFieldSize = (input: Pick<TerrainInput, 'width' | 'height' | 'lowGround'>): number =>
+  input.lowGround === 'gravel' ? LAND_SIZE * Math.max(1, Math.ceil(Math.max(input.width, input.height) / 48)) : LAND_SIZE;
 /** Earth reaches this far from a cliff's foot, in tiles, by a slow noise of `LAND_EARTH_REACH_TILES` a cycle. */
 export const LAND_EARTH_REACH_MIN = 1.3;
 export const LAND_EARTH_REACH_MAX = 2.8;
@@ -331,7 +335,7 @@ export function landMoves(rock: number, soil: number, pocket: number): { rock: n
 /** Builds the land field for a map. */
 export function buildLandField(input: TerrainInput): LandField {
   const { width, height } = input;
-  const size = LAND_SIZE;
+  const size = landFieldSize(input);
   const fields = input.landFields === true;
   const passes = fields ? new Float32Array(0) : landPasses(input);
   const low = fields ? input.lowGround : undefined;
@@ -339,6 +343,8 @@ export function buildLandField(input: TerrainInput): LandField {
   const openShare = low !== undefined ? openShares(input) : null;
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
+  // A wadi's tiles that the bed or its bank reaches: the rest of the map has neither, and is most of it.
+  const wet = low === 'gravel' && plan !== null ? Array.from({ length: width * height }, (_, t) => bedNear(plan, width, height, t % width, Math.floor(t / width))) : null;
   for (let j = 0; j < size; j++) {
     const pz = ((j + 0.5) / size) * height;
     for (let i = 0; i < size; i++) {
@@ -351,6 +357,7 @@ export function buildLandField(input: TerrainInput): LandField {
         // GH-3325: field soil and house dust on ground that is neither cliff nor building; nothing else.
         if (top || isHouse(input, tx, tz)) continue;
         if (low !== undefined && plan !== null && openShare !== null) {
+          if (wet !== null && wet[tz * width + tx] !== true) continue;
           // GH-3394: a wadi's gravel or a salt flat's crust, on the map's low ground.
           const [r, g] = lowGroundAt(low, plan, width, height, px, pz);
           data[o] = byte(r);
