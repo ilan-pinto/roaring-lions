@@ -136,7 +136,7 @@ describe('restockCardLine: where the sim says the next round stands', () => {
   };
 
   it('counts down in whole seconds, rounded up, so it never reads 0 while a round is still to come', () => {
-    expect([300, 181, 180, 20, 1].map((n) => say1(RESTOCK_COUNTING, n))).toEqual(['next round in 15 s', 'next round in 10 s', 'next round in 9 s', 'next round in 1 s', 'next round in 1 s']);
+    expect([300, 181, 180, 20, 1].map((n) => say1(RESTOCK_COUNTING, n))).toEqual(['next round in 15\u00a0s', 'next round in 10\u00a0s', 'next round in 9\u00a0s', 'next round in 1\u00a0s', 'next round in 1\u00a0s']);
   });
 
   it('says why it waits, a different word for each of the sim\'s three reasons', () => {

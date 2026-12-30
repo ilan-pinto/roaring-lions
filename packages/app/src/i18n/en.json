@@ -1802,7 +1802,7 @@
   "hud.rounds.namedEmpty": "{weapon}: none left (0 of {full})",
   "hud.rounds.emptyUnits": "{n, plural, one {# empty} other {# empty}}",
   "hud.rounds.kept": "last {n} kept for vehicles and aircraft",
-  "hud.rounds.next": "next round in {s} s",
+  "hud.rounds.next": "next round in {s}\u00a0s",
   "hud.rounds.waitMoving": "restock waiting: moving",
   "hud.rounds.waitFired": "restock waiting: just fired",
   "hud.rounds.waitHit": "restock waiting: under fire",

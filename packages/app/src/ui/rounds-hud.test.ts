@@ -332,11 +332,20 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
       if (seen[seen.length - 1] !== now) seen.push(now);
     }
     expect(got).toEqual([3, 4]);
-    const count = ['next round in 5 s', 'next round in 4 s', 'next round in 3 s', 'next round in 2 s', 'next round in 1 s'];
+    const count = ['next round in 5\u00a0s', 'next round in 4\u00a0s', 'next round in 3\u00a0s', 'next round in 2\u00a0s', 'next round in 1\u00a0s'];
     // Until the sim is 200 ticks old its "never fired" and "never hit" ages are already past the quiet time, so the clock runs at once.
     expect(seen.filter((x) => x.startsWith('next'))).toEqual([...count, ...count]);
     expect(seen[seen.length - 1]).toBe('');
     expect(w.cond(w.team)).toBe('Rounds 4 of 4');
+  });
+
+  it('the seconds and their "s" are one word to the line breaker, so a full line never leaves a lone "s" under it', () => {
+    const w = depot();
+    run(w.sim, 20);
+    w.sim.state.storesLeft[w.team * 2] = 2;
+    run(w.sim, 1);
+    const words = w.cond(w.team).split(' '); // the ordinary space, where a browser may break the line
+    expect(words.slice(-4)).toEqual(['next', 'round', 'in', '5\u00a0s']);
   });
 
   it('says why it waits: just fired, under fire, moving', () => {
@@ -348,7 +357,7 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     expect(w.line(w.team)).toEqual(['restock waiting: just fired']);
     w.sim.debugKill(hulk);
     run(w.sim, 240);
-    expect(w.line(w.team)[0]).toMatch(/^next round in \d s$/);
+    expect(w.line(w.team)[0]).toMatch(/^next round in \d\u00a0s$/);
     // The team walks a step without leaving the carrier's reach.
     w.sim.queueCommand({ kind: 'move', ids: [w.team], x: at(6), y: at(5) });
     run(w.sim, 3);
@@ -366,7 +375,7 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     const x = w.sim.state.posX[w.team];
     run(w.sim, 20);
     expect(w.sim.state.posX[w.team]).toBe(x); // and going nowhere
-    expect(w.cond(w.team)).toMatch(/^No rounds left \(0 of 4\) · next round in \d s$/);
+    expect(w.cond(w.team)).toMatch(/^No rounds left \(0 of 4\) · next round in \d\u00a0s$/);
     // A plain move does walk, and says so.
     w.sim.queueCommand({ kind: 'move', ids: [w.team], x: at(4), y: at(6) });
     run(w.sim, 5);
@@ -402,7 +411,7 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     const id = w.sim.spawn(inside, 0, at(4), at(5));
     w.sim.state.storesLeft[id * 2] = 0;
     run(w.sim, 20);
-    expect(w.line(id)[0]).toMatch(/^next round in \d s$/);
+    expect(w.line(id)[0]).toMatch(/^next round in \d\u00a0s$/);
     w.sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
     for (let i = 0; i < 200 && w.sim.state.garrisonedIn[id] < 0; i++) w.sim.tick();
     expect(w.sim.state.garrisonedIn[id]).toBe(s);

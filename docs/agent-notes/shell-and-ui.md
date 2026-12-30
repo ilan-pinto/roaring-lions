@@ -1165,7 +1165,8 @@ stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and l
   already has one.
 - The lead approved the six GH-3264 strings (`hud.rounds.count`, `.count2`, `.empty`, `.named`, `.namedEmpty`, `.emptyUnits`)
   on 28 Dec 2026. The eleven GH-3284 strings (`hud.rounds.kept`, `.next`, `.waitMoving`, `.waitFired`, `.waitHit`, `.restockAt`, `.notInside`,
-  `hud.card.restocks`, `alert.roundsOut`, `alert.roundsFull`, `intent.attack.noRounds`) are drafts: HOLD FOR LEAD.
+  `hud.card.restocks`, `alert.roundsOut`, `alert.roundsFull`, `intent.attack.noRounds`) were approved by the lead
+  on 29 Dec 2026. `hud.rounds.next` holds a non-breaking space before its "s", so the seconds never break over two lines.
 
 **Seen in the game, one run (28 Dec 2026, commit 554ef405d).** A production build, `?sandbox=beit_sahwan_outskirts`,
 High, headless Chromium on ANGLE Metal (Apple M5 Pro), DPR 2, music off. No shipped unit has a magazine, so the capture
