@@ -1,8 +1,10 @@
 {
-  "$comment": "GH-3293. HOLD FOR LEAD: copy. This line is proposed, not approved.",
+  "$comment": "GH-3293. HOLD FOR LEAD: copy. Both lines are proposed, not approved.",
   "units": [],
   "rules": [
     "Squads on foot now wait for, walk round or stop beside each other and vehicles. Two squads whose paths cross can still overlap for a moment."
   ],
-  "fixes": []
+  "fixes": [
+    "A unit no longer stops far short of where you sent it because another one, sent to the same place, had halted on the way."
+  ]
 }

@@ -2084,6 +2084,13 @@ walks into a STANDING team, waits two seconds and goes through, then halts to fi
 makes more of in the plain row because more squads reach the fight. The rule's own residue, pairs that came out of
 a pass both stopped: 1.8 pair-seconds a run plain, 2.1 with smoke.
 
+**A halted body drops its goal (`haltUnit`).** `sepAtContact` ends a leg behind a stopped body bound for the same tile
+and nearer to it: the head of a queue. A unit halted on the way kept that goal, so the next one sent to the tile
+stopped behind it with its order done, 28 tiles short in one case. Tanks did it before teams had bodies. `haltUnit` now
+writes the unit's own position as its goal, for a ground unit with a footprint only, so no golden hash moved. One
+mission felt it: in Jurf Nadi II two patrol cells share a beat, and the fault used to turn the second one back from a
+halted first; it now walks round and joins the fight.
+
 Not closed, each constructed or seen: a player's stop order to both teams in mid-pass (obeyed at once); a pass
 that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
