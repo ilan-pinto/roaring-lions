@@ -8,8 +8,19 @@
 // The pin is the SET OF SEEDS each plan may lose, not a count: the sweep is deterministic, so a different lost seed is a different fight and must go red.
 //
 //   mission                    pinned 30 seeds      seeds missed (defeat)
-//   jurf_nadi_3_clearance      28/30 (was 30/30)    {5, 8}
-//   mina_sahil_1_buildup       29/30 (was 30/30)    {9}
+//   jurf_nadi_4_subterranean   29/30                {15}
+//
+// SAVE EPOCH 11, read once on the joined tree (the rehearsal of 25 Dec 2026): `jurf_nadi_3_clearance` wins all 30 seeds there (GH-3158 won seed 5, GH-3113 wins
+// seed 8), so its entry came out as stale. `jurf_nadi_4_subterranean` loses seed 15 once GH-3158 stands on the other epoch-11 branches (it wins it on GH-3158 alone):
+// in Jurf Nadi III the medic walks 10 tiles to a wounded man by himself, as GH-3158's rule says, and is killed carrying him past a standing cell; the workshop then
+// falls two seconds earlier (249.6 s against 251.5 s), the plan's ten-second re-order catches a newly built rifle squad at the camp, and it walks into the same cell.
+// Jurf Nadi IV starts one rifle squad short and its last two routes are never charged. No rule is broken and no join is at fault; the trace is in the landing recipe.
+// What the player knew (read on the joined tree, seed 15, once a second): from the pick at 148 s to 181 s neither of the two cells on the medic's way, at (25, 24) and
+// (19, 24), is known to the player at all. The medic himself is the first to see the nearer one, at 178 s; it is suspected at 182 s, he is hit from 183 s, and it is
+// identified at 184 s. The other is suspected at 184 s and identified at 188 s. He dies at 195.1 s. So no order given at the pick could have steered him round them.
+//
+// GH-3158 (medics walk up, pull and then treat): jurf_nadi_3 now wins seed 5 and `mina_sahil_1_buildup` wins all 30, so seed 5 and the
+// mina_sahil_1 entry came out as stale. The history below is as it was read.
 //
 // RE-READ ON 15 DEC 2026, on origin/dev with the dev changes since 30 Nov in (GH-1807, GH-1907, GH-1963, GH-2206 and the rest). The first reading, on the 30 Nov base, pinned four plans
 // (bir_tarsha_2 {16}, bir_tarsha_4 {23}, jurf_nadi_3 {5, 8}, mina_sahil_3 {20}) and the `apc_kipod` gate late on {16}. On today's dev bir_tarsha_2, bir_tarsha_4 and mina_sahil_3 win all 30 seeds,
@@ -23,13 +34,17 @@
 // Not covered here, and said so: the Harder-posture rows. `wadi_halam_1_fords [harder]` (7/8, missed seed 7) is recorded in its existing report-only entry in
 // `posture-ladder.ts`. `jurf_nadi_2_foothold [harder]` has no entry: the playtest prints it 8/8 on every run since (an earlier 5/8 read on GH-1360 did not reproduce; filed as GH-1917).
 
+import { BARRIER_LINE_LOSS_EXEMPT } from './plans/barrier_line';
+
 /** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
 export const SWEEP_STALE_FROM_SEEDS = 30;
 
-/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. */
+/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. GH-73 (B3): plus each barrier-line
+ *  plan's named losses, from their one source (`BARRIER_LINE_LOSS_EXEMPT`, plans/barrier_line.ts: Jurf Nadi II's four-tile line loses seed 19,
+ *  the manager's ruling of 21 Dec 2026), under the label the playtest gives the plan. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_1_buildup: [9],
+  jurf_nadi_4_subterranean: [15],
+  ...Object.fromEntries(Object.entries(BARRIER_LINE_LOSS_EXEMPT).map(([id, seeds]) => [`${id} (barrier line)`, seeds])),
 };
 
 export interface SweepVerdict {

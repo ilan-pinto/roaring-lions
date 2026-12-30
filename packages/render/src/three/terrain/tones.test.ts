@@ -22,7 +22,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import paletteFile from '../../../../../data/palette.json';
-import { composite, quantise, quantisePalette, groundTone, PALETTE_HEXES, SHARED_PALETTE_HEXES } from './tones';
+import { composite, quantise, quantisePalette, groundTone, toneWork, PALETTE_HEXES, SHARED_PALETTE_HEXES, TONE_CACHE_LIMIT } from './tones';
 import { tileHash } from '../../tile-hash';
 import type { TerrainInput } from './types';
 import type { TerrainTones } from '../../api';
@@ -253,5 +253,89 @@ describe('quantisePalette (GH-322 theme-only ramps)', () => {
 
   it('throws on a ramp name that does not exist rather than quantising onto the shared set', () => {
     expect(() => quantisePalette({ paletteRamps: ['karts'] })).toThrow(/unknown palette ramp "karts"/);
+  });
+});
+
+// GH-3100: `composite` and `quantise` remember their answers (the colour parse, and the nearest entry per palette), because
+// the terrain builders ask the same few hundred questions for every tile. The oracles below are written here, from literals:
+// they share nothing with the module but the arithmetic the comments above describe.
+describe('the colour parse and the palette search are remembered, and answer as they did (GH-3100)', () => {
+  const A = ['#000000', '#FFFFFF', '#FF0000', '#00FF00', '#0000FF', '#808080'] as const;
+  const B = ['#101010', '#F0F0F0', '#7F0000'] as const;
+  const STEPS = [0, 51, 102, 153, 204, 255];
+  const two = (n: number): string => n.toString(16).padStart(2, '0');
+  /** 216 colours on a cube, each in a different spelling by turns: `#RRGGBB`, `#rrggbb`, and with no `#`. */
+  const QUESTIONS: string[] = [];
+  for (const r of STEPS) for (const g of STEPS) for (const b of STEPS) {
+    const hex = two(r) + two(g) + two(b);
+    QUESTIONS.push(QUESTIONS.length % 3 === 0 ? `#${hex.toUpperCase()}` : QUESTIONS.length % 3 === 1 ? `#${hex}` : hex);
+  }
+  const rgbOf = (hex: string): number[] => {
+    const h = hex.replace('#', '');
+    return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  };
+  /** The first entry at the least squared distance: ties go to the earlier one. */
+  const nearestOf = (hex: string, palette: readonly string[]): string => {
+    const [r, g, b] = rgbOf(hex);
+    let best = palette[0];
+    let least = Infinity;
+    for (const c of palette) {
+      const [cr, cg, cb] = rgbOf(c);
+      const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
+      if (d < least) [best, least] = [c, d];
+    }
+    return best;
+  };
+
+  it('quantise answers as a straight search does, on two palettes asked by turns, the first time and every time after', () => {
+    for (let round = 0; round < 3; round++) {
+      for (const q of QUESTIONS) {
+        expect(quantise(q, A)).toBe(nearestOf(q, A));
+        expect(quantise(q, B)).toBe(nearestOf(q, B));
+      }
+    }
+  });
+
+  it('the same colour snaps to a different entry on a different palette', () => {
+    // On A: 122 squared from black, 133 squared from red. On B: 5 squared from its dark red.
+    expect([quantise('#7A0000', A), quantise('#7A0000', B), quantise('#7A0000', A)]).toEqual(['#000000', '#7F0000', '#000000']);
+  });
+
+  it('composite mixes as it did, whatever the spelling, the first time and every time after', () => {
+    for (let round = 0; round < 3; round++) {
+      expect(composite('#000000', '#FFFFFF', 0.5)).toBe('#808080');
+      expect(composite('#102030', '#405060', 0.25)).toBe('#1C2C3C');
+      expect(composite('102030', '#405060', 0.25)).toBe('#1C2C3C');
+      expect(composite('#ff0000', '#0000FF', 1)).toBe('#0000FF');
+      expect(composite('#ff0000', '#0000FF', 0)).toBe('#FF0000');
+    }
+  });
+
+  it('a question asked again costs no parse and no search', () => {
+    const palette = ['#123456', '#654321', '#ABCDEF'];
+    const first = toneWork();
+    quantise('#13579B', palette);
+    composite('#2468AC', '#13579B', 0.4);
+    const asked = toneWork();
+    expect(asked.searches - first.searches).toBe(1);
+    expect(asked.parses - first.parses).toBeGreaterThan(0);
+    for (let i = 0; i < 50; i++) {
+      quantise('#13579B', palette);
+      composite('#2468AC', '#13579B', 0.4);
+    }
+    expect(toneWork()).toEqual(asked);
+  });
+
+  it('a store that is full is emptied, and goes on answering right', () => {
+    const palette = ['#000000', '#FFFFFF'];
+    expect(quantise('#000001', palette)).toBe('#000000');
+    const filled = toneWork();
+    // More distinct colours than one store holds: 0x010000 upward, all nearer black.
+    for (let i = 0; i < TONE_CACHE_LIMIT + 8; i++) expect(quantise(`#01${two(i >> 8)}${two(i & 255)}`, palette)).toBe('#000000');
+    expect(toneWork().searches - filled.searches).toBe(TONE_CACHE_LIMIT + 8);
+    const before = toneWork().searches;
+    expect(quantise('#000001', palette)).toBe('#000000'); // remembered before the store filled, and gone with it
+    expect(toneWork().searches - before).toBe(1);
+    expect(quantise('#FFFFFE', palette)).toBe('#FFFFFF');
   });
 });

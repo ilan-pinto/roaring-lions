@@ -19,7 +19,7 @@ import { buildTerrainSurface } from '../../../packages/render/src/three/terrain/
 import { SHOWCASE_CLEAR_TILES, showcaseAnchor, showcaseSites } from '../../../packages/render/src/three/decal-showcase';
 import { sandboxAnchors } from '../../../packages/app/src/sandbox-anchors';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { AFTERMATH_SCENARIO, SCENARIOS, threeUrl } from './capture-protocol';
+import { AFTERMATH_SCENARIO, QARN_CLEAR, SCENARIOS, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 
 describe('the aftermath scenario frames the showcase it exists for', () => {
@@ -42,7 +42,8 @@ describe('the aftermath scenario frames the showcase it exists for', () => {
     for (const s of sites) {
       expect(Math.hypot(s.x - ax, s.y - ay), `${s.kind}@${s.x},${s.y}`).toBeGreaterThanOrEqual(SHOWCASE_CLEAR_TILES);
     }
-    expect(AFTERMATH_SCENARIO.orders).toBeUndefined();
+    // The orders lift the fog and send one truck out of the frame (GH-3054, `qarn-scenes-lit.test.ts`).
+    expect(AFTERMATH_SCENARIO.orders).toBe(QARN_CLEAR);
     expect(AFTERMATH_SCENARIO.zoom).toBe(2.2);
   });
 

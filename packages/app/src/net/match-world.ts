@@ -8,10 +8,12 @@ import type { SandboxAnchors } from '../sandbox-anchors';
 import { versusAnchors } from './versus-seats';
 import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
 import { doctrinePrepass, NO_PICKS, type DoctrinePicks } from '../doctrine-prepass';
-import { factionsBySide, versusSpawns } from './versus-force';
+import { factionsBySide, versusSpawns, type ForceSwap } from './versus-force';
 import { roomReserved } from './versus-reserved';
 import { versusRoster, withoutTend } from './versus-roster';
 import { offlineSpecialsBySide } from './offline-specials';
+import { offlineSwapsBySide } from './offline-swaps';
+import { breachOpenIn } from './versus-breach';
 import { unitCost } from './outcome';
 import { tunnelRouteOf } from './tunnel-route';
 
@@ -35,6 +37,9 @@ export interface MatchWorld {
   /** GH-2362: the Store specials each SIDE may build (`offlineSpecialsBySide`): the human KDF seat's owned ones in an offline
    *  economy match against the computer, on that side's menu after its doctrine's own. `[[], []]` in every room. */
   specialsBySide: readonly [readonly string[], readonly string[]];
+  /** GH-3349: the swaps each SIDE's placed force was built with (`offlineSwapsBySide`), special and the unit it replaced: an offline
+   *  match against the computer that has no camp. `[[], []]` in every room and in every match with a camp. */
+  swapsBySide: readonly [readonly ForceSwap[], readonly ForceSwap[]];
   /** Each SIDE's resolved doctrine (GH-1383 slice 2, `doctrine-prepass.ts`): the ONE source of a side's camp menu, population
    *  cap, purse and prices. Every reader of "what may this side build" reads this and never a faction's base file directly (T7). A side
    *  with no pick holds its faction's base, by reference (T2). Unreachable with a pick until slice 3 puts one in the config. */
@@ -123,7 +128,9 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // capacity budgets everyone who ever enters the match. A snapshot restore builds from this config, so
   // it lands in a world of the same capacity.
   const capacity = roomCapacity(config.map);
-  const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld });
+  // GH-3031 slice 2: a room's sim takes the player's breach only where the gate says so (closed: `VERSUS_BREACH_OPEN`). The third
+  // belt under the sender's drop and the receiver's gate: a breach handed straight to this sim is refused whole.
+  const sim = new Sim({ seed: config.seed, width: map.width, height: map.height, capacity, humanHeld: seatRules(config).humanHeld, breach: breachOpenIn(config.mode) });
   applyTerrain(map, sim);
   // GH-1896 (the lead's ruling of 30 Nov 2026): an annihilation room ends a side that has had only aircraft alive for the grace. A win-mode room
   // plays its goal and never switches this on; a mission is built elsewhere and never does either.
@@ -142,7 +149,12 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // GH-2362: an offline match against the computer adds the human KDF seat's owned Store specials (`offlineSpecialsBySide`, the
   // room guard: `[[], []]` for every room). A held one is APPENDED after the roster, so every type index a room has is unchanged.
   const specialsBySide = offlineSpecialsBySide(config);
-  const baseRoster: readonly RosterUnit[] = withSpecials(versusRoster(), specialsBySide);
+  // GH-3349: where the match has no camp, a Store special stands in a standard unit's place instead (`offlineSwapsBySide`, which
+  // throws on a config it refuses; `[[], []]` for every room). Its type is registered the same way: appended, so no index moves.
+  const swapsBySide = offlineSwapsBySide(config);
+  const swapped = swapsBySide[0].length + swapsBySide[1].length > 0;
+  const fieldedBySide = swapped ? [[...specialsBySide[0], ...swapsBySide[0].map(([special]) => special)], [...specialsBySide[1], ...swapsBySide[1].map(([special]) => special)]] as const : specialsBySide;
+  const baseRoster: readonly RosterUnit[] = withSpecials(versusRoster(), fieldedBySide);
   // GH-1383 slice 2: the doctrine FIRST (a pick's prices), the kit second. With no pick `registered` and both catalogues ARE
   // `baseRoster`, by reference, so every type below is the unit it always was.
   const prepassed = doctrinePrepass(baseRoster, factions, picks);
@@ -164,7 +176,7 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   const anchors = versusAnchors(mapJson);
   // GH-1389: a computer level's stated force handicap is the seat's own `withhold`, read here and nowhere else: the sim
   // only ever sees the units that were spawned. No seat carries one outside an offline match against a level.
-  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], roomReserved(map, factions));
+  const { bySide } = versusSpawns(sim, typeOfBySide, anchors, factions, endOfSide, [seats[0]?.withhold, seats[1]?.withhold], roomReserved(map, factions), swapsBySide);
   // The runtime comes AFTER both forces, so every entity id a mirror room
   // spawned, and so every mirror byte, is what it was; a mirror builds none.
   // GH-976: a win-mode room (never an economy room, `economyRoom`) plays a goals-only runtime instead.
@@ -180,7 +192,7 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // GH-976 v2: the set-up, after the forces and the runtime and before any tick. A restored world is built through this same path, so
   // the region and the kit's type indices (config, not state) are what the source had. A v1 flag room takes none of it.
   const setup = flagSetupRoom(config) ? beginMatchSetup(sim, config.map, map, anchors, endOfSide, structTypes) : null;
-  return { sim, typeOf, typeOfBySide, kitBySide, specialsBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
+  return { sim, typeOf, typeOfBySide, kitBySide, specialsBySide, swapsBySide, doctrineBySide: doctrinal.doctrineBySide, catalogueBySide: doctrinal.catalogueBySide, mapJson, map, anchors, factions, endOfSide, bySide, runtime, winMode: config.winMode ?? null, fieldWorks: works, campWipe: config.winMode === 'camp' && versusModes[config.map]?.modes.camp?.wipe === 'after_camp' ? 'after_camp' : 'ends', structureTypes, setup };
 }
 
 /** GH-2362: `roster` with each Store special either side fields that it lacks (the held ones, `VERSUS_HELD_UNITS`) appended, in
@@ -364,13 +376,16 @@ function economyRuntime(
 }
 
 /** The field works a field-works room offers (the lead's ruling, 18 Nov 2026), in catalogue order: every buildable shipped
- *  structure that opens no production line, each with the count its price lets one purse buy (`FIELD_WORKS_LOGISTICS` over the
+ *  structure that opens no production line and is not per-tile (no barriers, 20 Dec), each with the count its price lets one purse buy (`FIELD_WORKS_LOGISTICS` over the
  *  cost, floored), so the purse is always what binds and never the count. The forward camp is held out: its line would build
  *  nothing, for a works room runs no production (HOLD FOR LEAD). */
 export function versusFieldWorks(): Record<string, number> {
   const out: Record<string, number> = {};
-  for (const [id, t] of Object.entries(structures as Record<string, { buildable?: { cost: { logistics: number } }; production?: unknown }>)) {
+  for (const [id, t] of Object.entries(structures as Record<string, { buildable?: { cost: { logistics: number } }; production?: unknown; per_tile?: boolean }>)) {
     if (t.buildable === undefined || t.production !== undefined) continue;
+    // GH-73 (B3): no barrier in a field-works room (the lead's ruling, 20 Dec): a per-tile type (sandbags, HESCO, a T-wall,
+    // the post) stays out, or each seat would be offered `floor(1000 / cost)` tiles of it and side 1's offer is hashed.
+    if (t.per_tile === true) continue;
     const cost = t.buildable.cost.logistics;
     const n = cost > 0 ? (FIELD_WORKS_LOGISTICS - (FIELD_WORKS_LOGISTICS % cost)) / cost : 0;
     if (n > 0) out[id] = n;

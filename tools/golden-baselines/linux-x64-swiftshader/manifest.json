@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "25aef4bd7dedc9e3a461373678e5ce3e42defb50",
-  "blessedAt": "2026-12-14T09:24:49.421Z",
-  "reason": "GH-2067 (PR 2101, head 25aef4bd7): foot figures and their corpses stop casting shadows below zoom 0.6; fogged is captured at zoom 0.5, so its infantry shadows go (210 px, mean 0.0125). Intended; tech-artist approved.",
+  "commit": "5509b8a9456ae75bb036437462d10d131523eff9",
+  "blessedAt": "2026-12-30T12:27:37.233Z",
+  "reason": "GH-3179: missions draw unit pictures at half size, so vehicle and kitted differ slightly (the lead's ruling, 25 Dec)",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "dedafea020974dd1cacf5e9f3eeb7b4ae47be0576567dc8b3a474a2c4e502d0c"
+      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
     },
     "open-ground": {
       "tick": 60,
@@ -39,7 +39,7 @@
         "w": 450,
         "h": 400
       },
-      "sha256": "75a2b533414dc3ad1c51b4b3cb95131abd4a44c0f9bc013e299de9bb5d2fb16f"
+      "sha256": "e701564a7cac211dfa058433e56b6419f45e8d6f7210713bdf00c1ddcb515918"
     },
     "vehicle": {
       "tick": 140,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "1a164e4feec7e24af1a5ae9d427fd31663a58a5dc2a4a24ec97e4be8069fbdc2"
+      "sha256": "9f843c040e05be7bb067e148b50c30912a97daf4fe10973f01924c202967ee79"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "23abcbc4624ec98b171239ae4457db5bafedfcefc087eb6d219a71d6f32ef11c"
+      "sha256": "50bc1e9856cf8e8669179fc6ef29a67ec6729518515a6a68c594ceff9d28ef69"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b66faa762f0796cb24b18f4c8ba90e33d4748b9a47f5840cd361e097b8339880"
+      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "434118a497314ba18bdff617d59a1c670b59ba4b82efa453ccb532d89f2f9565"
+      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "43257ea12a1192e981965fec44005228fb3a741963ae947eb7fd98ee6d7bcbfd"
+      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
     },
     "aftermath": {
       "tick": 300,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3b784a8676dab17e164b680d8b5ebebc5b8f4288716f852905636270a48bab26"
+      "sha256": "562849149d0983de12f921b42c2a9b58b1d0d82872da76ae42a65f38c094cbdf"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "1197e8bc682dbfaadf3c45f7dac5235e08fb369af7491bd76245deb3d776d2db"
+      "sha256": "fe6357b2c24e9b0b9878e210ddb7c4686ce7f23da40791af5568dfdb132b4aad"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "d27d977368b01da4a6f795bccfafebeaf5c802054b2c4604a134f4a423ff724c"
+      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "afc9ee4d32fa234cd0a6092dde0f96c74fca2d68cb1591890032b8e1bb5c0a67"
+      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "dcbef78606ba3cc36bf9f577c5b6c5ebb55704c26d8431dd1d7e1508260e6630"
+      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
     }
   }
 }

@@ -207,9 +207,12 @@ export {
   STRUCTURE_SYMBOLS,
   TERRAIN_LEGEND,
   THEME_SYMBOLS,
+  LAND_THEMES,
+  LAND_VALUES,
   WIND_SKEW_MAX_DEG,
   WIND_STRENGTH_MAX,
   type MapJson,
+  type MapLand,
   type MapWind,
   type ParsedMap,
   type DecorKind,
@@ -275,6 +278,9 @@ export {
   type PostureCatalogue,
   FAIL_BELOW_CEILING,
 } from './overlays';
+
+/** GH-3349: the Store specials that can take a standard unit's place in the KDF placed force, in an offline match with no camp. */
+export { skirmishSwaps, swapBaseOf, type SkirmishSwapJson, type SkirmishSwapCatalogue } from './skirmish-swaps';
 
 /** GH-1389: the versus computer seat's three levels, each a stated handicap on its force size. */
 export {

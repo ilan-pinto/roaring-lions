@@ -20,12 +20,12 @@ import { t } from '../i18n/t';
 
 /** What `stepRoe` charged for. The three danger-close templates share one cause:
  *  to a player they are the same mistake. */
-export type ConductCause = 'destroyed' | 'civilians' | 'struck' | 'strike' | 'danger_close' | 'wounded_enemy' | 'other';
+export type ConductCause = 'destroyed' | 'breached' | 'civilians' | 'struck' | 'strike' | 'danger_close' | 'wounded_enemy' | 'prisoner_killed' | 'other';
 
 export interface ConductReason {
   cause: ConductCause;
   /** A flagged zone's id (`struck`, `strike`) or a structure type id
-   *  (`destroyed`). Absent for causes with no place. */
+   *  (`destroyed`, `breached`). Absent for causes with no place. */
   place?: string;
 }
 
@@ -49,12 +49,16 @@ export interface InvoiceLine {
 
 const PROTECTED = /^(fire|strike) into protected structure \((.+)\)$/;
 const DESTROYED = /^([A-Z][a-z0-9_]*) destroyed$/;
+// GH-3031: a team's breach of a building. Its own cause, never `destroyed`: the building stands, and it is charged a third of the price.
+const BREACHED = /^([A-Z][a-z0-9_]*) breached$/;
 
 /** Read one of `stepRoe`'s reason strings. */
 export function classifyReason(reason: string): ConductReason {
   if (reason === 'civilian casualties') return { cause: 'civilians' };
   // GH-707: player fire killing an enemy who was already down.
   if (reason === 'wounded enemy killed') return { cause: 'wounded_enemy' };
+  // GH-18: aimed player fire killing an enemy who had given up.
+  if (reason === 'prisoner killed') return { cause: 'prisoner_killed' };
   if (
     reason === 'strike called danger-close to civilians' ||
     reason === 'heavy ordnance danger-close to civilians' ||
@@ -66,6 +70,8 @@ export function classifyReason(reason: string): ConductReason {
   if (prot) return { cause: prot[1] === 'fire' ? 'struck' : 'strike', place: prot[2] };
   const dest = DESTROYED.exec(reason);
   if (dest) return { cause: 'destroyed', place: dest[1].charAt(0).toLowerCase() + dest[1].slice(1) };
+  const breach = BREACHED.exec(reason);
+  if (breach) return { cause: 'breached', place: breach[1].charAt(0).toLowerCase() + breach[1].slice(1) };
   return { cause: 'other' };
 }
 
@@ -131,12 +137,16 @@ export function reasonLabel(reason: string, names: PlaceNames): string {
       return t('conduct.cause.dangerClose');
     case 'wounded_enemy':
       return t('conduct.cause.woundedEnemy');
+    case 'prisoner_killed':
+      return t('conduct.cause.prisonerKilled');
     case 'struck':
       return t('conduct.cause.struck', { place: names.zone(r.place ?? '') ?? r.place ?? '' });
     case 'strike':
       return t('conduct.cause.strike', { place: names.zone(r.place ?? '') ?? r.place ?? '' });
     case 'destroyed':
       return t('conduct.cause.destroyed', { place: names.structure(r.place ?? '') ?? r.place ?? '' });
+    case 'breached':
+      return t('conduct.cause.breached', { place: names.structure(r.place ?? '') ?? r.place ?? '' });
     case 'other':
       // Unparsed: the sim's own words, which are data. The template test is
       // what keeps this branch for reasons a future sim adds, never for

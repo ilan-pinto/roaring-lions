@@ -266,6 +266,16 @@ describe('ThreeRenderer.settleDead', () => {
     expect(at(5.5, 7.5)).toHaveLength(1);
   });
 
+  it('GH-18 B3b: leaves nothing for a prisoner sent to the rear (alive 0, removed 0, rearSent 1): he left alive', async () => {
+    const w = await world();
+    // The columns `sendToRear` leaves, written onto one of the bodies so the control is the same slot unmarked.
+    (w.sim.state.rearSent as Uint8Array)[w.ids.inf] = 1;
+    w.renderer.settleDead();
+    expect(w.renderer.debugSettle().taken).toBe(3); // lavi, far, farLavi
+    frames(w, 8);
+    expect(w.priv.meshWrecks.filter((m) => Math.abs(m.x - 6.5) < 0.01 && Math.abs(m.y - 4.5) < 0.01)).toHaveLength(0);
+  });
+
   it('emits no light, shake, hit-stop or decal, and replays no death', async () => {
     const w = await world();
     w.renderer.settleDead();

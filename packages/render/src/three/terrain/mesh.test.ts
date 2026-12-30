@@ -29,6 +29,7 @@ import {
   GROUND_ALBEDOS,
   GROUND_SLOTS,
   albedoMean,
+  openImageStrength,
   slotUniforms,
   prepareGroundTexture,
   controlTextures,
@@ -1034,5 +1035,25 @@ describe('controlTextureC', () => {
     expect(tex!.minFilter).toBe(THREE.LinearMipmapLinearFilter);
     expect(tex!.flipY).toBe(false);
     expect(tex!.generateMipmaps).toBe(true);
+  });
+});
+
+// GH-3187: the one strength the ground program has for its open image, scaled by the tones' `openGrain`.
+describe('openImageStrength: the open image at a share of its own gain', () => {
+  it('is the gain itself when the tones say nothing, so a map with no such key draws the bit it always drew', () => {
+    for (const gain of [1, 1.5, 2, 3]) {
+      expect(openImageStrength(gain, undefined)).toBe(gain);
+      expect(openImageStrength(gain, 1)).toBe(gain);
+      expect(openImageStrength(gain, Number.NaN)).toBe(gain);
+    }
+  });
+
+  it('is linear in the share, from the flat tone to the image as made, and never above the image\'s own gain', () => {
+    expect(openImageStrength(1, 0.5)).toBe(0.5);
+    expect(openImageStrength(2, 0.5)).toBe(1);
+    expect(openImageStrength(2, 0.25)).toBe(0.5);
+    expect(openImageStrength(3, 0)).toBe(0);
+    expect(openImageStrength(2, 4)).toBe(2);
+    expect(openImageStrength(2, -1)).toBe(0);
   });
 });

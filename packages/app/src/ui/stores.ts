@@ -471,7 +471,9 @@ export function showStores(host: HTMLElement, opts: StoresOptions): Disposer {
 function earnPanel(): HTMLElement {
   const panel = document.createElement('details');
   panel.className = 'rl-stores__earn';
-  panel.appendChild(el('summary', 'rl-stores__earn-h', t('stores.earn.title')));
+  const head = el('summary', 'rl-stores__earn-h', t('stores.earn.title'));
+  head.dataset.focus = 'earn';
+  panel.appendChild(head);
   const list = el('ul', 'rl-stores__earn-list');
   const rows: [string, number][] = [
     ['welcome', EARN.welcome],

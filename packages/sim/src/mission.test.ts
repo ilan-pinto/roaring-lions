@@ -19,6 +19,8 @@ import {
   type ObjectiveJson,
   type PlacementJson,
 } from './mission';
+import { encodeRuntimeSection } from './runtime-snapshot';
+import { encodeSim, restoreSim } from './snapshot';
 import { corridorCut, corridorRoute, makeRouteSource } from './corridor';
 import { CREDIT_WEIGHTS, creditInputFrom, creditsFor } from './credits';
 import type { TunnelRouteJson } from './tunnels';
@@ -1155,6 +1157,194 @@ describe('escort through the work (GH-1439)', () => {
     expect(status(withEscort)).toBe('complete'); // and the objective did run in that span
   });
 
+  // GH-3189: an escort beside an `until` may carry a deadline, `seconds` from mission start. 30 s is tick 600; the work is done at
+  // tick 200. Every tick below is the tick an event carries (`sim.tickCount` after the step).
+  describe('an escort with a deadline (GH-3189)', () => {
+    const DEADLINE = 30 * TICKS_PER_SECOND;
+    const timed = (extra: Partial<ObjectiveJson> = {}): ObjectiveJson => escort({ until: ['work'], seconds: 30, ...extra });
+    const vip = (w: World, ticks: number): string[] => marks(w, ticks).filter((m) => m.startsWith('vip:'));
+
+    // Mutation: the deadline made strict (`tick > seconds * 20`): the second world's escort is still active at 600.
+    it('arriving one tick before the deadline completes; still out on the deadline tick, it fails on that tick and the mission is lost', () => {
+      const early = world([timed(), work(10)]);
+      expect(marks(early, DEADLINE - 2)).toEqual(['work:complete@200']);
+      put(early, [0, 1, 2, 3], IN);
+      expect(vip(early, 1)).toEqual([`vip:complete@${DEADLINE - 1}`]);
+      expect(early.runtime.result).toBe('victory');
+
+      const late = world([timed(), work(10)]);
+      expect(marks(late, DEADLINE - 1)).toEqual(['work:complete@200']);
+      expect(status(late)).toBe('active'); // one tick short of the deadline nothing has happened yet
+      expect(late.runtime.result).toBe('ongoing');
+      expect(vip(late, 1)).toEqual([`vip:failed@${DEADLINE}`]);
+      expect(late.runtime.result).toBe('defeat');
+      expect(late.runtime.defeatCause).toEqual({ objective: 'vip' });
+      // Arriving one tick after the deadline changes nothing: the verdict is latched.
+      put(late, [0, 1, 2, 3], IN);
+      late.step(2);
+      expect(status(late)).toBe('failed');
+    });
+
+    // Mutation: the deadline read before the arrival (`failed` set whenever the clock has run): this goes red, failed@600.
+    it('arriving on the deadline tick itself completes, as a raze does on its own clock', () => {
+      const w = world([timed(), work(10)]);
+      marks(w, DEADLINE - 1);
+      put(w, [0, 1, 2, 3], IN);
+      expect(vip(w, 1)).toEqual([`vip:complete@${DEADLINE}`]);
+      expect(w.runtime.result).toBe('victory');
+    });
+
+    it('in the zone but the work not done at the deadline: it fails, because it is incomplete', () => {
+      const w = world([timed(), work(40)]);
+      put(w, [0, 1, 2, 3], IN);
+      expect(marks(w, DEADLINE)).toEqual([`vip:failed@${DEADLINE}`]);
+    });
+
+    // Mutation: the deadline dropped (`d.seconds` never read): the first world's escort is never failed, and the clock is gone.
+    it('with no seconds the same escort never fails on a clock, and it shows none', () => {
+      const w = world([escort({ until: ['work'] }), work(10)]);
+      expect(marks(w, DEADLINE + 200)).toEqual(['work:complete@200']);
+      expect(status(w)).toBe('active');
+      expect(w.runtime.objectiveList.find((o) => o.id === 'vip')?.ticksLeft).toBeUndefined();
+    });
+
+    it('an escort lost to casualties still fails for that reason: on the tick of the loss, long before the deadline, and once', () => {
+      const primary = world([timed(), work(10)]);
+      primary.step(100);
+      primary.sim.debugKill(0);
+      expect(vip(primary, 1)).toEqual(['vip:failed@101']);
+      expect(primary.runtime.defeatCause).toEqual({ objective: 'vip' });
+      // A secondary escort, so the mission plays on past the deadline (the work ends at tick 800): no second verdict comes.
+      const w = world([timed({ primary: false }), work(40)]);
+      w.step(100);
+      w.sim.debugKill(0);
+      expect(vip(w, 1)).toEqual(['vip:failed@101']);
+      expect(vip(w, DEADLINE)).toEqual([]);
+      expect(w.runtime.result).toBe('ongoing');
+      expect(status(w)).toBe('failed');
+    });
+
+    it('a loss the tolerance allows does not fail it; the deadline still does, and the survivors arriving in time still complete it', () => {
+      const out = world([timed({ fail_after_losses: 2 }), work(10)]);
+      out.step(100);
+      out.sim.debugKill(0);
+      expect(vip(out, DEADLINE - 101)).toEqual([]); // to tick 599: one loss of a tolerance of two, and the clock not yet run
+      expect(vip(out, 1)).toEqual([`vip:failed@${DEADLINE}`]);
+
+      const home = world([timed({ fail_after_losses: 2 }), work(10)]);
+      home.step(100);
+      home.sim.debugKill(0);
+      put(home, [1, 2, 3], IN);
+      expect(vip(home, 200)).toEqual(['vip:complete@200']);
+    });
+
+    // The loss and the deadline on the same tick: one verdict, one event.
+    it('a loss on the deadline tick itself: one failed event, not two', () => {
+      const w = world([timed({ primary: false }), work(40)]); // secondary, so the mission plays on and a second event would show
+      w.step(DEADLINE - 1);
+      w.sim.debugKill(0);
+      expect(vip(w, 3)).toEqual([`vip:failed@${DEADLINE}`]);
+      expect(w.runtime.result).toBe('ongoing');
+    });
+
+    // Mutation: the deadline counted on a counter of this runtime's own steps, which no save carries: the resumed mission's
+    // count starts again at the restore, and it has not failed five ticks past the deadline.
+    it('a mission resumed from a save fails on the same tick, and one whose units come in a tick earlier still completes', () => {
+      const mission = (): World => world([timed(), work(10)]);
+      const a = mission();
+      a.step(300);
+      const save = encodeSim(a.sim, {}, a.runtime);
+      const failedAt = (w: World): string[] => vip(w, DEADLINE - 300 + 5);
+      const b = mission();
+      restoreSim(b.sim, save, b.runtime);
+      expect(b.sim.tickCount).toBe(300);
+      expect(status(b, 'work')).toBe('complete'); // the save carried the work's verdict
+      expect(failedAt(a)).toEqual([`vip:failed@${DEADLINE}`]);
+      expect(failedAt(b)).toEqual([`vip:failed@${DEADLINE}`]);
+      expect([b.sim.hash(), b.runtime.digest()]).toEqual([a.sim.hash(), a.runtime.digest()]);
+
+      const c = mission();
+      restoreSim(c.sim, save, c.runtime);
+      marks(c, DEADLINE - 300 - 2);
+      put(c, [0, 1, 2, 3], IN);
+      expect(vip(c, 1)).toEqual([`vip:complete@${DEADLINE - 1}`]);
+    });
+
+    it('a save taken on the last tick before the deadline fails on its first step; one taken after it comes back already failed, once', () => {
+      const mission = (): World => world([timed({ primary: false }), work(40)]); // a secondary, so the mission plays on past it
+      const a = mission();
+      a.step(DEADLINE - 1);
+      const eve = encodeSim(a.sim, {}, a.runtime);
+      expect(vip(a, 1)).toEqual([`vip:failed@${DEADLINE}`]);
+      a.step(20);
+      const after = encodeSim(a.sim, {}, a.runtime);
+
+      const b = mission();
+      restoreSim(b.sim, eve, b.runtime);
+      expect(status(b)).toBe('active');
+      expect(vip(b, 1)).toEqual([`vip:failed@${DEADLINE}`]);
+      b.step(20);
+      expect([b.sim.hash(), b.runtime.digest()]).toEqual([a.sim.hash(), a.runtime.digest()]);
+
+      const c = mission();
+      restoreSim(c.sim, after, c.runtime);
+      expect([c.sim.tickCount, status(c), c.runtime.result]).toEqual([DEADLINE + 20, 'failed', 'ongoing']);
+      expect(vip(c, 40), 'no second verdict from a runtime that came back failed').toEqual([]);
+      a.step(40);
+      expect([c.sim.hash(), c.runtime.digest()]).toEqual([a.sim.hash(), a.runtime.digest()]);
+    });
+
+    // Mutation: the deadline's progress kept in a field a save already carries (the escort's `holdTicks` set to the tick):
+    // the saves differ from the first step on.
+    it('stores nothing: until the deadline, a save of the mission is byte for byte the save of the same mission whose escort has no deadline', () => {
+      const withDeadline = world([timed({ primary: false }), work(40)]);
+      const without = world([escort({ until: ['work'], primary: false }), work(40)]);
+      const save = (w: World): string => Buffer.from(encodeSim(w.sim, {}, w.runtime)).toString('hex');
+      for (const at of [0, 1, 300, DEADLINE - 1]) {
+        withDeadline.step(at - withDeadline.sim.tickCount);
+        without.step(at - without.sim.tickCount);
+        expect(save(withDeadline) === save(without), `tick ${at}`).toBe(true);
+        expect(withDeadline.runtime.digest(), `tick ${at}`).toBe(without.runtime.digest());
+      }
+      // The deadline tick: the only difference a save carries is the verdict itself, in the status every objective has.
+      withDeadline.step(1);
+      without.step(1);
+      expect([status(withDeadline), status(without)]).toEqual(['failed', 'active']);
+      expect(save(withDeadline).length).toBe(save(without).length);
+      expect(save(withDeadline) === save(without)).toBe(false);
+    });
+
+    it('the clock the player sees: ticks left to the deadline while it is active, 0 at most, none once it is decided', () => {
+      const w = world([timed(), work(10)]);
+      const left = (): number | undefined => w.runtime.objectiveList.find((o) => o.id === 'vip')?.ticksLeft;
+      expect(left()).toBe(DEADLINE);
+      w.step(250);
+      expect(left()).toBe(DEADLINE - 250);
+      w.step(DEADLINE - 251);
+      expect(left()).toBe(1);
+      w.step(1);
+      expect(status(w)).toBe('failed');
+      expect(left()).toBeUndefined();
+    });
+
+    it('writes nothing into the sim: a mission whose escort fails on its deadline has the hash of the same mission without the escort, every tick', () => {
+      const withEscort = world([timed({ primary: false, seconds: 20 }), work(30)]);
+      const without = world([work(30)]);
+      for (let t = 0; t < 32 * TICKS_PER_SECOND; t++) {
+        withEscort.step(1);
+        without.step(1);
+        expect(withEscort.sim.hash(), `tick ${t + 1}`).toBe(without.sim.hash());
+      }
+      expect(status(withEscort)).toBe('failed'); // and the deadline did run in that span
+    });
+
+    it('R8: seconds on an escort needs an until, and is a whole number of at least 1', () => {
+      expect(() => world([escort({ seconds: 30 }), work(10)])).toThrow(/escort "vip" takes seconds only with an until/);
+      for (const v of [0, -5, 1.5]) expect(() => world([timed({ seconds: v }), work(10)]), String(v)).toThrow(/escort "vip" needs a whole seconds of at least 1/);
+      expect(() => world([timed({ seconds: 1 }), work(10)])).not.toThrow();
+    });
+  });
+
   describe('refuses a broken escort at load: the runtime and validate_objectives.mjs say the same thing (R1 to R7)', () => {
     const load = (objectives: ObjectiveJson[], force: PlacementJson[] = FOUR): World => world(objectives, force);
     it('R1: fail_after_losses and until belong to escort alone', () => {
@@ -1958,8 +2148,8 @@ describe('the grade and the debrief figures', () => {
   it('writes the count of an evacuation that actually completes', () => {
     // The other half of the test above, and the one that matters: two civilians
     // walk to the refuge, the flagged evacuation completes, and the mission's
-    // own clock then ends it. The count written is the objective's `count`, not
-    // the default 1 -- so a mission that brings four people back says four, and
+    // own clock then ends it. The count written is the people who came in (GH-3023; here
+    // the two the objective asks for, not the default 1) -- so a mission that brings four people back says four, and
     // the board's account of the taken moves by four.
     const w = makeWorld(
       baseMission({
@@ -1990,6 +2180,115 @@ describe('the grade and the debrief figures', () => {
     if (end?.kind !== 'missionEnd') throw new Error('no end');
     expect(end.result).toBe('victory');
     expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+  });
+
+  // GH-3023 (the lead, 22 Dec 2026: "Count everyone"): a hostage recovery writes the people who CAME IN, not the objective's `count`.
+  // Winning still needs only the count; the number the campaign board keeps is the arrivals.
+  describe('civ.hostages_recovered counts the people who came in (GH-3023)', () => {
+    const REFUGE = { markers: { refuge: [2, 10] as [number, number] }, zones: { clinic: [20, 2, 4, 4], refuge_zone: [0, 8, 6, 4] as [number, number, number, number] } };
+    const ledgerOf = (mission: MissionJson, ctx = REFUGE): Record<string, number> => {
+      const w = makeWorld(mission, ctx);
+      const { mission: ev } = w.step(60 * TICKS_PER_SECOND);
+      const end = ev.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.result).toBe('victory');
+      return end.ledger['civ.hostages_recovered'] as Record<string, number>;
+    };
+    const hold = { id: 'hold', type: 'survive_until', primary: true, seconds: 60 } as const;
+    const out = (extra: Record<string, unknown>): MissionJson['objectives'][number] =>
+      ({ id: 'out', type: 'evacuate_before', primary: false, target: 'refuge_zone', count: 2, seconds: 300, hostages: true, ...extra }) as MissionJson['objectives'][number];
+    const base = (groups: { unit: string; count: number; at: [number, number]; group?: string }[], objectives: MissionJson['objectives']): MissionJson =>
+      baseMission({
+        starting_force: [{ unit: 'm_squad', count: 1, at: [11, 6] }],
+        civilians: { groups, refuge: 'refuge' },
+        objectives,
+        ledger: { requires: [], produces: ['civ.hostages_recovered'] },
+      });
+
+    it('an unscoped evacuation asked for two writes the three who walked in', () => {
+      expect(ledgerOf(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]))).toEqual({ test_mission: 3 });
+    });
+
+    it('a scoped evacuation writes its own group and not the family walking in beside it', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 3, at: [12, 6], group: 'held' },
+          { unit: 'm_civ', count: 2, at: [12, 7], group: 'neighbours' },
+        ],
+        [hold, out({ group: 'held' })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 3 });
+    });
+
+    it('two flagged evacuations over the same people count each person once', () => {
+      // Mina Sahil IV's shape: "six of the eight" and "all eight" over the same two groups. 2 + 3 would be 5; the people are 3.
+      const m = base([{ unit: 'm_civ', count: 3, at: [12, 6], group: 'held' }], [hold, out({ id: 'some', group: 'held', count: 2 }), out({ id: 'all', group: 'held', count: 3 })]);
+      expect(ledgerOf(m)).toEqual({ test_mission: 3 });
+    });
+
+    it('one who stood in the zone uncollected and was then killed is not counted', () => {
+      // The third walks in after the objective (asked for two) is met and stands there; a round then kills him before the end.
+      const w = makeWorld(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]), REFUGE);
+      const first = w.step(40 * TICKS_PER_SECOND).mission;
+      expect(first.some((e) => e.kind === 'objective' && e.id === 'out' && e.status === 'complete')).toBe(true);
+      const standing = [1, 2, 3].filter((id) => w.sim.state.alive[id] === 1);
+      expect(standing).toHaveLength(1); // the two collected, the late third left standing in the zone
+      w.sim.debugKill(standing[0]);
+      const end = w.step(21 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+    });
+
+    it('one who stood in the zone downed (shot, not yet rescued) is not counted: he has not reached the refuge', () => {
+      const w = makeWorld(base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({})]), REFUGE);
+      w.step(40 * TICKS_PER_SECOND);
+      const standing = [1, 2, 3].filter((id) => w.sim.state.alive[id] === 1);
+      expect(standing).toHaveLength(1);
+      w.sim.state.woundState[standing[0]] = 1; // DOWN, as an `in_place` civilian is on a hit; he stays alive on the map
+      const end = w.step(21 * TICKS_PER_SECOND).mission.find((e) => e.kind === 'missionEnd');
+      if (end?.kind !== 'missionEnd') throw new Error('no end');
+      expect(end.ledger['civ.hostages_recovered']).toEqual({ test_mission: 2 });
+    });
+
+    it('one who never reached the zone is not counted', () => {
+      // The third shelters far from the soldier (beyond the shepherd's four tiles), alive, outside the refuge zone.
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6] },
+          { unit: 'm_civ', count: 1, at: [26, 10] },
+        ],
+        [hold, out({})]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 2 });
+    });
+
+    it('an evacuation that failed writes nothing, and keeps what an earlier try wrote', () => {
+      const m = base([{ unit: 'm_civ', count: 3, at: [12, 6] }], [hold, out({ count: 4, seconds: 50 })]);
+      expect(ledgerOf(m)).toEqual({ test_mission: 0 });
+      expect(ledgerOf(m, { ...REFUGE, ledger: { 'civ.hostages_recovered': { test_mission: 2 } } } as typeof REFUGE)).toEqual({ test_mission: 2 });
+    });
+
+    it('a list of groups counts the people of every group in it', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6], group: 'a' },
+          { unit: 'm_civ', count: 2, at: [12, 7], group: 'b' },
+        ],
+        [hold, out({ group: ['a', 'b'], count: 2 })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 4 });
+    });
+
+    it('a flagged evacuation beside an unflagged one counts only its own people', () => {
+      const m = base(
+        [
+          { unit: 'm_civ', count: 2, at: [12, 6], group: 'held' },
+          { unit: 'm_civ', count: 3, at: [12, 7], group: 'residents' },
+        ],
+        [hold, out({ group: 'held' }), out({ id: 'residents_out', hostages: false, group: 'residents', count: 3 })]
+      );
+      expect(ledgerOf(m)).toEqual({ test_mission: 2 });
+    });
   });
 
   // Reuses the zone origin the 'capture: clear the zone, hold it, win' test above
@@ -4673,6 +4972,78 @@ describe('buildings in missions (garrison stance + structure ROE)', () => {
     w.runtime.step([{ kind: 'structureDestroyed', tick: 1, structure: w.hall, by: 0 }]);
     expect(w.runtime.roeScore).toBe(100);
   });
+
+  // GH-3031 (the player's breach, design section 5): a breach leaves the building standing and costs a third of levelling
+  // it, rounded half up, after the mission's multiplier. The house is 6 to level and the hall 30.
+  // Mutations: the full price billed; the multiplier skipped; the half-up dropped (a floor); the raze exemption dropped;
+  // the enemy's breach billed.
+  it('a breach costs a third of levelling: 2 for the house, 10 for the hall, and each breach is billed', () => {
+    const w = buildingWorld({
+      starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+      roe: { enabled: true },
+    });
+    let out = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 0 }]);
+    expect(out.filter((e) => e.kind === 'roe').length).toBe(1);
+    expect(w.runtime.roeScore).toBe(98);
+    out = w.runtime.step([{ kind: 'structureBreached', tick: 2, structure: w.hall, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(88);
+    const ev = out.find((e) => e.kind === 'roe');
+    expect(ev?.kind === 'roe' && ev.penalty).toBe(10);
+    expect(ev?.kind === 'roe' && ev.reason).toBe('Hall breached');
+    // A second breach of the same hall is billed again.
+    w.runtime.step([{ kind: 'structureBreached', tick: 3, structure: w.hall, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(78);
+  });
+
+  it('the enemy\'s breach is not the player\'s to pay for', () => {
+    const w = buildingWorld({
+      starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+      enemy: { garrison: [{ unit: 'b_inf', count: 1, at: [24, 10] }] },
+      roe: { enabled: true },
+    });
+    const out = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 1 }]);
+    expect(out.filter((e) => e.kind === 'roe').length).toBe(0);
+    expect(w.runtime.roeScore).toBe(100);
+  });
+
+  it('a breach is billed after the multiplier: the hall costs 20 at 2, the house 1 at one half, and nothing at 0', () => {
+    const at = (mult: number, structure: 'house' | 'hall'): number => {
+      const w = buildingWorld({
+        starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+        roe: { enabled: true, structure_penalty_mult: mult },
+      });
+      w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w[structure], by: 0 }]);
+      return 100 - w.runtime.roeScore;
+    };
+    expect(at(2, 'hall')).toBe(20);
+    expect(at(2, 'house')).toBe(4);
+    // 3 to level at one half: a third is 1.
+    expect(at(0.5, 'house')).toBe(1);
+    // Half up: 7.5 to level at one quarter, a third is 2.5, billed as 3; 4.5 at 0.15, a third is 1.5, billed as 2.
+    expect(at(0.25, 'hall')).toBe(3);
+    expect(at(0.15, 'hall')).toBe(2);
+    // And down: 1.2 to level at one fifth, a third is 0.4, and nothing is billed.
+    expect(at(0.2, 'house')).toBe(0);
+    expect(at(0, 'hall')).toBe(0);
+  });
+
+  it('breaching a raze target costs nothing, and the raze stays open', () => {
+    const w = buildingWorld(
+      {
+        starting_force: [{ unit: 'm_squad', count: 1, at: [3, 6] }],
+        objectives: [{ id: 'level_it', type: 'raze', primary: true, target: 'depot', seconds: 300 }],
+        roe: { enabled: true, structure_penalty_mult: 1 },
+      },
+      { zones: { depot: [14, 6, 2, 2] }, secondHouse: true }
+    );
+    const onTarget = w.runtime.step([{ kind: 'structureBreached', tick: 1, structure: w.house, by: 0 }]);
+    expect(onTarget.filter((e) => e.kind === 'roe').length).toBe(0);
+    expect(w.runtime.roeScore).toBe(100);
+    expect(w.runtime.objectiveStatus('level_it')).toBe('active');
+    // The house next door is still judged.
+    w.runtime.step([{ kind: 'structureBreached', tick: 2, structure: w.house2, by: 0 }]);
+    expect(w.runtime.roeScore).toBe(98);
+  });
 });
 
 // Mounted delivery (GDD §6). The mission is the only way an AI-driven transport
@@ -5362,6 +5733,8 @@ describe('collapse objective', () => {
   const DISTRICT = [2, 2, 8, 8] as const;
   /** Open ground holding no mouths at all. */
   const BARE = [14, 10, 2, 2] as const;
+  /** Holds tn_a's mouth (3,3) and not tn_b's (4,6). */
+  const ONE_MOUTH = [2, 2, 3, 3] as const;
 
   function collapseWorld(over: Partial<ObjectiveJson> = {}) {
     const sim = new Sim({ seed: 7, width: 24, height: 16, capacity: 16 });
@@ -5385,7 +5758,7 @@ describe('collapse objective', () => {
         return squad;
       },
       markers: {},
-      zones: { district: DISTRICT, bare: BARE },
+      zones: { district: DISTRICT, bare: BARE, one: ONE_MOUTH },
       tunnels: ROUTES,
     });
     rt.start();
@@ -5404,6 +5777,101 @@ describe('collapse objective', () => {
       expect.objectContaining({ kind: 'objective', id: 'o_collapse', status: 'complete' })
     );
     expect(rt.objectiveStatus('o_collapse')).toBe('complete');
+  });
+
+  // GH-3374: the count the objective line draws. Routes 0 and 1 are the objective's; 2 (tn_far) is not.
+  describe('the tunnel count', () => {
+    const tally = (rt: MissionRuntime) => rt.objectiveList.find((o) => o.id === 'o_collapse')?.tunnels;
+
+    it('reads none found, then one found', () => {
+      const { sim, rt } = collapseWorld();
+      expect(tally(rt)).toEqual({ total: 2, found: 0, down: 0 });
+      sim.identifyTunnelTo(0, 0);
+      expect(tally(rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('counts neither a route the other side holds nor a route outside the objective', () => {
+      const { sim, rt } = collapseWorld();
+      sim.identifyTunnelTo(1, 0);
+      sim.identifyTunnelTo(0, 2);
+      sim.debugCollapseTunnel(2);
+      expect(tally(rt)).toEqual({ total: 2, found: 0, down: 0 });
+    });
+
+    it('counts a route that is down as found, seen or not', () => {
+      const { sim, rt } = collapseWorld();
+      sim.debugCollapseTunnel(0);
+      expect(tally(rt)).toEqual({ total: 2, found: 1, down: 1 });
+      sim.identifyTunnelTo(0, 1);
+      expect(tally(rt)).toEqual({ total: 2, found: 2, down: 1 });
+      sim.debugCollapseTunnel(1);
+      expect(tally(rt)).toEqual({ total: 2, found: 2, down: 2 });
+    });
+
+    /** Runs the world until side 0's contact with `route` is below `level`. */
+    const fade = (w: ReturnType<typeof collapseWorld>, route: number, level: number, step: boolean): void => {
+      for (let t = 0; t < 2000 && w.sim.tunnelContactLevel(0, route) >= level; t++) {
+        w.sim.tick();
+        if (step) w.rt.step([]);
+      }
+    };
+    /** Saves `from` as a mid-mission save does and restores it onto a fresh world; returns that world and the rows the
+     *  save's runtime section names. */
+    const reload = (from: ReturnType<typeof collapseWorld>) => {
+      const rows = JSON.parse(new TextDecoder().decode(encodeRuntimeSection(from.rt, from.sim))) as Record<string, unknown>;
+      const to = collapseWorld();
+      restoreSim(to.sim, encodeSim(from.sim, {}, from.rt), to.rt);
+      return { rows, to };
+    };
+
+    it('keeps a route found once the contact has faded', () => {
+      const w = collapseWorld();
+      w.sim.identifyTunnelTo(0, 0);
+      w.rt.step([]);
+      fade(w, 0, 1, true);
+      expect(w.sim.tunnelContactLevel(0, 0)).toBe(0); // premise: the mark is gone
+      expect(tally(w.rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('does not count a route only suspected, at once or later', () => {
+      const w = collapseWorld();
+      (w.sim as unknown as { tnContactState: Uint8Array }).tnContactState[0] = 1; // side 0, route 0: spoil only
+      expect(w.sim.tunnelContactLevel(0, 0)).toBe(1); // premise: suspected
+      expect(tally(w.rt)).toEqual({ total: 2, found: 0, down: 0 });
+      w.rt.step([]);
+      expect(tally(w.rt)).toEqual({ total: 2, found: 0, down: 0 });
+    });
+
+    it('carries a faded find through a save', () => {
+      const w = collapseWorld();
+      w.sim.identifyTunnelTo(0, 1);
+      w.rt.step([]);
+      fade(w, 1, 1, true);
+      const { rows, to } = reload(w);
+      expect(rows.tunnelsSeen).toEqual([1]);
+      expect(to.sim.tunnelContactLevel(0, 1)).toBe(0); // premise: the sim holds no contact either
+      expect(tally(to.rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('writes the list to every save, an empty one included', () => {
+      const w = collapseWorld();
+      w.sim.debugCollapseTunnel(0);
+      const { rows, to } = reload(w); // the mission has not stepped, so nothing is remembered yet
+      expect(rows.tunnelsSeen).toEqual([]);
+      expect(tally(to.rt)).toEqual({ total: 2, found: 1, down: 1 });
+    });
+
+    it('refuses a save whose list names a route no sim can hold', () => {
+      const w = collapseWorld();
+      (w.rt as unknown as { tunnelsSeen: Set<number> }).tunnelsSeen.add(16); // the sim holds routes 0 to 15
+      expect(() => reload(w)).toThrow(/tunnelsSeen/);
+    });
+
+    it('gives an objective over one route no count', () => {
+      const { rt } = collapseWorld({ target: 'one' });
+      expect(rt.objectiveStatus('o_collapse')).toBe('active'); // premise: the zone does hold a route
+      expect(tally(rt)).toBeUndefined();
+    });
   });
 
   it('does not complete while one route in the zone still stands', () => {

@@ -1,5 +1,5 @@
 import { MAX_DEVICES } from './devices';
-import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SITES } from './tuning';
+import { FORMATION_ROWS, MAX_EVAC_POINTS, MAX_PATROL_WAYPOINTS, MAX_SEAL_ANCHORS, MAX_SITES } from './tuning';
 
 // The snapshot schema (net sim snapshot, stage 1, Task 2): the ONE table that
 // gives every own property of `Sim` exactly one class and a shape. The encoder
@@ -243,6 +243,11 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'stRouteMask', cls: 'state', kind: typed('Uint16Array', { fixed: 256 }) },
   { name: 'constructedAt', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'sealQueue', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  // GH-2978: the ground labels are a pure function of the masks, rebuilt on demand.
+  { name: 'reachFoot', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  { name: 'reachVehicle', cls: 'scratch', kind: typed('Int32Array', 'cells') },
+  { name: 'reachFootOk', cls: 'scratch', kind: SCALAR },
+  { name: 'reachVehicleOk', cls: 'scratch', kind: SCALAR },
   { name: 'sealStamp', cls: 'scratch', kind: typed('Int32Array', 'cells') },
   { name: 'sealGen', cls: 'state', kind: SCALAR },
   { name: 'stCx', cls: 'state', kind: typed('Int32Array', { fixed: 256 }) },
@@ -255,6 +260,14 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'structureOfTile', cls: 'state', kind: typed('Int32Array', 'cells') },
   { name: 'pinnedTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'routed', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // GH-18 (surrender and prisoners): six columns and the `surrenderLive` latch, encoded even when surrender is off.
+  { name: 'prisoner', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'rearSent', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'prisonerBy', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'prisonerGuard', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'lastHostileTick', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'surrenderExempt', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'surrenderLive', cls: 'state', kind: SCALAR },
   { name: 'lastDamagedTick', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'veterancy', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'apsAmmo', cls: 'state', kind: typed('Int32Array', 'capacity') },
@@ -338,6 +351,13 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // sepWait/sepLast carry a hull's blocked count across ticks and are hashed: state.
   { name: 'sepWait', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'sepLast', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // GH-2990: what a hull owes before it may stop (a refused stop's count, or an accepted one). Hashed: state.
+  { name: 'sepThru', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  // Its hash latch (a scalar, state): set by the first refused stop, so an untouched world hashes as before.
+  { name: 'sepThruLive', cls: 'state', kind: SCALAR },
+  // Where the stop now refused was first refused: the origin of the rule's distance limit.
+  { name: 'sepThruX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepThruY', cls: 'state', kind: typed('Int32Array', 'capacity') },
   // The bucket grid is rebuilt at the top of every stepMovement before any read.
   { name: 'sepHead', cls: 'scratch', kind: typed('Int32Array', 'any') },
   { name: 'sepNext', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
@@ -345,6 +365,7 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'sepCols', cls: 'config', kind: SCALAR },
   // Capsule scratch and the overlap out-buffer, written before every read.
   { name: 'sepCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 15 }) },
+  { name: 'sepGoalCap', cls: 'scratch', kind: typed('Int32Array', { fixed: 10 }) },
   { name: 'sepOut', cls: 'scratch', kind: typed('Int32Array', { fixed: 4 }) },
   // True once a registered type declares a footprint. addUnitType sets it, which a match boot
   // repeats, but the rule for a doubtful property is state, and a scalar costs nothing.
@@ -467,6 +488,57 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'bornOfOfficer', cls: 'state', kind: typed('Int32Array', 'capacity') },
   { name: 'firstEngager', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
   { name: 'officerLive', cls: 'state', kind: SCALAR },
+  // GH-10 S2 (ordered repair), APPENDED. The repairer's target, the patient's worker, step and clock (per-unit state: `repairBy` is
+  // rewritten every stepUpkeep, but `repairJobOf` reads it between ticks, so it is state, not scratch) and the `repairLive` hash latch.
+  // Encoded even when no world orders a repair, so the format pin moves by exactly these five rows.
+  { name: 'repairTarget', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairBy', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairStep', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'repairTicks', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'repairLive', cls: 'state', kind: SCALAR },
+  // GH-3016 (weapon magazines), APPENDED: the rounds left in each weapon slot and the `storesLive` hash latch. Encoded even when no type has a
+  // magazine, so the format pin moves by exactly these two rows.
+  { name: 'storesLeft', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
+  { name: 'storesLive', cls: 'state', kind: SCALAR },
+  // GH-3031 (the player's breach, S1), APPENDED: each unit's demolition mode (0 none, 1 on a breach order, 2 a demolisher held
+  // off automatic demolition since its last breach or, GH-3290, since a repair order), the `breachLive` latch hash() reads the
+  // column behind (set by the first accepted breach order or the first repair order a demolisher takes, never cleared), and
+  // `breachOpen`: whether this world takes the breach order at all (config: fixed by the constructor option, and a snapshot
+  // with a unit ON a breach is refused by a world built without it).
+  { name: 'demoMode', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'breachOpen', cls: 'config', kind: SCALAR },
+  { name: 'breachLive', cls: 'state', kind: SCALAR },
+  // GH-73 (B1, sited fortification), APPENDED. The run columns of the site table and the flag that folds them, and the seal
+  // anchors with their counts: all state, read by the next construct or stake (and the anchors are registered once at load,
+  // but a forward camp appends one mid-mission). The anchor seal's per-tile bar and per-anchor labels are scratch: written
+  // and cleared inside one check.
+  { name: 'siteDir', cls: 'state', kind: typed('Int8Array', { fixed: MAX_SITES }) },
+  { name: 'siteLen', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_SITES }) },
+  { name: 'siteCursor', cls: 'state', kind: typed('Uint8Array', { fixed: MAX_SITES }) },
+  { name: 'runLive', cls: 'state', kind: SCALAR },
+  { name: 'sealAnchorTile', cls: 'state', kind: typed('Int32Array', { fixed: 2 * MAX_SEAL_ANCHORS }) },
+  { name: 'sealAnchorCount', cls: 'state', kind: SCALAR },
+  { name: 'sealAnchorSkipped', cls: 'state', kind: SCALAR },
+  { name: 'sealBar', cls: 'scratch', kind: typed('Uint8Array', 'cells') },
+  { name: 'anchorBefore', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
+  { name: 'anchorAfter', cls: 'scratch', kind: typed('Int32Array', { fixed: MAX_SEAL_ANCHORS }) },
+  // GH-73 (B5, the foot cost; GH-66 S4), APPENDED. The per-tile foot cost (set while a live costed barrier stands, cleared on
+  // its collapse or removal) and the flag that folds it into hash() and turns it on in the foot fields and `stepMovement`:
+  // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
+  { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
+  { name: 'footCostLive', cls: 'state', kind: SCALAR },
+  // GH-3282 (missile resupply S2), APPENDED: the restock time covering each unit (an aura column, rewritten every aura
+  // cadence and read every tick between), each unit's clock toward its next round, and the `restockLive` latch that, with
+  // `storesLive`, folds both into hash(). Encoded even when no type restocks, so the format pin moves by exactly these rows.
+  { name: 'auraRestock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockClock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockLive', cls: 'state', kind: SCALAR },
+  // GH-3261 (sorties), APPENDED: the structure an aircraft with a `sortie` calls home (-1: none), the ground it was delivered on, and the
+  // `sortieLive` hash latch. Encoded even when no type has a `sortie`, so the format pin moves by exactly these four rows.
+  { name: 'sortieHome', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeY', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieLive', cls: 'state', kind: SCALAR },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

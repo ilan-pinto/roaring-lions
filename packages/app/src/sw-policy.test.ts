@@ -93,6 +93,7 @@ describe.each(DEPLOYMENTS)('the service worker policy ($name)', ({ sw, base }) =
     for (const p of [
       'meshes/inf_squad.glb',
       'meshes/vehicles/mbt_lavi.glb',
+      'meshes-half/vehicles/mbt_lavi.glb',
       'textures/desert_sand_tile.jpg',
       'fonts/inter.woff2',
       'audio/ui_click.ogg',

@@ -72,6 +72,7 @@ function world(edit?: (m: MissionJson) => void, seed = 424242): World {
     zones: map.zones,
     tunnels: [],
     ledger: {},
+    surrender: true, // GH-18 B2: as the campaign mission start sets it
     unitInfo: () => null,
   });
   rt.start();

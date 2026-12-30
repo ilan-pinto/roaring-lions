@@ -200,5 +200,9 @@ describe('what stands beside the minimap clears the frame (GH-2992)', () => {
     const rows = RULES.filter((r) => r.selectors.join(', ') === '.rl-orders, .rl-cluster');
     expect(rows).toHaveLength(1);
     expect(new Map(rows[0].decls).get('max-width')).toBe(bound);
+    // GH-3347: the lines that hold those rows keep the same bound.
+    const lines = RULES.filter((r) => r.selectors.join(', ') === '.rl-sel__orders, .rl-sel__cards');
+    expect(lines).toHaveLength(1);
+    expect(new Map(lines[0].decls).get('max-width')).toBe(bound);
   });
 });

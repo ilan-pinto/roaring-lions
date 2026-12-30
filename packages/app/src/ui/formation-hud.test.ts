@@ -140,8 +140,9 @@ describe('the formation row', () => {
     expect(r.btn('ambush').textContent).toBe('Ambush Y');
     expect(['column', 'attack', 'ambush'].map((id) => r.btn(id).dataset.inert)).toEqual(['0', '0', '0']);
     // The row sits above the order row.
-    const sel = r.row!.parentElement!;
-    expect([...sel.children].indexOf(r.row!)).toBeLessThan([...sel.children].indexOf(sel.querySelector('.rl-orders:not(.rl-orders--formation)')!));
+    const line = r.row!.parentElement!; // GH-3347: the two rows share one wrapping line
+    expect(line.className).toBe('rl-sel__orders');
+    expect([...line.children].indexOf(r.row!)).toBeLessThan([...line.children].indexOf(line.querySelector('.rl-orders:not(.rl-orders--formation)')!));
   });
 
   it('is absent for one unit, and for nobody', () => {

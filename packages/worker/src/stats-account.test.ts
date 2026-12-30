@@ -4,6 +4,9 @@ import { handleIngest } from './ingest';
 import * as stats from './stats';
 import type { Env } from './d1';
 import { sessionCookieHeader } from './auth';
+import { units } from '@lions/data';
+import { isTelemetryEvent } from '@lions/data/telemetry';
+import { ACCOUNT_TEXT, LIST_MAX } from './list-limits';
 
 const T0 = Date.UTC(2026, 8, 27);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -39,7 +42,7 @@ describe('accounts (GH-254)', () => {
   it('lists the latest snapshot per real player, with a truncated id', async () => {
     const { db } = await seeded();
     expect(await stats.accounts(db, all)).toEqual([
-      { player: '00000000', tester: 'dani', lastSeen: T0 + 5, credits: 185, earned: 300, unlocks: [], tiers: ['inf_squad.armour.1'] },
+      { player: '00000000', tester: 'dani', lastSeen: T0 + 5, credits: 185, earned: 300, unlocks: '[]', unlocked: 0, tiers: '["inf_squad.armour.1"]', upgrades: 1 },
     ]);
   });
 
@@ -48,7 +51,7 @@ describe('accounts (GH-254)', () => {
     const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') } };
     const send = (events: unknown[]) => handleIngest(new Request('https://g.dev/api/events', { method: 'POST', body: JSON.stringify({ events }) }), env, T0 + 1000);
     await send([base(7, T0, { tester: 'dani', type: 'account', reason: 'purchase', credits: 5, earned: 9, unlocks: [], tiers: ['mbt_lavi.armour.2', 'mbt_lavi.firepower.3b'], item: 'mbt_lavi.firepower.3b', price: 950 })]);
-    expect((await stats.accounts(db, all))[0]?.tiers).toEqual(['mbt_lavi.armour.2', 'mbt_lavi.firepower.3b']);
+    expect((await stats.accounts(db, all))[0]?.tiers).toBe('["mbt_lavi.armour.2","mbt_lavi.firepower.3b"]');
     const before = (await db.prepare('SELECT COUNT(*) AS n FROM accounts').first<{ n: number }>())?.n;
     await send([base(8, T0, { type: 'account', reason: 'purchase', credits: 5, earned: 9, unlocks: [], tiers: ['mbt_lavi.firepower.3c'], item: 'mbt_lavi.firepower.3c', price: 950 })]);
     expect((await db.prepare('SELECT COUNT(*) AS n FROM accounts').first<{ n: number }>())?.n).toBe(before);
@@ -101,7 +104,7 @@ describe('loadouts (GH-254)', () => {
 });
 
 describe('accounts (GH-254 fix): a malformed row must not 500 the whole page', () => {
-  it('falls back to [] for unlocks/tiers on just the bad row, and still returns every other row', async () => {
+  it('sends no text and counts nothing for unlocks/tiers on just the bad row, and still returns every other row', async () => {
     const { db } = await seeded();
     // Hand-insert a second row whose JSON columns are not JSON at all.
     await db.raw.exec(
@@ -109,9 +112,99 @@ describe('accounts (GH-254 fix): a malformed row must not 500 the whole page', (
     );
     const rows = await stats.accounts(db, all);
     expect(rows).toEqual([
-      { player: 'badplaye', tester: null, lastSeen: T0 + 10, credits: 5, earned: 5, unlocks: [], tiers: [] },
-      { player: '00000000', tester: 'dani', lastSeen: T0 + 5, credits: 185, earned: 300, unlocks: [], tiers: ['inf_squad.armour.1'] },
+      { player: 'badplaye', tester: null, lastSeen: T0 + 10, credits: 5, earned: 5, unlocks: '', unlocked: 0, tiers: '', upgrades: 0 },
+      { player: '00000000', tester: 'dani', lastSeen: T0 + 5, credits: 185, earned: 300, unlocks: '[]', unlocked: 0, tiers: '["inf_squad.armour.1"]', upgrades: 1 },
     ]);
+  });
+});
+
+describe('accounts (GH-3004): what one account sends the page is bounded', () => {
+  const open = () => {
+    const db = openTestD1();
+    const env: Env = { DB: db, ASSETS: { fetch: async () => new Response('') } };
+    const send = (events: unknown[]) => handleIngest(new Request('https://g.dev/api/events', { method: 'POST', body: JSON.stringify({ events }) }), env, T0 + 1000);
+    return { db, send };
+  };
+  // The longest lists a stored row can hold: 64 unit names of 32 characters, 256 upgrade names of 68. Intake took any name of
+  // those shapes until it knew the game's own (`known-only.ts`), and rows are kept 180 days, so such a row is put as it was stored.
+  const stored = (db: ReturnType<typeof openTestD1>) => db.raw.prepare('INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, tester, dev) VALUES (?, ?, 1, 1, ?, ?, NULL, 0)');
+  const longUnits = Array.from({ length: 64 }, (_, i) => `u${String(i).padStart(31, '0')}`);
+  const longTiers = Array.from({ length: 256 }, (_, i) => `${'t'.repeat(32)}.k${String(i).padStart(31, '0')}.9b`);
+
+  it('its limits, literal', () => {
+    expect(ACCOUNT_TEXT).toEqual({ unlocks: 600, tiers: 2_500 });
+    expect(LIST_MAX.accounts).toBe(500);
+  });
+
+  it('the largest account a stored row holds: both counts are whole, and the first 600 and 2,500 characters of its lists are sent', async () => {
+    const { db, send } = open();
+    const event = base(1, T0, { type: 'account', reason: 'purchase', credits: 1, earned: 1, unlocks: longUnits, tiers: longTiers });
+    expect(isTelemetryEvent(event)).toBe(true); // the shapes intake takes
+    stored(db).run(id(1), T0, JSON.stringify(longUnits), JSON.stringify(longTiers));
+    const rows = await stats.accounts(db, all);
+    expect(rows).toHaveLength(1);
+    expect([rows[0]?.unlocked, rows[0]?.upgrades]).toEqual([64, 256]);
+    expect(rows[0]?.unlocks).toBe(JSON.stringify(longUnits).slice(0, 600));
+    expect(rows[0]?.tiers).toBe(JSON.stringify(longTiers).slice(0, 2_500));
+    expect([rows[0]?.unlocks.length, rows[0]?.tiers.length]).toEqual([600, 2_500]);
+    // The same account sent today: none of these is a name the game has, so each is stored as an other. The counts are the same.
+    await send([{ ...event, player: id(2), t: T0 + 1 }]);
+    const [today] = await stats.accounts(db, all);
+    const others = (n: number) => JSON.stringify(Array.from({ length: n }, () => '~other'));
+    expect([today?.player, today?.unlocked, today?.upgrades]).toEqual(['00000000', 64, 256]);
+    expect([today?.unlocks, today?.tiers]).toEqual([others(64), others(256)]);
+    expect([others(64).length, others(256).length]).toEqual([577, 2_305]); // eight characters a name, a comma between: whole inside each cut
+  });
+
+  // The answer is largest when the text sent holds the most quotes, since each is two bytes in it: all 64 and all 256 names inside
+  // the cuts, filling them exactly. 23 names of seven characters and 41 of six make 600; 195 of seven and 61 of six make 2,500.
+  it('501 accounts whose lists fill the cuts with whole names, the most there can be: the answer is under 2 MB', async () => {
+    const { db } = open();
+    const units67 = Array.from({ length: 64 }, (_, i) => `u${String(i).padStart(i < 23 ? 6 : 5, '0')}`);
+    const tiers67 = Array.from({ length: 256 }, (_, i) => (i < 195 ? `t.k${i.toString(36).padStart(2, '0')}.1` : `t.${i.toString(36).padStart(2, '0')}.1`));
+    expect([JSON.stringify(units67).length, JSON.stringify(tiers67).length]).toEqual([600, 2_500]);
+    const tester = 't'.repeat(32);
+    expect(isTelemetryEvent(base(0, T0, { type: 'account', reason: 'purchase', credits: 100_000, earned: 100_000, unlocks: units67, tiers: tiers67, tester }))).toBe(true);
+    const put = db.raw.prepare('INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, tester, dev) VALUES (?, ?, 100000, 100000, ?, ?, ?, 0)');
+    for (let p = 0; p < 501; p++) put.run(id(p), T0 + p, JSON.stringify(units67), JSON.stringify(tiers67), tester);
+    const rows = await stats.accounts(db, all);
+    expect(rows).toHaveLength(501);
+    expect([rows[0]?.unlocks, rows[500]?.tiers]).toEqual([JSON.stringify(units67), JSON.stringify(tiers67)]);
+    expect([rows[0]?.unlocks.split('"').length, rows[0]?.tiers.split('"').length]).toEqual([129, 513]); // 128 and 512 quotes: every name whole
+    const bytes = JSON.stringify(rows).length;
+    expect(bytes).toBeLessThan(2_000_000);
+    expect(bytes).toBeGreaterThan(1_960_000); // not vacuous: the text that fits is there
+  });
+
+  it('a list stored as bytes and not as text is no list: nothing of it is sent', async () => {
+    const { db } = open();
+    const put = db.raw.prepare('INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, tester, dev) VALUES (?, ?, 1, 1, ?, ?, NULL, 0)');
+    put.run(id(1), T0, Buffer.from('["inf_squad"]'), Buffer.from('["inf_squad.armour.1"]'));
+    put.run(id(2), T0 + 1, '["inf_squad"]', '["inf_squad.armour.1"]');
+    const rows = await stats.accounts(db, all);
+    expect(rows.map((r) => [r.unlocks, r.unlocked, r.tiers, r.upgrades])).toEqual([['["inf_squad"]', 1, '["inf_squad.armour.1"]', 1], ['', 0, '', 0]]);
+  });
+
+  it('every unit and every upgrade the game has fits whole: an account that holds them all is listed in full', async () => {
+    const { db, send } = open();
+    const unlocks = Object.values(units).filter((u) => u.faction === 'kdf').map((u) => u.id).sort();
+    const tiers = Object.values(units).flatMap((u: { id: string; upgrades?: Record<string, unknown> }) => Object.keys(u.upgrades ?? {}).map((track) => `${u.id}.${track}.3b`)).sort();
+    expect(unlocks.length).toBeGreaterThanOrEqual(32);
+    expect(tiers.length).toBeGreaterThanOrEqual(80);
+    const event = base(1, T0, { type: 'account', reason: 'purchase', credits: 1, earned: 1, unlocks, tiers });
+    expect(isTelemetryEvent(event)).toBe(true);
+    await send([event]);
+    const [row] = await stats.accounts(db, all);
+    expect(JSON.parse(row?.unlocks ?? '')).toEqual(unlocks); // the whole stored text: nothing was cut
+    expect(JSON.parse(row?.tiers ?? '')).toEqual(tiers);
+    expect([row?.unlocked, row?.upgrades]).toEqual([unlocks.length, tiers.length]);
+  });
+
+  it('text that is JSON but no list is not sent and counts nothing; a list is sent as it is, whatever it holds', async () => {
+    const { db } = open();
+    db.raw.exec(`INSERT INTO accounts (player, t, credits, earned, unlocks, tiers, tester, dev) VALUES ('p1', ${T0}, 1, 1, '{"a":"b"}', '["a b",7,"ok.one.1"]', NULL, 0)`);
+    const [row] = await stats.accounts(db, all);
+    expect([row?.unlocks, row?.unlocked, row?.tiers, row?.upgrades]).toEqual(['', 0, '["a b",7,"ok.one.1"]', 3]);
   });
 });
 
@@ -126,7 +219,7 @@ describe('routes', () => {
       const res = await stats.handleStats(new Request(`https://g.dev${path}`, { headers: { cookie } }), withPw, T0);
       expect(res.status).toBe(200);
       const body = (await res.json()) as unknown;
-      // GH-2480: loadouts answers { missions, capped }; accounts is still a list.
+      // GH-2480: loadouts answers { missions }; accounts is still a list.
       expect(Array.isArray(path.endsWith('loadouts') ? (body as { missions: unknown }).missions : body)).toBe(true);
     }
   });

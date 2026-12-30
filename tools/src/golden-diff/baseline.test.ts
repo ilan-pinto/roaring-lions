@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
-import { meshManifestFor, meshPlanFor } from '../../../packages/app/src/mesh-catalogue';
+import { meshManifestFor, meshPlanFor, MISSION_UNIT_PICTURES } from '../../../packages/app/src/mesh-catalogue';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
@@ -494,7 +494,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
   it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
     const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
     expect(opts.backdrop?.pieces.length).toBe(46);
-    const kitUrl = meshManifestFor(meshPlanFor(map, new Set())).backdrop;
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set()), MISSION_UNIT_PICTURES).backdrop;
     expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
     // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
     const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));
@@ -824,7 +824,10 @@ describe('BASELINES layerChecks', () => {
         byLayer.set(check.layer, [...(byLayer.get(check.layer) ?? []), id]);
       }
     }
-    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet', 'relief']);
+    // GH-3187: `relief` no longer declares scatter. Its map's calm ground leaves almost no grain mesh in the frame (134 px
+    // against a floor of 1375), and the floor was not lowered to fit. Scatter still has three maps: `quiet` and
+    // `open-ground` are arid, `aftermath` is the highland's.
+    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet']);
     expect(byLayer.get('decor')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     expect(byLayer.get('ground-albedo')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     // Only two scenarios frame a building at all; `open-ground` and `relief`
@@ -948,7 +951,7 @@ describe('BASELINES layerChecks', () => {
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
         // ramp is smooth -- so the pixel floor is 0 and the magnitude carries it.
         haze: { px: 4, mean: 0.3875 },
-        scatter: { px: 4344, mean: 0.4536 },
+        // No scatter row: the check left this scenario with GH-3187 (see `baseline.ts`).
         decor: { px: 52587, mean: 4.7771 },
         'ground-albedo': { px: 8, mean: 1.9043 },
         vignette: { px: 59402, mean: 3.4137 },
@@ -1196,6 +1199,8 @@ describe('the `graded` scenario (look uplift L2, GH-943)', () => {
     if (!check) return;
     // Literals, measured 2 Nov 2026 (3 of 3 bit-identical): the signal with the grade on, and the 0 a disabled grade reads.
     expect(evaluateLayerCheck(summary({ diffPixels: 186, meanAbsChannelDelta: 5.0668 }), check).ok).toBe(true);
+    // GH-3098: the same frame without the old blue tunnel corridor, which carried 180 of the 188 pixels CI read before it (24 Dec 2026).
+    expect(evaluateLayerCheck(summary({ diffPixels: 8, meanAbsChannelDelta: 4.9717 }), check).ok).toBe(true);
     expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
   });
 });

@@ -150,22 +150,68 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['rocket_battery', -7, 3],
 ];
 
+/**
+ * Sarim's force on `wadi_tarfan` and on `wadi_tarfan_l` (GH-2990), one unit apart from `VERSUS_SARIM` each. Once a vehicle goes round a parked vehicle, drives
+ * through it if it must and does not stop inside (GH-2962, GH-2990), the KDF's armour arrives differently on these two maps and the generic table reads off
+ * level in opposite directions: Sarim ahead on the small map, the KDF ahead on the large one. So the small map's Sarim fields one rocket battery fewer (the
+ * table's last entry, so no other id or per-entity stream moves) and the large map's one Kornet team more (appended, for the same reason; it stands in the
+ * second line at dy -3, between two of its own). Neither changes an offset of the other 25.
+ *
+ * KDF share, KDF / Sarim at the friendly end, three seed blocks summed (the probe's seed indices 240..431, 12000..12191 and 13000..13383; 768 games a cell). The
+ * first block is the one the twelve candidates were screened on and the second the one the finalists were compared on, so the sum flatters the choice a little;
+ * the third, half the games, was read after it:
+ *   wadi_tarfan, economy:   before the movement change 48.2% / 47.4%; with it and the generic table 42.8% / 40.2%; with this table 45.4% / 45.2%.
+ *   wadi_tarfan, camp mode: 53.0% / 51.4%; 50.1% / 47.1%; 54.0% / 53.9%.
+ *   wadi_tarfan_l, economy:   48.2% / 45.8%; 54.2% / 54.2%; 45.8% / 47.7%.
+ *   wadi_tarfan_l, camp mode: 56.0% / 59.9%; 56.2% / 59.5%; 52.9% / 52.7%.
+ * Every cell is inside 60/40 with the generic table too (the narrowest 40.2%); the tables bring all eight to between 45% and 55%. Still tuned points: twelve
+ * one-unit tables were read on the first block (one more or one fewer of each type, and the whole force a tile forward or back), and on the large map one more
+ * rocket battery reads as well as one more Kornet team (50.7% / 52.6% and 54.6% / 55.7%).
+ */
+export const VERSUS_SARIM_WADI_TARFAN: readonly SandboxPlacement[] = VERSUS_SARIM.slice(0, -1);
+export const VERSUS_SARIM_WADI_TARFAN_L: readonly SandboxPlacement[] = [...VERSUS_SARIM, ['atgm_cell', 0, -3]];
+
 /** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not
  *  the map's name, and keying here means no caller has to pass the table (the probes that forgot the reserved ground once described a world no room builds). */
-const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([[VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM]]);
+const SARIM_BY_SEATS: ReadonlyMap<SandboxAnchors, readonly SandboxPlacement[]> = new Map([
+  [VERSUS_SEATS.tel_marum, VERSUS_SARIM_TEL_MARUM],
+  [VERSUS_SEATS.wadi_tarfan, VERSUS_SARIM_WADI_TARFAN],
+  [VERSUS_SEATS.wadi_tarfan_l, VERSUS_SARIM_WADI_TARFAN_L],
+]);
 
 /** A seat's force handicap (GH-1389, `SeatConfig.withhold`): unit type id -> how many of its placements stay home. */
 export type Withhold = Readonly<Record<string, number>>;
+
+/** GH-3349: one swap as the spawner takes it: the Store special that is fielded, and the unit whose place it takes
+ *  (`data/computer/swaps.json`, through `offline-swaps.ts`). */
+export type ForceSwap = readonly [special: string, base: string];
 
 /**
  * The force a faction fields in a versus room. With a `withhold` (a computer level's stated force handicap, GH-1389) the
  * LAST `n` placements of each named type are left out and every other placement keeps its order; a count above what the
  * force fields leaves none of that type, and a type the force does not field leaves nothing out. Absent, or empty, it is
  * the very array, so a room with no level spawns what it always did.
+ *
+ * With `swaps` (GH-3349, an offline match against the computer that has no camp) each special then stands where the FIRST
+ * placement of its base still in the force stood, on that placement's own offsets and in its place in the order, so the
+ * force has as many bodies as before and every other placement keeps its index. The level's units stay home first: a base
+ * with no placement left throws, because a config that asks for it was refused before a world (`swapsRefusal`). Absent, or
+ * empty, nothing is copied: the result is what it was without the parameter.
  */
-export function versusForceOf(faction: Faction, withhold?: Withhold, anchors?: SandboxAnchors): readonly SandboxPlacement[] {
+export function versusForceOf(faction: Faction, withhold?: Withhold, anchors?: SandboxAnchors, swaps?: readonly ForceSwap[]): readonly SandboxPlacement[] {
   const force = faction === 'sarim' ? (anchors === undefined ? undefined : SARIM_BY_SEATS.get(anchors)) ?? VERSUS_SARIM : VERSUS_KDF;
-  if (withhold === undefined || Object.keys(withhold).length === 0) return force;
+  const kept = withhold === undefined || Object.keys(withhold).length === 0 ? force : withheld(force, withhold);
+  if (swaps === undefined || swaps.length === 0) return kept;
+  const out = [...kept];
+  for (const [special, base] of swaps) {
+    const i = out.findIndex((p) => p[0] === base);
+    if (i < 0) throw new Error(`versusForceOf: no ${base} is left in the ${faction} force for ${special} to take the place of`);
+    out[i] = [special, out[i][1], out[i][2]];
+  }
+  return out;
+}
+
+function withheld(force: readonly SandboxPlacement[], withhold: Withhold): readonly SandboxPlacement[] {
   const left = new Map(Object.entries(withhold));
   const out: SandboxPlacement[] = [];
   for (let i = force.length - 1; i >= 0; i--) {
@@ -185,9 +231,12 @@ export function factionsBySide(config: Pick<MatchConfig, 'seats'> | null): [Fact
   return out;
 }
 
-/** Every unit type a versus room can field, for the mesh roster: both factions' forces. */
-export function versusUnitTypes(factions: readonly [Faction, Faction]): Set<string> {
-  return new Set(factions.flatMap((f) => versusForceOf(f).map(([id]) => id)));
+/** Every unit type a versus room can field, for the mesh roster: both factions' forces, and (GH-3349) the specials either
+ *  side's `swaps` put in a standard unit's place, so a swapped unit has its mesh at boot like any other placed one. */
+export function versusUnitTypes(factions: readonly [Faction, Faction], swaps?: readonly [readonly ForceSwap[], readonly ForceSwap[]]): Set<string> {
+  const out = new Set(factions.flatMap((f) => versusForceOf(f).map(([id]) => id)));
+  for (const side of swaps ?? []) for (const [special] of side) out.add(special);
+  return out;
 }
 
 /** A versus match (network design §9, N1): each side's faction force --
@@ -207,7 +256,8 @@ export function versusUnitTypes(factions: readonly [Faction, Faction]): Set<stri
  *  each side spawns the types its own kit registered. `withhold`, by SIDE, is each side's stated force handicap
  *  (GH-1389): absent on both, as in every room but an offline match against a computer level. `reserved` (GH-1360 S4) is the ground the layout
  *  keeps clear (`versus-reserved.ts`: a room's camps and win-mode grounds); absent, as in the probes' bare worlds, nothing is. `null` (`roomReserved` for a
- *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. */
+ *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. `swaps`, by SIDE (GH-3349), is the
+ *  specials each side fields in place of a standard unit (`versusForceOf`): absent on both, as in every room and every match before it. */
 export function versusSpawns(
   sim: Sim,
   typeOf: Map<string, number> | readonly [Map<string, number>, Map<string, number>],
@@ -216,6 +266,7 @@ export function versusSpawns(
   ends: readonly [SpawnEnd, SpawnEnd] = ['friendly', 'hostile'],
   withhold: readonly [Withhold | undefined, Withhold | undefined] = [undefined, undefined],
   reserved?: ReadonlySet<number> | null,
+  swaps: readonly [readonly ForceSwap[] | undefined, readonly ForceSwap[] | undefined] = [undefined, undefined],
 ): VersusForce {
   if (ends[0] === ends[1]) throw new Error(`versusSpawns: the two sides need two ends, got ${ends[0]} twice`);
   const typeOfBySide = typeOf instanceof Map ? [typeOf, typeOf] as const : typeOf;
@@ -228,8 +279,8 @@ export function versusSpawns(
   const faceA = hostileFacing(bx, by, ax, ay); // the friendly end looks at the hostile one
   const faceB = hostileFacing(ax, ay, bx, by); // the hostile end looks back
   const bySide: [number[], number[]] = [[], []];
-  for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly], anchors)) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
-  for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile], anchors)) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
+  for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly], anchors, swaps[atFriendly])) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
+  for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile], anchors, swaps[atHostile])) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
   // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
   // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
   if (reserved !== null) {

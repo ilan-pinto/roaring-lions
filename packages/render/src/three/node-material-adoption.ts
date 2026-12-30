@@ -77,7 +77,10 @@ export function legacyTwinSlot(m: THREE.Material): TwinSlot | null {
   }
   // `rl-ground`, and the wet programs `rl-ground-wet` / `rl-ground-wet-<id>` (`GroundMaterial.customProgramCacheKey`).
   // SPIKE (`&antitile`): `rl-ground-antitile` (and the wet keys with the suffix, which the prefix above already takes).
-  if (key === 'rl-ground' || key === 'rl-ground-antitile' || key === 'rl-ground-t2' || key.startsWith('rl-ground-wet')) return 'ground';
+  // GH-3187: `rl-ground-t2-soft` and `rl-ground-t2-soft-land`, a land map's ground (`land.ground`). The twin draws them as it
+  // draws `rl-ground-t2` and names the rest (`GROUND_LAND_TERM`); off this list a land map's ground had no twin and the node
+  // path hid it, so the map drew with no ground at all.
+  if (key === 'rl-ground' || key === 'rl-ground-antitile' || key === 'rl-ground-t2' || key === 'rl-ground-t2-soft' || key === 'rl-ground-t2-soft-land' || key.startsWith('rl-ground-wet')) return 'ground';
   if (FOLIAGE_KEYS.has(key)) return 'foliage';
   const segments = hookSegments(m);
   if (segments.length === 0) return null;

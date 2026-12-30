@@ -51,8 +51,13 @@ describe('defend: a threat at the camp is met at the camp', () => {
     // switch wins on 4 (12 against 4), 7 (38 against 37) and 14 (37 against 35), ties on 0, 2, 10, 12, 13 and 15, and loses on 1, 3, 5, 6, 8, 9 and 11. On dev it won on 4, 6, 7, 8 and 14 and lost on 1, 3, 5, 9 and 11.
     // Seeds 4 and 8 since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the rush opponent's opening group dresses one row deeper and the fights re-toss; seed 14 now ties, 35 against 35): of
     // seedOf(0..19) the defend switch wins on 4 (17 against 8), 6 (1 against 0), 8 (16 against 0), 11 (4 against 2) and 18 (4 against 2), ties on 0, 2, 5, 7, 10, 13, 14 and 15, and loses on 1, 3, 9, 12, 16, 17 and 19.
+    // Seeds 1 and 7 since GH-2962 / GH-2990 (a vehicle holds off a standing one, drives round it, and on a full count drives through and clears it; every game with vehicles re-tosses):
+    // seed 4 now ties (31 against 31) and seed 8 loses (1 against 13). Of seedOf(0..19) the defend switch wins on 0 (23 against 20), 1 (6 against 5), 2 (7 against 3), 3 (12 against 11),
+    // 7 (16 against 6), 9 (8 against 4), 12 (28 against 7) and 15 (23 against 19), ties on 4, 5, 10, 11, 13, 14, 16, 17 and 18, and loses on 6, 8 and 19. Those are read with Sarim's own
+    // starting table for this map (GH-2990, a commit that can be left out); with the generic table the switch wins on 1 (2 against 0), 5, 7 (29 against 20), 8, 13 and 18. Seeds 1 and
+    // 7 win under both, so the pick holds either way.
     // Like the earlier picks, these are seeds where it wins and not a rate: the scan is GH-1921.
-    for (const n of [4, 8]) {
+    for (const n of [1, 7]) {
       const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
       const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
       expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
@@ -69,8 +74,11 @@ describe('the guard: what was built stays to defend', () => {
     // Seed 8 since GH-2750 (anti-armour weapons rank KDF's unarmed D9 at its plain distance; 12 units against 9 with the guard off): seed 4 now ends 19 against 30. Of seedOf(0..15)
     // the guard is ahead on 8, 9 (9 against 5) and 11 (4 against 1), level on 2, 6, 7, 10, 13, 14 and 15, and behind on 0, 1, 3, 4, 5 and 12 (it was ahead on six). Fewer seeds show
     // the guard's gain: a real drop on this one cell and sixteen seeds, so a read to watch, not a measured rate.
-    const on = playGame(underAttack, seedOf(8), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(underAttack, seedOf(8), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
+    // Seed 19 since GH-2962 / GH-2990 (9 units against 5 with the guard off): seed 8 now ends 1 against 0 with Sarim's own starting table for this map (GH-2990, a commit that can be
+    // left out) and 17 against 22 with the generic one. Of seedOf(0..19), with the map's own table, the guard is ahead on 1 (6 against 1), 2, 3, 8, 9, 10, 12 and 19, level on 6 and 11, and
+    // behind on 0, 4, 5, 7 and 13 to 18; with the generic table it is ahead on 2, 4, 14, 15, 16 and 19 (7 against 0). Seeds 2 and 19 are ahead under both, so the pick holds either way.
+    const on = playGame(underAttack, seedOf(19), { commander: 'slice1', capTicks: CAP });
+    const off = playGame(underAttack, seedOf(19), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
     expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
   }, 120_000);
 });

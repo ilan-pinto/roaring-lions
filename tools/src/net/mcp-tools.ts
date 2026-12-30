@@ -92,6 +92,8 @@ export const ORDER_WITHHELD = {
   assaultOrder: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
   digIn: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
   priorityCall: { legal: false, why: 'officers stay out of versus; every room drops their orders (GH-298)' },
+  // The ordered repair (GH-10): on the wire since S3, and closed in versus rooms until a versus probe (the repair design, D9).
+  repair: { legal: false, why: 'the ordered repair is closed in versus rooms until a versus probe (GH-10, D9)' },
   // Capture the flag v2 (GH-976): the sim's set-up command. The wire opens in WP4 and the verbs in WP8.
   setupReady: { legal: false, why: 'set-up commands open in WP4' },
   fortify: { legal: false, why: 'set-up commands open in WP4' },
@@ -708,6 +710,10 @@ function buildOrder(view: SideView, a: Record<string, unknown>, memory: SeatMemo
       return stanceOrder(view, ids, a);
     case 'garrison':
     case 'demolish': {
+      // GH-3031 slice 2: a breach (`mode` on `demolish`) is not offered to a model. It is refused here, by name, because the
+      // order below is rebuilt from `ids` and `structure` alone: a `mode` let through would be sent as a plain demolition, which
+      // levels the building. The schema lists no `mode` either, but this does not rest on the server enforcing it.
+      if (a.mode !== undefined) return { error: 'invalid', detail: `${verb} takes no mode: a breach is not offered here, and nothing was sent` };
       const s = need('structure');
       return typeof s === 'number' ? { kind: verb, ids, structure: s } : s;
     }

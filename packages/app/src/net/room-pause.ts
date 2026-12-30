@@ -17,6 +17,7 @@ import type { CommandSink } from '../input/intents';
 import { leaveHref } from '../ui/leave-copy';
 import { routes } from '../shell/links';
 import { formationsOpenIn, type VersusRoomKind } from './versus-formations';
+import { breachOpenIn } from './versus-breach';
 import type { Command } from '@lions/sim';
 
 export interface RoomPauseCall {
@@ -206,7 +207,12 @@ export function withoutFormation(cmd: Command): Command {
  *  read per command, so the answer is the one the moment of the click had.
  *
  *  GH-859 P1a: while formations are closed in a room of this `mode` (a versus room, until P1b) a move or
- *  attack-move goes out as a plain order, not dropped. `mode` has no default, so a caller has to say which room it is. */
+ *  attack-move goes out as a plain order, not dropped. `mode` has no default, so a caller has to say which room it is.
+ *
+ *  GH-3031 slice 2: while the breach is closed in a room of this `mode` (`breachOpenIn`), a `demolish` that carries a `mode`
+ *  is NOT sent. It is dropped whole, the opposite of the formation rule on purpose: without its `mode` the order is a plain
+ *  demolition, which levels the building the player meant to leave standing. It is dropped quietly: `onBlocked` speaks of
+ *  the pause, and nothing in the app makes a breach order before slice 4, whose HUD says why it is not offered in a room. */
 export function roomOrderSink(
   status: () => TransportStatus,
   sink: CommandSink,
@@ -216,12 +222,16 @@ export function roomOrderSink(
   /** The room's map (`config.map`): a map in `VERSUS_FORMATIONS_CLOSED_MAPS` strips formations whatever the gate says (GH-913 L8). */
   map?: string,
   /** The room's kind (`roomKindOf(config)`): a kind the map's rules file closes strips them too (GH-859, `formations_closed_in`). */
-  kind?: VersusRoomKind
+  kind?: VersusRoomKind,
+  /** GH-3031 slice 2: whether a versus room takes the breach (default: the gate, `VERSUS_BREACH_OPEN`). For a test's open path. */
+  versusBreachOpen?: boolean
 ): CommandSink {
   const open = formationsOpenIn(mode, versusFormationsOpen, map, kind);
+  const breachOpen = breachOpenIn(mode, versusBreachOpen);
   return {
     queueCommand(cmd) {
       if (ordersWait(status())) onBlocked();
+      else if (!breachOpen && cmd.kind === 'demolish' && cmd.mode !== undefined) return;
       else sink.queueCommand(open ? cmd : withoutFormation(cmd));
     },
   };

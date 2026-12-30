@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { paletteColor, paletteTeamColors, parseMap, type MapJson } from '@lions/data';
-import { maps } from '@lions/data/content';
+import { maps as shipped } from '@lions/data/content';
+// Every map as its file drew before a `land` block (GH-3187): these tests pin each THEME's bundle, which a block changes.
+import { maps } from './land-before.fixture';
 import { QUALITY_PRESETS } from '@lions/render';
 import { dracoDecoderPath } from './mesh-catalogue';
 import { rendererOptionsFor, windFor } from './renderer-options';
@@ -218,5 +220,39 @@ describe('the wind (GH-984 N1)', () => {
     expect(own({ strength: 2 })).toEqual({ strength: 2, side: 'east', skewDeg: 0 });
     expect(own({ side: 'west', skew_deg: 25 })).toEqual({ strength: 0.8, side: 'west', skewDeg: 25 });
     expect(own({ strength: 0, side: 'west', skew_deg: -30 })).toEqual({ strength: 0, side: 'west', skewDeg: -30 });
+  });
+});
+
+describe('rendererOptionsFor: the player\'s preset reaches a land block\'s small growth (GH-3187)', () => {
+  const land = parseMap({ ...(maps.tel_marum as MapJson), land: { cliffs: 'blocks', plants: 'clumps' } });
+  const plain = parseMap(maps.tel_marum);
+  const tonesOn = (m: typeof land, quality: 'high' | 'medium' | 'low') => rendererOptionsFor(m, { colorVision: 'default', quality }, '/').terrainTones;
+
+  it('High has no key, Medium and Low carry their own name', () => {
+    expect('landDetail' in tonesOn(land, 'high')).toBe(false);
+    expect(tonesOn(land, 'medium').landDetail).toBe('medium');
+    expect(tonesOn(land, 'low').landDetail).toBe('low');
+    expect(tonesOn(land, 'low').cliffs).toBe(true);
+    expect(tonesOn(land, 'low').clumps).toBe(true);
+  });
+
+  it('the shipped tel_marum file is handed its block: stepped cliffs, clumps and the keep-clear mask, and the preset', () => {
+    const file = parseMap(shipped.tel_marum as MapJson);
+    expect(file.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    for (const q of ['high', 'medium', 'low'] as const) {
+      const t = tonesOn(file, q);
+      expect(t.cliffs).toBe(true);
+      expect(t.clumps).toBe(true);
+      expect(t.treeClear).toBeInstanceOf(Uint8Array);
+      expect(t.openScatter?.tree).toBe('old_olive');
+      expect(t.landDetail).toBe(q === 'high' ? undefined : q);
+    }
+  });
+
+  it('a map without the block gets the very tones on every preset: no key', () => {
+    for (const q of ['high', 'medium', 'low'] as const) {
+      expect('landDetail' in tonesOn(plain, q)).toBe(false);
+      expect(tonesOn(plain, q)).toEqual(tonesOn(plain, 'high'));
+    }
   });
 });

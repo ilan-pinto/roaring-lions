@@ -48,7 +48,8 @@ export interface WsTransportHooks {
   /** `fromLog`: the room answered the hello with its log (this seat joined a match already under way), not a live `start`. */
   onStart(config: MatchConfig, fromLog?: boolean): void;
   onDesync?(tick: number, hashes: [number, number]): void;
-  onEnded?(reason: string, seat?: Seat): void;
+  /** `cause`: 'held' on a forfeit for holding the match stalled (GH-2958 part 2); absent otherwise. */
+  onEnded?(reason: string, seat?: Seat, cause?: 'held'): void;
   /** A seat paused: how long the room will hold the pause, and each seat's pauses left. */
   onPaused?(seat: Seat, remainingMs: number, pausesLeft: [number, number]): void;
   onChat?(seat: Seat, text: string): void;
@@ -126,8 +127,11 @@ export class WsTransport implements MatchTransport {
   private droppedAt: number | null = null;
   /** When a reconnect's `log` arrived, until this seat has run it down. */
   private replayFrom: number | null = null;
+  /** GH-2958 part 2 (text 5): this seat is running down a log it rejoined with (a reload or a reconnect), until it is back
+   *  inside the buffer. Only a seat; set by the log's last part. */
+  private reloading = false;
   /** The room's `ended`, once it has sent one: what `setHooks` replays. */
-  private ending: { reason: string; seat?: Seat } | null = null;
+  private ending: { reason: string; seat?: Seat; cause?: 'held' } | null = null;
   /** Each seat's pauses left, from the last `paused`: what `setHooks` replays with it. */
   private pausesLeft: [number, number] | null = null;
   /** GH-2736: whether chat is open, as the room last said it (a lobby, or a `chatState`); null before it has said. Replayed. */
@@ -186,7 +190,7 @@ export class WsTransport implements MatchTransport {
     if (hooks.onPaused && this.st.kind === 'paused' && this.pausesLeft !== null) {
       hooks.onPaused(this.st.seat, Math.max(0, this.st.untilMs - this.now()), [this.pausesLeft[0], this.pausesLeft[1]]);
     }
-    if (hooks.onEnded && this.ending !== null) hooks.onEnded(this.ending.reason, this.ending.seat);
+    if (hooks.onEnded && this.ending !== null) hooks.onEnded(this.ending.reason, this.ending.seat, this.ending.cause);
     // The battlefield's hook arrives after the lobby heard the badges: it must hear them too (N4a task 10).
     if (hooks.onAdvisors && this.advisorsNow !== null) hooks.onAdvisors([this.advisorsNow[0], this.advisorsNow[1]]);
     if (hooks.onChatState && this.chatNow !== null) hooks.onChatState(this.chatNow);
@@ -325,6 +329,7 @@ export class WsTransport implements MatchTransport {
         // the room re-sends `dropped` behind the log while the other seat is still gone.
         this.forfeit = null;
         if (this.droppedAt !== null) { this.setAdvisors([null, null]); this.relinked(); this.replayFrom = this.now(); }
+        this.reloading = this.role === 'seat' && this.clock.behind() > this.clock.bufferTicks;
         this.setStalled(null);
         this.st = { kind: 'live', behind: this.clock.behind() };
         // A report sent while the link was down was lost with it: the room has
@@ -341,7 +346,7 @@ export class WsTransport implements MatchTransport {
         return;
       }
       case 'stall': {
-        const s: Stalled = { kind: 'stalled', reason: msg.reason, seat: msg.seat };
+        const s: Stalled = { kind: 'stalled', reason: msg.reason, seat: msg.seat, ...(msg.replay === undefined ? {} : { replay: msg.replay }) };
         this.setStalled(s);
         if (this.st.kind !== 'paused') this.st = s;
         return;
@@ -367,11 +372,12 @@ export class WsTransport implements MatchTransport {
         this.st = { kind: 'desync', tick: msg.tick }; this.hooks.onDesync?.(msg.tick, msg.hashes); return;
       case 'ended':
         this.setStalled(null);
-        this.st = { kind: 'closed', reason: msg.reason };
+        // GH-2958 part 2: a forfeit for holding the match stalled closes as 'held', so the line can say so.
+        this.st = { kind: 'closed', reason: msg.cause === 'held' ? 'held' : msg.reason };
         this.forfeit = null;
         this.draining = msg.reason === 'left' || msg.reason === 'surrender' || msg.reason === 'forfeit' || msg.reason === 'over';
-        this.ending = msg.seat === undefined ? { reason: msg.reason } : { reason: msg.reason, seat: msg.seat };
-        this.hooks.onEnded?.(msg.reason, msg.seat);
+        this.ending = msg.seat === undefined ? { reason: msg.reason } : msg.cause === undefined ? { reason: msg.reason, seat: msg.seat } : { reason: msg.reason, seat: msg.seat, cause: msg.cause };
+        this.hooks.onEnded?.(msg.reason, msg.seat, msg.cause);
         return;
       case 'error':
         this.hooks.onError?.(msg.code, msg.build === undefined ? undefined : { build: msg.build });
@@ -439,6 +445,7 @@ export class WsTransport implements MatchTransport {
     if (this.st.kind !== 'live' && this.st.kind !== 'stalled' && this.st.kind !== 'paused') return [];
     const out = this.clock.take(maxTicks, this.closedRoundEnd());
     if (this.st.kind === 'live') this.st = { kind: 'live', behind: this.clock.behind() };
+    if (this.clock.behind() <= this.clock.bufferTicks) this.reloading = false;
     if (this.replayFrom !== null && this.clock.behind() <= this.clock.bufferTicks) {
       this.counts.reconnects.lastReplayMs = this.now() - this.replayFrom;
       this.replayFrom = null;
@@ -463,6 +470,8 @@ export class WsTransport implements MatchTransport {
   status(): TransportStatus { return this.st; }
   /** The other seat's forfeit clock while it is disconnected mid-match, else
    *  null (cleared when it comes back, when the room ends, and on a desync). */
+  /** Whether this seat is loading the match again after a rejoin (text 5 names its allowance meanwhile). */
+  loadingAgain(): boolean { return this.reloading; }
   forfeitClock(): ForfeitClock | null { return this.forfeit === null ? null : { ...this.forfeit }; }
   /** When THIS seat's own link went down (this machine's wall clock), while it is still down; null once the room has answered
    *  again. The room forfeits a versus seat that stays gone `FORFEIT_MS`, and the seat that cannot hear the room has only this

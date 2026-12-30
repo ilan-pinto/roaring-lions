@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { TWINS } from '../../webgpu_ratchet.mjs';
-import { BACKDROP_SPAN, EXEMPTIONS, FLIPBOOK_SPAN, SILHOUETTE_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
+import { BACKDROP_SPAN, EXEMPTIONS, FLIPBOOK_SPAN, SILHOUETTE_SPAN, TRAIL_SPAN, hunksOutsideShader, realIo, runTwinCheck, shaderLines, twinRows, twinVerdict, type ShaderSpan, type TwinIo } from './twin-check';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FOG = 'packages/render/src/three/fog-pass.ts';
@@ -119,7 +119,7 @@ describe('twin-check exemption (change verified outside the shader program)', ()
     expect(hunksOutsideShader('@@ -8 +10 @@\n', SRC, SHIFTED, FLIPBOOK_SPAN)).toBe(true); // lifecycle on both sides is honoured
   });
   it('is the shipped entry, and verdicts follow the verification', () => {
-    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts', 'packages/render/src/three/units/silhouette.ts', 'packages/render/src/three/terrain/backdrop.ts']);
+    expect(EXEMPTIONS.map((e) => e.file)).toEqual([FX, 'packages/render/src/three/units/fx.ts', 'packages/render/src/three/units/overlays.ts', 'packages/render/src/three/units/silhouette.ts', 'packages/render/src/three/terrain/backdrop.ts', 'packages/render/src/three/trail-mesh.ts']);
     const rows = [{ legacy: FX, twin: FX_NODE }];
     expect(twinVerdict([FX], rows, () => true, () => true).violations).toEqual([]);
     expect(twinVerdict([FX], rows, () => true, () => false).violations).toHaveLength(1);
@@ -356,6 +356,66 @@ describe('twin-check exemption for terrain/backdrop.ts (GH-1402)', () => {
   it('runTwinCheck: a branch that edits only a shader line of backdrop.ts FAILS', () => {
     const { root, git } = repo();
     const r = editLine(root, git, 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF);', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uBdBg, bdF * 0.5);');
+    expect(r.out).toContain('VIOLATION');
+    expect(r.code).toBe(1);
+  });
+});
+
+// GH-3329 (lead ruling, 30 Dec, PR 3382): trail-mesh.ts takes the verified scope WITH a span, the whole material function, so its colour
+// uniform, its blending and its depth flags still need the node twin, and not its two glsl literals alone. What stands outside is the
+// list of marks and the mesh both paths draw. Every probe line is found by text in the shipped file.
+const REAL_TRAIL = 'packages/render/src/three/trail-mesh.ts';
+const REAL_TRAIL_NODE = 'packages/render/src/three/trail-mesh.node.ts';
+describe('twin-check exemption for trail-mesh.ts (GH-3329)', () => {
+  const src = real(REAL_TRAIL);
+  it('is routed with its span, and every line of the shader program lies in it', () => {
+    const row = EXEMPTIONS.find((e) => e.file === REAL_TRAIL);
+    expect(row?.span).toBe(TRAIL_SPAN);
+    expect(row?.scope).toBe('outside-shader');
+    expect(row?.reason).toMatch(/GH-3329/);
+    expect(TWINS[REAL_TRAIL as keyof typeof TWINS]).toBe(REAL_TRAIL_NODE);
+    const lines = shaderLines(src, TRAIL_SPAN);
+    expect(lines).not.toBeNull();
+    for (const n of shaderLines(src) ?? []) expect(lines?.has(n), `glsl line ${n} lies in the span`).toBe(true);
+    for (const needle of ['new THREE.ShaderMaterial(', 'vertexShader:', 'fragmentShader:', 'gl_FragColor', 'depthTest: true,', 'depthWrite: false,', 'transparent: true,']) {
+      expect(lines?.has(lineOf(src, needle)), needle).toBe(true);
+    }
+  });
+
+  // The check itself, end to end: a git repository holding the shipped file and its twin, and a branch that edits one line of it.
+  const editLine = (needle: string, to: string): { code: number; out: string } => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'twin-check-trail-'));
+    const git = (...a: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...a], { cwd: root, encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    mkdirSync(path.join(root, path.dirname(REAL_TRAIL)), { recursive: true });
+    writeFileSync(path.join(root, REAL_TRAIL), src);
+    writeFileSync(path.join(root, REAL_TRAIL_NODE), real(REAL_TRAIL_NODE));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'pr');
+    const lines = src.split('\n');
+    const i = lineOf(src, needle) - 1;
+    lines[i] = lines[i].replace(needle, to);
+    writeFileSync(path.join(root, REAL_TRAIL), lines.join('\n'));
+    git('commit', '-q', '-am', 'branch edits trail-mesh.ts only');
+    const out: string[] = [];
+    const code = runTwinCheck(['--base=main'], { ...realIo, root, log: (l) => out.push(l), err: (l) => out.push(l) });
+    return { code, out: out.join('\n') };
+  };
+  it.each([
+    ['the loop that writes the marks', 'const y = (t - x) / width;', 'const y = Math.floor(t / width);'],
+    ['the mesh both paths draw', 'this.mesh.frustumCulled = false;', 'this.mesh.frustumCulled = true;'],
+  ])('a branch that edits only %s passes, exempt', (_what, needle, to) => {
+    const r = editLine(needle, to);
+    expect(r.out).toContain('exempt (change verified outside the shader program)');
+    expect(r.code).toBe(0);
+  });
+  it.each([
+    ['a glsl line', 'gl_FragColor = vec4(uColor, vAlpha);', 'gl_FragColor = vec4(uColor, vAlpha * 0.5);'],
+    ['the colour uniform', 'const [r, g, b] = hexToLinear(spoilColor);', 'const [g, r, b] = hexToLinear(spoilColor);'],
+    ['a depth flag', 'depthWrite: false,', 'depthWrite: true,'],
+  ])('a branch that edits only %s FAILS: the twin must change too', (_what, needle, to) => {
+    const r = editLine(needle, to);
     expect(r.out).toContain('VIOLATION');
     expect(r.code).toBe(1);
   });

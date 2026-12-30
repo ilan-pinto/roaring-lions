@@ -8,14 +8,16 @@
       "sells": "The hook: indirect fire you can read in the sky",
       "source": "mission",
       "mission": "tel_marum_3_clearance",
-      "from_s": 59,
-      "peak_s": 61,
-      "to_s": 65,
+      "from_s": 110.5,
+      "peak_s": 113,
+      "to_s": 116.5,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" },
-        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" }
+        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" },
+        { "at_s": 90, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": "pass" },
+        { "at_s": 95, "kind": "move", "units": ["heli_yanshuf"], "to": "overwatch_west" }
       ],
-      "camera": [{ "at_s": 59, "x": 28, "y": 32, "zoom": 1.0 }],
+      "camera": [{ "at_s": 110.5, "x": 27, "y": 20, "zoom": 1.6 }],
       "in_frame": ["mbt_lavi"]
     },
     {
@@ -43,17 +45,14 @@
       "length_s": 5,
       "sells": "Weight and movement",
       "source": "mission",
-      "mission": "tel_marum_3_clearance",
-      "from_s": 3,
-      "peak_s": 6,
-      "to_s": 10,
+      "mission": "beit_sahwan_3_clearance",
+      "from_s": 11,
+      "peak_s": 15,
+      "to_s": 18,
       "commands": [
-        { "at_s": 1, "kind": "move", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" }
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": [43, 15] }
       ],
-      "camera": [
-        { "at_s": 3, "x": 25, "y": 40, "zoom": 1.2 },
-        { "at_s": 10, "x": 27, "y": 37, "zoom": 1.2 }
-      ],
+      "camera": [{ "at_s": 11, "x": 22.25, "y": 18.75, "zoom": 2 }],
       "in_frame": ["mbt_lavi", "ifv_namer", "apc_eitan"]
     },
     {
@@ -74,21 +73,20 @@
       "in_frame": ["mbt_lavi"]
     },
     {
-      "id": "s05_carrier_burns",
+      "id": "s05_first_contact",
       "cut": 5,
       "length_s": 4,
-      "sells": "Damage you can read; the dusk light",
+      "sells": "Damage you can read",
       "source": "mission",
-      "mission": "deir_amun_2_foothold",
-      "from_s": 69,
-      "peak_s": 71,
-      "to_s": 75,
+      "mission": "wadi_halam_3_counterraid",
+      "from_s": 4,
+      "peak_s": 6.4,
+      "to_s": 10,
       "commands": [
-        { "at_s": 1, "kind": "attackMove", "units": ["apc_eitan", "ifv_namer"], "to": "ford_centre" },
-        { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "yahalom_squad"], "to": "ford_centre" }
+        { "at_s": 1, "kind": "attackMove", "units": ["apc_eitan", "ifv_namer", "inf_squad", "at_team"], "to": [26, 5] }
       ],
-      "camera": [{ "at_s": 69, "x": 26, "y": 36, "zoom": 1.8 }],
-      "in_frame": ["apc_eitan"]
+      "camera": [{ "at_s": 4, "x": 17.6, "y": 16.8, "zoom": 2 }],
+      "in_frame": ["apc_eitan", "ifv_namer"]
     },
     {
       "id": "s06_garrison",
@@ -118,14 +116,17 @@
       "sells": "Destruction that changes the ground",
       "source": "mission",
       "mission": "mina_sahil_3_clearance",
-      "from_s": 139,
-      "peak_s": 141,
-      "to_s": 145,
+      "from_s": 35,
+      "peak_s": 39.8,
+      "to_s": 41,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "inf_squad"], "to": "square_point" },
         { "at_s": 2, "kind": "demolish", "units": ["dozer_d9"], "structure_at": [9, 33] }
       ],
-      "camera": [{ "at_s": 139, "x": 10, "y": 33, "zoom": 1.2 }],
+      "camera": [
+        { "at_s": 35, "x": 15, "y": 32, "zoom": 2.1 },
+        { "at_s": 41, "x": 15, "y": 32, "zoom": 2.2 }
+      ],
       "in_frame": ["dozer_d9"]
     },
     {
@@ -177,7 +178,7 @@
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["inf_squad", "at_team", "apc_eitan"], "to": "ward_gate" }
       ],
-      "camera": [{ "at_s": 69, "x": 24, "y": 27, "zoom": 1.2 }],
+      "camera": [{ "at_s": 69, "x": 24, "y": 27, "zoom": 1.55 }],
       "in_frame": ["inf_squad"]
     },
     {
@@ -187,13 +188,13 @@
       "sells": "Night (conditional on Q6)",
       "source": "mission",
       "mission": "khan_rafid_4_clearance",
-      "from_s": 64,
-      "peak_s": 66,
-      "to_s": 69,
+      "from_s": 26,
+      "peak_s": 28,
+      "to_s": 31,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["inf_squad", "breach_team"], "to": "corner_point" }
       ],
-      "camera": [{ "at_s": 64, "x": 26, "y": 28, "zoom": 1.4 }],
+      "camera": [{ "at_s": 26, "x": 26, "y": 27, "zoom": 1.6 }],
       "in_frame": ["inf_squad"]
     },
     {
@@ -214,15 +215,15 @@
       "length_s": 4,
       "sells": "Combined arms",
       "source": "mission",
-      "mission": "qarn_hadid_2_foothold",
-      "from_s": 299,
-      "peak_s": 302,
-      "to_s": 305,
+      "mission": "umm_zeitoun_4_clearance",
+      "from_s": 47,
+      "peak_s": 50,
+      "to_s": 53,
       "commands": [
-        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad"], "to": "south_plain" },
-        { "at_s": 240, "kind": "support", "support": "air_strike", "to": [14, 13], "until_s": 298 }
+        { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan", "inf_squad", "at_team"], "to": [37, 8] },
+        { "at_s": 46, "kind": "support", "support": "air_strike", "to": [34.5, 11.5], "until_s": 47 }
       ],
-      "camera": [{ "at_s": 299, "x": 15, "y": 14, "zoom": 1.0 }],
+      "camera": [{ "at_s": 47, "x": 33.5, "y": 15, "zoom": 2.3 }],
       "in_frame": ["sarim_rifles"]
     },
     {
@@ -232,9 +233,9 @@
       "sells": "The scale of a full battle",
       "source": "mission",
       "mission": "tel_marum_3_clearance",
-      "from_s": 149,
-      "peak_s": 157,
-      "to_s": 165,
+      "from_s": 111,
+      "peak_s": 121,
+      "to_s": 127,
       "commands": [
         { "at_s": 1, "kind": "attackMove", "units": ["mbt_lavi", "ifv_namer", "apc_eitan"], "to": "approach", "formation": "attack" },
         { "at_s": 2, "kind": "attackMove", "units": ["inf_squad", "at_team"], "to": "approach" },
@@ -242,8 +243,8 @@
         { "at_s": 95, "kind": "move", "units": ["heli_yanshuf"], "to": "overwatch_west" }
       ],
       "camera": [
-        { "at_s": 149, "x": 30, "y": 22, "zoom": 0.6 },
-        { "at_s": 165, "x": 32, "y": 14, "zoom": 1.2 }
+        { "at_s": 111, "x": 26, "y": 23, "zoom": 1.5 },
+        { "at_s": 127, "x": 30, "y": 19, "zoom": 1.8 }
       ],
       "in_frame": ["mbt_lavi"]
     },

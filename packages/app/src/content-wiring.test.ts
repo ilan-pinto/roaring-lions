@@ -169,8 +169,17 @@ describe('GH-1381: the Sarim side of Free play loads on demand', () => {
     expect(main).toMatch(/const seatWorld = seatWorldFor\(netConfig, sim, undefined, playSide\);/);
     // The side and the extras come from the ONE pipeline `boot-flags.test.ts` runs, every dropped line printed
     // (GH-1381 review notes 1 and 2): a mission or a room is told apart by the boot's own two facts.
-    expect(main).toMatch(/const \{ side: playSide, layout: startLayout, capacity: simCapacity, flags \} = bootFlags\(params, \{ missionId: req\.missionId, inRoom \}, \(line\) => console\.warn\(line\)\);/);
-    expect(main).not.toMatch(/\b(sandboxSideOf|sandboxCapacityOf|sideFlags|roomFlags|readFlags)\(/);
+    expect(main).toMatch(/const \{ side: playSide, layout: startLayout, capacity: simCapacity, breach: breachOffered, flags \} = bootFlags\(params, \{ missionId: req\.missionId, inRoom \}, \(line\) => console\.warn\(line\)\);/);
+    expect(main).not.toMatch(/\b(sandboxSideOf|sandboxCapacityOf|sandboxBreachOf|sideFlags|roomFlags|readFlags)\(/);
+    // GH-3031 slice 4: the Breach button reaches the HUD only on a boot `bootFlags` says offers it (a Free play with
+    // `&breach`): no shipped mission and no room does. `main.ts` never reads the key itself, and a HUD without the dep
+    // never shows the button (`hud-breach.test.ts`).
+    expect(main).toMatch(/\.\.\.\(breachOffered\s*\? \{\s*breach: \{/);
+    // Two uses in code: the destructure above and that one spread. A third would be a second way to offer it.
+    expect(main.replace(/^\s*\/\/.*$/gm, '').match(/\bbreachOffered\b/g)?.length).toBe(2);
+    expect(main).not.toMatch(/params\.(get|has)\('breach'\)/);
+    // An armed breach is put down once nobody selected can breach, at the hover and again at the click.
+    expect(main.match(/if \(armedOrder === 'breach' && !breachTeamSelected\(breachWorld, \w+(\(\))?\)\) armedOrder = null;/g)?.length).toBe(2);
     // GH-2064: the sim's capacity comes from `bootFlags` alone (a mission and a room get the default there), it is the
     // only capacity the battlefield's own Sim is built with, and a versus room's world arrives built (`versusWorld.sim`).
     expect(main.match(/new Sim\(\{ seed: replay\?\.seed \?\? netConfig\?\.seed \?\? SIM_SEED, width: map\.width, height: map\.height, capacity: (\w+),/)?.[1]).toBe('simCapacity');

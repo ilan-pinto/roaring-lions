@@ -141,7 +141,7 @@ describe('INTENT_KINDS', () => {
     // Task 5's step cross-check validates tutorial JSON against this list, so
     // a kind missing here becomes a step nobody can complete.
     const kinds: PlayerIntent['kind'][] = [
-      'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent',
+      'select', 'order', 'attack', 'rescue', 'tend', 'repair', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent',
       'mount', 'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support', 'defuse',
     ];
     expect([...INTENT_KINDS].sort()).toEqual([...kinds].sort());
@@ -496,6 +496,88 @@ describe('resolvePointer: the hostile rung (GH-420)', () => {
     // hurt it: somebody can focus and nobody can hurt, so it is refused.
     const w = world({ canFocus: (i) => i === 3, focusHurts: () => false });
     expect(resolvePointer(w, ctx([1, 3])).cantPenetrate).toBe(true);
+  });
+
+  // GH-3282 (missile resupply, design section 5): a team with no rounds for the enemy the click picked is never walked at it.
+  // Id 5 is a missile team with an empty launcher: the sim refuses it the order (`canFocus` false) only for want of a round.
+  describe('GH-3282: an empty team stays put', () => {
+    const dry = (...ids: number[]) => (i: number) => ids.includes(i);
+
+    it('alone: a halt where it stands, no attack-move, no marker, and the click is denied', () => {
+      const w = world({ canFocus: () => false, outOfRounds: dry(5) });
+      const r = resolvePointer(w, ctx([5]));
+      expect(r.intents).toEqual([{ kind: 'halt', ids: [5] }]);
+      expect(r.outOfRounds).toBe('all');
+      expect(r.marker).toBe(false);
+      expect(r.note).toBeUndefined(); // the words are GH-3284's
+      expect(orderDenied(r, 1)).toBe(true);
+      const s = orderSink();
+      issueOrder(w, s, [5], 12.5, 7.5, { append: false, confirm: false, hostile: 9 });
+      expect(s.log).toEqual([{ did: 'dispatch', intent: { kind: 'halt', ids: [5] } }, { did: 'deny' }]);
+    });
+
+    it('without the sim\'s answer the same click is today\'s attack-move onto the enemy (what this rule replaces)', () => {
+      const r = resolvePointer(world({ canFocus: () => false }), ctx([5]));
+      expect(r.intents).toEqual([{ kind: 'order', verb: 'attackMove', ids: [5], x: 12.5, y: 7.5, append: false }]);
+      expect(r.outOfRounds).toBeUndefined();
+    });
+
+    it('in a mixed group only the empty team stays: the tank fires, the rifles advance, the team halts', () => {
+      // 4 is a tank that can hurt it, 1 a rifle squad that cannot aim at it.
+      const w = world({ canFocus: (i) => i === 4, focusHurts: (i) => i === 4, outOfRounds: dry(5) });
+      const r = resolvePointer(w, ctx([1, 4, 5], { hostileAt: { x: 20.5, y: 3.5 } }));
+      expect(r.intents).toEqual([
+        { kind: 'attack', ids: [4], target: 9 },
+        { kind: 'order', verb: 'attackMove', ids: [1], x: 20.5, y: 3.5, append: false },
+        { kind: 'halt', ids: [5] },
+      ]);
+      expect(r.outOfRounds).toBe('some');
+      expect(r.marker).toBe(true);
+      expect(orderDenied(r, 3)).toBe(false);
+      // No intent but the halt names the empty team.
+      expect(r.intents.filter((i) => i.kind !== 'halt' && 'ids' in i && i.ids.includes(5))).toEqual([]);
+    });
+
+    it('beside units that would only have advanced: they still advance, and the team does not go with them', () => {
+      const w = world({ canFocus: () => false, outOfRounds: dry(5) });
+      const r = resolvePointer(w, ctx([1, 2, 5]));
+      expect(r.intents).toEqual([
+        { kind: 'order', verb: 'attackMove', ids: [1, 2], x: 12.5, y: 7.5, append: false },
+        { kind: 'halt', ids: [5] },
+      ]);
+      expect(r.outOfRounds).toBe('some');
+    });
+
+    it('beside a refusal: the can\'t-penetrate answer stands, the team halts, and the click is still denied', () => {
+      const w = world({ canFocus: (i) => i !== 5, focusHurts: () => false, outOfRounds: dry(5) });
+      const r = resolvePointer(w, ctx([1, 5]));
+      expect(r.intents).toEqual([{ kind: 'halt', ids: [5] }]);
+      expect(r.cantPenetrate).toBe(true);
+      expect(r.outOfRounds).toBe('all');
+      expect(orderDenied(r, 2)).toBe(true);
+    });
+
+    it('inside a building it keeps its post: no halt (a halt would empty the house), and nothing else', () => {
+      const w = world({ canFocus: () => false, outOfRounds: dry(5), garrisoned: dry(5) });
+      const r = resolvePointer(w, ctx([5]));
+      expect(r.intents).toEqual([]);
+      expect(r.outOfRounds).toBe('all');
+      expect(orderDenied(r, 1)).toBe(true);
+    });
+
+    it('a shift-click is not this rung: the queued attack-move is kept, as for every hostile click', () => {
+      const w = world({ canFocus: () => false, outOfRounds: dry(5) });
+      const r = resolvePointer(w, ctx([5], { append: true }));
+      expect(r.intents).toEqual([{ kind: 'order', verb: 'attackMove', ids: [5], x: 12.5, y: 7.5, append: true }]);
+    });
+
+    it('a click on ground, with no enemy picked, never asks', () => {
+      let asked = 0;
+      const w = world({ outOfRounds: () => (asked++, true) });
+      const r = resolvePointer(w, { ids: [5], x: 12.5, y: 7.5, append: false, armed: null, confirm: false });
+      expect(r.intents).toEqual([{ kind: 'order', verb: 'attackMove', ids: [5], x: 12.5, y: 7.5, append: false }]);
+      expect(asked).toBe(0);
+    });
   });
 
   // R-20: a click on an enemy never empties a building. Ids 1 and 2 are

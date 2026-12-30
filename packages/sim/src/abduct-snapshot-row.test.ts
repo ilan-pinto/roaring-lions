@@ -11,9 +11,9 @@ import { SNAPSHOT_FIXED_HEADER_BYTES, encodeSim, restoreSim } from './snapshot';
 // and its old saves still load. The every-shipped-mission half is `tools/src/runtime_digest_shipped.test.ts`.
 
 /** The runtime schema digest every runtime but a works-only or an abduct one had before E8 (versus-works.test.ts pins it too). */
-const DIGEST_BEFORE_E8 = 65675699;
+const DIGEST_BEFORE_E8 = 2496806230; // GH-3374's row `tunnelsSeen` (epoch 12) moved it from 65675699
 /** The digest of an abduct runtime: the table with `abductPace|when:abduct` folded in (measured, then pinned). */
-const DIGEST_ABDUCT = 1626469548;
+const DIGEST_ABDUCT = 1134174467; // the same row: was 1626469548
 
 /** The abduct world's mission with its abduct turned into a `withdraw_to` (the same triggers, the same length): no abduct. */
 function withoutAbduct(): MissionJson {

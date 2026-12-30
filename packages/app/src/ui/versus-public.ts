@@ -18,7 +18,8 @@
  * `textContent` only. No label table is resolved at module load: the band, the count and the reasons are accessor functions.
  */
 import { CASUAL_MAPS, QUEUE_COOLDOWN_LADDER_MS, QUEUE_SIDES, QUEUE_WS_PATH, matchupAllowed, type CasualMap, type QueueClientMsg, type QueueClosedReason, type QueueServerMsg, type QueueSide, type Seat, type SocketLike } from '@lions/net';
-import { currentLocale, t } from '../i18n/t';
+import { t } from '../i18n/t';
+import { clockTime } from './clock-time';
 import { routes } from '../shell/links';
 import type { Disposer } from '../shell/router';
 import { confirmDialog, type ConfirmHandle } from './confirm';
@@ -141,16 +142,6 @@ export const positionLabel = (p: 'few' | 'some' | 'many'): string => t(`versus.p
 /** Why the screen is closed: a server's reason, `unreachable` (the socket closed before it said anything, or dropped mid-search) or
  *  `room` (the matched room could not be opened). */
 export type ShownReason = QueueClosedReason | 'unreachable' | 'room';
-
-/** A clock time in the player's language, for a cap's `until`. */
-function clockTime(ms: number): string {
-  const locale = currentLocale();
-  try {
-    return new Intl.DateTimeFormat(locale === 'pseudo' || locale === 'pseudo-rtl' ? 'en' : locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString().slice(11, 16);
-  }
-}
 
 /** The reason in words. `until` is the server's time a cap, a daily limit or a cooldown ends. */
 export function reasonLine(reason: ShownReason, until: number | undefined, now: number): string {
