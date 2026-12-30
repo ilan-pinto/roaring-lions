@@ -10,7 +10,9 @@ import type { StructureTypeJson } from './structures';
 //
 // What each line really does, as the play shows it:
 // - The repair order reaches a squad whose breach is UNDER WAY (at the wall, the clock running). Its line ends the breach on
-//   the tick of the order and RELEASES the squad (mode 0), as every order that sends a unit somewhere does.
+//   the tick of the order and HOLDS the squad (mode 2), through the job and after it (GH-3290, `repairHolds`: a player who
+//   asked for a repair did not ask for a house to fall). Before GH-3290 the order released the squad (mode 0), as an order
+//   that sends a unit somewhere does.
 // - A man can only surrender once he has routed, and the rout has already ended his breach and HELD him (`startRout`). So the
 //   surrender never meets a breach under way: what its line ends is the hold the breach left, the last of the breach's state
 //   on him. Only side 1 surrenders, and never from inside a building, so the squad that breaches here is side 1 and the house
@@ -43,7 +45,7 @@ const SQUAD: UnitTypeJson = {
   repair: { component_s: 2, hp_per_s: 0.05, hp_cap: 0.85 },
   weapons: [],
 };
-/** The squad's own stuck hull, far enough from the house that a released demolisher beside it is in reach of nothing. */
+/** The squad's own stuck hull, well away from the house, so that nothing the squad does beside it could reach the house. */
 const HULL: UnitTypeJson = {
   id: 'be_hull',
   role: 'mbt',
@@ -156,11 +158,14 @@ describe('GH-3250 control: left alone, the same breach fires', () => {
 });
 
 describe('GH-3250: an ordered repair ends a breach that is under way', () => {
-  // Mutation: `this.breachOrderEnds(id)` dropped from `beginRepair`. The order still clears the designation, but the squad
-  // keeps its breach mode on the walk to the hull (mode 1 on the tick of the order, which is where this goes red), and where
-  // it next stands still the demolition step ends it as a breach that stopped where it stood: HELD (mode 2), where the order
-  // released it (mode 0).
-  it('the breach ends on the tick of the order and the squad is released, nothing is cut later, and the squad does the repair', () => {
+  // Mutation: `this.repairHolds(id)` dropped from `beginRepair` (GH-3290 put it where `breachOrderEnds(id)` was). The order
+  // still clears the designation, but the squad keeps its breach on the walk to the hull: mode 1, its clock and its target on
+  // the tick of the order, which is where this goes red. Two more go red on the same line: the order releasing the squad as
+  // it did before GH-3290 (mode 0), and `repairHolds` ending the breach without writing the hold (mode 0).
+  // What the LAST line can no longer tell: with the order's line dropped, the demolition step ends the breach where the squad
+  // next stands still, and that also leaves it held (mode 2). Before GH-3290 the order released (mode 0) and the last line
+  // told the two apart; now only the tick of the order does.
+  it('the breach ends on the tick of the order and the squad is held, nothing is cut later, and the squad does the repair', () => {
     const w = world(1);
     const { sim, squad, house, holders } = w;
     // The squad's own hull, stuck and at 30%, 6 tiles south of the house.
@@ -172,12 +177,13 @@ describe('GH-3250: an ordered repair ends a breach that is under way', () => {
     expect(sim.canRepairHull(squad, hull), 'the repair order is one the sim takes').toBe(true);
     sim.queueCommand({ kind: 'repair', ids: [squad], target: hull });
     w.run(orderedAt + 1);
-    // The breach is over on that tick: no designation, no mode, no clock, no target. Mode 0, not 2: released, not held.
-    expect(breachOf(sim, squad)).toEqual([-1, 0, 0, -1]);
+    // The breach is over on that tick: no designation, no clock, no target. Mode 2, not 1: held off the automatic demolition
+    // by the repair order (GH-3290), and no longer breaching.
+    expect(breachOf(sim, squad)).toEqual([-1, 2, 0, -1]);
     expect(sim.repairTargetOf(squad)).toBe(hull);
     // Nothing is cut later: over the window in which the control's charge fires, the house stands whole with its men inside.
     // (This part cannot tell the order's line from its absence: the order clears the designation itself, so no charge can fire
-    // either way. What the line decides is the mode above, released or held.)
+    // either way. What the line decides is the read above: the breach over on the tick of the order, or still under way.)
     w.run(orderedAt + 2 * BREACH_TICKS);
     expect(kinds(w, 'structureBreached')).toEqual([]);
     expect(kinds(w, 'structureDestroyed')).toEqual([]);
@@ -188,11 +194,11 @@ describe('GH-3250: an ordered repair ends a breach that is under way', () => {
     expect(repaired[0]).toEqual([hull, squad, 'gear']);
     expect(repaired[repaired.length - 1]).toEqual([hull, squad, 'done']);
     expect(sim.state.mobilityKilled[hull]).toBe(0);
-    // To the end: the house was never cut, by a charge or by the released demolisher (it works out of reach of the house).
+    // To the end: the house was never cut, and the squad is still held after the job (GH-3290: until an order sends it somewhere).
     expect(kinds(w, 'structureBreached')).toEqual([]);
     expect(kinds(w, 'structureDestroyed')).toEqual([]);
     expect([sim.structures.alive[house], priv(sim).garrisonedIn[holders]]).toEqual([1, house]);
-    expect(breachOf(sim, squad)).toEqual([-1, 0, 0, -1]);
+    expect(breachOf(sim, squad)).toEqual([-1, 2, 0, -1]);
   });
 });
 
