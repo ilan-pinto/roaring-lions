@@ -15651,6 +15651,14 @@ export class Sim {
       // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
       const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
       if (!type.canDemolish && !breaching) continue;
+      // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
+      // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
+      // was no longer pinned. Any count on him is thrown away, as a pinned man's is.
+      if (this.prisoner[i] === 1) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -18260,6 +18268,11 @@ export class Sim {
     this.breachOrderEnds(id); // GH-3031 x GH-10 (rehearsal): the repair order takes a breach team off its breach, as every other clear does
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
+    // GH-3277 (GH-7 x GH-10): one designation at a time. Every accepted order that gives a team other work ends its defuse and zeroes that
+    // clock (a shift-appended move, smoke and dig-in are not other work, and leave it); without these two a
+    // team beside both went on clearing the device while it repaired. No shipped type has both abilities.
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
     this.moving[id] = 0;
     this.fieldRef[id] = -1;
     this.attackMove[id] = 0;
@@ -18728,6 +18741,7 @@ export class Sim {
       if (
         rate === 2 ||
         this.moving[j] !== 0 ||
+        this.prisoner[j] === 1 || // GH-3255: a prisoner lends no hand, however near he stands
         this.carriedBy[j] >= 0 ||
         this.garrisonedIn[j] >= 0 ||
         this.tunnelIn[j] >= 0 ||
@@ -18811,6 +18825,10 @@ export class Sim {
     this.breachOrderEnds(i); // GH-3031 x GH-18 (rehearsal): a prisoner's cleared demolition order ends a breach, as every clear does
     this.chargeOrder[i] = -1;
     this.chargeTicks[i] = 0;
+    // GH-3277: and a defuse order. The rout before every surrender ends one already (`startRout`), and a routed man is given none,
+    // so this changes nothing a unit can reach today; it is here so that giving up ends it by its own rule, as it ends the rest.
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
     if (this.tnOrderLive) this.tunnelGoal[i] = -1;
     if (this.fwLive) this.buildSite[i] = -1;
     if (this.homeTunnel[i] >= 0) this.endRaid(i); // a raider who gives up stays up: no seat takes him below again

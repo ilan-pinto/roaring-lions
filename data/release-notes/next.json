@@ -2,7 +2,5 @@
   "version": "next",
   "units": [],
   "rules": [],
-  "fixes": [
-    "You can search for an opponent as soon as you sign in, without waiting a day."
-  ]
+  "fixes": []
 }

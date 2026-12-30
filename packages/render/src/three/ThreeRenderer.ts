@@ -828,7 +828,7 @@ import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
 import { crownIsEmpty, crownMask, drawnRidges, liftCrowns, unterraceCrowns, type DrawnRidges } from './terrain/crown';
-import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
+import { TrailMesh, collapsedRouteLevel, trailTilesOf, type TrailInstanceInput, type TrailTiles } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
 import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
@@ -3713,6 +3713,9 @@ export class ThreeRenderer implements Renderer {
    *  rather than a second, independently-ticking counter that could drift
    *  out of step with it. */
   private trailMeshDirty = true;
+  /** GH-3329: the tiles the routes run under, listed at the first redraw. A renderer has one battlefield for life, and a
+   *  route never changes once `addTunnel` has it, so the list stands until the sim has another route. */
+  private trailTiles: TrailTiles | null = null;
   /** GH-227: the tunnel mouth / vent / spoil-heap props, rebuilt on the same
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
@@ -5360,7 +5363,8 @@ export class ThreeRenderer implements Renderer {
    *  fog, there is no intermediate "recompute" step producing owned data:
    *  Pixi's own `drawTrail` reads `Sim.trail`/`tunnelContactLevel`/etc.
    *  live at draw time with nothing cached in between, and `buildTrailInput`
-   *  below does the same, so this gate governs only the GPU rebuild, not a
+   *  below does the same (all it keeps is which tiles the routes cross,
+   *  which never changes), so this gate governs only the GPU rebuild, not a
    *  separate computation. */
   /** GH-2067: the far-shadow state for this frame; each foot figure applies it in `updateMeshUnits`. */
   private updateFarShadow(): void {
@@ -7034,12 +7038,15 @@ export class ThreeRenderer implements Renderer {
 
   private buildTrailInput(): TrailInstanceInput {
     const sim = this.sim;
+    if (this.trailTiles === null || this.trailTiles.routeCount !== sim.tunnelCount) {
+      this.trailTiles = trailTilesOf(sim.width, sim.height, sim.tunnelCount, (r, x, y) => sim.tunnelUnderTile(r, x, y));
+    }
     return {
       width: sim.width,
       height: sim.height,
       elevation: this.retained.elevation,
       trail: sim.trail,
-      routeCount: sim.tunnelCount,
+      route: this.trailTiles,
       // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
@@ -7048,7 +7055,6 @@ export class ThreeRenderer implements Renderer {
         const lv = collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r));
         return lv === 2 ? 1 : lv;
       },
-      tunnelUnderTile: (r, x, y) => sim.tunnelUnderTile(r, x, y),
       seenByAnyone: (x, y) => sim.sideSeesTile(this.fogViewer, x, y),
       seenByCarrier: (x, y) => sim.markerSeesTile(this.fogViewer, x, y),
     };
