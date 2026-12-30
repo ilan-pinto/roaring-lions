@@ -23,13 +23,14 @@
  * Presentation only. The sim's mask, elevation, sight and paths are not read back from here.
  */
 import { tileHash } from '../../tile-hash';
+import { DECOR_RIDGE } from './shared';
 
 export type RoundStrength = 'gentle' | 'strong';
 
 /** Points along the outline, and nodes of the field, to a tile. */
 export const ROUND_STEPS = 8;
-/** The most a face moves into its own tile, and out of it, in tiles. */
-export const ROUND_IN = 0.42;
+/** The most a corner's tip moves into its own tile, and out of it, in tiles: half a tile in is an arc of about 1.2 tiles' radius. */
+export const ROUND_IN = 0.5;
 export const ROUND_OUT = 0.28;
 /** A face moves in by at most this share of the rock's own thickness there. */
 export const ROUND_THIN_SHARE = 0.3;
@@ -40,6 +41,9 @@ export const ROUND_PIN_REACH = 0.9;
 /** The longest leg of a corner's curve, and the depth of the slow bend, in tiles. */
 export const ROUND_LEG: Readonly<Record<RoundStrength, number>> = { gentle: 0.7, strong: 1.6 };
 export const ROUND_BEND: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.3 };
+/** Past the rock's own corner the bend sets in over this many tiles, and a side between two such corners shorter than `ROUND_END` has none: bent beside a corner, two sides met in a square corner a little further in. */
+export const ROUND_BEND_IN = 1.5;
+export const ROUND_END = 6;
 /** The bend's swells are about twice this long, in tiles. */
 export const ROUND_BEND_PERIOD = 3.7;
 /** Rock thinner than this winds; thicker rock swells and shrinks. In tiles. */
@@ -150,6 +154,64 @@ export function buildRoundField(rock: Uint8Array, width: number, height: number,
   return field;
 }
 
+export interface RidgeTiles {
+  readonly decor: Uint8Array;
+  /** 1 on a tile that stands as a terrace with its own walls. */
+  readonly terrace: Uint8Array;
+  /** The levels the ground is drawn at. */
+  readonly levels: ArrayLike<number>;
+  /** The one-tile mounds (`RidgeHumps`), or null. */
+  readonly mounds: Uint8Array | null;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A slab at the foot of a scarp is ground to the outline when the rock beside it stands at least this far over it, in levels. */
+export const ROUND_SLAB_UNDER = 2;
+
+/**
+ * The one field of a map's rock: its cut cliffs and its one-tile mounds, so the place where the two meet bends as one.
+ *
+ * What stays still: the map's border, a building, a smooth summit, plain rock behind the cliffs, and a side with no drop. A
+ * plain slab lying level with the ground at a scarp's foot is ground here, or a row of them held the whole scarp straight.
+ */
+export function ridgeRoundField(r: RidgeTiles, strength: RoundStrength): RoundField | null {
+  const { width, height } = r;
+  const rock = new Uint8Array(width * height);
+  const still = new Uint8Array(width * height);
+  const level = (t: number): number => r.levels[t] as number;
+  const mound = (t: number): boolean => r.mounds !== null && r.mounds[t] !== 0;
+  const ridge = (t: number): boolean => r.decor[t] === DECOR_RIDGE;
+  const stands = (t: number): boolean => ridge(t) && r.terrace[t] !== 0;
+  const around = (t: number, diagonal: boolean): number[] => {
+    const x = t % width;
+    const y = (t - x) / width;
+    const out: number[] = [];
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        if ((i === 0 && j === 0) || (!diagonal && i !== 0 && j !== 0)) continue;
+        if (x + i >= 0 && y + j >= 0 && x + i < width && y + j < height) out.push(t + j * width + i);
+      }
+    }
+    return out;
+  };
+  for (let t = 0; t < rock.length; t++) {
+    if (mound(t)) rock[t] = 1;
+    else if (stands(t)) {
+      const cut = around(t, true).some((n) => level(n) <= level(t) - 1);
+      const beside = around(t, false);
+      const slab = !cut && beside.some((n) => !ridge(n) && level(n) === level(t)) && beside.some((n) => stands(n) && level(n) >= level(t) + ROUND_SLAB_UNDER);
+      if (slab) continue;
+      rock[t] = 1;
+      if (!cut) still[t] = 1;
+    } else if (r.terrace[t] !== 0 || ridge(t)) still[t] = 1;
+  }
+  for (let t = 0; t < rock.length; t++) {
+    if (rock[t] === 0 && around(t, false).some((n) => rock[n] !== 0 && !mound(n) && level(n) - level(t) < 1)) still[t] = 1;
+  }
+  return buildRoundField(rock, width, height, strength, still);
+}
+
 function makeRoundField(rock: Uint8Array, width: number, height: number, strength: RoundStrength, still: Uint8Array): RoundField | null {
   const at = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && rock[y * width + x] !== 0;
   const stays = (x: number, y: number): boolean => x < 0 || y < 0 || x >= width || y >= height || still[y * width + x] !== 0;
@@ -178,12 +240,14 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
     }
     const m = corners.length;
     const gap = (c: number): number => ((((corners[(c + 1) % m] as number) - (corners[c] as number)) % n) + n) % n;
+    const juts: boolean[] = [];
     // Each corner's two legs, back along the side before it and on along the side after it.
     const legs = corners.map((i, c): [number, number] => {
       const p = loop[i] as OutlinePoint;
       const q = loop[(i + n - 1) % n] as OutlinePoint;
       // The way on along the outline is (nz, -nx). The rock's own corner turns into the rock; an inner corner turns out of it.
       const outer = q.nz * -p.nx - -q.nx * p.nz > 0;
+      juts[c] = outer;
       const reach = 4 * (outer ? ROUND_IN : ROUND_OUT);
       let a = Math.min(ROUND_LEG[strength], gap((c + m - 1) % m) / ROUND_STEPS / 2);
       let b = Math.min(ROUND_LEG[strength], gap(c) / ROUND_STEPS / 2);
@@ -206,7 +270,10 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
       const after = loop[(corners[(c + 1) % m] as number) % n] as OutlinePoint;
       // The bend: none on a short side, nothing at a corner and whole past its curve. It is averaged over a tile along the
       // side, so it does not jump where the rock behind grows thinner.
-      const long = ease((length - 2) / 2);
+      const jutA = juts[c] as boolean;
+      const jutB = juts[(c + 1) % m] as boolean;
+      const long = jutA && jutB && length < ROUND_END ? 0 : ease((length - 2) / 2);
+      const past = (d: number, leg: number, jut: boolean): number => (jut ? ease((d - leg / 2) / ROUND_BEND_IN) : ease(d / Math.max(leg, 0.5)));
       const rolled: number[] = [];
       for (let k = 0; k < count; k++) {
         const p = loop[(start + k) % n] as OutlinePoint;
@@ -244,7 +311,7 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
         };
         if (s < legA) onCurve(s, legA, ax, az, (legs[c] as [number, number])[0], -prev.nz, prev.nx);
         else if (length - s < legB) onCurve(length - s, legB, -ax, -az, (legs[(c + 1) % m] as [number, number])[1], after.nz, -after.nx);
-        const free = ease(s / Math.max(legA, 0.5)) * ease((length - s) / Math.max(legB, 0.5));
+        const free = past(s, legA, jutA) * past(length - s, legB, jutB);
         const bend = (bends[k] as number) * free * long;
         vx += p.nx * bend;
         vz += p.nz * bend;

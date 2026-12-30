@@ -91,7 +91,7 @@
  * change while `relief` moves wholesale.
  */
 import { boxBlur, fbm2 } from './noise';
-import { buildRoundField, roundFrom, type RoundField } from './cliff-round';
+import { ridgeRoundField, roundFrom, type RoundField } from './cliff-round';
 import { WORLD_PER_LEVEL } from './shared';
 import type { RidgeHumps, TerrainInput } from './types';
 
@@ -1029,7 +1029,7 @@ export function buildTerrainSurface(input: TerrainInput): TerrainSurface {
     filled.set(nextFilled);
   }
 
-  const humpRound = humps === null || humps.bend === undefined ? null : buildRoundField(humps.mask, width, height, humps.bend, humps.mask.map((m, t) => (m === 0 && ((terrace[t] as number) !== 0 || (humps.rock[t] as number) !== 0) ? 1 : 0)));
+  const humpRound = humps === null || humps.bend === undefined || input.decor === null || elevation === null ? null : ridgeRoundField({ decor: input.decor, terrace, levels: elevation, mounds: humps.mask, width, height }, humps.bend);
   return { width, height, levels: elevation, terrace, field, lightField: boxBlur(field, width, height, LIGHT_FIELD_RADIUS), flat: false, ...(humps !== null ? { humps } : {}), ...(humpRound !== null ? { humpRound } : {}) };
 }
 

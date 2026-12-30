@@ -4,9 +4,9 @@
  * `pushCliffTile` cuts a tile on its straight lines, as on every map without the key. Then every vertex it made is moved by the
  * field. Where the rock has moved in from its tile's line, the open ground is carried in to its foot (`pushRoundFloor`).
  */
-import { DECOR_RIDGE, WORLD_PER_LEVEL } from './shared';
-import { buildRoundField, roundFrom, roundShift, ROUND_STEPS, type RoundField } from './cliff-round';
-import { isTerrace, smoothLevel, smoothLightNormal, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
+import { WORLD_PER_LEVEL } from './shared';
+import { ridgeRoundField, roundFrom, roundShift, ROUND_STEPS, type RoundField } from './cliff-round';
+import { smoothLevel, smoothLightNormal, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
 
@@ -16,36 +16,10 @@ export const BEND_FOLLOW = 0.25;
 export const BEND_UNDER = 0.15;
 export const BEND_UNDER_SINK = 0.03;
 
-/**
- * The field of a map's cut rock, or null where none of it may move. What stays still: the map's border, a building, rock that
- * is not cut (a smooth summit, a one-tile mound, a plain top behind the cliffs), and a side with no drop.
- */
-export function cliffRoundField(input: TerrainInput, surface: TerrainSurface, mask: Uint8Array, levels: Uint8Array): RoundField | null {
-  if (input.cliffsRound === undefined || input.decor === null) return null;
-  const { width, height, decor } = input;
-  const rock = new Uint8Array(width * height);
-  const still = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const t = y * width + x;
-      const terrace = isTerrace(surface, x, y);
-      if (decor[t] === DECOR_RIDGE && terrace) rock[t] = 1;
-      if (mask[t] === 0 && (terrace || decor[t] === DECOR_RIDGE)) still[t] = 1;
-    }
-  }
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const t = y * width + x;
-      if (rock[t] !== 0) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height || rock[ny * width + nx] === 0) continue;
-        if ((levels[ny * width + nx] as number) - (levels[t] as number) < 1) still[t] = 1;
-      }
-    }
-  }
-  return buildRoundField(rock, width, height, input.cliffsRound, still);
+/** The field of a map's rock (`ridgeRoundField`), or null where its outline does not curve. */
+export function cliffRoundField(input: TerrainInput, surface: TerrainSurface): RoundField | null {
+  if (input.cliffsRound === undefined || input.decor === null || surface.levels === null) return null;
+  return ridgeRoundField({ decor: input.decor, terrace: surface.terrace, levels: surface.levels, mounds: surface.humps?.mask ?? null, width: input.width, height: input.height }, input.cliffsRound);
 }
 
 /** Where a thing at `(x, y, z)` stands once the field has moved it: what stands at the ground's height keeps to the ground. */

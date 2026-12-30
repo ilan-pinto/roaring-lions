@@ -1240,13 +1240,13 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
 function emitTile(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
   const from = out.length;
   emitTilePass(c, pass, x, y, out);
-  for (const f of [c.cliff?.round ?? null, c.surface.humpRound ?? null]) {
-    if (f === null) continue;
-    for (let i = from; i < out.length; i++) {
-      const p = out[i] as DecorPlacement;
-      const [px, py, pz] = bendPoint(f, c.surface, p.x, p.y, p.z);
-      if (px !== p.x || pz !== p.z) out[i] = { ...p, x: px, y: py, z: pz };
-    }
+  // One field for cut rock and mounds: a map without cut rock may still have mounds.
+  const f = c.cliff?.round ?? c.surface.humpRound ?? null;
+  if (f === null) return;
+  for (let i = from; i < out.length; i++) {
+    const p = out[i] as DecorPlacement;
+    const [px, py, pz] = bendPoint(f, c.surface, p.x, p.y, p.z);
+    if (px !== p.x || pz !== p.z) out[i] = { ...p, x: px, y: py, z: pz };
   }
 }
 

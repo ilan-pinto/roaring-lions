@@ -322,7 +322,7 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
   }
   if (!any) return null;
   const spared = cliffSpare(input, mask, levels);
-  const round = cliffRoundField(input, surface, mask, levels);
+  const round = cliffRoundField(input, surface);
   return { width, height, worn, round, backShare: round === null ? 1 : CLIFF_ROUND_BACK_SHARE, mask, spared, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() };
 }
 
@@ -904,6 +904,8 @@ export function cliffBayAt(c: CliffContext, x: number, y: number, dx: number, dy
 export const CLIFF_SETBACKS: readonly number[] = [0, 0.13, 0.24, 0.35];
 /** GH-3187: where the outline curves (`cliff-round.ts`), a set-back is this share of its depth. */
 export const CLIFF_ROUND_BACK_SHARE = 0.25;
+/** The same for a worn bank's wandering face: it is all the shape that bank has, so it keeps half. */
+export const CLIFF_ROUND_WORN_SHARE = 0.5;
 export const CLIFF_SETBACK_RUN_MIN = 2;
 export const CLIFF_SETBACK_RUN_MAX = 5;
 export const CLIFF_SETBACK_SALIENT_MAX = 2;
@@ -977,7 +979,7 @@ export function cliffLine(c: CliffContext, fixed: number, dx: number, dy: number
       if (c.worn) {
         // A worn face wanders: no run of blocks at one depth, no step of a third of a metre between two.
         const w = cliffWander(at / CLIFF_WORN_BACK_PERIOD + 6521, line + 947);
-        back = w < CLIFF_WORN_BACK_NONE ? 0 : (CLIFF_WORN_BACK_MAX * (w - CLIFF_WORN_BACK_NONE)) / (1 - CLIFF_WORN_BACK_NONE);
+        back = w < CLIFF_WORN_BACK_NONE ? 0 : ((c.round === null ? 1 : CLIFF_ROUND_WORN_SHARE) * CLIFF_WORN_BACK_MAX * (w - CLIFF_WORN_BACK_NONE)) / (1 - CLIFF_WORN_BACK_NONE);
       }
       left--;
       grown += gap;
