@@ -52,15 +52,16 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
     }
   });
 
-  it('keeps today\'s open ground, darkens the rock, and takes its mud and stones from the palette', () => {
-    // Falsify: `open` -> 'mud.1', or any one key of `VALLEY_GROUND`.
+  it('keeps today\'s open ground, darkens the rock, and takes its silt and stones from the palette', () => {
+    // Falsify: `mud` -> 'mud.1', or any one key of `VALLEY_GROUND`.
     const t = boot(mapOf('ein_qasab')).choice.options.terrainTones;
     expect(t.open).toBe('#7F9F57');
     expect([t.rock, t.rockLit, t.blocked]).toEqual(['#524E47', '#6E6960', '#524E47']);
-    expect([t.earth, t.landDust]).toEqual(['#725944', '#8A857A']);
+    expect([t.earth, t.landDust]).toEqual(['#4A4F54', '#8A857A']);
     expect(t.paletteRamps).toContain('karst');
     expect([t.decorColors?.['rock:rock'], t.decorColors?.['slab:rock']]).toEqual(['#6E6960', '#524E47']);
-    expect(t.waterside).toEqual({ tree: 'willow', p: 0.25, reach: 1 });
+    // No more willows than today: twice as many stood in front of the squads.
+    expect(t.waterside).toEqual({ tree: 'willow', p: 0.12, reach: 1 });
   });
 
   it('is wet only in the rain: a clear sky draws none of it', () => {
@@ -79,7 +80,7 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
     expect('valley' in boot(bare(mapOf('ein_qasab'))).choice.options.terrainTones).toBe(false);
   });
 
-  it('reaches the drawn ground: the mud is in the vertex colours', () => {
+  it('reaches the drawn ground: the silt is in the vertex colours', () => {
     // Falsify: `landBake: true` left out of the valley's tones.
     const colours = (json: MapJson): Float32Array => {
       const parsed = parseMap(json);
@@ -105,12 +106,14 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
     const flat = Float32Array.from(
       composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, unbaked, paletteColor, paletteColor('shadow.1'), crown, true).composed.ground.colors
     );
-    // A browner ground: more red than green, on many vertices the unbaked build draws green.
-    let browned = 0;
-    for (let o = 0; o < muddy.length; o += 3) if ((muddy[o] as number) > (muddy[o + 1] as number)) browned++;
-    let before = 0;
-    for (let o = 0; o < flat.length; o += 3) if ((flat[o] as number) > (flat[o + 1] as number)) before++;
-    expect(browned).toBeGreaterThan(before + 2000);
+    // A greyer ground: the silt takes some of the green out, over the whole build (which lays its vertices differently when baked,
+    // so they are not compared one for one).
+    const green = (c: Float32Array): number => {
+      let sum = 0;
+      for (let o = 0; o < c.length; o += 3) sum += (c[o + 1] as number) - (c[o] as number);
+      return sum / (c.length / 3);
+    };
+    expect(green(muddy)).toBeLessThan(green(flat) * 0.97);
   });
 
   it('the renderer hands the flag to the terrain: without it the same tones lay other plants', () => {

@@ -3,6 +3,9 @@
  * tones, and two layers laid into the ground's vertex colours at load on every preset (`landBake`), where the renderer's
  * `terrain/valley-ground.ts` says they lie. No shader, no texture and no model of its own.
  *
+ * The willows beside the water stay the wetland's own: at twice as many (0.25 a bank tile) one stood in front of each squad in the
+ * step-1 picture, and the share of the Sarim squad that separated from its ground fell from 0.50 to 0.16.
+ *
  * Palette keys only. The open ground stays the wetland's `fen.0`: it is 15.82 from the KDF uniform on a floor of 15.6, so it cannot go
  * darker. The dark is in the rock and in the mud at the water. Called in the rain alone (`land-ground.ts`).
  */
@@ -15,8 +18,10 @@ export const VALLEY_GROUND = {
   rock: 'karst.4',
   rockLit: 'karst.3',
   rockTop: 'karst.4',
-  /** The mud at the water (and in the cliffs' joints), and the stones at the water's edge and at a cliff's foot. */
-  mud: 'mud.1',
+  /** The wet silt at the water (and in the cliffs' joints), and the stones at the water's edge and at a cliff's foot. The silt is a
+   *  dark blue grey and no brown: a brown one (`mud.1`, `mud.3`) is close to the Sarim tan and the Lavi's paint, and lost the Sarim
+   *  squad up to 0.21 of its separating share at play zoom. */
+  mud: 'overcast.4',
   stone: 'karst.2',
   /** The ramp the rock's keys are on, which the wetland's own set does not hold. */
   ramp: 'karst',
@@ -24,10 +29,8 @@ export const VALLEY_GROUND = {
   models: { 'rock:rock': 'karst.3', 'slab:rock': 'karst.4' },
 } as const;
 /** How much of the mud and of the stone is mixed over the ground where each lies in full. */
-export const VALLEY_MUD_STRENGTH = 0.85;
+export const VALLEY_MUD_STRENGTH = 0.7;
 export const VALLEY_STONE_STRENGTH = 0.75;
-/** The willows beside the water: the chance a bank tile holds one (the wetland's own is 0.12). */
-export const VALLEY_WILLOW_P = 0.25;
 
 export function valleyTones(base: Tones, color: (key: string) => string): Tones {
   const g = VALLEY_GROUND;
@@ -42,7 +45,6 @@ export function valleyTones(base: Tones, color: (key: string) => string): Tones 
     landDustStrength: VALLEY_STONE_STRENGTH,
     paletteRamps: [...(base.paletteRamps ?? []), g.ramp],
     decorColors: { ...base.decorColors, ...Object.fromEntries(Object.entries(g.models).map(([k, v]) => [k, color(v)])) },
-    waterside: { tree: 'willow', p: VALLEY_WILLOW_P, reach: 1 },
     landFields: true,
     landBake: true,
     valley: true,

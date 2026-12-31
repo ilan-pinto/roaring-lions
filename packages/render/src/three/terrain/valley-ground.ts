@@ -14,15 +14,16 @@ import { fbm2 } from './noise';
 import { DECOR_MARSH } from './shared';
 import type { TerrainInput } from './types';
 
-/** The mud along the water: full to here, gone by here, in tiles from a `~` tile's edge. A slow noise moves the far edge. */
-export const VALLEY_MUD_FULL = 1.2;
-export const VALLEY_MUD_REACH = 3;
+/** The mud along the water: full to here, gone by here, in tiles from a `~` tile's edge. A slow noise moves the far edge. Kept near the water: out on the floor the brown is close to the Lavi's own
+ *  paint (at reach 3 and patches 0.6 it stood out from its ground at 10.1 against today's 12.7). */
+export const VALLEY_MUD_FULL = 0.9;
+export const VALLEY_MUD_REACH = 2.2;
 export const VALLEY_MUD_TILES = 5;
 /** Patches out on the floor: a noise of `VALLEY_PATCH_TILES` a cycle over `LO`, full from `HI`, at this share of the bank's. */
 export const VALLEY_PATCH_TILES = 9;
 export const VALLEY_PATCH_LO = 0.12;
 export const VALLEY_PATCH_HI = 0.32;
-export const VALLEY_PATCH_SHARE = 0.6;
+export const VALLEY_PATCH_SHARE = 0.25;
 /** A finer noise (tiles a cycle) thins both unevenly, never below this share. */
 export const VALLEY_BREAK_TILES = 2.3;
 export const VALLEY_BREAK_FLOOR = 0.7;
