@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "2b3960a8a7dc99f89697dd42d1329d235f4bcafd",
-  "blessedAt": "2026-12-30T21:30:11.963Z",
-  "reason": "GH-3325 and GH-3187: the approved coastal ground on Beit Sahwan and calmer rock on Tel Marum; pictures checked from CI run 52830498842 before this bless",
+  "commit": "39e40006276245aeeb1bb2eb0d4e48ec02c723b9",
+  "blessedAt": "2026-12-31T08:51:07.614Z",
+  "reason": "GH-3183: the weaker hand-weapon glint the lead approved; the launch tube in vehicle and kitted no longer flares. Pictures checked from CI run 52928666741 before this bless",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "01d7923ef665c21b894568598e0e7f6c926d0aa80f108eb5dc748353cb3b4942"
+      "sha256": "be5679ceb05156a3314627f78e2654f5c4e58f2181b5aeaa30d20569078e075f"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "55cef1514d47652535c4a0069837692f4f465d4165cd49c86962187dc4302614"
+      "sha256": "c1f44e72aa122fc08f8747e35a2915ddd563af0bca429e6f11dc42e88c986700"
     },
     "fogged": {
       "tick": 140,
