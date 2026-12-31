@@ -31,6 +31,8 @@ interface FakeWorld {
   dead?: string;
   /** Every tile of the map is blocked, so nothing can be raised. */
   full?: boolean;
+  /** A wheeled barrier under the camera: the sim holds a building there and leaves the tile unblocked. */
+  barrier?: boolean;
 }
 
 async function late(world: FakeWorld): Promise<LateReport> {
@@ -51,6 +53,10 @@ async function late(world: FakeWorld): Promise<LateReport> {
     return s;
   };
   world.standing.forEach((id, i) => addStructure(types.findIndex((t) => t.id === id), [2 * W + 2 + 3 * i]));
+  if (world.barrier) {
+    addStructure(types.findIndex((t) => t.id === world.standing[0]), [8 * W + 8]);
+    blocked[8 * W + 8] = 0;
+  }
   const camera = { x: 8, y: 8, zoom: 1 };
   const frame = () => {
     stTiles.forEach((tiles, s) => {
@@ -93,6 +99,12 @@ describe('GH-3446: a building the mission loaded and nobody has built is raised,
     expect(r.fell).toEqual(['wall', 'hesco']);
     expect(r.ruins).toEqual(['wall', 'hesco']);
     expect(r.raised).toEqual([expect.stringMatching(/^hesco at \d+,\d+$/)]);
+    expect(lateProblem(r)).toBeNull();
+  });
+  it('does not raise one on a tile a building already holds, blocked or not', async () => {
+    const r = await late({ loaded: ['wall', 'hesco'], standing: ['wall'], barrier: true });
+    expect(r.raised).toEqual([expect.stringMatching(/^hesco at \d+,\d+$/)]);
+    expect(r.raised).not.toContain('hesco at 8,8');
     expect(lateProblem(r)).toBeNull();
   });
   it('stops for a building whose picture really never arrives, naming it and its tile', async () => {
