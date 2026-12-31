@@ -1,6 +1,6 @@
 /**
  * GH-3451, the lead's ruling of 31 Dec 2026: a right-click on an enemy gives a vehicle with no weapon at all (the D9, the armoured
- * ambulance) no order, so it keeps the one it had. Before, it was attack-moved onto the enemy's own spot and, with no gun, never
+ * ambulance, the medevac helicopter) no order, so it keeps the one it had. The recon drone and dog still go: looking is their job. Before, it was attack-moved onto the enemy's own spot and, with no gun, never
  * stopped short of it. Real `Sim`, shipped units; the fake world at the end stands the rungs a real map would need scenery for.
  */
 import { describe, expect, it } from 'vitest';
@@ -68,14 +68,23 @@ describe('a right-click on an enemy leaves a vehicle with no weapon where it is 
     expect(res.intents).toEqual([{ kind: 'order', verb: 'attackMove', ids: [s.tank], x: 20.5, y: 11.5, append: false }]);
   });
 
+  const WORDS = 'No weapon: an unarmed vehicle stays where it is. A move order still drives it.';
+
   it.each([false, true])('a D9 and an ambulance alone: refused out loud, no marker, the dim X (Shift %s)', (append) => {
     const s = setup();
     const militia = s.enemy('militia_cell');
     const res = click(s.world, [s.d9, s.ambulance], militia, append);
     expect(res.intents).toEqual([]);
     expect(res.marker).toBe(false);
+    expect(res.note).toEqual({ text: WORDS, tone: 'mute' });
     expect(orderDenied(res, 2)).toBe(true);
     expect(cursorFor(res, HINTS)).toBe('blocked');
+  });
+
+  it('with somebody else going, nothing is said', () => {
+    const s = setup();
+    const militia = s.enemy('militia_cell');
+    expect(click(s.world, [s.d9, s.tank], militia).note).toBeUndefined();
   });
 
   it('a click on the ground still sends them', () => {
@@ -84,12 +93,12 @@ describe('a right-click on an enemy leaves a vehicle with no weapon where it is 
     expect(ordered(res.intents)).toEqual([s.d9, s.ambulance].sort((a, b) => a - b));
   });
 
-  it('of the shipped units, exactly the D9 and the armoured ambulance stay', () => {
+  it('of the shipped units, exactly the D9, the armoured ambulance and the medevac helicopter stay', () => {
     const s = setup();
     const stays = Object.values(units)
       .map((u) => u.id as string)
       .filter((id, n) => s.world.unarmedVehicle?.(s.spawn(id, 0, 1.5 + (n % 40), 40.5)) === true);
-    expect(stays.sort()).toEqual(['dozer_d9', 'veh_ambulance']);
+    expect(stays.sort()).toEqual(['air_medevac_heli', 'dozer_d9', 'veh_ambulance']);
   });
 });
 
@@ -127,6 +136,22 @@ describe('the other things the same click can do (GH-3451)', () => {
   it('a D9 alone on an enemy in a building still pulls the building down: that is an order it can carry out', () => {
     const res = click(world({ structureAt: () => 0, canDemolish: (i) => i === D9 }), [D9], 9);
     expect(res.intents).toEqual([{ kind: 'demolish', ids: [D9], structure: 0 }]);
+  });
+
+  it('an empty missile team beside a D9 says it has no rounds, not that somebody is unarmed', () => {
+    const DRY = 5;
+    const res = click(world({ outOfRounds: (i) => i === DRY }), [DRY, D9], 9);
+    expect(res.intents).toEqual([{ kind: 'halt', ids: [DRY] }]);
+    expect(res.outOfRounds).toBe('all');
+    expect(res.note?.text).toBe('No rounds left: an empty team stays where it is. A move order still moves it.');
+    expect(cursorFor(res, HINTS)).toBe('blocked');
+  });
+
+  it('a garrison holding its post beside a D9 keeps its own words', () => {
+    const RIFLES = 6;
+    const res = click(world({ garrisoned: (i) => i === RIFLES }), [RIFLES, D9], 9);
+    expect(res.intents).toEqual([]);
+    expect(res.note?.text).toBe('Garrisoned units keep their post');
   });
 
   it('a click that is a rescue is left alone: the ambulance still goes up with the medic to an enemy casualty', () => {

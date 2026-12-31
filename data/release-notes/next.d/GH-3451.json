@@ -1,1 +1,1 @@
-{ "$comment": "Proposed wording, for the lead to approve or change (GH-3451, the app half).", "units": [], "rules": [], "fixes": ["Right-clicking an enemy no longer sends a D9 or an ambulance at it: a vehicle with no weapon keeps the order it had."] }
+{ "$comment": "The wording the lead approved for the app half of GH-3451 (1 Jan 2027).", "units": [], "rules": [], "fixes": ["Right-clicking an enemy no longer sends a D9 or an ambulance at it: a vehicle with no weapon keeps the order it had."] }

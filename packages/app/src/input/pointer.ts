@@ -73,11 +73,11 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     // GH-3282: the sim's own answer to "is an empty weapon all that refuses this order" (`emptyFor`), so the click and the sim's
     // refusal cannot drift. A read-only query, false in every world with no weapon magazine.
     outOfRounds: (i, target) => sim.emptyFor(i, target),
-    // GH-3451: read off the unit's own data. "Vehicle" is the sim's `wheeled` on the ground, so an aircraft (the recon drone, the
-    // medevac helicopter) and a walker (the recon dog) are not one.
+    // GH-3451: read off the unit's own data: no weapon, and either a ground vehicle (the sim's `wheeled`) or a carrier with
+    // seats (the medevac helicopter). The recon drone and dog are neither: going to look is their job.
     unarmedVehicle: (i) => {
       const type = sim.unitTypes[sim.state.typeIdx[i]];
-      return type.wheeled && !type.isAir && type.weapons.length === 0;
+      return type.weapons.length === 0 && ((type.wheeled && !type.isAir) || type.transportSlots > 0);
     },
     // In a versus room only your own side's wounded are a target (the lead, 30 Oct 2026): the receiver drops the
     // rest on both machines (`validateCommand`), so the click must not offer it.

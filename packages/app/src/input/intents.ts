@@ -315,8 +315,8 @@ export interface IntentWorld {
    * unit is not sent at the enemy by the click (`resolvePointer`'s hostile rung). Optional so a fake world need not answer it.
    */
   outOfRounds?(id: number, target: number): boolean;
-  /** GH-3451: is `id` a ground vehicle with no weapon at all (the D9, the armoured ambulance)? A right-click on an enemy gives it
-   *  no order (`holdUnarmed`). Optional so a fake world need not answer it (absent: nobody is). */
+  /** GH-3451: is `id` a vehicle with no weapon at all that has no business at an enemy (the D9, the armoured ambulance, the medevac
+   *  helicopter)? A right-click on one gives it no order (`holdUnarmed`). Optional so a fake world need not answer it. */
   unarmedVehicle?(id: number): boolean;
   /** GH-707: may `id` be sent to rescue the wounded `target`? The sim keeps its own `canRescue`
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
@@ -489,6 +489,12 @@ function holdUnarmed(world: IntentWorld, res: Resolution): Resolution {
   return intents.length > 0 ? { ...res, intents } : { ...res, intents, marker: false, unarmedHeld: true };
 }
 
+/** `resolveClick`, less the attack-moves of the unarmed where the click named an enemy. */
+function resolveHeld(world: IntentWorld, ctx: PointerContext): Resolution {
+  const res = resolveClick(world, ctx);
+  return (ctx.hostile ?? -1) >= 0 ? holdUnarmed(world, res) : res;
+}
+
 /**
  * What a right-click here means.
  *
@@ -506,8 +512,9 @@ function holdUnarmed(world: IntentWorld, res: Resolution): Resolution {
  * call rather than falling into either of those shapes.
  */
 export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolution {
-  const res = resolveClick(world, ctx);
-  return (ctx.hostile ?? -1) >= 0 ? holdUnarmed(world, res) : res;
+  const res = resolveHeld(world, ctx);
+  // GH-3451: a click that came to nothing says why, unless something else already has.
+  return res.unarmedHeld && !res.note ? { ...res, note: { text: t('intent.attack.unarmed'), tone: 'mute' } } : res;
 }
 
 /** `resolvePointer`'s rungs, before `holdUnarmed`. */
@@ -592,8 +599,9 @@ function resolveClick(world: IntentWorld, ctx: PointerContext): Resolution {
       const others = ids.filter((i) => !drySet.has(i));
       const stay = haltTargets(dry, (i) => world.garrisoned(i));
       const halt: PlayerIntent[] = stay.length > 0 ? [{ kind: 'halt', ids: stay }] : [];
+      // `resolveHeld`, not `resolvePointer`: the empty team's words come before the unarmed vehicle's (GH-3451).
       const res: Resolution =
-        others.length > 0 ? resolvePointer(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
+        others.length > 0 ? resolveHeld(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
       const all = res.intents.length === 0;
       // GH-3284: say why the team did not go. One note a click: what the others' order has to say wins, and the card says the rest.
       return {
