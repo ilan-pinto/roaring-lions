@@ -1,7 +1,7 @@
 // GH-3430: the walk runs as two parts and is judged as one. What must not pass: half a walk, two unlike walks, or a `memory` check that reports
 // green while a part did not run. Every document here is a literal.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,5 +115,65 @@ describe('ci.yml', () => {
     const cond = /\n {4}if: \$\{\{ (.+) \}\}\n/.exec(job('memory-parts'))?.[1];
     const slow = /\n {6}RUN_SLOW: \$\{\{ (.+) \}\}\n/.exec(job('memory'))?.[1];
     expect(cond).toBe(`!cancelled() && ${slow}`);
+  });
+});
+
+// GH-3448: the census is a leg of its own, and every long step has a limit below the job's. The minutes here are CI readings of 30 Dec 2026,
+// written as numbers: never read from the file under test.
+describe('ci.yml: the three legs and their time limits', () => {
+  const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const job = (id: string) => new RegExp(`\\n  ${id}:\\n[\\s\\S]*?(?=\\n  [a-z0-9-]+:\\n)`).exec(ci)?.[0] ?? '';
+  const parts = job('memory-parts');
+  const step = (jobText: string, name: string) => jobText.split(/\n {6}- /).find((s) => s.startsWith(`name: ${name}\n`)) ?? '';
+  const limit = (s: string) => Number(/\n {8}timeout-minutes: (\d+)\n/.exec(s)?.[1]);
+  const when = (s: string) => /\n {8}if: (.+)\n/.exec(s)?.[1];
+  const jobLimit = Number(/\n {4}timeout-minutes: (\d+)\n/.exec(parts)?.[1]);
+  const install = step(parts, 'Install Playwright Chromium');
+  const census = step(parts, 'perf -- the 300-unit draw-call census');
+  const build = step(parts, 'memory -- build the production bundle');
+  const walk = step(parts, 'memory -- the walk, and the leave (this part)');
+  /** The slowest reading of each step, minutes; `install` is the browser install's slowest that its leg still passed with (286 s);
+   *  `OTHER` is checkout, `pnpm install`, caches and the build together. */
+  const SLOWEST = { walk: 20.8, census: 11.1, install: 4.8, OTHER: 2 };
+
+  it('runs the walk, the ordered readings and the census as three legs', () => {
+    expect(parts).toContain('\n        part: [walk, orders, census]\n');
+    expect(when(census)).toBe("matrix.part == 'census'");
+    expect(when(build)).toBe("matrix.part != 'census'");
+    expect(when(walk)).toBe("matrix.part != 'census'");
+    expect(census).toContain('run: pnpm perf:census -- --port=5183 --out=memory-output/census.json');
+    expect(walk).toContain('--part=${{ matrix.part }}');
+  });
+
+  it('leaves at least a third of each long step\'s limit on the slowest reading', () => {
+    expect(limit(walk)).toBeGreaterThanOrEqual(SLOWEST.walk * 1.5);
+    expect(limit(census)).toBeGreaterThanOrEqual(SLOWEST.census * 1.5);
+    expect(limit(install)).toBeGreaterThanOrEqual(SLOWEST.install * 1.5);
+  });
+
+  it('a step runs out before the job does, so the failure names the step', () => {
+    expect(SLOWEST.OTHER + limit(install) + limit(walk)).toBeLessThan(jobLimit);
+    expect(SLOWEST.OTHER + limit(install) + limit(census)).toBeLessThan(jobLimit);
+  });
+
+  // The `memory` job's own check, run as CI runs it, in a scratch directory.
+  it('the `memory` job fails when no census reading was handed over', () => {
+    const memory = job('memory');
+    const check = step(memory, 'memory -- the census ran');
+    expect(when(check)).toBe("env.RUN_SLOW == 'true'");
+    expect(memory.indexOf('name: memory -- the census ran')).toBeGreaterThan(memory.indexOf('actions/download-artifact@'));
+    const script = (check.split('\n        run: |\n')[1] ?? '').replace(/^ {10}/gm, '');
+    expect(script).toContain('census.json');
+    const run = (census: string | null) => {
+      const d = mkdtempSync(path.join(os.tmpdir(), 'rl-census-ran-'));
+      mkdirSync(path.join(d, 'memory-output'));
+      if (census !== null) writeFileSync(path.join(d, 'memory-output', 'census.json'), census);
+      const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], { cwd: d, encoding: 'utf8' });
+      rmSync(d, { recursive: true, force: true });
+      return { status: r.status, out: r.stdout };
+    };
+    expect(run(null)).toEqual({ status: 1, out: expect.stringContaining('no census reading') });
+    expect(run('').status).toBe(1);
+    expect(run('{}').status).toBe(0);
   });
 });

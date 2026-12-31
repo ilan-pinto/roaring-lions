@@ -31,6 +31,8 @@ describe('HDR_GAINS', () => {
       sunGlint: 2,
       // GH-2158 (B with D): the same lobe on a vehicle's gunmetal, a 6-degree cone.
       sunGlintBarrel: 0.45,
+      // GH-3183: and on a figure's hand weapon, under the bloom threshold.
+      sunGlintHand: 0.2,
     });
   });
   it('is frozen', () => {
