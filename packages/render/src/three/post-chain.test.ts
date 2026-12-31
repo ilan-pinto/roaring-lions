@@ -417,6 +417,74 @@ describe('createPostChain', () => {
     pass.dispose();
   });
 
+  describe('GH-3437: the depth the AO upsample reads', () => {
+    type AoInternals = GTAOPass & {
+      sceneDepth: (() => THREE.DepthTexture | null) | null;
+      blendMaterial: THREE.ShaderMaterial;
+      depthTexture: THREE.DepthTexture;
+    };
+    const depthTarget = (): THREE.WebGLRenderTarget => {
+      const t = new THREE.WebGLRenderTarget(8, 6);
+      t.depthTexture = new THREE.DepthTexture(8, 6);
+      return t;
+    };
+    function drawn(source: 'write' | 'read' | 'none') {
+      const { scene, pass } = aoOverScene();
+      const ao = pass as AoInternals;
+      const write = depthTarget();
+      const read = depthTarget();
+      const held = source === 'write' ? write.depthTexture : read.depthTexture;
+      if (source !== 'none') ao.sceneDepth = () => held;
+      const copies: Array<[THREE.Texture, THREE.Texture]> = [];
+      const renderer = fakeRendererWithShadows(scene);
+      (renderer as unknown as { copyTextureToTexture: (a: THREE.Texture, b: THREE.Texture) => void }).copyTextureToTexture = (a, b) =>
+        copies.push([a, b]);
+      ao.render(renderer, write, read, 0, false);
+      return { ao, write, read, copies, uniforms: ao.blendMaterial.uniforms };
+    }
+
+    // The composite draws into the WRITE buffer: its depth cannot be sampled there, so it is copied across first.
+    it('copies the depth off the buffer the composite draws into, and samples the copy', () => {
+      const { ao, write, read, copies, uniforms } = drawn('write');
+      expect(copies).toEqual([[write.depthTexture, read.depthTexture]]);
+      expect(uniforms.tSceneDepth.value).toBe(read.depthTexture);
+      expect(uniforms.tAoDepth.value).toBe(ao.depthTexture);
+      expect(uniforms.depthTolerance.value).toBeGreaterThan(0);
+      ao.dispose();
+    });
+
+    it('samples the depth where it lies when it is already on the read buffer (no fog pass)', () => {
+      const { ao, read, copies, uniforms } = drawn('read');
+      expect(copies).toEqual([]);
+      expect(uniforms.tSceneDepth.value).toBe(read.depthTexture);
+      expect(uniforms.depthTolerance.value).toBeGreaterThan(0);
+      ao.dispose();
+    });
+
+    it('keeps the plain upsample when nothing hands it a depth', () => {
+      const { ao, copies, uniforms } = drawn('none');
+      expect(copies).toEqual([]);
+      expect(uniforms.depthTolerance.value).toBe(0);
+      ao.dispose();
+    });
+
+    it('a chain hands the AO pass the depth of whichever buffer the scene was drawn into', () => {
+      const chain = createPostChain(fakeRenderer(), new THREE.Scene(), new THREE.OrthographicCamera(), 800, 600, 1);
+      const ao = createAoPass(new THREE.Scene(), new THREE.OrthographicCamera(), 800, 600) as AoInternals;
+      chain.setAoPass(ao);
+      const renderPass = chain.composer.passes[0];
+      const renderer = fakeRendererWithShadows(new THREE.Scene());
+      const { renderTarget1: a, renderTarget2: b } = chain.composer;
+      renderPass.render(renderer, a, b, 0, false);
+      expect(ao.sceneDepth?.()).toBe(b.depthTexture);
+      renderPass.render(renderer, b, a, 0, false);
+      expect(ao.sceneDepth?.()).toBe(a.depthTexture);
+      expect(chain.passNames[0]).toBe('RenderPass');
+      chain.setAoPass(null);
+      ao.dispose();
+    });
+  });
+
   it('runs the AO targets at AO_RESOLUTION_SCALE of the frame, through resize', () => {
     // Half resolution is the reason this pass fits the frame budget at all
     // (see `AO_RESOLUTION_SCALE`), and `setSize` is the only place it can

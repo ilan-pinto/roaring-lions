@@ -91,8 +91,9 @@ describe('GH-1705 A1: the AO composite weights by the scene alpha and writes alp
     // SwiftShader). Alpha: (ONE, ZERO), so the shader's 1 lands whole. Literals, not read off three's stock material.
     expect([m.blending, m.blendEquation, m.blendSrc, m.blendDst]).toEqual([THREE.CustomBlending, THREE.AddEquation, THREE.DstColorFactor, THREE.ZeroFactor]);
     expect([m.blendEquationAlpha, m.blendSrcAlpha, m.blendDstAlpha]).toEqual([THREE.AddEquation, THREE.OneFactor, THREE.ZeroFactor]);
-    // The base pass binds these two by name every frame; `tScene` is bound by `WorldGTAOPass.render`.
-    expect(Object.keys(m.uniforms).sort()).toEqual(['intensity', 'tDiffuse', 'tScene']);
+    // The base pass binds `tDiffuse` and `intensity` by name every frame; `WorldGTAOPass.render` binds the rest (`tScene`, and
+    // GH-3437's two depths and their tolerance).
+    expect(Object.keys(m.uniforms).sort()).toEqual(['depthTolerance', 'intensity', 'tAoDepth', 'tDiffuse', 'tScene', 'tSceneDepth']);
     pass.dispose();
   });
 

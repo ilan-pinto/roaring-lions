@@ -1,0 +1,52 @@
+/**
+ * GH-3437: the depth-aware upsample of the quarter-resolution ambient occlusion (`post-chain.ts`, `AO_COMPOSITE_FRAGMENT`).
+ *
+ * The AO is computed at a quarter of the frame and was scaled up with a plain bilinear filter. A pixel on a thin light edge then
+ * took the AO of the ground under it, which the edge does not stand in: a row of dark dots, one a low-size texel, on every barrel,
+ * wing and mast. The composite now weighs each of the four low-size taps by how close that tap's depth (the AO's own G-buffer) is
+ * to the pixel's depth (the frame's), and a pixel no tap matches is left unshaded.
+ *
+ * The GLSL is scalar on purpose, so `ao-upsample.test.ts` runs the very text the shader compiles. Presentation only.
+ */
+import * as THREE from 'three';
+
+/**
+ * How far a tap's depth may stand from the pixel's and still count in full, in AO texels of the world. Two: flat ground under the
+ * 30 degree camera moves at most about one texel of depth between a pixel and its four taps, so it keeps all four, while a thing a
+ * few tenths of a tile above the ground is many texels away at every zoom where the AO is on. The weight reaches nothing at twice
+ * this.
+ */
+export const AO_UPSAMPLE_FULL_TEXELS = 2;
+
+/**
+ * `rlAoDepthWeight`: 1 while the tap is within `tolerance` of the pixel, falling to 0 at twice it.
+ *
+ * `rlAoUpsample`: `plain` is the hardware bilinear value. Where all four taps match, it is returned as it is, so a frame changes
+ * only along depth edges. Otherwise the four are weighted by bilinear share times depth weight. The small constant on both sides
+ * pulls a pixel no tap matches to 1 (no shade): it is a thin thing standing clear of everything around it.
+ */
+export const AO_UPSAMPLE_GLSL = /* glsl */ `
+float rlAoDepthWeight(float pixelDepth, float tapDepth, float tolerance) {
+  return clamp(2.0 - abs(tapDepth - pixelDepth) / tolerance, 0.0, 1.0);
+}
+float rlAoUpsample(float plain, float fx, float fy, float a00, float a10, float a01, float a11, float w00, float w10, float w01, float w11) {
+  if (min(min(w00, w10), min(w01, w11)) >= 1.0) return plain;
+  float b00 = (1.0 - fx) * (1.0 - fy) * w00;
+  float b10 = fx * (1.0 - fy) * w10;
+  float b01 = (1.0 - fx) * fy * w01;
+  float b11 = fx * fy * w11;
+  return (a00 * b00 + a10 * b10 + a01 * b01 + a11 * b11 + 0.0001) / (b00 + b10 + b01 + b11 + 0.0001);
+}
+`;
+
+/**
+ * The tolerance in depth-buffer units (0..1) for this camera and AO height, or 0 (keep the plain upsample) for a camera that is
+ * not orthographic, whose depth is not linear. Re-read every frame: it follows the zoom.
+ */
+export function aoDepthTolerance(camera: THREE.Camera, lowHeight: number): number {
+  if (!(camera as THREE.OrthographicCamera).isOrthographicCamera) return 0;
+  const ortho = camera as THREE.OrthographicCamera;
+  // `elements[5]` is 2 over the frustum's height in the world, zoom included.
+  const worldPerTexel = 2 / (ortho.projectionMatrix.elements[5] * lowHeight);
+  return (AO_UPSAMPLE_FULL_TEXELS * worldPerTexel) / (ortho.far - ortho.near);
+}
