@@ -5,6 +5,7 @@ import {
   INITIAL_DIRECTOR,
   VOICE_TIMING,
   decideCalls,
+  decideMissiles,
   decideDeaths,
   decideOrder,
   gestureVerb,
@@ -365,5 +366,60 @@ describe('the director for a seat on side 1 (N1a task 6)', () => {
   it('side 1 breaking is a call on its net; side 0 breaking says nothing', () => {
     expect(decideCalls(INITIAL_DIRECTOR, [routed(1)], onSide(1), LANGS, 0).notes.map((n) => n.cue?.key)).toEqual(['he.common.broken']);
     expect(decideCalls(INITIAL_DIRECTOR, [routed(1)], onSide(0), LANGS, 0).notes).toEqual([]);
+  });
+});
+
+describe('decideMissiles: a helicopter of ours calls its missile (GH-1904)', () => {
+  const fire = (shooter: number, weaponId: string): SimEvent => ({ kind: 'fire', tick: 0, shooter, target: 9, weaponId }) as unknown as SimEvent;
+  const VOICE: Record<number, 'air' | 'infantry'> = { 1: 'air', 2: 'air', 3: 'infantry', 4: 'air' };
+  const heli: DirectorLook = {
+    ...look,
+    unitOf: (id) => (VOICE[id] ? { faction: 'kdf', voice: VOICE[id] } : null),
+    side: (id) => (id === 4 ? 1 : 0),
+    isMissile: (_id, weaponId) => weaponId === 'missile',
+  };
+  const say = (s: typeof INITIAL_DIRECTOR, events: SimEvent[], ms: number, l = heli, draw = 0) => decideMissiles(s, events, l, LANGS, ms, () => draw);
+
+  it('speaks on the launch, unplaced, from the air pool', () => {
+    expect(say(INITIAL_DIRECTOR, [fire(1, 'missile')], 0).notes).toEqual([
+      { why: 'line', cue: { key: 'he.air.missile', lang: 'he', speaker: 'air', trigger: 'missile', priority: 'order', at: null } },
+    ]);
+  });
+
+  it('says nothing for the gun, a missile team on the ground, an enemy aircraft, or a look that cannot tell', () => {
+    expect(say(INITIAL_DIRECTOR, [fire(1, 'gun')], 0).notes).toEqual([]);
+    expect(say(INITIAL_DIRECTOR, [fire(3, 'missile')], 0).notes).toEqual([]);
+    expect(say(INITIAL_DIRECTOR, [fire(4, 'missile')], 0).notes).toEqual([]);
+    expect(say(INITIAL_DIRECTOR, [fire(1, 'missile')], 0, { ...heli, isMissile: undefined }).notes).toEqual([]);
+  });
+
+  it('calls about one launch in three, and a launch that loses the draw does not start the clock', () => {
+    expect(say(INITIAL_DIRECTOR, [fire(1, 'missile')], 0, heli, 0.34).notes[0].why).toBe('line');
+    const lost = say(INITIAL_DIRECTOR, [fire(1, 'missile')], 0, heli, 0.35);
+    expect(lost.notes).toEqual([{ why: 'silent:chance', cue: null }]);
+    expect(say(lost.state, [fire(1, 'missile')], 1).notes[0].why).toBe('line');
+  });
+
+  it('calls one launch at a time across the net, and one helicopter alone may call each of its own', () => {
+    const first = say(INITIAL_DIRECTOR, [fire(1, 'missile'), fire(2, 'missile')], 0);
+    expect(first.notes).toHaveLength(1);
+    expect(say(first.state, [fire(2, 'missile')], 7999).notes).toEqual([{ why: 'silent:throttle', cue: null }]);
+    expect(say(first.state, [fire(1, 'missile')], 10_000).notes[0].why).toBe('line');
+  });
+});
+
+describe('the move line that belongs to the jeep (GH-1904)', () => {
+  const jeeps: DirectorLook = { ...look, isJeep: (id) => id === 4 };
+  const key = (gesture: Gesture, l = jeeps) => decideOrder(INITIAL_DIRECTOR, gesture, l, LANGS, 0).cue?.key;
+
+  it('is said for a jeep on its own', () => {
+    expect(key(g([order(4)]))).toBe('he.crew.jeep');
+  });
+
+  it('is not said for a tank, a jeep among tanks, an attack, or a look that cannot tell', () => {
+    expect(key(g([order(3)]))).toBe('he.crew.move');
+    expect(key(g([order(3, 4)]))).toBe('he.crew.move');
+    expect(key(g([order(4)], true))).toBe('he.crew.attack');
+    expect(key(g([order(4)]), look)).toBe('he.crew.move');
   });
 });

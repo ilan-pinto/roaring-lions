@@ -2,7 +2,7 @@
 
 Written by `python3 tools/sound_review.py` from `data/audio.json` and the files. Do not edit by hand.
 
-**89 sounds on disk** (each also ships as `.m4a`, except the theme): 32 synthesised, 21 AI-generated, 36 real recordings.
+**97 sounds on disk** (each also ships as `.m4a`, except the theme): 32 synthesised, 21 AI-generated, 44 real recordings.
 
 **Heard often and still synthesised (9, marked ⚠):** Button click, Order refused, Small alert, Important alert, Standing tank engine (B), Driving tank engine (A), Tank tracks (A), Standing wheeled engine (A), Driving wheeled engine (A).
 
@@ -67,13 +67,21 @@ Written by `python3 tools/sound_review.py` from `data/audio.json` and the files.
 | Calm mission music | AI-generated | 1 | 18 s | -30 | often |
 | Battle music | AI-generated | 1 | 42 s | -28 | often |
 | **Voices** | | | | | |
-| Understood | AI-generated | 1 | 1.0 s | -20 |  |
+| Air missile 1 | real recording | 1 | 1.8 s | -17 |  |
+| Air missile 2 | real recording | 1 | 2.3 s | -18 |  |
+| Understood 1 | AI-generated | 1 | 1.0 s | -20 |  |
+| Understood 2 | real recording | 1 | 1.5 s | -19 |  |
+| Understood 3 | real recording | 1 | 1.5 s | -19 |  |
 | Announcer: defeat | real recording | 1 | 0.8 s | -21 |  |
 | Announcer: medic | real recording | 1 | 1.0 s | -20 |  |
 | Announcer: mission start | real recording | 1 | 1.7 s | -18 |  |
 | Announcer: objective active | real recording | 1 | 0.9 s | -21 |  |
 | Announcer: objective complete | real recording | 1 | 2.4 s | -21 |  |
 | Announcer: reinforcements | real recording | 1 | 1.9 s | -19 |  |
+| Crew attack 1 | real recording | 1 | 2.1 s | -19 |  |
+| Crew attack 2 | real recording | 1 | 1.2 s | -19 |  |
+| Crew jeep | real recording | 1 | 2.1 s | -18 |  |
+| Engineer move | real recording | 1 | 1.4 s | -18 |  |
 | Infantry attack 1 | AI-generated | 1 | 1.6 s | -19 | often |
 | Infantry attack 2 | real recording | 1 | 1.6 s | -20 | often |
 | Infantry death 1 | AI-generated | 1 | 1.5 s | -18 | often |
@@ -94,9 +102,9 @@ Written by `python3 tools/sound_review.py` from `data/audio.json` and the files.
 
 ## Voice lines with no recording
 
-- **Unit lines: 42 of 46 are missing.** Hebrew 19 of 23, Arabic 23 of 23. A missing line is silent.
-  - Hebrew: air.attack, air.death, air.move, common.broken, common.charge, common.dismount, common.garrison, common.gunout, common.halt, common.immobilised, common.mount, common.pinned, common.smoke, crew.attack, crew.death, crew.move, engineer.death, engineer.move, engineer.task.
-  - Arabic: air.attack, air.death, air.move, common.ack, common.broken, common.charge, common.dismount, common.garrison, common.gunout, common.halt, common.immobilised, common.mount, common.pinned, common.smoke, crew.attack, crew.death, crew.move, engineer.death, engineer.move, engineer.task, infantry.attack, infantry.death, infantry.move.
+- **Unit lines: 42 of 50 are missing.** Hebrew 17 of 25, Arabic 25 of 25. A missing line is silent.
+  - Hebrew: air.attack, air.death, air.move, common.broken, common.charge, common.dismount, common.garrison, common.gunout, common.halt, common.immobilised, common.mount, common.pinned, common.smoke, crew.death, crew.move, engineer.death, engineer.task.
+  - Arabic: air.attack, air.death, air.missile, air.move, common.ack, common.broken, common.charge, common.dismount, common.garrison, common.gunout, common.halt, common.immobilised, common.mount, common.pinned, common.smoke, crew.attack, crew.death, crew.jeep, crew.move, engineer.death, engineer.move, engineer.task, infantry.attack, infantry.death, infantry.move.
 - **Announcer lines: 13 of 19 are caption only:** objective failed, deadline, wave, unit lost, roe, sweep ready, strike ready, sweep inbound, strike inbound, screen ready, barrage ready, screen inbound, barrage inbound. There is no victory line.
 - **English unit lines: none exist** (GH-2074). Briefings and mission radio lines are text only (GH-1404).
 

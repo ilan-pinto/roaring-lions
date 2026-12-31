@@ -79,6 +79,7 @@ Every audio file that ships has a row in the register below. By class:
 | Five Hebrew unit voice takes on four keys (`he.infantry.{move,attack,death}`, `he.common.ack`) | `voice/he/**` (10 files) | ElevenLabs, supplied by the lead (placeholders) | **Yes** | **Left out** (D5, A3): see below |
 | The fire-support sound effects (GH-782): a mortar round landing (3 takes), the 500 kg bomb (3), the fighter-jet pass (4), the incoming whistle (2), and the Peten's rotor loop | `barrage_impact/`, `strike_impact/`, `jet_flyby/`, `incoming_whistle/`, `support/` (26 files) | ElevenLabs Sound Effects, supplied by the lead (14 takes, cut and levelled by `tools/prepare_support_audio.py`) | **Yes** | **Ships** (paid ElevenLabs plan, confirmed by the lead 25 Oct 2026, tier unnamed; item 2): see "Fire-support sound effects" below |
 | Seven Hebrew lines in the lead's own voice: six announcer lines (`he.common.announce_{defeat,medic,mission_start,objective_active,objective_complete,reinforcements}`) and a second `he.infantry.attack` take | `voice/he/common/announce_*_01a`, `voice/he/infantry/attack_02a` (14 files) | Recorded by the lead, 2026-10-09 (the medic call 2026-10-26, GH-753); trimmed and normalised by `tools/voice_prep.py` | No | Ships (`LicenseRef-owned`, his own voice): see "Voice lines recorded by the lead" below |
+| Eight more Hebrew takes in the lead's own voice on five keys (`he.common.ack`, `he.crew.{attack,jeep}`, `he.engineer.move`, `he.air.missile`; GH-1904) | `voice/he/common/ack_0{2,3}a`, `voice/he/crew/*`, `voice/he/engineer/move_01a`, `voice/he/air/*` (16 files) | Recorded by the lead, 2026-12-29 and 2026-12-30; cut and levelled with ffmpeg | No | Ships (`LicenseRef-owned`, his own voice): see "Unit lines recorded by the lead" below |
 | Three ambience beds (open, town, ridge) | `ambience/amb_{open,town,ridge}.{ogg,m4a}` | `tools/gen_audio.py`, procedural synthesis | No | **Switched off** since 9 Oct 2026 (`AMBIENCE_ENABLED = false`, the lead's ruling): declared and validated, fetched by no build. Ships nothing audible; CC0-1.0 if it ever does |
 
 **How the four placeholder keys are kept out of a commercial build.**
@@ -503,6 +504,7 @@ one directory, `**` crosses directories).
 | `assets/audio/voice/he/infantry/{move_01a,attack_01a,death_01a,death_02a}.{ogg,m4a}`<br>`assets/audio/voice/he/common/ack_01a.{ogg,m4a}` | Five Hebrew unit voice lines, ogg and m4a | ElevenLabs speech the lead generated and supplied on 2026-09-29, trimmed by `tools/voice_prep.py`; the plan and the generation date are not recorded | ElevenLabs; ffmpeg | Yes: ElevenLabs | Declared `LicenseRef-owned`; ElevenLabs commercial licence NOT confirmed (D5, item 2) | Unit voices (ElevenLabs) |
 | `assets/audio/voice/he/common/announce_{defeat,mission_start,objective_active,objective_complete,reinforcements}_01a.{ogg,m4a}`<br>`assets/audio/voice/he/infantry/attack_02a.{ogg,m4a}` | Six Hebrew voice lines in the lead's own voice (five announcer lines, one unit order), ogg and m4a | Recorded by the project lead on 2026-10-09 and supplied as MP3 (the raw files stay untracked in the main checkout); trimmed, mono 44.1 kHz, -18 LUFS by `tools/voice_prep.py` | ffmpeg | No: a human voice | `LicenseRef-owned`, credit Ilan Pinto: his own voice, commercial-safe | Voice lines recorded by the lead |
 | `assets/audio/voice/he/common/announce_medic_01a.{ogg,m4a}` | The "Medic!" call (GH-753): 1 Hebrew take(s) in the lead's own voice, ogg and m4a | Recorded by the project lead in his own voice on 2026-10-26 and supplied as MP3 (the raw file stays untracked in `assets/audio/voice/he/raw/`; its sha256 is in the variant's `source` in `data/audio.json`); trimmed, mono 44.1 kHz, -18 LUFS by `tools/voice_prep.py`, checked and written by `tools/prepare_medic_voice.py --own-recording` | ffmpeg | No: a human voice | `LicenseRef-owned`, credit Ilan Pinto: the lead's own recording, all rights reserved, cleared for commercial use (stated by the lead when he ran the prepare step with `--own-recording` on 2026-10-26) | `data/audio.json` `voices.lines["he.common.announce_medic"]`, `voices.announcements.events.medic` |
+| `assets/audio/voice/he/common/{ack_02a,ack_03a}.{ogg,m4a}`<br>`assets/audio/voice/he/crew/{jeep_01a,attack_01a,attack_02a}.{ogg,m4a}`<br>`assets/audio/voice/he/engineer/move_01a.{ogg,m4a}`<br>`assets/audio/voice/he/air/{missile_01a,missile_02a}.{ogg,m4a}` | Eight Hebrew unit takes in the lead's own voice (GH-1904), ogg and m4a | Recorded by the project lead on 2026-12-29 and 2026-12-30 and supplied as MP3 (the raw files stay untracked; each sha256 is in the variant's `source` in `data/audio.json`); cut, four of them lowered in pitch, mono 44.1 kHz, -18 LUFS | ffmpeg, oggenc | No: a human voice | `LicenseRef-owned`, credit Ilan Pinto: his own voice, all rights reserved | Unit lines recorded by the lead |
 | `assets/audio/barrage_impact/barrage_impact_0{1,2,3}.{ogg,m4a}` | A 120 mm mortar round landing (GH-782): 3 takes, ogg and m4a | ElevenLabs Sound Effects, supplied by the lead (his `A_single_120mm_morta_#1..#3` WAVs): mono (L+R)/2, 44.1 kHz, hit trimmed to 2.5 s, levelled by `tools/prepare_support_audio.py` | ElevenLabs Sound Effects; ffmpeg | **Yes**: ElevenLabs Sound Effects | Declared `LicenseRef-owned`, credit Ilan Pinto; commercial use cleared: paid ElevenLabs plan, tier not named, confirmed by the lead 25 Oct 2026 (item 2) | `tools/support_audio_sources.json` (sha256 of every input), `data/audio.json` `sets.barrage_impact` |
 | `assets/audio/strike_impact/strike_impact_0{1,2,3}.{ogg,m4a}` | The 500 kg bomb of an air strike (GH-782): 3 takes, ogg and m4a | ElevenLabs Sound Effects, supplied by the lead (`A_500_kg_aircraft_bo_#2..#4`): mono, 44.1 kHz, hit trimmed to 5.0 s, levelled by `tools/prepare_support_audio.py` | ElevenLabs Sound Effects; ffmpeg | **Yes**: ElevenLabs Sound Effects | Declared `LicenseRef-owned`, credit Ilan Pinto; commercial use cleared: paid ElevenLabs plan, tier not named, confirmed by the lead 25 Oct 2026 (item 2) | `tools/support_audio_sources.json`, `data/audio.json` `sets.strike_impact` |
 | `assets/audio/jet_flyby/jet_flyby_0{1,2,3,4}.{ogg,m4a}` | The strike jet's pass (GH-782): 4 takes aligned on one loudness peak (`crest_s` 1.8 s), ogg and m4a | ElevenLabs Sound Effects, supplied by the lead (`A_single_fighter_jet_#1..#4`): mono, 44.1 kHz, cut so each take's loudest 400 ms window centres at 1.8 s, 5.0 s long, by `tools/prepare_support_audio.py` | ElevenLabs Sound Effects; ffmpeg | **Yes**: ElevenLabs Sound Effects | Declared `LicenseRef-owned`, credit Ilan Pinto; commercial use cleared: paid ElevenLabs plan, tier not named, confirmed by the lead 25 Oct 2026 (item 2) | `tools/support_audio_sources.json`, `data/audio.json` `sets.jet_flyby` |
@@ -1382,6 +1384,34 @@ line below. The recording date is `--generated=YYYY-MM-DD` or the input files' d
 ElevenLabs voice takes (item 2) are unaffected: still unconfirmed.
 
 Status: **filled 2026-10-26**: 1 take(s), recorded 2026-10-26 by the project lead in his own voice (his word, `--own-recording`); not AI-generated, all rights reserved, cleared for a commercial build.
+
+---
+
+## Unit lines recorded by the lead (2026-12-29 and 2026-12-30, GH-1904)
+
+Eight takes in the lead's own voice, so `LicenseRef-owned` with `generator` "none (human voice)": no
+generative model, and they stay in a commercial build. Supplied as MP3; the raw files stay untracked and each
+one's sha256 is in the variant's `source`. Every take was cut with ffmpeg, faded in 8 ms and out 60 ms, brought
+to -18 LUFS and written as mono 44.1 kHz OGG with an M4A `alt`. The vehicle and engineer takes were lowered in
+pitch at the same length, so that one voice reads as several men. The files hold the clean voice: the
+walkie-talkie sound is added at playback (`packages/render/src/radio.ts`).
+
+The lead picked the takes and approved the English captions word for word on 30 Dec 2026.
+
+| File (`assets/audio/voice/he/`) | Slot | Text | Caption | Cut from the raw take | Pitch |
+|---|---|---|---|---|---|
+| `common/ack_02a` | `he.common.ack` | קיבלתי | "Got it." | 0.30 to 1.78 s | as spoken |
+| `common/ack_03a` | `he.common.ack` | קיבלתי | "Got it." | 0.30 to 1.78 s | as spoken |
+| `crew/jeep_01a` | `he.crew.jeep` | תן גז | "Step on it." | 0 to 2.12 s | x0.92 |
+| `crew/attack_01a` | `he.crew.attack` | תותחן, מזהה מטרה | "Gunner, target identified." | 0.06 to 2.15 s | x0.92 |
+| `crew/attack_02a` | `he.crew.attack` | רשאי אש | "Cleared to fire." | 0.42 to 1.64 s | x0.92 |
+| `engineer/move_01a` | `he.engineer.move` | חבלנים בדרך | "Engineers on the way." | 0.38 to 1.77 s | x0.94 |
+| `air/missile_01a` | `he.air.missile` | על המטרה, אש! | "On the target, fire!" | from 0.38 s, 1.75 s kept, 0.7 s of its pause removed | as spoken |
+| `air/missile_02a` | `he.air.missile` | 2, 3, שגר | "Two, three, launch." | 0.08 to 2.42 s | as spoken |
+
+`he.air.missile` is asked for as a helicopter's missile leaves the rail, on about one launch in three.
+`he.crew.jeep` is asked for when jeeps alone are ordered to move; every other vehicle keeps `he.crew.move`, which
+has no take yet. Both slots are declared for Arabic and are empty there.
 
 ---
 

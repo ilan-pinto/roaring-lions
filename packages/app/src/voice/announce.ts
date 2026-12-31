@@ -165,6 +165,20 @@ export function medicCallInputs(events: readonly SimEvent[], sideOf: (entity: nu
   return [];
 }
 
+/**
+ * GH-1904: the "Medic!" call in a Free Play. A mission raises `medicCallInputs` beside its own events; a Free Play has
+ * no mission runtime, so there the call was never raised. Empty in a mission (which raises its own, and would say it
+ * twice), in a versus room, and on a tick the catch-up runs quietly.
+ */
+export function freePlayMedicInputs(
+  at: { readonly mission: boolean; readonly room: boolean; readonly quiet: boolean },
+  events: readonly SimEvent[],
+  sideOf: (entity: number) => number,
+  viewer = 0
+): AnnounceInput[] {
+  return at.mission || at.room || at.quiet ? [] : medicCallInputs(events, sideOf, viewer);
+}
+
 /** AU-5: is a gathered loss count waiting to be said? The runtime asks the
  *  announcer on a quiet tick only when this is true. */
 export function hasPendingAnnouncement(s: AnnounceState): boolean {

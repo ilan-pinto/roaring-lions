@@ -119,16 +119,22 @@ def main():
     if not ok:
         bad.append("sfx kept")
     lines = stripped["voices"]["lines"]
-    ok = all(lines[k]["variants"] == [] for k in ("he.infantry.move", "he.infantry.death", "he.common.ack"))
+    ok = all(lines[k]["variants"] == [] for k in ("he.infantry.move", "he.infantry.death"))
     ok = ok and set(lines) == set(shipped_man["voices"]["lines"])
     print(f"{'ok  ' if ok else 'FAIL'} every key stays declared, its stripped takes an empty list (plays nothing)")
     if not ok:
         bad.append("stripped keys")
     # The lead's own recordings (9 Oct 2026; the "Medic!" call, 26 Oct 2026, GH-753) are his voice, not generated:
-    # they stay in a commercial build, the attack key keeping his take alone.
+    # they stay in a commercial build, the attack key keeping his take alone. His eight unit takes of Dec 2026 (GH-1904)
+    # stay too, so the ack key keeps his two and loses the generated one.
     kept = {k: [v["file"] for v in line["variants"]] for k, line in lines.items() if line["variants"]}
     ok = kept == {
         "he.infantry.attack": ["voice/he/infantry/attack_02a.ogg"],
+        "he.common.ack": ["voice/he/common/ack_02a.ogg", "voice/he/common/ack_03a.ogg"],
+        "he.crew.attack": ["voice/he/crew/attack_01a.ogg", "voice/he/crew/attack_02a.ogg"],
+        "he.crew.jeep": ["voice/he/crew/jeep_01a.ogg"],
+        "he.engineer.move": ["voice/he/engineer/move_01a.ogg"],
+        "he.air.missile": ["voice/he/air/missile_01a.ogg", "voice/he/air/missile_02a.ogg"],
         **{f"he.common.announce_{e}": [f"voice/he/common/announce_{e}_01a.ogg"]
            for e in ("defeat", "medic", "mission_start", "objective_active", "objective_complete", "reinforcements")},
     }
