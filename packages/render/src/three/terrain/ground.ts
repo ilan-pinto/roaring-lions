@@ -163,12 +163,16 @@ export type GroundAlbedoSlot = 'sand' | 'rock' | 'scrub' | 'grove' | 'knoll';
  * it is not ground, and `groundTone`'s own `underBuilding` wash is what
  * belongs there.
  *
+ * GH-3392: a pasture's limestone is drawn with the rock image where the land field says, on open tiles, so it needs that image on a map
+ * with no ridge at all.
+ *
  * Short-circuits once all five slots have been seen: a slot already present
  * cannot become "more present" by scanning further tiles, so a large map
  * that uses everything pays for a partial scan, not a full one.
  */
 export function groundAlbedoSlotsUsed(input: TerrainInput): ReadonlySet<GroundAlbedoSlot> {
   const used = new Set<GroundAlbedoSlot>();
+  if (input.pasture === true) used.add('rock');
   const { width, height } = input;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

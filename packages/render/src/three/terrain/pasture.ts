@@ -39,6 +39,8 @@ export const OUTCROP_HI = 0.5;
 export const STONE_TILES = 0.9;
 export const STONE_CUT = 0.55;
 export const STONE_CLOSE = 1.15;
+/** Half the width a stone's share runs over at its rim. The stone image's own height cuts the drawn edge inside it (`mesh.ts`). */
+export const STONE_SOFT = 0.22;
 /** The hollows' damp comes and goes on a slower noise, so none is drawn as a ditch along a bund's whole foot. */
 export const HOLLOW_TILES = 8;
 const SEED_OUTCROP = 3392;
@@ -95,7 +97,7 @@ function makeShares(input: TerrainInput): PastureShares {
     const o = outcropAt(px, pz);
     if (o <= 0) return 0;
     const bar = STONE_CUT * (1 - STONE_CLOSE * o);
-    return smoothstep(bar - 0.12, bar + 0.12, fbm2(px, pz, STONE_TILES, 2, SEED_STONE));
+    return smoothstep(bar - STONE_SOFT, bar + STONE_SOFT, fbm2(px, pz, STONE_TILES, 2, SEED_STONE));
   };
   return { rockAt, hollowAt: at(hollow) };
 }

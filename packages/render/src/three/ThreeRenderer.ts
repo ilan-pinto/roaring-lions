@@ -2127,6 +2127,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevationLevels,
       blocked: this.sim.blocked,
       cover: this.sim.cover,
+      ...(this.groundMat.limestone ? { pasture: true as const } : {}),
     });
     // One per fetch actually STARTED -- the guards below return before a
     // skipped or refused slot gets one, so it cannot hold
