@@ -2,7 +2,7 @@
 // `pnpm test` or `pnpm playtest`. No sim or data file changes: a trial set goes in through `missile-speed-preload.ts`, in memory.
 //
 //   cd tools
-//   npx tsx src/backtest/missile-speed.ts --part=<part> --out=<dir> [--sets=today,a,b,c] [--jobs=2]
+//   npx tsx src/backtest/missile-speed.ts --part=<part> --out=<dir> [--sets=today,a,b] [--jobs=2]
 //   npx tsx src/backtest/missile-speed.ts --part=table --out=<dir> [--sets=...]
 //
 // The parts, each on its own, in any order and on any machine (the sim is integers, so two machines read the same):
@@ -33,8 +33,9 @@ import { SWEEP_SEEDS } from './passive-sweep';
 import { LADDER_LEVELS, orderingViolations, winRate } from './computer-ladder-gate';
 import { cellKey, isEconomyCell, ladderCells, tally, type MatchRun } from './computer-ladder-match';
 
-/** `today` is `tuning.ts` as it stands and is checked against it. The rocket battery stays midway between the other two, as it is today. */
-export const SETS: Record<string, readonly number[]> = { today: [4, 6, 5], a: [6, 8, 7], b: [8, 10, 9], c: [10, 12, 11] };
+/** `today` is `tuning.ts` as it stands and is checked against it. Every missile stays slower than a tank round (10), and the rocket battery
+ *  midway between the other two, as it is today. */
+export const SETS: Record<string, readonly number[]> = { today: [4, 6, 5], a: [6, 8, 7], b: [8, 9, 8.5] };
 
 export const PARTS = ['flight', 'duels', 'balance', 'computer', 'campaign'] as const;
 type Part = (typeof PARTS)[number];
