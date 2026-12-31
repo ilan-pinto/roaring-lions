@@ -160,6 +160,7 @@ const PROBE_HELPERS = `(() => {
         const tx = p[0] >> 16, ty = p[1] >> 16;
         if (tx >= 0 && ty >= 0 && tx < L.sim.width && ty < L.sim.height) { L.sim.trail[ty * L.sim.width + tx] = 255; n++; }
       }
+      L.sim.recountTrail(); // GH-2451: a direct write to \`trail\` keeps the sim's lit count in step
       // The trail mesh rebuilds on the renderer's 5 Hz fog cadence (every fourth snapshot).
       for (let i = 0; i < 4; i++) R.snapshot();
       return n;
