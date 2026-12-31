@@ -182,10 +182,11 @@ export function ladderCells(opts: { maps?: string; cells?: string; economy?: boo
  *
  *  `plays` (GH-1626) is for a probe that must tell a level's FORCE from its BEHAVIOUR: the computer still fields `level`'s force,
  *  and its commander is built from `plays`' row of `LEVEL_BEHAVIOUR`. Absent, the seat builds its own commander from `level`,
- *  as it always did; `plays === level` is the same match (`computer_group_march.test.ts` holds that). */
-export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void, plays?: ComputerLevelId): MatchRun {
+ *  as it always did; `plays === level` is the same match (`computer_group_march.test.ts` holds that). `seat` (GH-3156) is what a
+ *  test adds to the computer's seat. */
+export function playMatch(map: string, level: ComputerLevelId | null, plan: PlanId, seed: number, mode: LadderCellMode = DEFAULT_CELL_MODE, tap?: (cmd: Command, tick: number, camps: { own: readonly [number, number]; enemy: readonly [number, number] }) => void, plays?: ComputerLevelId, seat: Parameters<typeof offlineMatch>[1] = {}): MatchRun {
   const req = ladderRequest(map, level, seed, mode);
-  const { transport, config, computer } = offlineMatch(req, plays === undefined ? {} : { commander: createCommander(commanderOptionsOf(plays)) });
+  const { transport, config, computer } = offlineMatch(req, plays === undefined ? seat : { ...seat, commander: createCommander(commanderOptionsOf(plays)) });
 
   const world = buildMatchWorld(config);
   const economy = isEconomyCell(mode) ? economyLive(world, map, mode) : undefined;

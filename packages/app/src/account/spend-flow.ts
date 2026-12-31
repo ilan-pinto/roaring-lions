@@ -12,6 +12,7 @@ import type { CoinLineState, CreditLineState, DebriefCoins, DebriefCredits } fro
 import type { NetState, SpendGate } from '../ui/spend-gate';
 import type { AccountLedgerStore } from './account-store';
 import type { VictoryAnswer } from './client';
+import { windowEvents, type ConnectionEvents } from './connection';
 import type { BarrierOutcome, SyncHandle } from './sync';
 
 /** What a Garage handler learns from a server call that is not an answer: say so, and change nothing. */
@@ -62,12 +63,6 @@ export function provisionalLine(start: string | null, awarded: number, balance: 
   return start === null ? null : { coins: awarded, balance, phase: 'provisional' };
 }
 
-/** As much of `window` as the flow uses: the browser's `online` and `offline` events. */
-export interface ConnectionEvents {
-  addEventListener(type: 'online' | 'offline', cb: () => void): void;
-  removeEventListener(type: 'online' | 'offline', cb: () => void): void;
-}
-
 export interface SpendFlowOptions {
   store: AccountLedgerStore;
   online?: () => boolean;
@@ -81,7 +76,6 @@ const wireOf = (ask: CoinAsk): CoinAskWire =>
     : { item: 'tier', unitId: ask.unitId, track: ask.track, tier: ask.tier, ...(ask.branch !== undefined ? { branch: ask.branch } : {}) };
 
 const defaultOnline = (): boolean => typeof navigator === 'undefined' || navigator.onLine !== false;
-const defaultEvents = (): ConnectionEvents | null => (typeof window === 'undefined' ? null : window);
 const CONNECTION_EVENTS = ['online', 'offline'] as const;
 
 function outcomeOf(o: BarrierOutcome<unknown>): ServerOutcome {
@@ -125,7 +119,7 @@ export function spendFlow(o: SpendFlowOptions): SpendFlow {
   // after the connection came back, until something else redrew it. The flow hears the browser's two events for exactly as
   // long as a screen reads the gate: put up with the first reader, taken down with the last, so the screen's own disposer
   // (its unsubscribe) is what removes them, and a flow nobody reads leaves nothing on `window`.
-  const events = o.events === undefined ? defaultEvents() : o.events;
+  const events = o.events === undefined ? windowEvents() : o.events;
   const hear = (on: boolean): void => {
     for (const type of CONNECTION_EVENTS) {
       if (on) events?.addEventListener(type, notify);

@@ -8,6 +8,8 @@
  */
 import type { GroveFamily, OpenScatter, TerrainTones } from '../../api';
 
+import type { LandField } from './land-field';
+
 /** Plain-array geometry. No three.js types, so builders stay headless. */
 export interface MeshData {
   /** xyz triples, three.js world space: game tile (x, y) -> (x, height, y). */
@@ -171,6 +173,12 @@ export interface TerrainInput {
   landform?: true;
   /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
   landFields?: true;
+  /**
+   * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the
+   * ground builder lays the field soil and the house dust into the vertex colours. Built once, at the first terrain build
+   * (`composeTerrainFrom`), so it names the buildings the map started with, as the land program's texture does.
+   */
+  landBake?: LandField;
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,

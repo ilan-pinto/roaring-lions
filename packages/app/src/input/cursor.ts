@@ -431,6 +431,9 @@ export function cursorFor(res: Resolution, hints: CursorHints): CursorName {
   // selected. The dim X, the same look as K-08 below -- `protected` is the
   // protected-site cursor and would tell the player to hold Alt.
   if (res.cantPenetrate) return 'blocked';
+  // GH-3282: the enemy the click picked gets no fire and nobody walks at it: everyone selected who could have aimed at it is
+  // out of rounds. The same dim X. (`intents` holds their stay-put halt, so this must sit above the empty-intents rung.)
+  if (res.outOfRounds === 'all') return 'blocked';
   // GH-681: an own route end nobody selected can go down (all wheeled or
   // airborne): the click is refused, and the cursor says so before it.
   if (res.tunnelRefused) return 'blocked';

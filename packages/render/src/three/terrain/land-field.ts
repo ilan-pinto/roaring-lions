@@ -27,6 +27,7 @@
  * the ground does (`landTopPocketAt`). Presentation only: nothing here is read by the sim.
  */
 import { DECOR_RIDGE } from './shared';
+import { T2_SOIL_SOFT_SHARE } from './terrain2';
 import { fbm2 } from './noise';
 import type { TerrainInput } from './types';
 
@@ -354,4 +355,70 @@ export function buildLandField(input: TerrainInput): LandField {
     }
   }
   return { size, data };
+}
+
+/**
+ * GH-3325: the field's earth (R) and dust (G) at a world point, 0 to 1, read as the land program's linear filter reads the
+ * texture: between texel centres, held at the map's edge.
+ */
+export function landSample(field: LandField, width: number, height: number, px: number, pz: number): [number, number] {
+  const { size, data } = field;
+  const u = Math.min(size - 1, Math.max(0, (px / width) * size - 0.5));
+  const v = Math.min(size - 1, Math.max(0, (pz / height) * size - 0.5));
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const i1 = Math.min(size - 1, i + 1);
+  const j1 = Math.min(size - 1, j + 1);
+  const fu = u - i;
+  const fv = v - j;
+  const at = (x: number, y: number, c: number): number => (data[(y * size + x) * 4 + c] as number) / 255;
+  const channel = (c: number): number =>
+    (at(i, j, c) * (1 - fu) + at(i1, j, c) * fu) * (1 - fv) + (at(i, j1, c) * (1 - fu) + at(i1, j1, c) * fu) * fv;
+  return [channel(0), channel(1)];
+}
+
+/** A change of a tone's share under this across a tile draws as none: the tile keeps one colour and stays one quad. */
+const LAND_BAKE_FLAT = 1 / 64;
+
+/** Whether what is laid over tile `(x, y)` changes across it enough to be drawn, read at the vertices a cut tile would
+ *  have. `shares` gives the soil's share and the dust's at a point. */
+export function landBakeVaries(shares: (px: number, pz: number) => readonly [number, number], x: number, y: number, n: number): boolean {
+  let lo0 = 1;
+  let hi0 = 0;
+  let lo1 = 1;
+  let hi1 = 0;
+  for (let j = 0; j <= n; j++) {
+    for (let i = 0; i <= n; i++) {
+      const [soil, dust] = shares(x + i / n, y + j / n);
+      lo0 = Math.min(lo0, soil);
+      hi0 = Math.max(hi0, soil);
+      lo1 = Math.min(lo1, dust);
+      hi1 = Math.max(hi1, dust);
+    }
+  }
+  return hi0 - lo0 > LAND_BAKE_FLAT || hi1 - lo1 > LAND_BAKE_FLAT;
+}
+
+/** How much of the soil tone the land program mixes over open ground where the field reads `r`, at `strength`: its own
+ *  formula, the soft value and the cut mask at `T2_SOIL_SOFT_SHARE`, without the height blend's relief. */
+export function landSoilShare(r: number, strength: number): number {
+  return strength * (smoothstep(LAND_EARTH_CUT_LO, LAND_EARTH_CUT_HI, r) * (1 - T2_SOIL_SOFT_SHARE) + r * T2_SOIL_SOFT_SHARE);
+}
+
+type Rgb = readonly [number, number, number];
+const toLinear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+
+/**
+ * GH-3325: a ground vertex's colour with the field soil and then the house dust laid over it, for a preset whose ground
+ * program does not read the field (Low). Colours are sRGB in 0 to 1, as the builders hold them; the mix is made in linear
+ * light, as the program makes it. No share of either hands back `base` to the bit.
+ */
+export function landBakedColour(base: Rgb, soil: Rgb, soilShare: number, dust: Rgb, dustShare: number): [number, number, number] {
+  if (soilShare <= 0 && dustShare <= 0) return [base[0], base[1], base[2]];
+  const channel = (c: 0 | 1 | 2): number => {
+    const soiled = toLinear(base[c]) * (1 - soilShare) + toLinear(soil[c]) * soilShare;
+    return toSrgb(soiled * (1 - dustShare) + toLinear(dust[c]) * dustShare);
+  };
+  return [channel(0), channel(1), channel(2)];
 }

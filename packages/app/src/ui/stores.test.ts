@@ -398,12 +398,17 @@ describe('GH-1076: the "What it adds" panel', () => {
       expect(panel?.dataset.adds, id).toBe(id);
       return panel;
     };
+    // GH-3350: a special with a partner carries the swap line; one with none, the camp-menu line. Both name skirmish.
     const special = open('spg_long_range');
-    expect(special.querySelector('[data-where="skirmish"]')).not.toBeNull();
+    expect(special.querySelector('[data-where="skirmishSwap"]')).not.toBeNull();
+    expect(special.querySelector('[data-where="skirmish"]')).toBeNull();
+    const lone = open('spg_cluster');
+    expect(lone.querySelector('[data-where="skirmish"]')).not.toBeNull();
+    expect(lone.querySelector('[data-where="skirmishSwap"]')).toBeNull();
     expect(special.textContent).toMatch(/skirmish/i);
     for (const id of ['apc_kipod', 'inf_medic_squad']) {
       const panel = open(id);
-      expect(panel.querySelector('[data-where="skirmish"]'), id).toBeNull();
+      expect(panel.querySelector('[data-where="skirmish"], [data-where="skirmishSwap"]'), id).toBeNull();
       expect(panel.textContent, id).not.toMatch(/skirmish/i);
     }
     dispose();
@@ -591,7 +596,7 @@ describe('GH-1076: the "What it adds" panel', () => {
       expect(panel.dataset.adds).toBe(id);
       expect(panel.querySelector('[data-where="brigadeRoom"]'), id).toBeNull();
       expect(panel.textContent, id).not.toMatch(/brigade room/i);
-      expect(panel.querySelector('[data-where="skirmish"], [data-where="versus"]'), id).not.toBeNull();
+      expect(panel.querySelector('[data-where="skirmish"], [data-where="skirmishSwap"], [data-where="versus"]'), id).not.toBeNull();
       expect(panel.querySelector('[data-where="campaignOnly"]'), id).toBeNull();
     }
     dispose();

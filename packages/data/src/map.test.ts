@@ -209,7 +209,7 @@ describe('the land block (GH-3187)', () => {
   it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {
     // LITERALS, typed from the four files. Falsify: write `trees: "olive"` or `ground: "calm"` into one of them.
     expect(parseMap(maps.beit_sahwan_outskirts as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
-    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.3 });
     expect(parseMap(maps.beit_sahwan_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
     expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
     // `coast` is a value like any other: an unknown one is still refused by name.

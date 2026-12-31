@@ -10,10 +10,10 @@
   },
   "ops": [
     {"op": "menu_remove", "units": ["manpad_team", "rocket_battery"]},
-    {"op": "menu_add", "units": ["militia_cell", "rpg_team"]},
-    {"op": "set_pop_cap", "value": 44},
+    {"op": "set_pop_cap", "value": 49},
     {"op": "set_price", "unit": "militia_cell", "logistics": 258},
     {"op": "set_price", "unit": "recoilless_team", "logistics": 212},
-    {"op": "set_price", "unit": "sarim_rifles", "logistics": 345}
+    {"op": "set_price", "unit": "rpg_team", "logistics": 198},
+    {"op": "set_price", "unit": "sarim_rifles", "logistics": 355}
   ]
 }

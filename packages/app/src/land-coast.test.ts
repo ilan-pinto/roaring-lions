@@ -61,11 +61,11 @@ describe('GH-3325: the coastal plain\'s ground is chosen by the map\'s own block
     expect(quantisePalette({})).not.toContain('#D1BE9E');
   });
 
-  it('at dusk the sand is limestone.4, a palette colour, and every other key is one step down its ramp', () => {
-    // Falsify: `COAST_GROUND_OPEN_DUSK` -> 'limestone.3': the first line reads #C8B494.
+  it('at dusk the sand is limestone.3, a palette colour, and every other key is one step down its ramp', () => {
+    // Falsify: `COAST_GROUND_OPEN_DUSK` -> 'limestone.4': the first line reads #B8A182.
     const t = tones('dusk');
-    expect(t.open).toBe('#B8A182');
-    expect(quantise(t.open, quantisePalette(t))).toBe('#B8A182');
+    expect(t.open).toBe('#C8B494');
+    expect(quantise(t.open, quantisePalette(t))).toBe('#C8B494');
     expect([t.rockLit, t.rock]).toEqual(['#B8A182', '#8C7659']);
     expect(t.macroHue).toEqual(['#C8B494', '#C29455']);
   });

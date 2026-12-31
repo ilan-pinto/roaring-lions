@@ -2,7 +2,8 @@
 // enumeration (a literal census of the open cells), the config a cell mints, the stall detectors (a silent commander must read as a stall,
 // the shipped one must not read as an idle-unit stall), and that a passive baseline orders nothing.
 import { describe, expect, it } from 'vitest';
-import { BASELINES, STALL_TICKS, cellsOf, commanderFaction, configOf, playGame, rowsOf, seedOf, tableOf, type Cell } from './commander-probe';
+import type { Command } from '@lions/sim';
+import { BASELINES, ORDER_DIGEST_EMPTY, STALL_TICKS, cellsOf, commanderFaction, configOf, foldOrder, playGame, rowsOf, seedOf, tableOf, type Cell } from './commander-probe';
 
 const cell = (o: Partial<Cell> = {}): Cell => ({ map: 'tel_marum', matchup: 'mirror', winMode: null, commanderSeat: 0, baseline: 'passive', ...o });
 
@@ -106,6 +107,37 @@ describe('the idle-unit detector counts what the seat could order', () => {
     expect(r.maxIdleSilentTicks).toBe(100);
     expect(r.stallIdle).toBe(false);
   }, 120_000);
+});
+
+describe('the order digest (GH-3296): the same orders read the same number, and no other orders do', () => {
+  // The oracle is not this file's arithmetic: FNV-1a over the UTF-16 code units of `tick:JSON`, computed once outside the repository.
+  const order: Command = { kind: 'attackMove', ids: [3, 5], x: 688128, y: 2654208, sweep: true };
+
+  it('folds a tick and an order to the literal an independent FNV-1a gives, and chains', () => {
+    expect(ORDER_DIGEST_EMPTY).toBe(0x811c9dc5);
+    const one = foldOrder(ORDER_DIGEST_EMPTY, 100, order);
+    expect(one).toBe(2131570280);
+    expect(foldOrder(one, 200, order)).toBe(402571242);
+  });
+
+  it('a different tick, a different unit and a different order each read a different number', () => {
+    const one = foldOrder(ORDER_DIGEST_EMPTY, 100, order);
+    expect(foldOrder(ORDER_DIGEST_EMPTY, 101, order)).toBe(754439467);
+    expect(foldOrder(ORDER_DIGEST_EMPTY, 100, { ...order, ids: [3, 6] })).not.toBe(one);
+    expect(foldOrder(ORDER_DIGEST_EMPTY, 100, { ...order, sweep: false })).not.toBe(one);
+  });
+
+  it('a played game: the same seat on the same seed reads the same digest twice, another seat reads another, and a silent seat reads the empty fold', () => {
+    const a = playGame(cell(), 1000, { capTicks: 1500, commander: 'slice1' });
+    const b = playGame(cell(), 1000, { capTicks: 1500, commander: 'slice1' });
+    const other = playGame(cell(), 1000, { capTicks: 1500, commander: 'slice1', options: { defend: false, zones: false, group: true } });
+    const silent = playGame(cell(), 1000, { capTicks: 1500, commander: 'silent' });
+    expect(a.commanderOrders).toBeGreaterThan(0);
+    expect(a.orderDigest).toBe(b.orderDigest);
+    expect(a.orderDigest).not.toBe(ORDER_DIGEST_EMPTY);
+    expect(other.orderDigest).not.toBe(a.orderDigest);
+    expect(silent.orderDigest).toBe(ORDER_DIGEST_EMPTY);
+  });
 });
 
 describe('the table', () => {

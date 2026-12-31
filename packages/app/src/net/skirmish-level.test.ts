@@ -55,9 +55,9 @@ async function startAt(level: 'easy' | 'medium' | 'hard' | null, map: string, ma
 describe('the chosen level reaches the computer seat, through the real setup path', () => {
   // The human plays KDF on wadi_tarfan, so the computer is Sarim: its handicap row is the Kornet cells (data/computer/levels.json).
   it.each([
-    ['easy', { atgm_cell: 8 }, { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, rememberSeconds: 0 }],
-    ['medium', { atgm_cell: 4 }, { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.3, retreatRatio: 1, rememberSeconds: 60 }],
-    ['hard', undefined, { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, rememberSeconds: 60 }],
+    ['easy', { atgm_cell: 8 }, { scout: false, retreat: false, target: 'camp', group: true, groupSlack: 1, retreatRatio: 1, flagRaid: 'none', flagRaidFromSeconds: 0, flagGuard: 'cheapest', rememberSeconds: 0 }],
+    ['medium', { atgm_cell: 4 }, { scout: true, retreat: false, target: 'contacts', group: true, groupSlack: 1.15, retreatRatio: 1, flagRaid: 'round', flagRaidFromSeconds: 255, flagGuard: 'cheapest', rememberSeconds: 60 }],
+    ['hard', undefined, { scout: true, retreat: true, target: 'weakest', group: true, groupSlack: 1.5, retreatRatio: 3, flagRaid: 'round', flagRaidFromSeconds: 0, flagGuard: 'armoured', rememberSeconds: 60 }],
   ] as const)('%s: the config names it on the computer seat, the seat is built for it, the handicap is its row', async (level, withhold, options) => {
     const c = await startAt(level, 'wadi_tarfan', 'kdf');
     const cpu = c.config.seats[1];

@@ -34,7 +34,8 @@ export function isDayLimit(r: { status: number; retryAfter?: number }): boolean 
 export type MeResult =
   | { kind: 'signedIn'; publicId: string; displayName: string; showRecord: boolean; avatar: AvatarView; createdDay: number; fresh: boolean; identities: IdentityView[] }
   | { kind: 'signedOut' }
-  | { kind: 'off' };
+  /** No signed-in answer. `answered`: the server did reply, with an error (GH-3385): it was busy, not out of reach. */
+  | { kind: 'off'; answered?: true };
 
 /** The A2 routes' answers (GH-1075 A2): a 200 with its body, or any other status with whatever the server said. Network failure is status 0. */
 export type CallResult<T> = { ok: true; status: 200; body: T } | { ok: false; status: number; body: unknown; retryAfter?: number };
@@ -269,7 +270,7 @@ export function createAccountClient(o: { enabled: boolean; fetch: typeof fetch; 
       try {
         const res = await call('GET', 'me');
         if (res.status === 401) return { kind: 'signedOut' };
-        if (!res.ok) return { kind: 'off' };
+        if (!res.ok) return { kind: 'off', answered: true };
         const j = (await res.json()) as Omit<Extract<MeResult, { kind: 'signedIn' }>, 'kind'>;
         return { kind: 'signedIn', publicId: j.publicId, displayName: j.displayName, showRecord: j.showRecord, avatar: j.avatar, createdDay: j.createdDay, fresh: j.fresh, identities: j.identities };
       } catch {
