@@ -14,6 +14,9 @@
 import { starRoeFloor } from '@lions/sim';
 import { t } from '../i18n/t';
 import type { BriefingSection } from './briefing-sections';
+// The types whose `seconds` is a DEADLINE (miss it and the objective fails), as opposed to a clock the player must endure
+// (`hold_for`, `survive_until`). The HUD's own list, not a copy of it (GH-3257): a copy left `escort` out of one of the two.
+import { DEADLINE_TYPES } from './hud-model';
 
 /** m:ss from seconds. Local rather than `debrief.ts`'s `clock` so this module
  *  imports nothing from the screens that import it. */
@@ -29,12 +32,6 @@ export interface GlanceRow {
   label: string;
   text: string;
 }
-
-/** The objective types whose `seconds` is a DEADLINE (miss it and the
- *  objective fails), as opposed to a clock the player must endure
- *  (`hold_for`, `survive_until`). CLAUDE.md, "A scripted plan ... proves a
- *  mission WINNABLE": the same split. */
-const DEADLINE_TYPES = new Set(['raze', 'collapse', 'evacuate_before']);
 
 export interface GlanceObjective {
   type: string;

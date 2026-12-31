@@ -19,10 +19,12 @@
 //   interrupted -- the picture stopped mid-mission: the browser took the
 //                graphics context away (K-16). Chosen by the caller that heard
 //                it, never inferred from an error.
+//   stopped    -- the game threw mid-mission (GH-3313, `mission-stop.ts`).
 import { t } from '../i18n/t';
 import { symbolLabel } from './symbol';
+import type { LossView } from '../context-loss-save';
 
-export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted';
+export type BootFailureKind = 'graphics' | 'download' | 'unknown' | 'interrupted' | 'stopped';
 
 /** The text of an error, its name included -- three's `HttpError` carries its
  *  class only in `name`. Never shown to the player. */
@@ -52,6 +54,10 @@ export interface ErrorCard {
   next: string;
   /** Offer a "reload" control -- only where trying again can help. */
   reload: boolean;
+  /** The reload control is shown and cannot be pressed yet. */
+  reloadHeld?: boolean;
+  /** One thing the player may choose to do here, ahead of the ways out. */
+  action?: { label: string; run: () => void };
 }
 
 export function bootFailureCard(kind: BootFailureKind): ErrorCard {
@@ -93,11 +99,21 @@ export function mountErrorCard(host: HTMLElement, card: ErrorCard, home: string,
 
   const row = document.createElement('div');
   row.className = 'rl-boot-error__actions';
+  if (card.action) {
+    const act = document.createElement('button');
+    act.type = 'button';
+    act.className = 'rl-btn rl-boot-error__action';
+    act.textContent = card.action.label;
+    const { run } = card.action;
+    act.addEventListener('click', () => run());
+    row.appendChild(act);
+  }
   if (card.reload) {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'rl-btn rl-boot-error__reload';
     b.textContent = t('boot.failed.reload');
+    b.disabled = card.reloadHeld === true;
     b.addEventListener('click', () => reload());
     row.appendChild(b);
   }
@@ -154,16 +170,60 @@ export function watchContextLoss(canvas: HTMLCanvasElement, onLost: () => void):
   return () => canvas.removeEventListener('webglcontextlost', listener);
 }
 
+/** GH-3474: the "interrupted" card while the mission is being written. Reload waits, and the next step is not said yet: the plain
+ *  card's (this attempt is lost) would be wrong. */
+export function lostSavingCard(): ErrorCard {
+  return { ...bootFailureCard('interrupted'), next: '', reloadHeld: true };
+}
+
+/** GH-3314: the "interrupted" card once the mission has been written as a saved game. */
+export function lostSavedCard(): ErrorCard {
+  return { ...bootFailureCard('interrupted'), next: t('boot.failed.interrupted.saved') };
+}
+
+/** GH-3314: ...and when the one slot holds a save of mission `name` to keep: nothing is written unless `replace` is pressed.
+ *  `further` (GH-3474) is this same mission, further in, and says so. */
+export function lostAskCard(name: string, further: boolean, replace: () => void): ErrorCard {
+  return {
+    ...bootFailureCard('interrupted'),
+    next: further ? t('boot.failed.interrupted.askFurther', { name }) : t('boot.failed.interrupted.ask', { name }),
+    action: { label: t('boot.failed.interrupted.replace'), run: replace },
+  };
+}
+
 /**
  * The "interrupted" card laid over a running mission: a scrim on the body (the
  * HUD lives there, outside the router's stage), the same card as any boot
  * failure, with Reload and the main menu. Returns the scrim, which the
- * mission's disposer removes.
+ * mission's disposer removes. `card` is which of the mid-mission cards it is.
  */
-export function mountInterrupted(host: HTMLElement, home: string, reload?: () => void): HTMLElement {
+export function mountInterrupted(
+  host: HTMLElement,
+  home: string,
+  reload?: () => void,
+  card: 'interrupted' | 'stopped' | ErrorCard = 'interrupted',
+): HTMLElement {
   const scrim = document.createElement('div');
   scrim.className = 'rl-boot-scrim';
-  mountErrorCard(scrim, bootFailureCard('interrupted'), home, reload);
+  mountErrorCard(scrim, typeof card === 'string' ? bootFailureCard(card) : card, home, reload);
   host.appendChild(scrim);
   return scrim;
+}
+
+/** GH-3314: the card for what became of a mission whose picture was lost. Reload resumes only a mission that was written;
+ *  otherwise it is the plain reload, and the card says what there is to do. */
+export function mountLostMission(
+  host: HTMLElement,
+  view: LossView,
+  o: { home: string; missionName(id: string): string | undefined; resume(): void },
+): HTMLElement {
+  const card =
+    view.kind === 'saving'
+      ? lostSavingCard()
+      : view.kind === 'saved'
+        ? lostSavedCard()
+        : view.kind === 'ask'
+          ? lostAskCard(o.missionName(view.mission) ?? view.mission, view.further, view.replace)
+          : 'interrupted';
+  return mountInterrupted(host, o.home, view.kind === 'saved' ? () => o.resume() : undefined, card);
 }

@@ -175,6 +175,34 @@ describe('PA-08 / GH-420: the cursor over an enemy says what the click does', ()
     expect(c.name).toBe('blocked');
   });
 
+  // GH-3282 (missile resupply): the acceptance line, on a real sim. No shipped unit has a magazine yet, so the team here is the
+  // shipped AT team with two missiles written onto its launcher.
+  it('GH-3282: a right-click on an enemy with an empty missile team never walks the team at the enemy', () => {
+    const { sim, militia, cam } = setup(true);
+    const launcher = units.at_team.weapons?.[0];
+    const stocked = sim.addUnitType({ ...units.at_team, id: 'at_team_two_missiles', weapons: [{ ...launcher, magazine: 2 }] } as never);
+    const team = sim.spawn(stocked, 0, fx.from(11.5), fx.from(24.6));
+    // With missiles it is the targeted order, as for any unit.
+    expect(read(sim, cam, [team], CENTRE.x, CENTRE.y).res.intents).toEqual([{ kind: 'attack', ids: [team], target: militia }]);
+    // Empty: the sim refuses the order for want of a round and says so, and the click halts the team where it stands.
+    sim.state.storesLeft[team * 2] = 0;
+    expect([sim.canFocus(team, militia), sim.emptyFor(team, militia)]).toEqual([false, true]);
+    const r = read(sim, cam, [team], CENTRE.x, CENTRE.y);
+    expect(r.res.intents).toEqual([{ kind: 'halt', ids: [team] }]);
+    expect(r.res.outOfRounds).toBe('all');
+    expect(r.name).toBe('blocked');
+    // Carried out on the sim: 200 ticks later the team has not moved a step. (Before this rule the same click was an
+    // attack-move onto the militia's tile, 15 tiles away.)
+    const from = [sim.state.posX[team], sim.state.posY[team]];
+    for (const intent of r.res.intents) {
+      // The two shapes this click can take, queued as `dispatch` queues them: the halt, and the attack-move it replaces.
+      if (intent.kind === 'halt') sim.queueCommand({ kind: 'halt', ids: intent.ids });
+      if (intent.kind === 'order') sim.queueCommand({ kind: 'attackMove', ids: intent.ids, x: fx.from(intent.x), y: fx.from(intent.y) });
+    }
+    for (let t = 0; t < 200; t++) sim.tick();
+    expect([sim.state.posX[team], sim.state.posY[team]]).toEqual(from);
+  });
+
   it('R-20: simIntentWorld reads a unit inside a building as garrisoned (the test H uses)', () => {
     const { sim, squad } = setup(true);
     const w = simIntentWorld(sim, () => false);

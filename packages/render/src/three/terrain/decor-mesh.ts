@@ -221,6 +221,11 @@ const TAU = Math.PI * 2;
  * (`userData.rlAoExempt`): a stone 14 cm tall throws a shadow two pixels long at play zoom, and drawing it into the sun's
  * map costs what drawing it on screen does. It still RECEIVES shadows. A list with no small placement builds exactly the
  * batches it did, so every map without a `land` block is untouched.
+ *
+ * They are drawn as INSTANCES, one `InstancedMesh` for each shape and `SMALL_CELL_TILES` square of the map, and not from a
+ * `BatchedMesh`: there every object is a draw call of its own (`multiDrawElementsWEBGL`, on ANGLE/Metal), about a microsecond
+ * each, and Tel Marum III has a thousand of these in one view. The placement, the shape, the material and the shader's sums are
+ * the batch's own, so the picture is too.
  */
 export function buildDecorMesh(
   placements: readonly DecorPlacement[],
@@ -240,7 +245,11 @@ export function buildDecorMesh(
 /** The name ending of a batch of small objects (`buildDecorMesh`). */
 export const DECOR_SMALL_SUFFIX = '-small';
 
-/** One batch per role of `placements` into `group`; `small` builds the batches that cast no shadow. */
+/** The square of the map, in tiles a side, whose small objects of one shape are one draw: small enough to leave out what the
+ *  camera does not see, and few enough that the squares themselves cost nothing. */
+export const SMALL_CELL_TILES = 24;
+
+/** One batch per role of `placements` into `group`; `small` builds the instanced meshes that cast no shadow. */
 function addDecorBatches(
   group: THREE.Group,
   placements: readonly DecorPlacement[],
@@ -321,28 +330,25 @@ function addDecorBatches(
   for (const [role, acc] of byRole) {
     const maxInstances = live.length * acc.maxPartsPerKey;
     const ramp = rampForDecorRole(role);
-    const mesh = new THREE.BatchedMesh(
-      maxInstances,
-      acc.verts,
-      acc.idx,
-      (role === 'foliage' || role === 'trunk') && sway !== undefined
-        ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk')
-        : rampMaterial(ramp)
-    );
-    mesh.name = `decor-${role}${small ? DECOR_SMALL_SUFFIX : ''}`;
+    const material = (role === 'foliage' || role === 'trunk') && sway !== undefined ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk') : rampMaterial(ramp);
     const tinted = tintsForRole(decorColors, role, acc.parts);
     let roleTone: THREE.Color | null = null;
     if (tinted !== null) {
-      (mesh.material as THREE.MeshStandardMaterial).color.set(0xffffff);
+      material.color.set(0xffffff);
       roleTone = new THREE.Color(liftTone(ramp));
     }
+    if (small) {
+      addSmallInstances(group, `decor-${role}${DECOR_SMALL_SUFFIX}`, role, material, live, used, (p) => (tinted !== null && roleTone !== null ? (tinted.get(p.family) ?? roleTone) : null));
+      continue;
+    }
+    const mesh = new THREE.BatchedMesh(maxInstances, acc.verts, acc.idx, material);
+    mesh.name = `decor-${role}`;
     // Both, for every role. A boulder casts onto the ground it sits on and
     // takes a building's shadow across it; foliage is no different -- a tree
     // that took no shadow would be the one object on the map lit from
     // everywhere.
-    mesh.castShadow = !small;
+    mesh.castShadow = true;
     mesh.receiveShadow = true;
-    if (small) mesh.userData.rlAoExempt = true;
     // One geometry id per PART, not per key -- a key may legitimately hold
     // several same-role parts (a rock-cluster family exported as multiple
     // rock sub-meshes under one family/variant), and collapsing them to one
@@ -360,21 +366,13 @@ function addDecorBatches(
       geomIds.set(key, ids);
     }
     const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const axis = new THREE.Vector3(0, 1, 0);
-    const scale = new THREE.Vector3();
-    const position = new THREE.Vector3();
     let added = 0;
     for (const p of live) {
       const ids = geomIds.get(`${p.family}_${p.variant}`);
       if (ids === undefined) continue;
       for (const id of ids) {
         const inst = mesh.addInstance(id);
-        q.setFromAxisAngle(axis, p.yawTurns * TAU);
-        scale.set(p.scale, p.scale, p.scale);
-        position.set(p.x, p.y, p.z);
-        m.compose(position, q, scale);
-        mesh.setMatrixAt(inst, m);
+        mesh.setMatrixAt(inst, placementMatrix(p, m));
         if (tinted !== null && roleTone !== null) mesh.setColorAt(inst, tinted.get(p.family) ?? roleTone);
         added++;
       }
@@ -387,6 +385,55 @@ function addDecorBatches(
     // Culled and sorted once per view, not once per pass (`batch-cull.ts`).
     group.add(memoizeBatchCulling(mesh));
   }
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const TURN = new THREE.Quaternion();
+const AT = new THREE.Vector3();
+const SIZE = new THREE.Vector3();
+
+/** Where a placement stands, written into `out`. */
+function placementMatrix(p: DecorPlacement, out: THREE.Matrix4): THREE.Matrix4 {
+  return out.compose(AT.set(p.x, p.y, p.z), TURN.setFromAxisAngle(UP, p.yawTurns * TAU), SIZE.setScalar(p.scale));
+}
+
+/** The small objects of one role, all with `material`: an instanced mesh for each part of each shape in each square of the map. */
+function addSmallInstances(
+  group: THREE.Group,
+  name: string,
+  role: string,
+  material: THREE.Material,
+  live: readonly DecorPlacement[],
+  used: ReadonlyMap<string, readonly { role: DecorMeshRole; geometry: THREE.BufferGeometry }[]>,
+  tintOf: (p: DecorPlacement) => THREE.Color | null
+): void {
+  const cells = new Map<string, DecorPlacement[]>();
+  for (const p of live) {
+    const id = `${p.family}_${p.variant}|${Math.floor(p.x / SMALL_CELL_TILES)}|${Math.floor(p.z / SMALL_CELL_TILES)}`;
+    const there = cells.get(id);
+    if (there === undefined) cells.set(id, [p]);
+    else there.push(p);
+  }
+  const m = new THREE.Matrix4();
+  let drawn = false;
+  for (const [id, there] of cells) {
+    for (const part of used.get(id.slice(0, id.indexOf('|'))) ?? []) {
+      if (part.role !== role) continue;
+      const mesh = new THREE.InstancedMesh(part.geometry, material, there.length);
+      mesh.name = name;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.userData.rlAoExempt = true;
+      there.forEach((p, i) => {
+        mesh.setMatrixAt(i, placementMatrix(p, m));
+        const tint = tintOf(p);
+        if (tint !== null) mesh.setColorAt(i, tint);
+      });
+      group.add(mesh);
+      drawn = true;
+    }
+  }
+  if (!drawn) material.dispose();
 }
 
 /** The `decorColors` entries that apply to `role`'s batch, by family, as
@@ -412,7 +459,17 @@ function tintsForRole(
 
 export function disposeDecorMesh(group: THREE.Group): void {
   for (const child of [...group.children]) {
-    const mesh = child as THREE.BatchedMesh;
+    // GH-3403: the far-zoom set (`decor-far.ts`): its geometries share the batches' buffers, and its materials are theirs.
+    if ((child as THREE.Group).isGroup) {
+      for (const far of child.children as THREE.InstancedMesh[]) {
+        far.geometry.dispose();
+        far.dispose();
+      }
+      group.remove(child);
+      continue;
+    }
+    // An instanced mesh's `dispose` frees its instances and not its shape, which belongs to the geometry set.
+    const mesh = child as THREE.BatchedMesh | THREE.InstancedMesh;
     (mesh.material as THREE.Material).dispose();
     mesh.dispose();
     group.remove(child);

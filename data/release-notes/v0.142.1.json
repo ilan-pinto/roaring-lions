@@ -1,0 +1,9 @@
+{
+  "version": "0.142.1",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A mission no longer stops when a new unit or an arriving force has no room where it should appear: it takes the nearest open ground.",
+    "If the game hits an error during a mission, a card now says so and offers Reload and the main menu, instead of a frozen screen."
+  ]
+}

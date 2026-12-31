@@ -155,6 +155,12 @@ const FIXTURE = join(__dirname, 'theme-identity.fixture.json');
  * same fields with that group and those three meshes taken off: all four of GH-3098's digests came back.
  *      arid, green and highland: c255f8507ae3. Was 93d9f4057df4.
  *      wetland:                  1ec02d14d1a7. Was 497cd14ec67d.
+ * GH-3403 (30 Dec 2026, a large map's plants drawn by instancing when the camera is far out): `scene` only, regenerated the same way.
+ * The foliage program's two vertex chunks (`terrain/wind.ts`, `terrain/disturb.ts`) each gained an `#elif defined(USE_INSTANCING)`
+ * branch of two lines, which the preprocessor drops from every batched draw. No map here is above 48x48, so none builds the far set and
+ * the census did not move. Checked by hashing the same source with those two branches taken out: all four of GH-3031's digests came back.
+ *      arid, green and highland: f15a49f87a95. Was c255f8507ae3.
+ *      wetland:                  93cb3fad50dc. Was 1ec02d14d1a7.
  */
 const UPDATE = process.env.UPDATE_THEME_IDENTITY === '1';
 const HIGH = { colorVision: 'default', quality: 'high' } as const;

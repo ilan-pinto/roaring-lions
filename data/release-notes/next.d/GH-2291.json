@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Pressing a formation's button again once it can no longer form (too few free units, or closed in this match) now cancels it."
+  ]
+}

@@ -31,6 +31,13 @@ export interface SeatConfig {
    *  the picker. The handicap itself is `withhold`; the commander's behaviour per level is the app's (`level-behaviour.ts`), so this
    *  names the level and nothing else. `hard` fields the whole force, so without this field it could not be told from no level. */
   level?: ComputerLevel;
+  /** GH-3349 (the lead's ruling of 29 Dec 2026 on GH-3345: "Yes, swap them"): the Store specials that take a standard unit's place
+   *  in this seat's PLACED force, each standing where one placement of its partner stood. Only in an OFFLINE match against the
+   *  computer that has no camp (`offlineSwapsAllowed`): on the human KDF seat, and on the computer's seat only in KDF against KDF,
+   *  where it makes the same swaps. `offlineConfig` writes it and `validateConfig` refuses it anywhere else. Absent is the
+   *  standard force, as every match before it; an empty list is refused, so "none" has one spelling. Which unit a special
+   *  replaces is the app's and the data's (`data/computer/swaps.json`, `offline-swaps.ts`): this names the specials and nothing else. */
+  swaps?: string[];
   player: string;
   callsign: string;
   kind: 'human' | 'bot';
@@ -277,6 +284,15 @@ export interface MatchConfig {
    *  room, byte for byte. Both machines build from the config, so a world built without it differs in the runtime digest
    *  from tick 0 (`matchDigest`). */
   fieldWorks?: true;
+  /** GH-3283 (the missile resupply design, section 6): the room plays the missile STOCK: a missile team carries what its data says and refills
+   *  at a carrier or a camp. Strictly `true` or absent, in a versus config only (`validateConfig`). Absent is missiles without limit, as every room
+   *  before it. CLOSED: no room mints it and `/create` does not read it, until a fairness read opens it. It travels here, and not as a constant of
+   *  the page, so both machines, a rejoin, a spectator and a replay build the same rule from the one config the room sent. */
+  missileStock?: true;
+}
+/** Whether a config plays the missile stock: `missileStock: true` and nothing else. The one reader every world asks. */
+export function missileStockRoom(c: Pick<MatchConfig, 'missileStock'>): boolean {
+  return c.missileStock === true;
 }
 
 /** The logistics each seat of a field-works room starts with (the lead's ruling, 18 Nov 2026), whole logistics. No income. */
@@ -552,6 +568,32 @@ export function offlineSpecialsAllowed(c: Pick<MatchConfig, 'matchId' | 'code' |
     c.fieldWorks === undefined && economyRoom(c);
 }
 
+/** A seat's `swaps` as the wire may carry it: `unlocks`' shape, and never empty (absent is the one spelling of "none"). */
+function isSwaps(v: unknown): v is string[] {
+  return isUnlocks(v) && v.length > 0;
+}
+
+/**
+ * GH-3349: THE ROOM GUARD for a seat's `swaps`, net's half. A seat may field Store specials in place of standard units only in an
+ * offline match against the computer (a versus config whose `matchId` and `code` are both `OFFLINE_MATCH_CODE`) that has NO camp:
+ * a mirror or a win-mode match, never an economy one (there the camp menu is the way in, `offlineSpecialsAllowed`). Every Store
+ * special is KDF, so the seat is KDF. It is either the HUMAN seat facing the computer, or the COMPUTER's seat in KDF against KDF
+ * naming nothing the human's does not (it makes the same swaps and no others). No room's code is the offline one, so every room
+ * config, lobby message and stored replay that carries the field fails `validateConfig`. Which special replaces which unit, and
+ * whether that unit is still in the seat's force, is the app's half (`swapsRefusal`): this package does not know the force.
+ */
+export function offlineSwapsAllowed(c: Pick<MatchConfig, 'matchId' | 'code' | 'mode' | 'seats' | 'winMode' | 'fieldWorks'>, seat: SeatConfig): boolean {
+  const other = c.seats.find((s) => s !== seat);
+  if (c.mode !== 'versus' || c.matchId !== OFFLINE_MATCH_CODE || c.code !== OFFLINE_MATCH_CODE) return false;
+  if (other === undefined || seat.faction !== 'kdf' || c.fieldWorks !== undefined || economyRoom(c)) return false;
+  if (seat.kind === 'human') return other.kind === 'bot';
+  // The computer's seat: nothing the human's seat does not name. A Sarim human names none (the clause above refuses it), so this
+  // is KDF against KDF without saying so.
+  if (other.kind !== 'human') return false;
+  const humans = new Set(other.swaps ?? []);
+  return (seat.swaps ?? []).every((id) => humans.has(id));
+}
+
 function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
@@ -565,7 +607,9 @@ function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
     // GH-1389: a force handicap is a computer level's, so only a bot seat carries one.
     (s.withhold === undefined || (s.kind === 'bot' && isWithhold(s.withhold))) &&
     // GH-2202: so is the level's name.
-    (s.level === undefined || (s.kind === 'bot' && isComputerLevel(s.level)));
+    (s.level === undefined || (s.kind === 'bot' && isComputerLevel(s.level))) &&
+    // GH-3349: a swap list is a list of ids; where one may ride is `validateConfig`'s question, asked of the whole config.
+    (s.swaps === undefined || isSwaps(s.swaps));
 }
 
 function isPace(v: unknown): v is Pace {
@@ -584,6 +628,8 @@ export function validateConfig(v: unknown): MatchConfig | null {
   // GH-2362: the room guard. Store specials ride only on the human seat of an offline match against the computer.
   const seated = c.seats as [SeatConfig, SeatConfig];
   if (seated.some((s) => s.unlocks.length > 0 && !offlineSpecialsAllowed(c as unknown as MatchConfig, s))) return null;
+  // GH-3349: the same guard for `swaps`: only an offline match against the computer with no camp, on a KDF seat.
+  if (seated.some((s) => s.swaps !== undefined && !offlineSwapsAllowed(c as unknown as MatchConfig, s))) return null;
   // GH-1389: a placed force is a versus room's, so a sandbox config carries no handicap on one.
   if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined || s.level !== undefined)) return null;
   if (!isPace(c.pace) || !isInt(c.hashEveryTicks) || c.hashEveryTicks < 1 || !isInt(c.bufferTicks) || c.bufferTicks < 0) return null;
@@ -596,6 +642,8 @@ export function validateConfig(v: unknown): MatchConfig | null {
     const seats = c.seats as [SeatConfig, SeatConfig];
     if (c.fieldWorks !== true || !fieldWorksAllowed({ mode: c.mode, winMode: c.winMode as WinMode | undefined, factions: [seats[0].faction, seats[1].faction] })) return null;
   }
+  // GH-3283: strictly `true`, and only in a versus config (a sandbox room fields no versus roster).
+  if (c.missileStock !== undefined && (c.missileStock !== true || c.mode !== 'versus')) return null;
   if (c.snapshotEveryTicks !== undefined) {
     const e = c.snapshotEveryTicks;
     if (!isInt(e) || e < 0 || e > SNAPSHOT_EVERY_TICKS_MAX || (e !== 0 && e % c.hashEveryTicks !== 0)) return null;

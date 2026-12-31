@@ -189,7 +189,7 @@ const UNIT_FILE_IDS = (readdirSync(join(ROOT, 'data', 'units'), { recursive: tru
 
 describe('every staged directory under docs/campaign/special_units', () => {
   it('the directory walk found the known sets (an empty walk would pass every pin below)', () => {
-    expect(STAGED_DIRS).toEqual(expect.arrayContaining(['e5', 'gh709', 'gh1382']));
+    expect(STAGED_DIRS).toEqual(expect.arrayContaining(['e5', 'gh57', 'gh709', 'gh1382']));
     expect(UNIT_FILE_IDS).toEqual(expect.arrayContaining(['sarim_rifles', 'mbt_lavi']));
   });
 
@@ -323,4 +323,35 @@ describe('GH-1382 staged Sarim units', () => {
     expect((c.cost as { logistics: number }).logistics).toBe(445);
     expect(c.name).toBe('Tracked Carrier');
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// GH-3262: the F-35I, staged (GH-57; docs/design/f35-strike.md section 2.3). Staged until its art
+// and the two flight slices land. The literals are the oracle: they are the numbers the lead
+// accepted on 28 Nov 2026, not read from the JSON they judge. No art is required of it here.
+// ---------------------------------------------------------------------------------------------
+const GH57_STAGED = ALL_STAGED.filter((s) => s.dir === 'gh57').map(
+  (s) => s.json as unknown as Record<string, unknown> & { id: string },
+);
+const GH57_LANDED = ['jet_adir'].filter((id) => Object.keys(units).includes(id));
+
+describe('GH-3262: the staged F-35I', () => {
+  it('the set is exactly one unit, jet_adir, staged or landed and never both', () => {
+    expect([...GH57_STAGED.map((s) => s.id), ...GH57_LANDED]).toEqual(['jet_adir']);
+  });
+
+  for (const u of GH57_STAGED) {
+    it('carries the numbers the lead accepted on 28 Nov 2026', () => {
+      expect(u.faction).toBe('kdf');
+      expect(u.cost).toEqual({ logistics: 440, build_time_s: 55, population: 3 });
+      expect(u.unlock).toEqual({ roe_rating_min: 92, price: 880 });
+    });
+
+    it('is bombs only: one weapon, two stores, nothing that can hit aircraft', () => {
+      const weapons = u.weapons as { id: string; magazine?: number; can_target: string[] }[];
+      expect(weapons.map((w) => w.id)).toEqual(['gbu_stick']);
+      expect(weapons[0]?.magazine).toBe(2);
+      expect(weapons[0]?.can_target).toEqual(['ground', 'structure']);
+    });
+  }
 });

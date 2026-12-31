@@ -185,7 +185,8 @@ interface Booted {
   readonly seenByFactory: { record: HeightBlendRecord | undefined; calls: number };
 }
 
-const RELIEF = Uint8Array.from({ length: SIZE * SIZE }, (_, i) => Math.min(4, Math.floor((i % SIZE) / 6)));
+// Two levels a step: straight steps of ONE level are soil since GH-3321 and bake to the neutral bytes, on which these cases say nothing.
+const RELIEF = Uint8Array.from({ length: SIZE * SIZE }, (_, i) => Math.min(8, 2 * Math.floor((i % SIZE) / 6)));
 
 async function boot(t: TerrainTones, quality = QUALITY_PRESETS.high, relief = true, inject?: () => void): Promise<Booted> {
   const W = await import('three/webgpu');
@@ -213,7 +214,7 @@ async function boot(t: TerrainTones, quality = QUALITY_PRESETS.high, relief = tr
   const r = new ThreeRenderer(sim, options(t, quality));
   const priv = r as unknown as Private;
   await r.init(HOST);
-  // Relief: a staircase rising one level every 6 tiles, so the baked field is not the neutral 1x1 bytes.
+  // Relief: a staircase rising two levels every 6 tiles, so the baked field is not the neutral 1x1 bytes.
   if (relief) r.setElevation(RELIEF);
   r.camera.x = SIZE / 2;
   r.camera.y = SIZE / 2;

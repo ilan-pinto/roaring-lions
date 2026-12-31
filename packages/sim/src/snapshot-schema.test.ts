@@ -181,6 +181,10 @@ const SCRATCH = [
   // GH-2978: the ground labels (a pure function of the masks, rebuilt on demand; `restoreFieldPool` marks them
   // stale).
   'reachFoot', 'reachVehicle', 'reachFootOk', 'reachVehicleOk',
+  // GH-3293: each foot-grid circle's course and the place it is bound for, rewritten by buildSepGrid before any read.
+  'sepCrsX', 'sepCrsY', 'sepDstX', 'sepDstY',
+  // GH-2779: the tick's spent field-build cells, all callers' and per side, zeroed at the top of every tick.
+  'fbCells', 'fbSide',
 ];
 
 describe('snapshot schema: completeness', () => {

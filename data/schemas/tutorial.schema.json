@@ -119,6 +119,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "field only: at least this many enemies must have been fielded (default 1), so a range still waiting for its first spawn does not read as cleared."
+        },
+        "zone": {
+          "type": "string",
+          "description": "field only (GH-1408): a zone of the mission's map. enemies and spawned then count only the enemies standing or lying in it, so a lesson about one place is not held by an enemy elsewhere. validate:data refuses a name the map does not carry (tools/validate_tutorial_refs.mjs)."
         }
       }
     },
@@ -190,6 +194,10 @@
           "type": "integer",
           "minimum": 1,
           "description": "field only: at least this many enemies must have been fielded (default 1), so a range still waiting for its first spawn does not read as cleared."
+        },
+        "zone": {
+          "type": "string",
+          "description": "field only (GH-1408): a zone of the mission's map. enemies and spawned then count only the enemies standing or lying in it, so a lesson about one place is not held by an enemy elsewhere. validate:data refuses a name the map does not carry (tools/validate_tutorial_refs.mjs)."
         }
       }
     },

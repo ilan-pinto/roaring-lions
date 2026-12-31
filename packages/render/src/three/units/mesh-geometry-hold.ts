@@ -24,7 +24,7 @@
 // and does not call it, which is why this is a separate step and not part of `buildMeshUnitTemplate`.
 import * as THREE from 'three';
 import { attributeBytes, backingsOfGeometry, releaseAfterUpload, type Backing } from '../array-release';
-import { recordJointShapes } from './joint-shapes';
+import { jointsUnder, recordJointOutlines, recordJointShapes } from './joint-shapes';
 import { GUN_OUT_MESH_NAME } from './gun-out';
 import type { BuildingMeshTemplate } from './mesh-building';
 import type { MeshUnitTemplate } from './mesh-unit';
@@ -40,6 +40,8 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
   // The skeleton's bone matrices must be the bind pose's before a skinned sphere is read off them.
   root.updateMatrixWorld(true);
   const geometries = new Set<THREE.BufferGeometry>();
+  // GH-3095: a thing the file names (a crew's launcher) lies on the ground on its outline once it is dropped.
+  const named = new Set(template.deathByPosture?.standing ?? []);
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -47,6 +49,7 @@ export function holdMeshTemplateOnGpu(template: MeshUnitTemplate): readonly THRE
     const skinned = mesh as THREE.SkinnedMesh;
     if (skinned.isSkinnedMesh) {
       recordJointShapes(skinned);
+      if (named.size > 0) recordJointOutlines(skinned, jointsUnder(skinned, named));
       skinned.computeBoundingSphere();
       // `Box3.setFromObject` and `SkinnedMesh.raycast` read the skinned mesh's box, lazily, off the same arrays.
       skinned.computeBoundingBox();

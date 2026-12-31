@@ -162,7 +162,7 @@ export function censusTerrain(input: CensusInput, views: readonly CensusView[]):
   const textured = buildTexturedDecorMesh(input.placements, input.texturedSet ?? { parts: new Map() }, gridFor('ditch')(input.width, input.height));
   scene.add(decor, textured);
   let decorInstances = 0;
-  for (const child of decor.children) decorInstances += (child as THREE.BatchedMesh).instanceCount ?? 0;
+  for (const child of decor.children) decorInstances += (child as THREE.BatchedMesh).instanceCount ?? (child as THREE.InstancedMesh).count ?? 0;
   for (const child of textured.children) decorInstances += (child as THREE.InstancedMesh).count;
 
   const layerOf = (object: THREE.Object3D): string | null => {

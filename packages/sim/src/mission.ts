@@ -282,6 +282,9 @@ export interface ObjectiveJson {
    *  forbidden on every other; the constructor throws on the same faults at load. */
   threshold?: number;
   count?: number;
+  /** A clock in whole seconds of sim time, read per type: how long a hold lasts, or a deadline from mission start. On an `escort`
+   *  (GH-3189) it is a deadline from mission start and is legal only beside `until`: the escort fails the tick the mission clock
+   *  reaches it with the escort still incomplete. Absent on an escort is today's escort, byte for byte. */
   seconds?: number;
   /** Fires as a `MissionEvent` the tick this objective completes, right
    *  after the `objective`/`complete` event it annotates. */
@@ -647,6 +650,13 @@ class ZoneIncomeState implements ZoneIncome {
   get paysPerMin(): number {
     return (this.unitsPerTick * TICKS_PER_MINUTE) / PURSE_UNITS;
   }
+}
+
+/** GH-3374: a collapse objective's routes, counted. See `MissionRuntime.objectiveList`. */
+export interface TunnelTally {
+  total: number;
+  found: number;
+  down: number;
 }
 
 export type ObjectiveStatus = 'active' | 'complete' | 'failed';
@@ -1391,6 +1401,10 @@ export class MissionRuntime {
   private priorityCalls = 0;
   /** GH-298 (officers S6): the sim tick the next priority call may be made on. */
   private priorityReadyTick = 0;
+  /** GH-3374: the counted collapse routes side 0 has identified at least once. Written by `step` alone and read by the
+   *  `objectiveList` count alone: no rule reads it, and neither `digest()` nor the sim hash folds it. A mid-mission
+   *  save carries it as an ordinary `state` row. */
+  private readonly tunnelsSeen = new Set<number>();
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1469,6 +1483,14 @@ export class MissionRuntime {
           if (waits.type === 'escort' || waits.type === 'no_collateral_above' || waits.type === 'score') {
             throw new Error(`mission ${mission.id}: escort "${def.id}" until waits on a type that waits on it ("${u}" is ${waits.type === 'escort' ? 'an' : 'a'} ${waits.type})`);
           }
+        }
+      }
+      // GH-3189: an escort's `seconds` is a deadline on the work it waits through. With no `until` there is no such work (the
+      // escort completes on arrival and never waits), so it is refused, as validate_objectives.mjs refuses it.
+      if (def.type === 'escort' && def.seconds !== undefined) {
+        if (def.until === undefined) throw new Error(`mission ${mission.id}: escort "${def.id}" takes seconds only with an until`);
+        if (!Number.isInteger(def.seconds) || def.seconds < 1) {
+          throw new Error(`mission ${mission.id}: escort "${def.id}" needs a whole seconds of at least 1, not ${String(def.seconds)}`);
         }
       }
       if (def.side !== undefined) {
@@ -1800,6 +1822,7 @@ export class MissionRuntime {
    *    `markedThisMission`, `entityRoster` and `promotedValue` feed only the
    *    outgoing ledger and veterancy at the end, or show up later in folded
    *    state (a `first_contact` trigger fires);
+   *  - `tunnelsSeen` (GH-3374) feeds only the objective line's count;
    *  - `woundedIn`, `rescuedBack` and `woundParentOf` (GH-707 P2) feed only the outgoing roster
    *    entry's service-record counts;
    *  - `zoneDeductedAt` is a cooldown whose effect is the ROE score;
@@ -3299,6 +3322,9 @@ export class MissionRuntime {
     zone?: string;
     /** `no_collateral_above` only: Conduct lost so far (100 minus the ROE score) against the ceiling. */
     collateral?: { lost: number; limit: number };
+    /** `collapse` over more than one route only (GH-3374): how many routes the objective covers, how many of them
+     *  side 0 has found (down, or identified at least once) and how many are down. Counts, never a place. */
+    tunnels?: TunnelTally;
   }[] {
     return this.objectives.map((o) => {
       let ticksLeft: number | undefined;
@@ -3309,7 +3335,8 @@ export class MissionRuntime {
             o.def.type === 'survive_until' ||
             o.def.type === 'evacuate_before' ||
             o.def.type === 'raze' ||
-            o.def.type === 'collapse'
+            o.def.type === 'collapse' ||
+            o.def.type === 'escort' // GH-3189: its deadline loses the escort, so it is a clock the player must see
           ) {
             // A deadline from mission start. `raze` and `collapse` were left
             // out until 2026-09-06: Tel Marum II's cache had a 300 s clock the
@@ -3348,8 +3375,34 @@ export class MissionRuntime {
           o.def.type === 'no_collateral_above'
             ? { lost: 100 - this.roeScoreValue, limit: o.def.threshold ?? 0 }
             : undefined,
+        tunnels: o.def.type === 'collapse' ? this.tunnelTally(o.def.id) : undefined,
       };
     });
+  }
+
+  /** GH-3374: remembers each counted route side 0 has identified, from the sim's own contact level, so a count does not
+   *  fall when the contact fades. The map mark still fades. */
+  private noteTunnelsSeen(): void {
+    for (const routes of this.collapseTargets.values()) {
+      if (routes.length < 2) continue;
+      for (const r of routes) if (this.sim.tunnelContactLevel(0, r) === 2) this.tunnelsSeen.add(r);
+    }
+  }
+
+  /** GH-3374: the `objectiveList` count for one collapse objective, over the route set snapshotted at start. A read
+   *  only. A single route needs no count. */
+  private tunnelTally(id: string): TunnelTally | undefined {
+    const routes = this.collapseTargets.get(id);
+    if (routes === undefined || routes.length < 2) return undefined;
+    let found = 0;
+    let down = 0;
+    for (const r of routes) {
+      if (this.sim.tnAlive[r] === 0) {
+        down++;
+        found++;
+      } else if (this.tunnelsSeen.has(r) || this.sim.tunnelContactLevel(0, r) === 2) found++;
+    }
+    return { total: routes.length, found, down };
   }
 
   /** Spawn everything the mission declares. Call once before the first tick.
@@ -3738,6 +3791,7 @@ export class MissionRuntime {
       this.stepWorks(simEvents, tick, out);
       return out;
     }
+    this.noteTunnelsSeen();
 
     // Digest sim events: contacts feed locate + first_contact; kills feed
     // veterancy progression.
@@ -3999,6 +4053,8 @@ export class MissionRuntime {
         }
         // GH-1007 R1: an air carrier built at a camp stands on the pad (LANDED) when the footprint
         // is clear, and the rally below lifts it; otherwise it spawns airborne as before.
+        // GH-3261: and an aircraft that flies sorties comes home to this camp.
+        if (line.anchor >= 0) this.sim.setSortieHome(ids[0], line.anchor);
         this.sim.settleOnGround(ids[0]);
         // D5: a rally point is a no-sweep attack-move, queued on the deploy tick. `sweep` is left
         // off on purpose: an arrived attack-mover holds (sweepOrder 0, #537).
@@ -4238,6 +4294,52 @@ export class MissionRuntime {
     const h = this.sim.height;
     const mask = this.sim.blockedVehicle;
     if (x < 0 || y < 0 || x >= w || y >= h || mask[y * w + x] === 0) return;
+    const best = this.nearestOpenTile(mask, x, y);
+    if (best >= 0) {
+      this.rearX[side] = best % w;
+      this.rearY[side] = (best - (best % w)) / w;
+    }
+  }
+
+  /** 1 on the largest stretch of ground open in `mask`, joined edge to edge (a flow field never cuts a corner, so that is
+   *  what a unit can drive); the first in tile order among equals. */
+  private mainGround(mask: Uint8Array): Uint8Array {
+    const w = this.sim.width;
+    const n = mask.length;
+    const region = new Int32Array(n).fill(-1);
+    const queue = new Int32Array(n);
+    let best = -1;
+    let bestSize = 0;
+    for (let start = 0; start < n; start++) {
+      if (mask[start] !== 0 || region[start] >= 0) continue;
+      region[start] = start;
+      queue[0] = start;
+      let tail = 1;
+      for (let head = 0; head < tail; head++) {
+        const t = queue[head];
+        const x = t % w;
+        for (const u of [x > 0 ? t - 1 : -1, x < w - 1 ? t + 1 : -1, t - w, t + w]) {
+          if (u < 0 || u >= n || mask[u] !== 0 || region[u] >= 0) continue;
+          region[u] = start;
+          queue[tail++] = u;
+        }
+      }
+      if (tail > bestSize) {
+        bestSize = tail;
+        best = start;
+      }
+    }
+    const out = new Uint8Array(n);
+    for (let t = 0; t < n; t++) if (region[t] === best && best >= 0) out[t] = 1;
+    return out;
+  }
+
+  /** The tile open in `mask` nearest (x, y) by straight-line distance, the lowest tile index among equals; -1 when the
+   *  map has none. `openRear`'s rule, shared with a finished unit whose tile is closed to it (GH-3309), which also
+   *  passes `only`: the tiles it may take. */
+  private nearestOpenTile(mask: Uint8Array, x: number, y: number, only?: Uint8Array): number {
+    const w = this.sim.width;
+    const h = this.sim.height;
     const maxR = w > h ? w : h;
     let best = -1;
     let bestD = 0;
@@ -4250,6 +4352,7 @@ export class MissionRuntime {
           if (tx < 0 || tx >= w || mask[ty * w + tx] !== 0) continue;
           const d = (tx - x) * (tx - x) + (ty - y) * (ty - y);
           const t = ty * w + tx;
+          if (only !== undefined && only[t] === 0) continue;
           // Rings are not in index order, so a tie compares the index itself.
           if (best < 0 || d < bestD || (d === bestD && t < best)) {
             best = t;
@@ -4258,10 +4361,7 @@ export class MissionRuntime {
         }
       }
     }
-    if (best >= 0) {
-      this.rearX[side] = best % w;
-      this.rearY[side] = (best - (best % w)) / w;
-    }
+    return best;
   }
 
   /** Copy the last `corridorCut` span into `store`, or null when it found none. */
@@ -4324,28 +4424,49 @@ export class MissionRuntime {
    * own tile. Residual risk accepted: an overflowing garrison waits outside,
    * and nothing checks that the tile it waits on is passable.
    */
-  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number): void {
+  private assertGroundClear(unitId: string, bx: Fx, by: Fx, count: number, shift?: Map<number, number>): void {
     // GH-1360 S1: a wheeled or tracked body is also refused a boulder tile (`blocked | boulder`), the wall it
     // would otherwise be born inside. Air flies over a boulder, so only the vehicle move domain reads that mask.
     const own = this.sim.unitTypes[this.ctx.typeIdOf(unitId)];
     const mask = own !== undefined && own.moveDomain === DOMAIN_VEHICLE ? this.sim.blockedVehicle : this.sim.blocked;
+    const w = this.sim.width;
+    const tileX = (k: number): number => fx.add(bx, (k % 3) * SPREAD) >> 16;
+    const tileY = (k: number): number => fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+    const closed: number[] = [];
+    const clear: number[] = [];
     for (let k = 0; k < count; k++) {
-      const tx = fx.add(bx, (k % 3) * SPREAD) >> 16;
-      const ty = fx.add(by, ((k - (k % 3)) / 3) * SPREAD) >> 16;
+      const tx = tileX(k);
+      const ty = tileY(k);
       if (tx < 0 || ty < 0 || tx >= this.sim.width || ty >= this.sim.height) {
         throw new Error(
           `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
             `(${tx},${ty}), off the ${this.sim.width}x${this.sim.height} map`
         );
       }
-      if (mask[ty * this.sim.width + tx] !== 0) {
-        throw new Error(
-          `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
-            `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
-            `apart, so a clear declared position does not mean clear ground`
-        );
-      }
+      if (mask[ty * w + tx] === 0) clear.push(ty * w + tx);
+      else if (shift === undefined) throw this.blockedSpawn(unitId, k, count, tx, ty);
+      else closed.push(k);
     }
+    if (closed.length === 0) return;
+    // GH-3309, GH-3310: play can close an arrival tile (a work over a marker or `player_start`, a camp exit on a
+    // boulder), and that must not stop the mission. Each such body takes the nearest tile it can stand on and drive away
+    // from, not one another body of this placement stands on; authored placements stay strict.
+    const free = this.mainGround(mask);
+    for (const t of clear) free[t] = 0;
+    for (const k of closed) {
+      const near = this.nearestOpenTile(mask, tileX(k), tileY(k), free);
+      if (near < 0) throw this.blockedSpawn(unitId, k, count, tileX(k), tileY(k));
+      shift?.set(k, near);
+      free[near] = 0;
+    }
+  }
+
+  private blockedSpawn(unitId: string, k: number, count: number, tx: number, ty: number): Error {
+    return new Error(
+      `mission ${this.mission.id}: ${unitId} body ${k + 1} of ${count} spawns at ` +
+        `(${tx},${ty}), which is blocked. A placement spreads its bodies 1.25 tiles ` +
+        `apart, so a clear declared position does not mean clear ground`
+    );
   }
 
   /**
@@ -4533,6 +4654,7 @@ export class MissionRuntime {
     carrier: number,
     passengers: readonly PlacementJson[],
     side: number,
+    soft: boolean,
   ): void {
     const at: readonly [Fx, Fx] = [this.sim.state.posX[carrier], this.sim.state.posY[carrier]];
     for (const q of passengers) {
@@ -4541,7 +4663,9 @@ export class MissionRuntime {
           `mission ${this.mission.id}: ${q.unit} is a passenger and cannot carry passengers itself`,
         );
       }
-      for (const pid of this.spawnPlacement(q, side, at)) {
+      // A runtime carrier's riders (`soft`) skip the ground check: each is seated the moment he exists, so his spread
+      // tile, which may be closed or off the map beside a carrier that was moved, is never stood on (GH-3310).
+      for (const pid of this.spawnPlacement(q, side, at, false, soft)) {
         if (!this.sim.embarkAtSpawn(carrier, pid)) {
           throw new Error(
             `mission ${this.mission.id}: cannot seat ${q.unit} in ${this.mission.id}'s carrier ` +
@@ -4700,7 +4824,14 @@ export class MissionRuntime {
     }
   }
 
-  private spawnPlacement(p: PlacementJson, side: number, origin?: readonly [Fx, Fx], soft = false): number[] {
+  private spawnPlacement(
+    p: PlacementJson,
+    side: number,
+    origin?: readonly [Fx, Fx],
+    soft = false,
+    /** A rider of a runtime carrier, never checked against the ground it is seated from. */
+    seated = false
+  ): number[] {
     // A runtime spawn (wave, spawn/reinforce trigger, production deploy) at the sim's entity
     // capacity is skipped per PLACEMENT (whole, never half-placed), rather than thrown. A wave with no body
     // spawned raises no wave event and no say; a spawn/reinforce trigger still shows its own label.
@@ -4775,8 +4906,10 @@ export class MissionRuntime {
     // the declared tile, and they come back up at the vent — surface clearance
     // where they were authored proves nothing. Everything else must land on
     // ground it can move off.
-    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0) {
-      this.assertGroundClear(p.unit, bx, by, drawn.length);
+    // A runtime spawn moves a body off ground play has closed (GH-3309, GH-3310); a placement at start never does.
+    const shifted = soft ? new Map<number, number>() : undefined;
+    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0 && !seated) {
+      this.assertGroundClear(p.unit, bx, by, drawn.length, shifted);
     }
 
     // GH-1438 E6: only an enemy placement fires on civilians. `start()` refuses the flag on every player and civilian
@@ -4791,11 +4924,19 @@ export class MissionRuntime {
       const ox = (k % 3) * SPREAD;
       const oy = ((k - (k % 3)) / 3) * SPREAD;
       const origin = drawn[k];
-      const id = this.sim.spawn(typeIdx, side, fx.add(bx, ox), fx.add(by, oy), facing, origin?.veterancy ?? 0);
+      let x = fx.add(bx, ox);
+      let y = fx.add(by, oy);
+      const moved = shifted?.get(k);
+      if (moved !== undefined) {
+        const col = moved % this.sim.width;
+        x = fx.add(fx.fromInt(col), HALF);
+        y = fx.add(fx.fromInt((moved - col) / this.sim.width), HALF);
+      }
+      const id = this.sim.spawn(typeIdx, side, x, y, facing, origin?.veterancy ?? 0);
       ids.push(id);
       if (origin !== null) this.entityRoster.set(id, origin);
       // Each carrier gets the declared load, not a share of it.
-      if (p.passengers) this.embarkPassengers(id, p.passengers, side);
+      if (p.passengers) this.embarkPassengers(id, p.passengers, side, soft);
       (side === 0 ? this.playerIds : side === 1 ? this.enemyIds : this.civIds).push(id);
       if (p.group) {
         const g = this.groups.get(p.group) ?? [];
@@ -5933,7 +6074,8 @@ export class MissionRuntime {
         // default limit of 1 a death has already failed it, so "surviving" and "all" are the same set. A loss is permanent (`alive`
         // never returns to 1), so the count needs no history. Failure wins a tie: the escort cannot be reported complete on the tick it
         // crosses its limit. `start()` guarantees the tag is non-empty and the zone exists. Stateless on purpose: the verdict is a
-        // function of this tick's bodies and objective statuses, so it adds no column and no hash word.
+        // function of this tick's bodies and objective statuses, and of the mission clock where the escort carries a deadline
+        // (GH-3189), so it adds no column and no hash word.
         const ids = this.tags.get(d.target ?? '') ?? [];
         const dest = this.zone(d.zone);
         let lost = 0;
@@ -5953,6 +6095,11 @@ export class MissionRuntime {
           present > 0 &&
           arrived === present &&
           (d.until === undefined || d.until.every((u) => this.objectives.some((x) => x.def.id === u && x.status === 'complete')));
+        // GH-3189: a deadline (`seconds`, legal only beside `until`). Still incomplete on the tick the mission clock reaches it, the
+        // escort fails; one that completes on that very tick completes, as a raze does on its own. Read off this tick's clock, the
+        // same clock a save restores (`sim.tickCount`), so it stores nothing: no column, no hash word, no snapshot row. A loss on
+        // the deadline tick has already failed it above, for the loss's reason and with the same single event.
+        if (!failed && !complete && d.seconds !== undefined && tick >= d.seconds * TICKS_PER_SECOND) failed = true;
       } else if (d.type === 'eliminate_hvt') {
         const ids = this.tags.get(d.target ?? '') ?? [];
         // Eliminated means KILLED. A `remove` trigger (the enemy's act: an escape, an

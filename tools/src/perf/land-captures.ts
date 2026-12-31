@@ -7,6 +7,8 @@
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--ringed=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--soil=<map>:<x>,<y>[,<zoom>][;...] --soil-tone=<palette key> --soil-strength=<0..1>]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -45,6 +47,21 @@
  * compared in one run. REFUSED for these pages, as for today's: a ground program whose key ends `-land` (the flag did
  * nothing); the JSON is still written and the exit code is 3.
  *
+ * ANOTHER EARTH ON THE SAME PAGE (`--soil`, with `--soil-tone` and `--soil-strength`; GH-3389). LAST on an `--also` map's
+ * page, the land program's two earth uniforms are set from here, `uSoilTone` to the palette key's colour (as linear light)
+ * and `uLandEarthTone` to the strength, and each tile given is photographed: `<tag>-<map>-soil-<n>.png`. It is a look at
+ * a candidate earth colour beside the built one in one run, with no change to the game: nothing in the tree reads these
+ * flags. It moves EVERY earth that page draws: the cliff feet and the soil patches as well as a grove's tilled floor.
+ * REFUSED (exit 2, before a browser starts): a tone that is no palette key, a strength outside 0..1, a map with no
+ * `--also` view. REFUSED on the page (the JSON is still written, exit 3): a ground with no land program; uniforms that do
+ * not hold the asked values after the frames were painted (something wrote them back); a picture that is byte for byte
+ * the `--also` picture of the same view (the change drew nothing).
+ *
+ * THE CLIFFS' OUTLINE (`--outline=<map>:<x>,<y>[,<zoom>];...`). Each map named is booted three times in the same browser, its
+ * committed file answered with the land block's `outline` taken out, then `gentle`, then `strong`, and nothing else changed:
+ * `<tag>-outline-<none|gentle|strong>-<map>-<n>.png`. The map's `--squads` stand in all three, selected, so their rings are
+ * drawn. REFUSED: a page whose renderer was not handed the outline asked for.
+ *
  * REFUSED: with `--program`, a page whose ground program's key does not end with it (`-t2-soft-land` is the land ground: the
  * calm ground was really drawn); a page that was not frozen at tick 0; a unit off its mark, hurt or missing; a staging that did not settle; any
  * other unit of the other side inside a view; a console error; with `--same-as`, units that ended anywhere but where that
@@ -57,6 +74,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { paletteColor } from '@lions/data';
 import { devServerStopper, ensureDevServer } from '../golden-diff/browser';
 import { musicOffInitScript } from '../ui-review/music-off';
 import { claimPort } from '../ui-review/port';
@@ -103,6 +121,67 @@ function landViews(name: string): LandView[] {
 }
 /** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
 const ALSO = landViews('also');
+/** `--outline=<map>:<x>,<y>[,<zoom>];...`: the map with its cliffs' outline straight, gentle and strong (see the header). */
+const OUTLINE = landViews('outline');
+const OUTLINES = ['none', 'gentle', 'strong'] as const;
+/** `--ringed=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` or `--today` map's page, with the units the page
+ *  had selected when it booted selected again (`<tag>-<map>-ringed-<n>.png`, `<tag>-today-<map>-ringed-<n>.png`): how a
+ *  selection ring lies on the ground beside a ridge. Every other land picture is taken with nothing selected. Each shot
+ *  records how many units were selected (`rings`); nothing is refused on it, so read the record. */
+const RINGED = landViews('ringed');
+/** `--squads=<map>:<unit id>,<side>,<x>,<y>;...`: units stood on an `--also` map's page AFTER its own pictures, and its first
+ *  view taken again with them (`<tag>-<map>-squads-1.png`; on a `--today` page of the map too, `<tag>-today-<map>-squads-1.png`): whether what grows there hides a man (GH-3389, the orchard's
+ *  crowns). They are spawned at tick 0 and nothing is stepped. The id must be one the sandbox page has registered. */
+const SQUADS = arg('squads', '')
+  .split(';')
+  .filter((v) => v !== '')
+  .map((v) => {
+    const [map, rest] = v.split(':');
+    const [type, ...numbers] = (rest ?? '').split(',');
+    const n = numbers.map(Number);
+    if (map === undefined || type === undefined || !/^[a-z0-9_]+$/.test(type) || n.length !== 3 || n.some((k) => !Number.isFinite(k))) {
+      console.error(`land: --squads takes <map>:<unit id>,<side>,<x>,<y> entries joined by ';', not "${v}"`);
+      process.exit(2);
+    }
+    return { map, type, side: n[0] as number, x: n[1] as number, y: n[2] as number };
+  });
+for (const u of SQUADS) {
+  if (![...ALSO, ...OUTLINE].some((a) => a.map === u.map)) {
+    console.error(`land: --squads names ${u.map}, which has no --also or --outline view: the squads stand on one of those pages`);
+    process.exit(2);
+  }
+}
+/** `--soil=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` map's page with another earth (see the header). */
+const SOIL = landViews('soil');
+const SOIL_TONE = arg('soil-tone', '');
+const SOIL_STRENGTH = Number(arg('soil-strength', 'NaN'));
+/** The tone as linear light, the form `uSoilTone` holds (`hexToLinear` in the renderer; restated, not imported). */
+let soilLinear: [number, number, number] = [0, 0, 0];
+if (SOIL.length > 0) {
+  let hex = '';
+  try {
+    hex = paletteColor(SOIL_TONE);
+  } catch {
+    hex = '';
+  }
+  // `paletteColor` answers an unknown key with its magenta sentinel and does not throw.
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex) || hex.toUpperCase() === '#FF00FF') {
+    console.error(`land: --soil needs --soil-tone=<a palette key>; '${SOIL_TONE}' is none`);
+    process.exit(2);
+  }
+  if (!(SOIL_STRENGTH >= 0 && SOIL_STRENGTH <= 1)) {
+    console.error(`land: --soil needs --soil-strength=<0..1>; got '${arg('soil-strength', '')}'`);
+    process.exit(2);
+  }
+  for (const v of SOIL) {
+    if (!ALSO.some((a) => a.map === v.map)) {
+      console.error(`land: --soil names ${v.map}, which has no --also view: the earth is changed on an --also page`);
+      process.exit(2);
+    }
+  }
+  const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  soilLinear = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number];
+}
 /** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
 const PLAIN = landViews('plain');
 /** `--medium=...` and `--low=...`: the same, booted on that quality preset and not on High. `<tag>-<preset>-<map>-<n>.png`.
@@ -580,14 +659,19 @@ interface LandShot extends LandView {
   sand: number;
   /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
   tod: string;
+  /** How many units were selected in the picture. */
+  rings: number;
 }
-/** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
-async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
+/** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled.
+ *  `ringed`: with the units the page had selected when it was first photographed selected again; else with none. */
+async function landShot(page: Page, view: LandView, file: string, ringed: boolean = false): Promise<LandShot> {
   const seen = await page.evaluate(
-    ([zoom, x, y, frames, ms]) => {
+    ([zoom, x, y, frames, ms, rings]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const L = (window as any).__lions;
+      const w = window as any;
+      const L = w.__lions;
       const r = L.renderer;
+      if (w.__landSelected === undefined) w.__landSelected = Array.from(r.selection as number[]);
       const canvas: HTMLCanvasElement = r.canvas;
       const keep = new Set<Element>();
       for (let e: Element | null = canvas; e; e = e.parentElement) keep.add(e);
@@ -596,7 +680,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       }
       canvas.style.visibility = 'visible';
       r.setDebugLayerVisible('fog', false);
-      r.selection = [];
+      r.selection = rings ? Array.from(w.__landSelected as number[]) : [];
       r.camera.x = x;
       r.camera.y = y;
       r.camera.zoom = zoom;
@@ -605,14 +689,49 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       for (let i = 0; i < 8; i++) r.frame(1, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const p = r.renderer.properties.get(r.groundMat).currentProgram;
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day') };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day'), rings: (r.selection as number[]).length };
     },
-    [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
+    [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS, ringed] as const
   );
   return { ...view, file: await shot(page, file), ...seen };
 }
 
+/** Stands the map's `--squads` on the page, at tick 0, and answers their entity ids. */
+async function standSquads(page: Page, map: string): Promise<((typeof SQUADS)[number] & { id: number })[]> {
+  const stood = await page.evaluate((list) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const L = (window as any).__lions;
+    const out = list.map((u) => {
+      const type = (L.sim.unitTypes as { id: string }[]).findIndex((t) => t.id === u.type);
+      if (type < 0) return { ...u, id: -1 };
+      return { ...u, id: L.sim.spawn(type, u.side, Math.round(u.x * 65536), Math.round(u.y * 65536)) as number };
+    });
+    L.renderer.snapshot();
+    return out;
+  }, SQUADS.filter((a) => a.map === map));
+  const unknown = stood.filter((u) => u.id < 0);
+  if (unknown.length > 0) await fail(`${TAG} ${map}: --squads names ${unknown.map((u) => u.type).join(', ')}, which this page has not registered`, 2);
+  return stood;
+}
+
+/** `--squads`: stands the map's units on a page that has already taken its own pictures, and takes `first` again with them.
+ *  Null for a map with none. */
+async function squadsShot(page: Page, map: string, first: LandView, file: string): Promise<{ seen: LandShot; stood: ((typeof SQUADS)[number] & { id: number })[] } | null> {
+  const units = SQUADS.filter((a) => a.map === map);
+  if (units.length === 0) return null;
+  const stood = await standSquads(page, map);
+  const seen = await landShot(page, first, file);
+  if (seen.tick !== 0) await fail(`${TAG} ${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`, 1);
+  return { seen, stood };
+}
+
 const also: LandShot[] = [];
+/** The `--soil` pictures, each with the uniforms read back after its frames. */
+const soil: (LandShot & { tone: string; strength: number; held: boolean; same: boolean })[] = [];
+let soilRefused = '';
+/** The `--ringed` pictures of the `--also` pages, then of today's. */
+const ringed: LandShot[] = [];
+const ringedToday: LandShot[] = [];
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map);
   if (gpu === '') gpu = o.gpu;
@@ -623,6 +742,52 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
     if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) await fail(`${TAG} ${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`, 1);
     also.push(seen);
     console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+  }
+  let m = 0;
+  for (const view of RINGED.filter((a) => a.map === map)) {
+    const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-ringed-${++m}.png`), true);
+    ringed.push(seen);
+    console.log(`[ringed] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
+  }
+  const first = ALSO.find((a) => a.map === map);
+  const squads = first === undefined ? null : await squadsShot(o.page, map, first, path.join(out, `${TAG}-${map}-squads-1.png`));
+  if (squads !== null) {
+    also.push(squads.seen);
+    console.log(`[squads] ${TAG} ${map}: ${JSON.stringify({ ...squads.seen, stood: squads.stood })}`);
+  }
+  const soilViews = SOIL.filter((a) => a.map === map);
+  if (soilViews.length > 0) {
+    // Last on the page: nothing after it reads the ground's own earth.
+    const set = await o.page.evaluate(
+      ([rgb, strength]) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const u = (window as any).__lions.renderer.groundMat.uniforms;
+        if (u.uSoilTone === undefined || u.uLandEarthTone === undefined) return false;
+        u.uSoilTone.value.set(rgb[0], rgb[1], rgb[2]);
+        u.uLandEarthTone.value = strength;
+        return true;
+      },
+      [soilLinear, SOIL_STRENGTH] as const
+    );
+    let k = 0;
+    for (const view of soilViews) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-soil-${++k}.png`));
+      const now = await o.page.evaluate(() => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const u = (window as any).__lions.renderer.groundMat.uniforms;
+        return { tone: u.uSoilTone === undefined ? [] : (u.uSoilTone.value.toArray() as number[]), strength: Number(u.uLandEarthTone?.value ?? -1) };
+      });
+      const held = set && now.strength === SOIL_STRENGTH && now.tone.length === 3 && now.tone.every((c, i) => Math.abs(c - (soilLinear[i] as number)) < 1e-6);
+      const twin = also.find((a) => a.map === map && a.x === view.x && a.y === view.y && a.zoom === view.zoom);
+      const same = twin !== undefined && readFileSync(twin.file).equals(readFileSync(seen.file));
+      soil.push({ ...seen, tone: SOIL_TONE, strength: SOIL_STRENGTH, held, same });
+      console.log(`[soil] ${TAG} ${map} ${k}: ${JSON.stringify({ ...seen, tone: SOIL_TONE, strength: SOIL_STRENGTH, held, same })}`);
+      const why = !seen.key.endsWith('-land') ? `the ground program is ...${seen.key}, which draws no land earth` : !held ? 'the earth uniforms did not hold the asked values' : same ? 'the picture is the --also picture of the same view, byte for byte' : '';
+      if (why !== '') {
+        soilRefused = soilRefused === '' ? `${map} ${k}: ${why}` : `${soilRefused}; ${map} ${k}: ${why}`;
+        console.error(`[soil] ${TAG}: REFUSED: ${map} ${k}: ${why}`);
+      }
+    }
   }
   if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
   for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
@@ -661,6 +826,49 @@ for (const preset of ['medium', 'low'] as const) {
       const why = e instanceof Error ? e.message : String(e);
       presetRefused = presetRefused === '' ? why : `${presetRefused}; ${why}`;
       console.error(`[${preset}] ${TAG}: REFUSED: ${why}`);
+    }
+  }
+}
+
+// -- the cliffs' outline: one map file in three ways, in the same browser ----------------------------------------------------------
+const outlined: (LandShot & { outline: string })[] = [];
+let outlineRefused = '';
+for (const map of [...new Set(OUTLINE.map((a) => a.map))]) {
+  for (const outline of OUTLINES) {
+    try {
+      const json = JSON.parse(readFileSync(path.join(root, `data/maps/${map}.json`), 'utf8')) as { land?: Record<string, string> };
+      if (json.land?.cliffs === undefined) throw new Error(`data/maps/${map}.json cuts no cliffs, so it has no outline to change`);
+      delete json.land.outline;
+      if (outline !== 'none') json.land.outline = outline;
+      const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map, async (page) => {
+        await page.route(new RegExp(`/data/maps/${map}\\.json(\\?|$)`), async (route) => {
+          await route.fulfill({ status: 200, contentType: 'text/javascript', body: `export default ${JSON.stringify(json)};\n` });
+        });
+      });
+      if (gpu === '') gpu = o.gpu;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const handed = await o.page.evaluate(() => String((window as any).__lions.renderer.opts?.terrainTones?.cliffsRound ?? 'none'));
+      if (handed !== outline) throw new Error(`${map}: the renderer was handed the outline "${handed}", not "${outline}"`);
+      const stood = await standSquads(o.page, map);
+      await o.page.evaluate((ids) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (window as any).__landSelected = ids;
+      }, stood.map((u) => u.id));
+      let n = 0;
+      for (const view of OUTLINE.filter((a) => a.map === map)) {
+        const seen = await landShot(o.page, view, path.join(out, `${TAG}-outline-${outline}-${map}-${++n}.png`), true);
+        if (seen.tick !== 0) throw new Error(`${map}: the page was not frozen at tick 0 (it was at ${seen.tick})`);
+        if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) throw new Error(`${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`);
+        outlined.push({ ...seen, outline });
+        console.log(`[outline] ${TAG} ${map} ${outline} ${n}: ${JSON.stringify(seen)}`);
+      }
+      if (o.errors.length > 0) throw new Error(`${map} ${outline}: ${o.errors.length} console error(s): ${o.errors[0]}`);
+      for (const w of o.warnings) console.log(`[warn] ${TAG} outline ${outline} ${map}: ${w}`);
+      await o.page.close();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      outlineRefused = outlineRefused === '' ? why : `${outlineRefused}; ${why}`;
+      console.error(`[outline] ${TAG}: REFUSED: ${why}`);
     }
   }
 }
@@ -710,6 +918,19 @@ try {
       today.push(seen);
       console.log(`[today] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
     }
+    // The same squads in today's land, so the two pictures of the first view differ in the land alone.
+    const first = TODAY.find((a) => a.map === map);
+    const squads = first === undefined ? null : await squadsShot(o.page, map, first, path.join(out, `${TAG}-today-${map}-squads-1.png`));
+    if (squads !== null) {
+      today.push(squads.seen);
+      console.log(`[today squads] ${TAG} ${map}: ${JSON.stringify({ ...squads.seen, stood: squads.stood, rev: TODAY_REV })}`);
+    }
+    let m = 0;
+    for (const view of RINGED.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${map}-ringed-${++m}.png`), true);
+      ringedToday.push(seen);
+      console.log(`[ringed today] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
+    }
     if (o.errors.length > 0) throw new Error(`${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
     for (const w of o.warnings) console.log(`[warn] ${TAG} today ${map}: ${w}`);
     await o.page.close();
@@ -729,8 +950,11 @@ writeFileSync(
       facts,
       shots,
       also,
+      soil: { tone: SOIL_TONE, strength: SOIL_STRENGTH, shots: soil, ...(soilRefused === '' ? {} : { refused: soilRefused }) },
+      ringed: { shots: ringed, today: ringedToday },
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
+      outline: { shots: outlined, ...(outlineRefused === '' ? {} : { refused: outlineRefused }) },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },
     },
     null,
@@ -740,4 +964,4 @@ writeFileSync(
 console.log(`[done] ${file} (load average ${os.loadavg()[0]?.toFixed(2)})`);
 await browser.close();
 stop();
-process.exit(todayRefused === '' && plainRefused === '' && presetRefused === '' ? 0 : 3);
+process.exit(outlineRefused === '' && todayRefused === '' && plainRefused === '' && presetRefused === '' && soilRefused === '' ? 0 : 3);

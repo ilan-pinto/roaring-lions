@@ -1,5 +1,16 @@
 # Deliberate repair and resupply (design)
 
+Status: **S1 to S4 BUILT.** The lead accepted D1 to D14 on 20 Dec 2026. The order, the job, the app and the GDD clause
+are on `dev` (read at 1676c8bc8, 28 Dec), and versus is closed (D9). S5's report-only probe (GH-2823) is on a branch for
+`dev`. No resupply ships (D11). Where the build differs from the text below:
+- A repair needs a **clear line**, with no building, wall, ridge or wheel barrier between, and so does the passive assist
+  (the lead's ruling of 22 Dec).
+- A repairer works from **anywhere adjacent** with that line, not only from a flank; the walk may also go to an end of the
+  hull.
+- On the stuck step, a repairer who leaves or moves only drops the rate: the crew's own clock is kept (2.5 reads as if it
+  were zeroed).
+- A **refused** `repair` still takes a builder off his site and ends a tunnel order (2.2 says it changes nothing).
+
 GH-2792, part of GH-10. **Design only, risk R0.** This document changes no code, data, tuning or art. Lane C (sim), with
 a Lane A (UI) tail and a net slice. It was written against `origin/dev` at `4e2af4fed` (20 Dec 2026).
 

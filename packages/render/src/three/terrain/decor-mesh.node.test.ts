@@ -63,6 +63,8 @@ async function fixture(opts: { wet?: boolean; role?: 'foliage' | 'trunk'; slots?
   const renderer = new W.WebGPURenderer({ forceWebGL: true });
   // `getDrawIndex` reads the backend's extension list; an uninitialised renderer has none (the instance-index path).
   (renderer as unknown as { backend: { extensions: { has(): boolean } } }).backend.extensions = { has: () => false };
+  // Nor its capabilities: WebGL2's own least uniform buffer, for an instanced mesh.
+  (renderer as unknown as { backend: { capabilities: { getUniformBufferLimit(): number } } }).backend.capabilities = { getUniformBufferLimit: () => 16384 };
   return { W, sway, mesh, legacy, twin, bound, renderer };
 }
 
@@ -331,6 +333,22 @@ describe('a land map on the node path (GH-3187): small objects and the old olive
       expect(isAoOccluder(small), role).toBe(false);
       expect(isAoOccluder(large), role).toBe(true);
     }
+  });
+
+  it('a small plant leans from its own place: the twin reads the instance matrix, where the large one reads the batch', async () => {
+    // Falsify: drop the `placed` branch of the twin's `originLocal`: every small plant leans as one at the map's corner does.
+    const f = await fixture();
+    const [small] = buildDecorMesh(
+      [4.5, 11].map((x) => ({ family: 'tree' as const, variant: 0, x, z: 2, y: 0, yawTurns: 0, scale: 1, small: true })),
+      { parts: new Map([['tree_0', [{ role: 'foliage' as const, geometry: new THREE.BoxGeometry() }]]]) },
+      f.sway
+    ).children as THREE.InstancedMesh[];
+    const twin = createFoliageTwinFactory({ W: f.W, TSL: await import('three/tsl'), maths: MATERIAL_MATHS.foliage })((small as THREE.InstancedMesh).material as SwayingFoliageMaterial);
+    const main = mainOf(compile({ ...f, mesh: small as unknown as THREE.BatchedMesh }, twin).vertex);
+    // The instance's fourth column, by number, is the origin; and no batch is read.
+    expect(main).toMatch(/\[ int\( gl_InstanceID \) \]\[ 3 \]|\[ (?:uint|int)?\(? ?gl_InstanceID ?\)? ?\]\[ ?3u? ?\]/);
+    expect(main).not.toContain('vBatchIndirectId');
+    expect(mainOf(compile(f, f.twin).vertex)).toContain('vBatchIndirectId');
   });
 
   it("the old olive leans as a tree: its class is baked into the geometry's nature attribute, which is all the twin reads", () => {

@@ -8,24 +8,34 @@ export const VOICE_CLASSES: readonly VoiceClass[] = ['infantry', 'crew', 'engine
 
 /** What a gesture can mean to the voice: the cursor's ranked verbs, plus the
  *  two `winningVerb` has no rung for (`move`, and the keyboard's `halt`). */
-export type OrderVerb = 'move' | 'attack' | 'demolish' | 'charge' | 'garrison' | 'mount' | 'dismount' | 'smoke' | 'halt';
+export type OrderVerb = 'move' | 'attack' | 'demolish' | 'breach' | 'charge' | 'garrison' | 'mount' | 'dismount' | 'smoke' | 'halt';
 export const ORDER_VERBS: readonly OrderVerb[] = [
-  'move', 'attack', 'demolish', 'charge', 'garrison', 'mount', 'dismount', 'smoke', 'halt',
+  'move', 'attack', 'demolish', 'breach', 'charge', 'garrison', 'mount', 'dismount', 'smoke', 'halt',
 ];
 
-/** The six verbs every class answers with one shared line (spec §4). */
-export const COMMON_VERBS = ['garrison', 'smoke', 'mount', 'dismount', 'halt', 'charge'] as const;
+/** The seven verbs every class answers with one shared line (spec §4; `breach`, GH-3300). */
+export const COMMON_VERBS = ['garrison', 'smoke', 'mount', 'dismount', 'halt', 'charge', 'breach'] as const;
 export type CommonVerb = (typeof COMMON_VERBS)[number];
 
 /** Calls, not verbs (GH-262): reactions the director volunteers on its own
  *  reading of the world, never a rung `winningVerb` ranks for a gesture. */
 export const COMMON_CALLS = ['pinned', 'broken', 'immobilised', 'gunout'] as const;
 export type CommonCall = (typeof COMMON_CALLS)[number];
-export type LineTrigger = 'move' | 'attack' | 'death' | 'task' | 'ack' | 'announce' | CommonVerb | CommonCall;
+export type LineTrigger = 'move' | 'attack' | 'missile' | 'death' | 'task' | 'ack' | 'announce' | CommonVerb | CommonCall;
 
 /** `<lang>.common.<call>` (pass C2/C4, A1): a unit of ours reporting its own
  *  state on the radio -- broken, immobilised, its gun knocked out. */
 export const callLineKey = (lang: string, call: CommonCall): string => `${lang}.common.${call}`;
+
+/** `<lang>.air.missile` (GH-1904): a helicopter of ours calling its missile as it leaves the rail. Asked for on the
+ *  launch itself, never on the order. */
+export const missileLineKey = (lang: string): string => `${lang}.air.missile`;
+
+/** `<lang>.crew.jeep` (GH-1904): the move line only a jeep's driver says; a tank or a carrier keeps `<lang>.crew.move`. */
+export const jeepMoveLineKey = (lang: string): string => `${lang}.crew.jeep`;
+
+/** GH-1904: the unit types that answer a move with the jeep's line. */
+export const JEEP_TYPES: ReadonlySet<string> = new Set(['jeep_shoded']);
 
 /** `<lang>.common.pinned` (GH-262 §2.4): the one key the pinned branch asks
  *  data/audio.json for, in every language. */
@@ -97,6 +107,8 @@ export function allLineKeys(langs: Iterable<string>): string[] {
       if (c !== 'engineer') out.push(`${lang}.${c}.attack`);
       out.push(`${lang}.${c}.death`);
     }
+    out.push(missileLineKey(lang));
+    out.push(jeepMoveLineKey(lang));
     out.push(`${lang}.engineer.task`);
     for (const v of COMMON_VERBS) out.push(`${lang}.common.${v}`);
     out.push(`${lang}.common.ack`);

@@ -501,9 +501,10 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   { name: 'storesLeft', cls: 'state', kind: typed('Int32Array', { capacityTimes: 2 }) },
   { name: 'storesLive', cls: 'state', kind: SCALAR },
   // GH-3031 (the player's breach, S1), APPENDED: each unit's demolition mode (0 none, 1 on a breach order, 2 a demolisher held
-  // off automatic demolition since its last breach), the `breachLive` latch hash() reads the column behind (set by the first
-  // accepted breach order, never cleared), and `breachOpen`: whether this world takes the order at all (config: fixed by the
-  // constructor option, and a snapshot holding a breach is refused by a world built without it).
+  // off automatic demolition since its last breach or, GH-3290, since a repair order), the `breachLive` latch hash() reads the
+  // column behind (set by the first accepted breach order or the first repair order a demolisher takes, never cleared), and
+  // `breachOpen`: whether this world takes the breach order at all (config: fixed by the constructor option, and a snapshot
+  // with a unit ON a breach is refused by a world built without it).
   { name: 'demoMode', cls: 'state', kind: typed('Uint8Array', 'capacity') },
   { name: 'breachOpen', cls: 'config', kind: SCALAR },
   { name: 'breachLive', cls: 'state', kind: SCALAR },
@@ -526,6 +527,38 @@ export const SIM_SNAPSHOT_SCHEMA: readonly SnapshotRow[] = [
   // both state. The fields themselves are rebuilt from it on restore, so it must be written before they are.
   { name: 'footCost', cls: 'state', kind: typed('Uint8Array', 'cells') },
   { name: 'footCostLive', cls: 'state', kind: SCALAR },
+  // GH-3282 (missile resupply S2), APPENDED: the restock time covering each unit (an aura column, rewritten every aura
+  // cadence and read every tick between), each unit's clock toward its next round, and the `restockLive` latch that, with
+  // `storesLive`, folds both into hash(). Encoded even when no type restocks, so the format pin moves by exactly these rows.
+  { name: 'auraRestock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockClock', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'restockLive', cls: 'state', kind: SCALAR },
+  // GH-3261 (sorties), APPENDED: the structure an aircraft with a `sortie` calls home (-1: none), the ground it was delivered on, and the
+  // `sortieLive` hash latch. Encoded even when no type has a `sortie`, so the format pin moves by exactly these four rows.
+  { name: 'sortieHome', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeX', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieHomeY', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'sortieLive', cls: 'state', kind: SCALAR },
+  // GH-3293 (teams on foot on crossing courses), APPENDED. Each foot-grid circle's course and the place it is bound for,
+  // as they stood when `buildSepGrid` ran: written there for every circle in the foot grid, at the top of every
+  // stepMovement, before `sepCrossing` reads them. The pass itself is `sepThru`, already state above.
+  { name: 'sepCrsX', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepCrsY', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepDstX', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  { name: 'sepDstY', cls: 'scratch', kind: typed('Int32Array', 'capacity') },
+  // GH-2779 (the field-build budget), APPENDED. The tick's spent cells, all callers' and per side, are zeroed at the top of every tick
+  // before anything reads them: scratch. The deferred slot-field lists (per side key: first, last, count; per unit: next, tile, domain,
+  // anchor) carry a group order's unbuilt slot fields across ticks: state, encoded even when empty, so the format pin moves by exactly
+  // these rows. A snapshot cut mid-queue resumes the drain where it stopped (the field-budget witness world).
+  { name: 'fbCells', cls: 'scratch', kind: SCALAR },
+  { name: 'fbSide', cls: 'scratch', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpNext', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpFirst', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpLast', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpCount', cls: 'state', kind: typed('Int32Array', { fixed: 3 }) },
+  { name: 'fpTile', cls: 'state', kind: typed('Int32Array', 'capacity') },
+  { name: 'fpDomain', cls: 'state', kind: typed('Uint8Array', 'capacity') },
+  { name: 'fpAnchor', cls: 'state', kind: typed('Int32Array', 'capacity') },
 ];
 
 /** `Rng`'s only own property: one mulberry32 word per entity slot. */

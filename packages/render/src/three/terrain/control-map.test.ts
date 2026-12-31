@@ -4,7 +4,7 @@ import type { TerrainInput } from './types';
 import {
   buildControlMap, buildMacroField, CONTROL_TEXELS_PER_TILE as N, heightBiased, macroBlurTexels,
   macroFactor, MACRO_OCTAVES, MACRO_PERIOD_TILES, neutralTint, tileSurface, updateControlMapRegion,
-  changedControlTiles, snapshotControlInputs, WET_SPLICE_MARGIN_TEXELS,
+  changedControlTiles, snapshotControlInputs, WET_SPLICE_MARGIN_TEXELS, ROAD_SPLICE_MARGIN_TEXELS,
 } from './control-map';
 import { boxBlur, fbm2 } from './noise';
 import { roadDistanceAt, buildRoadGraph } from './road-graph';
@@ -508,4 +508,98 @@ describe('the wet splice margin, on a road beside a constructed hump (GH-871 P4 
     expect(cBytesWrong(8)).toBeGreaterThan(0);
     expect(cBytesWrong(0)).toBeGreaterThan(0);
   });
+});
+
+describe('GH-3348: a road tile that opens or closes is updated in place, as a full build', () => {
+  // Every shape the road graph has a rule for: a one-wide street with a crossroads and a T, a bend, a diagonal chain, a two-wide
+  // street with a side road, a lone tile; and cover and a pad beside the road.
+  const ROWS = [
+    '........................',
+    '...r.........rr.........',
+    '...r.........rr.....r...',
+    '...r...22....rr....r....',
+    '.rrrrrrrrr...rr...r.....',
+    '...r.....r...rrrrr......',
+    '...r.....r...rr.........',
+    '...rrrr..r...rr..#......',
+    '...r.....r...rrrrrrrrr..',
+    '...r.....rrrrrrrrrrrrr..',
+    '.............rr.........',
+    '..r..........rr....r....',
+    '.............rr.........',
+    '........................',
+  ];
+  const w = 24;
+  const h = ROWS.length;
+  const roads = ROWS.flatMap((r, y) => [...r].flatMap((c, x) => (c === 'r' ? [y * w + x] : [])));
+  const decor = new Uint8Array(w * h);
+  for (const t of roads) decor[t] = DECOR_ROAD;
+  const world = (closed: number, wet = false): TerrainInput => {
+    const at = (t: number): string => (ROWS[Math.floor(t / w)] as string)[t % w] as string;
+    return {
+      width: w, height: h, decor, elevation: null,
+      blocked: Uint8Array.from({ length: w * h }, (_, t) => (t === closed || at(t) === '#' ? 1 : 0)),
+      cover: Uint8Array.from({ length: w * h }, (_, t) => (at(t) === '2' ? 2 : 0)),
+      ...(wet ? { wet: true } : {}),
+    };
+  };
+  /** A world with its surface and its full build. */
+  const made = (closed: number, wet = false): Made => build(world(closed, wet));
+  type Made = { input: TerrainInput; surface: ReturnType<typeof buildTerrainSurface>; map: ReturnType<typeof buildControlMap> };
+  const build = (input: TerrainInput): Made => {
+    const surface = buildTerrainSurface(input);
+    return { input, surface, map: buildControlMap(input, surface) };
+  };
+  /** Bytes that differ from `after`'s full build once it is written over `before`'s, and the texels written. */
+  function wrong(before: Made, after: Made, margin?: number): { bytes: number; written: number } {
+    const { a, b, c } = before.map;
+    const map = { ...before.map, a: a.slice(), b: b.slice(), c: c === null ? null : c.slice() };
+    const changed = changedControlTiles(snapshotControlInputs(before.input, before.surface), after.input, after.surface);
+    if (changed === null) throw new Error('a full build was asked for');
+    const written = updateControlMapRegion(map, after.input, changed, undefined, after.surface, undefined, margin);
+    let bytes = 0;
+    for (const k of ['a', 'b', 'c'] as const) after.map[k]?.forEach((v, i) => { if (v !== (map[k] as Uint8Array)[i]) bytes++; });
+    return { bytes, written };
+  }
+
+  it('every road tile, closed and opened again, dry and in rain', () => {
+    // Falsify: `d === DECOR_RIDGE` -> `d === DECOR_RIDGE || d === DECOR_ROAD` (a full build is asked for again); or mark a road
+    // tile `CHANGED_TILE` alone.
+    expect(roads.length).toBeGreaterThan(70);
+    for (const wet of [false, true]) {
+      const open = made(-1, wet);
+      for (const t of roads) {
+        const shut = made(t, wet);
+        for (const [a, b] of [[open, shut], [shut, open]] as const) {
+          const { bytes, written } = wrong(a, b);
+          expect(bytes, `${t % w},${Math.floor(t / w)} wet ${wet}`).toBe(0);
+          // The tile and 20 texels each way: 48 by 48 at the most.
+          expect(written).toBeLessThanOrEqual(2304);
+        }
+      }
+    }
+  }, 30_000);
+
+  it('on a map drawn in chunks: a road tile at the map\'s edge, in its corner, and on either side of a chunk border', () => {
+    // 64 by 40, so its ground is cut at column and row 32: a street along row 31, one down column 32, and one along the top edge.
+    const W = 64;
+    const H = 40;
+    const road = new Uint8Array(W * H);
+    for (let x = 0; x < W; x++) road[31 * W + x] = road[x] = DECOR_ROAD;
+    for (let y = 0; y < H; y++) road[y * W + 32] = DECOR_ROAD;
+    const of = (closed: number): Made =>
+      build({ width: W, height: H, decor: road, elevation: null, blocked: Uint8Array.from({ length: W * H }, (_, t) => (t === closed ? 1 : 0)), cover: new Uint8Array(W * H) });
+    const open = of(-1);
+    for (const [x, y] of [[0, 31], [63, 31], [32, 39], [32, 0], [0, 0], [63, 0], [31, 31], [32, 31], [33, 31], [32, 32]] as const) {
+      const shut = of(y * W + x);
+      expect(wrong(open, shut).bytes, `${x},${y} closed`).toBe(0);
+      expect(wrong(shut, open).bytes, `${x},${y} opened`).toBe(0);
+    }
+  }, 30_000);
+
+  it('the margin is no wider than the graph reads: one texel less leaves a wrong junction', () => {
+    expect(ROAD_SPLICE_MARGIN_TEXELS).toBe(20);
+    const open = made(-1);
+    expect(roads.some((t) => wrong(open, made(t), 19).bytes > 0)).toBe(true);
+  }, 30_000);
 });

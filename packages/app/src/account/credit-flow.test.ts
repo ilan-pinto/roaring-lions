@@ -313,6 +313,29 @@ describe('a member whose credits the server holds (flags.credits open, a row)', 
     expect(r.asks).toEqual([]);
   });
 
+  it('GH-3229: drawn offline, the connection returns with no other event, and the credit Buy opens', async () => {
+    const r = rig({ credits: row(), online: false });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(true);
+    r.online.on = true;
+    window.dispatchEvent(new Event('online'));
+    expect(rung(h).disabled).toBe(false);
+    expect(rung(h).title).not.toBe(t('stores.offlineCredits'));
+    expect(r.asks).toEqual([]);
+  });
+
+  it('GH-3229: drawn online, the connection drops with no other event, and the credit Buy closes with stores.offlineCredits', async () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    expect(rung(h).disabled).toBe(false);
+    r.online.on = false;
+    window.dispatchEvent(new Event('offline'));
+    expect(rung(h).disabled).toBe(true);
+    expect(rung(h).title).toBe(t('stores.offlineCredits'));
+  });
+
   it('with no flow (the offline Garage), the gate no longer exempts a credit Buy, and a stale handle writes nothing', async () => {
     const r = rig({ credits: row() });
     const h = garage(r, null);
@@ -383,5 +406,45 @@ describe('a guest', () => {
     const mode = garageServerMode(store, null);
     expect(creditControls<GarageState>(mode, () => ({ units: [] }), local)).toBe(local);
     expect(serverControls<GarageState>(mode, () => ({ units: [] }), { guest: () => ({}) as never, flow: () => ({}) as never }).gate).toBeUndefined();
+  });
+});
+
+// GH-3385: a member whose credits the server holds has the board's credit Buy closed offline. The focus waits on its track.
+describe('GH-3385: the board\'s credit Buy keeps the focus across offline and online', () => {
+  it('parked on the track head while it is closed, and focused again when the connection returns', () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    const connection = (on: boolean): void => {
+      r.online.on = on;
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    };
+    rung(h).focus();
+    expect(document.activeElement).toBe(rung(h));
+    connection(false);
+    expect(rung(h).disabled).toBe(true); // premise
+    expect(document.activeElement).toBe(q(h, `[data-focus-key="track:${TRACK}"]`));
+    connection(true);
+    expect(document.activeElement).toBe(rung(h));
+  });
+
+  it('a player who clicked away from the track head is not pulled back, however many redraws follow', () => {
+    const r = rig({ credits: row() });
+    const h = garage(r);
+    open(h);
+    const connection = (on: boolean): void => {
+      r.online.on = on;
+      window.dispatchEvent(new Event(on ? 'online' : 'offline'));
+    };
+    rung(h).focus();
+    connection(false);
+    const parked = document.activeElement as HTMLElement;
+    expect(parked).toBe(q(h, `[data-focus-key="track:${TRACK}"]`)); // premise
+    parked.blur();
+    connection(true);
+    expect(parked.isConnected).toBe(false); // premise: the first redraw drew the track anew
+    expect(document.activeElement).toBe(document.body);
+    connection(true);
+    expect(document.activeElement).toBe(document.body);
   });
 });

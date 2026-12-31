@@ -118,9 +118,10 @@ describe('engine candidate choice (data pick, &engines override)', () => {
     expect(engineVariantFor({ ...loop, pick: undefined })?.file).toBe('a.ogg');
     expect(engineVariantFor({ ...loop, pick: 'zzz' })?.file).toBe('a.ogg');
   });
-  it('every shipped loop picks a (provisional) and declares both candidates', () => {
+  it('every shipped loop plays the lead’s pick of 24 Dec 2026 and declares both candidates', () => {
+    // Literals: what the lead chose by ear (docs/audio/sound-answers.md).
+    expect(Object.fromEntries(Object.entries(SPEC?.loops ?? {}).map(([id, l]) => [id, l.pick]))).toEqual({ tracked_idle: 'b', tracked_move: 'a', track_clank: 'a', wheeled_idle: 'a', wheeled_move: 'a', rotor: 'a' });
     for (const [id, l] of Object.entries(SPEC?.loops ?? {})) {
-      expect(l.pick, id).toBe('a');
       expect(l.a?.file, id).toMatch(/^engines\/.+_a\.ogg$/);
       expect(l.b?.file, id).toMatch(/^engines\/.+_b\.ogg$/);
     }

@@ -18,7 +18,7 @@ import { composeTerrainFrom } from '@lions/render/three';
 import { buildLandField, buildScatterTiled, chipCorners, crownMask, isTerrace, liftCrowns, buildTerrainSurface, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
-import { withTerrain2 } from './terrain2-flag';
+import { applyTerrain2, withTerrain2 } from './terrain2-flag';
 import { decorFamiliesFor } from './mesh-catalogue';
 
 const MAP = 'tel_marum' as MapId;
@@ -80,7 +80,18 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect(g.groundTextureUrl).toBe(`${dir}t2/gravelly_sand.png`);
       // The rock is terrain2's own image, the one with height, so a rock top's earth lies in the rock's joints.
       expect(g.rockTextureUrl).toBe(`${dir}t2/rock_face_03.png`);
-      expect(g.soilTextureUrl).toBe(`${dir}t2/dry_ground_01.png`);
+      // No earth image: the land program draws the earth with the grain of the ground it lies on. terrain2 alone names one.
+      // Falsify: spread `t2.options` whole into the land options in `withLandGround`: the earth image is fetched for nothing.
+      expect('soilTextureUrl' in g).toBe(false);
+      expect(applyTerrain2(b.before).options.soilTextureUrl).toBe(`${dir}t2/dry_ground_01.png`);
+      // No scrub image and no grove image either: both covers take the open ground's grain (the grain route). The knoll's
+      // image is still handed over, because the road's grain reads it.
+      // Falsify: drop `delete land.scrubTextureUrl` (or the grove's) in `withLandGround`: an image is fetched for nothing.
+      expect('scrubTextureUrl' in g).toBe(false);
+      expect('groveTextureUrl' in g).toBe(false);
+      expect(applyTerrain2(b.before).options.scrubTextureUrl).toBe(`${dir}t2/dry_ground_rocks.png`);
+      expect(typeof b.before.groveTextureUrl).toBe('string');
+      expect(g.knollTextureUrl).toBe(`${dir}t2/gravelly_sand.png`);
       // Literals, read from data/palette.json: limestone.6, karst.1 and mud.0 for the slow drift, mud.1 for the earth, and
       // limestone.7 / limestone.5 for the flecks: one step each side of the ground.
       expect(g.terrainTones.open).toBe('#8C7659');
@@ -92,10 +103,10 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? [])]).toEqual(['limestone.6', 'mud.1', 'limestone.7', 'limestone.5'].map((k) => paletteColor(k)));
       // GH-1226's height blend is the theme's own, untouched; so is every tone the calm ground does not name.
       expect(g.terrainTones.heightBlend).toBe(b.before.terrainTones.heightBlend);
-      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined });
+      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined, wear: undefined });
       expect(rest(g.terrainTones)).toEqual(rest(b.before.terrainTones));
       // And every option but the ground's own is the boot's.
-      const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
+      const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', groveTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
       expect(others(g)).toEqual(others(b.before));
     }
   });
@@ -115,15 +126,34 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect(g.terrainTones.soilSoft).toBeUndefined();
       // Today's open image at HALF its strength under these colours (a literal): at full strength it read as paving.
       expect(g.terrainTones.openGrain, preset).toBe(0.5);
+      // And today's rock image, which a cut cliff's flat top showed as laid flagstones (a literal).
+      expect(g.terrainTones.rockGrain, preset).toBe(0.5);
     }
   });
 
   it('only today\'s program is told to draw its open image fainter: not the calm program, not a map with no calm ground', () => {
-    for (const preset of ['high', 'medium'] as Preset[]) expect('openGrain' in boot({ ground: 'calm' }, preset).choice.options.terrainTones, preset).toBe(false);
-    for (const preset of ['high', 'medium', 'low'] as Preset[]) {
-      expect('openGrain' in boot(null, preset).choice.options.terrainTones, preset).toBe(false);
-      expect('openGrain' in boot({ cliffs: 'blocks', plants: 'clumps' }, preset).choice.options.terrainTones, preset).toBe(false);
+    for (const key of ['openGrain', 'rockGrain']) {
+      for (const preset of ['high', 'medium'] as Preset[]) expect(key in boot({ ground: 'calm' }, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+      for (const preset of ['high', 'medium', 'low'] as Preset[]) {
+        expect(key in boot(null, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+        expect(key in boot({ cliffs: 'blocks', plants: 'clumps' }, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
+      }
     }
+  });
+
+  it('GH-3389: the worn paths take limestone.2 on the calm ground, on every preset and at dusk too, and no other ground names a tone for them', () => {
+    // The lead's ruling of 31 Dec 2026. A literal, `limestone.2` in data/palette.json.
+    // Falsify: drop the `wear` line in `withLandGround`; or give it `tone(` for `color(`, and dusk reads #C8B494.
+    for (const preset of ['high', 'medium', 'low'] as const) for (const at of [undefined, 'dusk']) expect(calm(preset, at).terrainTones.wear, `${preset} ${at}`).toBe('#D9C7A7');
+    // Falsify: set the tone for every land ground, outside the calm branch.
+    // Or set it in `plain`, the tones Low draws with: High alone does not see that.
+    for (const [ground, id] of [['coast', 'beit_sahwan_outskirts'], ['gravel', 'wadi_tarfan'], ['salt', 'milh_flats']] as const)
+      for (const preset of ['high', 'medium', 'low'] as const) {
+        const g = boot({ ground }, preset, undefined, '', id).choice;
+        expect(g.ground, `${ground} ${preset}`).toBe(preset === 'low' ? 'tones' : 'land');
+        expect('wear' in g.options.terrainTones, `${ground} ${preset}`).toBe(false);
+      }
+    expect('wear' in base.terrainTones).toBe(false);
   });
 
   it('a rain map keeps its wet ground whole, and is told why', () => {

@@ -471,3 +471,62 @@ describe('reinforcements are the viewer\'s own (N3 Task 6)', () => {
     expect(zero.captions).toEqual([]);
   });
 });
+
+describe('the missile call through the runtime (GH-1904)', () => {
+  const launch = { kind: 'fire', tick: 0, shooter: 8, target: 9, weaponId: 'hellfire' } as unknown as SimEvent;
+  const heli: DirectorLook = {
+    ...look,
+    unitOf: (id) => (id === 8 ? { faction: 'kdf', voice: 'air' } : null),
+    isMissile: (_id, weaponId) => weaponId === 'hellfire',
+  };
+
+  it('plays and captions the line on the tick of the launch, and logs it as fire', () => {
+    const r = rig({ look: heli, rand: () => 0 });
+    r.setResult({ status: 'played', seconds: 1.75, en: 'On the target, fire!', cut: 0 });
+    r.rt.onTick([launch]);
+    expect(r.played.map((c) => c.key)).toEqual(['he.air.missile']);
+    expect(r.captions).toEqual([['On the target, fire!', 1.75]]);
+    expect(r.rt.log().map((e) => [e.source, e.trigger, e.why])).toEqual([['fire', 'missile', 'line']]);
+  });
+
+  it('asks the injected draw, so most launches stay silent', () => {
+    const r = rig({ look: heli, rand: () => 0.99 });
+    r.rt.onTick([launch]);
+    expect(r.played).toEqual([]);
+    expect(r.rt.log().map((e) => e.why)).toEqual(['silent:chance']);
+  });
+
+  it('a call the opening hush swallows is not spent', () => {
+    const r = rig({ look: heli, rand: () => 0 });
+    r.rt.hush('start');
+    r.rt.onTick([launch]);
+    expect(r.played).toEqual([]);
+    r.setNow(HUSH.startMs);
+    r.rt.onTick([launch]);
+    expect(r.played.map((c) => c.key)).toEqual(['he.air.missile']);
+  });
+});
+
+// GH-3300: a breach travels as a `demolish` in its breach mode, and the team answers "Breaching." in place of the
+// demolition line. No take is recorded (the ruling: the approved text, no new recording), so the caption carries it.
+describe('the breach answers "Breaching."', () => {
+  const breach = (id: number): PlayerIntent => ({ kind: 'demolish', ids: [id], structure: 9, mode: 'breach' });
+
+  it('captions the ruled line once, for a team of either voice', () => {
+    for (const id of [1, 5]) {
+      const r = rig();
+      r.rt.observe(breach(id));
+      r.flush();
+      expect(r.played.map((c) => c.key)).toEqual(['he.common.breach']);
+      expect(r.captions).toEqual([['voice.caption.breaching', PINNED_CAPTION_S]]);
+    }
+  });
+
+  it('leaves a demolition order its own line, with no caption of this one', () => {
+    const r = rig();
+    r.rt.observe({ kind: 'demolish', ids: [5], structure: 9 });
+    r.flush();
+    expect(r.played.map((c) => c.key)).toEqual(['he.engineer.task']);
+    expect(r.captions).toEqual([]);
+  });
+});

@@ -89,6 +89,91 @@ export function recordJointShapes(mesh: THREE.SkinnedMesh): Map<number, JointSha
   return out;
 }
 
+/** How many ways a joint's outline is felt for (`recordJointOutlines`): evenly over the sphere. */
+const OUTLINE_WAYS = 64;
+/** A golden-angle spiral over the unit sphere, xyz each. */
+const OUTLINE_DIRS = ((): Float64Array => {
+  const out = new Float64Array(OUTLINE_WAYS * 3);
+  for (let k = 0; k < OUTLINE_WAYS; k++) {
+    const y = 1 - (2 * k + 1) / OUTLINE_WAYS;
+    const r = Math.sqrt(1 - y * y);
+    const a = k * Math.PI * (3 - Math.sqrt(5));
+    out.set([r * Math.cos(a), y, r * Math.sin(a)], k * 3);
+  }
+  return out;
+})();
+
+/** Per geometry: a joint (an index into the skeleton's `bones`) mapped to its outline. Shared by every clone. */
+const outlines = new WeakMap<THREE.BufferGeometry, Map<number, Float32Array>>();
+
+/**
+ * GH-3095: the OUTLINE of each of `joints`' own vertices, filed on `mesh`'s geometry: the vertex farthest each of `OUTLINE_WAYS`
+ * ways, in its bone's bind-local frame, xyz each, no vertex twice. For a thing that lies on the ground on all it is drawn with (a
+ * dropped launcher, `physics/ragdoll-rig.ts`): a box says nothing of a sight unit or a folded leg standing off a tube, and the
+ * vertices themselves are gone after upload. Asked for by joint, because it costs `OUTLINE_WAYS` products a vertex: a file's
+ * named things have it, its men do not. A no-op for a joint already filed; a joint is its vertices' heaviest bone, as above.
+ */
+export function recordJointOutlines(mesh: THREE.SkinnedMesh, joints: Iterable<number>): void {
+  let filed = outlines.get(mesh.geometry);
+  if (!filed) outlines.set(mesh.geometry, (filed = new Map()));
+  const inverses = mesh.skeleton.boneInverses;
+  const far = new Map<number, { reach: Float64Array; at: Float32Array; from: Int32Array }>();
+  for (const j of joints) {
+    if (filed.has(j) || !inverses[j]) continue;
+    far.set(j, { reach: new Float64Array(OUTLINE_WAYS).fill(-Infinity), at: new Float32Array(OUTLINE_WAYS * 3), from: new Int32Array(OUTLINE_WAYS).fill(-1) });
+  }
+  if (far.size === 0) return;
+  const pos = mesh.geometry.getAttribute('position');
+  const idx = mesh.geometry.getAttribute('skinIndex');
+  const wt = mesh.geometry.getAttribute('skinWeight');
+  if (!pos || !idx || !wt) return;
+  if (pos.array === null) {
+    // Released before anyone asked: nothing to read, and nothing filed (the asker falls back on what it has).
+    console.error(`joint-shapes: "${mesh.name}" gave up its vertex arrays before a joint's outline was recorded`);
+    return;
+  }
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    let best = 0;
+    for (let k = 1; k < 4; k++) if (wt.getComponent(i, k) > wt.getComponent(i, best)) best = k;
+    const j = idx.getComponent(i, best);
+    const f = far.get(j);
+    if (!f) continue;
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
+    v.set(Math.fround(v.x), Math.fround(v.y), Math.fround(v.z)).applyMatrix4(inverses[j]);
+    for (let k = 0; k < OUTLINE_WAYS; k++) {
+      const reach = v.x * OUTLINE_DIRS[k * 3] + v.y * OUTLINE_DIRS[k * 3 + 1] + v.z * OUTLINE_DIRS[k * 3 + 2];
+      if (reach > f.reach[k]) {
+        f.reach[k] = reach;
+        f.from[k] = i;
+        f.at.set([v.x, v.y, v.z], k * 3);
+      }
+    }
+  }
+  for (const [j, f] of far) {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    for (let k = 0; k < OUTLINE_WAYS; k++) {
+      if (f.from[k] < 0 || seen.has(f.from[k])) continue;
+      seen.add(f.from[k]);
+      out.push(f.at[k * 3], f.at[k * 3 + 1], f.at[k * 3 + 2]);
+    }
+    filed.set(j, new Float32Array(out));
+  }
+}
+
+/** Joint `j`'s outline: the one recorded at template build, else read from `mesh`'s arrays now (a geometry nobody held). `null`: neither. */
+export function jointOutlineOf(mesh: THREE.SkinnedMesh, j: number): Float32Array | null {
+  recordJointOutlines(mesh, [j]);
+  return outlines.get(mesh.geometry)?.get(j) ?? null;
+}
+
+/** The joints of `mesh` that are a bone named in `names`, or hang from one. */
+export function jointsUnder(mesh: THREE.SkinnedMesh, names: ReadonlySet<string>): number[] {
+  const under = (b: THREE.Object3D | null): boolean => b !== null && (names.has(b.name) || under(b.parent));
+  return mesh.skeleton.bones.flatMap((b, j) => (under(b) ? [j] : []));
+}
+
 /** `mesh`'s joint shapes: those recorded at template build, else read from its arrays now (a geometry nobody held). */
 export function jointShapesOf(mesh: THREE.SkinnedMesh): ReadonlyMap<number, JointShape> {
   return recordJointShapes(mesh);

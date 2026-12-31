@@ -357,6 +357,12 @@
           "type": "number",
           "minimum": 1.0,
           "maximum": 1.25
+        },
+        "restock_s": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 600,
+          "description": "Missile resupply (GH-3282): seconds for one round to come back to a covered unit whose weapon has a `magazine`, as on a unit's aura. A structure with an owner restocks its owner's side; one with no owner restocks the side it produces for (`produces_for`), and nobody when it has neither. A unit inside a building is not covered."
         }
       }
     },

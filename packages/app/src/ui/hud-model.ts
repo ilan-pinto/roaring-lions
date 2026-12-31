@@ -13,6 +13,7 @@
 // (invariant 4: the HUD renders what the sim reports and mutates nothing).
 
 import { AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND, WOUND_DOWN, WOUND_STABILISED } from '@lions/sim';
+import type { TunnelTally } from '@lions/sim';
 import { isOwnSide } from '@lions/render';
 import { t } from '../i18n/t';
 import { symbolSvg } from './symbol';
@@ -28,15 +29,27 @@ export interface ObjectiveView {
   status: string;
   ticksLeft?: number;
   paused?: 'contested' | 'unheld';
+  /** GH-3374: a collapse objective over more than one route, counted. */
+  tunnels?: TunnelTally;
   /** Your units just outside an UNHELD zone (`hold-outside.ts`). They do not
    *  count, and the clock says so rather than a bare "nobody holding". */
   outside?: number;
 }
 
-/** The objective types whose `seconds` is a deadline the mission is LOST on
- *  when it expires -- the failable three. `hold_for`/`survive_until` clocks
- *  are the opposite kind: running out is how they complete. */
-export const DEADLINE_TYPES: ReadonlySet<string> = new Set(['raze', 'collapse', 'evacuate_before']);
+/** The objective types whose `seconds` is a deadline: the objective FAILS when it
+ *  expires, and a primary one loses the mission. `hold_for`/`survive_until` clocks
+ *  are the opposite kind: running out is how they complete.
+ *
+ *  THE ONE LIST (GH-3257). The briefing (`briefing-glance.ts`), the strip, the
+ *  one-minute warning (`mission-failure.ts`) and the stall hint all read this set;
+ *  `hud-model.test.ts` fails if a second one is written anywhere in the app.
+ *
+ *  An `escort` (GH-3189) is the one type here that usually has NO deadline: its
+ *  `seconds` is optional, and without it the sim reports no `ticksLeft` and the
+ *  mission JSON carries no `seconds`. Every reader already asks for the clock as
+ *  well as the type, so such an escort is no deadline anywhere; the stall hint,
+ *  which asks for the type alone, asks for the escort's clock too. */
+export const DEADLINE_TYPES: ReadonlySet<string> = new Set(['raze', 'collapse', 'evacuate_before', 'escort']);
 
 export interface MissionView {
   name: string;
@@ -103,10 +116,18 @@ export interface HoldClock {
  */
 export function holdClock(m: MissionView | null): HoldClock | null {
   const timed = m?.objectives.find((o) => o.status === 'active' && o.ticksLeft !== undefined);
-  if (!timed || timed.ticksLeft === undefined) return null;
+  return countOf(timed, m?.result);
+}
+
+/** The count of ONE objective, ready to draw, or null when it is not active or
+ *  not timed. The big clock draws the first timed row's (`holdClock`); the
+ *  strip draws the one of the objective it shows (`stripObjectives`, GH-3258).
+ *  One function, so the two cannot word the same count differently. */
+function countOf(timed: ObjectiveView | null | undefined, result: MissionView['result'] | undefined): HoldClock | null {
+  if (!timed || timed.status !== 'active' || timed.ticksLeft === undefined) return null;
   // A lost mission freezes every clock where it stood, and a frozen count
   // reads as a stuck game (Umm Zeitoun II, 3 Oct 2026). Say it is over.
-  if (m?.result === 'defeat') return { id: timed.id, text: t('hud.clock.failed'), tone: 'bad', contested: false };
+  if (result === 'defeat') return { id: timed.id, text: t('hud.clock.failed'), tone: 'bad', contested: false };
   const secs = Math.ceil(timed.ticksLeft / TICKS_PER_SECOND);
   const why =
     timed.paused === 'contested'
@@ -166,10 +187,17 @@ export function roeTone(roe: number): 'good' | 'warn' | 'bad' {
 export interface StripObjectives {
   /** The one objective the strip has room for. */
   primary: ObjectiveView | null;
+  /** That objective's OWN count, stamped inline beside it; null when it is not
+   *  timed or not active. Never another row's (GH-3258): the strip used to
+   *  stamp the first timed row's count only when that row was this objective,
+   *  so a deadline in hand had no count while an earlier row (Tel Marum I's
+   *  optional screen, listed before its evacuation) was still counting. */
+  clock: HoldClock | null;
   /** A second line the strip makes room for: the most urgent active FAILABLE
    *  primary with a clock, when it is not the primary already shown. Null
    *  when there is none, or when the shown primary is itself that deadline
-   *  (its clock is then stamped inline instead). */
+   *  (its clock is then stamped inline instead, `clock`). With `clock` this is
+   *  every running count the strip shows: the one in hand and ONE other. */
   deadline: StripDeadline | null;
   /** Active primaries the strip is NOT showing -- neither as the primary
    *  nor as the deadline. Zero when the strip is telling the whole story. */
@@ -229,6 +257,7 @@ export function stripObjectives(m: MissionView): StripObjectives {
   const shown = new Set([primary?.id, deadline?.objective.id]);
   return {
     primary,
+    clock: countOf(primary, m.result),
     deadline,
     primaryOpen: active.filter((o) => !shown.has(o.id)).length,
     secondaryOpen: m.objectives.filter((o) => !o.primary && o.status === 'active').length,

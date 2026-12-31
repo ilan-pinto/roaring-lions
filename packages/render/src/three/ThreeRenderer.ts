@@ -117,7 +117,7 @@ import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintClon
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
-import { firePointOnMap } from './units/fire-points';
+import { firePointOnMap, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -247,6 +247,7 @@ import {
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
 import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
+import { footMuzzleWorld, pickFootShooter } from './units/foot-muzzle';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -351,18 +352,18 @@ import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terr
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
 import { readBackdropKit } from './terrain/backdrop-load';
 import { buildScatterTiled, scatterTileEmitter, spliceScatter } from './terrain/scatter';
-import { changedTerrainTiles, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
+import { changedTerrainTiles, spliceGroundMask, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import type { TiledMeshData } from './terrain/tiled-mesh';
 import { buildBuildings, type StructureFootprint } from './terrain/buildings';
 import {
   toGeometry,
   vertexColorMaterial,
   GroundMaterial,
+  setLandTones,
   type WetProgram,
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
   albedoMean,
-  openImageStrength,
   slotUniforms,
   controlTexturePair,
   controlTextureC,
@@ -374,6 +375,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { slotImageStrength } from './terrain/slot-strength';
 import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
@@ -421,6 +423,7 @@ import {
   type SwayRecord,
   type SwayUniforms,
 } from './terrain/decor-mesh';
+import { buildFarDecor, farDecorWanted, type FarDecor } from './terrain/decor-far';
 import {
   decorSpliceRadiusFor,
   SCATTER_DENSITY,
@@ -483,6 +486,7 @@ import {
   MISS_SCORCH_POWER,
 } from './units/missile-fx';
 import type { MissileLanding, TargetTrack } from './units/missiles';
+import { exhaustOf, launchLayer, launchLight, launchStrength } from './units/soft-launch';
 import { missileClassOf, missileDurationS, missileResolveTick, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
 import { SwarmBatch, extractSwarmParts, newSwarmEntityScratch, type SwarmBatchEvent, type SwarmFrameEnvScratch } from './units/swarm-batch';
 import type { DiveRequest } from './units/swarm-layout';
@@ -790,6 +794,7 @@ import {
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
+import { deathPickFor } from './units/death-posture';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
@@ -799,7 +804,7 @@ import type { MeshFaction } from './units/mesh-role';
  *  at compile time, so it cannot pull three.js back into the main chunk --
  *  the regression this entry point exists to prevent. */
 export type { MeshFaction } from './units/mesh-role';
-import { decalGroundY, groundWorldY } from './ground-height';
+import { decalGroundY, groundWorldY, ringGroundY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
 import { fogReliefOf, fogWindowOf } from './fog-relief';
@@ -826,8 +831,8 @@ import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
-import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
-import { TrailMesh, collapsedRouteLevel, type TrailInstanceInput } from './trail-mesh';
+import { crownIsEmpty, crownMask, drawnRidges, liftCrowns, unterraceCrowns, type DrawnRidges } from './terrain/crown';
+import { TrailMesh, collapsedRouteLevel, trailTilesOf, type TrailInstanceInput, type TrailTiles } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
 import { TunnelXray, XRAY_COLOR_KEYS, XRAY_LIGHT, XRAY_RELIEF, XRAY_STEP, type XrayRoute } from './tunnel-xray';
@@ -935,7 +940,7 @@ import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { SharedTextures } from './units/shared-textures';
-import { TiledUploads } from './units/tiled-upload';
+import { TiledUploads, type TileUploader } from './units/tiled-upload';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -1402,7 +1407,8 @@ const PREVIEW_ENVELOPE_STRENGTH = 0.6;
 const BACKBLAST_MAGNITUDE = 0.4;
 /** The Kornet's backblast off `atgm_cell`'s tube rear (unit polish, the
  *  approved proposal): the RPG's at 0.7 -- a tube-launched ATGM's launch
- *  charge is softer than a rocket leaving an open tube. */
+ *  charge is softer than a rocket leaving an open tube. GH-3095: every team
+ *  whose GLB measures its tube's rear, the soft-launched Spike and NLOS too. */
 const CREW_BACKBLAST_MAGNITUDE = BACKBLAST_MAGNITUDE * 0.7;
 const SQUAD_UP = new THREE.Vector3(0, 1, 0);
 const SQUAD_LATERAL = new THREE.Vector3();
@@ -1730,6 +1736,13 @@ export class ThreeRenderer implements Renderer {
    *  `rebuildTerrain` alongside ground/scatter/buildings. `null`
    *  before the first rebuild. */
   private decorGroup: THREE.Group | null = null;
+  /** GH-3403: the instanced twin of `decorGroup`'s batches, drawn in their place while the camera is far out (`terrain/decor-far.ts`).
+   *  Null on a map of 48 x 48 or less and on a node boot, which draw the batches at every zoom. */
+  private farDecor: FarDecor | null = null;
+  private farDecorOn = false;
+  /** Its programs still have to be compiled (`warmFarDecorPrograms`), and how many builds have been. */
+  private farDecorCold = false;
+  private farDecorBuilds = 0;
   /** The textured half of the decor set -- geometry AND its own baked map,
    *  kept apart from `decorSet` because the two are consumed by different
    *  builders through different materials (`terrain/textured-decor.ts`'s own
@@ -2172,9 +2185,9 @@ export class ThreeRenderer implements Renderer {
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
           // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
-          // GH-3187: the open slot's gain times the tones' `openGrain` (absent: 1, the image as made).
-          this.groundMat.uniforms[u.strength].value =
-            slot === 'mottle' ? T2_MOTTLE_GAIN : slot === 'sand' ? openImageStrength(albedo.gain, this.opts.terrainTones.openGrain) : albedo.gain;
+          // GH-3187: the open slot's gain times the tones' `openGrain`, the rock slot's times `rockGrain` (absent: 1, the
+          // image as made).
+          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : slotImageStrength(slot, albedo.gain, this.opts.terrainTones);
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;
@@ -2193,6 +2206,8 @@ export class ThreeRenderer implements Renderer {
               meanOf(),
               albedo.tiles
             );
+            // GH-3424: a textured skirt is a program of its own, and this image can land after the first frame's warm-up.
+            if (!this.disposed) this.warmPrograms('skirt', this.skirtMesh);
           }
           // The minimap's photograph is of ground that did not have this
           // texture on it, so it is dropped here for the same reason the
@@ -2488,6 +2503,12 @@ export class ThreeRenderer implements Renderer {
    *  0.38 wu). Before a surface exists it falls back to `groundWorldY`. */
   private readonly decalSampleY = (x: number, z: number): number =>
     decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.cliffForMarks());
+  /** GH-3187: the height a unit's RING takes (`ringGroundY`): the ground a mark takes, held to a tenth of a tile over the
+   *  ground under the unit's own centre (`ringCentreY`, set by `pushSelectionRing` before each push) where a one-tile
+   *  ridge's flank would carry it higher. On a map with no such ridge it is `decalSampleY` to the bit. */
+  private ringCentreY = 0;
+  private readonly ringSampleY = (x: number, z: number): number =>
+    ringGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.ringCentreY, this.cliffForMarks());
   /** GH-3187: the cut cliffs a ground mark's height reads (`decalGroundY`), on a map whose land block cuts them; null on
    *  every other. Cut again only when the drawn surface or the decor grid is a new one (a structure falling makes a new
    *  surface: the floor in front of a face beside it is then the hillside's). */
@@ -2498,7 +2519,8 @@ export class ThreeRenderer implements Renderer {
     const decor = this.retained.decor;
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      // The levels the cliffs were cut from: under a hump, the ground's beside it (`drawnRidges`).
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true, ...(this.opts.terrainTones.cliffsRound !== undefined ? { cliffsRound: this.opts.terrainTones.cliffsRound } : {}) };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -3707,6 +3729,9 @@ export class ThreeRenderer implements Renderer {
    *  rather than a second, independently-ticking counter that could drift
    *  out of step with it. */
   private trailMeshDirty = true;
+  /** GH-3329: the tiles the routes run under, listed at the first redraw. A renderer has one battlefield for life, and a
+   *  route never changes once `addTunnel` has it, so the list stands until the sim has another route. */
+  private trailTiles: TrailTiles | null = null;
   /** GH-227: the tunnel mouth / vent / spoil-heap props, rebuilt on the same
    *  `trailMeshDirty` cadence from the same sim reads the trail uses, under
    *  the same identification rule -- see `./tunnel-props.ts`. */
@@ -3986,7 +4011,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -4071,6 +4097,8 @@ export class ThreeRenderer implements Renderer {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
     }
+    // GH-3325: a coastal-plain land ground's own earth strength and its dust near buildings; absent, the defaults.
+    if (this.groundMat.land) setLandTones(this.groundMat.uniforms, opts.terrainTones);
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
@@ -5352,7 +5380,8 @@ export class ThreeRenderer implements Renderer {
    *  fog, there is no intermediate "recompute" step producing owned data:
    *  Pixi's own `drawTrail` reads `Sim.trail`/`tunnelContactLevel`/etc.
    *  live at draw time with nothing cached in between, and `buildTrailInput`
-   *  below does the same, so this gate governs only the GPU rebuild, not a
+   *  below does the same (all it keeps is which tiles the routes cross,
+   *  which never changes), so this gate governs only the GPU rebuild, not a
    *  separate computation. */
   /** GH-2067: the far-shadow state for this frame; each foot figure applies it in `updateMeshUnits`. */
   private updateFarShadow(): void {
@@ -5397,6 +5426,15 @@ export class ThreeRenderer implements Renderer {
     // already-running hit-stop (and ages a live shake) early rather than
     // stretching either one out over the extra virtual frames a clamp would
     // manufacture once a backgrounded tab resumes.
+    // Reduced motion is asked ONCE a frame, live, for the shake and the freeze here and for the wind, the rain and the ripples
+    // below. GH-3312: a player who asked for it gets neither: whatever a blast asked for since the last frame, or was still
+    // playing when the setting changed, is dropped before it is stepped. One place, so every blast site is covered. The
+    // light, the dust, the debris and the marks are not this check's business and play as they always do.
+    const reducedPref = this.opts.reducedMotion?.() === true;
+    if (reducedPref) {
+      this.shakeState = initShakeState();
+      this.hitStop = { remainingMs: 0 };
+    }
     const stop = stepHitStop(this.hitStop, dtMs);
     this.hitStop = stop.state;
     if (stop.frozen) {
@@ -5430,6 +5468,7 @@ export class ThreeRenderer implements Renderer {
     this.terrainChunkSpent = false;
     // The valley kit's LOD1 twins below zoom 0.6 (terrain/backdrop.ts): by zoom band, never by distance.
     this.backdrop?.setZoom(this.camera.zoom);
+    this.stepFarDecor();
     // GH-1167 S5: the grass field's LOD band (zoom alone, with hysteresis), its width floor's camera state and the layer flag.
     this.stepGrassField();
     // After the rebuild, not inside it: `groundPhoto` can build the terrain
@@ -5439,6 +5478,7 @@ export class ThreeRenderer implements Renderer {
     if (this.rubbleShowcasePending) this.stampRubbleShowcase();
     this.updateFarShadow();
     this.warmBlastPrograms();
+    this.warmFarDecorPrograms();
     this.updateMeshUnits(alpha, dtMs);
     this.updateVehicleMeshes(alpha, dtMs);
     this.updateSwarms(alpha, dtMs);
@@ -5527,13 +5567,13 @@ export class ThreeRenderer implements Renderer {
     // The wind plays unless the player asked for no motion, asked LIVE once a frame (like `reducedNow`,
     // but on every map: the sway has always run on dry ones). Reduced motion keeps today's sway and
     // adds nothing new (GH-984 decision 6), so mode 0 is the legacy branch of the shader.
-    const reducedPref = this.opts.reducedMotion?.() === true;
+    // `reducedPref` is the answer asked at the top of this method.
     this.windU.mode.value = reducedPref ? 0 : 1;
     // GH-984 N2: the vehicles' disturbers, from the sim's interpolated positions and the tick ring. Reduced motion
     // keeps the bend but as a static displacement (no spring) and drops the clods (`updateVehicleClods`).
     this.reducedPrefNow = reducedPref;
     this.updateDisturbers(alpha, reducedPref);
-    // Reduced motion is asked ONCE a frame (`reducedPref`, just above, which the wind shares), live (a settings change mid-mission takes effect at
+    // Reduced motion is asked ONCE a frame (`reducedPref`, at the top of this method, which the wind shares), live (a settings change mid-mission takes effect at
     // the next frame), and the answer is shared by the rain-visibility write and the ripple
     // amplitude write below (GH-871 P4 T9, R-9). Both are per-frame writes; the debug toggles
     // call them between frames and read the last answer, so a show never turns motion back on.
@@ -5579,6 +5619,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
+    this.warmScenePrograms();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -7027,12 +7068,15 @@ export class ThreeRenderer implements Renderer {
 
   private buildTrailInput(): TrailInstanceInput {
     const sim = this.sim;
+    if (this.trailTiles === null || this.trailTiles.routeCount !== sim.tunnelCount) {
+      this.trailTiles = trailTilesOf(sim.width, sim.height, sim.tunnelCount, (r, x, y) => sim.tunnelUnderTile(r, x, y));
+    }
     return {
       width: sim.width,
       height: sim.height,
       elevation: this.retained.elevation,
       trail: sim.trail,
-      routeCount: sim.tunnelCount,
+      route: this.trailTiles,
       // GH-471: the identified-line rung is retired -- the x-ray draws
       // an identified route now -- so the trail asks for at most the spoil
       // rung. A level-2 route still shows its spoil exactly as a suspected
@@ -7041,7 +7085,6 @@ export class ThreeRenderer implements Renderer {
         const lv = collapsedRouteLevel(sim.tnAlive[r] !== 0, routeLevelFor(sim, this.fogViewer, r));
         return lv === 2 ? 1 : lv;
       },
-      tunnelUnderTile: (r, x, y) => sim.tunnelUnderTile(r, x, y),
       seenByAnyone: (x, y) => sim.sideSeesTile(this.fogViewer, x, y),
       seenByCarrier: (x, y) => sim.markerSeesTile(this.fogViewer, x, y),
     };
@@ -7903,7 +7946,7 @@ export class ThreeRenderer implements Renderer {
         if (this.decalGround !== null) {
           this.decalGround = {
             ...this.decalGround,
-            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown()) },
+            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown(), this.drawnRidges()) },
           };
         }
         {
@@ -8059,7 +8102,10 @@ export class ThreeRenderer implements Renderer {
     // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
     // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
-    const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
+    // GH-3297: none of the records below is made for a round the sim says will miss (`willHit`). A miss damages no
+    // building (splash reaches units only), so it has no `structureHit` of its own, and a record left behind was claimed by
+    // the same shooter's next hit: a machine gun's round drawn as the tank shell that missed.
+    const hitStep = atStruct && e.willHit && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
       if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
       this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
@@ -8091,7 +8137,7 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-1197 P4: an indirect round fired AT a building (not a cluster carrier) is matched to its hit too: it punches
     // the roof. Its flight is the sim's own speed (`SHELL_PROFILES`, the copied PROJ_SPEED).
-    if (atStruct && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
+    if (atStruct && e.willHit && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
       const m = weaponMunition(wp);
       if (m !== null) {
         const sx = fx.toNumber(st.posX[e.shooter]);
@@ -8114,6 +8160,9 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
+    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
+    // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
+    let shooterFig: FigureRig | null = null;
     if (squadRig) {
       const armed = squadRig.figures.filter((f) => f.shown && f.recoil !== null && f.spine !== null);
       // A launcher team's shot always comes from its launcher, and throws
@@ -8121,14 +8170,18 @@ export class ThreeRenderer implements Renderer {
       // dust and flame).
       const launchers = armed.filter((f) => f.recoil === 'launcher');
       const fromTube = launchers.length > 0 && shellKind === 'missile';
-      if (fromTube && muzzleShown) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
+      // A team whose GLB measures the tube's rear throws it from there instead (GH-3095, below, with the crew weapons).
+      if (fromTube && muzzleShown && !firePts?.backblast) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
       // A lobbed grenade (GH-709 P2) also comes from a launcher, but a 40 mm
       // launcher throws no backblast.
       const fromGrenadeLauncher = launchers.length > 0 && shellKind === 'grenade';
       const pool = fromTube || fromGrenadeLauncher ? launchers : armed;
       if (pool.length > 0) {
         const shot = squadRig.shots++;
-        const fig = pool[(shot + (hashEntityId(e.shooter) % pool.length)) % pool.length];
+        // GH-3083: the turn goes round the men whose barrel bears on the target (`pickFootShooter`); with no measured rifles it is
+        // exactly the old `pool[(shot + hash % n) % n]`. The kick below and the muzzle read this one man.
+        const fig = pickFootShooter(pool, shot + (hashEntityId(e.shooter) % pool.length), tx, ty, this.curX[e.shooter], this.curY[e.shooter]);
+        shooterFig = fig;
         const kind = fig.recoil!;
         fig.kicks.push({
           at: shotS + shotJitterS(e.shooter, shot),
@@ -8162,7 +8215,6 @@ export class ThreeRenderer implements Renderer {
     let facingRad = meshTurretPivot
       ? this.turretFacing[e.shooter] * Math.PI * 2
       : fx.toNumber(st.facing[e.shooter]) * Math.PI * 2;
-    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
     const barrelLen = type.isSoft ? 0.4 : 0.8;
     let mzX: number;
     let mzY: number;
@@ -8178,6 +8230,9 @@ export class ThreeRenderer implements Renderer {
     let mzZ: number;
     // GH-1820: true only for a MEASURED barrel tip (below); `muzzleHeights` then raises the light and the particles to it.
     let muzzleRaised = false;
+    // GH-3095: true only for a missile out of a tube whose mouth the GLB measures (`rl_fire.muzzle`): the round and its hot
+    // core leave at the mouth's height (its smoke leaves the rear, below). A mortar's measured muzzle keeps its particles on the ground, as before.
+    let tubeRaised = false;
     if (meshTurretPivot) {
       // Anchor at the mesh vehicle's own turret pivot -- its REAL, per-entity
       // world position (position/rotation set by the last `updateVehicleMeshes`
@@ -8214,7 +8269,24 @@ export class ThreeRenderer implements Renderer {
       const m = firePointOnMap(firePts.muzzle, this.curX[e.shooter], this.curY[e.shooter], facingRad);
       mzX = m.x;
       mzY = m.y;
-      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + m.up;
+      tubeRaised = shellKind === 'missile';
+      // The mesh stands on the ground under the team's CENTRE, so on a slope that is what a tube's height is measured from.
+      const standX = tubeRaised ? this.curX[e.shooter] : mzX;
+      const standY = tubeRaised ? this.curY[e.shooter] : mzY;
+      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, standX, standY) + m.up;
+    } else if (
+      shooterFig !== null &&
+      shooterFig.weapon !== null &&
+      shooterFig.muzzleTip !== null &&
+      footMuzzleWorld(shooterFig.weapon, shooterFig.muzzleTip, this.curX[e.shooter], this.curY[e.shooter], this.scratchMuzzleWorld) !== null
+    ) {
+      // GH-3083: a foot soldier's shot leaves his OWN rifle, in the pose he is in (`units/foot-muzzle.ts`): the man who recoils for
+      // this shot, one matrix product, the bone's world matrix as of the last render. Falls through to the centre guess below for a
+      // team with no measured tip, a launcher team, a hidden man and a bone matrix that is not believable.
+      mzX = this.scratchMuzzleWorld.x;
+      mzY = this.scratchMuzzleWorld.z;
+      mzZ = this.scratchMuzzleWorld.y;
+      muzzleRaised = true;
     } else {
       mzX = this.curX[e.shooter] + Math.cos(facingRad) * barrelLen;
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
@@ -8236,12 +8308,19 @@ export class ThreeRenderer implements Renderer {
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
     // slamming dust up. Presentation only.
-    if (firePts && muzzleShown && !squadRig) {
-      if (firePts.backblast && shellKind === 'missile') {
-        const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
-        this.spawnBackblast(e.shooter, facingRad, { x: b.x, y: b.y, magnitude: CREW_BACKBLAST_MAGNITUDE });
-      }
-      if (firePts.base && cls === WEAPON_CLASS.mortar) {
+    // GH-3095: a missile tube's measured rear, for a squad rig too (the NLOS team, a seated Spike). Everything thrown backwards by
+    // the launch leaves from here: the backblast, and the launch emitter's own rearward smoke below. `level` is the share of the
+    // tube's axis that lies along the ground: a tube standing nearly upright blows down, not in a flat jet behind the team.
+    let tubeRear: { x: number; y: number; up: number; level: number } | null = null;
+    if (firePts?.backblast && shellKind === 'missile') {
+      const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
+      const standsOn = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, this.curX[e.shooter], this.curY[e.shooter]);
+      const under = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, b.x, b.y);
+      tubeRear = { x: b.x, y: b.y, up: Math.max(0, standsOn + b.up - under), level: firePts.muzzle ? levelShare(firePts.backblast, firePts.muzzle) : 1 };
+    }
+    if (firePts && muzzleShown) {
+      if (tubeRear) this.spawnBackblast(e.shooter, facingRad, { ...tubeRear, magnitude: CREW_BACKBLAST_MAGNITUDE });
+      if (!squadRig && firePts.base && cls === WEAPON_CLASS.mortar) {
         const b = firePointOnMap(firePts.base, this.curX[e.shooter], this.curY[e.shooter], facingRad);
         this.spawnNamedBurst('mortar_base_dust', b.x, b.y, facingRad);
       }
@@ -8282,6 +8361,7 @@ export class ThreeRenderer implements Renderer {
         target: atStruct ? -1 : e.target, willHit: e.willHit,
         shooterAir: type.isAir, targetAir, tick: e.tick, shooter: e.shooter,
         indirect: wp?.isIndirect === true,
+        ...(tubeRaised ? { launchLiftPx: muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL } : {}),
       });
       // GH-1197: a missile with a reach (Hellfire, RPG) draws its ring where it lands.
       const missileMunition = weaponMunition(wp);
@@ -8390,8 +8470,9 @@ export class ThreeRenderer implements Renderer {
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
     // shipped `#FFB43C` if the key is missing.
+    const strength = shellKind === 'missile' ? launchStrength(type.id) : 1;
     if (muzzleShown && emitter?.light) {
-      const light = emitter.light;
+      const light = launchLight(emitter.light, strength);
       this.flashLights.spawn(
         mzX,
         mzY,
@@ -8457,7 +8538,18 @@ export class ThreeRenderer implements Renderer {
         const fxLayer = fxLayerIndex(emitter.layer, layer.additive ?? false);
         // GH-1820 (lead, 29 Nov): drawn at the barrel tip's height for its whole life when the tip is measured, not on the
         // ground under it (which read as a bright ball low on the hull front).
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, muzzleAt.particleLiftWu);
+        // GH-3095: what a missile throws backwards leaves its tube's rear, never the mouth: from there it would blow through the
+        // tube and the crew.
+        if (tubeRear !== null && layer.direction_offset_deg === 180) {
+          const out = exhaustOf(layer, tubeRear.level);
+          this.particleSystem.spawn(out.layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, out.speed, tubeRear.up, true);
+          continue;
+        }
+        // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
+        // and dust is on the ground whatever the tube's height.
+        const atMouth = tubeRaised && (layer.cone_deg ?? 360) < 360;
+        const lift = atMouth ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
+        this.particleSystem.spawn(launchLayer(layer, strength), mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -9450,6 +9542,12 @@ export class ThreeRenderer implements Renderer {
     return this.crownHidden ? null : this.crown;
   }
 
+  /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
+   *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
+  private drawnRidges(): DrawnRidges | null {
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height, this.opts.terrainTones.cliffsRound);
+  }
+
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
    *  levels. Needs both the decor and the elevation; the sim's `blocked`
    *  (a crown touches no other blocked tile) is set by `applyTerrain` before
@@ -9483,11 +9581,14 @@ export class ThreeRenderer implements Renderer {
    */
   private refreshSurface(): void {
     const crown = this.drawnCrown();
+    const ridges = this.drawnRidges();
+    const blocked = crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked;
     this.retained.elevation = terrainSurfaceFrom(
-      this.retained.elevationLevels,
-      crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked,
+      ridges !== null ? ridges.levels : this.retained.elevationLevels,
+      ridges !== null ? unterraceCrowns(blocked, ridges.humps.mask) : blocked,
       this.sim.width,
-      this.sim.height
+      this.sim.height,
+      ridges !== null ? ridges.humps : null
     );
     // S-F F2 C3: the route is draped on the drawn surface, so a new surface
     // (a collapse turning a pad into hillside) re-drapes it next overlay pass.
@@ -10186,26 +10287,40 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload. Legacy renderer only (a node boot has no
-   * `glRenderer` and uploads as it did); a picture of one tile or less is left to three. While a type is listed in
+   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload (GH-3302: on a node boot too, through the
+   * backend's own `tiles`); a picture of one tile or less is left to three. While a type is listed in
    * `uploadingWreckTypes` its dead buildings keep their standing clone (`updateBuildingMeshes`).
    */
   private queueWreckUpload(structureId: string, pictures: readonly THREE.Texture[]): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const queued = pictures.filter((t) => this.tiledUploads.add(t));
     if (queued.length === 0) return;
     this.tiledUploadCount.pictures += queued.length;
     this.uploadingWreckTypes.set(structureId, queued);
   }
 
+  /**
+   * GH-3302: whether this boot can send a picture in tiles at all: the legacy renderer, or a node backend that says how. Yes too
+   * while a node boot has no backend yet: `init` builds it, and the game loads every building before that. If it then has no
+   * tiles, `stepFullArtHolds` lets the art go at its first use.
+   */
+  private tilesHere(): boolean {
+    return this.glRenderer !== null || (this.nodeWanted && this.nodeBackend === null) || this.nodeBackend?.tiles !== undefined;
+  }
+
+  /** GH-3302: what the tiled uploads go through on this boot, or null when there is nothing to send to (a lost device). */
+  private tileUploader(): TileUploader | null {
+    return this.glRenderer ?? this.nodeBackend?.tiles?.() ?? null;
+  }
+
   /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
   private stepTiledUploads(): void {
     // (A held full art's pictures, GH-3168, are in the same queue with no wreck type behind them.)
     if (this.uploadingWreckTypes.size === 0 && this.tiledUploads.size === 0) return;
-    const gl = this.glRenderer;
-    // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
-    // (its bitmap is still open) when the context is back and something draws it.
-    if (gl === null || gl.getContext().isContextLost()) {
+    const to = this.tileUploader();
+    // A lost context (or device) took what was allocated with it. Every picture goes back to three, which uploads a started one
+    // whole (its bitmap is still open) when the context is back and something draws it.
+    if (to === null || this.glRenderer?.getContext().isContextLost() === true) {
       this.dropTiledUploads();
       return;
     }
@@ -10223,7 +10338,7 @@ export class ThreeRenderer implements Renderer {
       }
       if (urgent !== undefined) this.tiledUploads.first(urgent);
       this.tiledUploadCount.steps++;
-      this.tiledUploadCount.finished += this.tiledUploads.step(gl).length;
+      this.tiledUploadCount.finished += this.tiledUploads.step(to).length;
     }
     // Every frame, not only when a picture finished: a picture disposed under the queue (its template replaced) leaves it too.
     for (const [id, pictures] of this.uploadingWreckTypes) {
@@ -10248,12 +10363,12 @@ export class ThreeRenderer implements Renderer {
    * 45 ms frame, read in play. Held, the twin goes on drawing while `tiledUploads` sends the picture in 17 steps, a frame
    * apart, and the full model shows the frame the picture is whole. The hit's own effects never waited on the building's art.
    *
-   * Legacy renderer only (a node boot has no `glRenderer` and uploads as it did). Nothing is held for a type with no twin
+   * On a node boot too since GH-3302, through the backend's own `tiles` (which `init` builds after this has run). Nothing is held for a type with no twin
    * template, for one whose instances were refused their twin (they draw full art from the first frame), or for one whose
    * pictures three already has (the shanty's go up at load, `UPLOAD_FULL_ART_AT_LOAD`).
    */
   private holdFullArt(structureId: string): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const template = this.buildingMeshIdleTemplates.get(structureId);
     if (template === undefined || !this.buildingMeshLod1Templates.has(structureId)) return;
     if (this.structureInstances.handles(structureId) && !this.structureInstances.hasLod1(structureId)) return;
@@ -10304,8 +10419,8 @@ export class ThreeRenderer implements Renderer {
       }
       if (!this.fullArtWanted(id)) continue;
       // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this paint, as it did
-      // before the hold (three uploads the picture whole, in a frame nobody is playing).
-      if (!this.frameLive) {
+      // before the hold (three uploads the picture whole, in a frame nobody is playing). Nor where nothing can send tiles.
+      if (!this.frameLive || this.tileUploader() === null) {
         this.releaseFullArt(id);
         continue;
       }
@@ -10327,13 +10442,14 @@ export class ThreeRenderer implements Renderer {
    * back to three, which uploads it whole at its first draw.
    */
   private releaseFullArt(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, held] of [...this.heldFullArt]) {
       if (structureId !== undefined && id !== structureId) continue;
       const left = held.pictures.filter((t) => this.tiledUploads.has(t));
-      if (left.length > 0 && gl !== null) {
+      if (left.length > 0 && to === null) for (const t of left) this.tiledUploads.drop(t);
+      else if (left.length > 0 && to !== null) {
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         this.tiledUploadCount.rushed++;
       }
       this.heldFullArt.delete(id);
@@ -10347,14 +10463,15 @@ export class ThreeRenderer implements Renderer {
    * in place of a building standing in clear air; one that has not started is three's to upload whole at its first draw.
    */
   private rushWreckUploads(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, pictures] of [...this.uploadingWreckTypes]) {
       if (structureId !== undefined && id !== structureId) continue;
-      if (gl !== null) {
-        const left = pictures.filter((t) => this.tiledUploads.has(t));
+      const left = pictures.filter((t) => this.tiledUploads.has(t));
+      if (to === null) for (const t of left) this.tiledUploads.drop(t);
+      else {
         // Only a started picture is finished here; the others go back to three and are not counted as made whole.
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         if (left.length > 0) this.tiledUploadCount.rushed++;
       }
       this.uploadingWreckTypes.delete(id);
@@ -11939,7 +12056,7 @@ export class ThreeRenderer implements Renderer {
     return missileDurationS(WEAPON_CLASS.heat, req.simDistTiles);
   }
 
-  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number }): void {
+  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number; level: number }): void {
     const em = this.emitterLibrary.byName('rpg_backblast');
     if (!em || !this.particleSystem) return;
     const x = at ? at.x : this.curX[shooter] - Math.cos(facingRad) * 0.25;
@@ -11949,11 +12066,13 @@ export class ThreeRenderer implements Renderer {
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
-      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false));
+      const out = exhaustOf(layer, at?.level ?? 1);
+      this.particleSystem.spawn(out.layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, out.speed, at?.up ?? 0, at !== undefined);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
-      this.flashLights.spawn(x, y, gy, em.light, this.overlayColor(em.light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+      const light = launchLight(em.light, launchStrength(this.sim.unitTypes[this.sim.state.typeIdx[shooter]].id));
+      this.flashLights.spawn(x, y, gy, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
   }
 
@@ -12281,7 +12400,11 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(entity);
       } else {
         const kx = this.killerX[id];
-        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
+        // GH-3095: a crew killed at its weapon falls from there, if its file has a death for it (`unitDepth` still holds its last pose).
+        const variants = this.infantryTemplates(entity.typeId, st.side[id]);
+        const says = variants && pickMeshVariant(variants, id).deathByPosture;
+        const pick = deathPickFor(id, new Set(entity.actions.keys()), says, this.unitDepth[id]);
+        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] }, pick);
         this.meshDying.push(dying);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
@@ -14063,6 +14186,47 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /**
+   * GH-3424 (the first full zoom-out): three compiles a program the first time it DRAWS an object, so whatever stood out of view
+   * since boot -- soldier rigs, vehicle instance sets, their outlines -- paid in the one frame the camera pulled back (11 programs,
+   * about 160 ms on `milh_flats_l`). The first frame's updates have just placed them all: compile the whole scene once, in view or
+   * not, hidden or not. Once, by the warmer's key: a later frame is one key read, and anything made later has its own warm-up or
+   * compiles where it did before.
+   */
+  private warmScenePrograms(): void {
+    this.warmPrograms('scene', this.scene);
+  }
+
+  /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */
+  private warmPrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(key, root, this.viewCamera, this.scene);
+  }
+
+  /** GH-3403: which of the two decor sets draws at this zoom. */
+  private stepFarDecor(): void {
+    const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
+    if (on === this.farDecorOn) return;
+    this.farDecorOn = on;
+    this.farDecor?.set(on);
+  }
+
+  /**
+   * GH-3403: the far set is hidden at boot, so its first draw would compile its programs inside the frame the camera pulls back (47 to
+   * 53 ms once, on `long_crest`). Compiled here instead, in the frame that built it. After EVERY rebuild, under a key of its own: a
+   * rebuild makes new materials, and disposing the old ones after this frame's draw (`disposeRetired`) would delete the programs
+   * nothing else holds. Both sets, not the far one alone: a house that falls while the far set draws leaves the new BATCHES undrawn, and
+   * the next zoom in would pay for them.
+   */
+  private warmFarDecorPrograms(): void {
+    if (this.decorGroup === null || !this.farDecorCold) return;
+    this.farDecorCold = false;
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(`decor-far:${this.farDecorBuilds++}`, this.decorGroup, this.viewCamera, this.scene);
+  }
+
   /** GH-2217: what the warm-up compiled and what it cost on the main thread, summed over the mission so far, and the blast pools'
    *  share of it (`fx`, the `fx:` keys of `warmBlastPrograms`) on its own (a perf tool reads it). */
   programWarmStats(): { programs: number; ms: number; fx: { programs: number; ms: number } } {
@@ -14711,6 +14875,7 @@ export class ThreeRenderer implements Renderer {
       at: { x, y, z, yaw },
       away: [ax, az],
       push: ragdollPushForKill(this.killerWeapon[id]),
+      pick: dying.pick,
       handle: dying,
     };
   }
@@ -15864,7 +16029,11 @@ export class ThreeRenderer implements Renderer {
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    // GH-3298: a wall's pieces are the STEP's, not the weapon's game splash (`dustMul` is the step's scale): a missile or an
+    // RPG throws its class row at the reference size, so one with a short `splash_tiles` (a Hellfire) throws no less than one
+    // with none. The drawn ring and a ground burst stay on the splash.
+    const stepSized = m.cls === 'direct_he' || m.cls === 'missile_he';
+    const t = debrisThrowFor(row.debris, stepSized ? row.reference_splash_tiles * dustMul : m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
@@ -16774,7 +16943,10 @@ export class ThreeRenderer implements Renderer {
       p.z = z + e.offsetAlong * Math.sin(heading);
     }
     // The entity id keys the batch's position cache (fix round 1).
-    return batch.push(p, this.decalSampleY, i, arcFraction, pulse);
+    // GH-3187: beside a one-tile ridge the ring does not climb the flank (`ringGroundY`, about the ground under the unit
+    // itself, not under its hull's centre). On a map with no such ridge the sampler answers a mark's own height.
+    this.ringCentreY = this.decalSampleY(x, z);
+    return batch.push(p, this.ringSampleY, i, arcFraction, pulse);
   }
 
   /**
@@ -16857,7 +17029,7 @@ export class ThreeRenderer implements Renderer {
         shape.z,
       ];
       this.overlayBatch.ellipseRing(anchor, rightR, upR, 4, halo, k.alpha * 0.5);
-      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(st.side[p.target], this.viewer)], k.alpha);
+      this.overlayBatch.ellipseRing(anchor, rightR, upR, 2, this.opts.teamColors[colorSlot(this.ringSideOf(p.target), this.viewer)], k.alpha);
     }
   }
 
@@ -17475,6 +17647,15 @@ export class ThreeRenderer implements Renderer {
     return fx.toNumber(type.weapons[0].effectiveRange) > 0;
   }
 
+  /**
+   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
+   * every frame, so a mission loaded from a save is right from its first one.
+   */
+  private ringSideOf(i: number): number {
+    return this.sim.state.prisoner[i] === 1 ? 2 : this.sim.state.side[i];
+  }
+
   /** GH-346: one observed hostile's contact mark (`units/contact-marks.ts`),
    *  over its head with a dark halo under it; `unknown` while only suspected. */
   private pushContactMark(
@@ -17729,13 +17910,15 @@ export class ThreeRenderer implements Renderer {
       // has already skipped any hostile the player does not observe.
       // GH-707: a man DOWN (or stabilised) wears the wounded ring instead of the faint team ring.
       // Not while carried (his body is hidden) and not in a building (no ground to stand it on).
+      // GH-3245: a prisoner's rings are the neutral's, and no mark stands over him (`ringSideOf`).
+      const ringSide = this.ringSideOf(i);
       let woundRung = false;
       if (!this.woundedReadHidden && inside < 0 && st.carriedBy[i] < 0) {
         const read = bleedFractionOf(this.sim, i);
-        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, side, read);
+        if (read !== null) woundRung = this.pushWoundRing(i, type, ix, iy, ringSide, read);
       }
-      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, side, this.teamRing, 1);
-      if (isHostileSide(side, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
+      if (!selected && inside < 0 && !woundRung) this.pushSelectionRing(i, type, ix, iy, ringSide, this.teamRing, 1);
+      if (isHostileSide(ringSide, this.viewer)) this.pushContactMark(anchor, type, r, side, this.sim.contactLevel(this.viewer, i), markScale);
 
       // Selection ring (A4, GH-186): on the ground, in team colour, for a
       // unit standing on it. The old flat billboard ellipse -- renderer.ts:
@@ -17746,7 +17929,7 @@ export class ThreeRenderer implements Renderer {
       // (VR-34): it used to take the control group's colour, or tracer lime
       // with no group, so a unit's "selected" changed colour the moment it
       // stepped into a building. The group is still told by the badge.
-      const ringSlot = colorSlot(side, this.viewer);
+      const ringSlot = colorSlot(ringSide, this.viewer);
       const ringHex = i === groupPrimary ? primaryRingHex(this.opts.teamColors[ringSlot]) : this.opts.teamColors[ringSlot];
       if (selected && (inside >= 0 || !this.pushSelectionRing(i, type, ix, iy, side, this.selectionRing, SELECTED_RING_SCALE, ringHex))) {
         const ringCenter = billboardPoint(anchor, 0, -2);
@@ -18740,7 +18923,8 @@ export class ThreeRenderer implements Renderer {
       this.opts.weather === 'rain',
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
-      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
+      this.crown
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -18793,7 +18977,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null
@@ -18916,6 +19100,13 @@ export class ThreeRenderer implements Renderer {
     // GH-943 P2 (T1): the decor is rebuilt wholesale on every rebuild, with new sway materials: adopted here, before the
     // environment below, so the class table adopts the material that draws. A no-op on legacy.
     this.adoptNodeMaterials(this.decorGroup);
+    // GH-3403: read back out of the batches just built, so a collapse and a late decor GLB rebuild it with them.
+    this.farDecor = null;
+    if (!this.nodeWanted && chunkGridFor(this.sim.width, this.sim.height, 'ground') !== null) {
+      this.farDecor = buildFarDecor(this.decorGroup);
+      this.farDecor.set(this.farDecorOn);
+      this.farDecorCold = true;
+    }
     // GH-1167 S5: the field, from the very input and surface the ground was just built from. Spliced on a collapse.
     this.syncGrassField(grassTones, composed.input, build.state.surface, build.dirtyTiles);
     // GH-1226 S5: the height-blend field, from the very surface the ground was just built from. Spliced on a collapse.
@@ -19505,9 +19696,11 @@ export interface ComposedTerrainBuild {
  * spaced map-wide under a cap (`prop-place.ts`).
  */
 /** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
-function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
+function crownDrawMask(sim: Sim, crown: Uint8Array | null, ridges: DrawnRidges | null = null): Uint8Array {
   const mask = drawBlockedMask(sim);
-  return crown ? unterraceCrowns(mask, crown) : mask;
+  const open = crown ? unterraceCrowns(mask, crown) : mask;
+  // GH-3187: a one-tile ridge drawn as a hump leaves the draw mask too (`terrain/crown.ts` `drawnRidges`).
+  return ridges !== null ? unterraceCrowns(open, ridges.humps.mask) : open;
 }
 
 export function composeTerrainFrom(
@@ -19535,18 +19728,31 @@ export function composeTerrainFrom(
    * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
    * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
    */
-  retain: 'whole' | 'chunks' = 'whole'
+  retain: 'whole' | 'chunks' = 'whole',
+  /**
+   * GH-3187: the map's crown summits whether drawn or not (`crown` is null while the `crown` debug layer is hidden): a
+   * summit is never a one-tile ridge's hump. Left out, they are `crown`, or with no `crown` read off the grid here, which
+   * is then the raw one.
+   */
+  summits?: Uint8Array | null
 ): ComposedTerrainBuild {
+  // GH-3187: a map that cuts its cliffs draws a ridge one tile wide as a hump. Decided here, from the
+  // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
+  const cut = tones.cliffs === true;
+  const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height, tones.cliffsRound);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
     decor,
-    elevation,
+    // Under a hump the level is the ground's beside it (`lowerHumps`): the same array on every build of these inputs.
+    elevation: ridges !== null ? ridges.levels : elevation,
     // The DRAW mask, not the sim's: a live low-profile structure (fence,
     // compound wall) stands on the ground rather than covering it, so its
     // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
-    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`).
-    blocked: crownDrawMask(sim, crown),
+    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`), and so does a hump.
+    blocked: crownDrawMask(sim, crown, ridges),
+    ...(ridges !== null ? { humps: ridges.humps } : {}),
     // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
     crown,
     cover: sim.cover,
@@ -19568,13 +19774,27 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3389: and worn round, a sandstone bank.
+    ...(tones.cliffsWorn === true ? { cliffsWorn: true as const } : {}),
+    // GH-3187: and its outline curved; no key at all on a map without `land.outline`.
+    ...(tones.cliffsRound !== undefined ? { cliffsRound: tones.cliffsRound } : {}),
     // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
+    ...(tones.landFields === true ? { landFields: true as const } : {}),
+    // GH-3389: tilled earth under an olive grove.
+    ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
+    // GH-3389: and no wild shrub on its floor, on every preset.
+    ...(tones.landTilled === true ? { landTilled: true as const } : {}),
+    ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
+  // GH-3325: where the ground program does not read the land field (Low), the build lays it into the vertex colours. The
+  // field is the mission's: made at the first build and carried in the state, as the land program's texture is made once.
+  const landBake = tones.landBake === true ? (prev?.landBake ?? buildLandField(input)) : null;
+  if (landBake !== null) input.landBake = landBake;
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
@@ -19590,8 +19810,9 @@ export function composeTerrainFrom(
   const frozen = retain === 'chunks' ? { blocked: input.blocked.slice(), cover: input.cover.slice() } : undefined;
   const sourceInput: TerrainInput = frozen === undefined ? input : { ...input, blocked: frozen.blocked, cover: frozen.cover };
   if (prev !== null && changed !== null) {
-    const dirty = spliceMask(changed, input.width, input.height);
-    dirtyTiles = dirty;
+    dirtyTiles = spliceMask(changed, input.width, input.height);
+    // A whole-map build is spliced tile by tile, so it takes the closer mask; a chunk is cut again whole, so it takes the wide one.
+    const dirty = retain === 'whole' ? spliceGroundMask(changed, prev, input, surface) : dirtyTiles;
     rebuiltTiles = 0;
     for (let t = 0; t < dirty.length; t++) rebuiltTiles += dirty[t];
     if (retain === 'whole') {
@@ -19647,7 +19868,10 @@ export function composeTerrainFrom(
       decorPlacements: decorTiled.placements,
       propPlacements: propPlacements(input),
     },
-    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+    state: {
+      ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+      ...(landBake !== null ? { landBake } : {}),
+    },
     rebuiltTiles,
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,

@@ -136,6 +136,21 @@ export const MOB_DAMAGED_PCT = 50;
  *  to slowed: 90 s at the sim's 20 Hz (TICKS_PER_SECOND in sim.ts, pinned by
  *  mobility.test.ts). 90 s is the lead's ruling of 22 Oct (spec §3.0 item 3). */
 export const FIELD_FIX_TICKS = 90 * 20;
+/** GH-2779: the most flow-field CELLS one tick may spend building the slot fields of group orders (a box-select move gives each member a
+ *  slot, and each slot wants a field), split evenly between the two sides: each side's group orders may build half of it a tick (the
+ *  manager's ruling: keyed by side, not by the order commands apply in, so neither seat of a versus room is the one always deferred). A
+ *  member past its side's half walks the order's anchor field (toward the click, or checkpoint 1 on a march) and its own field is built
+ *  on a later tick, oldest order first (`Sim.drainSlotFields`). Only group orders' slot fields (and their anchors) are charged and only
+ *  they are deferred. 524,288 cells is 128 fields at 64x64 (64 a side), 227 at 48x48 (113), 81 at 80x80 (40) and 56 at 96x96 (28): about
+ *  14 ms of builds a tick on the M5 Pro at the GH-2766 per-build cost (105-111 µs a 64x64 field).
+ *  Why this much: equal shares are not equal waits, because one army is twice as large. In a KDF against Sarim versus room the KDF orders
+ *  13 ground units and Sarim 26 or 27. At 262,144 a side built 14 fields a tick at 96x96, so about 12 of Sarim's started each big order a
+ *  tick late and at most one of the KDF's did. At 28 neither army waits at the sizes the placed rooms field. A side that orders more than
+ *  28 ground units on a 96x96 map still waits a tick or two, and the larger army still waits longer. No scripted world (the golden pins, balance,
+ *  playtest's plans) comes near a side's half (the most one tick builds is 55,296 cells, in playtest), so all of them play byte for byte as
+ *  before. A PLAYER's group order can: more than 113 uncached slot fields in one tick on a 48x48 map, 40 at 80x80 or 28 at 96x96. Those are
+ *  spread over a few ticks; the members waiting walk toward the click meanwhile. */
+export const FIELD_BUILD_BUDGET_CELLS = 524_288;
 /** A `repair` unit (demo_squad, dozer_d9) standing still within this many
  *  tiles of a stuck hull doubles its field-fix rate (45 s). 2 tiles is the
  *  spec's number (§3.4 item 3): close enough to read as "working on it". */
@@ -369,12 +384,14 @@ export const SEP_THRU_HALT_TILES_SQ = 147456;
  *  (`sepMayRefuse`). It limits no refusal while it runs: a halt has SEP_THRU_HALT_TILES_SQ, and the clearing at
  *  the end of a leg needs no distance limit. (It was first the halt's own limit too: the manager's number, 22 Dec.) */
 export const SEP_THRU_TILES_SQ = 1638400;
-/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+/** `sepThru` values, for a hull (a team on foot has its own, below). 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
  *  refused (it is accepted at SEP_THRU_HALT_TICKS, so nothing writes above that). SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
  *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
  *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
  *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
- *  Nothing writes 41..126, 128 or 249..254. */
+ *  Nothing writes 41..126, 128 or 249..254 for a hull. A team on foot (a circle, GH-3293) counts its pass through a
+ *  crossing team in the same column: 1..SEP_THRU_TICKS, the ticks since the pass began plus one, and SEP_THRU_HELD once it
+ *  has run out. So 41..120 are taken, and only 121..126, 128 and 249..254 are free. */
 export const SEP_THRU_HOLD = 127;
 export const SEP_THRU_CLEAR = 128;
 export const SEP_THRU_HELD = 255;
@@ -674,6 +691,12 @@ export const AIR_WANT_DEPART = 3;
 /** GH-698 unload-at-point: LIFTING to land at its goal (the LZ an `unload` with a point chose) and
  *  unload there. Lives only while LIFTING; the lift's end turns it into UNLOAD at that LZ. */
 export const AIR_WANT_UNLOAD_AT = 4;
+/** GH-3261: what an aircraft with a `sortie` block is doing about going home. EGRESS: its pass is over and it flies straight on, clear of the target.
+ *  REARM: bound for its pad, coming down on it, or standing there while its stores are filled. REARM_ORDERED: the last of those, with an order
+ *  waiting that it takes off for when they are full. */
+export const AIR_WANT_EGRESS = 5;
+export const AIR_WANT_REARM = 6;
+export const AIR_WANT_REARM_ORDERED = 7;
 
 // --- wounded and rescue (GH-707, P1 engine) ---------------------------------
 // Engine only until P3 (lead rulings, 22 Oct): nothing shipped carries `hull.wounds`, so none

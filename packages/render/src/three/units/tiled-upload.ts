@@ -23,14 +23,15 @@
  * half-way shows its missing tiles black (one drawn before its first step is simply uploaded whole by three, and let go). `ThreeRenderer` keeps the standing building under its collapse cloud meanwhile, as it
  * already did for a ruin whose textures were still encoded.
  *
- * Legacy `WebGLRenderer` only. A node boot (`WebGPURenderer`) uploads as it always did.
+ * What a step calls is the `TileUploader`: the legacy `WebGLRenderer` itself, or a node boot's own (`../backend/node-tile-upload.ts`,
+ * GH-3302), because `WebGPURenderer.copyTextureToTexture` would send the whole source first.
  */
 import * as THREE from 'three';
 
 /** One tile's edge, in texels: the size read on Metal (about 3 ms a tile of an sRGB 2048; 1024 was 7.5, 256 was 2.4). */
 export const UPLOAD_TILE_SIZE = 512;
 
-/** The two calls the queue makes; `THREE.WebGLRenderer` has both. */
+/** The two calls the queue makes. `THREE.WebGLRenderer` has both; a node boot hands its own (`RenderBackend.tiles`). */
 export interface TileUploader {
   initTexture(texture: THREE.Texture): void;
   copyTextureToTexture(src: THREE.Texture, dst: THREE.Texture, srcRegion?: THREE.Box2 | null, dstPosition?: THREE.Vector2 | null): void;

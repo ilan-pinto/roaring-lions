@@ -34,9 +34,11 @@ import {
   type Ruling,
   type UnitDoc,
 } from './realism';
+import { emitterFireTiles } from './emitter-fire';
 
 const ROOT = join(import.meta.dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+const emitter = (id: string) => JSON.parse(read(`data/vfx/${id}.json`)) as ReturnType<Parameters<typeof emitterFireTiles>[1]>;
 
 describe('the readers fail closed', () => {
   it('a cell is read only when it is strictly numeric', () => {
@@ -106,8 +108,24 @@ describe('explosion rows, literal fixture', () => {
   });
 });
 
+describe('a class drawn from an emitter, literal fixture (GH-3288)', () => {
+  const md = ['| Item | W (kg TNT) | Fireball D (m) | Dense column (m) [est.] |', '|---|---|---|---|', '| 40 mm HE, M406 | 0.043 | 1.12 / 1.16 | 3.5 |'].join('\n');
+  const table = tableAfter(md, MUNITIONS_TABLE_HEADER);
+  const classes: Record<string, MunitionClass> = { grenade: { blast_from: 'emitter', fireball_f: 9, reference_splash_tiles: 1 } };
+  const fireball = (emitterFire?: Record<string, number>) => explosionRows(table, classes, 3, {}, emitterFire)[0];
+
+  it('reads what the emitter draws, never fireball_f', () => {
+    expect(fireball({ grenade: 0.5 })).toMatchObject({ game: 1.5, real: [0.56, 0.58], status: 'out-of-range' });
+  });
+
+  it('with no drawn size for it, says so rather than falling back to fireball_f', () => {
+    expect(fireball()).toMatchObject({ game: null, status: 'manual' });
+    expect(fireball().note).toContain('EMITTER_LANDINGS');
+  });
+});
+
 describe('the dense-column range, literal fixture', () => {
-  const md = ['| Item | W (kg TNT) | Fireball D (m) | Dense column (m) [est.] |', '|---|---|---|---|', '| 155 mm M107 | 6.86 | 6.1 / 6.5 | 19 |', '| M67 grenade | 0.24 | 2.0 / 2.1 | 6 |'].join('\n');
+  const md = ['| Item | W (kg TNT) | Fireball D (m) | Dense column (m) [est.] |', '|---|---|---|---|', '| 155 mm M107 | 6.86 | 6.1 / 6.5 | 19 |', '| 40 mm HE, M406 | 0.043 | 1.12 / 1.16 | 6 |'].join('\n');
   const table = tableAfter(md, MUNITIONS_TABLE_HEADER);
   const classes = (col155: number): Record<string, MunitionClass> => ({ heavy_artillery: { dust: { column_tiles: col155 } }, grenade: { dust: { column_tiles: 0.8 } } });
   const dust = (rows: ReturnType<typeof explosionRows>, cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'dense dust column height');
@@ -199,11 +217,31 @@ describe('the shipped skills and data', () => {
     for (const row of Object.values(CLASS_ROWS)) if (row) expect(table?.rows.some((r) => r[0] === row), row).toBe(true);
   });
 
-  it('the 155 fireball reads in range and the mortar fireball out (the skill calls it about 1.4x generous)', () => {
-    const rows = explosionRows(table, munitions.classes, 3);
+  it('the 155 and the mortar bomb fireballs both read in range (the mortar was about 1.5x until GH-3292)', () => {
+    const rows = explosionRows(table, munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter));
     const fb = (cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'fireball radius');
     expect(fb('heavy_artillery')?.status).toBe('in-range');
-    expect(fb('mortar')?.status).toBe('out-of-range');
+    expect(fb('mortar')?.status).toBe('in-range');
+  });
+
+  // GH-3275's approved sizes (GH-3292): grenade 0.72 m, mortar bomb 1.26 m, air strike kept at 4.12 m, against a 40 mm
+  // round, an 82 mm bomb and a Mk 82.
+  it('the emitter-drawn fireballs read the drawn sizes (GH-3288)', () => {
+    const rows = explosionRows(table, munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter));
+    const fb = (cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'fireball radius')!;
+    for (const [cls, metres, times, status] of [
+      ['grenade', 0.719, 1.26, 'in-range'],
+      ['mortar', 1.257, 1.03, 'in-range'],
+      ['air_strike', 4.12, 0.55, 'out-of-range'],
+      ['direct_he', 1.611, 0.85, 'in-range'],
+    ] as const) {
+      const { game, real } = fb(cls);
+      expect(game, cls).toBeCloseTo(metres, 2);
+      expect(game! / ((real![0] + real![1]) / 2), cls).toBeCloseTo(times, 2);
+      expect(fb(cls).status, cls).toBe(status);
+    }
+    expect(fb('grenade').source).toContain('row "40 mm HE, M406"');
+    expect(table?.rows.some((r) => r[0] === 'M67 grenade')).toBe(true);
   });
 
   it('every unit and column the vehicle map names exists', () => {
@@ -358,7 +396,7 @@ describe('the shipped register', () => {
     .filter((d) => d.isDirectory())
     .flatMap((d) => readdirSync(join(ROOT, 'data/units', d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(read(`data/units/${d.name}/${f}`)) as UnitDoc));
   const rows: Row[] = [
-    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, 3),
+    ...explosionRows(tableAfter(read('.claude/skills/explosion-physics/references/munitions-table.md'), MUNITIONS_TABLE_HEADER), munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter)),
     ...vehicleRows(vskill, units, 3),
     ...infantryRows(read('.claude/skills/infantry-movement/SKILL.md'), units, 3),
     ...MANUAL_SKILLS,
@@ -377,6 +415,14 @@ describe('the shipped register', () => {
     expect(registerProblems(register)).toEqual([]);
     const f2 = register.exceptions.find((e) => e.id === 'GH-1930 F2');
     expect(f2?.ruled).toEqual({ value: 5.4, unit: 'm', as_shipped: 'tank_gun dust.column_tiles 1.8' });
+  });
+
+  // GH-3275: the lead kept the air strike's fireball at about half a Mk 82's. Mutation: the entry's value moved off 4.120377.
+  it("the air strike's kept fireball reads as GH-3275's exception, numbers shown", () => {
+    const row = applied.rows.find((r) => r.subject === 'munitions.json air_strike' && r.check === 'fireball radius');
+    expect(row?.status).toBe('exception');
+    expect(row?.game).toBeCloseTo(4.12, 2);
+    expect(row?.note).toContain('(GH-3275)');
   });
 
   it('every exception either matches a shipped row or says why none exists, never both', () => {
