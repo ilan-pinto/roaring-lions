@@ -674,6 +674,12 @@ export const AIR_WANT_DEPART = 3;
 /** GH-698 unload-at-point: LIFTING to land at its goal (the LZ an `unload` with a point chose) and
  *  unload there. Lives only while LIFTING; the lift's end turns it into UNLOAD at that LZ. */
 export const AIR_WANT_UNLOAD_AT = 4;
+/** GH-3261: what an aircraft with a `sortie` block is doing about going home. EGRESS: its pass is over and it flies straight on, clear of the target.
+ *  REARM: bound for its pad, coming down on it, or standing there while its stores are filled. REARM_ORDERED: the last of those, with an order
+ *  waiting that it takes off for when they are full. */
+export const AIR_WANT_EGRESS = 5;
+export const AIR_WANT_REARM = 6;
+export const AIR_WANT_REARM_ORDERED = 7;
 
 // --- wounded and rescue (GH-707, P1 engine) ---------------------------------
 // Engine only until P3 (lead rulings, 22 Oct): nothing shipped carries `hull.wounds`, so none

@@ -159,26 +159,43 @@ describe('the steel bezel (GH-2992)', () => {
 
   it('is lit from the top-left: the light edge is offset up and left, the dark one down and right', () => {
     const [, lit, shade] = shadow();
-    expect(lit[4]).toBe('color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid))');
-    expect(shade[4]).toBe('color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid))');
+    expect(lit[4]).toBe('color-mix(in srgb, var(--frame-steel-hi) 85%, var(--minimap-frame-band))');
+    expect(shade[4]).toBe('color-mix(in srgb, var(--minimap-frame-shade) 85%, var(--minimap-frame-band))');
   });
 
   it('takes every colour from a semantic token, never a palette name or a literal', () => {
     const box = only('.rl-minimap');
     const text = `${box.get('border')} ${box.get('box-shadow')}`;
     const names = [...text.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]);
-    expect([...new Set(names)].sort()).toEqual(['--frame-steel-hi', '--frame-steel-lo', '--frame-steel-mid', '--minimap-frame', '--panel-bg-solid', '--s1']);
+    expect([...new Set(names)].sort()).toEqual(['--frame-steel-hi', '--minimap-frame', '--minimap-frame-band', '--minimap-frame-shade', '--panel-bg-solid', '--s1']);
     expect(text).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
     // Every layer's colour as written, so a named colour, another colour function or a fallback inside a `var()` is a
     // difference here even though it is none of the literals the line above knows.
     expect(shadow().map((l) => l[4])).toEqual([
-      'var(--frame-steel-mid)',
-      'color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid))',
-      'color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid))',
-      'var(--frame-steel-mid)',
+      'var(--minimap-frame-band)',
+      'color-mix(in srgb, var(--frame-steel-hi) 85%, var(--minimap-frame-band))',
+      'color-mix(in srgb, var(--minimap-frame-shade) 85%, var(--minimap-frame-band))',
+      'var(--minimap-frame-band)',
       'var(--panel-bg-solid)',
       'color-mix(in srgb, var(--panel-bg-solid) 55%, transparent)',
     ]);
+  });
+
+  it('is the steel it has been unless the system asks for more contrast (GH-3033)', () => {
+    // Every declaration of the band's two colours in the sheet, in order. The first of each is the :root alias onto the
+    // steel the frame was built from, so without the setting each layer resolves to the palette key it always did. The
+    // second is the `prefers-contrast: more` block, one rung up the same ramp (`tools/src/prefers-contrast.test.ts`).
+    const said = (name: string): string[] => RULES.flatMap((r) => r.decls.filter(([p]) => p === name).map(([, v]) => `${r.selectors.join(', ')} => ${v}`));
+    expect(said('--minimap-frame-band')).toEqual([':root => var(--frame-steel-mid)', ':root => var(--rl-gunmetal-1)']);
+    expect(said('--minimap-frame-shade')).toEqual([':root => var(--frame-steel-lo)', ':root => var(--rl-gunmetal-2)']);
+    // The steel itself, said once each: the alias ends where the frame's colours came from before it had tokens of its own.
+    expect(said('--frame-steel-hi')).toEqual([':root => var(--rl-gunmetal-0)']);
+    expect(said('--frame-steel-mid')).toEqual([':root => var(--rl-gunmetal-2)']);
+    expect(said('--frame-steel-lo')).toEqual([':root => var(--rl-gunmetal-3)']);
+    // `RULES` flattens an at-rule, so a second entry here says only that the value is declared again somewhere:
+    // `tools/src/prefers-contrast.test.ts` is what holds it to the `prefers-contrast: more` block. Nothing but the two
+    // colours answers to the setting: a rule for the box inside that block is a second `.rl-minimap` rule (the first
+    // test here), and a second width is a second `--minimap-frame` (the bezel's first test).
   });
 
   it('has a dark gap between the map and the steel: the border is the plate colour', () => {
@@ -200,5 +217,9 @@ describe('what stands beside the minimap clears the frame (GH-2992)', () => {
     const rows = RULES.filter((r) => r.selectors.join(', ') === '.rl-orders, .rl-cluster');
     expect(rows).toHaveLength(1);
     expect(new Map(rows[0].decls).get('max-width')).toBe(bound);
+    // GH-3347: the lines that hold those rows keep the same bound.
+    const lines = RULES.filter((r) => r.selectors.join(', ') === '.rl-sel__orders, .rl-sel__cards');
+    expect(lines).toHaveLength(1);
+    expect(new Map(lines[0].decls).get('max-width')).toBe(bound);
   });
 });

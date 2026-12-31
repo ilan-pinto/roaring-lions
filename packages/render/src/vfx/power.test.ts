@@ -28,6 +28,7 @@ function w(penetration: number, damage: number, splash: number, suppression: num
     submunitions: null,
     coverIgnore: 0,
     magazine: -1,
+    holdLast: 0,
     beam: null,
   };
 }

@@ -1,0 +1,59 @@
+/**
+ * GH-3390: the coastal plain's maps that carry the coast's land block, checked with no browser. Mina Sahil I to IV first
+ * (the lead approved them, 30 December 2026); the rest of the group joins this list with its own approval.
+ *
+ * The promise measured here: a land block changes no tile, cover or height. It is read by the app and the renderer alone,
+ * so the sim built from the map is the same to the hash, at once and after two seconds.
+ *
+ * Oracles are literals: the map list and the block are written here.
+ */
+import { describe, expect, it } from 'vitest';
+import { Sim } from '@lions/sim';
+import { parseMap, applyTerrain, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
+import { maps } from '@lions/data/content';
+import { landFailures } from '../validate_land.mjs';
+
+type Block = NonNullable<MapJson['land']>;
+const FLAT: Block = { plants: 'clumps', ground: 'coast' };
+const GROUP = ['mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'];
+
+const fileOf = (id: string): MapJson => maps[id as MapId] as MapJson;
+const bare = (id: string): MapJson => {
+  const json = { ...fileOf(id) };
+  delete json.land;
+  return json;
+};
+
+function world(json: MapJson): Sim {
+  const parsed = parseMap(json);
+  const sim = new Sim({ seed: 3390, width: parsed.width, height: parsed.height, capacity: 64 });
+  applyTerrain(parsed, sim);
+  const typeIdx = new Map<string, number>();
+  for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
+  for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
+  return sim;
+}
+
+describe.each(GROUP)('GH-3390: %s with its block', (id) => {
+  it('carries the coast block in its file, on arid ground, and the block is legal there', () => {
+    // Falsify: take the `land` block out of one Mina Sahil file.
+    expect(fileOf(id).terrain).toBe('arid');
+    expect(fileOf(id).land).toEqual(FLAT);
+    expect(landFailures(fileOf(id), id)).toEqual([]);
+  });
+
+  it('is the same sim as without one: four grids and the hash, at once and after two seconds', () => {
+    // Falsify: in `parseMap`, let a land block change one cover tile.
+    const plain = world(bare(id));
+    const drawn = world(fileOf(id));
+    expect(parseMap(fileOf(id)).land).toEqual(FLAT);
+    expect(parseMap(bare(id)).land).toBeNull();
+    for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
+    expect(drawn.hash()).toBe(plain.hash());
+    for (let k = 0; k < 40; k++) {
+      plain.tick();
+      drawn.tick();
+    }
+    expect(drawn.hash()).toBe(plain.hash());
+  });
+});

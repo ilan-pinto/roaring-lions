@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "78c40f8d3e53fcad7a67c3259cfc71657f4b465c",
-  "blessedAt": "2026-12-28T00:15:57.644Z",
-  "reason": "GH-3187 (PR 3234): Tel Marum's new land, cut limestone cliffs, calm ground, olives and scrub. Look approved by the lead.",
+  "commit": "39e40006276245aeeb1bb2eb0d4e48ec02c723b9",
+  "blessedAt": "2026-12-31T08:51:07.614Z",
+  "reason": "GH-3183: the weaker hand-weapon glint the lead approved; the launch tube in vehicle and kitted no longer flares. Pictures checked from CI run 52928666741 before this bless",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
+      "sha256": "7f41d05b239c789058876e7d2e2e1d1efd84154f5b04167222202197672679f9"
     },
     "open-ground": {
       "tick": 60,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "737ea6bd56c6f24603bbd65e4d433da437d329c5d558d0514a165381696c0817"
+      "sha256": "be5679ceb05156a3314627f78e2654f5c4e58f2181b5aeaa30d20569078e075f"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "df10ba37793a76bbf4f0be72f5f9368f267615825f2748c30e0c4873a65bb22a"
+      "sha256": "c1f44e72aa122fc08f8747e35a2915ddd563af0bca429e6f11dc42e88c986700"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
+      "sha256": "7099f91ddba877e110cee4548f0fee72cfb3996654340d94e913d595b8b1d1fc"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
+      "sha256": "c1250c1366100ac14fcb41af3963e0e646351aa914d2ae6f67ad23a188aa39e2"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
+      "sha256": "644c97add1a82377f018f8075a5c9f51143083645ec73737af63021ba0c5f2fc"
     },
     "aftermath": {
       "tick": 300,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
+      "sha256": "69e41a0efa2139f58c4cd75df0715edc6878bb1656d4268585663c942948e4a1"
     }
   }
 }

@@ -203,6 +203,15 @@ describe('attack (GH-420)', () => {
     expect(cursorFor({ ...refusal, cantPenetrate: undefined, refused: true }, { hostile: true, blocked: false })).toBe('protected');
   });
 
+  it('GH-3282: a click that only halts teams with no rounds reads blocked; with somebody acting it reads their verb', () => {
+    const stay: Resolution = { intents: [{ kind: 'halt', ids: [5] }], roe: 'free', marker: false, outOfRounds: 'all' };
+    expect(cursorFor(stay, { hostile: true, blocked: false })).toBe('blocked');
+    // Inside a building there is not even the halt.
+    expect(cursorFor({ ...stay, intents: [] }, { hostile: true, blocked: false })).toBe('blocked');
+    const mixed: Resolution = { intents: [{ kind: 'attack', ids: [4], target: 9 }, { kind: 'halt', ids: [5] }], roe: 'free', marker: true, outOfRounds: 'some' };
+    expect(cursorFor(mixed, { hostile: true, blocked: false })).toBe('attack');
+  });
+
   it('I1: a wholly pinned targeted order reads pinned, as a pinned attack-move does', () => {
     expect(cursorFor(targeted(), { hostile: true, blocked: false, pinned: true })).toBe('pinned');
     expect(cursorFor(targeted(), { hostile: true, blocked: false, pinned: false })).toBe('attack');

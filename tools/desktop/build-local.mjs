@@ -70,6 +70,7 @@ import {
 import { KNOWN_FLAGS, USAGE, parseDesktopFlags } from './flags.mjs';
 import { checkWindowsAsarIntegrity } from './asar-integrity.mjs';
 import { pageFailures } from './launch-verdict.mjs';
+import { isGraphicsError, smokeWithRetry } from './smoke-retry.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -406,23 +407,31 @@ if (args.has('--smoke')) {
 
   // (b) The smoke bundle: the same code and web build; its manifest says smoke:true.
   const smokeBundle = await packageBundle({ smoke: true });
-  rmSync(path.join(OUT, 'profile'), { recursive: true, force: true });
   // GH-3224: the engine's own net log from the process's first moment. The run's log inside the app starts later.
   const startLog = path.join(OUT, 'net-log-start.json');
-  rmSync(startLog, { force: true });
-  const r = await launch(
-    smokeBundle.binary,
-    { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: OUT, ...(args.has('--smoke-crash') ? { RL_DESKTOP_SMOKE_CRASH: '1' } : {}) },
-    { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000, extraArgs: [`--log-net-log=${startLog}`] },
-  );
-  const result = lineOf(r.stdout, 'RL_SMOKE');
   // The smoke bundle is a test fixture, not a deliverable.
-  rmSync(path.join(OUT, 'smoke'), { recursive: true, force: true });
-  if (result === null) {
-    console.error(r.stdout);
-    console.error(r.stderr.slice(-4000));
-    fail(`smoke run printed no RL_SMOKE line (${r.why})`);
-  }
+  const dropSmokeBundle = () => rmSync(path.join(OUT, 'smoke'), { recursive: true, force: true });
+  // One whole start, with nothing left from an earlier one.
+  const smokeOnce = async () => {
+    for (const left of [path.join(OUT, 'profile'), startLog, path.join(OUT, 'smoke.png')]) rmSync(left, { recursive: true, force: true });
+    const r = await launch(
+      smokeBundle.binary,
+      { ...process.env, RL_DESKTOP_SMOKE: '1', RL_DESKTOP_SMOKE_OUT: OUT, ...(args.has('--smoke-crash') ? { RL_DESKTOP_SMOKE_CRASH: '1' } : {}) },
+      { doneWhen: (s) => s.includes('RL_SMOKE '), timeoutMs: 180_000, extraArgs: [`--log-net-log=${startLog}`] },
+    );
+    const got = lineOf(r.stdout, 'RL_SMOKE');
+    if (got === null) {
+      dropSmokeBundle();
+      console.error(r.stdout);
+      console.error(r.stderr.slice(-4000));
+      fail(`smoke run printed no RL_SMOKE line (${r.why})`);
+    }
+    // GH-3249: what the engine said beside the known graphics error, for whoever finds its cause.
+    if (isGraphicsError(got)) console.error(r.stderr.slice(-4000));
+    return got;
+  };
+  const result = await smokeWithRetry(smokeOnce, { log: (line) => console.log(line), summaryFile: process.env.GITHUB_STEP_SUMMARY });
+  dropSmokeBundle();
   console.log(`[desktop] smoke ${result.pass ? 'PASS' : 'FAIL'}`);
   console.log(JSON.stringify(result, null, 2));
   writeFileSync(path.join(OUT, 'smoke.json'), `${JSON.stringify(result, null, 2)}\n`);
