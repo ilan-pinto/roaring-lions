@@ -49,6 +49,8 @@ describe('GH-3392: the pasture\'s tones', () => {
     // Falsify: any one number of `PASTURE_GROUND`.
     const t = choice(JSON2).options.terrainTones;
     expect([t.landRock, t.landRockStrength, t.landJoint, t.landJointStrength, t.landDust, t.landDustStrength]).toEqual(['#D9C7A7', 0.8, '#A28C6E', 0.4, '#8AB04E', 0.5]);
+    // A boulder stops a vehicle: it keeps well darker than the stone in the ground.
+    expect([t.decorColors?.['boulder:rock'], t.decorColors?.['rock:rock'], t.decorColors?.['slab:rock']]).toEqual(['limestone.6', 'limestone.6', 'limestone.7'].map((k) => paletteColor(k)));
   });
 });
 

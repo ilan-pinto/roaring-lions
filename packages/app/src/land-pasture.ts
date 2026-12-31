@@ -17,8 +17,8 @@ export const PASTURE_GROUND = {
   joint: 'limestone.5', jointStrength: 0.4,
   hollow: 'grass.3', hollowStrength: 0.5,
 } as const;
-/** The loose stones and boulders, a step or two darker than the rock they came from, so they stand off it. */
-export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'limestone.4', 'rock:rock': 'limestone.4', 'slab:rock': 'limestone.5' } as const;
+/** The loose stones and boulders, well darker than the ground's stone: a boulder stops a vehicle, so it must not be lost on it. */
+export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'limestone.6', 'rock:rock': 'limestone.6', 'slab:rock': 'limestone.7' } as const;
 
 /** `base` with the stone and the hollows. */
 export function pastureTones(base: Tones, color: (key: string) => string): Tones {
