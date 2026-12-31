@@ -54,6 +54,8 @@ export interface ErrorCard {
   next: string;
   /** Offer a "reload" control -- only where trying again can help. */
   reload: boolean;
+  /** The reload control is shown and cannot be pressed yet. */
+  reloadHeld?: boolean;
   /** One thing the player may choose to do here, ahead of the ways out. */
   action?: { label: string; run: () => void };
 }
@@ -111,6 +113,7 @@ export function mountErrorCard(host: HTMLElement, card: ErrorCard, home: string,
     b.type = 'button';
     b.className = 'rl-btn rl-boot-error__reload';
     b.textContent = t('boot.failed.reload');
+    b.disabled = card.reloadHeld === true;
     b.addEventListener('click', () => reload());
     row.appendChild(b);
   }
@@ -167,16 +170,23 @@ export function watchContextLoss(canvas: HTMLCanvasElement, onLost: () => void):
   return () => canvas.removeEventListener('webglcontextlost', listener);
 }
 
+/** GH-3474: the "interrupted" card while the mission is being written. Reload waits, and the next step is not said yet: the plain
+ *  card's (this attempt is lost) would be wrong. */
+export function lostSavingCard(): ErrorCard {
+  return { ...bootFailureCard('interrupted'), next: '', reloadHeld: true };
+}
+
 /** GH-3314: the "interrupted" card once the mission has been written as a saved game. */
 export function lostSavedCard(): ErrorCard {
   return { ...bootFailureCard('interrupted'), next: t('boot.failed.interrupted.saved') };
 }
 
-/** GH-3314: ...and when the one slot holds mission `name`'s save: nothing is written unless `replace` is pressed. */
-export function lostAskCard(name: string, replace: () => void): ErrorCard {
+/** GH-3314: ...and when the one slot holds a save of mission `name` to keep: nothing is written unless `replace` is pressed.
+ *  `further` (GH-3474) is this same mission, further in, and says so. */
+export function lostAskCard(name: string, further: boolean, replace: () => void): ErrorCard {
   return {
     ...bootFailureCard('interrupted'),
-    next: t('boot.failed.interrupted.ask', { name }),
+    next: further ? t('boot.failed.interrupted.askFurther', { name }) : t('boot.failed.interrupted.ask', { name }),
     action: { label: t('boot.failed.interrupted.replace'), run: replace },
   };
 }
@@ -208,6 +218,12 @@ export function mountLostMission(
   o: { home: string; missionName(id: string): string | undefined; resume(): void },
 ): HTMLElement {
   const card =
-    view.kind === 'saved' ? lostSavedCard() : view.kind === 'ask' ? lostAskCard(o.missionName(view.other) ?? view.other, view.replace) : 'interrupted';
+    view.kind === 'saving'
+      ? lostSavingCard()
+      : view.kind === 'saved'
+        ? lostSavedCard()
+        : view.kind === 'ask'
+          ? lostAskCard(o.missionName(view.mission) ?? view.mission, view.further, view.replace)
+          : 'interrupted';
   return mountInterrupted(host, o.home, view.kind === 'saved' ? () => o.resume() : undefined, card);
 }
