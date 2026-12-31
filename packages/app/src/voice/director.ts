@@ -185,7 +185,8 @@ export function gestureVerb(g: Gesture): { verb: OrderVerb; ids: readonly number
   // The cursor's own ranking, called literally (R-4): the voice says what the cursor promised.
   switch (winningVerb({ intents: [...g.intents], roe: 'free', marker: false }, { hostile: g.hostile, blocked: false })) {
     case 'demolish':
-      return pick('demolish', 'demolish');
+      // GH-3300: a breach travels as a `demolish` in its breach mode, and answers in its own words.
+      return pick('demolish', g.intents.some((i) => i.kind === 'demolish' && i.mode === 'breach') ? 'breach' : 'demolish');
     case 'charge':
       return pick('chargeTunnel', 'charge');
     // The cursor's `advance` (an attack-move over a hostile) keeps the
@@ -366,6 +367,8 @@ export function decideOrder(
     trigger: isAck ? 'ack' : lineTriggerOf(verb.verb),
     priority: 'order',
     at: null,
+    // GH-3300: the ruled line, captioned until a take exists. An ack in its place (a repeat, a cooldown) stays an ack.
+    ...(verb.verb === 'breach' && !isAck ? { caption: 'voice.caption.breaching' } : {}),
   };
   const state: DirectorState = { ...s, run, spoke: { ...s.spoke, [spokeKey]: nowMs } };
   return { state, cue, why, trigger: verb.verb };

@@ -69,8 +69,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the new draw mask, cover, terrace flag and field source are diffed against the last build,
   ground and scatter re-emit only changed tiles grown by `SPLICE_RADIUS_TILES` = 2 (Catmull-Rom's
   support) and copy the rest with shifted indices, and `updateControlMapRegion` rewrites in place
-  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a road or ridge
-  tile changing still builds the map whole. Byte-identical to a full build: swept over all 1,724
+  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a ridge
+  tile changing still builds the map whole. **A road tile changes in play** (GH-3348: a gate across a road, a barrier on one) and
+  reaches `ROAD_SPLICE_MARGIN_TEXELS` = 20, since a junction reads the road two tiles off; until 31 Dec 2026 it built the map whole
+  too, 60 ms in the frame Qarn Hadid II's gate fell and 317 ms on a 124x124 map. Byte-identical to a full build: swept over all 1,724
   single collapses on every shipped map, 0 differences, and both margins are tight -- 1 tile
   differs on 13 relief maps, 3 texels on 25 maps (`packages/app/src/terrain-splice.test.ts` keeps
   chains and one witness per margin). The collapse frame at 4x CPU went 531-627 ms -> 95-103 ms.
@@ -762,6 +764,8 @@ What a change to the round outline will get wrong, each held by `packages/app/sr
 What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen building before, 3.5 and 5.1 after at the median, 7 for the slowest, 30 Dec 2026):
 - **The rock is cut once** (`cliffCut`, `cliff.ts`): the blocks read the rock's tiles, the levels and the look, so the ground, the plants, the marks and every rebuild share them. Anything new that the cut reads must join the comparison there.
 - **The bend is redone in a box round what changed** (`makeRoundField`, `cliff-round.ts`); the outline itself is kept.
+- **What reads the whole map is asked once** (GH-3348): the list of steps left plain is kept by content (`keptSpare`, `cliff.ts`), and the outline's field with its surface (`cliffRoundField`). One rebuild used to work the list out three times and read the map for the field five times. It grows with the map, not with the fall: about half a millisecond at 48x48, a third to nearly half of the rebuild frame at 124x124. A new reader of anything else in `cliffSpare` must join the comparison.
+- **Time a map above 48x48 on the chunked path.** `land-build-times.test.ts` does since 31 Dec 2026; before, it timed the whole-map mesh there, which the game never makes at that size.
 - **The ground and scatter splice takes `spliceGroundMask`, not the whole margin:** 4 tiles round a tile whose value in the smooth field moved, 2 round any other. Nine falls in ten leave the field alone: 25 tiles, not 81. Every map gains, with a block or without. `dirtyTiles`, which the chunks and the grass read, is still the wide mask.
 - **Small objects are instances, not batch entries** (`addSmallInstances`, `decor-mesh.ts`). A `BatchedMesh` entry is a draw call of its own on ANGLE/Metal. Tel Marum III draws 1,335 objects in the play view against 713 without the block, 926 of them small, which are 1,037 draws (a bush has two parts); as instances they are 60 for the whole map. Every object past the large batches should go this way.
 

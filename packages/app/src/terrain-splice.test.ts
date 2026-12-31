@@ -55,7 +55,7 @@ import {
 } from '@lions/render/terrain';
 // Every map as it was before any `land` block: these walks choose their own block, and a map turned on must not change them.
 import { maps } from './land-before.fixture';
-import { maps as shipped } from '@lions/data/content';
+import { maps as shipped, missions } from '@lions/data/content';
 import { withLandGround } from './land-ground';
 import { rendererOptionsFor } from './renderer-options';
 
@@ -324,6 +324,27 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     }
   }, 60_000);
 
+  // GH-3348. Qarn Hadid II is over the cliffs' budget, so some of its steps are left plain, and that list is kept too.
+  // Falsify: `keptSpare`'s comparison (`cliff.ts`) -> `had !== null && had.width === width`.
+  it('a second map loaded in the same session keeps none of the first one\'s plain steps, and the first comes back whole', () => {
+    const cut = (id: MapId): MapJson => ({ ...(maps[id] as MapJson), land: { cliffs: 'blocks', plants: 'clumps', outline: 'strong' } });
+    const alone = (id: MapId): ComposedTerrainBuild => {
+      forgetCliffCut();
+      return rig(cut(id)).build(null);
+    };
+    const order: MapId[] = ['qarn_hadid_2', 'tel_marum_2', 'qarn_hadid_2', 'umm_zeitoun_4', 'qarn_hadid_2'];
+    const want = new Map(order.map((id) => [id, alone(id)]));
+    const first = want.get('qarn_hadid_2') as ComposedTerrainBuild;
+    expect(cliffContext(first.composed.input, first.state.surface)?.spared, 'the first map leaves steps plain').not.toBeNull();
+    forgetCliffCut();
+    for (const id of order) {
+      const got = rig(cut(id)).build(null);
+      expect(meshDiff(got.composed.ground, (want.get(id) as ComposedTerrainBuild).composed.ground), `${id}: ground`).toBeNull();
+      expect(meshDiff(got.composed.scatter, (want.get(id) as ComposedTerrainBuild).composed.scatter), `${id}: scatter`).toBeNull();
+      expect(got.composed.decorPlacements, `${id}: plants`).toEqual((want.get(id) as ComposedTerrainBuild).composed.decorPlacements);
+    }
+  }, 60_000);
+
   // Falsify: the field put back over the whole rock but for the box round the house one node too small, or `spliceGroundMask`
   // without its curve clause.
   it('tel_marum_3 with its outline curved, eight houses at cliff feet collapsed in a row: the bend is redone round each', () => {
@@ -479,6 +500,39 @@ describe('the closer splice draws what the wide one draws, on every building of 
       expect(meshDiff(now.scatter.mesh, spliceScatter(was.scatter, all, input, tones, BACKGROUND, state.surface, { swardMarks: true }).mesh), `${id} s${s}: scatter`).toBeNull();
     });
   }, 240_000);
+});
+
+// GH-3348: the two buildings a shipped mission stands on a road (`data/missions/*.json`, `structures`). Each fall opens a road
+// tile again, which used to build the control map whole: 60 ms on Qarn Hadid II, a third of a second on a 124x124 map.
+describe('a building on a road falls, and the control map is updated round it to the bytes of a full build', () => {
+  it.each([
+    ['qarn_hadid_2', 'concrete'],
+    ['bir_tarsha_3', 'militia_firing_position'],
+  ] as const)('%s: its %s', (id, type) => {
+    const mission = Object.values(missions as unknown as Record<string, { map?: { file?: string }; structures?: { type: string; at: [number, number]; size?: [number, number] }[] }>).find((m) => m.map?.file === id && m.structures !== undefined);
+    const parsed = parseMap(shipped[id]);
+    const onRoad = (mission?.structures ?? []).filter((s) => s.type === type).map((s) => {
+      const [w, h] = s.size ?? [1, 1];
+      return Array.from({ length: w * h }, (_, i) => (s.at[1] + Math.floor(i / w)) * parsed.width + s.at[0] + (i % w));
+    }).find((tiles) => tiles.some((t) => parsed.decor[t] === 1));
+    if (onRoad === undefined) throw new Error(`${id}: no ${type} on a road`);
+    const r = rig(shipped[id] as MapJson);
+    const s = r.sim.addStructure(r.sim.structureTypes.findIndex((t) => t.id === type), onRoad);
+    const before = r.build(null).composed.input;
+    const map = buildControlMap(before);
+    // Before the fall: the input's cover is the sim's own live array.
+    const inputs = snapshotControlInputs(before);
+    r.sim.debugDestroyStructure(s);
+    const after = r.build(null).composed.input;
+    const whole = buildControlMap(after);
+    expect(bytesDiff(map.b, whole.b), 'the fall gives the road back').toBeGreaterThan(0);
+    // Falsify: `d === DECOR_RIDGE` -> `d === DECOR_RIDGE || d === DECOR_ROAD` in `changedControlTiles`.
+    const changed = changedControlTiles(inputs, after);
+    expect(changed, 'updated in place').not.toBeNull();
+    const written = updateControlMapRegion(map, after, changed as Uint8Array);
+    expect(bytesDiff(map.a, whole.a) + bytesDiff(map.b, whole.b)).toBe(0);
+    expect(written).toBeLessThan((map.width * map.height) / 20);
+  }, 30_000);
 });
 
 describe('the margins are no wider than the builders read (the falsification, kept)', () => {
