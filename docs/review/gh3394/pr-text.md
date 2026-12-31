@@ -75,7 +75,7 @@ The whole `packages/app` suite passes with `dev` merged in (`0e1ca1a89`: 10,678 
 
 ## Domain skills consulted
 
-`levant-terrain` (`game-mapping.md`: Wadi Tarfan as a Negev or Arava desert wadi with gravel bars, Milh Flats as a sabkha) and `rts-art-direction` (units read against the ground, below).
+levant-terrain (`game-mapping.md`: Wadi Tarfan as a Negev or Arava desert wadi with gravel bars, Milh Flats as a sabkha) and rts-art-direction (units read against the ground, below).
 
 How far units stand out from the ground, lightness gap in L*, today -> new:
 
