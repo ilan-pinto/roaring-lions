@@ -145,6 +145,66 @@ describe('the budget spreads one group order over ticks (GH-2779)', () => {
   });
 });
 
+// Teams on foot have bodies since GH-3293: they wait for, steer round and stop beside each other. A member that is held or steering while
+// its slot field is still queued walks the shared anchor field meanwhile; none of that may cost it its own path, or leave it anywhere else
+// than the same order leaves it with the spreading off.
+describe('a deferred member with a body still gets its own path (GH-2779 with GH-3293)', () => {
+  const RADIUS = 9 / 20;
+  /** 200 teams a tile apart, so a neighbour's body is a tenth of a tile away; every fourth is given no order and stands in the way. */
+  function crowd(): { sim: Sim; sent: number[] } {
+    const sim = new Sim({ seed: 0x3293, width: FIELD_BUDGET_W, height: FIELD_BUDGET_H, capacity: 210 });
+    for (let y = 8; y < 56; y++) sim.setBlocked(32, y, true);
+    const type = sim.addUnitType({
+      id: 'fb_body',
+      role: 'infantry',
+      hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 } },
+      mobility: { speed_tiles_s: 2, footprint: { half_length_tiles: RADIUS, half_width_tiles: RADIUS } },
+      sensors: { optics: 1, sight_tiles: 8, signature: 1 },
+    });
+    const sent: number[] = [];
+    for (let k = 0; k < 200; k++) {
+      const id = sim.spawn(type, 0, fx.from(4.5 + (k % 20)), fx.from(26.5 + (k - (k % 20)) / 20));
+      if (k % 4 !== 1) sent.push(id);
+    }
+    sim.queueCommand({ kind: 'move', ids: sent, x: fx.from(48.5), y: fx.from(31.5) });
+    return { sim, sent };
+  }
+  const col = (sim: Sim, name: string): ArrayLike<number> => internals(sim)[name] as ArrayLike<number>;
+  // Mutations, each red here: the drain drops an entry whose unit is waiting (`this.sepWait[id] === 0 &&` in `valid`); a held step gives up
+  // its field (`this.fieldRef[i] = -1` where `stepMovement` adds 2 to `sepWait`).
+  it('held or steering while queued, it is on its own field when the queue is empty', () => {
+    const { sim } = crowd();
+    const held = new Set<number>();
+    sim.tick();
+    expect(sim.deferredSlotFields).toBeGreaterThan(100); // premise: most of the order waits
+    while (sim.deferredSlotFields > 0) {
+      for (const i of queue(sim)) if (col(sim, 'sepWait')[i] > 0) held.add(i);
+      sim.tick();
+      expect(sim.tickCount).toBeLessThan(20);
+    }
+    expect(held.size).toBeGreaterThan(20); // premise: the bodies do hold queued members up
+    for (const i of held) {
+      if (sim.state.moving[i] === 0) continue;
+      expect(onOwnField(sim, i), `unit ${i}`).toBe(true);
+    }
+  });
+
+  it('the order ends as it does with the spreading off: the same teams on their slots, and none left walking', () => {
+    const end = (spread: boolean): { onSlot: number; walking: number } => {
+      const { sim, sent } = crowd();
+      if (!spread) (sim as unknown as { fieldBudgetSpent: () => boolean }).fieldBudgetSpent = () => false;
+      sim.tick();
+      expect(sim.deferredSlotFields > 0).toBe(spread);
+      const goal = new Map(sent.map((i) => [i, [col(sim, 'goalX')[i], col(sim, 'goalY')[i]] as const]));
+      for (let t = 0; t < 900; t++) sim.tick();
+      const onSlot = sent.filter((i) => sim.state.posX[i] === goal.get(i)?.[0] && sim.state.posY[i] === goal.get(i)?.[1]).length;
+      return { onSlot, walking: sent.filter((i) => sim.state.moving[i] === 1).length };
+    };
+    expect(end(true)).toEqual({ onSlot: 150, walking: 0 });
+    expect(end(false)).toEqual({ onSlot: 150, walking: 0 });
+  });
+});
+
 describe('the budget is each side\'s, whichever order applies first (GH-2779, the manager\'s ruling)', () => {
   // Commands apply in the order they were queued (in a versus room, seat order), so a single shared budget always starved the side
   // whose order came second. Each side now has its own half. Mutation: key every unit to one budget (`fpSideOf` returns 0). Side 1's

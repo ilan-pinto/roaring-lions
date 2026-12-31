@@ -226,6 +226,11 @@ budget. The manager then split the budget per side, after the sim-guard found th
     arrival, a halt, a newer order, a call, or any rule that rewrote `fieldRef`.
     One exception: a landed aircraft waiting to lift (`stepAirCarriers`) has `moving` 0 with its goal kept, so its entry is
     dropped and it never gets its own field. It flies the anchor's field to the click, then straight to its slot.
+    A helicopter given an order while it is armed on its pad (`stepRearm`, GH-3261) is the same case.
+  - **Bodies on foot (GH-3293).** A queued member that waits for, steers round or passes through another team keeps its goal,
+    `moving` and `fieldRef`, so its entry stands and it gets its own field on time: the walking rules read the goal, never the
+    field. `field-budget.test.ts` holds it (150 teams sent through 50 that stand among them; all 150 end on their slots, as
+    with the spreading off).
   - **When a side stops.** The first entry the side cannot afford stops that side's drain. A field another order built
     meanwhile costs nothing.
 - **`splitVehicleMask`** (the first boulder or wheeled barrier) re-keys every vehicle's field, including the anchor a queued
