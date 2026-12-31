@@ -113,6 +113,35 @@ function capsuleVolume(c: RagdollCapsule): number {
 
 const capsulesOf = (b: RagdollBodySpec): readonly RagdollCapsule[] => (b.extra ? [b.capsule, ...b.extra] : [b.capsule]);
 
+/** An outline thinner than this has no inside, metres. */
+const HULL_MIN_M = 0.001;
+
+/**
+ * Whether the points (x, y, z each) have an inside: some four stand `HULL_MIN_M` off a point, a line and a plane. Rapier still hands
+ * back a shape for points that do not, and then throws on it, or gives the body no inertia to turn with.
+ */
+function hasVolume(p: readonly number[]): boolean {
+  /** The point farthest by `off` (given from the first point), from the first point, if it stands `HULL_MIN_M` off. */
+  const farthest = (off: (x: number, y: number, z: number) => number): V3 | null => {
+    let best: V3 | null = null;
+    let most = HULL_MIN_M;
+    for (let i = 3; i + 2 < p.length; i += 3) {
+      const q: V3 = [p[i] - p[0], p[i + 1] - p[1], p[i + 2] - p[2]];
+      const d = off(q[0], q[1], q[2]);
+      if (d > most) [best, most] = [q, d];
+    }
+    return best;
+  };
+  const b = farthest((x, y, z) => Math.hypot(x, y, z));
+  if (b === null) return false;
+  const u = Math.hypot(...b);
+  const c = farthest((x, y, z) => Math.hypot(y * b[2] - z * b[1], z * b[0] - x * b[2], x * b[1] - y * b[0]) / u);
+  if (c === null) return false;
+  const n: V3 = [b[1] * c[2] - b[2] * c[1], b[2] * c[0] - b[0] * c[2], b[0] * c[1] - b[1] * c[0]];
+  const len = Math.hypot(...n);
+  return farthest((x, y, z) => Math.abs(x * n[0] + y * n[1] + z * n[2]) / len) !== null;
+}
+
 interface Tone {
   readonly joint: ImpulseJoint;
   readonly hinge: boolean;
@@ -160,7 +189,7 @@ export class RagdollIncident {
             .setLinvel(b.linvel[0], b.linvel[1], b.linvel[2])
             .setAngvel({ x: b.angvel[0], y: b.angvel[1], z: b.angvel[2] })
         );
-        const hull = b.hull ? R.ColliderDesc.convexHull(new Float32Array(b.hull)) : null;
+        const hull = b.hull && hasVolume(b.hull) ? R.ColliderDesc.convexHull(new Float32Array(b.hull)) : null;
         if (hull) {
           const mass = capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0) * density;
           world.createCollider(hull.setMass(mass).setCollisionGroups(figureGroups(f)).setFriction(RAGDOLL_FRICTION).setRestitution(RAGDOLL_RESTITUTION), rb);
