@@ -232,8 +232,11 @@ budget. The manager then split the budget per side, after the sim-guard found th
     it were about to move. It has no field meanwhile, so its own course and gate look-ahead read the straight line to its goal.
   - **Measured** (300 units, an order each in one tick, main-thread CPU ms, busy M5 Pro): 129 to 34 ms on `long_crest`, 223 to 35 on a
     124x124 map, the last unit served after 3 and 6 ticks. At 48x48 nobody waits and the cost stays as it was (35 ms on `tel_marum`).
-  - **A patrol is still dear:** 165 to 111 ms on `long_crest`, 282 to 88 at 124x124. The rest is each unit's own slot search round the same
-    waypoint (`walk` in `formation.ts`), not a field.
+  - **A patrol searches its waypoint once (GH-3484).** Each patroller is an order of its own, so each walked the ground round the same
+    waypoint for a free tile, wider as the near tiles filled: about 80 ms of 111 on `long_crest`. `stepPatrolStance` hands a memo of those
+    walks from leg to leg (`sharedWalk` in `formation.ts`, keyed on the mask's identity, the origin and the depth, at most 64). It lives
+    for one pass, in which no mask can change, so it is no state. Longest tick, 300 units: 165 to 42 ms on `long_crest`, 282 to 37 at
+    124x124, 50 to 29 on `tel_marum`. Every slot is the one it was: 300 patrollers on five maps, 900 ticks, the same hash each tick.
 - **The lists.** One FIFO per side key, an intrusive list: `fpFirst`, `fpLast` and `fpCount` per key, `fpNext` per unit (-1 at the
   end and for a unit not queued). Per unit, three columns: the slot tile (`fpTile`, -1 when not queued, so a unit is in a list at
   most once), its domain (`fpDomain`), and the anchor index it walks (`fpAnchor`). A unit re-ordered while still queued keeps its
