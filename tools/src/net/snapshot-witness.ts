@@ -60,6 +60,7 @@ import type { MapId } from '@lions/data';
 import { VERSUS_FAIR_MAPS, matchDigest, validateConfig, type Faction } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from '../../../packages/app/src/net/match-world';
 import { runtimeRowsOf } from '../../../packages/sim/src/runtime-snapshot-schema';
+import { RISE_TICKS, riseAdvance, riseDrive, riseWorld as simRiseWorld } from '../../../packages/sim/src/rise-world.test-helper';
 import { FWD_TICKS, forwardAdvance, forwardDrive, forwardWorld } from '../../../packages/sim/src/runtime-forward-world.test-helper';
 import { VW_TICKS, versusWorksAdvance, versusWorksDrive, versusWorksWorld } from '../../../packages/sim/src/runtime-versus-works-world.test-helper';
 import { WORKS_ORDER, padFor } from '../backtest/versus-works';
@@ -600,6 +601,22 @@ export function forwardCampWorld(): SnapWorld {
     advanceOnce: () => forwardAdvance({ sim, rt }),
   };
 }
+/**
+ * The high-ground world (GH-3293): two squads walk up a rise each; one holds it until it pays (tick 252), the other leaves unpaid at 238.
+ * The only world made to move `runtime.riseHold` and `runtime.risePaid`: before it, the two rows moved, or not, with how some fight of a
+ * versus room fell out. The world is the sim package's own (`rise-world.test-helper.ts`).
+ */
+export function riseWorld(): SnapWorld {
+  const { sim, rt } = simRiseWorld();
+  return {
+    sim,
+    runtime: rt,
+    carried: [],
+    anchors: anchorsOf(sim, rt),
+    driveAt: (t) => riseDrive(sim, t),
+    advanceOnce: () => riseAdvance({ sim, rt }),
+  };
+}
 export function goldenEconomy(): SnapWorld {
   const ew = economySetup(ECONOMY_SEED);
   return {
@@ -909,6 +926,18 @@ export function worldSpecs(): WorldSpec[] {
       if (rt.worksOffers()[0]?.left !== 0) return 'the forward-camp world stopped spending its work count';
       return null;
     },
+  });
+  out.push({
+    id: `high ground (${RISE_TICKS})`,
+    // Before the climb (0), both counts just begun (60) and mid-count (97, 150), one rise given up (240), the other a tick short of
+    // paying and the tick it pays (251, 252), the paid rise still held (300) and left (450). The horizon is 200 so the last cut ends
+    // inside the run.
+    plan: { Ts: [0, 60, 97, 150, 240, 251, 252, 300, 450], horizon: 200, tailFrom: 100, end: RISE_TICKS },
+    build: riseWorld,
+    // No camp, so nothing is delivered and nothing queues a rally: the CLI checks that this stays true.
+    noQueuedBoundary: 'the high-ground world has no camp, so it delivers no unit and queues no rally order after a tick',
+    // The world exists for one rise paid and one not: the 30 intel is the first squad's alone.
+    exercised: (a) => (a.runtime?.intel === 30 ? null : `the high-ground world stopped paying one rise of two: ${String(a.runtime?.intel)} intel at its end (need 30)`),
   });
   out.push({
     id: 'field works tel_marum kdf/kdf 1000',
@@ -1294,9 +1323,9 @@ export const SNAPSHOT_COVERAGE_EXEMPT: readonly { readonly name: string; readonl
       'the sim package\'s own witness sees this row filled between the queue and the tick (`walkVersusWorks`, `versusWorks@3-`). Covered by a world whose frame queues a works request that the cut precedes'
   ),
   ...rows(
-    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents runtime.riseHold',
-    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes, and the high-ground rise hold (no witness world holds one; `risePaid` left this list at GH-1360 S5b: with the infantry gap at 2 a witness world pays a rise, and the census said to delete the exemption). ' +
-      'Covered by a campaign mission replay with a marking objective and a high-ground rise'
+    'runtime.enemyLast runtime.markedThisMission runtime.pendingIntelEvents',
+    'side 1\'s mission-purchase cursor (D7: no shipped mission gives side 1 a camp), the intel marks and the intel events a completed objective owes (the high-ground rows `riseHold` and `risePaid` have a world of their own since GH-3293). ' +
+      'Covered by a campaign mission replay with a marking objective'
   ),
   ...rows(
     'runtime.rosterPool runtime.entityRoster',

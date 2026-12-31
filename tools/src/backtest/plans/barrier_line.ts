@@ -199,13 +199,10 @@ export const BARRIER_LINE_MEDIAN_BAND = 0.15;
 
 /**
  *  The seeds a mission's line plan may lose, each measured and named (the manager's ruling of 21 Dec 2026, option b). A named seed
- *  that WINS is a failure: the exemption is stale and must be deleted. Jurf Nadi II: the shipped plan's margin is thin (its posture
- *  variants already miss seed 1), and the loss moves between seeds with the line's length (six and five tiles lose seed 1, four
- *  loses seed 19, three loses none); the four-tile line is kept rather than the length that happens to pass these seeds.
+ *  that WINS is a failure: the exemption is stale and must be deleted. None today: Jurf Nadi II's four-tile line lost seed 19 until
+ *  GH-3293, and now wins all 30.
  */
-export const BARRIER_LINE_LOSS_EXEMPT: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_2_foothold: [19],
-};
+export const BARRIER_LINE_LOSS_EXEMPT: Readonly<Record<string, readonly number[]>> = {};
 
 /**
  *  A barrier line is a choice, not a trap and not a walkover (GH-73 B3). Over the sweep: every seed ran both plans, the line

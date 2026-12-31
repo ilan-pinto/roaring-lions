@@ -76,6 +76,7 @@ import {
 import {
   INITIAL_DIRECTOR,
   decideCalls,
+  decideMissiles,
   decideDeaths,
   decideOrder,
   type DirectorLook,
@@ -112,6 +113,8 @@ export interface VoiceRuntimeDeps {
   noted?: Set<string>;
   /** GH-110: the manifest's announcement table. Absent, nothing announces. */
   announcements?: AnnouncementManifest;
+  /** A presentation draw in [0, 1); `Math.random` when left out. Never the sim's stream. */
+  rand?(): number;
   /** The language the radio net speaks (the player faction's). */
   announceLang?: string;
   /** An objective's label by id, for the caption. */
@@ -138,7 +141,7 @@ export type HushReason = 'start' | 'major' | 'outcome';
  *  or `null` when the director chose silence and nothing was handed over. */
 export interface VoiceLogEntry {
   at: number;
-  source: 'order' | 'death' | 'announce';
+  source: 'order' | 'death' | 'announce' | 'fire';
   trigger: string | null;
   key: string | null;
   why: Why | AnnounceWhy | 'silent:hushed';
@@ -201,6 +204,10 @@ export class VoiceRuntime {
     const calls = decideCalls(this.state, events, this.deps.look, this.deps.languages, at);
     if (!this.anyHushed(calls.notes, at)) this.state = calls.state;
     for (const note of calls.notes) this.speak(at, 'death', note.cue?.trigger ?? 'call', note.cue, note.why);
+    // GH-1904: last, so a death or a state call in the same tick keeps the net.
+    const missiles = decideMissiles(this.state, events, this.deps.look, this.deps.languages, at, this.deps.rand ?? Math.random);
+    if (!this.anyHushed(missiles.notes, at)) this.state = missiles.state;
+    for (const note of missiles.notes) this.speak(at, 'fire', 'missile', note.cue, note.why);
   }
 
   /**

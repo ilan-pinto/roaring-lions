@@ -275,6 +275,7 @@
 // gains six ids at its end and the three Sarim pick files are redrawn on it. A versus room, the offline skirmish and the store's list read those
 // files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
 // and the fingerprint follows the data (3835211000 -> 204590865).
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 204590865 } as const;
+// Epoch 12, fingerprint 647792280: GH-3293: teams on foot have bodies
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 647792280 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
