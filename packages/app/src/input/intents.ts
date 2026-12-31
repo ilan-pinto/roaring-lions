@@ -315,6 +315,9 @@ export interface IntentWorld {
    * unit is not sent at the enemy by the click (`resolvePointer`'s hostile rung). Optional so a fake world need not answer it.
    */
   outOfRounds?(id: number, target: number): boolean;
+  /** GH-3451: is `id` a ground vehicle with no weapon at all (the D9, the armoured ambulance)? A right-click on an enemy gives it
+   *  no order (`holdUnarmed`). Optional so a fake world need not answer it (absent: nobody is). */
+  unarmedVehicle?(id: number): boolean;
   /** GH-707: may `id` be sent to rescue the wounded `target`? The sim keeps its own `canRescue`
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
    *  sim's command gate refuses the rest (a refused `rescue` changes nothing). */
@@ -454,11 +457,36 @@ export interface Resolution {
    */
   outOfRounds?: 'all' | 'some';
   /**
+   * GH-3451: the click named an enemy and came to nothing, the only units it would have moved being vehicles with no weapon:
+   * the deny cue (`orderDenied`, no intents) and the `blocked` cursor.
+   */
+  unarmedHeld?: boolean;
+  /**
    * Where the order's marker goes, when that is not the click's ground point:
    * the target's own tile, set only when the hostile rung resolved a focus
    * (R-18). `issueOrder` reads it.
    */
   at?: { x: number; y: number };
+}
+
+/**
+ * The lead's ruling of 31 Dec 2026 (GH-3451): a click that named an enemy sends no vehicle with no weapon anywhere. It keeps the
+ * order it had. Before, it was attack-moved onto the enemy's own spot and, with no gun, never stopped short of it. Only the
+ * attack-move is withheld: a demolish, a charge or a garrison the same click makes is an order the unit can carry out. A click
+ * that is a rescue is a rescue, whoever the casualty belongs to, and is left alone.
+ */
+function holdUnarmed(world: IntentWorld, res: Resolution): Resolution {
+  if (world.unarmedVehicle === undefined || res.intents.some((i) => i.kind === 'rescue')) return res;
+  let held = false;
+  const intents = res.intents.flatMap((intent): PlayerIntent[] => {
+    if (intent.kind !== 'order' || intent.verb !== 'attackMove') return [intent];
+    const ids = intent.ids.filter((i) => !world.unarmedVehicle?.(i));
+    if (ids.length === intent.ids.length) return [intent];
+    held = true;
+    return ids.length > 0 ? [{ ...intent, ids }] : [];
+  });
+  if (!held) return res;
+  return intents.length > 0 ? { ...res, intents } : { ...res, intents, marker: false, unarmedHeld: true };
 }
 
 /**
@@ -478,6 +506,12 @@ export interface Resolution {
  * call rather than falling into either of those shapes.
  */
 export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolution {
+  const res = resolveClick(world, ctx);
+  return (ctx.hostile ?? -1) >= 0 ? holdUnarmed(world, res) : res;
+}
+
+/** `resolvePointer`'s rungs, before `holdUnarmed`. */
+function resolveClick(world: IntentWorld, ctx: PointerContext): Resolution {
   const { ids, x, y, append, armed } = ctx;
   const roe = roeTierAt(world, x, y);
   if (armed) return { intents: [], roe, marker: false, armed };
