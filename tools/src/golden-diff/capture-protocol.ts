@@ -881,6 +881,49 @@ export const HALAM_BACKDROP_SCENARIO: Scenario = {
   zoom: 1,
 };
 
+/** GH-3328 (part of GH-943): the light a blast throws, which no scenario looked at, so it could vanish and nothing said so (it has
+ *  happened once: `blast-light` read 0 px on every kill because its emitter was never registered).
+ *
+ *  `soft-smoke`'s ground and view (`qarn_hadid`, no unit in frame, fog lifted), with ONE mortar bomb landing at the camera's centre
+ *  through `spawnShellLandingAt`, the body every landing runs. It is then aged by 12 frames of a FIXED 16 ms: 192 ms, which is
+ *  where the light peaks (`shell_impact`'s `decay_ms` is 380 and its curve is half a sine). Never photographed at age 0: the
+ *  light is off there, and `step(n)`'s one frame leaves a whole fight's flashes at that age (GH-2141). The loop is frozen before
+ *  boot, so the only other frame time spent is `step(0)`'s own repaint, a constant 1000/60 ms.
+ *
+ *  It throws when no fireball is live, so a landing that drew nothing is a failed capture. It does NOT throw on a missing light:
+ *  that is the question the layer check asks, and it must be read, not refused.
+ *
+ *  REPORT-ONLY: see `BASELINES['blast-light']`. */
+export const BLAST_LIGHT_AGE_FRAMES = 12;
+export const BLAST_LIGHT_FRAME_MS = 16;
+export const BLAST_LIGHT_SCENARIO: Scenario = {
+  id: 'blast-light',
+  description:
+    "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus one mortar bomb landing at the " +
+    'centre, aged 192 ms at a fixed 16 ms frame: the light a blast throws. Report-only (GH-3328).',
+  sandboxMap: 'qarn_hadid',
+  cameraTile: [34.5, 32],
+  ticks: 20, // unused when targetTick is set
+  targetTick: 300,
+  zoom: 2.2,
+  orders: {
+    atTick: QARN_CLEAR.atTick,
+    commands: [
+      ...QARN_CLEAR.commands,
+      'window.__lions.step(300 - window.__lions.sim.tickCount);',
+      '{ const r = window.__lions.renderer; ' +
+        // The dust at the blast's foot draws from `Math.random` (`vfx/particles.ts`), so three loads read 27963 to 28087 px with every
+        // differing pixel in that dust. A fixed sequence (a plain LCG) for this one landing, put back after: capture only.
+        'const rnd = Math.random; let k = 3328; Math.random = () => (k = (k * 16807) % 2147483647) / 2147483647; ' +
+        "try { r.spawnShellLandingAt('mortar', 34.5, 32); " +
+        `for (let i = 0; i < ${BLAST_LIGHT_AGE_FRAMES}; i++) r.frame(1, ${BLAST_LIGHT_FRAME_MS}); } finally { Math.random = rnd; } ` +
+        // GH-1873: wait for the GPU here, so the frames' cost never lands on the screenshot (`SOFT_SMOKE_SCENARIO`).
+        "const gr = r.glRenderer; if (gr) { const gl = gr.getContext(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } " +
+        "if (!(r.flipbook && r.flipbook.liveCount > 0)) throw new Error('blast-light: the landing drew no fireball'); }",
+    ],
+  },
+};
+
 /** Every scenario this harness knows about. `three-baseline-gate.ts` runs
  *  all of them, each against its own budget. Add a new one here rather than
  *  building another ad-hoc scenario by hand.
@@ -904,6 +947,7 @@ export const SCENARIOS: readonly Scenario[] = [
   SOFT_SMOKE_SCENARIO,
   DUSK_SCENARIO,
   HALAM_BACKDROP_SCENARIO,
+  BLAST_LIGHT_SCENARIO,
   COMBAT_SCENARIO,
 ];
 

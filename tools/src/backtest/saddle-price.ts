@@ -31,6 +31,10 @@
 //    on every flanker on every tick it stands in the corridor. No observer can
 //    beat it, so if a number does not move under perfect eyes, no spotter will
 //    move it either.
+//    30 Dec 2026 (GH-3334), `6f887fff4`, 30 seeds: it is a ceiling again (3.97 losses a run up the
+//    defile against 3.87 without), but a full one: the foot is four squads, so the plain move it is
+//    compared with already loses nearly all of them. The attack-move (1.13) has no such row, so
+//    read nothing about spotters off it for that arm.
 //  - Ten seeds. A one-seed difference of a single tank is noise, and the first
 //    run of this comparison produced exactly that.
 //
