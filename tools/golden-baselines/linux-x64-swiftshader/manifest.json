@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "cd6d23bc06ac9973d26a046c08534f720b56829c",
-  "blessedAt": "2026-12-31T10:39:52.535Z",
-  "reason": "GH-3293: squads get more room, so one olive no longer stands on a starting place; it leaves the minimap in fog-floor. Picture checked from CI run 52943325906 before this bless",
+  "commit": "06ab8dc263380042bc3a8fce69218c4af2621a43",
+  "blessedAt": "2026-12-31T11:53:06.626Z",
+  "reason": "GH-3292: the grenade's fireball is smaller and its lobes leave slower, so the dust of the six landings in this scene moves by at most 12 of 255 levels, with 0 px over the pixel threshold. Looked at in the capture of ci.yml run 52954453232.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
+      "sha256": "f5336cb9f162cca4dbc5c95c2178afb247acdccc9193b7f03a2d2541ebf4a551"
     },
     "fog-floor": {
       "tick": 30,
