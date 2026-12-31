@@ -1,0 +1,152 @@
+== ein_qasab_3_buildup (no marks), seed 5: victory, ended at 392.3 s
+10.8 s  mission {"kind":"zoneHolder","tick":216,"zone":"mill_islet","holder":0,"contested":false}
+14.2 s  mission {"kind":"trigger","tick":283,"id":"hallaqs_man_runs_for_the_north_road"}
+14.2 s  mission {"kind":"say","tick":283,"speaker":"shai","text":"He is running for the north road, and it goes up through the hamlet. Stop him beyond the houses if you can get there; in them, every shot is billed."}
+15.0 s  mission {"kind":"built","tick":300,"unit":"inf_squad","side":0}
+15.5 s  mission {"kind":"intelEarned","tick":310,"amount":8,"cause":"identified","ref":8,"at":{"x":23,"y":11}}
+15.8 s  mission {"kind":"zoneHolder","tick":316,"zone":"mill_islet","holder":-1,"contested":false}
+16.1 s  mission {"kind":"intelEarned","tick":321,"amount":8,"cause":"identified","ref":11,"at":{"x":23,"y":16}}
+16.1 s  mission {"kind":"intelEarned","tick":323,"amount":8,"cause":"identified","ref":12,"at":{"x":26,"y":18}}
+17.3 s  mission {"kind":"zoneHolder","tick":346,"zone":"mill_islet","holder":0,"contested":false}
+18.1 s  mission {"kind":"intelEarned","tick":363,"amount":8,"cause":"identified","ref":13,"at":{"x":30,"y":12}}
+21.3 s  mission {"kind":"intelEarned","tick":425,"amount":8,"cause":"identified","ref":10,"at":{"x":21,"y":14}}
+26.7 s  destroyed militia_cell#12(side 1) by ifv_namer#1(side 0) (direct)
+29.6 s  fires at_team#4(side 0) spike_atgm at rpg_team#11(side 1), left no limit
+31.9 s  destroyed rpg_team#11(side 1) by ifv_namer#1(side 0) (direct)
+32.3 s  mission {"kind":"intelEarned","tick":645,"amount":40,"cause":"objective","ref":"take_the_mill","at":{"x":24,"y":24}}
+32.3 s  mission {"kind":"objective","tick":645,"id":"take_the_mill","status":"complete"}
+32.3 s  mission {"kind":"say","tick":645,"speaker":"idit","text":"There are people in the mill. The hamlet sent them down to the one building on the fen with a floor above the water, and every vehicle you own stops b
+40.4 s  destroyed inf_squad#3(side 0) by gun_truck#13(side 1) (direct)
+40.4 s  mission {"kind":"unitLost","tick":807,"entity":3,"side":0,"unit":"inf_squad"}
+43.4 s  fires at_team#4(side 0) spike_atgm at gun_truck#13(side 1), left no limit
+45.0 s  mission {"kind":"wave","tick":900,"count":1}
+45.1 s  destroyed inf_squad#2(side 0) by gun_truck#13(side 1) (direct)
+45.1 s  mission {"kind":"unitLost","tick":903,"entity":2,"side":0,"unit":"inf_squad"}
+51.7 s  mission {"kind":"intelEarned","tick":1034,"amount":8,"cause":"identified","ref":28,"at":{"x":23,"y":11}}
+52.6 s  mission {"kind":"roe","tick":1052,"penalty":5,"reason":"fire into protected structure (hamlet)","score":95}
+56.5 s  destroyed at_team#4(side 0) by gun_truck#13(side 1) (direct)
+56.5 s  mission {"kind":"unitLost","tick":1130,"entity":4,"side":0,"unit":"at_team"}
+58.0 s  mission {"kind":"built","tick":1160,"unit":"at_team","side":0}
+60.0 s  destroyed demo_squad#6(side 0) by gun_truck#13(side 1) (direct)
+60.0 s  mission {"kind":"unitLost","tick":1199,"entity":6,"side":0,"unit":"demo_squad"}
+60.6 s  destroyed technical#28(side 1) by ifv_namer#1(side 0) (direct)
+61.4 s  mission {"kind":"trigger","tick":1227,"id":"the_reserve_comes_over_the_lip"}
+61.4 s  mission {"kind":"say","tick":1227,"speaker":"idit","text":"There was a reserve behind the lip, in ground nothing south of the houses can see. It is coming down to the head."}
+62.0 s  mission {"kind":"zoneHolder","tick":1240,"zone":"mill_islet","holder":-1,"contested":false}
+63.1 s  mission {"kind":"roe","tick":1262,"penalty":5,"reason":"fire into protected structure (hamlet)","score":90}
+66.1 s  destroyed gun_truck#13(side 1) by apc_eitan#0(side 0) (direct)
+71.0 s  destroyed wounded_sarim#22(side 1) by apc_eitan#0(side 0) (bleed)
+75.0 s  destroyed wounded_kdf#24(side 0) by gun_truck#13(side 1) (bleed)
+75.0 s  mission {"kind":"unitLost","tick":1499,"entity":24,"side":0,"unit":"wounded_kdf"}
+75.2 s  mission {"kind":"intelEarned","tick":1504,"amount":8,"cause":"identified","ref":14,"at":{"x":26,"y":8}}
+75.3 s  destroyed wounded_kdf#25(side 0) by gun_truck#13(side 1) (bleed)
+75.3 s  mission {"kind":"unitLost","tick":1507,"entity":25,"side":0,"unit":"wounded_kdf"}
+75.3 s  mission {"kind":"roe","tick":1507,"penalty":5,"reason":"fire into protected structure (hamlet)","score":85}
+75.8 s  destroyed wounded_kdf#26(side 0) by gun_truck#13(side 1) (bleed)
+75.8 s  mission {"kind":"unitLost","tick":1515,"entity":26,"side":0,"unit":"wounded_kdf"}
+76.6 s  destroyed wounded_kdf#27(side 0) by gun_truck#13(side 1) (bleed)
+76.6 s  mission {"kind":"unitLost","tick":1532,"entity":27,"side":0,"unit":"wounded_kdf"}
+77.5 s  mission {"kind":"intelEarned","tick":1551,"amount":8,"cause":"identified","ref":15,"at":{"x":28,"y":12}}
+78.7 s  destroyed rpg_team#15(side 1) by apc_eitan#0(side 0) (direct)
+80.6 s  destroyed militia_cell#14(side 1) by ifv_namer#1(side 0) (direct)
+80.7 s  destroyed wounded_kdf#29(side 0) by gun_truck#13(side 1) (bleed)
+80.7 s  mission {"kind":"unitLost","tick":1614,"entity":29,"side":0,"unit":"wounded_kdf"}
+90.8 s  destroyed wounded_sarim#23(side 1) by ifv_namer#1(side 0) (bleed)
+100.0 s  mission {"kind":"wave","tick":2000,"count":2}
+100.0 s  mission {"kind":"say","tick":2000,"speaker":"idit","text":"Two cells wading out of the east reeds for the south landing. They are not after the head; they are after your road."}
+103.6 s  destroyed wounded_kdf#30(side 0) by gun_truck#13(side 1) (bleed)
+103.6 s  mission {"kind":"unitLost","tick":2072,"entity":30,"side":0,"unit":"wounded_kdf"}
+113.5 s  structureDestroyed {"kind":"structureDestroyed","tick":2269,"structure":9,"by":1}
+113.5 s  destroyed militia_cell#10(side 1) by ifv_namer#1(side 0) (collapse)
+113.5 s  mission {"kind":"intelEarned","tick":2270,"amount":40,"cause":"objective","ref":"burn_the_stock","at":{"x":21,"y":14}}
+113.5 s  mission {"kind":"objective","tick":2270,"id":"burn_the_stock","status":"complete"}
+113.5 s  mission {"kind":"say","tick":2270,"speaker":"idit","text":"The stock is burning and the manifests are not. Every load in that barn was addressed to one yard, east of the village at Wadi Halam, and that is whe
+119.9 s  destroyed wounded_kdf#32(side 0) by gun_truck#13(side 1) (bleed)
+119.9 s  mission {"kind":"unitLost","tick":2398,"entity":32,"side":0,"unit":"wounded_kdf"}
+120.4 s  mission {"kind":"intelEarned","tick":2408,"amount":8,"cause":"identified","ref":9,"at":{"x":18,"y":0}}
+123.5 s  destroyed technical#8(side 1) by apc_eitan#0(side 0) (direct)
+123.9 s  destroyed militia_cell#9(side 1) by ifv_namer#1(side 0) (direct)
+123.9 s  mission {"kind":"intelEarned","tick":2478,"amount":40,"cause":"objective","ref":"kill_hallaqs_man","at":{"x":18,"y":6}}
+123.9 s  mission {"kind":"objective","tick":2478,"id":"kill_hallaqs_man","status":"complete"}
+123.9 s  mission {"kind":"say","tick":2478,"speaker":"idit","text":"That is Hallaq's man on the winter road. He knew which causeway would carry a truck on which night, and nobody else on that bank does."}
+126.2 s  mission {"kind":"intelEarned","tick":2523,"amount":30,"cause":"highGround","ref":0,"at":{"x":18,"y":5}}
+136.2 s  mission {"kind":"zoneHolder","tick":2723,"zone":"mill_islet","holder":1,"contested":false}
+138.0 s  mission {"kind":"built","tick":2760,"unit":"at_team","side":0}
+138.1 s  destroyed wounded_sarim#33(side 1) by ifv_namer#1(side 0) (bleed)
+138.7 s  destroyed wounded_sarim#34(side 1) by apc_eitan#0(side 0) (bleed)
+139.8 s  destroyed wounded_sarim#35(side 1) by apc_eitan#0(side 0) (bleed)
+140.6 s  destroyed wounded_sarim#36(side 1) by ifv_namer#1(side 0) (bleed)
+145.6 s  mission {"kind":"intelEarned","tick":2912,"amount":8,"cause":"identified","ref":38,"at":{"x":23,"y":20}}
+145.8 s  mission {"kind":"intelEarned","tick":2916,"amount":8,"cause":"identified","ref":37,"at":{"x":23,"y":20}}
+149.8 s  destroyed militia_cell#38(side 1) by apc_eitan#0(side 0) (direct)
+150.0 s  mission {"kind":"wave","tick":3000,"count":2}
+152.3 s  destroyed militia_cell#37(side 1) by ifv_namer#1(side 0) (direct)
+152.3 s  mission {"kind":"zoneHolder","tick":3045,"zone":"mill_islet","holder":-1,"contested":false}
+155.7 s  mission {"kind":"intelEarned","tick":3114,"amount":8,"cause":"identified","ref":42,"at":{"x":24,"y":10}}
+155.7 s  mission {"kind":"roe","tick":3114,"penalty":5,"reason":"fire into protected structure (hamlet)","score":80}
+156.0 s  mission {"kind":"intelEarned","tick":3120,"amount":8,"cause":"identified","ref":43,"at":{"x":23,"y":10}}
+157.8 s  destroyed moto_rpg#42(side 1) by apc_eitan#0(side 0) (direct)
+159.3 s  destroyed moto_rpg#43(side 1) by apc_eitan#0(side 0) (direct)
+200.0 s  mission {"kind":"wave","tick":4000,"count":2}
+200.0 s  mission {"kind":"say","tick":4000,"speaker":"idit","text":"A cell and an RPG team out of the west reeds, walking to the camp's door. While anything of theirs stands at it, the camp builds nothing."}
+207.1 s  destroyed wounded_sarim#40(side 1) by apc_eitan#0(side 0) (bleed)
+209.8 s  destroyed wounded_sarim#41(side 1) by apc_eitan#0(side 0) (bleed)
+212.4 s  fires at_team#31(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+212.4 s  fires at_team#39(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+212.4 s  mission {"kind":"intelEarned","tick":4249,"amount":8,"cause":"identified","ref":45,"at":{"x":8,"y":32}}
+213.8 s  mission {"kind":"intelEarned","tick":4277,"amount":8,"cause":"identified","ref":44,"at":{"x":8,"y":32}}
+224.4 s  fires at_team#31(side 0) spike_atgm at rpg_team#44(side 1), left no limit
+224.4 s  fires at_team#39(side 0) spike_atgm at rpg_team#44(side 1), left no limit
+225.7 s  destroyed rpg_team#44(side 1) by jeep_shoded#5(side 0) (direct)
+236.4 s  fires at_team#31(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+236.4 s  fires at_team#39(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+243.6 s  mission {"kind":"built","tick":4872,"unit":"at_team","side":0}
+243.8 s  fires at_team#48(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+248.4 s  fires at_team#31(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+248.4 s  fires at_team#39(side 0) spike_atgm at militia_cell#45(side 1), left no limit
+250.0 s  mission {"kind":"wave","tick":5000,"count":2}
+250.7 s  destroyed militia_cell#45(side 1) by at_team#39(side 0) (direct)
+255.7 s  mission {"kind":"intelEarned","tick":5113,"amount":8,"cause":"identified","ref":49,"at":{"x":20,"y":11}}
+255.7 s  mission {"kind":"roe","tick":5113,"penalty":5,"reason":"fire into protected structure (hamlet)","score":75}
+256.4 s  mission {"kind":"intelEarned","tick":5128,"amount":8,"cause":"identified","ref":50,"at":{"x":21,"y":10}}
+257.9 s  destroyed moto_rpg#50(side 1) by apc_eitan#0(side 0) (direct)
+265.8 s  mission {"kind":"roe","tick":5316,"penalty":5,"reason":"fire into protected structure (hamlet)","score":70}
+274.9 s  destroyed wounded_sarim#46(side 1) by jeep_shoded#5(side 0) (bleed)
+285.6 s  destroyed wounded_sarim#47(side 1) by jeep_shoded#5(side 0) (bleed)
+300.0 s  mission {"kind":"wave","tick":6000,"count":2}
+300.0 s  mission {"kind":"say","tick":6000,"speaker":"idit","text":"Two cells wading for the mill. If the people are still inside it, that is where this fight is now."}
+310.6 s  destroyed wounded_sarim#51(side 1) by at_team#39(side 0) (bleed)
+317.0 s  mission {"kind":"zoneHolder","tick":6340,"zone":"mill_islet","holder":1,"contested":false}
+324.8 s  mission {"kind":"intelEarned","tick":6496,"amount":8,"cause":"identified","ref":53,"at":{"x":23,"y":24}}
+327.6 s  destroyed militia_cell#53(side 1) by ifv_namer#1(side 0) (direct)
+327.9 s  mission {"kind":"intelEarned","tick":6558,"amount":8,"cause":"identified","ref":52,"at":{"x":23,"y":23}}
+328.0 s  mission {"kind":"built","tick":6560,"unit":"at_team","side":0}
+332.1 s  destroyed militia_cell#52(side 1) by ifv_namer#1(side 0) (direct)
+332.1 s  mission {"kind":"zoneHolder","tick":6643,"zone":"mill_islet","holder":-1,"contested":false}
+377.7 s  destroyed wounded_sarim#54(side 1) by apc_eitan#0(side 0) (bleed)
+390.7 s  destroyed wounded_sarim#56(side 1) by ifv_namer#1(side 0) (bleed)
+392.1 s  destroyed wounded_sarim#57(side 1) by ifv_namer#1(side 0) (bleed)
+392.3 s  mission {"kind":"intelEarned","tick":7845,"amount":40,"cause":"objective","ref":"hold_the_head","at":{"x":24,"y":14}}
+392.3 s  mission {"kind":"objective","tick":7845,"id":"hold_the_head","status":"complete"}
+392.3 s  mission {"kind":"say","tick":7845,"speaker":"net","text":"Causeway head held, four minutes. The road is ours as far as the terrace."}
+392.3 s  mission {"kind":"missionEnd","tick":7845,"result":"victory","roeRating":70,"survivors":["apc_eitan","ifv_namer","jeep_shoded","inf_medic_squad","inf_squad","at_team","at_team","at_team","at_team"],"ledger":{"
+objective kill_hallaqs_man: complete
+objective hold_the_head: complete
+objective burn_the_stock: complete
+objective take_the_mill: complete
+alive apc_eitan#0(side 0) at 24.0,15.0 hp 1600
+alive ifv_namer#1(side 0) at 22.5,15.5 hp 2200
+alive jeep_shoded#5(side 0) at 11.0,41.0 hp 520
+alive inf_medic_squad#7(side 0) at 9.5,46.5 hp 360
+alive civilians#16(side 2) at 3.5,1.5 hp 200
+alive civilians#17(side 2) at 3.5,1.5 hp 200
+alive civilians#18(side 2) at 33.5,10.5 hp 200
+alive civilians#19(side 2) at 19.5,24.5 hp 200
+alive civilians#20(side 2) at 20.8,24.5 hp 200
+alive inf_squad#21(side 0) at 11.5,42.5 hp 400
+alive at_team#31(side 0) at 10.5,40.0 hp 380
+alive at_team#39(side 0) at 10.0,39.5 hp 380
+alive at_team#48(side 0) at 9.3,39.5 hp 380
+alive technical#49(side 1) at 20.3,5.1 hp 420
+alive at_team#55(side 0) at 8.5,39.5 hp 380
+structure at 20,13: -1

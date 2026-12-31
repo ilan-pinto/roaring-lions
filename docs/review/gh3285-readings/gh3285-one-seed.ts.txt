@@ -1,0 +1,62 @@
+// GH-3285 scratch, not for merge: replays the winning plans at one seed and prints the Ein Qasab III plan with no marks.
+import type { Sim, SimEvent } from '@lions/sim';
+const LABEL = 'ein_qasab_3_buildup (no marks)';
+Object.assign(process.env, { PT_SEED: process.argv[2], PT_PLAN_CHILD: '1', PT_SWEEP_WORKERS: '0', PT_RELIEF_JOIN: '0', PT_CHALLENGE: '0' });
+delete process.env.PT_POSTURE;
+const { Sim: S } = await import('@lions/sim');
+const lines = new WeakMap<Sim, string[]>();
+const add = (sim: Sim, text: string): void => {
+  let l = lines.get(sim);
+  if (l === undefined) lines.set(sim, (l = []));
+  l.push(`${(sim.tickCount / 20).toFixed(1)} s  ${text}`);
+};
+const proto = S.prototype as unknown as { tick: (this: Sim) => SimEvent[] };
+const original = proto.tick;
+const name = (sim: Sim, i: number): string => (i < 0 ? 'none' : `${sim.unitTypes[sim.state.typeIdx[i]].id}#${i}(side ${sim.state.side[i]})`);
+proto.tick = function (this: Sim): SimEvent[] {
+  const evs = original.call(this);
+  for (const e of evs) {
+    const x = e as unknown as Record<string, number | string>;
+    if (e.kind === 'fire') {
+      const t = this.unitTypes[this.state.typeIdx[e.shooter]];
+      const slot = t.weapons.findIndex((w) => w.id === e.weaponId);
+      if (!['at_team', 'atgm_cell', 'at_nlos_team', 'manpad_team'].includes(t.id) || slot < 0) continue;
+      const w = t.weapons[slot];
+      add(this, `fires ${name(this, e.shooter)} ${w.id} at ${name(this, e.target)}, left ${w.magazine < 0 ? 'no limit' : this.state.storesLeft[e.shooter * 2 + slot]}`);
+    } else if (e.kind === 'destroyed') add(this, `destroyed ${name(this, Number(x.entity))} by ${name(this, Number(x.by))} (${x.cause})`);
+    else if (/structure|collapse/i.test(e.kind) && !/damage|hit/i.test(e.kind)) add(this, `${e.kind} ${JSON.stringify(e).slice(0, 160)}`);
+  }
+  return evs;
+};
+const { tapMissionEvents, runLog } = await import('./playtest-run');
+let current: Sim | undefined;
+let rtNow: unknown;
+let before = 0;
+const keep = (): void => {
+  if (current === undefined || runLog.length !== before + 1) return;
+  const r = runLog[runLog.length - 1];
+  if (r.label !== LABEL) return;
+  const sim = current;
+  const rt = rtNow as { mission: { objectives: { id: string }[] }; objectiveStatus: (id: string) => string };
+  console.info(`== ${r.label}, seed ${process.argv[2]}: ${r.result}, ended at ${(r.endTick / 20).toFixed(1)} s`);
+  for (const l of lines.get(sim) ?? []) console.info(l);
+  for (const o of rt.mission.objectives) console.info(`objective ${o.id}: ${rt.objectiveStatus(o.id)}`);
+  for (let i = 0; i < sim.entityCount; i++)
+    if (sim.state.alive[i] === 1) console.info(`alive ${name(sim, i)} at ${(sim.state.posX[i] / 65536).toFixed(1)},${(sim.state.posY[i] / 65536).toFixed(1)} hp ${(sim.state.hp[i] / 65536).toFixed(0)}`);
+  console.info(`structure at 20,13: ${sim.structureAt(20, 13)}`);
+};
+tapMissionEvents((evs, rt, sim) => {
+  if (sim !== current) {
+    keep();
+    current = sim;
+    rtNow = rt;
+    before = runLog.length;
+  }
+  for (const e of evs) add(sim, `mission ${JSON.stringify(e).slice(0, 200)}`);
+});
+const log = console.log;
+console.log = () => undefined;
+await import('./playtest');
+keep();
+console.log = log;
+process.exit(0);
