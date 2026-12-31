@@ -51,7 +51,7 @@ describe('team colours under simulated colour-vision deficiency', () => {
   // GH-3326: the enemy colour as TEXT (`team.hostile_text`: menu strings, the offensive cursors) beside the warning colour, flat,
   // because the interface goes through no tone mapper. Each set as its own player sees it, the default plainly. Nothing held this
   // pair, so a lighter deuteranopia yellow took it from 27.4 to 19.4 unseen.
-  const texts = { default: palette.reserved.team.colors, ...palette.reserved.team.variants };
+  const texts: Record<string, Record<string, string>> = { default: palette.reserved.team.colors, ...palette.reserved.team.variants };
   for (const [set, kind] of [['default', null], ...KINDS.map((k) => [k, k] as const)] as const) {
     it(`${set}: the enemy colour as text stays apart from the warning colour by ΔE ≥ ${FLOOR}`, () => {
       const { hostile_text, neutral } = texts[set];
