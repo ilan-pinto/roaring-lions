@@ -1,21 +1,29 @@
 # GH-3272: the valley beyond the edge, today beside new
 
-`e5f29c187` against its branch point `6f887fff4`. Metal on an M3 Pro, 1440x900 at 2x, High, the sandbox with its fog as a player sees it. Cameras from `docs/notes/gh3272/CAMERAS.md`.
+Metal on an M3 Pro, 1440x900 at 2x, High, the sandbox with its fog as a player sees it. Cameras from `docs/notes/gh3272/CAMERAS.md`. Each sheet has four views: the skyline, the map's edge at play zoom, the south edge at play zoom, and fully zoomed out.
 
-Each sheet has four views: the skyline, the map's edge at play zoom, the south edge at play zoom, and fully zoomed out.
+| Picture | Map | New | Today |
+|---|---|---|---|
+| `1`, `3`, `4` | Wadi Halam I, III and V | `80587b380` | `09be7051d` |
+| `5` | the green ground map | `80587b380` | `09be7051d` |
+| `7`, `8` | Ein Qasab III and Jebel Matar, in rain | `80587b380` | `09be7051d` |
+| `2`, `6`, `9` | Wadi Halam II, Ein Qasab and Wadi Halam IV (the control) | `e5f29c187` | `6f887fff4` |
 
-| Picture | Map |
+The last row was not taken again: those three maps have the same valley pieces in both versions.
+
+**Dark slab on the wall:** none on any of the six new sheets. Today's Ein Qasab III and Jebel Matar each show one, so the change also cures two shipped maps. Wadi Halam IV keeps its one slab, as approved.
+
+**Repeated skyline**
+
+| Map | What I see |
 |---|---|
-| `1` to `4` | Wadi Halam I, II, III and V |
-| `5` | the green ground map |
-| `6` | Ein Qasab, in rain |
-| `7`, `8` | Ein Qasab III and Jebel Matar: hills already shipped, rearranged |
-| `9` | Wadi Halam IV, the control: only the moving units differ |
+| Wadi Halam I | the same rockfall patch twice on the west wall, seen zoomed out |
+| Wadi Halam III | the same rockfall patch three times: west, north near the corner, north at the far end. Zoomed out, the two outer ones face each other and read as a mirror image |
+| Wadi Halam V | the same rockfall patch twice on the north wall, seen zoomed out |
+| Green ground map | no repeat on the map itself |
+| Ein Qasab III | the mirror image is gone: one side valley is near the corner, the other far |
+| Jebel Matar | both side valleys are the same distance from the corner, so the outline is even on both sides. The rockfall is on one side only, which keeps it from reading as a mirror image |
 
-**What to look at**
+The rockfall belongs to one wall piece, `bd_wall_far_c`; each patch is one of that piece. The green ground map and Ein Qasab III use the same wall pieces in the same places, so their skylines are close to each other.
 
-- **Good:** the grass outside meets the grass inside on the lit side, with no visible seam. No two of the Wadi Halam maps share a skyline.
-- **Ein Qasab III:** its two side valleys sit the same distance from the corner, so the skyline is a mirror image of itself. Moving one would cure it.
-- **Dark slabs on the ridge** are the kit's own slot, not a bad join: `bd_wall_far_b` is "a narrow slot cut back into the wall", and its shaded side shows as a slab when zoomed out. One slab for each of that piece: two on Wadi Halam III and V, one on Wadi Halam I, the green ground map, Jebel Matar and Wadi Halam IV, none on Wadi Halam II.
-- **A paper-thin yellow terrace** at the mouth of every side valley. It is in the kit, so Wadi Halam IV has it too.
-- **The ground outside is brighter than unseen ground inside**, and softer than the map at play zoom. Both are as on Wadi Halam IV.
+**Also there, as on Wadi Halam IV:** a paper-thin yellow terrace at the mouth of every side valley, and ground outside that is brighter than unseen ground inside and softer than the map at play zoom.
