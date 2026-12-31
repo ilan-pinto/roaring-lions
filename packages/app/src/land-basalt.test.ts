@@ -74,15 +74,15 @@ describe('GH-3395: a basalt desert, by the map\'s own block', () => {
   });
 
   it('keeps today\'s tone on the ground a unit stands on, and puts the black in the rock and the boulders', () => {
-    // Falsify: `BASALT_GROUND.open` -> 'karst.4'; `BASALT_ROCK.shade` -> 'limestone.5'.
+    // Falsify: `BASALT_GROUND.open` -> 'karst.4'; `BASALT_ROCK.shade` -> 'limestone.5'; `BASALT_GROUND.layer1` -> 'karst.0'.
     const tones = tonesFor(JSON_);
     expect(tones.open).toBe(paletteColor('limestone.3'));
     expect(tones.rock).toBe(paletteColor('karst.4'));
     expect(tones.rockLit).toBe(paletteColor('karst.3'));
     expect(tones.blocked).toBe(paletteColor('karst.3'));
-    // Boulders a shade off the darkest, with the darkest on a share of them.
+    // The boulders a shade off the darkest, and a pale beige grey mudflat (the darker one read as snow no longer).
+    expect(tones.earth).toBe(paletteColor('karst.1'));
     expect(tones.decorColors?.['boulder:rock']).toBe(paletteColor('karst.3'));
-    expect(tones.decorColors?.['boulder:rock:dark']).toBe(paletteColor('karst.4'));
     expect(tones.paletteRamps).toContain('karst');
   });
 
