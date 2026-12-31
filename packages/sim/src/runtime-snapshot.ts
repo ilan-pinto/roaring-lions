@@ -503,6 +503,7 @@ function expectedLength(len: RuntimeLength, d: Decoder): number | null {
 function scalarRange(path: string, d: Decoder): readonly [number, number] {
   if (ENTITY_PATHS.has(path)) return [0, d.f.capacity - 1];
   if (path === 'MissionRuntime.routeFoundBy.key()') return [0, (internals(d.f.sim).tnAlive as Uint8Array).length - 1];
+  if (path === 'MissionRuntime.tunnelsSeen{}') return [0, (internals(d.f.sim).tnAlive as Uint8Array).length - 1];
   if (path === 'MissionRuntime.enemyLast[]') return [-1, (d.f.rt.enemyMenu as unknown[]).length - 1];
   if (path === 'MissionRuntime.appendedAnchors[]' || path === 'MissionRuntime.appendedAnchors1[]') return [0, d.f.sim.structureCount - 1];
   if (path === 'WorksCharge.structType') return [0, d.f.sim.structureTypes.length - 1];

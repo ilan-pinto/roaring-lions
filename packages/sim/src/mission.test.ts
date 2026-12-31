@@ -19,9 +19,10 @@ import {
   type ObjectiveJson,
   type PlacementJson,
 } from './mission';
+import { encodeRuntimeSection } from './runtime-snapshot';
+import { encodeSim, restoreSim } from './snapshot';
 import { corridorCut, corridorRoute, makeRouteSource } from './corridor';
 import { CREDIT_WEIGHTS, creditInputFrom, creditsFor } from './credits';
-import { encodeSim, restoreSim } from './snapshot';
 import type { TunnelRouteJson } from './tunnels';
 import { CF_CELL, CF_CIV, CF_KDF, CF_WOUNDED } from './civ-fire-world.test-helper';
 
@@ -5732,6 +5733,8 @@ describe('collapse objective', () => {
   const DISTRICT = [2, 2, 8, 8] as const;
   /** Open ground holding no mouths at all. */
   const BARE = [14, 10, 2, 2] as const;
+  /** Holds tn_a's mouth (3,3) and not tn_b's (4,6). */
+  const ONE_MOUTH = [2, 2, 3, 3] as const;
 
   function collapseWorld(over: Partial<ObjectiveJson> = {}) {
     const sim = new Sim({ seed: 7, width: 24, height: 16, capacity: 16 });
@@ -5755,7 +5758,7 @@ describe('collapse objective', () => {
         return squad;
       },
       markers: {},
-      zones: { district: DISTRICT, bare: BARE },
+      zones: { district: DISTRICT, bare: BARE, one: ONE_MOUTH },
       tunnels: ROUTES,
     });
     rt.start();
@@ -5774,6 +5777,101 @@ describe('collapse objective', () => {
       expect.objectContaining({ kind: 'objective', id: 'o_collapse', status: 'complete' })
     );
     expect(rt.objectiveStatus('o_collapse')).toBe('complete');
+  });
+
+  // GH-3374: the count the objective line draws. Routes 0 and 1 are the objective's; 2 (tn_far) is not.
+  describe('the tunnel count', () => {
+    const tally = (rt: MissionRuntime) => rt.objectiveList.find((o) => o.id === 'o_collapse')?.tunnels;
+
+    it('reads none found, then one found', () => {
+      const { sim, rt } = collapseWorld();
+      expect(tally(rt)).toEqual({ total: 2, found: 0, down: 0 });
+      sim.identifyTunnelTo(0, 0);
+      expect(tally(rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('counts neither a route the other side holds nor a route outside the objective', () => {
+      const { sim, rt } = collapseWorld();
+      sim.identifyTunnelTo(1, 0);
+      sim.identifyTunnelTo(0, 2);
+      sim.debugCollapseTunnel(2);
+      expect(tally(rt)).toEqual({ total: 2, found: 0, down: 0 });
+    });
+
+    it('counts a route that is down as found, seen or not', () => {
+      const { sim, rt } = collapseWorld();
+      sim.debugCollapseTunnel(0);
+      expect(tally(rt)).toEqual({ total: 2, found: 1, down: 1 });
+      sim.identifyTunnelTo(0, 1);
+      expect(tally(rt)).toEqual({ total: 2, found: 2, down: 1 });
+      sim.debugCollapseTunnel(1);
+      expect(tally(rt)).toEqual({ total: 2, found: 2, down: 2 });
+    });
+
+    /** Runs the world until side 0's contact with `route` is below `level`. */
+    const fade = (w: ReturnType<typeof collapseWorld>, route: number, level: number, step: boolean): void => {
+      for (let t = 0; t < 2000 && w.sim.tunnelContactLevel(0, route) >= level; t++) {
+        w.sim.tick();
+        if (step) w.rt.step([]);
+      }
+    };
+    /** Saves `from` as a mid-mission save does and restores it onto a fresh world; returns that world and the rows the
+     *  save's runtime section names. */
+    const reload = (from: ReturnType<typeof collapseWorld>) => {
+      const rows = JSON.parse(new TextDecoder().decode(encodeRuntimeSection(from.rt, from.sim))) as Record<string, unknown>;
+      const to = collapseWorld();
+      restoreSim(to.sim, encodeSim(from.sim, {}, from.rt), to.rt);
+      return { rows, to };
+    };
+
+    it('keeps a route found once the contact has faded', () => {
+      const w = collapseWorld();
+      w.sim.identifyTunnelTo(0, 0);
+      w.rt.step([]);
+      fade(w, 0, 1, true);
+      expect(w.sim.tunnelContactLevel(0, 0)).toBe(0); // premise: the mark is gone
+      expect(tally(w.rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('does not count a route only suspected, at once or later', () => {
+      const w = collapseWorld();
+      (w.sim as unknown as { tnContactState: Uint8Array }).tnContactState[0] = 1; // side 0, route 0: spoil only
+      expect(w.sim.tunnelContactLevel(0, 0)).toBe(1); // premise: suspected
+      expect(tally(w.rt)).toEqual({ total: 2, found: 0, down: 0 });
+      w.rt.step([]);
+      expect(tally(w.rt)).toEqual({ total: 2, found: 0, down: 0 });
+    });
+
+    it('carries a faded find through a save', () => {
+      const w = collapseWorld();
+      w.sim.identifyTunnelTo(0, 1);
+      w.rt.step([]);
+      fade(w, 1, 1, true);
+      const { rows, to } = reload(w);
+      expect(rows.tunnelsSeen).toEqual([1]);
+      expect(to.sim.tunnelContactLevel(0, 1)).toBe(0); // premise: the sim holds no contact either
+      expect(tally(to.rt)).toEqual({ total: 2, found: 1, down: 0 });
+    });
+
+    it('writes the list to every save, an empty one included', () => {
+      const w = collapseWorld();
+      w.sim.debugCollapseTunnel(0);
+      const { rows, to } = reload(w); // the mission has not stepped, so nothing is remembered yet
+      expect(rows.tunnelsSeen).toEqual([]);
+      expect(tally(to.rt)).toEqual({ total: 2, found: 1, down: 1 });
+    });
+
+    it('refuses a save whose list names a route no sim can hold', () => {
+      const w = collapseWorld();
+      (w.rt as unknown as { tunnelsSeen: Set<number> }).tunnelsSeen.add(16); // the sim holds routes 0 to 15
+      expect(() => reload(w)).toThrow(/tunnelsSeen/);
+    });
+
+    it('gives an objective over one route no count', () => {
+      const { rt } = collapseWorld({ target: 'one' });
+      expect(rt.objectiveStatus('o_collapse')).toBe('active'); // premise: the zone does hold a route
+      expect(tally(rt)).toBeUndefined();
+    });
   });
 
   it('does not complete while one route in the zone still stands', () => {

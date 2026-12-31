@@ -181,16 +181,33 @@ export interface GameRecord {
   firstContactTick: number | null;
   /** `move` orders the commander issued (the scout's; the march and the sweep are attack-moves). */
   moveOrders: number;
+  /**
+   * GH-3296: every order the commander put in a frame, with its tick, folded into one number (FNV-1a over `tick:JSON`, in frame order). Two
+   * builds that give the same orders on the same seed read the same number, so "its orders did not change in this room" is a comparison of
+   * two runs, not a reading of the code. 0x811c9dc5 (the empty fold) for a game with no order.
+   */
+  orderDigest: number;
 }
+
+/** FNV-1a, 32 bits, over a string's UTF-16 code units: the fold of `GameRecord.orderDigest`. */
+export function foldOrder(h: number, tick: number, cmd: Command): number {
+  const text = `${tick}:${JSON.stringify(cmd)}`;
+  let x = h;
+  for (let i = 0; i < text.length; i++) x = Math.imul(x ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return x;
+}
+export const ORDER_DIGEST_EMPTY = 0x811c9dc5;
 
 /** Plays one game of a cell on one seed. Never throws for a cell: a refusal or an error is a record. */
 export type CommanderKind = 'rush' | 'silent' | 'slice1' | 'slice2' | 'slice3' | 'slice4';
-export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions } = {}): GameRecord {
+/** `opponent` (GH-3296, the scenario tests): the other seat plays the commander with these options, in place of the cell's baseline. */
+/** `watch`: each decision of the commander, as its view showed it and as it answered. For a test that asks who was ordered and who was kept; it cannot change the game. */
+export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions; opponent?: CommanderOptions; watch?: (view: Parameters<CommanderPolicy>[0], out: ReturnType<CommanderPolicy>) => void } = {}): GameRecord {
   const t0 = Date.now();
   const base: GameRecord = {
     cell, seed, commanderFaction: commanderFaction(cell), status: 'played', ticks: 0, capTicks: 0, winner: 'undecided', by: '',
     commanderOrders: 0, buildOrders: 0, ownUnitsEnd: 0, enemyUnitsEnd: 0, zoneSamplesHeld: 0, ordersPerMin: 0, firstOrderTick: null, maxSilentTicks: 0, maxIdleSilentTicks: 0, maxAwaySilentTicks: 0, stallLiteral: false, stallIdle: false, stallAway: false, wallMs: 0,
-    builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0,
+    builtKinds: { anti: 0, inf: 0, other: 0 }, enemyPeak: { armour: 0, soft: 0 }, seenPeak: { armour: 0, soft: 0 }, firstContactTick: null, moveOrders: 0, orderDigest: ORDER_DIGEST_EMPTY,
   };
   let config: MatchConfig;
   try {
@@ -241,6 +258,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     const seenPeak = { armour: 0, soft: 0 };
     let firstContact: number | null = null;
     let moveOrders = 0;
+    let orderDigest = ORDER_DIGEST_EMPTY;
     const enemySide = (commanderSide === 0 ? 1 : 0) as 0 | 1;
     let zoneSamplesHeld = 0;
     let first: number | null = null;
@@ -250,9 +268,12 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     const commander: SeatLike = o.commander === 'silent'
       ? new PassiveSeat()
       : new ComputerSeat({ seat: cell.commanderSeat, side: commanderSide, ...(o.commander === 'slice1' || o.commander === 'slice2' || o.commander === 'slice3' || o.commander === 'slice4' ? { commander: watching(o.commander === 'slice1' ? createCommander({ scout: false, counter: false, ...o.options }) : o.commander === 'slice2' ? createCommander({ scout: true, counter: true, ...o.options }) : o.commander === 'slice3' ? createCommander({ scout: false, counter: false, retreat: true, ...o.options }) : createCommander({ scout: false, counter: false, mass: true, ...o.options })) } : {}) });
-    const other: SeatLike = cell.baseline === 'passive'
-      ? new PassiveSeat()
-      : new ComputerSeat({ seat: (1 - cell.commanderSeat) as Seat, side: config.seats[1 - cell.commanderSeat].side });
+    const otherSeat = (1 - cell.commanderSeat) as Seat;
+    const other: SeatLike = o.opponent !== undefined
+      ? new ComputerSeat({ seat: otherSeat, side: config.seats[otherSeat].side, commander: createCommander({ scout: false, counter: false, ...o.opponent }) })
+      : cell.baseline === 'passive'
+        ? new PassiveSeat()
+        : new ComputerSeat({ seat: otherSeat, side: config.seats[otherSeat].side });
     const seats: [SeatLike, SeatLike] = cell.commanderSeat === 0 ? [commander, other] : [other, commander];
     /** The commander, as the instrument watches it: what its own view shows it each decision (never fed back). */
     function watching(inner: CommanderPolicy): CommanderPolicy {
@@ -263,12 +284,15 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
         for (const k of v.contacts) { const cl = classOf(k.type); if (cl === 'armour') a++; else if (cl === 'soft') sft++; }
         seenPeak.armour = Math.max(seenPeak.armour, a);
         seenPeak.soft = Math.max(seenPeak.soft, sft);
-        return inner(v, c);
+        const out = inner(v, c);
+        o.watch?.(v, out);
+        return out;
       };
     }
     const transport = new PairTransport(seats, (seat, tick, cmd) => {
       if (seat !== cell.commanderSeat) return;
       orders++;
+      orderDigest = foldOrder(orderDigest, tick, cmd);
       if (cmd.kind === 'move') moveOrders++;
       if (cmd.kind === 'build') {
         buildOrders++;
@@ -334,7 +358,7 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
     return {
       ...base, ticks: end, capTicks, winner, by, commanderOrders: orders, buildOrders, ownUnitsEnd: living(commanderSide), enemyUnitsEnd: living(commanderSide === 0 ? 1 : 0), zoneSamplesHeld, ordersPerMin: end > 0 ? (orders * 1200) / end : 0, firstOrderTick: first, maxSilentTicks: maxSilent,
       maxIdleSilentTicks: maxIdleSilent, maxAwaySilentTicks: maxAwaySilent, stallLiteral: maxSilent >= STALL_TICKS, stallIdle: maxIdleSilent >= STALL_TICKS, stallAway: maxAwaySilent >= STALL_TICKS, wallMs: Date.now() - t0,
-      builtKinds, enemyPeak, seenPeak, firstContactTick: firstContact, moveOrders,
+      builtKinds, enemyPeak, seenPeak, firstContactTick: firstContact, moveOrders, orderDigest,
     };
   } catch (e) {
     return { ...base, status: 'error', note: (e as Error).message, wallMs: Date.now() - t0 };
@@ -511,6 +535,8 @@ async function main(argv: readonly string[]): Promise<void> {
   const resume = argv.includes('--resume');
   const commander = (argOf('commander', argv) ?? 'rush') as CommanderKind;
   const options = argOf('options', argv) === undefined ? undefined : (JSON.parse(argOf('options', argv) as string) as CommanderOptions);
+  // GH-3296: `--opponent=<json>` seats the commander with these options at the other end too, in place of the cell's baseline (the record still names the cell).
+  const opponent = argOf('opponent', argv) === undefined ? undefined : (JSON.parse(argOf('opponent', argv) as string) as CommanderOptions);
   const seats = argOf('seats', argv)?.split(',').map(Number) as Seat[] | undefined;
   const cells = cellsOf({ maps, modes, baselines, ...(seats ? { seats } : {}) });
   mkdirSync(out, { recursive: true });
@@ -524,7 +550,7 @@ async function main(argv: readonly string[]): Promise<void> {
     for (const cell of cells) for (let s = 0; s < seeds; s++) {
       if (k++ % n !== i) continue;
       if (done > 0) { done--; continue; }
-      appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options }))}\n`);
+      appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options, ...(opponent === undefined ? {} : { opponent }) }))}\n`);
     }
     return;
   }
@@ -536,7 +562,7 @@ async function main(argv: readonly string[]): Promise<void> {
     })));
   } else {
     const file = join(out, 'games.0.jsonl');
-    for (const cell of cells) for (let s = 0; s < seeds; s++) appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options }))}\n`);
+    for (const cell of cells) for (let s = 0; s < seeds; s++) appendFileSync(file, `${JSON.stringify(playGame(cell, seedOf(s), { commander, options, ...(opponent === undefined ? {} : { opponent }) }))}\n`);
   }
   const records: GameRecord[] = [];
   for (const f of readdirSync(out).filter((n) => /^games\.\d+\.jsonl$/.test(n))) {

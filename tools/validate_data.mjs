@@ -11,7 +11,7 @@
 //   data/maps/**     against data/schemas/map.schema.json, plus grid
 //                    dimensions and marker/zone bounds
 //   data/tutorial/** against data/schemas/tutorial.schema.json, plus every predicate's
-//                    trigger, objective and unit names in tools/validate_tutorial_refs.mjs (GH-2454)
+//                    trigger, objective, unit and zone names in tools/validate_tutorial_refs.mjs (GH-2454)
 //   data/doctrines/*.json against data/schemas/doctrine.schema.json, plus the
 //                    menu and budget rules in tools/validate_doctrine.mjs (picks/ skipped: it is not a base)
 //   data/doctrines/picks/** against data/schemas/doctrine_pick.schema.json (GH-1383), plus P1-P10 in
@@ -84,9 +84,11 @@ import { releaseNotesFailures } from './validate_release_notes.mjs';
 import { symlinkProblems } from './ci/release-notes-md.mjs';
 import { challengeFailures } from './validate_challenges.mjs';
 import { contentManifestFailures } from './content_manifest.mjs';
+import { duplicateKeyFailures } from './validate_duplicate_keys.mjs';
 import { arenaResultsFailures } from './validate_arena_results.mjs';
 import { breachStanceFailures, garrisonStanceFailures, garrisonWeaponFailures } from './validate_garrison.mjs';
 import { assaultOrderOwnerFailures, officerIdsOf, officerNamedFailures, officerSlotFailures, officerUnitFailures } from './validate_officers.mjs';
+import { footprintFailures } from './validate_footprint.mjs';
 import { sortieFailures, stagedSortieFailures } from './validate_sortie.mjs';
 import { repairFailures } from './validate_repair.mjs';
 import { gateFailures } from './validate_gate.mjs';
@@ -471,6 +473,8 @@ const garrisonableSymbols = new Set(
     if (u) failures.push(...garrisonWeaponFailures(u, rel(file)));
     // GH-57 S1: fixed-wing flight and sortie blocks, which the schema cannot hold to the rest of the file.
     if (u) failures.push(...sortieFailures(u, rel(file)));
+    // GH-3293 (GH-1360 S5c): every ground unit has a body, and a foot body is a circle that fits its formation slot.
+    if (u) failures.push(...footprintFailures(u, rel(file)));
     // GH-10 S1: the `repair` block and the `repair` ability come together, or not at all.
     if (u) failures.push(...repairFailures(u, rel(file)));
     // A carrier that cannot carry is a contradiction the schema cannot see.
@@ -1154,11 +1158,11 @@ const garrisonableSymbols = new Set(
       failures.push(`${rel(file)}: mission "${tu.mission}" is not a mission in data/missions`);
       continue;
     }
-    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file)));
     const map = mapsById.get(mission.map?.file);
+    const zoneNames = new Set(Object.keys(map?.zones ?? {}));
+    failures.push(...tutorialPredicateRefFailures(tu, mission, tutorialUnitIds, rel(file), zoneNames));
     if (!map) continue; // already reported by the mission cross-check above
     const markerNames = new Set(Object.keys(map.markers ?? {}));
-    const zoneNames = new Set(Object.keys(map.zones ?? {}));
     for (const step of tu.steps ?? []) {
       const marker = step.focus?.marker;
       if (marker && !markerNames.has(marker)) {
@@ -1412,6 +1416,12 @@ const garrisonableSymbols = new Set(
       failures.push(...englishPlaceFailures('data/locales/en/places.json', null, worldJson, []));
     }
   }
+}
+
+// --- a key written twice in a locale file (GH-2994) ------------------------
+// Read as TEXT: JSON.parse keeps the last of two and says nothing, so no check over the parsed documents can see it.
+for (const file of [...jsonFilesIn(join(ROOT, 'packages/app/src/i18n')), ...jsonFilesIn(join(ROOT, 'data/locales'))]) {
+  failures.push(...duplicateKeyFailures(rel(file), readFileSync(file, 'utf8')));
 }
 
 // --- chrome catalogues (GH-1406) --------------------------------------------

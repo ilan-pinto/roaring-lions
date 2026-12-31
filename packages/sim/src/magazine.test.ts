@@ -72,7 +72,10 @@ describe('each round fired costs one, and at zero the weapon is silent', () => {
     expect(own.map((e) => (e.kind === 'fire' ? e.structure : -1))).toEqual([h, h, h]);
     expect(sim.state.storesLeft[crew * 2]).toBe(0);
   });
-  it('a dry crew picks nothing: no target, no structure, not engaging, and an attack-move walks on to its goal', () => {
+  // GH-3282 (missile resupply, rule 7, accepted by the lead on 28 Dec 2026) changed the second half of this on purpose. Until then a
+  // dry ground unit on an attack-move was "not engaging" and walked on to its goal past the enemy; now it stops where it would
+  // have stopped to fire (`restock.test.ts` holds that rule's own tests). What GH-3016 set stays: it picks no target and fires nothing.
+  it('a dry crew picks nothing: no target, no structure; on an attack-move it stops by the enemy it would have fired at (GH-3282)', () => {
     const { sim, idx } = field([crewOf(3), MW_HULK]);
     const crew = sim.spawn(idx[0], 0, at(4), at(5));
     sim.spawn(idx[1], 1, at(11), at(5));
@@ -80,6 +83,22 @@ describe('each round fired costs one, and at zero the weapon is silent', () => {
     sim.queueCommand({ kind: 'attackMove', ids: [crew], x: at(4), y: at(12) });
     const es = run(sim, 300);
     expect(shots(es, crew)).toEqual([]);
+    expect([sim.state.curTarget[crew], sim.state.curStructure[crew], col(sim, 'engaging')[crew]]).toEqual([-1, -1, 1]);
+    // It stops where a crew with rounds stops, short of its goal on row 12.
+    const armed = field([crewOf(10000), MW_HULK]);
+    const other = armed.sim.spawn(armed.idx[0], 0, at(4), at(5));
+    armed.sim.spawn(armed.idx[1], 1, at(11), at(5));
+    armed.sim.queueCommand({ kind: 'attackMove', ids: [other], x: at(4), y: at(12) });
+    expect(shots(run(armed.sim, 300), other).length).toBeGreaterThan(0);
+    expect(sim.state.posY[crew]).toBe(armed.sim.state.posY[other]);
+    expect(sim.state.posY[crew] >> 16).toBeLessThan(12);
+  });
+  it('with no enemy in reach a dry crew on an attack-move walks to its goal, not engaging', () => {
+    const { sim, idx } = field([crewOf(3)]);
+    const crew = sim.spawn(idx[0], 0, at(4), at(5));
+    empty(sim, crew);
+    sim.queueCommand({ kind: 'attackMove', ids: [crew], x: at(4), y: at(12) });
+    run(sim, 300);
     expect([sim.state.curTarget[crew], col(sim, 'engaging')[crew]]).toEqual([-1, 0]);
     expect(sim.state.posY[crew] >> 16).toBe(12);
   });

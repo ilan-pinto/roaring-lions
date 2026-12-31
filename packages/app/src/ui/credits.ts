@@ -6,8 +6,8 @@
  * and `LICENSE`, so nothing rendered here can drift silently from what
  * actually ships.
  *
- * The OFL texts themselves are NOT bundled into this screen: each font's
- * `<details>` fetches its licence file from `${base}fonts/${licenceFile}`
+ * The licence texts themselves are NOT bundled into this screen: each
+ * `<details>` (a font's, or a library's that ships one) fetches its file
  * through `deps.fetchText` the first time it is opened, and never again --
  * a player who never expands one costs the game zero extra requests. A
  * failed fetch (offline, a 404) shows a plain fallback line rather than an
@@ -96,6 +96,48 @@ function licenceBody(into: HTMLElement, text: string): void {
   }
 }
 
+/** A fold holding one shipped licence text, read the first time it is opened. `file` is a path under `deps.base`. */
+function licenceFold(deps: CreditsDeps, title: string, region: string, file: string): HTMLDetailsElement {
+  const d = document.createElement('details');
+  d.className = 'rl-credits__font';
+  const summary = document.createElement('summary');
+  summary.textContent = title;
+  d.appendChild(summary);
+  // A scrolling region, so a keyboard can reach it (PA-29: no longer a `<pre>`).
+  const licenceEl = document.createElement('div');
+  licenceEl.className = 'rl-credits__licence-text';
+  licenceEl.tabIndex = 0;
+  licenceEl.setAttribute('role', 'region');
+  licenceEl.setAttribute('aria-label', region);
+  d.appendChild(licenceEl);
+  let loaded = false;
+  summary.addEventListener('click', () => {
+    if (loaded) return;
+    loaded = true;
+    deps
+      .fetchText(`${deps.base}${file}`)
+      .then((text) => {
+        licenceBody(licenceEl, text);
+      })
+      .catch(() => {
+        licenceEl.textContent = t('credits.font.unavailable');
+      });
+  });
+  return d;
+}
+
+/**
+ * The `fetchText` the app passes. Rejects on a network failure, a non-OK answer, or a page sent in the file's place: the
+ * web host answers a missing path with the game's own HTML and a 200, which must not be shown as a licence.
+ */
+export async function fetchLicenceText(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  const type = res.headers.get('content-type') ?? '';
+  if (type.startsWith('text/html')) throw new Error(`${url}: ${type}`);
+  return res.text();
+}
+
 function section(body: HTMLElement, title: string): HTMLElement {
   const h = document.createElement('h3');
   h.className = 'rl-credits__section';
@@ -133,15 +175,11 @@ export function showCredits(stage: HTMLElement, deps: CreditsDeps): Disposer {
     a.rel = 'noopener noreferrer';
     a.textContent = `${lib.name} ${lib.version}`;
     li.append(a, document.createTextNode(` — ${lib.licence}`));
-    // GH-1223: a licence that asks for its text to travel with the work (Apache-2.0 4(a)) links the shipped copy.
+    // GH-1223: a licence that asks for its text to travel with the work (Apache-2.0 4(a)) shows the shipped copy.
+    // GH-3397: in the screen, not in a new window: the desktop build opens no window of its own.
     if (lib.licenceFile !== undefined) {
-      const text = document.createElement('a');
-      text.href = `${deps.base}${lib.licenceFile}`;
-      text.target = '_blank';
-      text.rel = 'noopener noreferrer';
-      text.className = 'rl-credits__licence-link';
-      text.textContent = t('credits.library.licenceText');
-      li.append(document.createTextNode(' '), text);
+      const title = t('credits.font.licenceRegion', { family: lib.name });
+      li.appendChild(licenceFold(deps, title, title, lib.licenceFile));
     }
     libs.appendChild(li);
   }
@@ -150,32 +188,9 @@ export function showCredits(stage: HTMLElement, deps: CreditsDeps): Disposer {
   // --- Type -------------------------------------------------------------------
   const type = section(p.body, t('credits.type'));
   for (const font of CREDITS.fonts) {
-    const d = document.createElement('details');
-    d.className = 'rl-credits__font';
-    const summary = document.createElement('summary');
-    summary.textContent = t('credits.font.summary', { family: font.family, holder: font.holder });
-    d.appendChild(summary);
-    // A scrolling region, so a keyboard can reach it (PA-29: no longer a `<pre>`).
-    const licenceEl = document.createElement('div');
-    licenceEl.className = 'rl-credits__licence-text';
-    licenceEl.tabIndex = 0;
-    licenceEl.setAttribute('role', 'region');
-    licenceEl.setAttribute('aria-label', t('credits.font.licenceRegion', { family: font.family }));
-    d.appendChild(licenceEl);
-    let loaded = false;
-    summary.addEventListener('click', () => {
-      if (loaded) return;
-      loaded = true;
-      deps
-        .fetchText(`${deps.base}fonts/${font.licenceFile}`)
-        .then((text) => {
-          licenceBody(licenceEl, text);
-        })
-        .catch(() => {
-          licenceEl.textContent = t('credits.font.unavailable');
-        });
-    });
-    type.appendChild(d);
+    const summary = t('credits.font.summary', { family: font.family, holder: font.holder });
+    const region = t('credits.font.licenceRegion', { family: font.family });
+    type.appendChild(licenceFold(deps, summary, region, `fonts/${font.licenceFile}`));
   }
 
   // --- Art and models -----------------------------------------------------

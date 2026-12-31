@@ -104,8 +104,22 @@ describe('CREDITS', () => {
     expect(text).not.toMatch(/ElevenLabs Sound Effects and are left out/);
     expect(text).toMatch(/stand-ins[^.]*left out of any commercial release/i);
     expect(text.match(/fire-support effects[^.]*\./)?.[0]).not.toMatch(/left out/);
-    // The other cues and effects: made in code, no model -- so the class is bounded.
-    expect(text).toMatch(/Every other sound effect and interface cue is made in code, with no generative model/i);
+    // The recorded battle sounds (GH-1904), the lead's words, then the rest: made in code, no model -- so the class is bounded.
+    expect(text).toContain(
+      'The sounds of guns, missile and mortar launches, near misses, hits through armour, active protection and destroyed units are cut from real recordings on Freesound, released under CC0. Every other sound effect and interface cue is made in code, with no generative model.'
+    );
+    // The sentence names exactly the sets cut from Freesound: a set that joins or leaves them needs new words from the lead.
+    const { sets } = JSON.parse(readFileSync(`${ROOT}data/audio.json`, 'utf8')) as {
+      sets: Record<string, { variants: { source: string; license: string }[] }>;
+    };
+    const recorded = Object.entries(sets).filter(([, s]) => s.variants.some((v) => v.source.includes('freesound.org')));
+    expect(recorded.map(([k]) => k).sort()).toEqual(
+      ['small_arms', 'hmg', 'autocannon', 'tank_gun', 'atgm_launch', 'mortar_thump', 'near_miss', 'impact_pen', 'aps_intercept', 'destroyed'].sort()
+    );
+    for (const v of recorded.flatMap(([, s]) => s.variants)) {
+      expect(v.source).toMatch(/^https:\/\/freesound\.org\//);
+      expect(v.license).toBe('CC0-1.0');
+    }
     // The art gates it used to cite were retired with validate:assets (#374).
     expect(text).not.toMatch(/four art gates/i);
   });

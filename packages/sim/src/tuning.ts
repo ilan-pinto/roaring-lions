@@ -369,12 +369,14 @@ export const SEP_THRU_HALT_TILES_SQ = 147456;
  *  (`sepMayRefuse`). It limits no refusal while it runs: a halt has SEP_THRU_HALT_TILES_SQ, and the clearing at
  *  the end of a leg needs no distance limit. (It was first the halt's own limit too: the manager's number, 22 Dec.) */
 export const SEP_THRU_TILES_SQ = 1638400;
-/** `sepThru` values. 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
+/** `sepThru` values, for a hull (a team on foot has its own, below). 0: nothing owed. 1..SEP_THRU_TICKS: PASSING, the count of ticks since a halt to fire was
  *  refused (it is accepted at SEP_THRU_HALT_TICKS, so nothing writes above that). SEP_THRU_CLEAR+1..SEP_THRU_CLEAR+SEP_THRU_TICKS: CLEARING, the count since the end of a leg was refused.
  *  SEP_THRU_HELD: the stop was accepted, and is not tested again until the vehicle has really driven off: a step,
  *  not a pinned crawl, that leaves it clear of every standing hull. SEP_THRU_HOLD: stepFocus stopped the vehicle
  *  this tick to hold an attack order, and stepMovement has yet to say whether it may (never outlives the tick).
- *  Nothing writes 41..126, 128 or 249..254. */
+ *  Nothing writes 41..126, 128 or 249..254 for a hull. A team on foot (a circle, GH-3293) counts its pass through a
+ *  crossing team in the same column: 1..SEP_THRU_TICKS, the ticks since the pass began plus one, and SEP_THRU_HELD once it
+ *  has run out. So 41..120 are taken, and only 121..126, 128 and 249..254 are free. */
 export const SEP_THRU_HOLD = 127;
 export const SEP_THRU_CLEAR = 128;
 export const SEP_THRU_HELD = 255;
@@ -674,6 +676,12 @@ export const AIR_WANT_DEPART = 3;
 /** GH-698 unload-at-point: LIFTING to land at its goal (the LZ an `unload` with a point chose) and
  *  unload there. Lives only while LIFTING; the lift's end turns it into UNLOAD at that LZ. */
 export const AIR_WANT_UNLOAD_AT = 4;
+/** GH-3261: what an aircraft with a `sortie` block is doing about going home. EGRESS: its pass is over and it flies straight on, clear of the target.
+ *  REARM: bound for its pad, coming down on it, or standing there while its stores are filled. REARM_ORDERED: the last of those, with an order
+ *  waiting that it takes off for when they are full. */
+export const AIR_WANT_EGRESS = 5;
+export const AIR_WANT_REARM = 6;
+export const AIR_WANT_REARM_ORDERED = 7;
 
 // --- wounded and rescue (GH-707, P1 engine) ---------------------------------
 // Engine only until P3 (lead rulings, 22 Oct): nothing shipped carries `hull.wounds`, so none

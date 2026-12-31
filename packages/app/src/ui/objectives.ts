@@ -18,13 +18,14 @@
  * panel mid-mission after having read the briefing sees the same order both
  * times.
  */
-import type { ObjectiveStatus } from '@lions/sim';
+import type { ObjectiveStatus, TunnelTally } from '@lions/sim';
 import { t } from '../i18n/t';
 import type { Disposer } from '../shell/router';
 import { objectiveGlyph, clockText } from './hud-model';
 import { objectiveStatusLabel } from './objective-status';
 import { rewardFor } from './objective-reward';
 import { panel } from './panel';
+import { tunnelTallyText } from './tunnel-tally';
 
 export interface ObjectiveRow {
   id: string;
@@ -33,6 +34,8 @@ export interface ObjectiveRow {
   carries: boolean;
   status: ObjectiveStatus;
   ticksLeft?: number;
+  /** GH-3374: a collapse objective over more than one route, counted. Drawn under the row. */
+  tunnels?: TunnelTally;
   /** Ground this row can put the camera on, in tiles -- today only an active
    *  evacuation's refuge (`evacuation.ts`, GH-279). Drawn as a button only
    *  when the mount also passes `onJump`. */
@@ -119,6 +122,7 @@ export function objectivesPanel(
         o.status,
         o.text,
         o.ticksLeft !== undefined,
+        o.tunnels ? tunnelTallyText(o.tunnels, 'panel') : null,
         o.clock ?? null,
         deps.onJump ? (o.jumpTo ?? null) : null,
       ])
@@ -201,6 +205,14 @@ export function objectivesPanel(
           rewardEl.textContent = t(reward.key, reward.params);
           li.appendChild(rewardEl);
         }
+      }
+
+      // GH-3374: on a line of its own under the words of the objective it counts, so it starts where they do.
+      if (o.tunnels) {
+        const tally = document.createElement('span');
+        tally.className = 'rl-obj__tally';
+        tally.textContent = tunnelTallyText(o.tunnels, 'panel');
+        text.appendChild(tally);
       }
 
       list.appendChild(li);

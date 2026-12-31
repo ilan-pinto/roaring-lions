@@ -217,20 +217,21 @@ describe('the shipped skills and data', () => {
     for (const row of Object.values(CLASS_ROWS)) if (row) expect(table?.rows.some((r) => r[0] === row), row).toBe(true);
   });
 
-  it('the 155 fireball reads in range and the mortar fireball out (the skill calls it about 1.4x generous)', () => {
+  it('the 155 and the mortar bomb fireballs both read in range (the mortar was about 1.5x until GH-3292)', () => {
     const rows = explosionRows(table, munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter));
     const fb = (cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'fireball radius');
     expect(fb('heavy_artillery')?.status).toBe('in-range');
-    expect(fb('mortar')?.status).toBe('out-of-range');
+    expect(fb('mortar')?.status).toBe('in-range');
   });
 
-  // GH-3275's table: grenade 1.51 m, mortar bomb 1.82 m, air strike 4.12 m, against a 40 mm round, an 82 mm bomb and a Mk 82.
+  // GH-3275's approved sizes (GH-3292): grenade 0.72 m, mortar bomb 1.26 m, air strike kept at 4.12 m, against a 40 mm
+  // round, an 82 mm bomb and a Mk 82.
   it('the emitter-drawn fireballs read the drawn sizes (GH-3288)', () => {
     const rows = explosionRows(table, munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter));
     const fb = (cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'fireball radius')!;
     for (const [cls, metres, times, status] of [
-      ['grenade', 1.507, 2.64, 'out-of-range'],
-      ['mortar', 1.82, 1.49, 'out-of-range'],
+      ['grenade', 0.719, 1.26, 'in-range'],
+      ['mortar', 1.257, 1.03, 'in-range'],
       ['air_strike', 4.12, 0.55, 'out-of-range'],
       ['direct_he', 1.611, 0.85, 'in-range'],
     ] as const) {
@@ -414,6 +415,14 @@ describe('the shipped register', () => {
     expect(registerProblems(register)).toEqual([]);
     const f2 = register.exceptions.find((e) => e.id === 'GH-1930 F2');
     expect(f2?.ruled).toEqual({ value: 5.4, unit: 'm', as_shipped: 'tank_gun dust.column_tiles 1.8' });
+  });
+
+  // GH-3275: the lead kept the air strike's fireball at about half a Mk 82's. Mutation: the entry's value moved off 4.120377.
+  it("the air strike's kept fireball reads as GH-3275's exception, numbers shown", () => {
+    const row = applied.rows.find((r) => r.subject === 'munitions.json air_strike' && r.check === 'fireball radius');
+    expect(row?.status).toBe('exception');
+    expect(row?.game).toBeCloseTo(4.12, 2);
+    expect(row?.note).toContain('(GH-3275)');
   });
 
   it('every exception either matches a shipped row or says why none exists, never both', () => {

@@ -54,6 +54,7 @@ import {
   type StructureType,
   type TunnelRouteJson,
   type UnitTypeJson,
+  WEAPON_CLASS,
 } from '@lions/sim';
 // ThreeRenderer is deliberately NOT imported here: it arrives by dynamic
 // import below, and eslint bans a static import of `@lions/render/three` --
@@ -272,9 +273,9 @@ import { prefersReducedMotion, prefersSaveData } from './ui/motion';
 import { firstLaunchIntro, introAvailable, replayIntro } from './ui/intro';
 import { isShippedVideo } from './ui/cinematics-model';
 import { isMountCarrier, roleBucket } from './ui/role';
-import { rosterLanguages, voiceClassOf } from './voice/lines';
+import { JEEP_TYPES, rosterLanguages, voiceClassOf } from './voice/lines';
 import { VoiceRuntime, voicePlaceholderOn } from './voice/voice-runtime';
-import { medicCallInputs, type AnnounceInput } from './voice/announce';
+import { freePlayMedicInputs, medicCallInputs, type AnnounceInput } from './voice/announce';
 import { roeNotice } from './ui/roe-notice';
 import {
   invoiceLines,
@@ -666,16 +667,6 @@ function downloadFile(name: string, json: string, type = 'application/json'): vo
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
- *  `<details>` is opened. Rejects on a network failure or a non-OK response
- *  (a 404 for a licence file that moved) -- that screen turns either into
- *  "licence text unavailable offline" rather than an unhandled rejection. */
-async function fetchLicenceText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return res.text();
 }
 
 /**
@@ -1521,19 +1512,22 @@ async function main(): Promise<void> {
       });
     },
     // GH-1388: a match against the computer seat, offline. The script, its view and its fog load only now.
-    playComputer: async (req) => {
-      const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
+    playComputer: async ({ specials, ...req }) => {
+      const { armOfflineMatch, fieldedRequest } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
         // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
         // bought with coins) join their camp menu in this offline match against the computer, and in no room.
-        owned: accountState().boughtUnits,
+        // GH-3350 (the ruling of 29 Dec on GH-3345): of those, the ones left ticked on the setup screen; where the match has no
+        // camp they take a standard unit's place. Both doors send the ticks; the account's own list is read here, never theirs.
+        ...fieldedRequest(accountState().boughtUnits, specials),
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,
       });
     },
     discardComputer: () => dropOffline(),
+    ownedUnits: () => accountState().boughtUnits,
     maps: versusMaps(),
     callsign: {
       get: () => versusStore?.getItem(VERSUS_CALLSIGN_KEY) ?? '',
@@ -1808,7 +1802,7 @@ async function main(): Promise<void> {
         name: 'credits',
         pattern: '/credits',
         mount: (host) =>
-          importWithRetry(() => import('./ui/credits')).then(({ showCredits }) =>
+          importWithRetry(() => import('./ui/credits')).then(({ showCredits, fetchLicenceText }) =>
             showCredits(host, {
               base: BASE,
               build: __APP_BUILD__,
@@ -1890,6 +1884,7 @@ async function main(): Promise<void> {
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
               discardComputer,
+              ownedUnits: versusDeps.ownedUnits,
               callsign: () => versusDeps.callsign.get(),
               navigate: (href) => void router.navigate(href),
               back: routes.menu(),
@@ -2539,7 +2534,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** This battlefield's room, when it is one seat of a match (N1b task 8):
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
-  const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -3726,7 +3721,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments, officer }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
-        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
+        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim, runtime });
       }
       if (resumed !== null && sk !== null) {
         // The world stands at tick 0, built as for a new mission. The save is written onto it, proved (sim hash and runtime digest equal
@@ -4703,6 +4698,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // GH-262: a move/attack order to a pinned unit gets the pinned call
       // instead of the ordinary line.
       isPinned: (id) => isPinned(sim.state, id),
+      // GH-1904: jeeps ordered on their own have a move line of their own.
+      isJeep: (id) => JEEP_TYPES.has(sim.unitTypes[sim.state.typeIdx[id]].id),
+      // GH-1904: the missile call is for a guided missile, never for the gun beside it.
+      isMissile: (id, weaponId) =>
+        sim.unitTypes[sim.state.typeIdx[id]].weapons.some((w) => w.id === weaponId && w.cls === WEAPON_CLASS.atgm),
     },
     play: (cue, onResolved) => audio.playVoice({ key: cue.key, priority: cue.priority, at: cue.at ?? undefined, delayS: cue.delayS, onResolved }),
     // A bark follows the captions setting; an announcement shows always
@@ -7049,6 +7049,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Nothing is scored: no objective, wave or Conduct line exists here.
     // A room adds its own runtime's purchases (N3 Task 6), each seat hearing its own only.
     if (!mission) announceAlerts(roomAlertsForTick(alertState, events, roomEvents, alertWorld, sim.tickCount));
+    // GH-1904: the "Medic!" call below rides the mission runtime; a Free Play has none, so it is raised here.
+    const medic = freePlayMedicInputs({ mission: !!mission, room: versusWorld !== null, quiet: tickQuiet }, events, (id) => sim.state.side[id], me);
+    if (medic.length > 0) voice.onMission([], medic);
     if (economyRt !== null && !tickQuiet) voice.onMission(roomArrivals(roomEvents));
     // Versus field works: each seat hears its own works' events (started, refused, complete, cancelled, destroyed), worded
     // as a mission's are.
@@ -7670,9 +7673,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
         // GH-1408: whether the enemy is all gone, for a lesson that needs a
-        // live one. Read-only, like the line above. GH-2683: a man who is down
-        // (wounded) is out of the fight and does not count as alive.
-        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.isDown(id)), now);
+        // live one. Read-only, like the line above. GH-2683, GH-3188: a man who
+        // is out of the fight (wounded, or a prisoner) does not count as alive.
+        // The map's zones are counted too, for a lesson about one place.
+        tut = advance(
+          tut,
+          fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.outOfFight(id), {
+            zones: map.zones,
+            tileX: (id) => sim.state.posX[id] >> 16,
+            tileY: (id) => sim.state.posY[id] >> 16,
+          }),
+          now
+        );
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and
@@ -8060,7 +8072,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
-    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
+    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
@@ -8802,13 +8815,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     onDispose(() => hiddenFrames.dispose());
   }
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
-  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
+  // GH-2316: and the runtime's economy hash, which the file's `end.economy` is read against; a read, like the other two.
+  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(runtime === null ? {} : { economy: runtime.economyHash() }) }) });
   if (spectate !== undefined && netConfig !== null) {
     const cfg: MatchConfig = netConfig;
     spectate.hooks.onReady({
       setViewer: (v) => renderer.setViewer(v),
       read: () => ({ config: cfg, tick: sim.tickCount, behind: room?.behind() ?? 0, score: rk().scoreOf(sim), over: netEnd !== null }),
-      digest: () => ({ tick: sim.tickCount, hash: sim.hash() }),
+      digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(versusWorld?.runtime == null ? {} : { economy: versusWorld.runtime.economyHash() }) }),
     });
   }
   // The load-bearing line of this whole teardown, and the one the route walk

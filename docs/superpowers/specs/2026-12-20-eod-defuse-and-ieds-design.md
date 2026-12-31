@@ -1,7 +1,18 @@
 # EOD defuse and mission-declared IEDs: a design (GH-2791, part of GH-7)
 
-Status: **PROPOSED, design only.** No code, data, tuning or art is changed by this document. The build it describes is R4
-(sim): it needs sim-guard, the lead's sim-guard label, and `pnpm test:determinism` (section 8).
+Status: **BUILT.** The lead accepted D1 to D14 on 20 Dec 2026, and slices S1 to S6 are on `dev` (read at 1676c8bc8,
+28 Dec). The text below is the design as proposed; the rules as built are in `docs/agent-notes/sim-and-orders.md`,
+"Explosive devices". Where the build differs:
+- **Stop on find** (4.3, D14) does not keep the unit's other orders: waypoints, attack-move, stance, garrison or board goal,
+  ordered target, formation, and a medic's or repairer's job are dropped. A demolish or tunnel-charge order stays.
+- A defuse team walks to the device's own tile or a neighbour (6.1).
+- Garrisoning, boarding or going below ground **ends** the order; 6.2 had the clock reset.
+- A Shift-appended move queues behind and does not cancel the defuse (6.1 says any later move does); the team walks it
+  once the device is cleared or gone (GH-3289).
+- Men the blast wounds survive that blast, and a soft trigger whose type has wounded men draws from its own unit stream.
+- The validator also refuses a device on a garrisonable building's exit tile or near the officer's start, and a type a
+  defuse team could set off on its stopping tick.
+- Only the pilot has devices; the other missions of 7.1 have none.
 Issue: GH-2791. Parent: GH-7 ("EOD: `defuse` and `breach` abilities").
 Date: 2026-12-20. Author: a factory builder (Claude).
 Read for it: GDD §2 (the Marj Strip), §4 (phases 5 and 6, and "carry-over is the system"), §5 (the `ambush` stance);

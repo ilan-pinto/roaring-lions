@@ -12,7 +12,7 @@
     "figures": 2,
     "wounds": { "wound_chance": 0.6, "bleed_s": 60, "type": "wounded_sarim" }
   },
-  "mobility": { "speed_tiles_s": 0.9 },
+  "mobility": { "footprint": { "half_length_tiles": 0.40, "half_width_tiles": 0.40 }, "speed_tiles_s": 0.9 },
   "sensors": { "optics": 0.85, "sight_tiles": 7, "signature": 0.45, "firing_signature_mult": 4.5 },
   "abilities": ["garrison", "tunnel_travel"],
   "weapons": [
