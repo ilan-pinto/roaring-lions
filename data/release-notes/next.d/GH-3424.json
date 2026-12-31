@@ -1,1 +1,7 @@
-{ "$comment": "Proposed wording, for the lead to approve or change (GH-3424).", "units": [], "rules": [], "fixes": ["The first time you zoom right out on a large map, the picture stutters less."] }
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On the large Milh Flats map, the picture stutters less the first time you zoom all the way out."
+  ]
+}
