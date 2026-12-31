@@ -1627,8 +1627,8 @@ jobs:
   # the visual gate there is nothing to bless, a budget is a number in
   # `memory-budgets.ts` measured on this runner type.
   # GH-3430: the walk outgrew one runner (PR 3407's two ordered readings; on the slower hosted CPU, an EPYC 7763, a SwiftShader walk takes
-  # near twice the time it takes on a 9V45, and the single job passed 35 minutes). Two parts, each on its own runner; `memory` below judges
-  # them together. Neither part judges the walk; the census still gates its own leg. Skipped whole when `memory` would skip its steps.
+  # near twice the time it takes on a 9V45, and the single job passed 35 minutes). The walk in two parts, each on its own runner; `memory` below judges
+  # them together. No leg judges the walk; the census still gates its own. Skipped whole when `memory` would skip its steps.
   # GH-3448: the census is a third leg of its own. In the `orders` leg it put that leg some 10 min past the walk leg: across the 30 Dec runs the
   # census took up to 11.1 min and either half of the walk up to 20.8, so `orders` ran to 33 min of 35. Every step that can run long carries
   # its own limit, below the job's, so running out reads as a failed step that names itself and not as a cancelled job. The job's limit is
@@ -1637,8 +1637,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || needs.changes.outputs.memory != 'false') }}
     runs-on: ubuntu-latest
-    # GH-3448: above the sum of the step limits below (install 5 + walk 32 + other setup 2 = 39); the slowest healthy leg is ~23 min
-    timeout-minutes: 40
+    # GH-3448: above the sum of the step limits below (install 10 + walk 32 + other setup 2 = 44); the slowest usual leg is ~23 min
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -1667,9 +1667,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ steps.osrel.outputs.id }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Playwright Chromium
-        # GH-3448: 10 to 30 s in 77 of the 78 installs read on 30 Dec. The other sat 14 min on a stalled package mirror (22 MB at
-        # 27 kB/s) and left the walk too little of the job: fail by name instead.
-        timeout-minutes: 5
+        # GH-3448: usually 10 to 30 s. On 30 and 31 Dec a slow package mirror made a few take 2 to 5 min (286 s, and that leg passed),
+        # and one sat 14 min (22 MB at 27 kB/s) and left the walk too little of the job. Past 10 min, fail by name.
+        timeout-minutes: 10
         # Retried: apt on the runner sometimes fails to resolve the Ubuntu mirror (11 Nov: 8 PRs red on
         # 'Temporary failure resolving azure.archive.ubuntu.com'). Three tries, 30 s apart, then fail.
         run: |

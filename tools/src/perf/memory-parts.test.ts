@@ -132,8 +132,9 @@ describe('ci.yml: the three legs and their time limits', () => {
   const census = step(parts, 'perf -- the 300-unit draw-call census');
   const build = step(parts, 'memory -- build the production bundle');
   const walk = step(parts, 'memory -- the walk, and the leave (this part)');
-  /** The slowest reading of each step, minutes; `OTHER` is checkout, installs, caches and the build together. */
-  const SLOWEST = { walk: 20.8, census: 11.1, OTHER: 2 };
+  /** The slowest reading of each step, minutes; `install` is the browser install's slowest that its leg still passed with (286 s);
+   *  `OTHER` is checkout, `pnpm install`, caches and the build together. */
+  const SLOWEST = { walk: 20.8, census: 11.1, install: 4.8, OTHER: 2 };
 
   it('runs the walk, the ordered readings and the census as three legs', () => {
     expect(parts).toContain('\n        part: [walk, orders, census]\n');
@@ -147,7 +148,7 @@ describe('ci.yml: the three legs and their time limits', () => {
   it('leaves at least a third of each long step\'s limit on the slowest reading', () => {
     expect(limit(walk)).toBeGreaterThanOrEqual(SLOWEST.walk * 1.5);
     expect(limit(census)).toBeGreaterThanOrEqual(SLOWEST.census * 1.5);
-    expect(limit(install)).toBeGreaterThanOrEqual(3);
+    expect(limit(install)).toBeGreaterThanOrEqual(SLOWEST.install * 1.5);
   });
 
   it('a step runs out before the job does, so the failure names the step', () => {
