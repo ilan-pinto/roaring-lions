@@ -8,11 +8,11 @@
  * other screen, so a campaign mission pays no chunk it did not already, and a sandbox, a room and the menu none at all.
  */
 export { cutMission, loadContentDigest, restoreMission, sealMission } from './mission-save';
-export { discardSuspended, openSuspendStore, readSuspended, savedMissionOtherThan, writeSuspended } from './mission-save-store';
+export { discardSuspended, openSuspendStore, readSuspended, savedToKeep, writeSuspended } from './mission-save-store';
 export { captureShell, shellJson } from './mission-shell';
 export { clearResumeProblem, loadResume, noteResumeProblem, peekResumeMoved, peekResumePosture, peekResumeProblem, startInputsJson, type ResumeLoaded } from './mission-resume';
 export { MissionRecording } from './net/mission-recording';
 export { saveFailureText } from './ui/resume-copy';
-export { confirmReplaceOther } from './mission-save-replace';
+export { confirmReplace } from './mission-save-replace';
 export { saveAfterLoss } from './context-loss-save';
 export { resumeRow } from './ui/resume-row';

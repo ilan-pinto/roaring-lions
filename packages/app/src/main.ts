@@ -4899,11 +4899,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const kit = await saveKit().catch(() => null);
     if (disposed || stale()) return null; // left by another way while the kit loaded: nothing to cut, write or leave
     if (kit === null) return t('save.err.encode_failed');
-    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, savedMissionOtherThan, confirmReplaceOther } = kit;
+    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, savedToKeep, confirmReplace } = kit;
     if (runtime === null || startInputs === null || resolvedMission === undefined) return saveFailureText('encode_failed');
-    // The slot holds ONE save. Replacing another mission's is the player's decision, asked before anything is cut or written.
-    const other = savedMissionOtherThan(openSuspendStore(() => window.localStorage), resolvedMission.id);
-    if (!(await confirmReplaceOther(other, (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name))) return { declined: true };
+    // The slot holds ONE save. Replacing another mission's, or this one's from further on, is the player's decision, asked before anything
+    // is cut or written.
+    const kept = savedToKeep(openSuspendStore(() => window.localStorage), resolvedMission.id, sim.tickCount);
+    if (!(await confirmReplace(kept, (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name))) return { declined: true };
     if (disposed || stale()) return null; // torn down while the replace question was open: nothing to cut, write or leave
     // The content digest (every map's JSON) loads at the save, not with the kit, which rides every mission boot (`loadContentDigest`).
     const contentDigest = await loadContentDigest().catch(() => null);
@@ -8859,6 +8860,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
 
     updateHover();
   };
+  // GH-3455: the tick loop paints the top bar, and a resumed mission lands paused, so no tick runs to paint it. Painted HERE and not
+  // beside its `pause()`: the paint reads things declared far below that (`intelMoments`, `bindings`), and throws if it runs first.
+  if (resumed !== null) hud.onTick();
   rafId = requestAnimationFrame(loop);
   // GH-2958: a hidden tab gets no animation frames, so the loop above stops and this seat would stop acking; the room
   // behind-stalls on it within 2 s and both players wait for as long as the tab stays hidden. The room's frames keep arriving
