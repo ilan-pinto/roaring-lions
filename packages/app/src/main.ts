@@ -54,6 +54,7 @@ import {
   type StructureType,
   type TunnelRouteJson,
   type UnitTypeJson,
+  WEAPON_CLASS,
 } from '@lions/sim';
 // ThreeRenderer is deliberately NOT imported here: it arrives by dynamic
 // import below, and eslint bans a static import of `@lions/render/three` --
@@ -217,7 +218,7 @@ import { isIdle, nextIdle, type IdleFacts } from './ui/idle';
 import { escapeHtml } from './ui/escape-html';
 import { watchSmallScreen } from './ui/small-screen';
 import { watchNoGpu } from './ui/no-gpu';
-import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInterrupted, watchContextLoss } from './ui/boot-failure';
+import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInterrupted, mountLostMission, watchContextLoss } from './ui/boot-failure';
 import { errorStopCovers, missionStop, reportUncaught } from './mission-stop';
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
@@ -272,9 +273,9 @@ import { prefersReducedMotion, prefersSaveData } from './ui/motion';
 import { firstLaunchIntro, introAvailable, replayIntro } from './ui/intro';
 import { isShippedVideo } from './ui/cinematics-model';
 import { isMountCarrier, roleBucket } from './ui/role';
-import { rosterLanguages, voiceClassOf } from './voice/lines';
+import { JEEP_TYPES, rosterLanguages, voiceClassOf } from './voice/lines';
 import { VoiceRuntime, voicePlaceholderOn } from './voice/voice-runtime';
-import { medicCallInputs, type AnnounceInput } from './voice/announce';
+import { freePlayMedicInputs, medicCallInputs, type AnnounceInput } from './voice/announce';
 import { roeNotice } from './ui/roe-notice';
 import {
   invoiceLines,
@@ -4697,6 +4698,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // GH-262: a move/attack order to a pinned unit gets the pinned call
       // instead of the ordinary line.
       isPinned: (id) => isPinned(sim.state, id),
+      // GH-1904: jeeps ordered on their own have a move line of their own.
+      isJeep: (id) => JEEP_TYPES.has(sim.unitTypes[sim.state.typeIdx[id]].id),
+      // GH-1904: the missile call is for a guided missile, never for the gun beside it.
+      isMissile: (id, weaponId) =>
+        sim.unitTypes[sim.state.typeIdx[id]].weapons.some((w) => w.id === weaponId && w.cls === WEAPON_CLASS.atgm),
     },
     play: (cue, onResolved) => audio.playVoice({ key: cue.key, priority: cue.priority, at: cue.at ?? undefined, delayS: cue.delayS, onResolved }),
     // A bark follows the captions setting; an announcement shows always
@@ -4850,6 +4856,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   };
   /** The menu both pauses open -- single-player's, and a room's with
    *  Surrender added (below). */
+  /** A campaign mission that is still running (not the tutorial, a sandbox, a match or a spectated game): the one kind that can be saved. */
+  const canSave = (): boolean =>
+    runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !watching && netEnd === null && runtime.result === 'ongoing';
+  /** GH-1393: the running mission as the save library takes it, read where it is called (Save and quit, and GH-3314's lost picture). */
+  const saveInput = (kit: typeof SaveKit, running: MissionRuntime, start: NonNullable<typeof startInputs>, missionId: string, contentDigest: number) => {
+    const { shellJson, captureShell } = kit;
+    return {
+      sim,
+      runtime: running,
+      contentDigest,
+      missionId,
+      seed: SIM_SEED,
+      build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
+      savedAt: Date.now(),
+      campaign: start,
+      // GH-1395 slice 2 (D10): the same list `startInputs` holds; `loadResume` refuses a record whose two disagree.
+      ...(runAmendments.length > 0 ? { amendments: runAmendments } : {}),
+      shell: shellJson(captureShell({ log: missionLog, deductions, lost: lostThisMission, narratedRoe: narratedRoeReasons, evacuated: evacuatedSoFar, deadlinesWarned, limitWarned })),
+    };
+  };
   /**
    * GH-1393: Save and quit. The mission is read at THIS instant (`cutMission`, synchronous: the sim is paused, and nothing can tick between
    * the read and the gzip), written, READ BACK and compared, and only then left. Any failure comes back as a line for the menu and leaves
@@ -4865,7 +4891,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const kit = await saveKit().catch(() => null);
     if (disposed || stale()) return null; // left by another way while the kit loaded: nothing to cut, write or leave
     if (kit === null) return t('save.err.encode_failed');
-    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, shellJson, captureShell, savedMissionOtherThan, confirmReplaceOther } = kit;
+    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, savedMissionOtherThan, confirmReplaceOther } = kit;
     if (runtime === null || startInputs === null || resolvedMission === undefined) return saveFailureText('encode_failed');
     // The slot holds ONE save. Replacing another mission's is the player's decision, asked before anything is cut or written.
     const other = savedMissionOtherThan(openSuspendStore(() => window.localStorage), resolvedMission.id);
@@ -4875,19 +4901,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const contentDigest = await loadContentDigest().catch(() => null);
     if (disposed || stale()) return null; // left, resumed or ended while the digest loaded: nothing to cut, write or leave
     if (contentDigest === null) return saveFailureText('encode_failed');
-    const cut = cutMission({
-      sim,
-      runtime,
-      contentDigest,
-      missionId: resolvedMission.id,
-      seed: SIM_SEED,
-      build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
-      savedAt: Date.now(),
-      campaign: startInputs,
-      // GH-1395 slice 2 (D10): the same list `startInputs` holds; `loadResume` refuses a record whose two disagree.
-      ...(runAmendments.length > 0 ? { amendments: runAmendments } : {}),
-      shell: shellJson(captureShell({ log: missionLog, deductions, lost: lostThisMission, narratedRoe: narratedRoeReasons, evacuated: evacuatedSoFar, deadlinesWarned, limitWarned })),
-    });
+    const cut = cutMission(saveInput(kit, runtime, startInputs, resolvedMission.id, contentDigest));
     if (!cut.ok) return saveFailureText('encode_failed');
     const sealed = await sealMission(cut.cut);
     if (disposed || stale()) return null; // left or resumed mid-gzip: no save of a mission the player left or went back to, and no navigation
@@ -4935,10 +4949,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // does; absent, single-player's label.
     ...(room !== null ? { quitLabel: t('pause.quit.match') } : {}),
     onQuit: () => confirmQuit(),
-    // GH-1393: Save and quit, for a campaign mission that is still running (not the tutorial, a sandbox, a match or a spectated game).
-    ...(runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !watching && netEnd === null && runtime.result === 'ongoing'
-      ? { onSave: saveAndQuit }
-      : {}),
+    // GH-1393: Save and quit, where the mission can be saved (`canSave`).
+    ...(canSave() ? { onSave: saveAndQuit } : {}),
     settings: req.settings,
     build: __APP_BUILD__,
     feedback:
@@ -5589,11 +5601,51 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // teardown releases the context on purpose -- that release must not read as
   // a loss.
   let contextCard: HTMLElement | null = null;
+  // GH-3314: the sim is whole, so where Save and quit would be offered the mission is written for the campaign map to resume
+  // (`context-loss-save.ts`). The card is already up; it is replaced only once something is known.
+  const saveLostMission = (): void => {
+    if (!canSave() || !errorStopCovers({ online: !transport.local, versus: versusRoom, watching })) return;
+    const kit = sk;
+    const running = runtime;
+    const start = startInputs;
+    const mission = resolvedMission;
+    if (kit === null || running === null || start === null || mission === undefined) return;
+    // Held like a pause with no menu: nothing ticks under the card and Escape opens nothing over it, so what is read below, after
+    // the digest has loaded, is the mission at the loss.
+    paused = true;
+    closeOpenDialog();
+    pauseHandle?.close();
+    pauseHandle = null;
+    audio.setPaused(true);
+    hud.paintSpeed();
+    void kit.saveAfterLoss({
+      missionId: mission.id,
+      record: async () => {
+        const contentDigest = await kit.loadContentDigest();
+        if (disposed) return null;
+        const cut = kit.cutMission(saveInput(kit, running, start, mission.id, contentDigest));
+        if (!cut.ok) return null;
+        const sealed = await kit.sealMission(cut.cut);
+        return sealed.ok ? sealed.record : null;
+      },
+      store: () => kit.openSuspendStore(() => window.localStorage),
+      disposed: () => disposed,
+      show: (view) => {
+        contextCard?.remove();
+        contextCard = mountLostMission(document.body, view, {
+          home: routes.menu(),
+          missionName: (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name,
+          resume: () => window.location.assign(routes.mission(mission.id, { resume: true })),
+        });
+      },
+    });
+  };
   const unwatchContext = watchContextLoss(canvas, () => {
     if (disposed || missionError.stopped) return;
     console.error('[lions] the graphics context was lost mid-mission');
     gameSpeed = 0;
     contextCard = mountInterrupted(document.body, routes.menu());
+    saveLostMission();
   });
   onDispose(() => {
     unwatchContext();
@@ -7043,6 +7095,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Nothing is scored: no objective, wave or Conduct line exists here.
     // A room adds its own runtime's purchases (N3 Task 6), each seat hearing its own only.
     if (!mission) announceAlerts(roomAlertsForTick(alertState, events, roomEvents, alertWorld, sim.tickCount));
+    // GH-1904: the "Medic!" call below rides the mission runtime; a Free Play has none, so it is raised here.
+    const medic = freePlayMedicInputs({ mission: !!mission, room: versusWorld !== null, quiet: tickQuiet }, events, (id) => sim.state.side[id], me);
+    if (medic.length > 0) voice.onMission([], medic);
     if (economyRt !== null && !tickQuiet) voice.onMission(roomArrivals(roomEvents));
     // Versus field works: each seat hears its own works' events (started, refused, complete, cancelled, destroyed), worded
     // as a mission's are.

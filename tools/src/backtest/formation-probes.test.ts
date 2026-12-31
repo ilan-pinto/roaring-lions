@@ -123,7 +123,9 @@ describe('the urban band applied to the Attack formation', () => {
   });
 
   it('the formation arm really forms its attackers, and holds them to the band', () => {
-    const r = urbanAttackFormation(1);
+    // Eight seeds since GH-3293 (was one: its single 2:1 game is now a win, 100%, which the band's 85% cap refuses). At the sixty
+    // seeds `pnpm balance` reads, 2:1 is 40% in the formation and 38% without it.
+    const r = urbanAttackFormation(8);
     // 6, 12, 18 and 24 attackers in three groups: every one of 60 a member, 15 per run.
     expect(r.detail).toContain('15.0 grouped attackers/run');
     // A run that formed nobody is a vacuous arm and fails whatever the rates read.

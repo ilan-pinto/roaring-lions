@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "39e40006276245aeeb1bb2eb0d4e48ec02c723b9",
-  "blessedAt": "2026-12-31T08:51:07.614Z",
-  "reason": "GH-3183: the weaker hand-weapon glint the lead approved; the launch tube in vehicle and kitted no longer flares. Pictures checked from CI run 52928666741 before this bless",
+  "commit": "c290d84777c0d701b8050ebc7d32bd5674f41781",
+  "blessedAt": "2026-12-31T12:14:57.705Z",
+  "reason": "GH-3187, GH-3389: Tel Marum's cut cliffs curve, and its outer rock wall is one even face; approved by the lead on 30 and 31 December 2026. GH-3293 moved one olive on the same map.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "644c97add1a82377f018f8075a5c9f51143083645ec73737af63021ba0c5f2fc"
+      "sha256": "a0d40928858e3a28250bd7a39d037a0777806fdef1d4bbf3058871d275a52da1"
     },
     "aftermath": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4e6ca2915ae8253c47d1f59c4ac730ad5e737b62c8ec808d6b7631fbc9228f18"
+      "sha256": "f5336cb9f162cca4dbc5c95c2178afb247acdccc9193b7f03a2d2541ebf4a551"
     },
     "fog-floor": {
       "tick": 30,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "69e41a0efa2139f58c4cd75df0715edc6878bb1656d4268585663c942948e4a1"
+      "sha256": "4d948a4536b6506d5ec8a53e8595ae18d89642523c797a94321cb02d4fd52d4f"
     }
   }
 }

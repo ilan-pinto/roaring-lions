@@ -218,10 +218,13 @@ export const WIND_STRENGTH_MAX = 2;
 /** A map's `land` block as a JSON module types it: plain strings, checked by `parseMap`. */
 export interface MapLandJson {
   cliffs?: string;
+  outline?: string;
   plants?: string;
   ground?: string;
   trees?: string;
   soil?: number;
+  dust?: number;
+  rock_step?: number;
 }
 
 /**
@@ -230,29 +233,50 @@ export interface MapLandJson {
  * outline, so nothing here can make an open tile look blocked or a blocked tile look open.
  */
 export interface MapLand {
-  /** `^` cliff edges cut into stepped blocks, with fallen stone at the foot. */
-  cliffs?: 'blocks';
+  /** `^` cliff edges cut, with fallen stone at the foot: `blocks` into stepped, jointed limestone; `worn` into a wind-worn
+   *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
+  cliffs?: 'blocks' | 'worn';
+  /** How much the cut cliffs' outline curves, seen from above. Without it the outline follows the tiles. Never by as much as
+   *  half a tile, and the blocked tiles stay what they are. */
+  outline?: 'gentle' | 'strong';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
    *  field soil in patches and dust near buildings (GH-3325). */
-  ground?: 'calm' | 'coast';
+  ground?: 'calm' | 'coast' | 'gravel' | 'salt';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
-  /** A coast map's field soil, 0 to 1 over the sand, in place of the ground's own strength (GH-3325). */
+  /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
+   *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
+   *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
+   *  and the app then draws the Beit Sahwan ground's own number. On `gravel` and `salt` (GH-3394) `soil` is
+   *  the bank's soil line's or the crust's strength and `dust` the pale bed's or the damp rim's. The data gate refuses all three on `calm`. */
   soil?: number;
+  dust?: number;
+  rockStep?: number;
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
+/** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
+ *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
+export const LAND_NUMBERS = {
+  // Over 0: a block that names a soil has one (GH-3325).
+  soil: { min: 0, over: true, max: 1, whole: false, as: 'soil' },
+  dust: { min: 0, over: false, max: 1, whole: false, as: 'dust' },
+  rock_step: { min: 0, over: false, max: 2, whole: true, as: 'rockStep' },
+} as const;
 
-/** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
- *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme
- *  needs its own tones first. On a theme whose ground is not the highland's, a block must name that ground (the cut cliffs
+/** The themes a `land` block is legal on, each with the `ground`s its maps may name: the look was made for the Sur
+ *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325), as are a wadi's gravel and a
+ *  salt flat (`gravel`, `salt`, GH-3394); every other theme needs its own tones first. On a theme that is not the highland, a block must name its ground (the cut cliffs
  *  and the clumps are drawn in its tones) and may not name `trees` (the theme keeps its own tree). The data gate enforces
  *  all of it (`tools/validate_land.mjs` keeps a twin, held equal by `tools/src/land_block.test.ts`); `parseMap` does not
  *  read it, as it does not read `THEME_SYMBOLS`. */
-export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, NonNullable<MapLand['ground']>>>> = { highland: 'calm', arid: 'coast' };
+export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, readonly NonNullable<MapLand['ground']>[]>>> = {
+  highland: ['calm'],
+  arid: ['coast', 'gravel', 'salt'],
+};
 export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 
 export interface ParsedMap {
@@ -456,13 +480,16 @@ function parseLand(json: MapJson): MapLand | null {
   if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(l)) {
-    if (key === 'soil') {
-      if (typeof value !== 'number' || !(value > 0 && value <= 1)) bad(`soil must be a number over 0 and at most 1, got '${String(value)}'`);
-      else out[key] = value;
+    const num: { min: number; max: number; over: boolean; whole: boolean; as: string } | undefined = (LAND_NUMBERS as Readonly<Record<string, { min: number; max: number; over: boolean; whole: boolean; as: string }>>)[key];
+    if (num !== undefined) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < num.min || (num.over && value === num.min) || value > num.max || (num.whole && !Number.isInteger(value))) {
+        bad(`${key} must be a ${num.whole ? 'whole ' : ''}number ${num.over ? `over ${num.min} and at most` : `from ${num.min} to`} ${num.max}, got '${String(value)}'`);
+      }
+      out[num.as] = value as number;
       continue;
     }
     const legal: readonly string[] | undefined = (LAND_VALUES as Readonly<Record<string, readonly string[]>>)[key];
-    if (legal === undefined) bad(`has no part '${key}' (parts: ${[...Object.keys(LAND_VALUES), 'soil'].join(', ')})`);
+    if (legal === undefined) bad(`has no part '${key}' (parts: ${[...Object.keys(LAND_VALUES), ...Object.keys(LAND_NUMBERS)].join(', ')})`);
     else if (typeof value !== 'string' || !legal.includes(value)) bad(`${key} must be ${legal.map((v) => `'${v}'`).join(' or ')}, got '${String(value)}'`);
     else out[key] = value;
   }

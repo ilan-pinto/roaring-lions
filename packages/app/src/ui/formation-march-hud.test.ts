@@ -205,8 +205,9 @@ describe('the card: a Column on the march', () => {
 
   it('a dressing Column holds the checkpoint it is dressing, and moves on when it is released', () => {
     const c = column();
-    step(c.w, 189); // tick 190: two members wait at checkpoint 1 (duty 1); the line is not released until tick 213
-    expect(c.ids.map((id) => c.w.sim.formationDutyOf(id))).toEqual([0, 0, 1, 0, 1, 0]);
+    // GH-3293 (foot teams have bodies): one member waits at tick 190, where two did.
+    step(c.w, 189); // tick 190: a member waits at checkpoint 1 (duty 1); the line is not released until tick 213
+    expect(c.ids.map((id) => c.w.sim.formationDutyOf(id))).toEqual([0, 0, 1, 0, 0, 0]);
     expect(cardLines(c.w.sim, c.squads[2])).toContain('In column — checkpoint 1 of 4');
     expect(cardLines(c.w.sim, c.mortar)).toContain('In column — checkpoint 1 of 4');
     step(c.w, 51); // tick 241: released at 213

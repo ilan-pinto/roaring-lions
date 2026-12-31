@@ -31,6 +31,8 @@ import {
 import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
+import { bendPoint } from './cliff-bend';
+import { barShareAt, channelEdgeAt, lowBankAt, lowInside, lowPlanOf } from './low-ground';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -90,6 +92,15 @@ import {
   stoneGroupCandidate,
   TREE_GROUP_CELL,
   TREE_GROUP_EDGE_TILES,
+  LONE_TREE_P,
+  ORCHARD_ROWS_MAX_TILES,
+  ORCHARD_ROW_EVERY,
+  ORCHARD_ROW_GAP,
+  ORCHARD_SCALE_MIN,
+  ORCHARD_SCALE_MAX,
+  ORCHARD_JITTER,
+  ORCHARD_GRID_TILES,
+  LONE_TREE_APART,
   TREE_GROUP_MAX,
   TREE_GROUP_MIN,
   TREE_GROUP_P,
@@ -651,6 +662,9 @@ interface DecorContext {
   readonly cliff: CliffContext | null;
   /** GH-3187: whether a grove tile's tree is drawn or left out for a nearer one (`groveTreeKept`), by tile. */
   readonly groveKept: Map<number, boolean>;
+  /** GH-3389: how this map's groves are planted with the old olive: in rows (`orchardRow`), on an even grid for a map
+   *  with more than `ORCHARD_ROWS_MAX_TILES` grove tiles, or not at all (`clumps.ts`). */
+  readonly orchard: 'rows' | 'grid' | null;
 }
 
 /**
@@ -728,7 +742,9 @@ function emitCliffRim(c: DecorContext, cliff: CliffContext, s: CliffSeed, x: num
   const what = tileHash(s.key + 18013, 8009);
   if (what >= CLIFF_RIM_GRAVEL_P) return;
   const plants = what < CLIFF_RIM_PLANT_P;
-  const n = plants ? 2 + Math.floor(tileHash(s.key + 18119, 8111) * 2) : 3 + Math.floor(tileHash(s.key + 18211, 8209) * 2);
+  // GH-3187: where the outline curves a wall steps back less, so more of the top is free: one thing fewer in a group.
+  const fewer = cliff.round === null ? 0 : 1;
+  const n = (plants ? 2 + Math.floor(tileHash(s.key + 18119, 8111) * 2) : 3 + Math.floor(tileHash(s.key + 18211, 8209) * 2)) - fewer;
   const bush = plants && tileHash(s.key + 18301, 8311) < CLIFF_RIM_BUSH_SHARE;
   for (let k = 0; k < n; k++) {
     const turn = tileHash(s.key + 18401 + k * 31, 8419 + k * 37) * 2 * Math.PI;
@@ -1213,15 +1229,34 @@ function decorContext(input: TerrainInput, density: number, surface: TerrainSurf
     edgeDist,
     grassShare: edgeDist !== null ? clumpGrassShare(input, edgeDist) : 1,
     groveKept: new Map(),
+    orchard: input.landTilled !== true || extra?.tree !== 'old_olive' ? null : groveTiles(input) <= ORCHARD_ROWS_MAX_TILES ? 'rows' : 'grid',
     cliff: cliffContext(input, surface),
   };
 }
 
+/**
+ * GH-3187: tile `(x, y)`'s objects of one pass, and where the rock's outline curves (`cliff-round.ts`) each is moved as the
+ * rock beside it is: what lay at a wall's foot lies at its foot, and nothing ends up inside it.
+ */
 function emitTile(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
+  const from = out.length;
+  emitTilePass(c, pass, x, y, out);
+  // One field for cut rock and mounds: a map without cut rock may still have mounds.
+  const f = c.cliff?.round ?? c.surface.humpRound ?? null;
+  if (f === null) return;
+  for (let i = from; i < out.length; i++) {
+    const p = out[i] as DecorPlacement;
+    const [px, py, pz] = bendPoint(f, c.surface, p.x, p.y, p.z);
+    if (px !== p.x || pz !== p.z) out[i] = { ...p, x: px, y: py, z: pz };
+  }
+}
+
+function emitTilePass(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {
   if (pass === 0) emitTerrainDecor(c, x, y, out);
   else if (pass === 1) emitOpenGround(c, x, y, out);
   else if (pass === 2) {
     if (c.extra) emitOpenScatter(c, c.extra, x, y, out);
+    if (c.input.lowGround === 'gravel') emitBarRocks(c, x, y, out);
   } else if (c.input.waterside) emitWaterside(c, c.input.waterside, x, y, out);
 }
 
@@ -1401,12 +1436,23 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
   // gets a rock, a bush or a tree, whatever that family's density is.
   if (tileHash(x + 449, y + 823) >= tileDensity) return;
 
+  // GH-3389: a worked orchard is planted with the old olive, in rows where it is small and on an even grid where it is
+  // big, with no thinning. A tile between them, or on a camp's ground, draws no tree; by a road or a building it keeps
+  // the verge shrub.
+  if (c.orchard !== null && family === grove) {
+    const planted = c.orchard === 'rows' ? orchardRow(x, y) : x % ORCHARD_GRID_TILES === 0 && y % ORCHARD_GRID_TILES === 0;
+    if (!onCamp(input, t) && !inMiddle(input, t) && planted) emitOrchardTree(c, x, y, out);
+    else if (nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
+    return;
+  }
+
   // GH-3187 (clumps): old trees stand apart. A grove tile whose tree would stand under `TREE_APART_TILES` from a nearer
   // grove tile's draws a low shrub in its place: the tile is still cover, and still reads as growth.
   // And a grove tile on a camp's ground (`TerrainInput.treeClear`, its second bit) draws the shrub too: no crown over a
   // force where it forms up.
   if (input.clumps === true && input.landFields !== true && family === grove && (onCamp(input, t) || !groveTreeKept(c, x, y))) {
-    emitGroveShrub(c, x, y, out);
+    // GH-3389: a worked orchard's floor is tilled earth, and the shrub stands only on a road's verge or against a building.
+    if (input.landTilled !== true || nearStructureOrRoad(input, x, y)) emitGroveShrub(c, x, y, out);
     return;
   }
 
@@ -1668,6 +1714,41 @@ function keepSand(keep: number, px: number, pz: number): boolean {
  * boulder only): a cedar here is no cover, blocks no sight line and stops
  * no vehicle. The band-6 occlusion outline keeps a unit behind one legible.
  */
+/** GH-3394: off the bank, this share of the tiles that would hold a wadi shrub keep it. */
+const LOW_SHRUB_SHARE = 0.25;
+
+/** GH-3394: a wadi's shrubs gather along the bank, and some along the channels' edges; on the bars and in the channels there are
+ *  none. Out on the plain the clump rules thin them as they do on any land map. A salt flat has none of its own. */
+function lowShrubAt(input: TerrainInput, x: number, y: number): boolean {
+  const plan = lowPlanOf(input);
+  if (lowBankAt(plan, input.width, input.height, x, y)) return true;
+  if (tileHash(x + 37003, y + 37111) >= LOW_SHRUB_SHARE) return false;
+  if (lowInside(plan, input.width, input.height, x + 0.5, y + 0.5) < 0) return input.lowGround === 'gravel' && (plan.high[y * input.width + x] as number) === 0;
+  return input.lowGround === 'gravel' && channelEdgeAt(plan, input.width, input.height, x, y);
+}
+
+/** GH-3394: small loose stones (the `rock` models at under 0.6) among the boulders of a field that lies on a wadi's bars. Only on a
+ *  boulder tile, which stops a vehicle already: on open ground a stone that stands up could read as something to hide behind. */
+function emitBarRocks(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { input, surface } = c;
+  if (input.boulder?.[y * input.width + x] !== 1) return;
+  const plan = lowPlanOf(input);
+  for (let k = 0; k < 3; k++) {
+    const px = x + 0.1 + 0.8 * tileHash(x * 7 + k + 36011, y * 5 + k + 36107);
+    const pz = y + 0.1 + 0.8 * tileHash(x * 5 + k + 36209, y * 7 + k + 36313);
+    if (barShareAt(plan, input.width, input.height, px, pz) < 0.5) continue;
+    out.push({
+      family: 'rock',
+      variant: Math.floor(tileHash(x * 19 + k + 36407, y * 23 + k + 36503) * VARIANTS_PER_FAMILY),
+      x: px,
+      z: pz,
+      y: surfaceWorldY(surface, px, pz),
+      yawTurns: tileHash(x * 29 + k + 36607, y * 31 + k + 36709),
+      scale: 0.3 + 0.28 * tileHash(x * 37 + k + 36809, y * 41 + k + 36901),
+    });
+  }
+}
+
 function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, out: DecorPlacement[]): void {
   const { input, grove, surface, graph } = c;
   const { width, blocked, cover, decor, boulder } = input;
@@ -1682,8 +1763,11 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   // GH-3325 (the coastal plain): today's tree stays where it stands (the ruling on GH-3248, 28 Dec 2026), so no tree is grouped,
   // dropped or turned into scrub there; the scrub and the stones still gather.
   const treesStay = input.landFields === true;
+  // GH-3389: the strip of tilled earth round a worked grove grows no bush (trees and stones are not touched).
+  const tilled = tilledFloor(input, x, y);
   if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
-  if (c.edgeDist !== null && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
+  // GH-3394: no loose stone group on a wadi or a salt flat, where a heap on open ground would read as something to hide behind.
+  if (c.edgeDist !== null && input.lowGround === undefined && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
   const chipP = foot ? s.chipFoothill : s.chipPlain;
   const scaleRoll = tileHash(x + 303, y + 7001);
@@ -1692,8 +1776,11 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   let family: DecorFamily;
   let scale: number;
   if (band.tree) {
+    // GH-3389: an olive basin's lone olive stands where today's tree does, at the foot of relief or on the plain (`loneTree`).
+    const lone = c.edgeDist !== null && !treesStay && !tilled && loneTree(c, x, y);
     // GH-3187 (clumps): at the foot of relief the roll is a clump of low evergreen bush and no tree.
-    if (c.edgeDist !== null && !treesStay && foot) {
+    if (c.edgeDist !== null && !treesStay && foot && !lone) {
+      if (tilled) return;
       const n = MAQUIS_MIN + Math.floor(tileHash(x + 21001, y + 21101) * (MAQUIS_MAX - MAQUIS_MIN + 1));
       for (let k = 0; k < n; k++) {
         const a = tileHash(x * 7 + k + 21211, y * 5 + k + 21313) * TAU;
@@ -1718,7 +1805,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
       return;
     }
     // GH-3187 (clumps): no single tree on the plain; the groups above are its trees.
-    if (c.edgeDist !== null && !treesStay) return;
+    if (c.edgeDist !== null && !treesStay && !lone) return;
     family = s.tree;
     scale = 0.85 + scaleRoll * 0.3;
   } else if (roll < treeP + boulderP) {
@@ -1756,9 +1843,11 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     family = 'boulder';
     scale = 0.45 + scaleRoll * 0.6;
   } else if (roll < treeP + boulderP + s.bush) {
+    if (input.lowGround !== undefined && !lowShrubAt(input, x, y)) return;
     // GH-3187 (clumps): the bush band keeps its width, so no other family's tile moves; a second roll on its own stream
     // keeps the bush near an edge and drops it on the open field, and a kept one is a group of low cushions.
     if (c.edgeDist !== null) {
+      if (tilled) return;
       const g = clumpGain(c.edgeDist[t] as number);
       if (tileHash(x + 16631, y + 16741) >= g / CLUMP_NEAR_GAIN) return;
       const n = g < CLUMP_NEAR_GAIN ? 2 : CUSHION_MIN + Math.floor(tileHash(x + 16843, y + 16927) * (CUSHION_MAX - CUSHION_MIN + 1));
@@ -1901,6 +1990,28 @@ function treeGroupAnchorOf(c: DecorContext, cx: number, cy: number): readonly [n
   return null;
 }
 
+/**
+ * GH-3389: whether a tile of an olive basin that rolls today's tree keeps it as a lone olive (`LONE_TREE_P`,
+ * `LONE_TREE_APART` in `clumps.ts`). Read from the map's own grids and the group anchors, which no collapse moves.
+ */
+export function loneTree(c: DecorContext, x: number, y: number): boolean {
+  const { input } = c;
+  if (input.landTilled !== true) return false;
+  const t = y * input.width + x;
+  if (input.treeClear !== undefined && input.treeClear !== null && (input.treeClear[t] as number) !== 0) return false;
+  if (tileHash(x + 36607, y + 36709) >= LONE_TREE_P) return false;
+  const cx = Math.floor(x / TREE_GROUP_CELL);
+  const cy = Math.floor(y / TREE_GROUP_CELL);
+  const reach = Math.ceil(LONE_TREE_APART / TREE_GROUP_CELL);
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      const a = treeGroupAnchorOf(c, cx + dx, cy + dy);
+      if (a !== null && Math.hypot(a[0] - x, a[1] - y) < LONE_TREE_APART) return false;
+    }
+  }
+  return true;
+}
+
 /** How many trees the group anchored on `(x, y)` rolls. */
 function treeGroupCount(x: number, y: number): number {
   return TREE_GROUP_MIN + Math.floor(tileHash(x + 26603, y + 26701) * (TREE_GROUP_MAX - TREE_GROUP_MIN + 1));
@@ -1913,6 +2024,41 @@ function treeGroupSpot(x: number, y: number, k: number): readonly [number, numbe
   const a = (turn + k / 3 + (tileHash(x * 7 + k + 27011, y * 5 + k + 27103) - 0.5) * TREE_GROUP_TURN_JITTER) * TAU;
   const r = k === 0 ? 0 : TREE_GROUP_R_MIN + tileHash(x * 5 + k + 27211, y * 3 + k + 27329) * (TREE_GROUP_R_MAX - TREE_GROUP_R_MIN);
   return [x + 0.5 + (tileHash(x + 8101, y + 2207) - 0.5) * 0.7 + Math.cos(a) * r, y + 0.5 + (tileHash(x + 2207, y + 8101) - 0.5) * 0.7 + Math.sin(a) * r];
+}
+
+/** How many grove tiles the map has. */
+function groveTiles(input: TerrainInput): number {
+  const { decor } = input;
+  if (!decor) return 0;
+  let n = 0;
+  for (let t = 0; t < decor.length; t++) if (decor[t] === DECOR_GROVE) n++;
+  return n;
+}
+
+/** Whether tile `t` is in the open middle round a marker: the third bit of the map's keep-clear mask (the app's
+ *  `TREE_CLEAR_MIDDLE`, 4). Only a planted orchard reads it. */
+function inMiddle(input: TerrainInput, t: number): boolean {
+  return input.treeClear !== undefined && input.treeClear !== null && ((input.treeClear[t] as number) & 4) !== 0;
+}
+
+/** Whether tile `(x, y)` lies on an orchard row: every diagonal of tiles but one in `ORCHARD_ROW_EVERY`. */
+export function orchardRow(x: number, y: number): boolean {
+  return (x + y) % ORCHARD_ROW_EVERY !== ORCHARD_ROW_GAP;
+}
+
+/** The old olive of a planted tile: near the tile's centre, so a row stays a row, at the orchard's own size. */
+function emitOrchardTree(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const px = x + 0.5 + (tileHash(x + 38011, y + 38113) - 0.5) * ORCHARD_JITTER;
+  const pz = y + 0.5 + (tileHash(x + 38201, y + 38303) - 0.5) * ORCHARD_JITTER;
+  out.push({
+    family: 'old_olive',
+    variant: Math.floor(tileHash(x + 38431, y + 38501) * VARIANTS_PER_FAMILY),
+    x: px,
+    z: pz,
+    y: surfaceWorldY(c.surface, px, pz),
+    yawTurns: tileHash(x + 38603, y + 38707),
+    scale: ORCHARD_SCALE_MIN + tileHash(x + 38803, y + 38917) * (ORCHARD_SCALE_MAX - ORCHARD_SCALE_MIN),
+  });
 }
 
 /** Whether tile `t` is a camp's ground: the second bit of the map's keep-clear mask (the app's `TREE_CLEAR_CAMP`, 2). */
@@ -2150,6 +2296,25 @@ function nearRelief(input: TerrainInput, x: number, y: number): boolean {
       const nd = decor ? decor[nt] : 0;
       if (nd === DECOR_RIDGE || nd === DECOR_KNOLL) return true;
       if (elevation && elevation[nt] > h0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * GH-3389: whether open tile `(x, y)` is on a worked orchard's tilled floor (`TerrainInput.landTilled`): a grove tile among
+ * its eight neighbours. The land field's earth reaches 0.9 of a tile past a grove (`LAND_ORCHARD_REACH`), so this is the
+ * ground the player sees tilled. Reads the map's own symbols alone.
+ */
+function tilledFloor(input: TerrainInput, x: number, y: number): boolean {
+  if (input.landTilled !== true || input.decor === null) return false;
+  const { width, height, decor } = input;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      if (decor[ny * width + nx] === DECOR_GROVE) return true;
     }
   }
   return false;

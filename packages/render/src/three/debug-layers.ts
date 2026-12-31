@@ -271,7 +271,8 @@
  * and that is deliberate (R-M): no gated scenario contains a blast, so a
  * check there would measure an empty pool and read 0 px on a healthy tree.
  * The blast harness (`tools/src/perf/blast-captures.ts`) is where these two
- * are exercised, against a scene that actually has one in it.
+ * are exercised, against a scene that actually has one in it. (GH-3328, 30 Dec 2026: `blast-light` now has a REPORT-ONLY scene and
+ * check of its own there; still nothing gated.)
  *
  * ONE MORE FOR GH-250, the `blast-light` rule again:
  * - `missiles`    MissileFx's body, glow and trail (GH-250). A flag, not a

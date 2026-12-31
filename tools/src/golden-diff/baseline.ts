@@ -2186,6 +2186,34 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       'whole frame: ein_qasab at tick 100, zoom 1, the marsh edge beside the force. 40 px / 0.004, `fogged`\'s ceiling carried over until ' +
       'CI has read the scene against its own baseline.',
   },
+  'blast-light': {
+    // GH-3328, `BLAST_LIGHT_SCENARIO`: one mortar bomb's light. REPORT-ONLY from birth: captured, self-checked and printed on every
+    // run, never baselined. What ends it: three CI readings in `MEASURED` (`baseline.test.ts`) and the lead's word that it gates.
+    region: null,
+    maxDiffPixels: 0,
+    maxMeanAbsChannelDelta: 0,
+    gated: false,
+    layerChecks: [
+      {
+        layer: 'blast-light',
+        // The world view only: no HUD strip, no minimap (`soft-smoke`'s own crop).
+        region: { x: 0, y: 48, w: 1170, h: 852 },
+        // PROVISIONAL, a third of the local reading rounded down (as `kitted`'s report-only check does): 28653 px / 2.0358.
+        minDiffPixels: 9551,
+        minMeanAbsChannelDelta: 0.6786,
+        reportOnly:
+          'GH-3328: the floor is provisional, from three local loads and not from CI. It votes on nothing until three CI readings ' +
+          'replace it and the lead gates the scenario.',
+        rationale:
+          'GH-3328: hiding `blast-light` puts the pooled lights out, so the toggle moves the lit ground round the fireball and nothing ' +
+          'else. 28653 px / 2.0358 on three fresh loads, bit-identical (30 Dec 2026, linux-x64-swiftshader, Subzero, headless shell ' +
+          '1243, 1400x900). WATCHED GOING RED: with the landing\'s own `flashLights.spawn` removed it reads 0 px / 0.0000.',
+      },
+    ],
+    rationale:
+      'REPORT-ONLY (GH-3328): qarn_hadid @ (34.5,32), zoom 2.2, tick 300, one mortar landing aged 192 ms on a fixed 16 ms frame. No ' +
+      'stored picture; the layer check says whether the blast still lights the ground.',
+  },
   combat: {
     // NOT GATED, and this is a finding rather than a gap. Real deaths, wrecks,
     // collapse and VFX put 969-3847 differing pixels / 0.19-0.36

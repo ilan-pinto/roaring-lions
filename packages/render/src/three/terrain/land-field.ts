@@ -26,13 +26,18 @@
  * Everything here is a pure function of the map's grids and of a world position, so a decor rule can ask the same question
  * the ground does (`landTopPocketAt`). Presentation only: nothing here is read by the sim.
  */
-import { DECOR_RIDGE } from './shared';
+import { DECOR_GROVE, DECOR_RIDGE } from './shared';
 import { T2_SOIL_SOFT_SHARE } from './terrain2';
 import { fbm2 } from './noise';
+import { bedNear, lowGroundAt, lowPlanOf, openShares } from './low-ground';
 import type { TerrainInput } from './types';
 
 /** Texels a side, stretched over the map like the macro field (5.3 a tile on a 48-tile map). */
 export const LAND_SIZE = 256;
+/** GH-3394: the texels a side of one map's field. `LAND_SIZE`, but a wadi gets as many again for each 48 tiles past the first
+ *  48: its cut bank is a line a third of a tile wide, and at 2.7 texels a tile a large map lost a third of it. */
+export const landFieldSize = (input: Pick<TerrainInput, 'width' | 'height' | 'lowGround'>): number =>
+  input.lowGround === 'gravel' ? LAND_SIZE * Math.max(1, Math.ceil(Math.max(input.width, input.height) / 48)) : LAND_SIZE;
 /** Earth reaches this far from a cliff's foot, in tiles, by a slow noise of `LAND_EARTH_REACH_TILES` a cycle. */
 export const LAND_EARTH_REACH_MIN = 1.3;
 export const LAND_EARTH_REACH_MAX = 2.8;
@@ -101,6 +106,16 @@ export const LAND_HOUSE_REACH = 6;
 /** Round 2: no field soil on a camp's ground (`TerrainInput.treeClear`'s second bit), and it is back in full this many tiles
  *  out. Run 12's assembly area lay on the biggest field, so the force stood on the darkest ground of the map. */
 export const LAND_FIELD_CAMP_TILES = 2;
+/**
+ * GH-3389, the olive basin (`TerrainInput.landOrchard`). A worked grove stands on tilled earth: R is `LAND_ORCHARD_SHARE` on
+ * a grove tile and gone `LAND_ORCHARD_REACH` tiles past its edge, thinned by a noise of `LAND_ORCHARD_BREAK_TILES` a cycle,
+ * never below `LAND_ORCHARD_BREAK_FLOOR`. Where a cliff's foot or a pass asks for more, that stands.
+ */
+export const LAND_ORCHARD_SHARE = 0.95;
+export const LAND_ORCHARD_REACH = 0.9;
+export const LAND_ORCHARD_BREAK_TILES = 2.7;
+export const LAND_ORCHARD_BREAK_FLOOR = 0.75;
+const SEED_ORCHARD = 3251;
 const SEED_FIELD = 3221;
 const SEED_DUST = 3229;
 const SEED_GRAVEL = 3217;
@@ -184,6 +199,32 @@ export function landFieldEdgeAt(px: number, pz: number): boolean {
   return share > 0.1 && share < 0.9;
 }
 
+/** Tiles from a world point to the nearest grove tile's edge (0 on one), or Infinity when none is within a tile. */
+export function landGroveDistance(input: TerrainInput, px: number, pz: number): number {
+  const decor = input.decor;
+  if (decor === undefined || decor === null) return Infinity;
+  const hx = Math.floor(px);
+  const hz = Math.floor(pz);
+  let best = Infinity;
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const tx = hx + dx;
+      const tz = hz + dz;
+      if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || decor[tz * input.width + tx] !== DECOR_GROVE) continue;
+      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/** The tilled-earth share at a world point, `grove` tiles from the nearest grove tile's edge: 0 to `LAND_ORCHARD_SHARE`. */
+export function landOrchardAt(px: number, pz: number, grove: number): number {
+  if (!(grove < LAND_ORCHARD_REACH)) return 0;
+  const fine = 0.5 + 0.5 * fbm2(px, pz, LAND_ORCHARD_BREAK_TILES, 2, SEED_ORCHARD);
+  return LAND_ORCHARD_SHARE * (1 - smoothstep(0, LAND_ORCHARD_REACH, grove)) * (LAND_ORCHARD_BREAK_FLOOR + (1 - LAND_ORCHARD_BREAK_FLOOR) * Math.min(1, Math.max(0, fine)));
+}
+
 /** The dust share at a world point of open ground, `house` tiles from the nearest building: 0 to 1, 0 from the reach on. */
 export function landDustAt(px: number, pz: number, house: number): number {
   if (!(house < LAND_DUST_REACH)) return 0;
@@ -250,12 +291,11 @@ export function landCliffDistance(input: TerrainInput, px: number, pz: number): 
   const hz = Math.floor(pz);
   let best = Infinity;
   for (let dz = -reach; dz <= reach; dz++) {
+    const ez = Math.max(hz + dz - pz, 0, pz - (hz + dz + 1));
+    if (ez >= best) continue;
     for (let dx = -reach; dx <= reach; dx++) {
-      const tx = hx + dx;
-      const tz = hz + dz;
-      if (!isCliff(input, tx, tz)) continue;
-      const ex = Math.max(tx - px, 0, px - (tx + 1));
-      const ez = Math.max(tz - pz, 0, pz - (tz + 1));
+      const ex = Math.max(hx + dx - px, 0, px - (hx + dx + 1));
+      if (ex >= best || !isCliff(input, hx + dx, hz + dz)) continue;
       const d = Math.hypot(ex, ez);
       if (d < best) best = d;
     }
@@ -269,6 +309,8 @@ export function landCliffDistance(input: TerrainInput, px: number, pz: number): 
  * the whole thinned unevenly by a finer noise. 0 beyond the reach and outside a pass, exactly.
  */
 export function landEarthAt(px: number, pz: number, dist: number, pass: number): number {
+  // Past the longest reach and outside a pass there is none, whatever the noises say: most of a map.
+  if (!(dist < LAND_EARTH_REACH_MAX) && pass <= 0) return 0;
   const slow = 0.5 + 0.5 * fbm2(px, pz, LAND_EARTH_REACH_TILES, 2, SEED_REACH);
   const reach = LAND_EARTH_REACH_MIN + (LAND_EARTH_REACH_MAX - LAND_EARTH_REACH_MIN) * Math.min(1, Math.max(0, slow));
   const foot = dist < reach ? 1 - smoothstep(0, reach, dist) : 0;
@@ -282,6 +324,8 @@ export function landEarthAt(px: number, pz: number, dist: number, pass: number):
 export function landGravelAt(input: TerrainInput, x: number, y: number): boolean {
   const px = x + 0.5;
   const pz = y + 0.5;
+  // GH-3394: a wadi and a salt flat have marks of their own (`low-marks.ts`).
+  if (input.lowGround !== undefined) return false;
   // The tile's centre is half a tile from its own edge, so "within N tiles of the foot" is N - 0.5 from the centre.
   if (landCliffDistance(input, px, pz) <= LAND_GRAVEL_CLIFF_TILES - 0.5) return true;
   return fbm2(px, pz, LAND_GRAVEL_TILES, 2, SEED_GRAVEL) > LAND_GRAVEL_CUT;
@@ -302,8 +346,11 @@ export function landTopEdgeDistance(input: TerrainInput, px: number, pz: number)
     for (let dx = -reach; dx <= reach; dx++) {
       const tx = hx + dx;
       const tz = hz + dz;
+      const ex = Math.max(tx - px, 0, px - (tx + 1));
+      const ez = Math.max(tz - pz, 0, pz - (tz + 1));
+      if (ex >= best || ez >= best) continue;
       if (tx < 0 || tz < 0 || tx >= input.width || tz >= input.height || isCliff(input, tx, tz)) continue;
-      const d = Math.hypot(Math.max(tx - px, 0, px - (tx + 1)), Math.max(tz - pz, 0, pz - (tz + 1)));
+      const d = Math.hypot(ex, ez);
       if (d < best) best = d;
     }
   }
@@ -329,11 +376,17 @@ export function landMoves(rock: number, soil: number, pocket: number): { rock: n
 /** Builds the land field for a map. */
 export function buildLandField(input: TerrainInput): LandField {
   const { width, height } = input;
-  const size = LAND_SIZE;
+  const size = landFieldSize(input);
   const fields = input.landFields === true;
+  const orchard = input.landOrchard === true;
   const passes = fields ? new Float32Array(0) : landPasses(input);
+  const low = fields ? input.lowGround : undefined;
+  const plan = low !== undefined ? lowPlanOf(input) : null;
+  const openShare = low !== undefined ? openShares(input) : null;
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
+  // A wadi's tiles that the bed or its bank reaches: the rest of the map has neither, and is most of it.
+  const wet = low === 'gravel' && plan !== null ? Array.from({ length: width * height }, (_, t) => bedNear(plan, width, height, t % width, Math.floor(t / width))) : null;
   for (let j = 0; j < size; j++) {
     const pz = ((j + 0.5) / size) * height;
     for (let i = 0; i < size; i++) {
@@ -345,12 +398,23 @@ export function buildLandField(input: TerrainInput): LandField {
       if (fields) {
         // GH-3325: field soil and house dust on ground that is neither cliff nor building; nothing else.
         if (top || isHouse(input, tx, tz)) continue;
+        if (low !== undefined && plan !== null && openShare !== null) {
+          if (wet !== null && wet[tz * width + tx] !== true) continue;
+          // GH-3394: a wadi's gravel or a salt flat's crust, on the map's low ground.
+          const [r, g] = lowGroundAt(low, plan, width, height, px, pz);
+          data[o] = byte(r);
+          data[o + 1] = byte(g * tileBilinear(openShare, width, height, px, pz));
+          continue;
+        }
         const house = landHouseDistance(input, px, pz);
         data[o] = byte(landFieldAt(px, pz, house) * smoothstep(0, LAND_FIELD_CAMP_TILES, landCampDistance(input, px, pz)));
         data[o + 1] = byte(landDustAt(px, pz, house));
         continue;
       }
-      data[o] = top ? 0 : byte(landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz)));
+      const earth = top ? 0 : landEarthAt(px, pz, landCliffDistance(input, px, pz), tileBilinear(passes, width, height, px, pz));
+      // GH-3389: tilled earth under a grove, where the map is an olive basin; a building's pad takes none.
+      const tilled = orchard && !top && input.blocked[tz * width + tx] === 0 ? landOrchardAt(px, pz, landGroveDistance(input, px, pz)) : 0;
+      data[o] = byte(Math.max(earth, tilled));
       data[o + 2] = top ? byte(landTopPocketAt(input, px, pz)) : 0;
     }
   }

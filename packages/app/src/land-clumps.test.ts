@@ -149,11 +149,11 @@ const STARTS: Record<Id, readonly (readonly [number, number])[]> = {
 };
 
 describe('GH-3187 land.plants: dark on every shipped map, and one switch', () => {
-  it('only Tel Marum I, the online map and the four Beit Sahwan maps (GH-3325) and the four Mina Sahil maps (GH-3390) hand the renderer clumps, and the manifest lists written tiles for them alone', () => {
+  it('only the four Tel Marum maps, the four Beit Sahwan maps (GH-3325), the four Mina Sahil maps (GH-3390) and the salt flat\'s and the wadi\'s four (GH-3394) hand the renderer clumps, and the manifest lists written tiles for them alone', () => {
     const ids = Object.keys(shipped) as (keyof typeof shipped)[];
     expect(ids.length).toBeGreaterThan(40);
     // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
-    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1']);
+    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
     expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED);
     for (const id of ids) {
       const parsed = parseMap(shipped[id] as MapJson);
@@ -227,8 +227,10 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       markers,
       zones: {},
       tunnels: [],
+      grove: null,
     });
-    const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + (b === v ? 1 : 0), 0);
+    // The first two bits: kept clear and camp ground. The third (a marker's open middle) is the next test's.
+    const count = (m: Uint8Array, v: number): number => m.reduce((n, b) => n + ((b & 3) === v ? 1 : 0), 0);
     // A written start: the 9 by 9 block round it reads 3 (kept clear, and a camp's ground), and nothing else is kept.
     const start = treeClearMask(flat({}), { starts: [[15, 15]], points: [] });
     expect(count(start, 3)).toBe(81);
@@ -251,6 +253,33 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
     expect(count(off, 1)).toBe(25 - 2 * 5);
   });
 
+  it('GH-3389: a stood body by a place clears a camp\'s ground, and in an olive basin its own 3 by 3 and no more', () => {
+    // Falsify: in `treeClearMask`, `const orchard = map.grove === ORCHARD_GROVE` -> `const orchard = false` (the basin
+    // spreads), -> `true` (the plain map stops spreading); or drop `if (orchard) grow(kept.formed, ...)`.
+    const W = 24;
+    const camp = (grove: 'olive' | null): string[] => {
+      const map = {
+        width: W,
+        height: W,
+        blocked: new Uint8Array(W * W),
+        boulder: new Uint8Array(W * W),
+        elevation: new Uint8Array(W * W),
+        markers: { a: [10, 10] as [number, number] },
+        zones: {},
+        tunnels: [],
+        grove,
+      };
+      const m = treeClearMask(map, { starts: [], points: [], formed: [[10, 10]] });
+      const out: string[] = [];
+      for (let t = 0; t < m.length; t++) if (((m[t] as number) & 2) !== 0) out.push(`${t % W},${Math.floor(t / W)}`);
+      return out;
+    };
+    // Plain ground: the body stands on the marker, a place, so that tile spreads 2 more: 5 by 5.
+    expect(camp(null)).toHaveLength(25);
+    // The basin: 3 by 3 round the body.
+    expect(camp('olive')).toEqual(['9,9', '10,9', '11,9', '9,10', '10,10', '11,10', '9,11', '10,11', '11,11']);
+  });
+
   it('the mask, on a hand-made map: 2 tiles round a place, a zone of 100 tiles and not one of 101, a lane 3 wide and no more', () => {
     const W = 24;
     const flat = (markers: Record<string, [number, number]>, zones: Record<string, [number, number, number, number]>, tunnels: ParsedMap['tunnels'] = []) => ({
@@ -262,6 +291,7 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
       markers,
       zones,
       tunnels,
+      grove: null,
     });
     const on = (m: Uint8Array): string[] => {
       const out: string[] = [];
@@ -273,7 +303,12 @@ describe('GH-3187 the tree rule: no tree of a group on the fight', () => {
     expect(on(protectedTiles(one, { starts: [], points: [] }).places)).toEqual(['10,10']);
     const m1 = treeClearMask(one, { starts: [], points: [] });
     expect(on(m1).length).toBe(25);
-    for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) expect(m1[y * W + x]).toBe(1);
+    for (let y = 8; y <= 12; y++) for (let x = 8; x <= 12; x++) expect((m1[y * W + x] as number) & 3).toBe(1);
+    // GH-3389: the third bit is the marker's round middle, 13 of those 25 tiles (within 2, centre to centre), and no
+    // point of a mission's files has one.
+    expect(Array.from(m1).filter((b) => (b & 4) !== 0).length).toBe(13);
+    expect([m1[8 * W + 10], m1[9 * W + 9], m1[8 * W + 9], m1[8 * W + 8]]).toEqual([5, 5, 1, 1]);
+    expect(Array.from(treeClearMask(flat({}, {}), { starts: [], points: [[10, 10]] })).filter((b) => (b & 4) !== 0).length).toBe(0);
     // A zone of 10 by 10 is an objective; one of 101 tiles is ground.
     expect(on(protectedTiles(flat({}, { z: [2, 2, 10, 10] }), { starts: [], points: [] }).places).length).toBe(100);
     expect(on(protectedTiles(flat({}, { z: [0, 0, 101, 1] }), { starts: [], points: [] }).places).length).toBe(0);
@@ -424,7 +459,8 @@ describe('GH-3187 clumps: plants at the edges, the field clear, nothing but a tr
       expect(tall.length).toBeGreaterThanOrEqual(10);
       // A clump is two or three bushes since the frame was timed (it was three or four: a bush is 445 triangles in three
       // passes). Counted on 27 Dec: 39, 81, 54 and 33 tall ones; a clump of three or four would make a third more.
-      const counted: Record<string, number> = { tel_marum: 39, tel_marum_1: 81, tel_marum_2: 54, tel_marum_3: 33 };
+      // `tel_marum_3` was counted again on 30 Dec, 38: its walls sweep in curves (GH-3187), so it has more foot to stand at.
+      const counted: Record<string, number> = { tel_marum: 39, tel_marum_1: 81, tel_marum_2: 54, tel_marum_3: 38 };
       expect(tall.length).toBeLessThanOrEqual(Math.ceil((counted[id] as number) * 1.1));
       for (const p of tall) expect(0.9 * p.scale).toBeGreaterThanOrEqual(0.99 - 1e-9);
       const main = tall.filter((p) => atFoot(m, p));
