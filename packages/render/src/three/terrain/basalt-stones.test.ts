@@ -57,6 +57,21 @@ describe('GH-3395: black stones on a basalt desert', () => {
     expect(n).toBeGreaterThan(50);
   });
 
+  it('draws stones that are not neat squares', () => {
+    // Falsify: drop the reach and angle jitter, so opposite corners lie the same distance out.
+    const input = grid();
+    let odd = 0;
+    let n = 0;
+    for (let x = 12; x < W; x++) {
+      for (const m of basaltStones(input, x, 2)) {
+        n++;
+        const [a, , c] = m.corners.map(([u, v]) => Math.hypot(u, v));
+        if (Math.abs((a as number) - (c as number)) > 0.05 * (a as number)) odd++;
+      }
+    }
+    expect(odd).toBeGreaterThan(n / 2);
+  });
+
   it('lies the pale flat on the lowest level alone, not on the bench one over it', () => {
     // Falsify: `lowPlanOf` takes `LOW_LEVELS` for 'basalt'. Three bands of 16 tiles: levels 0, 1 and 3.
     const width = 48;

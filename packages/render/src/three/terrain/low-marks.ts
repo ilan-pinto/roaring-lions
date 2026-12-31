@@ -65,10 +65,11 @@ export function basaltStones(input: TerrainInput, x: number, y: number): LowMark
     const size = tileHash(x * 17 + k * 5 + 36401, y * 19 + k * 3 + 36503);
     const r = BASALT_STONE_R_MIN + size * size * BASALT_STONE_R_SPAN;
     const turn = tileHash(x * 23 + k * 11 + 36607, y * 29 + k * 13 + 36709) * Math.PI * 2;
-    const long = 0.6 + 0.4 * tileHash(x * 31 + k + 36809, y * 37 + k + 36901);
+    // Four corners, each at its own reach and a little off the quarter turn: a neat square reads as a tile, not as a stone.
     const corners = [0, 1, 2, 3].map((q): readonly [number, number] => {
-      const a = turn + (q * Math.PI) / 2;
-      return [Math.cos(a) * r * (q % 2 === 0 ? 1 : long), Math.sin(a) * r * (q % 2 === 0 ? 1 : long)];
+      const a = turn + (q * Math.PI) / 2 + (tileHash(x * 31 + k * 7 + q + 36809, y * 37 + k + q * 5 + 36901) - 0.5) * 0.7;
+      const reach = r * (0.75 + 0.35 * tileHash(x * 43 + k + q * 17 + 37013, y * 47 + k * 3 + q + 37117));
+      return [Math.cos(a) * reach, Math.sin(a) * reach];
     });
     out.push({ dx, dz, corners, tone: k % 4 === 0 ? 1 : 0 });
   }
