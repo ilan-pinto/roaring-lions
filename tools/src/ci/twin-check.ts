@@ -64,6 +64,10 @@ export const SILHOUETTE_SPAN: ShaderSpan = { from: /^export const SILHOUETTE_OUT
  *  node twin runs) and `fadeToBackground`'s `onBeforeCompile` splice, all between these two declarations. It has no glsl literal. */
 export const BACKDROP_SPAN: ShaderSpan = { from: /^export const BACKDROP_FADE_KEY\b/, to: /^export function disposeBackdrop\b/ };
 
+/** trail-mesh.ts (GH-3329): the whole material function, so its uniform, blending and depth flags count as shader beside its two glsl
+ *  literals. Above the span is the list of marks; below it the instanced mesh, which both paths draw. */
+export const TRAIL_SPAN: ShaderSpan = { from: /^function createTrailMaterial\b/, to: /^export class TrailMesh\b/ };
+
 const UPLOAD_REASON ="buffer-upload calls for the node path's drawn-prefix uploads (GH-1152); no shader line; the node twins build from the record";
 
 export const EXEMPTIONS: readonly Exemption[] = [
@@ -89,6 +93,13 @@ export const EXEMPTIONS: readonly Exemption[] = [
     reason: 'meshes built for the backdrop (the K2 kit props instanced beside the olives, GH-1402); no shader line; the node twin twins every backdrop material through the one fade hook',
     scope: 'outside-shader',
     span: BACKDROP_SPAN,
+  },
+  // Lead ruling, 30 Dec (PR 3382, GH-3329): "Yes, allow it". The same verified scope, with a span over the whole material function.
+  {
+    file: 'packages/render/src/three/trail-mesh.ts',
+    reason: 'the list of marks written into the shared mesh (GH-3329); no shader line; the node twin draws the same mesh',
+    scope: 'outside-shader',
+    span: TRAIL_SPAN,
   },
 ];
 

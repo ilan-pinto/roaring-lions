@@ -128,6 +128,24 @@ describe('telemetry event contract', () => {
     const verbs = (schema as { $defs: { orderVerb: { enum: string[] } } }).$defs.orderVerb.enum;
     expect(verbs).toEqual([...TELEMETRY_ORDER_VERBS]);
   });
+
+  // GH-3031 slice 2. Mutations: `breach` out of the guard's list, or out of the schema's (the test above); `breach` put anywhere
+  // but last (a stored count would change its key's place in every reader that walks the list).
+  it('GH-3031: breach is an order verb of its own, appended: the fourteen before it keep their places, and both validators count it', () => {
+    expect([...TELEMETRY_ORDER_VERBS]).toEqual([
+      'move', 'attackMove', 'attack', 'garrison', 'demolish', 'chargeTunnel', 'mount', 'dismount', 'smoke', 'halt', 'strike', 'sweep', 'barrage', 'smokeScreen',
+      'breach',
+    ]);
+    const base = VALID.find((e) => e.type === 'mission_end' && (e as { orders?: unknown }).orders !== undefined) as Record<string, unknown> | undefined;
+    expect(base, 'a valid mission_end fixture that carries orders').toBeDefined();
+    const counted = { ...base, orders: { breach: 2, demolish: 1 } };
+    expect(validate(counted)).toBe(true);
+    expect(isTelemetryEvent(counted)).toBe(true);
+    // The instrument: a verb neither list holds is refused by both, so the pass above is the list's doing.
+    const unknown = { ...base, orders: { breech: 2 } };
+    expect(validate(unknown)).toBe(false);
+    expect(isTelemetryEvent(unknown)).toBe(false);
+  });
 });
 
 describe('gpuFamily (GH-1410: the client sends the family, never the raw string)', () => {

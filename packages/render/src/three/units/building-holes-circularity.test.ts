@@ -146,6 +146,23 @@ describe('GH-1947: no class draws a round opening (Q < 0.70 on every seed, explo
     });
   }
 
+  // GH-3031: a charge kind's own opening (`charge_hole`) is no class row, so the sweep above never sees it.
+  for (const [kind, row] of Object.entries(MUNITIONS.charge_hole ?? {})) {
+    it(`the ${kind} charge's own opening: every seed is less compact than a square`, () => {
+      const qs: number[] = [];
+      for (const seed of SEEDS) {
+        const h = addHole([], { c: [10, 2, 10], axis: [1, 0, 0], seed, spec: { ...holeSpecOf(row), rebar: false } })[0];
+        const { q, area } = measure(openingOf(h), 2.6 * Math.max(h.hw, h.hh));
+        expect(area, `${kind} seed ${seed} cuts an opening`).toBeGreaterThan(GRID * GRID * 0.02);
+        qs.push(q);
+      }
+      expect(Math.max(...qs), `${kind}: Q per seed ${qs.map((q) => q.toFixed(2)).join(' ')}`).toBeLessThan(Q_MAX);
+    });
+  }
+  it('there is a charge opening to measure (the breach)', () => {
+    expect(Object.keys(MUNITIONS.charge_hole ?? {})).toContain('breach');
+  });
+
   for (const cls of OPENING_CLASSES) {
     it(`${cls}: every seed's opening is less compact than a square`, () => {
       const qs: number[] = [];

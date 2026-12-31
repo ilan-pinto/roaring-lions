@@ -58,8 +58,15 @@ import { FIELD_BUDGET_BACK_TICK, FIELD_BUDGET_ORDER_TICK, FIELD_BUDGET_WORLD_TIC
 import { idleWallWorldRun } from './idle-wall-world.test-helper';
 import { TURRET_WORLD_FIRE_TOL_DEG, turretWorldRun } from './turret-world.test-helper';
 import { DEVICE_WORLD_TICKS, deviceWorld, runDeviceWorld } from './device-world.test-helper';
+import { SORTIE_WORLD_TICKS, runSortieWorld, sortieWorld } from './sortie-world.test-helper';
+import { MAGAZINE_WORLD_TICKS, magazineWorld, runMagazineWorld } from './magazine-world.test-helper';
+import { RESTOCK_WORLD_TICKS, restockWorld, runRestockWorld } from './restock-world.test-helper';
+import { WING_WORLD_TICKS, runWingWorld, wingWorld } from './wing-world.test-helper';
+import { BREACH_WORLD_TICKS, breachWorld } from './breach-world.test-helper';
 import { officerWorldRun } from './officer-world.test-helper';
 import { MAYA, OR_SQUAD_ID, officerRuntimeWorld } from './officer-runtime-world.test-helper';
+import { SPLASH_WOUNDED_SEED, splashWoundedWorld } from './splash-wounded-world.test-helper';
+import { REPAIR_HALT_A_AT, REPAIR_HULL_MOVE_AT, repairWorld, repairWorldRun } from './repair-world.test-helper';
 
 // The canary for invariants 2 and 3 (CLAUDE.md): replay 1000 ticks from a
 // fixed seed and assert the state hash is stable. Must pass before any
@@ -1257,21 +1264,73 @@ function woundedWorld(seed: number, squad: UnitTypeJson = WW_SQUAD): { hash: num
 // 2026-10-25: Vehicle avoidance (GH-421 Stage 2): the columns sepWait and sepLast join the hash; with
 // their hashArray lines removed the world reads 1774950105 exactly (no unit here declares a footprint).
 // Was 1774950105.
-const WOUNDED_WORLD_PIN = 3748305113;
+// GH-3158 (the lead, 24 Dec 2026): a medic drags a fallen man out of the fire before treating him. This world has drags,
+// and in one the man goes down where the medic is later pinned and killed: one man fewer treated and admitted, one more
+// bled out, and nobody rejoins a squad (the admitted-and-rejoined path is evac-rejoin.test.ts's and aid's own specs').
+// With the drag switched off this world reads 3748305113 and the old counts exactly.
+// GH-3158 (the lead, "Yes, walk up"): he walks right up before he takes hold. The counts do not move; with
+// DRAG_HOLD_REACH_SQ back at the treat reach the world reads 3694508216.
+// GH-3158: he kneels DRAG_KNEEL_TICKS (8) before he drags. Was 2241652173 (5 bled out, 1 treated). The first drag
+// ends 8 ticks later, and later in this fight the medic is no longer caught and pinned where he was: he treats four.
+// GH-3158: the walk up goes straight at the man, not down the flow field (which can lead round a wall and out of the
+// treat reach). Was 102094713 (2 bled out, 4 treated): one walk differs by a few ticks and the medic is caught again.
+// That is this seed, not the rule: over 400 seeds the two walks bleed out 1307 and 1306.
+// GH-3158 (the lead, 25 Dec 2026): a medic under fire more than a tile off treats from where he is. Was 3295791090 (5 bled out, 1
+// treated, which DRAG_FIRE_REACH_SQ out of the way reads again): the medic is no longer drawn into the fire and pinned.
+const WOUNDED_WORLD_PIN = 3986053907;
 
 describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
-  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and rejoins', () => {
+  it('two runs from the seed agree, and the run falls, bleeds, treats, carries, admits and discharges', () => {
     const a = woundedWorld(WW_SEED);
     const b = woundedWorld(WW_SEED);
     expect(b.hash).toBe(a.hash);
     expect(b.seen).toEqual(a.seen);
-    // Read off the first run: 6 falls, 4 bled out, 2 treated, 2 carried in and admitted,
-    // one rejoined his squad, one discharged as evacuated (his squad was gone).
-    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 4, woundStabilised: 2, woundAdmitted: 2, woundRejoined: 1, woundEvacuated: 1 });
+    // Read off the run: 6 falls, 2 bled out, 4 treated, carried in, admitted and discharged as evacuated.
+    expect(a.seen).toEqual({ woundedDown: 6, bledOut: 2, woundStabilised: 4, woundAdmitted: 4, woundEvacuated: 4 });
   });
 
   it('the pinned hash', () => {
     expect(woundedWorld(WW_SEED).hash).toBe(WOUNDED_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// SPLASH_WOUNDED_PIN (GH-2973): a NEW pin, not a moved one. No other replay in this file lands a round's splash on men who can be
+// wounded (`splash-wounded-world.test-helper.ts` says why each one misses), so which entities such a splash reaches was pinned by
+// nothing: a change to it moved no golden. This 1,200-tick world reaches it with each kind of round: an RPG's direct hit, a loitering
+// munition's strike and a cluster burst each drop men as wounded bodies, and that same round's splash kills some of them on the tick
+// they fell. The test asserts each of those happened, by weapon, so a change that quietly stops one fails here and not only on the
+// number. GH-2946 (men a round wounds survive that same round) moved this pin on purpose, and its expected counts with it.
+
+// SPLASH_WOUNDED_PIN: born 2026-12-22 (GH-2973) at 653253902, read from the first run of 1,200 ticks. It moves when what a splash reaches changes, or a wound
+// rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
+// 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
+// replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
+const SPLASH_WOUNDED_PIN = 1730017319;
+
+describe('determinism of a splash on men who can be wounded (1,200-tick replay, GH-2973)', () => {
+  it('two runs from the seed agree, and every kind of round drops men whom its own splash then reaches', () => {
+    const a = splashWoundedWorld(SPLASH_WOUNDED_SEED);
+    const b = splashWoundedWorld(SPLASH_WOUNDED_SEED);
+    expect(b).toEqual(a);
+    // Read off the first run. Down, by what dropped them: the RPG team (id 3) 2, the cluster gun (4) 2, the drone (5) 4.
+    expect(a.downBy).toEqual({ '3': 2, '4': 2, '5': 4 });
+    // The last man each drops, by tick: the cluster's burst lands at 813, so the run leaves 387 ticks of margin past it for a
+    // change that only delays a round. Past that margin, re-scan the seed (the helper says how) rather than loosen a count.
+    expect(a.lastDown).toEqual({ '3': 743, '4': 813, '5': 185 });
+    // Killed by a splash on the tick they fell, by whose. Before GH-2946: the rocket's own hit 1, the drone's strike 4, and 2 by a later
+    // bomblet of the burst that dropped them. Now none: a round's splash, a kamikaze's and a whole salvo of bomblets are bounded to the men
+    // who stood there before the round (each mutation of those bounds turns this red). This is the path.
+    expect(a.sameTickSplash).toEqual({});
+    expect(a.otherShooterSplash).toBe(0); // and no other shooter's round lands on the very tick a man fell
+    // A later round still reaches a body: 6 of the 8 men dropped are killed by a splash on a later tick (the shooters keep firing at
+    // the squads); the other 2 are not killed by a splash. Before GH-2946 it was 1 later kill, the other 7 having died the tick they fell.
+    expect(a.laterSplash).toBe(6);
+    expect(a.earlierBody).toBe('splash sw_rocket');
+  });
+
+  it('the pinned hash', () => {
+    expect(splashWoundedWorld(SPLASH_WOUNDED_SEED).hash).toBe(SPLASH_WOUNDED_PIN);
   });
 });
 
@@ -2239,5 +2298,271 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 
   it('pins its runtime digest', () => {
     expect(run().rt.digest()).toBe(OFFICER_RUNTIME_DIGEST_PIN);
+  });
+});
+
+// REPAIR_WORLD_PIN (GH-10 S2, the ordered repair): a NEW pin, not a moved one. No other replay in this file sends a `repair` order, so the
+// deferred `repairLive` block (the repairer's target, the hull's worker, step and clock) is outside every one of them, and under the latch
+// (D13) none of them moved; this is the replay that sees it. The world is `repair-world.test-helper.ts`'s, 3,400 ticks: two engineers
+// ordered onto a stuck, gun-out hull, a rifle team shooting at the worker for 25 s, a move of the slowed hull, and the worker halted
+// mid-step so the stand-by works on. The test asserts that the rules are on the path, so a world edit that quietly drops one fails here and
+// not only on the number: the repairer was hit with the job in place and the clock went back to 0; the hull's move ended and a repairer was
+// back in place; after the halt the stand-by (ENG_B) is the worker and the gear clock ran through the halt (the gear completed 600 ticks
+// after it began, and it began before the halt).
+//
+// The run's hash folds `sim.hash()` every 10 ticks (`repairWorldRun`): a finished job leaves its four columns at their defaults, so an
+// end-of-run hash alone stayed green when the worker or a clock differed mid-run (watched: the lowest-id rule and the move check both
+// survived a hash taken at the end and one taken every 50 ticks).
+//
+// Falsification, run and watched (each a one-line edit of sim.ts, then restored), all red:
+// - `repairCrewHit` dropped from `stepFieldFix` (a hit on the repairer no longer zeroes the crew clock): the assertions (`fixedAt`) and the pin;
+// - `fieldFixRate`'s job case returning 2 for 3: the assertions and the pin;
+// - `assignRepairers` taking the highest id, not the lowest: the pin;
+// - the hull's move check dropped from `stepRepairJob`: the pin;
+// - the job's hp rate never raised in `stepUpkeep`: the pin.
+
+// REPAIR_WORLD_PIN: born 2026-12-20 (GH-10 S2), read from the first run. It moves when an ordered-repair rule (the gate, the walk, the reach,
+// a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
+// Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
+// world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
+const REPAIR_WORLD_PIN = 3211165037;
+
+describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
+  it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {
+    const a = repairWorldRun();
+    const b = repairWorldRun();
+    expect(b).toEqual(a);
+    expect(a.fixedAt).toBe(1281); // the fire stopped at 700; read off the first run
+    expect(a.gearAt).toBe(2119);
+    expect(a.gunAt).toBe(2719); // 600 after the gear
+    expect(a.doneAt).toBe(2720);
+    expect(a.repairerHits).toBeGreaterThan(0);
+    expect(a.resets).toBeGreaterThan(0);
+    expect(a.hullStoppedAt).toBeGreaterThan(REPAIR_HULL_MOVE_AT);
+    expect(a.backInPlace).toBe(true);
+    expect(a.workerAfterHalt).toBe(repairWorld().engB);
+    expect(a.gearAt - 600).toBeLessThan(REPAIR_HALT_A_AT); // the gear clock began before the halt and ran through it
+  });
+
+  it('the pinned hash', () => {
+    expect(repairWorldRun().hash).toBe(REPAIR_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// MAGAZINE_WORLD_PIN (GH-3016): a NEW pin, not a moved one. No other replay in this file registers a weapon with a `magazine`, so
+// `storesLive` is off in all of them and none folds the stores block of hash(); this is the replay that sees it. The world is
+// `magazine-world.test-helper.ts`'s, 500 ticks: a truck's 4-round cannon and a crew's 3-round launcher run dry, one on a unit and one on
+// a house, beside two unlimited weapons that fire to the end. The test reads each shot's tick, so a change that quietly lets a dry
+// weapon fire, or silences an unlimited one, fails here and not only on the number.
+//
+// MAGAZINE_WORLD_PIN: born 2026-12-22 (GH-3016), read from the first run. It moves when the stores rule or its fold changes; say why in
+// the commit that moves it.
+const MAGAZINE_WORLD_PIN = 1934566949;
+
+describe('determinism of a magazine world (500-tick replay, GH-3016)', () => {
+  const replay = (): { hash: number; fired: Record<string, string[]> } => {
+    const w = magazineWorld();
+    const fired: Record<string, string[]> = {};
+    runMagazineWorld(w, MAGAZINE_WORLD_TICKS, (id, t, house) => (fired[id] ??= []).push(`${t}${house ? ' house' : ''}`));
+    return { hash: w.sim.hash(), fired };
+  };
+  it('two runs agree; the cannon fires 4 and the launcher 3, then neither again', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // 60 a minute is a round every 20 ticks from the first at 15; 40 a minute, every 30 from 58, once the squad is inside and known.
+    expect(a.fired.mw_cannon).toEqual(['15', '35', '55', '75']);
+    expect(a.fired.mw_launcher).toEqual(['58 house', '88 house', '118 house']);
+    // Unlimited: every 10 and every 20 ticks from 15 to 495, 49 and 25 rounds.
+    expect(a.fired.mw_mg).toHaveLength(49);
+    expect(a.fired.mw_rifle).toHaveLength(25);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(MAGAZINE_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// WING_WORLD_PIN (GH-3260): a NEW pin, not a moved one. No other replay in this file registers a `mobility.flight: "fixed_wing"` type, so none
+// flies by `flyWing`; this is the replay that sees it. It folds no column of its own (the flight is worked out each tick from the position, the
+// heading and the goal, which hash() has always read). The world is `wing-world.test-helper.ts`'s, 700 ticks: a jet bombs a hulk in passing,
+// ends its run past it, goes to a corner and home again; a second one is ordered onto the hulk and makes pass after pass; a rotor of the same
+// numbers halts and hovers beside them. The test reads where each was, so a jet that stops, circles or pivots fails here and not only on the number.
+//
+// WING_WORLD_PIN: born 2026-12-28 (GH-3260), read from the first run. It moves when the flight rule changes; say why in the commit that moves it.
+const WING_WORLD_PIN = 3542786070;
+
+describe('determinism of a fixed-wing world (700-tick replay, GH-3260)', () => {
+  const replay = (): { hash: number; bombs: number[]; stood: number[]; jetAt: number[][] } => {
+    const w = wingWorld();
+    const bombs: number[] = [];
+    const jetAt: number[][] = [];
+    const stood = [0, 0, 0];
+    let was: number[] = [];
+    runWingWorld(w, WING_WORLD_TICKS, (t, events) => {
+      for (const e of events) if (e.kind === 'fire' && e.weaponId === 'ww_bomb') bombs.push(t);
+      const now = [w.jet, w.gunjet, w.rotor].map((i) => w.sim.state.posX[i] * 0x400000 + w.sim.state.posY[i]);
+      if (t >= 10) now.forEach((p, k) => (stood[k] += p === was[k] ? 1 : 0));
+      was = now;
+      if (t === 299 || t === 449 || t === 699) jetAt.push([w.sim.state.posX[w.jet] >> 16, w.sim.state.posY[w.jet] >> 16]);
+    });
+    return { hash: w.sim.hash(), bombs, stood, jetAt };
+  };
+  it('two runs agree; two bombs on one pass, past the target, to the corner and home', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // 60 a minute is 20 ticks between bombs.
+    expect(a.bombs).toEqual([48, 68]);
+    expect(a.jetAt).toEqual([[40, 24], [45, 44], [5, 24]]);
+    // The jet under a fire order never stands; the rotor hovers from its first halt on.
+    expect(a.stood[1]).toBe(0);
+    expect(a.stood[2]).toBeGreaterThan(600);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(WING_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// SORTIE_WORLD_PIN (GH-3261): a NEW pin, not a moved one. No other replay in this file registers a type with a `sortie`, so `sortieLive` never
+// latches in them and the home columns stay outside every other hash. This is the replay that sees the fold. The world is
+// `sortie-world.test-helper.ts`'s, 1400 ticks: a jet and a helicopter bomb a hulk and come home, the jet to its camp and the helicopter to where it
+// started; the jet is ordered out again while it is armed, and its camp is lost while it is out, so its second wait never ends. A second jet is delivered meanwhile. The test reads
+// those, so a rule that breaks fails here and not only on the number.
+//
+// SORTIE_WORLD_PIN: born 2026-12-28 (GH-3261), read from the first run; 1993748379 before the jet came in nose first. It moves when the sortie rule or its fold changes; say why in the commit
+// that moves it.
+const SORTIE_WORLD_PIN = 1626161153;
+
+describe('determinism of a sortie world (1400-tick replay, GH-3261)', () => {
+  const replay = (): { hash: number; jet: string[]; rotor: string[]; bombs: number[] } => {
+    const w = sortieWorld();
+    const jet: string[] = [];
+    const rotor: string[] = [];
+    const log = (id: number, out: string[], t: number): void => {
+      const now = `${w.sim.state.airState[id]}/${w.sim.state.airWant[id]}`;
+      if (out.length === 0 || !out[out.length - 1].endsWith(` ${now}`)) out.push(`${t} ${now}`);
+    };
+    runSortieWorld(w, SORTIE_WORLD_TICKS, (t) => {
+      log(w.jet, jet, t);
+      log(w.rotor, rotor, t);
+    });
+    return { hash: w.sim.hash(), jet, rotor, bombs: [w.sim.state.storesLeft[w.jet * 2], w.sim.state.storesLeft[w.rotor * 2]] };
+  };
+
+  it('two runs agree; out, home, armed, out again, and home to a camp that is gone', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // state/want: lifting off, flying, straight on 6 tiles, home, gliding in, armed for 200 ticks (ordered out after 100), and again. The last stays.
+    expect(a.jet).toEqual(['0 3/3', '20 0/0', '107 0/5', '129 0/6', '260 1/6', '299 2/6', '420 2/7', '499 3/3', '519 0/0', '656 0/5', '678 0/6', '818 1/6', '857 2/6']);
+    expect(a.rotor).toEqual(['0 0/0', '148 0/5', '188 0/6', '363 1/6', '403 2/6', '603 2/0']);
+    expect(a.bombs).toEqual([0, 2]);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(SORTIE_WORLD_PIN);
+  });
+});
+
+// BREACH_WORLD_PIN (GH-3031 S1, the player's breach): a NEW pin, not a moved one. No other replay in this file is built with the `breach`
+// option, so none takes a breach order: `breachLive` never latches in them and `demoMode` stays outside every other hash. This is the replay
+// that sees the fold. The world is `breach-world.test-helper.ts`'s, 400 ticks: side 0's breach team is ordered onto the house at tick 20, is
+// stopped inside the reach at 85 and fires its 2 s charge at 125 (the cell inside is put out and routed; the team walks in at 137), and its
+// sappers bring the wall's tile down at 153 and are then held off automatic demolition. The test asserts WHO and WHEN from the events, so a
+// change that quietly moves the breach fails here and not only on the number.
+
+function breachWorldRun(): { hash: number; seen: [number, string, number, number][] } {
+  const w = breachWorld();
+  const seen: [number, string, number, number][] = [];
+  for (let t = 0; t < BREACH_WORLD_TICKS; t++) {
+    w.drive(t);
+    for (const e of w.sim.tick()) {
+      if (e.kind === 'structureBreached' || e.kind === 'structureDestroyed') seen.push([e.tick, e.kind, e.structure, e.by]);
+      if (e.kind === 'garrison' && e.entity === w.team) seen.push([e.tick, e.entered ? 'in' : 'out', e.structure, e.entity]);
+      if (e.kind === 'routed') seen.push([e.tick, e.kind, -1, e.entity]);
+    }
+  }
+  return { hash: w.sim.hash(), seen };
+}
+
+// BREACH_WORLD_PIN: born 2026-12-22 (GH-3031 S1), read from the first run. It moves when the breach order, its clock, the dead ground, the
+// men put out, the walk-in or the fold changes; say why in the commit that moves it. With `demoMode` left out of the fold (the
+// falsification) it reads otherwise.
+const BREACH_WORLD_PIN = 1433655469;
+
+describe('determinism of a breach world (400-tick replay, GH-3031 S1)', () => {
+  it('two runs agree, and the breach goes as the world says: the charge at 125, the team inside at 137, the wall down at 153', () => {
+    const a = breachWorldRun();
+    const b = breachWorldRun();
+    expect(b.hash).toBe(a.hash);
+    // Structure 0 is the house and 1 the wall; unit 0 is the cell, 1 the breach team, 2 the sappers.
+    expect(a.seen).toEqual([
+      [125, 'routed', -1, 0],
+      [125, 'structureBreached', 0, 1],
+      [137, 'in', 0, 1],
+      [153, 'structureDestroyed', 1, 2],
+    ]);
+  });
+
+  it('the pinned hash', () => {
+    expect(breachWorldRun().hash).toBe(BREACH_WORLD_PIN);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// RESTOCK_WORLD_PIN (GH-3282, missile resupply S2): a NEW pin, not a moved one. No other replay in this file registers a `restock_s`
+// effect, so `restockLive` is off in all of them and none folds the restock block of hash(); this is the replay that sees it (the
+// magazine world has magazines and no supply point, and its pin did not move). The world is `restock-world.test-helper.ts`'s, 1600
+// ticks: a carrier (5 s a round), a camp nobody owns and an owned enemy workshop (10 s each) hand rounds to four teams. The test reads
+// who was handed a round and when, and what each team fired at, so a change that quietly moves the clock, the cover or the saving rule
+// fails here and not only on the number.
+//
+// RESTOCK_WORLD_PIN: born 2026-12-28 (GH-3282), read from the first run. It moves when the restock rule, the saving rule or the fold
+// changes; say why in the commit that moves it.
+const RESTOCK_WORLD_PIN = 390974606;
+
+describe('determinism of a restock world (1600-tick replay, GH-3282)', () => {
+  const replay = (): { hash: number; handed: Record<string, number[]>; fired: Record<string, string[]>; emptied: Record<string, number[]>; left: number[]; walkerX: number } => {
+    const w = restockWorld();
+    const name = new Map([[w.saver, 'saver'], [w.camper, 'camper'], [w.walker, 'walker'], [w.cell, 'cell'], [w.hull, 'hull'], [w.rifles, 'rifles']]);
+    const handed: Record<string, number[]> = {};
+    const fired: Record<string, string[]> = {};
+    const emptied: Record<string, number[]> = {};
+    for (const e of runRestockWorld(w, RESTOCK_WORLD_TICKS)) {
+      if (e.kind === 'restocked') (handed[name.get(e.entity) ?? String(e.entity)] ??= []).push(e.tick);
+      if (e.kind === 'storesEmpty') (emptied[name.get(e.entity) ?? String(e.entity)] ??= []).push(e.tick);
+      const shooter = e.kind === 'fire' ? name.get(e.shooter) : undefined;
+      if (e.kind === 'fire' && shooter !== undefined && shooter !== 'rifles') (fired[shooter] ??= []).push(`${e.tick} ${name.get(e.target) ?? 'men'}`);
+    }
+    const s = w.sim.state;
+    return { hash: w.sim.hash(), handed, fired, emptied, left: [w.saver, w.camper, w.walker, w.cell].map((id) => s.storesLeft[id * 2]), walkerX: s.posX[w.walker] >> 16 };
+  };
+  it('two runs agree; each team is handed its rounds on the ticks the rules give', () => {
+    const a = replay();
+    expect(replay()).toEqual(a);
+    // SAVER (4, keeps 2): two at the men, then nothing. Quiet from its shot at 27, so 227 counts one and 326 is the 100th (5 s);
+    // that third round is above the two it keeps and goes to the men. The hull is in reach at 560 and takes the two it kept.
+    // Empty at 580: 780 counts one, 879 is the 100th, fired at the hull on 880. It boards at 1000 and rides until the carrier
+    // stops; a rider of a standing carrier gets a round every 100 ticks, and the third (above its two) goes to the men again.
+    expect(a.fired.saver).toEqual(['7 men', '27 men', '327 men', '560 hull', '580 hull', '880 hull', '1460 men']);
+    expect(a.handed.saver).toEqual([326, 879, 1259, 1359, 1459]);
+    expect(a.emptied.saver).toEqual([580, 880]);
+    // CAMPER (4, keeps none): all four at the rifles, the last on 317. It is hit until 501 (the rifles are removed at 520), so 701
+    // counts one and 900 is the 200th (10 s) by the camp nobody owns; then every 200 until it is full.
+    expect(a.fired.camper).toEqual(['257 rifles', '277 rifles', '297 rifles', '317 rifles']);
+    expect(a.handed.camper).toEqual([900, 1100, 1300, 1500]);
+    expect(a.emptied.camper).toEqual([317]);
+    // WALKER (2 of 4, keeps 2): fires nothing, is handed nothing, and stops short of the men at x 36.
+    expect([a.fired.walker, a.handed.walker]).toEqual([undefined, undefined]);
+    expect(a.walkerX).toBe(28);
+    // CELL, side 1 (1 of 4): never fires, and its side's workshop fills it: ticks 199, 399, 599.
+    expect([a.fired.cell, a.handed.cell]).toEqual([undefined, [199, 399, 599]]);
+    expect(a.left).toEqual([2, 4, 2, 4]);
+  });
+
+  it('the pinned hash', () => {
+    expect(replay().hash).toBe(RESTOCK_WORLD_PIN);
   });
 });

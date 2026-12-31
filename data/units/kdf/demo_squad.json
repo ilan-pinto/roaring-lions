@@ -22,6 +22,7 @@
     "wounds": { "wound_chance": 0.6, "bleed_s": 60, "type": "wounded_kdf" }
   },
   "mobility": {
+    "footprint": { "half_length_tiles": 0.40, "half_width_tiles": 0.40 },
     "speed_tiles_s": 0.85
   },
   "sensors": {
@@ -38,6 +39,12 @@
     "construct",
     "repair"
   ],
+  "repair": {
+    "component_s": 30,
+    "hp_per_s": 0.01,
+    "hp_cap": 0.85
+  },
+  "breach_time_s": 7,
   "weapons": [
     {
       "id": "carbines",

@@ -461,6 +461,52 @@ describe('showVersus (/versus)', () => {
     });
   }
 
+  // GH-3004: the lead's two lines, the limit from the server's answer and the time in the player's own clock; anything else today's.
+  const TIME = /^\d{1,2}:\d{2}(\s?[AP]M)?$/;
+  for (const [label, err, head, tail] of [
+    ['a member at their own limit', new RoomRefused('rooms_mine', 'x', false, { limit: 5, until: Date.now() + 3_600_000 }), 'You have opened your 5 rooms for today. You can still join a friend\'s room, or open more at ', '.'],
+    ['the day\'s rooms used', new RoomRefused('rooms_full', 'x', false, { until: Date.now() + 3_600_000 }), 'Rooms are full for today. Back at ', '.'],
+  ] as const) {
+    it(`hosting refused for ${label} says so with the time`, async () => {
+      const d = deps({ open: vi.fn().mockRejectedValue(err) });
+      const stage = mountPick(d);
+      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+      await flush();
+      const text = stage.querySelector('.rl-versus__open-msg')?.textContent ?? '';
+      expect(text.startsWith(head)).toBe(true);
+      expect(text.endsWith(tail)).toBe(true);
+      expect(text.slice(head.length, text.length - tail.length)).toMatch(TIME);
+    });
+  }
+  for (const [label, canSignIn, head] of [
+    ['a guest who can sign in', true, 'Rooms for guests are full for today. Sign in to open one, or come back at '],
+    ['a guest who cannot sign in (accounts off)', false, 'Rooms are full for today. Back at '],
+    ['a guest with no sign-in wired', undefined, 'Rooms are full for today. Back at '],
+  ] as const) {
+    it(`hosting refused by the guests' share, for ${label}, says so with the time`, async () => {
+      const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('rooms_guests', 'x', false, { until: Date.now() + 3_600_000 })), ...(canSignIn === undefined ? {} : { canSignIn }) });
+      const stage = mountPick(d);
+      stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+      await flush();
+      const text = stage.querySelector('.rl-versus__open-msg')?.textContent ?? '';
+      expect(text.startsWith(head)).toBe(true);
+      expect(text.endsWith('.')).toBe(true);
+      expect(text.slice(head.length, -1)).toMatch(TIME);
+    });
+  }
+  it('the boot wires the lobby\'s sign-in to the account switch (source guard): `canSignIn: accountsOn` in the versus deps', () => {
+    const main = readFileSync(`${process.cwd()}/packages/app/src/main.ts`, 'utf8');
+    expect(main.match(/^\s*canSignIn: accountsOn,$/gm)).toHaveLength(1);
+  });
+
+  it('hosting refused for any other reason keeps today\'s line', async () => {
+    const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('failed', 'x')) });
+    const stage = mountPick(d);
+    stage.querySelector<HTMLButtonElement>('.rl-versus__open')!.click();
+    await flush();
+    expect(stage.querySelector('.rl-versus__open-msg')?.textContent).toBe('Could not reach the room: try again');
+  });
+
   it('the join bar\'s error line is reserved: there, empty and live before any error, the same node after, and the stylesheet holds its height', async () => {
     const d = deps({ open: vi.fn().mockRejectedValue(new RoomRefused('not_found', 'x')) });
     const stage = mountPick(d);
@@ -1716,6 +1762,72 @@ describe('the computer seat in the lobby', () => {
     cpuButton(stage)!.click();
     await flush();
     expect(playComputer.mock.calls[0]![0]).toMatchObject({ map: 'wadi_tarfan', matchup: 'mirror', winMode: 'camp' });
+  });
+
+  // GH-3350 (slice S2 of GH-3345): the second door. The same tick list as the Skirmish screen's, following the side AND the goal.
+  describe('GH-3350: the computer match fields the owned Store specials the player ticks', () => {
+    const OWNED = ['mbt_lavi_camo', 'demo_tzav', 'spg_cluster', 'mbt_lavi'];
+    const field = (stage: ParentNode) => stage.querySelector<HTMLFieldSetElement>('.rl-versus__cpu fieldset.rl-versus__cpu-field')!;
+    const boxes = (stage: ParentNode) => [...field(stage).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    const shown = (stage: ParentNode) => [...field(stage).querySelectorAll<HTMLElement>('.rl-specials__line')].filter((p) => !p.hidden).map((p) => p.textContent);
+    const winRadio = (stage: ParentNode, mode: string): void => {
+      const r = stage.querySelector<HTMLInputElement>(`.rl-versus__win-options input[value="${mode}"]`)!;
+      r.click();
+      r.dispatchEvent(new Event('change'));
+    };
+
+    it('sits in the computer section, before its button, named from the catalogue', () => {
+      const stage = mountPick(deps({ playComputer: vi.fn().mockResolvedValue('OFFLINE'), ownedUnits: () => OWNED }));
+      const kids = [...stage.querySelector('.rl-versus__cpu')!.children].map((el) => el.className);
+      expect(kids.indexOf('rl-versus__cpu-field')).toBeGreaterThan(0);
+      expect(kids.indexOf('rl-versus__cpu-field')).toBeLessThan(kids.findIndex((c) => c.includes('rl-versus__cpu-start')));
+      expect(field(stage).querySelector('legend')?.textContent).toBe(en['skirmish.field.legend']);
+    });
+
+    it('KDF against KDF: the swaps are listed ticked, and a click sends them; an unticked one is left out', async () => {
+      const playComputer = vi.fn().mockResolvedValue('OFFLINE');
+      const stage = mountPick(deps({ playComputer, ownedUnits: () => OWNED }));
+      expect(boxes(stage).map((b) => [b.dataset.special, b.checked])).toEqual([['mbt_lavi_camo', true], ['demo_tzav', true]]);
+      expect(shown(stage)).toContain('The computer makes the same swaps where it can.');
+      boxes(stage)[0]!.click();
+      cpuButton(stage)!.click();
+      await flush();
+      expect(playComputer.mock.calls[0]![0]).toMatchObject({ matchup: 'mirror', specials: ['demo_tzav'] });
+    });
+
+    it('follows the side and the goal: the camp menu against Sarim to annihilation, swaps on the camp race, nothing as Sarim', async () => {
+      const playComputer = vi.fn().mockResolvedValue('OFFLINE');
+      const stage = mountPick(deps({ playComputer, ownedUnits: () => OWNED }));
+      pickSide(stage, 'kdf');
+      pickMap(stage, 'wadi_tarfan');
+      expect(boxes(stage).map((b) => b.dataset.special).sort()).toEqual(['demo_tzav', 'mbt_lavi_camo', 'spg_cluster']);
+      expect(field(stage).textContent).toContain('Joins your camp menu');
+      expect(shown(stage)).toEqual(['Sarim plays its standard kit.', 'Special units make this match easier. Leave them out for a harder fight.']);
+      winRadio(stage, 'camp');
+      expect(boxes(stage).map((b) => b.dataset.special)).toEqual(['mbt_lavi_camo', 'demo_tzav']);
+      expect(field(stage).textContent).toContain('Replaces the D9 Dov');
+      expect(shown(stage)).toContain('Sarim plays its standard kit.');
+      pickSide(stage, 'sarim');
+      expect(boxes(stage)).toEqual([]);
+      expect(shown(stage)).toEqual(['As Sarim you field the standard kit. Every special unit in the Stores is KDF.']);
+      cpuButton(stage)!.click();
+      await flush();
+      expect(playComputer.mock.calls[0]![0]).toMatchObject({ matchup: 'sarim', specials: [] });
+    });
+
+    it('with no account list it owns nothing and sends an empty list; while a match arms the ticks cannot change', async () => {
+      let done: (v: string) => void = () => undefined;
+      const playComputer = vi.fn(() => new Promise<string>((ok) => { done = ok; }));
+      const stage = mountPick(deps({ playComputer }));
+      expect(boxes(stage)).toEqual([]);
+      expect(shown(stage)).toEqual(['You own no special units. The Stores sell them.']);
+      expect(field(stage).disabled).toBe(false);
+      cpuButton(stage)!.click();
+      expect(field(stage).disabled).toBe(true);
+      expect((playComputer.mock.calls as unknown[][])[0]![0]).toMatchObject({ specials: [] });
+      done('OFFLINE');
+      await flush();
+    });
   });
 
   it('a failure to arm says so on its own line, re-enables the button, and navigates nowhere', async () => {

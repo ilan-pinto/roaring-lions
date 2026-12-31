@@ -33,8 +33,13 @@ export type PlayerIntent =
   | { kind: 'rescue'; ids: number[]; target: number }
   /** GH-1946 (the medic heal design, D3): these medics go and stand beside THIS damaged friendly squad until it is healed. Only the right-click on one makes it. */
   | { kind: 'tend'; ids: number[]; target: number }
+  /** GH-10 S4 (the repair design, §3): these repairers (an engineer, a D9) go to THIS damaged own ground vehicle's flank and work it step by
+   *  step until it is done or they are given another order. Only the right-click on one makes it; shift does not append (as `tend`). */
+  | { kind: 'repair'; ids: number[]; target: number }
   | { kind: 'garrison'; ids: number[]; structure: number }
-  | { kind: 'demolish'; ids: number[]; structure: number }
+  /** `mode: 'breach'` (GH-3031): blow a way into the building and leave it standing. Only the armed Breach button makes one
+   *  (`input/breach.ts`); a right-click never does, so every existing click keeps its meaning (the lead, 23 Dec 2026). */
+  | { kind: 'demolish'; ids: number[]; structure: number; mode?: 'breach' }
   | { kind: 'chargeTunnel'; ids: number[]; tunnel: number }
   /** GH-7 S3: these `defuse` units work THIS device until it is safe. Made by the right-click on a device the viewer's side has
    *  identified (GH-7 S5, `resolvePointer`'s device rung), and never on one it has not: the sim walks a team to any device it is
@@ -65,7 +70,7 @@ export type PlayerIntent =
 /** Every kind in the union. Kept as a value so data can be validated against
  *  it — a `type` alone cannot be iterated at runtime. */
 export const INTENT_KINDS = [
-  'select', 'order', 'attack', 'rescue', 'tend', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
+  'select', 'order', 'attack', 'rescue', 'tend', 'repair', 'garrison', 'demolish', 'chargeTunnel', 'enterTunnel', 'vent', 'mount',
   'dismount', 'smoke', 'halt', 'patrol', 'group', 'overlay', 'support', 'defuse',
 ] as const satisfies readonly PlayerIntent['kind'][];
 
@@ -121,6 +126,9 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
     case 'tend':
       sink.queueCommand({ kind: 'tend', ids: intent.ids, target: intent.target });
       return;
+    case 'repair':
+      sink.queueCommand({ kind: 'repair', ids: intent.ids, target: intent.target });
+      return;
     case 'garrison':
       // GH-972: two or more units are a group, and a group is shared out across the houses in reach by the
       // sim (`spread`); a lone unit keeps the plain order and waits at a full door as before.
@@ -132,7 +140,14 @@ export function applyIntent(sink: CommandSink, intent: PlayerIntent, map: MapSiz
       });
       return;
     case 'demolish':
-      sink.queueCommand({ kind: 'demolish', ids: intent.ids, structure: intent.structure });
+      // GH-3031: the mode travels or the order is not sent as a breach at all. It is never dropped to a plain `demolish`
+      // here: that would level the building the player meant to leave standing.
+      sink.queueCommand({
+        kind: 'demolish',
+        ids: intent.ids,
+        structure: intent.structure,
+        ...(intent.mode !== undefined ? { mode: intent.mode } : {}),
+      });
       return;
     case 'chargeTunnel':
       sink.queueCommand({ kind: 'chargeTunnel', ids: intent.ids, tunnel: intent.tunnel });
@@ -294,6 +309,12 @@ export interface IntentWorld {
    * stands) and the click says why it will not fire. Optional so a fake world need not answer it.
    */
   gunOut?(id: number): boolean;
+  /**
+   * GH-3282 (missile resupply): is an empty weapon the ONLY thing that keeps `id` from an order to fire on `target`? The sim's own
+   * `emptyFor`, asked, never worked out: true when `canFocus` refuses the pair and would accept it with a round in the tube. Such a
+   * unit is not sent at the enemy by the click (`resolvePointer`'s hostile rung). Optional so a fake world need not answer it.
+   */
+  outOfRounds?(id: number, target: number): boolean;
   /** GH-707: may `id` be sent to rescue the wounded `target`? The sim keeps its own `canRescue`
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
    *  sim's command gate refuses the rest (a refused `rescue` changes nothing). */
@@ -309,6 +330,9 @@ export interface IntentWorld {
   knownDeviceAt?(x: number, y: number): { device: number; identified: boolean } | null;
   /** GH-7 S5: may this unit be ordered to defuse (the `defuse` ability, `UnitType.canDefuse`). Optional with `knownDeviceAt`. */
   canDefuse?(id: number): boolean;
+  /** GH-10 S4: may repairer `id` be sent onto the damaged own ground vehicle `target`? The sim's own gate (`Sim.canRepairHull`), asked,
+   *  never re-derived. Optional so a fake world need not answer it (absent: nobody can). */
+  canRepair?(id: number, target: number): boolean;
   /** True for a unit inside a building. A click on an enemy never sends one
    *  out (R-20): the sim's order branches all call `leaveStructure`, so an
    *  attack-move would empty the building. The test `haltTargets` takes. */
@@ -421,6 +445,15 @@ export interface Resolution {
    */
   tunnelRefused?: boolean;
   /**
+   * GH-3282 (missile resupply, design section 5): the click picked an enemy and somebody selected has no rounds left for it
+   * (`IntentWorld.outOfRounds`). Those units are NOT walked at the enemy: they get a `halt` where they stand (one inside a
+   * building keeps its post and gets nothing), and the rest of the selection gets exactly the order it would have had without
+   * them. `'all'` when nothing but that halt came of the click: the deny cue (`orderDenied`) and the `blocked` cursor, although
+   * `intents` is not empty. `'some'` when somebody else acts. No note here: the words are the card and feed slice's (GH-3284),
+   * which reads this flag.
+   */
+  outOfRounds?: 'all' | 'some';
+  /**
    * Where the order's marker goes, when that is not the click's ground point:
    * the target's own tile, set only when the hostile rung resolved a focus
    * (R-18). `issueOrder` reads it.
@@ -496,10 +529,39 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
       if (rest.length > 0) intents.push({ kind: 'order', verb: 'attackMove', ids: rest, x: at.x, y: at.y, append: false });
       return { intents, roe: roeTierAt(world, at.x, at.y), marker: true, at };
     }
+    // GH-10 S4 (the repair design, §3): beside the tend, the same shape -- an own damaged ground vehicle under the pointer and a repairer
+    // in the selection the sim says can work it: the repairers get the `repair`, the rest attack-move to the hull's tile. A squad is the
+    // medic's and a hull the engineer's, so the two never answer the same click; the tend rung keeps its place. Shift does not append:
+    // the job ends only when it is done or replaced (`append` falls through to the plain order below).
+    const repairers = world.canRepair === undefined ? [] : ids.filter((i) => world.canRepair?.(i, damagedId) === true);
+    if (repairers.length > 0) {
+      const at = ctx.damagedAt ?? { x, y };
+      const repairerSet = new Set(repairers);
+      const rest = haltTargets(
+        ids.filter((i) => !repairerSet.has(i) && i !== damagedId),
+        (i) => world.garrisoned(i)
+      );
+      const intents: PlayerIntent[] = [{ kind: 'repair', ids: repairers, target: damagedId }];
+      if (rest.length > 0) intents.push({ kind: 'order', verb: 'attackMove', ids: rest, x: at.x, y: at.y, append: false });
+      return { intents, roe: roeTierAt(world, at.x, at.y), marker: true, at };
+    }
   }
 
   const target = ctx.hostile ?? -1;
   if (target >= 0 && !append) {
+    // GH-3282: a unit whose only weapon for this enemy is empty stays where it is. Before this it failed `canFocus`, fell into
+    // the remainder and was attack-moved onto the enemy's tile with nothing to fire. The others are resolved as if it had not
+    // been selected (no empty unit is among them, so this does not come back here), and the stay-put halt rides along.
+    const dry = world.outOfRounds === undefined ? [] : ids.filter((i) => world.outOfRounds?.(i, target) === true);
+    if (dry.length > 0) {
+      const drySet = new Set(dry);
+      const others = ids.filter((i) => !drySet.has(i));
+      const stay = haltTargets(dry, (i) => world.garrisoned(i));
+      const halt: PlayerIntent[] = stay.length > 0 ? [{ kind: 'halt', ids: stay }] : [];
+      const res: Resolution =
+        others.length > 0 ? resolvePointer(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
+      return { ...res, intents: [...res.intents, ...halt], outOfRounds: res.intents.length === 0 ? 'all' : 'some' };
+    }
     const focused = resolveFocus(world, ids, target, ctx.hostileAt ?? { x, y });
     if (focused) return focused;
   }
@@ -892,13 +954,16 @@ export interface OrderSink {
 /**
  * Did a click with `selected` units under command come to nothing? Either a
  * protected structure refused it (`refused`), or units were selected and not
- * one intent came of it. An empty selection is not a denial -- there was no
+ * one intent came of it, or the only thing that came of it was the halt of
+ * units with no rounds left for the enemy it picked (`outOfRounds: 'all'`). An empty selection is not a denial -- there was no
  * order to refuse -- and neither is an armed support call, whose acceptance
  * only the runtime knows.
  */
 export function orderDenied(res: Resolution, selected: number): boolean {
   if (res.armed) return false;
   if (res.refused === true) return true;
+  // GH-3282: only the stay-put halt of units with no rounds came of the click.
+  if (res.outOfRounds === 'all') return selected > 0;
   return selected > 0 && res.intents.length === 0;
 }
 

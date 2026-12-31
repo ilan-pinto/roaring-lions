@@ -63,6 +63,8 @@ export function netEndReason(o: MatchResult, viewer: 0 | 1): string {
   if (o.kind === 'draw' && o.by === 'mutual' && o.mode !== undefined) return t('versus.end.mutual.mode', { mode: o.mode });
   // GH-976: a win mode names its goal, and each seat reads its own side of it.
   if (o.by === 'objective') return t(verdict === 'lost' ? 'versus.end.objective.lost' : 'versus.end.objective.won', { mode: o.mode });
+  // GH-2958 part 2: a forfeit for holding the match stalled is not a disconnect, and says so.
+  if (o.by === 'forfeit' && o.kind === 'won' && o.cause === 'held') return t(verdict === 'lost' ? 'versus.end.held.lost' : 'versus.end.held');
   // The loser reads its own side of the same reason: "Your force is destroyed".
   return t(verdict === 'lost' ? 'versus.end.reason.lost' : 'versus.end.reason', { by: o.by });
 }

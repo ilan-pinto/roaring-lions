@@ -10,6 +10,7 @@
  * GH-2293: beside the mirror room, an ECONOMY room (`economyConfig`, `playEconomyMatch`): KDF v Sarim on a map whose versus rules
  * give both ends a camp, so the match runs the economy runtime, and each seat's script buys from its own camp. The purchases are
  * picked off the room's own doctrine menu and prices (`economyBuilds`), never a copied table.
+ * GH-2316: an economy room's recording also carries the runtime's `economyHash()` (`end.economy`), and `EconomyMatch.economy` is the live one.
  */
 import { fx, type Command, type MissionEvent } from '@lions/sim';
 import { canonicalOrder, sidesOfFactions, validateConfig, type Faction, type Frame, type MatchConfig, type MatchTransport, type Stamped, type TransportStatus } from '@lions/net';
@@ -118,6 +119,8 @@ interface Played extends ScriptedMatch {
   built: Extract<MissionEvent, { kind: 'built' }>[];
   /** The live runtime's own digest at the end (null in a mirror room). */
   runtimeDigest: number | null;
+  /** GH-2316: the live runtime's `economyHash()` at the end, which the file's `end.economy` must carry (null in a mirror room). */
+  economy: number | null;
   /** Each SIDE's purse at the end, `[side 0, side 1]` (null in a mirror room). */
   purse: [number, number] | null;
   /** Each SIDE's logistics earned over the match (`logisticsEarned`: the income zones), `[side 0, side 1]` (null in a mirror room). */
@@ -152,13 +155,14 @@ function play(config: MatchConfig, w: MatchWorld, frames: readonly Frame[], o: {
   if (ran.ran !== ticks) throw new Error(`the script ran ${ran.ran} of ${ticks} frames`);
   if (ran.dropped < o.minDropped) throw new Error('the forged order was not dropped by the ownership check: the script no longer proves the drop');
   const end = { tick: w.sim.tickCount, hash: w.sim.hash() };
-  if (live.finish(w.sim, { kind: 'won', side: 0, by: 'surrender' }, config) === null) throw new Error('the live recording was not whole');
+  if (live.finish(w.sim, { kind: 'won', side: 0, by: 'surrender' }, config, w.runtime) === null) throw new Error('the live recording was not whole');
   const held = heldReplay();
   if (held === null || isMissionReplay(held)) throw new Error('finish held nothing');
   const rt = w.runtime;
   return {
     file: held, live: end, config, built,
     runtimeDigest: rt === null ? null : rt.digest(),
+    economy: rt === null ? null : rt.economyHash(),
     purse: rt === null ? null : [rt.logisticsOf(0), rt.logisticsOf(1)],
     earned: rt === null ? null : [rt.logisticsEarned(0), rt.logisticsEarned(1)],
   };
@@ -197,6 +201,8 @@ export interface EconomyMatch extends ScriptedMatch {
   built: Extract<MissionEvent, { kind: 'built' }>[];
   /** The live runtime's digest at the end: the purses and the lines, which the sim's hash does not see. */
   runtimeDigest: number;
+  /** GH-2316: the live runtime's `economyHash()` at the end, read off the world here and not from the file. */
+  economy: number;
   /** Each SIDE's purse at the end. */
   purse: [number, number];
   /** Each SIDE's logistics earned over the match (the income zones). */
@@ -222,6 +228,6 @@ export function playEconomyMatch(o: { dropFromLog?: { tick: number; index: numbe
     for (const b of builds) if (b.seat === seat) opening.push(stamped(seat, { kind: 'build', side: b.side, unit: b.unit, line: 0 }));
   }
   const p = play(config, w, framesOf(new Map([[ECONOMY_BUILD_TICK, opening]]), ECONOMY_TICKS), { ...o, minDropped: 0 });
-  if (p.runtimeDigest === null || p.purse === null || p.earned === null) throw new Error('playEconomyMatch: the room ran no economy runtime');
-  return { file: p.file, live: p.live, config: p.config, builds, built: p.built, runtimeDigest: p.runtimeDigest, purse: p.purse, earned: p.earned };
+  if (p.runtimeDigest === null || p.economy === null || p.purse === null || p.earned === null) throw new Error('playEconomyMatch: the room ran no economy runtime');
+  return { file: p.file, live: p.live, config: p.config, builds, built: p.built, runtimeDigest: p.runtimeDigest, economy: p.economy, purse: p.purse, earned: p.earned };
 }

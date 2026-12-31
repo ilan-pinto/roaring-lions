@@ -11,6 +11,11 @@
 // `winModesOffered` puts in that lobby. A pairing no room can play is not read: GH-2898 found four of those outside 60/40.
 // Not read either, because they are options inside a room and not pairings: field works, formations, tunnel plans.
 //
+// A FLAG ROW the flag did not decide is named a PLAIN FIGHT (GH-3286). Both ends attack-move, and that script rarely carries a flag home
+// (GH-976 recorded it on 13 Nov; `--script=massed` does not get there either), so such a row says who wins the fight from the flag room's
+// start and nothing about the flag. Each flag game records whether the flag decided it, and a row under the probe's goal-share bar
+// (`GOAL_SHARE_MIN_PERCENT`, 70) is named as that. Its share is still read and still warns.
+//
 // THE GAMES are the probe's own (`versus-probe.ts` `play`, `versus-modes.ts` `playMode`): both ends attack-move, so a cell measures the
 // ground, the seats and the two forces, never skill. A game here runs to the room's own cap and plays the room's aircraft-only end rule,
 // where the probe's default stops at 10 minutes: a KDF v Sarim economy game on Tel Marum often runs past that.
@@ -41,7 +46,7 @@ import type { MapId } from '@lions/data';
 import { MATCHUPS, VERSUS_FAIR_MAPS, economyRoom, factionsOfMatchup, matchCapTicks, matchupAllowed, winModesOffered, type Matchup, type WinMode } from '@lions/net';
 import { isMain } from '../../is-main.mjs';
 import { buildStamp } from './build-stamp';
-import { modeSelfCheck, playMode } from './versus-modes';
+import { GOAL_SHARE_MIN_PERCENT, modeSelfCheck, playMode } from './versus-modes';
 import { FAIR_MAX_PERCENT, economySelfCheck, play, roomConfig, seedOf, selfCheck, type Arrangement, type PlayOptions } from './versus-probe';
 
 /** The repo root: a relative `--out` or `--merge` is read from here, wherever pnpm started the script (GH-2681). */
@@ -101,6 +106,8 @@ export const shardOf = (cells: readonly DriftCell[], i: number, n: number): Drif
 export interface DriftRow {
   n: number;
   w: 0 | 1 | null;
+  /** A flag game only: whether the flag decided it. */
+  goal?: boolean;
 }
 
 export interface CellRows {
@@ -119,7 +126,8 @@ export function playGame(cell: DriftCell, n: number, probe: { play: typeof play;
   if (cell.kind === 'annihilation' || cell.kind === 'economy') {
     return { n, w: probe.play(cell.map, cell.arr, seed, roomOptions(cell)).winner };
   }
-  return { n, w: probe.playMode(cell.map, cell.kind, seed, { arr: cell.arr, flagSetup: true }).winner };
+  const game = probe.playMode(cell.map, cell.kind, seed, { arr: cell.arr, flagSetup: true });
+  return { n, w: game.winner, ...(cell.kind === 'flag' ? { goal: game.by === 'objective' } : {}) };
 }
 
 /** The probe's own controls for a cell (a cut end must lose, one seed twice is one game), played in the cell's room; each failure is a
@@ -201,6 +209,9 @@ export interface CellRead {
   interval: [number, number];
   decided: number;
   draws: number;
+  /** A flag room only: the games the flag decided, and whether too few did for the row to read flag play. */
+  flagGames?: number;
+  plain?: boolean;
 }
 
 /** Reads one cell, or throws: a cell that was not read in full is never `ok`. */
@@ -215,7 +226,12 @@ export function judgeCell(key: string, rows: readonly DriftRow[]): CellRead {
   const matchup = key.split(' ')[1];
   const [first, second] = matchup === 'mirror' ? ['west', 'east'] : matchup === 'kdf' ? ['KDF', 'Sarim'] : ['Sarim', 'KDF'];
   const interval = wilson(Math.max(a, b), decided);
-  return { key, state: interval[0] * 100 > FAIR_MAX_PERCENT ? 'warn' : 'ok', leader: a >= b ? first : second, share: Math.max(a, b) / decided, interval, decided, draws: rows.length - decided };
+  const read: CellRead = { key, state: interval[0] * 100 > FAIR_MAX_PERCENT ? 'warn' : 'ok', leader: a >= b ? first : second, share: Math.max(a, b) / decided, interval, decided, draws: rows.length - decided };
+  if (key.split(' ')[2] !== 'flag') return read;
+  const unsaid = rows.filter((r) => typeof r.goal !== 'boolean').length;
+  if (unsaid > 0) throw new Error(`versus drift: ${key} does not say how ${unsaid} of its games ended`);
+  const flagGames = rows.filter((r) => r.goal).length;
+  return { ...read, flagGames, plain: flagGames * 100 < GOAL_SHARE_MIN_PERCENT * rows.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -283,15 +299,17 @@ export const LIMIT_NOTE = 'No warning is not proof of balance: a room truly at 6
 /** The table, then one `::warning::` line per drifted cell and one `::error::` line per unread one. */
 export function render(read: readonly CellRead[], unread: readonly string[], build: string): string {
   const warned = read.filter((r) => r.state === 'warn');
+  const plain = read.filter((r) => r.plain);
   return [
     `Versus drift, build ${build}: ${read.length} cells read, ${warned.length} outside ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}, ${unread.length} UNREAD.`,
     '',
     '| Room | Leader | Share of decided games | 95% range | Decided | Draws | |',
     '|---|---|---|---|---|---|---|',
-    ...read.map((r) => `| ${r.key} | ${r.leader} | ${pct(r.share)} | ${rangeOf(r)} | ${r.decided} | ${r.draws} | ${r.state === 'warn' ? 'WARN' : ''} |`),
+    ...read.map((r) => `| ${r.key}${r.plain ? ' (plain fight)' : ''} | ${r.leader} | ${pct(r.share)} | ${rangeOf(r)} | ${r.decided} | ${r.draws} | ${r.state === 'warn' ? 'WARN' : ''} |`),
     '',
     LIMIT_NOTE,
     '',
+    ...(plain.length > 0 ? ['A plain fight: the flag decided too few games for the row to say anything about flag play.', ...plain.map((r) => `- ${r.key}: the flag decided ${r.flagGames} of ${r.decided + r.draws} games`), ''] : []),
     ...unread.map((u) => `UNREAD: ${u}`),
     ...unread.map((u) => `::error title=Versus drift could not read a cell::${u}`),
     ...warned.map((r) => `::warning title=Versus pairing outside ${FAIR_MAX_PERCENT}/${100 - FAIR_MAX_PERCENT}::${r.key}: ${r.leader} wins ${pct(r.share)} of ${r.decided} decided games (95% range ${rangeOf(r)})`),

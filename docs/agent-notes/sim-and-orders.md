@@ -155,16 +155,20 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   truly at 62% warns only about one time in four, at 65% about nine in ten. The first read warned on none of the 32, and 2,400 fresh
   seeds then put the Milh Flats camp mirror at 62.9% west (61.0 to 64.8) and the Beit Sahwan points mirror at 61.3% east (59.3 to
   63.2). So re-read a room near the bar on fresh seeds before calling it fair. A red run means a room could not be read, not that one
-  drifted. The seed block (`SEED_FROM`, 300000 to 300959) is for judging: a seat or force tuned on it moves the block.
+  drifted. The seed block (`SEED_FROM`, 300000 to 300959) is for judging: a seat or force tuned on it moves the block. A flag row the flag decided in under 70% of its games is named a **plain fight** (GH-3286): the attack-move script rarely carries a flag home, so such a row says nothing about flag play.
 - **APS stock (GH-884, lead ruling 5 Nov 2026, option B).** `hull.aps.reserve` (integer, rounds beyond the ready magazine) and `rearm_s` are optional; a type without `reserve` keeps the unlimited 8 s reload byte for byte (`apsReserve` -1). A reload draws `min(magazine, reserve)` from the reserve, and a Lavi with both empty skips the intercept block with no rng draw. One round returns per `rearm_s` of quiet (`stepApsRearm`): REGEN_DELAY_TICKS since the last threatening hit (`lastDamagedTick`) AND since the last APS engagement (`apsLastTick`, because an intercepted round never writes `lastDamagedTick`); it goes to the reserve first, then tops up a part-spent magazine. An owned repair aura refills magazine and reserve on the tick `stepUpkeep` mends the components. `apsReserveLeft` and `apsRearmClock` fold into `hash()` behind `apsStockLive`, set when a type with `reserve` registers and NEVER keyed on `hasAps` (the golden d_tank has an APS; `aps-stock.test.ts` goes red if it is). So the golden flat/relief/orders, economy and runtime pins held until `mbt_lavi` took `reserve` 9 / `rearm_s` 30; every room that registers the KDF roster then folds the block (the versus and match-world pins moved, with the fold disabled the old values read back). The unit card and chip read "APS 3/3 +9" (`selection.chip.apsReserve`); the bot observation lists no APS. `APS_STOCK_WORLD_PIN` (determinism.test.ts) is the replay that sees the block. The versus readings after the Lavi edit are in the PR body for GH-884.
 - **The officer slot (GH-298, officers S7).** A mission offers a slot (`officer_slots`, 0 or 1, absent 0; `officer_at`, a marker); `MissionContext.officer` (`{ unit, replaces? }`) fills it. No shipped mission offers one and no deploy screen passes one yet, so nothing shipped moves. `start()` spawns him LAST, after the `startingIds` snapshot (credits never price him) and before `noteSpawnRises`, at `officer_at` or the first `starting_force` placement, or on the nearest ground clear of every body (`clearSpotFor`, not `Sim.freeSpotNear`, to which a foot unit is no body at all). He is in `playerIds` (commanded, seen) and in `officerIds`, which keeps him out of `isLost` (so `lostByType`, the ledger's `lost`), the wipe (`forceWiped`: an officer alone has lost) `fieldedCount`, and the `checkEnd` roster and survivors; `officerOutcome()` is what the app writes his record from. `replaces` is N-2: the first placement of that unit with no `tag` and no `group` fields one body fewer than it would have (a thin roster counted) and its ledger draw stays in the pool; with no such placement `start()` refuses him, so on `mina_sahil_4_clearance`, whose one Lavi is an escorted unit, he cannot be sent with `replaces`. Nor may he take the place of the only body the force fields (an officer alone has lost, so nothing could lose that mission): `start()` throws, after the force is placed, so a deploy screen must not offer `replaces` there. Pass the unit id AFTER `resolveUpgrades`, or `start()` refuses it. The runtime row `officerIds` is `when: 'officer'` and the `digest()` fold is gated the same way, both on the CONTEXT and never on `officer_slots`: keyed on the mission, the first slot a shipped mission got would refuse its old saves. The officer is a start input (`StartInputs.officer`), so a save and a replay carry him. A fallen man of his team (D2) is a `wounded` entity that never joins `playerIds`, so he cannot reach the roster or the losses; `bornOfOfficer` is there for whoever changes that. Pins: `OFFICER_RUNTIME_DIGEST_PIN` and the officer schema digest in `officer-slot.test.ts`.
 - **Observed fire and the priority call (GH-298, officers S6).** Both are the fires officer's, and both ask `Sim.canObserve(id, x, y)`: alive, above ground, not pinned, not wounded, the point on the map, inside his sight and in line from his eye (a window's lift included; a man riding in a carrier can). **Observed fire:** when a side-0 indirect round (`INDIRECT_MASK`) misses, its scatter radius is multiplied by the smallest `observerScatter` of the side-0 observers who see the target; it never stacks. The hit roll and the two draws are untouched, so with no observer in the world (`officerLive`) no byte moves. **The call:** `priorityCall { side, x, y }` is a runtime command, refused in every versus room and in setup. `requestPriorityCall` charges it and queues a `callStrike` of profile `FS_PRIORITY_CALL` (an air strike at half the scatter) with the officer as caller. The first is free, later ones cost an air strike's 250 intel, 1200 ticks apart (`tuning.ts`; the type loader refuses a unit file that says otherwise). A refusal changes nothing; an accepted call is spent even if he falls before the sim applies it. `priorityCalls` and `priorityReadyTick` are `when: 'officer'` rows, folded into `digest()` only once a call was made. The witness world is `PRIORITY_WORLD`.
 - **Officers, four edges (GH-298).** (0) An order (`rally`, `assaultOrder`, `digIn`) from an officer who is carried or garrisoned is refused (`carried`, `garrisoned`), as his aura is off there: command has to stand where it can be shot (Q4). The fires officer's priority call is not one of these and still works from a window or a hull (`canObserve`). (1) A restore refuses an officer column that is set while `officerLive` is false, a `dugIn` above 3 (it indexes the cover tables), a negative `digSettle` and a `bornOfOfficer` that is no unit (`snapshot.ts`, `OFFICER_COLUMNS_AT_REST`): a new officer column joins that table. (2) A world holds ONE type with an `assault_order`, because an assaulted unit keeps only its window's end ticks and reads the numbers off that type; `addUnitType` throws on a second. So an officer's service record patches his own type before it is registered, and never registers a patched copy beside it. (3) A work rate that comes or goes mid-job moves the bar: progress is ticks done over ticks needed NOW (`workTicks`), so a demolition or a tunnel charge jumps on by 10/7 when Dalia arrives and back when she leaves, and no work done is lost. That is the spec's formula, left as it is.
 - **Wounds and rescue (GH-707).** A squad with `hull.wounds` sheds a one-man `wounded` entity at each figure-share crossing; he bleeds, crawls to cover, and is treated, carried (`can_carry`) and admitted at an `aid` structure, then rejoins his squad weaker (`scars`). 21 shipped unit types carry `hull.wounds` (civilians; Sarim `atgm_cell`, `charge_squad`, `digger_crew`, `manpad_team`, `militia_cell`, `mortar_crew`, `recoilless_team`, `rpg_team`, `sarim_rifles`; KDF `at_nlos_team`, `at_team`, `breach_team`, `demo_squad`, `inf_grenadier`, `inf_medic_squad`, `inf_squad`, `mortar_team`, `recon_zikit`, `sniper_team`, `yahalom_squad`) and every shipped mission fields at least one (no `data/versus` file does, but the KDF and Sarim doctrines field wound-carrying infantry). The medic call (`rescue` ability) is reachable in shipped play through `inf_medic_squad` (the Nemala medic team), loaned in every campaign mission's starting force but the tutorial (PR 905 / PR 908; before them it was placed once, in `beit_sahwan_breach`); `veh_ambulance` and `air_medevac_heli` are placed nowhere. Every wound column -- and `removed`, which evacuation and admission now write -- folds into `hash()` only once a wound-related type is registered (`woundLive`, the `airLive`/`fwLive` deferred fold), so no pin moved; `WOUNDED_WORLD_PIN` in `determinism.test.ts` is the replay that sees the block. Rules: `sim.ts` `stepWounded`/`stepMedics`/`stepAidPosts` (and `applyDamage`'s share crossing), pure helpers in `wounds.ts`, numbers in `tuning.ts`. Conduct: `mission.ts` `stepRoe` pays +2 per enemy and +3 per civilian wounded the player admits or evacuates (once per man, +10 a mission, never past 100; `roeGain` event, folded into `digest()` only when non-zero), charges 3 for player fire killing a down enemy (not a bleed-out), and a downed civilian's 8 at his death, never the hit. A rescued man is not lost (`isLost`), and since the lead's ruling of 20 Nov 2026 (GH-1380) neither is any side-0 body a mission script removed (a `remove` trigger; an abduction takes side-2 civilians only, so it never reaches these counts): `isLost` is a death alone, read by `lostByType`, `startingHome` and the ledger's `mission_results.lost`. The all-lost wipe reads `outOfTheFight` instead, the pre-ruling predicate, so a removed body still counts as gone for the wipe and an ADMITTED or GONE wounded man still holds it off. The lead's roster ruling of the same day: such a body comes BACK onto `roster.surviving_units` as a survivor (`checkEnd`; a loaned one still goes to the lender, L-1), and so does a unit downed in place and rescued (ADMITTED or GONE at the end; before it, every body off the board was skipped). A man an abduction took is MISSING (`isTaken`, a derived read: removed, not rescued, in a fired `abduct` trigger's `captives`): `checkEnd` appends him to the app-side key `roster.missing` beside `roster.surviving_units` (written only when non-empty), he gets no memorial and his slot is no vacancy. No shipped path reaches it: `start()` refuses a non-civilian captive and `stepAbductions` takes side 2 alone. A map marker `wounded_evac` is side 0's evac point. **Versus (the lead, 30 Oct and 3 Nov 2026):** the Nemala medic team was opened to the KDF versus menu on 30 Oct and held out again the same day (PR 907: the probe's ruled buy rule delivered 0.0 medics a game, and `--rescue-buy=opening` left 60/40 on Tel Marum Sarim friendly while returning almost no one). On 3 Nov the lead ruled it ON, in its own PR with a fairness check: `inf_medic_squad` is the last tile of `data/doctrines/kdf.json`, out of `VERSUS_HELD_UNITS`, at its own 295 / 18 s / population 1; `veh_ambulance` and `air_medevac_heli` stay held and on no menu; Sarim has no rescue unit. In a versus economy room the camp is the drop-off: `standMapStructures(sim, map, true)` gives the `camp` type its `versus_aid` block as `aid`, and `Sim.aidSideOf` lets a NEUTRAL aid structure work for the side it produces for (no owner, so no field-works fold and not a target). A mission's camp admits nobody. In a room `rescue` targets only the seat's own side's wounded (`validateCommand`), and a rescue unit keeps no side alive (`armedStanding`). The probe's rescue arm (`pnpm versus:probe -- --economy [--rescue-buy=opening|reserve|...]`) and its readings are in section 6 of the production-numbers note. The model's `order` verb `rescue` takes an id from `observe`'s `casualties.mine` (a wounded man is not a unit, so it used to be refused as "not a contact"), and `tools/src/net/arena-prompt.md` names it. A bot or model buys one with the `build` verb (GH-954, PR 986). Numbers: `docs/campaign/economy/production-numbers.md` section 6. Spec `docs/superpowers/specs/2026-10-22-wounded-rescue-design.md` (§0 rulings win), plan `docs/superpowers/plans/2026-10-22-wounded-rescue.md`.
+- **The drag (GH-3158, lead, 24 Dec 2026: "build the medic").** A medic who comes within his 2 tiles of a DOWN man in view walks right up to him (the lead, "Yes, walk up": `DRAG_HOLD_REACH_SQ`, 0.35 tile; straight at him with no flow field, so only when every tile of the rectangle between them is open to him, else he is taken from the 2 tiles: a route round a wall or a ridge leaves the reach and the man bleeds; at most `DRAG_WALK_UP_TICKS`, 5 s), takes him aboard, kneels `DRAG_KNEEL_TICKS` (8, 0.4 s; a pin or an order ends it at once) and then pulls him (`MED_DRAGGING`, `drag_speed_mult`) to `dragTile`: the nearest open tile within `DRAG_RADIUS_TILES` (2) that no IDENTIFIED enemy's direct-fire weapon can see into, else the nearest with cover `DRAG_COVER_MIN` (2), else no drag. The pull is a short straight walk: a tile also has to be within 2 of the tile he takes hold from, with every tile of the rectangle between open, so a tile behind a wall is never reached the long way round (sim-guard review, 25 Dec: up to 10 tiles of it before). A man aboard does not bleed. He is put down at the medic's feet and treated. A pinned medic does not drag and lets go of one; `DRAG_MAX_TICKS` (20 s) ends one that cannot arrive; a medic who stops to treat or take hold drops `attackMove`, `sweepOrder` and `engaging` (without it `stepSweep` takes him for an arrived sweeper and walks him at the enemy, man aboard); any order, rout or delivery ends it through `medState`, and `stepMedics` re-reads a loaded medic's speed. A drag cut short by an order or a rout leaves the man ABOARD and still DOWN, as any medic's passenger is carried however he got there: he is delivered untreated, and with no drop-off the medic treats him where he holds, still aboard, over the usual `treat_s` (`treatAboard`). Indirect fire and enemies not identified are not counted, on purpose, so a "safe" tile can still be shot into. The drag ends at the tile's centre. When the medic already stands there it is the kneel and one tick. The bleed is already paused on the walk up for his own side's men and civilians (`woundTended` is by distance); an enemy's man on a `rescue` order bleeds until he is treated. Design and measurements: `docs/superpowers/specs/2026-12-24-medic-pull-first-design.md`. **Not under fire from more than a tile off** (the lead, 25 Dec): a medic with any suppression left on him and more than 1 tile (`DRAG_FIRE_REACH_SQ`) from the man neither walks up nor pulls; he treats from where he is, ordered or not. It is decided on the way in, so a medic already treating does not get up to pull when the fire stops. Anything that starts the job afresh asks again: a repeated `rescue` order on the same man, a new order that sends him away and back, a rout.
+- **The nearer medic (GH-3158).** A free medic takes a fallen man from one of his own side still walking to him of his own accord when his walk is shorter by `MEDIC_TAKEOVER_COST` (30 flow-field cost units, 3 open tiles); the margin stops two trading him, and measuring the walk, not the straight line, stops a medic behind a wall taking him. A pinned medic takes nobody over. One treating, dragging or carrying keeps him, and so does one the player sent (`rescue`: its walk is `medState` `MED_TO_WOUNDED_ORDERED`, a state and not a new column, so earlier saves still load; a formation's casualty call is the sim's own choice and can be taken).
+- **The far man (GH-3158).** Past 8 tiles (`MEDIC_FAR_SQ`) a medic picks a fallen man only when `tileWatched` says no identified enemy can see his tile and there is a route to him, and looks once a second (`MEDIC_FAR_PICK_EVERY`, staggered by id), not every tick. Once on his way he does not turn back. A `rescue` order is not filtered. A tending medic takes the man it leaves the squad for in the same tick: a far one the next idle pick would not see, and a near one it would defer. While a far man of better priority (own before civilian, D2) waits for his tick, the medic picks no worse one.
 
 ---
 
 - **Vehicle health (GH-560; the lead's four rulings, 27 Oct, GH-858 comments).** HP alone ends a vehicle. A penetration of a hard hull costs `penetrationHpCost(maxHp, damage, shift)` (`packages/sim/src/vehicle-health.ts`): `max(damage, floor(maxHp x PEN_HP_FLOOR) x (PEN_HP_OVERMATCH_DIV + shift) / PEN_HP_OVERMATCH_DIV x min(damage, R) / R)`, `PEN_HP_FLOOR` 0.34 (22282), `PEN_HP_OVERMATCH_DIV` 60, `shift` the 0-30 overmatch shift (`overmatchShift`), `R` = `PEN_HP_REF_DAMAGE` 85.0 (5570560; GH-868). So 3 hits, or 2 at shift 29 or 30 (0.51 at 30; two hits pass the bar from shift 29), for a round of 85 damage or more. **Below R the floor is scaled by `damage / R`** (integer, `((floor * damage) / R) | 0`, exact in a double): a flat 34% made a technical's DShK (damage 40) kill a Peten in 3 hits (199/200 in 8.3 s against main's 110/200 in 13.7 s) and kill a Remetz in 2.7 s (main 9.6 s). At R = 85 those read 173/200 in 18.9 s and 6.5 s, and every row the design table pins (ZU-23 v Peten = 3 hits, 30 mm, chain gun, the 380 loiter warhead) is unchanged. R = 85 is the largest R that leaves them alone: R = 100 moves a versus cell to 60.4%, R = 125 the ZU-23 to 4 hits. A penetrating weapon of damage 0 would cost 0; none ships (`spg_cluster`'s submunition carrier bursts before the penetration path). The witness is `sf2` in `vehicle-health-probe.ts` and its two gates in `vehicle-health-probe.test.ts`: nothing else, not balance, playtest, the versus arms or a pin, sees this change (measured byte-identical). The MANPAD half of GH-868 (one MANPAD cost 300 of a Peten's 640 and fires one missile per window: 0/200 against main's 43/200) was NOT a floor effect: the lead's 28 Oct ruling raised `manpad_team`'s warhead to 420 (data only; two hits kill a Peten or a Yanshuf; the same Peten hover reads 49/200 destroyed, 125/200 destroyed-or-grounded). A hit that rolls a mobility kill lands the aircraft and the air-only MANPAD cannot engage it, so read `destroyed` together with `destroyed-or-grounded` and `intact`: `pnpm vehicle-health:probe -- --only=s6`, gated by `vehicle-health-probe.test.ts`. Any unit-JSON edit re-rolls the sign of `snapshot-rejoin.test.ts`'s mirror digest (it folds in `shippedContentDigest()`), so its premise seed was re-picked. It applies on EVERY penetration path: the gun/missile tail of `resolveHit`, the kamikaze terminal strike (`stepKamikaze`) and `beamStrike`. Leaving the loiter drone at its weapon damage (17%) was the first draft and was a silent nerf (1-3 drones killed a Lavi 0 of 200): ruling S-1. `rollComponent` keeps its ONE draw on the shooter's stream (so every later draw is where it was) over weights that total `92 - shift`; `'catastrophic'` and `COMP_CATASTROPHIC` are deleted. **Never remove the draw**: it would shift every stream. A hard hull is any unit whose front plate is 30 mm or more (16 at the base commit; `tools/src/vehicle_health_bounds.test.ts` census). Ruling 3 has two side effects, both pinned in `vehicle-health.test.ts`: a bounce that `threatens` (`splash > 0 || penetration >= armorSide`) writes `lastDamagedTick`, restarting the 10 s regen delay, and `stepFieldFix` (a stuck hull's crew fix) and the workshop's component repair read the same field, so a threatening bounce postpones both. A round that could never hurt (a rifle on an MBT) does not. The cannot-penetrate fallback is kept (ruling 4). `hull.hp` is bounded by `"maximum": 32767` in `unit.schema.json` (`fx.from` wraps above it; `vehicle_health_bounds.test.ts` also asserts `hp * 65536 < 2^31` at base and top tier). No new column, no new per-tick work. Two public reads serve the card (GH-560 follow-ups, card/DOM only, nothing hashed): `Sim.penetrationsToKill(shooter, target, weaponId?)` is `ceil(hp / penetrationHpCost(...))` over the plate `presentedArmor` shows that shooter, null for a soft or swarm target or a weapon `weaponHurts` refuses (so it tracks `focusHurts`/`canFocus`); the fire panel prints the fewest across the selection and the Engaging line prints the unit's own (`hud.fire.hitsToKill`, "~3 penetrating hits to kill"). `Sim.ticksSinceDamaged(id)` is the age of the hit that zeroes `fieldFixTicks`; the card adds "repair reset — under fire" beside "Repairing m:ss" for `REPAIR_RESET_CUE_TICKS` (40, `ui/combat-state.ts`) after it. The hit count follows the face shown NOW, so it moves as the hull turns (Spike on a Lavi: 3 on the front plate, 2 on the side or rear).
+- **The ordered repair (GH-10 S2; design `docs/superpowers/specs/2026-12-20-repair-resupply-design.md`, the lead's D1 to D14).** `{kind: 'repair', ids, target}` sends a unit whose type carries BOTH the `repair` ability and a `repair` block (`demo_squad`, `dozer_d9`) onto a living, damaged, own-side ground vehicle on the surface (`repairGate`; the public `canRepairHull` is the app's one filter, as `canFocus` is for `attack`). A refused id changes nothing (GH-420), so `repair` joins the woundLive, fmLive and focus dispatch exemptions; any later order to the repairer drops the job, an order to the hull does not, and when the job ends the repairer holds. `stepRepairers` (after `stepMedics`, before `stepFormationMarch` and `stepMovement`) walks each to the nearer open flank point (footprint centre + side normal x (hull half-width + repairer half-width + `REPAIR_FLANK_CLEAR`)); a D9 is a separation body, so it prefers a flank no other ground vehicle stands on (`repairFlankTaken`: without it a parked tank on the nearer flank held a D9 short of reach for good); it stops it once within `REPAIR_GAP` (0.5 tile) of the hull's capsule, capsule to capsule for a D9. The clock belongs to the HULL (`repairStep`, `repairTicks`, `repairBy`), worked by the lowest-id repairer in place (`assignRepairers`, in `stepUpkeep`): rates never add, and a stand-by takes over with the clock where it was. STUCK is the crew field fix at `REPAIR_FIELD_FIX_RATE` 3 (30 s); GEAR and GUN are `component_s` (30 s) each, counted in `stepRepairJob` after `stepFieldFix`; HP runs at `hp_per_s` to `hp_cap` in the regen branch (the max with the aura, not through `stepAuras`). A move by the hull, no repairer left in place, a hit on the hull, or a hit on ANY repairer ordered onto it and adjacent this tick, moving or not (`repairCrewHit`, §2.5) zeroes the step clock; a repairer hit also pauses the hp rate for the regen delay. A workshop clears the states, which the step re-read then zeroes. A stuck repairer takes only a hull it is already beside, and one stuck on the way gives the job up (it could never arrive). Events: `repaired` with step `gear`, `gun` or `done`, the `done` once a hull, from its worker (`repairBy`) only; `repairJobOf(hull)` is the card's read (its `rate` is 0 while the hull moves and the clock is held). Everything folds into `hash()` behind `repairLive`, set by the first accepted order, so no older world moved; `REPAIR_WORLD_PIN` (`repair-world.test-helper.ts`) is the replay that sees it, and the snapshot witness's `ordered repair` world moves its five rows. Since S3 the wire carries it (`cleanCommand` rebuilds `ids` and `target`; `validateCommand` takes own repairers onto an own-side hull) and every versus room closes it twice, as `tend` (D9): the receiver drops it when `world.versus`, and `versusRoster` registers the engineer and the D9 through `withoutRepair`, without the block, so the sim refuses it there too; the `repair` ability, and with it the passive field-fix assist, stays. Only those two types change, every other one is the shipped object by reference, so no versus pin moved. Opening it is a versus probe away; the MCP verb stays withheld. The UI order is S4. **`pnpm balance` is blind to repair** (no target issues the order); `pnpm repair:probe` (`tools/src/backtest/repair-probes.ts`, S5) is the report-only instrument, 60 seeds a row: (a0) the stuck, gun-out Lavi at 30% left alone, (a) the same with a demo squad ordered on, (b) the hull and (c) the repairer hit every 8 s by an in-memory harasser whose round bounces off the Lavi but threatens it, (b2) and (c2) the same on a hull that starts slowed rather than stuck (a stuck hull under fire only ever runs the crew fix's clock, so only these two see `stepRepairJob`'s own hit checks), and (d) the §5.7 urban 2:1 with a hurt Lavi (slowed, gun-out, 40%) going in with the second wave at 120 s, unrepaired and repaired, a win counted on the rifle squads alone. Row (d) cannot read D4 (the 0.85 ceiling): the town cannot hurt a Lavi, so an 85% hull and a whole one fight the same there. No band; its test asks only whether the instrument sees a rate, lands its hits and builds its arms. **Row (e), the ceiling (D4; 28 Dec).** Row (d) cannot read the 0.85 ceiling, so row (e) does: open ground, a Lavi at 40% repaired for 120 s to 0.70 (no order: the field regen's own cap), 0.85 (shipped) or 1.00, then sent onto four `atgm_cell`s. Read at 60 seeds: 35, 37 and 37 won; the Lavi dies on 2.75, 3.23 and 3.64 rounds through it. A step of the ceiling buys about half a penetration and two fights in sixty, and 1.00 buys no fight over 0.85. Four cells is the instrument's choice (two read 53 won at every ceiling, six 9 to 12); one fight and one enemy type, so a reading and not a law. **A repair order holds a demolisher (GH-3290; the manager's ruling of 28 Dec 2026).** Both shipped repairers are demolishers, and a repairer in place stands still, which is all `stepDemolition`'s automatic search asks: on dev the house beside the hull came down (any building the search does not spare, a neutral one as an enemy's, with a tile centre within 2 tiles: 100 ticks for the engineers, 40 for the D9's blade) while the repair ran on to its end. Now an accepted `repair` puts a demolisher in the breach's own held mode (`repairHolds`: `demoMode` 2, `DEMO_MODE_BREACHED`), worker and stand-by alike, so it sets no charge through the job AND after it, until an order sends it somewhere (`breachOrderEnds`) or a `demolish` designates a building, which works at once. A queued move releases it when its leg is TAKEN (`advanceLeg`), not when it is clicked: a queue can still be lost to a halt or a refused door, and then nothing has sent the team anywhere. So one walk after a breach or a repair ends one way, plain or Shift (the manager, 30 Dec 2026, applying the same ruling to queued orders). The click leaves a breach under way and a demolition designation standing. `halt`, a held stance and a fire order take it off the job and keep the hold, exactly as after a breach. A squad on a breach that is ordered to repair ends the breach with no charge and is held; one already held since a breach stays held (the repair order used to release it). A repairer that cannot demolish is untouched. **The latch:** `repairHolds` sets `breachLive`, which now means "the `demoMode` column is in use", so the hold is hashed and saved with no new column; `restoreSim` therefore refuses a unit ON a breach (mode 1) in a world built without the breach option, not the latch itself, since any world can now hold mode 2. A world where a demolisher has taken a repair order folds `demoMode` into its hash from that tick; no pin world, playtest plan or backtest has one (`REPAIR_WORLD_PIN`'s engineers cannot demolish), so no hash moved. Tests: `repair-demolition.test.ts`.
   - **Pins that moved** (each in its own commit, "Was <n>."): relief `1070599391` -> `1483138559` (both sites in `determinism.test.ts`); the ground-carrier jeep digest in `carriers.test.ts` `1417887594` -> `224131754` (S-1: the scenario's munition penetrates the tank); arena rush-over-passive seed `48514` -> `56433` (GH-816's method, seeds 0-11); the air-assault LANDING witness re-pointed to arm E (ZU-23) seed 0; the versus-probe table witness re-read (room 5420 -> 4440 ticks). Flat, orders, `ECONOMY_PIN`, both `RUNTIME_DIGEST_PIN`, `WOUNDED_WORLD_PIN`, fire-support `HASH` and the snapshot format pin did not move. The versus re-price moved the Beit seat table entry, the Beit mirror hashes (`versus-force` / `versus-breach` / `match-world`), `VERSUS_ECONOMY_PINS` tel_marum and the GH-681 wadi_tarfan route capacities. `LADDER_CREDITS` 5961 and `ROSTER_MAX` 30 are unmoved.
   - **Measured (200 seeds, `pnpm vehicle-health:probe`).** The Lavi duel: 99% of kills were catastrophic rolls and 73% of deaths came at a bar of 0.7 or more; now the luck share is 0%, the median bar at death is 0.07 and the time to kill is 17.5 s -> 37.5 s. Spike x3 v Lavi: median bar at death 0.87 -> 0.36, ttk 2.6 s -> 42.6 s. The probe's "luck" column is an upper bound (a destroyed hard hull whose bar was at least 0.5 the tick before, with a penetrating impact on the fatal tick): a salvo or a heavy warhead can read non-zero without a roll; the gate is the Lavi duel only. Vehicle deaths are no longer a function of one roll, so a lone loitering munition or MANPAD cannot kill a Lavi or a Yanshuf (one penetration is 38-39% of the bar). Target choice still reads P(pen), never HP: there is no "finish the damaged hull" preference, the obvious next doctrine lever.
   - **A loitering munition delivers its warhead once (GH-867).** `stepKamikaze`'s terminal strike is the only delivery: `stepCombat` skips every `isKamikaze` unit (clearing `engaging` and `curStructure`, leaving `curTarget` to `stepKamikaze`). Before, a drone whose weapon range exceeds `KAMIKAZE_STRIKE_SQ` (`loiter_drone`: 1.3 tiles against 1.22) also fired the warhead as an ordinary round, was destroyed by the strike, and the round landed two ticks later from a dead shooter: two penetrations from one munition, which under the GH-560 floor was the ONLY way a lone drone killed a hard hull. It also shelled a building holding an identified enemy for as long as it hovered there. A fixture whose range is under 1.22 tiles never leaked, so a test of this needs the shipped range. Witness: `packages/sim/src/kamikaze-single-warhead.test.ts`.
@@ -610,7 +614,18 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   queue) except in a halt row (above).
 - **The return.** `stepFormationMarch` counts `fgQuiet` up for a CONTACT or SPRUNG row. At `quiet_s` x 20 ticks with
   `fgCalled === 1`, `fmRecall` sends every OUT aircraft home (`fmReturnHome`: goal = `fmHome`, `attackMove` 0, duty
-  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`.
+  RETURN, since a gunship flying home as an attack-mover would stop at every target) and sets `fgCalled = 0`. An
+  aircraft that is mobility-killed while away on a call, OUT or RETURN, LEAVES its group on the next tick (GH-2415,
+  GH-3254; one line in `stepAirCarriers`, whatever the air state, through `fmForget`): no duty, `fgAway--`, one member
+  fewer, no event, and a row it was the last of is freed. It can never come home to be counted back, and while it was
+  a member every round landing beside it was the group's contact (`fmPend` asks only for a group), so the quiet clock
+  started again and the group's other aircraft stayed out: in the test world the drone was recalled on tick 699, not
+  317. Out of the group it is not called again and its fire and the fire on it are nobody's contact. It lies
+  where it came down for good: nothing mends an aircraft (M-5 below). The air step runs before the march step in a
+  tick, so one brought down on the tick before the recall has left before the recall looks (a test pins that order).
+  One brought down on the march, or waiting at a checkpoint, stays a member (M-5, GH-2297): only a call takes it out.
+  Epoch: no snapshot row and no pin moves, so the epoch gate cannot see this rule, but a save holding an aircraft down
+  on a call resumes into different play (it leaves its group on the first tick).
   `finishLeg` on a RETURN member sets duty NONE, `fgAway--` and `attackMove` = the formation's verb, then runs the
   ordinary march logic. A medic is not recalled: he comes home through `medicIdle` (rescue done, not routed, nobody
   carried) or from `stepMedics`' idle pick. Residual: a contact while the only aircraft are RETURN raises the bit on
@@ -792,14 +807,22 @@ of every number are the ledger `_coord/formations-p1b-progress.md` and the repor
   target-motion test and the shooter stance for up to `dress_s` (3 s) per checkpoint. That matches the sim's existing
   short-halt pricing (a unit that has just stopped is still priced as moving for a short while).
 - **Follow-ups** (marked DONE as each lands):
-  - M-3: a halted row's OUT member, medic or aircraft returns to the pre-halt checkpoint slot. `fmHome` should be
-    re-stamped to the member's position when the halt runs. Needs a re-pin and a re-read of the medic probe.
-  - M-5: leave a mobility-killed aircraft out of `could` in `fmCallAircraft`. A downed aircraft on RETURN forever keeps
-    `fgCalled` 0 and the row rescans on every fight tick.
+  - M-3 (DONE, GH-2323): the halt drill re-stamps `fmHome` to where each OUT member stands. An aircraft that answers
+    the halt's own call is stamped there too (`fmCallAircraft(..., halted)`), not at the march slot it was bound for.
+    A halted row's called member now comes home to where the halt stopped the row. The golden hash and every witness
+    row are unchanged. `pnpm formations:probe -- --probe=medic` (60 seeds) prints byte-identical output on dev and
+    the branch: no medic in it gets home within the 220 s game. Two `formation-calls.test.ts` cases that pinned
+    the old home were re-pinned.
+  - M-5 (DONE, GH-2297): `fmCanBeCalled` leaves a mobility-killed aircraft out, so it is neither `could` nor an
+    answerer. An air hull's mobility kill is permanent (the field fix and every aura skip air), so the row latches
+    `fgCalled` 2. Before, a downed strike helicopter in a Column was SENT on the sortie (`fgCalled` 1, duty OUT, a
+    `formationCall` event) that it could never fly. Pinned in `formation-calls.test.ts`; no golden or witness row moved.
   - M-6 (DONE, GH-2294): the per-seed files did not record `--rescue-buy`, `--start`, `--pop-cap` or `--rate-scale`. A
     file now carries `overrides` (all four, null for a flag not given), and `pairingFaults` refuses, in both arms, files
     whose overrides differ and a pre-GH-2294 file beside one that records an override.
-  - M-8: pressing the armed formation's own button after it went inert leaves it armed.
+  - M-8: pressing the armed formation's own button after it went inert leaves it armed. Resolved by GH-2291: by
+    button or key it still says why, and now also puts the formation down and retires its arm note; any other inert
+    button still leaves it armed.
   - The march-frame work for versus: mirror the formation frame between the ends. Scratch-arm the Beit mirror first.
   - Deep vehicle overlap +47% (GH-421).
   - Qarn Hadid III's open-loop playtest plan (the t=75 west leg is cut off by the t=110 redirect at the paced speed). Resolved by P1c: the Attack has no pace, `formations:playtest` Qarn Hadid III Attack is 30/30 (3.7 min).
@@ -1341,45 +1364,198 @@ GH-66 is built (wire, berm and rubble art, `buildable`, the foot cost: S2 to S5)
   so S3 must settle how a rejoin sets the target up**. Authored barriers (S1) are raised in set-up, on both sides.
 - **Readers of "a structure tile".** Several read `blocked[t] !== 0` before `structureOfTile`. `losRay` (a sight line across a
   wheeled tile costs the same concealment step a fence does, and never occludes) and `parapetCover` (directional cover) now
-  also read `barrierWheel` behind `barrierLive`. Deliberately NOT changed: `selectBreachTarget` and `rayCrossesLowStructure`
-  (the AI breach scan: foot crosses a wheeled barrier, so nothing on foot needs to breach it, and an AI vehicle does not
-  cut one yet), `footprintSeals` (foot mask only), and the called-strike splash (no weapon class to scale).
+  also read `barrierWheel` behind `barrierLive`. `selectBreachTarget` and `rayCrossesLowStructure` (the AI breach scan and
+  its "is the target walled off" ray) read it too since GH-73 B6, for a unit whose `moveDomain` is vehicle ONLY: foot crosses
+  a wheeled barrier, so nothing on foot breaches it, and for a man on foot a target beyond one is in reach. Deliberately NOT
+  changed: `footprintSeals` (foot mask only) and the called-strike splash (no weapon class to scale).
 - **`resist`** multiplies at one place, the projectile hit on a structure (`resolveProjectile`), after `STRUCT_DAMAGE`. Null
   for a type that names none, so the line a shipped type runs is the line it ran. A class at 0 still LETS a unit pick the
   structure as a target (the two `STRUCT_DAMAGE[w.cls] === 0` filters read the table, not the type): wasted fire, not a bug,
   and left for the slice that gives a barrier something to be shot at.
-- **The Jersey barrier is STAGED, not in the catalogue.** Its type (`jersey_barrier`, symbol `j`: `blocks: wheeled`, 300 hp a
-  tile, `low_profile`, `standing_cover` 2, `resist` small_arms 0 and hmg 0.2) is `docs/design/barriers-staged/jersey_barrier.json`,
-  held by `tools/src/barrier_staged.test.ts`. A structure type needs, in the same commit, its `buildings/` GLB and wreck (the
-  lead approved a wreck of at most 200 triangles; the prop GLB, `props/jersey_barrier.glb`, 101 triangles, is the only art
-  now) with their `.blend` source, a `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name:
-  `mesh_roster`, `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them (found
-  by adding it). Blender is not on every machine; it moves into `data/structures.json` with its art (the pattern of
-  `docs/campaign/special_units/`). Until then NO shipped type is wheeled, so the sim path is exercised by tests that author their
-  own type. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
+- **Four barrier types ship (GH-66 S2, GH-73 B0, 20 Dec).** `concertina_wire` (`x`, 40 hp, standing cover 0: the lead's Q1
+  shipped it as a cheap wall, `blocks: all`, until the foot cost landed; since GH-73 B5 it is wheeled with `foot_cost` 30, see
+  "The foot cost" below), `earth_berm` (`B`, wheeled, 800 hp), `rubble_barricade` (`u`,
+  wheeled, 250 hp) and `jersey_barrier` (`j`, wheeled, 300 hp; it was staged in `docs/design/barriers-staged/` until its art
+  came). `tools/src/barrier_types.test.ts` pins their symbol, hp, blocks, foot cost, resist and standing cover, not their art.
+  **The wire was reworked on 22 Dec (GH-2854, the lead's ruling)** because it was as dark as the fence and the scrub:
+  three coils of 0.80 m, 1.42 m high by 1.60 m deep, 4 turns a coil on each tile, 10 segments a turn, `wall_tone`
+  `gunmetal.0`, two 80 x 60 mm pickets of 1.50 m; a cut tile has a 1.50 m bare gap. The strand is a 90 x 45 mm ribbon,
+  about 3.7 times real razor tape, on purpose (the fallback, not built, is 70 x 35 mm); 984 / 536 triangles.
+  `tools/src/concertina_seam.test.ts` pins two art facts, that the strands meet across a tile seam and that no wide face
+  folds past 20 degrees; the other numbers are the exporter's.
+  Adding a structure type needs, in the same commit, its `buildings/` GLB and wreck with their `.blend` source, a
+  `BUILDING_MESHES` entry, a `PER_TILE_FACING` entry, a wall role and its English name: `mesh_roster`,
+  `per_tile_instanceable`, `building-mesh-role`, `run-direction` and `locales_en` all fail without them.
+  One shipped mission places one of the four at its start: First Light (`beit_sahwan_breach`, GH-3271) stands 30 tiles of
+  concertina wire outside its compound, so `barrierWheel`, `barrierLive` and `footCostLive` are live there from tick 0. In the
+  eight missions whose `field_works` offer wire they move only once the player builds it; the runs and wire census worlds
+  and tests that author their own type cover the rest. `parseMap`'s legend (`structureLegend`) already reads a wheeled symbol as unblocked, because `applyTerrain` only ever
   sets `blocked` true and never takes it back: a blocked legend would be a foot wall that outlives the collapse. The versus-modes
   validator's `FOOT_OPEN` reads wheeled symbols from the catalogue for the same reason (`wheeledBarrierSymbols`).
 - **Epoch 4.** The two rows moved the snapshot schema digest, so `SIM_EPOCH` is 4 (the rule in `sim-epoch.ts`, as E1 and E6):
   every mission save made before this build is refused as `older_version`, a mission saved or paused earlier restarts. The
   two shipped fixtures in `tools/src/fixtures/old-mission-saves/` were re-made at this build and read byte for byte the same
   `hashAtSave` and `after` hashes as the epoch-3 pair: the evidence that no shipped mission's play moved.
-- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled):**
+- **Known gaps, found by the sim-guard read (none reachable while no shipped type is wheeled).** GH-73 B1 closed 2, 3 and 4
+  (see "Runs and the anchor seal" below) and B6 closed 1. (The sited-fortification design, section 2.6, numbers these three
+  gaps differently: its gap 3 is gap 1 here.)
   1. The AI breach rule cannot see a wheeled barrier (`selectBreachTarget` and `rayCrossesLowStructure` read `blocked`), so a
      vehicle stopped by a line of `j` tiles with no gap never cuts it. The fix is per domain: count `barrierWheel` tiles only when
      the unit's domain is vehicle, or infantry would cut barriers they can walk over. Design section 2.1 expects the breach scan to
-     find the barrier, so this is owed before a map places one (S5 at the latest).
+     find the barrier, so this is owed before a map places one (S5 at the latest). **Closed in GH-73 B6**: both read
+     `barrierWheel` behind `barrierLive && moveDomain === DOMAIN_VEHICLE`. An AI vehicle with a long detour cuts the line; one
+     whose gap is inside the slack drives round; one never cuts its own side's line (the `stOwner` check). An AI vehicle that
+     has finished an attack-move and has a target beyond a wheeled line cuts the line while it fights, gap or no gap (that
+     path skips the detour test), exactly as a man on foot does at a fence. The tests are `barrier.test.ts`, "GH-73 B6".
   2. `resist` is not read where a weapon is judged able to hurt a structure (`STRUCT_DAMAGE[w.cls] === 0` in the breach fire loop
      and the two target filters): a barrier with `resist: { small_arms: 0 }` and a unit with only small arms stuck at it fires
-     zero-damage rounds for ever. Test the product of the table and the type's `resist`.
+     zero-damage rounds for ever. Test the product of the table and the type's `resist`. **Closed in B1** (`hurtsStructure`,
+     `canCut`).
   3. A first wheeled barrier staked mid-mission makes a snapshot unrestorable on a target set up fresh ("boulders differ"): the
-     restore path must perform the split itself (S3).
+     restore path must perform the split itself (S3). **Closed in B1**: the restore splits, and only when the stream's own
+     `barrierLive` says a barrier stood.
   4. `exitTile` takes the first tile with `blocked === 0`, so a camp ringed by wheeled barriers can place a vehicle on a tile
-     vehicles cannot enter. Boulders already do this.
+     vehicles cannot enter. Boulders already do this. **Closed in B1** for barriers, behind `barrierLive`; boulders unchanged.
   `restoreSim` refuses a `barrierWheel` value above 1 and a set tile with `barrierLive` false (the `civFire` precedent). The JSON
   schema cannot state `per_tile`-required, no-gate and `low_profile`-when-wheeled: only `structureTypeFromJson` refuses them, at
   registration.
 - **Not in S1:** the per-map structure count (Q9, refuse over 200), the foot cost, wire/berm/rubble, `buildable` and the
   line drag, the `demolish` relabel, `blade_s`.
+
+## Runs and the anchor seal (GH-73 B1, 20 Dec 2026)
+
+The design is `docs/superpowers/specs/2026-12-20-sited-fortification-design.md` (PR 2809), §2.1 to §2.4 and §3; B1 is its sim
+slice. No shipped type is a run and no mission lists one (B3), so no shipped world reaches any of it.
+
+- **A run** is a `buildable.run` type (`per_tile`, footprint [1, 1], refused otherwise by `structureTypeFromJson` and by
+  `validate_works.mjs` rule 1, which also lets a per-tile buildable be neutral) laid as one site: `construct` carries `dir`
+  (0 E, 1 S, 2 W, 3 N) and `len` (1..`MAX_RUN_TILES`, 12). The site row gains `siteDir`, `siteLen` and `siteCursor`. The first
+  builder to arrive stakes the CURSOR tile alone; at progress ONE the sim says `constructTileComplete` (with the cursor just
+  done), moves the cursor on and walks the builders to the next tile, and at `len` it says `runEnded` `complete`. A footprint
+  work is a run of 1 at cursor 0 in every helper (`siteCurX`/`siteCurY`), so its bytes are unchanged. Tiles ahead of the cursor
+  are open ground until staked; `pendingSiteAt` holds them for the overlap check and the seal for the run's whole life.
+- **`runEnded`** carries `reason` (`complete`, `cancelled`, `wrecked`, `sealed`), `cursor`, `len`, `unstaked` (tiles never staked),
+  and for a cancel the taken-down cursor tile and its progress. The runtime refunds `per-tile x unstaked`, plus the cursor tile's
+  unbuilt fraction on a cancel (design §4); a `sealed` end is a `works` `refused` with reason `seals_passage`, a `wrecked` one is
+  silent (the tile's `destroyed` has spoken). `WorksCharge` keeps no shape: the per-tile price is the charge over the event's
+  `len`, so the runtime snapshot table and every shipped mission's runtime schema digest are unchanged.
+- **Structure ids.** `structureSlotsFree` holds one id for every unstaked tile of a live site (`len - cursor`, less the cursor
+  tile once staked); a run that cannot have them all is refused whole (`no_structure_slot`).
+- **The anchor seal.** The runtime's `start()` registers the mission's anchors once (`setSealAnchors`, set-up only): `player_start`,
+  each wave entry's `from` marker, `supply_entry`, each objective zone's centre and each production line's exit, one per tile; a
+  forward camp's line adds its own (`addSealAnchor`). Each is snapped to the nearest open tile of the foot mask and of the vehicle
+  mask (`sealAnchorTile`, two per anchor; one closed on both masks is dropped and counted in `sealAnchorSkipped`). A run is refused
+  `seals_passage` when it, with every live run's unstaked tiles and every unstaked footprint work, would cut two anchors apart that are joined now: on the vehicle
+  mask always, and on the foot mask too for a type that stops men. Runs skip the local foot seal, which is wrong for a line. The
+  stake re-asks it of the live runs (a second run may close the last road the first left), and a failure ends the run `sealed`.
+  Once a run is accepted (`runLive`), a footprint work is asked the vehicle anchor check too (GH-66 Q8). Fewer than two anchors
+  never seal: of the 49 shipped missions the most anchors any registers is 10 and one (`beit_sahwan_1_recon`) has 1, so B3
+  must not list a run type there without another rule. Anchors are STATE snapshot rows, so a restore needs no replay of them
+  (the design said replay; rows are simpler and the witness covers them). A restore refuses a run off the map, a free row with a
+  run shape, and a run charge that does not divide by its length. Versus rooms register none (B3 keeps run types out).
+- **Own units (GH-2957, 22 Dec 2026).** The anchors know no units, so until then a line could close a dead end on the player's
+  own vehicle for good: `shutsIn` refuses it, `seals_passage` again. The ground beside the line falls into pieces once the
+  line (and every pending site) is barred (`cutPieces`, one flood each); an own living unit on the surface in a piece that is
+  SHUT IN refuses it. Shut in: where two or more anchors stood on that ground, a piece with none; with fewer
+  (`beit_sahwan_1_recon`, a sandbox, a room), a piece smaller than half of it, the line's own tiles counted, so an even split
+  shuts both halves in; ground left in one piece shuts nobody in. Each unit is asked on the mask it moves on, so men are never
+  shut in by a wheels-only line; a unit standing ON the line does not count at placement (it is put out as its tile stakes,
+  and is asked for again at every earlier stake); men in a house count by its exit tile (`exitTileIndex`, the line barred);
+  aircraft, men aboard and men below ground never count. **No other side's unit is read, so a refusal tells nobody of one.**
+  The stake asks again of the ONE tile going up, so a line is laid up to the tile that would close it, then ends `sealed`: the
+  laid tiles stand, the rest is refunded, and the feed says "would seal the passage". A 2x2 under `runLive` is asked at
+  placement too, on wheels, but not again at its stake.
+- **Where a run's builder stands (GH-2957).** `runSide`: the nearest tile sharing an edge with the cursor tile, on ground the
+  line does not shut off, and never one the line has still to lay unless there is no other. A unit standing on the cursor tile
+  is put out by the same rule, so a hull on the mouth of a lane goes out into the open and not along the line. `runSpot` sends
+  him there only if he can walk there; else to the nearest tile in build range (2 tiles, so also across a one-tile wall) that he
+  can. The run's own builders are sent as each tile is finished; and once at the end of a tick in which a side staked a run tile,
+  since that closes ground, `resendRunBuilders` asks every run builder OF THAT SIDE who is out of range or whose way is cut
+  (never the other side's: a line ending would tell of a work nobody has seen). When no builder can go on, `endStuckRun` ends
+  the run `sealed` with the rest refunded and a cursor tile already begun taken down, as on a cancel. It runs after the site
+  loop, so a tile shot down that tick has already ended its run `wrecked`. A broken or carried builder holds the run open. Before that the nearest tile was taken as the crow flies: he could wall himself
+  in, or walk for ever to a place his line had just closed off. Known: a hull that stops against another out of build range (the
+  GH-421 contact stop) is not sent on until a stake or a finished tile asks again, so a lone one waits for the player.
+  With no majority piece (three or more parts, each under half) every part is shut, so a unit on the line may still end in a small one.
+- **Every seal question starts with `clearSeal` (GH-2957).** `sealBar` and `sealStamp` are scratch rows: a snapshot does not carry
+  them, so a check may read nothing an earlier one left, and stamps count from 1 in each. The witness's `runs` and `wire` worlds
+  fill both with garbage after a restore; they went red in 28 forks when a flood trusted what it found.
+- **A wall over a vehicle's body does not hold it.** `stepMovement` reads only the tile under a unit's centre. The first theory of
+  GH-2957 was the opposite; about 20,000 cases did not show it, and a test pins it. Do not add a body check to placement: a D9 is
+  1.46 tiles wide and always overlaps the tile it is building.
+- **Hash.** `runLive` turns on with the first accepted run and gates a fold (`0x52554e73`, 'RUNs') of `siteDir`, `siteLen`,
+  `siteCursor` and one digest word of the anchor table. No world that accepts no run folds a word: the golden hashes, and
+  `FORWARD_LINE_PIN` with them, do not move (setting `runLive` in the forward-camp world moves that pin, watched).
+- **Snapshot and epoch.** Seven `state` rows and three `scratch` rows appended: the witness byte pin moved 2028762725 to
+  840261824 (read with the rows cut: back to 2028762725), the epoch moved to 10, and the old-save pair was re-made with the same
+  hashes (`tools/src/fixtures/old-mission-saves/README.txt`).
+- **Cost.** A 1x1 stake is cheaper than the 2x2 the forward camp makes, and the anchor labelling of an accepted 12-tile run at
+  80x80 is 0.17 ms with 10 or 64 anchors (`docs/PERFORMANCE.md`, "Runs and the anchor seal").
+
+## Blade work (GH-73 B4, 21 Dec 2026)
+
+The design's Q6: a type whose `buildable.blade_only` is set (`StructureBuildable.bladeOnly`; today only `earth_berm`) is built by a
+blade unit (`demolition_method: "blade"`, the D9) and by nobody else.
+
+- **Sim.** `canTakeConstruct(id, structType)` passes over every other builder, both where `applyConstruct` picks the lead builder and
+  where it assigns the rest; joining an open site goes through the same call, so an engineer cannot join a dozer's berm. An order
+  with no blade unit in it is `constructRefused` `no_builder`. `assignBuilder` is the one writer of `buildSite`, so there is no
+  other path. No state, hash word or RNG draw is added.
+- **Runtime.** `canBuildWith(id, side, structType)` applies the same rule in `chooseBuilders`, and `worksReason` says `needs_blade`
+  (the dock's "bulldozer" lock word, "needs a bulldozer" at a tile) instead of `needs_engineers` for a blade type. As with
+  engineers, the fallback takes only an IDLE builder: a D9 that is driving or on another site reads `needs_blade` until it is
+  selected (named) for the order.
+- **Validator.** `validate_works.mjs` rule 10: a mission that offers blade work fields a blade builder (`construct` and
+  `demolition_method: "blade"`) in `starting_force`; without one it fails, or warns when the mission has `resources`.
+- **Where it is offered.** Nowhere yet: the lead's Q8 puts Build-ups later, and `mina_sahil_1_buildup` (field works and a D9) is the
+  berm's first home when they open. Before that mission offers it, probe a berm placed where the D9 cannot drive (boulders, a
+  ditch): the charge is taken and the site waits for a builder that never arrives.
+- **Tests.** `packages/sim/src/blade-work.test.ts` (sim and runtime), `tools/src/validate_works.test.ts` (rule 10).
+
+## The foot cost (GH-73 B5, GH-66 S4, 21 Dec 2026)
+
+The design is `docs/design/barriers.md` section 2.2. A barrier type may carry `barrier.foot_cost` (an integer 0..60, on a
+`blocks: "wheeled"` barrier only: a wall's tile is never entered on foot, so `structures.ts` refuses a cost there by name).
+Wire carries 30 (a quarter of walking speed) and the berm 10 (half); the rubble barricade's 20 in the design table is not
+switched on (the issue named wire and the berm only).
+
+- **The column.** `footCost` (a `Uint8Array`, one per tile) holds the live costed barrier's cost; `addStructure` writes it and
+  `destroyStructure` / `removeStructure` clear it, in the same flip window as `barrierWheel`. `footCostLive` turns on with the
+  first costed structure, BEFORE its first tile is written. It is its own flag, not `barrierLive`: a world of Jersey barriers
+  (wheeled, no cost) folds nothing new.
+- **The field.** `FlowField.compute(blocked, elevation, gx, gy, foot)`: a foot field is handed the column (`fieldFootCost`,
+  only once `footCostLive`), vehicle and air fields never are, and null adds nothing, so every field without a cost is the
+  one it was to the byte. The cost is paid on ENTERING a tile (the step `n -> tile` pays `foot[tile]`): crossing a one-tile
+  run pays it once. **And no corner cutting past a costed tile**, exactly as past a wall: a unit follows the field from
+  wherever it stands, not from tile centres, so a diagonal that grazed a wire tile's corner dropped the unit inside, slowed,
+  on a route the field had priced as never entering it (found by the timing test: +66 ticks where +60 was charged, on a
+  lone tile walked round). The bucket ring's `MAX_EDGE` grows by `MAX_FOOT_COST` (255, the column's range).
+- **The repair.** `FlowField.repair(..., foot, costOnly)`. Cost down is the opening repair (re-seed the tile and its eight
+  neighbours, relax). Cost up is the closing repair without forcing the changed tiles into the affected set: a tile's own
+  cost never depends on its own foot cost, only the steps INTO it move. `recomputeFields` feeds a foot field the cost flips
+  (`flipCost`, `noteFlip`'s fourth argument); one structure op flips a mask or a cost, never both, and if both ever were
+  non-empty the field is recomputed whole.
+- **The matched slowdown.** In `stepMovement`, a FOOT-domain unit (`pathDomain`, so not a vehicle and not an aircraft) standing
+  in a costed tile keeps `COST_ORTH / (COST_ORTH + cost)` of its step (`FOOT_SLOW`, made once at module load by `footSlowFor`;
+  the type's own `footSlow` is the same number). Crossing one tile orthogonally then takes exactly `cost` field units longer:
+  measured +60 ticks at 30 and +20 at 10 for a 1 tile/s walker (20 ticks a tile). A diagonal crossing, the goal tile itself
+  and a partial tile are not exact (the field charges per tile entered, the walker pays per distance inside it).
+- **Hash and snapshot.** `footCost` folds behind `footCostLive` (marker `0x46430066`), the deferred fold: a world
+  moves only once a costed barrier is staked in it, so the golden, every replay and every versus pin are unchanged. First Light
+  (GH-3271) is the one shipped mission that places a costed barrier; in eight others the player can build one; no map file authors one. Two `state` rows appended to `snapshot-schema.ts`; `restoreSim` refuses a cost above 60, one set
+  with `footCostLive` false, one on a tile with no wheeled barrier, and the flag on a world whose vehicle mask never split.
+- **Known and left (sim-guard's review).** `selectBreachTarget` calls a route a detour when `costAt` passes the straight line by
+  `BREACH_DETOUR_SLACK` (100), and foot cost now counts in `costAt`: an AI foot unit whose route crosses four wire tiles (or two
+  and a short walk round) trips the breach scan, which skips wire for foot units and may start cutting a blocks-all structure
+  within 2.5 tiles instead. A line drag lays one row, so it needs a belt three or more rows deep; no playtest plan builds one.
+  Accepted by the lead, 22 Dec 2026 (PR 2927): the detour test stays as it is. A wounded man's crawl
+  (`crawlWounded`) does not take the slowdown.
+- **Versus.** Unchanged: `versusFieldWorks()` leaves out every `per_tile` type, so no room can build wire or a berm
+  (`field-works-room.test.ts`), and no versus map authors one.
+- **Tests.** `packages/sim/src/foot-cost.test.ts` (the route pair across wire or round it, swapping at cost 56 on its grid; the
+  corner rule; the timing; the hash fold; the snapshot), `tools/src/flowfield_repair.test.ts` (cost rises and falls against the
+  frozen heap oracle, which takes the column as its one deliberate change; wire, berm and Jersey runs staked, cut and cancelled
+  over 80x80 followed fields), `tools/src/flowfield_exact.test.ts` (compute with costs against the oracle).
 
 ## The aircraft-only end rule (GH-1896)
 
@@ -1403,6 +1579,17 @@ never ends a match against a lone `heli_peten`; the cap was the only way out (mi
   (the one world in which `airOnlySince` moves), and `air-only-end.test.ts` (the check, the constructed stall, campaigns unchanged).
 - **Reviewed (sim-guard, Opus), and what it left open.** (a) The grace is 1,200 to 1,219 ticks and not latched: `outcomeOf` reads it only on hash ticks, so a ground unit fielded between expiry and the next hash tick cancels the loss (the same on both seats). (b) Passengers inside a carrier aircraft count as ground units, and so does a wounded man on the field (finite: `bleed_s`); the air carriers are held out of versus (`VERSUS_HELD_UNITS`), so revisit when one opens. (c) **The rule removes a side even if its production could field a ground unit** (`production.canField`): an economy room where the enemy parks on the camp exit pauses the production clock, so a paid squad never spawns and the side loses at 1,200 ticks. That is the ruling's literal "fields a ground unit"; it is the lead's to rule on if it should count a queued build. (d) **The placed-force probe plays the rule on request** (GH-2298, 15 Dec 2026): `pnpm versus:probe -- --air-only` calls `setAirOnlyRule(AIR_ONLY_GRACE_TICKS)` in the placed-force world, and a game the rule ends is its own finish, `airOnly` (the table's `air` column, the per-seed file's `by`, and the file's `airOnly: true` mark, which the S4 gate will not pair with an unmarked file). Without the flag that world is unchanged and a stall still ends at the cap. The economy and tunnel arms are a room's own world (`buildMatchWorld`) and always played the rule; they now name its finish too, after the line, instead of counting it as annihilation. The field-works arm (`versus-works.ts`) is a room's world too and plays the rule, but still counts its finish as annihilation; `playCamps` (`versus-breach.ts`) and the other placed-force helper worlds never call it; a win-mode room (`versus-modes.ts`) never plays it, as in a real room. (e) `restoreSim` refuses a clock that is below -1, after the match's tick, or set with the rule off in the target (a different non-zero grace cannot be seen: config rows are not encoded, only the hash fold of the grace catches it).
 
+## A repair order and giving up end a defuse order (GH-3277, 28 Dec 2026)
+
+One designation at a time (the device design, section 6.1). An accepted `repair` ends a defuse order and zeroes its clock
+(`beginRepair`), as every accepted order that gives the team other work does; a shift-appended move, smoke and dig-in
+leave a defuse standing. Before this a type with both abilities cleared the device beside it while it repaired. A refused
+repair leaves the defuse running, and an accepted `defuse` takes a repairer off its job through the general release.
+`trySurrender` ends a defuse order too; the rout before every surrender had ended it already, so that half changes
+nothing a unit can reach. No shipped type has both `defuse` and a `repair` block, and the one type that defuses
+(`yahalom_squad`) is on side 1 only in Sarim free play, which never turns surrender on, so no shipped outcome, pin or
+replay moved.
+
 ## The medic's TEND job (GH-1946 slice 2, medic heal design D3 to D8, D11)
 
 An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = no job) and no wounded in reach looks every `TEND_PICK_EVERY` (10) ticks, staggered by id, for a damaged friendly FOOT squad (`pickTend`): within the radius, quiet for `TEND_QUIET_TICKS` (3 s), lowest `hp / ceiling` first (`fx.div`, the ceiling `tendCeiling` is the standing men's share, the same ceiling the regen and the aura stop at), then nearest, then lowest id, not another medic's tend job, and never a formation member (D8). He walks there by `medicGoTo` and stands within `TEND_STAND_SQ` (1.5 tiles), so his existing STATIONARY aura (2%/s, 2.5 tiles) heals it: **the heal is the aura; the job only brings the medic and keeps him still**. `MED_TENDING` (5) is automatic and gives up after `TEND_WALK_GIVE_UP_TICKS` (30 s of walking, remembered in `medTarget` while idle so an unreachable patient is not re-picked every 10 ticks, cleared once that squad is healed or gone), when the patient is hit, and the moment a wounded man is pickable (rescue wins). `MED_TENDING_ORDERED` (6) is the player's `tend` Command (right-click a damaged own squad with a medic selected): no give-up, ignores a recent hit, follows a squad that walks.
@@ -1410,3 +1597,584 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 - **Closed in versus rooms (D11)**: `validateCommand` refuses `tend` whole in a room, and `versusRoster()`/`appendedSpecials` register the medic through `withoutTend` (no `tend_radius_tiles`), so a room never runs the job. Open it by data when the 54-cell read rules.
 - Presentation: a tending medic does not play the `treat` kneel (the renderer's rescue pose keys on TREATING/CARRYING/DELIVERING only): a follow-up if the lead wants it. The card line is `hud.card.medic.*` (`ui/medic-card.ts`).
 - Known and left: a second medic still walks to a squad a first medic is merely standing beside (it is only excluded when it is that medic's tend JOB); heals take the max over medics and never stack, so the walk is wasted, not harmful.
+
+## Weapon magazines (GH-3016, GH-57 slice S2)
+
+- **The rule.** `weapons[].magazine` (whole, 1 to 10,000) is the rounds a unit spawns with in that slot. `fireAt` and `fireAtStructure` each
+  cost one (`spendRound`); at 0 the slot is silent (`dry`). Absent is -1 in `WeaponStats.magazine`, the unlimited stock. No shipped unit has one.
+- **One refill.** A `restock_s` effect of a supply point hands rounds back (GH-3282, the next section); no shipped data has one. Nothing else
+  reloads a weapon in the field: not `reload_s`, the regen or an APS aura. The loader and `tools/validate_sortie.mjs` (R8) REFUSE `reload_s`
+  beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
+- **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
+  every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+- **What a dry unit does** (each has a test in `magazine.test.ts`):
+  - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
+  - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
+    attack order on it, and stops where it stands under one it already has, as a firepower-killed hull does.
+  - With every weapon dry (`allDry`): it does not sweep; its ambush does not spring; it does not surface; a raider goes back below when its window
+    ends although its volley is unfinished; a `strike` aircraft does not answer a formation call.
+- **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
+  a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
+
+## Missile resupply: restock, the saved rounds, the stop (GH-3282, design GH-3190 slice S2)
+
+The engine half of the resupply design the lead accepted on 28 Dec 2026. **No shipped data uses it** (S5 is the data slice, S4 the card and
+feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WORLD_PIN` (`restock-world.test-helper.ts`).
+
+- **Data.** `restock_s` (0.05 to 600) on an aura `area` effect of a unit or a structure: seconds for one round. On a unit the effect must be
+  `stationary: true` (the loader and `validate_sortie.mjs` R10 refuse otherwise), and `affects: passengers` covers its riders. `hold_last`
+  (1 to its `magazine`) on a weapon: the rounds it keeps (R9). **`hold_last` is for a unit with ONE weapon** (the loader and R9 refuse it
+  beside a second): `leadSlot` knows an empty first weapon and not a saving one, so the hull would not turn to what the second weapon shoots
+  and the building and wall fallbacks would run in the middle of a fight.
+- **Who is covered.** `stepAuras` writes `auraRestock` (ticks a round, the SHORTEST over covering effects, 0 for none) every
+  `AURA_CADENCE_TICKS`, for a type with a magazine only (`UnitType.stocked`), under the aura pass's own filters: same side, surface, not
+  inside a building, never air. An owned structure restocks its owner; **a structure with no owner restocks the side it produces for**
+  (`aidSideOf`), which is how the plain camp works without becoming a target. This part of the pass runs with `fwLive` off, and the field-works
+  columns are then untouched.
+- **The clock** (`stepRestock`, after `stepAuras`). `restockClock` counts a tick while the unit is covered, has a slot below its load, is not
+  displacing (`isEffectivelyMoving`: an attack-mover halted by the stop rule stands), and has neither fired nor been hit within
+  `REGEN_DELAY_TICKS` (200). Anything else zeroes it: the round in hand is lost, a round already handed over never is. On the `auraRestock`-th
+  count the first slot below its load gets one round (`restocked` event), never above `magazine`. So a never-fired unit covered from tick 0
+  is handed a 15 s round on ticks 299, 599, 899, and after a shot on tick F the next comes on F + 499. A prisoner or a team that is down
+  counts nothing. One clock a unit. The last round fired pushes `storesEmpty`, in a world with magazines and no supply point too (an event,
+  not hashed state). `restock_s` truncates to whole ticks, as `repair_components_s` does (15 s is exactly 300).
+- **The saved rounds** (`hold_last`, `saving`). With that many or fewer left the unit's OWN target scan passes over everything but a ground
+  vehicle or an aircraft (`savedFor`), takes no civilian, shells no building and cuts no wall. An ordered `attack` is not its own choice and
+  fires them. A unit in ambush that is saving still springs for men and then holds its fire (left as found; say so if S5 gives an ambusher
+  `hold_last`).
+- **The stop** (design rule 7). A ground unit ON AN ATTACK-MOVE, not inside a building, with EVERY weapon empty or saving (`allHeld`), which
+  would have had a target or a held building inside EFFECTIVE range, sets `engaging` exactly as a unit that fires does, with no target and
+  no shot (`stockHeld`). A unit with one weapon left to fight with (an empty gun beside a coax) is not stopped: it closes to that weapon's
+  range, as GH-3016 set. The target counted is the one a full weapon would have picked, so a unit marked to fire on civilians stops by a
+  civilian. It stays while that enemy is in range and walks on along the same order when it leaves or dies. A `move`, a `halt` or a `load`
+  order frees it at once; **another attack-move does not while that enemy is still in range**, exactly as a unit with rounds stops to fire. This REPLACED GH-3016's "a dry crew on an attack-move walks on"
+  (the test in `magazine.test.ts` was rewritten). Not for an aircraft (GH-57 has its own rearm), and not off an attack-move, so
+  `MAGAZINE_WORLD_PIN` did not move.
+- **State and the fold.** Three rows appended to the snapshot schema: `auraRestock`, `restockClock` and the `restockLive` latch (set when a
+  type with a `restock_s` effect is registered). hash() folds the two columns behind `storesLive && restockLive`, so no existing pin moved,
+  the magazine world's included (it has magazines and no supply point: the reason the latch exists, where the design asked for `storesLive`
+  alone). `restoreSim` refuses a clock at or above its cover, a cover on a unit with no magazine, and a latch that disagrees with the types.
+  Rows every world encodes: the save epoch goes up by one.
+- **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
+  with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
+  attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
+  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
+- **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
+  The type-level reads of the section above still do not know a unit is empty.
+
+## Fixed-wing flight (GH-3260, GH-57 E2)
+
+- **The rule.** `mobility.flight: "fixed_wing"` (air only) flies by `Sim.flyWing`, in place of the whole of `stepMovement`: turn toward the goal by
+  at most `turnPerTick`, then a full step along `facing`. No halt for a target, no pivot (`turnToward` returns at once for it, so aiming and a
+  formation's rest facing do nothing), no reverse, no pin or rout slowdown, no flow field. No shipped unit has it.
+- **It saves nothing.** The turn is chosen afresh each tick from position, heading and goal (`wing.ts`), so there is no column, no snapshot row and
+  no latch in hash(): the type is the latch. `WING_WORLD_PIN` is the replay that sees it.
+- **Why it cannot circle for ever.** A goal inside one turning circle is outside the other, so `wingTurnWay` turns the other way. The leg ends when
+  the goal is no longer ahead and within the turning circle plus a step (`wingReachSq`), or, that near, when flying on would leave no room to turn.
+- **The edge.** It aims half a turning circle in from the edges. An edge holds it as it holds a rotor (`clampX`), so put down nose to one it slows
+  there until its nose is round. Do not make it slide along the edge at full speed: the ground that covers undoes the choice of turn, and it
+  looped for ever; a rule that then chose by the nose alone passed the grid tests and still looped, once in 37,000 random flights. Repeat
+  that search before changing `wing.ts`: it is `wing.test.ts`'s "random search", 4,000 flights a run, circles of 1 to 11.4 tiles, maps of 48 to 128.
+- **The turning circle is bounded**, four ticks' flight to 12 tiles in radius (`WING_RADIUS_MAX`; the loader and the validator's R2b). A radius
+  of more than half the map has no room to come about, and some of its legs never end.
+- **Nothing but a halt, a held stance or the end of its own leg stops it.** Code that ends an order writes `moving = 0`, which is right for every
+  unit that can stand and wrong for this one, so each such place that can reach an aircraft asks `isWing` first: an `attack` order (pinned or
+  not), any order that takes a fire order away, a target that surrenders, a rout and its rally, a formation's halt drill. A NEW one must ask too. The jobs done
+  standing still (garrison, demolish, repair, rescue and the rest) are refused on a wing by the loader and the validator (`WING_ABILITIES`),
+  and so is anything of a man on foot (`rescue`, `hull.wounds`, `hull.can_embark`, a foot role).
+- **A fire order** ends none of its legs: it flies over the target, comes about and flies over again. When the target dies, is lost or gives
+  itself up, or its own weapons are gone or empty, the order goes and the run it is on is its last.
+- **What a player will notice.** A goal within its turning circle and already behind it counts as reached at once, so a click just behind it
+  does nothing. At the end of a leg (a move, a halt, a formation call) it stands in the air, unless it has a `sortie` (below). Held at a
+  formation checkpoint it circles there. It fires in any direction, behind it too: no rule ties a wing's weapon to its nose.
+
+## Sorties: home, down, armed again (GH-3261, GH-57 E3)
+
+- **The rule.** A type with a `sortie` block (`{ rearm_s, egress_tiles }`, any aircraft, with a weapon `magazine`) goes home by itself: when every
+  magazine it has is empty, or when it is in the air with nothing to do. There is no recall order: a `halt` leaves it with nothing to do, and so does
+  the end of its orders. A jet that is not broken therefore never stands in the air; a helicopter does while it is shooting at the target it was
+  ordered to, or at one its sweep came to (`hoversToFire`: `moving` is 0 there and its order is not over). `Sim.stepSortie`, called from `stepAirCarriers`, after every
+  setter of the tick.
+- **Waiting is not an order.** An ambush stance, or a formation that stands and waits (the Ambush ring), leaves it with nowhere to go, so it goes home.
+- **The phases are `airWant` values**, no column: EGRESS (straight on for `egress_tiles`, less at the map's edge), REARM (bound for its pad, coming
+  down, or on it while `airTimer` counts `rearm_s`), REARM_ORDERED (the same with an order waiting). Then NONE, landed, until it is ordered.
+- **What it saves:** `sortieHome` (a structure, -1 none), `sortieHomeX`, `sortieHomeY` and the `sortieLive` latch, set by registering such a type (which
+  also sets `airLive`). `SORTIE_WORLD_PIN` is the replay that sees the fold.
+- **Home** is the camp whose line built it (`setSortieHome`, from the production delivery): the exit it has now. One no camp built goes to where it
+  spawned. With its camp gone: the living camp of its side nearest to it when it turns for home, else where the exit stood. A camp is what the map
+  gives the side (`produces_for`) or a finished production work it owns (the forward camp, GH-277): ask `isCampOf`, never `stProducesFor` alone. A side that has
+  had a camp and has none left arms nobody (`campOf`): the clock stands until one is up; a side that never had one arms them where they spawned.
+- **It always lands.** `findPad`: the clear pad nearest home, else nearest itself, else the nearest open tile. The pad is re-read when it is
+  about to start down: no longer clear, it goes to the clear one nearest that, else nearest itself. With none, a helicopter goes to the open tile nearest itself; a wing comes
+  down where it was going, or on the open tile nearest that if a wall stands there now. It never waits in the air for one, so it cannot circle.
+- **A wing comes in nose first** (the manager's ruling on GH-3261, after the physics review: it used to pass over its pad, stop dead and turn round on
+  it). `wingLandWay` steers its leg home onto a straight run to the pad: turning at full rate, the straight it is left with once its nose is on is the tangent from
+  the pad to its turning circle, and that length does not change on the way round, so it is asked before the turn. The short way if it leaves the
+  glide's length, else the long way, else straight on, over the pad and away, until one does. `runIn` starts it down with its nose on the pad and the
+  glide's length to go (`glideReach`: 20.5 steps, 5.6 tiles at 5.5 a second, 12 at most), slowing evenly over `AIR_LAND_TICKS`.
+- **A helicopter** ends its leg over its pad and comes down there. Either way its position is not its pad all the way down, so who holds a pad is asked
+  through `padTile`; do not read `posX` for it.
+- **Orders.** In the air with nothing left to drop it takes none (`sortieDeaf`): each would start its way home again, and clicks could keep it up
+  for ever. Recalled with bombs left it obeys. Coming down it ignores them, as any aircraft. On the ground a move is held until it is armed: one
+  appended joins it (`underWay`), a halt or a held stance calls it off, and a chase goes with its attack order (`sortieUnhold`): that order lapses like any
+  other when its target is out of sight for `FOCUS_LOST_TICKS`, so one given on the pad is flown only if somebody watches the target meanwhile. A formation order
+  is not held (nobody waits 40 s for it), and an attack order on a named target is dropped while it is dry (`canFocus`).
+- **Formations.** Turning for home it leaves its group (`fmForget`), which is what brings `fgAway` back to zero, on a call or not.
+- **On the ground** it is a ground target like a landed carrier. A fixed-wing one fires nothing there; a helicopter may, and one that empties itself
+  so is armed after its next flight. Knocked down in the field (a mobility kill) it lies there and nobody arms it.
+- **Broken** on the ground it stays, its held order dropped. In the air it flees and waits there until it rallies, as any aircraft does (a jet
+  too), and then goes home.
+
+## A goal just past a parked hull: drive round (GH-2962)
+
+The B+ rule of vehicle separation (GH-421, `sepAtContact`) ends a blocked leg where the hull stands when a stationary
+hull would overlap it at its goal. A goal a little way past a parked hull therefore stopped the order on the near side.
+
+A vehicle beside a parked hull that covers its goal (the goal is outside that hull, but the vehicle there could touch
+it at some facing) is now **held off**: the valve does not open onto any parked vehicle. If the goal is past that hull
+it goes round, `sepLast` holds a mark of the goal's tile, and it stays held off every parked vehicle to the leg's end; the count, never paid off,
+ends the leg at `SEP_PASS_TICKS` (`sepHeld`, `sepGoalHull`, `sepGoalCover`). No new saved state.
+Two releases, built on the pass-through rule (GH-2990): a parked hull the mover already overlaps does not hold it
+(`sepParked`), and a pass whose count is full drives through (the fallback, below).
+Design and known limits: `docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md`.
+
+**The fallback.** When a pass's count is full (`SEP_PASS_TICKS`, 80) going round has failed, and the vehicle may drive
+through the parked one. It may do so only where the pass-through rule (GH-2990) can still put the end of the leg off:
+the last leg, of a kind `sepEndGuarded` covers, with no stop refused within 5 tiles before (`sepMayRefuse`). Any other
+leg ends at contact, and a queued one then takes its next leg. While it is inside on a full count, B+ does not end the
+leg halfway through; it goes on to its goal, where the end is refused until it is clear. Off a pass the count never
+passes 41, so a count of 80 is always a pass's.
+- **It is not a promise that nothing stops inside.** Measured on plain moves (sim-guard's tenth read, 1,969
+  drive-throughs in random worlds of 1 to 5 parked hulls): 116 ended over 0.1 tile inside a parked hull, against 371
+  when it is only held off and 1,323 on dev; with one parked hull, 0 of 146 against 46 on dev.
+- **Known limit 1, a target met on the way through.** An attack-mover's halt to fire is refused for 2 s or 1.5 tiles
+  only, and it can then halt inside; if the target goes, it can also end its leg inside, because one stop has already
+  been refused there. "No fallback for an attack-mover" was measured and not taken (the manager, 23 Dec): it left 77
+  stops over a tile short on the versus probe against 28 (dev 23), and 388 against 311 in missions (dev 505).
+- **Known limit 2, a pocket between parked hulls.** A goal where the vehicle does not fit: it drives in, the end is
+  refused, the clearing finds no step that is no deeper, and it stops inside where holding off and dev both stopped
+  clear and short. 26 of the 1,969, 25 of them with three or more parked hulls round the goal.
+- Sim-guard's ninth read found three ways the first version left a hull inside (the contact stop ending the leg
+  halfway through; a queued attack-move; a stop already refused nearby). Each has its literal world in
+  `contact-stop.test.ts`.
+
+**A build leg gives way (23 Dec).** A builder's leg ends at its work, on the approach tile beside the site
+(`assignBuilder`), and nowhere else is any use: held off a stuck hull that covers that tile, a D9 was ended two tiles
+short with nothing built (6 of 600 random worlds that build on dev). So for a hull with a `buildSite` the hold gives
+way: it still goes round where it can, but where it cannot, or once the pass's count is full, it is not held (the
+valve and B+ as before GH-2962, and the pass mark is dropped); and once it is inside a hull on a full count, B+ does
+not end its leg halfway through, as it does not end a guarded mover's. Its end is never refused (`sepEndGuarded`
+leaves a build leg out), so nothing clears a builder out of a hull: it can build from inside one.
+- Measured, 600 random worlds (one D9, a 1 x 1 work, 1 to 3 stuck Lavis within 2.5 tiles), works finished: 408 on
+  dev, 415 held off only, 430 with this; none lost against either. Ends over 0.1 tile inside: 23 / 14 / 23, and 10 of
+  the 23 have built from there (4 on dev). Sim-guard, 18,000 worlds: 124 end over 0.1 tile deeper than both.
+- **The plain exemption ("a build leg is never held off") was measured and not taken:** it reads 408, row for row
+  dev's, so the 13 worlds that going round gains are lost again.
+- A builder's count can now read 80 or 81 off a pass (its pass has just given way), where any other hull's never
+  passes 41. `assignBuilder` carries that count into a re-ordered leg; measured neutral.
+- **A sweep leg is NOT given the same rule.** `stepSweep` re-sends a sweeper held more than `SWEEP_ARRIVE_SQ` from a
+  last-seen place for the rest of the game (3 of 600 random worlds that search it on dev; 23 gained). The build rule
+  on a sweep leg brings the 3 back but ends inside a parked hull in 25 worlds against 5, and seven tests of
+  `contact-stop.test.ts` pin a sweep leg as never driven into one. Spec: `work-leg-hold-off.test.ts`.
+
+**What it does not do.** A long hull cannot swing round from contact, so a Lavi, Namer or D9 ordered 1 to 1.5 tiles past
+a parked Lavi ends off the lane, about 2.4 tiles short (the jeep reaches the spot). A goal clear of the parked hull is as
+before and heavy hulls still clip its corner. Pinned by `packages/sim/src/contact-stop.test.ts`;
+`pnpm contact-stop:probe` prints the case and counts it in play.
+
+## A vehicle may not stop inside a standing vehicle (GH-2990, the pass-through rule)
+
+The lead's ruling of 22 Dec 2026: a vehicle passing through another on the separation valve may not stop, or halt to
+fire, until it is clear. Design and measurements: the GH-2990 issue. Spec: `packages/sim/src/pass-through.test.ts`.
+
+**The principle: a stop may be refused, never revoked.** A hull at rest, or halted on its target, is never put under
+way by this rule. A player's halt is always obeyed. Only a stop of the sim's own making is refused, and only for a
+hull (a separation participant longer than wide) whose body is more than `SEP_INSIDE_MIN` (0.1 tile) inside a hull
+that goes nowhere this tick (`sepInside`, its own walk of the hull grid, called only from `stepMovement`).
+
+**Three stops are refused:**
+- **The end of a leg** (`sepEndRefused`, at the tail of `stepMovement`). The hull then clears: `sepClearStep` takes,
+  each tick, the first step the ground allows that goes no deeper into anything (straight on, then 45 and 90 degrees
+  to each side). While it clears its goal is its own position, so a goal anywhere else is one it has since been
+  given, and the clearing gives way to it. A building job is the one order whose goal can be the tile the builder
+  stands on, so `assignBuilder` ends a clearing itself. Not refused: a queued leg, a formation member, a pinned
+  unit, a kamikaze, a sweeper, and a leg that ends at its work (demolish, focus, garrison, board, charge, defuse, a
+  build site).
+- **An attack-mover's halt to fire** (`sepHaltRefused`). It drives on as any mover (and has the moving stance)
+  until it is clear, `SEP_THRU_HALT_TICKS` (40, 2 s) have gone, it is `SEP_THRU_HALT_TILES_SQ` (1.5 tiles) from
+  where the halt was first refused or a one-tile passage lies ahead of it (below), whichever comes first; then the
+  halt is accepted where it stands.
+  - **Why the halt's limits are shorter than the leg's** (the manager's ruling, 23 Dec). A halt to fire is the one
+    refused stop that carries a hull on towards what it is shooting at. With the limits it had first (120 ticks, 5 tiles)
+    a refused gun truck on `long_crest` ended 0.9 tile nearer its enemy and lived 49 s in place of 87; the KDF,
+    whose hulls can afford the step, won 78.5% of 192 fresh KDF-friendly games against 46.4% without the rule (the
+    mirror 55.7% for west, Sarim-friendly 66.1% KDF). With the short limits: 54.2%, 47.9% and 54.2%, all inside
+    60/40, and no plan lost on 20 seeds.
+  - **What it costs.** A hull more than about 1.5 tiles deep (a 2-tile hull end to end, or two abreast under 0.75
+    tile apart) is no longer driven clear by its halt: it stops 1.5 tiles on, still inside. Time two standing hulls
+    spend over 0.3 tile inside each other, versus and missions on 20 seeds: 18.2 pair-hours without the rule, 6.5
+    with the first limits, 10.8 with the short ones (63% of the cut kept); pairs in versus that never part 44, 7, 30.
+  - **It can end deeper than it began** (the eighth sim-guard read, 3,000 random two-hull worlds a row). A hull
+    refused near the edge of another on its way in is stopped 1.5 tiles on, nearer the middle: of 1,968 refusals
+    placed inside, 1,502 ended clear and 160 (8%) ended deeper than the halt was first wanted, 85 of them by over
+    0.3 tile, the worst by 0.88; of 218 that drove in from outside, 56 ended clear and 39 (18%) deeper. With the
+    first limits: 5 of 1,968 and none of 218. Mean overlap still falls (0.50 to 0.18 tile, and 0.68 to 0.45).
+  - **A halt that ran out uses up the clearing at the end of that leg.** Once in a place: the halt was refused
+    here, so the end of a leg within 5 tiles of it is accepted where it falls, inside the hull, and the vehicle
+    parks there with no enemy left. Measured: a hull parked at x 20.5, a gunner from 19.5 at 0.5 tile/s, goals at
+    21.3, 21.6 and 22.0 end 1.00, 0.90 and 0.48 tile inside, where the first limits ended clear at 22.42. No
+    worse than before the rule. If some of the cut is wanted back, letting a leg's end be refused after a halt that
+    ran out is the place to look; it needs its own measurement and a bound against orders sent again and again.
+  - **Measured and not taken** (scratch only; do not measure again). Pulling aside in place of driving on (a step
+    to a side that brings the hull no nearer its target): 49.0 / 68.8 / 67.2 (mirror, KDF-friendly, Sarim-friendly).
+    Aside, then backing up (no vehicle reverses in the sim today): 45.8 / 65.6 / 58.9. That plus a halt taken at
+    half clear (0.3 tile): 52.1 / 64.1 / 57.3. Those three keep 95 to 104% of the cut and leave the KDF-friendly
+    cell outside 60/40, so most of the shift is what unstacking is worth on that map and not the direction of the
+    step. Aside and back with the short limits: 46.4 / 60.9 / 49.5, 74% kept. That with the half-clear halt: 50.0 /
+    56.8 / 50.0, 70% kept; it would need vehicles that back up and two more saved values a unit, for 7 points of
+    the cut.
+- **The hold of an attack order.** `stepFocus`, and the attack order itself when the prey is already in reach,
+  only PROPOSE the stop of a hull that was under way (`SEP_THRU_HOLD`, which never outlives the tick);
+  `stepMovement` settles it on this tick's grid, and inside a standing hull the hull clears first. `stepFocus`
+  leaves a clearing hull alone, and the order's end waits for it. Two things keep this from moving a hull that
+  stands. The order reads "under way" as `sepMoves` (the predicate the hull grid uses for every other body) AND
+  either `displaced` (it really moved on the last tick) or `sepOwes` (a stop of its is being refused), taken before
+  the order forgets what says so. Each half was found missing by a sim-guard read: `moving` alone is also a hull
+  halted on its target, held at a formation checkpoint, or given a move earlier in the same tick; `displaced` alone
+  is not a hull whose step was refused for one tick in the middle of a refused halt, which was stopped deeper than
+  the rule had found it. What is left over on purpose: a plain mover whose step is refused on the very tick of the
+  order stops where it is, as it does without the rule. And one staged tick is left open: a hull that took the last
+  step of a leg on the tick before, given a move and then an attack order in the same tick, has `displaced` 1 and
+  `moving` 1 without having stepped on this leg, and is driven clear (the fifth read: 1 such arrival in 7,200
+  random worlds, and that one was not driven). And the proposal is the order's: `sepHoldRefused` refuses nothing once the focus is gone, so a halt, a stance or smoke
+  given after the attack order in the same tick is obeyed where the hull stands.
+
+**A stop is not carried into a one-tile passage** (`sepGateAhead`, `sepPassageAhead`). A stop the rule puts off is
+taken up again on the first clear ground, and beyond a hull parked before a gate that ground is the gate.
+`qasr_liwan_4_clearance` was lost on 18 of 20 seeds that way: three vehicles made for the clinic's one-tile south
+gate, the IFV's halt was refused inside the APC, and it fought from the gate tile for 25 s with the forecourt's
+people shut in behind it. So:
+- **A halt to fire** is accepted where the hull stands, as before the rule, when a one-tile passage lies ahead of
+  the hull's centre ON ITS WAY (`sepGateAhead`): the tiles its next steps lead to, as `stepMovement` will take
+  them. That is the flow field's own next tiles from the tile the hull stands on, two for a hull two tiles long
+  and three for the longest (`ceil(sepBound + 1)`). Where its tile has no direction of the field's it makes
+  straight for its goal (movement's final leg) and the look goes along that line; on its goal's own tile it is
+  not leaving the tile, and nothing is looked for. NOT along the facing: a hull follows its field at once and
+  turns at its turn rate, so one that has just come round onto a gate's row can point most of a right angle off
+  the way it is going, and the first cut, which looked along the facing, still drove it into the gate (the sixth
+  sim-guard read: 15 of 746 far approaches, 51 of 1,899 close ones). A gate the hull is pointing at but not
+  making for is none of its business. This is a fourth way a refused halt ends, beside clear, out of time and
+  too far.
+- **A clearing step** is not taken towards a passage (`sepPassageAhead` along the step, a quarter tile at a time
+  as far as a tile beyond the nose), nor into a passage tile from outside one (a step is shorter than that look's
+  first sample and can cut a gate's corner). The look along the step is what keeps a clearing hull out of a
+  gate's mouth: of 7,102 random clearings beside a gate, 1,289 came to rest in the mouth with it and 1,462 with
+  the tile check alone; none ended in the gate either way. The cost: a hull with no other step ends where it
+  stands, which can be inside the other hull, as before the rule (558 of those 7,102).
+- **A hull whose CENTRE is in a passage is not held back**: on is its way out. A nose in the gate is not being in
+  it (the one seed the first cut still lost). If such a hull comes clear while its centre is still in the passage,
+  it halts there: the rule stops carrying a stop INTO a passage, it does not empty one. Likewise a hull inside a
+  corridor one tile wide and several long drives on and may halt further along it.
+- A hull that wanted to halt with its body already across a gate, its centre short of it, halts there, as it did
+  before the rule.
+- **Known residuals** (the seventh sim-guard read, by running; none has code):
+  - A refused halt whose target drops out of reach runs on in the "target gone for now" branch, which does not
+    ask about a gate; the hull regains its target once it is in the gate and halts there (2 of 3,008 random close
+    approaches, traced).
+  - On the straight-line leg the look is along the line, and the wall slide can turn a step into the gate beside
+    it. Only a goal on a closed tile gives a moving hull that leg (a sweeper's contact): 20 of 3,590 random close
+    sweeps to a closed tile. The read's cure, not taken: ask the tile the step really lands on, in movement's
+    slide order.
+  - Separation can steer a refused hull off its route into a passage beside it: 4 of 1,215 on random terrain were
+    carried into a passage tile that way, and 1 halted there.
+  - The straight-line look is not cut off at the goal: a gate up to a tile beyond the nose past the goal also
+    answers yes, and the halt is the one the hull had before the rule.
+  - The attack-order hold (`sepHoldRefused`) does not ask about a gate. Its refusal only starts a clearing, which
+    does; but the chase then resumes, and a second hold within 5 tiles is accepted where it falls (3 of 834).
+- **The cost in overlap.** A halt taken on a gate's account is one the hull would otherwise have carried clear:
+  22 of 746 far approaches to a gate, 220 of 1,899 close ones and 169 of 3,008 at random facings ended inside
+  another hull where the rule without the passage test ended clear. On the shipped maps the question answers yes
+  for 1.0% of tile and goal pairs.
+A passage is an open tile with a wall, or the map's edge, on both sides of it, west and east or north and south, on
+the mask that is a wall to that hull (`blockedVehicleMask` for a vehicle); terrain and the hull's own field only,
+no new state. A gate two tiles wide is not one. The look along a line (a clearing step, a final leg) does not
+stop at a wall, so a passage behind a one-tile wall is seen through it; the cost is the stop the hull would have
+had before the rule. Passages are 490 of the 147,400 open vehicle tiles on the shipped maps. Measured on every
+plan at 30 seeds: see the GH-2990 issue.
+
+**Every refusal ends, and a stop is refused once in a place** (`sepMayRefuse`). When a refusal is over (clear, out of
+time, a passage ahead, pinned, no way out, or given somewhere else to go) no stop of that hull is refused again
+until it is 5 tiles from where one last was (`sepThruX`, `sepThruY`; `SEP_THRU_TILES_SQ`, how near the same place is, not the halt's 1.5). Nothing forgets the place but distance: no order does. One refusal
+may run on from a halt into the end of that leg or into a hold. Without this an order given again and again started
+a fresh refusal each time, and a hull sent twice a second to a goal inside a parked hull never stood. Do not add a
+reset on an order.
+
+**State.** `sepThru` (one byte: 0 nothing owed; 1 to 120 a halt refused; 127 a hold proposed; 129 to 248 clearing;
+255 a stop accepted, forgotten at the first step that leaves the hull clear) and the place. All three are snapshot
+rows and fold into `hash()` only after the first refusal (`sepThruLive`), so a world that never refuses hashes as
+before. A body at rest owes nothing: the count is zeroed in the one skip every resting body takes, not at the forty
+places that stop a unit.
+
+**A known cost of the hold:** a hull at rest on an attack order owes nothing, so nothing remembers that hold. If
+its prey steps a tile out of reach and back, the hull chases, and the stop that ends the chase is a new one: inside a
+hull that has since parked in it, it is refused and the hull clears (1.8 tiles in the sim-guard read's world, where
+without the rule it moved 0.45). Once in a place, like every refusal. An attack-mover in the same spot stays, because
+its accepted halt is marked. "An accepted stop is never re-opened" is said of a hull that stands: one whose target
+was lost for a tick has stepped off, and an attack order given on that step finds a hull under way.
+
+**Not covered, on purpose:** the attack order's other stops (prey dead or lost with the hull at rest, guns gone),
+turning on the spot, and a sweeper that ARRIVES at a remembered place under a parked hull (the contact stop ends its
+leg more than the tile and a half it searches from: an older stall, with or without this rule).
+
+## A chase to a target with no route waits on its own ground (GH-2978, the lead's ruling of 22 Dec 2026)
+
+A focus chase (`attack`, `stepFocus`) walks to where the side last saw its target, snapped by `snapOpenTile` to a tile the
+chaser's mask leaves **open**. Open is not **reachable**: a target behind a T-wall no vehicle passes, or inside a ring
+of boulders, stands on open ground with no route to it. The field for that goal is all `DIR_NONE`, and
+`stepMovement`'s last-leg fallback then drove the unit straight at the goal to grind on the wall with its leg live
+(`bir_tarsha_4_clearance`, seed 1: a Lavi and a Namer pressed on the east T-wall for about 47 s). `demolish`, `garrison`
+and the tunnel charge each guarded that trap; the chase did not.
+
+The ruling: it drives to the nearest spot it can reach, holds there, and fires if the target comes in range.
+
+- **Ground labels.** `reachLabelsFor(domain)` gives one label per tile for the foot mask and one set for the vehicle mask
+  (0 is blocked). Two tiles share a label exactly when a flow field leads from one to the other: the flood steps as
+  `flowfield.ts` does, eight ways, a diagonal only between two open companions. Heights are not read (a climb costs,
+  it never closes a way). The labels are rebuilt lazily after any mask change (`recomputeFields` marks them stale; so
+  does `restoreFieldPool`, because a restore writes the terrain under the sim).
+- **The stand-in.** When the chaser's label and the goal's differ, the goal becomes the tile of the chaser's own label
+  nearest the TARGET's tile in a straight line (`nearestOwnGround`). The search starts at the target's own tile, not
+  the snapped one: for a target standing on a tile the chaser's mask blocks, `snapOpenTile` answers the first open tile
+  in its scan order, which can be the wrong side of the wall. Among equally near tiles: the goal it already holds, then
+  the one nearest the chaser, then the first found. It is worked out again every tick from state that is already
+  hashed, so the chase keeps no memory of its own, and T-D6 holds (a field per goal TILE: the stand-in moves only when
+  the target changes tile or the ground changes).
+- **Holding.** It holds at the stand-in tile's CENTRE (an ordinary chase stops on entering the goal tile; here that
+  gave away up to a tile of reach). The centre is still up to half a tile farther from the target than the wall
+  face a hull used to press on, so a target in that last half tile of range is no longer hit: a Namer outside a
+  ring of radius 9, the target 0.95 into its tile, fired 188 shots in 80 s pressing on the wall at 9.99 tiles and
+  fires none holding at 10.45 (a target at its tile's centre loses nothing, radius 6 to 14). "Nearest" is measured
+  tile to tile, so a sub-tile goal is not taken: it would start the leg again each time the target shifted.
+  `focusInReach` and combat are untouched, so it stops short if the target is already
+  in reach on the way, and engages a target that comes inside its reach while it holds.
+- **Nothing else changes (the lead's second ruling, 22 Dec 2026).** The goal is swapped and that is all. The chase
+  is still a range leg to the separation code (`rangeGoal`): the goal being taken does not end it, and the valve
+  lets a hull through in the end. So a GROUP sent at one target shares the stand-in and closes up on it exactly as a
+  group attack closes up on a target it can reach, stacking included: three Namers at a target 8 tiles inside the
+  wall fire 295 / 283 / 272 shots in 120 s and rest up to 1.38 tile inside one another, against 295 / 284 / 276 and
+  1.38 on the sim before this change (which also left hulls pressing on the wall). Spreading a group out is GH-2990's
+  question, for every group attack at once.
+- **What was tried and dropped.** A first version took a stand-in leg out of `rangeGoal` and queued the group nose to
+  tail behind the hull holding the tile (a `focusStandIn` flag, a deferred retry in `stepMovement`, a clause in
+  `sepAtContact`). It rested clear of overlap, and only the first hull ever fired (295 / 0 / 0); three sim-guard reads
+  each found a further fault in it. The lead chose the goal swap alone. Do not bring the queue back for this case
+  on its own: the rule for where a group stops belongs to GH-2990.
+- **Not covered.**
+  - A unit standing on a tile its own mask blocks has label 0 and takes no stand-in: it did not move before and
+    does not now (pinned).
+  - Aircraft are never snapped and never stand in. The hull does not turn to face the target while it holds.
+  - A target standing on a tile the chaser's mask blocks (a man in a boulder field) gets a stand-in only when the
+    tile `snapOpenTile` answers is off the chaser's ground. When it is on it, the chase is as it was before this
+    change: a range leg to that tile, first in scan order and not the nearest (a lone hull rested 3.6 tiles from a
+    man with its own ground 3 tiles off). Bringing that case under the rule would change every vehicle chase into
+    boulders, on 29 of the 41 maps; it is put to the lead as a follow-up and not done here.
+  - A group of mixed gun ranges, or one with a hull halted or disabled on the way, can rest overlapped: as any
+    group attack can (GH-2990).
+  - A side no person holds: `selectBreachTarget` wants `moving` 1 or an attack-move, so a chaser that used to grind
+    on a breachable wall and cut it now rests at the stand-in and does not. No shipped code issues `attack` for such
+    a side.
+- **State.** Nothing new is hashed or encoded. The four new properties (the two label grids and their two "fresh"
+  flags) are `scratch` rows, which still move the snapshot
+  schema digest (it folds every row's name), so the tick-500 format pin moved and the old-save pair was re-made; the epoch
+  moved to 11 because a shipped mission plays differently.
+
+Tests: `focus.test.ts` ("a chase whose target stands where the chaser cannot go") and `separation.test.ts` ("hulls
+chasing a target none of them can reach": every hull reaches the stand-in and rests, and with the target in reach of
+it every hull of the group fires, which is the guard against the queue coming back). Twenty-six one-line
+mutations of the change were run against them, all red (the commit that dropped the queue says 27: a miscount).
+
+**On the joined epoch-11 tree (read 26 Dec 2026).** The slice was built before the passing rule (GH-2990), the field
+works (GH-73) and the player's breach (GH-3031) were in the tree, and joined to them afterwards.
+- **A structure raised, removed or destroyed under a chase.** These take the repair path of `recomputeFields`
+  (`'closed'` / `'opened'`), not the full one the hand-set masks of the tests above take. The labels are marked stale
+  at the top of `recomputeFields`, before the paths part, so both are covered, and
+  `packages/sim/src/focus-ground-labels.test.ts` holds it: a buggy held at a wall drives in when its segment is
+  removed or destroyed, and one under way stops at the wall when the gap is closed, for a wall that stops wheels
+  only and for one that stops everything. Five one-line mutations, all red; marking the labels stale on a full
+  recompute only, which left every earlier test green, turns all six red.
+- **The passing rule leaves a chase alone.** `sepEndGuarded` answers false while `focusTarget` is set, so "Spreading
+  a group out is GH-2990's question" above has its answer for now: GH-2990 landed and does not spread a group on a
+  stand-in. The group closes up on it as described.
+- **The two "fresh" flags are read before they are written**, so each is fresh at ONE number (`REACH_FRESH`, 1)
+  and stale at every other value. In a real restore `restoreFieldPool` clears them and the labels are rebuilt on
+  first use. The poisoned fork witness (`forkWitness` with `poison: true`) fills every scratch row with rubbish after
+  the restore; while the flags were booleans the rubbish was `true`, the restored world took rubbish labels for
+  fresh ones and left the first world on the tick after the cut (tick 61 of a 60-tick cut; no shipped witness world
+  held such a chase, so nothing saw it). A number costs nothing in the save: the schema digest folds a row's name,
+  class and kind, a scalar's kind is `scalar` whatever its type, and a scratch row is not encoded, so the witness
+  bytes pin and the old-save pair did not move. Pinned by the fork tests in `focus-ground-labels.test.ts`, with and
+  without poison, for both label sets; the same file holds a man on foot and a buggy reading their own set.
+- **Gates.** A shut compound gate is a wall to the labels, so a chase to a target whose only way in is a gate the
+  chaser's side would open holds at the nearest ground outside, which need not be within the gate's opening
+  radius. Gates stand in the sandbox only (`&gate`); a mission that places one has to settle this first.
+
+## A prisoner does no work (GH-3255, part of GH-18)
+
+A prisoner holds still, and one job in the sim needs nothing more than that: `stepDemolition`'s automatic branch sets a charge for any
+demolisher holding still within 2 tiles of a house, with no order. The step did not ask whether the man was a prisoner, so a sapper who
+gave up beside a house levelled it as soon as he was no longer pinned. It now skips a prisoner and throws away any count on him. A
+second job needs only presence: a unit that can repair, standing still within 2 tiles of a stuck hull of its side, doubles the crew's
+field fix (`fieldFixRate`'s assist). A prisoner no longer counts there either. No
+shipped content could show either fault (only side 1 surrenders, surrender is off in versus rooms, and no side-1 unit can demolish); it has
+to be right before one can.
+
+What was checked, and what holds each (`packages/sim/src/prisoner-work.test.ts` plays the first five):
+
+| Work | Why a prisoner does none | Held by |
+|---|---|---|
+| Automatic demolition | the prisoner skip in `stepDemolition` (this change) | played, red without it |
+| An ordered demolition or breach | the surrender clears the designation (a plain one outlives the rout); two gates refuse a new one, either enough: the filter that takes a prisoner out of every order (`applyCommands`), and the demolish order's own test. A breach under way has already ended at the rout (`startRout`), and the surrender takes its hold off | played; red with the clear out, and with both gates out |
+| Repair | the job ends when the repairer breaks (`repairerFit` refuses a routed unit), a man must break before he can give up, nothing picks a job on its own, and the order filter refuses him. `repairerFit` itself does not ask about a prisoner: the order filter is the only gate there | played; red with either out |
+| The field-fix assist | the prisoner test in `fieldFixRate` (this change) | played, red without it |
+| Field works | the surrender clears `buildSite`; `canTakeConstruct` refuses a prisoner | played; red with the clear out |
+| Defusing | the order ends at the rout (`startRout`), and the order filter refuses him | read; `devices-defuse.test.ts`, "a rout ends it" |
+| A tunnel charge | the surrender clears `chargeOrder`; the order has its own prisoner test | read |
+| Digging | `stepDigging` skips a prisoner | `surrender.test.ts`, "a digger who surrenders digs no further" |
+| A medic's rescue | the surrender ends it (`medicIdle`); `stepMedics` drops a prisoner | read |
+| Opening a gate, spotting, a kamikaze run | each has its own prisoner test | read |
+
+**Left as they are, each by presence alone and none reachable in shipped content** (no unit that can surrender has the ability):
+- a unit's aura: `stepUnitAuras` has no prisoner test, so a prisoner whose type carries an `aura` or a `hostile_area` still projects it;
+- a medic's presence: a prisoner medic within reach still stops a wounded man of his side bleeding (`woundTended`);
+- finding things: a prisoner still finds devices (`deviceEye`) and senses tunnel routes (`trailStrengthFor`, `markerSeeingRoute`).
+  "A prisoner spots nothing for his side" holds for unit contacts only.
+Whether a captured medic should go on treating his own wounded is a design question, not a bug.
+
+## Foot jobs when foot teams have bodies (GH-3322, 28 Dec 2026)
+
+Slice S5c of the unit-spacing design (GH-3293) gives every foot type a circle in `mobility.footprint`, so foot teams take part
+in GH-421's separation. These are the rules that needed first; with no foot body in shipped data they are dead in play.
+Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As built (GH-3322)".
+
+- **A job whose reach is inside contact needs a rule of its own, or it never finishes.** B+ ends a leg whose goal a body
+  covers; a job that sends its walk again every tick then restarts the valve's count for good. Three kinds of answer exist,
+  and a new foot job must take one:
+  1. a **pair exemption** (`sepExempt`) where the two must meet: boarder and carrier, medic and casualty, a kamikaze team
+     and its target (`kamDivesOn`);
+  2. a **range leg** (`footJobLeg`, read with `rangeGoal` in `stepMovement`) where the job must get within a reach of a
+     place: the leg waits at contact and the valve lets it through. A medic's walks, a defuse, an ordered repair, a tunnel
+     mouth, a kamikaze's run-in, a builder not yet in reach of his site (`siteInReach`: any tile of the footprint).
+     Circles only, with ONE hull case: a D9 on its way to a work, out of reach and blocked by a foot team
+     (`hullBuilderAtFoot`). Its walk is sent once, so B+ left it standing for good with its order set. Against another
+     hull nothing changes, so a hull-only world never reads it; and in mid-pass round a parked hull (`sepLast` >= 2)
+     it is not a range leg (that drops the pass's count on every step and the D9 never stops): the team only does not
+     end the walk there (`footInWay` in `bplus`). **A civilian with a body is
+     always one** (`side` 2), and an order to one under way does not close his valve again: his walks are a rule's, sent
+     again from OUTSIDE the sim (`CivilianFlight` on every stop, the abduct follow every ten ticks). **Any new rule
+     that re-sends a walk to a foot unit needs the same thought**: a fresh order zeroes `sepWait`, so a rule that
+     re-orders faster than `SEP_VALVE_TICKS` (40) holds its unit behind any parked body for good;
+  3. **the job accepts being held off**: a sweep counts a last-seen spot searched when a standing body covers it
+     (`sepGoalCovered` in `stepSweep`). A sweep must NOT be a range leg: every sweeper of a side has the same spot, and
+     six of them ended on one point.
+- **Repair** treats a foot repairer with a circle as a body (`repairBody`, `repairPoint`'s `own`, `repairFlankTaken`,
+  `repairHeldByOther`): its point is its radius further out, and a flank a foot team stands on ranks as taken. With a
+  circle a Demo Squad comes into reach about 10 ticks sooner on a clear hull (reach is from its body, not its centre). A
+  D9 with a foot team on both flanks waits with its order, as it does behind another vehicle (GH-2951).
+- **What still rests overlapped**: workers of one job at its reach line (medics after a hand-over, a second repairer, a
+  third builder), each less than with no bodies and none growing. The probes behind every number are in
+  `tools/src/foot_jobs.test.ts` (shipped types given their circle in the test, with dev's tick as a literal in each row).
+- **Walks probed and found sound** (feet off against on, the sim-guard read of 28 Dec): capture of a zone with a body
+  on it (same tick), boarding a landed or a called Yanshuf (1 / 4 / 6 squads: 205 / 228 / 260 against 205 / 218 / 237),
+  a Namer and a garrison door with a body beside them (up to 54 ticks more), a prisoner's taking (the captor's walk
+  only; a Namer between costs 42), a wave and a commit onto a held point (first shot 3 to 30 ticks later). **Not probed**:
+  an officer's order, resupply and workshop auras, formation checkpoints, `escort` objectives. A group sent to the
+  centre of a small hold zone mostly stands OUTSIDE it with bodies on (2 of 6 inside a 3 x 3); one inside still counts.
+- **A knocked-out hull heads no queue** (`sepAtContact`; the one rule here that is NOT dead without foot bodies). B+
+  ends a blocked leg behind a stopped body bound for the same goal tile and nearer to it: the queue at a goal. A hull
+  knocked out on its way keeps its goal and never gets there, so whatever was sent to that tile next stopped behind it
+  for good. Found in Bir Tarsha III's plan once squads had bodies (its Namer is knocked out 5 tiles short of its tile
+  and the squad sent there after it never arrived; 4 of 30 seeds lost), and a hull behind a hull could meet it on dev.
+  `mobilityKilled[j] === 0` is now part of the queue test; one that stands ON the goal with `moving` 0 still ends the
+  leg (the cover test). Read on this tree, no foot body: the versus and playtest logs are byte-identical to dev's and
+  no golden hash moves. **Two more places still read a knocked-out hull wrongly, and are NOT changed here** (the
+  sim-guard read of 28 Dec): an order to a knocked-out hull sets its `moving` (`applyMove` has no guard), so B+ reads
+  it in the MOVER's half, where the cover test is skipped: a follower stops beside it two tiles short of a shared tile,
+  or drives into one that lies on its goal when that one was ordered to another tile; and `sepGoesRound` (GH-2962) keeps its own queue exception for one lying
+  across the goal tile's edge. Closing both together makes a knocked-out hull exactly a parked hull (a table of 18 runs, bit
+  for bit) and moves 8 of 25 versus cells (outside 60/40: 10 to 8) and three playtest medians, so it is a change of
+  its own.
+- **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
+  a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
+  (camp exits) is where heaps are made, so it should know.
+
+## Foot teams have bodies (GH-3293, GH-1360 slice S5c, 28 Dec 2026)
+
+Every foot type declares `mobility.footprint` as a CIRCLE (`half_length_tiles == half_width_tiles`), so foot teams take part
+in GH-421's separation as vehicles do: no push, stop at contact, the valve. The job rules above (GH-3322) are live from here.
+
+- **The radius is the lead's RULE (D3), not a table**: the measured idle half-diagonal (`unitFootprintTable()`), rounded up
+  to 0.05 tile, held to 0.25-0.45. `tools/src/foot_footprint.test.ts` keeps each team's measurement and radius as literals.
+  **A re-exported foot mesh turns it red on purpose**; its message says what to write. `validate:data`
+  (`tools/validate_footprint.mjs`) requires a body on every ground type, a circle on every foot type, and r <= 0.5
+  (`INFANTRY_SPACING` / 2: above it, neighbouring formation slots would be in contact and no formation would dress).
+- **One more pair exemption**: a medic delivering a casualty and the same-side carrier he hands it to (`medDeliversTo`), so
+  the hand-over at a carrier's tail needs no valve.
+- `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
+  type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.
+
+### Two teams on crossing courses walk through each other (GH-3293, 30 Dec 2026)
+
+The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What to know before touching it:
+
+- **It is the one place two bodies are let inside each other on purpose.** Two foot circles of one side, both
+  walking (`sepMoves`), courses more than 45 degrees apart, goals further apart than the bodies touch. Never two
+  sides (enemies; a squad and civilians). Everything else is
+  held off as before: a standing, halted, kneeling, pinned or routed team, any vehicle (a round one included), any
+  hull, two teams walking the same way, two teams bound for one point.
+- **Course is the road, not the facing**: the flow field's direction on the team's tile, or the line to the goal on
+  the last stretch (`sepSetCourse`, read once a tick in `buildSepGrid` into the scratch rows `sepCrsX/Y` and
+  `sepDstX/Y`). `sepCrossing` reads only those, so the answer is the same for both teams whichever is stepped first.
+  It draws no random number. Exactly 45 degrees is NOT crossing (two field directions one compass step apart).
+- **`sepThru` on a circle is the pass**: 0, or 1 to 120 (ticks since the pass began, plus one), or 255 (ran out). A
+  hull's states in the same column are gated by `sepIsHull`; no circle is ever given one. While 1 to 120 the team
+  does not kneel (`stepBrace`) and does not halt to fire (`sepHaltRefused`). `sepAgePasses` runs once a tick before
+  anything moves: clear of every round body ends the pass; time pinned does not count. **When it ends or runs
+  out a pass there it reads the team's course again**: the grid read it while the pass was still owed, and a team
+  that halts this tick must be a standing team for all of it, or id order decides whether it walks.
+- **The limit is six seconds (`SEP_THRU_TICKS`), not a hull halt's two.** With two, the urban smoke row left about
+  one pair a run down inside each other (25 pair-seconds a run; 2 with six) and no row moved.
+- **The snapshot bytes pin moved once** (194989695 to 94221712, read on the tree with save epoch 12): four scratch rows change the schema digest, so
+  a save from before is refused by digest. No golden hash moved (no pinned world has two foot bodies crossing).
+
+The §5.7 urban rows, 2:1, base roster. Sixty gate seeds (62000 to 62059) and 240 fresh ones (62300 to 62539), with
+exact 95% ranges:
+
+| | plain, gate seeds | smoke, gate seeds | plain, 240 fresh | smoke, 240 fresh |
+|---|---|---|---|---|
+| dev (no foot bodies) | 30% (19 to 43) | 100% (94 to 100) | 28.8% (23.1 to 34.9) | 98.8% (96.4 to 99.7) |
+| foot bodies, no crossing rule | 83% (72 to 92) | 68% MISS (55 to 80) | 73.8% (67.7 to 79.2) | 73.8% (67.7 to 79.2) |
+| foot bodies with the crossing rule | 38% (26 to 52) | 98% (91 to 100) | 44.2% (37.8 to 50.7) | 98.8% (96.4 to 99.7) |
+
+**The plain row is easier than on dev with the rule: 8 points on the gate seeds, 15 on the fresh ones, and the
+fresh ranges do not overlap.** Both are inside the band (at most 85%, and 15 points under 3:1's 100%). At max tier
+the gate seeds read 45% and 100% (dev 42% and 93%).
+
+What still rests overlapped in those rows (squad-pair seconds a run, both standing): dev 710, bodies with no
+crossing rule 173, with the rule 309 plain and 76 with smoke. Nearly all of it is GH-421's valve (a team that
+walks into a STANDING team, waits two seconds and goes through, then halts to fire inside it), which the rule
+makes more of in the plain row because more squads reach the fight. The rule's own residue, pairs that came out of
+a pass both stopped: 1.8 pair-seconds a run plain, 2.1 with smoke.
+
+**A halted body drops its goal (`haltUnit`).** `sepAtContact` ends a leg behind a stopped body bound for the same tile
+and nearer to it: the head of a queue. A unit halted on the way kept that goal, so the next one sent to the tile
+stopped behind it with its order done, 28 tiles short in one case. Tanks did it before teams had bodies. `haltUnit` now
+writes the unit's own position as its goal, for a ground unit with a footprint only, so no golden hash moved. One
+mission felt it: in Jurf Nadi II two patrol cells share a beat, and the fault used to turn the second one back from a
+halted first; it now walks round and joins the fight.
+
+Not closed, each constructed or seen: a player's stop order to both teams in mid-pass (obeyed at once); a pass
+that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
+from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
+would close all three and the valve's residue with them; it is not built.

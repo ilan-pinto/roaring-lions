@@ -286,6 +286,12 @@
             "type": "string",
             "description": "Trigger orders address groups -- spawnPlacement already registers this for every side, starting_force included. A `remove` trigger naming this group must not cover every starting_force entry: validate_data.mjs refuses one that would (removing the last living player unit would read as a wipe)."
           },
+          "facing_deg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 360,
+            "description": "GH-3063, GH-3126: which way these units face at tick zero, in degrees clockwise from east (0 is east, 90 south, 180 west, 270 north, screen up), as on every other placement. Read by the runtime already. For a hand-laid start (start_layout 'authored') only, which otherwise leaves everyone facing east: 'assembly' turns every body to start_front and overwrites it. tools/src/start_layout.test.ts holds a hand-laid start to the enemy's side."
+          },
           "tag": {
             "type": "string",
             "description": "Names these units for an objective: an `escort` objective's `target` is a tag on the player's own starting_force placements."
@@ -318,8 +324,8 @@
     },
     "field_works": {
       "type": "object",
-      "description": "Field works (#277): structure type id -> how many of it the player may raise this mission, a per-mission total (schema max 2; 8 sites = 4 types x 2). Each key must be a `buildable` type and the mission must field a `construct` carrier (validate_works.mjs). Absent = none.",
-      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 2 }
+      "description": "Field works (#277): structure type id -> how many of it the player may raise this mission, a per-mission total. For a run type (`buildable.run`, GH-73) the value is TILES, at most 48; for any other work it is a count, at most 2 (the per-kind limit is validate_works.mjs's, which reads the catalogue; the schema holds the outer 48). Each key must be a `buildable` type and the mission must field a `construct` carrier (validate_works.mjs). Absent = none.",
+      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 48 }
     },
     "resources": {
       "type": "object",
@@ -417,7 +423,7 @@
           },
           "hostages": {
             "type": "boolean",
-            "description": "This evacuate_before brings back people the enemy took. On completion its count is written to the ledger key civ.hostages_recovered for this mission, and the campaign board's account of the taken moves. Legal ONLY on evacuate_before, and enforced -- the runtime counts a completed hostages objective's `count` and nothing else, so the flag on any other type is a silent no-op that reads in the JSON as though the mission recovers people."
+            "description": "This evacuate_before brings back people the enemy took. Once it is complete, the people of its scope (its group, or every civilian when unscoped) who came in -- counted out, or standing alive in its zone -- are written to the ledger key civ.hostages_recovered for this mission, and the campaign board's account of the taken moves by that number, each person once however many hostages evacuations name him. `count` is what winning needs, not what is written (GH-3023: 'Count everyone'). Legal ONLY on evacuate_before, and enforced -- the runtime counts only a completed hostages objective, so the flag on any other type is a silent no-op that reads in the JSON as though the mission recovers people."
           },
           "group": {
             "oneOf": [
@@ -465,7 +471,8 @@
           },
           "seconds": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "description": "A clock in seconds of sim time, read per type: how long a hold lasts (hold_for, capture), when a survive_until completes, or a deadline from mission start that fails the objective (evacuate_before, raze, collapse). On an escort (GH-3189) it is a deadline from mission start and needs `until`: the escort fails the tick the clock reaches it with the escort still incomplete (one that completes on that tick completes). validate:data refuses it with no `until`, when time_limit_s does not clear it by 60 s, and when it comes before an objective in `until` can finish."
           },
           "threshold": {
             "type": "integer",
@@ -519,6 +526,10 @@
           {
             "if": { "properties": { "type": { "const": "escort" } }, "required": ["type"] },
             "else": { "not": { "anyOf": [{ "required": ["fail_after_losses"] }, { "required": ["until"] }] } }
+          },
+          {
+            "if": { "properties": { "type": { "const": "escort" } }, "required": ["type", "seconds"] },
+            "then": { "required": ["until"] }
           },
           {
             "if": { "properties": { "type": { "const": "raze" } }, "required": ["type"] },

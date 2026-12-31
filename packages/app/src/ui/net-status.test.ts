@@ -17,6 +17,7 @@ describe('netStatusText', () => {
     expect(netStatusText({ kind: 'closed', reason: 'build_mismatch' }, nameOf)).toBe('The two seats run different versions of the game');
     // GH-2061: every ending the room can name reads as a sentence, never the generic fallback.
     expect(netStatusText({ kind: 'closed', reason: 'forfeit' }, nameOf)).toBe('The match ended: a seat disconnected');
+    expect(netStatusText({ kind: 'closed', reason: 'held' }, nameOf)).toBe('The match ended: a player kept it waiting too long');
     expect(netStatusText({ kind: 'closed', reason: 'surrender' }, nameOf)).toBe('The match ended: a seat surrendered');
     expect(netStatusText({ kind: 'closed', reason: 'bad_ticket' }, nameOf)).toBe('The link to the room for this seat is no longer valid');
   });
@@ -28,6 +29,29 @@ describe('netStatusText', () => {
     expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1 }, nameOf)).toBe('Waiting for seat-1: behind');
     expect(netStatusText({ kind: 'stalled', reason: 'gone', seat: 0 }, nameOf)).toBe('Waiting for seat-0: connection lost');
     expect(netStatusText({ kind: 'stalled', reason: 'connecting', seat: null }, nameOf)).toBe('Waiting for me: connection lost');
+  });
+  it('GH-2958 part 2, text 5 (the lead, 23 Dec, word for word, with 120): a seat loading the match again sees its reload allowance on its own line', () => {
+    const own = (s: Parameters<typeof netStatusText>[0]) => netStatusText(s, nameOf, 0, '', null, null, true);
+    expect(own({ kind: 'live', behind: 900 })).toBe('Your reloads in a match share one allowance of 120 seconds');
+    // The room's stall on this seat's own replay is told as text 5 too, never "Waiting for <me>".
+    expect(own({ kind: 'stalled', reason: 'behind', seat: 0, replay: 40 })).toBe('Your reloads in a match share one allowance of 120 seconds');
+    // The other seat's own trouble still reads as itself, and nothing changes when this seat is not loading.
+    expect(own({ kind: 'stalled', reason: 'gone', seat: 1 })).toBe('Waiting for seat-1: connection lost');
+    expect(netStatusText({ kind: 'live', behind: 900 }, nameOf)).toBeNull();
+  });
+  it('GH-2958 part 2, text 5: the battlefield hands the line its room\'s loadingAgain, in a versus room only (the wiring, read from main.ts)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const main = readFileSync(join(__dirname, '..', 'main.ts'), 'utf8');
+    const paint = main.split('\n').filter((l) => l.includes('netStatus.paint('));
+    expect(paint).toHaveLength(1);
+    expect(paint[0]).toContain(', versusRoom && (room?.loadingAgain() ?? false));');
+  });
+  it('GH-2958 part 2, text 4 (the lead, 23 Dec, word for word): a seat loading the match again is named with how far it has got, whatever the stall\'s reason', () => {
+    expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1, replay: 37 }, nameOf)).toBe('Waiting for seat-1: loading the match again (37%)');
+    expect(netStatusText({ kind: 'stalled', reason: 'gone', seat: 0, replay: 0 }, nameOf)).toBe('Waiting for seat-0: loading the match again (0%)');
+    // The forfeit countdown still outranks it: the other seat's time left is what matters most.
+    expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1, replay: 37 }, nameOf, 0, '', { seat: 1, untilMs: 30_000 })).toMatch(/until you win by forfeit/);
   });
   it('a paced room\'s round stall names the seat it waits on, not a lost connection (N4a Task 9, carried from Task 5)', () => {
     expect(netStatusText({ kind: 'stalled', reason: 'round', seat: 1 }, nameOf)).toBe('Waiting for seat-1 to finish its turn');

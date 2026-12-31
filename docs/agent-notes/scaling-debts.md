@@ -244,7 +244,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   is the same shape again for `mark_tunnel` carriers, though it stops scanning a
   route once identified. At the largest authored
   mission (65 units) that is ~10⁵ extra array probes a tick.
-  `drawTrail` is O(width × height × routes) at 5 Hz and belongs in the same sweep.
+  `drawTrail` was O(width × height × routes) at 5 Hz until GH-3329 (28 Dec 2026): a redraw now walks only the tiles the routes run
+  under, listed once a battlefield (`trailTilesOf`; figures in `docs/PERFORMANCE.md`, "The tunnel spoil marks").
   **Measured (GH-2377, 15 Dec 2026), a measurement, not a rule.** `npx tsx src/perf/tunnel-scan-cost.ts`
   (run in `tools/`) wraps both scans on the Sim instance from outside, with no sim edit.
   - **The world.** `three-units.ts`'s: `beit_sahwan_outskirts` with its 4 authored routes, the sandbox

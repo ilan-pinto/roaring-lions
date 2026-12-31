@@ -47,7 +47,9 @@
 //
 // WHAT IS MEASURED, per run.
 //   arrival    the first tick at which every living squad stands, unmounted, within
-//              ARRIVE_TILES (2) of the objective tile's centre, with at least one living.
+//              SQUADS_ARRIVE_TILES (4) of the objective tile's centre, with at least one living.
+//              It was 2 until GH-3293: six squads sent to one point then stood inside each other on
+//              it. They have bodies now and stop beside or behind each other, up to 3.6 tiles out.
 //              Never, if every squad dies or the cap comes first.
 //   end        the run stops ARRIVE_GRACE_TICKS (30 s) after arrival, or at CAP_TICKS
 //              (6 min): losses are read then, so a Yanshuf shot down on the way HOME counts.
@@ -86,8 +88,10 @@ export const TICKS_PER_SECOND = 20;
 export const CAP_TICKS = 6 * 60 * TICKS_PER_SECOND;
 /** Losses are read this long after arrival. */
 export const ARRIVE_GRACE_TICKS = 30 * TICKS_PER_SECOND;
-/** "At the objective": within this many tiles of its centre. */
+/** A carrier is "at the objective" within this many tiles of its centre. */
 export const ARRIVE_TILES = 2;
+/** The squads are, together, within this many: room for six of them side by side or in a queue (GH-3293). */
+export const SQUADS_ARRIVE_TILES = 4;
 export const SEEDS_DEFAULT = 10;
 export const seedOf = (n: number): number => 1000 + n * 7919;
 
@@ -353,7 +357,7 @@ export function run(mapId: ProbeMap, arm: Arm, seed: number, opts: { capTicks?: 
 
     if (r.arrivedS === null) {
       const live = liveSquads();
-      if (live.length > 0 && live.every((id) => s.carriedBy[id] < 0 && near(id, ARRIVE_TILES))) {
+      if (live.length > 0 && live.every((id) => s.carriedBy[id] < 0 && near(id, SQUADS_ARRIVE_TILES))) {
         r.arrivedS = (t + 1) / TICKS_PER_SECOND;
         endAt = Math.min(capTicks, t + 1 + ARRIVE_GRACE_TICKS);
       } else if (live.length === 0) {

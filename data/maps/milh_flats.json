@@ -4,6 +4,7 @@
  "width": 48,
  "height": 48,
  "terrain": "arid",
+ "land": { "plants": "clumps", "ground": "salt" },
  "start_fronts": { "friendly": "N", "hostile": "S" },
  "markers": {
   "versus_0": [
@@ -115,16 +116,16 @@
    14
   ],
   "tell_nw": [
-   6,
-   6,
-   10,
-   10
+   8,
+   8,
+   9,
+   9
   ],
   "tell_se": [
-   32,
-   32,
-   10,
-   10
+   31,
+   31,
+   9,
+   9
   ],
   "deploy_0": [
    3,

@@ -130,14 +130,35 @@ export function imageReleaseIsEnabled(): boolean {
   return imageReleaseEnabled;
 }
 
-/** Arm one texture: close its bitmap after its first upload. Idempotent. */
+/**
+ * GH-3302: every picture the loader has armed, and whether it still waits for its first upload. A record of its own, because
+ * the release is off on a node boot and the wait is not: `userData.rlReleasedImage` says a bitmap WILL BE closed, and there it
+ * never is.
+ */
+const waitsForUpload = new WeakMap<THREE.Texture, boolean>();
+/** An after-upload hook that only writes that record. It closes nothing, so the node census (`backend/unported.ts`) leaves it on. */
+export interface UploadRecordHook {
+  (): void;
+  readonly rlRecordsUpload: true;
+}
+
+/** Arm one texture: record its first upload, and (unless this boot keeps its bitmaps) close its bitmap after it. Idempotent. */
 export function releaseImageAfterUpload(texture: THREE.Texture): void {
-  if (!imageReleaseEnabled) return;
-  if (!isClosable(texture.image) || texture.userData[RELEASED_IMAGE_KEY] !== undefined) return;
+  if (!isClosable(texture.image) || waitsForUpload.has(texture) || texture.userData[RELEASED_IMAGE_KEY] !== undefined) return;
   const previous = texture.onUpdate;
   const t = texture;
+  waitsForUpload.set(t, true);
+  if (!imageReleaseEnabled) {
+    const record = (): void => {
+      previous?.call(t, t);
+      waitsForUpload.set(t, false);
+    };
+    texture.onUpdate = Object.assign(record, { rlRecordsUpload: true } as const) satisfies UploadRecordHook;
+    return;
+  }
   texture.onUpdate = (): void => {
     previous?.call(t, t);
+    waitsForUpload.set(t, false);
     const img: unknown = t.image;
     const released = t.userData[RELEASED_IMAGE_KEY] as { width: number; height: number } | undefined;
     if (released && released.width > 0 && isClosable(img) && img.width === 0) {
@@ -151,6 +172,14 @@ export function releaseImageAfterUpload(texture: THREE.Texture): void {
     img.close();
   };
   texture.userData[RELEASED_IMAGE_KEY] = null;
+}
+
+/**
+ * GH-3168: is this texture armed and still waiting for its first upload? Its decoded bitmap is then open, and nothing has
+ * drawn it. False for a texture that was never armed (a canvas), and from the upload on. The same on a node boot (GH-3302).
+ */
+export function awaitsFirstUpload(texture: THREE.Texture): boolean {
+  return waitsForUpload.get(texture) === true;
 }
 
 /** Every texture any material under `root` references, armed once. */
@@ -222,6 +251,11 @@ function texturesUnder(root: THREE.Object3D): THREE.Texture[] {
 /** Whether any material under `root` still has an encoded texture. */
 export function hasColdTextures(root: THREE.Object3D): boolean {
   return texturesUnder(root).some(isColdTexture);
+}
+
+/** The textures under `root` whose pixels are still encoded: what `warmColdTextures(root)` will decode (GH-3146). */
+export function coldTexturesUnder(root: THREE.Object3D): THREE.Texture[] {
+  return texturesUnder(root).filter(isColdTexture);
 }
 
 export type ImageDecoder = (blob: Blob) => Promise<ImageBitmap>;

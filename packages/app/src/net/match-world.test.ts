@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { doctrines, structures, units, versusRules } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { matchDigest, sidesOfFactions, validateConfig, type MatchConfig, type SeatConfig } from '@lions/net';
-import type { MissionEvent } from '@lions/sim';
+import { fx, Sim, type MissionEvent, type UnitTypeJson } from '@lions/sim';
 import { campOf } from './versus-force';
 import { viewerSideOf } from './viewer';
 import { buildMatchWorld, matchTick, tunnelRouteOf, versusUnitInfo, type MatchWorld } from './match-world';
@@ -338,7 +338,10 @@ describe('the economy runtime (N3 Task 3)', () => {
     // Re-pinned for GH-2023: the tel_marum Sarim table's fourteen Kornet teams stand in two lines of seven (dx 3, dy -10..-4 and 4..10) in place of three clusters at dx 1, so the spawn moved and nothing else; wadi_tarfan did not move. Was tel_marum 947148473.
     // Re-pinned for GH-2678: the tel_marum Sarim table's second Kornet line stands at dy 6..12 (was 4..10), so the spawn moved and nothing else; wadi_tarfan did not move. Was tel_marum -837219501.
     // GH-2786: Sarim's tel_marum table re-authored after GH-2750: the KDF host's room spawns that table, so its world moved. Was -1731130541. wadi_tarfan did not move.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1452728152], ['wadi_tarfan', -1414091855]] as const;
+    // Re-pinned for GH-2990: Sarim's wadi_tarfan table is its own (`VERSUS_SARIM_WADI_TARFAN`, the generic one without its last rocket battery), so this room
+    // spawns one unit fewer; with the map's row taken out of `SARIM_BY_SEATS` the old value reads back (watched). Was wadi_tarfan -1414091855. tel_marum did not move.
+    // Re-pinned for GH-3293: the tel_marum Sarim table's second Kornet line stands at dx 1 (was 3). Was tel_marum 1452728152. wadi_tarfan did not move.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 690151256], ['wadi_tarfan', 633547000]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);
@@ -488,6 +491,55 @@ describe('buildMatchWorld: the flag set-up (GH-976 v2 WP4)', () => {
       a.sim.queueCommand({ kind: 'fortify', side: 0, kit: 0, x: tile[0], y: tile[1] });
       a.sim.tick();
       expect(a.sim.structureCount, map).toBe(before + 1);
+    }
+  });
+});
+
+// GH-10 S3 (the repair design, D9): the ordered repair is closed in every versus room. The room registers the engineer and the D9 without
+// their `repair` block, so the sim refuses the order there even if one reached it, and the `repair` ability (the passive assist) stays.
+describe('the ordered repair is closed in versus rooms (GH-10 S3, D9)', () => {
+  const ROOMS: readonly [string, () => MatchWorld][] = [
+    ['mirror tel_marum', () => buildMatchWorld(config('tel_marum', ['kdf', 'kdf']))],
+    ['economy wadi_tarfan', () => buildMatchWorld(config('wadi_tarfan', ['kdf', 'sarim']))],
+    ['economy wadi_tarfan with doctrine picks', () => buildMatchWorld(config('wadi_tarfan', ['kdf', 'sarim']), ['kdf_armour', 'sarim_raid'])],
+  ];
+  /** Spawn `repairer` and a stuck Lavi of side `side` side by side, and ask the sim's own gate whether the repairer may take the hull. */
+  const gate = (sim: Sim, repairer: number, lavi: number, side: number): boolean => {
+    const hull = sim.spawn(lavi, side, fx.from(20.5), fx.from(15.5), 0);
+    const r = sim.spawn(repairer, side, fx.from(20.28), fx.from(16.32));
+    sim.state.mobilityKilled[hull] = 1;
+    return sim.canRepairHull(r, hull);
+  };
+
+  for (const [name, build] of ROOMS) {
+    it(`${name}: the room's engineer and D9 hold no repair job, keep the assist, and the sim refuses the order`, () => {
+      const w = build();
+      const side = w.factions.indexOf('kdf'); // `factions` is by side
+      expect(side).toBeGreaterThanOrEqual(0);
+      const lavi = w.typeOfBySide[side].get('mbt_lavi');
+      expect(lavi).toBeDefined();
+      for (const id of ['demo_squad', 'dozer_d9']) {
+        const t = w.typeOfBySide[side].get(id);
+        expect(t, id).toBeDefined();
+        if (t === undefined || lavi === undefined) continue;
+        expect(w.sim.unitTypes[t].repair, id).toBeNull();
+        expect(w.sim.unitTypes[t].canRepair, id).toBe(true);
+        expect(gate(w.sim, t, lavi, side), id).toBe(false);
+        // In-room control: the SHIPPED type, registered into this same room at the same spot, is accepted, so the refusal above is
+        // the strip's and not the map's or the room's.
+        const shipped = w.sim.addUnitType(units[id as 'demo_squad' | 'dozer_d9'] as unknown as UnitTypeJson);
+        expect(gate(w.sim, shipped, lavi, side), `${id} shipped, in the room`).toBe(true);
+      }
+    });
+  }
+
+  it('control: the same two shipped types, registered as shipped, take the same hull', () => {
+    const sim = new Sim({ seed: 1, width: 48, height: 32, capacity: 8 });
+    const lavi = sim.addUnitType(units.mbt_lavi as unknown as UnitTypeJson);
+    for (const id of ['demo_squad', 'dozer_d9'] as const) {
+      const t = sim.addUnitType(units[id] as unknown as UnitTypeJson);
+      expect(sim.unitTypes[t].repair, id).not.toBeNull();
+      expect(gate(sim, t, lavi, 0), id).toBe(true);
     }
   });
 });

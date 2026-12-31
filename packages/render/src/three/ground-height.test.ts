@@ -10,7 +10,7 @@
  * the ground mesh actually draws.
  */
 import { describe, it, expect } from 'vitest';
-import { groundLevelAt, groundWorldY, tileGroundWorldY } from './ground-height';
+import { decalGroundY, groundLevelAt, groundWorldY, ringGroundY, tileGroundWorldY } from './ground-height';
 import { WORLD_PER_LEVEL } from './terrain/shared';
 import { terrainSurfaceFrom } from './terrain/surface';
 
@@ -139,5 +139,129 @@ describe('the surface branch -- what production actually passes', () => {
     expect(groundWorldY(nothing, W, H, 1.5, 2.5)).toBe(0);
     expect(groundLevelAt(open, W, H, -1, -1)).toBe(0);
     expect(groundLevelAt(open, W, H, 99, 99)).toBe(0);
+  });
+});
+
+describe('decalGroundY beside a hump (GH-3187): a mark on the ground follows the ground as it is drawn, up a ridge\'s flank too', () => {
+  const N = 7;
+  /** Flat ground at level 2, with a west-east run of humps along row 3 whose summit is level 7. */
+  function world(): ReturnType<typeof terrainSurfaceFrom> {
+    const levels = new Uint8Array(N * N).fill(2);
+    const mask = new Uint8Array(N * N);
+    const top = new Float32Array(N * N);
+    for (let x = 1; x <= 5; x++) {
+      mask[3 * N + x] = 1;
+      top[3 * N + x] = 7;
+    }
+    return terrainSurfaceFrom(levels, new Uint8Array(N * N), N, N, { mask, top, rock: new Uint8Array(N * N) });
+  }
+
+  it('a mark that reaches onto the flank rises with it: the ground really rises there, and a flat scorch would be buried', () => {
+    const s = world();
+    // A scorch on row 4, 0.8 of a tile across: its far side lies on the flank.
+    // Falsify: read the mark's height off the field without the rise (`fieldWorldY`) in `decalGroundY`.
+    for (let x = 2.2; x <= 4.8; x += 0.2) {
+      for (const z of [4.3, 4.15, 4.0, 3.9, 3.7, 3.5]) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
+      expect(decalGroundY(s, N, N, x, 4.0)).toBeGreaterThan(2.3 * WORLD_PER_LEVEL);
+      expect(decalGroundY(s, N, N, x, 4.15)).toBeGreaterThan(2 * WORLD_PER_LEVEL);
+      // Half a tile out it lies on level ground.
+      expect(decalGroundY(s, N, N, x, 4.5)).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
+    }
+  });
+
+  it('and beyond a flank it is the drawn ground to the bit', () => {
+    const s = world();
+    for (const [x, z] of [[0.4, 0.6], [3.5, 4.5], [3.5, 2.5], [6.5, 3.5], [2.75, 5.25]] as const) expect(decalGroundY(s, N, N, x, z)).toBe(groundWorldY(s, N, N, x, z));
+  });
+});
+
+describe('ringGroundY beside a hump (GH-3187): a unit\'s ring stays within a tenth of a tile of the ground under the unit, and goes under the ridge', () => {
+  const N = 9;
+  /** A tenth of a tile in world units, restated: 0.3 m at 3 m a tile. */
+  const LIMIT = 0.1;
+  /** Ground at level 2, or (`slope`) rising a level a tile going east, with a west-east run of humps along row 3 whose
+   *  summit stands 5 levels over the highest ground. */
+  function world(slope = false): ReturnType<typeof terrainSurfaceFrom> {
+    const levels = new Uint8Array(N * N);
+    for (let t = 0; t < N * N; t++) levels[t] = slope ? t % N : 2;
+    const mask = new Uint8Array(N * N);
+    const top = new Float32Array(N * N);
+    for (let x = 1; x <= N - 2; x++) {
+      mask[3 * N + x] = 1;
+      top[3 * N + x] = 13;
+    }
+    return terrainSurfaceFrom(levels, new Uint8Array(N * N), N, N, { mask, top, rock: new Uint8Array(N * N) });
+  }
+  const ZS = [4.5, 4.3, 4.15, 4.05, 4.0, 3.9, 3.8, 3.7, 3.6, 3.5, 3.4, 3.2, 3.0, 2.8];
+
+  it('a vehicle parked against the ridge: no point of its ring stands more than 0.3 m over the ground under it, where a mark climbs a metre and more', () => {
+    const s = world();
+    const centre = decalGroundY(s, N, N, 4.5, 4.5);
+    expect(centre).toBeCloseTo(2 * WORLD_PER_LEVEL, 9);
+    let held = 0;
+    let highestMark = 0;
+    // Falsify: return `drawn` whatever the rise (today's ring, which followed the ground up the flank).
+    for (let x = 2.2; x <= 6.8; x += 0.2) {
+      for (const z of ZS) {
+        const ring = ringGroundY(s, N, N, x, z, centre);
+        const mark = decalGroundY(s, N, N, x, z);
+        expect(ring).toBeLessThanOrEqual(centre + LIMIT + 1e-9);
+        // Never lifted over the ground it lies on, and the ground itself wherever that is within the limit.
+        expect(ring).toBeLessThanOrEqual(mark);
+        if (mark <= centre + LIMIT) expect(ring).toBe(mark);
+        else {
+          held++;
+          expect(ring).toBeCloseTo(centre + LIMIT, 9);
+        }
+        highestMark = Math.max(highestMark, mark - centre);
+      }
+    }
+    expect(held).toBeGreaterThan(150);
+    expect(highestMark).toBeGreaterThan(1);
+  });
+
+  it('only a ridge\'s rise is held: on a plain hillside the ring follows the slope, as on every map', () => {
+    const s = world(true);
+    // A unit at (2.5, 6.5), three tiles clear of the ridge, on ground that climbs a level a tile going east.
+    const centre = decalGroundY(s, N, N, 2.5, 6.5);
+    let over = 0;
+    // Falsify: return `top` for everything over the limit (drop the `drawn - rise` arm), so a hillside is held too.
+    for (let x = 1.5; x <= 4.5; x += 0.25) {
+      for (const z of [5.6, 6.0, 6.5, 7.0, 7.4]) {
+        const mark = decalGroundY(s, N, N, x, z);
+        expect(ringGroundY(s, N, N, x, z, centre)).toBe(mark);
+        if (mark > centre + LIMIT) over++;
+      }
+    }
+    expect(over).toBeGreaterThan(15);
+  });
+
+  it('where the hillside under a ridge is itself over the limit the ring lies on that hillside: under the ridge, with no step at the flank\'s foot', () => {
+    const s = world(true);
+    // The same slope, the unit low on it at (2.5, 4.7): the ridge's foot two tiles east is half a metre over the unit.
+    const centre = decalGroundY(s, N, N, 2.5, 4.7);
+    // Falsify: the same mutation: the ring then drops by the hillside's own height as it crosses the foot.
+    let hillside = 0;
+    for (let x = 4.5; x <= 6.5; x += 0.25) {
+      let last = ringGroundY(s, N, N, x, 4.6, centre);
+      for (let z = 4.6; z >= 3.5; z -= 0.01) {
+        const ring = ringGroundY(s, N, N, x, z, centre);
+        expect(Math.abs(ring - last)).toBeLessThan(0.02);
+        expect(ring).toBeLessThanOrEqual(decalGroundY(s, N, N, x, z));
+        if (ring > centre + LIMIT + 0.05) hillside++;
+        last = ring;
+      }
+    }
+    expect(hillside).toBeGreaterThan(300);
+  });
+
+  it('a surface with no one-tile ridge, and a raw grid, give the mark\'s own height', () => {
+    // (No mutation of the rule reaches these: they are the early return, and a ridge's rise is 0 on both.)
+    const plain = terrainSurfaceFrom(new Uint8Array(N * N).map((_, t) => t % N), new Uint8Array(N * N), N, N);
+    const raw = new Uint8Array(N * N).map((_, t) => t % N);
+    for (const [x, z] of [[1.2, 1.2], [4.5, 4.5], [7.9, 3.1], [6.5, 6.5]] as const) {
+      expect(ringGroundY(plain, N, N, x, z, 0)).toBe(decalGroundY(plain, N, N, x, z));
+      expect(ringGroundY(raw, N, N, x, z, 0)).toBe(decalGroundY(raw, N, N, x, z));
+    }
   });
 });

@@ -76,8 +76,9 @@ export function boardPostureDeps(store: PostureLedgerStore): PosturePickerDeps {
 /**
  * The deploy line's deps. A change writes the ledger and starts this briefing again (`restart`).
  *
- * Under `?fresh` (`fresh`) the run booted on `ledger`, the empty ledger the boot read, and NOT on the store: a `?fresh`
- * landing on `/mission/<id>` does not purge it, so the store still holds the player's real campaign. The line then reads the
+ * Under `?fresh` (`fresh`) the run booted on `ledger`, the empty ledger the boot read, and NOT on the store: off a player's
+ * host a `?fresh` landing on `/mission/<id>` does not purge it, so the store still holds the campaign that was there. (On a
+ * player's host the flag never reaches a mission: `shell/new-campaign.ts`'s `freshStays`.) The line then reads the
  * boot's ledger (it names the posture this run is on) and cannot write: a write would put `{ posture }` over every result,
  * roster and credit the player has.
  */

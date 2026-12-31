@@ -12,7 +12,8 @@
 // - 0 ground bodies at the authored fallback in an assembly (the "no spot within 12 tiles" step, an authoring error at
 //   the start); an aircraft has no body (spec 3.1), so its fallback is not a body's;
 // - no body moved more than 11 tiles (the measured 10.1, plus one: a ratchet a scattering layout change fails);
-// - every body of an assembly facing its front, and the front seeded from the enemy-centroid derivation (D2).
+// - every body of an assembly facing its front, and the front seeded from the enemy-centroid derivation (D2);
+// - every body of a hand-laid (`authored`) start facing the enemy, with one named exemption (GH-3126).
 import { describe, expect, it } from 'vitest';
 import { missions } from '@lions/data/content';
 import { MissionRuntime, startFaceOf, startFrontDerivations, type MissionJson, type StartFront, type StartPlacement } from '@lions/sim';
@@ -26,21 +27,33 @@ const MAX_MOVE_TILES = 11;
 const MAX_MEAN_MOVE_TILES = 3.48;
 
 /**
- * The one mission that keeps an overlapping pair, and why. `umm_zeitoun_1_recon`'s force stands against the map's
- * southern ridge (rows 46 and 47 are `^`), so the assembly's rear rank (depth 4 behind the click at y 42) falls on
- * the ridge and the medic team overflows to the free spot. The free spot is `Sim.freeSpotNear`, and no foot type
- * declares a footprint until S5c, so to it the medic is a POINT: it is put 0.71 tile from the jeep's centre, clear of
- * the jeep's capsule but inside the census's r 0.45 circle (0.33 deep). When S5c gives foot their circles, the free
- * spot keeps the medic clear and this pair goes: the demotion check below then fails, and this entry is deleted.
- * Measured instead and not shipped: moving the force's `at`s one row north clears it (0 pairs, 0 fallbacks), but the
- * shipped plan then loses `get_the_wells_clear` on sweep seeds 424242 and 6; a content change is the mission author's.
+ * Missions that keep an overlapping pair, and why. None today: `umm_zeitoun_1_recon` was the one (its medic team stood 0.33 deep in the
+ * jeep) until GH-3063 gave it an authored start, with the drone on the rim over the wells and the medic a tile clear of the jeep.
  */
-const OVERLAP_EXEMPT: Readonly<Record<string, readonly [string, string]>> = {
-  umm_zeitoun_1_recon: ['jeep_shoded', 'inf_medic_squad'],
-};
+const OVERLAP_EXEMPT: Readonly<Record<string, readonly [string, string]>> = {};
 
 /** The exempt pair's measured depth, tiles. */
-const OVERLAP_EXEMPT_DEPTH: Readonly<Record<string, number>> = { umm_zeitoun_1_recon: 0.332 };
+const OVERLAP_EXEMPT_DEPTH: Readonly<Record<string, number>> = {};
+
+/** The one hand-laid start with no front to face, and why: the Breach is a compound the raid comes at from all eight points of the
+ *  map's edge, so whichever way its men face, half of the raid is behind them. When its enemy comes from one side, delete this. */
+const NO_FRONT = 'beit_sahwan_breach';
+/** Degrees clockwise from east, as `facing_deg` is authored: literals, not the layout's own `startFaceOf`. */
+const FRONT_DEG: Readonly<Record<string, number>> = { E: 0, S: 90, W: 180, N: 270 };
+type Tile = readonly [number, number];
+
+/** Every enemy body the mission file places above ground or sends in a wave, where it starts, as seen from where the camera opens. */
+function enemiesSeen(mission: MissionJson, markers: Readonly<Record<string, Tile>>): Tile[] {
+  const [px, py] = mission.map.player_start ?? [0, 0];
+  const garrison = (mission.enemy?.garrison ?? []).filter((p) => p.in_tunnel === undefined).map((p) => ({ count: p.count, at: p.at, marker: p.marker }));
+  const waves = (mission.enemy?.waves ?? []).flatMap((w) => w.units).map((u) => ({ count: u.count, at: undefined, marker: u.from }));
+  return [...garrison, ...waves].flatMap(({ count, at, marker }) => {
+    const from = at ?? (marker === undefined ? undefined : markers[marker]);
+    return from === undefined ? [] : Array.from({ length: count }, (): Tile => [from[0] - px, from[1] - py]);
+  });
+}
+const axis = ([x, y]: Tile): StartFront => (Math.abs(x) >= Math.abs(y) ? (x < 0 ? 'W' : 'E') : y < 0 ? 'N' : 'S');
+const mean = (ps: readonly Tile[]): Tile => [ps.reduce((n, p) => n + p[0], 0) / ps.length, ps.reduce((n, p) => n + p[1], 0) / ps.length];
 
 interface Reading {
   id: string;
@@ -57,6 +70,7 @@ interface Reading {
    *  keep their authored position by design (spec 3.2), so their `authored` is not a fallback. */
   lone: Set<number>;
   derived: ReturnType<typeof startFrontDerivations>;
+  enemies: Tile[];
 }
 
 function read(id: string): Reading {
@@ -108,6 +122,7 @@ function read(id: string): Reading {
     facings,
     lone,
     derived,
+    enemies: enemiesSeen(on.mission, on.map.markers as Readonly<Record<string, Tile>>),
   };
 }
 
@@ -116,14 +131,14 @@ const READINGS = IDS.map(read);
 const byId = new Map(READINGS.map((r) => [r.id, r]));
 
 describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
-  it('walks all 49 missions and the same 449 side-0 ground bodies as the S0 census, with 78 pairs before', () => {
+  it('walks all 49 missions and the same 449 side-0 ground bodies as the S0 census, with 71 pairs before', () => {
     // Literals, so a walk that silently lost a mission or a body cannot pass: S0's census (GH-1360, 15 Nov) read 271
     // ground bodies and 70 overlapping pairs for side 0 across the first 30 starts. Was 30 missions / 271 / 70 / 292 laid. The five Qasr Liwan
     // missions (GH-1438) add 44 ground bodies (315), 4 overlapping pairs before (74: II 2, III 1, IV 1) and 46 laid bodies with their aircraft (338). Bir Tarsha I, II, III and V (GH-1438) add 29 ground bodies (344), no overlapping pair before (74) and 29 laid bodies (367). Bir Tarsha IV (GH-1438) adds 18 ground bodies (362), no overlapping pair before (74) and 18 laid bodies (385).
     expect(IDS.length).toBe(49);
     expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(449); // Was 362 before Jurf Nadi I to IV (+38), the four Mina Sahil missions (+44) and Khan Rafid IV (+5)
     expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(449);
-    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(78); // Was 74 before Jurf Nadi (+1) and the four Mina Sahil missions (+3): the spread (the layout off) overlaps three pairs the assembly lays apart
+    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(71); // Was 75 before GH-3293 (a foot team's body is measured on its figures, and the spread keeps those bodies apart). Was 78 before GH-3063: the authored starts of Umm Zeitoun I (its old one had two before the layout) and Qarn Hadid I (one) have none. Was 74 before Jurf Nadi (+1) and the four Mina Sahil missions (+3): the spread (the layout off) overlaps three pairs the assembly lays apart
     // Every laid body: the census's ground bodies plus the force's aircraft.
     expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(475); // Was 385 before Jurf Nadi I to IV (+39 laid bodies), the four Mina Sahil missions (+46 laid bodies) and Khan Rafid IV (+5)
   });
@@ -132,6 +147,8 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
     for (const r of READINGS) {
       expect(['assembly', 'authored'], r.id).toContain(r.mission.start_layout);
       if (r.mission.start_layout === 'assembly') expect(['N', 'E', 'S', 'W'], r.id).toContain(r.mission.start_front);
+      // An assembly turns every body to its front, so a `facing_deg` there would be read by nothing (GH-3126).
+      if (r.mission.start_layout === 'assembly') expect((r.mission.starting_force ?? []).filter((p) => p.facing_deg !== undefined), r.id).toEqual([]);
     }
   });
 
@@ -174,9 +191,9 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
       for (const p of r.placements) if (p.how === 'authored' && !r.airIds.has(p.id) && !r.lone.has(p.id)) fell.push(`${r.id}: entity ${p.id}`);
     }
     expect(fell).toEqual([]);
-    // The two exclusions are exactly the tutorial's two lone bodies and umm_zeitoun_1_recon's drone (see OVERLAP_EXEMPT).
+    // The exclusions are exactly the tutorial's two lone bodies (umm_zeitoun_1_recon's drone was the third until GH-3063's authored start).
     const excused = READINGS.flatMap((r) => r.placements.filter((p) => p.how === 'authored' && r.mission.start_layout === 'assembly').map((p) => `${r.id}#${p.id}`));
-    expect(excused).toEqual(['beit_sahwan_0_tutorial#0', 'beit_sahwan_0_tutorial#1', 'umm_zeitoun_1_recon#0']);
+    expect(excused).toEqual(['beit_sahwan_0_tutorial#0', 'beit_sahwan_0_tutorial#1']);
   });
 
   it(`no body moved more than ${MAX_MOVE_TILES} tiles`, () => {
@@ -215,6 +232,42 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
     }
   });
 
+  it('every body of a hand-laid start faces the enemy, within an eighth-turn, but for the named exemption (GH-3126)', () => {
+    const away: string[] = [];
+    let read = 0;
+    for (const r of READINGS) {
+      if (r.mission.start_layout !== 'authored' || r.id === NO_FRONT) continue;
+      const front = axis(mean(r.enemies));
+      for (const [id, f] of r.facings) {
+        read++;
+        const off = Math.abs((((f / 65536) * 360 - FRONT_DEG[front] + 540) % 360) - 180);
+        if (off > 45) away.push(`${r.id}: entity ${id} faces ${off} degrees off ${front}`);
+      }
+    }
+    expect(away).toEqual([]);
+    expect(read).toBe(43); // Bir Tarsha IV's 18 laid bodies, Mina Sahil IV's 10, and the 15 of GH-3063's two hand-laid starts (Qarn Hadid I and Umm Zeitoun I), which face their enemy too
+  });
+
+  it('the exemption still has no front (demotion check: when this fails, delete NO_FRONT)', () => {
+    const r = byId.get(NO_FRONT);
+    if (r === undefined) throw new Error(`exempt mission ${NO_FRONT} is not shipped`);
+    expect(r.mission.start_layout).toBe('authored');
+    // They come from all four sides, and no side sends half. Bir Tarsha IV's front has 10 of its 11, and Mina Sahil IV's 9 of 13.
+    const from = (x: Reading): Record<string, number> => {
+      const n: Record<string, number> = {};
+      for (const e of x.enemies) n[axis(e)] = (n[axis(e)] ?? 0) + 1;
+      return n;
+    };
+    expect(Object.keys(from(r)).sort()).toEqual(['E', 'N', 'S', 'W']);
+    expect(Math.max(...Object.values(from(r)))).toBeLessThan(r.enemies.length / 2);
+  });
+
+  it('that reading of the enemy gives the authored front of every assembly but three, which lie on a diagonal', () => {
+    const judged = READINGS.filter((r) => r.mission.start_layout === 'assembly' && r.enemies.length > 0);
+    expect(judged).toHaveLength(43); // Was 45 before GH-3063 laid Qarn Hadid I and Umm Zeitoun I by hand
+    expect(judged.filter((r) => axis(mean(r.enemies)) !== r.mission.start_front).map((r) => r.id).sort()).toEqual(['ein_qasab_1_recon', 'qasr_liwan_3_buildup', 'qasr_liwan_5_subterranean']);
+  });
+
   it('every authored front is the enemy-centroid derivation (D2), and fifteen missions\' derivations disagree', () => {
     for (const r of READINGS) {
       if (r.mission.start_front === undefined) continue;
@@ -245,7 +298,7 @@ describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
     const authored = READINGS.filter((r) => r.mission.start_layout === 'authored');
     // Two literals, each a decision: the Breach (the original authored start) and Bir Tarsha IV (GH-1438), whose script puts the four blades at the west corral and
     // the force clear of the hamlet; the assembly re-lay put a dozer beside a hamlet house, which it levels for -6 Conduct at 2 s (ceiling 12). Mina Sahil IV (the last mission) is the third: its four forward posts stand where the Line's script puts them, and an assembly would re-lay each cluster in place. Any fourth is a new entry.
-    expect(authored.map((r) => r.id)).toEqual(['beit_sahwan_breach', 'bir_tarsha_4_clearance', 'mina_sahil_4_clearance']);
+    expect(authored.map((r) => r.id)).toEqual(['beit_sahwan_breach', 'qarn_hadid_1_recon', 'umm_zeitoun_1_recon', 'bir_tarsha_4_clearance', 'mina_sahil_4_clearance']); // GH-3063: Umm Zeitoun I and Qarn Hadid I, one unit moved so the people the briefing names are in sight
     for (const r of authored) {
       expect(overlaps(r.before).length, r.id).toBe(0);
       for (const [id, d] of r.moved) expect(d, `${r.id}: entity ${id}`).toBe(0);

@@ -43,6 +43,7 @@ import { flagBlockOf, versusModes } from '@lions/data';
 import { labelsOf, nameFrom, seatLabel, type SeatLabel } from '../net/seat-label';
 import { ADVISOR_SCOPES, FIELD_WORKS_LOGISTICS, MAX_CALLSIGN_CHARS, callsignOrDefault, cleanCallsign, factionsOfMatchup, fieldWorksAllowed, flagSetupFor, flagSetupRoom, winModesOffered, type AdvisorScope, type ComputerLevel, type Faction, type Matchup, type Seat, type SeatState, type WinMode, type WsTransport } from '@lions/net';
 import { t } from '../i18n/t';
+import { clockTime } from './clock-time';
 import { pointsExplainer } from './points-explainer';
 import { RoomRefused, RoomStarted, type OpenedRoom, type RoomRequest } from '../net/connect';
 import { handOver } from '../net/handoff';
@@ -61,6 +62,7 @@ import { chatFilterNow, loadChatFilter } from './chat-filter-gate';
 import { quickChatText } from './quick-chat';
 import { symbolLabel } from './symbol';
 import { factionArt, factionBlurb, factionName, friendSide, hostSide, matchupLabel } from './versus-faction';
+import { specialsPicker, type SpecialsPicker } from './skirmish-specials';
 import { mapCard, mapPicture, pairsBoth, splitMapLabel } from './versus-ground';
 
 /** The Worker's room-code alphabet (`packages/worker/src/match/code.ts`, no
@@ -107,9 +109,11 @@ export interface VersusDeps {
   advisorTicket(code: string, scope: AdvisorScope): Promise<string>;
   /** GH-1388: arms an OFFLINE match against the computer seat for the map and side picked here, and resolves to the `?net=` value that
    *  opens it. No room and no request. Absent: the lobby offers no computer seat. */
-  playComputer?(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel }): Promise<string>;
+  playComputer?(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel; specials?: readonly string[] }): Promise<string>;
   /** Drops a match `playComputer` armed that nobody took (this screen was left while it armed). */
   discardComputer?(): void;
+  /** GH-3350: the unit ids the player's account owns, for the computer match's tick list of Store specials. Absent: owns none. */
+  ownedUnits?(): Iterable<string>;
   /** The menu's still plate (`${BASE}${menuDiorama.plate}`), drawn behind
    *  both screens; absent, the screens draw on the plain ground. */
   plateUrl?: string;
@@ -129,6 +133,9 @@ export interface VersusDeps {
    *  lobby reached with nothing parked (a reload in the face-off) rejoins that seat at once and draws the public face-off: there is
    *  no callsign to ask for and no Join to confirm. Absent: never. */
   publicSeat?: (code: string) => boolean;
+  /** GH-3004: whether this client can sign in (`accountsEnabled`): a guest refused by the guests' share is told to sign in only
+   *  then. Absent: false. */
+  canSignIn?: boolean;
 }
 
 /** Where the lobby tells a player to save the copied advisor ticket: a private
@@ -199,13 +206,21 @@ function takePending(code: string): Room | null {
   return entry.room;
 }
 
-const ERROR_KEY: Record<RoomRefused['reason'], string> = {
+const ERROR_KEY: Record<Exclude<RoomRefused['reason'], 'rooms_mine' | 'rooms_full' | 'rooms_guests'>, string> = {
   not_found: 'versus.error.notFound',
   full: 'versus.error.full',
   build: 'versus.error.build',
   failed: 'versus.error.failed',
 };
-const errorLine = (err: unknown): string => t(err instanceof RoomRefused ? ERROR_KEY[err.reason] : 'versus.error.failed');
+const errorLine = (err: unknown, canSignIn = false): string => {
+  if (!(err instanceof RoomRefused)) return t('versus.error.failed');
+  // The guests' share: the sign-in line only where this client can sign in; otherwise the general line, which is true too.
+  if (err.reason === 'rooms_guests') return err.until === undefined ? t('versus.error.failed') : t(canSignIn ? 'versus.error.roomsGuests' : 'versus.error.roomsFull', { time: clockTime(err.until) });
+  // GH-3004: the day's limits, with the server's limit and the time it ends in the player's own clock.
+  if (err.reason === 'rooms_mine') return err.until !== undefined && err.limit !== undefined ? t('versus.error.roomsMine', { n: err.limit, time: clockTime(err.until) }) : t('versus.error.failed');
+  if (err.reason === 'rooms_full') return err.until !== undefined ? t('versus.error.roomsFull', { time: clockTime(err.until) }) : t('versus.error.failed');
+  return t(ERROR_KEY[err.reason]);
+};
 
 /** A join into a room that has already started goes to the match on its map,
  *  replacing this screen: the battlefield rejoins with the stored ticket. */
@@ -784,6 +799,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
     describeFaction();
     // GH-1390: the computer seat is offered on every ground, side and mode the coverage probe read clean (`computerSeatOpen`); a closed cell hides it.
     if (cpuSection !== null) cpuSection.hidden = !computerSeatOpen(map, side, winMode);
+    cpuSpecials?.show(side, winMode);
     const target = winMode === 'points' ? versusModes[map]?.modes.points?.target ?? 0 : 0;
     // GH-976 R0.22: through the one reader, for the rules a room on this map would play (the Worker mints `flagSetup` from the same list).
     const flagFile = winMode === 'flag' ? versusModes[map] : undefined;
@@ -846,6 +862,9 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   // a closed cell hides this section. The description (`versus.cpu.note`) says what the commander does: it builds where the room has an economy, defends and holds zones (the lead's ruling, 20 Nov).
   let cpuBtn: HTMLButtonElement | null = null;
   let cpuSection: HTMLElement | null = null;
+  // GH-3350: the same tick list as the Skirmish screen's, for the same rule (`skirmish-specials.ts`). It follows the side and the goal.
+  let cpuSpecials: SpecialsPicker | null = null;
+  let cpuField: HTMLFieldSetElement | null = null;
   const cpuMsg = messageLine('rl-versus__cpu-msg');
   if (deps.playComputer !== undefined) {
     const cpu = document.createElement('section');
@@ -861,7 +880,14 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
     cpuNote.textContent = t('versus.cpu.note');
     cpuBtn = button(t('versus.cpu.start'), 'rl-versus__cpu-start');
     cpuBtn.setAttribute('aria-describedby', cpuNote.id);
-    cpu.append(cpuLead, cpuNote, cpuBtn, cpuMsg);
+    cpuSpecials = specialsPicker(deps.ownedUnits?.() ?? []);
+    cpuField = document.createElement('fieldset');
+    cpuField.className = 'rl-versus__cpu-field';
+    const fieldLegend = document.createElement('legend');
+    fieldLegend.className = 'rl-versus__cpu-field-legend';
+    fieldLegend.textContent = t('skirmish.field.legend');
+    cpuField.append(fieldLegend, cpuSpecials.el);
+    cpu.append(cpuLead, cpuNote, cpuField, cpuBtn, cpuMsg);
     body.appendChild(cpu);
     cpuSection = cpu;
   }
@@ -965,6 +991,8 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   const sync = (): void => {
     openBtn.disabled = busy || deps.maps.length === 0;
     if (cpuBtn !== null) cpuBtn.disabled = busy || deps.maps.length === 0;
+    // While a match arms the ticks cannot change: the request already carries them.
+    if (cpuField !== null) cpuField.disabled = busy;
     goBtn.disabled = busy || code.value.length !== CODE_LENGTH;
     cellEls.forEach((c, i) => {
       c.textContent = code.value[i] ?? '';
@@ -1005,7 +1033,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
         if (fromJoin) sayError(errorLine(err));
         else {
           openMsg.dataset.tone = 'bad';
-          openMsg.textContent = errorLine(err);
+          openMsg.textContent = errorLine(err, deps.canSignIn === true);
         }
       },
     );
@@ -1019,7 +1047,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
     cpuMsg.textContent = '';
     delete cpuMsg.dataset.tone;
     const picked = map;
-    playComputer({ map: picked, matchup: side, ...(winMode === null ? {} : { winMode }), callsign: callsignOrDefault(callsign.input.value) }).then(
+    playComputer({ map: picked, matchup: side, ...(winMode === null ? {} : { winMode }), callsign: callsignOrDefault(callsign.input.value), specials: cpuSpecials?.fielded() ?? [] }).then(
       (net) => {
         // Left while it armed: nobody will take it, so it is dropped here (the disposer contract).
         if (disposed) { deps.discardComputer?.(); return; }

@@ -144,13 +144,138 @@
 // (§8). Epoch 10 has not shipped (main is on 9), so this lands inside that bump (one bump per promotion); if a promotion ships 10
 // before this merges, this takes 11 instead, with a line here. The fingerprint follows the content (2485597119 on its own branch, before the officer
 // work; 1897836148 before officers S6 and S7; 1014928180 -> 2748736289 on the merged tree).
-// WAITING FOR THE NEXT EPOCH: the field-build budget (GH-2779) ADDED `FIELD_BUDGET_WORLD_PIN` and a `tuning.ts` export
-// (`FIELD_BUILD_BUDGET_CELLS`, 262,144, split evenly between the two sides), and appended nine sim snapshot rows (the per-side deferred
-// slot-field lists, and `fbCells` and `fbSide` as scratch), so the snapshot schema digest refuses every older save. No existing pin moved: no
-// scripted world (the golden pins, balance, playtest's plans) asks one tick for more than a side's half, so they play byte for byte as before. A
-// player's group order of more than about 56 uncached slot fields in one tick on a 48x48 mission map is spread, and so are the placed armies'
-// orders in the versus rooms on the four big maps, so a played game can differ. The pins, tuning and content of this tree hash to 2124651110. The
-// record below is left as dev has it ON PURPOSE, so `sim_epoch.test.ts` stays red until the shared step to epoch 11 writes its own number here.
-export const SIM_EPOCH_RECORD = { epoch: 10, fingerprint: 2748736289 } as const;
+// Epoch 10, fingerprint 3096665166: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list.
+// Epoch 10, fingerprint 3193936976: GH-2973 (SPLASH_WOUNDED_PIN, 3096665166 on its own branch) merged onto dev 586b5549c, with the officer runtime and the priority call: only the pin list is larger.
+// Epoch 9, fingerprint 3179052858: GH-10 S1 adds the `repair` block (`component_s` 30, `hp_per_s` 0.01, `hp_cap` 0.85) to `demo_squad` and `dozer_d9`,
+// data only. The sim reads none of it until S2 (the repair order), so no world plays differently, and no pin, `tuning.ts` export or snapshot row moved;
+// the fingerprint follows the content (3782599610 -> 3179052858, 20 Dec) and the epoch stays 9.
+// Epoch 10, fingerprint 2257251285: the ordered repair (GH-10 S2) ADDED `REPAIR_WORLD_PIN`, nine `tuning.ts` exports (`REPAIR_GAP`,
+// `REPAIR_FLANK_CLEAR`, `REPAIR_FIELD_FIX_RATE` and the five `REPAIR_STEP_*`) and the `repair` command kind, and appended five sim snapshot rows
+// (`repairTarget`, `repairBy`, `repairStep`, `repairTicks`, `repairLive`), so, as at epochs 2 to 5, the snapshot schema digest refuses every older
+// save and the epoch moves with it. No existing pin moved: the fold is behind `repairLive`, set only by an accepted `repair` order, which no shipped
+// mission, plan or versus room sends (the wire refuses the kind until a versus probe). It takes the epoch after the one the last promotion shipped (9).
+// Epoch 10, fingerprint 809223678: GH-2951 (the lead's ruling, 22 Dec) gives the repair reach a clear tile line and puts the GH-706 crew
+// assist under the same line, so an engineer no longer speeds a stuck hull's field fix through a wall. A repairer in place, and one given
+// a repair order, now has its goal where it stands, which moved `REPAIR_WORLD_PIN` (534926874 -> 3211165037); no other pin, tuning export,
+// content value or snapshot row moved, so the fingerprint follows that one pin (2257251285 -> 809223678). The assist change is shipped
+// play, but main ships epoch 9 and S2's bump to 10 is unshipped: every save from before this change is already refused, so the epoch stays
+// 10 (one bump per promotion, the lead, 14 Dec).
+// Epoch 10, fingerprint 2128906349: GH-10 (the ordered repair, S1 to S4) merged onto the GH-7 devices, the GH-298 officers and SPLASH_WOUNDED_PIN: the pin list is larger, and the repair rows follow the officer rows in the snapshot schema.
+// Epoch 11, fingerprint 3708371372: weapon magazines (GH-3016, GH-57 S2) ADDED `MAGAZINE_WORLD_PIN` and appended two sim snapshot rows
+// (`storesLeft`, `storesLive`), so, as at epochs 2 to 5 and 10, the snapshot schema digest refuses every older save and the epoch moves with it.
+// No existing pin, `tuning.ts` export or data value moved: the fold is behind `storesLive`, which no shipped type sets, so every golden pin and
+// both old-mission saves' hashes read as before. It takes 11 because it lands after the promotion that ships 10 (one bump per promotion);
+// if it ever lands before that promotion, it belongs to 10 instead. (2325563367 before GH-2829's devices in Beit Sahwan IV; 2748736289 is dev's.)
+// Epoch 10, fingerprint 3193936976: a new pin, SPLASH_WOUNDED_PIN (GH-2973), the replay where a round's splash lands on men who can be
+// wounded, which no golden reached. A pin ADDED, none moved, and no sim code, `tuning.ts` export or data file changed: every world plays
+// as before, so the epoch stays 10 and only the fingerprint follows the pin list (2748736289 -> 3193936976).
+// Epoch 11, fingerprint 625019099: men a round wounds survive that same round (GH-2946, the lead's ruling of 22 Dec: the device rule of GH-2935 applies to
+// every round). A direct hit's splash, a kamikaze's and a whole salvo of bomblets (one salvo is one round) read `count` before the direct damage
+// or the first bomblet, so the bodies they drop are no longer inside their own blast. That changes what a mission plays out to, so a save made at
+// epoch 10 is refused. It MOVED `SPLASH_WOUNDED_PIN` (653253902 -> 1730017319) and no other pin; the snapshot rows are unchanged.
+// Epoch 11, fingerprint 625019099 (unchanged): a civilian a blast puts down IN PLACE survives the rest of that same blast (GH-2975, the lead's ruling of
+// 22 Dec, as the GH-2946 rule for men dropped as new bodies). A man downed in place keeps his id, which GH-2946's count bound cannot spare, so a kamikaze's,
+// a device's, a called strike's, a bomblet salvo's and an ordinary shell's later splash passes now skip whoever a `woundedDown` event of that round names (a
+// bare splash, `debugSplash` and a placed charge, skip whoever its own pass puts down): a rider the bail-out of the carrier the round destroyed put down, or a
+// civilian an earlier bomblet did. No golden pin, `tuning.ts` export, snapshot row or data file moved (the new
+// reads use no state of their own), and THIS GATE CANNOT SEE THE CHANGE: the fingerprint folds the golden pins, `tuning.ts` and the shipped content, none of
+// which read `sim.ts`, so a green epoch test says nothing about it. It changes what a mission with civilians plays out to, so it shares epoch 11 with GH-2946
+// (one bump per promotion, the lead).
+// Epoch 11, fingerprint 2748736289 (unchanged): refuse entry to a held house (GH-3057, the lead's ruling of 22 Dec 2026, design GH-3032 rule A). A man at the
+// door of a house in which a living man of the other side is seated no longer walks in: `stepGarrison` drops his goal (or sends a spread order's man to the
+// nearest open house in reach). No golden pin, `tuning.ts` export, data file or snapshot row moved, so the fingerprint stays; but an old save with a man
+// walking to an enemy-held house would resume into different play, so the epoch moves, as at epoch 7. THE EPOCH 11 CHANGE IS ONE (one bump per
+// promotion): where this merges with PR 3042, PR 3030, GH-2978 or GH-2990, keep a single `epoch: 11`, keep the fingerprint of whichever merged tree this lands on,
+// and keep every history line above this one (epochs 1 to 10).
+// Epoch 11, fingerprint 3177059086: the player's breach (GH-3031 S1) ADDED `BREACH_WORLD_PIN` and one `tuning.ts` export (`BREACH_SECONDS`), and appended three
+// sim snapshot rows (`demoMode` and `breachLive`, state; `breachOpen`, config). The state rows are encoded on every world, so the snapshot schema digest moves and
+// refuses every epoch-10 save as `older_version`, and epoch 10 ships with the promotion before this lands: the epoch moves to 11. No existing pin moved: a world
+// takes the order only when built with the `breach` option, which no shipped world, room or other golden world sets, and every new read is behind `breachLive`.
+// The two old mission saves were re-made and read the epoch-10 pair's hashes.
+// Epoch 10, fingerprint 22373566: surrender and prisoners B1 (GH-2813, part of GH-18; the engine, switched off). It ADDED five `tuning.ts` exports
+// (SURRENDER_REACH_SQ, SURRENDER_RALLY_REACH_SQ, SURRENDER_QUIET_TICKS, PRISONER_GUARD_REACH_SQ, PRISONER_PROCESS_TICKS) and appended seven sim snapshot
+// rows (prisoner, rearSent, prisonerBy, prisonerGuard, lastHostileTick, surrenderExempt, surrenderLive), so, as at epochs 2 to 5, the snapshot schema
+// digest already refuses every older save and the epoch moves with it. No golden pin moved and none was added: the fold is behind `surrenderLive`, which
+// only `Sim.enableSurrender()` sets and nothing calls yet, so every world plays byte for byte as before. It takes the epoch after the one the last
+// promotion shipped (9); B2, which switches surrender on in the campaign, shares it if it lands before the next promotion.
+// Epoch 10, fingerprint 543853538: surrender and prisoners B2 (GH-2814, part of GH-18) switches surrender on in the campaign. Every campaign
+// mission starts with `MissionContext.surrender` (its runtime calls `enableSurrender()`); versus, free play's works runtime and the perf
+// tools never set it. It ADDED two `tuning.ts` exports (CONDUCT_GAIN_PRISONER, CONDUCT_KILL_PRISONER), appended `prisoners.taken` to every
+// campaign mission's `ledger.produces` but the tutorial's (empty, so it pays nothing), and gave the runtime one `when: 'surrender'` row
+// (`aimedAtPrisoner`), carried only by a surrender runtime. No golden pin moved (no pin world sets the flag). Shipped missions play
+// differently (a broken enemy now gives himself up), so a save made before it must be refused: it is, by B1's epoch 10, which this slice
+// shares because the two promote together (the manager, 21 Dec); B1's never-shipped old-save pair is re-made at B2. The fingerprint
+// follows the new exports and the content (22373566 -> 543853538).
+// Epoch 10, fingerprint 1932534815: runs and the anchor seal (GH-73 B1, sited fortification). It appended seven sim snapshot `state` rows (the run
+// columns `siteDir`, `siteLen`, `siteCursor`, the `runLive` flag, the seal anchors `sealAnchorTile` and their two counts) and three scratch rows, encoded by
+// every world, so the snapshot schema digest refuses every older save and the epoch moves with it, as at epochs 2 to 5; epoch 9 shipped in the last
+// promotion. Two `tuning.ts` exports were added (`MAX_RUN_TILES` 12, `MAX_SEAL_ANCHORS` 64), so the fingerprint follows (3782599610 -> 1932534815). No golden
+// pin moved: the run block folds behind `runLive`, which no shipped world sets (no mission lists a run type until B3).
+// Epoch 10, fingerprint 2449547802: the first barrier works (GH-73 B3). `data/structures.json` gives `sandbag_wall`, `hesco` and `t_wall` a
+// run `buildable` and a `barrier.resist` (sandbags small_arms 0; HESCO small_arms 0, hmg 0, he 0.5; T-wall small_arms 0, hmg 0) and
+// `sandbag_post` a single-work `buildable`, and eight missions offer them in `field_works`. The resist changes what fire does to every
+// authored H, T and g tile, so a save under epoch 9 would resume into a different game; epoch 10 (B1) has not shipped and already refuses
+// it, so the epoch stays 10 and only the fingerprint follows (1932534815 -> 2449547802). If a promotion ships epoch 10 before this merges,
+// this takes 11 instead. No golden pin moved (no pinned world fires on a barrier tile or lists a barrier work). The same slice refuses a new
+// work with a tile inside a zone the mission's ROE flags (`protected_zone`), footprint works included, in every mission that offers works,
+// and names the anchor kind a seal would cut; neither adds state. The eight opted-in missions register three more structure types, so a
+// save made in one of them on an earlier epoch-10 build is refused as `world_mismatch`.
+// Epoch 10, fingerprint 2352496159: GH-73 B4 merges B0 (GH-66 S2: four structure types appended to data/structures.json, the concertina wire,
+// the earth berm, the rubble barricade and the Jersey barrier, after every shipped type so no type index moves; on its own B0 kept
+// epoch 9 and moved only the fingerprint, 3782599610 -> 3741799877). Epoch 10 is unshipped, no mission registers the four yet,
+// and no golden pin moved, so the epoch stays 10 and the fingerprint follows (2449547802 -> 2352496159).
+// Epoch 10, fingerprint 4237957118: the later barrier works (GH-73 B4). `data/structures.json` gives `concertina_wire`, `earth_berm` and
+// `jersey_barrier` a run `buildable` (the berm `blade_only`: a blade unit alone takes the order or joins the site), and the eight B3 missions
+// offer wire and Jersey in `field_works`; the berm is offered nowhere. Epoch 10 is unshipped, no snapshot row or `tuning.ts` export moved
+// and no golden pin moved (no pinned world lists a run type), so the epoch stays 10 and the fingerprint follows (2352496159 -> 4237957118).
+// The eight missions register two more structure types, so a save made in one of them on an earlier epoch-10 build is refused as
+// `world_mismatch`, as at B3.
+// Epoch 10, fingerprint 2581363831: the foot cost (GH-73 B5, GH-66 S4). `data/structures.json` makes `concertina_wire` a wheeled barrier
+// with `foot_cost` 30 (it was `blocks: "all"`) and gives `earth_berm` `foot_cost` 10; the sim gains the per-tile column, the foot fields'
+// cost term and corner rule, and the matched slowdown, and appends two snapshot rows (`footCost`, `footCostLive`). Epoch 10 is unshipped
+// (dev and main are at 9), no `tuning.ts` export and no golden pin moved (no pinned world stakes a costed barrier, and the column folds
+// only behind `footCostLive`), so the epoch stays 10 and the fingerprint follows (4237957118 -> 2581363831). The new rows refuse a save
+// made on an earlier epoch-10 build as `older_version`; the old-mission-saves pair is re-made with identical hashes.
+// Epoch 10, fingerprint 725966775: the concertina wire rework (GH-2854, the lead's ruling of 22 Dec). `data/structures.json` gives
+// `concertina_wire` the presentation key `wall_tone` (`gunmetal.0`); the fingerprint folds the whole file, so it moves. No snapshot row,
+// `tuning.ts` export or golden pin moved and the sim reads nothing new, so the epoch stays 10 and the fingerprint follows
+// (2581363831 -> 725966775).
+// Epoch 11, fingerprint 1507442234: a vehicle drives round a parked hull that covers its goal and never ghosts into it (GH-2962).
+// `tuning.ts` gains `SEP_PASS_TICKS` and the snapshot schema one scratch row (`sepGoalCap`); no golden pin moved, but a recorded move order near a parked hull now plays
+// differently, so an epoch-10 save is refused (as for GH-1360 S5b).
+// Epoch 11, fingerprint 255267487: a vehicle inside a standing hull may not begin a stop of the sim's own making until it is clear (GH-2990,
+// the pass-through rule), merged onto GH-2962's drive-round. `tuning.ts` gains `SEP_INSIDE_MIN` and the five `SEP_THRU_*` values, and four
+// snapshot `state` rows are appended (`sepThru`, `sepThruLive`, `sepThruX`, `sepThruY`): the snapshot witness's tick-500 read moved and the two
+// old-mission saves were re-made. No golden pin moved (the columns join the hash only once a stop has been refused, which no pinned world
+// does), but a recorded order that ends or halts inside a standing hull now plays differently. Same promotion as GH-2962, so the epoch stays 11.
+// Epoch 11, fingerprint 2771666666: Save epoch 11, closed once on the joined tree (the rehearsal of 25 Dec 2026 on dev a7046a608: GH-3008's landing table with PR 3075, GH-3158, GH-3113 and GH-3126; the officers are not in it). 34 snapshot rows are appended (surrender and prisoners, the passing rule, repair, magazines and resupply, the breach, field works) and the runtime gains the surrender row kind, so an older mission save is refused once. The witness bytes pin, the one old-save pair, the runtime digest and the fingerprint are read here, each once; the credit ladder stands at 11269 (the old sum +42 over dev, GH-3158 -40, GH-3113 +40 on the sum).
+// Epoch 11, fingerprint 327607096: Beit Sahwan's points race (GH-2981, the lead's ruling of 26 Dec 2026), joined to the closed epoch-11 tree.
+// `data/versus/modes/beit_sahwan_outskirts.json` moves its two declared west grounds (west_a (12,14) -> (12,16), west_b (12,28) -> (12,29)). Only a
+// versus points room on that map reads them; no mission does, a versus room keeps no mid-mission save, and no pin, snapshot row or `tuning.ts`
+// export moved: the epoch stays 11 and the fingerprint follows the file (2771666666 -> 327607096; on dev a7046a608 alone the same move read
+// 2748736289 -> 1873924556).
+// Epoch 11, fingerprint 327607096: GH-2978 (a chase to a target with no route, the lead's ruling of 22 Dec 2026), joined to the closed epoch-11 tree on 26 Dec 2026. A unit ordered to attack a target its own ground does not reach drives to the nearest tile it can reach and holds there, where it used to drive at the target and grind on the wall with its leg live. No golden pin, tuning.ts export or content file moved, so the fingerprint stays; a shipped mission plays differently (bir_tarsha_4_clearance: every seed still won, with the same stars, and its times move by seconds) and four scratch snapshot rows move the schema digest, so a save made before it is refused either way and the change belongs inside epoch 11.
+// Epoch 11, fingerprint 2813741104: GH-2981, Milh Flats (the manager's ruling of 26 Dec 2026: both sizes in one change), joined to the closed epoch-11 tree on 26 Dec 2026. data/maps/milh_flats.json moves its two tell zones off the rock (tell_nw [6,6,10,10] -> [8,8,9,9], tell_se [32,32,10,10] -> [31,31,9,9]) and data/maps/milh_flats_l.json, generated from it, follows ([17,17,10,10] -> [20,20,9,9], [69,69,10,10] -> [67,67,9,9]). Only a versus points room on those two maps reads the zones; no mission plays either map, a versus room keeps no mid-mission save, and no pin, snapshot row or tuning.ts export moved: the epoch stays 11 and the fingerprint follows the two files.
+// Epoch 11, fingerprint 747294806: the player's breach, slices 1 to 4 (GH-3031), joined to the epoch-11 tree with GH-2978 and GH-2981's Milh Flats in it. One content line moves the
+// fingerprint: the demo squad's breach clock is 7 seconds (the lead's ruling of 23 Dec 2026), authored as `breach_time_s` in
+// `data/units/kdf/demo_squad.json`; the Breach Team authors none and keeps `BREACH_SECONDS`, 5. No golden pin, snapshot row or `tuning.ts` export moved
+// (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
+// shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
+// 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
+// Epoch 11, fingerprint 1930957537: the skirmish swap table (GH-3349, slice S1 of GH-3345). One content file joins the fingerprint:
+// `data/computer/swaps.json`, the eight pairs in which a Store special takes a standard unit's place in an offline match against the
+// computer that has no camp. No golden pin, snapshot row or `tuning.ts` export moved, and no sim code changed. The table is read by the
+// app alone (`offline-swaps.ts`), and only for a config whose seat carries `swaps`, which `validateConfig` refuses in every room and which
+// no shipped caller writes yet; a mission never reads it. No world a save can be made in plays differently, so the epoch stays 11 and
+// the fingerprint follows the data (747294806 -> 1930957537, the same figure on the slice's own branch and on dev of 30 Dec 2026).
+// Epoch 12, fingerprint 3835211000: Save epoch 12, closed once on the joined tree of 30 Dec 2026. Play changes for a save an earlier build made: a repair order holds a demolisher (GH-3290); a Shift move waits behind a defuse, a charge, a demolition or a breach (GH-3289, GH-3306); an order to go inside or aboard ends the old job (GH-3320), and one to a carrier ends the one to a house (GH-3331); a hull sent where a knocked-out hull stands gets past it (GH-3322); an aircraft down on its formation's call is released (GH-2415, GH-3254); First Light has wire outside its wall (GH-3271, data/missions/beit_sahwan_breach.json). Seven snapshot rows are appended, three for the restock (GH-3282) and four for the sortie (GH-3261), and one runtime row, tunnelsSeen (GH-3374), so an older mid-mission save is refused. Three golden pins are ADDED and none moved: WING_WORLD_PIN, the replay with a fixed-wing type in it (GH-3260), SORTIE_WORLD_PIN (GH-3261) and RESTOCK_WORLD_PIN (GH-3282). tuning.ts gains AIR_WANT_EGRESS, AIR_WANT_REARM and AIR_WANT_REARM_ORDERED. No shipped unit flies fixed-wing, has a sortie or restocks yet.
+// Epoch 12, fingerprint 204590865: all twelve Sarim units on the versus camp menu (GH-3051, the lead's ruling of 22 Dec 2026). The Sarim camp menu file
+// gains six ids at its end and the three Sarim pick files are redrawn on it. A versus room, the offline skirmish and the store's list read those
+// files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
+// and the fingerprint follows the data (3835211000 -> 204590865).
+// Epoch 12, fingerprint 647792280: GH-3293: teams on foot have bodies
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 647792280 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

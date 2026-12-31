@@ -52,7 +52,8 @@ describe('the fixture', () => {
 
 describe('match/room-budget.ts', () => {
   const ENV = { TICKET_SECRET: 'a-secret-long-enough-for-the-test-0123456789' };
-  const isTotal = (_sql: string, a: unknown[]): boolean => a[0] === ROOM_BUDGET_SCOPE;
+  // The guarded bump of the day's row (ADMIT_SQL), after the address is counted; not the read of the day's sums before it (GH-3004).
+  const isTotal = (sql: string, a: unknown[]): boolean => a[0] === ROOM_BUDGET_SCOPE && sql.startsWith('INSERT INTO rate_day');
   const isGiveBack = (sql: string): boolean => sql.startsWith('UPDATE rate_day SET n = n - 1');
 
   it('the day count fails, and the address give-back fails after it', async () => {

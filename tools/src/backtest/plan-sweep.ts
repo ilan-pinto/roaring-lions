@@ -35,22 +35,24 @@ import { fastestWins, limitHeadroom, MIN_WIN_DIVISOR, type WinTime } from './tim
 import { POSTURE_SEEDS, SWEEP_SEEDS } from './passive-sweep';
 import type { PostureId } from '@lions/data';
 import {
+  allSeedsCell,
   judgedCell,
   LADDER_VARIANTS,
-  monotoneFailure,
+  monotoneCell,
   postureClockFailures,
   postureLimit,
   postureVerdict,
   readingOf,
   unjudgedExemptions,
   wrongWay,
-  type LadderCheck,
+  type LadderCell,
   type Rate,
   type Variant,
 } from './posture-ladder';
 import { challengeMissionIds } from '@lions/data';
 import { challengeLine, challengePlanVerdict, GATED_CHALLENGE_PLANS, isChallengePlan, tallyChallenge } from './challenge-reading';
 import { sweepVerdict } from './sweep-rate-bound';
+import { recordWinTimes } from './win-times';
 
 /** True inside a seed's child process. */
 export const PLAN_CHILD = process.env.PT_PLAN_CHILD === '1';
@@ -255,6 +257,7 @@ export async function drainPlanSweeps(
     reportLimitHeadroom([runLog]);
     reportMinWin([runLog], 1);
     const only = new Map([[seeds[0], runLog.slice()]]);
+    if (recordWinTimes(process.argv, seeds, only, [], true)) process.exitCode = 1;
     // GH-1395 slice 2: on the one seed, the challenge plans must still beat their challenge.
     reportChallengePlans([seeds[0]], only, runLog.filter((r) => r.expect === 'victory').map((r) => r.label));
     return only;
@@ -308,6 +311,8 @@ export async function drainPlanSweeps(
   }
   reportLimitHeadroom(bySeed.values());
   reportMinWin(bySeed.values(), seeds.length);
+  // GH-3335: `--win-times` writes the record of how long each winning plan takes (report only; `win-times.ts`).
+  if (recordWinTimes(process.argv, seeds, bySeed, [...failedSeeds.keys()], false)) process.exitCode = 1;
   // GH-1395 slice 2: a challenge plan is judged on its challenge's own terms at Standard (above), not on the posture
   // ladder or the report-only reading, whose children never play it.
   const plain = labels.filter((l) => !isChallengePlan(l));
@@ -367,8 +372,8 @@ function reportChallenges(labels: readonly string[]): void {
  * GH-1394 (design §8, D13): the ladder at Easier and Harder. Every winning plan must win on every posture seed with the
  * #540 margin to the posture's own limit, at Easier both with the relief left standing and with the plans using it
  * (`LADDER_VARIANTS`); its win rate must be monotone (each Easier reading >= Standard >= Harder); and the clock
- * validator must be clean at every posture. The cells in `POSTURE_REPORT_ONLY` (GH-1761) print without failing, and one
- * that passes at its measured depth is a stale exemption, red (`postureVerdict`). Report-only: each reading against Standard on the same seeds, per mission
+ * validator must be clean at every posture. The cells in `POSTURE_REPORT_ONLY` (GH-1761) print without failing unless one
+ * reads worse than its accepted figure (GH-3220), and one that passes at a depth it holds for is a stale exemption, red (`postureVerdict`). Report-only: each reading against Standard on the same seeds, per mission
  * (`wrongWay`). The passive half is `passive-sweep.ts`'s (`... (no orders, easier)`).
  */
 function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, readonly RunRecord[]>, labels: readonly string[]): void {
@@ -389,15 +394,15 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
     return r;
   };
   const rates = new Map<string, Rate>(); // `${variant.key}|${label}`
-  // GH-1761: every all-seeds and monotone cell goes through `postureVerdict`, so a report-only entry prints without
-  // failing and a stale one fails; `judged` lets `unjudgedExemptions` catch an entry whose cell never ran.
+  // GH-1761: every all-seeds and monotone cell goes through `postureVerdict`, so a report-only entry at its figure
+  // prints without failing, and a worse reading or a stale entry fails; `judged` lets `unjudgedExemptions` catch an entry whose cell never ran.
   const judged = new Set<string>();
-  const judge = (plan: string, variant: string, check: LadderCheck, failure: string | undefined): boolean => {
-    judged.add(judgedCell(plan, variant, check));
-    const v = postureVerdict({ plan, variant, check, failure, seeds: POSTURE_SEEDS.length });
+  const judge = (cell: LadderCell): boolean => {
+    judged.add(judgedCell(cell.plan, cell.variant, cell.check));
+    const v = postureVerdict(cell);
     if (v.line !== undefined) (v.red ? console.error : console.log)(v.line);
     if (v.red) process.exitCode = 1;
-    return failure === undefined;
+    return cell.failure === undefined;
   };
   for (const v of LADDER_VARIANTS) {
     let held = 0;
@@ -427,8 +432,7 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
         `${label} [${v.key}]: VICTORY on ${POSTURE_SEEDS.length - missed.length}/${POSTURE_SEEDS.length} seeds, slowest ${slowest.toFixed(1)} min` +
           (missed.length ? ` -- missed on ${missed.join(', ')}` : '')
       );
-      const allSeeds = missed.length ? `${label} [${v.key}]: FAILED — the plan does not win on every ${v.key} seed` : undefined;
-      if (judge(label, v.key, 'all-seeds', allSeeds)) held++;
+      if (judge(allSeedsCell(label, v.key, r))) held++;
     }
     console.log(`posture ${v.key}: ${held} of ${labels.length} winning plans win on all ${POSTURE_SEEDS.length} seeds`);
     const { lines, failures } = limitHeadroom(wins, (id) => postureLimit(id, v.posture));
@@ -442,12 +446,12 @@ function reportPostures(seeds: readonly number[], bySeed: ReadonlyMap<number, re
   for (const label of labels) {
     let ok = true;
     for (const e of easiers) {
-      const f = monotoneFailure(`${label} [${e.key}]`, {
+      const cell = monotoneCell(label, e.key, {
         easier: rates.get(`${e.key}|${label}`) as Rate,
         standard: stdRate(label),
         harder: rates.get(`${harder.key}|${label}`) as Rate,
       });
-      if (!judge(label, e.key, 'monotone', f)) ok = false;
+      if (!judge(cell)) ok = false;
     }
     if (ok) monotone++;
   }

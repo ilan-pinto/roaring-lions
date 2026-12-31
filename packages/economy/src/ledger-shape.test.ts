@@ -65,3 +65,17 @@ describe('sanitiseLedger and roster.officers (GH-298 S11b)', () => {
     expect(Object.hasOwn(out, 'roster.officers')).toBe(false);
   });
 });
+
+describe('sanitiseLedger and prisoners.taken (GH-18 B2)', () => {
+  const takenOf = (v: unknown): unknown => sanitiseLedger({ 'prisoners.taken': v } as unknown as LedgerData)['prisoners.taken'];
+
+  it('keeps a well-formed count by mission id as the SAME ledger', () => {
+    const ledger = { 'prisoners.taken': { tel_marum_1_recon: 3, wadi_halam_1_fords: 0 } } as unknown as LedgerData;
+    expect(sanitiseLedger(ledger)).toBe(ledger);
+  });
+
+  it('drops an entry that is not a count, and a container that is not a record', () => {
+    expect(takenOf({ a: 2, b: -1, c: 1.5, d: '4' })).toEqual({ a: 2 });
+    expect(takenOf([1, 2])).toBeUndefined();
+  });
+});

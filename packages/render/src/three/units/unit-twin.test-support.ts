@@ -112,12 +112,18 @@ export function builderRenderer(d: UnitDeps): InstanceType<W['WebGPURenderer']> 
   return renderer;
 }
 
+/** One sun for a builder's `lightsNode`. A program built without a light reads no normal, so it never samples a normal map. */
+export function sunLights(d: UnitDeps): unknown {
+  return (d.TSL as unknown as { lights(l: THREE.Light[]): unknown }).lights([new THREE.DirectionalLight()]);
+}
+
 /** The programs three builds for `material` drawing `mesh`. */
-export function compile(d: UnitDeps, mesh: THREE.Object3D, material: THREE.Material, camera: THREE.Camera = new THREE.OrthographicCamera()): Built {
+export function compile(d: UnitDeps, mesh: THREE.Object3D, material: THREE.Material, camera: THREE.Camera = new THREE.OrthographicCamera(), lightsNode: unknown = null): Built {
   const builder = new d.W.GLSLNodeBuilder(mesh, builderRenderer(d)) as unknown as {
     scene: THREE.Scene;
     camera: THREE.Camera;
     material: unknown;
+    lightsNode: unknown;
     build(): void;
     vertexShader: string;
     fragmentShader: string;
@@ -127,6 +133,7 @@ export function compile(d: UnitDeps, mesh: THREE.Object3D, material: THREE.Mater
   builder.scene = new THREE.Scene();
   builder.camera = camera;
   builder.material = material;
+  if (lightsNode !== null) builder.lightsNode = lightsNode;
   builder.build();
   const nodesOf = (list: Array<{ node: unknown }>): Set<unknown> => {
     const out = new Set<unknown>();
@@ -153,7 +160,7 @@ let wgslRenderer: InstanceType<W['WebGPURenderer']> | null = null;
  * The WGSL three builds for `material` drawing `mesh` (the G arm's program text), on an UNINITIALISED WebGPU renderer whose backend is
  * handed the three facts the builder asks the device for (no features, the default uniform-buffer limit, not compatibility mode).
  */
-export function compileWgsl(d: UnitDeps, mesh: THREE.Object3D, material: THREE.Material): { vertex: string; fragment: string } {
+export function compileWgsl(d: UnitDeps, mesh: THREE.Object3D, material: THREE.Material, lightsNode: unknown = null): { vertex: string; fragment: string } {
   if (wgslRenderer === null) {
     wgslRenderer = new d.W.WebGPURenderer();
     const r = wgslRenderer as unknown as { hasFeature(): boolean; backend: { device: unknown; compatibilityMode: boolean } };
@@ -165,6 +172,7 @@ export function compileWgsl(d: UnitDeps, mesh: THREE.Object3D, material: THREE.M
     scene: THREE.Scene;
     camera: THREE.Camera;
     material: unknown;
+    lightsNode: unknown;
     build(): void;
     vertexShader: string;
     fragmentShader: string;
@@ -172,6 +180,7 @@ export function compileWgsl(d: UnitDeps, mesh: THREE.Object3D, material: THREE.M
   builder.scene = new THREE.Scene();
   builder.camera = new THREE.OrthographicCamera();
   builder.material = material;
+  if (lightsNode !== null) builder.lightsNode = lightsNode;
   builder.build();
   return { vertex: builder.vertexShader, fragment: builder.fragmentShader };
 }

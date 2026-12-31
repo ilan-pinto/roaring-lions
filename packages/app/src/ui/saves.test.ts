@@ -470,6 +470,16 @@ describe('the "On this device only" list (A2, held items)', () => {
     expect(stage.querySelector('.rl-saves__msg')?.textContent).toContain('still full');
   });
 
+  it('at the day limit (GH-3004) it says so, not that the account could not be reached', async () => {
+    const stage = document.createElement('div');
+    showSaves(stage, deps(memStore(), { heldItems: () => [held('h-1')], releaseHeld: async () => ({ ok: false, limited: true }) }));
+    stage.querySelector<HTMLButtonElement>('[data-action="release"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stage.textContent).toContain("You've reached today's limit for loading your account. Try again after midnight UTC.");
+    expect(stage.textContent).not.toContain('Could not reach your account');
+  });
+
   it('a refresh that did not complete never says "full" (offline, 401, 500 all answer ok: false)', async () => {
     const stage = document.createElement('div');
     showSaves(stage, deps(memStore(), { heldItems: () => [held('h-1')], releaseHeld: async () => ({ ok: false }) }));
@@ -553,5 +563,45 @@ describe('M1 downloading slots (§0.19)', () => {
     expect(row?.querySelector<HTMLButtonElement>('button[data-action="load"]')?.disabled).toBe(true);
     expect(row?.querySelectorAll('button')).toHaveLength(1);
     expect(stage.textContent).not.toContain(t('saves.empty')); // not an empty list
+  });
+});
+
+// GH-3385: a redraw from outside (the connection, the sync loop) keeps the keyboard focus, and when the focused row has gone
+// (a held campaign that uploaded) it lands on the neighbour, never on the page.
+describe('GH-3385: the focus across a redraw the screen did not ask for', () => {
+  const held = (id: string): HeldItem => ({ id, kind: 'campaign', reason: 'held', text: '{}', at: 1, publicId: 'pub1' });
+
+  it('a held row that left the list hands the focus to the next one, and the last to the name field', () => {
+    let items = [held('h-1'), held('h-2')];
+    let told = (): void => {};
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    const off = showSaves(stage, deps(memStore(), { heldItems: () => items, subscribe: (cb) => ((told = cb), () => {}) }));
+    const exportOf = (id: string): HTMLButtonElement => stage.querySelector(`[data-held="${id}"] button[data-action="export"]`) as HTMLButtonElement;
+    exportOf('h-1').focus();
+    items = [held('h-2')];
+    told();
+    expect(document.activeElement).toBe(exportOf('h-2'));
+    items = [];
+    told();
+    expect(document.activeElement).toBe(stage.querySelector('input[name="saveName"]'));
+    off();
+    stage.remove();
+  });
+
+  it('a redraw with the focus outside the lists moves nothing', () => {
+    let told = (): void => {};
+    const stage = document.createElement('div');
+    document.body.appendChild(stage);
+    const store = memStore();
+    saveSlot(store, 'a', 'Alpha', active, 'b', 1);
+    const off = showSaves(stage, deps(store, { subscribe: (cb) => ((told = cb), () => {}) }));
+    const back = stage.querySelector('.rl-saves__back') as HTMLElement;
+    back.focus();
+    expect(document.activeElement).toBe(back);
+    told();
+    expect(document.activeElement).toBe(back);
+    off();
+    stage.remove();
   });
 });

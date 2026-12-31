@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { NODE_PMREM_TAG } from '../environment.node';
 import { hookSegments } from '../material-names';
+import type { UploadRecordHook } from '../units/gltf-loader'; // a type only: this chunk must not load the loader
 
 export type UnportedKind = 'shader-material' | 'on-before-compile' | 'env-map' | 'image-release' | 'partial' | 'unadopted';
 
@@ -67,8 +68,8 @@ export const PORTED_MATERIAL_KEYS: ReadonlySet<string> = new Set<string>([
   'rl-overlay', 'rl-zone-band', 'rl-supply-route', 'rl-trail',
   // GH-943 P3 (T12): the flipbook's smoke and fire passes, and the smoke screen (`units/flipbook-fx.node.ts`, `smoke-mesh.node.ts`).
   'rl-flipbook-smoke', 'rl-flipbook-fire', 'rl-smoke-screen',
-  // GH-943 P3 (T9): the tunnel x-ray's tube, collar, figure and beam.
-  'rl-xray-tube', 'rl-xray-collar', 'rl-xray-figure', 'rl-xray-beam',
+  // GH-943 P3 (T9): the tunnel x-ray's soil, marks, life, dots and beam (GH-3098).
+  'rl-xray-soil', 'rl-xray-marks', 'rl-xray-life', 'rl-xray-dots', 'rl-xray-beam',
   // GH-943 P3 (T7): the decal pools and the crater rim (dry and wet share the name; node draws a wet owner dry, `rl-decal: wet terms`).
   'rl-decal',
   // GH-1225 slice 3 (decision L7): the roof cut and the P4 holes, one twin (`units/building-cut.node.ts`).
@@ -208,11 +209,12 @@ export function censusUnported(root: THREE.Object3D, opts: CensusOptions = {}): 
         }
       }
       // GLB bitmaps are closed after their first upload (`units/gltf-loader.ts`); WebGPU uploads more than once and would
-      // draw them black. Already-armed textures are disarmed here while their bitmap is still open.
+      // draw them black. Already-armed textures are disarmed here while their bitmap is still open. (GH-3302: a hook that only
+      // records the upload closes nothing, and the tiled upload needs it: it stays.)
       for (const v of Object.values(m)) {
         const t = v as THREE.Texture | null;
         const img = t && t.isTexture === true ? (t.image as { close?: unknown; width?: number } | null) : null;
-        if (t && img && typeof img.close === 'function' && (img.width ?? 0) > 0 && t.onUpdate !== null) {
+        if (t && img && typeof img.close === 'function' && (img.width ?? 0) > 0 && t.onUpdate !== null && (t.onUpdate as Partial<UploadRecordHook>).rlRecordsUpload !== true) {
           t.onUpdate = null;
           note('image-release', censusKey(m, o));
         }

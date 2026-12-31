@@ -390,6 +390,45 @@ describe('stop on find parks a medic (test 8)', () => {
   });
 });
 
+// Save epoch 11 (GH-3008), GH-10 x GH-7: the ordered repair was cut before devices existed, so stop on find halted a repairer and
+// left his job standing, and `stepRepairers` (later in the same tick) walked him on. A halt order ends the job; so does this halt.
+describe('stop on find ends a repairer`s job (GH-10 x GH-7)', () => {
+  const HULL: UnitTypeJson = { id: 'sf_hull', role: 'mbt', hull: { hp: 3000, armor: { front: 300, side: 200, rear: 100 } }, mobility: { speed_tiles_s: 0.15 }, sensors: DW_SQUAD.sensors };
+  /** Nearly blind, so his own eyes never find the device: the searcher does. */
+  const ENGINEER: UnitTypeJson = {
+    id: 'sf_engineer', role: 'engineer', hull: { hp: 3000, armor: { front: 10, side: 10, rear: 10 } }, mobility: { speed_tiles_s: 1 },
+    sensors: { optics: 0.1, sight_tiles: 8, signature: 1 }, abilities: ['repair'], repair: { component_s: 30, hp_per_s: 0.01, hp_cap: 0.85 },
+  };
+  // Mutation: the `repairTarget` clear dropped from `identifyDevice` (he walks on and sets the device off at tick 124).
+  it('a repairer walking past the device to a damaged hull that is still driving stops where the find halts him, and the device is not set off', () => {
+    const w = world();
+    const hull = w.sim.spawn(w.sim.addUnitType(HULL), 0, at(14.5), at(3.5), 0);
+    w.sim.state.hp[hull] = fx.fromInt(900);
+    const eng = w.sim.spawn(w.sim.addUnitType(ENGINEER), 0, at(3.5), at(3.5));
+    w.sim.queueCommand({ kind: 'repair', ids: [eng], target: hull });
+    // The hull drives on slowly, so the job's flank point moves and `repairPick` sends him after it again (a standing hull's job ends on the stall stop).
+    w.sim.queueCommand({ kind: 'move', ids: [hull], x: at(26.5), y: at(3.5) });
+    const kinds: string[] = [];
+    let foundAt = -1;
+    let xAtFind = 0;
+    for (let t = 0; t < 400; t++) {
+      if (t === 40) w.sim.spawn(w.eod, 0, at(6.6), at(3.5)); // the searcher, 3.9 tiles short of the device: finds it on its first tick
+      for (const e of w.sim.tick()) {
+        if (e.kind === 'deviceContact' && e.level === 'identified' && foundAt < 0) {
+          foundAt = t;
+          xAtFind = w.sim.state.posX[eng];
+        }
+        if (e.kind === 'deviceDetonated') kinds.push(`${e.kind}@${t}`);
+      }
+    }
+    expect(foundAt).toBe(40);
+    expect(xAtFind / 65536).toBeGreaterThan(5.5); // inside the 5-tile halt radius of the device at 10.5, and walking
+    expect(kinds).toEqual([]);
+    expect(w.sim.state.posX[eng]).toBe(xAtFind);
+    expect(w.sim.state.moving[eng]).toBe(0);
+  });
+});
+
 describe('the ledger marks and reveals devices (test 9)', () => {
   const mission = (): MissionJson => ({
     id: 'device_ledger_test',

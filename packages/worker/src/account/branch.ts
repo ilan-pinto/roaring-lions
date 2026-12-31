@@ -30,7 +30,7 @@
  */
 import { campaignViewOf, campaignWrite, mirrorBrigade, mirrorWrite, readCampaign, storedBrigade } from './campaign';
 import { branchForkOf, emptyAccount, projectCredits, returnLegacy, shippedBranched, switchLegacy, type CampaignBody } from '@lions/economy';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, type BrigadeState, type CreditEntry } from './credit';
 import { readOrSeed } from './credit-migrate';
@@ -137,7 +137,7 @@ async function move(ctx: AccountCtx, which: 'switch' | 'return'): Promise<Respon
       },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 export const branchSwitch = (ctx: AccountCtx): Promise<Response> => move(ctx, 'switch');

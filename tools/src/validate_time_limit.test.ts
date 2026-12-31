@@ -48,6 +48,16 @@ describe('timeLimitFailures', () => {
       timeLimitFailures({ ...base, target_minutes: 5, time_limit_s: 359 }, 'm', { overlaid: true })
     ).toEqual(['m: time_limit_s 359 does not clear primary "evac"\'s 300 s clock by 60 s -- the mission would end by the limit instead of its own deadline']);
   });
+  it("GH-3189: an escort's deadline is a primary clock like any other, and an escort with none has no clock", () => {
+    const late = { ...base, target_minutes: 5, time_limit_s: 600 };
+    const escort = (extra: object) => ({ id: 'vip', type: 'escort', primary: true, target: 'vip', zone: 'z', until: ['evac'], ...extra });
+    expect(timeLimitFailures({ ...late, objectives: [escort({ seconds: 541 })] }, 'm')).toEqual([
+      'm: time_limit_s 600 does not clear primary "vip"\'s 541 s clock by 60 s -- the mission would end by the limit instead of its own deadline',
+    ]);
+    expect(timeLimitFailures({ ...late, objectives: [escort({ seconds: 540 })] }, 'm')).toEqual([]);
+    expect(timeLimitFailures({ ...late, objectives: [escort({})] }, 'm')).toEqual([]);
+    expect(timeLimitFailures({ ...late, objectives: [escort({ seconds: 900, primary: false })] }, 'm')).toEqual([]);
+  });
   it('ignores a secondary deadline and a hold clock', () => {
     const m = { ...base, objectives: [
       { id: 'a', type: 'raze', primary: false, seconds: 900 },
