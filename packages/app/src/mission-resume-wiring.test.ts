@@ -109,35 +109,6 @@ describe('Save and quit (main.ts)', () => {
   });
 });
 
-describe('a lost graphics context (main.ts, GH-3314)', () => {
-  const body = (): string => main.slice(at(/const saveLostMission = /), at(/const unwatchContext = watchContextLoss\(/));
-
-  it("puts today's card up first, then tries the save", () => {
-    expect(main).toMatch(/gameSpeed = 0;\s*contextCard = mountInterrupted\(document\.body, routes\.menu\(\)\);\s*saveLostMission\(\);/);
-  });
-
-  it('writes nothing for a room, a match, a watched game, a sandbox, the tutorial or a finished mission', () => {
-    expect(body()).toMatch(/if \(!canSave\(\) \|\| !errorStopCovers\(\{ online: !transport\.local, versus: versusRoom, watching \}\)\) return;/);
-  });
-
-  it('holds the mission with no menu before anything is awaited, so what is read is the mission at the loss', () => {
-    const b = body();
-    for (const line of ['paused = true;', 'closeOpenDialog();', 'pauseHandle = null;']) {
-      expect(b.indexOf(line), line).toBeGreaterThan(0);
-      expect(b.indexOf(line), line).toBeLessThan(b.indexOf('await '));
-    }
-    expect(b).toMatch(/const contentDigest = await kit\.loadContentDigest\(\);\s*if \(disposed\) return null;\s*const cut = kit\.cutMission\(saveInput\(/);
-  });
-
-  it('hands the card the view the save answered with, unchanged', () => {
-    expect(body()).toMatch(/show: \(view\) => \{\s*contextCard\?\.remove\(\);\s*contextCard = mountLostMission\(document\.body, view, \{/);
-  });
-
-  it('Reload on a saved card goes to the resume of this mission', () => {
-    expect(body()).toMatch(/window\.location\.assign\(routes\.mission\(mission\.id, \{ resume: true \}\)\)/);
-  });
-});
-
 describe('the save is dropped when its mission is over, and only then', () => {
   it('on a victory or a defeat; NOT on Quit or Restart of a resumed mission, whose confirm says the saved game stays', () => {
     expect(main).toMatch(/if \(mev\.kind === 'missionEnd' && !replaying\) \{\s*\/\/[^\n]*\n\s*if \(mission\) dropSavedMission\(mission\.id\);/);

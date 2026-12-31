@@ -276,3 +276,182 @@ describe('a unit without a magazine keeps today\'s card: the whole shipped roste
     expect(got.text).toContain('Rounds 8 of 8');
   });
 });
+
+// GH-3284: the restock line, on the card, over the sim's own clock. The team keeps its last two; the carrier hands out a round every
+// 5 s after 10 quiet seconds. No oracle here is worked out: the seconds are literals, and the counts are checked against the events.
+describe('a team that restocks says so on its card (GH-3284)', () => {
+  const TEAM: UnitTypeJson = { ...BODY, id: 'rl_team', weapons: [{ ...MISSILE, magazine: 4, hold_last: 2 }] };
+  const CARRIER: UnitTypeJson = {
+    id: 'rl_carrier', role: 'apc', hull: { hp: 3000, armor: { front: 200, side: 200, rear: 200 }, transport_slots: 4 }, mobility: { speed_tiles_s: 1 },
+    sensors: { optics: 1, sight_tiles: 4, signature: 1 }, aura: { area: [{ radius: 2, affects: 'foot', stationary: true, restock_s: 5 }] },
+  };
+  const at = (n: number): number => fx.from(n + 0.5);
+  /** A team beside a standing carrier, another far from it, and an enemy team beside a carrier of its own. */
+  function depot(): Screen & { team: number; far: number; carrier: number; foe: number; foeCarrier: number; line(id: number): string[] } {
+    const sim = new Sim({ seed: 0x3284, width: 48, height: 24, capacity: 16 });
+    const teamT = sim.addUnitType(TEAM);
+    const carrierT = sim.addUnitType(CARRIER);
+    const team = sim.spawn(teamT, 0, at(4), at(4));
+    const carrier = sim.spawn(carrierT, 0, at(5), at(4));
+    const far = sim.spawn(teamT, 0, at(4), at(16));
+    const foe = sim.spawn(teamT, 1, at(44), at(20));
+    const foeCarrier = sim.spawn(carrierT, 1, at(45), at(20));
+    const w = screen(sim);
+    const line = (id: number): string[] => [...w.show([id]).querySelectorAll('.rl-card__cond [data-restock]')].map((el) => el.textContent ?? '');
+    return { ...w, team, far, carrier, foe, foeCarrier, line };
+  }
+  const run = (sim: Sim, ticks: number): void => {
+    for (let i = 0; i < ticks; i++) sim.tick();
+  };
+
+  it('a full team says nothing about it, beside a carrier or away from one', () => {
+    const w = depot();
+    run(w.sim, 20);
+    expect(w.cond(w.team)).toBe('Rounds 4 of 4');
+    expect(w.cond(w.far)).toBe('Rounds 4 of 4');
+  });
+
+  it('low is amber and says what the rounds are kept for; the count line itself is the approved one', () => {
+    const w = depot();
+    w.sim.state.storesLeft[w.far * 2] = 2;
+    expect(w.rounds(w.far)).toEqual([{ text: 'Rounds 2 of 4', state: 'low', cls: 'rl-warn' }]);
+    expect(w.cond(w.far)).toBe('Rounds 2 of 4 · last 2 kept for vehicles and aircraft');
+    w.sim.state.storesLeft[w.far * 2] = 3;
+    expect(w.rounds(w.far)).toEqual([{ text: 'Rounds 3 of 4', state: 'stocked', cls: 'rl-info' }]);
+    expect(w.cond(w.far)).toBe('Rounds 3 of 4');
+  });
+
+  it('counts down to the next round, takes it, starts again, and stops when full', () => {
+    const w = depot();
+    w.sim.state.storesLeft[w.team * 2] = 2;
+    const seen: string[] = [];
+    const got: number[] = [];
+    for (let i = 0; i < 600; i++) {
+      for (const e of w.sim.tick()) if (e.kind === 'restocked') got.push(e.left);
+      const now = w.line(w.team)[0] ?? '';
+      if (seen[seen.length - 1] !== now) seen.push(now);
+    }
+    expect(got).toEqual([3, 4]);
+    const count = ['next round in 5\u00a0s', 'next round in 4\u00a0s', 'next round in 3\u00a0s', 'next round in 2\u00a0s', 'next round in 1\u00a0s'];
+    // Until the sim is 200 ticks old its "never fired" and "never hit" ages are already past the quiet time, so the clock runs at once.
+    expect(seen.filter((x) => x.startsWith('next'))).toEqual([...count, ...count]);
+    expect(seen[seen.length - 1]).toBe('');
+    expect(w.cond(w.team)).toBe('Rounds 4 of 4');
+  });
+
+  it('the seconds and their "s" are one word to the line breaker, so a full line never leaves a lone "s" under it', () => {
+    const w = depot();
+    run(w.sim, 20);
+    w.sim.state.storesLeft[w.team * 2] = 2;
+    run(w.sim, 1);
+    const words = w.cond(w.team).split(' '); // the ordinary space, where a browser may break the line
+    expect(words.slice(-4)).toEqual(['next', 'round', 'in', '5\u00a0s']);
+  });
+
+  it('says why it waits: just fired, under fire, moving', () => {
+    const w = depot();
+    const hulk = w.sim.spawn(w.sim.addUnitType(HULK), 1, at(12), at(4));
+    let fired = 0;
+    for (let i = 0; i < 400 && fired === 0; i++) fired += w.sim.tick().filter((e) => e.kind === 'fire' && e.shooter === w.team).length;
+    expect(fired).toBe(1);
+    expect(w.line(w.team)).toEqual(['restock waiting: just fired']);
+    w.sim.debugKill(hulk);
+    run(w.sim, 240);
+    expect(w.line(w.team)[0]).toMatch(/^next round in \d\u00a0s$/);
+    // The team walks a step without leaving the carrier's reach.
+    w.sim.queueCommand({ kind: 'move', ids: [w.team], x: at(6), y: at(5) });
+    run(w.sim, 3);
+    expect(w.line(w.team)).toEqual(['restock waiting: moving']);
+  });
+
+  it('halted by an enemy on its way: the sim counts it as standing, so the card does not say "moving" beside the clock', () => {
+    const w = depot();
+    w.sim.spawn(w.sim.addUnitType(HULK), 1, at(9), at(4)); // inside effective range from the start
+    w.sim.state.storesLeft[w.team * 2] = 0; // it will not shoot, so it does not walk on either
+    run(w.sim, 20);
+    w.sim.queueCommand({ kind: 'attackMove', ids: [w.team], x: at(12), y: at(4) });
+    run(w.sim, 5);
+    expect(w.sim.state.moving[w.team]).toBe(1); // still under its order
+    const x = w.sim.state.posX[w.team];
+    run(w.sim, 20);
+    expect(w.sim.state.posX[w.team]).toBe(x); // and going nowhere
+    expect(w.cond(w.team)).toMatch(/^No rounds left \(0 of 4\) · next round in \d\u00a0s$/);
+    // A plain move does walk, and says so.
+    w.sim.queueCommand({ kind: 'move', ids: [w.team], x: at(4), y: at(6) });
+    run(w.sim, 5);
+    expect(w.cond(w.team)).toBe('moving · No rounds left (0 of 4) · restock waiting: moving');
+  });
+
+  it('under fire: an enemy that hits it holds the clock, and the card says so', () => {
+    const w = depot();
+    w.sim.state.storesLeft[w.team * 2] = 2; // keeps its last two, so it does not answer men on foot and `just fired` cannot be the reason
+    const riflesT = w.sim.addUnitType({ ...RIFLES, id: 'rl_rifles_foe' });
+    w.sim.spawn(riflesT, 1, at(9), at(4));
+    const hp = w.sim.state.hp[w.team];
+    for (let i = 0; i < 200 && w.sim.state.hp[w.team] === hp; i++) w.sim.tick();
+    expect(w.sim.state.hp[w.team]).toBeLessThan(hp);
+    expect(w.sim.state.storesLeft[w.team * 2]).toBe(2); // it fired nothing back
+    expect(w.line(w.team)).toEqual(['restock waiting: under fire']);
+  });
+
+  it('empty and away from every supply point: how to restock; not while it still has a round', () => {
+    const w = depot();
+    run(w.sim, 20);
+    w.sim.state.storesLeft[w.far * 2] = 1;
+    expect(w.line(w.far)).toEqual([]);
+    w.sim.state.storesLeft[w.far * 2] = 0;
+    expect(w.cond(w.far)).toBe('No rounds left (0 of 4) · restocks beside a parked Namer, Eitan or Kipod, or at the camp or workshop');
+  });
+
+  it('an empty team in a house beside a parked carrier: the house is the reason, and outside the clock runs', () => {
+    const w = depot();
+    const inside = w.sim.addUnitType({ ...TEAM, id: 'rl_inside', abilities: ['garrison'] });
+    const house = w.sim.addStructureType({ id: 'rl_house', name: 'House', hp_per_tile: 3000, garrison_slots: 2, rubble_cover: 1 });
+    const s = w.sim.addStructure(house, [5 * 48 + 5]);
+    const id = w.sim.spawn(inside, 0, at(4), at(5));
+    w.sim.state.storesLeft[id * 2] = 0;
+    run(w.sim, 20);
+    expect(w.line(id)[0]).toMatch(/^next round in \d\u00a0s$/);
+    w.sim.queueCommand({ kind: 'garrison', ids: [id], structure: s });
+    for (let i = 0; i < 200 && w.sim.state.garrisonedIn[id] < 0; i++) w.sim.tick();
+    expect(w.sim.state.garrisonedIn[id]).toBe(s);
+    run(w.sim, 5);
+    w.sim.state.storesLeft[id * 2] = 0;
+    expect(w.line(id)).toEqual(["can't restock inside a building"]);
+  });
+
+  it('an empty team in a world with no supply point at all is not told to go to one', () => {
+    const w = field();
+    w.sim.state.storesLeft[w.crew * 2] = 0;
+    expect(w.cond(w.crew)).toBe('No rounds left (0 of 3)');
+  });
+
+  it('a carrier that restocks says so on its own line, and still reads as holding position; the enemy\'s says nothing', () => {
+    const w = depot();
+    const carry = (id: number): string => w.show([id]).querySelector('.rl-card__carry')?.textContent ?? '';
+    expect(carry(w.carrier)).toContain('restocks missile teams when parked');
+    expect(w.cond(w.carrier)).toBe('holding position');
+    expect(carry(w.foeCarrier)).not.toMatch(/restock/);
+    // And a carrier with no such effect, which is every shipped one.
+    const plain = w.sim.spawn(w.sim.addUnitType({ ...CARRIER, id: 'rl_plain', aura: undefined }), 0, at(20), at(4));
+    expect(carry(plain)).not.toMatch(/restock/);
+  });
+
+  it('an enemy team\'s restock is not shown', () => {
+    const w = depot();
+    w.sim.state.storesLeft[w.foe * 2] = 0;
+    run(w.sim, 20);
+    expect(w.line(w.foe)).toEqual([]);
+    expect(w.cond(w.foe)).toBe('holding position');
+  });
+
+  it('no unbracketed word under the pseudo-locale', () => {
+    const w = depot();
+    run(w.sim, 20);
+    w.sim.state.storesLeft[w.team * 2] = 2;
+    w.sim.state.storesLeft[w.far * 2] = 0;
+    setCatalogue('pseudo', en, pseudo);
+    const texts = [w.cond(w.team), w.cond(w.far), w.show([w.carrier]).querySelector('.rl-card__carry')?.textContent ?? ''];
+    for (const text of texts) expect(text.replace(/⟦[^⟧]*⟧/g, '').replace(/[^A-Za-z]+/g, ' ').trim(), text).toBe('');
+  });
+});

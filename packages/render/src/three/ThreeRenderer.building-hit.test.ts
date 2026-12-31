@@ -5,6 +5,7 @@
  * Harness: the faked `WebGLRenderer` of `ThreeRenderer.versus-leaks.test.ts` (fog starts all-unseen and nothing
  * calls `frame()`, so a tile is in sight only where a test writes 2 into the fog grid).
  */
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { planDebris } from './units/debris-flight';
@@ -17,6 +18,7 @@ import { hexToLinear } from './terrain/shared';
 import { paletteHex } from './palette-hex';
 import buildingHitDust from '../../../../data/vfx/building_hit_dust.json';
 import missileImpact from '../../../../data/vfx/missile_impact.json';
+import mbtLaviJson from '../../../../data/units/kdf/mbt_lavi.json';
 import type { EmitterSpec } from '../vfx/emitters';
 
 vi.mock('three', async (importOriginal) => {
@@ -103,6 +105,7 @@ interface Priv {
   holeRoot(s: number): unknown;
   surfaceAlong(...args: unknown[]): unknown;
   cutBuildingHole(...args: unknown[]): void;
+  cutClassHole(...args: unknown[]): void;
   spawnCollapseDebris(structure: number, fly: boolean): number;
   missileFx: { missiles: unknown[] };
   spawnMissileImpactFx(l: Record<string, unknown>): void;
@@ -126,9 +129,9 @@ function world(type: UnitTypeJson, room: Room = {}): { sim: Sim; r: ThreeRendere
   return { sim, r, p, shooter: shooterId, house };
 }
 
-function fireAt(shooterId: number, house: number, weaponId: string, tick = 5): SimEvent {
+function fireAt(shooterId: number, house: number, weaponId: string, tick = 5, willHit = true): SimEvent {
   return {
-    kind: 'fire', tick, shooter: shooterId, target: -1, structure: house, weaponId, pHit: 0, roll: 0, willHit: true,
+    kind: 'fire', tick, shooter: shooterId, target: -1, structure: house, weaponId, pHit: 0, roll: 0, willHit,
     breakdown: { accuracy: 0, rangeFalloff: 0, coverMod: 0, motionMod: 0, stanceMod: 0 },
   } as unknown as SimEvent;
 }
@@ -835,4 +838,167 @@ describe('a missile that hits a building bursts at the hit point on the wall, 30
       r.dispose();
     });
   }
+});
+
+/** Two weapons behind one shooter id, which is all a `structureHit` names. */
+const squadOf = (id: string, ...guns: Record<string, unknown>[]): UnitTypeJson => ({
+  ...shooter(id, guns[0] ?? RIFLE_GUN),
+  weapons: guns.flatMap((g) => shooter(id, g).weapons ?? []),
+});
+const RIFLE_GUN = { id: 'rifles', type: 'small_arms', penetration: 8 };
+/** An RPG and rifles in one squad. */
+const MIXED = squadOf('t_mixed', { id: 'rpg7', type: 'rpg', penetration: 300 }, RIFLE_GUN);
+
+// GH-3297: the sim's `fire` says whether the round will hit (`willHit`), and a round that misses a building damages nothing
+// (splash reaches units only), so no `structureHit` is ever its own. Recorded, it was claimed by the same shooter's next one.
+describe('a round that misses a building is not claimed by the next hit on it (GH-3297)', () => {
+  interface Seen { cuts: number; bursts: number; pieces: number; puffs: number; owed: number }
+  /** `events`, one `onEvents` a list, every bolt and missile flown out, and what the building got. */
+  function seen(type: UnitTypeJson, events: (s: number, house: number) => SimEvent[][]): Seen {
+    const { sim, r, p, shooter: s, house } = world(type);
+    // Where every hit's hole goes through (this fixture draws no building mesh to cut).
+    const cut = vi.spyOn(p, 'cutClassHole');
+    const burst = vi.spyOn(p, 'spawnBuildingHitFx');
+    const puff = vi.spyOn(p, 'spawnFacePuff');
+    for (const list of events(s, house)) r.onEvents(list);
+    sim.tickCount = 1000; // the sim has finished every tick that resolves a round: a missile may land
+    landBolts(r);
+    for (let i = 0; i < 400 && p.missileFx.missiles.length > 0; i++) r.frame(1, 50);
+    expect(p.missileFx.missiles).toHaveLength(0);
+    const out = { cuts: cut.mock.calls.length, bursts: burst.mock.calls.length, pieces: p.debris!.liveCount, puffs: faceDraws(puff).length, owed: p.pendingStructShots.length };
+    r.dispose();
+    return out;
+  }
+  const PUFF_ONLY: Seen = { cuts: 0, bursts: 0, pieces: 0, puffs: 1, owed: 0 };
+
+  // The shipped Lavi: its `gun_120` misses, its `coax_mg` hits eight ticks later.
+  it("the Lavi's missed gun_120, then its coax_mg hits: the machine gun's puff, no burst and no hole", () => {
+    expect(
+      seen(mbtLaviJson as unknown as UnitTypeJson, (s, h) => [
+        [fireAt(s, h, 'gun_120', 5, false)],
+        [fireAt(s, h, 'coax_mg', 12), hit(s, h, 13)],
+      ]),
+    ).toEqual(PUFF_ONLY);
+  });
+
+  it("a squad's RPG misses, then its rifles hit: the rifles' puff, no burst and no hole", () => {
+    expect(
+      seen(MIXED, (s, h) => [
+        [fireAt(s, h, 'rpg7', 5, false)],
+        [fireAt(s, h, 'rifles', 12), hit(s, h, 13)],
+      ]),
+    ).toEqual(PUFF_ONLY);
+  });
+
+  it('a tank round that hits after one that missed is still its own: one burst, one hole', () => {
+    const got = seen(mbtLaviJson as unknown as UnitTypeJson, (s, h) => [
+      [fireAt(s, h, 'gun_120', 5, false)],
+      [fireAt(s, h, 'gun_120', 25), hit(s, h, 26)],
+    ]);
+    expect([got.cuts, got.bursts, got.owed]).toEqual([1, 1, 0]);
+    expect(got.pieces).toBeGreaterThan(0);
+  });
+
+  // An indirect round is matched too (it holes the roof), about 33 ticks after its fire at this range.
+  it('a mortar bomb that misses cuts no roof when the same squad hits the building with its rifles', () => {
+    const squad = squadOf('t_mortar', { id: 'mortar_60', type: 'mortar', penetration: 30 }, RIFLE_GUN);
+    const events = (landed: boolean) => (s: number, h: number): SimEvent[][] => [
+      [fireAt(s, h, 'mortar_60', 5, landed)],
+      [fireAt(s, h, 'rifles', 37), hit(s, h, 38)],
+    ];
+    // The premise, so the ticks cannot drift into an empty test: a bomb that lands is matched to a hit on tick 38.
+    expect(seen(squad, events(true))).toMatchObject({ cuts: 1, owed: 0 });
+    expect(seen(squad, events(false))).toEqual(PUFF_ONLY);
+  });
+
+  it('a missile that hits late, after one that missed, is still matched (GH-1957)', () => {
+    const got = seen(MIXED, (s, h) => [
+      [fireAt(s, h, 'rpg7', 38, false)],
+      [fireAt(s, h, 'rpg7', 40)],
+      [hit(s, h, 75)],
+    ]);
+    expect([got.cuts, got.owed]).toEqual([1, 0]);
+  });
+});
+
+// GH-3298: a wall's pieces are sized by the weapon's STEP, not by the splash it has in the game. Before, a Hellfire knocked 8
+// pieces off a building and the motorcycle's RPG 10, against the 20 of every other warhead: the two with a game splash value
+// were shrunk by it. Every shipped weapon on the warhead step is read off the unit JSON, so a new one cannot slip past.
+describe('weapons on the warhead step throw the same masonry off a wall (GH-3298)', () => {
+  interface Weapon { id: string; type: string; splash_tiles?: number }
+  const UNITS = new URL('../../../../data/units/', import.meta.url);
+  /** One entry for each weapon and splash: an id two units share with different reaches (the drones' `warhead`) is two. */
+  const roster = new Map<string, Weapon>();
+  const key = (w: Weapon): string => (w.splash_tiles === undefined ? w.id : `${w.id} ${w.splash_tiles}`);
+  const read = (dir: URL): void => {
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (ent.isDirectory()) read(new URL(`${ent.name}/`, dir));
+      else if (ent.name.endsWith('.json')) for (const w of (JSON.parse(readFileSync(new URL(ent.name, dir), 'utf8')) as { weapons?: Weapon[] }).weapons ?? []) roster.set(key(w), w);
+    }
+  };
+  read(UNITS);
+  const warheads = [...roster.values()].filter((w) => (MUNITIONS.structure_hits.weapons as Record<string, string>)[w.id] === 'warhead');
+  /** The classes whose direct round throws masonry from the hit face, as authored `type`s (`HIT_FACE_CLASSES`). */
+  const atTheFace = warheads.filter((w) => ['apfsds', 'autocannon', 'atgm', 'rpg', 'heat', 'he'].includes(w.type));
+
+  /** The velocity of every piece a hit by `w` throws: how many, how far and which way. */
+  function thrown(w: Weapon): string[] {
+    const { sim, r, p, shooter: s, house } = world(shooter('t_roster', { id: w.id, type: w.type, penetration: 120, ...(w.splash_tiles !== undefined ? { splash_tiles: w.splash_tiles } : {}) }));
+    r.onEvents([fireAt(s, house, w.id), hit(s, house)]);
+    sim.tickCount = 1000; // the sim has finished the tick that resolves the round: a missile may land
+    landBolts(r);
+    for (let i = 0; i < 600 && p.missileFx.missiles.length > 0; i++) r.frame(1, 50);
+    expect(p.missileFx.missiles).toHaveLength(0);
+    const out: string[] = [];
+    for (let shape = 0; shape < 3; shape++) {
+      for (let i = 0; i < 32; i++) {
+        const slot = p.debris!.slot(shape, i);
+        if (slot.t[3] === 0 && slot.p0[0] === 0) continue;
+        out.push([slot.v0[0], slot.v0[1], slot.v0[2]].map((v) => v.toFixed(4)).join(' '));
+      }
+    }
+    r.dispose();
+    return out.sort();
+  }
+
+  it('the rest of the step throws nothing at the face: the indirect rounds (their landing draws its own) and the charges', () => {
+    expect([...new Set(warheads.filter((w) => !atTheFace.includes(w)).map((w) => w.id))].sort()).toEqual(['charges', 'dpicm_155', 'grad_122', 'howitzer_155', 'mortar_60', 'mortar_82', 'vest']);
+  });
+
+  it('every missile and RPG throws 20; the tank round keeps its own 22-piece breach', () => {
+    expect(Object.fromEntries(atTheFace.map((w) => [key(w), thrown(w).length]))).toEqual({
+      gun_120: 22, // its class's `breach` row (GH-3088)
+      'hellfire 0.8': 20, kornet: 20, manpad: 20, 'rpg 0.9': 20, rpg7: 20, spg9: 20, spike_atgm: 20,
+      'warhead 1.2': 20, 'warhead 1.3': 20, zaron_missile: 20,
+    });
+  });
+
+  it('and as far: the same hit throws the same pieces the same way, whichever of them fired', () => {
+    const reference = thrown(roster.get('kornet')!);
+    expect(reference).toHaveLength(20);
+    for (const w of atTheFace) if (w.id !== 'gun_120' && w.id !== 'bomblet_dive') expect(thrown(w), w.id).toEqual(reference);
+  });
+
+  it('a ground burst is still sized by the splash: the motorcycle RPG lands 10 pieces', () => {
+    const { r, p } = world(LAVI);
+    (p as unknown as { spawnDebris(m: unknown, x: number, y: number): number }).spawnDebris({ cls: 'direct_he', splash: 0.9 }, 10, 10);
+    expect(p.debris!.liveCount).toBe(10);
+    r.dispose();
+  });
+});
+
+describe('a swarm drone’s bomblet bursts on a building at the light step (GH-3298)', () => {
+  it('no wall burst of a missile’s, the small dust, one burst per 10 ticks: it is a 0.5-tile grenade', () => {
+    const swarm = JSON.parse(readFileSync(new URL('../../../../data/units/enemy/drone_swarm.json', import.meta.url), 'utf8')) as { weapons: { id: string; type: string; splash_tiles: number }[] };
+    const d = swarm.weapons.find((w) => w.id === 'bomblet_dive')!;
+    const { r, p, shooter: s, house } = world(shooter('t_roster', { id: d.id, type: d.type, range_tiles: 30, effective_range_tiles: 20, accuracy: 0.9, penetration: 10, damage: 60, rof_per_min: 6, splash_tiles: d.splash_tiles } as never));
+    r.onEvents([fireAt(s, house, d.id)]);
+    expect(p.pendingStructShots).toHaveLength(1);
+    const shot = p.pendingStructShots[0] as never as { dustMul?: number; wallBurst?: unknown; minTicks?: number; munition: { cls: string; splash: number } };
+    expect(shot.wallBurst).toBeUndefined();
+    expect(shot.minTicks).toBe(10);
+    expect(shot.dustMul).toBeCloseTo(0.2847, 4);
+    expect(shot.munition.cls).toBe('direct_he');
+    expect(shot.munition.splash).toBeCloseTo(1.3 * 0.2847, 3);
+  });
 });

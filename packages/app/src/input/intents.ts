@@ -449,8 +449,8 @@ export interface Resolution {
    * (`IntentWorld.outOfRounds`). Those units are NOT walked at the enemy: they get a `halt` where they stand (one inside a
    * building keeps its post and gets nothing), and the rest of the selection gets exactly the order it would have had without
    * them. `'all'` when nothing but that halt came of the click: the deny cue (`orderDenied`) and the `blocked` cursor, although
-   * `intents` is not empty. `'some'` when somebody else acts. No note here: the words are the card and feed slice's (GH-3284),
-   * which reads this flag.
+   * `intents` is not empty. `'some'` when somebody else acts. GH-3284: the resolution carries a `note` that says so, unless the
+   * others' order already has one.
    */
   outOfRounds?: 'all' | 'some';
   /**
@@ -560,7 +560,14 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
       const halt: PlayerIntent[] = stay.length > 0 ? [{ kind: 'halt', ids: stay }] : [];
       const res: Resolution =
         others.length > 0 ? resolvePointer(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
-      return { ...res, intents: [...res.intents, ...halt], outOfRounds: res.intents.length === 0 ? 'all' : 'some' };
+      const all = res.intents.length === 0;
+      // GH-3284: say why the team did not go. One note a click: what the others' order has to say wins, and the card says the rest.
+      return {
+        ...res,
+        intents: [...res.intents, ...halt],
+        outOfRounds: all ? 'all' : 'some',
+        note: res.note ?? { text: t('intent.attack.noRounds'), tone: all ? 'mute' : 'info' },
+      };
     }
     const focused = resolveFocus(world, ids, target, ctx.hostileAt ?? { x, y });
     if (focused) return focused;

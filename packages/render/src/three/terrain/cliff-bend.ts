@@ -5,7 +5,7 @@
  * field. Where the rock has moved in from its tile's line, the open ground is carried in to its foot (`pushRoundFloor`).
  */
 import { WORLD_PER_LEVEL } from './shared';
-import { readShift, ridgeRoundField, roundFrom, ROUND_STEPS, sameBytes, SHIFT, type RoundField } from './cliff-round';
+import { readShift, ridgeRoundField, roundFrom, ROUND_STEPS, sameBytes, SHIFT, type RoundField, type RoundStrength } from './cliff-round';
 import { smoothLevel, smoothLightNormal, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
@@ -16,10 +16,20 @@ export const BEND_FOLLOW = 0.25;
 export const BEND_UNDER = 0.15;
 export const BEND_UNDER_SINK = 0.03;
 
-/** The field of a map's rock (`ridgeRoundField`), or null where its outline does not curve. */
+/** Each surface's field. A surface is made once and never written, so it stands for the terraces, levels and mounds on it. */
+const FIELDS = new WeakMap<TerrainSurface, { readonly decor: Uint8Array; readonly strength: RoundStrength; readonly field: RoundField | null }>();
+
+/**
+ * The field of a map's rock (`ridgeRoundField`), or null where its outline does not curve. Kept with the surface (GH-3348):
+ * one rebuild asks for it five times, and each time the whole map was read again to find that nothing had moved.
+ */
 export function cliffRoundField(input: TerrainInput, surface: TerrainSurface): RoundField | null {
   if (input.cliffsRound === undefined || input.decor === null || surface.levels === null) return null;
-  return ridgeRoundField({ decor: input.decor, terrace: surface.terrace, levels: surface.levels, mounds: surface.humps?.mask ?? null, width: input.width, height: input.height }, input.cliffsRound);
+  const had = FIELDS.get(surface);
+  if (had !== undefined && had.decor === input.decor && had.strength === input.cliffsRound) return had.field;
+  const field = ridgeRoundField({ decor: input.decor, terrace: surface.terrace, levels: surface.levels, mounds: surface.humps?.mask ?? null, width: input.width, height: input.height }, input.cliffsRound);
+  FIELDS.set(surface, { decor: input.decor, strength: input.cliffsRound, field });
+  return field;
 }
 
 /** Where a thing at `(x, y, z)` stands once the field has moved it: what stands at the ground's height keeps to the ground. */
