@@ -523,7 +523,9 @@ The first candidate that passes wins. Reach is 6 tiles for a soft (mid-mission) 
 other end of a mirrored map, so a camp there would have set its units down in a different pattern. The helper
 takes one more argument, `out`, the heading the unit comes out along: each ring is then a fan, the lattice point
 `out` looks at and one step to either side in turn, and a map and its half-turn twin give half-turn twins. With
-`out` it also refuses the line between a closed tile and an open one, and a tile with a wheeled barrier, and takes
+`out` it also refuses the line between a closed tile and an open one, a tile with a wheeled barrier, and a place
+whose walk is more than one tile longer than the straight way (being reachable is not enough: the first form put
+men across a wall when a way round it fitted in the window), and takes
 a hull whose middle is off its centre as reaching its longer way both ways (both camps build facing the same way,
 which is not the twin's facing). Without `out`, which is what every start uses, the search is the one above, to
 the bit.

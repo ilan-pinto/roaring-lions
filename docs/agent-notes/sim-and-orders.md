@@ -2099,7 +2099,8 @@ would close all three and the valve's residue with them; it is not built.
 ## Where a unit appears in play (GH-3294, GH-1360 slice S6, 31 Dec 2026)
 
 One rule, `Sim.freeSpotNear(..., out)`: the place asked for if the unit's body is clear of everybody there, else the nearest
-that is, within `SOFT_FREE_SPOT_REACH` (6 tiles), fanning out to both sides of the heading `out`. When nothing is clear the
+that is, within `SOFT_FREE_SPOT_REACH` (6 tiles) and not across a wall (the walk there is at most a tile longer than the straight
+way), fanning out to both sides of the heading `out`. When nothing is clear the
 place asked for comes back: never a refusal, never a throw. **A caller that must treat both ends of a versus map alike passes
 `out`**: without it the rings are walked from north, which the other end of the map sees upside down.
 
