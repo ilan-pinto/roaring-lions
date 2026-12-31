@@ -284,6 +284,9 @@
 // `timer_s` 15, not when a unit enters `z_field`, so a first order in another direction no longer strands step 4. One play field, in the tutorial
 // alone; no golden pin, `tuning.ts` export or snapshot row moved (1267915231 -> 2341398842). THE EPOCH NUMBER IS OPEN until the join: it is written
 // 12 as `dev` reads today, but this lands after the release that ships 12, and the timer is play, so the join takes the next one.
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 2341398842 } as const;
+// Epoch 12, fingerprint 2800232465: three medic teams start beside their squads (GH-3508): the `at` of one placement each in
+// `bir_tarsha_4_clearance`, `mina_sahil_4_clearance` and `umm_zeitoun_1_recon`. No golden pin, `tuning.ts` export or snapshot row moved
+// (2341398842 -> 2800232465). THE EPOCH NUMBER IS OPEN until the join, as on the line above.
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 2800232465 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
