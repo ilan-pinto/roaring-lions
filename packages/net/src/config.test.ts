@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
+import { FIELD_WORKS_LOGISTICS, fieldWorksRequest, fieldWorksRoom, FLAG_SETUP_CAP_MINUTES, FLAG_SETUP_MAPS, flagSetupFor, flagSetupRoom, matchCapMinutesOf, matchCapTicksOf, missileStockRoom, MAP_CAP_MINUTES, MATCH_CAP_MINUTES_DEFAULT, endOfSeat, matchCapMinutes, matchCapTicks, maxLogCmdChars, sidesOfFactions, sidesOfMatchup, FACTION_MATCHUP_MAPS, VERSUS_FAIR_MAPS, factionsOfMatchup, isFactionPair, matchupAllowed, matchupField, validateConfig, fnv1a32, isSnapshotTick, snapshotEvery, versusMapAllowed, winModeAllowed, winModeOpen, winModeRequest, winModesOffered, WIN_MODE_FAIR_FACTION_CELLS, WIN_MODE_FAIR_MAPS, type MatchConfig } from './config';
 
 export const CONFIG: MatchConfig = {
   matchId: 'm1', code: 'ABCDEF', seed: 20260727, map: 'beit_sahwan_outskirts', mode: 'sandbox',
@@ -448,6 +448,23 @@ describe('capture the flag v2: flagSetup, FLAG_SETUP_MAPS and the cap twin (GH-9
     expect(validateConfig(flagRoom({ flagSetup: true, winMode: 'points' }))).toBeNull();
     expect(validateConfig({ ...CONFIG, flagSetup: true, winMode: 'flag' })).toBeNull();
     for (const bad of [1, 'true', false, null, {}, [true]]) expect(validateConfig(flagRoom({ flagSetup: bad })), String(bad)).toBeNull();
+  });
+});
+
+describe('GH-3283: the missile stock travels in the config', () => {
+  const versus = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    ...CONFIG, mode: 'versus', map: 'tel_marum', seats: [{ ...CONFIG.seats[0], side: 0 }, { ...CONFIG.seats[1], side: 1 }], ...extra,
+  });
+  it('absent is missiles without limit; strictly true plays the stock, and survives the wire', () => {
+    expect(missileStockRoom(validateConfig(versus()) as MatchConfig)).toBe(false);
+    const on = versus({ missileStock: true });
+    expect(validateConfig(JSON.parse(JSON.stringify(on)))).toEqual(on);
+    expect(missileStockRoom(validateConfig(on) as MatchConfig)).toBe(true);
+  });
+  it('refused with any other value, and in a sandbox room', () => {
+    for (const v of [false, 1, 'true', null]) expect(validateConfig(versus({ missileStock: v })), String(v)).toBeNull();
+    expect(validateConfig(CONFIG)).not.toBeNull();
+    expect(validateConfig({ ...CONFIG, missileStock: true })).toBeNull();
   });
 });
 

@@ -257,6 +257,7 @@ import {
 import { ANIMATED_CURSORS, type CursorName } from './input/cursor';
 import { cursorAt, pointerPoint, simBreachWorld, simIntentWorld, type PointerView } from './input/pointer';
 import { breachHoverLine, breachTeamSelected, resolveBreachOrder } from './input/breach';
+import { breachesSeenEmptied, createBreachWatch, type BreachSight } from './ui/breach-lines';
 import { aimFootprint, callSupport, supportAim } from './input/support-call';
 import { callRally, canRally } from './input/rally-call';
 import { beginPatrol, patrolClick, patrolPointOk, type PatrolDraft } from './input/patrol';
@@ -3995,6 +3996,13 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // prints its line and sends nothing even if the button were ever shown there.
   const breachRoomOpen = breachOpenIn(netConfig?.mode);
   const breachWorld = simBreachWorld(sim, me, (wx, wy) => renderer.isVisible(wx, wy));
+  const breachInterrupted = createBreachWatch(sim, me);
+  const breachSight: BreachSight = {
+    viewer: me,
+    side: (id) => sim.state.side[id],
+    pos: (id) => ({ x: fx.toNumber(sim.state.posX[id]), y: fx.toNumber(sim.state.posY[id]) }),
+    isVisible: (x, y) => renderer.isVisible(x, y),
+  };
   /**
    * What the mission will take off Conduct for breaching structure `s`, for the line beside the armed cursor.
    *
@@ -4891,11 +4899,12 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     const kit = await saveKit().catch(() => null);
     if (disposed || stale()) return null; // left by another way while the kit loaded: nothing to cut, write or leave
     if (kit === null) return t('save.err.encode_failed');
-    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, savedMissionOtherThan, confirmReplaceOther } = kit;
+    const { cutMission, loadContentDigest, sealMission, writeSuspended, openSuspendStore, saveFailureText, savedToKeep, confirmReplace } = kit;
     if (runtime === null || startInputs === null || resolvedMission === undefined) return saveFailureText('encode_failed');
-    // The slot holds ONE save. Replacing another mission's is the player's decision, asked before anything is cut or written.
-    const other = savedMissionOtherThan(openSuspendStore(() => window.localStorage), resolvedMission.id);
-    if (!(await confirmReplaceOther(other, (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name))) return { declined: true };
+    // The slot holds ONE save. Replacing another mission's, or this one's from further on, is the player's decision, asked before anything
+    // is cut or written.
+    const kept = savedToKeep(openSuspendStore(() => window.localStorage), resolvedMission.id, sim.tickCount);
+    if (!(await confirmReplace(kept, (id) => (missionManifest as Record<string, MissionSummary | undefined>)[id]?.name))) return { declined: true };
     if (disposed || stale()) return null; // torn down while the replace question was open: nothing to cut, write or leave
     // The content digest (every map's JSON) loads at the save, not with the kit, which rides every mission boot (`loadContentDigest`).
     const contentDigest = await loadContentDigest().catch(() => null);
@@ -5619,7 +5628,6 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     audio.setPaused(true);
     hud.paintSpeed();
     void kit.saveAfterLoss({
-      missionId: mission.id,
       record: async () => {
         const contentDigest = await kit.loadContentDigest();
         if (disposed) return null;
@@ -7088,6 +7096,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     if (!tickQuiet) audio.updateEngines(sim, (wx, wy) => renderer.isVisible(wx, wy));
     pinnedSince.onEvents(events);
     if (!tickQuiet) voice.onTick(events);
+    // GH-3300: the enemy thrown out of a breached building, said only where this screen's fog shows him.
+    if (!tickQuiet) for (let n = breachesSeenEmptied(events, breachSight); n > 0; n--) hud.note(t('intent.breach.farSide'), 'warn', { tier: 'important' });
+    // GH-3300: asked every tick, so a stretch of quiet catch-up ticks does not leave it a stale clock to compare with.
+    const interrupted = breachInterrupted();
+    if (interrupted > 0 && !tickQuiet) hud.note(t('intent.breach.interrupted'), 'warn', { tier: 'important' });
     // PA-25: a Free Play sandbox has no runtime, and the alert layer below
     // used to run only beside one -- so a sandbox fight left the feed empty.
     // The sim half of the layer needs nothing a mission has; the one mission
@@ -8847,6 +8860,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
 
     updateHover();
   };
+  // GH-3455: the tick loop paints the top bar, and a resumed mission lands paused, so no tick runs to paint it. Painted HERE and not
+  // beside its `pause()`: the paint reads things declared far below that (`intelMoments`, `bindings`), and throws if it runs first.
+  if (resumed !== null) hud.onTick();
   rafId = requestAnimationFrame(loop);
   // GH-2958: a hidden tab gets no animation frames, so the loop above stops and this seat would stop acking; the room
   // behind-stalls on it within 2 s and both players wait for as long as the tab stays hidden. The room's frames keep arriving
