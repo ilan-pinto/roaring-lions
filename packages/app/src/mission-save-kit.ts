@@ -14,4 +14,5 @@ export { clearResumeProblem, loadResume, noteResumeProblem, peekResumeMoved, pee
 export { MissionRecording } from './net/mission-recording';
 export { saveFailureText } from './ui/resume-copy';
 export { confirmReplaceOther } from './mission-save-replace';
+export { saveAfterLoss } from './context-loss-save';
 export { resumeRow } from './ui/resume-row';
