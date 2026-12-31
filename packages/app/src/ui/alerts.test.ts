@@ -1046,3 +1046,24 @@ describe('alertsForTick — held ground and supply lines (F2)', () => {
     }
   });
 });
+
+describe('alertsForTick — rounds (GH-3284); the sim-fed half is rounds-feed.test.ts', () => {
+  const empty = (entity: number): SimEvent => ({ kind: 'storesEmpty', tick: 0, entity, slot: 0, weaponId: 'w' }) as SimEvent;
+  const refilled = (entity: number): SimEvent => ({ kind: 'restocked', tick: 0, entity, slot: 0, weaponId: 'w', left: 4, of: 4 }) as SimEvent;
+  const dry: AlertWorld = { ...world, roundsSpent: () => true, roundsFull: () => true };
+  const keys = (alerts: readonly { line: { key: string } | null }[]): (string | undefined)[] => alerts.map((a) => a.line?.key);
+
+  it('two teams that run dry on one tick are one line with a count, and so are two that are full', () => {
+    const out = alertsForTick(initAlertState(), [empty(0), empty(1)], [], dry, 40);
+    expect(out.alerts).toHaveLength(1);
+    expect(out.alerts[0]).toMatchObject({ kind: 'rounds', count: 2, line: { key: 'alert.roundsOut', params: { name: 'Rifle squad', more: 1 } } });
+    const back = alertsForTick(out.state, [refilled(0), refilled(1)], [], dry, 60);
+    expect(back.alerts[0]).toMatchObject({ kind: 'rounds', count: 2, line: { key: 'alert.roundsFull', params: { name: 'Rifle squad', more: 1 } } });
+  });
+
+  it('a unit lost on the tick it runs dry, or on the tick it fills, is a loss and nothing else', () => {
+    expect(keys(alertsForTick(initAlertState(), [empty(0)], [lost(0, 'inf_squad')], dry, 40).alerts)).toEqual([expect.stringMatching(/^alert\.(?!rounds)/)]);
+    const { state } = alertsForTick(initAlertState(), [empty(0)], [], dry, 40);
+    expect(keys(alertsForTick(state, [refilled(0)], [lost(0, 'inf_squad')], dry, 60).alerts)).toEqual([expect.stringMatching(/^alert\.(?!rounds)/)]);
+  });
+});

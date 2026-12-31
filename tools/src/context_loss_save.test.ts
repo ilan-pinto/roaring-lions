@@ -38,7 +38,6 @@ describe('a lost graphics context in a campaign mission (GH-3314)', () => {
         // Read at the event, as the app does with the sim held: the harness cannot hold it, so nothing is awaited first.
         const cut = cutMission({ sim, runtime, contentDigest: shippedContentDigest(), missionId: MISSION, seed: 424242, build: 'test', savedAt: 1, campaign: {} });
         pending = saveAfterLoss({
-          missionId: MISSION,
           record: async () => {
             if (!cut.ok) return null;
             const sealed = await sealMission(cut.cut);
@@ -54,7 +53,7 @@ describe('a lost graphics context in a campaign mission (GH-3314)', () => {
     await pending;
 
     expect(atLoss).not.toBeNull();
-    expect(views).toEqual(['saved']);
+    expect(views).toEqual(['saving', 'saved']);
     const read = readSuspended(store);
     if (read.state !== 'ready') throw new Error(`no saved game: ${read.state}`);
     expect(read.record.simTick).toBe(SECONDS_BEFORE * 20);
