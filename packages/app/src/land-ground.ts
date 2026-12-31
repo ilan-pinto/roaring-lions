@@ -1,5 +1,6 @@
 /**
- * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text) or `"coast"` (GH-3325, further down).
+ * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text), `"coast"` (GH-3325, further down), or
+ * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`).
  *
  * What the player is to see (the picture the lead approved on Tel Marum): a quiet, less saturated open ground with fine
  * stones where the cobble image was, so a unit stands out from it; weak brown earth at the foot of the cliffs and in the pass;
@@ -28,6 +29,7 @@
 import type { RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
+import { isLowGround, lowGroundTones } from './land-low-ground';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -96,6 +98,9 @@ export const COAST_GROUND = {
   dust: 'karst.1',
   rockLit: 'limestone.3',
   rock: 'limestone.5',
+  // The arid theme's own blocked tone, named here for `land.rock_step` alone (GH-3390): a rock top is drawn in the blocked tone
+  // lifted toward the lit rock and snapped to the palette, so it moves a step only when both keys do.
+  rockTop: 'limestone.4',
   tuft: 'limestone.5',
   haze: 'limestone.1',
 } as const;
@@ -107,6 +112,15 @@ export const COAST_GROUND_RAMP = 'sand';
  * olive vehicles; this one is 5 to 8% darker (Beit Sahwan II and IV). Every other coast key steps down its own ramp.
  */
 export const COAST_GROUND_OPEN_DUSK = 'limestone.3';
+/**
+ * How strongly the field soil and the dust are mixed over the sand, where the map's block does not say (GH-3390: `land.soil`,
+ * `land.dust`). These two are the Beit Sahwan ground the lead approved. `land.rock_step` moves the kurkar down its ramp:
+ * the lit key, the shaded key and the blocked tone the rock top is lifted from, all three, because the top is drawn as the
+ * blocked tone 0.4 of the way to the lit rock, snapped to the palette, and stays where it was unless both move. On
+ * `deir_amun_3` the bank's top is 279 blocked tiles; at step 0 it is `limestone.4` and measured 3.4 to 10.9 L* under the
+ * open ground in a real frame (20 to 24 before the land block), which read as ground a unit could be sent onto. At step 1
+ * it is `limestone.5`.
+ */
 export const COAST_EARTH_STRENGTH = 0.55;
 export const COAST_DUST_STRENGTH = 0.85;
 
@@ -129,12 +143,16 @@ export function withLandGround(
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
   const asked = map.land?.ground;
-  if (asked !== 'calm' && asked !== 'coast') return { options, ground: 'none' };
+  if (asked !== 'calm' && asked !== 'coast' && !isLowGround(asked)) return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = asked === 'coast';
-  const tones = coast
+  // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
+  const rockStep = map.land?.rockStep ?? 0;
+  const tones = isLowGround(asked)
+    ? lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep)
+    : coast
     ? {
         ...options.terrainTones,
         open: color(dusk ? COAST_GROUND_OPEN_DUSK : COAST_GROUND.open),
@@ -143,8 +161,10 @@ export function withLandGround(
         macroHue: [tone(COAST_GROUND.macro[0]), tone(COAST_GROUND.macro[1])] as [string, string],
         earth: tone(COAST_GROUND.earth),
         calmScatter: [tone(COAST_GROUND.flecks[0]), tone(COAST_GROUND.flecks[1])] as const,
-        rock: tone(COAST_GROUND.rock),
-        rockLit: tone(COAST_GROUND.rockLit),
+        rock: tone(rampStep(COAST_GROUND.rock, rockStep)),
+        rockLit: tone(rampStep(COAST_GROUND.rockLit, rockStep)),
+        // Not at step 0, and never stepped again at dusk: a map that names no step keeps its theme's own blocked tone.
+        ...(rockStep > 0 ? { blocked: color(rampStep(COAST_GROUND.rockTop, rockStep)) } : {}),
         haze: tone(COAST_GROUND.haze),
         decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
         landform: true as const,
@@ -152,7 +172,7 @@ export function withLandGround(
         // GH-3325: a map may weaken its own field soil (`land.soil`); the dusk soil over dusk sand read as shadow.
         earthStrength: map.land?.soil ?? COAST_EARTH_STRENGTH,
         landDust: tone(COAST_GROUND.dust),
-        landDustStrength: COAST_DUST_STRENGTH,
+        landDustStrength: map.land?.dust ?? COAST_DUST_STRENGTH,
       }
     : {
         ...options.terrainTones,

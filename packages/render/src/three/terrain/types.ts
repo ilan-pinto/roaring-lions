@@ -173,6 +173,9 @@ export interface TerrainInput {
   landform?: true;
   /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
   landFields?: true;
+  /** GH-3394: with `landFields`, the field's two bytes lie on the map's low ground instead (`low-ground.ts`): a wadi's bars and
+   *  bed, or a salt flat's crust and damp rim. */
+  lowGround?: 'gravel' | 'salt';
   /**
    * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the
    * ground builder lays the field soil and the house dust into the vertex colours. Built once, at the first terrain build

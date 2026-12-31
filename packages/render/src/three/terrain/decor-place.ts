@@ -31,6 +31,7 @@ import {
 import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
+import { barShareAt, channelEdgeAt, lowBankAt, lowInside, lowPlanOf } from './low-ground';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
   clumpEdgeDistance,
@@ -1222,6 +1223,7 @@ function emitTile(c: DecorContext, pass: number, x: number, y: number, out: Deco
   else if (pass === 1) emitOpenGround(c, x, y, out);
   else if (pass === 2) {
     if (c.extra) emitOpenScatter(c, c.extra, x, y, out);
+    if (c.input.lowGround === 'gravel') emitBarRocks(c, x, y, out);
   } else if (c.input.waterside) emitWaterside(c, c.input.waterside, x, y, out);
 }
 
@@ -1668,6 +1670,41 @@ function keepSand(keep: number, px: number, pz: number): boolean {
  * boulder only): a cedar here is no cover, blocks no sight line and stops
  * no vehicle. The band-6 occlusion outline keeps a unit behind one legible.
  */
+/** GH-3394: off the bank, this share of the tiles that would hold a wadi shrub keep it. */
+const LOW_SHRUB_SHARE = 0.25;
+
+/** GH-3394: a wadi's shrubs gather along the bank, and some along the channels' edges; on the bars and in the channels there are
+ *  none. Out on the plain the clump rules thin them as they do on any land map. A salt flat has none of its own. */
+function lowShrubAt(input: TerrainInput, x: number, y: number): boolean {
+  const plan = lowPlanOf(input);
+  if (lowBankAt(plan, input.width, input.height, x, y)) return true;
+  if (tileHash(x + 37003, y + 37111) >= LOW_SHRUB_SHARE) return false;
+  if (lowInside(plan, input.width, input.height, x + 0.5, y + 0.5) < 0) return input.lowGround === 'gravel' && (plan.high[y * input.width + x] as number) === 0;
+  return input.lowGround === 'gravel' && channelEdgeAt(plan, input.width, input.height, x, y);
+}
+
+/** GH-3394: small loose stones (the `rock` models at under 0.6) among the boulders of a field that lies on a wadi's bars. Only on a
+ *  boulder tile, which stops a vehicle already: on open ground a stone that stands up could read as something to hide behind. */
+function emitBarRocks(c: DecorContext, x: number, y: number, out: DecorPlacement[]): void {
+  const { input, surface } = c;
+  if (input.boulder?.[y * input.width + x] !== 1) return;
+  const plan = lowPlanOf(input);
+  for (let k = 0; k < 3; k++) {
+    const px = x + 0.1 + 0.8 * tileHash(x * 7 + k + 36011, y * 5 + k + 36107);
+    const pz = y + 0.1 + 0.8 * tileHash(x * 5 + k + 36209, y * 7 + k + 36313);
+    if (barShareAt(plan, input.width, input.height, px, pz) < 0.5) continue;
+    out.push({
+      family: 'rock',
+      variant: Math.floor(tileHash(x * 19 + k + 36407, y * 23 + k + 36503) * VARIANTS_PER_FAMILY),
+      x: px,
+      z: pz,
+      y: surfaceWorldY(surface, px, pz),
+      yawTurns: tileHash(x * 29 + k + 36607, y * 31 + k + 36709),
+      scale: 0.3 + 0.28 * tileHash(x * 37 + k + 36809, y * 41 + k + 36901),
+    });
+  }
+}
+
 function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, out: DecorPlacement[]): void {
   const { input, grove, surface, graph } = c;
   const { width, blocked, cover, decor, boulder } = input;
@@ -1683,7 +1720,8 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   // dropped or turned into scrub there; the scrub and the stones still gather.
   const treesStay = input.landFields === true;
   if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
-  if (c.edgeDist !== null && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
+  // GH-3394: no loose stone group on a wadi or a salt flat, where a heap on open ground would read as something to hide behind.
+  if (c.edgeDist !== null && input.lowGround === undefined && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
   const chipP = foot ? s.chipFoothill : s.chipPlain;
   const scaleRoll = tileHash(x + 303, y + 7001);
@@ -1756,6 +1794,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     family = 'boulder';
     scale = 0.45 + scaleRoll * 0.6;
   } else if (roll < treeP + boulderP + s.bush) {
+    if (input.lowGround !== undefined && !lowShrubAt(input, x, y)) return;
     // GH-3187 (clumps): the bush band keeps its width, so no other family's tile moves; a second roll on its own stream
     // keeps the bush near an edge and drops it on the open field, and a kept one is a group of low cushions.
     if (c.edgeDist !== null) {
