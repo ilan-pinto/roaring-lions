@@ -71,6 +71,7 @@ vi.mock('three', async (importOriginal) => {
     domElement: unknown = {};
     shadowMap = { enabled: false, type: actual.PCFShadowMap };
     info = { reset(): void {}, render: { calls: 0, triangles: 0 }, autoReset: true };
+    initTexture(): void {} // GH-3424: the first frame with a unit uploads its pictures
     setClearColor(): void {}
     setPixelRatio(): void {}
     getPixelRatio(): number {
