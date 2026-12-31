@@ -16,6 +16,6 @@ Each sheet has four views: the skyline, the map's edge at play zoom, the south e
 
 - **Good:** the grass outside meets the grass inside on the lit side, with no visible seam. No two of the Wadi Halam maps share a skyline.
 - **Ein Qasab III:** its two side valleys sit the same distance from the corner, so the skyline is a mirror image of itself. Moving one would cure it.
-- **Dark slabs on the ridge** where two hill pieces meet: two each on Wadi Halam III and V zoomed out, one on the green ground map. Wadi Halam IV, already approved, has one.
+- **Dark slabs on the ridge** are the kit's own slot, not a bad join: `bd_wall_far_b` is "a narrow slot cut back into the wall", and its shaded side shows as a slab when zoomed out. One slab for each of that piece: two on Wadi Halam III and V, one on Wadi Halam I, the green ground map, Jebel Matar and Wadi Halam IV, none on Wadi Halam II.
 - **A paper-thin yellow terrace** at the mouth of every side valley. It is in the kit, so Wadi Halam IV has it too.
 - **The ground outside is brighter than unseen ground inside**, and softer than the map at play zoom. Both are as on Wadi Halam IV.
