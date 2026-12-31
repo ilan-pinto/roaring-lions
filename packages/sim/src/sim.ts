@@ -15,7 +15,7 @@ import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
 import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG, FLOW_UNREACHABLE } from './flowfield';
-import { assignFormation, type FormationUnit } from './formation';
+import { assignFormation, type FormationUnit, type WalkMemo } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
   FM_CALL_CASUALTY,
@@ -6744,6 +6744,9 @@ export class Sim {
    */
   private stepPatrolStance(): void {
     if (!this.patrolLive) return;
+    // GH-3484: a leg is an order a unit, so each searches the ground round its waypoint for a free tile. They share the walks. The memo lives
+    // for this pass only, in which nothing opens or closes a tile (a halt and a move write no mask), and is made by the first leg.
+    let walks: WalkMemo | undefined;
     for (let i = 0; i < this.count; i++) {
       if (this.stance[i] !== STANCE_PATROL || this.alive[i] === 0) continue;
       if (this.routed[i] === 1 || this.prisoner[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
@@ -6768,7 +6771,7 @@ export class Sim {
       const k = i * MAX_PATROL_WAYPOINTS + this.patrolIdx[i];
       this.patrolIdx[i] = (this.patrolIdx[i] + 1) % n;
       this.patrolLegIds[0] = i;
-      this.applyMove({ kind: 'move', ids: this.patrolLegIds, x: this.patrolX[k], y: this.patrolY[k] }, true);
+      this.applyMove({ kind: 'move', ids: this.patrolLegIds, x: this.patrolX[k], y: this.patrolY[k] }, true, (walks ??= []));
     }
   }
 
@@ -7749,8 +7752,8 @@ export class Sim {
   /** The `move` / `attackMove` order (moved here whole from `applyCommands` for
    *  N3 Task 9). `patrolLeg` is true only for a leg `stepPatrolStance` issues
    *  itself, the one move that does not reset `stance`: every other caller is a
-   *  command off the queue, and "any order overrides a held stance". */
-  private applyMove(cmd: Extract<Command, { kind: 'move' | 'attackMove' }>, patrolLeg: boolean): void {
+   *  command off the queue, and "any order overrides a held stance". `walks` is that pass's memo of the ground it has searched (GH-3484). */
+  private applyMove(cmd: Extract<Command, { kind: 'move' | 'attackMove' }>, patrolLeg: boolean, walks?: WalkMemo): void {
     const gx = this.clampX(cmd.x);
     const gy = this.clampY(cmd.y);
     // A goal no GROUND unit can stand on has to become one that it can.
@@ -8069,6 +8072,7 @@ export class Sim {
         // script never mixes sides in one command), so the first member
         // stands in for all of them here.
         reserved: this.reservedTilesFor(this.side[members[0].id], cmd.ids),
+        walks,
       });
       for (const s of assigned) slots.set(s.id, [s.x, s.y]);
     }

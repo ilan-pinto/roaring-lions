@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fx } from './fixed';
 import type { FormationJson } from './formation-template';
 import { FlowField } from './flowfield';
+import { sharedWalk, walk, WALK_MEMO_MAX, type WalkMemo } from './formation';
 import { Sim } from './sim';
 import { FIELD_BUILD_BUDGET_CELLS } from './tuning';
 import { encodeSim, internals, restoreSim, SnapshotRefused } from './snapshot';
@@ -327,6 +328,69 @@ describe('an order a unit, all in one tick, is spread as well: the unit stands u
       expect(copy.hash(), `tick ${t}`).toBe(w.sim.hash());
       copy.tick();
       w.sim.tick();
+    }
+  });
+});
+
+// A patrol gives each unit an order of its own round the same waypoint, so each one's slot search walked the same ground again, wider and
+// wider as the near tiles filled (GH-3484 step 2). The pass now remembers its walks and hands them from leg to leg.
+describe('the legs of one patrol pass share their walks over the ground (GH-3484)', () => {
+  type Leg = (cmd: unknown, patrolLeg: boolean, walks?: WalkMemo) => void;
+  /** Two beats on side 0 (one of them with the trucks) and one on side 1, with boulders, so there are two masks. */
+  function beats(share: boolean): { sim: Sim; legs: { n: number; memos: Set<WalkMemo> } } {
+    const w = fieldBudgetWorld();
+    // On the columns the trucks' ranks fall on, with a gap every fourth row: a truck seated by the foot walk would stand on a boulder.
+    for (let x = 34; x <= 46; x += 3) for (let y = 20; y < 44; y++) if (y % 4 !== 3) w.sim.setBoulder(x, y, true);
+    const legs = { n: 0, memos: new Set<WalkMemo>() };
+    const own = w.sim as unknown as { applyMove: Leg };
+    const applyMove = own.applyMove.bind(w.sim);
+    own.applyMove = (cmd, patrolLeg, walks): void => {
+      if (patrolLeg) {
+        legs.n++;
+        if (walks !== undefined) legs.memos.add(walks);
+      }
+      applyMove(cmd, patrolLeg, share ? walks : undefined);
+    };
+    const beat = (ids: readonly number[], x: number, y: number, x2: number, y2: number): void =>
+      w.sim.queueCommand({ kind: 'setStance', ids: [...ids], stance: 'patrol', waypoints: [[fx.from(x + 0.5), fx.from(y + 0.5)], [fx.from(x2 + 0.5), fx.from(y2 + 0.5)]] });
+    beat(w.ids.slice(0, 80), 20, 12, 24, 50);
+    beat(w.ids.slice(80), 46, 31, 20, 50);
+    beat(w.east, 40, 20, 60, 50);
+    return { sim: w.sim, legs };
+  }
+
+  // Red before the memo: no leg is handed one. Mutation: a fresh memo for each leg in `stepPatrolStance`: 200 of them.
+  it('200 legs in one tick are handed one memo, and it holds a few walks, not one a leg', () => {
+    const { sim, legs } = beats(true);
+    sim.tick();
+    expect(legs.n).toBe(200);
+    expect(legs.memos.size).toBe(1);
+    const [memo] = legs.memos;
+    // Three waypoints, two masks, and a radius of 8, 16 or 32.
+    expect(memo.length).toBeGreaterThan(3);
+    expect(memo.length).toBeLessThanOrEqual(18);
+  });
+
+  // Mutations, each red here: `sharedWalk` compares no mask, no origin (both coordinates), or no depth.
+  it('every unit stands where it stands without the sharing, tick by tick, over the beat and back', () => {
+    const a = beats(true).sim;
+    const b = beats(false).sim;
+    for (let t = 0; t < 900; t++) {
+      a.tick();
+      b.tick();
+      expect(a.hash(), `tick ${t}`).toBe(b.hash());
+    }
+  }, 60_000);
+
+  // Mutation: drop the clear when the memo is full. It grows past WALK_MEMO_MAX.
+  it('the memo is bounded: more walks than it holds are walked again, not kept', () => {
+    const mask = new Uint8Array(32 * 32);
+    const memo: WalkMemo = [];
+    expect(WALK_MEMO_MAX).toBe(64);
+    for (let k = 0; k < 3 * WALK_MEMO_MAX; k++) {
+      const origin = [k % 32, (k - (k % 32)) / 32] as const;
+      expect(sharedWalk(memo, mask, 32, 32, origin, 4)).toEqual(walk(mask, 32, 32, origin, 4));
+      expect(memo.length).toBeLessThanOrEqual(WALK_MEMO_MAX);
     }
   });
 });
