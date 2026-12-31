@@ -60,7 +60,8 @@ export function picturesOf(materials: readonly THREE.Material[]): THREE.Texture[
   return [...out];
 }
 
-function materialsUnder(root: THREE.Object3D): THREE.Material[] {
+/** Every material under `root`, hidden subtrees included, each once. */
+export function materialsUnder(root: THREE.Object3D): THREE.Material[] {
   const out = new Set<THREE.Material>();
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;

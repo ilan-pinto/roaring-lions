@@ -699,6 +699,7 @@ import {
   hasColdTextures,
   warmColdTextures,
   coldTexturesUnder,
+  isColdTexture,
   type ImageDecoder,
 } from './units/gltf-loader';
 import { stepTurretFacing } from './units/frame-state';
@@ -939,8 +940,9 @@ import {
 import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
-import { SharedTextures } from './units/shared-textures';
+import { materialsUnder, picturesOf, SharedTextures } from './units/shared-textures';
 import { TiledUploads, type TileUploader } from './units/tiled-upload';
+import { LinkedFirstUse, unitsOnField, type LinkingProgram } from './units/field-warm';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -1502,6 +1504,9 @@ export class ThreeRenderer implements Renderer {
   /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
    *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
+  /** GH-3424: the first use of each program once it has linked, and whether the field's pictures are up (`warmForField`). */
+  private readonly linkedFirstUse = new LinkedFirstUse();
+  private fieldPicturesUploaded = false;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -5617,6 +5622,7 @@ export class ThreeRenderer implements Renderer {
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
     this.warmScenePrograms();
+    this.warmForField();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -14189,6 +14195,43 @@ export class ThreeRenderer implements Renderer {
    */
   private warmScenePrograms(): void {
     this.warmPrograms('scene', this.scene);
+  }
+
+  /**
+   * GH-3424: the load's warm for the units standing on the field. The first frame that has a unit uploads the pictures of every unit
+   * type on the field, and every frame gives the programs that have linked since their first use (`units/field-warm.ts`). Legacy path
+   * and `programWarmOn` as `warmPrograms`: a node boot keeps its own way.
+   */
+  private warmForField(): void {
+    const gl = this.glRenderer;
+    if (gl === null || this.nodeDrawn() || !programWarmOn()) return;
+    if (!this.fieldPicturesUploaded && this.snapshottedCount > 0) {
+      this.fieldPicturesUploaded = true;
+      this.uploadFieldPictures(gl);
+    }
+    const programs = (gl.info as Partial<THREE.WebGLInfo> | undefined)?.programs;
+    if (programs) this.linkedFirstUse.step(programs as unknown as readonly LinkingProgram[]);
+  }
+
+  /**
+   * GH-3424: every picture of every unit type on the field, both sides, in view or not (a fogged enemy too), through three's own
+   * `initTexture`, so none goes up inside the frame that first finds it. A picture still encoded (`isColdTexture`) is left alone.
+   */
+  private uploadFieldPictures(gl: THREE.WebGLRenderer): void {
+    const units = unitsOnField(
+      this.sim.state,
+      this.snapshottedCount,
+      (typeIdx) => this.sim.unitTypes[typeIdx].id,
+      (typeId, side) => this.vehicleTemplateKey(typeId, side)
+    );
+    const pictures = new Set<THREE.Texture>();
+    for (const { key, typeId, side } of units) {
+      const roots: THREE.Object3D[] = (this.infantryTemplates(typeId, side) ?? []).map((t) => t.root);
+      const hull = this.vehicleMeshTemplates.get(key);
+      if (hull !== undefined) roots.push(hull.root);
+      for (const root of roots) for (const picture of picturesOf(materialsUnder(root))) pictures.add(picture);
+    }
+    for (const picture of pictures) if (!isColdTexture(picture)) gl.initTexture(picture);
   }
 
   /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */

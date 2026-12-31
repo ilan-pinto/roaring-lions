@@ -2,6 +2,6 @@
   "units": [],
   "rules": [],
   "fixes": [
-    "On the large Milh Flats map, the picture stutters less the first time you zoom all the way out."
+    "On the large Milh Flats map, the picture stutters far less the first time you zoom all the way out or move to units you have not looked at yet."
   ]
 }
