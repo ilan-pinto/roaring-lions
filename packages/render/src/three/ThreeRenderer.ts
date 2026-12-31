@@ -937,7 +937,7 @@ import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { SharedTextures } from './units/shared-textures';
-import { TiledUploads } from './units/tiled-upload';
+import { TiledUploads, type TileUploader } from './units/tiled-upload';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -4003,7 +4003,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -10224,26 +10225,40 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload. Legacy renderer only (a node boot has no
-   * `glRenderer` and uploads as it did); a picture of one tile or less is left to three. While a type is listed in
+   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload (GH-3302: on a node boot too, through the
+   * backend's own `tiles`); a picture of one tile or less is left to three. While a type is listed in
    * `uploadingWreckTypes` its dead buildings keep their standing clone (`updateBuildingMeshes`).
    */
   private queueWreckUpload(structureId: string, pictures: readonly THREE.Texture[]): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const queued = pictures.filter((t) => this.tiledUploads.add(t));
     if (queued.length === 0) return;
     this.tiledUploadCount.pictures += queued.length;
     this.uploadingWreckTypes.set(structureId, queued);
   }
 
+  /**
+   * GH-3302: whether this boot can send a picture in tiles at all: the legacy renderer, or a node backend that says how. Yes too
+   * while a node boot has no backend yet: `init` builds it, and the game loads every building before that. If it then has no
+   * tiles, `stepFullArtHolds` lets the art go at its first use.
+   */
+  private tilesHere(): boolean {
+    return this.glRenderer !== null || (this.nodeWanted && this.nodeBackend === null) || this.nodeBackend?.tiles !== undefined;
+  }
+
+  /** GH-3302: what the tiled uploads go through on this boot, or null when there is nothing to send to (a lost device). */
+  private tileUploader(): TileUploader | null {
+    return this.glRenderer ?? this.nodeBackend?.tiles?.() ?? null;
+  }
+
   /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
   private stepTiledUploads(): void {
     // (A held full art's pictures, GH-3168, are in the same queue with no wreck type behind them.)
     if (this.uploadingWreckTypes.size === 0 && this.tiledUploads.size === 0) return;
-    const gl = this.glRenderer;
-    // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
-    // (its bitmap is still open) when the context is back and something draws it.
-    if (gl === null || gl.getContext().isContextLost()) {
+    const to = this.tileUploader();
+    // A lost context (or device) took what was allocated with it. Every picture goes back to three, which uploads a started one
+    // whole (its bitmap is still open) when the context is back and something draws it.
+    if (to === null || this.glRenderer?.getContext().isContextLost() === true) {
       this.dropTiledUploads();
       return;
     }
@@ -10261,7 +10276,7 @@ export class ThreeRenderer implements Renderer {
       }
       if (urgent !== undefined) this.tiledUploads.first(urgent);
       this.tiledUploadCount.steps++;
-      this.tiledUploadCount.finished += this.tiledUploads.step(gl).length;
+      this.tiledUploadCount.finished += this.tiledUploads.step(to).length;
     }
     // Every frame, not only when a picture finished: a picture disposed under the queue (its template replaced) leaves it too.
     for (const [id, pictures] of this.uploadingWreckTypes) {
@@ -10286,12 +10301,12 @@ export class ThreeRenderer implements Renderer {
    * 45 ms frame, read in play. Held, the twin goes on drawing while `tiledUploads` sends the picture in 17 steps, a frame
    * apart, and the full model shows the frame the picture is whole. The hit's own effects never waited on the building's art.
    *
-   * Legacy renderer only (a node boot has no `glRenderer` and uploads as it did). Nothing is held for a type with no twin
+   * On a node boot too since GH-3302, through the backend's own `tiles` (which `init` builds after this has run). Nothing is held for a type with no twin
    * template, for one whose instances were refused their twin (they draw full art from the first frame), or for one whose
    * pictures three already has (the shanty's go up at load, `UPLOAD_FULL_ART_AT_LOAD`).
    */
   private holdFullArt(structureId: string): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const template = this.buildingMeshIdleTemplates.get(structureId);
     if (template === undefined || !this.buildingMeshLod1Templates.has(structureId)) return;
     if (this.structureInstances.handles(structureId) && !this.structureInstances.hasLod1(structureId)) return;
@@ -10342,8 +10357,8 @@ export class ThreeRenderer implements Renderer {
       }
       if (!this.fullArtWanted(id)) continue;
       // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this paint, as it did
-      // before the hold (three uploads the picture whole, in a frame nobody is playing).
-      if (!this.frameLive) {
+      // before the hold (three uploads the picture whole, in a frame nobody is playing). Nor where nothing can send tiles.
+      if (!this.frameLive || this.tileUploader() === null) {
         this.releaseFullArt(id);
         continue;
       }
@@ -10365,13 +10380,14 @@ export class ThreeRenderer implements Renderer {
    * back to three, which uploads it whole at its first draw.
    */
   private releaseFullArt(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, held] of [...this.heldFullArt]) {
       if (structureId !== undefined && id !== structureId) continue;
       const left = held.pictures.filter((t) => this.tiledUploads.has(t));
-      if (left.length > 0 && gl !== null) {
+      if (left.length > 0 && to === null) for (const t of left) this.tiledUploads.drop(t);
+      else if (left.length > 0 && to !== null) {
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         this.tiledUploadCount.rushed++;
       }
       this.heldFullArt.delete(id);
@@ -10385,14 +10401,15 @@ export class ThreeRenderer implements Renderer {
    * in place of a building standing in clear air; one that has not started is three's to upload whole at its first draw.
    */
   private rushWreckUploads(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, pictures] of [...this.uploadingWreckTypes]) {
       if (structureId !== undefined && id !== structureId) continue;
-      if (gl !== null) {
-        const left = pictures.filter((t) => this.tiledUploads.has(t));
+      const left = pictures.filter((t) => this.tiledUploads.has(t));
+      if (to === null) for (const t of left) this.tiledUploads.drop(t);
+      else {
         // Only a started picture is finished here; the others go back to three and are not counted as made whole.
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         if (left.length > 0) this.tiledUploadCount.rushed++;
       }
       this.uploadingWreckTypes.delete(id);

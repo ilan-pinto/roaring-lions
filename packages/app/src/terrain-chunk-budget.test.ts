@@ -168,6 +168,8 @@ describe('Wadi Tarfan (48x48) is exactly as it was', () => {
     expect(row.layers.decor.main.calls).toBe(10);
     expect(row.layers.decor.ao.calls).toBe(4);
     expect(row.decorInstancesWalked, 'the exact per-instance cull and sort, both cameras').toBeGreaterThan(2000);
+    // Every small shrub's bark and foliage is counted with the batches' own. Falsify: read `instanceCount` alone in the census.
+    expect(row.decorInstances).toBe(1591);
   });
 
   it('and still submits the whole ditch (the follow-up the lead decides): over 18M triangles', () => {

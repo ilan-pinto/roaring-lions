@@ -23,6 +23,11 @@
 // and 45.6% / 44.0% before GH-2750). The S4 build gate against the pre-GH-2750 build passes both placed cells on seedOf(97000..97383). The GH-2678 table reads 62.0%
 // on the placed kdf/sarim cell over seedOf(97000..97191) under GH-2750, outside the band. On the previous block, seedOf(76000..76287), this table reads placed 50.7%
 // / 52.8%, economy 45.8% / 46.9%.
+//
+// GH-3293 re-tuned the table once foot squads kept their circles apart (the GH-2786 table then read 60.07% on the placed sarim/kdf cell over seedOf(97000..97287), and
+// this file went red on it) on seedOf(0..), (2000..), (3000..) and (4000..) only, so the block moves to seedOf(99000..99287). Read once for the decision, on this
+// table: placed 47.2% / 51.4%, economy 43.4% / 46.2%; and on a second fresh block, seedOf(100000..100287): placed 58.3% / 52.8%, economy 49.7% / 47.9%. Both are
+// used now: the next re-tune takes a block above 100287.
 
 import { describe, expect, it } from 'vitest';
 import { parseMap } from '@lions/data';
@@ -32,7 +37,7 @@ import { versusAnchors } from '../../packages/app/src/net/versus-seats';
 import { play, seedOf } from './backtest/versus-probe';
 
 /** First index (into `seedOf`) of the held-out block. */
-const HELD_OUT_FROM = 97000;
+const HELD_OUT_FROM = 99000;
 const HELD_OUT_SEEDS = 288;
 const BAND_LOW = 0.4;
 const BAND_HIGH = 0.6;

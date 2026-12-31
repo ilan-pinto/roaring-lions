@@ -233,6 +233,7 @@ export default defineConfig(
       'packages/sim/src/air-only-world.test-helper.ts',
       'packages/sim/src/runs-world.test-helper.ts',
       'packages/sim/src/wire-world.test-helper.ts',
+      'packages/sim/src/rise-world.test-helper.ts',
       'packages/sim/src/idle-wall-world.test-helper.ts',
       'packages/sim/src/turret-world.test-helper.ts',
       'packages/sim/src/device-world.test-helper.ts',

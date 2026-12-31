@@ -174,8 +174,10 @@ describe('the world: the unchanged plan on the thirty sweep seeds', () => {
     for (const seed of SWEEP_SEEDS) {
       const r = play(shipped, seed);
       expect([r.result, r.stars, r.roe], `seed ${seed}`).toEqual(['victory', 3, 100]);
-      expect([97, 99, 101, 103], `seed ${seed} won in ${r.seconds} s`).toContain(r.seconds);
-      expect([245, 255], `seed ${seed} credits`).toContain(r.credits);
+      // 105 since GH-3293 (foot teams have bodies): seeds 4 and 16, two seconds later; 97 to 103 before.
+      expect([97, 99, 101, 103, 105], `seed ${seed} won in ${r.seconds} s`).toContain(r.seconds);
+      // 235 since GH-3293 (foot teams have bodies): seed 3 alone.
+      expect([235, 245, 255], `seed ${seed} credits`).toContain(r.credits);
       for (const t of [30, 60]) {
         const c = r.seen[t];
         expect(c.alive, `seed ${seed}: alive at ${t} s`).toBe(true);
