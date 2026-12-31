@@ -35,8 +35,8 @@ Unchanged: the diver's own arrival burst and its drawn ring (the `grenade` row a
 the ground, and the sim. The hole is slightly larger and now cracked, because `light_he` rounds draw the `direct_he`
 hole (as the 40 mm already does).
 
-**Join with GH-3292** (builder-j, smaller fireballs): the diver's arrival burst is the `grenade` class, so GH-3292's
-smaller grenade ball applies to it too. Both branches edit `data/vfx/munitions.json`, in different keys.
+**Join with GH-3292** (builder-j, smaller fireballs): the diver's arrival burst is `missile_impact` at 0.6 of its
+size, not the `grenade` class, so GH-3292's smaller grenade ball does not apply to it. Both branches edit `data/vfx/munitions.json`, in different keys.
 
 ## Checks
 
