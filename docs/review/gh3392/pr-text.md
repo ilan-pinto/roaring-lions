@@ -63,8 +63,8 @@ All on `7fd402a96`:
 
 ## Domain skills consulted
 
-- `levant-terrain`: the land of the Lower Galilee and the Yarmouk valley, pale limestone breaking through thin winter pasture on slopes and crests, with smooth, stone-free hollows. Checked against seven reference photos, as links only. The stone is `limestone.2` at 0.8 with `limestone.5` at 0.4 in its cracks, the hollow `grass.3` at 0.5: palette keys only.
-- `rts-art-direction`: units must read first at play zoom. A greyer stone was dropped because a Sarim squad stood out less on it, and the boulders went to `limestone.6` and `limestone.7` to stay apart from the ground's stone.
+- levant-terrain: the land of the Lower Galilee and the Yarmouk valley, pale limestone breaking through thin winter pasture on slopes and crests, with smooth, stone-free hollows. Checked against seven reference photos, as links only. The stone is `limestone.2` at 0.8 with `limestone.5` at 0.4 in its cracks, the hollow `grass.3` at 0.5: palette keys only.
+- rts-art-direction: units must read first at play zoom. A greyer stone was dropped because a Sarim squad stood out less on it, and the boulders went to `limestone.6` and `limestone.7` to stay apart from the ground's stone.
 
 ## Falsification
 
