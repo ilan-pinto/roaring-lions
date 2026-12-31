@@ -857,6 +857,6 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 `land.ground: "valley"` is a wetland map's ground in the rain (`ein_qasab` alone so far). The data gate allows it on wetland maps only, and a wetland block must name it.
 
 - **No shader change and no two-layer program.** It draws on today's wet ground: darker rock tones (`land-valley.ts`), and two layers laid into the vertex colours at load on every preset (`landBake`), R the wet silt (a dark blue grey, `overcast.4` at 0.7: a brown mud hid tan and olive units) and G the wet stones (`valley-ground.ts`, read by `buildLandField`). Under a clear sky it draws nothing.
-- **The layout is read from the water and the rock**: mud along `~` and in a few patches on the floor, none on a camp; stones at the water's edge and at a `^` foot, fading out towards a cover tile's middle.
+- **The layout is read from the water and the rock**: silt along `~` and in a few patches on the floor, none on a camp; stones at the water's edge and at a `^` foot, fading out towards a cover tile's middle.
 - **Plants gather at the water** (`isClumpFeature`), and no stone heaps lie on the open floor (a heap there reads as cover). The willows stay the wetland's 0.12 a bank tile: at 0.25 they stood in front of squads.
-- **The open ground keeps `fen.0`**: it is 15.8 from the KDF uniform on a floor of 15.6, so the dark is in the rock and the mud.
+- **The open ground keeps `fen.0`**: it is 15.8 from the KDF uniform on a floor of 15.6, so the dark is in the rock tops and the silt.

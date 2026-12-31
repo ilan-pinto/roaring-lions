@@ -3,11 +3,11 @@
  * tones, and two layers laid into the ground's vertex colours at load on every preset (`landBake`), where the renderer's
  * `terrain/valley-ground.ts` says they lie. No shader, no texture and no model of its own.
  *
- * The willows beside the water stay the wetland's own: at twice as many (0.25 a bank tile) one stood in front of each squad in the
- * step-1 picture, and the share of the Sarim squad that separated from its ground fell from 0.50 to 0.16.
+ * The willows beside the water stay the wetland's own. In the first capture, at twice as many (0.25 a bank tile), one stood in front
+ * of each squad, and the Sarim squad's share of separating pixels was 0.16 against 0.50 today (that build's mud was wider too).
  *
  * Palette keys only. The open ground stays the wetland's `fen.0`: it is 15.82 from the KDF uniform on a floor of 15.6, so it cannot go
- * darker. The dark is in the rock and in the mud at the water. Called in the rain alone (`land-ground.ts`).
+ * darker. The dark is in the rock tops and in the silt at the water. Called in the rain alone (`land-ground.ts`).
  */
 import type { RendererOptions } from '@lions/render';
 
