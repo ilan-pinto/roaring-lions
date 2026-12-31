@@ -30,7 +30,7 @@
  * against no top is no longer drawn at the top's height (`terrain/cliff.ts` `cliffSliver`). The four Tel Marum maps' rock
  * has strong round ends as well (`land.outline`), and the walls of `tel_marum_1` and `tel_marum_3` sweep in curves. No
  * other entry moved.
- * The coastal plain's maps were recorded again for GH-3390 (31 Dec 2026): the four Khan Rafid maps
+ * The coastal plain's maps were recorded again for GH-3390 (31 Dec 2026): the four Khan Rafid maps and Marj Perimeter
  * carry the coast ground with clumped plants. No other entry moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map

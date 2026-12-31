@@ -166,6 +166,7 @@ describe('the backdrop block (GH-161)', () => {
     expect(parseMap(maps.khan_rafid_2 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 });
     expect(parseMap(maps.khan_rafid_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast', soil: 0.2, dust: 0.6 });
     expect(parseMap(maps.khan_rafid_4 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 });
+    expect(parseMap(maps.marj_perimeter as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast', soil: 0.5, dust: 0.5 });
   });
 });
 
@@ -205,9 +206,9 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on the four Tel Marum maps, whole and with the olive, and on sixteen more: each map gets its block after the lead has seen its picture', () => {
+  it('is on the four Tel Marum maps, whole and with the olive, and on seventeen more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
     // GH-3187: the four Tel Marum maps' cut rock has strong round ends as well (the lead's ruling).
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });

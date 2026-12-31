@@ -3,6 +3,12 @@
   "name": "The Marj \u2014 Compound Perimeter",
   "width": 48,
   "height": 48,
+  "land": {
+    "plants": "clumps",
+    "ground": "coast",
+    "soil": 0.5,
+    "dust": 0.5
+  },
   "rows": [
     "................................................",
     "................................................",
