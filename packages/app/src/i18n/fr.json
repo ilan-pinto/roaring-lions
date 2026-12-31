@@ -314,6 +314,7 @@
   "versus.public.count.alone": "Il n’y a personne d’autre ici pour le moment.",
   "versus.public.count.others": "{n, plural, one {# autre joueur cherche} other {# autres joueurs cherchent}}",
   "versus.public.count.many": "{n} autres joueurs ou plus cherchent",
+  "versus.public.search.sameLine": "Les joueurs qui partagent la même connexion Internet ne sont pas mis en relation ici. Pour jouer avec quelqu'un sur votre Wi-Fi, ouvrez une salle et envoyez-lui le code.",
   "versus.public.found.tab": "Adversaire trouvé ! Roaring Lions",
   "versus.public.closed.missed": "Vous avez manqué une partie. Vous pouvez relancer une recherche dès maintenant. La prochaine fois aujourd’hui, il y aura une courte attente.",
   "versus.cpu.callsign": "Commandant ordinateur",

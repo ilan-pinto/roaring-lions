@@ -31,7 +31,7 @@ import { readCasualMode, type CasualMode } from './casual-mode';
 import { cryptoRandom, mintCode } from '../match/code';
 import { mintRoom, MINT_CALLS } from './mint';
 import { IO_TIMEOUT_MS, withTimeout } from './timeout';
-import { nextClockChange, pickPair, type Cand } from './pairing';
+import { nextClockChange, pickPair, type Cand, sameNet } from './pairing';
 import { parseClientMsg, QUEUE_LIMITS, type ClientMsg, type ClosedReason, type ServerMsg, type Side } from './protocol';
 import { QueueStore, type OfferRow } from './store';
 import { PUBLIC_FACEOFF_MS, PUBLIC_NO_SHOW_MS } from './contract';
@@ -89,6 +89,8 @@ export interface MatchmakerOptions {
 }
 
 interface Entry { ws: HibernatingSocket; att: Att }
+/** The entry's connection, as `sameNet` compares it. */
+const netOf = (e: Entry): Pick<Cand, 'net' | 'netPrev'> => ({ net: e.att.head.netKey, ...(e.att.head.netPrev === undefined ? {} : { netPrev: e.att.head.netPrev }) });
 /** One wake's allowance: when it must be over and how many outside calls it has made. */
 /** One wake's bounds, and the switch's reading this wake (GH-2877: `open` and `testers` re-check a mint differently). */
 interface Wake { end: number; calls: number; mode: CasualMode }
@@ -336,8 +338,9 @@ export class Matchmaker {
       this.closeWith(o, d === 'missed' ? 'missed' : 'replaced');
     }
     const last = lastRoom?.opponent;
-    const waiting = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h).length + 1;
-    const told = Math.min(waiting - 1, QUEUE_COUNT_CAP);
+    const elsewhere = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h && !sameNet(netOf(o), netOf(e)));
+    const waiting = elsewhere.length + 1;
+    const told = Math.min(elsewhere.length, QUEUE_COUNT_CAP);
     e.att.q = { told, build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
     this.save(e);
     send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', others: told, ...(waitToken === undefined ? {} : { requeue: waitToken }) });
@@ -365,14 +368,26 @@ export class Matchmaker {
   }
 
   /** Tells each searcher how many others are in the search, only when its own number changed. A push over the socket it already holds: no
-   *  request, no timer and no row. The number stops at `QUEUE_COUNT_CAP`, so one coming or going tells at most `QUEUE_COUNT_CAP + 1`
-   *  players however long the queue. A player with an offer open is still counted (either may come back) and is told once it does. */
+   *  request, no timer and no row. Players on its own connection are left out: it is not matched with them (`sameNet`). The number
+   *  stops at `QUEUE_COUNT_CAP`, so a player with that many others is told nothing more. A player with an offer open is still counted
+   *  (either may come back) and is told once it does. */
   private tellCounts(): void {
     const searching = this.entries().filter((e) => e.att.q !== undefined);
-    const n = Math.min(searching.length - 1, QUEUE_COUNT_CAP);
+    const nets = searching.map(netOf);
+    /** One count a connection: everyone on it has the same. */
+    const counted = new Map<string, number>();
     for (const e of searching) {
       const q = e.att.q;
-      if (q === undefined || e.att.offer !== undefined || q.told === n) continue;
+      if (q === undefined || e.att.offer !== undefined) continue;
+      const own = netOf(e);
+      const key = `${own.net} ${own.netPrev ?? ''}`;
+      let n = counted.get(key);
+      if (n === undefined) {
+        n = 0;
+        for (const net of nets) if (!sameNet(net, own) && ++n === QUEUE_COUNT_CAP) break;
+        counted.set(key, n);
+      }
+      if (q.told === n) continue;
       q.told = n;
       this.save(e);
       send(e.ws, { t: 'count', others: n });
@@ -389,7 +404,7 @@ export class Matchmaker {
 
   private cand(e: Entry): Cand {
     const q = e.att.q as Queued;
-    return { id: e.att.h, net: e.att.head.netKey, ...(e.att.head.netPrev === undefined ? {} : { netPrev: e.att.head.netPrev }), band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
+    return { id: e.att.h, ...netOf(e), band: e.att.head.band, newcomer: q.newcomer, build: q.build, sides: q.sides, maps: q.maps, at: q.at, ...(q.last === undefined ? {} : { last: q.last }) };
   }
 
   private async settle(fromAlarm: boolean): Promise<void> {

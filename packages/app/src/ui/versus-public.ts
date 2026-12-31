@@ -483,7 +483,9 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
     });
     const cpu = computerButton('versus.public.search.cpu');
     cpu.hidden = true;
-    show(title, waited, band, count, actions(cancel, cpu));
+    // Said from the start of every search, whoever else is searching.
+    const sameLine = line(t('versus.public.search.sameLine'), 'rl-versus__public-same-line');
+    show(title, waited, band, count, actions(cancel, cpu), sameLine, actions(link(t('versus.public.friend'), routes.versus(), 'rl-versus__public-friend')));
     paintSearch = (): void => {
       band.textContent = stageWords;
       count.textContent = countWords;

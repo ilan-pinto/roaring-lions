@@ -364,6 +364,7 @@
   "versus.public.search.title": "Searching for an opponent",
   "versus.public.search.cancel": "Cancel",
   "versus.public.search.cpu": "Play the computer instead",
+  "versus.public.search.sameLine": "Players on the same internet connection aren't matched here. To play someone on your Wi-Fi, open a room and send them the code.",
   "versus.public.search.waited.s": "Waited {s, plural, one {# second} other {# seconds}}",
   "versus.public.search.waited.m": "Waited {m, plural, one {# minute} other {# minutes}} {s, plural, one {# second} other {# seconds}}",
   "versus.public.band.close": "Looking for a close match",

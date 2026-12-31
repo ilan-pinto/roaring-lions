@@ -149,6 +149,21 @@ describe('the count of other searchers is pushed when it changes', () => {
     expect(counts(again.ws)).toEqual([0]);
   });
 
+  it('players on the same connection are not counted for each other; one elsewhere is counted by both', async () => {
+    const q = await makeQueue();
+    const A = await q.join(1, { net: 'home' });
+    const B = await q.join(2, { net: 'home' });
+    expect(counts(A.ws)).toEqual([0]);
+    expect(counts(B.ws)).toEqual([0]);
+    const C = await q.join(3, { build: 'another', net: 'away' });
+    expect(counts(A.ws)).toEqual([0, 1]);
+    expect(counts(B.ws)).toEqual([0, 1]);
+    expect(counts(C.ws)).toEqual([2]);
+    await q.send(C.ws, { t: 'leave' });
+    expect(counts(A.ws)).toEqual([0, 1, 0]);
+    expect(counts(B.ws)).toEqual([0, 1, 0]);
+  });
+
   it('it stops at 10: past that, a player who joins tells nobody', async () => {
     const q = await makeQueue();
     const first = await alone(q, 1);

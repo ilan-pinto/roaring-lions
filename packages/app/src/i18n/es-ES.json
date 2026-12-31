@@ -314,6 +314,7 @@
   "versus.public.count.alone": "Ahora mismo no hay nadie más aquí.",
   "versus.public.count.others": "{n, plural, one {# jugador más está buscando} other {# jugadores más están buscando}}",
   "versus.public.count.many": "Hay {n} o más jugadores buscando también",
+  "versus.public.search.sameLine": "Aquí no se empareja a jugadores con la misma conexión a internet. Para jugar con alguien de su wifi, abra una sala y envíele el código.",
   "versus.public.found.tab": "¡Rival encontrado! Roaring Lions",
   "versus.public.closed.missed": "Ha perdido la ocasión de jugar una partida. Puede volver a buscar ahora. La próxima vez que ocurra hoy, habrá una breve espera.",
   "versus.cpu.callsign": "Comandante del ordenador",

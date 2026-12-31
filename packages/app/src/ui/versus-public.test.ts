@@ -292,6 +292,20 @@ describe('Searching', () => {
     expect(h.s.closed).toBe(false);
   });
 
+  it('says from the start that one connection is not matched, and offers a room, whatever the count', async () => {
+    const h = await searching();
+    const said = (): string | undefined => q(h.stage, '.rl-versus__public-same-line')?.textContent ?? undefined;
+    const words = "Players on the same internet connection aren't matched here. To play someone on your Wi-Fi, open a room and send them the code.";
+    expect(said()).toBe(words);
+    const friend = q<HTMLAnchorElement>(h.stage, 'a.rl-versus__public-friend');
+    expect(friend?.textContent).toBe('Play with a friend');
+    expect(friend?.getAttribute('href')).toBe('/versus');
+    for (const others of [0, 1, 10]) {
+      h.s.say({ t: 'count', others });
+      expect(said()).toBe(words);
+    }
+  });
+
   it('Cancel says leave, closes the socket and goes back to Set up', async () => {
     const h = await searching();
     click(h.stage, '.rl-versus__public-cancel');
