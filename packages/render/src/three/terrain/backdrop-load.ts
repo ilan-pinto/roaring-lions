@@ -11,7 +11,7 @@
  *
  * `rl_textured` says a node ships a bake; `TEXTURED_BACKDROP_KITS` says whether
  * this kit may. A kit outside the list, a node with no flag, a piece outside
- * `KIT_PIECES`, a second atlas or a missing piece all THROW, and the renderer
+ * `BACKDROP_KIT_PIECES`, a second atlas or a missing piece all THROW, and the renderer
  * turns the throw into a `console.error` naming the file and today's skirt
  * (`ThreeRenderer.loadBackdropKit`). The mirror-image checks on the bytes are
  * `check_backdrop_meshes` in `tools/validate_mesh_assets.py`.
@@ -33,7 +33,7 @@ import { MESH_SCALE } from '../units/mesh-anim';
 import { prepareTexturedMap } from '../world-materials';
 import type { KitGeometry, KitPieceSource, KitSource } from './backdrop-kit';
 import type { LoadedBackdropKit } from './backdrop';
-import { KIT_PIECES, OLIVE_PIECE, UNPLACED_PIECES, isKitPiece, isTexturedBackdropKit } from './textured-backdrop';
+import { BACKDROP_KIT_PIECES, OLIVE_PIECES, UNPLACED_PIECES, isKitPiece, isTexturedBackdropKit } from './textured-backdrop';
 
 interface PieceExtras {
   rl_textured?: unknown;
@@ -138,7 +138,7 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
     const name = typeof ex.rl_piece === 'string' ? ex.rl_piece : '(no rl_piece)';
     if (ex.rl_textured !== true) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" does not declare rl_textured`);
     const isProp = named.has(name);
-    if (!isKitPiece(name) && !isProp) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" names piece "${name}", outside the closed list`);
+    if (!isKitPiece(kitId, name) && !isProp) throw new Error(`backdrop kit "${kitId}": node "${mesh.name}" names piece "${name}", outside the closed list`);
     if (isProp && ex.rl_lod !== undefined) throw new Error(`backdrop kit "${kitId}": prop "${name}" has rl_lod ${String(ex.rl_lod)}: a prop ships no LOD1 twin`);
     if (isProp && propMeshes.has(name)) throw new Error(`backdrop kit "${kitId}": piece "${name}" appears twice`);
     const isLod1 = ex.rl_lod === 1;
@@ -188,11 +188,11 @@ function readBackdropKitUnguarded(root: THREE.Object3D, kitId: string): LoadedBa
       olives: olives.map(scale3),
       ...(props === null ? {} : { props: new Map([...props].map(([k, list]): [string, readonly Point[]] => [k, list.map(scale3)])) }),
     };
-    if (name === OLIVE_PIECE) olive = g;
+    if (OLIVE_PIECES.has(name)) olive = g;
     else g.dispose();
     pieces.set(name, src);
   });
-  const missing = Object.keys(KIT_PIECES).filter((p) => !pieces.has(p));
+  const missing = Object.keys(BACKDROP_KIT_PIECES[kitId]).filter((p) => !pieces.has(p));
   if (missing.length > 0) throw new Error(`backdrop kit "${kitId}" is missing piece(s): ${missing.join(', ')}`);
   // Every placed piece ships its LOD1 twin (the minimum-zoom mesh); the olive and the house have none.
   const noLod = [...pieces.keys()].filter((p) => !UNPLACED_PIECES.has(p) && !lod1.has(p));

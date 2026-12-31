@@ -309,6 +309,24 @@ describe('the beam\'s heat shimmer (E6 chunk C)', () => {
     expect(pass.uniforms.uShimmerAmp.value).toBe(0);
   });
 
+  describe('the offMapEdge option (GH-3308)', () => {
+    const tex = new THREE.Texture();
+    const LINE = '  if (uOffMapSeen > 0.0) v = mix(rlEdgeV, uOffMapSeen, smoothstep(0.0, 8.0000, length(outUv * uMapSize)));\n';
+    it('absent, the source is the shipped one, with no trace of the softer edge', () => {
+      const bare = new FogOfWarPass(tex, 8, 8);
+      expect(bare.offMapEdge).toBe(0);
+      expect(bare.material.fragmentShader).not.toContain('rlEdgeV');
+      expect(bare.material.fragmentShader).toBe(new FogOfWarPass(tex, 8, 8, { offMapEdge: 0 }).material.fragmentShader);
+    });
+    it('present, it adds exactly two lines, after the one-tile fade, and only acts while a backdrop is on', () => {
+      const soft = new FogOfWarPass(tex, 8, 8, { offMapEdge: 8 }).material.fragmentShader;
+      expect(soft).toContain(LINE);
+      expect(soft.indexOf(LINE)).toBeGreaterThan(soft.indexOf('v += uOffMapSeen * clamp('));
+      expect(soft.indexOf('float rlEdgeV = v;')).toBeGreaterThan(soft.indexOf('v = mix(v, 1.0, uRevealAll);'));
+      expect(soft.replace(LINE, '').replace('  float rlEdgeV = v;\n', '')).toBe(new FogOfWarPass(tex, 8, 8).material.fragmentShader);
+    });
+  });
+
   describe('the hazeLow option (GH-871 P4 T2)', () => {
     const tex = new THREE.Texture();
     it('absent, the source is the shipped one: the option object changes nothing either', () => {

@@ -124,6 +124,9 @@ describe('the marsh symbol', () => {
   });
 });
 
+/** The maps on the limestone hills (GH-3308): Tel Marum's four join in step 3. */
+const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
+
 describe('the backdrop block (GH-161)', () => {
   const BLOCK = {
     valley: 'ns',
@@ -159,16 +162,25 @@ describe('the backdrop block (GH-161)', () => {
     for (const tiles of [2, 40, Number.NaN]) expect(() => parseMap(bad({ edge: { tone: 'grass.2', tiles } }))).toThrow(/edge\.tiles/);
     expect(parseMap(bad({ edge: { tone: 'grass.2', tiles: 20 } })).backdrop?.edge).toEqual({ tone: 'grass.2', tiles: 20 });
     expect(parseMap({ ...TINY, backdrop: BLOCK }).backdrop).not.toHaveProperty('edge');
+    expect(() => parseMap(bad({ fog_edge: 0 }))).toThrow(/fog_edge/);
+    expect(() => parseMap(bad({ fog_edge: 17 }))).toThrow(/fog_edge/);
   });
 
-  it('is on the five Wadi Halam maps, the Ein Qasab town\u2019s three and the green tile study (GH-161, GH-912, GH-3272), and no other shipped map', () => {
+  it('carries a softer fog edge where the map names one, and no key where it does not (GH-3308)', () => {
+    expect(parseMap({ ...TINY, backdrop: { ...BLOCK, fog_edge: 8 } }).backdrop?.fog_edge).toBe(8);
+    expect(parseMap({ ...TINY, backdrop: BLOCK }).backdrop).not.toHaveProperty('fog_edge');
+  });
+
+  it('is on the five Wadi Halam maps, the Ein Qasab town\u2019s three, the green tile study (GH-161, GH-912, GH-3272) and the seven hill maps (GH-3308), and no other shipped map', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).backdrop !== null).map(([id]) => id);
     expect(withBlock).toEqual([
-      'ein_qasab', 'ein_qasab_3', 'jebel_matar', 'tile_green',
+      'ein_qasab', 'ein_qasab_3', 'jebel_matar', 'qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'tile_green', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4',
       'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5',
     ]);
     // GH-3390: the four Mina Sahil maps, on the coast's ground (the lead, 30 December 2026).
     for (const id of ['mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ plants: 'clumps', ground: 'coast' });
+    // the softer fog edge is set map by map: the three that drew a valley first keep the one-tile fade
+    expect(withBlock.filter((id) => parseMap((maps as Record<string, MapJson>)[id]).backdrop?.fog_edge !== undefined)).toEqual(HILLS);
   });
 });
 

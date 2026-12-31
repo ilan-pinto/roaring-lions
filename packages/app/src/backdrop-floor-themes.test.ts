@@ -20,7 +20,7 @@ function floorProblems(theme: keyof typeof TERRAIN_THEMES): string[] {
   const f = t.backdropFloor;
   if (f === undefined) return [];
   const out: string[] = [];
-  for (const key of [...f.ground, ...f.patch]) {
+  for (const key of [...f.ground, ...f.patch, ...(f.join ? [f.join.tone] : [])]) {
     const [ramp, idx] = key.split('.');
     const r = palette.ramps[ramp];
     if (r === undefined || !Array.isArray(r.colors) || r.colors[Number(idx)] === undefined) out.push(`${theme}: no palette entry ${key}`);
@@ -38,6 +38,10 @@ describe('the backdrop floor, per theme', () => {
   it('highland is terra rossa and arid is dust: each names its own floor', () => {
     expect(TERRAIN_THEMES.highland.backdropFloor?.patch).toEqual(['terracotta.1', 'terracotta.2']);
     expect(TERRAIN_THEMES.arid.backdropFloor?.ground[0]).toBe('limestone.3');
+  });
+  it('only the highland floor joins the map in one earth tone (GH-3308)', () => {
+    expect(TERRAIN_THEMES.highland.backdropFloor?.join).toEqual({ tone: 'dust.5', share: 0.85, tiles: 5 });
+    expect(TERRAIN_THEMES.arid.backdropFloor?.join).toBeUndefined();
   });
   it('every key is a palette entry the theme may use', () => {
     const themes = Object.keys(TERRAIN_THEMES) as (keyof typeof TERRAIN_THEMES)[];

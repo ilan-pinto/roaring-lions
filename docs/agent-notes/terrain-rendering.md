@@ -436,7 +436,7 @@ determinism hashes and the visual baselines did not move. Each bullet below is a
   A test pins the set to exactly `['ein_qasab']` and every entry to a shipped map. The `freePlay.map.ein_qasab` copy
   was kept so P3 lists the card again with no copy to rewrite.
 
-## The valley backdrop (Wadi Halam IV, GH-161)
+## The valley backdrop (GH-161; the limestone hills, GH-3308)
 
 Record: `_coord/wadi-halam-look/` (proposal, kit spec, render-2 notes). Code: `packages/render/src/three/terrain/backdrop*.ts`.
 
@@ -451,6 +451,20 @@ Record: `_coord/wadi-halam-look/` (proposal, kit spec, render-2 notes). Code: `p
 - **The edge tint (GH-3272).** `backdrop.edge` `{ tone, tiles }`: the outside grass meets the map in palette key `tone` and is the kit's own green again `tiles` out. `backdropEdgeOps` runs on the LIT colour before the fade, under the `BD_EDGE` define (the hook key stays constant), and the node twin runs the same ops. A green mask keeps it off rock, earth and roofs, and the olives never take it. The near slopes' normals ease in from level over the first half of `tiles` (light only: positions are the same). Wadi Halam IV has no `edge` and draws what it always did. **To compare colours across the rim, lift the fog on both sides** (`setDebugLayerVisible('fog', false)` and `fogPass.uniforms.uOffMapSeen.value = 1`): the outside is dimmed as explored ground, and read with that on it looks far darker than its paint.
 - **Instruments.** `capture.ts` (before/after, `--lozenge` pixel witness with a `control` shot for the page's own noise: ambient dust differs between any two captures), `cost.ts`, `parts.ts`. Own port, Metal, music off.
 - **Rebuilding the kit:** `blender -b -P tools/backdrop/build_kit.py -- --out art/src/backdrop/wadi_halam_kit.blend`, then `blender -b art/src/backdrop/wadi_halam_kit.blend -P tools/backdrop/export_kit.py -- --out art/meshes/backdrop/wadi_halam_kit.glb`, then `pnpm encode:meshes`. The atlas is byte-identical run to run (md5 `bf2af79f...` since the house swatches).
+
+### The limestone hills (GH-3308)
+
+`limestone_hills_kit` is five of the valley's own low pieces in another country's colours, for the hill maps (the lead's second mock, GH-3273). Everything it added is off for a map that does not ask for it. `tools/src/backdrop_identity.test.ts` pins what the three `wadi_halam_kit` maps draw, taken before the change.
+
+- **The colours are in the kit's own atlas** (`tools/backdrop/hills.py`): saturated texels take a limestone, terra rossa or dry-scrub tone by their own light, and grey rock stays. A colour change in the shader would have been one program for both kits, and one mistake away from Wadi Halam.
+- **The atlas is 1024, and as sharp as the first kit's 2048** (density 0.898 against 0.90): five pieces pack where eighteen did.
+- **The softer fog edge is the map's** (`backdrop.fog_edge`, tiles). It is a compile-time constant of the fog program, like `hazeLow`, so a map without one compiles the source it always did. It acts only while the backdrop is on.
+- **The join band is the theme's** (`backdropFloor.join`, highland only): one earth tone over the first five tiles past the edge, on the albedo, under a define that exists only where the band does.
+- **A slope behind the map keeps its height; one in front tapers** (`FAR_SLOPES`). The rule is keyed on the piece and where it stands, so Wadi Halam's far pieces, which are walls, never meet it.
+- **The front slopes stand at 0.93** (`HILLS_NEAR_YS`): the most the coverage check passes on Umm Zeitoun IV and Qarn Hadid.
+- **A front slope may stand back from the edge** (`front_back` in the map's row of `tools/backdrop/regions.json`, 0.25 to 2.25 tiles). Where a ridge of the map ends AT a front edge beside low ground, the slope there starts at the ridge's height and covers the low ground behind it on the camera's diagonal. Lowering it does not help: the height comes from the rim. Turning it or swapping its shape hardly helps. Moving it back does, and the valley floor fills the gap without a seam. The check covers the pieces, not the floor: next to Umm Zeitoun III's ridge at (48, 14) the bare floor itself still stands 0.2 tile over the camera's line, on one lattice point at the very rim.
+- **Cost: a little less than the plain skirt they replace.** High, Apple M3 Pro, 2880x1800, a quiet machine, Umm Zeitoun IV and Qarn Hadid III, 3 runs each against the same map on dev: -0.10 and -0.11 ms zoomed out (limit +0.5), -0.20 and -0.10 at the west edge, -0.21 and -0.20 at the south one (limit +0.3). Before `LIT_ONLY_GLSL` (`backdrop.ts`) they read +0.45 to +0.60 zoomed out: three works out a matte surface's shine for every light in the scene, and the flash pool keeps eight that are dark until something goes off. A light with no colour is now left out before that work, on all five materials of a floor with a join band and on no other map; the picture is the same to 1 level of 255 on 16 of 5.2 million pixels. Tried and not worth it: simpler light on the floor alone (0.1 ms), the far floor cut at the fade (0.03 to 0.05 ms, and a visible stair at dusk: `backdrop.test.ts`), a 62-triangle far copy of the olive (0.02 ms at most, and it read as little palms).
+- **Rebuilding it:** the three commands above with `-- --kit limestone_hills_kit`, and its own paths. The olive comes from `tools/backdrop/olive_tree.json`, which `make_olive_tree.py` wrote once: a decimator may change between Blender versions, a kit build must not.
 
 ## The wetland's procedural art (GH-871 P3)
 

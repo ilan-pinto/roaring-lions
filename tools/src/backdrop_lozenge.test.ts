@@ -3,7 +3,7 @@
  * any zoom, on every shipped map that carries a `backdrop` block.
  *
  * What is checked is the PLACED kit: the shipped GLB's own bytes
- * (`art/meshes/backdrop/wadi_halam_kit.glb`), the map's committed piece list,
+ * (`art/meshes/backdrop/<its kit>.glb`), the map's committed piece list,
  * the real elevation grid through the renderer's own ground surface, and the
  * renderer's own floor -- `placeKit`, the call `buildBackdrop` draws from. Not
  * a model of it.
@@ -34,6 +34,22 @@ import { lozengeIntrusions, OLIVE_TOP, type Intrusion } from '../../packages/ren
 import { readKitFixture } from '../../packages/render/src/three/terrain/backdrop-kit-fixture';
 
 const kit = readKitFixture();
+/** Every kit a shipped map names, each read from its own GLB (GH-3308). */
+const kitOf = new Map([['wadi_halam_kit', kit]]);
+function sourceOf(id: string): typeof kit {
+  let k = kitOf.get(id);
+  if (k === undefined) kitOf.set(id, (k = readKitFixture(`art/meshes/backdrop/${id}.glb`)));
+  return k;
+}
+/** The kit's own tree above its foot, at scale 1: never less than the first kit's 3.25 m olive. */
+function oliveTop(k: typeof kit): number {
+  let top = OLIVE_TOP;
+  for (const name of ['bd_olive', 'bd_olive_tree']) {
+    const p = k.pieces.get(name)?.positions ?? [];
+    for (let i = 1; i < p.length; i += 3) top = Math.max(top, p[i]);
+  }
+  return top;
+}
 
 function rimOf(map: ReturnType<typeof parseMap>): (x: number, z: number) => number {
   const surf = terrainSurfaceFrom(map.elevation, map.blocked, map.width, map.height);
@@ -44,14 +60,18 @@ function rimOf(map: ReturnType<typeof parseMap>): (x: number, z: number) => numb
 
 /** The kit at full detail AND its LOD1 twins (what is drawn below zoom 0.6): both must clear the lozenge. */
 function intrusions(map: ReturnType<typeof parseMap>, spec: BackdropSpec): Intrusion[] {
-  const { placed } = placeKit(spec, kit, rimOf(map), map.width, map.height);
+  const k = sourceOf(spec.kit);
+  const { placed } = placeKit(spec, k, rimOf(map), map.width, map.height);
   const rim = rimOf(map);
   return [
-    ...lozengeIntrusions(placed, rim, map.width, map.height),
+    ...lozengeIntrusions(placed, rim, map.width, map.height, undefined, oliveTop(k)),
     // The LOD1 twin is the kit mesh only: the olives, houses and props are the same instances at every zoom, checked above.
     ...lozengeIntrusions({ ...placed, positions: placed.lod1.positions, olives: [], houses: [], props: new Map() }, rim, map.width, map.height),
   ];
 }
+
+/** GH-3308: the maps on the limestone hills. */
+const HILLS: ReadonlySet<string> = new Set(['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']);
 
 const withBlocks = Object.entries(maps as Record<string, MapJson>).filter(([, m]) => m.backdrop !== undefined);
 
@@ -77,7 +97,8 @@ describe('the backdrop never covers the playable lozenge', () => {
   }
 
   // GH-3272: on EVERY map with a block, since each has its own rim: a check that can go red on Wadi Halam IV alone says nothing of the rest.
-  for (const [id, json] of withBlocks) {
+  // (The hills have no wall to push; their own two reds are below.)
+  for (const [id, json] of withBlocks.filter(([k]) => !HILLS.has(k))) {
     it(`${id}: is red when a shipped piece is pushed 2 tiles inward (west wall, then south slope)`, () => {
       const map = parseMap(json);
       const spec = map.backdrop as BackdropSpec;
@@ -99,12 +120,38 @@ describe('the backdrop never covers the playable lozenge', () => {
         expect(bad.some((b) => b.kind === kind || (kind === 'hard' && b.kind === 'design')), `a ${kind} intrusion`).toBe(true);
       }
     });
+  }
 
+  for (const [id, json] of withBlocks) {
     it(`${id}: the placed kit stays under the 250,000-triangle cap (GH-3272)`, () => {
       const map = parseMap(json);
-      const { placed } = placeKit(map.backdrop as BackdropSpec, kit, rimOf(map), map.width, map.height);
+      const { placed } = placeKit(map.backdrop as BackdropSpec, sourceOf((map.backdrop as BackdropSpec).kit), rimOf(map), map.width, map.height);
       expect(placed.triangles).toBeGreaterThan(100_000);
       expect(placed.triangles).toBeLessThanOrEqual(250_000);
+    });
+  }
+
+  it('is red on the hills when the front slopes stand at full height or a hill moves inward (GH-3308)', () => {
+    const map = parseMap(maps.umm_zeitoun_4 as MapJson);
+    const spec = map.backdrop as BackdropSpec;
+    const front = { ...spec, pieces: spec.pieces.map((p) => (p.rot >= 180 && p.id.startsWith('bd_slope_near') ? { ...p, ys: 1 } : p)) };
+    expect(intrusions(map, front).some((b) => b.kind === 'design')).toBe(true);
+    const inward = { ...spec, pieces: spec.pieces.map((p, i) => (i === 0 ? { ...p, at: [p.at[0] + 2, p.at[1]] as [number, number] } : p)) };
+    expect(intrusions(map, inward).some((b) => b.kind === 'inside')).toBe(true);
+  });
+
+  // Each of these maps ends in a ridge at its front edge. The distance its slopes stand back is needed, not decoration: at the edge
+  // the same slopes cover the map.
+  for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3'] as const) {
+    it(`${id}: is red with its front slopes moved up to the edge (GH-3308)`, () => {
+      const map = parseMap(maps[id] as MapJson);
+      const spec = map.backdrop as BackdropSpec;
+      const atEdge: BackdropSpec = {
+        ...spec,
+        pieces: spec.pieces.map((p) => (p.rot >= 180 && p.id.startsWith('bd_slope_near') ? { ...p, at: [Math.min(p.at[0], map.width), Math.min(p.at[1], map.height)] as [number, number] } : p)),
+      };
+      expect(atEdge.pieces).not.toEqual(spec.pieces);
+      expect(intrusions(map, atEdge).length).toBeGreaterThan(0);
     });
   }
 
@@ -172,6 +219,22 @@ describe('no two maps share a skyline (GH-3272)', () => {
     const at = withBlocks.flatMap(([id, json]) => (json.backdrop as unknown as BackdropSpec).pieces.filter((p) => p.id === 'bd_wall_far_b').map((p) => `${id} ${p.at}`));
     expect(at).toEqual(['wadi_halam_4 0,24']);
   });
+  it('the hill maps: no wall piece at all, no side that mirrors the other about the corner, and no two maps with one skyline (GH-3308)', () => {
+    /** What stands behind the map, slot by slot out from the corner: each slope's shape and height, and the corner's own height. */
+    const side = (id: string, rot: number): string[] =>
+      far(id).filter((p) => p.id.startsWith('bd_slope_near') && p.rot === rot).sort((p, q) => Math.max(...p.at) - Math.max(...q.at)).map((p) => `${p.id} ${p.ys ?? 1}`);
+    const seen = new Map<string, string>();
+    for (const id of HILLS) {
+      expect(far(id).filter((p) => /wall|head|crest|taper/.test(p.id)).map((p) => p.id), id).toEqual([]);
+      const [west, north] = [side(id, 0), side(id, 90)];
+      expect([west.length, north.length], id).toEqual([3, 3]);
+      west.forEach((w, k) => expect(w, `${id}: slot ${k} mirrors the corner`).not.toBe(north[k]));
+      const line = [...west, ...north].join(', ');
+      expect(seen.get(line), `${id} and ${seen.get(line)}: one skyline`).toBeUndefined();
+      seen.set(line, id);
+    }
+    expect(seen.size).toBe(7);
+  });
   it('an edge moves light and never a height: the same positions, and a near slope level at the rim', () => {
     const map = parseMap(maps.wadi_halam_2 as MapJson);
     const spec = map.backdrop as BackdropSpec;
@@ -200,10 +263,11 @@ describe('every piece id a map names is in the shipped kit', () => {
     it(`${id}`, () => {
       const map = parseMap(json);
       const spec = map.backdrop as BackdropSpec;
-      for (const p of spec.pieces) expect(kit.pieces.has(p.id), `${id}: piece ${p.id}`).toBe(true);
-      expect(kit.pieces.has('bd_olive')).toBe(true);
+      const own = sourceOf(spec.kit);
+      for (const p of spec.pieces) expect(own.pieces.has(p.id), `${id}: piece ${p.id}`).toBe(true);
+      expect(['bd_olive', 'bd_olive_tree'].filter((o) => own.pieces.has(o))).toHaveLength(1);
       const onDisk = JSON.parse(readFileSync(new URL(`../../data/maps/${id}.json`, import.meta.url), 'utf8')) as MapJson;
-      expect(onDisk.backdrop?.kit).toBe('wadi_halam_kit');
+      expect(onDisk.backdrop?.kit).toBe(HILLS.has(id) ? 'limestone_hills_kit' : 'wadi_halam_kit');
     });
   }
 });

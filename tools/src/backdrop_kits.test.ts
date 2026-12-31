@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { KIT_PIECES, TEXTURED_BACKDROP_KITS } from '../../packages/render/src/three/terrain/textured-backdrop';
+import { BACKDROP_KIT_PIECES, TEXTURED_BACKDROP_KITS } from '../../packages/render/src/three/terrain/textured-backdrop';
 import { BACKDROP_MESHES } from '../../packages/app/src/mesh-catalogue';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
@@ -26,6 +26,10 @@ export interface KitRow {
   label: string;
   built: boolean;
   grammar: string[];
+  /** GH-3308: which slot grammar lays the kit out; absent, `valley`. */
+  layout?: string;
+  /** GH-3308: the `backdrop.fog_edge` a fresh block of this kit starts with (tiles); absent, none. */
+  fog_edge?: number;
   glb: string | null;
   shipped: string | null;
   textured: boolean;
@@ -45,7 +49,7 @@ export interface GateKit {
 /** Every other place a kit fact is written, read out of its own file. */
 export interface KitCopies {
   runtimeTextured: readonly string[];
-  runtimePieces: Readonly<Record<string, number>>;
+  runtimePieces: Readonly<Record<string, Readonly<Record<string, number>>>>;
   gateTextured: readonly string[];
   gateKits: Readonly<Record<string, GateKit>>;
   catalogue: Readonly<Record<string, string>>;
@@ -66,15 +70,13 @@ export function kitProblems(kits: Readonly<Record<string, KitRow>>, c: KitCopies
   if (!same(texturedBuilt, c.runtimeTextured)) out.push(`TEXTURED_BACKDROP_KITS is ${sorted(c.runtimeTextured)}, the registry's built textured kits are ${sorted(texturedBuilt)}`);
   if (!same(texturedBuilt, c.gateTextured)) out.push(`TEXTURED_BACKDROP_EXEMPT is ${sorted(c.gateTextured)}, the registry's built textured kits are ${sorted(texturedBuilt)}`);
   if (!same(built, Object.keys(c.catalogue))) out.push(`BACKDROP_MESHES names ${sorted(Object.keys(c.catalogue))}, the registry's built kits are ${sorted(built)}`);
-  // One closed piece list today (the runtime and the gate keep a single dict): the union of the built kits' pieces.
-  const union: Record<string, number> = {};
+  // GH-3308: the runtime keeps one closed list per kit, so each built kit is compared with its own.
+  const flat = (list: Readonly<Record<string, number>>): string => JSON.stringify(Object.entries(list).sort());
+  if (!same(built, Object.keys(c.runtimePieces))) out.push(`BACKDROP_KIT_PIECES names ${sorted(Object.keys(c.runtimePieces))}, the registry's built kits are ${sorted(built)}`);
   for (const id of built) {
-    for (const [p, cap] of Object.entries(kits[id].pieces)) {
-      if (union[p] !== undefined && union[p] !== cap) out.push(`${p}: two built kits give it different caps`);
-      union[p] = cap;
-    }
+    const mine = c.runtimePieces[id];
+    if (mine !== undefined && flat(mine) !== flat(kits[id].pieces)) out.push(`${id}: BACKDROP_KIT_PIECES disagrees with the registry's pieces`);
   }
-  if (JSON.stringify(Object.entries(union).sort()) !== JSON.stringify(Object.entries(c.runtimePieces).sort())) out.push("KIT_PIECES disagrees with the registry's pieces");
   if (!same(built, Object.keys(c.gateKits))) out.push(`the gate loaded kits ${sorted(Object.keys(c.gateKits))}, the registry's built kits are ${sorted(built)}`);
   for (const id of ids) {
     const k = kits[id];
@@ -99,6 +101,8 @@ export function kitProblems(kits: Readonly<Record<string, KitRow>>, c: KitCopies
       if (c.onDisk(`art/meshes/backdrop/${id}.glb`)) out.push(`${id}: a GLB is on disk, but the registry says not built`);
       if (k.grammar.length > 0 || Object.keys(k.pieces).length > 0 || k.no_lod1.length > 0) out.push(`${id}: not built, so no grammar or pieces yet`);
     }
+    if (k.layout !== undefined && k.layout !== 'valley' && k.layout !== 'hills') out.push(`${id}: layout ${JSON.stringify(k.layout)} is not valley or hills`);
+    if (k.fog_edge !== undefined && !(k.fog_edge >= 0.5 && k.fog_edge <= 16)) out.push(`${id}: fog_edge ${k.fog_edge} is outside 0.5-16 tiles`);
     for (const g of k.grammar) if (g !== 'ns' && g !== 'ew') out.push(`${id}: grammar ${JSON.stringify(g)} is not ns or ew`);
   }
   return out;
@@ -122,7 +126,7 @@ function realCopies(): KitCopies {
   const gate = JSON.parse(dump) as { exempt: string[]; kits: Record<string, GateKit> };
   return {
     runtimeTextured: [...TEXTURED_BACKDROP_KITS],
-    runtimePieces: KIT_PIECES,
+    runtimePieces: BACKDROP_KIT_PIECES,
     gateTextured: gate.exempt,
     gateKits: gate.kits,
     catalogue: BACKDROP_MESHES,
@@ -135,7 +139,7 @@ const K1: KitRow = { label: 'K1', built: true, grammar: ['ns'], glb: 'art/meshes
 const K2: KitRow = { label: 'K2', built: false, grammar: [], glb: null, shipped: null, textured: true, atlas_px: 1024, no_lod1: [], pieces: {} };
 const GOOD: KitCopies = {
   runtimeTextured: ['k1'],
-  runtimePieces: { bd_a: 10, bd_b: 20 },
+  runtimePieces: { k1: { bd_a: 10, bd_b: 20 } },
   gateTextured: ['k1'],
   gateKits: { k1: { pieces: { bd_b: 20, bd_a: 10 }, no_lod1: ['bd_b'], atlas_px: 2048, textured: true } },
   catalogue: { k1: 'backdrop/k1.glb' },
@@ -151,7 +155,7 @@ describe('kitProblems (literal fixtures)', () => {
   });
   it('names a cap that drifted on either side', () => {
     const drift = kitProblems({ k1: { ...K1, pieces: { bd_a: 11, bd_b: 20 } } }, GOOD);
-    expect(drift[0]).toBe("KIT_PIECES disagrees with the registry's pieces");
+    expect(drift[0]).toBe("k1: BACKDROP_KIT_PIECES disagrees with the registry's pieces");
     expect(drift[1]).toMatch(/^k1: the gate loaded pieces .*bd_a",10.* the registry says .*bd_a",11/);
     const gateKits = { k1: { ...GOOD.gateKits.k1, pieces: { bd_a: 10 } } };
     expect(kitProblems({ k1: K1 }, { ...GOOD, gateKits })).toEqual(['k1: the gate loaded pieces [["bd_a",10]], the registry says [["bd_a",10],["bd_b",20]]']);
@@ -173,6 +177,23 @@ describe('kitProblems (literal fixtures)', () => {
     const gateK1 = { k1: { ...GOOD.gateKits.k1, no_lod1: ['bd_b', 'bd_z'] } };
     expect(kitProblems({ k1: { ...K1, no_lod1: ['bd_b', 'bd_z'] } }, { ...GOOD, gateKits: gateK1 })).toEqual(['k1: no_lod1 names bd_z, which is not one of its pieces']);
   });
+  it('names a kit whose list the runtime lacks, and lets two kits cap one name apart (GH-3308)', () => {
+    const K3: KitRow = { ...K1, glb: 'art/meshes/backdrop/k3.glb', shipped: 'backdrop/k3.glb', pieces: { bd_a: 99, bd_b: 20 } };
+    const both: KitCopies = {
+      runtimeTextured: ['k1', 'k3'],
+      runtimePieces: { ...GOOD.runtimePieces, k3: { bd_a: 99, bd_b: 20 } },
+      gateTextured: ['k1', 'k3'],
+      gateKits: { ...GOOD.gateKits, k3: { ...GOOD.gateKits.k1, pieces: { bd_a: 99, bd_b: 20 } } },
+      catalogue: { k1: 'backdrop/k1.glb', k3: 'backdrop/k3.glb' },
+      onDisk: () => true,
+    };
+    expect(kitProblems({ k1: K1, k3: K3 }, both)).toEqual([]);
+    expect(kitProblems({ k1: K1, k3: K3 }, { ...both, runtimePieces: GOOD.runtimePieces })).toEqual(["BACKDROP_KIT_PIECES names k1, the registry's built kits are k1,k3"]);
+  });
+  it('names a slot grammar or a fog edge nobody can draw (GH-3308)', () => {
+    expect(kitProblems({ k1: { ...K1, layout: 'hills', fog_edge: 8 } }, GOOD)).toEqual([]);
+    expect(kitProblems({ k1: { ...K1, layout: 'ring', fog_edge: 40 } }, GOOD)).toEqual(['k1: layout "ring" is not valley or hills', 'k1: fog_edge 40 is outside 0.5-16 tiles']);
+  });
   it('is never vacuous', () => {
     expect(kitProblems({}, GOOD)).toEqual(['the registry names no kit']);
   });
@@ -183,8 +204,8 @@ describe('the shipped registry', () => {
   it('agrees with every copy', () => {
     expect(kitProblems(kits, realCopies())).toEqual([]);
   });
-  it('holds the three ruled kits, K1 built (D2)', () => {
-    expect(Object.keys(kits).sort()).toEqual(['coastal_plain_kit', 'escarpment_kit', 'wadi_halam_kit']);
-    expect(Object.keys(kits).filter((k) => kits[k].built)).toEqual(['wadi_halam_kit']);
+  it('holds the three ruled kits and the limestone hills (GH-3308), K1 and the hills built', () => {
+    expect(Object.keys(kits).sort()).toEqual(['coastal_plain_kit', 'escarpment_kit', 'limestone_hills_kit', 'wadi_halam_kit']);
+    expect(Object.keys(kits).filter((k) => kits[k].built).sort()).toEqual(['limestone_hills_kit', 'wadi_halam_kit']);
   });
 });

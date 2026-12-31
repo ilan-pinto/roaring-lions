@@ -350,8 +350,8 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
     setOutputMaths: (maths) => {
       outputMaths = maths;
     },
-    setFog: (table, hazeLow, maths) => {
-      kit.fog = createFogStageFactory(table, hazeLow, maths);
+    setFog: (table, hazeLow, maths, offMapEdge) => {
+      kit.fog = createFogStageFactory(table, hazeLow, maths, offMapEdge);
     },
     tiles: () => ((renderer as unknown as { _isDeviceLost?: boolean })._isDeviceLost === true ? null : tiles),
     configure: (config) => build(config),

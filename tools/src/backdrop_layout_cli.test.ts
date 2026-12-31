@@ -46,7 +46,10 @@ describe('--check', () => {
     expect(r.out).toMatch(/^wadi_halam_4: the grammar's output \(46 pieces\)$/m);
     expect(r.out).toMatch(/^ein_qasab_3: HAND-EDITED, differs in pieces/m);
     // the census is not vacuous: every map with a block is named
-    expect(r.out.trim().split('\n')).toHaveLength(9); // 3 before GH-3272's six
+    for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']) {
+      expect(r.out).toContain(`${id}: the grammar's output (28 pieces)\n`);
+    }
+    expect(r.out.trim().split('\n')).toHaveLength(16); // the nine of GH-3272 and the seven hill maps
   });
 });
 
@@ -109,5 +112,57 @@ describe('the grammar on 80 and 96 tile maps (print only)', () => {
       expect(Math.max(...northTerraces)).toBe(n - 4);
       expect(p.filter((x) => x.id === 'bd_taper').map((x) => x.at)).toEqual([[0, n + 8], [n + 8, 0]]);
     }
+  });
+});
+
+describe('the hills grammar (GH-3308)', () => {
+  const block = (...args: string[]): { kit: string; fog_edge?: number; seed: number; pieces: { id: string; at: number[]; rot: number; ys?: number }[] } => {
+    const r = cli(...args);
+    expect(r.code, r.err).toBe(0);
+    return JSON.parse(r.out) as ReturnType<typeof block>;
+  };
+  it('lays low slopes on all four sides, corners included, with terraces behind the map only', SLOW, () => {
+    const b = block('--map', 'umm_zeitoun_4');
+    expect([b.kit, b.fog_edge, b.pieces.length]).toEqual(['limestone_hills_kit', 8, 28]);
+    const on = (id: string, rot: number): number => b.pieces.filter((p) => p.id.startsWith(id) && p.rot === rot).length;
+    expect([0, 90, 180, 270].map((r) => on('bd_slope_near', r))).toEqual([3, 3, 3, 3]);
+    expect([0, 90, 180, 270].map((r) => on('bd_slope_corner', r))).toEqual([1, 1, 1, 1]);
+    expect([0, 90, 180, 270].map((r) => on('bd_terrace', r))).toEqual([6, 6, 0, 0]);
+    // the lead's list, in its literals: the heights behind the map, and the one height in front
+    expect(b.pieces.filter((p) => p.rot === 0 && p.id.startsWith('bd_slope_near')).map((p) => p.ys)).toEqual([1.1, 0.85, 1.2]);
+    expect(b.pieces.filter((p) => p.rot === 180 && p.id.startsWith('bd_slope_near')).map((p) => p.ys)).toEqual([0.93, 0.93, 0.93]);
+  });
+  it('gives another seed another skyline from the same heights, and the valley kit no fog edge', SLOW, () => {
+    const far = (seed: string): (number | undefined)[] => block('--map', 'umm_zeitoun_4', '--seed', seed).pieces.filter((p) => p.id.startsWith('bd_slope_near') && p.rot < 180).map((p) => p.ys);
+    expect(far('8')).not.toEqual(far('7'));
+    expect(far('7')).toEqual(far('14'));
+    expect(block('--map', 'wadi_halam_4')).not.toHaveProperty('fog_edge');
+  });
+  it("stands a front slope back by the region row's own distance, and nothing else moves", SLOW, () => {
+    const front = (id: string, rot: number): number[][] => (readMap(id).backdrop?.pieces as { id: string; at: number[]; rot: number }[]).filter((p) => p.rot === rot && p.id.startsWith('bd_slope_near')).map((p) => p.at);
+    expect(front('umm_zeitoun_3', 180)).toEqual([[50.25, 8], [50, 24], [48.25, 40]]);
+    expect(front('umm_zeitoun_3', 270)).toEqual([[8, 48], [24, 48], [40, 48]]);
+    expect(front('qarn_hadid_3', 270)).toEqual([[8, 48.25], [24, 48.75], [40, 48.25]]);
+    expect(front('umm_zeitoun_4', 180)).toEqual([[48, 8], [48, 24], [48, 40]]);
+  });
+  it('writes a block into a file and leaves every other byte alone, whatever its indent', SLOW, () => {
+    // qarn_hadid is written with one space and its markers on one line each; a whole-file rewrite would touch all of it.
+    const text = readFileSync(path.join(REPO, 'data', 'maps', 'qarn_hadid.json'), 'utf8');
+    const from = text.indexOf(' "backdrop": ');
+    const end = text.indexOf('\n }', from) + '\n },\n'.length;
+    const bare = text.slice(0, from) + text.slice(end);
+    expect(JSON.parse(bare)).not.toHaveProperty('backdrop');
+    const p = path.join(dir, 'qh1_bytes.json');
+    writeFileSync(p, bare);
+    expect(cli('--file', p, '--seed', '8', '--write').code).toBe(0);
+    expect(readFileSync(p, 'utf8')).toBe(text);
+    expect(cli('--file', p, '--write', '--force').code).toBe(0);
+    expect(readFileSync(p, 'utf8')).toBe(text);
+  });
+  it("keeps a map's own fog edge: --check reads the block's, not the kit's", SLOW, () => {
+    const m = readMap('umm_zeitoun_4');
+    const p = copy('uz4_edge', { ...m, backdrop: { ...m.backdrop, fog_edge: 5 } as MapFile['backdrop'] });
+    const r = cli('--check', '--file', p);
+    expect([r.code, r.out.trim()]).toEqual([0, "umm_zeitoun_4: the grammar's output (28 pieces)"]);
   });
 });

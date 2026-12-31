@@ -160,9 +160,9 @@ export interface FogMaths {
   readonly worldPerLevel: typeof WORLD_PER_LEVEL;
 }
 
-/** The fog stage for `table`. `hazeLow` is the compile-time low-lying strength (a raining map's 0.10). */
-export function createFogStageFactory(table: FogUniformTable, hazeLow: number, maths: FogMaths): PostStageFactory {
-  return (ctx: PostStageContext): PostStage => buildFogStage(ctx, table, hazeLow, maths);
+/** The fog stage for `table`. `hazeLow` is the compile-time low-lying strength (a raining map's 0.10), `offMapEdge` the compile-time softer edge in tiles (0: none). */
+export function createFogStageFactory(table: FogUniformTable, hazeLow: number, maths: FogMaths, offMapEdge = 0): PostStageFactory {
+  return (ctx: PostStageContext): PostStage => buildFogStage(ctx, table, hazeLow, maths, offMapEdge);
 }
 
 /** The stage plus the bound number uniforms, by table key, so a test can run their per-render sync and see which the graph uses. */
@@ -170,7 +170,7 @@ export interface FogStage extends PostStage {
   readonly bound: Readonly<Record<string, N>>;
 }
 
-export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, hazeLow: number, maths: FogMaths): FogStage {
+export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, hazeLow: number, maths: FogMaths, offMapEdge = 0): FogStage {
   const TSL = ctx.TSL as unknown as Tsl;
   const { scenePass, camera } = ctx;
   const o = tslOps(TSL);
@@ -246,10 +246,16 @@ export function buildFogStage(ctx: PostStageContext, table: FogUniformTable, haz
       const tex = TSL.vec2(world.x.div(uMapSize.x), world.z.div(uMapSize.y));
       let v: N = shroud.sample(tex).r;
       v = TSL.mix(v, lit(1), uRevealAll);
+      const edgeV: N = v;
       const outUv = TSL.max(TSL.vec2(0), TSL.max(tex.negate(), tex.sub(TSL.vec2(1))));
       const fade = TSL.clamp(TSL.length(outUv.mul(uMapSize)).div(maths.offMapFadeTiles), 0, 1);
       v = v.mul(lit(1).sub(fade));
       v = v.add(uOffMapSeen.mul(fade));
+      // GH-3308: a map's own softer edge (`backdrop.fog_edge`), in the graph only where the map names one.
+      if (offMapEdge > 0) {
+        const soft = TSL.mix(edgeV, uOffMapSeen, TSL.smoothstep(lit(0), lit(offMapEdge), TSL.length(outUv.mul(uMapSize))));
+        v = TSL.select(uOffMapSeen.greaterThan(0), soft, v);
+      }
       const dim = maths.fogDim(o, v, uNeverSeen, uExplored);
       const lum = TSL.dot(hazed, TSL.vec3(0.2126, 0.7152, 0.0722));
       const shrouded = uTint.mul(lum).mul(uTintGain);

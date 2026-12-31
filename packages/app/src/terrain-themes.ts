@@ -239,13 +239,14 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
       sandKeep: 0,
     },
     macroHue: [paletteColor('karst.0'), paletteColor('terracotta.2')],
-    // GH-1402 S1: the ground beyond the map's edge (no highland map carries a block yet: S4, after the umm_zeitoun_4 mock,
-    // D6). Grey limestone and maquis (karst.1 and .2, scrub, olive) with terra rossa (terracotta.1 and .2, the dry and
+    // GH-1402 S1: the ground beyond the map's edge (GH-3308: Umm Zeitoun IV first, then the other hill maps). Grey limestone and maquis (karst.1 and .2, scrub, olive) with terra rossa (terracotta.1 and .2, the dry and
     // moist soil of materials-and-palette.md section 2) in the hollows: the Upper Galilee mosaic the ground blend uses.
     backdropFloor: {
       ground: ['karst.1', 'karst.2', 'scrub.0', 'olive.1', 'olive.2', 'scrub.1'],
       patch: ['terracotta.1', 'terracotta.2'],
       patchShare: 0.45,
+      // The lead's pick of 28 Dec 2026 (GH-3273): the first five tiles beyond the edge in the maps' own stony earth.
+      join: { tone: 'dust.5', share: 0.85, tiles: 5 },
     },
   },
   // GH-871 P2: the wetland -- a Levantine valley in the early-spring flush,

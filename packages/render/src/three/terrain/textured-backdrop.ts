@@ -22,7 +22,7 @@
  * ## Two locks, the same pair the others carry
  *
  *  1. The GLB says what it is: every mesh node carries `extras.rl_textured =
- *     true` and `extras.rl_piece`, a name from `KIT_PIECES`.
+ *     true` and `extras.rl_piece`, a name from `BACKDROP_KIT_PIECES`.
  *  2. The list says who is ALLOWED to: a GLB in `art/meshes/backdrop/` whose
  *     basename is not in `TEXTURED_BACKDROP_KITS` that ships a texture fails
  *     `pnpm validate:meshes`, and a listed kit that lost its texture fails too.
@@ -40,52 +40,65 @@
  * renders too dark or too pale and still looks like a plausible valley.
  */
 
-/** The kits whose GLBs may ship their own baked atlas. The id is the GLB's
- *  basename and joins with a map's `backdrop.kit`. Must stay in step with
- *  the registry's built textured kits (`tools/backdrop/kits.json`). */
-export const TEXTURED_BACKDROP_KITS: ReadonlySet<string> = new Set(['wadi_halam_kit']);
-
 /**
- * The closed list of piece names a kit node may carry in `extras.rl_piece`,
- * and the triangle cap of each (`PIECE_CAPS` in `tools/backdrop/pieces.py`).
- * Must stay in step with the union of the registry's built kits' `pieces`.
+ * The closed list of piece names each kit's nodes may carry in `extras.rl_piece`, and the triangle cap of each. Keyed by the kit
+ * id, which is the GLB's basename and joins with a map's `backdrop.kit`. Must stay in step with the registry's built kits
+ * (`tools/backdrop/kits.json`), kit by kit: a piece of one kit is not a piece of another.
  */
-export const KIT_PIECES: Readonly<Record<string, number>> = {
-  bd_wall_far_a: 8000,
-  bd_wall_far_b: 8000,
-  bd_wall_far_c: 8000,
-  bd_wall_corner: 10000,
-  bd_head_wall: 12000,
-  bd_taper: 6000,
-  bd_outer_corner: 6000,
-  bd_crest_a: 2500,
-  bd_crest_b: 2500,
-  bd_slope_near_a: 5000,
-  bd_slope_near_b: 5000,
-  bd_slope_corner: 6000,
-  bd_terrace_a: 2500,
-  bd_terrace_b: 2500,
-  bd_terrace_end: 1500,
-  bd_scree_a: 1000,
-  bd_scree_b: 1000,
-  bd_scree_c: 1000,
-  bd_olive: 64,
-  bd_house: 16,
+export const BACKDROP_KIT_PIECES: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  wadi_halam_kit: {
+    bd_wall_far_a: 8000,
+    bd_wall_far_b: 8000,
+    bd_wall_far_c: 8000,
+    bd_wall_corner: 10000,
+    bd_head_wall: 12000,
+    bd_taper: 6000,
+    bd_outer_corner: 6000,
+    bd_crest_a: 2500,
+    bd_crest_b: 2500,
+    bd_slope_near_a: 5000,
+    bd_slope_near_b: 5000,
+    bd_slope_corner: 6000,
+    bd_terrace_a: 2500,
+    bd_terrace_b: 2500,
+    bd_terrace_end: 1500,
+    bd_scree_a: 1000,
+    bd_scree_b: 1000,
+    bd_scree_c: 1000,
+    bd_olive: 64,
+    bd_house: 16,
+  },
+  // GH-3308: the low land pieces in limestone and terra rossa, with their own olive and a flat-roofed house beside the hip one.
+  limestone_hills_kit: {
+    bd_slope_near_a: 5000,
+    bd_slope_near_b: 5000,
+    bd_slope_corner: 6000,
+    bd_terrace_a: 2500,
+    bd_terrace_b: 2500,
+    bd_olive_tree: 300,
+    bd_house: 16,
+    bd_house_flat: 16,
+  },
 };
 
-/** The olive every terrace instances. */
-export const OLIVE_PIECE = 'bd_olive';
+/** The kits whose GLBs may ship their own baked atlas: every kit above does. */
+export const TEXTURED_BACKDROP_KITS: ReadonlySet<string> = new Set(Object.keys(BACKDROP_KIT_PIECES));
+
+/** The olive every terrace instances: a kit carries one of these. */
+export const OLIVE_PIECES: ReadonlySet<string> = new Set(['bd_olive', 'bd_olive_tree']);
 /** The placeholder hamlet house, baked into the merged kit mesh at each `anchor_house_*`. */
 export const HOUSE_PIECE = 'bd_house';
-/** Pieces a map's list cannot name and that ship no LOD1 twin: both are planted by the runtime, not placed. */
-export const UNPLACED_PIECES: ReadonlySet<string> = new Set([OLIVE_PIECE, HOUSE_PIECE]);
+/** The same house under a flat roof. A kit that carries it roofs `FLAT_ROOF_SHARE` of its houses so (`backdrop-kit.ts`). */
+export const FLAT_HOUSE_PIECE = 'bd_house_flat';
+/** Pieces a map's list cannot name and that ship no LOD1 twin: they are planted by the runtime, not placed. */
+export const UNPLACED_PIECES: ReadonlySet<string> = new Set([...OLIVE_PIECES, HOUSE_PIECE, FLAT_HOUSE_PIECE]);
 
 /** Whether a kit id is allowed to ship its own baked atlas. */
 export function isTexturedBackdropKit(kit: string): boolean {
   return TEXTURED_BACKDROP_KITS.has(kit);
 }
 
-/** Whether a piece name is in the kit's closed list. */
-export function isKitPiece(name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(KIT_PIECES, name);
+/** Whether a piece name is in THIS kit's closed list. */
+export function isKitPiece(kit: string, name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(BACKDROP_KIT_PIECES, kit) && Object.prototype.hasOwnProperty.call(BACKDROP_KIT_PIECES[kit], name);
 }

@@ -92,6 +92,8 @@ One line per shipped map, the source of record being `tools/backdrop/regions.jso
 
 `milh_flats` and `milh_flats_l` take K3 on a proposal, not a source: both of the skill's analogues (the Arad basin's loess plain and an Arava sabkha) sit under a scarp. The lead may move them to K2. The versus maps `wadi_tarfan*`, `milh_flats*` and `rujm_sawda` run their ground on the diagonal, so they have no `ns` or `ew` valley; K3's grammar decides.
 
+**28 Dec 2026, GH-3308:** the lead chose a second look for the eleven highland maps after seeing the first kit on `umm_zeitoun_4` (GH-3273): low limestone hills, not a green valley. Their kit is now `limestone_hills_kit`; `umm_zeitoun_4` carried its block first, then the three Qarn Hadid maps and the other three Umm Zeitoun maps; the four Tel Marum maps wait for GH-3187. The rows below are the table of 2 Dec and are not rewritten; `tools/backdrop/regions.json` is the record.
+
 | map | region | kit | valley | pending |
 |---|---|---|---|---|
 | `beit_sahwan_2` | sandy coastal plain, kurkar ridges and hamra fields | `coastal_plain_kit` | - | S6, batch C (kit K2 'plain', not built yet: S5) |

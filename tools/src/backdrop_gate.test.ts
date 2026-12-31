@@ -24,7 +24,7 @@
  * wherever `pnpm test` does.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,12 +76,17 @@ function pack(g: Glb): Buffer {
 const shipped = readFileSync(SHIPPED);
 
 /** Writes `<scratch>/<case>/<kit>.glb` from a mutated copy of the shipped file and runs the real gate on it. */
+/** GH-3308: the registry holds a second built kit, whose missing file is a failure of its own: every scratch directory gets it whole. */
+const HILLS = path.join(REPO, 'art', 'meshes', 'backdrop', 'limestone_hills_kit.glb');
+const withHills = (dir: string): void => copyFileSync(HILLS, path.join(dir, 'limestone_hills_kit.glb'));
+
 function gate(name: string, mutate: (g: Glb) => void, kit = 'wadi_halam_kit'): { failures: string[]; textured: string[] } {
   const g = parse(shipped);
   mutate(g);
   const dir = path.join(scratch, name);
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, `${kit}.glb`), pack(g));
+  withHills(dir);
   const out = execFileSync(
     'python3',
     ['-c', 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])))', path.join(REPO, 'tools'), dir],
@@ -102,7 +107,7 @@ describe('check_backdrop_meshes', () => {
   it('passes the shipped kit, and names it as NOT palette-checked', () => {
     const r = gate('shipped', () => {});
     expect(r.failures).toEqual([]);
-    expect(r.textured).toEqual(['wadi_halam_kit.glb']);
+    expect(r.textured).toEqual(['limestone_hills_kit.glb', 'wadi_halam_kit.glb']);
   });
 
   it('fails when a listed kit has no file at all (an empty directory is not a pass)', () => {
@@ -143,7 +148,7 @@ describe('check_backdrop_meshes', () => {
   it('fails a textured GLB in this directory that is not on the list', () => {
     const r = gate('unlisted', () => {}, 'some_other_kit');
     expect(mention(r, /carries 1 material\(s\), 1 image\(s\), 1 texture\(s\) but 'some_other_kit' is not in TEXTURED_BACKDROP_EXEMPT/)).toBe(true);
-    expect(r.textured).toEqual([]);
+    expect(r.textured).toEqual(['limestone_hills_kit.glb']);
   });
 
   it('fails a node that does not declare rl_textured', () => {
@@ -318,6 +323,7 @@ describe('check_backdrop_meshes, rl_props (GH-1402 K2)', () => {
     const dir = path.join(scratch, name);
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, 'wadi_halam_kit.glb'), pack(g));
+    withHills(dir);
     const out = execFileSync(
       'python3',
       ['-c', 'import sys, json; sys.path.insert(0, sys.argv[1]); import validate_mesh_assets as v; print(json.dumps(v.check_backdrop_meshes(sys.argv[2])[0]))', path.join(REPO, 'tools'), dir],
@@ -363,7 +369,7 @@ describe('check_backdrop_meshes refuses what the registry does not know (PR 1983
   };
   it('fails a stray GLB whose id is no built registry row, even one with no material and no mesh', () => {
     // mutation: an unregistered id falls back to an empty piece list -> the empty stray GLB passes
-    const f = runDir('stray', { wadi_halam_kit: shipped, stray_scratch: emptyGlb() });
+    const f = runDir('stray', { wadi_halam_kit: shipped, limestone_hills_kit: readFileSync(HILLS), stray_scratch: emptyGlb() });
     expect(f).toEqual([
       "stray_scratch.glb: 'stray_scratch' is not a built kit in tools/backdrop/kits.json -- a backdrop GLB ships only under a built registry row",
     ]);

@@ -4,6 +4,251 @@
  "width": 48,
  "height": 48,
  "terrain": "highland",
+ "backdrop": {
+  "valley": "ns",
+  "crest": 48,
+  "seed": 8,
+  "kit": "limestone_hills_kit",
+  "fog_edge": 8,
+  "pieces": [
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     0,
+     8
+    ],
+    "rot": 0,
+    "ys": 0.85
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     8,
+     0
+    ],
+    "rot": 90,
+    "ys": 1.25
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     48,
+     8
+    ],
+    "rot": 180,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     8,
+     48
+    ],
+    "rot": 270,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     0,
+     24
+    ],
+    "rot": 0,
+    "ys": 1.2
+   },
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     24,
+     0
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     48.25,
+     24
+    ],
+    "rot": 180,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     24,
+     48
+    ],
+    "rot": 270,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     0,
+     40
+    ],
+    "rot": 0,
+    "ys": 0.9
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     40,
+     0
+    ],
+    "rot": 90,
+    "ys": 1.1
+   },
+   {
+    "id": "bd_slope_near_a",
+    "at": [
+     48,
+     40
+    ],
+    "rot": 180,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_near_b",
+    "at": [
+     40,
+     48
+    ],
+    "rot": 270,
+    "ys": 0.93
+   },
+   {
+    "id": "bd_slope_corner",
+    "at": [
+     0,
+     0
+    ],
+    "rot": 0,
+    "ys": 1.1
+   },
+   {
+    "id": "bd_slope_corner",
+    "at": [
+     48,
+     48
+    ],
+    "rot": 180
+   },
+   {
+    "id": "bd_slope_corner",
+    "at": [
+     0,
+     48
+    ],
+    "rot": 270
+   },
+   {
+    "id": "bd_slope_corner",
+    "at": [
+     48,
+     0
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     -0.52,
+     4
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     4,
+     -0.52
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     -0.52,
+     12
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     12,
+     -0.52
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     -0.52,
+     20
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     20,
+     -0.52
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     -0.52,
+     28
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     28,
+     -0.52
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     -0.52,
+     36
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     36,
+     -0.52
+    ],
+    "rot": 90
+   },
+   {
+    "id": "bd_terrace_b",
+    "at": [
+     -0.52,
+     44
+    ],
+    "rot": 0
+   },
+   {
+    "id": "bd_terrace_a",
+    "at": [
+     44,
+     -0.52
+    ],
+    "rot": 90
+   }
+  ]
+ },
  "markers": {
   "kdf_start": [
    24,

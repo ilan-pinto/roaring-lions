@@ -211,7 +211,7 @@ export interface RenderBackend {
    * GH-943 P1 (T4): hands the backend the fog uniform table (`FogUniforms.uniforms`, the same record the legacy pass exposes) and
    * the compile-time `hazeLow` and the shared haze/shimmer maths (injected, see `FogMaths`); the fog stage reads them. Call BEFORE `configure`, which builds the chain from the kit.
    */
-  setFog(table: FogUniformTable, hazeLow: number, maths: FogMaths): void;
+  setFog(table: FogUniformTable, hazeLow: number, maths: FogMaths, offMapEdge?: number): void;
   /** GH-943 P1 (T3): hands the backend the shared grade and vignette maths (injected, see `GradeMaths`). Call BEFORE `configure`. */
   setOutputMaths(maths: OutputMaths): void;
   /** GH-943 P1 (T5): the bloom stage's switch (layer toggle, zoom fade) and its debug read. Always present on a node backend; `built` is

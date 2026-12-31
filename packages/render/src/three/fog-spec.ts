@@ -137,6 +137,9 @@ export interface HazeSettings {
 export interface FogPassOptions {
   /** The low-lying haze's strength; absent is `HAZE_LOW`, today's source. */
   readonly hazeLow?: number;
+  /** GH-3308: tiles past the map over which the shroud's value at the border, seen or not, runs into `uOffMapSeen` (a map's
+   *  `backdrop.fog_edge`). Absent is the one-tile fade and today's source. It acts only while `uOffMapSeen` is on. */
+  readonly offMapEdge?: number;
 }
 
 /** `uHazeRef`'s default: far below any level a map can author (0-9), so an
@@ -150,6 +153,7 @@ export const HAZE_REF_UNSET = -1e4;
 export interface FogPassLike {
   readonly uniforms: FogUniformTable;
   readonly hazeLow: number;
+  readonly offMapEdge: number;
   updateCamera(camera: THREE.Camera): void;
   setHaze(h: HazeSettings): void;
   setShimmer(sites: readonly ShimmerSite[], widthPx: number, heightPx: number, timeSec: number): void;
@@ -222,6 +226,11 @@ export function hazeLowOf(options?: FogPassOptions): number {
   return options?.hazeLow ?? HAZE_LOW;
 }
 
+/** The compile-time softer edge, in tiles: 0 is none. */
+export function offMapEdgeOf(options?: FogPassOptions): number {
+  return options?.offMapEdge ?? 0;
+}
+
 /**
  * The uniform table and setters with NO GPU object, for a node boot: `ThreeRenderer` holds one as its `fogPass`, and the stage
  * factory below reads the same table. It lives in `fog-spec.ts`, not in the twin, so the shared chunk can build it without loading the twin.
@@ -229,8 +238,10 @@ export function hazeLowOf(options?: FogPassOptions): number {
 export class FogUniforms implements FogPassLike {
   readonly uniforms: FogUniformTable;
   readonly hazeLow: number;
+  readonly offMapEdge: number;
   constructor(shroud: THREE.Texture, mapWidth: number, mapHeight: number, options?: FogPassOptions) {
     this.hazeLow = hazeLowOf(options);
+    this.offMapEdge = offMapEdgeOf(options);
     this.uniforms = createFogUniformTable(shroud, mapWidth, mapHeight);
   }
   updateCamera(camera: THREE.Camera): void {
