@@ -31,6 +31,7 @@
   "boot.failed.interrupted.next": "Reload to start this mission again. This attempt is lost, and your campaign is kept on this device.",
   "boot.failed.interrupted.saved": "Your mission is saved on this device. Reload to resume it now, or resume it later from the campaign map.",
   "boot.failed.interrupted.ask": "{name} is saved now. Saving this mission replaces it. Without saving, this attempt is lost.",
+  "boot.failed.interrupted.askFurther": "You have a save from further on in {name}. Saving now replaces it. Without saving, this attempt is lost.",
   "boot.failed.interrupted.replace": "Save and replace",
   "boot.failed.stopped.title": "The mission stopped",
   "boot.failed.stopped.body": "The game hit an error it did not expect, so this mission cannot go on.",

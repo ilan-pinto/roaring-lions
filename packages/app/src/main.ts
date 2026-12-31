@@ -5627,7 +5627,6 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     audio.setPaused(true);
     hud.paintSpeed();
     void kit.saveAfterLoss({
-      missionId: mission.id,
       record: async () => {
         const contentDigest = await kit.loadContentDigest();
         if (disposed) return null;
