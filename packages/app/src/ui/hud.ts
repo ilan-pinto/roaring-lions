@@ -34,6 +34,7 @@ import type { RosterEntry } from '../ledger-store';
 import type { HintLine } from './hint-model';
 import type { AlertTier } from './alerts';
 import { bearingBetween } from './alert-place';
+import { showCard, sidewaysWheel } from './card-row';
 import { placePhrase } from './mission-notice';
 import { FeedModel } from './feed-model';
 import { t } from '../i18n/t';
@@ -46,6 +47,7 @@ import { flash, leave, titleCard } from './motion';
 import { markSvg } from './mark';
 import { fireState } from './fire-state';
 import { bleedView, type BleedView } from './bleed';
+import { SayQueue, type SayLine } from './say-queue';
 import { woundRecordText } from './service-record';
 import { invoiceClock, type InvoiceLine } from './conduct-invoice';
 import type { HudElement } from './hud-elements';
@@ -57,6 +59,7 @@ import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repai
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
+import { roundsCardLines, roundsFacts } from './rounds-card';
 import type { FormationClosedReason } from '../net/versus-formations';
 import { patchChildren } from './dom-patch';
 import {
@@ -96,8 +99,10 @@ import {
   flightKey,
   ridersOf,
   type MissionView,
+  type ObjectiveView,
   type Tone,
 } from './hud-model';
+import { tunnelTallyText } from './tunnel-tally';
 import {
   ORDERS,
   breachButton,
@@ -151,6 +156,8 @@ export interface HudCommanderInfo {
 /** The feed is punctuation, not a log. Four lines is what fits above the dock
  *  without the stack reaching the reinforcements tiles. */
 const FEED_LINES = 4;
+/** GH-3347: hands each HUD its own `data-battle` value. */
+let battleMarks = 0;
 
 /** How long a feed line stays, by tier (WP-P5, C3). The untiered 9 s is what
  *  every line held before tiers existed; a minor line goes sooner, a major
@@ -530,6 +537,16 @@ export interface HudDeps {
   hoverFriendly?: () => number;
 }
 
+/** GH-3374: a collapse objective's route count, as a segment of its own after the line it belongs to. Outside that
+ *  line because the line is the strip's one shrinking field and is cut to nothing on a narrow screen. */
+function tallySegment(o: ObjectiveView): string[] {
+  if (!o.tunnels) return [];
+  return [
+    `<span class="rl-strip__obj rl-strip__tally" data-tally="${escapeHtml(o.id)}">` +
+      `${escapeHtml(tunnelTallyText(o.tunnels, 'strip'))}</span>`,
+  ];
+}
+
 export class Hud {
   private readonly strip: HTMLDivElement;
   /** S-F F2 C3: the logistics figure under the pointer / holding focus. */
@@ -544,6 +561,12 @@ export class Hud {
   private readonly muteChip: HTMLButtonElement;
   /** The bottom-centre cluster: the order row over the chips or the card. */
   private readonly sel: HTMLDivElement;
+  /** GH-3347: the formation row and the order row, side by side where they fit. */
+  private readonly orderRows: HTMLDivElement;
+  /** GH-3347: the card or the chips, with the hint line beside them where it fits. */
+  private readonly cardRow: HTMLDivElement;
+  /** GH-3347: this HUD's own value of the root's `data-battle` mark (see the constructor). */
+  private readonly battleMark = String(++battleMarks);
   private readonly orderBar: HTMLDivElement;
   private readonly orderBtns = new Map<OrderId, HTMLButtonElement>();
   /** GH-3031 slice 4: the Breach button, after the order row's own. Built once, repainted by `renderOrders`. */
@@ -574,6 +597,8 @@ export class Hud {
    *  fill (which eases its width) does not slide from one unit's health to
    *  another's. */
   private clusterCardUnit = -1;
+  /** The selection the card row was last drawn for (GH-3387). */
+  private rowSel = new Set<number>();
   /** The chip row's own data from the last `renderChips`, so the delegated
    *  chip tooltip (bound once, in the constructor) can look a hovered chip's
    *  name and count back up by `data-tip` at SHOW time, rather than needing
@@ -652,7 +677,9 @@ export class Hud {
    *  -- see `say()`. Cleared by paging (`pageCommander`) or replaced by the
    *  next line; never by a timer, so a radio transmission does not vanish
    *  mid-read the way a beat's own timed fold would. */
-  private activeSay: { speaker: string; text: string } | null = null;
+  private activeSay: SayLine | null = null;
+  /** GH-3061: the lines waiting for the one above to be read. */
+  private readonly sayQueue = new SayQueue();
 
   /** Objective status and ROE from the previous refresh, so a change can be
    *  punctuated. Without this the HUD can only show state, never report that
@@ -1047,7 +1074,14 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
-    this.sel.append(this.formationBar, this.orderBar, this.cluster);
+    this.tipDisposers.push(sidewaysWheel(this.cluster));
+    this.orderRows = document.createElement('div');
+    this.orderRows.className = 'rl-sel__orders';
+    this.orderRows.append(this.formationBar, this.orderBar);
+    this.cardRow = document.createElement('div');
+    this.cardRow.className = 'rl-sel__cards';
+    this.cardRow.append(this.cluster);
+    this.sel.append(this.orderRows, this.cardRow);
 
     this.clock = document.createElement('div');
     // A number over the world too -- the plate through the same class rather
@@ -1057,26 +1091,20 @@ export class Hud {
 
     this.feed = document.createElement('div');
     this.feed.className = 'rl-feed';
-    // First child of .rl-sel: with that container's `flex-direction: column`
-    // the feed sits above the order row and the card, separated by the
-    // column's own gap, rather than floating over either at a fixed offset.
-    this.sel.prepend(this.feed);
-    // WP-AU1 D8: the caption slot goes right after the feed, never inside
-    // it -- a caption is not a notice, and the feed's own `note()` prepends
-    // and caps at FEED_LINES, which would eventually push a caption element
-    // living among the notices clean off the end.
-    this.feed.after(this.captionBox.el);
+    // GH-3347: the messages stand at the top right, off the units and the
+    // order row, so the feed is a pane of its own on the host (`roots`).
+    // WP-AU1 D8: the caption is not a notice and stays with the bottom stack,
+    // above the order row.
+    this.sel.prepend(this.captionBox.el);
 
     this.hint = document.createElement('div');
     // A plate, not the shadow halo -- .rl-onmap alone measured ~1.3:1 over
     // sand for this line. The halo stays available through .rl-onmap for
     // glyph-only marks; the hint no longer uses it.
     this.hint.className = 'rl-hint rl-plate';
-    // Last child of .rl-sel, the same stack the feed is the first child of
-    // (fix round 1): with nothing selected the column reads feed-over-hint;
-    // with a selection it reads feed-over-orders-over-card-over-hint (Task 9:
-    // `renderHint` no longer hides this element on a selection at all).
-    this.sel.append(this.hint);
+    // Beside the card or chips, in the last row of the stack (GH-3347): it
+    // takes a row of its own only when there is no room beside them.
+    this.cardRow.append(this.hint);
 
     this.fire = document.createElement('div');
     this.fire.className = 'rl-fire';
@@ -1182,11 +1210,14 @@ export class Hud {
       this.setInvoiceOpen(!this.invoiceOpen);
     });
 
-    // The six panes this HUD owns on the host. Recorded as they are appended
-    // -- `destroy()` walks `roots`, so a seventh pane added here is torn down
+    // The panes this HUD owns on the host. Recorded as they are appended
+    // -- `destroy()` walks `roots`, so a pane added here is torn down
     // by construction rather than by remembering to name it twice.
-    this.roots.push(this.strip, this.cmd, this.clock, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
+    this.roots.push(this.strip, this.cmd, this.clock, this.feed, this.sel, this.fire, this.held, this.worksTip, this.banner, this.invoice);
     host.append(...this.roots);
+    // GH-3347: theme.css reads this to step the automatic UI scale by the screen's
+    // height as well as its width while a battle is up.
+    document.documentElement.dataset.battle = this.battleMark;
   }
 
   /**
@@ -1237,6 +1268,7 @@ export class Hud {
     this.feedRows.clear();
     window.clearTimeout(this.beatTimer);
     window.clearTimeout(this.landTimer);
+    this.sayQueue.clear();
     // `dismiss()` releases the card's two window listeners and its timer, then
     // fades it over 250 ms before removing the node -- so the element is still
     // on the host when this returns. Teardown has to be synchronous (the
@@ -1248,6 +1280,8 @@ export class Hud {
     this.title = null;
     for (const off of this.tipDisposers) off();
     for (const root of this.roots) root.remove();
+    // Identity-scoped: a late `destroy()` of an older HUD leaves a newer one's mark.
+    if (document.documentElement.dataset.battle === this.battleMark) delete document.documentElement.dataset.battle;
   }
 
   /**
@@ -1270,6 +1304,8 @@ export class Hud {
     chips.forEach((el, i) => {
       el.dataset.focus = i === this.chipFocus ? '1' : '0';
     });
+    const picked = chips[this.chipFocus];
+    if (picked !== undefined) showCard(this.cluster, picked);
   }
 
   /** Mission start punctuation. `dispatch` is the story voice (GDD §11):
@@ -1331,13 +1367,19 @@ export class Hud {
    * The story voice (GDD §11): a `say` line takes over the commander bar,
    * showing the speaker's own plate in place of the rank/beat line, until
    * the next line replaces it or the player pages a beat (`pageCommander`
-   * clears it -- see that method's own comment). Independent of `brief()`:
+   * clears it -- see that method's own comment). A line that arrives while
+   * another is still being read waits its turn (GH-3061, `say-queue.ts`); a
+   * briefing beat is not waited for. Independent of `brief()`:
    * a mission can carry `say` events on its triggers with no authored
    * `briefing` prose at all, so this forces the bar visible and cancels any
    * pending beat-fold timer rather than assuming `brief()` already ran.
    */
   say(speaker: string, text: string): void {
-    this.activeSay = { speaker, text };
+    if (this.sayQueue.offer({ speaker, text })) this.showSay({ speaker, text });
+  }
+
+  private showSay(line: SayLine): void {
+    this.activeSay = line;
     window.clearTimeout(this.beatTimer);
     this.cmd.style.display = '';
     this.cmd.dataset.open = '1';
@@ -1429,6 +1471,10 @@ export class Hud {
   onTick(): void {
     this.applyVisibility();
     this.updateBanner();
+    // Before the 4 Hz gate: the queue's clock is the gap between two of these calls.
+    const m = this.deps.getMission();
+    const line = m && m.result !== 'ongoing' ? this.sayQueue.finish() : this.sayQueue.tick(performance.now());
+    if (line !== null) this.showSay(line);
     // A full innerHTML rebuild at 20 Hz stalls the page exactly when combat
     // floods events. 4 Hz reads identically.
     if (this.tickN++ % 5 !== 0) {
@@ -1450,6 +1496,14 @@ export class Hud {
     this.renderHint();
     this.renderFire();
     this.renderHeld();
+    this.placeFeed();
+  }
+
+  /** GH-3347: the messages stand at the top right. A versus room's score table stands there too
+   *  (`ui/net-score.ts`), so while it is up they start below it. */
+  private placeFeed(): void {
+    const box = document.querySelector<HTMLElement>('.rl-net-score:not([hidden])');
+    this.feed.style.top = box ? `calc(${Math.ceil(box.getBoundingClientRect().bottom)}px + var(--s2))` : '';
   }
 
   /**
@@ -1729,9 +1783,10 @@ export class Hud {
    *  means the buttons' enabled state and what they step are unaffected by
    *  the overlay. A manual page is also how a `say` line is dismissed by
    *  hand, short of waiting for the next one: it clears `activeSay` before
-   *  stepping, so the very next render shows the beat paging landed on. */
+   *  stepping, so the very next render shows the beat paging landed on --
+   *  or the next line, when one was waiting for this one to be read. */
   private pageCommander(dir: number): void {
-    this.activeSay = null;
+    this.activeSay = this.sayQueue.dismiss();
     this.beatIdx = stepBeat(this.beatIdx, this.beats.length, dir);
     this.renderCommander();
   }
@@ -1817,25 +1872,34 @@ export class Hud {
           `<span data-tip="conduct" tabindex="0"><b class="rl-${roeTone(m.roe)}" data-roe>${m.roe}</b> <span class="rl-dim">${t('hud.strip.conduct')}</span></span>`
         );
       }
-      const { primary, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
-      const hold = this.shown('clock') ? holdClock(m) : null;
+      const { primary, clock, deadline, primaryOpen, secondaryOpen } = stripObjectives(m);
+      const hold = this.shown('clock') ? clock : null;
       if (primary && this.shown('objective')) {
-        // The clock is stamped inline ONLY when it belongs to this objective.
-        // A hold running on a secondary while the strip shows a primary would
-        // otherwise read as the primary's own timer.
-        const inline =
-          hold && hold.id === primary.id
-            ? ` <b class="${textToneClass(hold.tone)}">${hold.text}</b>`
-            : '';
+        // The count stamped inline is this objective's OWN (GH-3258), never
+        // another row's: a hold running on a secondary while the strip shows
+        // a primary would otherwise read as the primary's own timer, and a
+        // timed secondary listed first must not take the primary's count away.
         const tone =
           primary.status === 'complete' ? 'rl-good' : primary.status === 'failed' ? 'rl-bad-text' : '';
+        const words = `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}`;
         // `tabindex="0"`: the row is reachable by Tab, so a keyboard or
         // screen-reader player can land on the objective and have it read --
         // and so the focus `renderStrip` restores below has somewhere to go.
+        // With a count, the words get a span of their own: this row is the one
+        // field that shrinks, and the count riding at the end of the same text
+        // was what the ellipsis cut first (Tel Marum I's evacuation at 1440 px,
+        // seen in the browser: the strip read exactly as it had before
+        // GH-3258). theme.css shrinks the words and never the count. The space
+        // between the two draws nothing in a flex row and is there for what
+        // READS the row as text (a screen reader, a copy). A row with no count
+        // is written as it always was.
         rows.push(
-          `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">` +
-            `${objectiveGlyph(primary.status)} ${escapeHtml(primary.text)}${inline}</span>`
+          hold
+            ? `<span class="rl-strip__obj rl-strip__obj--counted ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">` +
+                `<span class="rl-strip__obj-text">${words}</span> <b class="${textToneClass(hold.tone)}">${hold.text}</b></span>`
+            : `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">${words}</span>`
         );
+        rows.push(...tallySegment(primary));
       }
       if (deadline && this.shown('objective') && this.shown('clock')) {
         // A failable primary's clock, running out while the strip shows a
@@ -1850,6 +1914,7 @@ export class Hud {
             `<b class="${textToneClass(deadline.tone)}">${escapeHtml(deadline.text)}</b> ` +
             `${escapeHtml(deadline.objective.text)}</span>`
         );
+        rows.push(...tallySegment(deadline.objective));
       }
       // GH-540: the time limit's last minute (Ruling (lead, 2026-10-13), D2). Its own segment, after
       // the deadline line, so it never displaces an objective's clock.
@@ -2484,6 +2549,14 @@ export class Hud {
   // must survive an empty selection exactly as well as a full one.
   // ------------------------------------------------------------------
 
+  /** What the cluster holds, kept in the field and on the element: theme.css narrows the hint
+   *  only where there is something for it to stand beside. */
+  private shows(view: 'card' | 'chips' | 'works' | null): void {
+    this.clusterShows = view;
+    if (view === null) delete this.cluster.dataset.view;
+    else this.cluster.dataset.view = view;
+  }
+
   private renderCard(): void {
     const sim = this.deps.sim;
     // Alive only. A selection outlives its units by up to a tick, and a chip
@@ -2495,6 +2568,7 @@ export class Hud {
       this.formationBar.style.display = 'none';
       this.chipTypes = [];
       this.clusterCardUnit = -1;
+      this.rowSel.clear();
       // Field works: a selected own works under construction gets its card here.
       const ws = this.deps.selectedWorks?.() ?? -1;
       const card = ws !== -1 ? (this.deps.worksCardOf?.(ws) ?? null) : null;
@@ -2514,11 +2588,11 @@ export class Hud {
           if (btn) btn.textContent = t('hud.works.cancel', { n: card.refund });
         }
         this.cluster.style.display = '';
-        this.clusterShows = 'works';
+        this.shows('works');
         return;
       }
       this.cluster.style.display = 'none';
-      this.clusterShows = null;
+      this.shows(null);
       this.worksCardKey = '';
       return;
     }
@@ -2528,6 +2602,11 @@ export class Hud {
 
     this.renderOrders(sel);
     this.renderFormations(sel);
+    // GH-3387: a new selection starts the card row at its left end. A unit that dies leaves the row where it was.
+    const picked = new Set(sel);
+    const dropped = [...this.rowSel].some((i) => !picked.has(i) && sim.state.alive[i] === 1);
+    if (dropped || sel.some((i) => !this.rowSel.has(i))) this.cluster.scrollLeft = 0;
+    this.rowSel = picked;
     if (sel.length === 1) {
       this.chipTypes = [];
       // The card is PATCHED in place when the last render was also a card
@@ -2543,7 +2622,7 @@ export class Hud {
       const html = this.cardHtml(sel[0]);
       if (this.clusterShows === 'card' && this.clusterCardUnit === sel[0]) patchChildren(this.cluster, html);
       else this.cluster.innerHTML = html;
-      this.clusterShows = 'card';
+      this.shows('card');
       this.clusterCardUnit = sel[0];
       // "Survived" means the focused node is still in the cluster AND still
       // the same flag. Since `patchChildren` treats `data-tip` as identity a
@@ -2796,6 +2875,8 @@ export class Hud {
         ...(type.hasAps
           ? { aps: { ammo: st.apsAmmo[i], magazine: type.apsMagazine, ...(type.apsReserve >= 0 ? { reserve: st.apsReserveLeft[i] } : {}) } }
           : {}),
+        // GH-3264: the rounds left in weapons that can run out. Our own units only: an enemy's count is not ours to read.
+        ...(isOwnSide(st.side[i], this.viewer) ? { rounds: roundsFacts(type.weapons, st.storesLeft, i) } : {}),
       };
     });
     const chips = groupChips(facts);
@@ -2808,7 +2889,7 @@ export class Hud {
     // back one, not throw it to the front of the row.
     if (this.chipFocus >= chips.length) this.chipFocus = Math.max(0, chips.length - 1);
 
-    this.clusterShows = 'chips';
+    this.shows('chips');
     this.cluster.innerHTML = chips
       .map((c, i) => {
         const tone = c.statusTone === null ? 'rl-dim' : textToneClass(c.statusTone);
@@ -2833,12 +2914,16 @@ export class Hud {
           // `.rl-chip__name > span`), so "AH-64 Peten" was being cut to
           // "AH-64 Pete" with no ellipsis glyph at all before it had one.
           `<span class="rl-chip__name">${roleBadgeSvg(c.bucket, CHIP_BADGE)}` +
-          `<span>${escapeHtml(c.name)}</span></span>` +
+          `<span class="rl-sr-only">${escapeHtml(c.name)}</span></span>` +
           `<b>×${c.count}</b>` +
           `</div>` +
+          // The unit's name on a wide screen (theme.css); hidden from readers, which have it above.
+          `<span class="rl-chip__label" aria-hidden="true">${escapeHtml(c.name)}</span>` +
           `<div class="rl-track"><i class="rl-fill-${c.hpTone}" ` +
           `style="width:${(c.hpPct * 100).toFixed(0)}%"></i></div>` +
-          `<div class="rl-chip__status ${tone}"${
+          // GH-3347: a small card shows a combat state, with the second one under way dimmed, or the rounds left
+          // (GH-3264); a calm line ("holding" and the like) is read out and on the hover tip.
+          `<div class="rl-chip__status ${tone}${c.line === 'calm' ? ' rl-sr-only' : ''}"${
             c.mark === 'pinned' ? ' data-tip="pinned" tabindex="0"' : ''
           }>${c.status}${c.detail !== null ? ` <span class="rl-dim">· ${c.detail}</span>` : ''}</div>` +
           `</div>` +
@@ -2871,7 +2956,10 @@ export class Hud {
     if (typeId === 'onLoan') return t('hud.onLoan.tip');
     const chip = this.chipViews.find((c) => c.typeId === typeId);
     if (!chip) return null;
-    const base = t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count });
+    const state = chip.detail === null ? chip.status : `${chip.status} · ${chip.detail}`;
+    const base =
+      t('hud.chip.selectOnly', { name: escapeHtml(chip.name), count: chip.count }) +
+      `<div class="rl-tip__blurb rl-dim">${state}</div>`;
     if (chip.loaned === 0) return base;
     // Q3: every stamped chip says how many of it are lent, then why.
     return (
@@ -3117,6 +3205,13 @@ export class Hud {
           : t('selection.chip.aps', { ammo: st.apsAmmo[id], magazine: type.apsMagazine });
       flags.push(`<span class="rl-info">${apsText}</span>`);
     }
+    // GH-3264: the rounds left in each weapon that can run out, read from the sim's stores (own units only; card text, never a world
+    // mark). An empty weapon says so in words and carries `data-rounds="empty"`, so it does not rest on its ink.
+    if (own) {
+      for (const line of roundsCardLines(roundsFacts(type.weapons, st.storesLeft, id), type.weapons.length, (w) => escapeHtml(weaponName(w)))) {
+        flags.push(`<span class="${line.state === 'empty' ? 'rl-warn' : 'rl-info'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
+      }
+    }
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
     // The meter (D2): shown from the first band up, never on a steady unit.
@@ -3271,11 +3366,13 @@ export class Hud {
     const hold = holdClock(this.deps.getMission());
     if (!hold) {
       this.clock.style.display = 'none';
+      delete this.clock.dataset.up;
       return;
     }
     this.clock.textContent = hold.text;
     this.clock.dataset.tone = hold.tone;
     this.clock.classList.toggle('rl-pulse', hold.contested);
     this.clock.style.display = 'block';
+    this.clock.dataset.up = '1'; // theme.css keeps the commander's line under it
   }
 }

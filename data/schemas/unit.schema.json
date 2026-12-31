@@ -390,7 +390,7 @@
             "fixed_wing"
           ],
           "default": "rotary",
-          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). **The sim does not read this field yet** (GH-57 S3)."
+          "description": "GH-57 S1, air units only. `rotary` (today's helicopters and drones): halts to fight and hovers. `fixed_wing` (the F-35, E2): never halts for a target, steers at `turn_rate_deg_s` (so its turn radius is speed / turn rate), cannot pivot or reverse, and fires on the run. `tools/validate_sortie.mjs` holds a fixed-wing unit to the air domain, an authored turn rate, a `sortie` block (without one it would hang in the air where its orders end), no seats and no weapon that can target aircraft (GDD section 10: a strike aircraft, not an air-superiority one). The sim reads it (GH-3260, `Sim.flyWing`), and its loader refuses what the validator refuses, but for the missing `sortie` and the aircraft rule. A leg ends once the unit has passed its goal within its turning circle. No shipped unit has it."
         },
         "weight": {
           "type": "object",
@@ -545,7 +545,13 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 10000,
-            "description": "Finite stores (GH-57 S1, read by the sim since GH-3016): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. Nothing refills it in the field yet, so `reload_s` beside it is refused, as is a magazine on a beam or on a kamikaze (neither fires a round): `tools/validate_sortie.mjs` and the sim's loader both say so."
+            "description": "Finite stores (GH-57 S1, read by the sim since GH-3016): how many rounds this weapon holds. Each round fired costs one, and at zero the weapon is silent. Absent means the unlimited stock, today's behaviour for every shipped weapon. Two things refill it: a `restock_s` effect that covers the unit (GH-3282), and the rearm at home of a unit with a `sortie` block (GH-3261). `reload_s` beside it is refused, as is a magazine on a beam or on a kamikaze (neither fires a round): `tools/validate_sortie.mjs` and the sim's loader both say so."
+          },
+          "hold_last": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000,
+            "description": "Missile resupply (GH-3282): the unit keeps this many of the weapon's last rounds for vehicles and aircraft. With that many or fewer left it will not, on its own choice, fire the weapon at men on foot, at a building or at a wall in its way; an attack order from the player overrides it. Needs `magazine` and may not exceed it (the loader and validate_data both refuse). Absent means it keeps none."
           },
           "reload_s": {
             "type": "number",
@@ -688,10 +694,10 @@
           "minimum": 0,
           "maximum": 48,
           "default": 0,
-          "description": "After a pass over its goal the unit keeps flying straight this far before it turns for home, so it never U-turns on its target. Absent means 0."
+          "description": "On its way home the unit first flies straight on this far (less where the map ends), so it never U-turns on its target. Absent means 0."
         }
       },
-      "description": "GH-57 S1 (E3): this unit flies sorties. When its stores are spent, or on a recall, it flies home (the exit of the line that built it), lands through the air-landing states, rearms for `rearm_s`, and stays landed until ordered. A landed unit is a ground target. Air domain only, and needs a weapon with a `magazine`; not on a carrier (`hull.transport_slots`), a `kamikaze` unit or a `swarm`. `tools/validate_sortie.mjs` holds those rules. **The sim does not read this block yet** (GH-57 S3)."
+      "description": "GH-57 S1 (E3): this unit flies sorties. When its stores are spent, or its orders run out (a `halt` is a recall), it flies straight on for `egress_tiles`, then home (the exit of the camp that built it, else where it spawned), lands through the air-landing states (a fixed-wing one nose first, off a straight run in, slowing evenly to a stand), rearms for `rearm_s`, and stays landed until ordered. A landed unit is a ground target. With that camp gone it goes to the nearest living camp of its side; with none left it lands where the exit stood and is not rearmed until a camp stands. Air domain only, and needs a weapon with a `magazine`; required on every `fixed_wing` unit; not on a carrier (`hull.transport_slots`), a `kamikaze` unit or a `swarm`. `tools/validate_sortie.mjs` holds those rules. Read by the sim since GH-3261 (`Sim.stepSortie`)."
     },
     "swarm": {
       "type": "object",
@@ -788,6 +794,12 @@
                 "type": "number",
                 "minimum": 1.0,
                 "maximum": 1.25
+              },
+              "restock_s": {
+                "type": "number",
+                "minimum": 0.05,
+                "maximum": 600,
+                "description": "Missile resupply (GH-3282): seconds for one round to come back to a covered unit whose weapon has a `magazine`. The round arrives after that long standing still with no shot fired and no hit taken for REGEN_DELAY_TICKS; moving, firing or being hit loses the round in hand, never one already handed over. Where two effects cover a unit the shortest time wins and they never add up. On a unit the effect must be `stationary: true` (the loader and validate_data both refuse otherwise): a carrier restocks only while it stands. Use `affects: passengers` for its riders."
               },
               "supp_recovery_mult": {
                 "type": "number",

@@ -196,22 +196,20 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on the four Tel Marum maps, whole and with the olive, and on ten more: each map gets its block after the lead has seen its picture', () => {
+  it('is on Tel Marum I and the online map, whole and with the olive, and on eight more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    // GH-3390: `deir_amun_3` and `mina_sahil` carry theirs for the lead's picture of the coastal plain.
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'deir_amun_3', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
-    for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'tel_marum', 'tel_marum_1', 'wadi_tarfan', 'wadi_tarfan_l']);
+    for (const id of ['tel_marum', 'tel_marum_1'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    // GH-3325: Tel Marum II and III wait for the rounder cliffs (the lead, 30 December 2026). The curves' change adds them.
+    for (const id of ['tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toBeNull();
   });
 
   it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {
     // LITERALS, typed from the four files. Falsify: write `trees: "olive"` or `ground: "calm"` into one of them.
     expect(parseMap(maps.beit_sahwan_outskirts as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
-    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.3 });
     expect(parseMap(maps.beit_sahwan_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
     expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
-    // GH-3390: the first two of the plain's own maps; the wide bank of `deir_amun_3` is drawn a step down the rock's ramp.
-    expect(parseMap(maps.deir_amun_3 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', rockStep: 1 });
-    expect(parseMap(maps.mina_sahil as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
     // `coast` is a value like any other: an unknown one is still refused by name.
     expect(() => parseMap({ ...(maps.beit_sahwan_3 as MapJson), land: { ground: 'shore' } } as unknown as MapJson)).toThrow(/land ground must be 'calm' or 'coast' or 'gravel' or 'salt', got 'shore'/);
   });

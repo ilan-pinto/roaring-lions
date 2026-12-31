@@ -4,18 +4,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
-import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
+import { applyTerrain, palette, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
 import { buildGroundTiled, buildLandField, crownMask, liftCrowns, LAND_SIZE, quantise, quantisePalette, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { landTonesFor, rendererOptionsFor } from './renderer-options';
-import { withLandGround } from './land-ground';
+import { rampStep, withLandGround } from './land-ground';
 import { authoredFor } from './tree-clear';
 
 const COAST_MAPS = ['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4'] as const;
-/** GH-3390: the coastal plain's first two maps name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts:
- *  the floors below are Beit Sahwan's (Mina Sahil grows no tree at all, and Deir Amun's bank is far more rock). */
-const NAMED = [...COAST_MAPS, 'deir_amun_3', 'mina_sahil'] as const;
 
 function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'high'): ReturnType<typeof withLandGround> & { before: ReturnType<typeof rendererOptionsFor> } {
   const parsed = parseMap(json);
@@ -25,11 +22,11 @@ function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'hi
 const tones = (timeOfDay?: string): ReturnType<typeof choice>['options']['terrainTones'] => choice(maps.beit_sahwan_outskirts as MapJson, timeOfDay).options.terrainTones;
 
 describe('GH-3325: the coastal plain\'s ground is chosen by the map\'s own block', () => {
-  it('the four Beit Sahwan maps and the coastal plain\'s first two (GH-3390) name it, and no other shipped map does', () => {
+  it('the four Beit Sahwan maps name it, and no other shipped map does', () => {
     // Falsify: take `ground` out of one of the four blocks: the list is one short.
     const named = Object.entries(maps).filter(([, m]) => (m as MapJson).land?.ground === 'coast').map(([id]) => id);
-    expect(named.sort()).toEqual([...NAMED].sort());
-    for (const id of NAMED) expect(choice(maps[id] as MapJson).ground, id).toBe('land');
+    expect(named.sort()).toEqual([...COAST_MAPS].sort());
+    for (const id of COAST_MAPS) expect(choice(maps[id] as MapJson).ground, id).toBe('land');
   });
 
   it('reads the block and nothing else: the same map with the highland\'s ground, with no ground, and another id', () => {
@@ -62,13 +59,71 @@ describe('GH-3325: the coastal plain\'s ground is chosen by the map\'s own block
     expect(quantisePalette({})).not.toContain('#D1BE9E');
   });
 
-  it('at dusk the sand is limestone.4, a palette colour, and every other key is one step down its ramp', () => {
-    // Falsify: `COAST_GROUND_OPEN_DUSK` -> 'limestone.3': the first line reads #C8B494.
+  it('at dusk the sand is limestone.3, a palette colour, and every other key is one step down its ramp', () => {
+    // Falsify: `COAST_GROUND_OPEN_DUSK` -> 'limestone.4': the first line reads #B8A182.
     const t = tones('dusk');
-    expect(t.open).toBe('#B8A182');
-    expect(quantise(t.open, quantisePalette(t))).toBe('#B8A182');
+    expect(t.open).toBe('#C8B494');
+    expect(quantise(t.open, quantisePalette(t))).toBe('#C8B494');
     expect([t.rockLit, t.rock]).toEqual(['#B8A182', '#8C7659']);
     expect(t.macroHue).toEqual(['#C8B494', '#C29455']);
+  });
+
+  it('at dusk the field soil is terracotta.2, its ramp\'s last and darkest key: a step down a ramp stops at the ramp\'s end', () => {
+    // RL Mac's finding (30 Dec 2026): a step down from terracotta.2 asked for terracotta.3, a key the palette does not have,
+    // and the palette answers its missing-key magenta for one. That was the field soil of every coast map at dusk.
+    // Falsify: in `rampStep`, `Math.min(Math.max(at, 0), last)` -> `at`: the first line reads #FF00FF.
+    expect(tones('dusk').earth).toBe('#7A3B24');
+    expect(tones().earth).toBe('#7A3B24');
+    expect(rampStep('terracotta.2', 1)).toBe('terracotta.2');
+    expect(rampStep('terracotta.1', 1)).toBe('terracotta.2');
+    expect(rampStep('limestone.0', -1)).toBe('limestone.0');
+    expect(rampStep('limestone.6', 1)).toBe('limestone.7');
+    expect(rampStep('limestone.7', 2)).toBe('limestone.8');
+  });
+
+  it('every key a land ground asks the palette for is a key the palette has: each map with a ground, each time of day, High and Low', () => {
+    // The oracle reads the palette file's own tables, not `paletteColor`, and is shown to tell a key from a missing one.
+    // Falsify: `COAST_GROUND.dust` -> 'karst.5' (the ramp has .0 to .4): every coast map names it by day.
+    const ramps = palette.ramps as Readonly<Record<string, { readonly colors: readonly string[] }>>;
+    const reserved = palette.reserved as Readonly<Record<string, { readonly colors: Readonly<Record<string, string>> }>>;
+    const has = (key: string): boolean => {
+      const dot = key.indexOf('.');
+      const band = key.slice(0, dot);
+      const name = key.slice(dot + 1);
+      if (dot > 0 && Object.hasOwn(ramps, band)) return /^\d+$/.test(name) && Number(name) < (ramps[band] as { readonly colors: readonly string[] }).colors.length;
+      return dot > 0 && Object.hasOwn(reserved, band) && Object.hasOwn((reserved[band] as { readonly colors: object }).colors, name);
+    };
+    expect([has('terracotta.2'), has('terracotta.3'), has('sand.0'), has('sand.1'), has('nothing.0'), has('terracotta')]).toEqual([true, false, true, false, false, false]);
+    const missing: string[] = [];
+    const magenta: string[] = [];
+    let asked = 0;
+    let grounds = 0;
+    for (const [id, m] of Object.entries(maps)) {
+      const parsed = parseMap(m as MapJson);
+      if (parsed.land?.ground === undefined) continue;
+      for (const timeOfDay of [undefined, 'dawn', 'day', 'dusk', 'night']) {
+        for (const quality of ['high', 'low'] as const) {
+          const before = rendererOptionsFor(parsed, { colorVision: 'default', quality }, '/');
+          const keys: string[] = [];
+          const drawn = withLandGround(before, parsed, { preset: quality, ...(timeOfDay === undefined ? {} : { timeOfDay }) }, new URLSearchParams(), (key) => {
+            keys.push(key);
+            return paletteColor(key);
+          });
+          if (drawn.ground === 'none') continue;
+          grounds += 1;
+          asked += keys.length;
+          expect(keys.length, `${id} ${timeOfDay ?? 'unset'} ${quality}`).toBeGreaterThan(5);
+          for (const key of keys) if (!has(key)) missing.push(`${id} ${timeOfDay ?? 'unset'} ${quality}: ${key}`);
+          // And what was handed over: no tone is the palette's missing-key answer.
+          if (JSON.stringify(drawn.options.terrainTones).toUpperCase().includes('#FF00FF')) magenta.push(`${id} ${timeOfDay ?? 'unset'} ${quality}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+    expect(magenta).toEqual([]);
+    // Both grounds, every time of day, both presets: the loop looked at something.
+    expect(grounds).toBeGreaterThanOrEqual(COAST_MAPS.length * 10);
+    expect(asked).toBeGreaterThan(grounds * 5);
   });
 
   it('kurkar is limestone.3 lit and limestone.5 in shade, the field soil terracotta.2 at 0.55, the dust karst.1 at 0.85', () => {

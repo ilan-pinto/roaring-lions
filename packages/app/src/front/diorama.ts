@@ -28,6 +28,7 @@ import { isMapId, loadMap } from '@lions/data/content-lazy';
 import { standMapStructures } from '../map-sim';
 import { importWithRetry } from '../shell/chunk';
 import { meshManifestFor, meshPlanFor, type MeshPlan } from '../mesh-catalogue';
+import { withLandGround } from '../land-ground';
 import { rendererOptionsFor, type RendererSettings } from '../renderer-options';
 import type { SceneHostWorld } from '../ui/scene-host';
 import { hostZoom } from './framing';
@@ -161,17 +162,18 @@ export function hostQuality(player: Quality): Quality {
  */
 export function dioramaSceneOptions(d: DioramaJson, s: RendererSettings, base: string, mapOf: (id: string) => MapJson | undefined): SceneHostWorld {
   const w = buildDioramaWorld(d, mapOf);
+  // GH-3325: the menu's map carries a `land` block, and the backdrop draws it as a mission does: `rendererOptionsFor`
+  // gathers the plants and `withLandGround`, the step a mission's own boot adds, lays the ground. The visual gate holds the
+  // live menu to the register of a free-play boot of this map. The plate (`pnpm plate:host`) is this picture.
+  const quality = hostQuality(s.quality);
   return {
     sim: w.sim,
     renderer: {
-      // GH-3325: the menu's map now carries a `land` block. The backdrop draws it as it always has, the block left out: a
-      // mission adds the block's ground in its own boot (`withLandGround`), which this door does not run, so the block
-      // here would gather the plants and leave the ground as it was. The plate (`pnpm plate:host`) is this picture.
-      ...rendererOptionsFor({ ...w.map, land: null }, { ...s, quality: hostQuality(s.quality) }, base),
+      ...withLandGround(rendererOptionsFor(w.map, { ...s, quality }, base), w.map, { preset: quality }).options,
       maxPixelRatio: HOST_PROFILE.maxPixelRatio,
       maxTextureSize: HOST_PROFILE.maxTextureSize,
     },
-    meshes: meshManifestFor(w.plan),
+    meshes: meshManifestFor(w.plan, 'full'),
     decor: w.map.decor,
     elevation: w.map.elevation,
     emitters: { list: vfxEmitters as EmitterSpec[], resolve: paletteColor },

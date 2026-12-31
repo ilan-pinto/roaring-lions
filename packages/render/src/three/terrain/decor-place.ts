@@ -339,6 +339,20 @@ function openObjectScale(family: 'grass' | 'sand', roll: number): number {
  * make `wet_grass` miss `GRASS_SCALE_*` and the tuft would stand taller than
  * the units it hides.
  */
+/** The bush model's height at scale 1, in metres (3 m a tile), and the height under which a bush is `small`. */
+export const BUSH_MODEL_M = 0.9;
+export const BUSH_SMALL_UNDER_M = 1;
+
+/**
+ * GH-3187: a bush's scale, and `small` where it stands under a metre (`DecorPlacement.small`: out of the sun's map and the AO
+ * pre-pass, in its role's existing second batch). Its shadow is a few pixels at its own foot, and drawing it twice more cost
+ * Tel Marum II more than its frame allows. Oak scrub a metre tall and more casts as before. Only a map that draws clumps
+ * (`land.plants`) places a bush through this, a cover's bush included, so a map without the land block marks none.
+ */
+export function bushOfScale(scale: number): { scale: number; small?: true } {
+  return BUSH_MODEL_M * scale < BUSH_SMALL_UNDER_M ? { scale, small: true } : { scale };
+}
+
 function remapped(c: DecorContext, family: DecorFamily): DecorFamily {
   const remap = c.input.familyRemap;
   if (!remap) return family;
@@ -921,7 +935,7 @@ function emitFootScrub(c: DecorContext, cliff: CliffContext, flank: number, x: n
       z: at.pz,
       y: surfaceWorldY(surface, at.px, at.pz),
       yawTurns: fanYaw(tileHash(key * 29 + k + 33013, line * 31 + k + 33107)),
-      scale: wide ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN),
+      ...bushOfScale(wide ? FOOT_SCRUB_MAIN_SCALE_MIN + size * (FOOT_SCRUB_MAIN_SCALE_MAX - FOOT_SCRUB_MAIN_SCALE_MIN) : FOOT_SCRUB_SCALE_MIN + size * (FOOT_SCRUB_SCALE_MAX - FOOT_SCRUB_SCALE_MIN)),
     });
   }
 }
@@ -999,7 +1013,7 @@ function emitHumpFoot(c: DecorContext, x: number, y: number, out: DecorPlacement
           z: p.pz,
           y: p.py,
           yawTurns: fanYaw(tileHash(group * 11 + k + 35201, line * 7 + k + 35303)),
-          scale: HUMP_FOOT_SCRUB_SCALE_MIN + tileHash(group * 13 + k + 35401, line * 11 + k + 35507) * (HUMP_FOOT_SCRUB_SCALE_MAX - HUMP_FOOT_SCRUB_SCALE_MIN),
+          ...bushOfScale(HUMP_FOOT_SCRUB_SCALE_MIN + tileHash(group * 13 + k + 35401, line * 11 + k + 35507) * (HUMP_FOOT_SCRUB_SCALE_MAX - HUMP_FOOT_SCRUB_SCALE_MIN)),
           foot: true,
         });
       }
@@ -1460,7 +1474,8 @@ function emitTerrainDecor(c: DecorContext, x: number, y: number, out: DecorPlace
     // still lands on the ridge's own flat drawn top, to the bit.
     y: seatedY(c, family, x, y, x + 0.5 + jx * 0.6, y + 0.5 + jy * 0.6, scale),
     yawTurns: tileHash(x + 617, y + 29),
-    scale,
+    // A cover's bush on a map that draws clumps follows the clumps' rule: under a metre it is small.
+    ...(family === 'bush' && c.edgeDist !== null ? bushOfScale(scale) : { scale }),
   });
 
   // A second, smaller tree on the same grove tile -- retiring the
@@ -1731,10 +1746,11 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           z: cz,
           y: surfaceWorldY(surface, cx, cz),
           yawTurns: fanYaw(tileHash(x * 29 + k + 21601, y * 31 + k + 21701)),
-          scale:
+          ...bushOfScale(
             k === 0
               ? MAQUIS_MAIN_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN)
-              : MAQUIS_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
+              : MAQUIS_SCALE_MIN + tileHash(x * 37 + k + 21803, y * 41 + k + 21911) * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN)
+          ),
         });
       }
       return;
@@ -1798,7 +1814,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
           z: cz,
           y: surfaceWorldY(surface, cx, cz),
           yawTurns: fanYaw(tileHash(x * 29 + k + 17609, y * 31 + k + 17707)),
-          scale: CUSHION_SCALE_MIN + tileHash(x * 37 + k + 17807, y * 41 + k + 17903) * (CUSHION_SCALE_MAX - CUSHION_SCALE_MIN),
+          ...bushOfScale(CUSHION_SCALE_MIN + tileHash(x * 37 + k + 17807, y * 41 + k + 17903) * (CUSHION_SCALE_MAX - CUSHION_SCALE_MIN)),
         });
       }
       return;
@@ -1843,7 +1859,7 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
     z: pz,
     y: surfaceWorldY(surface, px, pz),
     yawTurns: tileHash(x + 7001, y + 303),
-    scale,
+    ...(family === 'bush' && c.edgeDist !== null ? bushOfScale(scale) : { scale }),
   });
 }
 
@@ -2003,7 +2019,7 @@ function emitGroveShrub(c: DecorContext, x: number, y: number, out: DecorPlaceme
       z: cz,
       y: surfaceWorldY(surface, cx, cz),
       yawTurns: fanYaw(tileHash(x * 29 + k + 33809, y * 31 + k + 33911)),
-      scale: k === 0 ? MAQUIS_MAIN_SCALE_MIN + size * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN) : MAQUIS_SCALE_MIN + size * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN),
+      ...bushOfScale(k === 0 ? MAQUIS_MAIN_SCALE_MIN + size * (MAQUIS_MAIN_SCALE_MAX - MAQUIS_MAIN_SCALE_MIN) : MAQUIS_SCALE_MIN + size * (MAQUIS_SCALE_MAX - MAQUIS_SCALE_MIN)),
     });
   }
 }

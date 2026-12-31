@@ -18,7 +18,8 @@ import { withLandGround } from './land-ground';
 type Land = NonNullable<MapJson['land']>;
 type Preset = 'high' | 'low';
 const BG = paletteColor('shadow.1');
-const FILE = maps.beit_sahwan_2 as MapJson;
+/** A coast map with cut cliffs that names none of the three numbers. */
+const FILE = maps.beit_sahwan_4 as MapJson;
 
 function tones(json: MapJson, timeOfDay?: string, preset: Preset = 'high'): ReturnType<typeof withLandGround>['options']['terrainTones'] {
   const parsed = parseMap(json);
@@ -95,24 +96,24 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     expect([dusk.rockLit, dusk.rock, dusk.blocked]).toEqual(['#A28C6E', '#75624A', '#A28C6E']);
   });
 
-  it('the rock top is DRAWN a step darker: limestone.4 without a step, limestone.5 with one, on the map that asks for it', () => {
+  it('the rock top is DRAWN a step darker: limestone.4 without a step, limestone.5 with one, on a map given the block', () => {
     // The handed tone is not the drawn one: the top is the blocked tone 0.4 of the way to the lit rock, snapped to the palette.
     // Falsify: step `rockLit` and `rock` alone (drop the `blocked` line): the second line reads #B8A182.
-    const json = maps.deir_amun_3 as MapJson;
-    expect(json.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', rock_step: 1 });
+    // The block is written here: `deir_amun_3` waits for the rounder cliffs (the lead, 30 Dec 2026) and its file carries none.
+    const json: MapJson = { ...(maps.deir_amun_3 as MapJson), land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast', rock_step: 1 } };
     expect(rockTop(withLand(json, { rock_step: 0 }))).toBe('#B8A182');
     expect(rockTop(json)).toBe('#A28C6E');
   });
 
-  it('only deir_amun_3 names any of the three today: every other coast map draws the approved numbers', () => {
-    // Falsify: add `"soil": 0.4` to beit_sahwan_2.json: the list is one longer.
+  it('only beit_sahwan_2 names any of the three today (its dusk soil, GH-3325): every other map draws its ground\'s own numbers', () => {
+    // Falsify: add `"soil": 0.4` to beit_sahwan_3.json: the list is one longer.
     const naming = Object.entries(maps)
       .filter(([, m]) => {
         const land = (m as MapJson).land;
         return land !== undefined && (land.soil !== undefined || land.dust !== undefined || land.rock_step !== undefined);
       })
       .map(([id]) => id);
-    expect(naming).toEqual(['deir_amun_3']);
+    expect(naming).toEqual(['beit_sahwan_2']);
   });
 });
 

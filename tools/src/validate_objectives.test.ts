@@ -111,6 +111,39 @@ describe('escort through the work (GH-1439): R1 to R7, the same literals the run
   });
 });
 
+describe("an escort's deadline (GH-3189)", () => {
+  const raze: Obj = { id: 'work', type: 'raze', primary: true, target: 'dest', seconds: 300 };
+  const timed = (seconds: unknown, until: string[] = ['work']): Obj => escort({ until, seconds });
+  it('passes a deadline beside an until; a raze sets no floor under it, since it can finish on any tick', () => {
+    expect(run(timed(300), [raze])).toEqual([]);
+    expect(run(timed(1), [raze])).toEqual([]);
+  });
+  it('refuses seconds on an escort with no until, in the runtime\'s own words', () => {
+    expect(run(escort({ seconds: 300 }), [hold])).toEqual(['fx.json: escort "vip" takes seconds only with an until']);
+  });
+  it('refuses a deadline that comes before a waited survive_until can finish; the same second passes', () => {
+    expect(run(timed(59, ['hold']), [hold])).toEqual(['fx.json: escort "vip" deadline of 59 s comes before "hold" can finish (60 s), so the escort could only fail']);
+    expect(run(timed(60, ['hold']), [hold])).toEqual([]);
+  });
+  it('reads the waited clock, authored or the runtime default: survive_until 60 s, hold_for 60 s, capture 10 s', () => {
+    const of = (o: Obj, seconds: number): string[] => run(timed(seconds, ['w']), [{ id: 'w', primary: true, ...o }]);
+    expect(of({ type: 'survive_until' }, 59)).toHaveLength(1);
+    expect(of({ type: 'survive_until' }, 60)).toEqual([]);
+    expect(of({ type: 'hold_for', target: 'dest' }, 59)).toHaveLength(1);
+    expect(of({ type: 'hold_for', target: 'dest' }, 60)).toEqual([]);
+    expect(of({ type: 'hold_for', target: 'dest', seconds: 120 }, 119)).toEqual(['fx.json: escort "vip" deadline of 119 s comes before "w" can finish (120 s), so the escort could only fail']);
+    expect(of({ type: 'hold_for', target: 'dest', seconds: 120 }, 120)).toEqual([]);
+    expect(of({ type: 'capture', target: 'dest' }, 9)).toHaveLength(1);
+    expect(of({ type: 'capture', target: 'dest' }, 10)).toEqual([]);
+    expect(of({ type: 'capture', target: 'dest', seconds: 30 }, 29)).toHaveLength(1);
+  });
+  it('names every waited objective the deadline comes before, and only those', () => {
+    const late: Obj = { id: 'late', type: 'survive_until', primary: true, seconds: 330 };
+    const out = run(timed(100, ['hold', 'late', 'work']), [hold, late, raze]);
+    expect(out).toEqual(['fx.json: escort "vip" deadline of 100 s comes before "late" can finish (330 s), so the escort could only fail']);
+  });
+});
+
 describe('an escort whose tag only a passenger carries (GH-1439 follow-up)', () => {
   // The runtime tags a rider like any spawn (`escort (GH-2)` "an escort carried by a carrier"); the validator used to refuse it with
   // "needs a tag on a starting_force placement" because it looked at the placements alone.

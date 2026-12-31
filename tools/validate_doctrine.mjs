@@ -101,6 +101,9 @@ export function doctrineFailures(doctrines, unitsById) {
 //       base menu, not `loiter_drone` (LD3) and not a Store special (bought-only, the lead's Q7);
 //   P5  each pick removes at least one base unit and adds at least one;
 //   P6  no superset: for two menus of one faction, base included, neither contains the other;
+//       BOTH LOOSENED (GH-3051) for one kind of side only, one whose base menu holds its whole roster
+//       (`holdsWholeRoster`): a pick there has nothing left to add, so it may add nothing if it cuts a price,
+//       and the base may contain it. No pick may contain another, or the base, on any side.
 //   P7  a set_price unit is on the RESOLVED menu, and its price is within PRICE_STEP_PCT of its own JSON price;
 //   P8  the resolved cap (set_pop_cap, else the base's) is the neutral cap (§3.2; the lead's Q6);
 //   P9  (slice 1 part) the signature formation id is unique to its pick and is no shipped formation's id;
@@ -125,6 +128,29 @@ export const OP_ORDER = ['menu_remove', 'menu_add', 'set_pop_cap', 'set_price'];
 
 /** P7: a set_price may move a unit's own price by at most this percentage, either way (design §2.2). */
 export const PRICE_STEP_PCT = 10;
+
+/**
+ * Units of a side that its camp menu does not list, on purpose (GH-3051). `loiter_drone` is `BANNED_MENU_UNITS`, and a Store
+ * special is never listed. A side with no entry here has no "whole roster": the KDF's base lists a part of its own.
+ */
+export const KEPT_OFF_CAMP_MENU = {
+  sarim: [
+    'charge_squad', // the lead, 19 Nov 2026 (GH-1382 Q2): stays off the menu
+    'digger_crew', // not one of the fielded types of GH-1382 Q1: no weapon, and its one verb is mission data
+    'drone_swarm', // held in versus (VERSUS_HELD_UNITS)
+    'wounded_sarim', // shed by a squad, never bought
+  ],
+};
+
+/** Whether `base` lists every unit its side can put on a camp menu, so a pick of it has nothing left to add. One unit of the
+ *  side left off, a new one included, turns this off. */
+export function holdsWholeRoster(base, unitsById) {
+  if (base?.faction !== 'sarim') return false;
+  const kept = KEPT_OFF_CAMP_MENU.sarim;
+  return [...unitsById.values()].every(
+    (u) => !OPPOSITION_FACTIONS.includes(u.faction) || kept.includes(u.id) || BANNED_MENU_UNITS.includes(u.id) || isStoreSpecial(u) || (base.menu ?? []).includes(u.id)
+  );
+}
 
 /** Whether a unit is a Store special: its `unlock` is bought-only, a price and no earned field
  *  (`isBoughtOnly` in packages/sim/src/unlock.ts). */
@@ -252,7 +278,11 @@ export function doctrinePickFailures(picks, bases, unitsById, en, formationIds) 
 
     // P5
     if (removed.length === 0) out.push(`${file}: P5 removes no base unit -- a pick gives something up`);
-    if (added.length === 0) out.push(`${file}: P5 adds no unit -- a pick gets something`);
+    if (added.length === 0) {
+      const cuts = ops.some((o) => o?.op === 'set_price' && baseMenu.includes(o.unit) && !removed.includes(o.unit) && o.logistics < unitsById.get(o.unit)?.cost?.logistics);
+      if (!holdsWholeRoster(base, unitsById)) out.push(`${file}: P5 adds no unit -- a pick gets something`);
+      else if (!cuts) out.push(`${file}: P5 adds no unit and cuts no price -- a pick gets something`);
+    }
 
     const resolved = resolvePick(base, doc);
     perFaction.get(base.id)?.push({ file, id: doc.id, menu: resolved.menu });
@@ -308,9 +338,11 @@ export function doctrinePickFailures(picks, bases, unitsById, en, formationIds) 
   for (const [faction, list] of perFaction) {
     const base = baseById.get(faction);
     const menus = [{ file: `${faction} base`, id: faction, menu: base?.menu ?? [] }, ...list];
+    const whole = base !== undefined && holdsWholeRoster(base, unitsById);
     for (const a of menus) {
       for (const b of menus) {
         if (a === b) continue;
+        if (whole && a === menus[0]) continue; // every pick is a part of a base that lists the whole roster
         if (isSuperset(a.menu, b.menu)) out.push(`${a.file}: P6 its menu contains all of ${b.id}'s -- no doctrine is a superset of another`);
       }
     }

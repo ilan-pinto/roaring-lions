@@ -9,6 +9,8 @@
 //                  camp. A level that scouts sends one, once.
 //   target choice  of the march's `attackMove` orders (sweep, the whole group), the share that aims at the enemy camp itself (within 2 tiles of it) and
 //                  not at something the seat has seen. `camp` aims there always, `contacts` and `weakest` only when nothing is in sight.
+//                  Since the group march (GH-1626) the legs are unswept and not counted, so this share reads the slow units, stragglers and defenders
+//                  only: it does not separate Easy from Medium (GH-3156). The target itself is asserted in the test beside this file.
 //   retreat        `move` orders of two or more units to the seat's own camp (within `RUSH_HOME_TILES` of it): a group pulled home.
 //
 // THE SELF-CHECK: `identicalLevels` names every pair of levels whose three readings are the same in kind (scouts or not, retreats or not, the camp share

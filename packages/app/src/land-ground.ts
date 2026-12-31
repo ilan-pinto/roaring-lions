@@ -12,6 +12,7 @@
  * open tone, the macro field's two targets and the earth are the keys below, the soil's tone is soft-edged, and the earth is
  * laid out by the land field (`terrain/land-field.ts`). On Low the ground program is today's, with the same tones, the same
  * flecks and the same layout of loose stone and shrubs, and no new texture: the earth at the cliffs' feet is not drawn there.
+ * The coast's field soil and house dust are, baked into the ground's vertex colours at load (`TerrainTones.landBake`).
  * A rain map keeps today's wet ground whole (terrain2 has no wetland tiles); `&terrain2=0` draws the Low ground on any preset,
  * which is the A/B switch for the program's cost.
  *
@@ -26,7 +27,7 @@
  * is handed back the SAME options object, so its boot is today's to the bit. Presentation only: nothing here reaches the sim.
  */
 import type { RendererOptions } from '@lions/render';
-import { paletteColor, type ParsedMap } from '@lions/data';
+import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
@@ -45,10 +46,19 @@ export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.7', 'li
 export const CALM_GROUND_DUSK_STEPS = 1;
 export const CALM_GROUND_DUSK = 'dusk';
 
-/** `key` moved `steps` down its ramp: `limestone.6` and 1 give `limestone.7`. */
+/**
+ * `key` moved `steps` down its ramp: `limestone.6` and 1 give `limestone.7`. A ramp ends, and the step stops at its last
+ * key (and at its first): one step down from `terracotta.2`, the darkest of three, is `terracotta.2`. Past the end there
+ * is no colour, and the palette answers its missing-key magenta for one, which is what every coast map's field soil was
+ * at dusk (RL Mac's finding, 30 Dec 2026). A key that is on no ramp is stepped as before.
+ */
 export function rampStep(key: string, steps: number): string {
   const dot = key.lastIndexOf('.');
-  return `${key.slice(0, dot)}.${Number(key.slice(dot + 1)) + steps}`;
+  const band = key.slice(0, dot);
+  const at = Number(key.slice(dot + 1)) + steps;
+  const ramps = palette.ramps as Readonly<Record<string, { readonly colors: readonly string[] }>>;
+  const last = Object.hasOwn(ramps, band) ? (ramps[band] as { readonly colors: readonly string[] }).colors.length - 1 : null;
+  return `${band}.${last === null ? at : Math.min(Math.max(at, 0), last)}`;
 }
 
 /**
@@ -97,10 +107,11 @@ export const COAST_GROUND = {
 /** The sand's own palette ramp, which the coast ground names so that the ground build may snap to it (`theme_only`). */
 export const COAST_GROUND_RAMP = 'sand';
 /**
- * The sand at dusk. `sand` has one entry, so it has no next step down: the dusk sand is `limestone.4`, the step below the
- * darker of the two keys the sand was mixed from. Every other coast key steps down its own ramp, as the calm ground's do.
+ * The sand at dusk. `sand` has one entry, so it has no next step down: the dusk sand is `limestone.3`, the darker of the two
+ * keys the sand was mixed from. `limestone.4` drew the ground 31% darker than the arid ground it replaces, which cost the
+ * olive vehicles; this one is 5 to 8% darker (Beit Sahwan II and IV). Every other coast key steps down its own ramp.
  */
-export const COAST_GROUND_OPEN_DUSK = 'limestone.4';
+export const COAST_GROUND_OPEN_DUSK = 'limestone.3';
 /**
  * How strongly the field soil and the dust are mixed over the sand, where the map's block does not say (GH-3390: `land.soil`,
  * `land.dust`). These two are the Beit Sahwan ground the lead approved. `land.rock_step` moves the kurkar down its ramp:
@@ -158,6 +169,7 @@ export function withLandGround(
         decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
         landform: true as const,
         landFields: true as const,
+        // GH-3325: a map may weaken its own field soil (`land.soil`); the dusk soil over dusk sand read as shadow.
         earthStrength: map.land?.soil ?? COAST_EARTH_STRENGTH,
         landDust: tone(COAST_GROUND.dust),
         landDustStrength: map.land?.dust ?? COAST_DUST_STRENGTH,
@@ -172,7 +184,13 @@ export function withLandGround(
       };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  const plain = { ...tones, openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN };
+  const plain = {
+    ...tones,
+    openGrain: CALM_GROUND_PLAIN_GRAIN,
+    rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN,
+    // GH-3325: today's program does not read the land field, so the coast's soil and dust go into the vertex colours.
+    ...(coast ? { landBake: true as const } : {}),
+  };
   if (!program) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
   const t2 = applyTerrain2(options);
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');

@@ -199,7 +199,7 @@ import { briefingBeats, briefingHoldsDeployment, broughtFor, showDownloadProgres
 import { INTRO_MS, foldGeometry, introCamera, introPlan, introStartPose, introToward, type IntroCamera } from './ui/mission-intro';
 import { runMissionIntro, type IntroRun } from './ui/mission-intro-run';
 import { briefingGlance, objectiveClock } from './ui/briefing-glance';
-import { groundMarks } from './ui/ground-marks';
+import { briefingObjectives, groundMarks } from './ui/ground-marks';
 import { briefingSections, pickBriefingImage } from './ui/briefing-sections';
 import { deployRosterView } from './ui/deploy-roster';
 import { deployedLedger, type DeploySelection } from './ui/deploy-select';
@@ -218,6 +218,7 @@ import { escapeHtml } from './ui/escape-html';
 import { watchSmallScreen } from './ui/small-screen';
 import { watchNoGpu } from './ui/no-gpu';
 import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInterrupted, watchContextLoss } from './ui/boot-failure';
+import { errorStopCovers, missionStop, reportUncaught } from './mission-stop';
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
@@ -298,7 +299,6 @@ import {
 } from './sandbox-force';
 import {
   RIGGED_UNIT_MESHES,
-  VEHICLE_UNIT_MESHES,
   BUILDING_MESHES,
   VFX_MESHES,
   meshUrl,
@@ -310,6 +310,9 @@ import {
   riggedUnitFiles,
   civilianFiguresOf,
   meshManifestFor,
+  vehicleMeshUrl,
+  unitMeshUrl,
+  MISSION_UNIT_PICTURES,
   dracoDecoderPath,
 } from './mesh-catalogue';
 import { rendererOptionsFor } from './renderer-options';
@@ -663,16 +666,6 @@ function downloadFile(name: string, json: string, type = 'application/json'): vo
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
- *  `<details>` is opened. Rejects on a network failure or a non-OK response
- *  (a 404 for a licence file that moved) -- that screen turns either into
- *  "licence text unavailable offline" rather than an unhandled rejection. */
-async function fetchLicenceText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return res.text();
 }
 
 /**
@@ -1518,19 +1511,22 @@ async function main(): Promise<void> {
       });
     },
     // GH-1388: a match against the computer seat, offline. The script, its view and its fog load only now.
-    playComputer: async (req) => {
-      const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
+    playComputer: async ({ specials, ...req }) => {
+      const { armOfflineMatch, fieldedRequest } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
         // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
         // bought with coins) join their camp menu in this offline match against the computer, and in no room.
-        owned: accountState().boughtUnits,
+        // GH-3350 (the ruling of 29 Dec on GH-3345): of those, the ones left ticked on the setup screen; where the match has no
+        // camp they take a standard unit's place. Both doors send the ticks; the account's own list is read here, never theirs.
+        ...fieldedRequest(accountState().boughtUnits, specials),
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,
       });
     },
     discardComputer: () => dropOffline(),
+    ownedUnits: () => accountState().boughtUnits,
     maps: versusMaps(),
     callsign: {
       get: () => versusStore?.getItem(VERSUS_CALLSIGN_KEY) ?? '',
@@ -1805,7 +1801,7 @@ async function main(): Promise<void> {
         name: 'credits',
         pattern: '/credits',
         mount: (host) =>
-          importWithRetry(() => import('./ui/credits')).then(({ showCredits }) =>
+          importWithRetry(() => import('./ui/credits')).then(({ showCredits, fetchLicenceText }) =>
             showCredits(host, {
               base: BASE,
               build: __APP_BUILD__,
@@ -1887,6 +1883,7 @@ async function main(): Promise<void> {
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
               discardComputer,
+              ownedUnits: versusDeps.ownedUnits,
               callsign: () => versusDeps.callsign.get(),
               navigate: (href) => void router.navigate(href),
               back: routes.menu(),
@@ -2536,7 +2533,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** This battlefield's room, when it is one seat of a match (N1b task 8):
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
-  const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -3031,7 +3028,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -3068,7 +3065,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.
-  const meshManifest = meshManifestFor(meshPlan);
+  // GH-3179: a mission's units (foot teams, civilians, the wounded and vehicles) come from the half-size set.
+  const meshManifest = meshManifestFor(meshPlan, MISSION_UNIT_PICTURES);
   /**
    * Types whose mesh is fetched AFTER the mission is running rather than
    * before it starts.
@@ -3270,8 +3268,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // player orders one (`warmUnitMesh`, per tick below) -- most are never
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
-      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
-      : three.loadVehicleMesh(typeId, meshUrl(VEHICLE_UNIT_MESHES[typeId]), { cold });
+      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map((file) => unitMeshUrl(file, MISSION_UNIT_PICTURES)), rigged.faction, { cold })
+      : three.loadVehicleMesh(typeId, vehicleMeshUrl(typeId, MISSION_UNIT_PICTURES), { cold });
     job.then(
       () => {
         if (!disposed) meshReady.add(typeId);
@@ -3361,7 +3359,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const m = resolvedMission;
         const mapMeta = m.map as { time_of_day?: string; player_start?: number[] };
         const sections = briefingLayout(mission)?.sections ?? null;
-        const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
+        const glanceObjectives = briefingObjectives(m.objectives);
         return {
           glance: briefingGlance({
             mapName: mapName(mapJson.id, mapJson.name),
@@ -3722,7 +3720,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments, officer }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
-        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
+        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim, runtime });
       }
       if (resumed !== null && sk !== null) {
         // The world stands at tick 0, built as for a new mission. The save is written onto it, proved (sim hash and runtime digest equal
@@ -3829,7 +3827,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // can be made before it. Fails soft: a call then flies what loaded.
   afterFirstFrame.push(() => {
     three
-      .loadSupportAircraftMeshes(meshUrl(VEHICLE_UNIT_MESHES.heli_peten_gunship), meshUrl(VFX_MESHES.strikeJet))
+      .loadSupportAircraftMeshes(vehicleMeshUrl('heli_peten_gunship', MISSION_UNIT_PICTURES), meshUrl(VFX_MESHES.strikeJet))
       .catch((err: unknown) => console.error('support aircraft meshes failed to load', err));
   });
   /** H3: with an intro, the batch starts when the intro ENDS instead (the
@@ -3905,6 +3903,33 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // accumulator is fed, never the tick itself (invariant 1 — the sim is 20 Hz
   // whatever this says, and a replay at 2x produces the same state hash).
   let gameSpeed = 1;
+  // GH-3313: a sim or render step that throws ends the mission on this page (`mission-stop.ts`): the loop stops, play is
+  // held, and the boot-failure card says so. Missions and free play only: a match, a spectated game and a replay behave as
+  // before. The closures name things built further down; they run only from the frame loop, after all of it exists.
+  let missionErrorCard: HTMLElement | null = null;
+  const missionError = missionStop({
+    covers: errorStopCovers({ online: !transport.local, versus: versusRoom, watching }),
+    report: (err) => reportUncaught(err),
+    stopFrames: () => cancelAnimationFrame(rafId),
+    holdPlay: () => {
+      gameSpeed = 0;
+      closeOpenDialog();
+      pauseHandle?.close();
+      pauseHandle = null;
+      audio.setPaused(true);
+      hud.paintSpeed();
+    },
+    showCard: () => {
+      // A lost graphics context already has its card up: one card, not two.
+      if (contextCard !== null) return;
+      missionErrorCard = mountInterrupted(document.body, routes.menu(), undefined, 'stopped');
+    },
+    disposed: () => disposed,
+  });
+  onDispose(() => {
+    missionErrorCard?.remove();
+    missionErrorCard = null;
+  });
   // PA-07: the held beat between the mission's end and the report. While it
   // is set the tick accumulator is held (the mission has ended; the sim is
   // never slowed and never ticked by the beat), the renderer's presentation
@@ -4948,6 +4973,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   });
   const pause = (): void => {
     if (watching) return;
+    // GH-3313: nothing to pause once a mission has stopped, and no menu over its card.
+    if (missionError.stopped) return;
     if (room !== null) {
       roomPause(room);
       return;
@@ -5563,7 +5590,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // a loss.
   let contextCard: HTMLElement | null = null;
   const unwatchContext = watchContextLoss(canvas, () => {
-    if (disposed) return;
+    if (disposed || missionError.stopped) return;
     console.error('[lions] the graphics context was lost mid-mission');
     gameSpeed = 0;
     contextCard = mountInterrupted(document.body, routes.menu());
@@ -7637,9 +7664,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
         // GH-1408: whether the enemy is all gone, for a lesson that needs a
-        // live one. Read-only, like the line above. GH-2683: a man who is down
-        // (wounded) is out of the fight and does not count as alive.
-        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.isDown(id)), now);
+        // live one. Read-only, like the line above. GH-2683, GH-3188: a man who
+        // is out of the fight (wounded, or a prisoner) does not count as alive.
+        // The map's zones are counted too, for a lesson about one place.
+        tut = advance(
+          tut,
+          fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.outOfFight(id), {
+            zones: map.zones,
+            tileX: (id) => sim.state.posX[id] >> 16,
+            tileY: (id) => sim.state.posY[id] >> 16,
+          }),
+          now
+        );
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and
@@ -8027,7 +8063,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
-    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
+    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
@@ -8580,6 +8617,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   };
   const loop = (): void => {
     rafId = requestAnimationFrame(loop);
+    missionError.run(frameBody);
+  };
+  const frameBody = (): void => {
     // GH-943 P0: the harness's frame-loop freeze (`frame-freeze.ts`). The loop keeps re-arming through the NATIVE rAF, runs no
     // tick and draws no frame, and holds the clock so nothing is owed when the flag comes down. Never set by the game.
     if (frameLoopFrozen()) {
@@ -8766,13 +8806,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     onDispose(() => hiddenFrames.dispose());
   }
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
-  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
+  // GH-2316: and the runtime's economy hash, which the file's `end.economy` is read against; a read, like the other two.
+  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(runtime === null ? {} : { economy: runtime.economyHash() }) }) });
   if (spectate !== undefined && netConfig !== null) {
     const cfg: MatchConfig = netConfig;
     spectate.hooks.onReady({
       setViewer: (v) => renderer.setViewer(v),
       read: () => ({ config: cfg, tick: sim.tickCount, behind: room?.behind() ?? 0, score: rk().scoreOf(sim), over: netEnd !== null }),
-      digest: () => ({ tick: sim.tickCount, hash: sim.hash() }),
+      digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(versusWorld?.runtime == null ? {} : { economy: versusWorld.runtime.economyHash() }) }),
     });
   }
   // The load-bearing line of this whole teardown, and the one the route walk

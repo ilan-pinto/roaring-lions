@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" width="1200" height="1000" font-family="sans-serif" font-size="15" fill="#222">
+<rect width="1200" height="1000" fill="#fbf8f1"/>
+<text x="30" y="34" font-size="20" font-weight="bold">Fireballs to scale: today, proposed and real (GH-3275)</text>
+<text x="30" y="57">Seen from the side, at 200 ms. Each circle stands on the ground, so its height is the fireball's full width.</text>
+<text x="30" y="100" font-size="17" font-weight="bold">Grenade (40 mm) and mortar bomb (82 mm)</text>
+<path d="M850 91v10M850 96h186M1036 91v10" stroke="#222" stroke-width="2" fill="none"/><text x="1046" y="101">3 m = 1 tile</text>
+<path d="M30 400H1170" stroke="#9a8f78" stroke-width="2"/>
+<g fill="#6b6b52"><circle cx="75" cy="295.8" r="7.4"/><rect x="61.4" y="304.5" width="27.3" height="42.2" rx="5.0"/><rect x="63.8" y="345.4" width="9.3" height="54.6"/><rect x="76.9" y="345.4" width="9.3" height="54.6"/></g>
+<text x="75.0" y="424" text-anchor="middle"><tspan font-weight="bold">Soldier</tspan><tspan x="75.0" dy="19">1.8 m</tspan></text>
+<circle cx="215.0" cy="306.4" r="93.6" fill="#d9822b" fill-opacity="0.35" stroke="#d9822b" stroke-width="2.5"/>
+<circle cx="400.0" cy="355.4" r="44.6" fill="#2f6db3" fill-opacity="0.35" stroke="#2f6db3" stroke-width="2.5"/>
+<circle cx="540.0" cy="364.7" r="35.3" fill="#444" fill-opacity="0.0" stroke="#444" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="215.0" y="424" text-anchor="middle"><tspan font-weight="bold">Grenade today</tspan><tspan x="215.0" dy="19">r 1.51 m</tspan></text>
+<text x="385.0" y="424" text-anchor="middle"><tspan font-weight="bold">Proposed</tspan><tspan x="385.0" dy="19">r 0.72 m</tspan></text>
+<text x="540.0" y="424" text-anchor="middle"><tspan font-weight="bold">Real</tspan><tspan x="540.0" dy="19">r 0.57 m</tspan></text>
+<circle cx="730.0" cy="287.2" r="112.8" fill="#d9822b" fill-opacity="0.35" stroke="#d9822b" stroke-width="2.5"/>
+<circle cx="930.0" cy="321.9" r="78.1" fill="#2f6db3" fill-opacity="0.35" stroke="#2f6db3" stroke-width="2.5"/>
+<circle cx="1100.0" cy="323.7" r="76.3" fill="#444" fill-opacity="0.0" stroke="#444" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="730.0" y="424" text-anchor="middle"><tspan font-weight="bold">Mortar today</tspan><tspan x="730.0" dy="19">r 1.82 m</tspan></text>
+<text x="930.0" y="424" text-anchor="middle"><tspan font-weight="bold">Proposed</tspan><tspan x="930.0" dy="19">r 1.26 m</tspan></text>
+<text x="1100.0" y="424" text-anchor="middle"><tspan font-weight="bold">Real</tspan><tspan x="1100.0" dy="19">r 1.23 m</tspan></text>
+<text x="30" y="500" font-size="17" font-weight="bold">Air strike (Mk 82 class)</text>
+<path d="M960 491v10M960 496h75M1035 491v10" stroke="#222" stroke-width="2" fill="none"/><text x="1045" y="501">3 m = 1 tile</text>
+<path d="M30 900H1170" stroke="#9a8f78" stroke-width="2"/>
+<g fill="#6b6b52"><circle cx="50" cy="858.0" r="3.0"/><rect x="44.5" y="861.5" width="11.0" height="17.0" rx="2.0"/><rect x="45.5" y="878.0" width="3.8" height="22.0"/><rect x="50.8" y="878.0" width="3.8" height="22.0"/></g>
+<text x="55.0" y="924" text-anchor="middle"><tspan font-weight="bold">Soldier</tspan><tspan x="55.0" dy="19">1.8 m</tspan></text>
+<rect x="100" y="622.5" width="320.0" height="277.5" fill="#d8c8a4" stroke="#8d7b55" stroke-width="2"/>
+<rect x="140" y="670.0" width="40" height="48" fill="#6d7f86"/>
+<rect x="240" y="670.0" width="40" height="48" fill="#6d7f86"/>
+<rect x="340" y="670.0" width="40" height="48" fill="#6d7f86"/>
+<rect x="140" y="780.0" width="40" height="48" fill="#6d7f86"/>
+<rect x="240" y="780.0" width="40" height="48" fill="#6d7f86"/>
+<rect x="340" y="780.0" width="40" height="48" fill="#6d7f86"/>
+<text x="260.0" y="924" text-anchor="middle"><tspan font-weight="bold">The game's house</tspan><tspan x="260.0" dy="19">12.8 m wide, walls 11.1 m</tspan></text>
+<circle cx="575.0" cy="797.0" r="103.0" fill="#d9822b" fill-opacity="0.35" stroke="#d9822b" stroke-width="2.5"/>
+<text x="575.0" y="924" text-anchor="middle"><tspan font-weight="bold">Today, and proposed: keep</tspan><tspan x="575.0" dy="19">r 4.12 m</tspan></text>
+<circle cx="930.0" cy="711.2" r="188.8" fill="#444" fill-opacity="0.0" stroke="#444" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="930.0" y="924" text-anchor="middle"><tspan font-weight="bold">Real</tspan><tspan x="930.0" dy="19">r 7.2 to 7.9 m</tspan></text>
+<path d="M425 958h300" stroke="#b3261e" stroke-width="4"/><text x="575" y="982" text-anchor="middle" fill="#b3261e">The ground the strike damages: r 6.0 m (2.0 tiles)</text>
+<path d="M780 958h300" stroke="#b3261e" stroke-width="4"/><text x="930" y="982" text-anchor="middle" fill="#b3261e">Same ground: a real fireball would cover more</text>
+</svg>
