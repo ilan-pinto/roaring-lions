@@ -8948,6 +8948,7 @@ export class Sim {
           // it is authoring noise, filtered the way demolish filters on
           // canDemolish — the rest of the selection keeps its current orders.
           if (!this.unitTypes[this.typeIdx[id]].canTunnelCharge) continue;
+          if (this.carriedBy[id] >= 0) continue; // GH-3435: a team aboard works no charge, as under `demolish`
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
           this.chargeOrder[id] = r;
           // A fresh designation restarts the clock, demolish's rule.
@@ -16666,11 +16667,13 @@ export class Sim {
       // escort loop the unit exists for. Yahalom stands in the open, beside
       // a tunnel that can vent shooters at it. The tunnel clause is the
       // plainer one: a team below ground cannot work a charge on the surface.
+      // GH-3435: nor can one riding in a carrier, which only an order kept by an older save can ask.
       if (
         this.displaced[i] === 1 ||
         this.pinned[i] === 1 ||
         this.garrisonedIn[i] >= 0 ||
-        this.tunnelIn[i] >= 0
+        this.tunnelIn[i] >= 0 ||
+        this.carriedBy[i] >= 0
       ) {
         this.chargeTicks[i] = 0;
         continue;
@@ -16759,7 +16762,7 @@ export class Sim {
 
   /** GH-3306: a unit inside a building or a carrier, or bound for one, or broken is not at its job, whatever order it still
    *  carries. A rout leaves a demolish or a charge order on a unit. Since GH-3320 `garrison` and `load` do not (`dropJob`), but
-   *  a save made before that can restore one, and `chargeTunnel` is still accepted aboard. */
+   *  a save made before that can restore one. */
   private jobFree(i: number): boolean {
     return (
       this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0

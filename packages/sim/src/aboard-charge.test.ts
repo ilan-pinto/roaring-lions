@@ -6,7 +6,7 @@ import type { StructureTypeJson } from './structures';
 import { AIR_AIRBORNE } from './tuning';
 
 // GH-3435: a team riding in a carrier works no charge. The automatic demolition and a charge order it already holds wait
-// until it is on the ground; a `demolish` or breach order given to a team aboard is refused, as a move,
+// until it is on the ground; a `demolish`, breach or tunnel charge order given to a team aboard is refused, as a move,
 // `garrison`, `defuse`, `construct` and `repair` are. A team in a building is not aboard, and is as it was.
 
 const SENSORS = { optics: 1, sight_tiles: 9, signature: 0.6 };
@@ -21,6 +21,15 @@ const SQUAD: UnitTypeJson = {
   abilities: ['demolish', 'breach', 'garrison'],
   demolition_time_s: 2,
   breach_time_s: 3,
+  weapons: [],
+};
+const TUNNELLERS: UnitTypeJson = {
+  id: 'ab_tunnellers',
+  role: 'engineer',
+  hull: SOFT,
+  mobility: { speed_tiles_s: 1.2 },
+  sensors: SENSORS,
+  abilities: ['tunnel_charge', 'mark_tunnel'],
   weapons: [],
 };
 const MEN: UnitTypeJson = {
@@ -60,13 +69,14 @@ const H = 20;
 interface Priv {
   demoMode: Uint8Array;
   demolishOrder: Int32Array;
+  chargeOrder: Int32Array;
   garrisonedIn: Int32Array;
 }
 const priv = (sim: Sim): Priv => internals(sim) as unknown as Priv;
 
 function world() {
   const sim = new Sim({ seed: 0x3435, width: W, height: H, capacity: 16, breach: true });
-  const types = new Map([SQUAD, MEN, CARRIER, HELO].map((t) => [t.id, sim.addUnitType(t)]));
+  const types = new Map([SQUAD, TUNNELLERS, MEN, CARRIER, HELO].map((t) => [t.id, sim.addUnitType(t)]));
   const houseType = sim.addStructureType(HOUSE);
   const hallType = sim.addStructureType(HALL);
   const events: SimEvent[] = [];
@@ -219,5 +229,37 @@ describe('GH-3435: an order a team aboard already holds waits for the ground', (
     expect(w.standing(w.s)).toBe(true);
     w.unload(w.squad, w.carrier);
     w.until('the hall comes down', () => !w.standing(w.s), 200);
+  });
+});
+
+describe('GH-3435: a tunnel charge is a charge too', () => {
+  /** The team aboard a carrier parked beside a route its side has identified. */
+  function riding() {
+    const w = world();
+    const route = w.sim.addTunnel({ id: 'ab_tn', points: [[20, 9], [28, 9]] as const, dig_tiles_per_s: 1 });
+    const team = w.spawn(TUNNELLERS, 15.5, 9.5);
+    const carrier = w.spawn(CARRIER, 19.5, 9.5);
+    w.load(team, carrier);
+    w.sim.identifyTunnelTo(0, route);
+    const alive = (): boolean => w.sim.tnAlive[route] === 1;
+    return { ...w, route, team, carrier, alive };
+  }
+
+  // Mutation: the carried test dropped from the `chargeTunnel` order.
+  it('the order is refused', () => {
+    const w = riding();
+    w.sim.queueCommand({ kind: 'chargeTunnel', ids: [w.team], tunnel: w.route });
+    w.run(400);
+    expect([priv(w.sim).chargeOrder[w.team], w.aboard(w.team), w.alive()]).toEqual([-1, true, true]);
+  });
+
+  // Mutation: the carried test dropped from `stepTunnelCharge`.
+  it('an order already held waits for the ground', () => {
+    const w = riding();
+    priv(w.sim).chargeOrder[w.team] = w.route;
+    w.run(400);
+    expect(w.alive()).toBe(true);
+    w.unload(w.team, w.carrier);
+    w.until('the route comes down', () => !w.alive(), 400);
   });
 });

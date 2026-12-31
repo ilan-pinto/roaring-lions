@@ -1974,7 +1974,7 @@ Whether a captured medic should go on treating his own wounded is a design quest
 A carried unit holds its carrier's position, so every test of reach and of standing still passed from inside a hull: a
 parked APC levelled the house beside it, a hovering helicopter the house under it, and a team aboard could be ordered
 onto a demolition or a breach. `demolish` (both modes) now skips a carried id, as `garrison`, `defuse`, `construct` and
-`repair` do, and `stepDemolition` counts nothing for one: an order a team aboard already holds (from an older save) waits
+`repair` do, `chargeTunnel` with it, and `stepDemolition` and `stepTunnelCharge` count nothing for one: an order a team aboard already holds (from an older save) waits
 until it is on the ground. A garrisoned team is not aboard: `demolish` still takes it out of its building.
 
 ## Foot jobs when foot teams have bodies (GH-3322, 28 Dec 2026)
