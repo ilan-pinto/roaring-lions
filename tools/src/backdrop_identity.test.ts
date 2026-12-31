@@ -5,7 +5,7 @@
  * the houses of all nine maps on `wadi_halam_kit`, and the kit file's own bytes.
  *
  * The digests are LITERALS taken on code without any of those switches: Wadi Halam IV's on dev 1676c8bc8, the other eight on
- * 80587b380 (GH-3272, the head these maps were arranged on), where Wadi Halam IV reads the same. Coordinates are rounded to 1e-5 tile
+ * acfa3c1b4 (GH-3272, the head these maps were arranged on), where Wadi Halam IV reads the same. Coordinates are rounded to 1e-5 tile
  * (0.03 mm) so another machine's last bit does not count as a change.
  *
  * Falsification, run and watched: see the commit message (each switch made global in turn, and each goes red here).
@@ -50,7 +50,7 @@ const PINNED: Readonly<Record<string, Record<string, string | number>>> = {
   jebel_matar: { main: '05fd34d0b3907e67', lod1: '24a1f8f410ce9a2d', olives: 'c399c920c12507ac', houses: 'b26bd04d9e7b52f6', triangles: 154116, trees: 440 },
   tile_green: { main: '13b91fc0f21d3c85', lod1: 'a8c0706137e5fc56', olives: '2844a24da7b2d7ba', houses: 'ff260e3ebfaf2e37', triangles: 154144, trees: 458 },
   wadi_halam_2: { main: 'a0c0b0493637fcc2', lod1: 'df80b478e930a208', olives: 'e83bf093421556e7', houses: 'a3502e16149fbbf0', triangles: 162576, trees: 442 },
-  wadi_halam_3: { main: '70065b51f62cbf97', lod1: '473a1c987e8788c7', olives: 'dd2bd0dbbe3485ab', houses: '2ce26304256d6154', triangles: 166616, trees: 444 },
+  wadi_halam_3: { main: '22dbab2cce0750d8', lod1: 'dec7f1b769526646', olives: 'dd2bd0dbbe3485ab', houses: '2ce26304256d6154', triangles: 166616, trees: 444 },
   wadi_halam_4: { main: '29c5e87334f8c836', lod1: '36696f64a160efe0', olives: '81f6b106919f4b6c', houses: 'b3af417b79498411', triangles: 170056, trees: 454 },
   wadi_halam_5: { main: 'a0499e81de896dbd', lod1: '69874ef68f852422', olives: '9427240ef6ec3845', houses: '00ac678af9ad7159', triangles: 165060, trees: 448 },
   wadi_halam_basin: { main: 'f4eeb08860ad23f9', lod1: '49a4faa517dd48a3', olives: '21d41d4ae9f14ad6', houses: '6b0cc4242c0bd292', triangles: 161636, trees: 436 },

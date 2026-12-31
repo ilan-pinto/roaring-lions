@@ -32,7 +32,7 @@
       {"id": "bd_crest_b", "at": [-28, 50], "rot": 0, "lift": 13.954},
       {"id": "bd_wall_far_c", "at": [8, 0], "rot": 90, "ys": 1.15},
       {"id": "bd_wall_far_a", "at": [24, 0], "rot": 90, "ys": 1.15},
-      {"id": "bd_wall_far_c", "at": [40, 0], "rot": 90, "ys": 1.15},
+      {"id": "bd_wall_far_a", "at": [40, 0], "rot": 90, "mirror": true, "ys": 1.15},
       {"id": "bd_taper", "at": [56, 0], "rot": 90, "ys": 1.15},
       {"id": "bd_outer_corner", "at": [64, 0], "rot": 90, "ys": 1.15},
       {"id": "bd_terrace_a", "at": [74, 0], "rot": 90, "lift": 6.25},
