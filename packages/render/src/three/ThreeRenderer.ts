@@ -358,11 +358,11 @@ import {
   toGeometry,
   vertexColorMaterial,
   GroundMaterial,
+  setLandTones,
   type WetProgram,
   WET_PROGRAM_TIERS,
   prepareGroundTexture,
   albedoMean,
-  openImageStrength,
   slotUniforms,
   controlTexturePair,
   controlTextureC,
@@ -374,6 +374,7 @@ import {
   type GroundAlbedoId,
   type GroundSlot,
 } from './terrain/mesh';
+import { slotImageStrength } from './terrain/slot-strength';
 import { T2_ALBEDOS, T2_MOTTLE_GAIN, type T2AlbedoId } from './terrain/terrain2';
 import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type HeightBlendRecord } from './terrain/height-blend-record';
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
@@ -800,7 +801,7 @@ import type { MeshFaction } from './units/mesh-role';
  *  at compile time, so it cannot pull three.js back into the main chunk --
  *  the regression this entry point exists to prevent. */
 export type { MeshFaction } from './units/mesh-role';
-import { decalGroundY, groundWorldY } from './ground-height';
+import { decalGroundY, groundWorldY, ringGroundY } from './ground-height';
 import { tileHash } from '../tile-hash';
 import { computeFog, isFogVisible, type FogInput } from './fog';
 import { fogReliefOf, fogWindowOf } from './fog-relief';
@@ -827,7 +828,7 @@ import { rainColour } from './units/rain-maths';
 import { SmokeMesh } from './smoke-mesh';
 import { perTileYawFor } from './units/run-direction';
 import { drawBlockedMask } from './terrain/draw-mask';
-import { crownIsEmpty, crownMask, liftCrowns, unterraceCrowns } from './terrain/crown';
+import { crownIsEmpty, crownMask, drawnRidges, liftCrowns, unterraceCrowns, type DrawnRidges } from './terrain/crown';
 import { TrailMesh, collapsedRouteLevel, trailTilesOf, type TrailInstanceInput, type TrailTiles } from './trail-mesh';
 import { ORDER_GROUND_COLOR_KEY } from '../order-ground';
 import { TunnelProps, type TunnelPropsInput, type TunnelRouteView } from './tunnel-props';
@@ -936,7 +937,7 @@ import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
 import { SharedTextures } from './units/shared-textures';
-import { TiledUploads } from './units/tiled-upload';
+import { TiledUploads, type TileUploader } from './units/tiled-upload';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -2180,9 +2181,9 @@ export class ThreeRenderer implements Renderer {
           // move the surface's average colour, only how hard its texture is
           // driven, which is what a 16x minification costs a fine source.
           // Round 3: the mottle's strength is its own constant (it lies UNDER the open image), not the aerial tile's gain.
-          // GH-3187: the open slot's gain times the tones' `openGrain` (absent: 1, the image as made).
-          this.groundMat.uniforms[u.strength].value =
-            slot === 'mottle' ? T2_MOTTLE_GAIN : slot === 'sand' ? openImageStrength(albedo.gain, this.opts.terrainTones.openGrain) : albedo.gain;
+          // GH-3187: the open slot's gain times the tones' `openGrain`, the rock slot's times `rockGrain` (absent: 1, the
+          // image as made).
+          this.groundMat.uniforms[u.strength].value = slot === 'mottle' ? T2_MOTTLE_GAIN : slotImageStrength(slot, albedo.gain, this.opts.terrainTones);
           // The knoll image is also the road's grain (R-7), whose gain waits
           // for it (F-12) -- see this method's doc comment.
           if (slot === 'knoll') this.groundMat.uniforms.uRoadGrainGain.value = ROAD_GRAIN_GAIN;
@@ -2496,6 +2497,12 @@ export class ThreeRenderer implements Renderer {
    *  0.38 wu). Before a surface exists it falls back to `groundWorldY`. */
   private readonly decalSampleY = (x: number, z: number): number =>
     decalGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.cliffForMarks());
+  /** GH-3187: the height a unit's RING takes (`ringGroundY`): the ground a mark takes, held to a tenth of a tile over the
+   *  ground under the unit's own centre (`ringCentreY`, set by `pushSelectionRing` before each push) where a one-tile
+   *  ridge's flank would carry it higher. On a map with no such ridge it is `decalSampleY` to the bit. */
+  private ringCentreY = 0;
+  private readonly ringSampleY = (x: number, z: number): number =>
+    ringGroundY(this.retained.elevation, this.sim.width, this.sim.height, x, z, this.ringCentreY, this.cliffForMarks());
   /** GH-3187: the cut cliffs a ground mark's height reads (`decalGroundY`), on a map whose land block cuts them; null on
    *  every other. Cut again only when the drawn surface or the decor grid is a new one (a structure falling makes a new
    *  surface: the floor in front of a face beside it is then the hillside's). */
@@ -2506,7 +2513,8 @@ export class ThreeRenderer implements Renderer {
     const decor = this.retained.decor;
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      // The levels the cliffs were cut from: under a hump, the ground's beside it (`drawnRidges`).
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -4080,6 +4088,8 @@ export class ThreeRenderer implements Renderer {
       (this.groundMat.uniforms.uSoilTone.value as THREE.Vector3).fromArray(hexToLinear(opts.terrainTones.earth));
       this.groundMat.uniforms.uSoilBias.value = opts.terrain2SoilBias ?? 0;
     }
+    // GH-3325: a coastal-plain land ground's own earth strength and its dust near buildings; absent, the defaults.
+    if (this.groundMat.land) setLandTones(this.groundMat.uniforms, opts.terrainTones);
     (this.groundMat.uniforms.uShoulderTone.value as THREE.Vector3).fromArray(
       hexToLinear(this.overlayColor(SHOULDER_TONE_KEY))
     );
@@ -7925,7 +7935,7 @@ export class ThreeRenderer implements Renderer {
         if (this.decalGround !== null) {
           this.decalGround = {
             ...this.decalGround,
-            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown()) },
+            input: { ...this.decalGround.input, blocked: crownDrawMask(this.sim, this.drawnCrown(), this.drawnRidges()) },
           };
         }
         {
@@ -9472,6 +9482,12 @@ export class ThreeRenderer implements Renderer {
     return this.crownHidden ? null : this.crown;
   }
 
+  /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
+   *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
+  private drawnRidges(): DrawnRidges | null {
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height);
+  }
+
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
    *  levels. Needs both the decor and the elevation; the sim's `blocked`
    *  (a crown touches no other blocked tile) is set by `applyTerrain` before
@@ -9505,11 +9521,14 @@ export class ThreeRenderer implements Renderer {
    */
   private refreshSurface(): void {
     const crown = this.drawnCrown();
+    const ridges = this.drawnRidges();
+    const blocked = crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked;
     this.retained.elevation = terrainSurfaceFrom(
-      this.retained.elevationLevels,
-      crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked,
+      ridges !== null ? ridges.levels : this.retained.elevationLevels,
+      ridges !== null ? unterraceCrowns(blocked, ridges.humps.mask) : blocked,
       this.sim.width,
-      this.sim.height
+      this.sim.height,
+      ridges !== null ? ridges.humps : null
     );
     // S-F F2 C3: the route is draped on the drawn surface, so a new surface
     // (a collapse turning a pad into hillside) re-drapes it next overlay pass.
@@ -10205,26 +10224,40 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload. Legacy renderer only (a node boot has no
-   * `glRenderer` and uploads as it did); a picture of one tile or less is left to three. While a type is listed in
+   * GH-3146: queue a wreck type's freshly decoded pictures for a tiled upload (GH-3302: on a node boot too, through the
+   * backend's own `tiles`); a picture of one tile or less is left to three. While a type is listed in
    * `uploadingWreckTypes` its dead buildings keep their standing clone (`updateBuildingMeshes`).
    */
   private queueWreckUpload(structureId: string, pictures: readonly THREE.Texture[]): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const queued = pictures.filter((t) => this.tiledUploads.add(t));
     if (queued.length === 0) return;
     this.tiledUploadCount.pictures += queued.length;
     this.uploadingWreckTypes.set(structureId, queued);
   }
 
+  /**
+   * GH-3302: whether this boot can send a picture in tiles at all: the legacy renderer, or a node backend that says how. Yes too
+   * while a node boot has no backend yet: `init` builds it, and the game loads every building before that. If it then has no
+   * tiles, `stepFullArtHolds` lets the art go at its first use.
+   */
+  private tilesHere(): boolean {
+    return this.glRenderer !== null || (this.nodeWanted && this.nodeBackend === null) || this.nodeBackend?.tiles !== undefined;
+  }
+
+  /** GH-3302: what the tiled uploads go through on this boot, or null when there is nothing to send to (a lost device). */
+  private tileUploader(): TileUploader | null {
+    return this.glRenderer ?? this.nodeBackend?.tiles?.() ?? null;
+  }
+
   /** GH-3146: one frame's share of the tiled uploads: ONE step (an allocation or a tile), then the types that are whole go free. */
   private stepTiledUploads(): void {
     // (A held full art's pictures, GH-3168, are in the same queue with no wreck type behind them.)
     if (this.uploadingWreckTypes.size === 0 && this.tiledUploads.size === 0) return;
-    const gl = this.glRenderer;
-    // A lost context took what was allocated with it. Every picture goes back to three, which uploads a started one whole
-    // (its bitmap is still open) when the context is back and something draws it.
-    if (gl === null || gl.getContext().isContextLost()) {
+    const to = this.tileUploader();
+    // A lost context (or device) took what was allocated with it. Every picture goes back to three, which uploads a started one
+    // whole (its bitmap is still open) when the context is back and something draws it.
+    if (to === null || this.glRenderer?.getContext().isContextLost() === true) {
       this.dropTiledUploads();
       return;
     }
@@ -10242,7 +10275,7 @@ export class ThreeRenderer implements Renderer {
       }
       if (urgent !== undefined) this.tiledUploads.first(urgent);
       this.tiledUploadCount.steps++;
-      this.tiledUploadCount.finished += this.tiledUploads.step(gl).length;
+      this.tiledUploadCount.finished += this.tiledUploads.step(to).length;
     }
     // Every frame, not only when a picture finished: a picture disposed under the queue (its template replaced) leaves it too.
     for (const [id, pictures] of this.uploadingWreckTypes) {
@@ -10267,12 +10300,12 @@ export class ThreeRenderer implements Renderer {
    * 45 ms frame, read in play. Held, the twin goes on drawing while `tiledUploads` sends the picture in 17 steps, a frame
    * apart, and the full model shows the frame the picture is whole. The hit's own effects never waited on the building's art.
    *
-   * Legacy renderer only (a node boot has no `glRenderer` and uploads as it did). Nothing is held for a type with no twin
+   * On a node boot too since GH-3302, through the backend's own `tiles` (which `init` builds after this has run). Nothing is held for a type with no twin
    * template, for one whose instances were refused their twin (they draw full art from the first frame), or for one whose
    * pictures three already has (the shanty's go up at load, `UPLOAD_FULL_ART_AT_LOAD`).
    */
   private holdFullArt(structureId: string): void {
-    if (this.glRenderer === null) return;
+    if (!this.tilesHere()) return;
     const template = this.buildingMeshIdleTemplates.get(structureId);
     if (template === undefined || !this.buildingMeshLod1Templates.has(structureId)) return;
     if (this.structureInstances.handles(structureId) && !this.structureInstances.hasLod1(structureId)) return;
@@ -10323,8 +10356,8 @@ export class ThreeRenderer implements Renderer {
       }
       if (!this.fullArtWanted(id)) continue;
       // Nor does it start a wait: a capture with its frame loop stopped draws the full model in this paint, as it did
-      // before the hold (three uploads the picture whole, in a frame nobody is playing).
-      if (!this.frameLive) {
+      // before the hold (three uploads the picture whole, in a frame nobody is playing). Nor where nothing can send tiles.
+      if (!this.frameLive || this.tileUploader() === null) {
         this.releaseFullArt(id);
         continue;
       }
@@ -10346,13 +10379,14 @@ export class ThreeRenderer implements Renderer {
    * back to three, which uploads it whole at its first draw.
    */
   private releaseFullArt(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, held] of [...this.heldFullArt]) {
       if (structureId !== undefined && id !== structureId) continue;
       const left = held.pictures.filter((t) => this.tiledUploads.has(t));
-      if (left.length > 0 && gl !== null) {
+      if (left.length > 0 && to === null) for (const t of left) this.tiledUploads.drop(t);
+      else if (left.length > 0 && to !== null) {
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         this.tiledUploadCount.rushed++;
       }
       this.heldFullArt.delete(id);
@@ -10366,14 +10400,15 @@ export class ThreeRenderer implements Renderer {
    * in place of a building standing in clear air; one that has not started is three's to upload whole at its first draw.
    */
   private rushWreckUploads(structureId?: string): void {
-    const gl = this.glRenderer;
+    const to = this.tileUploader();
     for (const [id, pictures] of [...this.uploadingWreckTypes]) {
       if (structureId !== undefined && id !== structureId) continue;
-      if (gl !== null) {
-        const left = pictures.filter((t) => this.tiledUploads.has(t));
+      const left = pictures.filter((t) => this.tiledUploads.has(t));
+      if (to === null) for (const t of left) this.tiledUploads.drop(t);
+      else {
         // Only a started picture is finished here; the others go back to three and are not counted as made whole.
         this.tiledUploadCount.finished += left.filter((t) => this.tiledUploads.started(t)).length;
-        this.tiledUploads.finish(gl, left);
+        this.tiledUploads.finish(to, left);
         if (left.length > 0) this.tiledUploadCount.rushed++;
       }
       this.uploadingWreckTypes.delete(id);
@@ -16816,7 +16851,10 @@ export class ThreeRenderer implements Renderer {
       p.z = z + e.offsetAlong * Math.sin(heading);
     }
     // The entity id keys the batch's position cache (fix round 1).
-    return batch.push(p, this.decalSampleY, i, arcFraction, pulse);
+    // GH-3187: beside a one-tile ridge the ring does not climb the flank (`ringGroundY`, about the ground under the unit
+    // itself, not under its hull's centre). On a map with no such ridge the sampler answers a mark's own height.
+    this.ringCentreY = this.decalSampleY(x, z);
+    return batch.push(p, this.ringSampleY, i, arcFraction, pulse);
   }
 
   /**
@@ -18793,7 +18831,8 @@ export class ThreeRenderer implements Renderer {
       this.opts.weather === 'rain',
       grassTones === null,
       // A chunked map holds no whole-map ground or scatter build (GH-1819, cut C); a map of 48x48 or less is one mesh over it.
-      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks'
+      chunkGridFor(this.sim.width, this.sim.height, 'ground') === null ? 'whole' : 'chunks',
+      this.crown
     );
     const composed = build.composed;
     this.terrainState = build.state;
@@ -19565,9 +19604,11 @@ export interface ComposedTerrainBuild {
  * spaced map-wide under a cap (`prop-place.ts`).
  */
 /** The draw mask (`terrain/draw-mask.ts`) with a crown's tiles cleared. */
-function crownDrawMask(sim: Sim, crown: Uint8Array | null): Uint8Array {
+function crownDrawMask(sim: Sim, crown: Uint8Array | null, ridges: DrawnRidges | null = null): Uint8Array {
   const mask = drawBlockedMask(sim);
-  return crown ? unterraceCrowns(mask, crown) : mask;
+  const open = crown ? unterraceCrowns(mask, crown) : mask;
+  // GH-3187: a one-tile ridge drawn as a hump leaves the draw mask too (`terrain/crown.ts` `drawnRidges`).
+  return ridges !== null ? unterraceCrowns(open, ridges.humps.mask) : open;
 }
 
 export function composeTerrainFrom(
@@ -19595,18 +19636,31 @@ export function composeTerrainFrom(
    * or a restored graphics context re-emits the chunks it touched from those inputs. `composed.ground` and `composed.scatter`
    * are then empty (the renderer reads the layers' sources). The chunk bytes are the same either way (`chunk-build.test.ts`).
    */
-  retain: 'whole' | 'chunks' = 'whole'
+  retain: 'whole' | 'chunks' = 'whole',
+  /**
+   * GH-3187: the map's crown summits whether drawn or not (`crown` is null while the `crown` debug layer is hidden): a
+   * summit is never a one-tile ridge's hump. Left out, they are `crown`, or with no `crown` read off the grid here, which
+   * is then the raw one.
+   */
+  summits?: Uint8Array | null
 ): ComposedTerrainBuild {
+  // GH-3187: a map that cuts its cliffs draws a ridge one tile wide as a hump. Decided here, from the
+  // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
+  const cut = tones.cliffs === true;
+  const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
     decor,
-    elevation,
+    // Under a hump the level is the ground's beside it (`lowerHumps`): the same array on every build of these inputs.
+    elevation: ridges !== null ? ridges.levels : elevation,
     // The DRAW mask, not the sim's: a live low-profile structure (fence,
     // compound wall) stands on the ground rather than covering it, so its
     // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
-    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`).
-    blocked: crownDrawMask(sim, crown),
+    // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`), and so does a hump.
+    blocked: crownDrawMask(sim, crown, ridges),
+    ...(ridges !== null ? { humps: ridges.humps } : {}),
     // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
     crown,
     cover: sim.cover,
@@ -19632,9 +19686,15 @@ export function composeTerrainFrom(
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
+    ...(tones.landFields === true ? { landFields: true as const } : {}),
+    ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
+  // GH-3325: where the ground program does not read the land field (Low), the build lays it into the vertex colours. The
+  // field is the mission's: made at the first build and carried in the state, as the land program's texture is made once.
+  const landBake = tones.landBake === true ? (prev?.landBake ?? buildLandField(input)) : null;
+  if (landBake !== null) input.landBake = landBake;
   // One surface for both builders and for the diff -- each used to build its
   // own from the same `input`.
   const surface = buildTerrainSurface(input);
@@ -19707,7 +19767,10 @@ export function composeTerrainFrom(
       decorPlacements: decorTiled.placements,
       propPlacements: propPlacements(input),
     },
-    state: terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+    state: {
+      ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
+      ...(landBake !== null ? { landBake } : {}),
+    },
     rebuiltTiles,
     dirtyTiles,
     changedTiles: prev !== null && changed !== null ? changed : null,

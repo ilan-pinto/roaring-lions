@@ -83,6 +83,7 @@ export * from './crown';
 export * from './cliff';
 export * from './clumps';
 export * from './land-field';
+export { lowGroundAt, lowPlanOf } from './low-ground';
 export * from './grass-field-place';
 export * from './height-blend-field';
 export * from './grass-field-cells';

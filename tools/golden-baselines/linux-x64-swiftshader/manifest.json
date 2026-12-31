@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "5509b8a9456ae75bb036437462d10d131523eff9",
-  "blessedAt": "2026-12-30T12:27:37.233Z",
-  "reason": "GH-3179: missions draw unit pictures at half size, so vehicle and kitted differ slightly (the lead's ruling, 25 Dec)",
+  "commit": "cd6d23bc06ac9973d26a046c08534f720b56829c",
+  "blessedAt": "2026-12-31T10:39:52.535Z",
+  "reason": "GH-3293: squads get more room, so one olive no longer stands on a starting place; it leaves the minimap in fog-floor. Picture checked from CI run 52943325906 before this bless",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -20,7 +20,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "7e6761472964d7d408e14efb7d1ed77bbc83a83e215c94608415c226cfc55d70"
+      "sha256": "7f41d05b239c789058876e7d2e2e1d1efd84154f5b04167222202197672679f9"
     },
     "open-ground": {
       "tick": 60,
@@ -53,7 +53,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "9f843c040e05be7bb067e148b50c30912a97daf4fe10973f01924c202967ee79"
+      "sha256": "be5679ceb05156a3314627f78e2654f5c4e58f2181b5aeaa30d20569078e075f"
     },
     "kitted": {
       "tick": 140,
@@ -67,7 +67,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "50bc1e9856cf8e8669179fc6ef29a67ec6729518515a6a68c594ceff9d28ef69"
+      "sha256": "c1f44e72aa122fc08f8747e35a2915ddd563af0bca429e6f11dc42e88c986700"
     },
     "fogged": {
       "tick": 140,
@@ -81,7 +81,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "b742d644cc810c1cf28d5d1060a28da0f4aacba29d70c0325e69c7bfdf25ad44"
+      "sha256": "7099f91ddba877e110cee4548f0fee72cfb3996654340d94e913d595b8b1d1fc"
     },
     "graded": {
       "tick": 140,
@@ -95,7 +95,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "926bcdb4af883d9fb0c3a16339c63d51736484bf669c3b7bac9896fe007caf07"
+      "sha256": "c1250c1366100ac14fcb41af3963e0e646351aa914d2ae6f67ad23a188aa39e2"
     },
     "relief": {
       "tick": 500,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "3e29915e5e0bc0edaabd3dfbad5990fdc1f432a24226225d56876fe9045a1722"
+      "sha256": "644c97add1a82377f018f8075a5c9f51143083645ec73737af63021ba0c5f2fc"
     },
     "aftermath": {
       "tick": 300,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "eb900a5050ef4408c83ad995a3d087306e0dd5bca667231e983195fbed6ec857"
+      "sha256": "c4779a730f3e90bb444f39e40ccd4d1fe31e0cac452eda9b56935eb7a24fe611"
     }
   }
 }

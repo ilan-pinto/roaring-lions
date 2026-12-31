@@ -1,8 +1,8 @@
 // GH-3322: the jobs a foot team walks to still finish once foot teams have bodies (GH-1360 S5c, GH-3293). Found by the
 // sim-guard read of that slice: with circles and nothing else, a leg whose goal a body covers ends at contact (B+), and a job
 // that sends its walk again every tick then never gets the valve, and one that sends it once is left short of its reach. Each
-// case below stood for good on that tree. The types are the shipped ones; no shipped foot type declares a body yet, so each
-// is given its circle HERE (`BODY`, the radii S5c will write into the unit files; one a file declares already wins). The
+// case below stood for good on that tree. The types are the shipped ones, with the circles S5c (GH-3293) wrote into the
+// unit files (GH-3322 gave each its circle here, in the test, before any shipped type had one). The
 // "dev" tick in each row is the same scenario with no foot bodies, a literal read on dev 1676c8bc8, and the bound is that
 // plus three seconds (the valve costs about two).
 import { describe, expect, it } from 'vitest';
@@ -12,24 +12,7 @@ import { MissionRuntime, type MissionJson, type PlacementJson } from '../../pack
 import { Sim, type UnitTypeJson } from '../../packages/sim/src/sim';
 import type { StructureTypeJson } from '../../packages/sim/src/structures';
 
-/** The circle each foot type here stands in for, tiles: the lead's rule (GH-1360 D3) on today's meshes. */
-const BODY: Record<string, number> = {
-  inf_squad: 0.45,
-  sarim_rifles: 0.45,
-  inf_medic_squad: 0.45,
-  wounded_kdf: 0.4,
-  militia_cell: 0.4,
-  demo_squad: 0.4,
-  yahalom_squad: 0.4,
-  charge_squad: 0.35,
-  civilians: 0.25,
-};
 const shipped = units as Record<string, UnitTypeJson>;
-const bodied = (id: string): UnitTypeJson => {
-  const u = shipped[id];
-  if (u.mobility.footprint || !Object.hasOwn(BODY, id)) return u;
-  return { ...u, mobility: { ...u.mobility, footprint: { half_length_tiles: BODY[id], half_width_tiles: BODY[id] } } };
-};
 const f = fx.from;
 const W = 40;
 const LATE = 60; // ticks a body in the way may cost: the valve's wait and the slower step through it
@@ -54,7 +37,7 @@ const raw = (sim: Sim): Internals => sim as unknown as Internals;
 const world = (...ids: string[]): { sim: Sim; t: Record<string, number> } => {
   const sim = new Sim({ seed: 77, width: W, height: 30, capacity: 64 });
   const t: Record<string, number> = {};
-  for (const id of ids) t[id] = sim.addUnitType(bodied(id));
+  for (const id of ids) t[id] = sim.addUnitType(shipped[id]);
   return { sim, t };
 };
 const MEDICAL = ['inf_squad', 'wounded_kdf', 'sarim_rifles', 'inf_medic_squad', 'veh_ambulance'] as const;
@@ -109,7 +92,7 @@ describe('a charge squad with a body still goes off (GH-3322)', () => {
     const sim = new Sim({ seed: 5, width: W, height: 20, capacity: 16 });
     const ht = sim.addUnitType({ ...shipped[hull], weapons: [] }); // unarmed, so the squad lives to arrive; the body is the shipped one
     const target = sim.spawn(ht, 0, f(20.5), f(10.5), 0);
-    const squad = sim.spawn(sim.addUnitType(bodied('charge_squad')), 1, f(fromX), f(10.5), 0);
+    const squad = sim.spawn(sim.addUnitType(shipped.charge_squad), 1, f(fromX), f(10.5), 0);
     expect(until(sim, 600, () => sim.state.alive[squad] === 0)).toBe(dev);
     expect(apart(sim, squad, target)).toBeLessThanOrEqual(1.2248); // sqrt(1.5), KAMIKAZE_STRIKE_SQ
   });
@@ -447,7 +430,7 @@ describe('civilians with bodies are still brought out and still led away (GH-332
   const ledAway = (parked: readonly (readonly [number, number])[]): number => {
     const sim = new Sim({ seed: 0x1438e8, width: 44, height: 14, capacity: 32 });
     const t: Record<string, number> = {};
-    for (const id of ['sarim_rifles', 'civilians']) t[id] = sim.addUnitType(bodied(id));
+    for (const id of ['sarim_rifles', 'civilians']) t[id] = sim.addUnitType(shipped[id]);
     t.technical = sim.addUnitType({ ...shipped.technical, weapons: [] });
     const people: PlacementJson[] = [0, 1, 2, 3, 4, 5].map((k) => ({ unit: 'civilians', count: 1, at: [4 - (k >> 1), 5 + (k & 1)], group: 'taken' }));
     const mission: MissionJson = {

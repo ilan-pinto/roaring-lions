@@ -131,14 +131,14 @@ const READINGS = IDS.map(read);
 const byId = new Map(READINGS.map((r) => [r.id, r]));
 
 describe('the starting layout on every shipped mission (GH-1360 S3b)', () => {
-  it('walks all 49 missions and the same 444 side-0 ground bodies as the S0 census, with 70 pairs before', () => {
+  it('walks all 49 missions and the same 444 side-0 ground bodies as the S0 census, with 67 pairs before', () => {
     // Literals, so a walk that silently lost a mission or a body cannot pass: S0's census (GH-1360, 15 Nov) read 271
     // ground bodies and 70 overlapping pairs for side 0 across the first 30 starts. Was 30 missions / 271 / 70 / 292 laid. The five Qasr Liwan
     // missions (GH-1438) add 44 ground bodies (315), 4 overlapping pairs before (74: II 2, III 1, IV 1) and 46 laid bodies with their aircraft (338). Bir Tarsha I, II, III and V (GH-1438) add 29 ground bodies (344), no overlapping pair before (74) and 29 laid bodies (367). Bir Tarsha IV (GH-1438) adds 18 ground bodies (362), no overlapping pair before (74) and 18 laid bodies (385).
     expect(IDS.length).toBe(49);
     expect(READINGS.reduce((n, r) => n + r.after.length, 0)).toBe(444); // Was 362 before Jurf Nadi I to IV (+38), the four Mina Sahil missions (+44) and Khan Rafid IV (+5); 449 before GH-1387 cut Tel Marum III's loan from 12 to 7 (-5)
     expect(READINGS.reduce((n, r) => n + r.before.length, 0)).toBe(444);
-    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(70); // 75 before GH-1387 (the five loaned bodies Tel Marum III no longer fields overlapped five pairs). Was 78 before GH-3063: the authored starts of Umm Zeitoun I (its old one had two before the layout) and Qarn Hadid I (one) have none. Was 74 before Jurf Nadi (+1) and the four Mina Sahil missions (+3): the spread (the layout off) overlaps three pairs the assembly lays apart
+    expect(READINGS.reduce((n, r) => n + overlaps(r.before).length, 0)).toBe(67); // 71 before GH-1387 (the five loaned bodies Tel Marum III no longer fields overlapped four pairs). Was 75 before GH-3293 (a foot team's body is measured on its figures, and the spread keeps those bodies apart). Was 78 before GH-3063: the authored starts of Umm Zeitoun I (its old one had two before the layout) and Qarn Hadid I (one) have none. Was 74 before Jurf Nadi (+1) and the four Mina Sahil missions (+3): the spread (the layout off) overlaps three pairs the assembly lays apart
     // Every laid body: the census's ground bodies plus the force's aircraft.
     expect(READINGS.reduce((n, r) => n + r.placements.length, 0)).toBe(470); // Was 385 before Jurf Nadi I to IV (+39 laid bodies), the four Mina Sahil missions (+46 laid bodies) and Khan Rafid IV (+5); 475 before GH-1387 (-5)
   });

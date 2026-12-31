@@ -47,6 +47,7 @@ import { installVersionedUploads, type AttributesLike } from './attribute-upload
 import { installBoneTextureSkinning, type BuilderHookHostLike } from './bone-texture';
 import { installRefreshPolicy, type NodesLike } from './refresh-policy';
 import { installMatrixWalk } from './matrix-walk';
+import { glTileUploader, gpuTileUploader, type GlTileBackendLike, type GpuTileBackendLike } from './node-tile-upload';
 import { resolveNodeDraw, type NodeDrawOptions } from './node-draw-options';
 
 /** How often (frames) the scene is re-walked for new GLSL-only materials: units spawn mid-run. */
@@ -329,6 +330,9 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
   /** What the census walk cost inside the last `render` (0 on a frame it did not run), so a timing can leave it out (T13 H5). */
   let lastCensusMs = 0;
 
+  // GH-3302: how a picture goes up in tiles on this backend (`node-tile-upload.ts`).
+  const tiles = isGpu ? gpuTileUploader(renderer, be as unknown as GpuTileBackendLike) : glTileUploader(renderer, be as unknown as GlTileBackendLike);
+
   const backend: RenderBackend = {
     kind,
     adapter: isGpu ? opts.adapter : 'webgl2',
@@ -349,6 +353,7 @@ export async function createNodeBackend(opts: NodeBackendOptions): Promise<{ bac
     setFog: (table, hazeLow, maths) => {
       kit.fog = createFogStageFactory(table, hazeLow, maths);
     },
+    tiles: () => ((renderer as unknown as { _isDeviceLost?: boolean })._isDeviceLost === true ? null : tiles),
     configure: (config) => build(config),
     softDepthOn: (quality) => nodeSoftDepthOn(quality, softDepthCopyable),
     setPixelRatio: (r) => {
