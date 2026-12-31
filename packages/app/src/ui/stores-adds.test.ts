@@ -328,10 +328,20 @@ describe('T8 block F: where it can be used', () => {
 describe('GH-2045: the versus line is the camp menu, or campaign only', () => {
   const lines = (id: string, over: Partial<AddsInput> = {}) => unitAdds(input(id, over)).where.map((w) => w.kind as string);
   it('a bought-only unit on no menu is for skirmish against the computer (GH-2362), never campaign only, and names no brigade room', () => {
-    const k = lines('spg_long_range');
+    const k = lines('spg_cluster');
     expect(k).toContain('skirmish');
     expect(k).not.toContain('campaignOnly');
     expect(k).not.toContain('brigadeRoom');
+  });
+  it('GH-3350: a special with a partner names the standard unit it replaces where the skirmish has no camp; one with none keeps the camp-menu line', () => {
+    const where = (id: string, over: Partial<AddsInput> = {}) => unitAdds(input(id, over)).where.filter((w) => w.kind === 'skirmish' || w.kind === 'skirmishSwap');
+    expect(where('spg_long_range')).toEqual([{ kind: 'skirmishSwap', base: 'mortar_team' }]);
+    expect(where('demo_tzav')).toEqual([{ kind: 'skirmishSwap', base: 'dozer_d9' }]);
+    // Held off the versus menu by ruling, so it is a skirmish unit, and it has a partner.
+    expect(where('mbt_lavi_camo', { versusMenu: new Set(['mbt_lavi_camo']) })).toEqual([{ kind: 'skirmishSwap', base: 'mbt_lavi' }]);
+    for (const id of ['spg_cluster', 'veh_ambulance', 'air_medevac_heli']) expect(where(id)).toEqual([{ kind: 'skirmish' }]);
+    // On the camp menu of every versus room: the versus line, and neither skirmish line.
+    expect(where('inf_medic_squad', { versusMenu: new Set(['inf_medic_squad']) })).toEqual([]);
   });
   it('an earned unit on the menu shows versus and nothing else', () => {
     const k = lines('inf_squad', { versusMenu: new Set(['inf_squad']) });

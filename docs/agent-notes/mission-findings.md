@@ -404,6 +404,30 @@ it had before (pinned by literals recorded on `main` before the change, `mission
 - **Older gap, closed (GH-1439 follow-up, PR 1495):** the validator's "needs a tag on a starting_force placement" now accepts a tag carried only by a
   `passengers` entry, as the runtime does (`tools/validate_objectives.mjs`, the `tagged` filter). Held by `tools/src/validate_objectives.test.ts`,
   "an escort whose tag only a passenger carries": dropping the passengers clause turns three of its cases red.
+- **A deadline (GH-3189).** An escort with an `until` may carry `seconds`, a deadline from mission start: still incomplete on the tick the
+  mission clock reaches it (`tick >= seconds x 20`), it fails; one that completes on that very tick completes, as a raze does. It is read
+  off `sim.tickCount` each tick, the clock a save restores, so it stores nothing: no column, no hash word, no snapshot row, and a resumed
+  mission fails on the same tick (`mission.test.ts`, "an escort with a deadline"). A loss still fails the escort on the tick of the loss.
+  The saves say the same: until the deadline a save is byte for byte the save of the mission whose escort has none.
+  `objectiveList` gives the row its `ticksLeft`. **The app shows it as a deadline (GH-3257):** there is ONE list of the types with
+  a deadline, `DEADLINE_TYPES` in `ui/hud-model.ts`, and it names `escort`; the briefing imports it (its own copy left `escort`
+  out, and `hud-model.test.ts` now fails if a second list is written anywhere in the app). So the briefing reads "5:30 limit" and
+  lists a primary one under "avoid", the strip gives it the deadline line, and the feed warns at one minute, all in the texts the
+  other deadlines use. An escort with no deadline is unchanged, because every reader asks for the clock as well as the type; the
+  stall hint asked for the type alone, so it asks for an escort's clock too (`hintTarget`). `escort-deadline.test.ts` reads all
+  of it off the real runtime. **The app is done (GH-3258 closed the two gaps GH-3257 found, for every deadline
+  type):** the strip stamps the count of the objective it shows (`stripObjectives` gives it as `clock`), so a deadline that is the
+  primary in hand keeps its count while an earlier row, a timed secondary say, is still counting; the big centre clock is still the
+  first timed row's. The briefing's ground marks read an escort by its `zone` (its `target` is a tag, not ground), so where it has to
+  arrive is marked; ground that runs off the map on three sides is drawn as the one side a unit can cross (`crossingEdge`).
+  **The first mission also needs
+  an epoch decision:** adding `seconds` to a shipped escort changes how an old save of that mission plays (it can fail on resume),
+  and only the epoch refuses an old save. Load checks: the runtime and the schema refuse
+  `seconds` with no `until` (R8). `validate:data` alone holds the two timing rules: `time_limit_s` clears a PRIMARY escort's deadline by
+  60 s (`validate_time_limit.mjs`, the rule every primary clock has: a deadline exactly 60 s short of the limit passes), and the deadline
+  is not before a waited objective can finish (`validate_objectives.mjs`: a `survive_until`, `hold_for` or `capture` cannot complete before
+  its own clock, authored or default; every other type sets no floor). The three defaults are a copy of the runtime's, pinned by playing
+  them (`tools/src/escort_contract.test.ts`). No shipped mission uses the field; Mina Sahil IV is its first user, as a separate change.
 
 
 ## Jurf Nadi I to IV: what authoring the plans measured (GH-1438, 22 Nov 2026)
@@ -505,7 +529,7 @@ Four missions on one base map (`data/maps/mina_sahil*.json`), plans in `tools/sr
 
 Beat 5 (`read_before_you_fire`) needs four hover readings on live enemies and beat 6 (`identify_then_shoot`) a hover plus a shot at one. Neither carries a clock, on purpose: PA-12 pinned beats 6 and 12 to the lesson, and `lessons.test.ts` still holds a 720 s idle at both. A player who FIGHTS first can still empty the range before the readings are taken (the headless drive, seed 424242: the squad kills all 7 enemies the mission fields by 349 s, beat 5 opened at 40 s and never cleared), and then no input can clear either beat: the mission's 720 s backstop is the only way out. A player who hovers clears beat 5 in about 4 s, so the trap needs the fighter to ignore the panel for minutes.
 
-The fix is a state, not a clock: a `field` predicate (`{ "kind": "field", "enemies": "none", "spawned": 5 }`), true when every enemy fielded is dead AND at least `spawned` were ever fielded (the contact in the field is 1 and the four on the range arrive when the squad enters `z_wall`, so 5 means the range was delivered; without the floor an empty field before the range arrives would skip the lesson). It is one more leaf in an `any_of` beside each leg of beats 5 and 6, never a new top-level gate, so a quiet field with enemies alive still holds both beats for twelve minutes. `fieldCensus` (`runtime.ts`) reads the sim's `side` and `alive` columns and `main.ts` feeds it every tutorial tick, read-only like `productionInputs`. A dead man stays in `spawned` because an entity entry is never removed. Not covered: beat 12 (the mortar's billed round) needs a live enemy by the clinic too and has no such guard; no tester has hit it.
+The fix is a state, not a clock: a `field` predicate (`{ "kind": "field", "enemies": "none", "spawned": 5 }`), true when every enemy fielded is dead AND at least `spawned` were ever fielded (the contact in the field is 1 and the four on the range arrive when the squad enters `z_wall`, so 5 means the range was delivered; without the floor an empty field before the range arrives would skip the lesson). It is one more leaf in an `any_of` beside each leg of beats 5 and 6, never a new top-level gate, so a quiet field with enemies alive still holds both beats for twelve minutes. `fieldCensus` (`runtime.ts`) reads the sim's `side` and `alive` columns and `main.ts` feeds it every tutorial tick, read-only like `productionInputs`. A dead man stays in `spawned` because an entity entry is never removed. Beat 12 (the mortar's billed round) needs a live enemy by the clinic too: it took the same leaf in GH-2650 and reads the clinic alone since GH-1408's follow-up below.
 
 Pinned by `tools/src/tutorial_lessons_world.test.ts` ("cleared first": the fighter, four seeds, with a control on steps that have the field leaf made unsatisfiable, and a source check that `main.ts` feeds the census), `lessons.test.ts` and `runtime.test.ts`.
 
@@ -513,5 +537,20 @@ Pinned by `tools/src/tutorial_lessons_world.test.ts` ("cleared first": the fight
 - *A wounded man no longer holds a field beat.* A wounded man is DOWN (`sim.isDown`): nothing may fire on him (`sim.ts`, "nor at a wounded man", the `canFocus` filter and `focusStillTargetable`), and he never gets up (`woundState` is reset only at spawn), so beat 12's mortar can never bill a round on him and no lesson that needs a live enemy should wait on him. He CAN still be hovered: the enemy pick (`pointer.ts`, `enemyAt`) has no wound check, so a beat 5 or 6 hover leaf may still be met on him; leaving him out of the census only opens the field leaf sooner. Yet `fieldCensus` counted him alive, so he held the beat until he bled out (up to 60 s), under a 25 s nudge telling the player to hold a mortar that had nothing it might fire at. `fieldCensus` now takes the sim's `isDown` read and leaves a down man out of `alive`; he still counts in `spawned`, so the floors read as before. No nudge text changed: the beat now ends instead. Measured over 20 seeds of the clinic-first drive, dev's census against this one: seed 10 releases at 109.75 s against 49.8 s, seed 9 at 154.8 s against 94.85 s, 424242 at 94.55 s against 75.45 s, every other seed the same. PR 2662's "seed 12: only a wounded man left" is not what holds seed 12: a live digger crew on the range does (49.85 s either way).
 - *A field mark is no longer latched.* In an `all_of`, a child's mark latched once seen, so a field leaf matched while the enemy was gone stayed set after a later spawn put one back, and a beat whose other legs came later (beat 12: the order and its 12 s) could release with an enemy alive. Beats 5 and 6 could not misfire this way: every child of theirs carries the field leaf, so one empty census releases them at once. A field census is a state, so `advance` now keeps its matches apart (`TutorialState.fieldSeen`), rewritten by every census and held between censuses; intents, events and the clock still latch in `seen`.
 
-Pinned by `runtime.test.ts` (the census with a down man; a later spawn taking the field mark away; a roe mark still latched), `lessons.test.ts` (beat 12 on the shipped steps, both cases) and `tutorial_lessons_world.test.ts` (seed 10 releases while a wounded man is still down; `main.ts` passes `sim.isDown`).
+Pinned by `runtime.test.ts` (the census with a down man; a later spawn taking the field mark away; a roe mark still latched), `lessons.test.ts` (beat 12 on the shipped steps, both cases) and `tutorial_lessons_world.test.ts` (seed 12 releases while a wounded man is still down at the clinic; `main.ts` passes the sim's out-of-the-fight read).
+
+**Beat 12 reads the clinic, not the map (GH-1408, 23 Dec).** The whole-field leaf held beat 12 while ANY enemy lived, so a player who emptied the clinic and left a man on the range had nothing to bill a round on, under a nudge telling them to hold the mortar. A bill needs a round landing in `z_clinic`, so only the clinic pair can end the lesson. Measured headlessly, 20 seeds each of two scripted plays (fight through the range first; walk past it), 39 of 40 runs opening the beat:
+
+| | Before | After |
+|---|---|---|
+| Never released before the mission's 720 s end | 2 (seed 13 clearing, seed 14 leaving) | 0 |
+| Nudged with nobody at the clinic | 7 runs, 10 to 528 s | 0 runs |
+| Runs ended by the mortar's own bill | 30 | 30, unchanged |
+
+- *The fix is a state, not a clock (PA-12 stands).* A `field` predicate takes an optional `zone`; beat 12 has one more leaf, `{ "kind": "field", "enemies": "none", "zone": "z_clinic", "spawned": 2 }`, beside the bill and the whole-field leaf. The order leg and the twelve seconds are untouched, and so are beats 5 and 6 and every player text.
+- *A zone's `spawned` is who is in it now, dead or alive.* An entity entry is never removed and a dead man stays where he fell, so 2 means the pair came; a whole-map floor of 7 never proved that. A man who walked out is not counted, and a zone the census did not count never matches.
+- *The zone rule is the sim's own.* `fieldCensus` calls `zoneContains`, the function the Conduct bill uses, so the lesson and the bill cannot disagree by a tile.
+- *A misspelt zone is refused by `validate:data`* (`tools/validate_tutorial_refs.mjs`), because it would stall the beat silently.
+- *Repeated on 30 Dec with surrender on (GH-3188):* the same 40 runs give the same table. No run took a prisoner, but a player can, and a prisoner is alive and can never be fired on, so `main.ts` now passes `sim.outOfFight` (wounded or prisoner) where it passed `sim.isDown`. This holds for beats 5 and 6 too.
+- *Still true:* scripted players only; no tester has been seen in this state. A living man at the clinic still holds the beat, and the nudge then asks for something the mortar can do.
 

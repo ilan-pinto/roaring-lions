@@ -684,6 +684,8 @@ export function disturbVertexChunk(): string {
 {
 #ifdef USE_BATCHING
   mat4 rlDModel = modelMatrix * batchingMatrix;
+#elif defined(USE_INSTANCING)
+  mat4 rlDModel = modelMatrix * instanceMatrix;
 #else
   mat4 rlDModel = modelMatrix;
 #endif

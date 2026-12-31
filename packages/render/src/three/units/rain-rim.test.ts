@@ -55,6 +55,7 @@ const hasRim = (m: THREE.Material): boolean => m.customProgramCacheKey().include
 const marksOf = (m: THREE.Material): Record<string, unknown> => {
   const rest = { ...(m.userData as Record<string, unknown>) };
   delete rest.rlSunGlint;
+  delete rest.rlSunGlintTier;
   return rest;
 };
 /** A key without the glint segment, which a weapon's clone appends after the rim's. */

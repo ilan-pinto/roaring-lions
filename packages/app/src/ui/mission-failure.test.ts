@@ -154,6 +154,20 @@ describe('3. a deadline that loses the mission warns once, a minute out', () => 
   it('words the line through the catalogue', () => {
     expect(deadlineWarningLine({ text: 'Level the post', ticksLeft: DEADLINE_WARN_TICKS })).toBe('1:00 left — Level the post');
   });
+  // GH-3257: an escort may carry a deadline (GH-3189); the sim gives its row a `ticksLeft` only then.
+  it('an escort with a deadline warns like the others: at 1:00, once, in the same words', () => {
+    const escort = (ticksLeft: number | undefined) =>
+      obj({ id: 'convoy', type: 'escort', text: 'Bring the convoy to the quay', ticksLeft });
+    expect(deadlineWarnings([escort(61 * S)], new Set()).warn).toEqual([]);
+    const first = deadlineWarnings([escort(60 * S)], new Set());
+    expect(first.warn.map((o) => o.id)).toEqual(['convoy']);
+    expect(deadlineWarningLine(first.warn[0])).toBe('1:00 left — Bring the convoy to the quay');
+    expect(deadlineWarnings([escort(55 * S)], first.warned).warn).toEqual([]);
+  });
+  it('an escort with no deadline never warns', () => {
+    const escort = obj({ id: 'convoy', type: 'escort', text: 'Bring the convoy to the quay' });
+    expect(deadlineWarnings([escort], new Set()).warn).toEqual([]);
+  });
 });
 
 describe('4. the time limit warns once, a minute out (GH-540)', () => {

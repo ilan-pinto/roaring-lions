@@ -45,6 +45,8 @@ function walk(over: Partial<Record<string, Parameters<typeof reading>[1]>> = {})
     reading('start a', { gpu: 240, ...over.start }),
     reading('mission a', { js: 120, gpu: 250, proc: 1800, ...over.mission }),
     reading('late a', { js: 200, gpu: 290, proc: 5000, bmp: 900, ...over.late }),
+    reading('orders b', { js: 200, gpu: 290, proc: 5000, bmp: 900, ...over.orders }),
+    reading('mixed b', { js: 200, gpu: 290, proc: 5000, bmp: 900, ...over.mixed }),
     reading('menu after a', { js: 55, ...over.after }),
   ];
 }
@@ -75,6 +77,20 @@ describe('judge', () => {
   it('holds the start and the late reading to the mission\'s GPU ceiling, and to nothing else (GH-3173)', () => {
     expect(failures(walk({ start: { gpu: 301 } }))).toEqual(['start a: GPU ledger 301.0 MiB <= 300 (mission)']);
     expect(failures(walk({ late: { gpu: 301, js: 200, proc: 5000 } }))).toEqual(['late a: GPU ledger 301.0 MiB <= 300 (mission)']);
+  });
+
+  it('holds the mission with the dearest orders to the same ceiling, and needs its reading (GH-3179)', () => {
+    expect(failures(walk({ orders: { gpu: 301 } }))).toEqual(['orders b: GPU ledger 301.0 MiB <= 300 (mission)']);
+    expect(failures(walk().filter((r) => r.label !== 'orders b'))).toEqual([
+      'no "orders" reading: the mission with the dearest vehicle orders was not read (GH-3179)',
+    ]);
+  });
+
+  it('holds vehicles and infantry ordered together to the same ceiling, and needs that reading too (GH-3179)', () => {
+    expect(failures(walk({ mixed: { gpu: 301 } }))).toEqual(['mixed b: GPU ledger 301.0 MiB <= 300 (mission)']);
+    expect(failures(walk().filter((r) => r.label !== 'mixed b'))).toEqual([
+      'no "mixed" reading: the mission with vehicles and infantry ordered together was not read (GH-3179)',
+    ]);
   });
 
   it('a walk that did not read the heaviest mission at the start, or late, fails', () => {
@@ -155,7 +171,7 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
         reading('board', { js: 25.2, gpu: 138, proc: 625, nodes: 650 }),
         reading('start a'),
         reading('mission a', { js: 147, gpu: 889, proc: 2046, bmp: 64 }),
-        reading('late a'),
+        reading('late a'), reading('orders b'), reading('mixed b'),
         reading('menu after a', { js: 77.6, gpu: 243, proc: 1183, nodes: 501, ...after }),
       ],
       ci
@@ -174,7 +190,7 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     // lower first menu shows the percentage on its own below.
     expect(withModule({ js: 78.5 }).some((d) => /JS heap \+ ArrayBuffers 78\.5 MiB <= 78 \(menu after a mission\)/.test(d))).toBe(true);
     const bound = judge(
-      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
+      [reading('menu', { js: 40, gpu: 243, proc: 842, nodes: 501 }), reading('board', { js: 25.2, gpu: 138, proc: 625 }), reading('start a'), reading('late a'), reading('orders b'), reading('mixed b'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: 50.2, gpu: 243, proc: 1183, nodes: 501 })],
       ci
     )
       .filter((v) => !v.ok)
@@ -182,13 +198,13 @@ describe('the shipped CI limits after the GH-1400 ruling', () => {
     expect(bound).toEqual([]);
     // +27.5% still fails (51.0 over a first menu of 40.0), and exactly +27% passes (50.8).
     const leakOf = (after: number): string[] =>
-      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('start a'), reading('late a'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
+      judge([reading('menu', { js: 40 }), reading('board', { js: 25.2 }), reading('start a'), reading('late a'), reading('orders b'), reading('mixed b'), reading('mission a', { js: 100, gpu: 889, proc: 2046, bmp: 64 }), reading('menu after a', { js: after })], ci)
         .filter((v) => !v.ok && /\(leak\)/.test(v.detail))
         .map((v) => v.detail);
     expect(leakOf(51.0).some((d) => /JS \+11\.0 MiB \(\+27\.5%\) over the first menu's 40\.0 <= \+27% \(leak\)/.test(d))).toBe(true);
     expect(leakOf(50.8)).toEqual([]);
     // The CI reading the ruling answers (run 45855445130): +26.9% over a first menu of 58.5 now passes.
-    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('start a'), reading('late a'), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
+    expect(judge([reading('menu', { js: 58.5 }), reading('board', { js: 25.6 }), reading('start a'), reading('late a'), reading('orders b'), reading('mixed b'), reading('mission a', { js: 142.2, gpu: 891, proc: 2068, bmp: 64 }), reading('menu after a', { js: 74.2 })], ci).filter((v) => !v.ok && /\(leak\)/.test(v.detail))).toEqual([]);
   });
 
   it('a mission\'s world left alive per mission still goes red, on the limits that were not moved', () => {
@@ -473,7 +489,7 @@ describe('the production-bundle budgets (GH-2905)', () => {
       reading('menu (again, after the board)', { js: 41.5, gpu: 242.4, proc: o.menu ?? 1038.8 }),
       reading('start a'),
       reading('mission a', { js: 90.5, gpu: 884.2, proc: o.mission ?? 2428.9, bmp: 128 }),
-      reading('late a'),
+      reading('late a'), reading('orders b'), reading('mixed b'),
       reading('menu after a', { js: 49.8, gpu: 242.4, proc: o.after ?? 1566.5 }),
     ];
     expect(proc(ci())).toEqual([]);
@@ -486,7 +502,7 @@ describe('the production-bundle budgets (GH-2905)', () => {
   it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const build = ci.indexOf('name: memory -- build the production bundle');
-    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --inspector=off --port=5179');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --part=${{ matrix.part }} --serve=preview --inspector=off --port=5179');
     expect(build).toBeGreaterThan(0);
     expect(walk).toBeGreaterThan(build);
     expect(ci.slice(build, walk)).toContain('run: pnpm build');
@@ -494,13 +510,22 @@ describe('the production-bundle budgets (GH-2905)', () => {
   });
 
   // GH-3071: the gate's walk says which inspector it is judged with, and it is the budget measured that way (a walk made the other way is exit 3).
+  // GH-3430: one walk line, run once per part, and one line that judges the two files it writes.
+  // GH-3448: the matrix has a third leg, the census, which the walk step skips; the walk's parts are still the two the judge reads.
   it("CI's gate walk is the inspector-off walk, judged by the inspector-off budget, and it is the only perf:memory walk in the job", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const lines = ci.split('\n').filter((l) => /run: pnpm perf:memory -- /.test(l));
-    expect(lines.length).toBe(1);
-    const flags = /run: pnpm perf:memory -- (.+)$/.exec(lines[0])?.[1].trim().split(/\s+/) ?? [];
-    const args = parseArgs(flags, '/repo');
-    expect(args).toMatchObject({ gate: true, inspector: 'off', serve: 'preview' });
-    expect(gateFor('linux-x64-swiftshader', args)?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].conditions);
+    expect(lines.length).toBe(2);
+    const flags = (line: string) => /run: pnpm perf:memory -- (.+)$/.exec(line)![1]!.replace(/\$\{\{ matrix\.part \}\}/g, '{p}').trim().split(/\s+/);
+    expect(ci).toContain('part: [walk, orders, census]');
+    expect(ci).toMatch(/name: memory -- the walk, and the leave \(this part\)\n {8}if: matrix\.part != 'census'\n/);
+    const parts = ['walk', 'orders'].map((p) => parseArgs(flags(lines[0]!).map((f) => f.replace('{p}', p)), '/repo'));
+    for (const args of parts) {
+      expect(args).toMatchObject({ gate: false, inspector: 'off', serve: 'preview' });
+      expect(gateFor('linux-x64-swiftshader', args)?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].conditions);
+    }
+    const judged = parseArgs(flags(lines[1]!), '/repo');
+    expect(judged.gate).toBe(true);
+    expect(judged.judgeFiles).toEqual(parts.map((a) => a.out));
   });
 });

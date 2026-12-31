@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { censusKey, censusUnadopted, censusUnported, reassertCensusHides, type CensusHides, PORTED_MATERIAL_KEYS, UNPORTED_TERMS_KEY, unportedWarnings } from './unported';
+import { releaseImageAfterUpload, setImageReleaseEnabled } from '../units/gltf-loader';
 
 describe('censusUnported: no hook is dropped silently', () => {
   it('names a ShaderMaterial, hides it, and names an onBeforeCompile material without hiding it', () => {
@@ -34,6 +35,22 @@ describe('censusUnported: no hook is dropped silently', () => {
     expect(found.find((h) => h.kind === 'on-before-compile')?.objects).toBe(2);
     expect(found.some((h) => h.kind === 'env-map')).toBe(true);
     expect(m.envMap).toBeNull();
+  });
+  // GH-3302: the loader's two after-upload hooks. The one that closes the bitmap goes; the one that only records the upload stays, unreported.
+  it('takes away a hook that would close a picture, and leaves one that only records its upload', () => {
+    for (const release of [true, false]) {
+      setImageReleaseEnabled(release);
+      const close = vi.fn();
+      const map = new THREE.Texture({ width: 4, height: 4, close } as unknown as HTMLImageElement);
+      releaseImageAfterUpload(map);
+      const root = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ map }));
+      root.visible = false; // a held model is in the scene and not drawn
+      expect(censusUnported(root).map((h) => h.kind)).toEqual(release ? ['image-release'] : []);
+      expect(map.onUpdate === null).toBe(release);
+      map.onUpdate?.(map);
+      expect(close).not.toHaveBeenCalled();
+    }
+    setImageReleaseEnabled(true);
   });
   it('warns once per hook, and the warning names it', () => {
     const seen = new Set<string>();

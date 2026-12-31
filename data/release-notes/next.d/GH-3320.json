@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "A squad sent into a building or a carrier now drops its old charge, demolition or defuse job, and the moves queued for it."
+  ]
+}

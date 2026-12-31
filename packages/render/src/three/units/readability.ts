@@ -141,7 +141,9 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // the skinned figure (footprint 0.553 tile, x1.15 = 0.636).
   // The Mortar + Spike uplift (20 Nov 2026): mortar_team 0.56 -> 0.5, from a fresh `tools/src/perf/unit-footprints.ts` run on
   // the three skinned men kneeling round the 60 mm tube (footprint 0.430 tile, x1.15 = 0.495).
-  inf_squad: 0.64, mortar_team: 0.5, sniper_team: 0.62, sarim_rifles: 0.7,
+  // GH-3141 (24 Dec 2026): sniper_team 0.62 -> 0.66, from a fresh `tools/src/perf/unit-footprints.ts` run (footprint
+  // 0.566 tile, x1.15 = 0.651): its two prone men lie 0.24 m farther apart, so their bodies no longer cross.
+  inf_squad: 0.64, mortar_team: 0.5, sniper_team: 0.66, sarim_rifles: 0.7,
   // `at_team` 0.5 since the Meshy Spike landed (A3.1 stage 2, 2026-10-05): a 1.2 m
   // canister reaching further forward of the kneeling gunner than the 1.16 m kit tube;
   // 0.51 since spike-walk (6 Oct), the gunner standing with it carried across his chest.
@@ -162,7 +164,9 @@ export const RADIUS_BY_TYPE: Readonly<Record<string, number>> = {
   // Unit polish (14 Oct): atgm_cell 0.5 -> 0.52, its gunner seated behind the post;
   // mortar_crew 0.45 -> 0.64, the raised B8 mortar (its bipod 1.3 m forward of
   // the plate) and its gunner kneeling at the handwheel beside it.
-  rpg_team: 0.45, atgm_cell: 0.52, mortar_crew: 0.64, charge_squad: 0.45, digger_crew: 0.45,
+  // GH-3133 (24 Dec 2026): atgm_cell 0.52 -> 0.56, from a fresh `tools/src/perf/unit-footprints.ts` run (footprint
+  // 0.479 tile, x1.15 = 0.551): the second man kneels 0.34 m farther from the gunner, so the two no longer overlap.
+  rpg_team: 0.45, atgm_cell: 0.56, mortar_crew: 0.64, charge_squad: 0.45, digger_crew: 0.45,
   // `recoilless_team` read 0.48 when its Meshy mesh landed (B2, 2026-09-30): a real
   // kneel with the rear shin laid back is a wider footprint than the kit pair. 0.46
   // since its tube moved from the hip onto the shoulder (2026-10-01), shorter in front.

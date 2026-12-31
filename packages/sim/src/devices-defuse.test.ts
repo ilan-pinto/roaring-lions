@@ -2,6 +2,7 @@
 // stop-on-find exemption of §4.3; test 11 (the set-up refusal) is a row of `setup.test.ts`'s refused-kinds table. Every oracle is a
 // literal read off a run of the world below and checked against the rule it pins; each names the one-line mutation that turns it red.
 import { describe, expect, it } from 'vitest';
+import yahalomJson from '../../../data/units/kdf/yahalom_squad.json';
 import { fx } from './fixed';
 import { DW_DEVICE, DW_SQUAD } from './device-world.test-helper';
 import { RIFLES } from './golden-worlds.test-helper';
@@ -233,6 +234,54 @@ describe('the clock holds, and resets on every interruption (test 10, the lead\'
     }
     expect(routedAt).toBeGreaterThan(0);
     expect(f.sim.defuseTarget(f.team)).toBe(-1);
+  });
+
+  // GH-3277: giving up ends it. Only side 1 gives up, so this is a side-1 team on a side-0 device (nothing ships either). The
+  // first half is the real path: the rout that comes before every surrender has ended the order already. The second half writes
+  // the order back on the routed man, a state no order can reach (a routed man is given none), to show that giving up ends it
+  // by its own two lines. Without them the order stands on the prisoner, and once he unpins and his captor has walked off
+  // (a prisoner beside his captor is sent to the rear, away from the device) he works the device he stands beside and clears
+  // it: the captor is sent away below so that the last two assertions can see that (a sim-guard read found them unable to
+  // fail while the captor stayed; with the two lines dropped the device is cleared 256 ticks after he gives up).
+  // Mutations: the two lines dropped from `trySurrender`, and each alone (the order or the clock stands; with the first two
+  // assertions set aside, the device is cleared and the last two are red).
+  it('a team that gives up holds no defuse order, and a prisoner in reach of the device never clears it', () => {
+    const sim = new Sim({ seed: 0x7008, width: 24, height: 12, capacity: 16 });
+    const teamType = sim.addUnitType({ ...DF_TEAM, defuse_time_s: 3 });
+    const squad = sim.addUnitType(DW_SQUAD);
+    sim.addDeviceType(DW_DEVICE);
+    sim.enableSurrender();
+    const device = sim.addDevice('dw_charge', 12, 6, 0); // side 0's
+    const team = sim.spawn(teamType, 1, at(11.6), at(6.5)); // 0.9 from its centre: in reach, outside the trigger
+    const captor = sim.spawn(squad, 0, at(10.4), at(6.5));
+    const cols = internals(sim) as unknown as { defuseOrder: Int32Array; defuseTicks: Int32Array };
+    sim.queueCommand({ kind: 'defuse', ids: [team], device });
+    let guard = 0;
+    while (sim.defuseTicks[team] < 5 && guard++ < 100) sim.tick();
+    expect(sim.defuseTicks[team]).toBe(5);
+    let routed = false;
+    for (let k = 0; k < 400 && !routed; k++) {
+      sim.debugSuppress(team, at(2));
+      for (const e of sim.tick()) if (e.kind === 'routed' && e.entity === team) routed = true;
+    }
+    expect(routed).toBe(true);
+    expect(sim.defuseTarget(team)).toBe(-1); // the rout
+    // The unreachable state, on purpose: the order back on the routed man, in reach of the device.
+    cols.defuseOrder[team] = device;
+    cols.defuseTicks[team] = 7;
+    const events: SimEvent[] = [];
+    for (let k = 0; k < 400 && !sim.isPrisoner(team); k++) {
+      sim.identifyTo(0, team);
+      if (k % 10 === 0) sim.queueCommand({ kind: 'move', ids: [captor], x: sim.state.posX[team], y: sim.state.posY[team] });
+      events.push(...sim.tick());
+    }
+    expect(sim.isPrisoner(team)).toBe(true);
+    expect(sim.defuseTarget(team)).toBe(-1);
+    expect(sim.defuseTicks[team]).toBe(0);
+    sim.queueCommand({ kind: 'move', ids: [captor], x: at(1.5), y: at(6.5) });
+    for (let k = 0; k < 300; k++) events.push(...sim.tick());
+    expect(events.filter((e) => e.kind === 'deviceDefused')).toEqual([]);
+    expect(sim.deviceAlive(device)).toBe(true);
   });
 
   it('a held stance ends it', () => {
@@ -558,3 +607,211 @@ const DONE_ESCORTED = 103;
 const NEAR_DONE = 19;
 const ROBOT_DONE = 127;
 const OTHER_FOUND = 6;
+
+// GH-3289: a move added with Shift behind a `defuse` order is walked once the order is over. The shipped Yahalom squad (15 s clock).
+const YAHALOM = yahalomJson as unknown as UnitTypeJson;
+/** The two Shift points: south of the device, then east of the first. */
+const A: [number, number] = [12.5, 9.5];
+const B: [number, number] = [16.5, 9.5];
+
+/** The first tick each of A and B is stood on, the tick the device is cleared, and where the run ends. */
+function walk(f: Field, ticks: number, before?: (t: number) => void): { defused: number; atA: number; atB: number; end: [number, number, number, number] } {
+  let defused = -1;
+  let atA = -1;
+  let atB = -1;
+  const on = (p: [number, number]): boolean => f.sim.state.posX[f.team] === at(p[0]) && f.sim.state.posY[f.team] === at(p[1]);
+  for (let i = 0; i < ticks; i++) {
+    before?.(f.sim.tickCount);
+    for (const e of f.sim.tick()) if (e.kind === 'deviceDefused' && e.by === f.team) defused = e.tick;
+    if (atA < 0 && on(A)) atA = f.sim.tickCount;
+    if (atB < 0 && on(B)) atB = f.sim.tickCount;
+  }
+  return { defused, atA, atB, end: [f.sim.state.posX[f.team], f.sim.state.posY[f.team], f.sim.state.moving[f.team], f.sim.waypointCount(f.team)] };
+}
+
+const ENDS_AT_B = [at(B[0]), at(B[1]), 0, 0];
+
+/** The order, with the two Shift legs behind it (a move, then an attack-move). */
+function orderThenShift(f: Field): void {
+  f.sim.queueCommand({ kind: 'defuse', ids: [f.team], device: f.device });
+  f.sim.queueCommand({ kind: 'move', ids: [f.team], x: at(A[0]), y: at(A[1]), append: true });
+  f.sim.queueCommand({ kind: 'attackMove', ids: [f.team], x: at(B[0]), y: at(B[1]), append: true });
+}
+
+/** The tick the shipped squad clears the device with nothing queued: a Shift move must not move it. */
+function aloneDoneAt(): number {
+  const f = field(YAHALOM);
+  f.sim.queueCommand({ kind: 'defuse', ids: [f.team], device: f.device });
+  return walk(f, 900).defused;
+}
+
+describe('a move added with Shift behind a defuse order is walked after it (GH-3289)', () => {
+  // Mutation: the queued leg left where it is when the order completes (the team clears the device and stands).
+  it('walks to the device, clears it on the same tick as without the legs, then walks both in order', () => {
+    const f = field(YAHALOM);
+    orderThenShift(f);
+    const r = walk(f, 900);
+    expect(r.defused).toBe(aloneDoneAt());
+    expect(r.atA).toBeGreaterThan(r.defused);
+    expect(r.atB).toBeGreaterThan(r.atA);
+    expect(r.end).toEqual(ENDS_AT_B);
+  });
+
+  // Mutation: only a walking team may append (the Shift move replaces the order, and nothing is ever cleared).
+  it('given while the team is already working, it waits behind the clock instead of cancelling it', () => {
+    const f = field(YAHALOM);
+    f.sim.queueCommand({ kind: 'defuse', ids: [f.team], device: f.device });
+    let asked = -1;
+    const r = walk(f, 900, (t) => {
+      if (asked < 0 && f.sim.defuseTicks[f.team] === 100) {
+        asked = t;
+        f.sim.queueCommand({ kind: 'move', ids: [f.team], x: at(A[0]), y: at(A[1]), append: true });
+        f.sim.queueCommand({ kind: 'move', ids: [f.team], x: at(B[0]), y: at(B[1]), append: true });
+      }
+    });
+    expect(asked).toBeGreaterThan(0);
+    expect(r.defused).toBe(aloneDoneAt());
+    expect(r.atA).toBeGreaterThan(r.defused);
+    expect(r.atB).toBeGreaterThan(r.atA);
+    expect(r.end).toEqual(ENDS_AT_B);
+  });
+
+  // The device stands on ground the team cannot enter, so it walks to the tile beside it, exactly one tile out: it reaches the end
+  // of its walk and comes within reach on the same tick. Mutation: the arrival's hold dropped (the first Shift leg is taken there
+  // and then, stopped at once by the defuse step, and lost).
+  it('a leg that ends on the tick the team comes within reach does not give up the first Shift leg', () => {
+    const f = field(YAHALOM);
+    f.sim.setBlocked(12, 6, true);
+    f.sim.setBlocked(12, 5, true); // so the tile it walks to is the west one, straight ahead
+    f.sim.revealDevice(f.device, 0);
+    orderThenShift(f);
+    let atDone: [number, number] | null = null;
+    const r = walk(f, 900, () => {
+      if (atDone === null && f.sim.defuseTicks[f.team] === 1) atDone = [f.sim.waypointCount(f.team), f.sim.state.posX[f.team]];
+    });
+    expect(atDone, 'premise: the team works the device from the tile beside it, both legs still queued').toEqual([2, at(11.5)]);
+    expect(r.defused).toBeGreaterThan(0);
+    expect(r.atA).toBeGreaterThan(r.defused);
+    expect(r.atB).toBeGreaterThan(r.atA);
+    expect(r.end).toEqual(ENDS_AT_B);
+  });
+
+  // Mutation: the queued leg left where it is when the device is already gone.
+  it('the device gone while the team works (another team clears it): it walks the legs from where it stands', () => {
+    const f = field(YAHALOM);
+    const other = f.sim.spawn(f.sim.addUnitType(DF_TEAM_FAST), 0, at(12.5), at(5.6));
+    orderThenShift(f);
+    let asked = false;
+    const r = walk(f, 900, () => {
+      if (!asked && f.sim.defuseTicks[f.team] === 40) {
+        asked = true;
+        f.sim.queueCommand({ kind: 'defuse', ids: [other], device: f.device });
+      }
+    });
+    expect(asked).toBe(true);
+    expect(f.sim.deviceAlive(f.device)).toBe(false);
+    expect(r.defused, 'premise: the other team cleared it').toBe(-1);
+    expect(r.atA).toBeGreaterThan(0);
+    expect(r.atB).toBeGreaterThan(r.atA);
+    expect(r.end).toEqual(ENDS_AT_B);
+  });
+
+  // Mutation: the leg advanced although the team is still walking (the walk to the device's tile is skipped).
+  it('the device gone while the team is still walking in: the walk finishes, then the legs, in order', () => {
+    const f = field(YAHALOM);
+    const other = f.sim.spawn(f.sim.addUnitType(DF_TEAM_FAST), 0, at(12.5), at(5.6));
+    f.sim.queueCommand({ kind: 'defuse', ids: [other], device: f.device });
+    orderThenShift(f);
+    let goneX = -1;
+    let furthest = -1;
+    const r = walk(f, 900, () => {
+      if (goneX < 0 && !f.sim.deviceAlive(f.device)) goneX = f.sim.state.posX[f.team];
+      if (f.sim.waypointCount(f.team) === 2) furthest = f.sim.state.posX[f.team];
+    });
+    expect(goneX, 'premise: gone before the team was within reach').toBeLessThan(at(11.5));
+    expect(furthest, 'it walks on to the device tile before it takes the first leg').toBeGreaterThan(at(12.3));
+    expect(r.atA).toBeGreaterThan(0);
+    expect(r.atB).toBeGreaterThan(r.atA);
+    expect(r.end).toEqual(ENDS_AT_B);
+  });
+
+  // Mutation: the living check dropped (the dead team is set moving on the tick its order is cleared).
+  it('a team killed at the device takes no leg', () => {
+    const f = field(YAHALOM);
+    orderThenShift(f);
+    let killed = false;
+    walk(f, 900, () => {
+      if (!killed && f.sim.defuseTicks[f.team] === 100) {
+        killed = true;
+        f.sim.debugKill(f.team);
+      }
+    });
+    expect(killed).toBe(true);
+    expect([f.sim.state.alive[f.team], f.sim.state.moving[f.team], f.sim.waypointCount(f.team)]).toEqual([0, 0, 2]);
+  });
+
+  // The device and its four neighbours are closed, so the walk ends on a diagonal tile, 1.41 tiles out: the order is live and
+  // can never be worked. Mutations: the arrival's hold without the reach test (the legs are never walked); the append rule
+  // without it (the Shift move is queued behind an order that never ends).
+  describe('a device the team can stop beside but never reach', () => {
+    const unreachable = (): Field => {
+      const f = field(YAHALOM);
+      for (const [x, y] of [[12, 6], [12, 5], [11, 6], [13, 6], [12, 7]]) f.sim.setBlocked(x, y, true);
+      f.sim.revealDevice(f.device, 0);
+      return f;
+    };
+
+    it('does not hold the legs given on the way: they are walked, as before', () => {
+      const f = unreachable();
+      orderThenShift(f);
+      const r = walk(f, 900);
+      expect(r.defused).toBe(-1);
+      expect(r.atA).toBeGreaterThan(0);
+      expect(r.atB).toBeGreaterThan(r.atA);
+      expect(r.end).toEqual(ENDS_AT_B);
+    });
+
+    it('a Shift move to the parked team replaces the order, as before', () => {
+      const f = unreachable();
+      f.sim.queueCommand({ kind: 'defuse', ids: [f.team], device: f.device });
+      walk(f, 400);
+      expect([f.sim.state.moving[f.team], f.sim.defuseTarget(f.team)], 'premise: parked, the order live').toEqual([0, f.device]);
+      f.sim.queueCommand({ kind: 'move', ids: [f.team], x: at(A[0]), y: at(A[1]), append: true });
+      walk(f, 1);
+      expect([f.sim.defuseTarget(f.team), f.sim.state.moving[f.team]]).toEqual([-1, 1]);
+    });
+  });
+
+  // Two teams work one device, each with a leg queued far to the east. A Shift group order to a point due south of that leg is
+  // measured from the END of the leg, so the ranks face south and the two stand side by side, not one behind the other.
+  // Mutation: the append order's centroid read from where a standing team stands (the ranks face east).
+  it('a second Shift group order measures from the end of the queued leg, as it does for a team on the march', () => {
+    const f = field(YAHALOM);
+    const two = f.sim.spawn(f.sim.addUnitType({ ...YAHALOM, id: 'yahalom_two' }), 0, at(6.5), at(7.5));
+    const ids = [f.team, two];
+    f.sim.queueCommand({ kind: 'defuse', ids, device: f.device });
+    walk(f, 200);
+    expect(ids.map((id) => f.sim.state.moving[id]), 'premise: both standing at the device').toEqual([0, 0]);
+    f.sim.queueCommand({ kind: 'move', ids, x: at(20.5), y: at(6.5), append: true });
+    walk(f, 1);
+    f.sim.queueCommand({ kind: 'move', ids, x: at(20.5), y: at(10.5), append: true });
+    walk(f, 900);
+    const [a, b] = ids.map((id) => [f.sim.state.posX[id], f.sim.state.posY[id], f.sim.state.moving[id]]);
+    expect([a[2], b[2]]).toEqual([0, 0]);
+    expect(a[1]).toBe(b[1]);
+    expect(a[0]).not.toBe(b[0]);
+  });
+
+  // Mutation: a plain move queued behind the order as a Shift move is.
+  it('a plain move still cancels the order and drops the legs', () => {
+    const f = field(YAHALOM);
+    orderThenShift(f);
+    const r = walk(f, 900, (t) => {
+      if (t === 40) f.sim.queueCommand({ kind: 'move', ids: [f.team], x: at(3.5), y: at(9.5) });
+    });
+    expect(r.defused).toBe(-1);
+    expect(f.sim.deviceAlive(f.device)).toBe(true);
+    expect([r.atA, r.atB]).toEqual([-1, -1]);
+    expect(r.end).toEqual([at(3.5), at(9.5), 0, 0]);
+  });
+});

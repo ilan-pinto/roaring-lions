@@ -11,6 +11,9 @@ export declare function doctrineFailures(
 export declare const PICKS_PER_FACTION: number;
 export declare const OP_ORDER: string[];
 export declare const PRICE_STEP_PCT: number;
+// GH-3051: the side whose camp menu holds its whole roster.
+export declare const KEPT_OFF_CAMP_MENU: { sarim: string[] };
+export declare function holdsWholeRoster(base: unknown, unitsById: Map<string, unknown>): boolean;
 export declare function isStoreSpecial(unit: unknown): boolean;
 export declare function storeSpecialIds(unitsById: Map<string, unknown>): string[];
 export declare function resolvePick(
