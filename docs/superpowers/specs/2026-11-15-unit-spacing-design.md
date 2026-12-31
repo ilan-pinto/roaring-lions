@@ -395,7 +395,7 @@ hull's legs are GH-421's, unchanged):
   a range leg too (`hullBuilderAtFoot`); against another hull nothing changes. In mid-pass round a parked
   hull (GH-2962) it is not a range leg (that drops the pass with its count, and the D9 then shuffled without
   end): there the team only does not end the walk, and the D9 keeps its pass and waits for the valve.
-- **A knocked-out body is a parked body, whatever goal or order it still carries** (GH-3322, closed by GH-3341; for
+- **To a unit that has to get past it, a knocked-out body is a parked body, whatever goal or order it carries** (GH-3322, closed by GH-3341; for
   hulls too: the one rule here that is not dead without foot bodies). B+'s queue test (a stopped body bound for the same
   goal tile, nearer to it) read a hull knocked out on its way as the head of a queue, and what was sent to that tile
   next stood behind it for good. `mobilityKilled` is asked in the queue test, in the branch that tells a stopped body

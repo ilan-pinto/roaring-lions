@@ -2008,8 +2008,8 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   only; a Namer between costs 42), a wave and a commit onto a held point (first shot 3 to 30 ticks later). **Not probed**:
   an officer's order, resupply and workshop auras, formation checkpoints, `escort` objectives. A group sent to the
   centre of a small hold zone mostly stands OUTSIDE it with bodies on (2 of 6 inside a 3 x 3); one inside still counts.
-- **A knocked-out hull is a parked hull, whatever goal or order it still carries** (GH-3322, closed by GH-3341; the one
-  rule here that is NOT dead without foot bodies). B+ ends a blocked leg behind a stopped body bound for the same goal
+- **To a unit that has to get past it, a knocked-out hull is a parked hull, whatever goal or order it still carries**
+  (GH-3322, closed by GH-3341; the one rule here that is NOT dead without foot bodies). B+ ends a blocked leg behind a stopped body bound for the same goal
   tile and nearer to it: the queue at a goal. A hull knocked out on its way keeps its goal and never gets there, so
   whatever was sent to that tile next stopped behind it for good. Found in Bir Tarsha III's plan once squads had bodies
   (its Namer is knocked out 5 tiles short of its tile; 4 of 30 seeds lost), and a hull behind a hull could meet it too.
@@ -2022,6 +2022,11 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   The proof is one table in `separation.test.ts` (a hull follows) and one in `foot-separation.test.ts` (a team follows):
   the hull carries a stale goal, a new order to the same tile, or one to another, and the follower ends bit for bit where
   it ends past a hull parked there. One that lies on or against the goal still ends the leg at contact.
+  **This is about the way past it (separation), and two other places still read a knocked-out hull as one that can go**
+  (found by GH-3341's review, run on this tree, both older than it): `reservedTilesFor` reserves the goal of one that was
+  given an order and not the tile it lies on, so a plain order to that tile stops against it instead of taking the tile
+  beside; and one knocked out on a march stays in its formation, so `groupPace` keeps its speed and every checkpoint
+  waits the whole dress (a column of three: 58 s against 19 s when the same hull is destroyed).
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.
