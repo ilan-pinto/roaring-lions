@@ -54,6 +54,7 @@ import {
   type StructureType,
   type TunnelRouteJson,
   type UnitTypeJson,
+  WEAPON_CLASS,
 } from '@lions/sim';
 // ThreeRenderer is deliberately NOT imported here: it arrives by dynamic
 // import below, and eslint bans a static import of `@lions/render/three` --
@@ -272,9 +273,9 @@ import { prefersReducedMotion, prefersSaveData } from './ui/motion';
 import { firstLaunchIntro, introAvailable, replayIntro } from './ui/intro';
 import { isShippedVideo } from './ui/cinematics-model';
 import { isMountCarrier, roleBucket } from './ui/role';
-import { rosterLanguages, voiceClassOf } from './voice/lines';
+import { JEEP_TYPES, rosterLanguages, voiceClassOf } from './voice/lines';
 import { VoiceRuntime, voicePlaceholderOn } from './voice/voice-runtime';
-import { medicCallInputs, type AnnounceInput } from './voice/announce';
+import { freePlayMedicInputs, medicCallInputs, type AnnounceInput } from './voice/announce';
 import { roeNotice } from './ui/roe-notice';
 import {
   invoiceLines,
@@ -4697,6 +4698,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       // GH-262: a move/attack order to a pinned unit gets the pinned call
       // instead of the ordinary line.
       isPinned: (id) => isPinned(sim.state, id),
+      // GH-1904: jeeps ordered on their own have a move line of their own.
+      isJeep: (id) => JEEP_TYPES.has(sim.unitTypes[sim.state.typeIdx[id]].id),
+      // GH-1904: the missile call is for a guided missile, never for the gun beside it.
+      isMissile: (id, weaponId) =>
+        sim.unitTypes[sim.state.typeIdx[id]].weapons.some((w) => w.id === weaponId && w.cls === WEAPON_CLASS.atgm),
     },
     play: (cue, onResolved) => audio.playVoice({ key: cue.key, priority: cue.priority, at: cue.at ?? undefined, delayS: cue.delayS, onResolved }),
     // A bark follows the captions setting; an announcement shows always
@@ -7043,6 +7049,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // Nothing is scored: no objective, wave or Conduct line exists here.
     // A room adds its own runtime's purchases (N3 Task 6), each seat hearing its own only.
     if (!mission) announceAlerts(roomAlertsForTick(alertState, events, roomEvents, alertWorld, sim.tickCount));
+    // GH-1904: the "Medic!" call below rides the mission runtime; a Free Play has none, so it is raised here.
+    const medic = freePlayMedicInputs({ mission: !!mission, room: versusWorld !== null, quiet: tickQuiet }, events, (id) => sim.state.side[id], me);
+    if (medic.length > 0) voice.onMission([], medic);
     if (economyRt !== null && !tickQuiet) voice.onMission(roomArrivals(roomEvents));
     // Versus field works: each seat hears its own works' events (started, refused, complete, cancelled, destroyed), worded
     // as a mission's are.

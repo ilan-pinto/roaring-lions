@@ -275,7 +275,7 @@
 // gains six ids at its end and the three Sarim pick files are redrawn on it. A versus room, the offline skirmish and the store's list read those
 // files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
 // and the fingerprint follows the data (3835211000 -> 204590865).
-// Epoch 12, fingerprint 1279753799: GH-3187: the walls of Tel Marum I and III sweep in curves (the lead's ruling of 30 Dec 2026). tel_marum_1.json opens 26 rock tiles and tel_marum_3.json changes 142 tiles between rock, open ground and road, with the heights beside them; no marker, zone, start or placement moved and no sim code changed. A mission on either map plays on other ground, so a save of one made on an earlier epoch-12 build does not fit; epoch 12 is unshipped, so the epoch stays 12 and the fingerprint follows the data
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 1279753799 } as const;
+// Epoch 12, fingerprint 647792280: GH-3293: teams on foot have bodies
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 647792280 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

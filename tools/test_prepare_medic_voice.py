@@ -69,6 +69,22 @@ def tree(root):
     return root
 
 
+PLANTED = "\u05e2\u05d5\u05d3 \u05d0\u05d7\u05d3"   # Hebrew, and said by no shipped take
+
+
+def plant_escaped(root):
+    """Give one take beside the medic slot, in the scratch manifest, a text written with \\u escapes, and return
+    that line. The shipped file need not carry one (its last went with common/ack_01a, GH-1904)."""
+    path = os.path.join(root, "data", "audio.json")
+    man = json.load(open(path, encoding="utf-8"))
+    beside = next(v for key, line in man["voices"]["lines"].items() if key != pmv.KEY for v in line["variants"])
+    beside["text"] = PLANTED
+    text = json.dumps(man, indent=2, ensure_ascii=False).replace(json.dumps(PLANTED, ensure_ascii=False), json.dumps(PLANTED)) + "\n"
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    return next(l for l in text.splitlines() if json.dumps(PLANTED) in l)
+
+
 def snapshot(root):
     out = {}
     for base, _, names in os.walk(root):
@@ -165,6 +181,7 @@ def main():
             write_wav(p, shout(seconds=secs, seed=i))
             stamp = datetime.datetime(2026, 10, 20, 12, 0).timestamp()
             os.utime(p, (stamp, stamp))
+        escaped_line = plant_escaped(root)
         man_before = json.load(open(os.path.join(root, "data", "audio.json"), encoding="utf-8"))
         # the shipped slot may already be filled (the lead's own take): what must not move is everything BESIDE it
         man_before["voices"]["lines"][pmv.KEY]["variants"] = []
@@ -193,8 +210,9 @@ def main():
         man_after["voices"]["announcements"]["events"]["medic"]["audio"] = ""
         check("nothing but the slot and the announcement's audio changed in data/audio.json", man_after == man_before)
         text_after = open(os.path.join(root, "data", "audio.json"), encoding="utf-8").read()
-        check("... and the \\u-escaped line the file already carries is byte-identical", "\\u05e2\\u05d5\\u05d3" in text_after
-              and "\\u05e2\\u05d5\\u05d3" in text_before)
+        check("... and a \\u-escaped line the file already carries is byte-identical",
+              "\\u05e2" in escaped_line and text_before.splitlines().count(escaped_line) == 1
+              and text_after.splitlines().count(escaped_line) == 1, escaped_line)
 
         # the audio gate, run for real on the scratch tree (its own copy of validate_audio.py)
         r = subprocess.run([sys.executable, os.path.join(root, "tools", "validate_audio.py")], capture_output=True, text=True)

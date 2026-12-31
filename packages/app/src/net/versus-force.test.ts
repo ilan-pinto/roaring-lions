@@ -208,15 +208,18 @@ describe("Sarim's tables on the two Wadi Tarfan maps (GH-2990)", () => {
   const value = (force: readonly (readonly [string, number, number])[]): number => force.reduce((sum, [id]) => sum + unitCost(id), 0);
   const seatsOf = (id: 'wadi_tarfan' | 'wadi_tarfan_l' | 'tel_marum' | 'milh_flats' | 'beit_sahwan_outskirts') => versusAnchors(parseMap(maps[id]));
 
-  it('the small map fields the generic table without its last rocket battery; the large map fields it plus one Kornet team', () => {
+  it('the small map fields the generic table without its last rocket battery; the large map fields it plus one Kornet team, all a tile forward and a tile along the line', () => {
     expect(VERSUS_SARIM).toHaveLength(26);
     expect(VERSUS_SARIM[25]).toEqual(['rocket_battery', -4, 5]);
     expect(VERSUS_SARIM_WADI_TARFAN).toHaveLength(25);
     expect(VERSUS_SARIM_WADI_TARFAN).toEqual(VERSUS_SARIM.slice(0, 25));
     expect(VERSUS_SARIM_WADI_TARFAN.filter(([id]) => id === 'rocket_battery')).toEqual([['rocket_battery', -4, -5]]);
     expect(VERSUS_SARIM_WADI_TARFAN_L).toHaveLength(27);
-    expect(VERSUS_SARIM_WADI_TARFAN_L.slice(0, 26)).toEqual([...VERSUS_SARIM]);
-    expect(VERSUS_SARIM_WADI_TARFAN_L[26]).toEqual(['atgm_cell', 0, -3]);
+    // GH-3293: the large map's whole force stands one tile further forward and one along the line; who is in it, and in which order, does not change.
+    expect(VERSUS_SARIM_WADI_TARFAN_L.map(([id]) => id)).toEqual([...VERSUS_SARIM.map(([id]) => id), 'atgm_cell']);
+    expect(VERSUS_SARIM_WADI_TARFAN_L.map(([, dx, dy]) => `${dx},${dy}`).join(' ')).toBe(
+      '3,-4 3,6 2,-8 2,-6 2,-4 2,-3 2,-1 2,1 2,3 2,5 2,6 2,8 2,10 1,-6 1,1 1,8 -1,-8 -1,-5 -1,-3 -1,0 -1,2 -1,5 -1,7 -1,10 -3,-4 -3,6 1,-2',
+    );
     // No two of a table's units are placed on one spot, and the generic table itself did not move.
     for (const t of [VERSUS_SARIM_WADI_TARFAN, VERSUS_SARIM_WADI_TARFAN_L]) expect(new Set(t.map(([, dx, dy]) => `${dx},${dy}`)).size).toBe(t.length);
     expect(value(VERSUS_SARIM)).toBe(6736);

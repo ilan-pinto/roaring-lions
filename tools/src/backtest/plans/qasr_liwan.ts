@@ -215,6 +215,18 @@ export const ql4Plan: Plan = (sim, rt, ids, at) => {
     sim.queueCommand({ kind: 'attackMove', ids: armour, ...M(29.5, 34.5) });
     sim.queueCommand({ kind: 'move', ids: [...yah, ...dog], ...M(29.5, 40) });
   });
+  // GH-3293: the yard's fire can drive the squads back out of the gate before everybody has started to walk, and the people left stay where they are
+  // until a soldier comes within four tiles again. So a squad that has rallied goes back in for them, a tile further than the first time (31, 29), and
+  // comes out again before the tunnel cells are due. Before, nobody went back until 200 s and the fifth person came too late (Easier, seeds 17, 24).
+  const wentBack = new Set<number>();
+  for (let s = 60; s <= 130; s += 10)
+    at(s, () => {
+      const out = rt.objectiveStatus('walk_the_forecourt_out') !== 'active' || s === 130;
+      const move = feet.filter((i) => sim.state.alive[i] === 1 && sim.state.routed[i] === 0 && (out ? wentBack.delete(i) : !wentBack.has(i) && sim.state.moving[i] === 0));
+      if (move.length === 0) return;
+      if (!out) for (const i of move) wentBack.add(i);
+      sim.queueCommand(out ? { kind: 'move', ids: move, ...M(32.5, 34) } : { kind: 'attackMove', ids: move, ...M(31, 29) });
+    });
   // The south gate is one tile wide: the armour waits outside it until the forecourt has walked out through it.
   let pushed = false;
   // GH-73 (B3): the yard's sandbags stop rifle fire now (GH-66, small_arms 0), so the yard-tunnel cells no longer spend the
