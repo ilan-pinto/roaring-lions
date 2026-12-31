@@ -1,7 +1,7 @@
 // GH-3294: the shipped camps of a versus room set down ten different units side by side, and the two ends do it as exact
 // half-turn twins. The bodies are read from the unit files and the overlap measured here, in floating point.
 import { describe, expect, it } from 'vitest';
-import { doctrines, units } from '@lions/data';
+import { units } from '@lions/data';
 import { sidesOfFactions, validateConfig, type MatchConfig } from '@lions/net';
 import { buildMatchWorld, matchTick, type MatchWorld } from './match-world';
 
@@ -15,7 +15,13 @@ function config(map: string, factions: [Faction, Faction]): MatchConfig {
 }
 
 const file = units as unknown as Record<string, { mobility: { domain?: string; footprint?: { half_length_tiles: number; half_width_tiles: number; centre_along_tiles?: number } } }>;
-const TEN = (f: Faction): string[] => doctrines[f].menu.filter((u: string) => file[u].mobility.domain !== 'air' && file[u].mobility.footprint !== undefined).slice(0, 10);
+/** The first ten ground units on `faction`'s menu in this room. */
+function ten(w: MatchWorld, faction: Faction): string[] {
+  const menu = w.doctrineBySide[w.factions[0] === faction ? 0 : 1]?.menu ?? [];
+  const list = menu.filter((u) => file[u].mobility.domain !== 'air' && file[u].mobility.footprint !== undefined).slice(0, 10);
+  expect(list).toHaveLength(10);
+  return list;
+}
 
 /** Builds `list` on `faction`'s camp, one a tick, with no rally point; returns their ids. */
 function build(w: MatchWorld, faction: Faction, list: readonly string[]): number[] {
@@ -55,15 +61,11 @@ const MAPS = ['tel_marum', 'wadi_tarfan', 'wadi_tarfan_l'] as const; // the maps
 const SEATS = [['kdf', 'sarim'], ['sarim', 'kdf']] as const;
 
 describe('ten units from one shipped camp, no rally point (GH-3294)', () => {
-  it('the lists are ten ground units each', () => {
-    expect(TEN('kdf')).toHaveLength(10);
-    expect(TEN('sarim')).toHaveLength(10);
-  });
   it.each(MAPS.flatMap((m) => SEATS.flatMap((s) => (['kdf', 'sarim'] as const).map((f) => [m, s, f] as const))))(
     '%s %j, the %s camp: no two are inside each other, and none is inside a unit that stood there', (map, seats, faction) => {
       const w = buildMatchWorld(config(map, [...seats]));
       const before = w.sim.entityCount;
-      const ids = build(w, faction, TEN(faction));
+      const ids = build(w, faction, ten(w, faction));
       const bad: string[] = [];
       for (const a of ids) {
         for (let b = 0; b < w.sim.entityCount; b++) {
@@ -81,7 +83,7 @@ describe('ten units from one shipped camp, no rally point (GH-3294)', () => {
         const w = buildMatchWorld(config(map, [...s]));
         for (let i = 0; i < w.sim.entityCount; i++) w.sim.debugKill(i); // the camps alone: the two ends' forces are not twins
         const size = w.sim.width * 65536;
-        return { size, at: build(w, faction, TEN(faction)).map((id) => at(w, id)) };
+        return { size, at: build(w, faction, ten(w, faction)).map((id) => at(w, id)) };
       });
       expect(spots[1].at).toEqual(spots[0].at.map(([x, y]) => [spots[0].size - x, spots[0].size - y]));
       expect(new Set(spots[0].at.map(String)).size).toBe(10);

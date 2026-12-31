@@ -2095,3 +2095,18 @@ Not closed, each constructed or seen: a player's stop order to both teams in mid
 that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
 would close all three and the valve's residue with them; it is not built.
+
+## Where a unit appears in play (GH-3294, GH-1360 slice S6, 31 Dec 2026)
+
+One rule, `Sim.freeSpotNear(..., out)`: the place asked for if the unit's body is clear of everybody there, else the nearest
+that is, within `SOFT_FREE_SPOT_REACH` (6 tiles), fanning out to both sides of the heading `out`. When nothing is clear the
+place asked for comes back: never a refusal, never a throw. **A caller that must treat both ends of a versus map alike passes
+`out`**: without it the rings are walked from north, which the other end of the map sees upside down.
+
+- **A camp** (`MissionRuntime.deploySpot`): from the exit, out of the door (`structureExitHeading`). A line with no camp does the
+  same round `player_start`. An exit the unit cannot stand on is first moved as before (GH-3309), so a hull is never put in a
+  pocket it cannot drive out of. An aircraft keeps the exit: its pad.
+- A test that builds a unit where somebody already stands no longer gets the exit tile. Clear the ground first if the tile is
+  the subject (`tools/src/deploy_blocked_ground.test.ts`).
+- Witnesses: `emergence.test.ts` (60 random worlds against their twins, among others) and `packages/app/src/net/camp-exits.test.ts`
+  (ten shipped units from every camp a Kingdom against Sarim room opens on).

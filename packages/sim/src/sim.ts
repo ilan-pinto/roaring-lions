@@ -547,6 +547,9 @@ const FOOT_ROLES = new Set(['infantry', 'at_team', 'artillery', 'engineer', 'sni
  */
 export const DOMAIN_FOOT = 0;
 export const DOMAIN_VEHICLE = 1;
+/** How far, in tiles, `Sim.freeSpotNear` looks for a unit that appears in play, built at a camp (GH-3294). The spec's soft reach; a
+ *  start's is 12. */
+export const SOFT_FREE_SPOT_REACH = 6;
 /**
  * The domain an aircraft PATHS in (fix/air-pathing, lead ruling 21 Oct 2026):
  * an all-open mask over flat ground, so a flow field toward any tile runs

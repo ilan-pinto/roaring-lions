@@ -25,7 +25,7 @@ import {
 import { fx, HALF, ONE, type Fx } from './fixed';
 import { HASH_SEED, hashWord } from './hash';
 import { starsFor, betterResult, type Stars, type MissionResult } from './grade';
-import { DOMAIN_VEHICLE, TICKS_PER_SECOND, runDx, runDy, type PlacementRefusal, type Sim, type SimEvent } from './sim';
+import { DOMAIN_VEHICLE, SOFT_FREE_SPOT_REACH, TICKS_PER_SECOND, runDx, runDy, type PlacementRefusal, type Sim, type SimEvent } from './sim';
 import { advance, cancel, enqueue, lineContested, spendDown, type LineItem, type ProductionLine } from './production';
 import { highGroundRises } from './intel-earn';
 import {
@@ -59,7 +59,7 @@ import {
 } from './tuning';
 import type { TunnelRouteJson } from './tunnels';
 import type { CompiledFormation } from './formation-template';
-import { frontToward, startFaceOf, startLayout, SOFT_FREE_SPOT_REACH, START_FREE_SPOT_REACH, type StartBody, type StartFront, type StartPlacement } from './start-layout';
+import { frontToward, startFaceOf, startLayout, START_FREE_SPOT_REACH, type StartBody, type StartFront, type StartPlacement } from './start-layout';
 import { reinforceKey, unlockReason, type UnlockGate } from './unlock';
 
 // ---------------------------------------------------------------------------
