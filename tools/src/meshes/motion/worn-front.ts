@@ -24,7 +24,10 @@ const FRONTS = [
   ['frontvest_L', 'spine', 'kit_uniform', -1], ['frontvest_R', 'spine', 'kit_uniform', 1],
   ['frontbelt_L', 'pelvis', 'kit_uniform', -1], ['frontbelt_R', 'pelvis', 'kit_uniform', 1],
 ] as const;
-export const frontBones = (prefix: string): readonly string[] => FRONTS.map(([name]) => `${prefix}_${name}`);
+export type Front = (typeof FRONTS)[number][0];
+/** What every kit puts in front of a man; the scrap is the Rifle Squad's own sculpt's. */
+export const KIT_FRONTS: readonly Front[] = ['frontvest_L', 'frontvest_R', 'frontbelt_L', 'frontbelt_R'];
+export const frontBones = (prefix: string, fronts: readonly Front[]): readonly string[] => fronts.map((name) => `${prefix}_${name}`);
 /** In the rest every man faces along +x. */
 const AHEAD: V3 = [1, 0, 0];
 /** Soft stuff against a belly: more than this and it would come out at his back (m). */
@@ -95,11 +98,12 @@ function handOver(rig: Rig, from: Node, to: Node, gives: (mesh: string, p: reado
 }
 
 /** Gives each man's front its bones, still where it was in every clip. Returns how many vertices each took. */
-export function addFronts(doc: Document, prefixes: readonly string[], deathClips: readonly string[]): Record<string, number> {
+export function addFronts(doc: Document, prefixes: readonly string[], fronts: readonly Front[], deathClips: readonly string[]): Record<string, number> {
   const loose = scraps(doc);
   const moved: Record<string, number> = {};
   for (const prefix of prefixes) {
     for (const [name, on, worn, side] of FRONTS) {
+      if (!fronts.includes(name)) continue;
       let rig = new Rig(doc);
       const from = rig.node(`${prefix}_${on}`);
       const at = rig.restWorld.get(from)!;

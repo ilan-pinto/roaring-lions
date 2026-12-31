@@ -22,6 +22,68 @@ function surfaceOf(w: number, h: number, levelAt: (x: number, y: number) => numb
 
 const px = (f: { data: Uint8Array; width: number }, i: number, j: number, c: number) => f.data[(j * f.width + i) * 4 + c];
 
+describe('a long straight one-level step is soil, not bare rock (GH-3321)', () => {
+  const bytes = (levelAt: (x: number, y: number) => number, w = 40, h = 40) => bakeHeightBlendField(surfaceOf(w, h, levelAt).surface, w, h);
+  const bare = (f: { data: Uint8Array }) => {
+    for (let k = 0; k < f.data.length; k += 4) if (f.data[k] !== 0 || Math.abs(f.data[k + 1] - 128) > 2) return false;
+    return true;
+  };
+  it('bakes one level dropped along a whole row or column as flat ground: no slope, no crest, no hollow', () => {
+    // Two bytes of crest may be left where the gate fades back in; rock starts at 19.
+    // Umm Zeitoun IV, below rows 31 and 37: two such steps, six tiles apart, drew as two pale lines straight across the map.
+    expect(bare(bytes((_x, y) => (y < 10 ? 2 : y < 16 ? 1 : 0)))).toBe(true);
+    expect(bare(bytes((x) => (x < 10 ? 0 : x < 16 ? 1 : 2)))).toBe(true);
+  });
+  // The literals below are what dev 6f887fff4 baked, before the rule. A step reads byte 68, 17 degrees, inside the 10 to 22 the rock fades in over.
+  const step = (x0: number, x1: number) => bytes((x, y) => (x >= x0 && x < x1 && y < 16 ? 1 : 0));
+  it('draws the line at 12 tiles, and at 6 where the edge of the map cuts the step off', () => {
+    const at = (f: { data: Uint8Array; width: number }, x: number) => px(f, x * 4 + 1, 63, 0);
+    expect(at(step(14, 25), 19)).toBe(68);
+    expect(at(step(14, 26), 19)).toBe(0);
+    expect(at(step(0, 5), 1)).toBe(68);
+    expect(at(step(0, 6), 1)).toBe(0);
+  });
+  it('takes the corners with the sides, so no speck is left where a long block turns', () => {
+    expect(bare(step(14, 26))).toBe(true);
+  });
+  it('counts only what is one straight low step: not the cliff in line with it, nor a step the other way', () => {
+    // Six tiles of a one-level step that run on as a two-level bank. (The first two tiles fade out with the block's own long side.)
+    const cliff = bytes((x, y) => (y >= 16 || x < 14 || x >= 30 ? 0 : x < 20 ? 1 : 2));
+    expect(px(cliff, 17 * 4 + 1, 63, 0)).toBe(68);
+    // Ten tiles down to the south, then ten down to the north, on the same line.
+    const turned = bytes((x, y) => (x >= 10 && x < 20 && y < 16 ? 1 : x >= 20 && x < 30 && y >= 16 ? 1 : 0));
+    expect(px(turned, 14 * 4 + 1, 63, 0)).toBe(68);
+    expect(px(turned, 25 * 4 + 1, 64, 0)).toBe(68);
+  });
+  it('keeps a ring, a mound and a slanting edge of one level: they turn before they are that long', () => {
+    const ring = bytes((x, y) => (Math.hypot(x - 20, y - 20) < 12 ? 1 : 0));
+    expect(px(ring, 20 * 4 + 1, 8 * 4 + 3, 0)).toBeGreaterThan(50);
+    const slant = bytes((x, y) => (y * 3 < x + 40 ? 1 : 0));
+    let rock = 0;
+    for (let k = 0; k < slant.data.length; k += 4) if (slant.data[k] > 50) rock++;
+    expect(rock).toBeGreaterThan(300);
+  });
+  it('keeps the whole slope of a hillside however straight it is: a ramp, and a bank of two levels', () => {
+    // The ramp's own literal: atan(0.2552) = 14.316 degrees is byte 57.
+    const ramp = bytes((x) => (x < 12 ? 0 : x < 20 ? x - 11 : 9));
+    for (let j = 0; j < 160; j++) for (let i = 58; i < 70; i++) expect(px(ramp, i, j, 0)).toBe(57);
+    const bank = bytes((_x, y) => (y < 16 ? 2 : 0));
+    expect([px(bank, 64, 63, 0), px(bank, 64, 58, 1), px(bank, 64, 69, 1)]).toEqual([126, 148, 108]);
+  });
+  it('splices to the full bake when a building breaks a straight step far from where the line ends', () => {
+    // Twenty tiles of step with a knob in the middle. Under a building the knob is filled flat and the step is one long line; opened, it
+    // breaks the line into ten and nine tiles, which are too short, so the gate moves all the way to both ends.
+    const levels = (x: number, y: number) => (x === 30 && y === 15 ? 3 : x >= 20 && x < 40 && y < 16 ? 1 : 0);
+    const open = surfaceOf(60, 40, levels);
+    const pad = surfaceOf(60, 40, levels, (x, y) => (x === 30 && y === 15 ? 1 : 0));
+    const f = bakeHeightBlendField(pad.surface, 60, 40);
+    expect(px(f, 25 * 4 + 1, 63, 0)).toBe(0);
+    expect(spliceHeightBlendField(f, open.surface)).toBeGreaterThan(0);
+    expect(px(f, 25 * 4 + 1, 63, 0)).toBe(68);
+    expect(Buffer.from(f.data).equals(Buffer.from(bakeHeightBlendField(open.surface, 60, 40).data))).toBe(true);
+  });
+});
+
 describe('the field encoding', () => {
   it('has the size, and the alpha 255, a texel every quarter tile', () => {
     const { surface } = surfaceOf(6, 5, (x) => x);

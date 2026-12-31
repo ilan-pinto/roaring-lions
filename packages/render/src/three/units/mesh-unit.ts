@@ -66,6 +66,7 @@ import {
   createCivilianTintTable,
 } from './civilian-tint';
 import { NEUTRAL_HUE } from './civilian-hue';
+import { parseDeathPostureExtras, type DeathByPosture } from './death-posture';
 import { liftWoundedInPlace, liftWoundedTemplate } from './wounded-read';
 
 /**
@@ -125,6 +126,8 @@ export interface MeshUnitTemplate {
   /** `extras.rl_fire`: a crew-served weapon's muzzle, backblast and
    *  baseplate, measured on its own mesh (`units/fire-points.ts`). */
   readonly fire?: FirePoints;
+  /** `extras.rl_death_by_posture`: which death a crew plays, by whether its weapon was set up (`units/death-posture.ts`). */
+  readonly deathByPosture?: DeathByPosture;
   /** The GLB carried kit nodes (GH-826), whatever tiers were bought. A
    *  versus room builds a second template for the other seat's kit only for
    *  a team that is kitted. */
@@ -349,11 +352,15 @@ export function buildMeshUnitTemplate(
   }
 
   const fire = parseFireExtras((root.userData as { rl_fire?: unknown }).rl_fire, label);
+  const deathByPosture = parseDeathPostureExtras(
+    (root.userData as { rl_death_by_posture?: unknown }).rl_death_by_posture, clips, root, label
+  );
 
   return {
     root, clips, materials, geometries, clipScale, figures, figureClips,
     ...(gait !== undefined ? { gait } : {}),
     ...(fire !== undefined ? { fire } : {}),
+    ...(deathByPosture !== undefined ? { deathByPosture } : {}),
     ...(kit.kitted ? { kitted: true } : {}),
     ...(tintRoles.size > 0 ? { civilianTint: createCivilianTintTable(tintRoles) } : {}),
   };
