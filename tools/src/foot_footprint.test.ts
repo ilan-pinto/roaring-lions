@@ -28,10 +28,10 @@ const FOOT: Record<string, readonly [number, number]> = {
   moto_rpg: [0.401, 0.45], // a motorcycle drawn as a rigged team: a circle, where GH-421 named it exempt (V-R4, retired)
   inf_medic_squad: [0.426, 0.45],
   mortar_team: [0.43, 0.45],
-  atgm_cell: [0.449, 0.45],
   // From here the rule's own number is above the ceiling (0.50 to 0.65): held down to 0.45, so two teams on neighbouring
   // formation slots, one tile apart, are not in contact.
   recon_zikit: [0.454, 0.45],
+  atgm_cell: [0.479, 0.45], // 0.449 until its two men were moved apart (GH-3133)
   sniper_team: [0.532, 0.45],
   mortar_crew: [0.552, 0.45],
   inf_squad: [0.553, 0.45],
