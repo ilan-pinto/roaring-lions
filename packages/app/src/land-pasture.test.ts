@@ -15,11 +15,11 @@ const JSON2 = maps.wadi_halam_2 as MapJson;
 /** The same map as it is on dev: no block. */
 const BARE = Object.fromEntries(Object.entries(JSON2).filter(([k]) => k !== 'land')) as unknown as MapJson;
 
-function choice(json: MapJson, quality: 'high' | 'low' = 'high'): ReturnType<typeof withLandGround> {
+function choice(json: MapJson, quality: 'high' | 'medium' | 'low' = 'high'): ReturnType<typeof withLandGround> {
   const parsed = parseMap(json);
   return withLandGround(rendererOptionsFor(parsed, { colorVision: 'default', quality }, '/'), parsed, { preset: quality });
 }
-function compose(json: MapJson, quality: 'high' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
+function compose(json: MapJson, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
@@ -43,6 +43,14 @@ describe('GH-3392: the pasture\'s tones', () => {
     expect(now.options.terrainTones.open).toBe('#A6BC66');
     expect(now.options.terrainTones.haze).toEqual(today.options.terrainTones.haze);
     expect(now.options.groundTextureUrl).toBe(today.options.groundTextureUrl);
+  });
+
+  it('Medium draws the same ground as High, stone and all; Low alone does not', () => {
+    // Falsify: take 'medium' out of `TERRAIN2_CANDIDATE_PRESETS`.
+    expect(choice(JSON2, 'medium').ground).toBe('land');
+    expect(choice(JSON2, 'medium').options.terrainTones).toEqual(choice(JSON2).options.terrainTones);
+    expect(choice(JSON2, 'medium').options.terrain2).toBe(true);
+    expect(choice(JSON2, 'low').ground).toBe('tones');
   });
 
   it('stone is limestone.2 at 0.8 with limestone.5 at 0.4 in its cracks, a hollow grass.3 at 0.5', () => {
