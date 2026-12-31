@@ -3,17 +3,19 @@
 Wadi Tarfan and Milh Flats, small and large, no longer share one plain sand. Wadi Tarfan is drawn as a dry stream bed with cut banks, winding channels and gravel bars; Milh Flats as a pale salt crust, cracked into plates, with a damp rim. The lead approved the look of the two small maps from pictures (GH-3394, 30 Dec 2026); the large ones carry the same blocks.
 
 - The look is chosen by the map's own `land` block (`ground: "gravel"` or `"salt"`, `plants: "clumps"`), never by a map id. The data gate allows both on arid maps only.
-- **No shader code, no texture and no new draw call.** The two layers of the shipped land ground take other tones and another layout, read from the map's elevation. Stones and cracks are flat marks.
+- **No shader code and no texture.** The two layers of the shipped land ground take other tones and another layout, read from the map's elevation. Stones and cracks are flat marks and add no draw call. The small shrubs draw as two batches of their own on screen, and in neither the shadow nor the shading pass, as on Beit Sahwan and Tel Marum (`dev`'s rule for bushes under a metre). On `wadi_tarfan` that is 6 plant and rock draws on screen instead of 4, pinned in `terrain-chunk-budget.test.ts`.
 - **Nothing in the match changes:** no tile, height, cover or path. The new small 3D stones lie only on boulder tiles, which already stop a vehicle; the shrubs added on open ground are under 0.7 m.
 - A wadi over 48 tiles gets a ground layer of 512 texels a side instead of 256, so its bank is as sharp as on the small map. No other map's layer changes.
 - Rocks on these maps take the grey they have on Tel Marum, and the tan sand discs are gone.
 - The generators of the two large maps write the block too.
 
-**It stands on GH-3187's and GH-3325's ground (and GH-3390's block numbers) and lands after them.**
+**It stands on GH-3187's and GH-3325's ground, both on `dev` (PR 3442).** It also brings the code of GH-3390's block numbers (`soil`, `dust`, `rock_step`), which these two grounds read. No coastal plain map is turned on here: `mina_sahil` and `deir_amun_3` keep `dev`'s files and draw as on `dev`.
+
+**One thing differs from the pictures the lead saw:** `dev` now lets a bush under a metre cast no shadow and stay out of the shading pre-pass (PR 3442). Every shrub these maps add is under 0.7 m, so theirs are gone too. Apart from that mark, the ground and every placement of the four maps are the same to the byte as before `dev` was merged in.
 
 ### Frame time, graphics memory and build time
 
-M3 Pro, ANGLE Metal, quiet machine, units standing still. Production builds of this branch and of `d59526ded`, the commit on dev the branch started from. Frame time at 2880x1800, median of 2 runs of 10 rounds of 30 frames, the two builds in alternating turns. Dev timed against itself reads -0.05 and -0.10.
+M3 Pro, ANGLE Metal, quiet machine, units standing still. Production builds of this branch before `dev` was merged in, and of `d59526ded`, the commit on dev the branch started from. Not measured again after the merge. Frame time at 2880x1800, median of 2 runs of 10 rounds of 30 frames, the two builds in alternating turns. Dev timed against itself reads -0.05 and -0.10.
 
 | Map | View | High, dev -> new | Low, dev -> new |
 |---|---|---|---|
@@ -28,7 +30,7 @@ M3 Pro, ANGLE Metal, quiet machine, units standing still. Production builds of t
 
 The limit was +0.85 ms on High. No limit was set for Low, and the large wadi is the one map slower there. The small maps were timed at `50e29ace3` and the large ones at `5fdd21613`; the small maps' ground and marks are byte-identical between the two. The large maps' second High run had 6 rounds, and their Low was run once.
 
-Graphics memory with everything loaded, at the tool's 1400x900 on High (limit 1,015 MiB):
+Graphics memory with everything loaded, same two builds, at the tool's 1400x900 on High (limit 1,015 MiB):
 
 | Map | dev | new |
 |---|---|---|
@@ -37,7 +39,7 @@ Graphics memory with everything loaded, at the tool's 1400x900 on High (limit 1,
 | `wadi_tarfan_l` | 1,024 | 1,010 |
 | `milh_flats_l` | 1,023 | 1,002 |
 
-Both large maps are over the limit on dev today and under it here. CI's memory gate does not read these four maps, so it has not shown this. `milh_flats_l` was read at `154136703`; its ground is the same at the head.
+Both large maps were over the limit on that commit of dev and are under it here. CI's memory gate does not read these four maps, so it has not shown this. `milh_flats_l` was read at `154136703`; its ground is the same at the head.
 
 The layer the wadi's bed and the salt crust are drawn from is built once more at load, and never when a building falls: 12 ms on `wadi_tarfan`, 14 on `milh_flats` and 13 on `milh_flats_l`, 38 on `wadi_tarfan_l`. It is not in the table below: **with it, `wadi_tarfan_l` takes about 211 ms at load**, just over the 200 ms figure, which was set on the table's part alone.
 
@@ -69,7 +71,7 @@ Closes GH-3394
 - [ ] `pnpm test:determinism`: not run, nothing under `packages/sim/` changes
 - [x] `pnpm validate:data`
 
-Not run locally: the whole app suite and `factory:verify`. CI runs them.
+The whole `packages/app` suite passes with `dev` merged in (`0e1ca1a89`: 10,678 tests). Not run locally: `factory:verify`. CI runs it.
 
 ## Domain skills consulted
 
@@ -89,6 +91,8 @@ One reading falls: the pickup on the salt flat's damp rim, by 2.
 ## Falsification
 
 Each new check was made to fail by a one-line mutation of the code, from a green start: 26 in the first round, 20 in the second, 9 in the third, 5 in the last, all red. Two of the second round's checks passed their mutation at first and were tightened. For the large maps, two of this branch's own test limits were loosened: the second layer on a cover tile from 80 to 100 of 255 (it read 87; the fault reads up to 255), and the crust's smallest share of a map from 0.25 to 0.2. Examples:
+
+With `dev` merged in, three more, all red: the schema's bound on `soil` made inclusive, the loader's too (a named soil is over 0, `dev`'s rule), and `small` left out of `bushOfScale` (the wadi's plant and rock draws read 4, not 6).
 
 - `BED_LEVELS` 0 -> 1: "wadi: the bed is the lowest level, and neither the silt nor the soil line climbs high ground" red
 - the boulder test dropped from `emitBarRocks`: "nothing new to hide behind" red
