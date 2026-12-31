@@ -1890,8 +1890,6 @@
   "glance.matters.carries": "Der dritte Stern erfordert {list}; das wird in einen späteren Einsatz übernommen",
   "glance.matters.carriesMany": "Der dritte Stern erfordert alle {n} optionalen Aufträge, die in einen späteren Einsatz übernommen werden",
   "glance.avoid.zone": "Kein Feuer auf {place}",
-  "glance.avoid.conduct": "Verhalten unter {n} beendet den Einsatz",
-  "glance.avoid.deadline": "{clock} Limit für „{text}“",
   "glance.clock.deadline": "{clock} Limit",
   "glance.clock.endure": "{clock} halten",
   "ground.start": "Du startest",

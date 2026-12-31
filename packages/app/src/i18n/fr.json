@@ -1890,8 +1890,6 @@
   "glance.matters.carries": "La troisième étoile exige {list}, reporté sur une mission ultérieure",
   "glance.matters.carriesMany": "La troisième étoile exige les {n} objectifs optionnels, reportés sur une mission ultérieure",
   "glance.avoid.zone": "Aucun tir : {place}",
-  "glance.avoid.conduct": "Une Conduite sous {n} met fin à la mission",
-  "glance.avoid.deadline": "Limite de {clock} pour « {text} »",
   "glance.clock.deadline": "limite de {clock}",
   "glance.clock.endure": "tenir {clock}",
   "ground.start": "Départ",

@@ -1,1 +1,6 @@
-{ "units": [], "rules": [], "fixes": ["The tutorial's first contact now appears even if your first order went somewhere else."] }
+{
+  "$comment": "Both lines approved by the lead with GH-1408's draft A.",
+  "units": [],
+  "rules": ["Each mission's briefing now says how the mission can be lost."],
+  "fixes": ["The tutorial's first contact now appears even if your first order went somewhere else."]
+}
