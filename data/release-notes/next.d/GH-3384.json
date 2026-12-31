@@ -1,0 +1,8 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On smaller windows the current objective now has its own line under the top bar, so it can be read.",
+    "On smaller windows the reinforcements panel no longer covers the radio message: it scrolls when there is no room."
+  ]
+}

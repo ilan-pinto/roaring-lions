@@ -94,6 +94,7 @@ import { envKeyFor, type Reading } from './memory-budgets';
 import { LATE_SCRIPT, lateProblem, type LateReport } from './memory-late';
 import { CLEAR_STORAGE_INIT_SCRIPT, FETCHED_SCRIPT, fullUnitFiles, ORDERED_READINGS, RESOURCE_BUFFER_INIT_SCRIPT, gateFor, InstrumentError, parseArgs, type Args, type Fetched } from './memory-args';
 import { addToTally, emptyTally, stripInlineSourceMaps, type StripTally } from './strip-inline-maps';
+import { mergeParts, type PartDoc } from './memory-parts';
 import { RawBrowser, type Cdp, type RawPage, type WalkPage } from './raw-cdp';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -367,6 +368,51 @@ async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t
   return read(`${ordered ? ordered.label : 'late'} ${id}`, page, cdp, browserCdp, t0);
 }
 
+/** `--gate`'s verdict on a walk's readings: the walk's own, or two parts read back as one (`--judge`). */
+function judgeReadings(env: string, args: Args, readings: Reading[], fullFetched: readonly string[]): number {
+  // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
+  // refusal (3, never a pass) are the same for both.
+  const budget = gateFor(env, args);
+  if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
+    console.warn(
+      `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
+        'so every JS reading here carries ~32 MiB of map text they do not allow for'
+    );
+  }
+  if (!budget) {
+    console.error(
+      `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
+        `${args.desktop ? '' : ` on --serve=${args.serve} with --inspector=${args.inspector}`} -- nothing was judged (exit 3).` +
+        (args.inspector === 'off' && !args.desktop ? ' (a budget measured with the inspector on judges only --inspector=on)' : '')
+    );
+    return EXIT_NO_BUDGET;
+  }
+  const verdicts = budget.judge(readings);
+  if (args.apart.length > 0) {
+    verdicts.push({
+      ok: fullFetched.length === 0,
+      detail: `ordered units: ${fullFetched.length} full-size unit file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
+    });
+  }
+  for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
+  const failed = verdicts.filter((v) => !v.ok).length;
+  console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
+  return failed === 0 ? EXIT_OK : EXIT_OVER_BUDGET;
+}
+
+/** `--judge` (GH-3430): no browser and no server. */
+function judgeParts(args: Args): number {
+  try {
+    const walk = mergeParts(args.judgeFiles.map((f) => JSON.parse(readFileSync(f, 'utf8')) as PartDoc));
+    printAttribution(walk.readings);
+    if (args.out) writeFileSync(args.out, JSON.stringify(walk, null, 2));
+    return judgeReadings(walk.env, walk.args, walk.readings, walk.fullFetched);
+  } catch (err) {
+    console.error(`[${TAG}] INSTRUMENT FAILED: ${err instanceof Error ? err.message : String(err)}`);
+    return EXIT_INSTRUMENT;
+  }
+}
+
 async function main(): Promise<number> {
   let args: Args;
   try {
@@ -375,6 +421,7 @@ async function main(): Promise<number> {
     console.error(`[${TAG}] ${err instanceof Error ? err.message : String(err)}`);
     return EXIT_INSTRUMENT;
   }
+  if (args.judgeFiles.length > 0) return judgeParts(args);
   const backend = claimGpuBackend(TAG);
   const port = await claimPort(TAG, 'PERF_MEMORY_PORT', 5178);
   let server: ChildProcess | null = null;
@@ -478,46 +525,48 @@ async function main(): Promise<number> {
     const readings: Reading[] = [];
     const base = `http://localhost:${port}`;
 
-    await page.goto(`${base}/`, { waitUntil: 'load' });
-    await waitForMenu(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('menu', page, cdp, browserCdp, t0));
-    if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, 'menu.heapsnapshot'));
+    if (args.part !== 'orders') {
+      await page.goto(`${base}/`, { waitUntil: 'load' });
+      await waitForMenu(page);
+      await page.waitForTimeout(3000);
+      readings.push(await read('menu', page, cdp, browserCdp, t0));
+      if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, 'menu.heapsnapshot'));
 
-    await softNav(page, '/campaign');
-    await waitForBoard(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('board', page, cdp, browserCdp, t0));
+      await softNav(page, '/campaign');
+      await waitForBoard(page);
+      await page.waitForTimeout(3000);
+      readings.push(await read('board', page, cdp, browserCdp, t0));
 
-    await softNav(page, '/');
-    await waitForMenu(page);
-    await page.waitForTimeout(3000);
-    readings.push(await read('menu (again, after the board)', page, cdp, browserCdp, t0));
-
-    const walks = [
-      ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
-      ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
-    ];
-    for (const { id, href, label } of walks) {
-      await softNav(page, href);
-      await startMission(page, id);
-      if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
-      await playMission(page, args.playS, args.sliceS);
-      readings.push(await read(label, page, cdp, browserCdp, t0));
-      if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
-      // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
-      // soft link home is the same router unmount (GH-913 L7).
-      const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
-      console.log(`[${TAG}] left ${id} by ${how}`);
-      if (args.injectLeakMiB > 0 && id === walks[0].id) {
-        console.warn(`[${TAG}] INJECTING a ${args.injectLeakMiB} MiB native leak (--inject-leak-mib): this walk is a falsification run, not a measurement`);
-        await page.evaluate(LEAK_SCRIPT, args.injectLeakMiB);
-      }
       await softNav(page, '/');
       await waitForMenu(page);
       await page.waitForTimeout(3000);
-      readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
-      if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+      readings.push(await read('menu (again, after the board)', page, cdp, browserCdp, t0));
+
+      const walks = [
+        ...args.missions.map((id) => ({ id, href: `/mission/${id}`, label: `mission ${id}` })),
+        ...args.sandboxes.map((id) => ({ id: `sandbox:${id}`, href: `/free-play/${id}`, label: `mission sandbox:${id}` })),
+      ];
+      for (const { id, href, label } of walks) {
+        await softNav(page, href);
+        await startMission(page, id);
+        if (args.late) readings.push(await readStart(id, page, cdp, browserCdp, t0));
+        await playMission(page, args.playS, args.sliceS);
+        readings.push(await read(label, page, cdp, browserCdp, t0));
+        if (args.late) readings.push(await readLate(id, page, cdp, browserCdp, t0));
+        // A free-play map's leave goes to the picker, not the board `leaveMission` waits for: the
+        // soft link home is the same router unmount (GH-913 L7).
+        const how = id.startsWith('sandbox:') ? 'soft link to / (free play has no board to return to)' : await leaveMission(page);
+        console.log(`[${TAG}] left ${id} by ${how}`);
+        if (args.injectLeakMiB > 0 && id === walks[0].id) {
+          console.warn(`[${TAG}] INJECTING a ${args.injectLeakMiB} MiB native leak (--inject-leak-mib): this walk is a falsification run, not a measurement`);
+          await page.evaluate(LEAK_SCRIPT, args.injectLeakMiB);
+        }
+        await softNav(page, '/');
+        await waitForMenu(page);
+        await page.waitForTimeout(3000);
+        readings.push(await read(`menu after ${id}`, page, cdp, browserCdp, t0));
+        if (args.heapSnapshots) await writeHeapSnapshot(cdp, page, path.join(args.heapSnapshots, `menu-after-${id.replace(/[^a-z0-9_-]/gi, '_')}.heapsnapshot`));
+      }
     }
     const boots = (await page.evaluate('performance.getEntriesByType("navigation").length')) as number;
     // GH-3071 review: whether the production bundle's service worker is registered and its cache filled in THIS arm, so an inspector-off walk
@@ -531,7 +580,7 @@ async function main(): Promise<number> {
       console.log(`[${TAG}] service worker: not read (${(e as Error).message.slice(0, 80)})`);
     }
     if (args.apart.length > 0) await closeWalkPage();
-    for (const id of args.apart) {
+    for (const id of args.part === 'orders' ? [] : args.apart) {
       const own = await openOwnPage();
       await own.cdp.send('Performance.enable');
       await own.page.goto(`${base}/`, { waitUntil: 'load' });
@@ -548,7 +597,7 @@ async function main(): Promise<number> {
     // the way it loads any buildable. No unit may come from the full-size set on the way. What the page fetched is read from
     // the page's own resource timing: the raw walk never enables the Network domain, so nothing can listen for requests.
     const fullFetched: string[] = [];
-    for (const order of args.apart.length > 0 ? ORDERED_READINGS : []) {
+    for (const order of args.apart.length > 0 && args.part !== 'walk' ? ORDERED_READINGS : []) {
       const { mission: id, vehicles, infantry } = order;
       const own = await openOwnPage(garageSeedScript({} as never, { ...GARAGE_SEED_ACCOUNT, upgrades: {}, unlocks: [...vehicles, ...infantry] }));
       await own.cdp.send('Performance.enable');
@@ -612,38 +661,12 @@ async function main(): Promise<number> {
     printAttribution(readings);
     if (args.out) {
       mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
-      writeFileSync(args.out, JSON.stringify({ env, renderer, args, inspector: args.inspector, strip, readings }, null, 2));
+      const ordered = args.part === 'walk' ? {} : { fullFetched };
+      writeFileSync(args.out, JSON.stringify({ env, renderer, args, inspector: args.inspector, strip, readings, ...ordered }, null, 2));
       console.log(`[${TAG}] wrote ${args.out}`);
     }
     if (!args.gate) return EXIT_OK;
-    // GH-2070: `--desktop` swaps the judge for the per-tab budget; the exit codes and the "no budget for this environment"
-    // refusal (3, never a pass) are the same for both.
-    const budget = gateFor(env, args);
-    if (budget && !args.desktop && args.serve === 'dev' && !args.stripMaps) {
-      console.warn(
-        `[${TAG}] --gate with --keep-source-maps: the JS budgets were measured with the inline maps stripped, ` +
-          'so every JS reading here carries ~32 MiB of map text they do not allow for'
-      );
-    }
-    if (!budget) {
-      console.error(
-        `[${TAG}] --gate${args.desktop ? ' --desktop' : ''}: no ${args.desktop ? 'desktop tab ' : ''}budget for capture environment "${env}"` +
-          `${args.desktop ? '' : ` on --serve=${args.serve} with --inspector=${args.inspector}`} -- nothing was judged (exit 3).` +
-          (args.inspector === 'off' && !args.desktop ? ' (a budget measured with the inspector on judges only --inspector=on)' : '')
-      );
-      return EXIT_NO_BUDGET;
-    }
-    const verdicts = budget.judge(readings);
-    if (args.apart.length > 0) {
-      verdicts.push({
-        ok: fullFetched.length === 0,
-        detail: `ordered units: ${fullFetched.length} full-size unit file(s) fetched by the mission (GH-3179)${fullFetched.length ? `: ${fullFetched.slice(0, 4).join(', ')}` : ''}`,
-      });
-    }
-    for (const v of verdicts) console.log(`[${TAG}] ${v.ok ? 'PASS' : 'FAIL'}  ${v.detail}`);
-    const failed = verdicts.filter((v) => !v.ok).length;
-    console.log(`[${TAG}] ${failed === 0 ? 'every budget met' : `${failed} check(s) OVER BUDGET`} (${budget.conditions})`);
-    return failed === 0 ? EXIT_OK : EXIT_OVER_BUDGET;
+    return judgeReadings(env, args, readings, fullFetched);
   } catch (err) {
     console.error(`[${TAG}] INSTRUMENT FAILED: ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
     for (const f of routeFailures.slice(0, 5)) console.error(`[${TAG}]   a script the strip route could not fetch: ${f}`);

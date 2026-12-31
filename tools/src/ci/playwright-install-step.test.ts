@@ -64,7 +64,7 @@ function run(body: string, dryRun: number, install: number, sources: Record<stri
 
 describe('the Playwright install steps are found', () => {
   it('ci.yml has eight, one per browser job, each with a body', () => {
-    expect(INSTALLS.map((s) => s.id).sort()).toEqual(['gates-core', 'memory', 'visual-backends', 'visual-engines', 'visual-parity', 'visual-routes', 'visual-scenes', 'visual-shots']);
+    expect(INSTALLS.map((s) => s.id).sort()).toEqual(['gates-core', 'memory-parts', 'visual-backends', 'visual-engines', 'visual-parity', 'visual-routes', 'visual-scenes', 'visual-shots']);
     for (const s of INSTALLS) expect(s.body.length, s.id).toBeGreaterThan(50);
   });
   it('no step anywhere in ci.yml installs with --with-deps unconditionally', () => {

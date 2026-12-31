@@ -345,3 +345,105 @@ describe('GH-2362: the skirmish screen says where owned Store specials go', () =
     expect(line[0].textContent).toMatch(/Stores/);
   });
 });
+
+// GH-3350 (slice S2 of GH-3345): the fourth step, the Store specials the player owns. The list itself is `skirmish-specials.test.ts`;
+// here, that the screen carries it, follows the side with it, and sends what is ticked.
+describe('GH-3350: the Skirmish screen fields the owned Store specials the player ticks', () => {
+  const OWNED = ['mbt_lavi_camo', 'demo_tzav', 'spg_cluster', 'mbt_lavi', 'inf_squad'];
+  const fieldSet = (stage: HTMLElement) => stage.querySelector<HTMLFieldSetElement>('fieldset.rl-skirmish__fieldset')!;
+  const boxes = (stage: HTMLElement) => [...fieldSet(stage).querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  const shown = (stage: HTMLElement) => [...fieldSet(stage).querySelectorAll<HTMLElement>('.rl-specials__line')].filter((p) => !p.hidden).map((p) => p.textContent);
+  /** The first request a start sent. */
+  const sent = (fn: { mock: { calls: unknown[][] } }): Record<string, unknown> => fn.mock.calls[0]![0] as Record<string, unknown>;
+
+  it('is the fourth step, after the level and before Start, named from the catalogue', () => {
+    const { stage, dispose } = mount({ ownedUnits: () => OWNED });
+    const steps = [...stage.querySelectorAll<HTMLElement>('.rl-skirmish__rail > *')].map((el) => el.className.split(' ').pop());
+    expect(steps.slice(-3)).toEqual(['rl-skirmish__levels', 'rl-skirmish__fieldset', 'rl-skirmish__go']);
+    expect(fieldSet(stage).querySelector('legend')?.textContent).toBe('4Your special units');
+    dispose();
+  });
+
+  it('KDF against KDF: the owned specials with a partner, all ticked, and the request carries them', async () => {
+    const { stage, playComputer, navigate, dispose } = mount({ ownedUnits: () => OWNED });
+    choose(mapRadio(stage, 'milh_flats'));
+    expect(boxes(stage).map((b) => [b.dataset.special, b.checked])).toEqual([['mbt_lavi_camo', true], ['demo_tzav', true]]);
+    expect(fieldSet(stage).textContent).toContain('Replaces the Lavi MBT');
+    expect(fieldSet(stage).textContent).toContain('Replaces the D9 Dov');
+    startBtn(stage).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(playComputer).toHaveBeenLastCalledWith({ map: 'milh_flats', matchup: 'mirror', callsign: expect.any(String), level: 'medium', specials: ['mbt_lavi_camo', 'demo_tzav'] });
+    dispose();
+  });
+
+  it('an unticked special is left out of the request', async () => {
+    const { stage, playComputer, navigate, dispose } = mount({ ownedUnits: () => OWNED });
+    choose(mapRadio(stage, 'milh_flats'));
+    const lavi = boxes(stage).find((b) => b.dataset.special === 'mbt_lavi_camo')!;
+    lavi.click();
+    expect(lavi.checked).toBe(false);
+    startBtn(stage).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent(playComputer)).toMatchObject({ specials: ['demo_tzav'] });
+    dispose();
+  });
+
+  it('as Sarim the screen says plainly that the standard kit is fielded, shows no box, and sends none', async () => {
+    const { stage, playComputer, navigate, dispose } = mount({ ownedUnits: () => OWNED });
+    choose(mapRadio(stage, 'tel_marum'));
+    choose(sideRadio(stage, 'sarim'));
+    expect(boxes(stage)).toEqual([]);
+    expect(shown(stage)).toEqual(['As Sarim you field the standard kit. Every special unit in the Stores is KDF.']);
+    startBtn(stage).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent(playComputer)).toMatchObject({ matchup: 'sarim', specials: [] });
+    dispose();
+  });
+
+  it('KDF against Sarim: every owned special joins the camp menu, and the screen says Sarim plays its standard kit', async () => {
+    const { stage, playComputer, navigate, dispose } = mount({ ownedUnits: () => OWNED });
+    choose(mapRadio(stage, 'tel_marum'));
+    choose(sideRadio(stage, 'kdf'));
+    expect(boxes(stage).map((b) => b.dataset.special).sort()).toEqual(['demo_tzav', 'mbt_lavi_camo', 'spg_cluster']);
+    expect(shown(stage)).toEqual(['Sarim plays its standard kit.', 'Special units make this match easier. Leave them out for a harder fight.']);
+    startBtn(stage).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect([...(sent(playComputer).specials as string[])].sort()).toEqual(['demo_tzav', 'mbt_lavi_camo', 'spg_cluster']);
+    dispose();
+  });
+
+  it('a tick survives a change of side: unticked in the mirror, still unticked back from Sarim', () => {
+    const { stage, dispose } = mount({ ownedUnits: () => OWNED });
+    choose(mapRadio(stage, 'tel_marum'));
+    choose(sideRadio(stage, 'mirror'));
+    boxes(stage).find((b) => b.dataset.special === 'demo_tzav')!.click();
+    choose(sideRadio(stage, 'sarim'));
+    choose(sideRadio(stage, 'mirror'));
+    expect(boxes(stage).map((b) => [b.dataset.special, b.checked])).toEqual([['mbt_lavi_camo', true], ['demo_tzav', false]]);
+    dispose();
+  });
+
+  it('with no account list the screen owns nothing: one line says so, and the request carries an empty list', async () => {
+    const { stage, playComputer, navigate, dispose } = mount();
+    choose(mapRadio(stage, 'milh_flats'));
+    expect(boxes(stage)).toEqual([]);
+    expect(shown(stage)).toEqual(['You own no special units. The Stores sell them.']);
+    startBtn(stage).click();
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(sent(playComputer)).toMatchObject({ specials: [] });
+    dispose();
+  });
+
+  it('while a match arms the ticks cannot change, and a failure gives them back', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const playComputer = vi.fn(() => new Promise<string>((_ok, no) => { fail = no; }));
+    const { stage, dispose } = mount({ ownedUnits: () => OWNED, playComputer });
+    choose(mapRadio(stage, 'milh_flats'));
+    expect(fieldSet(stage).disabled).toBe(false);
+    startBtn(stage).click();
+    expect(fieldSet(stage).disabled).toBe(true);
+    fail(new Error('x'));
+    await vi.waitFor(() => expect(fieldSet(stage).disabled).toBe(false));
+    dispose();
+  });
+});

@@ -14,6 +14,7 @@ import { clearDeviceId, readBinding } from './binding';
 import { writeCache } from './cache';
 import { isDayLimit, type AccountClient, type VictoryAnswer } from './client';
 import { spendFlow, type SpendFlow } from './spend-flow';
+import { windowEvents } from './connection';
 import { startSync, type SyncHandle } from './sync';
 
 /** How long boot waits for the first `GET state` of a claimed device that has no cache. */
@@ -85,6 +86,7 @@ export async function bootAccount(o: BootAccountOptions): Promise<BootedAccount>
     now: o.now,
     schedule: o.schedule,
     online: o.online,
+    events: windowEvents(),
     onChange: () => {
       flow.notify();
       o.onChange?.();

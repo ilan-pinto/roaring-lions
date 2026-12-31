@@ -149,11 +149,11 @@ const STARTS: Record<Id, readonly (readonly [number, number])[]> = {
 };
 
 describe('GH-3187 land.plants: dark on every shipped map, and one switch', () => {
-  it('only tel_marum and tel_marum_1 hand the renderer clumps, and the manifest lists written tiles for them alone', () => {
+  it('only Tel Marum I, the online map, the four Beit Sahwan maps (GH-3325), the four Mina Sahil maps (GH-3390) and the salt flat\'s and the wadi\'s four (GH-3394) hand the renderer clumps, and the manifest lists written tiles for them alone', () => {
     const ids = Object.keys(shipped) as (keyof typeof shipped)[];
     expect(ids.length).toBeGreaterThan(40);
     // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
-    expect(LANDED).toEqual(['tel_marum', 'tel_marum_1']);
+    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'wadi_tarfan', 'wadi_tarfan_l']);
     expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED);
     for (const id of ids) {
       const parsed = parseMap(shipped[id] as MapJson);

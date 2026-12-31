@@ -502,7 +502,7 @@ describe('the production-bundle budgets (GH-2905)', () => {
   it("CI's memory job builds the bundle and walks it with --serve=preview; the census stays on the dev server", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const build = ci.indexOf('name: memory -- build the production bundle');
-    const walk = ci.indexOf('run: pnpm perf:memory -- --gate --serve=preview --inspector=off --port=5179');
+    const walk = ci.indexOf('run: pnpm perf:memory -- --part=${{ matrix.part }} --serve=preview --inspector=off --port=5179');
     expect(build).toBeGreaterThan(0);
     expect(walk).toBeGreaterThan(build);
     expect(ci.slice(build, walk)).toContain('run: pnpm build');
@@ -510,13 +510,22 @@ describe('the production-bundle budgets (GH-2905)', () => {
   });
 
   // GH-3071: the gate's walk says which inspector it is judged with, and it is the budget measured that way (a walk made the other way is exit 3).
+  // GH-3430: one walk line, run once per part, and one line that judges the two files it writes.
+  // GH-3448: the matrix has a third leg, the census, which the walk step skips; the walk's parts are still the two the judge reads.
   it("CI's gate walk is the inspector-off walk, judged by the inspector-off budget, and it is the only perf:memory walk in the job", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const lines = ci.split('\n').filter((l) => /run: pnpm perf:memory -- /.test(l));
-    expect(lines.length).toBe(1);
-    const flags = /run: pnpm perf:memory -- (.+)$/.exec(lines[0])?.[1].trim().split(/\s+/) ?? [];
-    const args = parseArgs(flags, '/repo');
-    expect(args).toMatchObject({ gate: true, inspector: 'off', serve: 'preview' });
-    expect(gateFor('linux-x64-swiftshader', args)?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].conditions);
+    expect(lines.length).toBe(2);
+    const flags = (line: string) => /run: pnpm perf:memory -- (.+)$/.exec(line)![1]!.replace(/\$\{\{ matrix\.part \}\}/g, '{p}').trim().split(/\s+/);
+    expect(ci).toContain('part: [walk, orders, census]');
+    expect(ci).toMatch(/name: memory -- the walk, and the leave \(this part\)\n {8}if: matrix\.part != 'census'\n/);
+    const parts = ['walk', 'orders'].map((p) => parseArgs(flags(lines[0]!).map((f) => f.replace('{p}', p)), '/repo'));
+    for (const args of parts) {
+      expect(args).toMatchObject({ gate: false, inspector: 'off', serve: 'preview' });
+      expect(gateFor('linux-x64-swiftshader', args)?.conditions).toBe(PREVIEW_MEMORY_BUDGETS['linux-x64-swiftshader'].conditions);
+    }
+    const judged = parseArgs(flags(lines[1]!), '/repo');
+    expect(judged.gate).toBe(true);
+    expect(judged.judgeFiles).toEqual(parts.map((a) => a.out));
   });
 });

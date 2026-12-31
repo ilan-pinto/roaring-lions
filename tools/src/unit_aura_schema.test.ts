@@ -76,4 +76,12 @@ describe('structure schema: the unit-only parts stay refused', () => {
     expect(validateStructures(structures({ affects: 'passengers' }))).toBe(false);
     expect(validateStructures(structures({ stationary: true }))).toBe(false);
   });
+  it('accepts restock_s from 0.05 to 600 and refuses the rest (GH-3282)', () => {
+    expect(validateStructures(structures({ restock_s: 15 }))).toBe(true);
+    expect(validateStructures(structures({ restock_s: 0.05 }))).toBe(true);
+    expect(validateStructures(structures({ restock_s: 600 }))).toBe(true);
+    expect(validateStructures(structures({ restock_s: 0 }))).toBe(false);
+    expect(validateStructures(structures({ restock_s: 601 }))).toBe(false);
+    expect(validateStructures(structures({ restock_s: '15' }))).toBe(false);
+  });
 });
