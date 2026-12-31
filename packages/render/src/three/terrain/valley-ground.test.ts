@@ -88,6 +88,16 @@ describe('GH-3393: the wet valley', () => {
     expect(at(grid(false, false), 11.8, 2.5)[1]).toBe(0);
   });
 
+  it('keeps the fallen stones to a rim at the foot, off the ground a squad stands on', () => {
+    // Falsify: `VALLEY_SCREE_REACH` -> 1.2 (the first round's, which greyed the grass a tile out and hid a Sarim squad there).
+    const rock = grid(false, true); // the tile is x 12 to 13, z 2 to 3
+    for (const out of [0.6, 0.8, 1, 1.2]) {
+      expect(at(rock, 12 - out, 2.5)[1], `west ${out}`).toBe(0);
+      expect(at(rock, 13 + out, 2.5)[1], `east ${out}`).toBe(0);
+      expect(at(rock, 12.5, 3 + out)[1], `south ${out}`).toBe(0);
+    }
+  });
+
   it('puts no stones in the middle of a cover tile, and paints nothing on rock', () => {
     // Falsify: drop the open-ground share on the stone byte.
     const wet = grid(true);

@@ -4,7 +4,7 @@
  *
  *   R  dark wet silt: a narrow rim along the water (full to `VALLEY_MUD_FULL` tiles, gone by `VALLEY_MUD_REACH`). None on a camp's
  *      ground, where a force forms up.
- *   G  wet stone: a narrow broken strand at the water's edge, and the fallen rock at a cliff's foot. It fades out towards a cover
+ *   G  wet stone: a narrow broken strand at the water's edge, and a rim of fallen rock at a cliff's foot. It fades out towards a cover
  *      tile's middle (`openShares`), so it never reads as cover.
  *
  * Read from the map's water (`~`) and rock (`^`) and from nothing else: no map id, no zone, no marker. A tone, never a shape.
@@ -24,9 +24,12 @@ export const VALLEY_MUD_TILES = 5;
 /** A finer noise (tiles a cycle) thins both unevenly, never below this share. */
 export const VALLEY_BREAK_TILES = 2.3;
 export const VALLEY_BREAK_FLOOR = 0.7;
-/** The stones: how far from a `~` tile's edge, and from a cliff's foot, in tiles. */
+/** The stones: how far from a `~` tile's edge, in tiles. */
 export const VALLEY_STRAND_REACH = 0.7;
-export const VALLEY_SCREE_REACH = 1.2;
+/** And at a cliff's foot a rim, as the silt is: full to `VALLEY_SCREE_FULL` tiles, gone by `VALLEY_SCREE_REACH`. No wider: at
+ *  reach 1.2 it greyed the grass a tile out, where a squad stands (their share of separating pixels 0.54 against 0.61). */
+export const VALLEY_SCREE_FULL = 0.15;
+export const VALLEY_SCREE_REACH = 0.45;
 
 const SEED_REACH = 3391;
 const SEED_BREAK = 3413;
@@ -65,7 +68,7 @@ export function valleyLayersAt(input: TerrainInput, px: number, pz: number, clif
   const fine = Math.min(1, Math.max(0, 0.5 + 0.5 * fbm2(px, pz, VALLEY_BREAK_TILES, 2, SEED_BREAK)));
   const mud = bank * (VALLEY_BREAK_FLOOR + (1 - VALLEY_BREAK_FLOOR) * fine);
   const strand = water < VALLEY_STRAND_REACH ? 1 - smoothstep(VALLEY_STRAND_REACH * 0.5, VALLEY_STRAND_REACH, water) : 0;
-  const scree = cliff < VALLEY_SCREE_REACH ? 1 - smoothstep(VALLEY_SCREE_REACH * 0.4, VALLEY_SCREE_REACH, cliff) : 0;
+  const scree = cliff < VALLEY_SCREE_REACH ? 1 - smoothstep(VALLEY_SCREE_FULL, VALLEY_SCREE_REACH, cliff) : 0;
   const lumps = Math.min(1, Math.max(0, 0.75 + 0.6 * fbm2(px, pz, 1.1, 2, SEED_STONE)));
   return [mud, Math.max(strand, scree) * lumps];
 }
