@@ -97,7 +97,8 @@
 //   [--trace-draw-states] (GH-2215: name each draw state a timed frame submitted for the first time since boot; costs a
 //   lookup a draw, so its frame times are not the curve's)
 //   [--map64] (GH-2766, REPORT-ONLY: every page builds its world on the bigger-maps spike's 64x64 scratch map,
-//   `map64-spike-map.ts`, and the census prints the gate's reading without judging it; refused with `--gate`)
+//   `map64-spike-map.ts`, and the census prints the gate's reading without judging it; refused with `--gate`. GH-3330: it also reads
+//   the empty scene zoomed out, and prints the zoomed-out shadow figure over each empty scene)
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
@@ -105,7 +106,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Page, type Browser } from 'playwright';
 import { BENCH_QUALITIES, type BackendReport, type BenchOptions, type BenchQuality } from './three-units';
-import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict } from './draw-census';
+import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict, farShadowLines } from './draw-census';
 import { exitWithGear, exitWithMoving, gearWitness, MOVING_PAGE_TIMEOUT_MS, movingLines, movingReading, withDeadline } from './moving-census';
 import { conditionsBlock, formatLoad, readConditions } from './capture-conditions';
 import { musicOffInitScript } from '../ui-review/music-off';
@@ -455,6 +456,8 @@ async function main(): Promise<number> {
               const verdict = censusVerdict(run.report as BackendReport, CENSUS_BUDGET, run.pageErrors);
               console.log(`\n[${TAG}] census on the 64x64 spike map (dpr ${dpr}, ${quality}), REPORT-ONLY, the 48x48 budget's verdict would be: ${verdict.kind}`);
               for (const line of verdict.lines) console.log(`  ${line}`);
+              // GH-3330: the zoomed-out shadow figure over each empty scene; the verdict above subtracts the play-zoom one.
+              for (const line of farShadowLines(run.report as BackendReport, CENSUS_BUDGET.target)) console.log(`  ${line}`);
             }
             if (args.gate) {
               const verdict = censusVerdict(run.report as BackendReport, CENSUS_BUDGET, run.pageErrors);

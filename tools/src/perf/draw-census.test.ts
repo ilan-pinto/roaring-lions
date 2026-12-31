@@ -1,8 +1,8 @@
 // The census gate's verdict (GH-1411), on literal reports. The gate's own falsification is a renderer mutation run
 // through the CI command (the commit message); these hold the decision logic the mutation goes through.
 import { describe, expect, it } from 'vitest';
-import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, type CensusBudget } from './draw-census';
-import { installSeededRandom, nameParticleTiers, readCensus, seededRandom } from './three-units';
+import { CENSUS_BUDGET, censusDrawListsAgree, censusFrameDiffs, censusRepeatsAgree, censusVerdict, drawListDiff, farShadowBothWays, farShadowLines, type CensusBudget } from './draw-census';
+import { installSeededRandom, nameParticleTiers, readCensus, readsFarEmptyScene, seededRandom } from './three-units';
 import type { BackendReport, CheckpointReport } from './three-units';
 
 const BUDGET: CensusBudget = {
@@ -98,6 +98,59 @@ describe('the shipped pin (GH-2066 with GH-2099 and GH-2067)', () => {
   it('refuses the foot figures back in the zoomed-out pass: the far census reading what play zoom reads', () => {
     // FAR_SHADOW_ZOOM 0.0 (the mutation run on CI at 2444f72d1): every figure keeps casting at zoom 0.5
     expect(censusVerdict(ci(1044, 237, 237), CENSUS_BUDGET, []).kind).toBe('over-budget');
+  });
+});
+
+// GH-3330. LITERALS from the GH-2766 table (docs/agent-notes/scaling-debts.md), the 64x64 column: 133 shadow calls zoomed out at
+// 277 living; the empty scene reads 35 at play zoom. The table had no zoomed-out empty scene: 39 is that reading, taken on the same
+// map on 31 Dec 2026 (SwiftShader). The table's 48 "static casters" are not it: they count what the battle broke, too.
+describe('the zoomed-out shadow figure on a bigger map, both ways (GH-3330)', () => {
+  const spike = (emptyFar: number[] | null): BackendReport => ({
+    backend: 'three',
+    quality: 'high',
+    canvas: { cssWidth: 1280, cssHeight: 720, pixelRatio: 1, bufferWidth: 1280, bufferHeight: 720 },
+    emptyCensus: { calls: [157, 157, 157], triangles: [1, 1, 1], shadowCalls: [35, 35, 35] },
+    ...(emptyFar === null ? {} : { emptyFarCensus: { calls: emptyFar, triangles: [1, 1, 1], shadowCalls: [39, 39, 39] } }),
+    checkpoints: [checkpoint(300, 277, [1058, 1058, 1058], 239, 133)],
+  });
+
+  it('the two figures differ by the scenery alone: 39 - 35 = 4 calls over 277 living', () => {
+    const f = farShadowBothWays(spike([102, 102, 102]), 300);
+    expect(f?.perUnitOverPlayZoomEmpty).toBeCloseTo(0.354, 3);
+    // Falsify (the play-zoom reading used for both): 0.354 again, and a difference of 0.
+    expect(f?.perUnitOverFarZoomEmpty).toBeCloseTo(0.339, 3);
+    expect(((f?.perUnitOverPlayZoomEmpty ?? 0) - (f?.perUnitOverFarZoomEmpty ?? 0)) * 277).toBeCloseTo(4, 9);
+  });
+
+  it('prints each figure beside the empty scene it was worked out over', () => {
+    const lines = farShadowLines(spike([102, 102, 102]), 300);
+    expect(lines.find((l) => l.includes('PLAY-ZOOM'))).toMatch(/\(35 calls\): 0\.354/);
+    expect(lines.find((l) => l.includes('ZOOMED-OUT'))).toMatch(/\(39 calls\): 0\.339/);
+  });
+
+  it('prints no figure when the zoomed-out empty scene is missing or moved between its frames', () => {
+    expect(farShadowBothWays(spike(null), 300)).toBeNull();
+    for (const r of [spike(null), spike([102, 110, 102])]) expect(farShadowLines(r, 300).join('\n')).not.toMatch(/0\.\d{3}/);
+  });
+
+  it('leaves the verdict alone: with or without the extra reading, the same kind, reading and lines', () => {
+    // mutation: censusVerdict subtracting the zoomed-out empty scene when there is one, which would move what the pin means
+    expect(censusVerdict(spike([102, 102, 102]), CENSUS_BUDGET, [])).toEqual(censusVerdict(spike(null), CENSUS_BUDGET, []));
+  });
+
+  it('two pages must agree on it too', () => {
+    const other = spike([102, 102, 102]);
+    if (other.emptyFarCensus !== undefined) other.emptyFarCensus.shadowCalls = [40, 40, 40];
+    expect(censusRepeatsAgree([spike([102, 102, 102]), spike([102, 102, 102])], 300)).toBeNull();
+    expect(censusRepeatsAgree([spike([102, 102, 102]), other], 300)).not.toBeNull();
+  });
+
+  it('is read on the parked 64x64 census page alone, so the gate run draws and writes what it always did', () => {
+    expect(readsFarEmptyScene({ map64: true, censusOnly: true })).toBe(true);
+    // mutation: the map64 condition dropped
+    expect(readsFarEmptyScene({ censusOnly: true })).toBe(false);
+    expect(readsFarEmptyScene({ map64: true })).toBe(false);
+    expect(readsFarEmptyScene({ map64: true, censusOnly: true, movingCensus: true })).toBe(false);
   });
 });
 

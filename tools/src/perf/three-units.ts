@@ -650,6 +650,12 @@ export interface CheckpointReport {
 export const FAR_CENSUS_ZOOM = 0.5;
 export const FAR_CENSUS_TARGET = 300;
 
+/** GH-3330: which pages also read the EMPTY scene at `FAR_CENSUS_ZOOM`: the parked `--map64` census alone. The gate's page
+ *  never does, so it draws the frames, prints the lines and writes the JSON keys it always did. */
+export function readsFarEmptyScene(bench: BenchOptions): boolean {
+  return bench.map64 === true && bench.censusOnly === true && bench.movingCensus !== true;
+}
+
 /** One frame's submissions: `renderer.info.render` summed over every pass of one `frame()` (shadow, AO pre-pass, scene,
  *  post), with `autoReset` off -- the method `low-end.ts` and `fx-cost.ts` use. three's default auto-reset zeroes the
  *  counter at every `render()` call, so the default reading is the LAST pass alone (a post quad). */
@@ -992,6 +998,19 @@ export function readCensus(renderer: Renderer, frames: number, dtMs: number): Dr
   return census;
 }
 
+/** GH-2067: the same world, only the camera pulled back to `FAR_CENSUS_ZOOM`; put back afterwards so the next reading is at
+ *  play zoom. Shared by the 300 checkpoint and GH-3330's empty scene, so the two are read the same way. */
+function readFarCensus(renderer: Renderer, dtMs: number): DrawCensus {
+  const cam = renderer.camera;
+  const zoom = cam.zoom;
+  cam.zoom = FAR_CENSUS_ZOOM;
+  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  const far = readCensus(renderer, CENSUS_FRAMES, dtMs);
+  cam.zoom = zoom;
+  for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+  return far;
+}
+
 /** The settle half of a checkpoint: `SETTLE_WARMUP_TICKS` untimed ticks, then `SETTLE_TIMED_TICKS` timed ones, each followed by
  *  the renderer's `snapshot` and `onEvents`. Returns the timed ticks' samples. Shared by `measureCheckpoint` and the moving
  *  pass's walk to the 300 checkpoint (`runBackendCurve`, `movingCensus`), so both advance the sim by the same ticks. */
@@ -1036,14 +1055,7 @@ async function measureCheckpoint(
   const census = readCensus(renderer, CENSUS_FRAMES, dtMs);
   let farCensus: DrawCensus | undefined;
   if (censusOnly && target === FAR_CENSUS_TARGET) {
-    // The same world, only the camera pulled back; put it back afterwards so the next checkpoint reads at play zoom.
-    const cam = renderer.camera;
-    const zoom = cam.zoom;
-    cam.zoom = FAR_CENSUS_ZOOM;
-    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
-    farCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
-    cam.zoom = zoom;
-    for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
+    farCensus = readFarCensus(renderer, dtMs);
   }
   let render: SampleStats | null = null;
   let synced: SampleStats | null = null;
@@ -1299,6 +1311,9 @@ export interface BackendReport {
   /** The census of the loaded, EMPTY scene (no unit spawned, no tick): the control every checkpoint's census is read
    *  against, so the gate's per-unit figure is the units' own submissions, not the map's. */
   emptyCensus: DrawCensus;
+  /** GH-3330: the same empty scene read again at `FAR_CENSUS_ZOOM`, the control the zoomed-out reading wants on a map bigger
+   *  than the play-zoom view. Present only on a page `readsFarEmptyScene` names (a `--map64` census); report-only. */
+  emptyFarCensus?: DrawCensus;
   checkpoints: CheckpointReport[];
   /** GH-2295: present only on a `movingCensus` page. Report-only. */
   movingCensus?: MovingCensusReport;
@@ -1356,6 +1371,7 @@ export async function runBackendCurve(
     for (let i = 0; i < 2; i++) renderer.frame(1, dtMs);
     const emptyCensus = readCensus(renderer, CENSUS_FRAMES, dtMs);
     const canvas = readCanvas(renderer, host);
+    const emptyFarCensus = readsFarEmptyScene(bench) ? readFarCensus(renderer, dtMs) : undefined;
 
     const checkpoints: CheckpointReport[] = [];
     if (bench.movingCensus === true) {
@@ -1392,7 +1408,7 @@ export async function runBackendCurve(
     (renderer as unknown as { dispose(): void }).dispose();
     host.remove();
 
-    return { backend, quality, canvas, emptyCensus, checkpoints };
+    return { backend, quality, canvas, emptyCensus, ...(emptyFarCensus === undefined ? {} : { emptyFarCensus }), checkpoints };
   } finally {
     random.restore();
   }

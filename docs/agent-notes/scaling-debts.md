@@ -404,6 +404,22 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
         Vehicles read 80 against 79. Of the +21, 17 are the map's static casters (31 -> 48): at zoom 0.5 more of
         the bigger map is in the frustum.
       - The far figure subtracts the play-zoom empty shadow count (35), so a bigger map's props read as units. A
-        64x64 pin for it would want a zoomed-out empty-scene reading.
+        64x64 pin for it would want a zoomed-out empty-scene reading: `--map64` takes one since GH-3330, below.
+    - **The empty scene zoomed out (GH-3330, 31 Dec 2026).** A `--map64` census also reads the empty scene at zoom 0.5 and
+      prints the far shadow figure over each empty scene. The gate's own run never takes it.
+      - Command, in `tools/`: `npx tsx src/perf/backend-curve-gate.ts --only=census --gpu=swiftshader --map64`. Conditions: dev
+        at 09be7051d plus GH-3330, SwiftShader, 1280x720 at DPR 1, `high`, a 4-core Xeon cloud container, one page, no page
+        errors. The world has moved since the table above: 275 living at tick 135 (277), 1,074 calls (1,058).
+
+        | shadow pass, zoom 0.5 | empty scene | (135 - empty) / 275 living |
+        |---|---|---|
+        | over the empty scene at play zoom (the gate's method) | 35 | 0.364 |
+        | over the empty scene at zoom 0.5 | 39 | 0.349 |
+
+      - **The scenery is 4 calls, not the 17 the table above suggests.** Its 48 static casters were counted in the fight: here
+        they are the 39 of the empty scene and 9 more meshes, from buildings the fight broke or split into batches of one.
+      - So 0.349 is not units alone: of its 96 calls, 9 are those meshes and 3 are debris; 84 are vehicles.
+      - It is still over the 48x48 pin's band (0.298-0.310). The extra scenery explains 0.015 of the 0.060 between them.
+      - Report-only: no pin was added or moved.
   - **Unmeasured:** frame time on hardware (no Metal run was made for this spike); a real mission's layout at 64x64
     (the scratch map is the base reflected); a force spread over the whole map; and a human player's order rate.

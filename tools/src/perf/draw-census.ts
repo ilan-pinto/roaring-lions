@@ -221,7 +221,7 @@ export function censusRepeatsAgree(reports: readonly BackendReport[], target: nu
   const key = (r: BackendReport): string => {
     const cp = r.checkpoints.find((c) => c.target === target);
     return (
-      `empty ${r.emptyCensus.calls[0]} (shadow ${r.emptyCensus.shadowCalls[0]}), target ${target} ` +
+      `empty ${r.emptyCensus.calls[0]} (shadow ${r.emptyCensus.shadowCalls[0]}${r.emptyFarCensus === undefined ? '' : `, far ${r.emptyFarCensus.shadowCalls[0]}`}), target ${target} ` +
       `${cp === undefined ? 'missing' : `${cp.census.calls[0]} (shadow ${cp.census.shadowCalls[0]}, far ${cp.farCensus?.shadowCalls[0] ?? 'none'}) at ${cp.livingAtMeasure} living`}`
     );
   };
@@ -367,4 +367,56 @@ export function censusVerdict(report: BackendReport, budget: CensusBudget, pageE
     lines.push(`OVER: the empty scene submits ${emptyCalls} calls, above its ceiling ${budget.maxEmptyCalls}`);
   }
   return over ? { kind: 'over-budget', reading, lines } : { kind: 'pass', reading, lines };
+}
+
+/** GH-3330: the zoomed-out shadow pass per living unit, worked out over each empty scene. */
+export interface FarShadowBothWays {
+  living: number;
+  /** The sun's depth-pass calls at the checkpoint, at `FAR_CENSUS_ZOOM`. */
+  farShadowCalls: number;
+  emptyShadowAtPlayZoom: number;
+  emptyShadowAtFarZoom: number;
+  /** What `censusVerdict` pins: the empty scene is read at play zoom, so scenery only the pulled-back camera sees counts as units. */
+  perUnitOverPlayZoomEmpty: number;
+  /** Like for like: both readings are taken at `FAR_CENSUS_ZOOM`, so the scenery cancels. What is left is the units, and what the
+   *  battle did to the map: debris, and the meshes of buildings it broke (12 of 96 calls in the reading of 31 Dec 2026). */
+  perUnitOverFarZoomEmpty: number;
+}
+
+/**
+ * GH-3330, REPORT-ONLY: the far shadow figure both ways. On the 48x48 bench map the play-zoom empty scene is the pinned
+ * control and stays it; on a bigger map more scenery enters the frustum as the camera pulls back, and that control reads the
+ * extra as units. Null when the report has no zoomed-out empty scene (every page but a `--map64` census).
+ */
+export function farShadowBothWays(report: BackendReport, target: number): FarShadowBothWays | null {
+  const cp = report.checkpoints.find((c) => c.target === target);
+  if (report.emptyFarCensus === undefined || cp?.farCensus === undefined || cp.livingAtMeasure <= 0) return null;
+  const living = cp.livingAtMeasure;
+  const farShadowCalls = cp.farCensus.shadowCalls[0];
+  const emptyShadowAtPlayZoom = report.emptyCensus.shadowCalls[0];
+  const emptyShadowAtFarZoom = report.emptyFarCensus.shadowCalls[0];
+  return {
+    living,
+    farShadowCalls,
+    emptyShadowAtPlayZoom,
+    emptyShadowAtFarZoom,
+    perUnitOverPlayZoomEmpty: (farShadowCalls - emptyShadowAtPlayZoom) / living,
+    perUnitOverFarZoomEmpty: (farShadowCalls - emptyShadowAtFarZoom) / living,
+  };
+}
+
+/** GH-3330: `farShadowBothWays` as the lines a `--map64` census prints. A reading that is missing or moved between its frames
+ *  is said, never printed as a figure. */
+export function farShadowLines(report: BackendReport, target: number): string[] {
+  const f = farShadowBothWays(report, target);
+  if (f === null || report.emptyFarCensus === undefined) return [`zoomed out (zoom ${FAR_CENSUS_ZOOM}): no zoomed-out empty scene to compare with`];
+  if (spread(report.emptyFarCensus) > MAX_FRAME_SPREAD) {
+    return [`zoomed out (zoom ${FAR_CENSUS_ZOOM}): the empty scene moved between frames with no tick between them: ${report.emptyFarCensus.calls.join(', ')}`];
+  }
+  return [
+    `shadow pass zoomed out (zoom ${FAR_CENSUS_ZOOM}), per living unit, both ways: ${f.farShadowCalls} calls at ${f.living} living`,
+    `  over the PLAY-ZOOM empty scene (${f.emptyShadowAtPlayZoom} calls): ${f.perUnitOverPlayZoomEmpty.toFixed(3)}, the pinned gate's method; it counts scenery only the zoomed-out camera sees as units`,
+    `  over the ZOOMED-OUT empty scene (${f.emptyShadowAtFarZoom} calls): ${f.perUnitOverFarZoomEmpty.toFixed(3)}, the scenery taken out (units, debris and broken buildings are left)`,
+    `  the difference is the scenery alone: ${f.emptyShadowAtFarZoom - f.emptyShadowAtPlayZoom} calls`,
+  ];
 }
