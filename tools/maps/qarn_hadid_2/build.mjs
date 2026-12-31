@@ -53,8 +53,22 @@ export const LAND = { cliffs: 'blocks', outline: 'strong', plants: 'clumps', gro
 export const SHIFT = [21, 50];
 /** The wall: sixteen rows of rock the whole width, as before. */
 export const WALL = { top: 62, bottom: 77 };
-/** The wall's level by row, north face to south face; every other block of four columns stands one higher. */
-export const WALL_LEVELS = [3, 4, 5, 6, 6, 7, 7, 7, 7, 7, 7, 7, 6, 5, 4, 3];
+/** The wall's top, four levels over the plains, and what stands out of its faces with it. */
+export const WALL_LEVEL = 5;
+/** The tables on that top, two levels higher: [first column, first row, [first column from there, tiles] by row]. Written by hand, each
+ *  outline turning every few tiles. A level that changes along a whole row is drawn as a straight line ruled across the rock, and a step
+ *  of ONE level inside the rock is what the renderer leaves uncut when a map has more rock edge than it can afford (`cliffSpare`). */
+export const TABLE_LEVEL = 7;
+export const TABLES = [
+  [0, 65, [[0, 7], [0, 11], [0, 14], [0, 16], [0, 17], [0, 17], [0, 15], [0, 12], [0, 9], [0, 4]]],
+  [25, 66, [[1, 4], [0, 5], [0, 5], [0, 5], [0, 5], [1, 4], [2, 3]]], // these two hold the switchback's legs: no road stands over its rock
+  [44, 64, [[6, 5], [0, 12], [0, 15], [0, 17], [0, 18], [0, 18], [0, 17], [0, 16], [3, 12], [6, 8], [7, 4]]],
+  [67, 66, [[1, 5], [0, 9], [0, 12], [1, 12], [3, 10], [4, 7]]],
+  [101, 65, [[17, 5], [13, 10], [5, 18], [2, 21], [0, 23], [1, 22], [4, 19], [6, 17], [9, 11], [12, 5]]],
+];
+/** Where a face steps down on its way out, two levels under the top: [x, y, w, h], the rock in it alone. */
+export const LEDGES = [[5, 57, 6, 3], [102, 58, 6, 2], [51, 80, 4, 2], [110, 80, 7, 3]];
+export const LEDGE_LEVEL = 3;
 /** The notch: a straight cutting three tiles wide at plain level, with a two-row ditch that stops wheels. */
 export const NOTCH = { x0: 85, x1: 87, road: 86, ditch: [69, 70] };
 /** The spur north of the wall, between the two gate fields. */
@@ -254,13 +268,15 @@ export function tileMap() {
     }
   }
   for (let y = WALL.top; y <= WALL.bottom; y++) {
-    for (let x = 0; x < N; x++) put(x, y, '^', Math.min(8, WALL_LEVELS[y - WALL.top] + ((x >> 2) & 1)));
+    for (let x = 0; x < N; x++) put(x, y, '^', WALL_LEVEL);
   }
   for (const [face, from, dir] of [[FACE_NORTH, WALL.top, -1], [FACE_SOUTH, WALL.bottom, 1]]) {
     let x = 0;
-    for (const [tiles, rows] of face) for (let i = 0; i < tiles; i++, x++) for (let j = 1; j <= rows; j++) put(x, from + dir * j, '^', 3);
+    for (const [tiles, rows] of face) for (let i = 0; i < tiles; i++, x++) for (let j = 1; j <= rows; j++) put(x, from + dir * j, '^', WALL_LEVEL);
     if (x !== N) throw new Error(`a face of the wall covers ${x} columns, not ${N}`);
   }
+  for (const [x0, y0, rows] of TABLES) rows.forEach(([dx, n], j) => { for (let i = 0; i < n; i++) put(x0 + dx + i, y0 + j, '^', TABLE_LEVEL); });
+  for (const [x0, y0, w, h] of LEDGES) for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (t[y][x] === '^') el[y][x] = LEDGE_LEVEL;
   SPUR_ROWS.forEach(([a, b], j) => {
     for (let x = a; x <= b; x++) put(x, SPUR.top + j, '^', j >= 6 ? 5 : j >= 2 ? 4 : 3);
   });

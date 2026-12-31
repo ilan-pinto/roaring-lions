@@ -11,7 +11,7 @@ import { maps, missions } from '@lions/data/content';
 import { fx } from '../../packages/sim/src/fixed';
 import { DIR_DX, DIR_DY, DIR_NONE, FlowField } from '../../packages/sim/src/flowfield';
 import { Sim, TICKS_PER_SECOND, type UnitTypeJson } from '../../packages/sim/src/sim';
-import { LOOP, MAP_PATH, outputs, RISES, SWELL, thinRock } from '../maps/qarn_hadid_2/build.mjs';
+import { LOOP, MAP_PATH, outputs, RISES, SHOULDER_AT, SHOULDER_TILES, SWELL, TABLE_LEVEL, TABLES, thinRock } from '../maps/qarn_hadid_2/build.mjs';
 
 type Pt = readonly [number, number];
 const J = (id: string): MapJson => (maps as unknown as Record<string, MapJson>)[id];
@@ -313,6 +313,55 @@ describe('II at 124x124 (GH-3348): why anyone goes north or south', () => {
     // The control: one tile of rock alone on the south plain.
     rows[90][50] = '^';
     expect(thinRock(rows)).toEqual([50, 90]);
+  });
+
+  /** The switchback's own tiles, drawn from the 48x48 map's sketch: its ribs are straight and one of its rocks lies under its road. */
+  const inShoulder = (x: number, y: number): boolean =>
+    x >= SHOULDER_AT[0] && x < SHOULDER_AT[0] + SHOULDER_TILES[0].length && y >= SHOULDER_AT[1] && y < SHOULDER_AT[1] + SHOULDER_TILES.length;
+
+  /** The longest straight step inside the rock, in tiles, along a row or a column. */
+  const longestStep = (elevation: readonly string[]): number => {
+    let longest = 0;
+    for (const down of [true, false]) {
+      const at = (a: number, b: number): Pt => (down ? [a, b] : [b, a]);
+      for (let b = 0; b + 1 < m.rows.length; b++) {
+        let n = 0;
+        for (let a = 0; a < m.rows.length; a++) {
+          const [x, y] = at(a, b);
+          const [u, v] = at(a, b + 1);
+          const step = m.rows[y][x] === '^' && m.rows[v][u] === '^' && elevation[y][x] !== elevation[v][u] && !(inShoulder(x, y) && inShoulder(u, v));
+          n = step ? n + 1 : 0;
+          longest = Math.max(longest, n);
+        }
+      }
+    }
+    return longest;
+  };
+
+  it('the rock\'s top has no ruled line: outside the switchback no step inside it runs straight for more than eight tiles', () => {
+    // Falsify: make one table's rows all start and end on the same columns.
+    expect(longestStep(m.elevation as string[])).toBeLessThanOrEqual(8);
+    // The control: the wall's level read off its row, as this map was first drawn. Each step ran from the notch to the switchback.
+    const byRow = (m.elevation as string[]).map((row, y) => (y >= 62 && y <= 77 ? String(3 + Math.min(4, y - 62, 77 - y)).repeat(row.length) : row));
+    expect(longestStep(byRow)).toBeGreaterThan(30);
+  });
+
+  it('the rock beside the switchback and the notch stands over the road there, so it never reads as ground to drive on', () => {
+    const sunk = (elevation: readonly string[]): string[] => {
+      const bad: string[] = [];
+      for (let y = 62; y <= 77; y++)
+        for (let x = 1; x < m.rows.length - 1; x++) {
+          if (m.rows[y][x] === '^') continue;
+          for (const [u, v] of [[x - 1, y], [x + 1, y]])
+            if (m.rows[v][u] === '^' && !inShoulder(u, v) && Number(elevation[v][u]) <= Number(elevation[y][x])) bad.push(`${u},${v} beside ${x},${y}`);
+        }
+      return bad;
+    };
+    expect(sunk(m.elevation as string[])).toEqual([]);
+    // The control: without the tables the rock is at level 5 beside the top leg's 6 and the connector's 5.
+    const bare = (m.elevation as string[]).map((row) => row.replaceAll(String(TABLE_LEVEL), '5'));
+    expect(TABLES.length).toBe(5);
+    expect(sunk(bare)).toEqual(['44,65 beside 43,65', '44,66 beside 43,66', '44,67 beside 43,67', '44,68 beside 43,68']);
   });
 
   it('it stands on the limestone ground of the other hill maps', () => {

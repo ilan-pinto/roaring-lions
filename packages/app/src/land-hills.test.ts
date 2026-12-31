@@ -38,7 +38,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun_3', '4704ff3c204d0e07e770e13914fdb9013ea855778d3d18b9a5b701e8a951664d'],
   ['umm_zeitoun_4', '93d504410edb9d092f4ebc385a697841a4f21ca81c661bd8b50b8aaa76f175ba'],
   ['qarn_hadid', '0f4e04f05937e71ae7dc0a20613eaa29b49ab545d15c3043cfc95b4e307e76f2'],
-  ['qarn_hadid_2', '8ad65997c3fcb8ea3a4dca7e147d4ebcca3cb2e11a6931efe1dad4bbe59fc049'],
+  ['qarn_hadid_2', '84dd2eb9176990c096559a00d4b09baf2b55f724a15268fc3baa6c9849da2b5a'],
   ['qarn_hadid_3', '4f827a43defaaa0a74510cbb9cc24aa438e3d739213b2db726a6bea0cc385f23'],
 ];
 
@@ -58,7 +58,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['umm_zeitoun_4', 48, 64996, 95979, 1556, 1658],
   ['qarn_hadid', 48, 67286, 94804, 1619, 1570],
   // GH-3348: redrawn at 124x124. The 48x48 map read 55,971, 112,950, 1,377 and 1,584.
-  ['qarn_hadid_2', 124, 413826, 525854, 10805, 9663],
+  ['qarn_hadid_2', 124, 412799, 497778, 10805, 10035],
   ['qarn_hadid_3', 48, 65666, 98946, 1345, 1167],
 ];
 /** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
@@ -148,9 +148,9 @@ describe.each(HILLS)('GH-3389: %s (%i a side) with the hills\' land block', (id,
  */
 const CAP = 60000;
 /** GH-3348: the one map over it, by more than the rule can take back: 124x124, 6.7 times the ground of the others. Its cut tiles
- *  add 112,028, and the builder's estimate (101,000) falls short of them. The trial of 30 Dec 2026, which the frame times of a
- *  124x124 map were read on, drew 528,737 ground triangles against this map's 525,854. */
-const OVER: Readonly<Record<string, { added: number; short: number }>> = { qarn_hadid_2: { added: 115000, short: 1.12 } };
+ *  add 84,979, nearly all of it the outer edge of 2,681 tiles of rock. The trial of 30 Dec 2026, which the frame times of a
+ *  124x124 map were read on, drew 528,737 ground triangles against this map's 497,778. */
+const OVER: Readonly<Record<string, number>> = { qarn_hadid_2: 87000 };
 /** The four Tel Marum maps and the eight hill maps: every map the block is written for. */
 const LAND_MAPS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', ...HILLS.map((h) => h[0])] as const;
 
@@ -175,8 +175,8 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
     const estimate = cliffCost(b.land.input, b.ctx.mask, b.ctx.levels);
     note(`[budget] ${id}: cut tiles add ${b.added}; the estimate is ${estimate}`);
     const over = OVER[id];
-    expect(b.added).toBeLessThanOrEqual(over?.added ?? CAP);
-    expect(b.added).toBeLessThanOrEqual(estimate * (over?.short ?? 1));
+    expect(b.added).toBeLessThanOrEqual(over ?? CAP);
+    expect(b.added).toBeLessThanOrEqual(estimate);
     // A named map that comes back under the budget loses its name.
     if (over === undefined) expect(estimate).toBeLessThanOrEqual(CAP);
     else expect(estimate).toBeGreaterThan(CAP);
@@ -192,7 +192,7 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
 
   // GH-3348. The 48x48 map left 90 far steps plain and kept every step the camera sees. The 124x124 wall is over the budget even
   // with every far step plain, so the second round of the rule runs: steps the camera sees go plain too, two tiles or more
-  // inside the rock.
+  // inside the rock. What is left to go plain is the switchback's own ribs and the spur: the wall's tables stand two levels up.
   it('Qarn Hadid II leaves every far bench step plain and the inner ones the camera sees: each one level over rock, none over open ground', () => {
     // Falsify: drop `!k.bench ||` from `cliffSpare` (walls over open ground go plain); or `CLIFF_BUDGET_TRIANGLES` -> 600000.
     const b = built.get('qarn_hadid_2');
@@ -229,6 +229,6 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
     for (const v of b.ctx.mask) cut += v;
     note(`[spared] far ${far} seen ${seen} cut ${cut}`);
     // LITERALS, counted on the map of 31 Dec 2026.
-    expect([far, seen, cut]).toEqual([474, 455, 739]);
+    expect([far, seen, cut]).toEqual([68, 23, 759]);
   });
 });
