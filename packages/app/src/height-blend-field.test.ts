@@ -101,7 +101,8 @@ const CENSUS: Record<string, readonly [number, number]> = {
   tel_marum_2: [5.4, 4.1],
   tel_marum_3: [2.4, 2.4],
   qarn_hadid: [18.4, 8.2],
-  qarn_hadid_2: [16.2, 7.7],
+  // GH-3348: not the design's figure (16.2, 7.7, the 48x48 map) but this rig's own count of the 124x124 map, which has far more flat ground.
+  qarn_hadid_2: [5.3, 2.4],
   qarn_hadid_3: [7.0, 4.6],
   umm_zeitoun: [25.8, 10.2],
   umm_zeitoun_2: [9.9, 4.3],

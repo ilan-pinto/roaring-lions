@@ -75,7 +75,7 @@
       "say": { "speaker": "shai", "text": "Revetment is down and the crest is a road. Nothing on tracks has had one since we got to this pass." },
       "say_on_fail": { "speaker": "shai", "text": "Five minutes. The concrete is standing, the armour has not moved a tile north, and the men who crossed low are still over there." } },
     { "id": "hold_the_gates", "type": "hold_for", "primary": true, "target": "the_gates", "seconds": 300,
-      "text": "Hold both gates for five minutes",
+      "text": "Hold both gates for three minutes",
       "say": { "speaker": "net", "text": "Both gates held. Nothing crossed this wall tonight that we did not put through it." } },
     { "id": "take_the_hollow", "type": "capture", "primary": false, "target": "hollow", "seconds": 15,
       "text": "Take the hollow behind the start line and hold it for fifteen seconds",
@@ -118,13 +118,12 @@
       "do": { "kind": "commit", "group": "gate", "to": "saddle_gate" },
       "say": { "speaker": "idit", "text": "The section in the revetment has left it and gone east to the notch. You are opening a gate they have stopped defending." } },
     { "id": "the_notch_crew_goes_for_the_road",
-      "label": "Missile crew leaves the notch for your road",
       "on": { "kind": "zone_entered", "zone": "the_gates" },
       "do": { "kind": "commit", "group": "notch_crew", "to": "south_plain" } },
     { "id": "he_takes_the_tube_into_the_village",
-      "label": "Battery displaces onto the terrace",
+      "label": "Battery displaces onto the square",
       "on": { "kind": "casualties_pct", "value": 40 },
       "do": { "kind": "withdraw_to", "group": "tube", "to": "north_terrace" },
-      "say": { "speaker": "net", "text": "Battery is displacing onto the terrace. It will not be where the drone last had it and it still reaches the shoulder." } }
+      "say": { "speaker": "net", "text": "Battery is displacing onto the village square. It will not be where the drone last had it and it still reaches both gates." } }
   ]
 }

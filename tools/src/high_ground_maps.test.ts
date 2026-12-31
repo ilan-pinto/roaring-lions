@@ -40,7 +40,8 @@ const RISES: Record<string, number> = {
   milh_flats: 6,
   milh_flats_l: 6,
   qarn_hadid: 10,
-  qarn_hadid_2: 17,
+  // GH-3348: 17 on the 48x48 map. Three rises at 124x124: the switchback's upper legs and the two by the village road.
+  qarn_hadid_2: 3,
   qarn_hadid_3: 6,
   rujm_sawda: 28,
   tel_marum: 3,
