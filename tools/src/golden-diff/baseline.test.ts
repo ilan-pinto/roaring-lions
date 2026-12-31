@@ -474,7 +474,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
     const seen = west.filter((p) => inFrame(tileToCapture(p.at[0], p.at[1], rimHeight(Math.max(0, Math.min(map.height - 1, Math.round(p.at[1])))), cam)));
     expect(seen.map((p) => `${p.id}@${p.at.join(',')}`)).toEqual([
       'bd_wall_far_c@0,8',
-      'bd_wall_far_a@0,24',
+      'bd_wall_far_b@0,24',
       'bd_wall_far_a@0,40',
       'bd_terrace_a@-0.52,4',
       'bd_terrace_b@-0.52,12',

@@ -167,8 +167,10 @@ describe('no two maps share a skyline (GH-3272)', () => {
       expect(new Set(first).size, `${id}: ${first.join(', ')}`).toBe(first.length);
     }
   });
-  it('no map stands wall b on its ridge: its dark gully reads as a black slab when zoomed out (the pictures of 31 Dec 2026)', () => {
-    for (const [id, json] of withBlocks) expect((json.backdrop as unknown as BackdropSpec).pieces.filter((p) => p.id === 'bd_wall_far_b').map((p) => p.at), id).toEqual([]);
+  it('no map but the approved Wadi Halam IV stands wall b on its ridge: its dark gully reads as a black slab when zoomed out (the pictures of 31 Dec 2026)', () => {
+    // Wadi Halam IV keeps its one: its picture is approved as it stands.
+    const at = withBlocks.flatMap(([id, json]) => (json.backdrop as unknown as BackdropSpec).pieces.filter((p) => p.id === 'bd_wall_far_b').map((p) => `${id} ${p.at}`));
+    expect(at).toEqual(['wadi_halam_4 0,24']);
   });
   it('an edge moves light and never a height: the same positions, and a near slope level at the rim', () => {
     const map = parseMap(maps.wadi_halam_2 as MapJson);

@@ -8,8 +8,8 @@ Six more maps end in hills, terraces and farmhouses instead of a flat brown skir
 
 - **Each map has its own skyline.** The side valley cuts in at a different place, the walls stand at a different height, and the crests, houses and trees sit elsewhere. No two of the Wadi Halam missions or Ein Qasab share a side valley's place or a crest, and a test holds that. The arrangements are one table, `tools/backdrop/plans.json`, which `pnpm backdrop:layout` reads.
 - **The grass outside meets the grass inside.** A map's block may now carry an `edge`: the palette colour the outside grass has at the map's rim, and how many tiles out it is the kit's own green again. Only green ground is tinted, not rock, earth, roofs or trees. The kit file and the maps' own ground are untouched.
-- **Wadi Halam IV has no `edge`, and one piece of its list changed** (31 Dec, below). Before that, five views of it differed by 0 pixels.
-- **No black slabs on the ridge.** Wall piece b has a dark rock gully up its middle that read as a slab standing on the ridge when zoomed out: one for each wall b, on seven maps, Wadi Halam IV among them. Wall a stands in its place now. No model changed.
+- **Wadi Halam IV has no `edge` and keeps its piece list.** Five views of it, before and after, differ by 0 pixels.
+- **No black slabs on the ridge.** Wall piece b has a dark rock gully up its middle that read as a slab standing on the ridge when zoomed out: one for each wall b. Wall a or c stands in its place now on Wadi Halam I, III and V, the green ground map and Jebel Matar. Wadi Halam IV keeps its one, as approved. No model changed.
 - **Ein Qasab** is in commits of its own, because the issue holds that map for the new rain-map trees (GH-3059). Drop those (the two whose title ends "on Ein Qasab") to ship the other five first.
 - **Ein Qasab III and Jebel Matar** already had hills on `dev`, but they were Wadi Halam IV's: 44 and 45 of 46 pieces the same. Each now has its own, with no edge colour. This is one commit of its own, "Ein Qasab III and Jebel Matar get their own skyline"; drop it, and the two maps from the test, to leave them as shipped.
 

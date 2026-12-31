@@ -99,13 +99,18 @@ TERRACE_SETBACK = 0.52
 def far_walls(n, seed, names, mirrors):
     """The far walls of one side, slot by slot, as (variant, mirror): `_variants` with wall b taken out. Wall b has a deep dark rock
     gully up its middle, and zoomed out that reads as a black slab standing on the ridge (GH-3272, the pictures of 31 Dec 2026: one slab
-    for every wall b on every map). Wall a takes its place, turned over when an a of the same hand stands beside it. Always a, never c:
-    c stands in the corner's other first slot on two maps, and the same wall on both sides of the corner mirrors the skyline. Only wall
-    b's own slots change, so a map without one keeps its walls."""
+    for every wall b on every map). Its place goes to whichever of a and c does not stand beside it. The slot at the corner always takes
+    a, turned over beside another a: c stands in the corner's other first slot on two maps, and the same wall on both sides of the corner
+    mirrors the skyline. Only wall b's own slots change, so a map without one keeps its walls. `layout_ns`, the approved Wadi Halam IV
+    grammar, does not use this."""
     v = _variants(n, seed, names)
-    out = [["a" if k == "b" else k, bool(m)] for k, m in zip(v, mirrors)]
+    out = [[k, bool(m)] for k, m in zip(v, mirrors)]
     for i, k in enumerate(v):
-        if k == "b" and any(out[j] == out[i] for j in (i - 1, i + 1) if 0 <= j < n):
+        if k != "b":
+            continue
+        beside = [out[j] for j in (i - 1, i + 1) if 0 <= j < n]
+        out[i][0] = "c" if i > 0 and any(b[0] == "a" for b in beside) and all(b[0] != "c" for b in beside) else "a"
+        if out[i] in beside:
             out[i][1] = not out[i][1]
     return [tuple(o) for o in out]
 
@@ -144,8 +149,8 @@ def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
     nslots = h // 16
     # far, west: the corner, then walls, then the taper at the near end
     add("bd_wall_corner", (0, 0), 0)
-    for k, (v, mirror) in enumerate(far_walls(nslots, seed, ["a", "b", "c"], [False] * nslots)):
-        add("bd_wall_far_" + v, (0, 8 + 16 * k), 0, mirror=mirror)
+    for k, v in enumerate(_variants(nslots, seed, ["a", "b", "c"])):
+        add("bd_wall_far_" + v, (0, 8 + 16 * k), 0)
     add("bd_taper", (0, h + 8), 0, mirror=True)
     # far, north: the head wall (tiles 0-32), then a wall per 16-tile slot (one on a 48 map), then the taper
     add("bd_head_wall", (16, 0), 90)
