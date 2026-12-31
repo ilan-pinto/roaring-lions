@@ -550,3 +550,39 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
     expect(b.decor.length).toBeLessThan(plain.decor.length * (13 / 12));
   });
 });
+
+// GH-3389. The map's east and south edges are a slice through the ground, and the camera sees both. Falsify: `edgeStone` null,
+// or either normal made `UP_NORMAL` (`ground.ts`).
+describe('the wall at the map\'s own edge is one rock: a cut block\'s side and the plain rock beside it are one stone, lit alike', () => {
+  it.each([
+    ['tel_marum', 60],
+    ['tel_marum_2', 9],
+    ['tel_marum_3', 20],
+  ] as const)('%s: %i stretches', (id, stretches) => {
+    const { input, ground } = build(id, 'strong');
+    const { positions: P, colors: C, normals: N, indices: I } = ground.mesh;
+    const { width, height } = input;
+    const tones = new Set<string>();
+    let seen = 0;
+    for (const [axis, plane] of [[0, width], [2, height]] as const) {
+      for (let k = 0; k < (axis === 0 ? height : width); k++) {
+        const t = axis === 0 ? k * width + width - 1 : (height - 1) * width + k;
+        if (input.decor?.[t] !== 4) continue; // 4: DECOR_RIDGE, a one-tile ridge drawn as a hump too
+        let faces = 0;
+        for (let i = ground.indexStart[t] as number; i < (ground.indexStart[t + 1] as number); i += 3) {
+          const v = [I[i] as number, I[i + 1] as number, I[i + 2] as number];
+          const ys = v.map((q) => P[q * 3 + 1] as number);
+          if (v.some((q) => Math.abs((P[q * 3 + axis] as number) - plane) > 1e-4) || Math.max(...ys) - Math.min(...ys) < 0.05) continue;
+          faces++;
+          for (const q of v) {
+            tones.add([0, 1, 2].map((j) => (C[q * 3 + j] as number).toFixed(3)).join());
+            expect(N?.[q * 3 + axis], `tile ${t}`).toBeGreaterThan(0.97);
+          }
+        }
+        if (faces > 0) seen++;
+      }
+    }
+    expect([...tones]).toHaveLength(1);
+    expect(seen).toBe(stretches);
+  });
+});
