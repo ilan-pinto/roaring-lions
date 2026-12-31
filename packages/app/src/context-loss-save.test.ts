@@ -46,7 +46,6 @@ function setup(o: { saved?: SuspendedMission; refuseWrite?: boolean; record?: ()
   };
   const views: LossView[] = [];
   const deps: LossSaveDeps = {
-    missionId: MINE,
     record: o.record ?? (() => Promise.resolve(record(MINE, 500))),
     store: () => store,
     disposed: o.disposed ?? (() => false),
@@ -72,49 +71,65 @@ describe('saveAfterLoss', () => {
     const s = setup();
     await saveAfterLoss(s.deps);
     expect(s.stored()).toBe(serializeSuspended(record(MINE, 500)));
-    expect(s.views.map((v) => v.kind)).toEqual(['saved']);
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'saved']);
   });
 
   it("replaces this mission's own earlier save without asking", async () => {
     const s = setup({ saved: record(MINE, 20) });
     await saveAfterLoss(s.deps);
     expect(s.stored()).toBe(serializeSuspended(record(MINE, 500)));
-    expect(s.views.map((v) => v.kind)).toEqual(['saved']);
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'saved']);
+  });
+
+  it("keeps this mission's own later save until the yes (GH-3474)", async () => {
+    const s = setup({ saved: record(MINE, 501) });
+    await saveAfterLoss(s.deps);
+    expect(s.stored()).toBe(serializeSuspended(record(MINE, 501)));
+    expect(ask(s.views[1]).mission).toBe(MINE);
+    ask(s.views[1]).replace();
+    expect(s.stored()).toBe(serializeSuspended(record(MINE, 500)));
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'ask', 'saved']);
+  });
+
+  it('does not ask over a save from the same point of this mission', async () => {
+    const s = setup({ saved: { ...record(MINE, 500), savedAt: 0 } });
+    await saveAfterLoss(s.deps);
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'saved']);
   });
 
   it("writes nothing over another mission's save until the yes", async () => {
     const s = setup({ saved: record(OTHER) });
     await saveAfterLoss(s.deps);
     expect(s.stored()).toBe(serializeSuspended(record(OTHER)));
-    expect(ask(s.views[0]).other).toBe(OTHER);
-    expect(s.views).toHaveLength(1);
-    ask(s.views[0]).replace();
+    expect(ask(s.views[1]).mission).toBe(OTHER);
+    expect(s.views).toHaveLength(2);
+    ask(s.views[1]).replace();
     expect(s.stored()).toBe(serializeSuspended(record(MINE, 500)));
-    expect(s.views.map((v) => v.kind)).toEqual(['ask', 'saved']);
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'ask', 'saved']);
   });
 
   it('asks again when the slot holds a different mission by the time of the yes (another tab)', async () => {
     const s = setup({ saved: record(OTHER) });
     await saveAfterLoss(s.deps);
     s.put(record(THIRD));
-    ask(s.views[0]).replace();
+    ask(s.views[1]).replace();
     expect(s.stored()).toBe(serializeSuspended(record(THIRD)));
-    expect(ask(s.views[1]).other).toBe(THIRD);
+    expect(ask(s.views[2]).mission).toBe(THIRD);
   });
 
   it('a refused write is told as unsaved, and leaves the slot as it was', async () => {
     const s = setup({ saved: record(MINE, 20), refuseWrite: true });
     await saveAfterLoss(s.deps);
     expect(s.stored()).toBe(serializeSuspended(record(MINE, 20)));
-    expect(s.views.map((v) => v.kind)).toEqual(['unsaved']);
+    expect(s.views.map((v) => v.kind)).toEqual(['saving', 'unsaved']);
   });
 
-  it('a mission that cannot be read changes nothing and leaves the card that is up', async () => {
+  it('a mission that cannot be read changes nothing and gives back the plain card', async () => {
     for (const read of [() => Promise.resolve(null), () => Promise.reject(new Error('chunk'))]) {
       const s = setup({ record: read });
       await saveAfterLoss(s.deps);
       expect(s.stored()).toBeNull();
-      expect(s.views).toEqual([]);
+      expect(s.views.map((v) => v.kind)).toEqual(['saving', 'unsaved']);
     }
   });
 
@@ -128,7 +143,7 @@ describe('saveAfterLoss', () => {
     const s = setup({ saved: record(OTHER), disposed: () => left });
     await saveAfterLoss(s.deps);
     left = true;
-    ask(s.views[0]).replace();
+    ask(s.views[1]).replace();
     expect(s.stored()).toBe(serializeSuspended(record(OTHER)));
   });
 });
