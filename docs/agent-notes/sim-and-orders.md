@@ -2023,7 +2023,7 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   the hull carries a stale goal, a new order to the same tile, or one to another, and the follower ends bit for bit where
   it ends past a hull parked there. One that lies on or against the goal still ends the leg at contact.
   **This is about the way past it (separation), and two other places still read a knocked-out hull as one that can go**
-  (found by GH-3341's review, run on this tree, both older than it): `reservedTilesFor` reserves the goal of one that was
+  (GH-3468; found by the review of GH-3341, both older than it): `reservedTilesFor` reserves the goal of one that was
   given an order and not the tile it lies on, so a plain order to that tile stops against it instead of taking the tile
   beside; and one knocked out on a march stays in its formation, so `groupPace` keeps its speed and every checkpoint
   waits the whole dress (a column of three: 58 s against 19 s when the same hull is destroyed).
