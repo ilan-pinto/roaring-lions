@@ -2067,8 +2067,8 @@ one leaves the building. It is refused during set-up and dropped in a versus roo
   `chargeTunnel`, `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the
   device being gone.
 - An accepted `repair` order ends it too (GH-3277); a refused one does not. No shipped type has both `defuse` and `repair`.
-- A Shift-appended move to a team that is still walking does not end it: it queues behind, and that leg is never walked
-  today (open, GH-3289). A team at work stands still, so a Shift-appended move replaces its order.
+- A Shift-appended move does not end it, whether the team is still walking or at work within reach of the device: the
+  move queues behind, and the team walks it once the device is cleared or gone (GH-3289). A plain move ends the order.
 
 **The ledger.** Side 0 identifying a tagged device adds the tag to `intel.marked_positions`; a device whose tag is already
 there starts identified for side 0. A `locate` objective counts units, not devices.
