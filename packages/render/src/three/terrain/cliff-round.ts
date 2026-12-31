@@ -68,6 +68,8 @@ export interface RoundField {
   readonly dz: Float32Array;
   /** 1 on every tile where some node round it moves. */
   readonly live: Uint8Array;
+  /** What is worked out once a tile and kept with the field. */
+  readonly bare: RoundBareTiles;
 }
 
 function ease(t: number): number {
@@ -155,7 +157,7 @@ export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** The last few fields made: a map's ground, its scatter and its marks each ask for the same one. */
-const MADE: { rock: Uint8Array; still: Uint8Array; width: number; strength: RoundStrength; field: RoundField | null }[] = [];
+const MADE: { rock: Uint8Array; still: Uint8Array; width: number; strength: RoundStrength; field: RoundField | null; work: RoundWork | null }[] = [];
 
 /**
  * The field for the tiles set in `rock`, or null when none of their outline may move. Nothing moves on a tile set in `still`,
@@ -163,9 +165,13 @@ const MADE: { rock: Uint8Array; still: Uint8Array; width: number; strength: Roun
  */
 export function buildRoundField(rock: Uint8Array, width: number, height: number, strength: RoundStrength, still: Uint8Array): RoundField | null {
   const had = MADE.find((m) => m.strength === strength && m.width === width && sameBytes(m.rock, rock) && sameBytes(m.still, still));
-  if (had !== undefined) return had.field;
+  if (had !== undefined) {
+    // The next field starts from this one. From whichever was made last, its box ran from that one's building to the next's.
+    LAST = had.work;
+    return had.field;
+  }
   const field = makeRoundField(rock, width, height, strength, still);
-  MADE.unshift({ rock: rock.slice(), still: still.slice(), width, strength, field });
+  MADE.unshift({ rock: rock.slice(), still: still.slice(), width, strength, field, work: LAST });
   MADE.length = Math.min(MADE.length, 4);
   return field;
 }
@@ -502,12 +508,54 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
       live[y * width + x] = moves;
     }
   }
-  LAST = { outline, still: still.slice(), sx, sz, dx, dz, live };
-  return live.includes(1) ? { width, height, dx, dz, live } : null;
+  // What was worked out for a tile on the last field holds on this one, away from the nodes redone (GH-3389).
+  const bare: RoundBareTiles = { mask: had === null ? null : had.bare.mask, tiles: new Map() };
+  if (had !== null) {
+    // The box redone is wider than what came out different.
+    let [ja, jb, ka, kb] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let j = j0; j <= j1; j++) {
+      for (let k = k0; k <= k1; k++) {
+        const n = j * cols + k;
+        if (dx[n] === had.dx[n] && dz[n] === had.dz[n]) continue;
+        ja = Math.min(ja, j);
+        jb = Math.max(jb, j);
+        ka = Math.min(ka, k);
+        kb = Math.max(kb, k);
+      }
+    }
+    const m = ROUND_BARE_MARGIN * ROUND_STEPS;
+    for (const [t, state] of had.bare.tiles) {
+      const k = (t % width) * ROUND_STEPS;
+      const j = Math.floor(t / width) * ROUND_STEPS;
+      if (k + ROUND_STEPS < ka - m || k > kb + m || j + ROUND_STEPS < ja - m || j > jb + m) bare.tiles.set(t, state);
+    }
+  }
+  LAST = { outline, still: still.slice(), sx, sz, dx, dz, live, bare };
+  return live.includes(1) ? { width, height, dx, dz, live, bare } : null;
 }
 
-/** The last field worked out, and what it was worked out from. */
-let LAST: { outline: RoundOutline; still: Uint8Array; sx: Float64Array; sz: Float64Array; dx: Float32Array; dz: Float32Array; live: Uint8Array } | null = null;
+/** Which points of each cut tile the rock has moved off (`cliff-bend.ts` `bareStates`), and the cut they were read for. */
+export interface RoundBareTiles {
+  mask: Uint8Array | null;
+  readonly tiles: Map<number, Uint8Array | null>;
+}
+/** A tile's points are undone (`roundFrom`) from at most a tile away: past this many tiles from a redone node nothing of it moved. */
+const ROUND_BARE_MARGIN = 2;
+
+/** A field worked out, and what it was worked out from. */
+interface RoundWork {
+  readonly outline: RoundOutline;
+  readonly still: Uint8Array;
+  readonly sx: Float64Array;
+  readonly sz: Float64Array;
+  readonly dx: Float32Array;
+  readonly dz: Float32Array;
+  readonly live: Uint8Array;
+  readonly bare: RoundBareTiles;
+}
+
+/** The field the next one starts from. */
+let LAST: RoundWork | null = null;
 
 /**
  * From the outline to the nodes round it: the nearest points' shifts, faded out over `ROUND_REACH`. Writes the nodes
@@ -603,6 +651,15 @@ function spreadShifts(outline: RoundOutline, sx: Float64Array, sz: Float64Array,
 
 /** `D` at `(x, z)`: between the four nodes round it. Off the map it is the border's, which is nothing. */
 export function roundShift(f: RoundField, x: number, z: number): [number, number] {
+  readShift(f, x, z);
+  return [SHIFT[0] as number, SHIFT[1] as number];
+}
+
+/** What `readShift` read last. A fallen building asks tens of thousands of times, and an array for each was the most of it (GH-3389). */
+export const SHIFT = new Float64Array(2);
+
+/** `roundShift` into `SHIFT`. */
+export function readShift(f: RoundField, x: number, z: number): void {
   const cols = f.width * ROUND_STEPS + 1;
   const gx = Math.min(f.width * ROUND_STEPS, Math.max(0, x * ROUND_STEPS));
   const gz = Math.min(f.height * ROUND_STEPS, Math.max(0, z * ROUND_STEPS));
@@ -612,10 +669,8 @@ export function roundShift(f: RoundField, x: number, z: number): [number, number
   const v = gz - j;
   const n = j * cols + i;
   const { dx, dz } = f;
-  return [
-    ((dx[n] as number) * (1 - u) + (dx[n + 1] as number) * u) * (1 - v) + ((dx[n + cols] as number) * (1 - u) + (dx[n + cols + 1] as number) * u) * v,
-    ((dz[n] as number) * (1 - u) + (dz[n + 1] as number) * u) * (1 - v) + ((dz[n + cols] as number) * (1 - u) + (dz[n + cols + 1] as number) * u) * v,
-  ];
+  SHIFT[0] = ((dx[n] as number) * (1 - u) + (dx[n + 1] as number) * u) * (1 - v) + ((dx[n + cols] as number) * (1 - u) + (dx[n + cols + 1] as number) * u) * v;
+  SHIFT[1] = ((dz[n] as number) * (1 - u) + (dz[n + 1] as number) * u) * (1 - v) + ((dz[n + cols] as number) * (1 - u) + (dz[n + cols + 1] as number) * u) * v;
 }
 
 /** Where the rock at `(x, z)` is drawn. */
@@ -626,18 +681,26 @@ export function roundTo(f: RoundField, x: number, z: number): [number, number] {
 
 /** The rock drawn at `(x, z)`: `roundTo` undone, by Newton's steps with the field's own slope. */
 export function roundFrom(f: RoundField, x: number, z: number): [number, number] {
-  const [fx, fz] = roundShift(f, x, z);
+  readShift(f, x, z);
+  const fx = SHIFT[0] as number;
+  const fz = SHIFT[1] as number;
   if (fx === 0 && fz === 0) return [x, z];
   let qx = x - fx;
   let qz = z - fz;
   const e = 0.25 / ROUND_STEPS;
   for (let k = 0; k < 32; k++) {
-    const [dx, dz] = roundShift(f, qx, qz);
+    readShift(f, qx, qz);
+    const dx = SHIFT[0] as number;
+    const dz = SHIFT[1] as number;
     const ex = x - dx - qx;
     const ez = z - dz - qz;
     if (Math.abs(ex) + Math.abs(ez) < 1e-7) break;
-    const [xa, za] = roundShift(f, qx + e, qz);
-    const [xb, zb] = roundShift(f, qx, qz + e);
+    readShift(f, qx + e, qz);
+    const xa = SHIFT[0] as number;
+    const za = SHIFT[1] as number;
+    readShift(f, qx, qz + e);
+    const xb = SHIFT[0] as number;
+    const zb = SHIFT[1] as number;
     const a = 1 + (xa - dx) / e;
     const b = (xb - dx) / e;
     const c = (za - dz) / e;

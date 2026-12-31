@@ -5,7 +5,7 @@
  * field. Where the rock has moved in from its tile's line, the open ground is carried in to its foot (`pushRoundFloor`).
  */
 import { WORLD_PER_LEVEL } from './shared';
-import { ridgeRoundField, roundFrom, roundShift, ROUND_STEPS, type RoundField } from './cliff-round';
+import { readShift, ridgeRoundField, roundFrom, ROUND_STEPS, sameBytes, SHIFT, type RoundField } from './cliff-round';
 import { smoothLevel, smoothLightNormal, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
@@ -24,7 +24,9 @@ export function cliffRoundField(input: TerrainInput, surface: TerrainSurface): R
 
 /** Where a thing at `(x, y, z)` stands once the field has moved it: what stands at the ground's height keeps to the ground. */
 export function bendPoint(f: RoundField, surface: TerrainSurface, x: number, y: number, z: number): [number, number, number] {
-  const [dx, dz] = roundShift(f, x, z);
+  readShift(f, x, z);
+  const dx = SHIFT[0] as number;
+  const dz = SHIFT[1] as number;
   if (dx === 0 && dz === 0) return [x, y, z];
   const under = smoothLevel(surface, x, z) * WORLD_PER_LEVEL;
   const follow = Math.max(0, Math.min(1, 1 - (y - under) / BEND_FOLLOW));
@@ -48,14 +50,18 @@ export function bendVertices(sink: TileSink, from: number, f: RoundField, surfac
     const nz = N[i + 2] as number;
     if (nx === 0 && nz === 0) continue;
     // A normal turns by the field's own slope, inverted and turned over.
-    const [ex, ez] = roundShift(f, x + e, z);
-    const [wx, wz] = roundShift(f, x - e, z);
-    const [sx, sz] = roundShift(f, x, z + e);
-    const [mx, mz] = roundShift(f, x, z - e);
-    const a = 1 + (ex - wx) / (2 * e);
-    const b = (sx - mx) / (2 * e);
-    const c = (ez - wz) / (2 * e);
-    const d = 1 + (sz - mz) / (2 * e);
+    readShift(f, x + e, z);
+    const ex = SHIFT[0] as number;
+    const ez = SHIFT[1] as number;
+    readShift(f, x - e, z);
+    const a = 1 + (ex - (SHIFT[0] as number)) / (2 * e);
+    const c = (ez - (SHIFT[1] as number)) / (2 * e);
+    readShift(f, x, z + e);
+    const sx = SHIFT[0] as number;
+    const sz = SHIFT[1] as number;
+    readShift(f, x, z - e);
+    const b = (sx - (SHIFT[0] as number)) / (2 * e);
+    const d = 1 + (sz - (SHIFT[1] as number)) / (2 * e);
     const det = Math.max(1e-3, a * d - b * c);
     const qx = (d * nx - c * nz) / det;
     const qz = (a * nz - b * nx) / det;
@@ -75,17 +81,24 @@ export function roundBare(f: RoundField, mask: Uint8Array, x: number, z: number)
   return mask[ty * f.width + tx] === 0;
 }
 
-/**
- * The open ground carried in over cut tile `(x, y)` to the foot of rock that has moved in from the tile's line: the pieces of
- * the ground's own field (which runs on under every terrace) that show, and a margin under the rock. The pieces and the
- * light are the open tiles' own, so no line shows where the two meet.
- */
-export function pushRoundFloor(sink: TileSink, f: RoundField, mask: Uint8Array, surface: TerrainSurface, x: number, y: number, color: readonly [number, number, number], up: number): void {
-  if (f.live[y * f.width + x] === 0) return;
-  const n = SURFACE_SUBDIVISIONS;
-  const half = 2 * n;
+/** `bareState`, kept with the field: it reads the rock alone, so a building that falls asks for it again only beside itself (GH-3389). */
+function bareStates(f: RoundField, mask: Uint8Array, x: number, y: number): Uint8Array | null {
+  const kept = f.bare;
+  if (kept.mask === null || !sameBytes(kept.mask, mask)) {
+    kept.mask = mask.slice();
+    kept.tiles.clear();
+  }
+  const t = y * f.width + x;
+  let state = kept.tiles.get(t);
+  if (state === undefined) kept.tiles.set(t, (state = bareState(f, mask, x, y)));
+  return state;
+}
+
+/** Which points of cut tile `(x, y)` the rock has moved off (`roundBare`), or null where it stands on them all. */
+function bareState(f: RoundField, mask: Uint8Array, x: number, y: number): Uint8Array | null {
+  const half = 2 * SURFACE_SUBDIVISIONS;
   // Twice as fine as the pieces: 0 rock, 1 within the margin, 2 bare.
-  const state: number[] = [];
+  const state = new Uint8Array((half + 1) * (half + 1));
   // A hair inside the tile, so a point on its line reads this tile and not the next.
   const along = (from: number, i: number): number => Math.min(from + 1 - 1e-6, Math.max(from + 1e-6, from + i / half));
   let any = false;
@@ -93,11 +106,11 @@ export function pushRoundFloor(sink: TileSink, f: RoundField, mask: Uint8Array, 
     for (let i = 0; i <= half; i++) {
       const bare = roundBare(f, mask, along(x, i), along(y, j));
       if (bare) any = true;
-      state.push(bare ? 2 : 0);
+      state[j * (half + 1) + i] = bare ? 2 : 0;
     }
   }
   // Most tiles show none: the margin's eight looks a point are for those that do.
-  if (!any) return;
+  if (!any) return null;
   for (let j = 0; j <= half; j++) {
     for (let i = 0; i <= half; i++) {
       const at = j * (half + 1) + i;
@@ -107,6 +120,21 @@ export function pushRoundFloor(sink: TileSink, f: RoundField, mask: Uint8Array, 
       }
     }
   }
+  return state;
+}
+
+/**
+ * The open ground carried in over cut tile `(x, y)` to the foot of rock that has moved in from the tile's line: the pieces of
+ * the ground's own field (which runs on under every terrace) that show, and a margin under the rock. The pieces and the
+ * light are the open tiles' own, so no line shows where the two meet.
+ */
+export function pushRoundFloor(sink: TileSink, f: RoundField, mask: Uint8Array, surface: TerrainSurface, x: number, y: number, color: readonly [number, number, number], up: number): void {
+  if (f.live[y * f.width + x] === 0) return;
+  const n = SURFACE_SUBDIVISIONS;
+  const half = 2 * n;
+  const state = bareStates(f, mask, x, y);
+  // Most tiles show none.
+  if (state === null) return;
   const P = sink.positions;
   const C = sink.colors;
   const N = sink.normals as number[];

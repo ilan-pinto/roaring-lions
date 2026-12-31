@@ -48,8 +48,10 @@ import {
   spliceDecorPlacements,
   cliffContext,
   forgetCliffCut,
+  pushRoundFloor,
   type ControlMap,
   type MeshData,
+  type RoundField,
 } from '@lions/render/terrain';
 // Every map as it was before any `land` block: these walks choose their own block, and a map turned on must not change them.
 import { maps } from './land-before.fixture';
@@ -334,6 +336,64 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     expect(before?.dx.some((v, i) => v !== after?.dx[i]), 'the falls let the rock beside them move').toBe(true);
     walkCollapses(curved, structuresAt(curved, houses));
   }, 120_000);
+
+  // Falsify: `ROUND_BARE_MARGIN` at -3 (tiles beside the house keep the old answer), or a field that carries every tile.
+  it('umm_zeitoun_4: what each cut tile keeps of its bared ground is what it would work out afresh, after every fall', () => {
+    const r = rig(shipped.umm_zeitoun_4 as MapJson);
+    let at = r.build(null);
+    let checked = 0;
+    let bared = 0;
+    const houses = parseMap(shipped.umm_zeitoun_4 as MapJson).structures;
+    for (let s = 0; s < houses.length; s++) {
+      r.sim.debugDestroyStructure(s);
+      at = r.build(at);
+      const f = at.state.round as RoundField;
+      const fresh: RoundField = { ...f, bare: { mask: null, tiles: new Map() } };
+      const surface = buildTerrainSurface(at.composed.input);
+      const mask = f.bare.mask as Uint8Array;
+      for (const [t, kept] of f.bare.tiles) {
+        pushRoundFloor({ positions: [], colors: [], indices: [], normals: [], wallAlbedo: [], groundUv: [] }, fresh, mask, surface, t % f.width, Math.floor(t / f.width), [0, 0, 0], 0);
+        expect(kept, `fall ${s}, tile ${t}`).toEqual(fresh.bare.tiles.get(t));
+        checked++;
+        if (kept !== null) bared++;
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(bared).toBeGreaterThan(200);
+  }, 120_000);
+
+  // A map drawn again, then one building's fall: the curve starts from the map's own, not from the last one made (another
+  // building's), or the box it redoes runs from that building to this one. Falsify: `LAST = had.work` taken out.
+  it('umm_zeitoun_4: a fall works the rock out again beside itself alone, whatever fell on the map before', () => {
+    const map = parseMap(shipped.umm_zeitoun_4 as MapJson);
+    const spot = (s: number): [number, number] => {
+      const t = map.structures[s]?.tiles[0] as number;
+      return [t % map.width, Math.floor(t / map.width)];
+    };
+    const fall = (s: number): [base: RoundField, after: RoundField] => {
+      const r = rig(shipped.umm_zeitoun_4 as MapJson);
+      const base = r.build(null);
+      r.sim.debugDestroyStructure(s);
+      return [base.state.round as RoundField, r.build(base).state.round as RoundField];
+    };
+    // Every house whose fall lets the rock move, each straight after the one farthest from it.
+    const movers = map.structures.map((_, s) => s).filter((s) => { const [a, b] = fall(s); return a !== b; });
+    expect(movers.length).toBeGreaterThan(10);
+    const apart = (a: number, b: number): number => Math.hypot(spot(a)[0] - spot(b)[0], spot(a)[1] - spot(b)[1]);
+    let kept = 0;
+    for (const s of movers) {
+      fall(movers.reduce((a, b) => (apart(b, s) > apart(a, s) ? b : a)));
+      const [before, field] = fall(s);
+      const [hx, hy] = spot(s);
+      for (const [t, state] of before.bare.tiles) {
+        // A tile with nothing bared keeps no array to know it by.
+        if (state === null || Math.max(Math.abs((t % map.width) - hx), Math.abs(Math.floor(t / map.width) - hy)) < 12) continue;
+        expect(field.bare.tiles.get(t) === state, `house ${s}, tile ${t}`).toBe(true);
+        kept++;
+      }
+    }
+    expect(kept).toBeGreaterThan(500);
+  }, 60_000);
 
   it('tel_marum with cut cliffs (the tallest walls), six houses at cliff feet collapsed in a row', () => {
     const { json, houses } = cutWithFootHouses('tel_marum', 6);
