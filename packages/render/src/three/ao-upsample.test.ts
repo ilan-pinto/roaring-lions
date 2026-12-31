@@ -112,11 +112,19 @@ describe('aoDepthTolerance, on the game camera', () => {
     return (hit.project(cam).z + 1) / 2;
   }
 
-  it('is two AO texels of the world, in depth units', () => {
-    // Frustum height 900 / (32 * sqrt 2) * 2 * sin 30 = 19.887 world; a low texel is 19.887 / 450 = 0.04419; two are 0.08839;
-    // over far - near = 299 that is 0.000296.
-    expect(aoDepthTolerance(camera(1), LOW.height)).toBeCloseTo(0.0002956, 6);
-    expect(aoDepthTolerance(camera(2), LOW.height)).toBeCloseTo(0.0001478, 6);
+  // The frame sways foliage and moves running gear in its vertex shaders; the AO's G-buffer draws them still. A surface that has
+  // moved a twentieth of a tile off its own AO must still match, or zoomed in the shade is taken off every crown.
+  it.each([1, 2.5, 6])('at zoom %s keeps a surface the wind moved 0.05 of a tile off where the AO drew it', (zoom) => {
+    const tol = aoDepthTolerance(camera(zoom), LOW.height);
+    for (const sign of [1, -1]) expect(twin().rlAoDepthWeight(0.4, 0.4 + (sign * 0.05) / 299, tol)).toBe(1);
+  });
+
+  it('is two AO texels of the world, in depth units, and never under 0.09 of a tile', () => {
+    // Frustum height 900 / (32 * sqrt 2) * 2 * sin 30 = 19.887 world at zoom 1, so 26.516 at 0.75; a low texel there is
+    // 26.516 / 450 = 0.05892; two are 0.11785; over far - near = 299 that is 0.000394.
+    expect(aoDepthTolerance(camera(0.75), LOW.height)).toBeCloseTo(0.000394, 6);
+    // At zoom 2 two texels are 0.04419 world: below the floor, 0.09 world over 299.
+    expect(aoDepthTolerance(camera(2), LOW.height)).toBeCloseTo(0.000301, 6);
   });
 
   it('is zero for a perspective camera, which keeps the plain upsample', () => {

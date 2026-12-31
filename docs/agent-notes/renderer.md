@@ -107,7 +107,10 @@ yours; each one records what the next phase inherits.
   from four; `ao-upsample.test.ts` runs the GLSL), and a pixel no tap matches is unshaded. Where all four match, the
   hardware value stands. Depth alone is not enough: a face seen nearly edge-on runs through more depth between two
   taps than that, and was painted with a 4 px grid of unshaded pixels. So a tap the depth refuses still counts where
-  the pixel lies within two AO texels (full within one) of the tap's own surface, by the G-buffer's view normal. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
+  the pixel lies within two AO texels (full within one) of the tap's own surface, by the G-buffer's view normal.
+  And the tolerance never goes under 0.09 of a tile (`AO_UPSAMPLE_FULL_WORLD`, the two texels of zoom 1): the frame sways
+  foliage and moves running gear in its vertex shaders, the G-buffer draws them still, and zoomed in every crown failed
+  the test and lost its shade. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
   so `WorldGTAOPass` copies it into the OTHER composer target's depth texture first (no new memory; sampling it in
   place is a feedback loop that drops the draw). `createPostChain` reads which buffer the scene went to off the render
   pass each frame. The node composite is unchanged: it denoises at full size, a different fault surface.

@@ -20,6 +20,13 @@ import * as THREE from 'three';
 export const AO_UPSAMPLE_FULL_TEXELS = 2;
 
 /**
+ * And never less than this many tiles. The frame moves foliage (wind sway, 0.035 of a tile and more in a gust) and running gear in
+ * their vertex shaders, and the AO's G-buffer draws them where they stand; two texels at zoom 6 are 0.015, so every crown failed the
+ * test and lost its shade. 0.09 is the two texels of zoom 1, and a barrel or mast 0.3 up is still far past it.
+ */
+export const AO_UPSAMPLE_FULL_WORLD = 0.09;
+
+/**
  * `rlAoDepthWeight`: 1 while the tap is within `tolerance` of the pixel, falling to 0 at twice it.
  *
  * `rlAoTapWeight`: the larger of that and the same weight of the pixel's distance from the tap's surface (`n`, its view-space
@@ -57,7 +64,7 @@ export function aoDepthTolerance(camera: THREE.Camera, lowHeight: number): numbe
   const ortho = camera as THREE.OrthographicCamera;
   // `elements[5]` is 2 over the frustum's height in the world, zoom included.
   const worldPerTexel = 2 / (ortho.projectionMatrix.elements[5] * lowHeight);
-  return (AO_UPSAMPLE_FULL_TEXELS * worldPerTexel) / (ortho.far - ortho.near);
+  return Math.max(AO_UPSAMPLE_FULL_TEXELS * worldPerTexel, AO_UPSAMPLE_FULL_WORLD) / (ortho.far - ortho.near);
 }
 
 /**
