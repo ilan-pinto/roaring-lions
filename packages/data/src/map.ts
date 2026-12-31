@@ -243,7 +243,7 @@ export interface MapLand {
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
    *  field soil in patches and dust near buildings (GH-3325). */
-  ground?: 'calm' | 'coast' | 'gravel' | 'salt';
+  ground?: 'calm' | 'coast' | 'gravel' | 'salt' | 'basalt';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
   /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
