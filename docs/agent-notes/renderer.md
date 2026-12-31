@@ -313,8 +313,10 @@ yours; each one records what the next phase inherits.
   `impactPower` 0.3/0.45. That fires off the FRAME clock (`shellHasLanded`),
   deliberately not off the sim's own `impact` event, which resolves on a
   different clock and would put the fireball where the bomb visibly is not.
-  Note `screen_shake` in `vfx_emitter.schema.json` is still read by nothing —
-  `emitters.ts` types it and no backend consumes it.
+  `screen_shake` in `vfx_emitter.schema.json` is read by `blastShake` (`three/blast-spec.ts`), through
+  `emitterLibrary.byName`, for a vehicle kill, a collapse, a shell or missile landing and a fire-support call; a munition
+  class that draws its own blast (`blast_from: "class"`) takes its shake from `munitions.json` instead. **Reduced motion plays no shake and no hit-stop** (GH-3312): `frame()`
+  drops both before it steps them, so a new blast site needs no check of its own.
 - **A hostile DIRECT round (bolt, rifle, mg) is the hostile TEAM colour, lifted to its own kind's own-side
   luminance (GH-941).** `shellStreakHex` (`units/fx.ts`) draws `teamColors[HOSTILE_COLOR_SLOT]` (red, and the
   player's colour-vision variant of it) for the other army instead of the pair's `vfx.ember`. Bloom thresholds

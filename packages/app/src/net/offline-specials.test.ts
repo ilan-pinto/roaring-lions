@@ -182,7 +182,9 @@ describe('4. the computer seat keeps the standard kit', () => {
     const rich = buildMatchWorld(offlineConfig({ ...REQ, owned: STORE_SPECIALS }));
     expect(rich.doctrineBySide[1]).toEqual(plain.doctrineBySide[1]);
     // `data/doctrines/sarim.json`'s menu, as a literal.
-    expect(rich.doctrineBySide[1].menu).toEqual(['sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team']);
+    expect(rich.doctrineBySide[1].menu).toEqual([
+      'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor',
+    ]);
     expect(rich.catalogueBySide[1].find((u) => u.id === 'atgm_cell')?.cost.logistics).toBe(plain.catalogueBySide[1].find((u) => u.id === 'atgm_cell')?.cost.logistics);
     expect(rich.specialsBySide[1]).toEqual([]);
     const rt = rich.runtime;

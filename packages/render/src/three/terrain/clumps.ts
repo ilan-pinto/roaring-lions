@@ -21,6 +21,7 @@
  */
 import { tileHash } from '../../tile-hash';
 import { DECOR_GROVE, DECOR_KNOLL, DECOR_RIDGE } from './shared';
+import { landFieldEdgeAt } from './land-field';
 import type { TerrainInput } from './types';
 
 /** Within this many tiles of an edge feature, plants are `CLUMP_NEAR_GAIN` times as likely. */
@@ -220,6 +221,8 @@ export function isClumpFeature(input: TerrainInput, x: number, y: number): boole
   const d = decor ? decor[t] : 0;
   if (d === DECOR_RIDGE || d === DECOR_KNOLL || d === DECOR_GROVE) return true;
   if (boulder && boulder[t] !== 0) return true;
+  // GH-3325 (the coastal plain): a field patch's edge is where the plain's scrub gathers.
+  if (input.landFields === true && landFieldEdgeAt(x + 0.5, y + 0.5)) return true;
   if (!elevation) return false;
   const h = elevation[t] as number;
   const steps: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];

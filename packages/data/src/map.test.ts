@@ -196,10 +196,22 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on tel_marum and tel_marum_1, whole and with the olive: each map gets its block after the lead has seen its own picture', () => {
+  it('is on Tel Marum I and the online map, whole and with the olive, and on four more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    expect(withBlock).toEqual(['tel_marum', 'tel_marum_1']);
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'tel_marum', 'tel_marum_1']);
     for (const id of ['tel_marum', 'tel_marum_1'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    // GH-3325: Tel Marum II and III wait for the rounder cliffs (the lead, 30 December 2026). The curves' change adds them.
+    for (const id of ['tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toBeNull();
+  });
+
+  it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {
+    // LITERALS, typed from the four files. Falsify: write `trees: "olive"` or `ground: "calm"` into one of them.
+    expect(parseMap(maps.beit_sahwan_outskirts as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.3 });
+    expect(parseMap(maps.beit_sahwan_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
+    // `coast` is a value like any other: an unknown one is still refused by name.
+    expect(() => parseMap({ ...(maps.beit_sahwan_3 as MapJson), land: { ground: 'shore' } } as unknown as MapJson)).toThrow(/land ground must be 'calm' or 'coast', got 'shore'/);
   });
 });
 

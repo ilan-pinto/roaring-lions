@@ -2589,13 +2589,6 @@ fieldset.rl-report-dialog__reasons {
   font-size: var(--t-strip);
   color: var(--ink-dim);
 }
-/* Below this the objective lines are already cut to nothing, and a count that never shrinks would push the speed and
-   sound buttons off the screen. The objectives panel still shows it. */
-@media (max-width: 1599px) { /* px-ok */
-  .rl-strip__tally {
-    display: none;
-  }
-}
 .rl-strip__name {
   font-family: var(--font-display);
   font-size: var(--t-strip-name);

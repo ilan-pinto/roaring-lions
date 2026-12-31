@@ -24,7 +24,9 @@
  * **A land map's ground (GH-3187, `land.ground`) is drawn as a terrain2 ground, and said so.** The legacy land program
  * (`mesh.ts`: `soilSoft` and `land`, key `rl-ground-t2-soft-land`) adds to terrain2 the soil's soft-edged tone and the land
  * field (`land-field.ts`, `uLand`): brown earth at the foot of the cliffs and in the pass, earth in a rock top's joints, and
- * the open slot's taps skipped under rock. NONE of that is in this graph, because the terrain2 terms it stands on are not
+ * the open slot's taps skipped under rock. Since 28 Dec 2026 that earth has no image of its own on legacy either: it is
+ * drawn with the grain of the ground it lies on, under its tone (`terrain2BlendGlsl`, splice 6), and so are cover scrub, a
+ * grove's floor and a knoll, each with the open ground's grain under its own tone (splice 7, the grain route). NONE of that is in this graph, because the terrain2 terms it stands on are not
  * (`GROUND_TERRAIN2_TERM`). The twin of a land owner is the twin of a terrain2 owner, statement for statement: the calm tones
  * (vertex colours and the macro targets, which are data) over the hex-tiled slot images, whole, with no earth. It reads
  * neither `owner.soilSoft` nor `owner.land` nor `uLand`; only the list of unported terms does (`GROUND_LAND_TERM`). The
