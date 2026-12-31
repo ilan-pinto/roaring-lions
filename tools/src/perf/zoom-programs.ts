@@ -6,7 +6,8 @@
 // (`ZOOM_MIN`, 0.35) and draws a few frames by hand. Every program three compiles after the freeze is printed with the
 // object, material and pass that asked for it: a player would have waited for it.
 //
-// Each map is booted twice: `without`, with the call to `warmScenePrograms` cut out of the served module, and `with`, as
+// Each map is booted three times. The first (`prime`) is thrown away: the operating system keeps compiled shaders between
+// browser launches, so without it the first arm would pay for them and the second would not. Then `without`, with the call to `warmScenePrograms` cut out of the served module, and `with`, as
 // built. Any program compiled by the zoom-out in the `with` arm is exit 1. `firstFrameMs` runs in both arms from the call's
 // place in the first frame, through that frame's draw, to the moment every program has linked, so their difference is what
 // the warm-up adds to the load. One load each: read it as a size, not a precise figure.
@@ -122,8 +123,8 @@ let late = 0;
 let browser: Browser | undefined;
 try {
   for (const map of maps) {
-    for (const [arm, body] of ARMS) {
-      // A browser each, with its program caches off: the second arm would otherwise link from what the first one compiled.
+    for (const [arm, body] of [['prime', timed(CALL)], ...ARMS] as const) {
+      // A browser each, with its own program caches off; the system keeps its shader cache across them (hence `prime`).
       browser = await chromium.launch({ headless: true, args: [...gpuLaunchArgs(gpu), '--disable-gpu-program-cache', '--disable-gpu-shader-disk-cache'] });
       const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 1 });
       await page.addInitScript(musicOffInitScript());
