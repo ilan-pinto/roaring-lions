@@ -221,6 +221,9 @@ export interface TerrainTones {
    *  program, which would draw both twice. */
   landBake?: true;
   calmScatter?: readonly [string, string];
+  /** GH-3389: the worn paths' tone (a resolved colour) on this ground, in place of the decal table's own (`DECAL_PALETTE_KEYS.wear`,
+   *  or the wet table's in rain). Only `land-ground.ts` sets it, on calm ground; without it a path is drawn as ever. */
+  wear?: string;
   soilSoft?: true;
   /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved

@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "c290d84777c0d701b8050ebc7d32bd5674f41781",
-  "blessedAt": "2026-12-31T12:14:57.705Z",
-  "reason": "GH-3187, GH-3389: Tel Marum's cut cliffs curve, and its outer rock wall is one even face; approved by the lead on 30 and 31 December 2026. GH-3293 moved one olive on the same map.",
+  "commit": "3332c0271e9cf34211a337b73e76f92bf6ff5d57",
+  "blessedAt": "2026-12-31T14:20:24.903Z",
+  "reason": "GH-2961: a fallen soldier lets go of his rifle and it lies on the ground beside him, as the lead approved. Looked at the CI picture of PR 3479 beside dev's: only the fallen and falling men and their rifles changed.",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "17c16cc51472a4a9654166e433a6a8a0cef651d117e69923d05a3ebf202d1d87"
+      "sha256": "2984461added58eb779e58c5f82fd350d2e4c6cce9b24009a06c0652cde7f10f"
     },
     "soft-smoke": {
       "tick": 300,

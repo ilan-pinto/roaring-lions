@@ -44,7 +44,14 @@ export const CALM_GROUND_MACRO: readonly [string, string] = ['karst.1', 'mud.0']
 export const CALM_GROUND_EARTH = 'mud.1';
 /** The flecks' two tones, `[darker, lighter]`: one step down and one step up the open tone's own ramp. */
 export const CALM_GROUND_FLECKS: readonly [string, string] = ['limestone.7', 'limestone.5'];
-/** At dusk every key above is this many steps further down its ramp (darker). The one number of the dusk land. */
+/**
+ * GH-3389: the worn paths on the calm ground (the lead approved it on 31 Dec 2026). The decal's own `limestone.4` is two steps
+ * paler than this open ground at a tenth of its weight, and on real frames it could not be told from no path at all. Two steps
+ * paler still reads as a faint track, at the same strength (`WEAR_ALPHA`). Dusk keeps this very key: stepped down like the
+ * tones above, the path would be lost again.
+ */
+export const CALM_GROUND_WEAR = 'limestone.2';
+/** At dusk every key above but the worn paths' is this many steps further down its ramp (darker). The one number of the dusk land. */
 export const CALM_GROUND_DUSK_STEPS = 1;
 export const CALM_GROUND_DUSK = 'dusk';
 
@@ -194,6 +201,7 @@ export function withLandGround(
         macroHue: [tone(CALM_GROUND_MACRO[0]), tone(CALM_GROUND_MACRO[1])] as [string, string],
         earth: tone(CALM_GROUND_EARTH),
         calmScatter: [tone(CALM_GROUND_FLECKS[0]), tone(CALM_GROUND_FLECKS[1])] as const,
+        wear: color(CALM_GROUND_WEAR),
         landform: true as const,
       };
   const off = params.get('terrain2');
