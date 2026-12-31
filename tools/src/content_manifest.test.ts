@@ -127,12 +127,12 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
     expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
   });
 
-  it('the checked-in manifest lists them for the twenty-one maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
+  it('the checked-in manifest lists them for the twenty-four maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
     const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
     const lines = onDisk.split('\n').filter((l) => l.includes('"authored"'));
-    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'deir_amun', 'deir_amun_2', 'deir_amun_3', 'marj_perimeter', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
     // LITERALS again, read off the checked-in line itself and not through the generator.
-    expect(lines[15]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
+    expect(lines[18]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
     // GH-3325: a Beit Sahwan map's force forms up at its mission's own start (4, 23), and the Rubble Quarter's at (26, 34).
     expect(lines[0]).toContain('"authored":{"starts":[[4,23]],"points":[');
     expect(lines[3]).toContain('"authored":{"starts":[[26,34]],"points":[');

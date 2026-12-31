@@ -25,6 +25,9 @@ const GROUP: Readonly<Record<string, Block>> = {
   khan_rafid_3: { plants: 'clumps', ground: 'coast', soil: 0.2, dust: 0.6 },
   khan_rafid_4: { plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 },
   marj_perimeter: { plants: 'clumps', ground: 'coast', soil: 0.5, dust: 0.5 },
+  deir_amun: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
+  deir_amun_2: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
+  deir_amun_3: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
 };
 
 const fileOf = (id: string): MapJson => maps[id as MapId] as MapJson;

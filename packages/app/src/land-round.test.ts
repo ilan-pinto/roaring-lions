@@ -47,9 +47,8 @@ interface Built {
 
 function build(id: string, outline?: Outline, cut = true): Built {
   const file = raw[id] as MapJson;
-  // Deir Amun III is the coast's worn bank, and the hill maps get their block with the round ends (GH-3389): neither
-  // file carries one yet.
-  const land: NonNullable<MapJson['land']> = id === 'deir_amun_3' ? { cliffs: 'worn', plants: 'clumps', ground: 'coast' } : HILLS.includes(id) ? { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } : { ...file.land };
+  // The hill maps get their block with the round ends (GH-3389): no file of theirs carries one yet.
+  const land: NonNullable<MapJson['land']> = HILLS.includes(id) ? { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } : { ...file.land };
   delete land.outline;
   if (!cut) delete land.cliffs;
   const parsed = parseMap({ ...file, land: { ...land, ...(outline !== undefined ? { outline } : {}) } });
@@ -98,8 +97,9 @@ function cornerTouches(rows: readonly string[]): [number, number][] {
   return out;
 }
 
-/** The maps held here with strong ends. The four Tel Marum files ask for them; the hill maps' do not yet (GH-3389, step 2). */
+/** The maps held here with strong ends. The four Tel Marum files and the three Deir Amun ones (GH-3390, the worn bank) ask for them; the hill maps' do not yet (GH-3389, step 2). */
 const TEL_MARUM = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'];
+const DEIR_AMUN = ['deir_amun', 'deir_amun_2', 'deir_amun_3'];
 const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'];
 
 /**
@@ -119,8 +119,18 @@ const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: numb
   tel_marum_1: { rock: 61, seen: 61, corners: 2, bare: 1, edge: 540 },
   tel_marum_2: { rock: 61, seen: 61, corners: 4, bare: 40, edge: 260, mound: 21 },
   tel_marum_3: { rock: 61, seen: 61, corners: 9, bare: 40, edge: 630 },
+  deir_amun: { rock: 31, seen: 28, corners: 0, bare: 140, edge: 260 },
+  deir_amun_2: { rock: 48, seen: 28, corners: 0, bare: 33, edge: 350 },
   deir_amun_3: { rock: 61, seen: 61, corners: 0, bare: 1, edge: 450 },
 };
+/** Maps whose cut rock is two or three tiles thick: thin rock moves less. */
+const THIN = ['umm_zeitoun', 'deir_amun', 'deir_amun_2'];
+/**
+ * Blocked tiles whose exact middle lies in a notch of the bank. Deir Amun II's (14, 6) is a one-tile spur: its notch leaves
+ * about a fifth of it bare with the outline or without, and the curve only brings the notch under the middle (GH-3390). It
+ * is held by how much of it is rock instead.
+ */
+const NOTCHED: Readonly<Record<string, readonly string[]>> = { deir_amun_2: ['14,6'] };
 /** Where two rocks of a map meet at a corner alone. */
 const TOUCHES: Readonly<Record<string, readonly (readonly [number, number])[]>> = {
   tel_marum_3: [[40, 14], [14, 16]],
@@ -129,7 +139,7 @@ const TOUCHES: Readonly<Record<string, readonly (readonly [number, number])[]>> 
   umm_zeitoun_3: [[11, 5], [17, 5], [10, 6], [16, 6], [11, 8], [17, 8], [16, 9]],
 };
 
-const CASES: readonly (readonly [string, Outline])[] = [...[...TEL_MARUM, 'deir_amun_3'].flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const)), ...HILLS.map((id) => [id, 'strong'] as const)];
+const CASES: readonly (readonly [string, Outline])[] = [...[...TEL_MARUM, 'deir_amun_3'].flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const)), ...['deir_amun', 'deir_amun_2', ...HILLS].map((id) => [id, 'strong'] as const)];
 
 describe('GH-3187 land.outline: without the key nothing changes', () => {
   it('the tones and the terrain input carry no key, and no field is made', () => {
@@ -146,8 +156,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual(TEL_MARUM.map((id) => `${id} strong`).sort());
+  it('the four Tel Marum maps and the three Deir Amun maps ask for strong ends, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...TEL_MARUM, ...DEIR_AMUN].map((id) => `${id} strong`).sort());
   });
 });
 
@@ -358,8 +368,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
       }
     }
     // A move too small to see would pass the three limits: the gentle one moves a corner by an eighth of a tile or more.
-    // Umm Zeitoun I's piles are two and three tiles thick: thin rock moves less.
-    expect(far).toBeGreaterThan(outline === 'gentle' || id === 'umm_zeitoun' ? 0.125 : 0.3);
+    expect(far).toBeGreaterThan(outline === 'gentle' || THIN.includes(id) ? 0.125 : 0.3);
     expect(far).toBeLessThanOrEqual(0.5);
     expect(least).toBeGreaterThan(0.2);
     expect(off).toBeLessThan(1e-4);
@@ -391,7 +400,16 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
         }
       }
     }
-    expect(bare).toEqual([]);
+    expect(bare).toEqual(NOTCHED[id] ?? []);
+    for (const at of bare) {
+      const [x, y] = at.split(',').map(Number) as [number, number];
+      const share = (of: Built): number => [...Array(100).keys()].filter((k) => {
+        const [px, pz] = [x + ((k % 10) + 0.5) / 10, y + (Math.floor(k / 10) + 0.5) / 10];
+        return drawnAt(of, px, pz) > smoothWorldY(surface, px, pz) + 0.03;
+      }).length;
+      expect(share(b), at).toBeGreaterThanOrEqual(75);
+      expect(share(b), at).toBeGreaterThanOrEqual(share(plain) - 2);
+    }
     expect(low / rock).toBeLessThan(0.1);
     expect(rock).toBeGreaterThanOrEqual(found.rock);
     expect(open).toBeGreaterThan(40);

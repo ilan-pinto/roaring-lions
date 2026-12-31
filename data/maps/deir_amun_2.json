@@ -4,6 +4,15 @@
   "width": 48,
   "height": 48,
   "terrain": "arid",
+  "land": {
+    "cliffs": "worn",
+    "outline": "strong",
+    "plants": "clumps",
+    "ground": "coast",
+    "soil": 0.3,
+    "dust": 0.7,
+    "rock_step": 2
+  },
   "rows": [
     "^^^^^^^^^...^^^^^^^^^^^^^^^^^^^^^^^^.r.^^^^^^^^^",
     "^^^^^^^^^...^^^^^^^^^^^^^^^^^^^^^^^^.r.^^^^^^^^^",
