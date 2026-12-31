@@ -7,7 +7,8 @@
   "ground_blend": false,
   "land": {
     "cliffs": "blocks",
-    "ground": "basalt"
+    "ground": "basalt",
+    "soil": 0.85
   },
   "markers": {
     "bir_sawda": [35, 35],

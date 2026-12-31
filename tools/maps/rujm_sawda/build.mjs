@@ -441,7 +441,7 @@ export function build() {
     // GH-1226: the node renderer's ground blend draws limestone, and the Black Desert is basalt (decision 2). Presentation only.
     ground_blend: false,
     // GH-3395: the basalt desert's look (cut rock, black stones, a pale mudflat). Presentation only.
-    land: { cliffs: 'blocks', ground: 'basalt' },
+    land: { cliffs: 'blocks', ground: 'basalt', soil: 0.85 },
     markers: sortedByKey(markers),
     zones: sortedByKey(zones),
     rows: t.map((r) => r.join('')),

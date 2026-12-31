@@ -43,12 +43,12 @@ describe('GH-3395: black stones on a basalt desert', () => {
     expect(basaltStones(input, 20, 4).length).toBeGreaterThan(basaltStones(input, 18, 4).length * 1.8);
   });
 
-  it('lies them far thicker on a knoll than on the plain beside it', () => {
+  it('lies them much thicker on a knoll than on the plain beside it', () => {
     // Falsify: `BASALT_KNOLL_STONES` -> 14. 3 is the knoll's symbol.
     const input = grid();
     (input.decor as Uint8Array)[4 * W + 20] = 3;
     (input.boulder as Uint8Array)[4 * W + 20] = 0;
-    expect(basaltStones(input, 20, 4).length).toBeGreaterThan(basaltStones(input, 18, 4).length * 2);
+    expect(basaltStones(input, 20, 4).length).toBeGreaterThan(basaltStones(input, 18, 4).length * 1.6);
   });
 
   it('keeps every stone a flat quad under 0.2 tile across a half', () => {

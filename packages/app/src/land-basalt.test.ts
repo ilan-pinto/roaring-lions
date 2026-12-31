@@ -68,20 +68,21 @@ function groundColours(json: MapJson, x0: number, x1: number, z0: number, z1: nu
 
 describe('GH-3395: a basalt desert, by the map\'s own block', () => {
   it('is on Rujm Sawda by its own block, with cut cliffs', () => {
-    expect(parseMap(JSON_).land).toEqual({ cliffs: 'blocks', ground: 'basalt' });
+    expect(parseMap(JSON_).land).toEqual({ cliffs: 'blocks', ground: 'basalt', soil: 0.85 });
     expect(tonesFor(JSON_).lowGround).toBe('basalt');
     expect('lowGround' in tonesFor(bare())).toBe(false);
   });
 
   it('keeps today\'s tone on the ground a unit stands on, and puts the black in the rock and the boulders', () => {
-    // Falsify: `BASALT_GROUND.open` -> 'karst.4'; `BASALT_ROCK.shade` -> 'limestone.5'; `BASALT_GROUND.layer1` -> 'karst.0'.
+    // Falsify: `BASALT_GROUND.open` -> 'karst.4'; `BASALT_ROCK.shade` -> 'limestone.5'; `BASALT_GROUND.layer1` -> 'karst.1'; drop the block's `soil`.
     const tones = tonesFor(JSON_);
     expect(tones.open).toBe(paletteColor('limestone.3'));
     expect(tones.rock).toBe(paletteColor('karst.4'));
     expect(tones.rockLit).toBe(paletteColor('karst.3'));
     expect(tones.blocked).toBe(paletteColor('karst.3'));
-    // The boulders a shade off the darkest, and a pale beige grey mudflat (the darker one read as snow no longer).
-    expect(tones.earth).toBe(paletteColor('karst.1'));
+    // The boulders a shade off the darkest, and a warm pale mudflat, mixed in a step over the ground's own 0.7.
+    expect(tones.earth).toBe(paletteColor('sand.0'));
+    expect(tones.earthStrength).toBe(0.85);
     expect(tones.decorColors?.['boulder:rock']).toBe(paletteColor('karst.3'));
     expect(tones.paletteRamps).toContain('karst');
   });

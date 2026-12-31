@@ -48,8 +48,8 @@ export function barStones(input: TerrainInput, x: number, y: number): LowMark[] 
 /** GH-3395: the black stones of a basalt desert, tried on a tile of the plain, and on a tile of a boulder field. */
 export const BASALT_STONES = 14;
 export const BASALT_FIELD_STONES = 32;
-/** A knoll is cover: it takes far more stones than the plain, so it reads apart from it. */
-export const BASALT_KNOLL_STONES = 40;
+/** A knoll is cover: it takes twice the plain's stones, so it reads apart from it. */
+export const BASALT_KNOLL_STONES = 28;
 /** A stone's half width in tiles: 9 to 27 cm. Most are small (the roll is squared). */
 export const BASALT_STONE_R_MIN = 0.03;
 export const BASALT_STONE_R_SPAN = 0.06;

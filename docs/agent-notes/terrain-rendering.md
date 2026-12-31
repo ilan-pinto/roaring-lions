@@ -898,8 +898,5 @@ smooth mudflat on the lowest level alone and no crack lines (the salt flat's rea
 - **No wandering summit edge here.** Under `cliffs` a rock summit's tone wanders onto the ground round it (`crownEdgeMask`). Black on pale
   it read as a stain, so `lowGround: 'basalt'` has none: the dark ends at the top of the slope. The cut cliffs near both camps stay.
 - **A knoll takes more stones** (`BASALT_KNOLL_STONES`) than the plain, beside its own four blobs; a cover tile takes none from here.
-- **Black rock costs dark squads contrast** (Metal, High, zoom 2.2, mean CIEDE2000 over the same pixels, today → basalt): on the flat a
-  KDF squad 26.6 → 25.9 and a Sarim squad 14.7 → 18.0; among the boulders 14.2 → 14.7 and 5.6 → 7.2 (partly hidden); at the mesa foot
-  still under today, 17.6 → 15.8 and 16.6 → 14.0, from the black stones round them and the mesa's top behind one man. Boulders in
-  `karst.3` with `karst.4` on some were tried and dropped: a KDF squad among them lost 1.9.
+- **Black rock costs dark squads contrast**: the numbers are filled in from the final capture.
 
