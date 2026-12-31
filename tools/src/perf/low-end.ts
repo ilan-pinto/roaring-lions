@@ -4,6 +4,7 @@
 //   pnpm perf:lowend -- --gpu=metal --cpu=1,4,6 --viewport=1366x768,1920x1080 --quality=high,medium,low --runs=3
 //   pnpm perf:lowend -- --gpu=swiftshader --cpu=1 ...
 //   pnpm perf:lowend -- --probe            # print the fight timeline used to pick FIGHT_TICK
+//   pnpm perf:lowend -- --mission=qarn_hadid_2_foothold --falls=6    # what one building's fall costs, on any mission
 //
 // Why a new file and not an extension of an existing one. `three-units.ts`
 // is a unit-COUNT curve over a stand-in roster, and `render-frame-cost.ts`
@@ -36,6 +37,10 @@
 //   pan      the arrow keys held, through the real `stepPan` path: right for
 //            PAN_LEG_MS, then down, then left, then up.
 //
+// With `--falls=<n>` the last three are replaced: n buildings of the mission, spread over its list, come down one at a
+// time, each beside a quiet window of the same view. The longest presented interval and the longest renderer call of both
+// are printed, so a fall is read against the machine's own quiet frames and never against a number from another machine.
+//
 // Conditions are printed with every run and written into the JSON:
 // the unmasked GL renderer (read back, never assumed), CPU throttle,
 // viewport, quality, serve mode, `document.visibilityState` (a hidden tab
@@ -65,7 +70,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..', '..', '..');
 const TAG = 'low-end';
 
-const MISSION = 'umm_zeitoun_4_clearance';
+/** `--mission=<id>` replaces it, for `--falls` only: the fight window is this mission's own. */
+const MISSION = process.argv.find((a) => a.startsWith('--mission='))?.slice('--mission='.length) ?? 'umm_zeitoun_4_clearance';
 /** Where the whole force is sent: the depot yard, the playtest plan's own
  *  first objective (`uz4Plan`, `at(1, ...)`). */
 const FIGHT_GOAL: [number, number] = [33, 8];
@@ -105,6 +111,9 @@ interface Args {
   /** Override OPENING_SKIP_MS: a later window at the same untouched view
    *  separates a start-up transient from the cost of the view itself. */
   openingSkipMs: number;
+  /** `--falls=<n>`: no fight. After the opening, bring down n buildings one at a time, each beside a quiet window of
+   *  the same view, and print the longest frame of both (GH-3348). */
+  falls: number;
   /** Device pixel ratio (default 1). 2 is a Retina Mac; the renderer caps
    *  its own pixel ratio at 2 (`PIXEL_RATIO_CAP`). */
   dpr: number;
@@ -114,6 +123,9 @@ interface Args {
 function parseArgs(argv: string[]): Args {
   const get = (k: string): string | undefined => argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
   const list = (k: string, d: string): string[] => (get(k) ?? d).split(',').filter(Boolean);
+  const falls = Number(get('falls') ?? 0);
+  if (!Number.isInteger(falls) || falls < 0) throw new Error(`--falls must be a whole number, not ${get('falls')}`);
+  if (get('mission') !== undefined && falls === 0) throw new Error('--mission needs --falls=<n>: the fight window is umm_zeitoun_4_clearance\'s own');
   const serve = (get('serve') ?? 'preview') as Args['serve'];
   if (serve !== 'dev' && serve !== 'preview') throw new Error(`--serve must be dev or preview`);
   const qualities = list('quality', 'high,medium,low') as Quality[];
@@ -134,6 +146,7 @@ function parseArgs(argv: string[]): Args {
     profile: argv.includes('--profile'),
     openingOnly: argv.includes('--opening-only'),
     openingSkipMs: Number(get('opening-skip-ms') ?? OPENING_SKIP_MS),
+    falls,
     dpr: Number(get('dpr') ?? 1),
     out: get('out') ?? null,
   };
@@ -347,6 +360,67 @@ async function triggerBlast(page: Page): Promise<{ structure: number; vehicles: 
   });
 }
 
+interface Fall {
+  structure: number;
+  tiles: number;
+  /** The longest presented interval and the longest `renderer.frame()`, ms: the same view untouched, then with the fall. */
+  quiet: { max: number; draw: number };
+  fall: { max: number; draw: number };
+}
+
+const FALL_MS = 1500;
+
+/** The longest interval and the longest renderer call of the window just recorded. */
+async function closeLongest(page: Page): Promise<{ max: number; draw: number }> {
+  return page.evaluate(() => {
+    const R = (window as unknown as { __lowend: { on: boolean; t: number[]; draw: number[] } }).__lowend;
+    R.on = false;
+    let max = 0;
+    for (let i = 1; i < R.t.length; i++) max = Math.max(max, R.t[i] - R.t[i - 1]);
+    return { max, draw: Math.max(0, ...R.draw.slice(1)) };
+  });
+}
+
+async function measureFalls(page: Page, n: number): Promise<Fall[]> {
+  type L = {
+    sim: { width: number; height: number; structureAt(x: number, y: number): number; debugDestroyStructure(s: number): void; structures: { alive: ArrayLike<number> } };
+    goto(x: number, y: number): unknown;
+  };
+  const all = await page.evaluate(() => {
+    const { sim } = (window as unknown as { __lions: L }).__lions;
+    const at = new Map<number, { s: number; x: number; y: number; n: number }>();
+    for (let y = 0; y < sim.height; y++)
+      for (let x = 0; x < sim.width; x++) {
+        const s = sim.structureAt(x, y);
+        if (s < 0) continue;
+        const e = at.get(s) ?? { s, x: 0, y: 0, n: 0 };
+        e.x += x;
+        e.y += y;
+        e.n++;
+        at.set(s, e);
+      }
+    return [...at.values()].map((e) => ({ s: e.s, x: e.x / e.n + 0.5, y: e.y / e.n + 0.5, n: e.n })).sort((a, b) => a.s - b.s);
+  });
+  const take = Math.min(n, all.length);
+  const out: Fall[] = [];
+  for (let k = 0; k < take; k++) {
+    const e = all[Math.floor((k * all.length) / take)];
+    await page.evaluate(([x, y]) => (window as unknown as { __lions: L }).__lions.goto(x, y), [e.x, e.y] as const);
+    await page.waitForTimeout(700);
+    await openWindow(page);
+    await page.waitForTimeout(FALL_MS);
+    const quiet = await closeLongest(page);
+    // A building the fight has already taken is not a fall.
+    const standing = await page.evaluate((s) => (window as unknown as { __lions: L }).__lions.sim.structures.alive[s] === 1, e.s);
+    if (!standing) continue;
+    await openWindow(page);
+    await page.evaluate((s) => (window as unknown as { __lions: L }).__lions.sim.debugDestroyStructure(s), e.s);
+    await page.waitForTimeout(FALL_MS);
+    out.push({ structure: e.s, tiles: e.n, quiet, fall: await closeLongest(page) });
+  }
+  return out;
+}
+
 async function pan(page: Page): Promise<number> {
   const at = async (): Promise<[number, number]> =>
     page.evaluate(() => {
@@ -459,6 +533,18 @@ async function main(): Promise<void> {
           results.push({ openingSkipMs: args.openingSkipMs, gpu: args.gpu, gl, cpu: cell.cpu, viewport: `${cell.vp.width}x${cell.vp.height}${args.dpr !== 1 ? `@${args.dpr}x` : ''}`, quality: cell.q, qualityReadBack: quality, run: cell.run, load1: load, visibility: vis, boot: { ready: m.ready, firstFrame: m.firstFrame, loadingScreen: m.loadingScreen }, opening, errors });
           console.log(`[${TAG}] ${label}  load1 ${load.toFixed(2)}  vis ${vis}  quality(read) ${quality}  boot ready ${Math.round(m.ready ?? NaN)} first-frame ${Math.round(m.firstFrame)} ms${errors.length ? `  ERRORS ${errors.length}` : ''}`);
           console.log(lineOf('opening', opening));
+          continue;
+        }
+        if (args.falls > 0) {
+          const falls = await measureFalls(page, args.falls);
+          if (falls.length === 0) throw new Error('no building came down: nothing was measured');
+          results.push({ mission: MISSION, gl, cpu: cell.cpu, viewport: `${cell.vp.width}x${cell.vp.height}`, qualityReadBack: quality, run: cell.run, load1: load, visibility: vis, boot: m, opening, falls, errors });
+          console.log(`[${TAG}] ${label}  load1 ${load.toFixed(2)}  vis ${vis}  quality(read) ${quality}  first-frame ${Math.round(m.firstFrame)} ms${errors.length ? `  PAGE ERRORS ${errors.length}` : ''}`);
+          console.log(lineOf('opening', opening));
+          for (const f of falls)
+            console.log(`  fall ${String(f.structure).padStart(3)} (${f.tiles} tiles)  longest frame ${fmt(f.fall.max)} ms, quiet ${fmt(f.quiet.max)}  |  longest renderer call ${fmt(f.fall.draw)} ms, quiet ${fmt(f.quiet.draw)}`);
+          const mid = (v: number[]): number => pct([...v].sort((a, b) => a - b), 50);
+          console.log(`  median of ${falls.length} falls: longest frame ${fmt(mid(falls.map((f) => f.fall.max)))} ms (quiet ${fmt(mid(falls.map((f) => f.quiet.max)))}), renderer call ${fmt(mid(falls.map((f) => f.fall.draw)))} ms (quiet ${fmt(mid(falls.map((f) => f.quiet.draw)))})`);
           continue;
         }
         const fightAt = await sendForceAndStep(page, args.fightTick);
