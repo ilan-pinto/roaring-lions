@@ -39,11 +39,10 @@ import { BARRIER_LINE_LOSS_EXEMPT } from './plans/barrier_line';
 /** Seeds the sweep must have played before a pinned miss that was won is judged stale (the pinned set is 30 deep). */
 export const SWEEP_STALE_FROM_SEEDS = 30;
 
-/** Label -> the pinned seeds the plan loses. Literals, read off the S5b head on origin/dev of 15 Dec 2026. GH-73 (B3): plus each barrier-line
- *  plan's named losses, from their one source (`BARRIER_LINE_LOSS_EXEMPT`, plans/barrier_line.ts: Jurf Nadi II's four-tile line loses seed 19,
- *  the manager's ruling of 21 Dec 2026), under the label the playtest gives the plan. */
+/** Label -> the pinned seeds the plan loses. GH-73 (B3): plus each barrier-line plan's named losses, from their one source
+ *  (`BARRIER_LINE_LOSS_EXEMPT`, plans/barrier_line.ts), under the label the playtest gives the plan. Empty since GH-3293: every plan wins all 30
+ *  seeds, Jurf Nadi IV's seed 15 and the four-tile line's seed 19 among them. */
 export const SWEEP_PINNED_MISSES: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_4_subterranean: [15],
   ...Object.fromEntries(Object.entries(BARRIER_LINE_LOSS_EXEMPT).map(([id, seeds]) => [`${id} (barrier line)`, seeds])),
 };
 

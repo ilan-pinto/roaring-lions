@@ -1,9 +1,13 @@
 // Foot separation groundwork (GH-1360 S5a-1, spec docs/superpowers/specs/2026-11-15-unit-spacing-design.md §3.3
-// items 1 and 3, §4): the circle fast path, the foot grid and the pair exemptions. No shipped type is a circle yet
-// (S5c turns foot on), so every footprint here is a TEST-ONLY literal, and every expected number is a literal with
-// its arithmetic beside it. Raw Q16.16 throughout: 65536 is one tile, 3277 is 0.05 tile.
+// items 1 and 3, §4): the circle fast path, the foot grid and the pair exemptions. The sim imports no data, so every
+// footprint here is a TEST-ONLY literal, and every expected number is a literal with its arithmetic beside it; the
+// shipped types' circles (S5c, GH-3293) are tested in tools/src/foot_footprint.test.ts. Raw Q16.16 throughout: 65536
+// is one tile, 3277 is 0.05 tile.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { DW_DEVICE } from './device-world.test-helper';
 import { fx, type Fx } from './fixed';
+import type { FormationJson } from './formation-template';
 import { Sim, type UnitTypeJson } from './sim';
 import { SEP_VALVE_TICKS } from './tuning';
 import { forkWitnessSeries } from './snapshot-witness';
@@ -249,6 +253,114 @@ describe('a team sent to the tile a knocked-out hull was bound for (GH-3322)', (
   });
 });
 
+// GH-3293: a halted body kept the tile it had been sent to, so the next one sent there took it for the head of a queue,
+// stopped behind it and counted its own order as done, however far short. Tanks did this before teams had bodies.
+describe('a unit sent to the tile a halted unit was bound for goes on to it', () => {
+  type Order = (sim: Sim, id: number) => void;
+  const move: Order = (sim, id) => go(sim, id, 30.5, 10.5);
+  // The order a camp gives everyone it builds, to one rally point.
+  const rally: Order = (sim, id) => sim.queueCommand({ kind: 'attackMove', ids: [id], x: f(30.5), y: f(10.5) });
+  const team40 = team('fs5_r40', 0.4);
+  // Ticks: 26 tiles is 520 at a team's 0.05 a tick and 174 at a hull's 0.15; the rest is the way round.
+  it.each([
+    ['a team behind a team', team40, team40, move, 700],
+    ['a hull behind a hull', CARRIER, CARRIER, move, 400],
+    ['a team behind a hull', CARRIER, team40, move, 700],
+    ['two teams to one rally point', team40, team40, rally, 700],
+  ] as const)('%s', (_name, firstType, secondType, order, ticks) => {
+    const sim = new Sim({ seed: 3, width: 48, height: 32, capacity: 8 });
+    const a = sim.addUnitType(firstType);
+    const b = firstType === secondType ? a : sim.addUnitType(secondType);
+    const first = sim.spawn(a, 0, f(8.5), f(10.5), EAST);
+    order(sim, first);
+    for (let tick = 0; tick < 60; tick++) sim.tick();
+    sim.queueCommand({ kind: 'halt', ids: [first] });
+    sim.tick();
+    const [x0, y0] = [sim.state.posX[first], sim.state.posY[first]];
+    expect(x0).toBeGreaterThan(f(11)); // it was on its way
+    expect(x0).toBeLessThan(f(20)); // and is well short
+    const second = sim.spawn(b, 0, f(4.5), f(10.5), EAST);
+    order(sim, second);
+    for (let tick = 0; tick < ticks; tick++) sim.tick();
+    expect(sim.state.moving[second]).toBe(0);
+    expect(Math.abs(sim.state.posX[second] - f(30.5))).toBeLessThanOrEqual(f(0.1));
+    expect(Math.abs(sim.state.posY[second] - f(10.5))).toBeLessThanOrEqual(f(0.1));
+    // The halted one stays halted, where it stood.
+    expect([sim.state.moving[first], sim.state.posX[first], sim.state.posY[first]]).toEqual([0, x0, y0]);
+  });
+});
+
+// The halt above writes the unit's own position as its goal, so "stopped at its goal" is true of it wherever it stands. Two
+// steps ask exactly that, and each has a halt that is not a player's order: the find of a device, and a Column's contact drill.
+describe('a halt on the way is not an arrival (GH-3293)', () => {
+  it.each([['no body', 0], ['a body', 0.4]] as const)('%s: a team halted by its find of a device, bound for its tunnel, does not go under there', (_n, r) => {
+    const sim = new Sim({ seed: 5, width: 40, height: 14, capacity: 16, humanHeld: [true, true] });
+    const route = sim.addTunnel({ id: 't', points: [[30, 6], [36, 6]], dig_tiles_per_s: 1, pre_dug: true, side: 1 });
+    const body = r > 0 ? { footprint: { half_length_tiles: r, half_width_tiles: r } } : {};
+    const type = sim.addUnitType({ ...team('fs5_finder', 0.4), sensors: { optics: 1, sight_tiles: 6, signature: 1 }, abilities: ['defuse'], mobility: { speed_tiles_s: 1, ...body } });
+    sim.addDeviceType(DW_DEVICE);
+    sim.addDevice('dw_charge', 14, 6, 0);
+    const u = sim.spawn(type, 1, f(4.5), f(6.5));
+    sim.queueCommand({ kind: 'enterTunnel', ids: [u], tunnel: route });
+    let found = false;
+    for (let tick = 0; tick < 200; tick++) found = sim.tick().some((e) => e.kind === 'deviceContact' && e.level === 'identified') || found;
+    expect(found).toBe(true);
+    expect(sim.state.moving[u]).toBe(0);
+    expect(sim.state.posX[u]).toBeLessThan(f(12)); // the mouth is at tile 30
+    expect(sim.state.tunnelIn[u]).toBe(-1);
+    // And its order is over, as a halt order ends it: put on the mouth later, it does not go under either.
+    sim.state.posX[u] = f(30.5);
+    sim.tick();
+    expect(sim.state.tunnelIn[u]).toBe(-1);
+  });
+
+  interface Med {
+    medState: Uint8Array;
+    medTarget: Int32Array;
+    fmDuty: Uint8Array;
+    fgState: Uint8Array;
+    startDrag(m: number, w: number, tile: number): void;
+  }
+  it.each([['no body', 0], ['a body', 0.45]] as const)("%s: a medic dragging a man clear when his Column halts takes him the whole way", (_n, r) => {
+    const sim = new Sim({ seed: 3, width: 48, height: 48, capacity: 32 });
+    sim.addUnitType({ id: 'fs5_down', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true }, mobility: { speed_tiles_s: 0.12 }, sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 } });
+    const body = r > 0 ? { footprint: { half_length_tiles: r, half_width_tiles: r } } : {};
+    const rifles = sim.addUnitType({ ...team('fs5_rifles', 0.4), hull: { ...SOFT, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type: 'fs5_down' } }, mobility: { speed_tiles_s: 1 } });
+    const medic = sim.addUnitType({
+      ...team('fs5_medic', 0.45), abilities: ['rescue'], hull: { ...SOFT, hp: 200, figures: 2, transport_slots: 1, can_carry: ['wounded'] },
+      mobility: { speed_tiles_s: 1, ...body }, rescue: { radius_tiles: 8, treat_s: 6, drag_speed_mult: 0.5, carry_speed_mult: 0.75 },
+    });
+    sim.addFormationType(JSON.parse(readFileSync(new URL('../../../data/formations/column.json', import.meta.url), 'utf8')) as FormationJson);
+    const a = sim.spawn(rifles, 0, f(24.5), f(30.5));
+    const b = sim.spawn(rifles, 0, f(25.5), f(30.5));
+    const m = sim.spawn(medic, 0, f(24.5), f(31.5));
+    sim.queueCommand({ kind: 'move', ids: [a, b, m], x: f(24.5), y: f(8.5), formation: 'column' });
+    for (let tick = 0; tick < 30; tick++) sim.tick();
+    // One man of `a` goes down with nobody to blame for it, so the Column marches on and the medic is called out to him.
+    sim.debugSplash(sim.state.posX[a], sim.state.posY[a], fx.fromInt(100), fx.fromInt(100), f(0.2), -1, -1);
+    const med = sim as unknown as Med;
+    for (let tick = 0; tick < 10 && med.medTarget[m] < 0; tick++) sim.tick();
+    const w = med.medTarget[m];
+    expect(w).toBeGreaterThanOrEqual(0);
+    expect(med.fmDuty[m]).toBe(2); // OUT
+    // Poked: he takes hold of the man at once, with a tile two west to drag him to (the sim's own writer of a drag).
+    sim.state.posX[w] = sim.state.posX[m];
+    sim.state.posY[w] = sim.state.posY[m];
+    const tx = (sim.state.posX[m] >> 16) - 2;
+    med.startDrag(m, w, (sim.state.posY[m] >> 16) * 48 + tx);
+    const dragging = med.medState[m];
+    expect(med.fgState[0]).toBe(1); // marching
+    // An enemy's round lands by `b`: that is the contact, and its halt drill runs over every member, the medic too.
+    const foe = sim.spawn(rifles, 1, f(40.5), f(40.5));
+    sim.debugSplash(sim.state.posX[b], sim.state.posY[b], fx.fromInt(1), 0, f(0.2), foe, -1);
+    for (let tick = 0; tick < 3; tick++) sim.tick();
+    expect(med.fgState[0]).toBe(3); // in contact
+    expect(med.medState[m]).toBe(dragging);
+    for (let tick = 0; tick < 300 && med.medState[m] === dragging; tick++) sim.tick();
+    expect(sim.state.posX[m]).toBe(fx.fromInt(tx) + 32768);
+  });
+});
+
 describe('the circle fast path, a circle against a hull (GH-1360 §3.3 item 1)', () => {
   // The hull at (10, 10) facing east: segment x 9.5..10.5 on y = 10 (half length 1.0 less half width 0.5), radius
   // 0.5. A circle of r 0.5 is in contact with it at 1.0 tile from the segment.
@@ -434,6 +546,88 @@ describe('pair exemption: a medic and his casualty (GH-1360 §3.3 item 3)', () =
     // the goal), the next tick sends him again, and he is never treated.
     expect(treated).toBe(240);
     expect(dist(sim, medic, w)).toBeLessThanOrEqual(f(2));
+  });
+});
+
+describe('pair exemption: a medic delivering a casualty and the carrier he hands it to (GH-3293, the S5c note on GH-1360)', () => {
+  const WOUNDED: UnitTypeJson = {
+    id: 'fs5c_wounded', role: 'wounded', hull: { hp: 30, armor: { front: 0, side: 0, rear: 0 }, can_embark: true },
+    mobility: { speed_tiles_s: 0.12 }, sensors: { optics: 0.5, sight_tiles: 0, signature: 0.3 },
+  };
+  const BLEEDER: UnitTypeJson = {
+    id: 'fs5c_bleeder', role: 'infantry',
+    hull: { hp: 400, armor: { front: 10, side: 10, rear: 10 }, figures: 4, wounds: { wound_chance: 1, bleed_s: 60, type: 'fs5c_wounded' } },
+    mobility: { speed_tiles_s: 0.9 }, sensors: { optics: 1, sight_tiles: 8, signature: 0.6 },
+  };
+  const SHOOTER: UnitTypeJson = { id: 'fs5c_shooter', role: 'infantry', hull: SOFT, mobility: { speed_tiles_s: 0.9 }, sensors: SENSORS };
+  /** The shipped medic's body: a circle of r 0.45. */
+  const MEDIC: UnitTypeJson = {
+    id: 'fs5c_medic', role: 'infantry', abilities: ['rescue'],
+    hull: { hp: 200, armor: { front: 10, side: 10, rear: 10 }, transport_slots: 1, can_carry: ['wounded'] },
+    mobility: { speed_tiles_s: 1, footprint: { half_length_tiles: 0.45, half_width_tiles: 0.45 } },
+    sensors: { optics: 1, sight_tiles: 8, signature: 0.6 },
+    rescue: { radius_tiles: 12, treat_s: 6, drag_speed_mult: 1, carry_speed_mult: 1 },
+  };
+  /** A Namer's footprint, with seats that take wounded: its tail is 0.53 + 0.69 = 1.22 tiles behind its centre. */
+  const NAMER: UnitTypeJson = {
+    ...CARRIER, id: 'fs5c_namer', hull: { ...HULL, transport_slots: 4, can_carry: ['wounded'] },
+    mobility: { ...CARRIER.mobility, footprint: { half_length_tiles: 1.22, half_width_tiles: 0.69 } },
+  };
+  it('from the tail of a parked Namer he walks straight to the hand-over: never blocked, never steered, no valve', () => {
+    const sim = new Sim({ seed: 0x7070_3293, width: 40, height: 20, capacity: 16 });
+    const wt = sim.addUnitType(WOUNDED);
+    const bt = sim.addUnitType(BLEEDER);
+    const st = sim.addUnitType(SHOOTER);
+    const mt = sim.addUnitType(MEDIC);
+    const nt = sim.addUnitType(NAMER);
+    const shooter = sim.spawn(st, 1, f(38.5), f(18.5), EAST);
+    const squad = sim.spawn(bt, 0, f(12.5), f(10.5), EAST);
+    const w = sim.entityCount;
+    (sim as unknown as { applyDamage(t: number, d: Fx, by: number): void }).applyDamage(squad, fx.fromInt(100), shooter);
+    expect([sim.state.woundState[w], sim.state.typeIdx[w]]).toEqual([1, wt]);
+    sim.debugKill(squad); // out of the medic's road east
+    const namer = sim.spawn(nt, 0, f(24.5), f(10.5), EAST); // facing east: the medic comes at its tail
+    const medic = sim.spawn(mt, 0, f(8.5), f(10.5), EAST);
+    const medState = (sim as unknown as { medState: Uint8Array }).medState;
+    let seated = -1;
+    let delivering = 0;
+    let nearest = Infinity;
+    for (let tick = 1; tick <= 900 && seated < 0; tick++) {
+      sim.tick();
+      if (carriedBy(sim)[w] === namer) seated = tick;
+      if (carriedBy(sim)[w] !== medic) continue;
+      delivering++;
+      nearest = Math.min(nearest, dist(sim, medic, namer));
+      expect(raw(sim).sepWait[medic], `tick ${tick}`).toBe(0); // the valve never starts
+      expect(raw(sim).sepLast[medic], `tick ${tick}`).toBe(0); // and nothing ever blocked him
+      expect(sim.state.posY[medic], `tick ${tick}`).toBe(f(10.5)); // straight up the axis, no steer
+      expect(medState[medic], `tick ${tick}`).not.toBe(0);
+    }
+    expect(seated).toBeGreaterThan(0);
+    expect(delivering).toBeGreaterThan(100); // he did carry him the 12 tiles
+    // The hand-over happens inside LOAD_RANGE (1.5 tiles), which is INSIDE contact at the tail (0.53 + 0.69 + 0.45 = 1.67).
+    expect(nearest).toBeLessThanOrEqual(f(1.5));
+    expect(nearest).toBeGreaterThan(f(1.4));
+  });
+  it('only while he delivers, only his own side, and only a carrier that takes wounded and is no medic itself', () => {
+    const ex = (sim: Sim, i: number, j: number): boolean => (sim as unknown as { sepExempt(i: number, j: number): boolean }).sepExempt(i, j);
+    const sim = new Sim({ seed: 12, width: 32, height: 20, capacity: 8 });
+    const mt = sim.addUnitType(MEDIC);
+    const nt = sim.addUnitType(NAMER);
+    const plain = sim.addUnitType(CARRIER); // seats, and none for wounded
+    const medic = sim.spawn(mt, 0, f(8.5), f(10.5), EAST);
+    const namer = sim.spawn(nt, 0, f(12.5), f(10.5), EAST);
+    const theirs = sim.spawn(nt, 1, f(12.5), f(14.5), EAST);
+    const truck = sim.spawn(plain, 0, f(12.5), f(6.5), EAST);
+    const other = sim.spawn(mt, 0, f(8.5), f(14.5), EAST); // a second medic: he carries wounded, and is not a carrier to hand to
+    const state = (sim as unknown as { medState: Uint8Array }).medState;
+    const pairs = (): boolean[] => [namer, theirs, truck, other].flatMap((c) => [ex(sim, medic, c), ex(sim, c, medic)]);
+    for (const idle of [0, 1, 2, 3, 5, 6, 7, 8]) { // every state but MED_DELIVERING (4, tuning.ts)
+      state[medic] = idle;
+      expect(pairs(), String(idle)).toEqual([false, false, false, false, false, false, false, false]);
+    }
+    state[medic] = 4;
+    expect(pairs()).toEqual([true, true, false, false, false, false, false, false]);
   });
 });
 

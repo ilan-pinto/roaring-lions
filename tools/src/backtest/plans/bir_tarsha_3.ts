@@ -145,6 +145,12 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
         px = Math.max(1, p.x + side[0] * 5.5);
         py = Math.max(1, p.y + side[1] * 5.5);
       }
+      // Seed 13 (GH-3293): the last guard had fallen back, hurt, to (35.9, 17.5), under the lane post at (37, 20). From the east every stand-off
+      // point that saw it was in the post's reach too, and three squads were lost there one after another. A guard standing that close to a
+      // post is taken from due north, where the squads reach it and the post does not reach them (a shanty stands beside him on the east side, so
+      // a tile and a half east of due north sees nothing). If none falls in STALL orders the sides are taken in turn, as above.
+      const underPost = still < STALL && POSTS.some((c) => Math.hypot(p.x - c[0], p.y - c[1]) < 4);
+      if (underPost) { px = p.x; py = p.y - 7.7; }
       // Never stop inside the reach of the two firing positions on the lane.
       while (py > 2 && POSTS.some((c) => Math.hypot(px - c[0], py - c[1]) < 7.6)) py -= 0.5;
       if (t !== aim || s % 16 === 0) {
@@ -154,8 +160,8 @@ export const bt3Plan: Plan = (sim, _rt, ids, at) => {
         }
         aim = t;
         sim.queueCommand({ kind: 'attackMove', ids: force(), ...M(px, py) });
-        const sx = cx + ((p.x - cx) / d) * Math.max(0, d - 11);
-        let sy = cy + ((p.y - cy) / d) * Math.max(0, d - 11);
+        const sx = underPost ? p.x : cx + ((p.x - cx) / d) * Math.max(0, d - 11);
+        let sy = underPost ? p.y - 11 : cy + ((p.y - cy) / d) * Math.max(0, d - 11);
         while (sy > 2 && POSTS.some((c) => Math.hypot(sx - c[0], sy - c[1]) < 7.6)) sy -= 0.5;
         sim.queueCommand({ kind: 'move', ids: live(snip), ...M(sx, sy) });
       }

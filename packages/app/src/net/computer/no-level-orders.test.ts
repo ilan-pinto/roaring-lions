@@ -6,6 +6,9 @@
  * tree BEFORE the memory existed (epoch-11/fog 4683f3782), eight seeds each, and every command the seat released was folded into the
  * numbers below, in order, with its tick (per seed: how many commands, and their hash). The human marches on the middle of the map at tick 100, so contacts come into sight and leave it again.
  *
+ * Read again for GH-3293 (30 Dec 2026): teams on foot have bodies, so the same seat sees other fights and orders other units. The seat's own code is not
+ * touched there, and on dev it still read the numbers of the tree before the memory, so today's stand for the same seat.
+ *
  * Falsified in the commit that added the memory: with it turned on for a commander that names none, the camp room's lines move. The
  * mirror room's do not, and cannot: a seat with no level sends no scout, so the tile it last saw a contact on is still in its own sight
  * at the next decision and the entry is dropped there (the same held with the human walking home again at tick 500). That room pins the
@@ -59,15 +62,15 @@ const read = (req: OfflineRequest): string[] => SEEDS.map((seed) => { const r = 
 describe('a computer seat with no level gives the orders it gave before the contact memory', () => {
   it('tel_marum, mirror room', () => {
     expect(read(MIRROR)).toEqual([
-      '1234 33 2361230207', '1235 34 2140830383', '1236 39 1170490014', '1237 2 111365733',
-      '1238 13 238387846', '1239 26 1133383097', '1240 1 2204113909', '1241 16 1259566576',
+      '1234 32 3029384852', '1235 27 2639906476', '1236 34 279892224', '1237 5 528967187',
+      '1238 23 975288205', '1239 8 3201967373', '1240 2 3306550230', '1241 33 3772208963',
     ]);
   }, 300_000);
 
   it('wadi_tarfan, camp room (production and the guard are live)', () => {
     expect(read(CAMP_ROOM)).toEqual([
-      '1234 25 1480261086', '1235 11 2176604414', '1236 2 1596527770', '1237 27 284352332',
-      '1238 17 3911779075', '1239 30 939168266', '1240 4 4070400392', '1241 1 2282600360',
+      '1234 4 2913215259', '1235 37 3780307858', '1236 3 4119376488', '1237 5 1280718748',
+      '1238 35 292998412', '1239 23 2351974111', '1240 3 2440958174', '1241 1 2282600360',
     ]);
   }, 300_000);
 });
