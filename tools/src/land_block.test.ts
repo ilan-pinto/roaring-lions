@@ -169,6 +169,14 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...level, land: { plants: 'clumps', ground: 'calm' } }, 'level.json')).toEqual([]);
   });
 
+  it('GH-3348: tree groups by the groves need the clumps and a grove tile', () => {
+    // Falsify: drop either test of `land.tree_groups` from validate_land.mjs.
+    const grove = { ...RIDGE, rows: [...RIDGE.rows.slice(0, 7), '...oo...'] };
+    expect(landFailures({ ...grove, land: { plants: 'clumps', tree_groups: 'by_groves' } }, 'g.json')).toEqual([]);
+    expect(landFailures({ ...grove, land: { tree_groups: 'by_groves' } }, 'g.json')).toEqual(["g.json: land.tree_groups places the clumps' trees, but land.plants is not set, so there are none"]);
+    expect(landFailures({ ...RIDGE, land: { plants: 'clumps', tree_groups: 'by_groves' } }, 'r.json')).toEqual(['r.json: land.tree_groups keeps the trees by the groves, but the map has no "o" tile, so none would stand']);
+  });
+
   it('keeps the same theme list, and the same grounds for each theme, as @lions/data', () => {
     expect(GATE_LAND_THEMES).toEqual([...LAND_THEMES]);
     expect(GATE_LAND_GROUND_BY_THEME).toEqual({ ...LAND_GROUND_BY_THEME });

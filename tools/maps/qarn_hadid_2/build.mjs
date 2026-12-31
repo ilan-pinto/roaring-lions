@@ -10,7 +10,9 @@
 //
 //   - THE FIGHT KEEPS ITS DISTANCES. The shoulder (the switchback, its gate, the road up from the start line and the cover
 //     beside it) is drawn from the same sketch as the 48x48 map, moved by SHIFT (+21, +50). A vehicle still climbs it in 38
-//     tiles from the start. The three legs, the two ribs and their levels are the map's identity and are not re-proportioned.
+//     tiles from the start, and the first drive takes as long: a Lavi 40 s, a Namer 32 s, an Eitan 24 s and a rifle squad 47 s
+//     from where the mission puts them to the gate, on this map and on the 48x48 one. The three legs, the two ribs and their levels are the map's
+//     identity and are not re-proportioned.
 //   - THE FLANK IS REAL. The notch is 51 tiles east of the shoulder gate (20 before). A man who finds the shoulder shut walks
 //     99 tiles to the north junction by the notch (40 before). A rock spur north of the wall stands between the two gate
 //     fields, so the lateral road goes round its tip and neither gate sees the other's field.
@@ -23,8 +25,10 @@
 //   - A REASON TO LEAVE THE SHOULDER. North: the battery falls back onto a terrace from which it still reaches the shoulder, past
 //     two low rises to wait behind. South: a second track to the notch runs behind a swell the hollow cannot see over. The outer
 //     rows are scenery.
+//   - TREES IN GROVES. The olives stand in groves by the town, the roads and the edges, with open ground between (`GROVES`).
+//   - NO MORE CUT ROCK THAN THE 48x48 MAPS MAY HAVE: under 60,000 triangles (`land-hills.test.ts`, `land-round.test.ts`).
 //
-// The symbols are the 48x48 map's own (. 1 2 ^ b d n r and the buildings a h s w). The village has 19 buildings (8 before); the
+// The symbols are the 48x48 map's own (. 1 2 ^ b d n r and the buildings a h s w) and the olive grove, o. The village has 19 buildings (8 before); the
 // mission adds 4. The rock is written by hand, in steps of changing length and never one tile thick: the limestone ground cuts
 // it into blocks, and an even step draws as a staircase.
 //
@@ -46,8 +50,8 @@ export const MAP_PATH = join(ROOT, 'data', 'maps', `${ID}.json`);
 
 const N = SIZE;
 
-/** The limestone ground, the same five lines as the other six hill maps (GH-3389). */
-export const LAND = { cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' };
+/** The limestone ground, the same five lines as the other six hill maps (GH-3389), and the trees by the groves: this map is 6.7 times theirs. */
+export const LAND = { cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive', tree_groups: 'by_groves' };
 
 /** What the shoulder's ground moved by, from the 48x48 map: the mission's positions around the shoulder move by the same. */
 export const SHIFT = [21, 50];
@@ -60,15 +64,10 @@ export const WALL_LEVEL = 5;
  *  of ONE level inside the rock is what the renderer leaves uncut when a map has more rock edge than it can afford (`cliffSpare`). */
 export const TABLE_LEVEL = 7;
 export const TABLES = [
-  [0, 65, [[0, 7], [0, 11], [0, 14], [0, 16], [0, 17], [0, 17], [0, 15], [0, 12], [0, 9], [0, 4]]],
-  [25, 66, [[1, 4], [0, 5], [0, 5], [0, 5], [0, 5], [1, 4], [2, 3]]], // these two hold the switchback's legs: no road stands over its rock
-  [44, 64, [[6, 5], [0, 12], [0, 15], [0, 17], [0, 18], [0, 18], [0, 17], [0, 16], [3, 12], [6, 8], [7, 4]]],
-  [67, 66, [[1, 5], [0, 9], [0, 12], [1, 12], [3, 10], [4, 7]]],
-  [101, 65, [[17, 5], [13, 10], [5, 18], [2, 21], [0, 23], [1, 22], [4, 19], [6, 17], [9, 11], [12, 5]]],
+  [18, 66, [[7, 5], [3, 9], [0, 12], [1, 11], [4, 8], [7, 4], [9, 2]]], // these two hold the switchback's legs: no road stands over its rock
+  [44, 64, [[6, 5], [0, 11], [0, 14], [0, 16], [0, 17], [0, 15], [2, 11], [5, 5]]],
+  [106, 66, [[10, 6], [3, 14], [0, 18], [2, 15], [7, 7]]],
 ];
-/** Where a face steps down on its way out, two levels under the top: [x, y, w, h], the rock in it alone. */
-export const LEDGES = [[5, 57, 6, 3], [102, 58, 6, 2], [51, 80, 4, 2], [110, 80, 7, 3]];
-export const LEDGE_LEVEL = 3;
 /** The notch: a straight cutting three tiles wide at plain level, with a two-row ditch that stops wheels. */
 export const NOTCH = { x0: 85, x1: 87, road: 86, ditch: [69, 70] };
 /** The spur north of the wall, between the two gate fields. */
@@ -143,23 +142,16 @@ export const START_COVER = [
 /** How far the rock stands out from the wall, as runs of [tiles, rows], west to east. Written by hand, with steps of changing length:
  *  an even step is drawn as a staircase. Each list covers the 124 columns and is 0 at the shoulder's cutting and at the notch. */
 export const FACE_NORTH = [
-  [3, 1], [2, 2], [6, 4], [3, 3], [2, 1], [5, 0], [4, 2], [3, 1], [22, 0], [5, 1], [5, 0], [6, 0], [4, 1], [7, 0], [3, 1], [4, 0],
-  [2, 0], [5, 0], [2, 1], [3, 3], [5, 4], [2, 3], [3, 1], [2, 0], [2, 1], [2, 3], [6, 5], [3, 4], [3, 2],
+  [3, 1], [2, 2], [6, 3], [3, 2], [2, 1], [5, 0], [4, 1], [3, 0], [22, 0], [5, 1], [5, 0], [6, 0], [4, 1], [7, 0], [3, 1], [4, 0],
+  [2, 0], [5, 0], [2, 1], [3, 2], [5, 3], [2, 2], [3, 1], [2, 0], [2, 1], [2, 2], [6, 4], [3, 3], [3, 1],
 ];
 export const FACE_SOUTH = [
-  [2, 0], [2, 2], [5, 4], [2, 3], [4, 1], [6, 2], [3, 1], [21, 0], [4, 1], [2, 2], [5, 4], [3, 3], [2, 2], [4, 1], [18, 0], [7, 0],
-  [2, 1], [4, 3], [3, 2], [5, 0], [3, 1], [2, 3], [6, 5], [2, 4], [4, 2], [3, 1],
+  [3, 0], [2, 1], [6, 3], [3, 2], [7, 1], [3, 0], [3, 0], [18, 0], [4, 1], [3, 2], [6, 3], [4, 2], [4, 1], [18, 0], [7, 0],
+  [3, 1], [4, 2], [3, 1], [5, 0], [3, 1], [2, 2], [6, 4], [3, 3], [4, 1],
 ];
-/** The rock in the map's corners: how many tiles deep, row by row from the edge of the map. */
-export const CORNERS = {
-  nw: [12, 12, 11, 9, 9, 8, 6, 6, 5, 3, 3, 3, 2, 2],
-  ne: [15, 15, 13, 12, 12, 10, 10, 9, 7, 7, 7, 5, 5, 4, 4, 2, 2],
-  sw: [13, 13, 12, 10, 9, 9, 7, 7, 6, 6, 4, 4, 2, 2, 2],
-  se: [16, 16, 13, 13, 10, 9, 7, 7, 4, 4, 2, 2],
-};
 /** The horn: a rock knoll in the notch's field, [first column, tiles] by row, from HORN_AT. */
 export const HORN_AT = [99, 36];
-export const HORN = [[3, 2], [2, 5], [0, 8], [0, 9], [1, 8], [1, 7], [2, 6], [4, 3]];
+export const HORN = [[3, 3], [1, 7], [0, 9], [0, 9], [1, 7], [3, 4]];
 
 /** The village on the plateau: [x, y, w, h, symbol]. Two blocks of one symbol never touch (the loader would join them). */
 export const VILLAGE = [
@@ -169,6 +161,16 @@ export const VILLAGE = [
   [46, 4, 3, 2, 'w'], [70, 17, 3, 2, 'w'],
   [70, 6, 2, 2, 's'], [55, 20, 2, 2, 's'], [68, 21, 2, 2, 's'], [74, 20, 2, 2, 's'],
 ];
+
+/** The olive groves: [centre x, centre y, half width, half height]. Round the town, by the roads and in the low ground, with open ground
+ *  between them; `inGrove` breaks each outline. Olives are cover, so none stands on the fight's own ground (`KEPT_CLEAR`). */
+export const GROVES = [
+  [36, 10, 6, 5], [85, 11, 6, 6], [66, 29, 6, 3], [44, 28, 7, 3], // round the town
+  [73, 48, 4, 5], [25, 54, 6, 4], [100, 55, 5, 3], // by the lateral road and the village road
+  [36, 112, 7, 4], [53, 113, 6, 3], [105, 98, 5, 6], [78, 113, 8, 3], // by the south road and the southern track
+  [9, 24, 6, 5], [111, 21, 7, 5], [10, 100, 6, 5],
+];
+const inGrove = (x, y) => GROVES.some(([cx, cy, w, h]) => ((x - cx) / w) ** 2 + ((y - cy) / h) ** 2 < 0.7 + (hash(x >> 1, y >> 1, 21) % 100) / 180);
 
 /** Ground the scatter and the clumps keep off: the fight's own ground, which stays as it was, and the village. [x, y, w, h] */
 export const KEPT_CLEAR = [
@@ -247,15 +249,7 @@ export function tileMap() {
     if (x % 2 === 1 && !(x >= 41 && x <= 43) && !(x >= NOTCH.x0 - 1 && x <= NOTCH.x1 + 1)) el[WALL.bottom + 1][x] = 2;
   }
 
-  // --- 2. rock: the corners, the horn, the wall, what stands out of its faces, and the spur --------------------------------------------
-  for (const [corner, depths] of Object.entries(CORNERS)) {
-    depths.forEach((deep, j) => {
-      for (let i = 0; i < deep; i++) {
-        const y = corner[0] === 'n' ? j : N - 1 - j;
-        put(corner[1] === 'w' ? i : N - 1 - i, y, '^', (corner[0] === 'n' ? 4 : 3) + (i + j < deep / 2 ? 1 : 0));
-      }
-    });
-  }
+  // --- 2. rock: the horn, the wall, what stands out of its faces, and the spur --------------------------------------------
   // the horn, with scree round it
   for (let dy = -2; dy < HORN.length + 2; dy++) {
     for (let dx = -2; dx < 12; dx++) {
@@ -263,7 +257,7 @@ export function tileMap() {
       const [a, n] = HORN[near];
       const x = HORN_AT[0] + dx;
       const y = HORN_AT[1] + dy;
-      if (dy === near && dx >= a && dx < a + n) put(x, y, '^', dx > a && dx < a + n - 1 && dy > 1 && dy < 6 ? 5 : 4);
+      if (dy === near && dx >= a && dx < a + n) put(x, y, '^', dx > a && dx < a + n - 1 && dy > 0 && dy < HORN.length - 1 ? 5 : 4);
       else if (dx >= a - 2 && dx < a + n + 2 && hash(x, y, 5) % 100 < 60) put(x, y, 'b');
     }
   }
@@ -276,7 +270,6 @@ export function tileMap() {
     if (x !== N) throw new Error(`a face of the wall covers ${x} columns, not ${N}`);
   }
   for (const [x0, y0, rows] of TABLES) rows.forEach(([dx, n], j) => { for (let i = 0; i < n; i++) put(x0 + dx + i, y0 + j, '^', TABLE_LEVEL); });
-  for (const [x0, y0, w, h] of LEDGES) for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (t[y][x] === '^') el[y][x] = LEDGE_LEVEL;
   SPUR_ROWS.forEach(([a, b], j) => {
     for (let x = a; x <= b; x++) put(x, SPUR.top + j, '^', j >= 6 ? 5 : j >= 2 ? 4 : 3);
   });
@@ -369,6 +362,7 @@ export function tileMap() {
   const inWall = (y) => y >= WALL.top && y <= WALL.bottom; // the legs and the cuttings stay bare
   const free = (x, y) =>
     x > 0 && y > 0 && x < N - 1 && y < N - 1 && !inWall(y) && t[y][x] === '.' && !nearRoad(x, y) && !KEPT_CLEAR.some((r) => inRect(x, y, r));
+  for (let y = 1; y < N - 1; y++) for (let x = 1; x < N - 1; x++) if (inGrove(x, y) && free(x, y)) put(x, y, 'o');
   for (let cy = 0; cy * 9 < N; cy++) {
     for (let cx = 0; cx * 9 < N; cx++) {
       const h = hash(cx, cy, 11);

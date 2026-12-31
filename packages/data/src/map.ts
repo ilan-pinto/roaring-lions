@@ -222,6 +222,7 @@ export interface MapLandJson {
   plants?: string;
   ground?: string;
   trees?: string;
+  tree_groups?: string;
   soil?: number;
   dust?: number;
   rock_step?: number;
@@ -246,6 +247,10 @@ export interface MapLand {
   ground?: 'calm' | 'coast' | 'gravel' | 'salt';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
+  /** GH-3348: the open ground's small groups of trees stand within `TREE_GROVE_REACH` tiles of a grove tile and nowhere else
+   *  (the app's `tree-clear.ts`). Absent, they stand all over the open ground, one to a cell of seven tiles: on a 48x48 map
+   *  that reads as a plain with trees, on a 124x124 one, seen whole, as dots on a grid. */
+  tree_groups?: 'by_groves';
   /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
    *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
    *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
@@ -257,7 +262,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'], tree_groups: ['by_groves'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {

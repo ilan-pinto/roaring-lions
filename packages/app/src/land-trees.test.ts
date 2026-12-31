@@ -313,3 +313,27 @@ describe.each(Object.keys(FORMED_UP))('GH-3187 %s with the whole block: no body 
     if (at.length > 0) expect(nearest).toBeGreaterThan(1);
   });
 });
+
+describe('GH-3348 land.tree_groups: the trees of the open ground stand by the groves', () => {
+  /** The olives of the 124x124 map more than `far` tiles, along either axis, from a grove tile. LITERAL: 9, the six tiles a group is anchored
+   *  within and the three its trees can stand from that tile. */
+  const strays = (json: MapJson, far = 9): { trees: number; far: number } => {
+    const { decor } = placed(json);
+    const olives = decor.filter((p) => p.family === 'old_olive');
+    const groves = json.rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === 'o' ? [[x, y] as const] : [])));
+    return { trees: olives.length, far: olives.filter((p) => !groves.some(([x, y]) => Math.max(Math.abs(p.x - x - 0.5), Math.abs(p.z - y - 0.5)) <= far)).length };
+  };
+  const json = shipped.qarn_hadid_2 as MapJson;
+
+  it('no tree of Qarn Hadid II stands out on the plain, and without the setting many do', () => {
+    // Falsify: drop the `by_groves` block from `treeClearMask`: the first line reads what the second does.
+    const by = strays(json);
+    expect(by.far).toBe(0);
+    // No more trees than the map had with one group to every cell of seven tiles: 322.
+    expect(by.trees).toBeGreaterThan(200);
+    expect(by.trees).toBeLessThanOrEqual(322);
+    const land = { ...json.land };
+    delete land.tree_groups;
+    expect(strays({ ...json, land } as MapJson).far).toBeGreaterThan(100);
+  });
+});

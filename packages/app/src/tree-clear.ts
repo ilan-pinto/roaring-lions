@@ -31,7 +31,7 @@
  * Presentation only. It reads the map and a flow field of its own and gives the renderer one byte a tile; the sim never
  * sees it, and it is the same for every mode a map is played in, so a map has one picture.
  */
-import { mapManifest, type MapSummary, type ParsedMap } from '@lions/data';
+import { DECOR, mapManifest, type MapSummary, type ParsedMap } from '@lions/data';
 import { FlowField } from '@lions/sim';
 import { ORCHARD_GROVE } from './terrain-themes';
 
@@ -67,6 +67,10 @@ export const TREE_CLEAR_CAMP = 2;
  */
 export const TREE_CLEAR_MIDDLE = 4;
 export const TREE_MIDDLE_TILES = 2;
+/** GH-3348: how far, in tiles along either axis, the open ground's groups of trees stand from a grove tile on a map whose file
+ *  says `land.tree_groups: "by_groves"`. A group keeps three tiles off a grove already (`TREE_GROUP_EDGE_TILES`), so this
+ *  leaves it a belt of three or four: the ragged edge of a grove, and open ground beyond it. */
+export const TREE_GROVE_REACH = 6;
 /** A marker whose name holds this word is where a force forms up. */
 const CAMP_MARKER = /start/;
 
@@ -200,11 +204,11 @@ export const FORMED_UP: Readonly<Record<string, readonly (readonly [number, numb
     [56, 5], [72, 6], [62, 8], [60, 9], [55, 10], [57, 10], [59, 10], [57, 11], [48, 12], [55, 12], [57, 12], [59, 12],
     [61, 12], [63, 12], [60, 13], [53, 14], [56, 14], [59, 14], [62, 14], [65, 14], [59, 15], [60, 15], [61, 15], [67, 15],
     [69, 16], [56, 17], [59, 17], [73, 17], [58, 18], [57, 19], [65, 19], [54, 20], [61, 21], [71, 25], [54, 30], [45, 58],
-    [46, 58], [47, 58], [34, 59], [37, 60], [86, 60], [87, 60], [35, 63], [45, 79], [74, 79], [80, 79], [50, 81], [39, 88],
-    [42, 88], [45, 88], [48, 88], [51, 88], [40, 90], [43, 90], [46, 90], [49, 90], [52, 90], [42, 91], [45, 91], [48, 91],
-    [51, 91], [72, 92], [37, 93], [39, 93], [41, 93], [43, 93], [45, 93], [46, 93], [47, 93], [49, 93], [51, 93], [53, 93],
-    [37, 95], [39, 95], [41, 95], [43, 95], [44, 95], [45, 95], [46, 95], [47, 95], [48, 95], [49, 95], [50, 95], [51, 95],
-    [53, 95], [44, 97], [45, 97], [46, 97], [47, 97], [48, 97],
+    [46, 58], [47, 58], [34, 59], [37, 60], [86, 60], [87, 60], [35, 63], [74, 79], [80, 79], [39, 88], [42, 88], [45, 88],
+    [48, 88], [51, 88], [40, 90], [43, 90], [46, 90], [49, 90], [52, 90], [42, 91], [45, 91], [48, 91], [51, 91], [72, 92],
+    [37, 93], [39, 93], [41, 93], [43, 93], [45, 93], [46, 93], [47, 93], [49, 93], [51, 93], [53, 93], [37, 95], [39, 95],
+    [41, 95], [43, 95], [44, 95], [45, 95], [46, 95], [47, 95], [48, 95], [49, 95], [50, 95], [51, 95], [53, 95], [44, 97],
+    [45, 97], [46, 97], [47, 97], [48, 97],
   ],
   // prettier-ignore
   qarn_hadid_3: [
@@ -233,7 +237,7 @@ export function authoredFor(id: string): AuthoredTiles {
   return written === undefined ? NONE : withFormedUp(id, written);
 }
 
-type MaskMap = Pick<ParsedMap, 'width' | 'height' | 'blocked' | 'boulder' | 'elevation' | 'markers' | 'zones' | 'tunnels' | 'grove'>;
+type MaskMap = Pick<ParsedMap, 'width' | 'height' | 'blocked' | 'boulder' | 'elevation' | 'markers' | 'zones' | 'tunnels' | 'grove'> & Partial<Pick<ParsedMap, 'land' | 'decor'>>;
 
 /**
  * The tiles of the cheapest route on wheels from `(sx, sy)` to the goal `field` was computed for, both ends included:
@@ -387,6 +391,13 @@ export function treeClearMask(
   grow(edge, placeClear, width, height, near);
   if (orchard) grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
   for (let t = 0; t < out.length; t++) if (near[t] !== 0) out[t] = 1 + TREE_CLEAR_CAMP;
+  if (map.land?.tree_groups === 'by_groves' && map.decor !== undefined) {
+    const groves = new Uint8Array(width * height);
+    for (let t = 0; t < groves.length; t++) groves[t] = map.decor[t] === DECOR.grove ? 1 : 0;
+    const by = new Uint8Array(width * height);
+    grow(groves, TREE_GROVE_REACH, width, height, by);
+    for (let t = 0; t < out.length; t++) if (by[t] === 0 && out[t] === 0) out[t] = 1;
+  }
   // Every such tile is within `TREE_CLEAR_TILES` of its marker already, so the bit never turns a 0 into a kept tile.
   const reach = Math.floor(TREE_MIDDLE_TILES);
   for (const [mx, my] of Object.values(map.markers)) {

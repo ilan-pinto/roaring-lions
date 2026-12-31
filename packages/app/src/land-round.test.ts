@@ -108,7 +108,7 @@ const HILLS = ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm
  */
 const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: number; bare: number; edge: number; mound?: number }>> = {
   qarn_hadid: { rock: 140, seen: 130, corners: 4, bare: 150, edge: 185 },
-  qarn_hadid_2: { rock: 720, seen: 670, corners: 11, bare: 1350, edge: 1200 }, // the 124x124 map of 31 Dec 2026 (GH-3348): 743, 692, 11, 1,398, 1,239
+  qarn_hadid_2: { rock: 505, seen: 495, corners: 8, bare: 1090, edge: 1500 }, // the 124x124 map of 31 Dec 2026 (GH-3348): 520, 511, 8, 1,126, 1,565
   qarn_hadid_3: { rock: 85, seen: 65, corners: 2, bare: 95, edge: 240, mound: 40 },
   umm_zeitoun: { rock: 28, seen: 16, corners: 0, bare: 12, edge: 30 },
   umm_zeitoun_2: { rock: 105, seen: 80, corners: 0, bare: 60, edge: 32, mound: 12 },
@@ -545,8 +545,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
   it('costs little: at most 6,000 triangles and one object in twelve more than the straight cut, and the cut under 60,000', () => {
     const tris = (of: Built): number => of.ground.mesh.indices.length / 3;
     expect(tris(b) - tris(plain)).toBeLessThan(6000);
-    // GH-3348: Qarn Hadid II is 124x124 and over the 48x48 maps' budget (`OVER` in `land-hills.test.ts`): 90,352.
-    expect(tris(b) - tris(build(id, undefined, false))).toBeLessThan(id === 'qarn_hadid_2' ? 92_000 : 60_000);
+    expect(tris(b) - tris(build(id, undefined, false))).toBeLessThan(60_000);
     expect(b.decor.length).toBeLessThan(plain.decor.length * (13 / 12));
   });
 });
@@ -556,7 +555,7 @@ describe.each(CASES)('GH-3187 land.outline on %s, %s', (id, outline) => {
 describe('the wall at the map\'s own edge is one rock: a cut block\'s side and the plain rock beside it are one stone, lit alike', () => {
   it.each([
     ['qarn_hadid', 5],
-    ['qarn_hadid_2', 77],
+    ['qarn_hadid_2', 18],
     ['qarn_hadid_3', 47],
     ['tel_marum', 60],
     ['tel_marum_2', 9],

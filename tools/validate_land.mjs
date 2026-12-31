@@ -52,6 +52,11 @@ export function landFailures(m, label) {
       out.push(`${label}: land.${key} is read by ground: ${either(LAND_MIX_GROUNDS)} alone, but this block's ground is ${land.ground === undefined ? 'not named' : `"${land.ground}"`}`);
     }
   }
+  if (land.tree_groups !== undefined) {
+    const rows = Array.isArray(m.rows) ? m.rows : [];
+    if (land.plants === undefined) out.push(`${label}: land.tree_groups places the clumps' trees, but land.plants is not set, so there are none`);
+    if (!rows.some((row) => typeof row === 'string' && row.includes('o'))) out.push(`${label}: land.tree_groups keeps the trees by the groves, but the map has no "o" tile, so none would stand`);
+  }
   if (land.cliffs !== undefined) {
     const rows = Array.isArray(m.rows) ? m.rows : [];
     if (!rows.some((row) => typeof row === 'string' && row.includes('^'))) {

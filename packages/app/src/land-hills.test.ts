@@ -38,7 +38,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun_3', '4704ff3c204d0e07e770e13914fdb9013ea855778d3d18b9a5b701e8a951664d'],
   ['umm_zeitoun_4', '93d504410edb9d092f4ebc385a697841a4f21ca81c661bd8b50b8aaa76f175ba'],
   ['qarn_hadid', '0f4e04f05937e71ae7dc0a20613eaa29b49ab545d15c3043cfc95b4e307e76f2'],
-  ['qarn_hadid_2', '84dd2eb9176990c096559a00d4b09baf2b55f724a15268fc3baa6c9849da2b5a'],
+  ['qarn_hadid_2', '9f78bd0c2861967bdd5e8a26c6098a7b7de7fd8cc8e4d1700f0e762b2cabe529'],
   ['qarn_hadid_3', '4f827a43defaaa0a74510cbb9cc24aa438e3d739213b2db726a6bea0cc385f23'],
 ];
 
@@ -58,7 +58,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['umm_zeitoun_4', 48, 64996, 95979, 1556, 1658],
   ['qarn_hadid', 48, 67286, 94804, 1619, 1570],
   // GH-3348: redrawn at 124x124. The 48x48 map read 55,971, 112,950, 1,377 and 1,584.
-  ['qarn_hadid_2', 124, 412799, 497778, 10805, 10035],
+  ['qarn_hadid_2', 124, 428325, 482715, 10579, 10119],
   ['qarn_hadid_3', 48, 65666, 98946, 1345, 1167],
 ];
 /** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
@@ -84,7 +84,8 @@ describe('GH-3389: a hill map\'s file carries the block and nothing else in it m
     // Falsify: change one character of a row, a level, a marker or a zone in the map's file.
     const file = shipped[id] as MapJson;
     // The files also round the rock's ends (GH-3389, step 2). This file measures the straight cut; `land-round.test.ts` the round one.
-    expect(file.land).toEqual({ ...BLOCK, outline: 'strong' });
+    // GH-3348: the 124x124 map keeps its open ground's trees by its groves as well (`land.tree_groups`).
+    expect(file.land).toEqual({ ...BLOCK, outline: 'strong', ...(id === 'qarn_hadid_2' ? { tree_groups: 'by_groves' } : {}) });
     const bare = { ...file };
     delete bare.land;
     // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.
@@ -147,10 +148,6 @@ describe.each(HILLS)('GH-3389: %s (%i a side) with the hills\' land block', (id,
  * side, the ones whose drop the camera never sees (north and west) first, the deepest in the rock first.
  */
 const CAP = 60000;
-/** GH-3348: the one map over it, by more than the rule can take back: 124x124, 6.7 times the ground of the others. Its cut tiles
- *  add 84,979, nearly all of it the outer edge of 2,681 tiles of rock. The trial of 30 Dec 2026, which the frame times of a
- *  124x124 map were read on, drew 528,737 ground triangles against this map's 497,778. */
-const OVER: Readonly<Record<string, number>> = { qarn_hadid_2: 87000 };
 /** The four Tel Marum maps and the eight hill maps: every map the block is written for. */
 const LAND_MAPS = ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', ...HILLS.map((h) => h[0])] as const;
 
@@ -168,18 +165,17 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
   }));
 
   it.each(LAND_MAPS)('%s: its cut tiles add no more than its budget, and no more than the builder\'s own estimate', (id) => {
-    // Falsify: `CLIFF_BUDGET_TRIANGLES` -> 600000 (Qarn Hadid II goes over even its own figure); or `CLIFF_COST_SEEN_LOW` -> 100 (the
+    // Falsify: `CLIFF_BUDGET_TRIANGLES` -> 600000 (Qarn Hadid II goes over); or `CLIFF_COST_SEEN_LOW` -> 100 (the
     // estimate falls under what several maps add).
     const b = built.get(id);
     if (b === undefined) throw new Error(id);
     const estimate = cliffCost(b.land.input, b.ctx.mask, b.ctx.levels);
     note(`[budget] ${id}: cut tiles add ${b.added}; the estimate is ${estimate}`);
-    const over = OVER[id];
-    expect(b.added).toBeLessThanOrEqual(over ?? CAP);
+    expect(b.added).toBeLessThanOrEqual(CAP);
     expect(b.added).toBeLessThanOrEqual(estimate);
-    // A named map that comes back under the budget loses its name.
-    if (over === undefined) expect(estimate).toBeLessThanOrEqual(CAP);
-    else expect(estimate).toBeGreaterThan(CAP);
+    // The estimate is on the high side. On the 124x124 map it stays over the cap with every bench step plain, and what is added does not.
+    if (id === 'qarn_hadid_2') expect(estimate).toBeGreaterThan(CAP);
+    else expect(estimate).toBeLessThanOrEqual(CAP);
   });
 
   it('eleven of the twelve fit and are cut whole, as before the budget: nothing is left plain on them', () => {
@@ -229,6 +225,6 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
     for (const v of b.ctx.mask) cut += v;
     note(`[spared] far ${far} seen ${seen} cut ${cut}`);
     // LITERALS, counted on the map of 31 Dec 2026.
-    expect([far, seen, cut]).toEqual([68, 23, 759]);
+    expect([far, seen, cut]).toEqual([40, 2, 525]);
   });
 });

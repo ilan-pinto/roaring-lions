@@ -11,7 +11,7 @@ import { maps, missions } from '@lions/data/content';
 import { fx } from '../../packages/sim/src/fixed';
 import { DIR_DX, DIR_DY, DIR_NONE, FlowField } from '../../packages/sim/src/flowfield';
 import { Sim, TICKS_PER_SECOND, type UnitTypeJson } from '../../packages/sim/src/sim';
-import { LOOP, MAP_PATH, outputs, RISES, SHOULDER_AT, SHOULDER_TILES, SWELL, TABLE_LEVEL, TABLES, thinRock } from '../maps/qarn_hadid_2/build.mjs';
+import { KEPT_CLEAR, LOOP, MAP_PATH, outputs, RISES, SHOULDER_AT, SHOULDER_TILES, SWELL, TABLE_LEVEL, TABLES, thinRock } from '../maps/qarn_hadid_2/build.mjs';
 
 type Pt = readonly [number, number];
 const J = (id: string): MapJson => (maps as unknown as Record<string, MapJson>)[id];
@@ -360,14 +360,33 @@ describe('II at 124x124 (GH-3348): why anyone goes north or south', () => {
     expect(sunk(m.elevation as string[])).toEqual([]);
     // The control: without the tables the rock is at level 5 beside the top leg's 6 and the connector's 5.
     const bare = (m.elevation as string[]).map((row) => row.replaceAll(String(TABLE_LEVEL), '5'));
-    expect(TABLES.length).toBe(5);
+    expect(TABLES.length).toBe(3);
     expect(sunk(bare)).toEqual(['44,65 beside 43,65', '44,66 beside 43,66', '44,67 beside 43,67', '44,68 beside 43,68']);
+  });
+
+  it('the corners are open ground: no rock outside the wall, its spur and the horn', () => {
+    // Falsify: `put(3, 3, '^', 4)` and its three neighbours in `tileMap`.
+    const far: string[] = [];
+    m.rows.forEach((row, y) => [...row].forEach((c, x) => {
+      if (c !== '^' || (y >= 56 && y <= 84) || (x >= 59 && x <= 66 && y >= 50 && y <= 61) || (x >= 97 && x <= 110 && y >= 34 && y <= 46)) return;
+      far.push(`${x},${y}`);
+    }));
+    expect(far).toEqual([]);
+  });
+
+  it('the olives stand in groves, and none on the fight\'s own ground', () => {
+    // Falsify: move the first grove of GROVES to [40, 88] (the start line). Its tiles are kept clear, so the count falls under 1,000.
+    const groves = m.rows.join('').split('o').length - 1;
+    expect(groves).toBeGreaterThan(1000);
+    for (const [x0, y0, w, h] of KEPT_CLEAR) for (let y = y0; y < y0 + h; y++) expect(m.rows[y].slice(x0, x0 + w), `row ${y}`).not.toContain('o');
+    // Open ground between them: a grove tile stands on under a tenth of the map.
+    expect(groves).toBeLessThan((124 * 124) / 10);
   });
 
   it('it stands on the limestone ground of the other hill maps', () => {
     // Falsify: any line of LAND in build.mjs.
-    expect(m.land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
-    expect(m.land).toEqual(J('qarn_hadid').land);
+    expect(m.land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive', tree_groups: 'by_groves' });
+    expect(m.land).toEqual({ ...J('qarn_hadid').land, tree_groups: 'by_groves' });
   });
 });
 
