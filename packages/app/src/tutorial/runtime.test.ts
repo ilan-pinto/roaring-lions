@@ -538,6 +538,41 @@ describe('the field predicate (GH-1408)', () => {
     // A down man of the player's own side is no business of the census.
     expect(fieldCensus([0, 1], [1, 1], 2, (i) => i === 0)).toEqual({ kind: 'field', alive: 1, spawned: 1 });
   });
+
+  it('fieldCensus counts each zone by who stands or lies in it, the far edge outside (GH-1408)', () => {
+    // yard is x 4..7, y 10..11. Entities: 0 ours in it, 1 enemy on its first tile, 2 enemy dead on its last, 3 enemy down in it,
+    // 4 enemy one tile past the right edge, 5 enemy one tile past the bottom edge.
+    const x = [5, 4, 7, 5, 8, 5];
+    const y = [10, 10, 11, 11, 10, 12];
+    const census = fieldCensus([0, 1, 1, 1, 1, 1], [1, 1, 0, 1, 1, 1], 6, (i) => i === 3, {
+      zones: { yard: [4, 10, 4, 2], empty: [20, 20, 3, 3] },
+      tileX: (i) => x[i],
+      tileY: (i) => y[i],
+    });
+    expect(census).toEqual({
+      kind: 'field',
+      alive: 3,
+      spawned: 5,
+      zones: { yard: { alive: 1, spawned: 3 }, empty: { alive: 0, spawned: 0 } },
+    });
+  });
+
+  it('a predicate that names a zone reads that zone alone, and a zone nobody counted never matches (GH-1408)', () => {
+    const yard: PredicateJson = { kind: 'field', enemies: 'none', zone: 'yard', spawned: 2 };
+    const at = (alive: number, spawned: number, zoneAlive: number, zoneSpawned: number): TutorialInput => ({
+      kind: 'field',
+      alive,
+      spawned,
+      zones: { yard: { alive: zoneAlive, spawned: zoneSpawned } },
+    });
+    expect(matches(yard, at(3, 7, 0, 2), 0, 0)).toBe(true);
+    expect(matches(yard, at(3, 7, 1, 2), 0, 0)).toBe(false);
+    expect(matches(yard, at(3, 7, 0, 1), 0, 0)).toBe(false);
+    // An empty map says nothing about a zone the census did not count.
+    expect(matches(yard, census(0, 9), 0, 0)).toBe(false);
+    // And the other way: a predicate with no zone still reads the whole field.
+    expect(matches(none, at(3, 7, 0, 2), 0, 0)).toBe(false);
+  });
 });
 
 describe('an all_of child the field census marked is re-read on every census, not latched (GH-2683)', () => {

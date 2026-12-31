@@ -363,6 +363,59 @@ close both. It is the GH-421 push in another form: on 18 Oct a pushed Eitan left
 not in this design.** It is decision D7, with "no" recommended until S0's in-play census, re-run after S5c,
 says how much is left.
 
+**As built (GH-3322, ahead of slice S5c): what turning foot on needs beyond the data.** S5c (GH-3293) was written
+as data plus one exemption. The sim-guard read of it found that B+ (a leg whose goal a body covers ends at contact)
+stops for good every foot job whose reach is INSIDE contact or whose goal another body stands on: a job that
+sends its walk again every tick restarts the valve's count each time, and one that sends it once is left
+short with the order dead. GH-3322 builds the rules first, by themselves: no shipped foot type has a body until
+S5c, so every one of them is dead in shipped play and no golden hash moves. All of it is for circles only (a
+hull's legs are GH-421's, unchanged):
+
+- **One more pair exemption** (item 3): a kamikaze team and the body it dives on (`kamDivesOn`;
+  `KAMIKAZE_STRIKE` is 1.22 and a hull's nose or tail is at 1.57).
+- **A foot team's walk to a job is a range leg** (`footJobLeg`), as a garrison, board, demolish and attack leg
+  already is: B+ does not end it, it waits at contact and the valve lets it through after `SEP_VALVE_TICKS`.
+  The jobs: a medic's walks (to a casualty, to the hand-over, a drag, a tend), a defuse, an ordered repair, a
+  tunnel mouth, a kamikaze's run-in, and a field-work site the builder is not yet in reach of. A body in the
+  way costs such a job about 2 s (measured 15 to 46 ticks over the same scene with no bodies).
+- **A builder in reach of his site stops at contact again**, so three builders of one site do not end on one
+  tile. Reach is counted to the nearest tile of the work's footprint, as the work itself counts a builder
+  (`siteInReach`). **A HULL builder is the one hull case**: a D9's build walk is sent once, and a team standing on
+  its approach ended it out of reach for good. Out of reach of its work and blocked by a FOOT team, its leg is
+  a range leg too (`hullBuilderAtFoot`); against another hull nothing changes. In mid-pass round a parked
+  hull (GH-2962) it is not a range leg (that drops the pass with its count, and the D9 then shuffled without
+  end): there the team only does not end the walk, and the D9 keeps its pass and waits for the valve.
+- **A knocked-out body heads no queue** (for hulls too: the one rule here that is not dead without foot bodies).
+  B+'s queue test (a stopped body bound for the same goal tile, nearer to it) read a hull knocked out on its way as
+  the head of a queue, and what was sent to that tile next stood behind it for good. Its `mobilityKilled` is now
+  asked; one standing on the goal itself still ends the leg. No shipped reading moves (versus, playtest, golden
+  hashes), read on this tree. Not closed here: a knocked-out hull that is given an order afterwards, and the
+  drive-round's own queue exception (closing both together moves versus results; `docs/agent-notes/sim-and-orders.md`).
+- **A sweep is not a range leg**: every sweeper of a side walks to the same last-seen spot, and as range
+  legs six of them ended on one point. A sweeper stopped short of a spot a standing body covers counts it as
+  searched (`sepGoalCovered`, in `stepSweep`).
+- **A civilian's walk is a range leg, and an order to a civilian under way keeps the valve's count.** A
+  civilian walks only where a rule sends him, and the rule sends the walk again: the flight to a refuge on every
+  stop, the captives' follow every ten ticks. Ended at contact with a hull parked across the refuge, six people
+  stood outside the evacuation zone for good (a primary objective); and a follow order that closed the valve
+  every ten ticks never let a captive past a parked technical. Only a civilian on foot (a circle): a soldier's fresh
+  order, and a civilian vehicle's, still start with a closed valve.
+- **Repair counts foot bodies.** A foot repairer with a circle is a body in repair's own tests, as a D9 is: its
+  point stands its radius further out, reach is measured from its body, and a flank a foot team stands on
+  ranks as taken (`repairFlankTaken`, `repairHeldByOther`). Before, the order was dropped without a word.
+
+What can still rest overlapped once foot is on, beyond §3.3's two cases: workers of one job at its reach
+line. Medics who have handed over at one point stand where each came into reach (0.01 to 0.11 tile apart, as
+on dev); a second repairer that reaches the hull through the valve stops 0.5 from the first; a third builder
+stops 0.5 from the second. Each is fewer than before (dev: one point) and none grows. A stand-by that keeps
+clear of the worker is not in this slice. Captives close up on a halted escort and on each other through the
+valve, as they stand on one point with no bodies.
+
+Two things this does not close, both measured (1,200 random layouts of a parked Lavi and four squads round a
+D9's approach to an aid post): the D9 never builds in 144 of them with no foot bodies (the Lavi's own case,
+GH-2962's) and in 148 with them; none walks without end. And a group sent to the centre of a small zone mostly stands outside it (six
+squads onto a 3 x 3 with one body inside: 2 inside against 6); one body inside still holds or takes the zone.
+
 ### 3.4 The free spot: one deterministic placement helper
 
 `freeSpotNear(x, y, typeIdx, side, reach, facing = 0)` is a pure method on `Sim`, used by every place a unit appears:

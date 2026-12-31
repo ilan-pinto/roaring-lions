@@ -230,8 +230,9 @@ function playChecked(req: OfflineRequest, ticks: number): { checked: number; rem
 describe('real rooms: the memory never holds a contact the seat\'s own sight did not show', () => {
   const REQ: OfflineRequest = { map: 'tel_marum', matchup: 'mirror', callsign: 'Ari', computerName: 'Basic computer', build: 'test+0', seed: 1234 };
 
-  // Hard seeds chosen because on them a swept order does go out with nobody in sight (on 1234 and 1239 none does, and that check would have nothing to read).
-  it.each([['medium', 1234], ['medium', 1236], ['hard', 1235], ['hard', 1241]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
+  // Hard seeds: on them a swept order does go out with nobody in sight (on 1234 none does, and that check would have nothing to read).
+  // 1238 and 1239 since GH-3156 (were 1235 and 1241): with shared march legs fewer contacts leave the seat's sight alive.
+  it.each([['medium', 1234], ['medium', 1236], ['hard', 1238], ['hard', 1239]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
     const r = playChecked({ ...REQ, level, seed }, 6000);
     expect(r.problems).toEqual([]);
     // Not vacuous: the seat did remember something, at more than a few decisions.
@@ -239,6 +240,17 @@ describe('real rooms: the memory never holds a contact the seat\'s own sight did
     expect(r.checked).toBeGreaterThan(10);
     expect(r.byMemory).toBeGreaterThan(0);
   }, 300_000);
+
+  // The two seeds above are two of several. This fails when none of 1230 to 1259 gives the check above anything to read (9 did when it was written),
+  // so a change that takes the last one says so here rather than in a re-picked seed.
+  it('hard: some seed of 1230 to 1259 still sends a swept order out with nobody in sight', () => {
+    let found: number | undefined;
+    for (let seed = 1230; seed < 1260 && found === undefined; seed++) {
+      const r = playChecked({ ...REQ, level: 'hard', seed }, 6000);
+      if (r.problems.length === 0 && r.remembered > 5 && r.checked > 10 && r.byMemory > 0) found = seed;
+    }
+    expect(found).toBeDefined();
+  }, 600_000);
 
   it('a seat with no level, and Easy, remember nothing', () => {
     expect(playChecked(REQ, 3000).remembered).toBe(0);

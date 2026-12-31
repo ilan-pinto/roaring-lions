@@ -1,5 +1,5 @@
 // GH-1408: `prefers-contrast: more` is handled. theme.css carries one media block that re-points the three quiet tokens (the dim
-// ink, the panel frame, the panel rule) one rung up their own ramp. This reads BOTH sides from source and computes the WCAG
+// ink, the panel frame, the panel rule) one rung up their own ramp, and with them the two colours of the minimap's steel frame (GH-3033). This reads BOTH sides from source and computes the WCAG
 // ratios itself: the CSS block (which palette key each token is pointed at) and data/palette.json (the colours), so a token
 // pointed at a key that is not readable fails here, and so does a block that stops improving on the base. Thresholds are
 // literals: 7:1 for text, 3:1 for a UI boundary (WCAG 1.4.6 and 1.4.11).
@@ -52,8 +52,8 @@ describe('prefers-contrast: more', () => {
     expect(ground).toMatch(/^#[0-9A-Fa-f]{6}$/);
   });
 
-  it('re-points exactly three tokens, each at a plain palette ramp key', () => {
-    expect(Object.keys(more).sort()).toEqual(['--ink-dim', '--panel-frame', '--panel-rule']);
+  it('re-points exactly five tokens, each at a plain palette ramp key', () => {
+    expect(Object.keys(more).sort()).toEqual(['--ink-dim', '--minimap-frame-band', '--minimap-frame-shade', '--panel-frame', '--panel-rule']);
     for (const v of Object.values(more)) expect(hexOf(v), v).not.toBeNull();
   });
 
@@ -68,7 +68,49 @@ describe('prefers-contrast: more', () => {
     expect(contrast(hexOf(more['--panel-rule'] ?? '') ?? '', ground)).toBeGreaterThanOrEqual(3);
   });
 
+  // GH-3033: the minimap's steel frame. Its band lies between two lines of the panel ground (the gap inside it and the
+  // line outside it), so the ground is what the band has to stand out from, on any map.
+  it('the minimap frame\'s band reads at 3:1 against the dark lines beside it, where the base band does not', () => {
+    const baseBand = hexOf(base[(/^var\((--[a-z-]+)\)$/.exec(base['--minimap-frame-band'] ?? '') ?? [])[1] ?? ''] ?? '') ?? '';
+    expect(contrast(baseBand, ground)).toBeCloseTo(2.94, 2);
+    expect(contrast(hexOf(more['--minimap-frame-band'] ?? '') ?? '', ground)).toBeCloseTo(5.94, 2);
+  });
+
+  it('the band is as clear as the hairline the frame replaced, which this block sets to the same rung', () => {
+    const band = contrast(hexOf(more['--minimap-frame-band'] ?? '') ?? '', ground);
+    expect(band).toBeGreaterThanOrEqual(contrast(hexOf(more['--panel-frame'] ?? '') ?? '', ground));
+  });
+
+  it('the frame stays lit from the top left, as it is PAINTED: the light edge, the band, the shaded edge, the dark line', () => {
+    // The two edges are drawn as 85% of their own colour mixed into the band (`color-mix(in srgb, x 85%, band)` in the
+    // .rl-minimap rule), so the raw rungs are not what is on screen. The mix is done here with a literal 0.85, in sRGB
+    // as the stylesheet says, and the ratios are literals; a headless browser's computed colours gave the same three.
+    const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const over = (edge: string, band: string): number[] => rgb(edge).map((v, i) => 0.85 * v + 0.15 * (rgb(band)[i] ?? 0));
+    // The mixed colours are not whole bytes, so they are measured as they are, not rounded to a hex first.
+    const lum = (c: number[]): number => {
+      const [r, g, b] = c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const ratio = (a: number[], b: number[]): number => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+    const dark = rgb(ground);
+    const band = rgb(hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    const lit = over(hexOf(base['--frame-steel-hi'] ?? '') ?? '', hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    const shade = over(hexOf(more['--minimap-frame-shade'] ?? '') ?? '', hexOf(more['--minimap-frame-band'] ?? '') ?? '');
+    expect(band).toEqual([142, 148, 145]);
+    expect(lit.map((v) => Math.round(v))).toEqual([187, 191, 188]);
+    expect(ratio(lit, band)).toBeCloseTo(1.667, 2);
+    expect(ratio(band, shade)).toBeCloseTo(1.802, 2);
+    // The bottom and right edges are the shaded edge against the dark outer line: past the 3:1 a boundary needs,
+    // where the base frame's is not (its shaded edge is 85% gunmetal-3 in gunmetal-2, 1.76:1).
+    expect(ratio(shade, dark)).toBeCloseTo(3.297, 2);
+    expect(ratio(over('#363B39', '#5C625F'), dark)).toBeCloseTo(1.761, 2);
+  });
+
   it('the block comes after the :root block it overrides (same specificity, later wins)', () => {
     expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--panel-frame: var(--rl-gunmetal-3);'));
+    expect(css.indexOf('--panel-frame: var(--rl-gunmetal-3);')).toBeGreaterThan(0);
+    expect(css.indexOf('@media (prefers-contrast: more)')).toBeGreaterThan(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);'));
+    expect(css.indexOf('--minimap-frame-band: var(--frame-steel-mid);')).toBeGreaterThan(0);
   });
 });
