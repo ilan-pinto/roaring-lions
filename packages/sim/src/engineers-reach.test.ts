@@ -82,6 +82,18 @@ describe('a demolition team sent to ground beside a wall (GH-3494)', () => {
     expect(first).toBeLessThanOrEqual(12.5);
   });
 
+  it('stops at the vehicle where it is when the wall falls while it is on its way past', () => {
+    const s = scene();
+    send(s);
+    run(s, 110); // at the vehicle and going round it: the wall falls at tick 110 of a walk that would take 200
+    const at = [s.sim.state.posX[s.team], s.sim.state.posY[s.team]];
+    expect(s.sim.state.moving[s.team]).toBe(1);
+    s.sim.debugDestroyStructure(s.wall);
+    run(s, 200);
+    expect(s.sim.state.moving[s.team]).toBe(0);
+    expect(Math.hypot(s.sim.state.posX[s.team] - at[0], s.sim.state.posY[s.team] - at[1])).toBeLessThan(0.1 * 65536);
+  });
+
   it('goes on from the vehicle to its next order, without pushing through, when the spot is only a waypoint', () => {
     const s = scene();
     send(s);
