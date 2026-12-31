@@ -289,6 +289,8 @@
 // (2341398842 -> 2800232465). THE EPOCH NUMBER IS OPEN until the join, as on the line above.
 // Epoch 12, fingerprint 689159221: one ridge tile off `jebel_matar` (25,47), beside Ein Qasab II's start (GH-3508). No golden pin, `tuning.ts`
 // export or snapshot row moved (2800232465 -> 689159221). THE EPOCH NUMBER IS OPEN until the join, as on the lines above.
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 689159221 } as const;
+// Epoch 12, fingerprint 1466199449: Bir Tarsha IV's medic back at its first place (GH-3508): the winning plan did not hold with it moved.
+// (689159221 -> 1466199449.) THE EPOCH NUMBER IS OPEN until the join, as on the lines above.
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 1466199449 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
