@@ -5,6 +5,8 @@
 // catching here are the ones where two parts of the HUD would disagree with
 // each other, and the ones where a field says something that is not true.
 
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AIR_AIRBORNE, AIR_LANDED, AIR_LANDING, AIR_LIFTING, TICKS_PER_SECOND, WOUND_DOWN, WOUND_STABILISED } from '@lions/sim';
 import {
@@ -12,6 +14,7 @@ import {
   clocklessObjectives,
   clockText,
   countSuppressed,
+  DEADLINE_TYPES,
   flightKey,
   ridersOf,
   holdClock,
@@ -457,3 +460,112 @@ describe('ridersOf (GH-698)', () => {
     expect(ridersOf(st, 5, 0)).toEqual([1, 2]);
   });
 });
+
+// GH-3257: an escort may carry a deadline (GH-3189). The sim reports it as `ticksLeft` on the escort's row only when it has one.
+describe('an escort with a deadline, on the objective strip (GH-3257)', () => {
+  const S = TICKS_PER_SECOND;
+  const hold = (over: Partial<ObjectiveView> = {}): ObjectiveView =>
+    obj({ id: 'hold', type: 'hold_for', text: 'Hold the quay', ticksLeft: 200 * S, ...over });
+  const escort = (ticksLeft: number | undefined, over: Partial<ObjectiveView> = {}): ObjectiveView =>
+    obj({ id: 'convoy', type: 'escort', text: 'Bring the convoy to the quay', ticksLeft, ...over });
+
+  it('gets the deadline line while the strip shows another primary, amber under a minute and red under thirty seconds', () => {
+    const line = (ticksLeft: number) => stripObjectives(mission([hold(), escort(ticksLeft)])).deadline;
+    expect(line(200 * S)).toEqual({ objective: escort(200 * S), text: '3:20', tone: '' });
+    expect(line(61 * S)?.tone).toBe('');
+    expect(line(60 * S)).toEqual({ objective: escort(60 * S), text: '1:00', tone: 'warn' });
+    expect(line(30 * S)?.tone).toBe('bad');
+  });
+
+  it('is the urgent one when it runs out before another deadline, and not when it runs out after', () => {
+    const raze = (ticksLeft: number) => obj({ id: 'raze', type: 'raze', text: 'Level the post', ticksLeft });
+    expect(stripObjectives(mission([hold(), raze(100 * S), escort(50 * S)])).deadline?.objective.id).toBe('convoy');
+    expect(stripObjectives(mission([hold(), raze(50 * S), escort(100 * S)])).deadline?.objective.id).toBe('raze');
+  });
+
+  it('once it is the primary the strip shows, its count is the inline clock and there is no second line', () => {
+    const m = mission([hold({ status: 'complete', ticksLeft: undefined }), escort(52 * S)]);
+    expect(stripObjectives(m).primary?.id).toBe('convoy');
+    expect(stripObjectives(m).deadline).toBeNull();
+    expect(holdClock(m)).toEqual({ id: 'convoy', text: '0:52', tone: 'warn', contested: false });
+  });
+
+  it('an escort with no deadline is unchanged: no line, no clock', () => {
+    const m = mission([hold(), escort(undefined)]);
+    expect(stripObjectives(m).deadline).toBeNull();
+    expect(stripObjectives(m).primaryOpen).toBe(1); // counted as open work, as before
+    expect(holdClock(mission([escort(undefined)]))).toBeNull();
+  });
+
+  it('a lost mission says so on the escort\'s line too', () => {
+    const lost = mission([hold(), escort(40 * S)], { result: 'defeat' });
+    expect(stripObjectives(lost).deadline).toEqual({ objective: escort(40 * S), text: 'MISSION FAILED', tone: 'bad' });
+  });
+});
+
+// GH-3257: the app had two lists of the types with a deadline, and they had to be kept in step by hand.
+describe('the types with a deadline: one list (GH-3257)', () => {
+  it('is these four', () => {
+    expect([...DEADLINE_TYPES].sort()).toEqual(['collapse', 'escort', 'evacuate_before', 'raze']);
+  });
+
+  it('is written once in the app: no other source file holds a set that names evacuate_before', () => {
+    const SRC = fileURLToPath(new URL('../', import.meta.url));
+    const files = (readdirSync(SRC, { recursive: true }) as string[])
+      .map((f) => f.replaceAll('\\', '/'))
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    // Any `new Set([...])` literal, typed or not, whose members name the type every such list has to name.
+    const LIST = /new Set(?:<[^>]*>)?\(\[[^\]]*'evacuate_before'[^\]]*\]/;
+    const holders = files.filter((f) => LIST.test(readFileSync(SRC + f, 'utf8')));
+    expect(files.length).toBeGreaterThan(300); // the walk did read the app
+    expect(holders).toEqual(['ui/hud-model.ts']);
+  });
+});
+
+// GH-3258: the strip stamped a count beside its objective only when that objective was the FIRST active timed row. A deadline
+// in hand lost its count for as long as an earlier row (a timed secondary) was still counting.
+describe('the strip counts the objective in hand, whatever row comes before it (GH-3258)', () => {
+  const S = TICKS_PER_SECOND;
+  const screen = obj({ id: 'screen', type: 'survive_until', primary: false, text: 'Stay in the field', ticksLeft: 172 * S });
+  const evac = (over: Partial<ObjectiveView> = {}): ObjectiveView =>
+    obj({ id: 'evac', type: 'evacuate_before', text: 'Get them out', ticksLeft: 232 * S, ...over });
+
+  it('a timed secondary listed first does not take the count from the primary in hand', () => {
+    const s = stripObjectives(mission([screen, evac()]));
+    expect(s.primary?.id).toBe('evac');
+    expect(s.clock).toEqual({ id: 'evac', text: '3:52', tone: '', contested: false });
+    // The big centre clock is still the first timed row's, as before.
+    expect(holdClock(mission([screen, evac()]))?.id).toBe('screen');
+  });
+
+  it('says why a paused count is paused, and runs amber under a minute, as the big clock does', () => {
+    const hold = (over: Partial<ObjectiveView>) => stripObjectives(mission([screen, obj({ id: 'hold', type: 'hold_for', ticksLeft: 160 * S, ...over })])).clock;
+    expect(hold({ paused: 'contested' })).toEqual({ id: 'hold', text: '2:40  CONTESTED', tone: 'bad', contested: true });
+    expect(hold({ paused: 'unheld' })).toEqual({ id: 'hold', text: '2:40  NOBODY HOLDING', tone: 'warn', contested: false });
+    expect(hold({ paused: 'unheld', outside: 2 })?.text).toBe(holdClock(mission([obj({ ticksLeft: 160 * S, paused: 'unheld', outside: 2 })]))?.text);
+    expect(hold({ ticksLeft: 60 * S })?.tone).toBe('warn');
+    expect(hold({ ticksLeft: 61 * S })?.tone).toBe('');
+  });
+
+  it('has no count for an objective in hand that is not timed, or not active', () => {
+    expect(stripObjectives(mission([screen, obj({ id: 'find', type: 'locate' })])).clock).toBeNull();
+    expect(stripObjectives(mission([evac({ status: 'complete' })])).clock).toBeNull();
+    expect(stripObjectives(mission([obj({ primary: false, ticksLeft: 90 * S })])).clock).toBeNull(); // no primary at all
+  });
+
+  it('a lost mission says so in place of the frozen count', () => {
+    expect(stripObjectives(mission([screen, evac()], { result: 'defeat' })).clock).toEqual({ id: 'evac', text: 'MISSION FAILED', tone: 'bad', contested: false });
+  });
+
+  it('one other running count at most: the most urgent deadline that is not the one in hand, and never the same objective twice', () => {
+    const raze = (id: string, secs: number) => obj({ id, type: 'raze', text: id, ticksLeft: secs * S });
+    const s = stripObjectives(mission([screen, evac(), raze('a', 200), raze('b', 90), raze('c', 120)]));
+    expect(s.clock?.id).toBe('evac');
+    expect(s.deadline?.objective.id).toBe('b');
+    expect(s.deadline?.text).toBe('1:30');
+    // The deadline in hand runs out LAST here and still has the inline count, not the second line.
+    const last = stripObjectives(mission([screen, evac({ ticksLeft: 400 * S }), raze('a', 200)]));
+    expect([last.clock?.id, last.deadline?.objective.id]).toEqual(['evac', 'a']);
+  });
+});
+

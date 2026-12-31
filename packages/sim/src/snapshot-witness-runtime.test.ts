@@ -288,8 +288,9 @@ describe('poison: the runtime\'s state rows, before the restore', () => {
     // MissionRuntime.abductPace (GH-1438, the escort's pacing word per trigger), a `when: 'abduct'` row the abduct world alone carries
     // + MissionRuntime.aimedAtPrisoner (GH-18 B2, the prisoners a player round was aimed at), a `when: 'surrender'` row the surrender
     // world alone carries,
-    // + officers S6's priorityCalls and priorityReadyTick (GH-298), `when: 'officer'` rows the priority-call world alone fills.
-    expect(seen.size, 'state rows poisoned').toBe(105);
+    // + officers S6's priorityCalls and priorityReadyTick (GH-298), `when: 'officer'` rows the priority-call world alone fills,
+    // + `tunnelsSeen` (GH-3374).
+    expect(seen.size, 'state rows poisoned').toBe(106);
   }, 60_000);
 
   it('a mid-run runtime changes at every top-level state row that has a value, in some cut of some world', () => {

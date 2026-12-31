@@ -143,10 +143,10 @@ describe('the control', () => {
       expect(r.result, `seed ${seed}`).toBe('defeat');
       expect(r.cause, `seed ${seed}`).toBe('objective:residents_out');
       expect(r.status.get('residents_out'), `seed ${seed}`).toBe('failed');
-      // The six: gone between 150 s and 154 s, none before the escort set off at 120 s.
+      // The six: gone between 154 s and 157 s on every seed (150 to 153 s before GH-3293: they have bodies now, and walk behind one another), none before the escort set off at 120 s.
       expect(r.taken, `seed ${seed}: taken`).toHaveLength(6);
       for (const t of r.taken) expect(t, `seed ${seed}`).toBeGreaterThanOrEqual(150 * 20);
-      for (const t of r.taken) expect(t, `seed ${seed}`).toBeLessThanOrEqual(154 * 20);
+      for (const t of r.taken) expect(t, `seed ${seed}`).toBeLessThanOrEqual(158 * 20);
     }
   });
   it('a player who gives no orders banks nobody in II, on eight seeds, and loses on residents_through at 300 s', { timeout: 120_000 }, () => {

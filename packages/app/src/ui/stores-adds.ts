@@ -18,6 +18,7 @@ import {
 } from '@lions/sim';
 import { VERSUS_HELD_UNITS } from '../net/versus-roster';
 import { STORE_SPECIAL_IDS } from '../net/offline-specials';
+import { SWAP_PAIRS } from '../net/offline-swaps';
 import { isMountCarrier, roleBucket } from './role';
 import { coinPrice } from './stores-model';
 
@@ -88,6 +89,8 @@ export type WhereLine =
   | { kind: 'versus' }
   /** GH-2362: a Store special on no versus menu joins the player's camp menu in skirmish against the computer (offline only). */
   | { kind: 'skirmish' }
+  /** GH-3350: the same, for a special with a partner: where the skirmish has no camp it takes that standard unit's place. */
+  | { kind: 'skirmishSwap'; base: string }
   | { kind: 'campaignOnly' };
 
 export interface UnitAdds {
@@ -274,7 +277,11 @@ export function unitAdds(input: AddsInput): UnitAdds {
   // GH-2045: a bought unit no longer joins any versus room (the brigade room is gone), so it is on the camp menu or it is campaign only.
   // GH-2362 (the lead's ruling of 15 Dec 2026): a Store special joins the owner's camp menu in skirmish against the computer, and in no room.
   if (input.versusMenu.has(unit.id) && !VERSUS_HELD_UNITS.has(unit.id)) where.push({ kind: 'versus' });
-  else if (STORE_SPECIAL_IDS.includes(unit.id)) where.push({ kind: 'skirmish' });
+  // GH-3350 (the ruling of 29 Dec 2026 on GH-3345): one with a partner also takes that unit's place where the skirmish has no camp.
+  else if (STORE_SPECIAL_IDS.includes(unit.id)) {
+    const base = SWAP_PAIRS.find(([special]) => special === unit.id)?.[1];
+    where.push(base === undefined ? { kind: 'skirmish' } : { kind: 'skirmishSwap', base });
+  }
   else where.push({ kind: 'campaignOnly' });
 
   // G. Upgrades it can take. The coin total is the SUM of each tier's own coin price, never coinPrice(sum).

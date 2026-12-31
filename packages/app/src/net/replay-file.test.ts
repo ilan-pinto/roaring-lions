@@ -142,3 +142,50 @@ describe('the mission file format (GH-2104)', () => {
     } finally { split.mockRestore(); }
   });
 });
+
+// GH-2316: the end line's optional economy word, the room runtime's `economyHash()`. The end lines here are written out as literal text, so
+// what the reader must make of them is not recomputed by the code under test.
+describe('the economy word on the end line (GH-2316)', () => {
+  const body = serializeReplay(FILE).trimEnd().split('\n').slice(0, -1);
+  const OLD_END = '{"kind":"end","ticks":10,"referee":{"tick":10,"hash":-12345},"watcher":null,"outcome":"seat0","by":"cap"}';
+  const NEW_END = '{"kind":"end","ticks":10,"referee":{"tick":10,"hash":-12345},"watcher":null,"outcome":"seat0","by":"cap","economy":-987654}';
+  const fileWith = (end: string): string => [...body, end].join('\n') + '\n';
+  const code = (t: string): string => { try { parseAnyReplay(t, { build: 'B' }); return 'ok'; } catch (e) { return e instanceof ReplayRefused ? e.code : 'other'; } };
+
+  it('an old file, with no economy word, reads as it always did: no word, through either reader', () => {
+    for (const read of [parseReplay, parseAnyReplay]) {
+      const f = read(fileWith(OLD_END), { build: 'B' });
+      expect(f.end).toEqual({ kind: 'end', ticks: 10, referee: { tick: 10, hash: -12345 }, watcher: null, outcome: 'seat0', by: 'cap' });
+      expect('economy' in f.end).toBe(false);
+    }
+  });
+
+  it('a new file keeps its word through both readers, and writing it back gives the same line', () => {
+    for (const read of [parseReplay, parseAnyReplay]) {
+      const f = read(fileWith(NEW_END), { build: 'B' });
+      expect(f.end.economy).toBe(-987654);
+      expect(serializeReplay(f).trimEnd().split('\n').at(-1)).toBe(NEW_END);
+      expect(read(serializeReplay(f), { build: 'B' })).toEqual(f);
+    }
+  });
+
+  it('a mission file keeps its word too', () => {
+    const start = { ledger: {}, tiers: {}, unlocks: [], deploy: null };
+    const m: MissionReplayFile = {
+      header: { kind: 'header', v: 3, build: 'B', mission: { id: 'm_one', seed: 7, start } },
+      frames: [{ t: 3, c: [stamp(0)] }],
+      end: { kind: 'end', ticks: 10, referee: { tick: 10, hash: -5 }, watcher: null, outcome: 'victory', by: 'objectives', economy: 31337 },
+    };
+    expect(parseAnyReplay(serializeReplay(m), { build: 'B' }).end.economy).toBe(31337);
+  });
+
+  it('refuses a word that is not a whole number, and will not write one', () => {
+    expect(code(fileWith(NEW_END))).toBe('ok');
+    for (const bad of ['"7"', '1.5', 'null', '1e400', 'true', '{}', '[1]']) {
+      expect(code(fileWith(OLD_END.replace(/}$/, `,"economy":${bad}}`)))).toBe('bad_file');
+    }
+    for (const bad of [1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => serializeReplay({ ...FILE, end: { ...FILE.end, economy: bad } })).toThrow();
+    }
+  });
+});

@@ -282,6 +282,9 @@ export interface ObjectiveJson {
    *  forbidden on every other; the constructor throws on the same faults at load. */
   threshold?: number;
   count?: number;
+  /** A clock in whole seconds of sim time, read per type: how long a hold lasts, or a deadline from mission start. On an `escort`
+   *  (GH-3189) it is a deadline from mission start and is legal only beside `until`: the escort fails the tick the mission clock
+   *  reaches it with the escort still incomplete. Absent on an escort is today's escort, byte for byte. */
   seconds?: number;
   /** Fires as a `MissionEvent` the tick this objective completes, right
    *  after the `objective`/`complete` event it annotates. */
@@ -647,6 +650,13 @@ class ZoneIncomeState implements ZoneIncome {
   get paysPerMin(): number {
     return (this.unitsPerTick * TICKS_PER_MINUTE) / PURSE_UNITS;
   }
+}
+
+/** GH-3374: a collapse objective's routes, counted. See `MissionRuntime.objectiveList`. */
+export interface TunnelTally {
+  total: number;
+  found: number;
+  down: number;
 }
 
 export type ObjectiveStatus = 'active' | 'complete' | 'failed';
@@ -1391,6 +1401,10 @@ export class MissionRuntime {
   private priorityCalls = 0;
   /** GH-298 (officers S6): the sim tick the next priority call may be made on. */
   private priorityReadyTick = 0;
+  /** GH-3374: the counted collapse routes side 0 has identified at least once. Written by `step` alone and read by the
+   *  `objectiveList` count alone: no rule reads it, and neither `digest()` nor the sim hash folds it. A mid-mission
+   *  save carries it as an ordinary `state` row. */
+  private readonly tunnelsSeen = new Set<number>();
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1469,6 +1483,14 @@ export class MissionRuntime {
           if (waits.type === 'escort' || waits.type === 'no_collateral_above' || waits.type === 'score') {
             throw new Error(`mission ${mission.id}: escort "${def.id}" until waits on a type that waits on it ("${u}" is ${waits.type === 'escort' ? 'an' : 'a'} ${waits.type})`);
           }
+        }
+      }
+      // GH-3189: an escort's `seconds` is a deadline on the work it waits through. With no `until` there is no such work (the
+      // escort completes on arrival and never waits), so it is refused, as validate_objectives.mjs refuses it.
+      if (def.type === 'escort' && def.seconds !== undefined) {
+        if (def.until === undefined) throw new Error(`mission ${mission.id}: escort "${def.id}" takes seconds only with an until`);
+        if (!Number.isInteger(def.seconds) || def.seconds < 1) {
+          throw new Error(`mission ${mission.id}: escort "${def.id}" needs a whole seconds of at least 1, not ${String(def.seconds)}`);
         }
       }
       if (def.side !== undefined) {
@@ -1800,6 +1822,7 @@ export class MissionRuntime {
    *    `markedThisMission`, `entityRoster` and `promotedValue` feed only the
    *    outgoing ledger and veterancy at the end, or show up later in folded
    *    state (a `first_contact` trigger fires);
+   *  - `tunnelsSeen` (GH-3374) feeds only the objective line's count;
    *  - `woundedIn`, `rescuedBack` and `woundParentOf` (GH-707 P2) feed only the outgoing roster
    *    entry's service-record counts;
    *  - `zoneDeductedAt` is a cooldown whose effect is the ROE score;
@@ -3299,6 +3322,9 @@ export class MissionRuntime {
     zone?: string;
     /** `no_collateral_above` only: Conduct lost so far (100 minus the ROE score) against the ceiling. */
     collateral?: { lost: number; limit: number };
+    /** `collapse` over more than one route only (GH-3374): how many routes the objective covers, how many of them
+     *  side 0 has found (down, or identified at least once) and how many are down. Counts, never a place. */
+    tunnels?: TunnelTally;
   }[] {
     return this.objectives.map((o) => {
       let ticksLeft: number | undefined;
@@ -3309,7 +3335,8 @@ export class MissionRuntime {
             o.def.type === 'survive_until' ||
             o.def.type === 'evacuate_before' ||
             o.def.type === 'raze' ||
-            o.def.type === 'collapse'
+            o.def.type === 'collapse' ||
+            o.def.type === 'escort' // GH-3189: its deadline loses the escort, so it is a clock the player must see
           ) {
             // A deadline from mission start. `raze` and `collapse` were left
             // out until 2026-09-06: Tel Marum II's cache had a 300 s clock the
@@ -3348,8 +3375,34 @@ export class MissionRuntime {
           o.def.type === 'no_collateral_above'
             ? { lost: 100 - this.roeScoreValue, limit: o.def.threshold ?? 0 }
             : undefined,
+        tunnels: o.def.type === 'collapse' ? this.tunnelTally(o.def.id) : undefined,
       };
     });
+  }
+
+  /** GH-3374: remembers each counted route side 0 has identified, from the sim's own contact level, so a count does not
+   *  fall when the contact fades. The map mark still fades. */
+  private noteTunnelsSeen(): void {
+    for (const routes of this.collapseTargets.values()) {
+      if (routes.length < 2) continue;
+      for (const r of routes) if (this.sim.tunnelContactLevel(0, r) === 2) this.tunnelsSeen.add(r);
+    }
+  }
+
+  /** GH-3374: the `objectiveList` count for one collapse objective, over the route set snapshotted at start. A read
+   *  only. A single route needs no count. */
+  private tunnelTally(id: string): TunnelTally | undefined {
+    const routes = this.collapseTargets.get(id);
+    if (routes === undefined || routes.length < 2) return undefined;
+    let found = 0;
+    let down = 0;
+    for (const r of routes) {
+      if (this.sim.tnAlive[r] === 0) {
+        down++;
+        found++;
+      } else if (this.tunnelsSeen.has(r) || this.sim.tunnelContactLevel(0, r) === 2) found++;
+    }
+    return { total: routes.length, found, down };
   }
 
   /** Spawn everything the mission declares. Call once before the first tick.
@@ -3738,6 +3791,7 @@ export class MissionRuntime {
       this.stepWorks(simEvents, tick, out);
       return out;
     }
+    this.noteTunnelsSeen();
 
     // Digest sim events: contacts feed locate + first_contact; kills feed
     // veterancy progression.
@@ -3999,6 +4053,8 @@ export class MissionRuntime {
         }
         // GH-1007 R1: an air carrier built at a camp stands on the pad (LANDED) when the footprint
         // is clear, and the rally below lifts it; otherwise it spawns airborne as before.
+        // GH-3261: and an aircraft that flies sorties comes home to this camp.
+        if (line.anchor >= 0) this.sim.setSortieHome(ids[0], line.anchor);
         this.sim.settleOnGround(ids[0]);
         // D5: a rally point is a no-sweep attack-move, queued on the deploy tick. `sweep` is left
         // off on purpose: an arrived attack-mover holds (sweepOrder 0, #537).
@@ -6022,7 +6078,8 @@ export class MissionRuntime {
         // default limit of 1 a death has already failed it, so "surviving" and "all" are the same set. A loss is permanent (`alive`
         // never returns to 1), so the count needs no history. Failure wins a tie: the escort cannot be reported complete on the tick it
         // crosses its limit. `start()` guarantees the tag is non-empty and the zone exists. Stateless on purpose: the verdict is a
-        // function of this tick's bodies and objective statuses, so it adds no column and no hash word.
+        // function of this tick's bodies and objective statuses, and of the mission clock where the escort carries a deadline
+        // (GH-3189), so it adds no column and no hash word.
         const ids = this.tags.get(d.target ?? '') ?? [];
         const dest = this.zone(d.zone);
         let lost = 0;
@@ -6042,6 +6099,11 @@ export class MissionRuntime {
           present > 0 &&
           arrived === present &&
           (d.until === undefined || d.until.every((u) => this.objectives.some((x) => x.def.id === u && x.status === 'complete')));
+        // GH-3189: a deadline (`seconds`, legal only beside `until`). Still incomplete on the tick the mission clock reaches it, the
+        // escort fails; one that completes on that very tick completes, as a raze does on its own. Read off this tick's clock, the
+        // same clock a save restores (`sim.tickCount`), so it stores nothing: no column, no hash word, no snapshot row. A loss on
+        // the deadline tick has already failed it above, for the loss's reason and with the same single event.
+        if (!failed && !complete && d.seconds !== undefined && tick >= d.seconds * TICKS_PER_SECOND) failed = true;
       } else if (d.type === 'eliminate_hvt') {
         const ids = this.tags.get(d.target ?? '') ?? [];
         // Eliminated means KILLED. A `remove` trigger (the enemy's act: an escape, an

@@ -347,4 +347,44 @@ describe('beat 12 when the clinic has been cleared (GH-2650)', () => {
     s = advance(s, field(0, 8), 13_000);
     expect(s.done).toBe(true);
   });
+
+  // GH-1408: the clinic, not the map. `clinic` is what the census reads inside z_clinic; the map figures beside it keep an enemy
+  // alive on the range, so the whole-field leaf cannot be what releases the beat.
+  const clinic = (alive: number, spawned: number): TutorialInput => ({
+    kind: 'field',
+    alive: 1 + alive,
+    spawned: 7,
+    zones: { z_clinic: { alive, spawned } },
+  });
+
+  it('releases a player who holds the mortar with nobody left at the clinic, though an enemy lives on the range', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar], [2000, clinic(0, 2)]]);
+    expect(s.done).toBe(false);
+    s = advance(s, { kind: 'tick' }, 12_500);
+    expect(s.done).toBe(true);
+    expect(s.nudging).toBe(false);
+  });
+
+  it('holds while one of the pair can still fight, for twelve minutes: it is still not a clock', () => {
+    let s = feed(openAt(id, 0), [[1000, holdMortar]]);
+    for (let t = 1000; t <= 720_000; t += 250) {
+      s = advance(s, clinic(1, 2), t);
+      s = advance(s, { kind: 'tick' }, t);
+    }
+    expect(s.done).toBe(false);
+  });
+
+  it('does not release a clinic the pair has not come to yet', () => {
+    for (const seen of [0, 1]) {
+      let s = feed(openAt(id, 0), [[1000, holdMortar], [2000, clinic(0, seen)]]);
+      s = advance(s, { kind: 'tick' }, 40_000);
+      expect(s.done, `${seen} ever at the clinic`).toBe(false);
+    }
+  });
+
+  it('still needs the order when the clinic is empty', () => {
+    let s = feed(openAt(id, 0), [[2000, clinic(0, 2)]]);
+    s = idle(s, 2000);
+    expect(s.done).toBe(false);
+  });
 });

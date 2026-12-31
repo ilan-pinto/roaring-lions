@@ -313,8 +313,10 @@ yours; each one records what the next phase inherits.
   `impactPower` 0.3/0.45. That fires off the FRAME clock (`shellHasLanded`),
   deliberately not off the sim's own `impact` event, which resolves on a
   different clock and would put the fireball where the bomb visibly is not.
-  Note `screen_shake` in `vfx_emitter.schema.json` is still read by nothing —
-  `emitters.ts` types it and no backend consumes it.
+  `screen_shake` in `vfx_emitter.schema.json` is read by `blastShake` (`three/blast-spec.ts`), through
+  `emitterLibrary.byName`, for a vehicle kill, a collapse, a shell or missile landing and a fire-support call; a munition
+  class that draws its own blast (`blast_from: "class"`) takes its shake from `munitions.json` instead. **Reduced motion plays no shake and no hit-stop** (GH-3312): `frame()`
+  drops both before it steps them, so a new blast site needs no check of its own.
 - **A hostile DIRECT round (bolt, rifle, mg) is the hostile TEAM colour, lifted to its own kind's own-side
   luminance (GH-941).** `shellStreakHex` (`units/fx.ts`) draws `teamColors[HOSTILE_COLOR_SLOT]` (red, and the
   player's colour-vision variant of it) for the other army instead of the pair's `vfx.ember`. Bloom thresholds
@@ -917,8 +919,8 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   shadow, so a part in a building's shadow cannot glint. Reasoning and rulings: `docs/superpowers/specs/2026-11-16-sun-glint-design.md`.
 - **The barrel tier (GH-2158, 8 Dec 2026, option B with D).** A straight tube lined up with H glints along its whole length, so on a
   vehicle the D5 point became a full-length white rod at zoom 3 that read as a tracer. A VEHICLE's `gunmetal` clone is now the `barrel`
-  tier: its own shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45. Glass and every
-  infantry weapon keep the `point` tier (10 degrees, gain 2). Only the caller can tell the two apart (a vehicle and a figure both name the
+  tier: its own shared uniforms, a 6-degree cone (`SUN_GLINT_BARREL_CONE_DEG`) at `HDR_GAINS.sunGlintBarrel` 0.45. Glass keeps the
+  `point` tier (10 degrees, gain 2). Only the caller can tell the two apart (a vehicle and a figure both name the
   role `metal`), so `mesh-vehicle.ts` passes `surfaceMaterialFor(..., { vehicle: true })`. The tier rides `userData`
   (`SUN_GLINT_TIER_KEY`), so `carrySunGlint` keeps it on a scar, running-gear or death-fade clone. Both tiers splice one GLSL string, so
   there is no new key and no new program. Measured on Metal (M5 Pro, 3840x2160, high, tick 30, arid, facing 0.375, z3), pre-bloom max:
@@ -927,6 +929,10 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   0.990), and at 0.20 the line nearly disappears. The done-when was amended to a Lavi peak <= 1.5. Of the Lavi's 409 pre-bloom pixels
   over 1.0, 352 are the line itself (one pixel high, 176 px along each tube top, 1.01-1.32) and 57 are the bore evacuator and mantlet;
   bloom's high-pass is fully open by 1.01, so the line feeds a faint bloom.
+- **The hand tier (GH-3183).** A figure's `weapon` and `metal` (and so a merged team's one material, and every hand-held launch tube)
+  take `hand`: the point's 10-degree cone at `HDR_GAINS.sunGlintHand` 0.2. At the point's 2 a lined-up rifle peaked about 4.8 and drew
+  a white haze; at 0.2 the peak is 0.42 over the surface's own shading, under the 1.0 bloom threshold even over 0.55 of it.
+  `sun-glint-hand.test.ts` reads every shipped team's materials; falsified by the point tier, which reads 4.79 on all 25 files.
 - **Geometry.** The camera is orthographic, so the half-vector H is the same everywhere: a glint depends on the surface NORMAL, never on
   screen position, and it moves as a unit turns. No flat surface can mirror this sun (water, roofs, windows), which is why only
   tilted and curved parts glint, and why water (W) is a separate stylised term in slice 2.

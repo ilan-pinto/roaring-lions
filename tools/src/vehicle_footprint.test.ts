@@ -27,9 +27,15 @@ const HULL: Record<string, readonly [number, number, number]> = {
   technical: [0.83, 0.3, 0],
   veh_ambulance: [1.22, 0.69, 0],
 };
-/** Vehicle-domain types that do NOT separate, each with its reason (V-R4). */
-const EXEMPT: Record<string, string> = {
+/** Vehicle-domain types whose body is a CIRCLE and not a measured hull, each with its reason. GH-421 named `moto_rpg` exempt from
+ *  separating at all (V-R4); GH-3293 (GH-1360 S5c) gave it a team's circle, pinned in foot_footprint.test.ts. */
+const CIRCLE: Record<string, string> = {
   moto_rpg: 'a motorcycle drawn as a rigged team: no vehicle GLB, no ellipse',
+};
+/** A hull's footprint: a capsule. A team's circle (equal half length and half width) is foot_footprint.test.ts's. */
+const isHull = (u: UnitTypeJson): boolean => {
+  const f = u.mobility.footprint;
+  return f !== undefined && f.half_length_tiles !== f.half_width_tiles;
 };
 const byId = units as Record<string, UnitTypeJson>;
 const all = Object.values(byId);
@@ -37,18 +43,19 @@ const fp = (u: UnitTypeJson) => u.mobility.footprint;
 
 describe('vehicle footprints (GH-421)', () => {
   it('exactly the measured hulls declare one', () => {
-    expect(all.filter((u) => fp(u) !== undefined).map((u) => u.id).sort()).toEqual(Object.keys(HULL).sort());
+    expect(all.filter(isHull).map((u) => u.id).sort()).toEqual(Object.keys(HULL).sort());
   });
-  it('every vehicle-domain ground type declares one, bar the named exemption, which still needs it', () => {
+  it('every vehicle-domain ground type declares a hull, bar the named circle', () => {
     for (const u of all) {
       const t = unitTypeFromJson(u);
       if (t.isAir || t.moveDomain !== DOMAIN_VEHICLE) continue;
-      if (u.id in EXEMPT) expect(fp(u), `${u.id}: exempt, so no footprint`).toBeUndefined();
-      else expect(fp(u), `${u.id} is a vehicle with no footprint`).toBeDefined();
+      if (u.id in CIRCLE) expect(isHull(u), `${u.id}: named as a circle`).toBe(false);
+      else expect(isHull(u), `${u.id} is a vehicle with no hull footprint`).toBe(true);
+      expect(fp(u), `${u.id} is a vehicle with no footprint`).toBeDefined();
     }
-    // Demotion: an exemption whose unit stopped being a footprint-less vehicle must be deleted.
-    for (const id of Object.keys(EXEMPT)) {
-      expect(unitTypeFromJson(byId[id]).moveDomain, `${id}: delete its exemption`).toBe(DOMAIN_VEHICLE);
+    // Demotion: a name whose unit stopped being a vehicle-domain type must be deleted.
+    for (const id of Object.keys(CIRCLE)) {
+      expect(unitTypeFromJson(byId[id]).moveDomain, `${id}: delete its name`).toBe(DOMAIN_VEHICLE);
     }
   });
   it('agrees with the measured hull to 0.05 tile', () => {
@@ -85,7 +92,7 @@ describe('vehicle footprints (GH-421)', () => {
     const lavi = unitTypeFromJson(byId.mbt_lavi);
     // By hand: 1.03*65536=67502.08, 0.57*65536=37355.52, -0.22*65536=-14417.92 (round half away); bound 67502+14418.
     expect([lavi.sepHalfLen, lavi.sepHalfWid, lavi.sepCentre, lavi.sepBound]).toEqual([67502, 37356, -14418, 81920]);
-    const inf = unitTypeFromJson(byId.inf_squad);
-    expect([inf.sepHalfLen, inf.sepHalfWid, inf.sepCentre, inf.sepBound]).toEqual([0, 0, 0, 0]);
+    const air = unitTypeFromJson(byId.recon_drone);
+    expect([air.sepHalfLen, air.sepHalfWid, air.sepCentre, air.sepBound]).toEqual([0, 0, 0, 0]);
   });
 });

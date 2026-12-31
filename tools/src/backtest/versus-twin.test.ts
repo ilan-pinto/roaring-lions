@@ -76,11 +76,13 @@ describe('the factor cells', () => {
 
 describe('runTwin on a deliberately non-equivariant fixture (no sim edit)', () => {
   // The fixture is the command image: world B is fed each order one tile east of its half-turn image. That breaks
-  // equivariance on purpose, outside the sim. Measured on Rujm Sawda, seedOf(0), tol 256: the exact twin first
-  // diverges at tick 188 and the shifted one at tick 36. The bound here is 60 ticks, so the exact twin must read
+  // equivariance on purpose, outside the sim. Measured on Rujm Sawda, seedOf(0), tol 4096 (a sixteenth of a tile): the
+  // exact twin first diverges at tick 240, in the fight, and the shifted one at tick 45. The tolerance was 256 until GH-3293:
+  // foot teams have bodies now, and one raw unit of rounding makes two of them touch a tick earlier in one half than in the
+  // other, which reads as 0.02 tile on a D9 at tick 42. The bound here is 60 ticks, so the exact twin must read
   // clean and the shifted one must be reported inside it.
   const lanes = lanePoints('rujm_sawda' as MapId, ['ford_ne', 'ford_sw']);
-  const base = { mapId: 'rujm_sawda' as MapId, seed: seedOf(0), lanes, armourLeft: true, ticks: 60, tol: 256 };
+  const base = { mapId: 'rujm_sawda' as MapId, seed: seedOf(0), lanes, armourLeft: true, ticks: 60, tol: 4096 };
   const shifted: CommandImage = (c, w, h) => {
     const d = halfTurn(c, w, h);
     return d.kind === 'move' || d.kind === 'attackMove' ? { ...d, x: d.x + ONE } : d;

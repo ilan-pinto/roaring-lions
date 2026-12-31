@@ -122,9 +122,17 @@ segment when the half-length is not above the half-width). r is the type's measu
 |---|---|
 | 0.25 | `civilians` (one figure an entity, 0.151), `ugv_recon_dog` |
 | 0.30 | `breach_team` |
-| 0.35 | `manpad_team`, `charge_squad`, `digger_crew` |
-| 0.40 | `rpg_team`, `demo_squad`, `militia_cell`, `recoilless_team`, `wounded_kdf`, `wounded_sarim` |
-| 0.45 | `inf_medic_squad`, `at_team`, `atgm_cell`, `recon_zikit`, `mortar_team`, `yahalom_squad`, `sniper_team`, `mortar_crew`, `inf_squad`, `inf_grenadier`, `sarim_rifles`, `at_nlos_team`, `moto_rpg` (a circle now; GH-421's name exemption V-R4 retires) |
+| 0.35 | `manpad_team`, `charge_squad`, `digger_crew`, `at_team` |
+| 0.40 | `rpg_team`, `demo_squad`, `militia_cell`, `recoilless_team`, `wounded_kdf`, `wounded_sarim`, `yahalom_squad` |
+| 0.45 | `inf_medic_squad`, `atgm_cell`, `recon_zikit`, `mortar_team`, `sniper_team`, `mortar_crew`, `inf_squad`, `inf_grenadier`, `sarim_rifles`, `at_nlos_team`, `moto_rpg` (a circle now; GH-421's name exemption V-R4 retires) |
+
+**The table as built (GH-3293, 28 Dec 2026).** The decision (D3) is the RULE, and the table is the rule applied
+to the meshes of the day. Two teams were re-made between the design and the build, and the rule gives each a
+smaller circle: `at_team` 0.45 → **0.35** (measured 0.343; GH-1706, GH-1847) and `yahalom_squad` 0.45 →
+**0.40** (measured 0.379; GH-826). The rows above are corrected. `tools/src/foot_footprint.test.ts` holds each
+team's measurement and radius as literals and goes red when a re-exported mesh measures differently; its
+message says what to do (write the new figure; when the rule then gives another radius, set it in the unit's
+JSON and run `pnpm spacing:census -- --play`). A radius never follows a mesh by itself.
 
 **Why the ceiling is 0.45, not the measured 0.55–0.62 of a rifle squad.** Every order generator already hands
 out infantry slots one tile apart: `assignFormation` (`INFANTRY_SPACING` 1), the Attack's infantry rank
@@ -362,6 +370,130 @@ close both. It is the GH-421 push in another form: on 18 Oct a pushed Eitan left
 (`packages/app/src/hold-outside.test.ts`) and units moved across tile boundaries that change cover. **It is
 not in this design.** It is decision D7, with "no" recommended until S0's in-play census, re-run after S5c,
 says how much is left.
+
+**As built (GH-3322, ahead of slice S5c): what turning foot on needs beyond the data.** S5c (GH-3293) was written
+as data plus one exemption. The sim-guard read of it found that B+ (a leg whose goal a body covers ends at contact)
+stops for good every foot job whose reach is INSIDE contact or whose goal another body stands on: a job that
+sends its walk again every tick restarts the valve's count each time, and one that sends it once is left
+short with the order dead. GH-3322 builds the rules first, by themselves: no shipped foot type has a body until
+S5c, so every one of them is dead in shipped play and no golden hash moves. All of it is for circles only (a
+hull's legs are GH-421's, unchanged):
+
+- **One more pair exemption** (item 3): a kamikaze team and the body it dives on (`kamDivesOn`;
+  `KAMIKAZE_STRIKE` is 1.22 and a hull's nose or tail is at 1.57). S5c itself (GH-3293) adds the one its note of
+  15 Nov named: a medic delivering a casualty and the same-side carrier he hands it to (`medDeliversTo`; the
+  hand-over reach is `LOAD_RANGE` 1.5 and a Namer-bodied ambulance's tail is at 1.67).
+- **A foot team's walk to a job is a range leg** (`footJobLeg`), as a garrison, board, demolish and attack leg
+  already is: B+ does not end it, it waits at contact and the valve lets it through after `SEP_VALVE_TICKS`.
+  The jobs: a medic's walks (to a casualty, to the hand-over, a drag, a tend), a defuse, an ordered repair, a
+  tunnel mouth, a kamikaze's run-in, and a field-work site the builder is not yet in reach of. A body in the
+  way costs such a job about 2 s (measured 15 to 46 ticks over the same scene with no bodies).
+- **A builder in reach of his site stops at contact again**, so three builders of one site do not end on one
+  tile. Reach is counted to the nearest tile of the work's footprint, as the work itself counts a builder
+  (`siteInReach`). **A HULL builder is the one hull case**: a D9's build walk is sent once, and a team standing on
+  its approach ended it out of reach for good. Out of reach of its work and blocked by a FOOT team, its leg is
+  a range leg too (`hullBuilderAtFoot`); against another hull nothing changes. In mid-pass round a parked
+  hull (GH-2962) it is not a range leg (that drops the pass with its count, and the D9 then shuffled without
+  end): there the team only does not end the walk, and the D9 keeps its pass and waits for the valve.
+- **A knocked-out body heads no queue** (for hulls too: the one rule here that is not dead without foot bodies).
+  B+'s queue test (a stopped body bound for the same goal tile, nearer to it) read a hull knocked out on its way as
+  the head of a queue, and what was sent to that tile next stood behind it for good. Its `mobilityKilled` is now
+  asked; one standing on the goal itself still ends the leg. No shipped reading moves (versus, playtest, golden
+  hashes), read on this tree. Not closed here: a knocked-out hull that is given an order afterwards, and the
+  drive-round's own queue exception (closing both together moves versus results; `docs/agent-notes/sim-and-orders.md`).
+- **A sweep is not a range leg**: every sweeper of a side walks to the same last-seen spot, and as range
+  legs six of them ended on one point. A sweeper stopped short of a spot a standing body covers counts it as
+  searched (`sepGoalCovered`, in `stepSweep`).
+- **A civilian's walk is a range leg, and an order to a civilian under way keeps the valve's count.** A
+  civilian walks only where a rule sends him, and the rule sends the walk again: the flight to a refuge on every
+  stop, the captives' follow every ten ticks. Ended at contact with a hull parked across the refuge, six people
+  stood outside the evacuation zone for good (a primary objective); and a follow order that closed the valve
+  every ten ticks never let a captive past a parked technical. Only a civilian on foot (a circle): a soldier's fresh
+  order, and a civilian vehicle's, still start with a closed valve.
+- **Repair counts foot bodies.** A foot repairer with a circle is a body in repair's own tests, as a D9 is: its
+  point stands its radius further out, reach is measured from its body, and a flank a foot team stands on
+  ranks as taken (`repairFlankTaken`, `repairHeldByOther`). Before, the order was dropped without a word.
+
+What can still rest overlapped once foot is on, beyond §3.3's two cases: workers of one job at its reach
+line. Medics who have handed over at one point stand where each came into reach (0.01 to 0.11 tile apart, as
+on dev); a second repairer that reaches the hull through the valve stops 0.5 from the first; a third builder
+stops 0.5 from the second. Each is fewer than before (dev: one point) and none grows. A stand-by that keeps
+clear of the worker is not in this slice. Captives close up on a halted escort and on each other through the
+valve, as they stand on one point with no bodies.
+
+Two things this does not close, both measured (1,200 random layouts of a parked Lavi and four squads round a
+D9's approach to an aid post): the D9 never builds in 144 of them with no foot bodies (the Lavi's own case,
+GH-2962's) and in 148 with them; none walks without end. And a group sent to the centre of a small zone mostly stands outside it (six
+squads onto a 3 x 3 with one body inside: 2 inside against 6); one body inside still holds or takes the zone.
+
+#### Crossing courses (GH-3293, the manager's order of 30 Dec 2026)
+
+**Two teams on foot, both walking, on courses more than 45 degrees apart, to different places, do not hold
+each other off: each walks through the other.** For a second or so the two are inside each other. That is
+the price, and it is paid on purpose.
+
+Why. A force sent to several places down one road crosses its own paths, and with bodies one team of every
+crossing pair stood until the other had passed. In §5.7's urban row (twelve squads dealt in turn into three
+groups down one column) six of the twelve stood for a second or more on the approach, 2.8 s a squad on
+average, twenty tiles from the enemy. The 2:1 row went from 30% to 83%, and 2:1 with smoke from 100% to 68%
+(a miss of its 90%): the screen blinds for about twelve seconds, and the late squads came out of it short of
+the front. With this rule the rows read 38% and 98% (the gate's sixty seeds, base tier; the table is in
+`docs/agent-notes/sim-and-orders.md`). The plain row is easier than on dev, and stays so on fresh seeds.
+
+The rule, in `sepPairBlocks`' circle path, asked only of a step that would otherwise be blocked:
+
+- **Who.** Two circles of the foot domain, of ONE side, both walking as every body reads walking
+  (`sepMoves`). Never two of different sides: a pass puts a team's fire off, and enemies do not walk through
+  each other (a squad and a group of civilians are different sides too, and hold each other off as before).
+  Never a team that stands, has halted to fire, is down on a knee, has gone to ground or runs; never a vehicle, a
+  round-bodied one included; never a hull. Against any of those a team is held off exactly as before.
+- **Course.** The way a team's road goes from where it stands: its flow field's direction on its tile, or on
+  the last stretch the line to its goal (`sepSetCourse`, the choice `stepMovement` itself makes). Not its
+  facing, which a team covering a threat turns up to 45 degrees off its march.
+- **Crossing.** More than 45 degrees between the two courses, compared exactly with no sine or cosine
+  (a . b < 0, or 2 (a . b)^2 < |a|^2 |b|^2). Two field directions one step of the compass apart are exactly
+  45 degrees and do not cross: neighbours fanning out of a column still follow and steer.
+- **Different places.** Two teams whose goals are nearer than their bodies touch do not cross, whatever their
+  courses: both would end inside each other. They queue and stop at contact as before.
+- **One answer for both.** The course and the place are read once, when the tick's grid is built
+  (`sepCrsX/Y`, `sepDstX/Y`, scratch), and `sepCrossing` reads nothing else. It is symmetric in the two teams,
+  so the answer does not depend on which is handled first or on what the other did earlier in the tick. It
+  draws no random number.
+
+**A team in a pass gets clear before it stops.** Both teams are in a pass from the tick either's step is let
+through. On a circle, `sepThru` (a hull's pass-through column, GH-2990; no circle ever holds one of a hull's
+states) is 0, or 1 to 120 (in a pass: one more than the ticks since it began), or 255 (a pass that ran out).
+While it is 1 to 120 the team does not get down (`stepBrace`) and does not halt to fire (`sepHaltRefused`):
+it walks on along its order. Once a tick, before anything moves, a team that is clear of every round body
+(not only of the team it crossed) is in no pass any more (`sepAgePasses`). A team whose pass ends or runs out
+there has its course read again, so one that halts to fire this tick is a standing team for all of it,
+whichever of a pair is stepped first. A member held at a formation checkpoint owes no pass. Two limits:
+
+- **Six seconds at most** (`SEP_THRU_TICKS`, the hull rule's own number for the end of a leg). A pass that is
+  still not clear then has run out: the team stops like any other, where it is, and stays "run out" until it is
+  clear, so the same overlap never buys a second six seconds. Not the two seconds a hull's halt to fire gets
+  (`SEP_THRU_HALT_TICKS`): a crossing can take longer than that (two teams at 0.45 tile/s at a right angle are
+  inside each other for 57 ticks, and a team held up by a third in mid-pass for longer). With two seconds the
+  smoke row left about one pair a run down inside each other, 25 pair-seconds a run; with six, 2. No row moved
+  between the two (240 fresh seeds: plain 44.2% both, smoke 98.3% and 98.8%).
+- **Time on the ground does not count.** A team that goes to ground in mid-pass cannot walk clear; when it
+  gets up it still owes the rest of its pass.
+
+What this does not close, each measured or constructed:
+
+- **A stop a player orders is obeyed at once.** Two teams halted by an order in mid-pass stand inside each
+  other until either is sent on. So is the stop of an attack order in reach of its target (`stepFocus`): two
+  teams attacking different targets can stop inside each other.
+- **A mark on a step not taken.** The pair test is also asked for steps a team tries and does not take (a
+  follow's shorter step, a steering probe). Two teams that never touch can be put in a pass by one; the next
+  tick's count finds them clear and ends it. The cost is one tick's delay of a kneel. (A vehicle's ordered stop inside another is refused, GH-2990; that
+  machinery is a hull's and is not extended here.)
+- **A pass that runs out** leaves two teams down inside each other: two teams whose orders were changed in
+  mid-pass to the same way, or two held up in mid-pass for six seconds by other bodies.
+- **Two teams that run** (a rout) from inside each other run side by side and stop side by side.
+- **A team that walks into a STANDING team through the valve and then halts to fire** rests inside it, as
+  it did before this rule (GH-421's valve). That is most of what rests overlapped in a firefight, with or
+  without this rule; the numbers are in the agent notes.
 
 ### 3.4 The free spot: one deterministic placement helper
 

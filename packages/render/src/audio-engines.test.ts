@@ -396,11 +396,11 @@ describe('engine voices (GH-35)', () => {
     expect(audio.engineState()).toMatchObject({ on: false, voices: [] });
   });
 
-  it('a mission plays the data pick (a); &engines=b plays every loop’s b candidate', async () => {
+  it('a mission plays the data picks, the lead’s of 24 Dec 2026; &engines=b plays every loop’s b candidate', async () => {
     const a = await running([{ type: 'tank', x: 2, y: 0 }]);
     const aFiles = a.ctx.sources.filter((s) => s.loop).map((s) => s.buffer?.file ?? '');
-    expect(aFiles).toHaveLength(3);
-    for (const f of aFiles) expect(f).toMatch(/_a\.ogg$/);
+    // Literals, not the manifest's own `pick`: this is what the lead chose by ear (docs/audio/sound-answers.md).
+    expect(aFiles.map((f) => f.split('/').pop()).sort()).toEqual(['track_clank_a.ogg', 'tracked_idle_b.ogg', 'tracked_move_a.ogg']);
     const b = await running([{ type: 'tank', x: 2, y: 0 }], 'b');
     const bFiles = b.ctx.sources.filter((s) => s.loop).map((s) => s.buffer?.file ?? '');
     expect(bFiles).toHaveLength(3);

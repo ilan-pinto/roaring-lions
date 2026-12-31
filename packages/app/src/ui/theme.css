@@ -375,7 +375,9 @@
      five are the measurements the whole layout is built from, so a later slice
      (chips, dock tiles, minimap) sizes itself from the same numbers this one
      reserves rather than inventing a second set. */
-  --hud-strip-h: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row: 2.625rem; /* was 30: the lead found the strip's text and icons almost invisible */
+  --hud-strip-row-2: 1.75rem; /* the objective's own row on a narrow window (GH-3384) */
+  --hud-strip-h: var(--hud-strip-row); /* everything that hangs under the strip reads this */
   --tile: 3.75rem;
   --cmd-w: 32rem; /* the commander's box; narrower wraps a radio line once more and grows it down into the dock (GH-3347) */
   --card-w: 28.75rem;
@@ -383,6 +385,10 @@
   /* The steel bezel round the minimap (GH-2992): its band (--s1) and the 1 px line outside it. Paint only (a
      box-shadow), so it takes no room of its own: the group bar and the centred rows read this to clear it. */
   --minimap-frame: calc(var(--s1) + 1px);
+  /* The bezel's steel: its band and its shaded edge. Names of their own so that `prefers-contrast: more` can lift the
+     frame without lifting the avatar crest, which is drawn from the same steel (GH-3033). */
+  --minimap-frame-band: var(--frame-steel-mid);
+  --minimap-frame-shade: var(--frame-steel-lo);
   /* The feed, the controls hint and the order row all share one x: centred on
      the map, pushed clear of the reinforcements dock on the left. The offset
      is its own token because anything centred on --hud-centre and bounded by
@@ -531,12 +537,22 @@
  * already clear 7:1 and are left alone; no hue changes, so no team colour, tone
  * or colour-vision variant moves. tools/src/prefers-contrast.test.ts reads the
  * palette and holds the numbers above. Placed after the :root block (same
- * specificity, later wins). */
+ * specificity, later wins).
+ *
+ * GH-3033: the minimap's steel frame moves with it. The frame replaced a
+ * hairline drawn in --panel-frame, which this block lifts, so its band goes one
+ * rung up as well: gunmetal-2 (2.94:1 against the dark lines either side of it)
+ * to gunmetal-1 (5.94:1, the hairline's own rung, on a band four times as
+ * wide), and its shaded edge from gunmetal-3 to gunmetal-2 so the frame is
+ * still lit from the top left. The light edge is already the top of the ramp.
+ * Only the two colours answer: the box, its width and its place do not. */
 @media (prefers-contrast: more) {
   :root {
     --ink-dim: var(--rl-gunmetal-0);
     --panel-frame: var(--rl-gunmetal-1);
     --panel-rule: var(--rl-gunmetal-1);
+    --minimap-frame-band: var(--rl-gunmetal-1);
+    --minimap-frame-shade: var(--rl-gunmetal-2);
   }
 }
 
@@ -1353,8 +1369,9 @@ body {
    colour with `outline: none`, so a keyboard player saw a different focus on
    each; they keep their hover edge and gain the ring. The only thing a rule
    may change is WHERE the ring sits: `outline-offset` inward, for a control
-   inside a box that would clip an outset ring (`.rl-garage__model`, and the
-   garage rail's cards and rungs, which live in a scroll region).
+   inside a box that would clip an outset ring (`.rl-garage__model`, the
+   garage rail's cards and rungs, which live in a scroll region, and the dock's
+   tiles while its grid scrolls).
    `chrome-register.test.ts` holds all of it.
    `.country-hit` (theme.css ~272) is NOT the same case, whatever an earlier
    version of this comment said (fix round 1) -- its `outline: none` is flat
@@ -2228,6 +2245,12 @@ fieldset.rl-report-dialog__reasons {
   flex: 1 1 auto;
   color: var(--ink-dim);
 }
+/* GH-3374: the route count takes a line of its own under the objective's words, inside their column. */
+.rl-obj__tally {
+  display: block;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
 .rl-obj[data-primary='1'] .rl-obj__text {
   color: var(--ink);
   font-weight: 600;
@@ -2526,6 +2549,22 @@ fieldset.rl-report-dialog__reasons {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The objective in hand with its own count beside it (GH-3258). The count is a
+   stamp like every other in the strip: only the words shrink, so a long
+   objective is cut before its count and never with it. */
+.rl-strip__obj--counted {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1h);
+}
+.rl-strip__obj--counted > .rl-strip__obj-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rl-strip__obj--counted > b {
+  flex: none;
+}
 /* A failable primary's clock running while the strip shows another primary
    (Tel Marum II, 2026-09-06). Same shrink rule as the objective it rides
    beside; the rule keeps the two from reading as one sentence. Also the time
@@ -2541,6 +2580,14 @@ fieldset.rl-report-dialog__reasons {
    so this wins. */
 .rl-strip__limit {
   flex-shrink: 0;
+}
+/* GH-3374: a collapse objective's route count, drawn close after its own line. It never shrinks: the line beside
+   it can be cut to nothing. */
+.rl-strip__tally {
+  flex-shrink: 0;
+  margin-inline-start: calc(var(--s2) - var(--s4));
+  font-size: var(--t-strip);
+  color: var(--ink-dim);
 }
 .rl-strip__name {
   font-family: var(--font-display);
@@ -2645,6 +2692,57 @@ fieldset.rl-report-dialog__reasons {
   color: var(--live);
 }
 
+/* GH-3384: below 1600 wide the strip's fixed items take the whole width, the objective lines shrank to nothing and at
+   1280 two buttons left the screen. The objective lines and the control that opens the list move to a second row. The
+   height is set on `body`, so the clock, the commander box and the messages move down with it. Nothing is removed. A
+   sandbox's "Free play" label is not an objective: every rule here skips the strip that carries it. */
+@media (max-width: 1599px) { /* px-ok */
+  body:has(> .rl-strip :is(.rl-strip__obj:not([data-free-play]), .rl-strip__more)) {
+    --hud-strip-h: calc(var(--hud-strip-row) + var(--hud-strip-row-2));
+  }
+  .rl-strip:not(:has([data-free-play])) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 0;
+  }
+  /* Always there, so it gives the first row the height the whole strip had (less the strip's 1px edge). */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__right {
+    height: calc(var(--hud-strip-row) - 1px);
+  }
+  /* A full-width line of no height: nothing ordered after it can share the first row. */
+  .rl-strip:not(:has([data-free-play]))::after {
+    content: '';
+    order: 1;
+    flex: 0 0 100%;
+  }
+  /* A basis of 0 up to the content's width: a long line cuts with an ellipsis instead of wrapping to a third row. The
+     objective in hand takes the room first; a deadline beside it keeps at least its clock, which is written first. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__obj {
+    order: 2;
+    flex: 100 1 0;
+    max-width: max-content;
+    line-height: var(--hud-strip-row-2);
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__deadline {
+    flex-grow: 1;
+    min-width: 9rem;
+  }
+  .rl-strip:not(:has([data-free-play])) .rl-strip__limit,
+  .rl-strip:not(:has([data-free-play])) .rl-strip__tally, /* GH-3374's route count, beside the line it counts */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__more {
+    order: 2;
+    flex: none;
+  }
+  /* The mission name gives way before a button is pushed off the first row. */
+  .rl-strip:not(:has([data-free-play])) .rl-strip__name {
+    flex: 1 1 0;
+    min-width: 6rem;
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 /* --- hold clock ------------------------------------------------------- */
 
 /* No FRAME any more: the number IS the object, not a panel with a number in
@@ -2713,6 +2811,14 @@ fieldset.rl-report-dialog__reasons {
   .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__page {
     margin-inline-start: 0;
   }
+}
+
+/* GH-3387: the larger text brings the hold clock over the commander's line on wide screens too. */
+:root[data-text='large'] .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__quote {
+  margin-top: var(--s3);
+}
+:root[data-text='large'] .rl-cmd:has(~ .rl-clock[data-up]:not([data-hud-hidden])) .rl-cmd__page {
+  margin-inline-start: 0;
 }
 /* The portrait frame. Hatched whenever the current speaker has no portrait
    -- authored or not, on disk or not, an empty box reads as a bug and the
@@ -3029,10 +3135,10 @@ fieldset.rl-report-dialog__reasons {
   height: var(--minimap);
   border: 1px solid var(--panel-bg-solid);
   box-shadow:
-    0 0 0 calc(var(--s1) - 1px) var(--frame-steel-mid),
-    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--frame-steel-mid)),
-    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-lo) 85%, var(--frame-steel-mid)),
-    0 0 0 var(--s1) var(--frame-steel-mid),
+    0 0 0 calc(var(--s1) - 1px) var(--minimap-frame-band),
+    -1px -1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--frame-steel-hi) 85%, var(--minimap-frame-band)),
+    1px 1px 0 calc(var(--s1) - 1px) color-mix(in srgb, var(--minimap-frame-shade) 85%, var(--minimap-frame-band)),
+    0 0 0 var(--s1) var(--minimap-frame-band),
     0 0 0 var(--minimap-frame) var(--panel-bg-solid),
     0 0.125rem 0.5rem var(--minimap-frame) color-mix(in srgb, var(--panel-bg-solid) 55%, transparent);
   cursor: crosshair;
@@ -3242,6 +3348,36 @@ fieldset.rl-report-dialog__reasons {
   justify-content: center;
   row-gap: var(--s2);
   column-gap: var(--s1);
+}
+
+/* GH-3387: at 115% and 130% text the cards keep one row, which scrolls sideways (`card-row.ts` turns the wheel). Two or
+   three rows of them pushed the order buttons up over the messages at the top right. */
+:root[data-text='large'] .rl-cluster[data-view='chips'] {
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  padding: var(--s1); /* room for the focus ring inside the box that clips */
+  pointer-events: auto;
+}
+/* Only the small cards: the single unit's card keeps its own rules, or it could not shrink to the row. This also
+   outweighs the shared-row rule from 1440 wide (`flex: 1 1 0`, below), which would shrink every card in a row that
+   scrolls to its narrowest and cut the names. */
+:root[data-text='large'] .rl-cluster[data-view='chips'] > .rl-chip {
+  flex: 0 0 auto;
+}
+/* Its bar stays on screen, as the dock's does, to say there is more. */
+@supports selector(::-webkit-scrollbar) {
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar {
+    height: 0.375rem;
+  }
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+  }
+  :root[data-text='large'] .rl-cluster[data-view='chips']::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
 }
 
 /* --- multi-select: one chip per unit type ----------------------------- */
@@ -3968,6 +4104,48 @@ fieldset.rl-report-dialog__reasons {
   display: grid;
   grid-template-columns: repeat(5, var(--tile));
   gap: var(--s1);
+}
+/* GH-3384: on a short window the grid keeps the whole rows that fit under the radio box and scrolls (`dock-fit.ts`
+   sets the height and this attribute). Every row is snapped to, so no tile rests cut in half; the gaps take the
+   wheel here, or it would fall through to the map. */
+.rl-dock__grid[data-scroll] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  pointer-events: auto;
+  /* A lock word may run a pixel or two past its tile (`.rl-tile__lock`); the right-hand column's must not be cut. */
+  padding-inline-end: var(--s1);
+  scrollbar-gutter: stable;
+}
+/* Inward, since the scroll box would cut a ring drawn outside an edge tile (VR-28). */
+.rl-dock__grid[data-scroll] .rl-tile:focus-visible {
+  outline-offset: -2px; /* px-ok */
+}
+.rl-dock__grid[data-scroll] > * {
+  scroll-snap-align: start;
+}
+/* The group heading takes a whole row while scrolling, so the rows stay one height. */
+.rl-dock__grid[data-scroll] > .rl-dock__group {
+  min-height: var(--tile);
+  display: flex;
+  align-items: flex-end;
+}
+/* Its bar stays on screen, to say there is more: Chromium and Safari draw the `::-webkit-scrollbar` one (below) at all
+   times, where the standard properties would give the system's overlay bar, hidden until scrolled. */
+@supports selector(::-webkit-scrollbar) {
+  .rl-dock__grid[data-scroll] {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar {
+    width: 0.375rem;
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-track {
+    background: var(--scroll-track);
+  }
+  .rl-dock__grid[data-scroll]::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb);
+  }
 }
 
 /* --- F4: one row per camp (WP-S-F GH-184, the lead's direction B) ----------
@@ -9366,6 +9544,64 @@ fieldset.rl-versus__maps {
 .rl-versus__cpu-msg[data-tone='bad'] {
   color: var(--bad-text);
 }
+/* GH-3350: the tick list of owned Store specials, one block behind both doors (ui/skirmish-specials.ts). A row is a label that
+   holds its own checkbox, so the whole row is the target (touch) and Tab and Space work it (keyboard). */
+.rl-versus__cpu-field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  max-width: var(--menu-col);
+}
+.rl-versus__cpu-field-legend {
+  padding: 0;
+  margin-bottom: var(--s1);
+  font-family: var(--font-display);
+  font-size: var(--t-s);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.rl-specials {
+  display: grid;
+  gap: var(--s1);
+  text-align: start;
+}
+.rl-specials__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rl-specials__row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 2rem;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--panel-rule);
+  cursor: pointer;
+  font-size: var(--t-body);
+}
+.rl-specials__row:has(input:focus-visible) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.rl-specials__box {
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  accent-color: var(--good);
+}
+.rl-specials__name { color: var(--ink); }
+.rl-specials__note { color: var(--ink-mute); font-size: var(--t-s); text-align: end; }
+.rl-specials__line {
+  margin: 0;
+  font-size: var(--t-body);
+  line-height: var(--lh-body);
+  color: var(--ink-mute);
+}
+.rl-specials__easier { color: var(--warn); }
+fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabled-opacity); }
 /* GH-2250: Find an opponent (`ui/versus-public.ts`), its states laid out with the host screen's own pieces. */
 .rl-versus__public-lead,
 .rl-versus__public-notice,
@@ -9956,6 +10192,11 @@ fieldset.rl-versus__maps {
   fill: color-mix(in srgb, var(--info) 16%, transparent);
   stroke: var(--info);
   stroke-width: 0.25;
+}
+/* Ground drawn as the one side a unit can cross (GH-3258): a line carries the whole mark, so it is heavier than a box's side. */
+.rl-ground__zone--edge {
+  fill: none;
+  stroke-width: 0.4;
 }
 .rl-ground__zone--nofire {
   stroke: var(--bad);
@@ -11962,6 +12203,15 @@ fieldset.rl-versus__maps {
   gap: var(--s2);
   background: var(--well);
   box-shadow: 0 calc(-1 * var(--s2)) 0 0 var(--well), 0 var(--s3) 0 0 var(--well);
+}
+/* GH-3350: with the list of special units the setup panel scrolls at every text size, and the lower shadow above reaches only the
+   panel's own padding: the rows under the block showed through below the button, down to the foot of the window. The fill now runs
+   from the block's foot for a whole window's height, and the panel clips it to itself, so at rest it paints the same padding as
+   before. `clip` and not `hidden`: `hidden` would make the panel a scroller, and the block would hold to it and never stick. A
+   browser without `clip` keeps the shadow alone. */
+@supports (overflow: clip) {
+  .rl-skirmish__rail { overflow: clip; }
+  .rl-skirmish__go::after { content: ''; position: absolute; inset-inline: 0; top: 100%; height: 100vh; background: var(--well); }
 }
 .rl-skirmish__summary { margin: 0; font-size: var(--t-body); color: var(--ink-mute); }
 .rl-skirmish__start.rl-menu__item {

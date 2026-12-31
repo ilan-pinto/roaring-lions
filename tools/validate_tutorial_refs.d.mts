@@ -4,4 +4,5 @@ export declare function tutorialPredicateRefFailures(
   mission: unknown,
   unitIds: ReadonlySet<string>,
   file: string,
+  zoneNames?: ReadonlySet<string>,
 ): string[];

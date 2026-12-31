@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
-import { licenceBlocks, showCredits, type CreditsDeps } from './credits';
+import { fetchLicenceText, licenceBlocks, showCredits, type CreditsDeps } from './credits';
 import { CREDITS } from '../credits-data';
 
 function deps(overrides: Partial<CreditsDeps> = {}): CreditsDeps {
@@ -175,5 +175,87 @@ describe('the OFL text, set readably', () => {
   it('licenceBlocks keeps the disclaimer whole: its all-caps body is not mistaken for headings', () => {
     const blocks = licenceBlocks('DISCLAIMER\nTHE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,\nEXPRESS OR IMPLIED.');
     expect(blocks.map((b) => b.kind)).toEqual(['head', 'para']);
+  });
+});
+
+// GH-3397: a library's licence opens inside the screen, in the panel the font licences use: the desktop build refuses
+// the new window the old link asked for. The oracle reads the shipped files from disk.
+describe("a library's licence text", () => {
+  const ASSETS = `${process.cwd()}/assets/`; // vitest runs from the repo root
+  const licensed = CREDITS.libraries.filter((l) => l.licenceFile !== undefined);
+  const words = (s: string): string[] => s.split(/\s+/).filter((w) => w !== '' && !/^-{5,}$/.test(w));
+  const fold = (stage: HTMLElement, name: string): HTMLDetailsElement =>
+    [...stage.querySelectorAll<HTMLDetailsElement>('.rl-credits__libs details')].find((d) =>
+      d.querySelector('summary')!.textContent!.includes(name),
+    )!;
+
+  it('is listed for exactly the files that ship', () => {
+    expect(licensed.length).toBeGreaterThan(0);
+    expect(licensed.map((l) => l.licenceFile).sort()).toEqual(readdirSync(`${ASSETS}licenses`).map((f) => `licenses/${f}`).sort());
+  });
+
+  it.each(licensed)('$name: opening it reads the shipped copy and shows every word', async (lib) => {
+    const text = readFileSync(`${ASSETS}${lib.licenceFile!}`, 'utf8');
+    const stage = document.createElement('div');
+    const fetchText = vi.fn().mockResolvedValue(text);
+    showCredits(stage, deps({ base: '/game/', fetchText }));
+    const d = fold(stage, lib.name);
+    expect(fetchText).not.toHaveBeenCalled();
+    d.querySelector('summary')!.click();
+    expect(fetchText).toHaveBeenCalledWith(`/game/${lib.licenceFile!}`);
+    await new Promise((r) => setTimeout(r, 0));
+    const body = d.querySelector('.rl-credits__licence-text')!;
+    expect(words([...body.children].map((c) => c.textContent ?? '').join(' '))).toEqual(words(text));
+  });
+
+  it.each(licensed)('$name: the heading names the library and the text takes the keyboard', (lib) => {
+    const stage = document.createElement('div');
+    showCredits(stage, deps());
+    const d = fold(stage, lib.name);
+    expect(d.querySelector('summary')!.textContent).toBe(`${lib.name} licence text`);
+    const body = d.querySelector<HTMLElement>('.rl-credits__licence-text')!;
+    expect(body.tabIndex).toBe(0);
+    expect(body.getAttribute('role')).toBe('region');
+    expect(body.getAttribute('aria-label')).toBe(`${lib.name} licence text`);
+  });
+
+  it.each(licensed)('$name: no link to the file is left, and the outside link is as it was', (lib) => {
+    const stage = document.createElement('div');
+    showCredits(stage, deps());
+    const hrefs = [...stage.querySelectorAll('a')].map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.filter((h) => h.endsWith(lib.licenceFile!))).toEqual([]);
+    const out = stage.querySelector<HTMLAnchorElement>(`a[href="${lib.url}"]`)!;
+    expect([out.target, out.textContent]).toEqual(['_blank', `${lib.name} ${lib.version}`]);
+  });
+
+  it('a file that fails to load shows the message the fonts use', async () => {
+    const stage = document.createElement('div');
+    showCredits(stage, deps({ fetchText: vi.fn().mockRejectedValue(new Error('404')) }));
+    const d = fold(stage, licensed[0]!.name);
+    d.querySelector('summary')!.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(d.querySelector('.rl-credits__licence-text')!.textContent).toBe('licence text unavailable offline');
+  });
+});
+
+describe('fetchLicenceText', () => {
+  const answer = (body: string, status: number, type: string) =>
+    vi.fn().mockResolvedValue(new Response(body, { status, headers: { 'content-type': type } }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives the text of a file that is there', async () => {
+    vi.stubGlobal('fetch', answer('Apache License', 200, 'text/plain; charset=utf-8'));
+    await expect(fetchLicenceText('/licenses/x.txt')).resolves.toBe('Apache License');
+  });
+
+  it('refuses a file that is not', async () => {
+    vi.stubGlobal('fetch', answer('not found', 404, 'text/plain'));
+    await expect(fetchLicenceText('/licenses/x.txt')).rejects.toThrow('404');
+  });
+
+  // The web host answers a missing path with the game's own page and a 200 (`wrangler.jsonc`, single-page-application).
+  it("refuses the game's page sent in place of the file", async () => {
+    vi.stubGlobal('fetch', answer('<!doctype html><title>Roaring Lions</title>', 200, 'text/html; charset=utf-8'));
+    await expect(fetchLicenceText('/licenses/x.txt')).rejects.toThrow('text/html');
   });
 });
