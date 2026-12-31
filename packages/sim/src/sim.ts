@@ -15,7 +15,7 @@ import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
 import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG, FLOW_UNREACHABLE } from './flowfield';
-import { assignFormation, type FormationUnit } from './formation';
+import { assignFormation, type FormationUnit, type WalkMemo } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
   FM_CALL_CASUALTY,
@@ -3109,7 +3109,7 @@ export class Sim {
   /** GH-2779: the field cells `fieldFor` has built so far in this tick, every caller's. Zeroed at the top of `tick()`; read only as a
    *  before-and-after difference around a charged build (`chargedField`). Scratch. */
   private fbCells = 0;
-  /** GH-2779: the cells each side's group orders have built so far in this tick (`fpSideOf`: side 0, side 1, any other side), each
+  /** GH-2779: the cells each side's move orders have built so far in this tick (`fpSideOf`: side 0, side 1, any other side), each
    *  against half of `FIELD_BUILD_BUDGET_CELLS`. Keyed by side, not by the order commands apply in, so neither seat of a versus room is
    *  the one always deferred. Zeroed at the top of `tick()`. Scratch. */
   private readonly fbSide = new Int32Array(3);
@@ -3121,8 +3121,8 @@ export class Sim {
   private readonly fpFirst = new Int32Array(3).fill(-1);
   private readonly fpLast = new Int32Array(3).fill(-1);
   private readonly fpCount = new Int32Array(3);
-  /** GH-2779, per unit: the slot tile whose field is still to build (-1 when none), its domain, and the anchor field index the unit
-   *  walks meanwhile. `drainSlotFields` honours the entry only while the unit still follows that anchor toward that tile. */
+  /** GH-2779, per unit: the goal tile whose field is still to build (-1 when none), its domain, and the anchor field index the unit
+   *  walks meanwhile (-1 for an order of one unit, which stands: `fpStands`). `drainSlotFields` honours the entry only while the unit still follows that anchor toward that tile. */
   private readonly fpTile: Int32Array;
   private readonly fpDomain: Uint8Array;
   private readonly fpAnchor: Int32Array;
@@ -6744,6 +6744,9 @@ export class Sim {
    */
   private stepPatrolStance(): void {
     if (!this.patrolLive) return;
+    // GH-3484: a leg is an order a unit, so each searches the ground round its waypoint for a free tile. They share the walks. The memo lives
+    // for this pass only, in which nothing opens or closes a tile (a halt and a move write no mask), and is made by the first leg.
+    let walks: WalkMemo | undefined;
     for (let i = 0; i < this.count; i++) {
       if (this.stance[i] !== STANCE_PATROL || this.alive[i] === 0) continue;
       if (this.routed[i] === 1 || this.prisoner[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
@@ -6768,7 +6771,7 @@ export class Sim {
       const k = i * MAX_PATROL_WAYPOINTS + this.patrolIdx[i];
       this.patrolIdx[i] = (this.patrolIdx[i] + 1) % n;
       this.patrolLegIds[0] = i;
-      this.applyMove({ kind: 'move', ids: this.patrolLegIds, x: this.patrolX[k], y: this.patrolY[k] }, true);
+      this.applyMove({ kind: 'move', ids: this.patrolLegIds, x: this.patrolX[k], y: this.patrolY[k] }, true, (walks ??= []));
     }
   }
 
@@ -7079,8 +7082,12 @@ export class Sim {
 
   /** GH-2779: whether one more field build would take side key `q` past its half of `FIELD_BUILD_BUDGET_CELLS` this tick. A side's first
    *  build of a tick is always affordable, so a map whose single field is over the half still makes progress, one field a tick a side. */
-  private fieldBudgetSpent(q: number): boolean {
+  private fieldBudgetSpent(q: number, lone = false): boolean {
     const used = this.fbSide[q];
+    // A lone order may go one field past the half, so the one unit a player picks out while a big order is still being served sets off at
+    // once instead of standing behind it: at most one more build a side a tick, since the field it builds is charged. Not in the big
+    // order's own tick if that order built an anchor past the half: the anchor has then used it, and the lone unit waits its turn.
+    if (lone) return used > FIELD_BUILD_BUDGET_CELLS >> 1;
     return used > 0 && used + this.width * this.height > FIELD_BUILD_BUDGET_CELLS >> 1;
   }
 
@@ -7093,7 +7100,8 @@ export class Sim {
   }
 
   /**
-   * GH-2779: a group-order member whose slot field its side cannot afford this tick. It walks `anchor` (the order's field toward the
+   * GH-2779: a mover whose own field its side cannot afford this tick. With `ax` -1 (an order of one unit, or an exact one) it has no anchor
+   * and stands with its order meanwhile (`fpAnchor` -1). A group order's member walks `anchor` (the order's field toward the
    * click, or checkpoint 1 on a march, in its own domain, built and charged here if no member's slot already built it) and is queued at
    * the tail of its side's list for its own field toward (tx, ty), which `drainSlotFields` builds on a later tick. A unit already queued
    * keeps its place and takes the new entry. Returns the field index the caller stamps into `fieldRef`, in the same statement, as
@@ -7101,7 +7109,7 @@ export class Sim {
    */
   private deferSlotField(id: number, tx: number, ty: number, d: number, ax: number, ay: number): number {
     const q = this.fpSideOf(id);
-    const anchor = this.chargedField(ax, ay, d, q);
+    const anchor = ax < 0 ? -1 : this.chargedField(ax, ay, d, q);
     if (this.fpTile[id] < 0) {
       const last = this.fpLast[q];
       if (last >= 0) this.fpNext[last] = id;
@@ -7121,7 +7129,7 @@ export class Sim {
    * still `moving`, still follows the anchor it was queued with and still has the queued tile as its goal tile: anything else means a
    * later order, an arrival, a call or a death already decided where it goes, and the entry is dropped. One exception: a landed aircraft
    * waiting to lift has `moving` 0 with its goal kept, so its entry is dropped too, and it flies the anchor's field to the click, then
-   * straight to its slot: a bent path, the right destination (so does a helicopter ordered while it is armed on its pad, `stepRearm`). A member
+   * straight to its slot (with no anchor, straight to its goal): a bent path, the right destination (so does a helicopter ordered while it is armed on its pad, `stepRearm`). A member
    * that waits for, or steers round, another body (GH-3293) keeps its goal, `moving` and `fieldRef`, so its entry stands. A field another order built meanwhile costs nothing. The first entry a side cannot afford stops that side's drain; it and those behind it wait for the next tick.
    */
   private drainSlotFields(): void {
@@ -7188,7 +7196,7 @@ export class Sim {
         if (this.fpSideOf(id) !== q) return `slot-field list ${q} entry ${k}: unit ${id} is of side key ${this.fpSideOf(id)}`;
         if (this.fpTile[id] < 0 || this.fpTile[id] >= cells) return `unit ${id}: queued slot tile ${this.fpTile[id]} is off the map`;
         if (this.fpDomain[id] >= DOMAIN_COUNT) return `unit ${id}: queued domain ${this.fpDomain[id]} is not a domain`;
-        if (this.fpAnchor[id] < 0 || this.fpAnchor[id] >= this.fields.length) return `unit ${id}: anchor ${this.fpAnchor[id]} is outside the pool`;
+        if (this.fpAnchor[id] < -1 || this.fpAnchor[id] >= this.fields.length) return `unit ${id}: anchor ${this.fpAnchor[id]} is outside the pool`;
         if (k === count - 1) {
           if (id !== this.fpLast[q]) return `slot-field list ${q} ends at unit ${id}, not at its last ${this.fpLast[q]}`;
           if (this.fpNext[id] !== -1) return `slot-field list ${q} runs on past its count at unit ${id}`;
@@ -7744,8 +7752,8 @@ export class Sim {
   /** The `move` / `attackMove` order (moved here whole from `applyCommands` for
    *  N3 Task 9). `patrolLeg` is true only for a leg `stepPatrolStance` issues
    *  itself, the one move that does not reset `stance`: every other caller is a
-   *  command off the queue, and "any order overrides a held stance". */
-  private applyMove(cmd: Extract<Command, { kind: 'move' | 'attackMove' }>, patrolLeg: boolean): void {
+   *  command off the queue, and "any order overrides a held stance". `walks` is that pass's memo of the ground it has searched (GH-3484). */
+  private applyMove(cmd: Extract<Command, { kind: 'move' | 'attackMove' }>, patrolLeg: boolean, walks?: WalkMemo): void {
     const gx = this.clampX(cmd.x);
     const gy = this.clampY(cmd.y);
     // A goal no GROUND unit can stand on has to become one that it can.
@@ -8064,6 +8072,7 @@ export class Sim {
         // script never mixes sides in one command), so the first member
         // stands in for all of them here.
         reserved: this.reservedTilesFor(this.side[members[0].id], cmd.ids),
+        walks,
       });
       for (const s of assigned) slots.set(s.id, [s.x, s.y]);
     }
@@ -8215,17 +8224,18 @@ export class Sim {
       // GH-2779: a member of a group order (a slot, two members or more) whose slot field would take its side past its half of this
       // tick's build budget walks the order's anchor field instead, in its own domain, and its own field is queued for a later tick. The anchor is the
       // snapped click tile, or, on a formation march (whose goal is checkpoint 1's slot), checkpoint 1's tile.
-      // Only a group order's slot fields are charged to the side, and only they are ever deferred.
+      // Only the fields of move orders are charged to the side, and only they are ever deferred.
+      // An order of one unit (a patrol's leg is one a unit) or an exact one has no click but its own goal to walk toward meanwhile: past the
+      // half it has no anchor (-1), and the unit stands with its order until its own field is built (`stepMovement`).
       const fq = this.fpSideOf(id);
-      if (slot !== undefined && members.length >= 2 && !this.fieldCached(ufx, ufy, ufd) && this.fieldBudgetSpent(fq)) {
+      const group = slot !== undefined && members.length >= 2;
+      if (!this.fieldCached(ufx, ufy, ufd) && this.fieldBudgetSpent(fq, !group)) {
         const vehicleAnchor = ufd === DOMAIN_VEHICLE;
-        const ax = marches ? cpX[0] : vehicleAnchor ? vgx : fgx;
-        const ay = marches ? cpY[0] : vehicleAnchor ? vgy : fgy;
+        const ax = !group ? -1 : marches ? cpX[0] : vehicleAnchor ? vgx : fgx;
+        const ay = !group ? -1 : marches ? cpY[0] : vehicleAnchor ? vgy : fgy;
         this.fieldRef[id] = this.deferSlotField(id, ufx, ufy, ufd, ax, ay);
-      } else if (slot !== undefined && members.length >= 2) {
-        this.fieldRef[id] = this.chargedField(ufx, ufy, ufd, fq);
       } else {
-        this.fieldRef[id] = this.fieldFor(ufx, ufy, ufd);
+        this.fieldRef[id] = this.chargedField(ufx, ufy, ufd, fq);
       }
       this.moving[id] = 1;
       this.attackMove[id] = attack;
@@ -9258,7 +9268,8 @@ export class Sim {
           // AND either it really moved on the last tick or a stop of its is being refused: `moving` alone is also
           // what a move order given earlier this tick leaves on a hull that has not taken a step. Read here,
           // before the order forgets what says so (a formation member's checkpoint wait, a halt on a target).
-          const underWay = this.sepMoves(id) && (this.displaced[id] === 1 || this.sepOwes(id));
+          // Not `sepMoves`: a move given before this order may still wait for its path (GH-2779), and the wait is no answer to this.
+          const underWay = this.sepOnItsWay(id) && (this.displaced[id] === 1 || this.sepOwes(id));
           this.focusTarget[id] = cmd.target;
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
@@ -17911,6 +17922,9 @@ export class Sim {
       const tileY = py >> 16;
       const goalTileX = this.goalX[i] >> 16;
       const goalTileY = this.goalY[i] >> 16;
+      // GH-2779: an order of its own whose field is still queued, with no anchor to walk: it stands until `drainSlotFields` builds the field. Only
+      // while the entry is this order's (the drain's own test): a rule that has since sent the unit straight at another point is not held.
+      if (this.fpStands(i)) continue;
 
       let step = this.baseStep(i);
       // GH-859 P1b (Ruling 8): a marching group walks at its slowest ground member's pace. Aircraft and a unit on
@@ -18664,8 +18678,20 @@ export class Sim {
   }
 
 
+  /** GH-2779: whether a mover stands because its own field is still queued and it has no anchor to walk (an order of one unit). Only while
+   *  the entry is this order's: a rule that has since sent it straight at another tile, or a newer order whose field was built, is not. */
+  private fpStands(i: number): boolean {
+    return this.fpTile[i] >= 0 && this.fpAnchor[i] < 0 && this.fieldRef[i] < 0 && this.fpTile[i] === (this.goalY[i] >> 16) * this.width + (this.goalX[i] >> 16);
+  }
+
   /** Whether j is going somewhere this tick (the stepMovement skip list, as a predicate). */
   private sepMoves(j: number): boolean {
+    // GH-2779: a unit that stands until its own field is built is not moving.
+    return this.sepOnItsWay(j) && !this.fpStands(j);
+  }
+
+  /** `sepMoves`, a unit that stands only because its newest order waits for a path included. */
+  private sepOnItsWay(j: number): boolean {
     return (
       this.moving[j] === 1 &&
       // GH-1360 S5a-2 (§3.3 item 2): a member held at a formation checkpoint keeps `moving` 1 but goes nowhere.

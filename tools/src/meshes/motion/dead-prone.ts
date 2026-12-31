@@ -35,6 +35,11 @@ export interface ProneShape {
   /** His hips and his chest are each turned square to the ground, not onto the side he happens to end on, and he gives at the
    *  waist until both lie on it. On his side the kit's pouches held the unkitted man 50 to 110 mm up. */
   readonly onChest?: boolean;
+  /** On his back: his chest gives back at the waist by as little as brings his head down, and at most this much (degrees). */
+  readonly archDeg?: number;
+  /** On his back over a pack: his waist bends back so that his hips hang down past its edge, and their weight rocks all of him that far
+   *  over it (degrees). His neck pays for the second: it goes back until his head is down again, and his chest after it. */
+  readonly hangs?: { readonly waistDeg: number; readonly rockDeg: number };
   /** The head is turned about its own long axis until he faces this far below level (degrees): his cheek is down, not his nose. */
   readonly faceBelowDeg?: number;
 }
@@ -61,13 +66,44 @@ export const RIFLE_PRONE: ProneShape = { ankleDeg: 0, onChest: true, faceBelowDe
   ]),
 ] };
 
+/** The engineers: the same fall on the same skeleton (GH-1572), in thicker sleeves. At the Rifle Squad's 50 mm the right elbow pressed
+ *  the sleeve into the ground and his forearm stood up from it by up to 63 degrees. Their boots come to rest toe down, so the ankles give. */
+export const ENGINEER_PRONE: ProneShape = { ...RIFLE_PRONE, ankleDeg: 55, parts: RIFLE_PRONE.parts.map((p) => (p.turns === 'upperarm_R' ? { ...p, endOverM: 0.08 } : p)) };
+
+/** A man on his back (GH-1572): the same way outwards from the trunk. His legs were held out straight, so each comes down whole at
+ *  the hip. The plate on his back holds his shoulders up. His head already lay 23 degrees back against his chest; 35 more is as far
+ *  as a neck goes, and for the rest he gives back at the waist. Every degree there lifts his seat 4 mm and lowers his head 6: at 12 the
+ *  stoutest man has 4 to 5 cm under both. */
+export const SUPINE: ProneShape = { ankleDeg: 0, archDeg: 12, last: ['upperarm_R', 'forearm_R'], parts: [
+  { turns: 'neck', carries: ['head'], mostDeg: 35, mayFloat: true },
+  ...(['L', 'R'] as const).flatMap((x): Part[] => [
+    { turns: `thigh_${x}`, carries: [`thigh_${x}`, `shin_${x}`, `foot_${x}`], end: `foot_${x}`, mostDeg: 25 },
+    { turns: `shin_${x}`, carries: [`shin_${x}`, `foot_${x}`], end: `foot_${x}`, mostDeg: 25 },
+    { turns: `upperarm_${x}`, carries: [`upperarm_${x}`], end: `forearm_${x}`, mostDeg: 45, mayFloat: true, endOverM: 0.08 },
+    { turns: `forearm_${x}`, carries: [`forearm_${x}`], mostDeg: 50 },
+  ]),
+] };
+
+/** The Mortar Team: the same on the Rifle Squad's skeleton, whose hands have bones of their own. They lie over the packs on their
+ *  backs, thicker than a Grenadier's plate. Stiff at the waist each was a bridge from his pack to his boots: seat 82 to 91 mm up, left
+ *  thigh 119 to 137. Bent back over it: 57 to 72 and 61 to 79. Rocked 8 degrees instead of 4 the seat gains 2 to 6 mm more, but his calf
+ *  lies on the ground and holds a boot 12 to 17 up. Rolled to either side his seat comes down 15 mm at best, and an arm and a leg go up. */
+export const SUPINE_HANDS: ProneShape = { ...SUPINE, hangs: { waistDeg: 20, rockDeg: 4 }, last: ['upperarm_L', 'forearm_L', 'hand_L'], parts: SUPINE.parts.flatMap((p): Part[] => {
+  const x = p.turns.slice(-1);
+  if (p.turns.startsWith('thigh')) return [{ ...p, mostDeg: 30 }];
+  if (!p.turns.startsWith('forearm')) return [p];
+  return [{ ...p, carries: [`forearm_${x}`, `hand_${x}`], end: `hand_${x}` }, { turns: `hand_${x}`, carries: [`hand_${x}`], mostDeg: 60, mayFloat: true }];
+}) };
+
 /** The bones `layFlat` turns, as they are called after the man's own prefix. */
-export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
+export const proneBones = (shape: ProneShape): readonly string[] => ['pelvis', ...(shape.onChest || shape.archDeg ? ['spine'] : []), ...shape.parts.map((p) => p.turns)];
 
 /** His hips tip back at most this much from his standing line, and his chest this much (degrees). The stoutest man's hips would
  *  need 36 to touch, and his shin and boot then stand off the ground instead; at 28 they are 11 mm over it. */
 const WAIST_MAX_DEG = 28;
 const CHEST_UP_DEG = 5;
+/** Nearer the ground than this is on it (m). */
+const DOWN_M = 0.0001;
 
 /** The turns, each in the frame its bone hangs in, that lay a man down whole from the pose he ends in. */
 export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, shape: ProneShape): { readonly turns: ReadonlyMap<Node, Q>; readonly said: string } {
@@ -142,9 +178,38 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
     const { up, tiltDeg } = settle(body, mean(body), [0, -1, 0]);
     turnBy('pelvis', qfromTo(up, [0, 1, 0]));
     degs.push(`trunk ${tiltDeg.toFixed(0)}`);
+    if (shape.hangs) {
+      const { waistDeg, rockDeg } = shape.hangs;
+      const axis = down(at('pelvis'), at('neck'));
+      turnBy('pelvis', qaxis(axis, (-(waistDeg + rockDeg) * Math.PI) / 180));
+      turnBy('spine', qaxis(axis, (waistDeg * Math.PI) / 180));
+      degs.push(`waist ${waistDeg}, rock ${rockDeg}`);
+    }
+    const neck = shape.parts.find((p) => p.turns === 'neck');
+    if (shape.archDeg && neck) {
+      const head = vertsOf(neck.carries);
+      const [axis, level, had] = [down(at('spine'), at('neck')), pose, new Map(turns)];
+      const arch = (deg: number): number => {
+        pose = level;
+        turns.clear();
+        for (const [bone, q] of had) turns.set(bone, q);
+        turnBy('spine', qaxis(axis, (deg * Math.PI) / 180));
+        const bone = rig.node(`${prefix}_neck`);
+        const back = qaxis(down(at('neck'), mean(points(pose, head))), (neck.mostDeg * Math.PI) / 180);
+        return low(withTurn(pose, bone, local(bone, back)), head) - low(pose, trunk);
+      };
+      let [a, b] = [0, shape.archDeg];
+      if (arch(a) > 0 && arch(b) <= 0) for (let i = 0; i < 40; i++) {
+        const m = (a + b) / 2;
+        if (arch(m) > 0) a = m;
+        else b = m;
+      } else if (arch(a) <= 0) b = 0;
+      arch(b);
+      degs.push(`arch ${b.toFixed(0)}`);
+    }
     ground = low(pose, trunk);
   }
-  for (const x of ['L', 'R']) turnBy(`foot_${x}`, qaxis(down(at(`shin_${x}`), at(`foot_${x}`)), (-shape.ankleDeg * Math.PI) / 180));
+  for (const x of ['L', 'R']) if (shape.ankleDeg !== 0 || shape.parts.some((p) => p.turns === `foot_${x}`)) turnBy(`foot_${x}`, qaxis(down(at(`shin_${x}`), at(`foot_${x}`)), (-shape.ankleDeg * Math.PI) / 180));
   for (const part of shape.parts) {
     if (part.turns === 'neck' && shape.faceBelowDeg !== undefined) {
       const crown = now('head', [0, 1, 0]);
@@ -175,7 +240,8 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
         else b = m;
       }
       deg = a;
-    } else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees`);
+    } else if (sign > 0 && over(0) < DOWN_M) deg = 0; // Down already, with the part before it: turned any way he would only lift.
+    else if (!part.mayFloat || sign < 0) throw new Error(`dead prone: ${prefix}'s ${part.turns} does not come to the ground in ${part.mostDeg} degrees`);
     turnBy(part.turns, qaxis(axis, (deg * Math.PI) / 180));
     degs.push(`${part.turns} ${deg.toFixed(0)}`);
   }
@@ -187,17 +253,17 @@ export function layFlat(rig: Rig, mesh: PosedMesh, prefix: string, rest: Pose, s
 const LAST_S = 0.35;
 
 /** How much of a bone's turn is in at each instant: it comes in while his head comes down the last of its way, and is all there
- *  when he lands. */
-export function flatShare(times: readonly number[], headY: readonly number[], bone: string, shape: ProneShape): number[] {
+ *  when he lands. With `notBeforeS` nothing of him is laid down before that, and he takes `LAST_S` over it. */
+export function flatShare(times: readonly number[], headY: readonly number[], bone: string, shape: ProneShape, notBeforeS?: number): number[] {
   const end = headY[headY.length - 1];
   const top = headY[0];
   const over = (share: number): number => {
     for (let i = headY.length - 1; i >= 0; i--) if (headY[i] - end > share * (top - end)) return i;
     return 0;
   };
-  const lands = times[over(0.05)];
+  const lands = Math.max(times[over(0.05)], notBeforeS === undefined ? 0 : notBeforeS + LAST_S);
   const last = shape.last.some((x) => bone.endsWith(x));
-  const [a, b] = last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [times[over(0.75)], lands];
+  const [a, b] = last ? [lands, Math.min(lands + LAST_S, times[times.length - 1] - 0.05)] : [notBeforeS ?? times[over(0.75)], lands];
   return times.map((t) => {
     const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
     return x * x * (3 - 2 * x);

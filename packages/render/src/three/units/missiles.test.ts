@@ -50,6 +50,18 @@ function track(x: number, y: number, alive = 1): TargetTrack {
   return { x: [0, x], y: [0, y], alive: [1, alive] };
 }
 
+describe('the height a round leaves its tube at (GH-3095)', () => {
+  it('starts where the launch says, comes down to where it always landed, and keeps 6 px when the launch says nothing', () => {
+    const m = spawned({ launchLiftPx: 27.5 });
+    expect(missilePointAt(m, 0).liftPx).toBe(27.5);
+    expect(missilePointAt(m, 1).liftPx).toBeCloseTo(6, 9);
+    expect(missilePointAt(spawned(), 0).liftPx).toBe(6);
+  });
+  it('an aircraft\'s round leaves at the aircraft, whatever the launch says', () => {
+    expect(missilePointAt(spawned({ shooterAir: true, launchLiftPx: 9 }), 0).liftPx).toBe(AIR_LIFT_PX);
+  });
+});
+
 describe('the flight time is the sim\'s own (spec D1)', () => {
   it('copies PROJ_SPEED for the four missile classes, read from tuning.ts as text', () => {
     const src = readFileSync(TUNING, 'utf8');
