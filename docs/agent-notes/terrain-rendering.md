@@ -895,4 +895,7 @@ smooth mudflat on the lowest level alone and no crack lines (the salt flat's rea
 - **The rock top is not the key you give it.** The ground build lays the cut cliff's top and face at `blocked` 0.4 of the way to `rockLit`
   and snaps it: `karst.4` with `karst.3` lands on `gunmetal.2`, blue-green. `mud.3` with `karst.3` lands on `karst.4`
   (`land-basalt.test.ts` pins the drawn colour).
+- **Black rock costs dark squads contrast** (Metal, High, mean CIEDE2000 over the same pixels, today → basalt): on the flat a KDF squad
+  26.5 → 26.1 and a Sarim squad 14.5 → 19.2; at the mesa foot 17.5 → 12.3 and 16.3 → 14.3; among the boulders 14.2 → 11.1 and
+  5.4 → 3.4 (partly hidden both sides). The issue asks for at least today's, so the rock's tone is open for the lead.
 
