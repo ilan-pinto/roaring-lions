@@ -2198,10 +2198,10 @@ const ledQH2 = run(
     const demo = ids('demo_squad');
     const drone = ids('recon_drone');
     at(1, () => {
-      sim.queueCommand({ kind: 'move', ids: [...tank, ...namer, ...armour], ...M(14, 15) });
-      sim.queueCommand({ kind: 'attackMove', ids: [...foot, ...at_], ...M(39, 38) });
-      sim.queueCommand({ kind: 'move', ids: mortar, ...M(26, 32) });
-      sim.queueCommand({ kind: 'move', ids: drone, ...M(24, 30) });
+      sim.queueCommand({ kind: 'move', ids: [...tank, ...namer, ...armour], ...M(35, 65) });
+      sim.queueCommand({ kind: 'attackMove', ids: [...foot, ...at_], ...M(72, 92) });
+      sim.queueCommand({ kind: 'move', ids: mortar, ...M(47, 82) });
+      sim.queueCommand({ kind: 'move', ids: drone, ...M(45, 80) });
     });
     // The gate's Kornet does not stay at the gate. Once the armour enters `the_gates`, the trigger
     // walks the gate group through the notch, and the cell comes on west across the valley floor,
@@ -2210,6 +2210,11 @@ const ledQH2 = run(
     // the player has on that road. On seed 5 it killed the mortar at (26,32), then the engineers at
     // (12,27) on their way up, and the raze failed. The old plan's fixed start at 100 s won only
     // when the cell happened to be elsewhere.
+    //
+    // GH-3348 (the 124x124 pilot): the map is redrawn and every tile of this plan moved with the
+    // shoulder's ground, by (+21, +50); the hollow is at (72,92). The tiles named in the notes above
+    // and below are the 48x48 map's. The notch is now 51 tiles from the shoulder gate (20 before),
+    // so the gate group's walk to the road by the notch is about 70 tiles longer.
     //
     // So the plan clears the road before the engineers use it, the way a player who can see the
     // road would. Every order below reads only the player's screen (`Picture`: remembered
@@ -2228,7 +2233,7 @@ const ledQH2 = run(
     // The raze is quick: about 50 s up the road and 5 s at the wall. The latest start, 200 s,
     // therefore still beats the 300 s deadline.
     const pic = new Picture(sim);
-    const ROAD: readonly (readonly [number, number])[] = [[22, 43], [16, 37], [12, 30], [12, 22], [20, 20], [14, 15]];
+    const ROAD: readonly (readonly [number, number])[] = [[43, 93], [37, 87], [33, 80], [33, 72], [41, 70], [35, 65]];
     const kornets = () => new Set(pic.identified('atgm_cell').map((c) => c.id));
     const reach = (c: { x: number; y: number }, x: number, y: number, r: number) => (c.x - x) ** 2 + (c.y - y) ** 2 <= r * r;
     const roadThreats = (road = ROAD) => {
@@ -2244,17 +2249,17 @@ const ledQH2 = run(
         // a Kornet holds the engineers at the start line until 200 s, and the valley cells kill them on the road up.
         const footLeft = [...foot, ...at_].filter((i) => sim.state.alive[i] === 1);
         const hunters = footLeft.length > 0 ? footLeft : [...namer, ...armour].filter((i) => sim.state.alive[i] === 1);
-        const threats = roadThreats().sort((p, q) => (p.x - 12) ** 2 + (p.y - 30) ** 2 - ((q.x - 12) ** 2 + (q.y - 30) ** 2));
+        const threats = roadThreats().sort((p, q) => (p.x - 33) ** 2 + (p.y - 80) ** 2 - ((q.x - 33) ** 2 + (q.y - 80) ** 2));
         if (threats.length && hunters.length) sim.queueCommand({ kind: 'attackMove', ids: hunters, ...M(threats[0].x, threats[0].y) });
         for (const m of mortar)
           if (sim.state.alive[m] === 1 && pic.identified('atgm_cell').some((c) => reach(c, fx.toNumber(sim.state.posX[m]), fx.toNumber(sim.state.posY[m]), 15)))
-            sim.queueCommand({ kind: 'move', ids: [m], ...M(24, 43) });
+            sim.queueCommand({ kind: 'move', ids: [m], ...M(45, 93) });
       });
     for (let when = 100; when <= 200; when += 5)
       at(when, () => {
         if (demoSent || (when < 200 && roadThreats(ROAD.slice(1)).length > 0)) return;
         demoSent = true;
-        sim.queueCommand({ kind: 'move', ids: demo, ...M(14, 15) });
+        sim.queueCommand({ kind: 'move', ids: demo, ...M(35, 65) });
       });
     // A demolition party that has stopped short of the revetment (it halts to fight on the road up)
     // is sent on again, as a player re-clicks a unit he sees standing still.
@@ -2266,9 +2271,18 @@ const ledQH2 = run(
         // where the hull begins). It is sent to the open tile under the wall, as a player who sees it standing idle would.
         for (const d of demo) {
           if (sim.state.alive[d] !== 1 || sim.state.moving[d] !== 0 || sim.state.demoTarget[d] >= 0) continue;
-          const atGate = Math.hypot(fx.toNumber(sim.state.posX[d]) - 15.5, fx.toNumber(sim.state.posY[d]) - 15.5) <= 2;
-          sim.queueCommand({ kind: 'move', ids: [d], ...(atGate ? M(15, 14) : M(14, 15)) });
+          const atGate = Math.hypot(fx.toNumber(sim.state.posX[d]) - 36.5, fx.toNumber(sim.state.posY[d]) - 65.5) <= 2;
+          sim.queueCommand({ kind: 'move', ids: [d], ...(atGate ? M(36, 64) : M(35, 65)) });
         }
+      });
+    // GH-3348: the hold is five minutes now, and the wave of 120 s, which had set off round by the notch, turns back when the wall
+    // falls and is at the gate at about 211 s. The engineers' work is done: they wait on the leg below, behind the rib.
+    let demoBack = false;
+    for (let when = 110; when <= 300; when += 2)
+      at(when, () => {
+        if (demoBack || rt.objectiveStatus('open_the_shoulder') !== 'complete') return;
+        demoBack = true;
+        sim.queueCommand({ kind: 'move', ids: demo, ...M(38, 71) });
       });
   },
   ledQH1,

@@ -4,12 +4,14 @@
 // `Sim` / `FlowField`, and every positive is paired with a CONTROL built from the same map with one
 // thing changed, so a route or a sight line that exists for another reason cannot pass for the one
 // claimed.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyTerrain, parseMap, structures as structureCatalogue, type MapJson } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
 import { fx } from '../../packages/sim/src/fixed';
 import { DIR_DX, DIR_DY, DIR_NONE, FlowField } from '../../packages/sim/src/flowfield';
 import { Sim, TICKS_PER_SECOND, type UnitTypeJson } from '../../packages/sim/src/sim';
+import { MAP_PATH, outputs } from '../maps/qarn_hadid_2/build.mjs';
 
 type Pt = readonly [number, number];
 const J = (id: string): MapJson => (maps as unknown as Record<string, MapJson>)[id];
@@ -80,6 +82,10 @@ function sees(json: MapJson, sight: number, a: Pt, b: Pt): boolean {
   return sim.debugDetection(watcher, target)?.visible ?? false;
 }
 
+/** GH-3348: flow-field steps on foot from the start to the north junction with the shoulder shut, on the 124x124 map (40 on the 48x48). */
+const FOOT_ROUND_BY_THE_NOTCH = 99;
+const elev124 = (json: MapJson, x: number, y: number) => Number(json.elevation![y][x]);
+
 const missionOf = (id: string) =>
   (missions as unknown as Record<
     string,
@@ -97,7 +103,8 @@ function gaps(json: MapJson, [x, y, w, h]: readonly number[]): Pt[] {
 }
 
 
-const REVETMENT = [{ type: 'concrete', at: [13, 13] as Pt, size: [4, 1] as Pt }];
+// GH-3348: II is the 124x124 pilot. Its shoulder is the 48x48 map's, moved by (+21, +50), so the switchback numbers below are the old ones.
+const REVETMENT = [{ type: 'concrete', at: [34, 63] as Pt, size: [4, 1] as Pt }];
 
 describe('every wave route on II (on foot) and III (on wheels) reaches its target', () => {
   for (const [mid, file] of [
@@ -127,48 +134,49 @@ describe('II: the shoulder and the notch', () => {
   const notchMid = mk(m, 'saddle_gate');
 
   it('the wall is sixteen rows of rock, rising to level 7: it reads three or more levels over the plains either side', () => {
-    for (const x of [0, 5, 27, 44]) for (let y = 12; y <= 27; y++) expect(m.rows[y][x], `(${x},${y})`).toBe('^');
-    expect(elev(28, 20)).toBeGreaterThanOrEqual(7);
-    expect(elev(28, 20) - elev(28, 30)).toBeGreaterThanOrEqual(3);
-    expect(elev(28, 20) - elev(28, 5)).toBeGreaterThanOrEqual(3);
+    for (const x of [0, 20, 50, 100, 123]) for (let y = 62; y <= 77; y++) expect(m.rows[y][x], `(${x},${y})`).toBe('^');
+    expect(elev(50, 70)).toBeGreaterThanOrEqual(7);
+    expect(elev(50, 70) - elev(50, 84)).toBeGreaterThanOrEqual(3);
+    expect(elev(50, 70) - elev(50, 55)).toBeGreaterThanOrEqual(3);
   });
   it('the shoulder is a switchback: three legs at levels 2, 4 and 6, each walled from the next by a two-row rib', () => {
-    for (const [y, lvl] of [[26, 2], [21, 4], [16, 6]] as const) for (const x of [14, 18]) expect(elev(x, y), `(${x},${y})`).toBe(lvl);
-    for (const y of [23, 24, 18, 19]) expect(m.rows[y].slice(13, 19)).toBe('^^^^^^');
-    expect(elev(14, 12) ).toBeLessThanOrEqual(5);
+    for (const [y, lvl] of [[76, 2], [71, 4], [66, 6]] as const) for (const x of [35, 39]) expect(elev(x, y), `(${x},${y})`).toBe(lvl);
+    for (const y of [73, 74, 68, 69]) expect(m.rows[y].slice(34, 40)).toBe('^^^^^^');
+    expect(elev(35, 62) ).toBeLessThanOrEqual(5);
   });
   it('a vehicle climbs the switchback in 38 tiles; shut any one connector and there is no road', () => {
     expect(steps(path(m, 'vehicle', start, crest))).toBe(38);
     // control: the same ground with connector A (west end) filled in
-    const cut = edited(m, [9, 10, 11].flatMap((x) => [22, 23, 24].map((y) => [x, y, '^'] as const)));
+    const cut = edited(m, [30, 31, 32].flatMap((x) => [72, 73, 74].map((y) => [x, y, '^'] as const)));
     expect(path(cut, 'vehicle', start, crest)).toBeNull();
-    const cutB = edited(m, [20, 21, 22].flatMap((x) => [18, 19].map((y) => [x, y, '^'] as const)));
+    const cutB = edited(m, [41, 42, 43].flatMap((x) => [68, 69].map((y) => [x, y, '^'] as const)));
     expect(path(cutB, 'vehicle', start, crest)).toBeNull();
   });
   it('nothing on one leg sees the next: a rifleman on leg 1 sees along his own leg and not across the rib onto leg 2', () => {
-    expect(sees(m, 8, [15, 26], [21, 26])).toBe(true);
-    expect(sees(m, 8, [15, 26], [15, 21])).toBe(false);
-    expect(sees(m, 8, [15, 21], [15, 16])).toBe(false);
+    expect(sees(m, 8, [36, 76], [42, 76])).toBe(true);
+    expect(sees(m, 8, [36, 76], [36, 71])).toBe(false);
+    expect(sees(m, 8, [36, 71], [36, 66])).toBe(false);
   });
   it('the revetment seals the shoulder: with it, no vehicle route north and the way the foot takes is the notch; without it the road is open', () => {
     expect(steps(path(m, 'vehicle', start, north))).toBe(48);
     expect(path(m, 'vehicle', start, north, REVETMENT)).toBeNull();
-    expect(steps(path(m, 'foot', start, north, REVETMENT))).toBe(40);
+    // GH-3348: 40 steps on the 48x48 map. The notch is 51 tiles from the shoulder gate now, so the way round is a real detour.
+    expect(steps(path(m, 'foot', start, north, REVETMENT))).toBe(FOOT_ROUND_BY_THE_NOTCH);
     // the foot route goes through the notch, not the switchback
     const r = path(m, 'foot', start, north, REVETMENT) as Pt[];
-    expect(r.some(([x, y]) => x >= 33 && x <= 35 && y >= 12 && y <= 27)).toBe(true);
+    expect(r.some(([x, y]) => x >= 85 && x <= 87 && y >= 62 && y <= 77)).toBe(true);
   });
   it('the notch is a straight cutting sixteen tiles long at plain level; its ditch shuts it to wheels and not to feet', () => {
-    for (let y = 12; y <= 27; y++) for (let x = 33; x <= 35; x++) expect(['.', 'r', 'd']).toContain(m.rows[y][x]);
-    expect(m.rows.slice(19, 21).map((r) => r.slice(33, 36))).toEqual(['ddd', 'ddd']);
-    expect(path(m, 'vehicle', [34, 28], [34, 11], REVETMENT)).toBeNull();
-    expect(steps(path(m, 'foot', [34, 28], [34, 11]))).toBe(17);
-    const filled = edited(m, [33, 34, 35].flatMap((x) => [19, 20].map((y) => [x, y, '.'] as const)));
-    expect(steps(path(filled, 'vehicle', [34, 28], [34, 11], REVETMENT))).toBe(17);
+    for (let y = 62; y <= 77; y++) for (let x = 85; x <= 87; x++) expect(['.', 'r', 'd']).toContain(m.rows[y][x]);
+    expect(m.rows.slice(69, 71).map((r) => r.slice(85, 88))).toEqual(['ddd', 'ddd']);
+    expect(path(m, 'vehicle', [86, 78], [86, 61], REVETMENT)).toBeNull();
+    expect(steps(path(m, 'foot', [86, 78], [86, 61]))).toBe(17);
+    const filled = edited(m, [85, 86, 87].flatMap((x) => [69, 70].map((y) => [x, y, '.'] as const)));
+    expect(steps(path(filled, 'vehicle', [86, 78], [86, 61], REVETMENT))).toBe(17);
   });
   it('the cutting is covered from its north mouth end to end, and a boulder-sized rock in it breaks the line', () => {
-    expect(sees(m, 17, [34, 11], [34, 27])).toBe(true);
-    expect(sees(edited(m, [[34, 18, '^']]), 17, [34, 11], [34, 27])).toBe(false);
+    expect(sees(m, 17, [86, 61], [86, 77])).toBe(true);
+    expect(sees(edited(m, [[86, 68, '^']]), 17, [86, 61], [86, 77])).toBe(false);
   });
   it('the notch gate and the shoulder gate cannot see each other', () => {
     expect(sees(m, 24, crest, notchMid)).toBe(false);
@@ -177,15 +185,59 @@ describe('II: the shoulder and the notch', () => {
     const f = mk(m, 'hollow_floor');
     expect(elev(f[0], f[1])).toBe(0);
     expect(elev(f[0] + 7, f[1])).toBeGreaterThanOrEqual(3);
-    for (const [cx, cy] of [[25, 34], [26, 34], [25, 35], [26, 35]]) expect(m.rows[cy][cx]).toBe('.');
+    for (const [cx, cy] of [[46, 84], [47, 84], [46, 85], [47, 85]]) expect(m.rows[cy][cx]).toBe('.');
   });
   it('the boulder bench sits above the bowl on the south face: vehicles cannot cross it, men can', () => {
-    expect(m.rows[29].slice(37, 47)).toBe('bbbbbbbbbb');
-    // the bench spans x 37-46; its west end is the notch's own mouth, which stays open to wheels
-    expect(path(m, 'vehicle', [40, 34], [40, 29])).toBeNull();
-    expect(steps(path(m, 'foot', [40, 34], [40, 29]))).toBe(5);
-    const flat = edited(m, Array.from({ length: 4 }, (_, j) => Array.from({ length: 10 }, (_, i) => [37 + i, 28 + j, '.'] as const)).flat());
-    expect(path(flat, 'vehicle', [40, 34], [40, 29])).not.toBeNull();
+    expect(m.rows[79].slice(70, 84)).toBe('bbbbbbbbbbbbbb');
+    // the bench spans x 70-83; its east end is the notch's own mouth, which stays open to wheels
+    expect(path(m, 'vehicle', [77, 84], [77, 79])).toBeNull();
+    expect(steps(path(m, 'foot', [77, 84], [77, 79]))).toBe(5);
+    const flat = edited(m, Array.from({ length: 4 }, (_, j) => Array.from({ length: 14 }, (_, i) => [70 + i, 78 + j, '.'] as const)).flat());
+    expect(path(flat, 'vehicle', [77, 84], [77, 79])).not.toBeNull();
+  });
+});
+
+describe('II at 124x124 (GH-3348, the pilot of the bigger-maps plan): what the room is spent on', () => {
+  const m = J('qarn_hadid_2');
+  const start = missionOf('qarn_hadid_2_foothold').map.player_start;
+  const crest = mk(m, 'shoulder_gate');
+  const north = mk(m, 'north_junction');
+
+  it('the file is what its generator writes, and it is 124 tiles a side', () => {
+    expect(m.width).toBe(124);
+    expect(m.height).toBe(124);
+    expect(m.rows.length).toBe(124);
+    expect(readFileSync(MAP_PATH, 'utf8')).toBe(outputs()[0][1]);
+  });
+  it('the fight keeps its size: start to gate and junction to gate are what they were on the 48x48 map', () => {
+    // 38 and 12 are the 48x48 map's own numbers, walked with this flow field on the saved 48x48 file (30 Dec 2026)
+    expect(steps(path(m, 'vehicle', start, crest))).toBe(38);
+    expect(steps(path(m, 'foot', north, crest))).toBe(12);
+    // and what moved out: the village to the notch was 19 steps and the start to the hollow 15
+    expect(steps(path(m, 'foot', mk(m, 'village_square'), mk(m, 'saddle_gate')))).toBe(57);
+    expect(steps(path(m, 'foot', start, mk(m, 'hollow_floor')))).toBe(27);
+  });
+  it('the flank is real: the gates are 51 tiles apart, and round by the notch is more than twice the 40 steps it was', () => {
+    expect(mk(m, 'saddle_gate')[0] - crest[0]).toBe(51);
+    expect(FOOT_ROUND_BY_THE_NOTCH).toBeGreaterThan(2 * 40);
+  });
+  it('the spur stands between the two gate fields: no sight from one to the other, and with the spur gone there is', () => {
+    expect(sees(m, 40, [52, 57], [74, 57])).toBe(false);
+    // the control: the spur's rock taken away and its ground brought down to the field's level
+    const cleared = edited(m, Array.from({ length: 12 }, (_, j) => Array.from({ length: 6 }, (_, i) => [60 + i, 50 + j, '.'] as const)).flat());
+    const noSpur = { ...cleared, elevation: (m.elevation as string[]).map((row, y) => (y >= 50 && y <= 61 ? row.slice(0, 60) + '111111' + row.slice(66) : row)) } as MapJson;
+    expect(sees(noSpur, 40, [52, 57], [74, 57])).toBe(true);
+  });
+  it('depth: the village is more than forty rows north of the wall, three levels in steps', () => {
+    const square = mk(m, 'village_square');
+    expect(62 - square[1]).toBeGreaterThan(40);
+    expect([elev124(m, 58, 15), elev124(m, 58, 38), elev124(m, 58, 55)]).toEqual([3, 2, 1]);
+  });
+  it('every position the mission places stands on ground a unit can stand on', () => {
+    const mission = (missions as unknown as Record<string, { starting_force: { at: Pt }[]; enemy: { garrison: { at: Pt; stance?: { kind: string } }[] } }>)['qarn_hadid_2_foothold'];
+    const open = (p: Pt) => !'^ahsw'.includes(m.rows[p[1]][p[0]]);
+    for (const u of mission.starting_force) expect(open(u.at), `force at ${u.at}`).toBe(true);
+    for (const g of mission.enemy.garrison) if (g.stance?.kind !== 'garrison') expect(open(g.at), `garrison at ${g.at}`).toBe(true);
   });
 });
 
