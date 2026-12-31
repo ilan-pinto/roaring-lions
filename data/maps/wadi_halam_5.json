@@ -12,7 +12,7 @@
     "kit": "wadi_halam_kit",
     "pieces": [
       {"id": "bd_wall_corner", "at": [0, 0], "rot": 0, "ys": 0.8},
-      {"id": "bd_wall_far_b", "at": [0, 8], "rot": 0, "ys": 0.8},
+      {"id": "bd_wall_far_a", "at": [0, 8], "rot": 0, "mirror": true, "ys": 0.8},
       {"id": "bd_head_wall", "at": [0, 32], "rot": 0, "ys": 0.8},
       {"id": "bd_taper", "at": [0, 56], "rot": 0, "mirror": true, "ys": 0.8},
       {"id": "bd_outer_corner", "at": [0, 64], "rot": 0, "mirror": true, "ys": 0.8},
@@ -30,7 +30,7 @@
       {"id": "bd_crest_b", "at": [-26, 14], "rot": 0, "ys": 0.75, "lift": 9.666},
       {"id": "bd_crest_b", "at": [-28, 48], "rot": 0, "mirror": true, "ys": 1.2, "lift": 9.666},
       {"id": "bd_wall_far_c", "at": [8, 0], "rot": 90, "ys": 0.8},
-      {"id": "bd_wall_far_b", "at": [24, 0], "rot": 90, "mirror": true, "ys": 0.8},
+      {"id": "bd_wall_far_a", "at": [24, 0], "rot": 90, "mirror": true, "ys": 0.8},
       {"id": "bd_wall_far_c", "at": [40, 0], "rot": 90, "ys": 0.8},
       {"id": "bd_taper", "at": [56, 0], "rot": 90, "ys": 0.8},
       {"id": "bd_outer_corner", "at": [64, 0], "rot": 90, "ys": 0.8},

@@ -78,7 +78,7 @@
       {"id": "bd_scree_a", "at": [-7, 8], "rot": 0, "lift": 1.531},
       {"id": "bd_crest_b", "at": [-28, 6], "rot": 0, "mirror": true, "ys": 1.1, "lift": 12.116},
       {"id": "bd_crest_a", "at": [-28, 48], "rot": 0, "lift": 12.116},
-      {"id": "bd_wall_far_b", "at": [40, 0], "rot": 90, "mirror": true},
+      {"id": "bd_wall_far_a", "at": [40, 0], "rot": 90, "mirror": true},
       {"id": "bd_head_wall", "at": [16, 0], "rot": 90, "mirror": true},
       {"id": "bd_taper", "at": [56, 0], "rot": 90},
       {"id": "bd_outer_corner", "at": [64, 0], "rot": 90},

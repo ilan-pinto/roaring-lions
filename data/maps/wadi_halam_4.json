@@ -27,12 +27,13 @@
         "rot": 0
       },
       {
-        "id": "bd_wall_far_b",
+        "id": "bd_wall_far_a",
         "at": [
           0,
           24
         ],
-        "rot": 0
+        "rot": 0,
+        "mirror": true
       },
       {
         "id": "bd_wall_far_a",

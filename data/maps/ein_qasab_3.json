@@ -23,7 +23,7 @@
         "id": "bd_wall_far_a",
         "at": [
           0,
-          40
+          8
         ],
         "rot": 0,
         "ys": 0.85
@@ -32,7 +32,7 @@
         "id": "bd_head_wall",
         "at": [
           0,
-          16
+          32
         ],
         "rot": 0,
         "ys": 0.85
@@ -76,16 +76,15 @@
         "rot": 0
       },
       {
-        "id": "bd_terrace_end",
+        "id": "bd_terrace_a",
         "at": [
           -0.52,
           12
         ],
-        "rot": 0,
-        "mirror": true
+        "rot": 0
       },
       {
-        "id": "bd_terrace_end",
+        "id": "bd_terrace_b",
         "at": [
           -0.52,
           20
@@ -93,7 +92,7 @@
         "rot": 0
       },
       {
-        "id": "bd_terrace_a",
+        "id": "bd_terrace_end",
         "at": [
           -0.52,
           28
@@ -102,7 +101,7 @@
         "mirror": true
       },
       {
-        "id": "bd_terrace_b",
+        "id": "bd_terrace_end",
         "at": [
           -0.52,
           36
@@ -140,7 +139,7 @@
         "id": "bd_scree_a",
         "at": [
           -7,
-          36
+          8
         ],
         "rot": 0,
         "lift": 1.301
@@ -149,10 +148,9 @@
         "id": "bd_crest_a",
         "at": [
           -27,
-          38
+          12
         ],
         "rot": 0,
-        "mirror": true,
         "ys": 1.15,
         "lift": 10.279
       },
@@ -160,7 +158,7 @@
         "id": "bd_crest_a",
         "at": [
           -27,
-          52
+          54
         ],
         "rot": 0,
         "mirror": true,

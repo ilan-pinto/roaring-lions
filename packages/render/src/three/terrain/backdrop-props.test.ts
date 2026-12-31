@@ -189,7 +189,10 @@ describe('assembleKit plants the props like the olives, on their own hash stream
   it('K1 on wadi_halam_4 places exactly what it placed before props existed (literals from the dev base, 97f74c502)', () => {
     const map = JSON.parse(readFileSync(repoPath('data/maps/wadi_halam_4.json'), 'utf8')) as { backdrop: { pieces: BackdropPiece[] } };
     const n = 241;
-    const p = assembleKit({ pieces: map.backdrop.pieces }, k1, floorSurface(new Float32Array(n * n).fill(0), -100, -100, n, n));
+    // GH-3272 (31 Dec 2026) took wall b off this map's ridge; the literals are from before, so it goes back in its place here.
+    const pieces = map.backdrop.pieces.map((q) => (q.id === 'bd_wall_far_a' && q.at[1] === 24 ? { id: 'bd_wall_far_b', at: q.at, rot: q.rot } : q));
+    expect(pieces.filter((q) => q.id === 'bd_wall_far_b').length).toBe(1);
+    const p = assembleKit({ pieces }, k1, floorSurface(new Float32Array(n * n).fill(0), -100, -100, n, n));
     const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
     // Falsify (the olives' salts or count shared with the props): the olive digest moves.
     expect([p.olives.length, p.houses.length, p.triangles, p.lod1.triangles]).toEqual([454, 42, 170084, 60194]);

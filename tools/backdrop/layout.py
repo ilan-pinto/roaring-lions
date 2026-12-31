@@ -96,6 +96,20 @@ CORNER_LIFT_PERCENTILE = 60.0
 TERRACE_SETBACK = 0.52
 
 
+def far_walls(n, seed, names, mirrors):
+    """The far walls of one side, slot by slot, as (variant, mirror): `_variants` with wall b taken out. Wall b has a deep dark rock
+    gully up its middle, and zoomed out that reads as a black slab standing on the ridge (GH-3272, the pictures of 31 Dec 2026: one slab
+    for every wall b on every map). Wall a takes its place, turned over when an a of the same hand stands beside it. Always a, never c:
+    c stands in the corner's other first slot on two maps, and the same wall on both sides of the corner mirrors the skyline. Only wall
+    b's own slots change, so a map without one keeps its walls."""
+    v = _variants(n, seed, names)
+    out = [["a" if k == "b" else k, bool(m)] for k, m in zip(v, mirrors)]
+    for i, k in enumerate(v):
+        if k == "b" and any(out[j] == out[i] for j in (i - 1, i + 1) if 0 <= j < n):
+            out[i][1] = not out[i][1]
+    return [tuple(o) for o in out]
+
+
 def corner_terrace_lifts(percentile=CORNER_LIFT_PERCENTILE, ys=1.0):
     """`lift` (metres) for each of `CORNER_TERRACES`: the rigid terrace stands on a hillside that falls away
     along its own length, so its base is set where the terrace top meets the hill's surface at the given
@@ -130,8 +144,8 @@ def layout_ns(w=48, h=48, seed=7, rim=None, profile=None, corner_lifts=None):
     nslots = h // 16
     # far, west: the corner, then walls, then the taper at the near end
     add("bd_wall_corner", (0, 0), 0)
-    for k, v in enumerate(_variants(nslots, seed, ["a", "b", "c"])):
-        add("bd_wall_far_" + v, (0, 8 + 16 * k), 0)
+    for k, (v, mirror) in enumerate(far_walls(nslots, seed, ["a", "b", "c"], [False] * nslots)):
+        add("bd_wall_far_" + v, (0, 8 + 16 * k), 0, mirror=mirror)
     add("bd_taper", (0, h + 8), 0, mirror=True)
     # far, north: the head wall (tiles 0-32), then a wall per 16-tile slot (one on a 48 map), then the taper
     add("bd_head_wall", (16, 0), 90)
@@ -243,10 +257,11 @@ def layout_plan(w, h, plan, seed=7, profile=None, corner_lifts=None):
         gorge = plan["gorge"].get(side)
         if gorge is not None and (gorge % 16 or not 16 <= gorge <= length - 16):
             raise ValueError("layout_plan: a %s gorge must centre on a multiple of 16 in 16..%d, got %r" % (side, length - 16, gorge))
-        for k, v in enumerate(_variants(length // 16, seed + 11 * n, ["a", "b", "c"])):
+        mirrors = [tile_hash(k + seed, 31 + n) < 0.5 for k in range(length // 16)]
+        for k, (v, mirror) in enumerate(far_walls(length // 16, seed + 11 * n, ["a", "b", "c"], mirrors)):
             c = 8 + 16 * k
             if gorge is None or abs(c - gorge) > 8:
-                add("bd_wall_far_" + v, pt(c, 0), rot, tile_hash(k + seed, 31 + n) < 0.5, ys)
+                add("bd_wall_far_" + v, pt(c, 0), rot, mirror, ys)
         if gorge is not None:
             add("bd_head_wall", pt(gorge, 0), rot, tile_hash(seed, 41 + n) < 0.5, ys)
         add("bd_taper", pt(length + 8, 0), rot, side == "west", ys)

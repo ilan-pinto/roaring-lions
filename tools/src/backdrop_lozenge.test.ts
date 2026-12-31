@@ -136,16 +136,39 @@ describe('no two maps share a skyline (GH-3272)', () => {
     far(id).flatMap((p) =>
       p.id === 'bd_head_wall' ? [`gorge ${p.rot} ${p.at}`] : p.id === 'bd_wall_corner' ? [`wall ys ${p.ys ?? 1}`] : p.id.startsWith('bd_crest') ? [`${p.id} ${p.rot} ${p.at} ${p.ys ?? 1}`] : []
     );
+  /** The kit's side valley has nine places on a 48 map and every one is taken, so ONE pair shares: the green ground study is no mission.
+   *  Its walls stand at another height and it shares no crest. */
+  const SAME_VALLEY = new Set(['ein_qasab_3 and tile_green']);
   it('each pair differs in its side valley and shares no crest', () => {
     for (let i = 0; i < MISSION_MAPS.length; i++) {
       for (let j = i + 1; j < MISSION_MAPS.length; j++) {
         const [a, b] = [skyline(MISSION_MAPS[i]), skyline(MISSION_MAPS[j])];
         const pair = `${MISSION_MAPS[i]} and ${MISSION_MAPS[j]}`;
         expect(a.length, MISSION_MAPS[i]).toBeGreaterThan(2);
-        expect(a.filter((s) => s.startsWith('gorge')).join(), `${pair}: the side valley`).not.toBe(b.filter((s) => s.startsWith('gorge')).join());
+        const [ga, gb] = [a, b].map((s) => s.filter((x) => x.startsWith('gorge')).join());
+        if (SAME_VALLEY.has(pair)) {
+          expect(ga, `${pair}: no longer the same, delete the exemption`).toBe(gb);
+          expect(a.find((s) => s.startsWith('wall ys')), pair).not.toBe(b.find((s) => s.startsWith('wall ys')));
+        } else expect(ga, `${pair}: the side valley`).not.toBe(gb);
         expect(a.filter((s) => s.startsWith('bd_crest') && b.includes(s)), `${pair}: shared crests`).toEqual([]);
       }
     }
+  });
+  it('a map with two side valleys does not mirror itself about the corner (Ein Qasab III did)', () => {
+    // Jebel Matar still does: both valleys stand at tile 32. Named here until its own ruling.
+    const mirrored = MISSION_MAPS.filter((id) => {
+      const at = far(id).filter((p) => p.id === 'bd_head_wall').map((p) => p.at[0] + p.at[1]);
+      return at.length === 2 && at[0] === at[1];
+    });
+    expect(mirrored).toEqual(['jebel_matar']);
+    // Nor does the same wall stand on both sides of the corner (Wadi Halam III and V did, for an hour, while wall b was being replaced).
+    for (const id of MISSION_MAPS) {
+      const first = far(id).filter((p) => p.id.startsWith('bd_wall_far') && Math.max(...p.at) === 8).map((p) => p.id);
+      expect(new Set(first).size, `${id}: ${first.join(', ')}`).toBe(first.length);
+    }
+  });
+  it('no map stands wall b on its ridge: its dark gully reads as a black slab when zoomed out (the pictures of 31 Dec 2026)', () => {
+    for (const [id, json] of withBlocks) expect((json.backdrop as unknown as BackdropSpec).pieces.filter((p) => p.id === 'bd_wall_far_b').map((p) => p.at), id).toEqual([]);
   });
   it('an edge moves light and never a height: the same positions, and a near slope level at the rim', () => {
     const map = parseMap(maps.wadi_halam_2 as MapJson);
