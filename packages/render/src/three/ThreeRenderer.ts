@@ -4005,7 +4005,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
