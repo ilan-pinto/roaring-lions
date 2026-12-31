@@ -280,6 +280,10 @@
 // Epoch 12, fingerprint 738239267: GH-3341: a knocked-out vehicle is a parked one to the units behind it, whatever it was ordered to do. No golden pin, snapshot row or tuning export moved, and no content file changed: the epoch stays 12 and the fingerprint is unmoved
 // Epoch 12, fingerprint 1267915231: the field-build budget (GH-2779), joined to dev with GH-3341. A side's group orders build at most half of FIELD_BUILD_BUDGET_CELLS (524,288 cells) of slot fields a tick; a member past it walks toward the order's point and gets its own field on a later tick. FIELD_BUDGET_WORLD_PIN and the tuning export are ADDED and no golden pin moved. Nine snapshot rows are appended, so the schema digest refuses a save an earlier build made; epoch 12 has not been released (v0.142.1 records 11), so the epoch stays 12, as it did for GH-2978's rows at 11. No scripted mission reaches the budget: all 82 mission worlds play as on dev, hash for hash.
 // Epoch 12, fingerprint 1267915231: an order of one unit is spread over ticks too, and the legs of one patrol pass share their search for a free tile (GH-3484), on dev with GH-2779. Past its side's half of the field-build budget a unit with an order of its own stands until its path is built. No golden pin, snapshot row, tuning value or content file moved, so the fingerprint is unmoved; epoch 12 has not been released (v0.142.1 records 11), so the epoch stays 12. No scripted mission reaches the budget: all 82 mission worlds play as on dev, hash for hash.
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 1267915231 } as const;
+// Epoch 12, fingerprint 2341398842: the tutorial's first contact is on a timer (GH-1408). `beit_sahwan_0_tutorial`'s trigger `contact_east` fires at
+// `timer_s` 15, not when a unit enters `z_field`, so a first order in another direction no longer strands step 4. One play field, in the tutorial
+// alone; no golden pin, `tuning.ts` export or snapshot row moved (1267915231 -> 2341398842). THE EPOCH NUMBER IS OPEN until the join: it is written
+// 12 as `dev` reads today, but this lands after the release that ships 12, and the timer is play, so the join takes the next one.
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 2341398842 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
