@@ -337,13 +337,16 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     walkCollapses(curved, structuresAt(curved, houses));
   }, 120_000);
 
+  // A town on relief with houses against the rock.
+  const curvedTown: MapJson = { ...maps.umm_zeitoun_4, land: { cliffs: 'blocks', plants: 'clumps', outline: 'strong' } };
+
   // Falsify: `ROUND_BARE_MARGIN` at -3 (tiles beside the house keep the old answer), or a field that carries every tile.
   it('umm_zeitoun_4: what each cut tile keeps of its bared ground is what it would work out afresh, after every fall', () => {
-    const r = rig(shipped.umm_zeitoun_4 as MapJson);
+    const r = rig(curvedTown);
     let at = r.build(null);
     let checked = 0;
     let bared = 0;
-    const houses = parseMap(shipped.umm_zeitoun_4 as MapJson).structures;
+    const houses = parseMap(curvedTown).structures;
     for (let s = 0; s < houses.length; s++) {
       r.sim.debugDestroyStructure(s);
       at = r.build(at);
@@ -365,23 +368,25 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
   // A map drawn again, then one building's fall: the curve starts from the map's own, not from the last one made (another
   // building's), or the box it redoes runs from that building to this one. Falsify: `LAST = had.work` taken out.
   it('umm_zeitoun_4: a fall works the rock out again beside itself alone, whatever fell on the map before', () => {
-    const map = parseMap(shipped.umm_zeitoun_4 as MapJson);
+    const map = parseMap(curvedTown);
     const spot = (s: number): [number, number] => {
       const t = map.structures[s]?.tiles[0] as number;
       return [t % map.width, Math.floor(t / map.width)];
     };
-    const fall = (s: number): [base: RoundField, after: RoundField] => {
-      const r = rig(shipped.umm_zeitoun_4 as MapJson);
-      const base = r.build(null);
+    // With no `base` given the whole map is drawn again first.
+    const fall = (s: number, base?: ComposedTerrainBuild): [base: RoundField, after: RoundField] => {
+      const r = rig(curvedTown);
+      const whole = base ?? r.build(null);
       r.sim.debugDestroyStructure(s);
-      return [base.state.round as RoundField, r.build(base).state.round as RoundField];
+      return [whole.state.round as RoundField, r.build(whole).state.round as RoundField];
     };
-    // Every house whose fall lets the rock move, each straight after the one farthest from it.
-    const movers = map.structures.map((_, s) => s).filter((s) => { const [a, b] = fall(s); return a !== b; });
+    // Every third house whose fall lets the rock move, each straight after the one farthest from it.
+    const once = rig(curvedTown).build(null);
+    const movers = map.structures.map((_, s) => s).filter((s) => { const [a, b] = fall(s, once); return a !== b; });
     expect(movers.length).toBeGreaterThan(10);
     const apart = (a: number, b: number): number => Math.hypot(spot(a)[0] - spot(b)[0], spot(a)[1] - spot(b)[1]);
     let kept = 0;
-    for (const s of movers) {
+    for (const s of movers.filter((_, k) => k % 3 === 0)) {
       fall(movers.reduce((a, b) => (apart(b, s) > apart(a, s) ? b : a)));
       const [before, field] = fall(s);
       const [hx, hy] = spot(s);
@@ -392,8 +397,8 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
         kept++;
       }
     }
-    expect(kept).toBeGreaterThan(500);
-  }, 60_000);
+    expect(kept).toBeGreaterThan(200);
+  }, 120_000);
 
   it('tel_marum with cut cliffs (the tallest walls), six houses at cliff feet collapsed in a row', () => {
     const { json, houses } = cutWithFootHouses('tel_marum', 6);

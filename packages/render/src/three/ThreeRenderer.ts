@@ -19679,6 +19679,7 @@ export function composeTerrainFrom(
     ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
     // GH-3389: and no wild shrub on its floor, on every preset.
     ...(tones.landTilled === true ? { landTilled: true as const } : {}),
+    ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
