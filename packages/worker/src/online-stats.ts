@@ -69,6 +69,9 @@ export async function onlinePlay(db: D1Like, accounts: D1Like, since: number, ma
     )
     .bind(since)
     .all<MatchRow>();
+  // The count rides on the rows. When no match that was read is in the range there is no row to carry it, so it is asked for by itself.
+  const stored = read.results[0]?.stored ??
+    (await accounts.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 FROM match_record LIMIT ${max + 1})`).first<{ n: number }>())?.n ?? 0;
   const lost = await db
     .prepare(`SELECT code, tick, created_at AS at FROM match_desync ORDER BY rowid DESC LIMIT ${DESYNC_READ_MAX + 1}`)
     .all<{ code: string; tick: number; at: number }>();
@@ -111,7 +114,7 @@ export async function onlinePlay(db: D1Like, accounts: D1Like, since: number, ma
     }),
     latest: desyncs.slice(0, LATEST_DESYNCS).map((r) => ({ at: r.at, code: r.code, minutes: r.tick / TICKS_PER_MINUTE })),
     /** More records are stored than were read. */
-    capped: (read.results[0]?.stored ?? 0) > max,
+    capped: stored > max,
     /** The range holds more matches than are handed over: these are the newest of them. */
     cut: read.results.length > hand,
     /** The read of the desyncs stopped inside the chosen range. */

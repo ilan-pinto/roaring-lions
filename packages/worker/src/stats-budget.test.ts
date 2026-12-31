@@ -46,7 +46,7 @@ const PINS: Record<string, Pin> = {
   'GET health': ONE(200, 5, 5),
   'GET crashes': ONE(200, 3, 3), // the two reads, and where the newest reports end
   'GET timeline': ONE(200, 1, 1),
-  'GET online': ONE(200, 2, 2), // the match records, then the desyncs
+  'GET online': ONE(200, 3, 3), // the match records, their count when none is in the range (as here), then the desyncs
   'POST members/blank': ONE(200, 1, 1),
   'POST bots/blank': ONE(404, 1, 1), // the same one UPDATE ... RETURNING whether or not a seat matches
   'GET feedback': ONE(200, 5, 5),

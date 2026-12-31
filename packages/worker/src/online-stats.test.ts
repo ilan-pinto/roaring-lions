@@ -96,6 +96,10 @@ describe('the figures', () => {
     expect((await onlinePlay(tel, acc, 0, 4)).capped).toBe(true);
     expect((await onlinePlay(tel, acc, 0, 4)).matches).toBe(4);
     expect((await onlinePlay(tel, acc, 0, 5)).capped).toBe(false);
+    // With no match of the range among those read, the bound is the only thing that says the 0 is not the whole truth.
+    const none = await onlinePlay(tel, acc, NOW + DAY, 4);
+    expect([none.matches, none.members, none.medianMinutes, none.days, none.capped, none.cut]).toEqual([0, 0, null, [], true, false]);
+    expect((await onlinePlay(tel, acc, NOW + DAY, 5)).capped).toBe(false);
   });
 
   it('a range with more matches than are handed over keeps its newest, and says so', async () => {

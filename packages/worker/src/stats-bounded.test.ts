@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { isTelemetryEvent, TELEMETRY_ORDER_VERBS } from '@lions/data/telemetry';
 import { CAMPAIGN_ORDER } from './campaign-order';
 import type { D1Like, D1Stmt } from './d1';
-import { DESYNC_READ_MAX, MATCH_READ_MAX } from './online-stats';
+import { DESYNC_READ_MAX, MATCH_READ_MAX, onlinePlay } from './online-stats';
 import { READ_MAX } from './recent-events';
 import { STATS_HTML } from './stats-page';
 import { COUNT, MINUTE, ROWS_NOW, rowsOf, statsGet, storeOtherRows, storeRequests } from './stats-rows.test-helper';
@@ -87,6 +87,10 @@ describe('rows read by one open of /stats, every table past the bound', () => {
     expect(twice.read).toBe(once.read);
     expect(twice.read, twice.log.join('\n')).toBeLessThanOrEqual(ONLINE_CEILING);
     expect((await rowsOf(d1, ['online'], 'range=7d')).read).toBeLessThanOrEqual(ONLINE_CEILING);
+    // A range that holds none of the matches read asks for the count by itself.
+    const day = await d1.measure(() => onlinePlay(d1.db, d1.accounts, ROWS_NOW + 86_400_000));
+    expect([day.value.matches, day.value.capped, day.log.length]).toEqual([0, true, 3]);
+    expect(day.read, day.log.join('\n')).toBeLessThanOrEqual(ONLINE_CEILING);
   }, 60_000);
 
   it('a filter that matches little, or nothing, reads no further back to fill itself', async () => {

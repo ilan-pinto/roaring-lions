@@ -68,6 +68,10 @@ describe('the page', () => {
     await open(async () => new Response('{}', { status: 503 }));
     expect(text('online-note')).toBe('This panel could not be read.');
     expect(text('online')).toBe('');
+    await open(async () => answer({ matches: 0, members: 0, medianMinutes: null, days: [], endings: [], maps: [], capped: true }));
+    expect(text('online')).toMatch(/^0Matches/);
+    expect(text('online-note')).toMatch(/^More than 2,500 matches are stored/);
+    expect(document.getElementById('online-note')?.hidden).toBe(false);
     await open(async () => answer({ capped: true, cut: true, desyncsCapped: true }));
     expect(text('online-note')).toBe('More than 2,500 matches are stored and this panel reads that many, in no order of time: the counts are too low, and shares and medians are a sample. The range holds more than 600 matches: only the newest 600 are counted. Only the newest 100 desyncs are read.');
     expect(document.getElementById('online-note')?.hidden).toBe(false);
