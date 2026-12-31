@@ -36,8 +36,10 @@ it now measures the ground beside the water.
 ## Draw calls and frame time
 
 192 today, 212 new in this frame (it was 195 new before dev was merged in). Triangles about the same. The 20 extra are three
-groups of small objects (`decor-foliage-small`, `decor-rock-small`, `decor-trunk-small`) that only the new side draws: dev's
-round-cliffs change (PR 3462) gives small objects their own batches.
+groups of small objects (`decor-foliage-small`, `decor-rock-small`, `decor-trunk-small`). Only the new side has them, because
+this map's block turns on the cut cliffs, and these are the cliffs' rim stones, rubble and small shrubs. Dev's round-cliffs
+change (PR 3462) batches objects that small apart: they now cast no shadow and take no ambient occlusion, so their look on
+this head differs slightly from the first round's sheet.
 
 Frame time (High, Metal on an M3 Pro, synced, mean of three alternating rounds, the Mac quiet): 18.32 ms today, 18.33 ms
 new. Under the +0.85 ms limit.
