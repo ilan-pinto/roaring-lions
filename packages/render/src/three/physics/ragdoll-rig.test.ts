@@ -537,7 +537,9 @@ describe('a launcher that stays standing while its gunner falls (GH-3095)', () =
   it('carried, it drops beside the man exactly as his rifle does, though it has parts of its own', async () => {
     const plain = buildFigures(instantiateMeshUnit(squad, 'inf_squad'), squad, AT, SEED).figures;
     const { figures } = await carrying(false);
-    expect(figures).toEqual(plain);
+    // But for its shape: a thing its file names lies on all it is drawn with (its hull), and a rifle on its capsule.
+    expect(figures[1].bodies[11].hull!.length).toBeGreaterThan(30);
+    expect(figures.map((f) => ({ bodies: f.bodies.map((b) => ({ ...b, hull: undefined })) }))).toEqual(plain.map((f) => ({ bodies: f.bodies.map((b) => ({ ...b, hull: undefined })) })));
     expect(figures[1].bodies.map((b) => b.slung === true), 'eleven of the man, then the rifle').toEqual([...Array<boolean>(11).fill(false), true]);
   });
 

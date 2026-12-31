@@ -5,13 +5,14 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { attributeBytes, isReleased } from '../array-release';
 import { FakeWebGL2RenderingContext, fakeCanvas, makeFakeGl } from '../fake-gl';
 import { loadRapier, type Rapier } from '../physics/rapier';
 import { buildFigures } from '../physics/ragdoll-rig';
 import { holdMeshTemplateOnGpu, isHeldGeometry, rebuildHeldOnContextRestore } from './mesh-geometry-hold';
+import { jointOutlineOf, jointsUnder } from './joint-shapes';
 import { parseGlbHeadless } from './headless-gltf';
 import { buildMeshUnitTemplate, instantiateMeshUnit, type MeshUnitTemplate } from './mesh-unit';
 import { TEXTURED_INFANTRY_TYPES } from './textured-infantry';
@@ -233,6 +234,23 @@ describe('a ragdoll still fits its capsules', () => {
     drawOnce(renderer(), instantiateMeshUnit(held, 'inf_squad').root);
     const bodies = buildFigures(instantiateMeshUnit(held, 'inf_squad'), held, AT, SEED).figures[0].bodies;
     expect(steady(bodies.map((b) => [b.capsule.radius, b.capsule.halfHeight]))).toEqual(steady(radiusHalfHeight));
+  }, 60_000);
+
+  it('the outline of a thing the file names is taken before the arrays go, so a launcher dropped later still has one', async () => {
+    // Red if `recordJointOutlines` leaves the hold (GH-3095): the drop then finds no arrays, logs, and lies on its capsule.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const t = await template('inf_squad');
+    // No shipped file on this tree names a thing, so the squad's first rifle is named here as one.
+    const named: MeshUnitTemplate = { ...t, deathByPosture: { standing: ['f0_weapon'] } };
+    holdMeshTemplateOnGpu(named);
+    drawOnce(renderer(), instantiateMeshUnit(named, 'inf_squad').root);
+    const outlines = meshesOf(named.root).flatMap((m) => {
+      const mesh = m as THREE.SkinnedMesh;
+      return jointsUnder(mesh, new Set(['f0_weapon'])).map((j) => jointOutlineOf(mesh, j)?.length ?? 0);
+    });
+    expect(Math.max(...outlines), 'numbers in the rifle\'s outline: at least four points').toBeGreaterThanOrEqual(12);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
   }, 60_000);
 });
 

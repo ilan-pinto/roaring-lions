@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
 import { droppedBonesOf, standingBonesOf } from '../units/death-posture';
-import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
+import { jointOutlineOf, jointShapesOf, type JointMoments } from '../units/joint-shapes';
 import { pickDeathClips, type DeathClipPick } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
 import { reassertHiddenFigures } from '../units/squad-rig';
@@ -198,6 +198,30 @@ function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]
  * not the decomposed scale: three's `decompose` answers scale 1 for a collapsed matrix.
  */
 const drawn = (bone: THREE.Bone): boolean => Math.abs(bone.matrixWorld.determinant()) > 1e-12;
+
+/**
+ * The outline of all that is drawn on `thing` and on what it carries, as points in metres from `from`: all but a part that is
+ * hidden, and a part its file names as a thing of its own. Each bone's is `units/joint-shapes.ts`'s, taken from the geometry once
+ * (a held template gives its arrays up after upload); empty where nobody took it in time.
+ */
+function drawnPoints(root: THREE.Object3D, thing: THREE.Bone, named: ReadonlySet<string>, from: THREE.Vector3): number[] {
+  const mine = (b: THREE.Object3D | null): boolean => b !== null && (b === thing || (!named.has(b.name) && mine(b.parent)));
+  const out: number[] = [];
+  const v = new THREE.Vector3();
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh || !mesh.skeleton) return;
+    mesh.skeleton.bones.forEach((bone, j) => {
+      if (!mine(bone) || !drawn(bone)) return;
+      const outline = jointOutlineOf(mesh, j);
+      for (let i = 0; outline !== null && i < outline.length; i += 3) {
+        v.set(outline[i], outline[i + 1], outline[i + 2]).applyMatrix4(bone.matrixWorld).multiplyScalar(METRES_PER_TILE).sub(from);
+        out.push(v.x, v.y, v.z);
+      }
+    });
+  });
+  return out;
+}
 
 /** The drawn leaves riding `link` that are limbs of their own (`LIMB_LEAF_M`), each with its capsule in its own frame. */
 function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>, apart: ReadonlySet<string>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
@@ -450,7 +474,7 @@ export function buildFigures(
       linvel.add(push);
       return { linvel: v3(linvel), angvel: v3(angvel) };
     };
-    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number; limbs?: { bone: THREE.Bone; capsule: LocalCapsule }[] }[] = [];
+    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number; limbs?: { bone: THREE.Bone; capsule: LocalCapsule }[]; thing?: true }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
       const w2 = later.get(link.bone) ?? w1;
@@ -491,7 +515,7 @@ export function buildFigures(
       const partsOf = (b: THREE.Bone): THREE.Bone[] =>
         boneChildren(b, dropped).filter(drawn).flatMap((c) => (sources.get(c)?.some((s) => s.own !== null) ? [c, ...partsOf(c)] : partsOf(c)));
       const limbs = partsOf(bone).map((b) => ({ bone: b, capsule: shapeOf(b) }));
-      carried.push({ bone, capsule: shapeOf(bone), parent, limbs });
+      carried.push({ bone, capsule: shapeOf(bone), parent, limbs, thing: true });
     });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {
@@ -500,8 +524,11 @@ export function buildFigures(
       bones.push(c.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
+      // A dropped weapon lies on the ground on all it is drawn with: a capsule along its tube left its sight unit under the ground.
+      const hull = c.thing ? drawnPoints(entity.root, c.bone, dropped, atM) : [];
       bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true,
-        ...(c.limbs?.length && { extra: c.limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }), ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
+        ...(c.limbs?.length && { extra: c.limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }),
+        ...(hull.length >= 12 && { hull }), ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
     }
     figures.push({ bodies });
   });
