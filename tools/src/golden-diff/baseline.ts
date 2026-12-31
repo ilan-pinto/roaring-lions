@@ -475,7 +475,7 @@ const GH1361_GLINT =
   '`tools/src/perf/relief-read-signal.ts --layers=glint,bloom`: the gate\'s own capture, 3 fresh page loads, BIT-IDENTICAL across all three, ' +
   'repaint control 0 px / 0.0000 on all three, macOS / M3 Pro, headless Chromium, SwiftShader (ANGLE, Vulkan, SwiftShader driver), ' +
   '1400x900, quality high. Hiding `glint` writes the shared gain to 0 (a flag `stepSunGlint` consults every frame): the HDR point on a ' +
-  'lined-up barrel and its bloom halo fall away. Floors are a third of the smallest run, rounded down. ';
+  'lined-up barrel falls away (until GH-3183, with its bloom halo). Floors are a third of the smallest run, rounded down. ';
 
 /*
  * GH-1837's `soft-depth` layer checks on `vehicle`, `kitted` and `graded` (PR 1870) are RETIRED by the lead's ruling of
@@ -534,69 +534,12 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'Floors 986 / 0.2515 (a third of 0.7545 is 0.2515 exactly in binary floating point). Falsified by removing the ' +
           '`setHaze` call (`uHazeFar` left at its default 0): 0 px / 0.0000, FAIL.',
       },
-      {
-        layer: 'scatter',
-        // GH-2053 (the lead's ruling of 7 Dec 2026, option 1): 586 / 0.07 -> 162 / 0.0439. The never-seen floor (`fog-pass.ts`) lifts
-        // ground nobody has scouted to a minimum, and on `quiet` the grain mesh sits on exactly that ground, so hiding it now moves
-        // 486 px / 0.1319 where it moved 1758 / 0.2242 (D9) with no floor. That is by design, not a lost layer: the grain's contrast
-        // under the floor is what the floor takes away. Three fresh readings of ci.yml run 47682769887 on head 51e6c1232 (attempts 1-3,
-        // visual-scenes (1) jobs 146187394916, 146733914172 and 146745122685), bit-identical: 486 px / 0.1319. A third, rounded down:
-        // 162 px, 0.0439. A soft knee that kept this floor at 586 was measured (slope 0.75: 655 px here, but luma 20.7 on the Tel Marum
-        // witness against its 28.6 minimum) and cannot meet both, so the floor moved instead. No other threshold moved.
-        minDiffPixels: 162,
-        minMeanAbsChannelDelta: 0.0439,
-        // GROUND TASK 11: hiding the grain mesh moves 1724 px / 0.2152 here, bit-identical across
-        // r1-r3 -- 1.9% below the D9 1758/0.2242 reading the floor was set from. Within 5% (N-7
-        // exempts scatter from the "never re-derive downward" stop in any case): floor unchanged.
-        toneCheck: {
-          over: ['ground-albedo', 'macro'],
-          minFootprintRatio: 0.8,
-          rationale:
-            'GROUND TASK 11 (2026-09-28): footprint re-measures at 31057 / 28728 = 0.9250 on all 3 ' +
-            'of r1-r3 (bit-identical), 0.09 points above D9\'s 0.9241 -- comfortably above 0.8, ratio ' +
-            'floor unchanged (it never moves under N-7). ' +
-            'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims (stone flecks halve ' +
-            'from 3-7 a tile to 2-4, the earth disc retires), the tone footprint re-measures at ' +
-            '31150 / 28785 = 0.9241 on all 3 of this task\'s re-derivation runs (bit-identical), ' +
-            'comfortably above the 0.8 floor. The ratio floor does not move under N-7 -- only the ' +
-            'toggle floor below does -- so 0.8 stays; re-derived under N-7, approved by the lead ' +
-            'on 2026-09-27. ' +
-            'the grain mesh covers 52767-52768 px of this frame over textured ground and 49082 px ' +
-            'over the flat palette tone -- ratio 0.9301-0.9302 over the 5 side-light runs, the ' +
-            'one-pixel spread being the only tone footprint in the gate that is not bit-identical ' +
-            '(it was 53427 / 49830 = 0.9326 under the front-lit sun, and 8938 / 8318 = 0.9306 ' +
-            'before the lights at all; the footprints grew when the scene gained a sun, because a ' +
-            'lit mark differs from lit ground over its whole area, not only where the tone ' +
-            'stepped). THE DEFECT WAS RE-MEASURED ON THIS RENDERER on 2026-09-15 and the 0.8 ' +
-            'floor still separates: with the scatter no-op re-injected (the 671acdb composite, ' +
-            'd9fd1c7 reverted by hand) this reads 50651 / 33898 = 0.6692, against a pre-lit ' +
-            '8794 / 5212 = 0.5927. The sun moved the defective ratio UP by 0.077 -- exactly the ' +
-            'direction predicted (a lit mark differs from lit ground by its own micro-relief ' +
-            'shading even when its colour has collapsed into the ground tone) -- and the gap is ' +
-            'now 0.67 to 0.93 rather than 0.59 to 0.93. Still a gap, not a fitted line. ' +
-            'GROUND TASK 5 (2026-09-25: the control-map splat under the macro field; bit-identical over 3 full-gate runs for ground-albedo, 2 for the tone pairs): the backdrop is now `ground-albedo` + `macro` hidden ' +
-            'together, and the footprints read 52200 / 48994 = 0.9386 clean and 49619 / 28646 = ' +
-            '0.5773 with the no-op re-injected -- a wider gap than before the splat. With ' +
-            '`ground-albedo` ALONE hidden the macro survived the flattening and the no-op read ' +
-            '0.9328 and PASSED: scatter marks carry no macro, so a colour-collapsed mark still ' +
-            'differed from macro-shaded ground. That is why `over` names both layers.',
-        },
-        rationale:
-          PRE_LIT +
-          'hiding the grain mesh moves 2105 px / 0.4032 here (2151 / 0.4168 under the front-lit ' +
-          'sun, 1730 / 0.1318 before the lights at all). The side light cost this check 2% of its ' +
-          'pixels and 3% of its magnitude, which is the smallest move of any check in the gate: ' +
-          'the sun\'s Y stayed at 0.819, so the ground the marks sit on is lit exactly as it was ' +
-          'and only the shading of the marks\' own micro-relief changed. The weakest of the three ' +
-          'scatter witnesses -- this camera looks at a town, not at open ground -- which is why ' +
-          'open-ground carries the same check at 1.7x the signal. ' +
-          'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims, hiding the grain mesh ' +
-          'moves 1758 px / 0.2242 here, bit-identical across 3 consecutive full-gate runs ' +
-          '(r1-r3). Floor re-derived per N-7 as a third of the smallest of the three readings, ' +
-          'rounded down: 586 px / 0.07, down from the pre-D9 700 px / 0.13 -- a fall, not a ' +
-          'tightening, so it is kept rather than held at the higher pre-D9 number. Re-derived ' +
-          'under N-7, approved by the lead on 2026-09-27.',
-      },
+      // NO `scatter` CHECK HERE (GH-3325, 30 Dec 2026), as on `relief` below. This scenario draws `beit_sahwan_outskirts`,
+      // which carries a `land` block now: its ground lays loose flecks on gravel only, so hiding "scatter" moves 25 px /
+      // 0.0393 (CI, PR 3442, `visual-scenes (1)`) against a floor of 162 px / 0.0439. That is the block working as
+      // designed, not a lost layer, so the floor was NOT lowered to fit. Scatter is still gated on maps without a block,
+      // which draw it in full: `open-ground` (`tutorial_ground`, arid), with its tone check, and `aftermath`
+      // (`qarn_hadid`). What is lost: the second tone witness, and any witness on a map with the new ground.
       {
         layer: 'decor',
         // RAISED, ground plan 2 Task 11 (2026-09-28): 3500/0.25 -> 7274/0.4421. Hiding both decor
@@ -1190,33 +1133,21 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'most of the signal in this frame is the vehicles, which is the point of the scenario.',
       },
       {
-        layer: 'bloom',
-        minDiffPixels: 42,
-        minMeanAbsChannelDelta: 0.0086,
-        rationale:
-          GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'Now 126 px / 0.0259 x3 -> 42 / 0.0086. With the barrel gain at 0 this still reads 126 px: the halo here is the point tier\'s. ' +
-          'WATCHED GOING RED: bloom strength 0 every frame reads 0 px / 0.0000, and every glint gain at 0 reads 0 px / 0.0000. Was: ' +
-          'POSITIVE bloom floor (GH-1361): with the glint ON, hiding bloom moves `vehicle` 485 px / 0.0800 x3 (the glint\'s halo), so a dead ' +
-          'bloom pass cannot hide behind the zero checks, which a bloom that draws nothing passes. Floors are a third of the smallest, rounded ' +
-          'down, from local SwiftShader runs; CI re-measures at the bless. `kitted` read 55 px then, under the 100 px convention, and carried ' +
-          'none; PR 2163 re-read it at 127 px / 0.0267, so it now carries one, REPORT-ONLY until three CI readings set its floor (GH-2170).',
-      },
-      {
         layer: 'glint',
-        minDiffPixels: 51,
-        minMeanAbsChannelDelta: 0.0093,
+        minDiffPixels: 0,
+        minMeanAbsChannelDelta: 0.0005,
         rationale:
           GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'Now 154 px / 0.0280 x3 -> 51 / 0.0093 (was 552 px / 0.0869 x3 -> 184 / 0.0289). The vehicles\' and figures\' gun metal at zoom 1 on `vehicle`. ' +
-          'WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000; bloom strength 0 leaves 27 px / 0.0022, under both. ' +
-          'NOT a guard on the barrel tier alone: its gain at 0 still reads 141 px / 0.0267 (the point tier, glass and infantry weapons, is most of it).',
+          'GH-3183 (25 Dec 2026) re-measured it: hand weapons left this glint for a weaker tier, and they were most of what the floor of ' +
+          '51 px / 0.0093 watched (154 px / 0.0280). PROVISIONAL, from a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 18 px / 0.0017, 3 bit-identical ' +
+          'runs; CI reads the final number. 18 px is under SUB_THRESHOLD_PX (100), so the pixel floor is 0. ' +
+          'WHAT IT CATCHES, one SwiftShader run each with one tier\'s gain at 0: all glint off (0 px / 0.0000) and a dead VEHICLE BARREL ' +
+          'tier (5 px / 0.0003, under the floor). WHAT IT DOES NOT: a dead hand-weapon tier (13 px / 0.0014 passes), a dead point tier ' +
+          '(glass and point gunmetal: 18 px / 0.0017, it lights nothing in this frame), or a weaker gain that keeps over 0.0005. ' +
+          'A STRONGER SUBJECT WAS LOOKED FOR AND NOT FOUND among PARKED vehicles at this view and zoom (Metal): 16 copies each of ' +
+          'veh_ambulance, gun_truck, heli_peten, jeep_shoded, mbt_lavi, ifv_namer and apc_eitan, one per 22.5 degrees; the best single copy ' +
+          'lit 13 px, all 16 gun trucks together 53, and none bloomed. Not tried: a zoomed or a driven subject (hdr-gains.ts records a ' +
+          'lined-up Lavi barrel at 1.49 before bloom at zoom 3).',
       },
       {
         layer: 'unit-surface',
@@ -1342,21 +1273,6 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
       {
-        layer: 'bloom',
-        // Provisional, a third of RL Old Mac's reading rounded down (127 / 3 = 42.3; 0.0267 / 3 = 0.0089). It votes on nothing.
-        minDiffPixels: 42,
-        minMeanAbsChannelDelta: 0.0089,
-        reportOnly:
-          'GH-2170: the floor must come from three CI readings of this check (the `visual` job prints one every run), and none exists ' +
-          'yet: CI has only ever asked `kitted` the bloom ZERO question, with the glint held hidden. Once three are in, the floor is a third ' +
-          'of the smallest, rounded down, this field goes, and the check is watched red with bloom strength 0 on that run\'s frame.',
-        rationale:
-          GH1361_GLINT +
-          'GH-2170, the POSITIVE bloom question on the kitted frame (glint ON; the zero check below asks it with the glint hidden): a dead ' +
-          'bloom pass passes every zero check. PR 2163\'s floor re-derivation read 127 px / 0.0267 here (RL Old Mac, headless SwiftShader, ' +
-          '3 bit-identical runs), over the 100 px convention it once fell under at 55 px. Not a CI reading, hence report-only.',
-      },
-      {
         layer: 'environment',
         minDiffPixels: 514,
         minMeanAbsChannelDelta: 0.15,
@@ -1397,15 +1313,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       },
       {
         layer: 'glint',
-        minDiffPixels: 49,
-        minMeanAbsChannelDelta: 0.0093,
+        minDiffPixels: 0,
+        minMeanAbsChannelDelta: 0.0002,
+        reportOnly:
+          'GH-3183: `vehicle` asks the glint question. This frame reads 10 px with the hand weapons out of the tier, too little to vote on: it ' +
+          'votes again only with a stronger subject and a floor from three CI readings.',
         rationale:
           GH1361_GLINT +
-          'GH-2158 (PR 2163) re-derived this floor, 9 Dec 2026: the barrel tier\'s deliberate cut (gain 2 -> 0.45, a 6-degree cone) moved the frame, and the ' +
-          'decided rule is to re-measure the floor, never raise the gain. Same tool and conditions as above (macOS / M3 Pro, headless SwiftShader, ' +
-          'bit-identical x3, repaint control 0 px); the `vehicle` readings equal CI\'s red run to the pixel. ' +
-          'The kitted frame\'s gun metal: now 147 px / 0.0279 x3 -> 49 / 0.0093 (was 117 px / 0.0463 x3 -> 39 / 0.0154; it passed that floor, re-derived ' +
-          'with the vehicle frame). WATCHED GOING RED: every glint tier\'s gain at 0 reads 0 px / 0.0000. The barrel gain at 0 still reads 142 px / 0.0275.',
+          'GH-3183 (25 Dec 2026): 10 px / 0.0008, 3 bit-identical runs on a Mac (ANGLE, Vulkan 1.3.0, SwiftShader), was 147 px / 0.0279 with the ' +
+          'hand weapons glinting. 5 px of the 10 are the vehicle barrel tier, 5 the hand weapons. The floor is a third, for the printed line only.',
       },
       {
         layer: 'unit-surface',
@@ -1522,12 +1438,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     layerChecks: [
       {
         layer: 'grade',
-        minDiffPixels: 62,
+        minDiffPixels: 2,
         minMeanAbsChannelDelta: 1.68,
         rationale:
           L2_GRADE +
           'Hiding `grade` zeroes the lookup and the dither in `OutputPass` (`OutputGrade.enabled`, a uniform nothing per-frame ' +
-          're-asserts), so the frame is the ungraded dusk frame bit for bit. Measured 186 px / 5.0668; floor a third of that. ' +
+          're-asserts), so the frame is the ungraded dusk frame bit for bit. Measured 186 px / 5.0668; the magnitude floor is a third of that. ' +
+          'The PIXEL floor was 62, a third of 186, and is 2 since GH-3098 (the lead, 27 Dec 2026): 180 of those pixels were the old bright ' +
+          'blue tunnel corridor, not the grade. With the corridor gone the frame reads 8 px / 4.97 (one CI run and one local run); the old look ' +
+          'with its corridor hidden reads 8 too. ' +
           'Almost all of the signal is under pixelmatch\'s 0.1 threshold (the dusk grade is a half-strength tint), so the ' +
           'magnitude floor carries it. WATCHED GOING RED: `OutputGrade.apply` made to build nothing (returns false before ' +
           'compiling the lookup) reads 0 px / 0.0000 on this frame, under both floors.',
@@ -1616,65 +1535,14 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'the gate (deir_amun, umm_zeitoun and qarn_hadid are the maps with open ground below their median). Falsified ' +
           'by removing the `setHaze` call: 0 px / 0.0000, FAIL.',
       },
-      {
-        layer: 'scatter',
-        // GROUND TASK 11: hiding the grain mesh moves 4090 px / 0.3273 here, bit-identical across
-        // r1-r3 -- 0.9% below D9's 4126/0.3294. Within 5%, unchanged.
-        minDiffPixels: 1375,
-        minMeanAbsChannelDelta: 0.10,
-        toneCheck: {
-          over: ['ground-albedo', 'macro'],
-          minFootprintRatio: 0.8,
-          rationale:
-            'GROUND TASK 11 (2026-09-28): footprint re-measures at 80307 / 79772 = 0.9933 on all 3 ' +
-            'of r1-r3 (bit-identical), close to D9\'s 0.9959 -- still a texture witness rather than a ' +
-            'defect witness here (see below), ratio floor unchanged (never moves under N-7). ' +
-            'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims, the tone footprint ' +
-            're-measures at 79711 / 79387 = 0.9959 on all 3 of this task\'s re-derivation runs ' +
-            '(bit-identical), still comfortably above 0.8 -- as the entry below already ' +
-            'establishes, this scenario\'s tone check is a texture witness rather than a defect ' +
-            'witness, and that has not changed. The floor stays at 0.8, unmoved, per N-7 (which ' +
-            'approves a fall in the toggle floor below, never a change to the ratio floor). ' +
-            're-derived under N-7, approved by the lead on 2026-09-27. ' +
-            'the grain mesh covers 91990 px of this frame over textured ground and 91394 px over ' +
-            'the flat palette tone -- ratio 0.9935, identical on the 5 side-light runs (93062 / ' +
-            '92076 = 0.9894 under the front-lit sun; 23915 / 22426 = 0.9377 before the lights, the ' +
-            'footprint quadrupling because a shaded ' +
-            'mark differs from shaded ground over its whole area). **THIS TONE CHECK NO LONGER ' +
-            'DISCRIMINATES THE DEFECT AND THE FLOOR IS DELIBERATELY NOT LOWERED TO MAKE IT.** ' +
-            'Re-injected on the lit side-light renderer (2026-09-15, the 671acdb composite) it ' +
-            'reads 91272 / 83839 = 0.9186 and PASSES 0.8, where pre-lit it read 23731 / 15090 = ' +
-            '0.6359 and failed. The cause is the same relief that makes this the only scatter ' +
-            'witness with slopes: a mark on a lit hillside differs from the ground under it by ' +
-            'its own micro-relief SHADING whatever colour it is, so hiding it moves nearly as ' +
-            'many pixels over the flat palette tone as over the texture, defect or no defect. A ' +
-            'floor inside 0.9186-0.9935 would be a golden number in disguise -- 0.075 of gap, ' +
-            'against 0.26 on quiet and 0.22 on open-ground -- so 0.8 stays and this entry is the ' +
-            'record that the check is a TEXTURE witness here, not a defect witness. The defect ' +
-            'is still caught on this map, twice: the baseline comparison reads 28 px / 0.1536 ' +
-            'against a 0.004 budget, and the two other scenarios\' tone checks both fail. What ' +
-            'is lost is reference-free coverage of THIS defect on THIS map -- which matters only ' +
-            'on a runner with no blessed baseline. Closing it properly needs a witness that is ' +
-            'not a footprint ratio; see docs/superpowers/specs/2026-09-14-lit-renderer-design.md. ' +
-            'GROUND TASK 5 (2026-09-25: the control-map splat under the macro field; bit-identical over 3 full-gate runs for ground-albedo, 2 for the tone pairs): with `ground-albedo` + `macro` hidden together it reads ' +
-            '91988 / 91165 = 0.9911 clean and 91063 / 80907 = 0.8885 with the no-op -- still a ' +
-            'PASS, still a texture witness rather than a defect witness, the gap now 0.10; and ' +
-            'the two other scenarios\' tone checks fail on the no-op again (0.5773, 0.6525).',
-        },
-        rationale:
-          PRE_LIT +
-          'hiding the grain mesh moves 4344 px / 0.4536 here (4300 / 0.4535 under the front-lit ' +
-          'sun -- 1% apart, since a scatter mark has no vertical face for an azimuth to reach), ' +
-          'against a pre-lit 7146 px / 0.4093 ' +
-          '-- the magnitude held and the pixel count fell 39%, because tel_marum\'s relief now ' +
-          'carries its own slope shading and a mark on a lit slope separates from it by less than ' +
-          'it did from a flat palette tone. The only scatter witness on a map with relief. ' +
-          'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims, hiding the grain mesh ' +
-          'moves 4126 px / 0.3294 here, bit-identical across 3 consecutive full-gate runs ' +
-          '(r1-r3). Floor re-derived per N-7 as a third of the smallest of the three readings, ' +
-          'rounded down: 1375 px / 0.10, down from the pre-D9 1400 px / 0.15 -- a fall, kept as ' +
-          'such. Re-derived under N-7, approved by the lead on 2026-09-27.',
-      },
+      // NO `scatter` CHECK HERE (GH-3187, 28 Dec 2026). `tel_marum` carries a `land` block now, and its calm ground
+      // (`land.ground`) leaves almost no grain mesh in this frame: hiding "scatter" moves 134 px, where it moved 4090 on
+      // the old ground against a floor of 1375. That is the block working as designed (loose stone in a few gravel
+      // patches only, the plain between bare), not a lost layer, so the floor was NOT lowered to fit: a floor of 44 px
+      // would pass a frame with the layer gone. The check was taken out of this scenario instead. The scatter layer is
+      // still gated twice, on ground that draws it in full: `open-ground`, with its tone check, and `aftermath`
+      // (`quiet`'s own check left with GH-3325). What is lost is the one scatter witness on a map with relief; its own tone
+      // check was already a texture witness and not a defect witness (the record of that is in this file's history).
       // NO `macro` check, by F-18 and not by measurement. The pure
       // `buildMacroField(48, 48)` predicts mean |m| 0.181 over this frame's
       // 324-tile footprint (0.175 per pixel), under the 0.2 the ruling asks
@@ -1858,6 +1726,23 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
     maxDiffPixels: 40,
     maxMeanAbsChannelDelta: 0.004,
     layerChecks: [
+      {
+        layer: 'bloom',
+        arms: ['legacy'],
+        minDiffPixels: 17209,
+        minMeanAbsChannelDelta: 1.4803,
+        rationale:
+          'GH-3183 (25 Dec 2026): the one POSITIVE bloom question, moved here from `vehicle` and `kitted`, where nothing is bright enough to ' +
+          'bloom now that hand weapons glint weakly (both keep their zero check). A dead bloom pass passes every zero check. PROVISIONAL, from ' +
+          'a Mac (ANGLE, Vulkan 1.3.0, SwiftShader): 51628 px / 4.4411, 3 bit-identical runs, the same with every glint gain at 0; bloom ' +
+          'strength 0 reads 0 px / 0.0000. THE LIGHT IS GUNFIRE: seven small-arms muzzle flashes of the sandbox force stacked at (24.3, 32.5) at ' +
+          'tick 300, lighting the ground in the top-left corner. Read again on 25 Dec with `perf/bloom-census.ts` (Metal, high, DPR 1): the frame ' +
+          'peaks at 4.20 before bloom, 0.50 with the flash lights hidden, and hiding the glint changes nothing. A rules change can move it. If ' +
+          'this goes red, read the source again with `pnpm perf:bloom-census -- --aftermath=only` (the tool exits 1 on these flashes: read its ' +
+          'attribution rows); do not lower the floor. bloom-census.ts also leaves ' +
+          'the lead a choice about those flashes: moving the fire out of the frame takes this check\'s subject with it. Legacy arm only: the ' +
+          'node arms have not been read.',
+      },
       {
         layer: 'environment',
         minDiffPixels: 5772,
@@ -2286,15 +2171,15 @@ const BLOOM_ZERO_CHECK: LayerCheckSpec = {
   kind: 'zero',
   layer: 'bloom',
   // GH-1361: the sun glint is an HDR point by design, so the question "does bloom add anything where nothing exceeds 1.0" is asked
-  // with it hidden. Dropping this hold turns `vehicle` red (hiding bloom moves ~485 px with the glint on).
+  // with it hidden. Before GH-3183 dropping it turned `vehicle` red (hiding bloom moved ~485 px).
   holdHidden: ['glint'],
   minMeanAbsChannelDelta: 0,
   minDiffPixels: 0,
   rationale:
     'ZERO check (no floor), asked with the `glint` layer HELD HIDDEN (`holdHidden`; GH-1361 made the sun glint a deliberate HDR point): the bloom ' +
     'thresholds linear luminance 1.0 and the quiet-frame census holds every frame under 0.9 without the glint, so hiding it must move exactly nothing. Falsified by BLOOM_THRESHOLD = 0.5 in `bloom-spec.ts`: the high-pass then passes the ' +
-    'lit ground and the check goes red on any scenario at zoom >= 0.7. Dropping the hold turns `vehicle` red (485 px / 0.0800 with the glint ' +
-    'on, measured locally: SwiftShader, 3 bit-identical loads); `vehicle` also carries a positive `bloom` floor, because a dead bloom pass passes every zero check.',
+    'lit ground and the check goes red on any scenario at zoom >= 0.7. Before GH-3183 dropping the hold turned `vehicle` red (485 px / 0.0800: ' +
+    'the hand weapons were glinting). The POSITIVE question is asked on `aftermath`, because a dead bloom pass passes every zero check.',
 };
 
 /** The scenarios the zero check is declared on: every gated one except `aftermath` (see `BLOOM_ZERO_CHECK`) and `relief`

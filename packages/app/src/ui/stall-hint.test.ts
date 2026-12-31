@@ -135,6 +135,8 @@ describe('tickIsActive', () => {
     expect(tickIsActive([{ kind: 'destroyed' }], [])).toBe(true);
     expect(tickIsActive([{ kind: 'contact', side: 0, level: 'identified' }], [])).toBe(true);
     expect(tickIsActive([], [{ kind: 'objective' }])).toBe(true);
+    // GH-18: an enemy who gave up is one fewer to find, and at full Conduct no mission event says so.
+    expect(tickIsActive([{ kind: 'surrendered' }], [])).toBe(true);
   });
   it('does not count a shot, the enemy seeing us, a lost contact, or nothing', () => {
     expect(tickIsActive([{ kind: 'fire' }], [])).toBe(false);
@@ -165,6 +167,25 @@ describe('hintTarget and stallHintLine', () => {
     expect(line({ type: 'eliminate_hvt' })).toBe('The target is still alive. Find it.');
     expect(line({ type: 'destroy_all' })).toBe('Enemy units remain. Hunt them down.');
     expect(line({ type: 'raze' })).toBe('Nothing has moved in a while. Check your objectives.');
+  });
+
+  // GH-3257: a running deadline ends by itself, so the hint passes over it; an escort is one only when it carries a clock.
+  it('passes over an escort whose deadline is running, for the next primary the player can act on', () => {
+    const rows = [row({ id: 'convoy', type: 'escort', ticksLeft: 4000 }), row({ id: 'z', type: 'capture' })];
+    expect(hintTarget(rows)?.id).toBe('z');
+    expect(hintTarget([rows[0]])).toBeNull();
+  });
+
+  it('still points at an escort with no deadline, as before', () => {
+    const rows = [row({ id: 'convoy', type: 'escort' }), row({ id: 'z', type: 'capture' })];
+    expect(hintTarget(rows)?.id).toBe('convoy');
+  });
+
+  it('passes over the other three deadline types with or without a clock, as before', () => {
+    for (const type of ['raze', 'collapse', 'evacuate_before']) {
+      expect(hintTarget([row({ id: 'd', type }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+      expect(hintTarget([row({ id: 'd', type, ticksLeft: 4000 }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+    }
   });
 
   it('carries no objective text, so nothing reaches innerHTML unescaped', () => {

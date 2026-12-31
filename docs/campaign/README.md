@@ -115,7 +115,12 @@ in step with it.
   that many losses in, default 1) and `until` (ids of PRIMARY objectives it waits on: it completes the first tick they
   are all complete and every surviving tagged unit stands in the zone, read each tick, never latched; failure wins a
   tie; with an `until` the units may start inside the zone). `until` may not name an escort, a ceiling, a score or
-  a secondary. `no_collateral_above` (GH-4): `threshold` is the most Conduct (the ROE score) the mission
+  a secondary. An escort with an `until` may also carry a deadline (GH-3189): `seconds` from mission start. It fails
+  the tick the clock reaches it with the escort still incomplete (one that completes on that tick completes). The app
+  does not yet treat it as a deadline (the briefing would label it "hold"): see `mission-findings.md` before a mission
+  uses it. `validate:data` refuses `seconds` with no `until`, a deadline `time_limit_s` does not
+  clear by 60 s, and one that comes before a waited `survive_until`, `hold_for` or `capture` can finish. No shipped
+  mission uses it yet. `no_collateral_above` (GH-4): `threshold` is the most Conduct (the ROE score) the mission
   may lose, a whole number 0 to 100; it fails the tick the loss is strictly above it and completes the tick every
   other primary does, so it needs ROE on and another primary. No shipped mission uses either yet.
 - **ROE is the second score, and the player calls it Conduct.** 0–100, `flagged_zones` from map zones, `fail_below`

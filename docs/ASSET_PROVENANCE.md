@@ -69,8 +69,10 @@ Every audio file that ships has a row in the register below. By class:
 
 | Class | Files | Made by | AI | Commercial build |
 |---|---|---|---|---|
-| Battle effects and garage cues | `assets/audio/{hmg,...,ui_kit_fitted}/` | `tools/gen_audio.py`, procedural synthesis | No | Ships (CC0-1.0) |
+| Battle effects and garage cues, other than the recorded sets in the next three rows | `assets/audio/{impact_bounce,...,ui_kit_fitted}/` | `tools/gen_audio.py`, procedural synthesis | No | Ships (CC0-1.0) |
 | Small-arms fire (GH-1904, 30 Nov 2026) | `assets/audio/small_arms/` (6 files) | Three CC0 Freesound recordings found through Openverse; `tools/gen_audio.py` skips a set that holds recorded clips | No | Ships (CC0-1.0) |
+| Heavy machine gun, autocannon, tank gun, unit destroyed and near miss (GH-1904, the lead's pick by ear, 24 Dec 2026) | `assets/audio/{hmg,autocannon,tank_gun,destroyed,near_miss}/` (28 files) | Seven CC0 Freesound recordings by qubodup and one by Nox_Sound, cut by `tools/prepare_recorded_sounds.py`; `tools/gen_audio.py` skips them | No | Ships (CC0-1.0) |
+| Missile launch, mortar launch, hit that goes through and active protection (GH-1904, the lead's pick by ear, 29 Dec 2026) | `assets/audio/{atgm_launch,mortar_thump,impact_pen,aps_intercept}/` (24 files) | CC0 Freesound recordings by qubodup, Mozfoo, Rudmer_Rotteveel and loganzsound, cut and in part mixed by `tools/prepare_recorded_sounds.py`; `tools/gen_audio.py` skips them | No | Ships (CC0-1.0) |
 | The polish-pass-F cue set: confirm, deny, three alert tiers, objective new/complete/failed, mission start, victory, defeat | `assets/audio/{ui_confirm,...,defeat}/` | `tools/gen_audio.py` (ported from `docs/polish/audio/cue_candidates.py`), procedural synthesis | No | Ships (CC0-1.0) |
 | The main theme | `music/holding_the_perimeter.mp3` | a Google generative-AI service (named by the file's own C2PA record; the product is not), from `docs/audio/main-theme-prompt.md` | **Yes** | Open: item 3 (the product and its terms) |
 | The mission's calm and battle beds (AU-7, #493) | `music/holding_the_perimeter_{calm,battle}.{ogg,m4a}` | `tools/recut_music.py`: slices of the theme, nothing generated or added | **Yes, by inheritance** | Open: item 3, inherited |
@@ -304,6 +306,7 @@ one directory, `**` crosses directories).
 | `art/meshes/buildings/hesco.glb`<br>`art/meshes/buildings/hesco_wreck.glb` | HESCO bastion run (per tile), standing and wreck | Ledger `hesco` (GH-66 field works, the re-rolled preview), own bake desaturated in Blender, plus a synthesised palette wire cage (code) | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy; the cage is code | ARR; Meshy output owned, paid plan (item 1 closed) | GH-66 field works |
 | `art/meshes/buildings/{t_wall,t_wall_wreck}.glb`<br>`art/src/buildings/t_wall.blend` | Precast T-wall run (per tile), standing and wreck | Code: `tools/buildings/export_barriers.py` over `kit.py`; 0 credits | Blender, code | No | ARR, project original | GH-66 field works |
 | `art/meshes/buildings/{sandbag_wall,sandbag_wall_wreck,sandbag_post,sandbag_post_wreck}.glb`<br>`art/src/buildings/{sandbag_wall,sandbag_post}.blend` | Sandbag wall run (per tile) and one-man sandbag post, standing and wreck | Code: `kit.sandbag` pillow bags laid by `tools/buildings/export_barriers.py`; 0 credits | Blender, code | No | ARR, project original | GH-66 field works; 15 Oct: the bags take role `wall` and the type's own `color` (`limestone.2`, drawing #C8B494) in place of the shared `wood` role (D2 seam audit, finding 3) |
+| `art/meshes/buildings/{concertina_wire,earth_berm,rubble_barricade,jersey_barrier}{,_wreck}.glb`<br>`art/src/buildings/{concertina_wire,earth_berm,rubble_barricade,jersey_barrier}.blend` | Concertina wire (triple coil; reworked for GH-2854, its ribbon strand about 3.7 times real tape), earth berm, rubble barricade and Jersey barrier runs (per tile), standing and wreck | Code: `tools/buildings/export_barriers.py` over `kit.py`, to the triangle and size numbers the lead approved on GH-66 (28 Nov, barriers.md section 5; the concertina wire to the GH-2854 ruling of 22 Dec); 0 credits | Blender, code | No | ARR, project original | GH-66 S2, GH-73 B0. The Jersey barrier is built to the New Jersey profile, not from the 1.8 m Meshy prop: a structure needs two 1.47 m sections a 3 m tile |
 | `art/meshes/buildings/{compound_gate,compound_gate_wreck,compound_gate_ns,compound_gate_ns_wreck}.glb`<br>`art/src/buildings/{compound_gate,compound_gate_ns}.blend` | Compound gate, two orientations (across x, across z), standing (shut) and wreck (leaves twisted, one down, open) | Code: `tools/buildings/export_gate.py` over `kit.py`; 0 credits | Blender, code | No | ARR, project original | GH-1438 E2; lead-approved numbers (22 Nov): 2,872 live / 2,388 wreck triangles, zero materials, roles `wall` (signal paint, `wall_tone` signal.1), `metal`, `rust`, `dome` (posts); the live GLBs carry the `leaf_l`/`leaf_r` swing nodes (PR 1722 contract) |
 | `art/meshes/buildings/camp.glb`<br>`art/meshes/buildings/camp_wreck.glb` | KDF field camp, standing and wreck | Ledger `camp` (ramp set), own bake | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The A3.2 ramp set and the tunnel props |
 | `art/meshes/buildings/relay.glb`<br>`art/meshes/buildings/relay_wreck.glb` | Relay hut, standing and wreck | Ledger `relay` (text-to-3D, refine 8k, remesh), own bake | Meshy CLI; Blender, `export_meshy_ramp.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The A3.2 remainder |
@@ -339,7 +342,12 @@ one directory, `**` crosses directories).
 | `art/meshes/decor/tree_{0,1,2}.glb` | Olive tree (`tree_1` and `tree_2` are byte-identical) | Supplied Meshy image-to-3D exports in `terrain object/olive tree/` (task ids not recorded) | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/desert_tree_{0,1,2}.glb` | Desert tree | Trunks from the desert-shrub `var1` and `var3` part-segmentation sources (Meshy); the crown is generated in Blender code | Meshy web export; Blender, `export_meshy_decor.py` | Yes: Meshy trunks; the crown is code | ARR; Meshy output owned, paid plan (item 1 closed) | The decor trees |
 | `art/meshes/decor/cedar_{0,1,2}.glb` | Lebanon cedar (Sur highland) | Ledger `cedar-libani` (`01a0f636` preview, `01a0f63b` remesh at 1,500), three scales of one base | Meshy CLI; Blender, `fit_meshy_cedar.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The Sur highland biome |
+| `art/meshes/decor/oak_{0,2}.glb`<br>`art/src/terrain/wetland/oak_{0,2}.blend` | Tabor oak, the lone tree and its small variant (rain maps, GH-3059) | Ledger `wet-oak-a` (`01a183b9-28d1-76be-849f-fd923668f816` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/oak_1.glb`<br>`art/src/terrain/wetland/oak_1.blend` | Tabor oak, the grove tree (rain maps, GH-3059) | Ledger `wet-oak-b` (`01a183bb-dcd2-729f-a13a-4624af6b2281` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/shrub_{0,1,2}.glb`<br>`art/src/terrain/wetland/shrub_{0,1,2}.blend` | Lentisk shrub (rain maps, GH-3059) | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
+| `art/meshes/decor/willow_{0,1,2}.glb`<br>`art/src/terrain/wetland/willow_{0,1,2}.blend` | White willow (rain maps, GH-3059): built by our script, only the rough outline of its leaf lobes from Meshy | Ledger `wet-lentisk` (`01a183c0-404a-7532-9301-e23b3f740993` preview) | Meshy CLI; Blender, `fit_meshy_wet_trees.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | The rain maps' trees |
 | `art/meshes/decor/ditch_0.glb` | Anti-tank ditch segment | Supplied Meshy export `antitank_ditch_segmen_0902112836` (image-to-3D), own bake | Meshy web export; Blender, `export_meshy_ditch.py` | Yes: Meshy | ARR; Meshy output owned, paid plan (item 1 closed) | the exporter's docstring (the script under Tool) |
+| `art/meshes/decor/olive_0.glb`<br>`art/src/terrain/highland/olive_0.blend` | Olive, the old one for Tel Marum (GH-3187): 5.0 m tall, a wide low crown 5.0 m across in four leaf masses with gaps between them, on a short, massive, twisted trunk; drawn by no map yet. Not today's olive (`tree_*.glb`), which is untouched | None: no model imported, no Meshy call, 0 credits | Blender, code (`tools/terrain/build_olive.py`) | No: built by code, no generative art tool | ARR, project original | The Tel Marum olive |
 
 #### Civilians, campaign board and effects
 
@@ -359,7 +367,7 @@ one directory, `**` crosses directories).
 |---|---|---|---|---|---|---|
 | `assets/meshes/**/*.glb` | What ships: a Draco-compressed twin of each `art/meshes/**/*.glb` (157 files at 26 Oct 2026, one to one) | `pnpm encode:meshes` over the matching `art/meshes` file | `tools/src/meshes/encode-meshes.ts` (glTF-Transform, Draco) | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
 | `assets/meshes/manifest.json` | Encoder manifest | Written by `pnpm encode:meshes` | `tools/src/meshes/encode-meshes.ts` | No | ARR, project original | `tools/src/meshes/encode-meshes.ts` docstring |
-| `assets/meshes-half/**/*.glb` | What a mission loads for a vehicle (GH-3179): the Draco twin with its colour and normal pictures halved each way, everything else byte for byte (26 files at 25 Dec 2026, one for each `art/meshes/vehicles` GLB) | `pnpm encode:meshes` over the matching `assets/meshes/vehicles` file | `tools/vehicles/half_set.py` (Pillow, numpy), run by `tools/src/meshes/half-set.ts` | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
+| `assets/meshes-half/**/*.glb` | What a mission loads for a unit (GH-3179): the Draco twin with every picture but the metal-roughness one halved each way, everything else byte for byte (57 files at 26 Dec 2026, one for each foot team, civilian, wounded figure and vehicle in `art/meshes`) | `pnpm encode:meshes` over the matching `assets/meshes` file | `tools/vehicles/half_set.py` (Pillow, numpy), run by `tools/src/meshes/half-set.ts` | Same as its source row | Same as its source row | the `art/meshes` rows above, one to one |
 
 #### Meshy working record (`art/meshy`) and other sources under `art/`
 
@@ -462,16 +470,16 @@ one directory, `**` crosses directories).
 | Files | What it is | Made from | Tool | AI-generated | Rights | Record |
 |---|---|---|---|---|---|---|
 | `assets/audio/small_arms/small_arms_0{1,2,3}.{ogg,m4a}` | small arms: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick of 29-30 Nov 2026) | Freesound recordings found through Openverse, the Freesound preview MP3 of each: Rijam 385785 (an M1 Garand), Franki-01234 201669 (an AKM firing blanks on a film set, recorded by the uploader), michorvath 427597 (an AR15 at 50 yards). Trimmed to 1.2 s, mono 44.1 kHz, levelled to -24 LUFS momentary max, the heard level of the synthesised clips they replaced, so `pnpm audio:mix` keeps every voice line 6 LU clear (ffmpeg, float throughout), Vorbis q3 by oggenc and AAC 96k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 30 Nov 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.small_arms`; the source pages |
-| `assets/audio/hmg/hmg_0{1,2,3}.{ogg,m4a}` | hmg: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/autocannon/autocannon_0{1,2,3}.{ogg,m4a}` | autocannon: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/tank_gun/tank_gun_0{1,2,3}.{ogg,m4a}` | tank gun: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/atgm_launch/atgm_launch_0{1,2}.{ogg,m4a}` | atgm launch: 2 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/mortar_thump/mortar_thump_0{1,2}.{ogg,m4a}` | mortar thump: 2 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/impact_pen/impact_pen_0{1,2,3}.{ogg,m4a}` | impact pen: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
+| `assets/audio/hmg/hmg_0{1,2,3}.{ogg,m4a}` | heavy machine gun: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear of 24 Dec 2026) | The Freesound preview MP3 of qubodup's 239138, a .50 cal machine gun, the last shot of three bursts. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.hmg`; the source pages |
+| `assets/audio/autocannon/autocannon_0{1,2,3}.{ogg,m4a}` | autocannon: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear of 24 Dec 2026) | The Freesound preview MP3 of qubodup's 162262, a 25 mm gun (variants 1 and 2), and 162259, a 30 mm gun (variant 3). Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.autocannon`; the source pages |
+| `assets/audio/tank_gun/tank_gun_0{1,2}.{ogg,m4a}` | tank gun: 2 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear of 24 Dec 2026) | The Freesound preview MP3 of qubodup's 189344, tanks on a training range. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.tank_gun`; the source pages |
+| `assets/audio/atgm_launch/atgm_launch_0{1,2,3}.{ogg,m4a}` | atgm launch: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear, 29 Dec 2026) | The Freesound preview MP3s of qubodup's 184274, anti-tank weapons on a training range; variant 3 has qubodup's 67541, a TOW missile's roar, mixed under variant 2's bang. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.atgm_launch`; the source pages |
+| `assets/audio/mortar_thump/mortar_thump_0{1,2}.{ogg,m4a}` | mortar thump: 2 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear, 29 Dec 2026) | The Freesound preview MP3s of Mozfoo's 529239, a training mortar with an echo its maker added; variant 2 is the same shot cut short. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.mortar_thump`; the source pages |
+| `assets/audio/impact_pen/impact_pen_0{1,2,3}.{ogg,m4a}` | impact pen: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear, 29 Dec 2026) | The Freesound preview MP3s of Rudmer_Rotteveel's 336006 and 336005, firework blasts, each mixed with a slowed hammer hit on steel plate by loganzsound (784157, 784155, 784156). Not a recording of a shell going through armour: none was found. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.impact_pen`; the source pages |
 | `assets/audio/impact_bounce/impact_bounce_0{1,2,3}.{ogg,m4a}` | impact bounce: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/near_miss/near_miss_0{1,2,3}.{ogg,m4a}` | near miss: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/aps_intercept/aps_intercept_0{1,2}.{ogg,m4a}` | aps intercept: 2 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
-| `assets/audio/destroyed/destroyed_0{1,2,3}.{ogg,m4a}` | destroyed: 3 variants, ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
+| `assets/audio/near_miss/near_miss_0{1,2,3}.{ogg,m4a}` | near miss: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear of 24 Dec 2026) | The Freesound preview MP3 of Nox_Sound's 550342, stones and debris falling (Foley, not bullets); variant 3 is variant 1's cut slowed to 0.55 speed. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on the Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.near_miss`; the source page |
+| `assets/audio/aps_intercept/aps_intercept_0{1,2,3,4}.{ogg,m4a}` | aps intercept: 4 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear, 29 Dec 2026) | The Freesound preview MP3s of Rudmer_Rotteveel's 336011, 336004 and 336010, firework blasts; variant 4 is variant 1's blast mixed with loganzsound's steel plate hit 784157, and variant 1 is 3 dB under the clips it replaced. Cut, faded and levelled to the synthesised clips they replaced by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.aps_intercept`; the source pages |
+| `assets/audio/destroyed/destroyed_0{1,2,3}.{ogg,m4a}` | unit destroyed: 3 variants, ogg and m4a, real recordings (GH-1904, the lead's pick by ear of 24 Dec 2026) | The Freesound preview MP3 of qubodup's 182429, an explosion; 67472, an M67 grenade; 162261, a mine-clearing line charge. Cut, faded and levelled to the synthesised clips they replaced (variant 1 is 0.8 dB under and variant 3 is 2 dB under, so a death call stays 6 LU clear in `pnpm audio:mix`) by `tools/prepare_recorded_sounds.py`; mono 44.1 kHz, Vorbis q4 by oggenc and AAC 128k | ffmpeg, oggenc | No: recordings | CC0-1.0 on each Freesound page (checked 24 Dec 2026), declared per file in `data/audio.json` with its page URL; gated by `pnpm validate:audio` | `data/audio.json`, `sets.destroyed`; the source pages |
 | `assets/audio/ui_purchase/ui_purchase_01.{ogg,m4a}` | ui purchase cue: ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
 | `assets/audio/ui_upgrade/ui_upgrade_01.{ogg,m4a}` | ui upgrade cue: ogg and m4a | `tools/gen_audio.py`: noise, envelopes and a reverb tail synthesised in numpy (fixed seed), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` | `data/audio.json`, `sets` |
 | `assets/audio/ui_kit_fitted/ui_kit_fitted_01.{ogg,m4a}` | ui kit fitted cue (the bolt-on: a pawl rattle, then a plate clank; GH-238 K10): ogg and m4a | `tools/gen_audio.py`: square-wave clicks, sine strikes and envelopes synthesised in numpy (RNG-free), encoded by ffmpeg | Python (numpy), ffmpeg | No: procedural synthesis, no generative model | CC0-1.0, declared in `data/audio.json`; gated by `pnpm validate:audio` (mono, <= 250 ms, peak under -5 dBFS) | `data/audio.json`, `sets` |
@@ -529,7 +537,8 @@ reads the first cell of every register row and compares it with
 rows, a pattern that covers nothing, a Meshy task that the ledger and the
 committed `task.json` files disagree about (in either direction), and an
 `art/meshes` GLB with no Draco twin under `assets/meshes` or the reverse, and
-the same between `art/meshes/vehicles` and `assets/meshes-half` (GH-3179). On
+the same between `art/meshes`' units (the root, `civilians/`, `vehicles/`) and
+`assets/meshes-half` (GH-3179). On
 26 Oct 2026: 1434 files, 466 patterns, 197 rows, no problems. (On 6 Oct it was
 1091 files, 335 patterns, 153 rows; the 52 problems that had built up in
 between are classified under "Drift found on 26 Oct 2026" below.)
@@ -1073,6 +1082,30 @@ and stays distinct as `bush_1` instead (script docstring "DESERT TREE").
 
 ---
 
+## The rain maps' trees -- oak, willow and lentisk (GH-3059), 2026-12-27
+
+AI-generated, disclosed per `CONTRIBUTING.md`. Meshy **text-to-3D** previews through `pnpm meshy` on 28 Oct 2026 (GH-871's run: 85
+credits, all five calls in `art/meshy/ledger.jsonl` with their prompts; no reference image, no texture). Two of the five are not in
+any shipped file: the first willow (it came out weeping) and Meshy's own 600-triangle remesh of the lentisk (it fell apart). A second
+willow preview on 27 Dec 2026 (`01a2b5aa-3cad-761d-a845-ed8d85039cdc`, 20 credits) gave two bare poles and is not used either.
+
+`tools/terrain/fit_meshy_wet_trees.py` (Blender headless, 0 credits, the same bytes on every run) fits them. The crowns are not
+Meshy's own leaves cut down. Leaf cards go to shreds at these counts. The crown is the Meshy model's leaf mass as one closed surface,
+with leaf sprays, limbs and twigs added by our script. The oak trunks are Meshy's. A shrub is two or three such masses side by side.
+
+The willow is built by our script; only the rough outline of its leaf lobes comes from the Meshy lentisk. A Meshy willow was tried
+twice and not used.
+
+| File(s) (`art/meshes/decor/`) | Preview task id (source) | heights | tris shipped |
+|---|---|---|---|
+| `oak_0` / `oak_2` | `01a183b9-28d1-76be-849f-fd923668f816` (meshy-6, 1,384,286 tris) | 5.0 / 3.4 m | 2,496 each |
+| `oak_1` | `01a183bb-dcd2-729f-a13a-4624af6b2281` (meshy-6, 1,911,616 tris) | 4.2 m | 2,496 |
+| `willow_0` / `willow_1` / `willow_2` | `01a183c0-404a-7532-9301-e23b3f740993` (the lobes' outline only) | 4.6 / 3.8 / 3.0 m | 2,496 / 2,496 / 2,402 |
+| `shrub_0` / `shrub_1` / `shrub_2` | `01a183c0-404a-7532-9301-e23b3f740993` (meshy-6, 1,392,190 tris) | 1.0 / 0.9 / 0.8 m | 596 each |
+
+Committed under `art/meshy/`: every task's `task.json` and `thumbnail.png`. The previews' `model.glb` files (23 to 33 MB each) are
+not; they are kept in the art backup. The reference photographs were looked at only, never given to Meshy, traced or committed.
+
 ## The Sur highland biome -- the Lebanon cedar and the V2 ground (GH-322), 2026-10-01
 
 Two assets for the `highland` terrain theme the eight Sur maps declare, both
@@ -1106,6 +1139,58 @@ luminance mask separates the limestone chips from the earth between them, the
 chips are pulled to a warm neutral grey and the earth to terra rossa. Mean rgb
 162.3 / 135.1 / 116.8, declared in `GROUND_ALBEDOS` and measured by
 `tools/src/ground-albedo.test.ts`.
+
+## The light terebinth (GH-3187), 2026-12-27
+
+**Not shipped.** The lead chose the olive for Tel Marum, and the light terebinth left the repository with its value in the land
+block: `art/meshes/decor/terebinth_0.glb`, its encoded copy and `art/src/terrain/highland/terebinth_0.blend`. This section stays
+as the record of how it was made. Its script, `tools/terrain/fit_light_terebinth.py`, stays too: the olive's builder imports its
+helpers, and it makes the tree again from December's source, which is still here.
+
+AI-generated, disclosed per `CONTRIBUTING.md`. No Meshy call and no download for this file: 0 credits. Its source is December's
+terebinth (`art/src/terrain/real/terebinth_r3.blend`, GH-2049 round 3, never shipped): Meshy image-to-3D
+`01a25222-8573-7749-8ec3-cc4ddf93a0fb` from the Meshy image `01a25222-34cf-70bc-85c9-ecd4d2c06706`, 30 credits in December, both in
+`art/meshy/ledger.jsonl` with their prompts. The raw download names itself `pygltflib@v1.16.5`; the shipped file carries that string.
+
+`tools/terrain/fit_light_terebinth.py` (Blender headless, the same bytes on every run) makes the light tree. The trunk and limbs are
+Meshy's, cut from 666 triangles to 278. The crown is not Meshy's leaves cut down: leaf cards go to shreds at this count. It is 24
+closed clumps and one closed core, each placed and sized by our script from where December's leaves are, with 198 leaf sprays on top.
+The three lowest clumps hang half a metre below the rest, so the fork and limbs show under the crown.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source task | height, crown | tris shipped |
+|---|---|---|---|
+| `terebinth_0` | `01a25222-8573-7749-8ec3-cc4ddf93a0fb` (meshy-6, 22,240 tris raw; 8,660 in the December finish) | 6.0 m, 3.46 x 3.72 m | 1,522 |
+
+No decor family names it now, and no map draws it. The reference photographs for the species were
+looked at only (GH-2049), never given to this script, traced or committed.
+
+## The Tel Marum olive (GH-3187), 2026-12-27
+
+Not AI-generated. `tools/terrain/build_olive.py` (Blender headless, the same bytes on every run) builds the whole tree from numbers in the
+script: no model is imported, no Meshy call is made, nothing is downloaded. 0 credits.
+
+The lead asked for it on GH-3187 in place of the light terebinth, which read as round, dense and too green on the map, and because today's
+olive is torn up close. So: a trunk 1.23 m across at its flared, ribbed foot and 0.79 m below the fork, with four flutes that turn half
+a circle as it climbs; it parts at 1.2 m into three thick limbs, with one short branch; four rounded leaf masses, three in an uneven ring
+and one inside it to one side, their tops within 0.65 m of each other, from 2.3 m up; 40 leaf sprays (small closed eight-sided solids sunk
+into the masses) step their outlines. Every piece is a closed surface, every limb and branch starts inside other wood, and every leaf lump
+has wood ending inside it or grows into one that has (`tools/src/olive_art.test.ts` checks all three from the file). Four builds in the
+day: flat pads on thin limbs (an acacia), one closed dome, three separate clusters (balls on sticks), and this one, the dome opened; the
+manager's photographs (below) and rulings set the shape.
+No texture: two roles, `trunk` and `foliage`, coloured by the theme.
+
+| File (`art/meshes/decor/`) | Source | height, crown | tris shipped |
+|---|---|---|---|
+| `olive_0` | the script alone | 5.0 m, 5.00 x 4.81 m, leaves from 2.31 m up | 1,522 |
+
+The decor family `old_olive` names it, and a map's `land.trees: "olive"` draws it; `tel_marum` carries the key. Today's olive
+(`tree_{0,1,2}.glb`) and the terebinth files are unchanged. Reference photographs, links only (the manager
+looked at them; nothing was downloaded, traced, given to the script or committed):
+https://commons.wikimedia.org/wiki/File:An_ancient_Roman_olive_tree_in_Tel_Rumeida_in_the_city_of_Hebron,_Palestine.jpg ,
+https://commons.wikimedia.org/wiki/File:An_olive_tree_on_the_Jericho_Mountains_in_Palestine.jpg ,
+https://commons.wikimedia.org/w/index.php?search=old+olive+tree&title=Special%3AMediaSearch&type=image and
+https://www.kkl-jnf.org/our_work/ecotourism/touring-holy-land/trees/olive/ .
 
 ---
 

@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
-import { meshManifestFor, meshPlanFor, MISSION_VEHICLE_PICTURES } from '../../../packages/app/src/mesh-catalogue';
+import { meshManifestFor, meshPlanFor, MISSION_UNIT_PICTURES } from '../../../packages/app/src/mesh-catalogue';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
@@ -494,7 +494,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
   it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
     const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
     expect(opts.backdrop?.pieces.length).toBe(46);
-    const kitUrl = meshManifestFor(meshPlanFor(map, new Set()), MISSION_VEHICLE_PICTURES).backdrop;
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set()), MISSION_UNIT_PICTURES).backdrop;
     expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
     // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
     const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));
@@ -813,7 +813,7 @@ describe('BASELINES layerChecks', () => {
     expect(withoutChecks.sort()).toEqual(['combat', 'dusk']);
   });
 
-  it('covers all three maps the gate looks at, for scatter, decor and ground albedo alike', () => {
+  it('covers more than one map the gate looks at, for scatter, decor and ground albedo alike', () => {
     // Coverage stated as a fact rather than assumed from the table's shape: the
     // decor erase that walked past the old self-check has to fail on more than
     // one map, and the scatter defect has to be visible somewhere other than
@@ -824,7 +824,10 @@ describe('BASELINES layerChecks', () => {
         byLayer.set(check.layer, [...(byLayer.get(check.layer) ?? []), id]);
       }
     }
-    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet', 'relief']);
+    // GH-3187: `relief` no longer declares scatter. Its map's calm ground leaves almost no grain mesh in the frame (134 px
+    // against a floor of 1375), and the floor was not lowered to fit. GH-3325: `quiet` left the same way (25 px against
+    // 162). Scatter still has two maps: `open-ground` is arid, `aftermath` is the highland's.
+    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground']);
     expect(byLayer.get('decor')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     expect(byLayer.get('ground-albedo')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     // Only two scenarios frame a building at all; `open-ground` and `relief`
@@ -860,6 +863,7 @@ describe('BASELINES layerChecks', () => {
     // lit unit bodies at a readable size.
     expect(byLayer.get('unit-surface')?.sort()).toEqual(['kitted', 'vehicle']);
     // GH-1361 slice 1: the sun glint lives on lit gun metal at a readable size, so the same two frames witness it.
+    // GH-3183: `vehicle` votes on it; `kitted`'s is report-only.
     expect(byLayer.get('glint')?.sort()).toEqual(['kitted', 'vehicle']);
   });
 
@@ -948,7 +952,7 @@ describe('BASELINES layerChecks', () => {
         // Ground plan 2, Task 9, 2026-09-28: 4 px is sub-threshold -- the far
         // ramp is smooth -- so the pixel floor is 0 and the magnitude carries it.
         haze: { px: 4, mean: 0.3875 },
-        scatter: { px: 4344, mean: 0.4536 },
+        // No scatter row: the check left this scenario with GH-3187 (see `baseline.ts`).
         decor: { px: 52587, mean: 4.7771 },
         'ground-albedo': { px: 8, mean: 1.9043 },
         vignette: { px: 59402, mean: 3.4137 },
@@ -976,6 +980,8 @@ describe('BASELINES layerChecks', () => {
       // `baseline.ts`); Task 17's <1% spread was the force's animating units
       // and live fight, now out of frame.
       aftermath: {
+        // GH-3183, 25 Dec 2026: the positive bloom question, on the flash light at tick 300 (Mac, SwiftShader, 3 bit-identical runs).
+        bloom: { px: 51628, mean: 4.4411 },
         'height-blend': { px: 153643, mean: 8.4311 },
         decals: { px: 124019, mean: 6.2238 },
         // GH-2056: relief-read-signal.ts --layers=ground-wear, 3 fresh-page runs, bit-identical (SwiftShader; CI re-measures at the bless).
@@ -1010,13 +1016,9 @@ describe('BASELINES layerChecks', () => {
         // GH-705 Task 6, 2026-10-23: relief-read-signal.ts --layers=unit-surface,
         // 3 fresh-page runs, bit-identical.
         'unit-surface': { px: 43, mean: 0.0202 },
-        // GH-1361 slice 1, 16 Nov 2026: relief-read-signal.ts --layers=glint, 3 fresh-page runs, bit-identical (SwiftShader).
-        // GH-2158 (PR 2163), 9 Dec 2026: re-measured after the barrel tier's deliberate cut (gain 0.45), the same tool, 3 fresh-page runs,
-        // bit-identical, SwiftShader; equal to ci.yml's red run. Was 552 / 0.0869.
-        glint: { px: 154, mean: 0.028 },
-        // GH-1361: the positive bloom floor, hiding bloom with the glint ON; the same tool, 3 fresh-page runs, bit-identical (SwiftShader).
-        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with the glint above; equal to ci.yml's red run. Was 485 / 0.08.
-        bloom: { px: 126, mean: 0.0259 },
+        // GH-3183, 25 Dec 2026: re-measured with hand weapons out of the glint tier: relief-read-signal.ts, 3 runs, bit-identical
+        // (Mac, SwiftShader; CI re-measures). Was 154 / 0.028. No positive bloom here any more: nothing in the frame blooms.
+        glint: { px: 18, mean: 0.0017 },
         // L3 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=team-mask, 3 fresh-page runs, bit-identical.
         'team-mask': { px: 283, mean: 0.0132 },
         // GH-984 N2, 2026-11-03: `nature:capture --phase=signal`, 3 fresh loads, bit-identical, ANGLE Metal (CI re-measures at the bless).
@@ -1033,15 +1035,11 @@ describe('BASELINES layerChecks', () => {
         units: { px: 37565, mean: 3.7734 },
         kit: { px: 6460, mean: 0.4278 },
         'unit-surface': { px: 40, mean: 0.0258 },
-        // GH-1361 slice 1, 16 Nov 2026: the same tool, 3 fresh-page runs, bit-identical.
-        // GH-2158 (PR 2163), 9 Dec 2026: re-measured with `vehicle`'s glint, the same tool, 3 fresh-page runs, bit-identical. Was 117 / 0.0463.
-        glint: { px: 147, mean: 0.0279 },
+        // GH-3183, 25 Dec 2026: the same tool and conditions as `vehicle`'s. Report-only. Was 147 / 0.0279.
+        glint: { px: 10, mean: 0.0008 },
         environment: { px: 1542, mean: 0.4733 },
         // GH-943 P3 (T5) Step A, 9 Nov 2026: ci.yml run 42584225531 attempts 1-3 (SwiftShader), bit-identical.
         outline: { px: 306, mean: 0.0142 },
-        // GH-2170: the POSITIVE bloom question (glint on). PR 2163's re-derivation on RL Old Mac, SwiftShader, 3 bit-identical runs.
-        // NOT a CI reading: the check is REPORT-ONLY until three CI readings replace this and set its floor.
-        bloom: { px: 127, mean: 0.0267 },
       },
       // L2 (GH-943), 2 Nov 2026: relief-read-signal.ts --scenario=graded --layers=grade,units,environment, 3 fresh-page runs, bit-identical.
       graded: {
@@ -1120,22 +1118,14 @@ describe('BASELINES layerChecks', () => {
   });
 });
 
-describe('the `quiet` scatter self-check under the never-seen floor (GH-2053)', () => {
-  const spec = BASELINES.quiet.layerChecks?.find((c) => c.layer === 'scatter');
-  // Literals: the three CI readings of 7 Dec 2026 (bit-identical), and the floors a third of them gives. The oracle imports nothing it checks.
-  it('passes the reading under the floor and fails when the scatter layer is gone', () => {
-    expect(spec).toBeDefined();
-    if (spec === undefined) return;
-    expect(spec.minDiffPixels).toBe(162);
-    expect(spec.minMeanAbsChannelDelta).toBe(0.0439);
-    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(true);
-    // The layer removed (or its draw erased): hiding it moves nothing. This is the red the check exists for.
-    const gone = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), spec);
-    expect(gone.ok).toBe(false);
-    expect(gone.failures.join(' ')).toMatch(/hiding "scatter" moved meanAbsChannelDelta 0\.0000 < 0\.0439/);
-    // Just under either floor is red too: the floor is not a rounding of nothing.
-    expect(evaluateLayerCheck(summary({ diffPixels: 161, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(false);
-    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.0438 }), spec).ok).toBe(false);
+describe('scatter leaves `quiet`, whose map carries the new ground (GH-3325)', () => {
+  it('declares no scatter check there, and `open-ground` keeps the toggle and the tone check', () => {
+    // Falsify: put a `scatter` check back on `quiet`, or take `toneCheck` off `open-ground`'s.
+    expect((BASELINES.quiet.layerChecks ?? []).some((c) => c.layer === 'scatter')).toBe(false);
+    const open = BASELINES['open-ground'].layerChecks?.find((c) => c.layer === 'scatter');
+    expect(open?.minDiffPixels).toBe(1159);
+    expect(open?.minMeanAbsChannelDelta).toBe(0.46);
+    expect(open?.toneCheck?.minFootprintRatio).toBe(0.8);
   });
 });
 
@@ -1196,6 +1186,8 @@ describe('the `graded` scenario (look uplift L2, GH-943)', () => {
     if (!check) return;
     // Literals, measured 2 Nov 2026 (3 of 3 bit-identical): the signal with the grade on, and the 0 a disabled grade reads.
     expect(evaluateLayerCheck(summary({ diffPixels: 186, meanAbsChannelDelta: 5.0668 }), check).ok).toBe(true);
+    // GH-3098: the same frame without the old blue tunnel corridor, which carried 180 of the 188 pixels CI read before it (24 Dec 2026).
+    expect(evaluateLayerCheck(summary({ diffPixels: 8, meanAbsChannelDelta: 4.9717 }), check).ok).toBe(true);
     expect(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), check).ok).toBe(false);
   });
 });
@@ -1444,18 +1436,16 @@ describe('the `bloom` zero check (GH-943 P1 T5)', () => {
   it('is declared, once and as a ZERO check, on every gated quiet scenario, and on no other', () => {
     for (const id of Object.keys(BASELINES)) {
       const all = (BASELINES[id].layerChecks ?? []).filter((c) => c.layer === 'bloom');
-      // GH-1361: `vehicle` also carries a POSITIVE bloom floor (a dead bloom pass passes every zero check).
       const hits = all.filter((c) => c.kind === 'zero');
       if (declared.includes(id)) {
         expect(hits.length, id).toBe(1);
         // The sun glint is a deliberate HDR point: the zero question is asked with it held hidden.
         expect(hits[0].holdHidden, id).toEqual(['glint']);
-        // GH-2170: `kitted` carries a report-only positive one too.
-        expect(all.length, id).toBe(id === 'vehicle' || id === 'kitted' ? 2 : 1);
+        expect(all.length, id).toBe(1);
       } else {
-        expect(all.length, id).toBe(0);
-        // aftermath fires muzzle-flash lights past 1.0 on purpose; combat and dusk are not gated.
+        // GH-3183: `aftermath` carries the one POSITIVE bloom question and no zero check.
         expect(hits.length, id).toBe(0);
+        expect(all.length, id).toBe(id === 'aftermath' ? 1 : 0);
       }
     }
   });
@@ -1548,8 +1538,8 @@ describe('the height-blend layer checks (GH-1226 S7)', () => {
 // GH-2170: a REPORT-ONLY layer check is measured and printed on every run and votes on nothing, so a floor can wait for three CI
 // readings without a gated scenario going red on a guess. Leaving this list is a deliberate edit: the check then gates.
 describe('report-only layer checks (GH-2170)', () => {
-  const REPORT_ONLY = new Set<string>(['kitted/bloom', 'halam-backdrop/backdrop']);
-  const positiveKittedBloom = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
+  const REPORT_ONLY = new Set<string>(['kitted/glint', 'halam-backdrop/backdrop']);
+  const reportOnlyKittedGlint = () => (BASELINES.kitted.layerChecks ?? []).find((c) => c.layer === 'glint');
   it('only the checks listed here are report-only, and each says what ends it', () => {
     const found: string[] = [];
     for (const [id, spec] of Object.entries(BASELINES)) {
@@ -1560,22 +1550,33 @@ describe('report-only layer checks (GH-2170)', () => {
       for (const c of spec.layerChecks ?? []) if (c.reportOnly !== undefined) expect(c.reportOnly, `${id}/${c.layer}`).toMatch(/three CI readings/);
     }
   });
-  it('`kitted` asks the positive bloom question with the glint ON, at a provisional floor a third of RL Old Mac\'s 127 px / 0.0267', () => {
-    const c = positiveKittedBloom();
-    expect(c).toBeDefined();
-    expect(c?.holdHidden).toBeUndefined();
-    expect([c?.minDiffPixels, c?.minMeanAbsChannelDelta]).toEqual([42, 0.0089]);
+  it('GH-3183: `aftermath` alone asks the positive bloom question, voting, on the legacy arm, and a dead bloom fails it', () => {
+    const found = Object.entries(BASELINES).flatMap(([id, spec]) => (spec.layerChecks ?? []).filter((c) => c.layer === 'bloom' && c.kind !== 'zero').map((c) => ({ id, c })));
+    expect(found.map((f) => f.id)).toEqual(['aftermath']);
+    const c = found[0].c;
+    expect([c.minDiffPixels, c.minMeanAbsChannelDelta, c.reportOnly, c.holdHidden]).toEqual([17209, 1.4803, undefined, undefined]);
+    expect(c.arms).toEqual(['legacy']);
+    expect(votingFailures(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c)).length).toBeGreaterThan(0);
+  });
+  it('GH-3183: what `vehicle`\'s glint floor catches, on the readings of one run per tier with its gain at 0', () => {
+    const c = (BASELINES.vehicle.layerChecks ?? []).find((x) => x.layer === 'glint');
+    if (!c) throw new Error('vehicle has no glint check');
+    const reads = (diffPixels: number, meanAbsChannelDelta: number): boolean => evaluateLayerCheck(summary({ diffPixels, meanAbsChannelDelta }), c).ok;
+    expect(reads(5, 0.0003), 'barrel tier dead').toBe(false);
+    // The two it does NOT catch, written as they read so that nobody assumes otherwise.
+    expect(reads(13, 0.0014), 'hand tier dead').toBe(true);
+    expect(reads(18, 0.0017), 'point tier dead: the same as the clean tree').toBe(true);
   });
   it('a report-only verdict carries its failures but none of them vote; a gated one votes them all', () => {
-    const c = positiveKittedBloom();
-    if (!c) throw new Error('kitted has no positive bloom check');
+    const c = reportOnlyKittedGlint();
+    if (!c) throw new Error('kitted has no glint check');
     const dead = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c);
     expect(dead.gated).toBe(false);
     expect(dead.ok).toBe(false);
     expect(dead.failures.length).toBeGreaterThan(0);
     expect(votingFailures(dead)).toEqual([]);
     expect(layerVerdictWord(dead)).toBe('REPORT-ONLY (would FAIL; votes on nothing)');
-    const live = evaluateLayerCheck(summary({ diffPixels: 127, meanAbsChannelDelta: 0.0267 }), c);
+    const live = evaluateLayerCheck(summary({ diffPixels: 10, meanAbsChannelDelta: 0.0008 }), c);
     expect(layerVerdictWord(live)).toBe('REPORT-ONLY (would PASS; votes on nothing)');
     const gated = { ...c, reportOnly: undefined };
     const voted = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), gated);
@@ -1592,10 +1593,5 @@ describe('report-only layer checks (GH-2170)', () => {
     expect(gate.match(/for \(const f of verdict\.failures\) failures\.push\(f\);/g)).toHaveLength(1);
     expect(gate).toContain('const verdict = evaluateFogFloor(reading, spec.fogFloor);');
     expect(gate).toContain('checks.length - reportOnly + toneChecks');
-  });
-  it('the `vehicle` bloom rationale no longer says `kitted` carries none', () => {
-    const v = (BASELINES.vehicle.layerChecks ?? []).find((c) => c.layer === 'bloom' && c.kind !== 'zero');
-    expect(v?.rationale).not.toMatch(/carries none/);
-    expect(v?.rationale).toMatch(/GH-2170/);
   });
 });

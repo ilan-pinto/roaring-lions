@@ -25,7 +25,8 @@
       "roe.mission_ratings",
       "campaign.completed_missions",
       "campaign.mission_results",
-      "intel.marked_positions"
+      "intel.marked_positions",
+      "prisoners.taken"
     ]
   },
   "briefing": "The harbour district's approach is two quarters, east and south, and west of them the Front has dug a cleared band into a firing line facing both. Their mortar is out of sight in the harbour square, reaching the band, not the quarters. Hold each quarter and level everything in the band; the minutes add up, so being pushed out does not reset a quarter. Work the band from its east edge: a blade halted on the west edge levels a house with nobody ordering it. The city edge is flagged: a heavy round in it is three Conduct and a house six. Logistics buys outposts or men, and every outpost is a squad the camp did not build.",

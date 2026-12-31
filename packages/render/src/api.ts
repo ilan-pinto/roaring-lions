@@ -126,6 +126,69 @@ export interface TerrainTones {
    */
   openScatter?: OpenScatter;
   /**
+   * GH-3187: plants in clumps (a map's `land.plants: "clumps"`), handed to the terrain builders as `TerrainInput.clumps`.
+   * Absent on every map without that key. `treeClear` is the map's keep-clear mask for the clumps' tree groups, one byte a
+   * tile (`TerrainInput.treeClear`); the app makes it from the map's markers, zones, authored positions and lanes.
+   */
+  clumps?: true;
+  treeClear?: Uint8Array;
+  /**
+   * GH-3187: cliffs cut into blocks (a map's `land.cliffs: "blocks"`), handed to the terrain builders as
+   * `TerrainInput.cliffs`. Absent on every map without that key.
+   */
+  cliffs?: true;
+  /**
+   * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
+   * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
+   * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
+   * GH-3187: how hard the OPEN ground's image is driven, as a share of that image's own gain (`GROUND_ALBEDOS`): 1 is the
+   * image as made, 0 is the flat tone. Absent is 1. It multiplies the one strength the ground program already has for the
+   * slot (`uSandStrength`), so it adds no program and no per-frame cost, and it cannot move the ground's average colour.
+   * The app sets it where a land block's calm colours are drawn on today's ground program (the Low preset): today's
+   * highland image at full strength under those colours read as cobbled paving. No other slot is touched.
+   */
+  openGrain?: number;
+  /**
+   * GH-3187: the same share for the ROCK image (`uRockStrength`), which a rock top and a cliff's face both draw. Absent is
+   * 1. The app sets it with `openGrain`, for the same reason: on today's ground program a cut cliff's flat top showed the
+   * highland rock image at full strength, and its stones read as laid flagstones.
+   */
+  rockGrain?: number;
+  /**
+   * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
+   * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
+   * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,
+   * and a terrain2 ground with `soilSoft` reads the field: the theme's `earth` at the foot of a cliff and in a pass, and in
+   * the joints near a rock top's edge. Handed to the builders as `TerrainInput.landform`.
+   * `calmScatter`: the open ground's stone flecks at half their number, in these two tones only (`[darker, lighter]`, each
+   * one palette step from the ground), cut as irregular chips, with no highlight and no bush mark.
+   * `soilSoft`: a terrain2 ground fades the soil patch's TONE over the macro field's own band and not on the height-cut edge.
+   */
+  landform?: true;
+  /**
+   * GH-3325 (the coastal plain's ground, `land.ground: "coast"`); only the app's `land-ground.ts` sets these four.
+   * `landFields`: the land field lays out field soil in patches and dust near buildings (`TerrainInput.landFields`), today's
+   * trees stay where they stand, and the map's own edge takes the open ground's tone. `earthStrength`: how much of the
+   * `earth` tone the land program mixes over open ground at the field's strongest (default `LAND_EARTH_TONE`). `landDust` and
+   * `landDustStrength`: the dust's tone (a resolved colour) and its share at a wall.
+   */
+  landFields?: true;
+  /** GH-3394 (`land.ground: "gravel"` or `"salt"`): the two layers above lie on the map's low ground (`TerrainInput.lowGround`):
+   *  `earth` is the soil line along the banks or the crust, `calmScatter` the bars' stones or (its second) the crust's cracks, `landDust` the bed or the damp rim. */
+  lowGround?: 'gravel' | 'salt';
+  earthStrength?: number;
+  landDust?: string;
+  landDustStrength?: number;
+  /** GH-3325: the ground program in use does not read the land field (Low, `&terrain2=0`), so the ground build lays its soil
+   *  and dust into the vertex colours (`TerrainInput.landBake`). Only `land-ground.ts` sets it, and never beside a land
+   *  program, which would draw both twice. */
+  landBake?: true;
+  calmScatter?: readonly [string, string];
+  soilSoft?: true;
+  /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved
    * hexes. Absent: `limestone.2` / `dust.1`, the desert's pair, which every
    * theme used before this field existed.
@@ -239,9 +302,12 @@ export interface OpenScatter {
  * `three/terrain/decor-place.ts` so `TerrainTones` -- which every backend
  * reads -- does not depend on a three-only module; `DecorFamily` imports it
  * back, so the two cannot drift. `cedar` is the Sur highland's Cedrus libani
- * (GH-322).
+ * (GH-322). `old_olive` is the old olive of those hills (GH-3187): a map's
+ * `land.trees: "olive"` draws it in the cedar's place, 5 m tall
+ * under a crown 5 m across. It is not `tree`, the small grove olive a map's
+ * `grove: "olive"` plants on its `o` tiles.
  */
-export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow';
+export type GroveFamily = 'tree' | 'desert_tree' | 'cedar' | 'oak' | 'willow' | 'old_olive';
 
 /**
  * The ring(s) under an armed fire-support cursor (GH-113, S-F Task 1). `x`/`y`
@@ -269,6 +335,9 @@ export interface PlacementPreview {
   readonly w: number;
   readonly h: number;
   readonly valid: boolean;
+  /** GH-73 (B2): a barrier run, drawn tile by tile, each tile tinted by its own `valid` (the pad's `valid` then says
+   *  whether any of it would be laid). Absent for a footprint work, which draws as one `w` x `h` pad. */
+  readonly tiles?: readonly { readonly x: number; readonly y: number; readonly valid: boolean }[];
 }
 
 /** Field works (#277): one aura ring, centre and radius in tiles. `dotted` is
@@ -525,8 +594,11 @@ export interface RendererOptions {
   /**
    * Pass C2/C4 (P5): the player's reduced-motion preference, asked live (a
    * settings change mid-mission takes effect at once). Absent reads as
-   * "full motion". Today it gates one thing: a suppressed or pinned
-   * infantryman's flinch at a round landing near him.
+   * "full motion". On, there is no camera shake and no hit-stop (GH-3312), no
+   * rain and no ripples, no wind beyond the old sway (bent grass leans but
+   * does not spring back), no clods from a vehicle, no puffs or fire from a
+   * knocked-out gun, no pulse on the wound ring, and no flinch of a suppressed
+   * or pinned infantryman at a round landing near him.
    */
   reducedMotion?: () => boolean;
   /**

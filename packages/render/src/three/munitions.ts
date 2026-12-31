@@ -63,6 +63,8 @@ export interface MunitionClassRow {
   fireball_life_ms?: number;
   /** GH-1930: a wall hit throws `back` pieces off the hit face and `away` pieces out through the far face. */
   breach?: { back: number; away: number };
+  /** GH-3088: a wall hit also draws the class fireball outside the face (`wallBurstRecipe`), the class light, and a wider face dust. */
+  wall_burst?: { life_ms: number; core_ms: number; offset_tiles: number; dust_mul: number; dust_drift: number };
   crater_c?: number;
   /** GH-1892: each impact's crater radius is the class's own times a uniform factor in `1 +- crater_spread`. */
   crater_spread?: number;
@@ -88,15 +90,57 @@ export interface MunitionClassRow {
 }
 
 export type SupportMunitionKind = 'air_strike' | 'mortar_barrage';
+/** A charge that is no weapon of the unit that sets it: a placed charge, and a team's breach of a building (GH-3031). */
+export type ChargeMunitionKind = 'placed_charge' | 'breach';
+
+/** GH-3088: the three steps a hit on a building is drawn at (`structure_hits` in `munitions.json`). */
+export type StructureHitStepId = 'small_arms' | 'light_he' | 'warhead';
+
+export interface StructureHitStep {
+  /** A direct round of this step throws masonry and face dust; false draws only `puff`. */
+  burst: boolean;
+  /** The TNT-equivalent the step is sized from, kg. */
+  w_kg_tnt: number;
+  basis: 'sourced' | 'derived' | 'estimate' | 'none';
+  /** The fewest sim ticks between two bursts at one building; absent is `HIT_BURST_MIN_TICKS`. */
+  burst_min_ticks?: number;
+  puff?: { radius_px: number; life_frames: number };
+}
+
+export interface StructureHitsTable {
+  steps: Record<StructureHitStepId, StructureHitStep>;
+  weapons: Record<string, StructureHitStepId>;
+}
 
 export interface MunitionsTable {
   classes: Partial<Record<MunitionClassId, MunitionClassRow>>;
   weapons: Record<string, MunitionClassId>;
   support: Partial<Record<SupportMunitionKind, MunitionClassId>>;
-  charge: Partial<Record<'placed_charge', MunitionClassId>>;
+  charge: Partial<Record<ChargeMunitionKind, MunitionClassId>>;
+  /** GH-3031: a charge kind's own opening, in place of its class's `hole` (and of nothing else in the class row). */
+  charge_hole?: Partial<Record<ChargeMunitionKind, MunitionHoleRow>>;
+  structure_hits: StructureHitsTable;
 }
 
 export const MUNITIONS: MunitionsTable = table as unknown as MunitionsTable;
+
+/** GH-3088: the step a weapon's hit on a building is drawn at, or null for a weapon the table does not list (a
+ *  `structure-hit-steps.test.ts` failure: every shipped weapon is listed). */
+export function structureHitStepOf(weaponId: string, t: MunitionsTable = MUNITIONS): StructureHitStep | null {
+  const id = t.structure_hits.weapons[weaponId];
+  return id === undefined ? null : t.structure_hits.steps[id];
+}
+
+/**
+ * GH-3088: how big a step's burst is against the warhead's, the cube-root rule (explosion-physics: every visible length
+ * scales with W^(1/3), so a charge 40 times smaller draws a burst 3.4 times smaller across, and its pieces, which scale
+ * with the area, 12 times fewer). 1 for the warhead itself, 0 for a step that throws no burst.
+ */
+export function structureHitScale(step: StructureHitStep, t: MunitionsTable = MUNITIONS): number {
+  if (!step.burst) return 0;
+  const ref = t.structure_hits.steps.warhead.w_kg_tnt;
+  return ref > 0 ? Math.cbrt(step.w_kg_tnt / ref) : 1;
+}
 
 /** GH-1223: a ragdoll's push, m/s. The default is what every death took before the push moved into the data. */
 export interface RagdollPush {
@@ -162,6 +206,8 @@ export function ragdollPushForKill(key: string | undefined, t: MunitionsTable = 
 export interface Munition {
   readonly cls: MunitionClassId;
   readonly splash: number;
+  /** GH-3031: the opening this munition cuts when it is not its class's (`charge_hole`). Read it through `holeRowOf`. */
+  readonly hole?: MunitionHoleRow;
 }
 
 /** The class row. Throws on a class the table does not carry: every id in
@@ -195,6 +241,22 @@ export function munitionForWeapon(
 export function munitionForSupport(kind: SupportMunitionKind, splashTiles: number, t: MunitionsTable = MUNITIONS): Munition | null {
   const cls = t.support[kind];
   return cls === undefined ? null : { cls, splash: Math.max(0, splashTiles) };
+}
+
+/** A charge's munition by its kind, for a charge that is not in the setting unit's weapons (the Breach Team carries
+ *  none). `splash` is 0: the sim's breach hurts nobody, so nothing drawn from this may claim a reach (no ring, no
+ *  debris throw sized by a splash). Null when the table does not map the kind. */
+export function munitionForCharge(kind: ChargeMunitionKind, t: MunitionsTable = MUNITIONS): Munition | null {
+  const cls = t.charge[kind];
+  if (cls === undefined) return null;
+  const hole = t.charge_hole?.[kind];
+  return hole === undefined ? { cls, splash: 0 } : { cls, splash: 0, hole };
+}
+
+/** The opening a munition leaves in a building: its own (a charge kind's `charge_hole` row), else its class's. Every
+ *  reader of a hole row goes through this, so a munition's height on the wall and the cut drawn there cannot differ. */
+export function holeRowOf(m: Munition, t: MunitionsTable = MUNITIONS): MunitionHoleRow | undefined {
+  return m.hole ?? munitionRow(m.cls, t).hole;
 }
 
 /** True when this munition draws its class row rather than its emitter's look. */
@@ -420,6 +482,30 @@ export function classBlastRecipe(row: MunitionClassRow, splash: number): Flipboo
   }
   // GH-1918: a class that throws ejecta jets throws its clods AS the jets, and its body relaxes after them (`jetsBody`).
   return row.jets ? jetsBody(layers, undefined, row.jets.body) : layers;
+}
+
+/**
+ * GH-3088: the burst of a round that explodes ON a wall, as flipbook layers: the class fireball (`munitionFireballTiles`, the
+ * row's own size, so a 1.5 kg tank round is a ball about 3.7 m across) over `wall_burst.life_ms`, a short white core inside it for
+ * `core_ms` (2 to 3 frames), both centred `offset_tiles` out along the face normal so the ball stands on the OUTSIDE of the wall
+ * and not half buried in it. No lobes, ejecta, column or skirt: the pieces and the face dust are the hit's own, and the ground
+ * blast's column would grow out of a wall. The fire type carries the HDR gain (`hdr-gains.ts`, `uFireGain`); nothing here sets one.
+ * Empty for a class with no `wall_burst`.
+ */
+export function wallBurstRecipe(row: MunitionClassRow, splash: number): FlipbookLayerSpec[] {
+  const wb = row.wall_burst;
+  if (wb === undefined) return [];
+  const scale = fireballScaleFor(munitionFireballTiles(row, splash), wb.life_ms);
+  return [
+    {
+      type: 'fire', count: 1, delay_ms: [0, 0], duration_ms: [wb.life_ms, wb.life_ms],
+      scale: { base: scale }, velocity: { radial: [0, 0], up: [0.15, 0.15] }, offset: { along_bore: wb.offset_tiles },
+    },
+    {
+      type: 'fire', count: 1, delay_ms: [0, 0], duration_ms: [wb.core_ms, wb.core_ms],
+      scale: { base: 0.45 }, scale_from: 'fireball', velocity: { radial: [0, 0], up: [0, 0] }, offset: { along_bore: wb.offset_tiles }, soot_tail: false,
+    },
+  ];
 }
 
 /** Instances a recipe spawns at full detail. */

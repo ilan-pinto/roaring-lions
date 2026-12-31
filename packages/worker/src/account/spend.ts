@@ -41,7 +41,7 @@ import {
 import { coupons } from '@lions/data';
 import { BRANCHES_OPEN } from '@lions/data/branches-open';
 import type { D1Like, D1Stmt } from '../d1';
-import { budgetedOp } from './budget';
+import { budgetedOp, opJson } from './budget';
 import { campaignViewOf, campaignWrite, mirrorBrigade, readCampaign, seedWrite, storedBrigade, storedLedger, type CampaignRead } from './campaign';
 import { asRoar, readWallet, receiptsOf, walletWrite, type JournalEntry, type WalletRow } from './coin';
 import { brigadeGuard, creditWrite, creditsViewOf, readBrigade, type BrigadeState, type CreditEntry } from './credit';
@@ -153,7 +153,7 @@ export async function spend(ctx: AccountCtx): Promise<Response> {
       response: { wallet: viewOf(wallet, after, true) },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 /** What the member's claim and backfill journal rows already credited, by coupon id (`detail.coupons[].credited`). ONE query
@@ -269,7 +269,7 @@ export async function coupon(ctx: AccountCtx): Promise<Response> {
       },
     };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }
 
 export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
@@ -319,5 +319,5 @@ export async function resetFreeRoute(ctx: AccountCtx): Promise<Response> {
     // The journal keeps its receipts, so the answer matches what `GET state` reads back next.
     return { statements, status: 200, response: { wallet: viewOf(wallet, { ...after, receipts }, true), campaign, ...(creditsRow !== undefined ? { creditsRow } : {}) } };
   });
-  return sessionJson(out.status, out.body, setCookie);
+  return opJson(out, setCookie);
 }

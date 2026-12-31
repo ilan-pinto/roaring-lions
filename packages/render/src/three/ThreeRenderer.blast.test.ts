@@ -48,6 +48,10 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { terrainSurfaceFrom } from './terrain/surface';
 import { decalGroundY } from './ground-height';
+import { cliffContext, cliffFloorY } from './terrain/cliff';
+import type { TerrainSurface } from './terrain/surface';
+import { parseMap, applyTerrain, type MapJson } from '../../../data/src/index';
+import { maps } from '../../../data/src/content';
 import { SHOWCASE_CLEAR_TILES } from './decal-showcase';
 import { isAoOccluder } from './post-chain';
 import { STAMP_SPACING_TILES } from './vehicle-tracks';
@@ -202,14 +206,14 @@ interface BlastPrivate {
  * test would then pass for the wrong reason. `snapshot()` twice is what puts
  * the real spawn tiles into `curX`/`curY` (the first call only seeds).
  */
-function worldWithTank(): { sim: Sim; renderer: ThreeRenderer; tankId: number; riflemanId: number } {
+function worldWithTank(extra: Partial<RendererOptions> = {}): { sim: Sim; renderer: ThreeRenderer; tankId: number; riflemanId: number } {
   const sim = new Sim({ seed: 1, width: 32, height: 32, capacity: 8 });
   const hardIdx = sim.addUnitType(HARD);
   const softIdx = sim.addUnitType(SOFT);
   const tankId = sim.spawn(hardIdx, 0, fx.from(24.5), fx.from(24.5));
   const riflemanId = sim.spawn(softIdx, 0, fx.from(26.5), fx.from(24.5));
 
-  const renderer = new ThreeRenderer(sim, makeOpts());
+  const renderer = new ThreeRenderer(sim, { ...makeOpts(), ...extra });
   // The real library, not a stub -- see this file's top comment, departure 1.
   // The resolver mirrors the app's own contract closely enough for the two
   // palette keys these emitters name (`useEmitters` wraps it so a `#hex`
@@ -471,6 +475,96 @@ describe('the hit-stop freezes presentation and nothing else (R-J, R-D)', () => 
   });
 });
 
+/**
+ * GH-3312. Each test reads the view camera and the overlays' alpha, never only the two private states: what the player
+ * sees is a camera that moved or a frame that was held. The loops cover more than the 70 ms freeze and the 420 ms
+ * shake together, sampled every 16 ms, so a late start is seen as well.
+ */
+describe('reduced motion: no blast shakes the view or holds a frame (GH-3312)', () => {
+  /** Frames 16 ms apart at a moving alpha: how many moved the view camera, and how many were not drawn at their own alpha. */
+  function watch(renderer: ThreeRenderer, still: THREE.Vector3, frames: number): { moved: number; held: number } {
+    const priv = renderer as unknown as BlastPrivate;
+    const overlays = vi.spyOn(priv, 'updateOverlays');
+    let moved = 0;
+    let held = 0;
+    for (let i = 0; i < frames; i++) {
+      const alpha = (i + 1) / (frames + 1);
+      overlays.mockClear();
+      renderer.frame(alpha, 16);
+      if (!priv.threeCamera().position.equals(still)) moved++;
+      if (overlays.mock.calls[0][0] !== alpha) held++;
+    }
+    overlays.mockRestore();
+    return { moved, held };
+  }
+
+  it.each([true, false])('a vehicle kill, with reduced motion %s', (reduced) => {
+    const { sim, renderer, tankId } = worldWithTank({ reducedMotion: () => reduced });
+    const priv = renderer as unknown as BlastPrivate;
+    const still = priv.threeCamera().position.clone();
+    kill(sim, renderer, tankId);
+    // The light and the marks are asked for as before, whichever way the setting is.
+    expect(priv.flashLights.liveCount).toBe(1);
+    expect(priv.decalsPersistent.liveCount).toBe(2);
+    const seen = watch(renderer, still, 40);
+    if (reduced) expect(seen).toEqual({ moved: 0, held: 0 });
+    else {
+      // The control: four 16 ms frames inside a 70 ms freeze, then a view that moves.
+      expect(seen.held).toBe(4);
+      expect(seen.moved).toBeGreaterThan(10);
+    }
+    renderer.dispose();
+  });
+
+  it.each([true, false])('a building collapse, with reduced motion %s', (reduced) => {
+    const { r, priv } = harness({ reducedMotion: () => reduced });
+    r.useEmitters([structureCollapse as unknown as EmitterSpec], (key) => (key.startsWith('#') ? key : '#FFB43C'));
+    r.camera.x = 11.5;
+    r.camera.y = 11.5;
+    const still = priv.threeCamera().position.clone();
+    destroyStructure(r, { minX: 10, minY: 10, maxX: 12, maxY: 12 });
+    expect(priv.flashLights.liveCount).toBe(1);
+    const seen = watch(r, still, 60);
+    if (reduced) expect(seen).toEqual({ moved: 0, held: 0 });
+    else {
+      expect(seen.held).toBeGreaterThan(0);
+      expect(seen.moved).toBeGreaterThan(10);
+    }
+    r.dispose();
+  });
+
+  it('is asked live: turned on mid-shake it stills the view on the next frame, turned off the next blast shakes again', () => {
+    let reduced = false;
+    const { sim, renderer, tankId } = worldWithTank({ reducedMotion: () => reduced });
+    const priv = renderer as unknown as BlastPrivate;
+    const still = priv.threeCamera().position.clone();
+    kill(sim, renderer, tankId);
+    for (let i = 0; i < 6; i++) renderer.frame(1, 16);
+    expect(priv.threeCamera().position.equals(still), 'the shake is running').toBe(false);
+    reduced = true;
+    expect(watch(renderer, still, 3)).toEqual({ moved: 0, held: 0 });
+    // Turned off again straight away: the old shake was cleared, not hidden, so it does not come back.
+    reduced = false;
+    expect(watch(renderer, still, 10)).toEqual({ moved: 0, held: 0 });
+    kill(sim, renderer, tankId);
+    expect(watch(renderer, still, 40).moved).toBeGreaterThan(10);
+    renderer.dispose();
+  });
+
+  it('turned on inside a freeze, it releases the freeze on the next frame', () => {
+    let reduced = false;
+    const { sim, renderer, tankId } = worldWithTank({ reducedMotion: () => reduced });
+    const priv = renderer as unknown as BlastPrivate;
+    const still = priv.threeCamera().position.clone();
+    kill(sim, renderer, tankId);
+    expect(watch(renderer, still, 1).held).toBe(1);
+    reduced = true;
+    expect(watch(renderer, still, 1).held).toBe(0);
+    expect(priv.hitStop.remainingMs).toBe(0);
+    renderer.dispose();
+  });
+});
+
 describe('a vehicle mesh measures its own shroud bounds when it loads (R-O)', () => {
   /** A one-part vehicle GLB with a `death_root` -- the shape every shipped
    *  `art/meshes/vehicles/*.glb` has been in since the 2026-09-15 wreck
@@ -692,7 +786,7 @@ interface Harness {
  * terrace.
  */
 function harness(
-  opts: { terraceAt?: readonly [number, number]; decalShowcase?: RendererOptions['decalShowcase'] } = {}
+  opts: { terraceAt?: readonly [number, number]; decalShowcase?: RendererOptions['decalShowcase']; reducedMotion?: () => boolean } = {}
 ): Harness {
   const sim = new Sim({ seed: 1, width: MAP, height: MAP, capacity: 16 });
   sim.addUnitType(HARD);
@@ -701,6 +795,7 @@ function harness(
   const r = new ThreeRenderer(sim, {
     ...makeOpts(),
     ...(opts.decalShowcase ? { decalShowcase: opts.decalShowcase } : {}),
+    ...(opts.reducedMotion ? { reducedMotion: opts.reducedMotion } : {}),
   });
   const priv = r as unknown as BlastPrivate;
   priv.cssWidth = 1400;
@@ -896,6 +991,57 @@ describe('the ground remembers (spec §3.3)', () => {
     const pos = (priv.decalsPersistent as unknown as { mesh: THREE.Mesh }).mesh.geometry.getAttribute('position');
     for (let v = 0; v < PERSISTENT_GRID * PERSISTENT_GRID; v++) expect(pos.getY(v)).toBeCloseTo(expected[v * 3 + 1], 5);
     r.dispose();
+  });
+  // GH-3187: on a map whose land block cuts its cliffs, a wall's face may stand back from its tile's line with the open
+  // ground carried in to it. A mark's vertex over that floor takes the floor's height (the field under a blocked tile
+  // lies under it, so a crater stopped on the tile's line). Tel Marum's own grid, through the renderer's one sampler.
+  it('a mark lies on the floor in front of a set-back cliff face, on a map that cuts its cliffs and on no other (GH-3187)', () => {
+    const parsed = parseMap((maps as Record<string, MapJson>).tel_marum);
+    const boot = (cliffs: boolean): { r: ThreeRenderer; sample: (x: number, z: number) => number; surface: TerrainSurface; sim: Sim } => {
+      const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 8 });
+      applyTerrain(parsed, sim);
+      const r = new ThreeRenderer(sim, { ...makeOpts(), terrainTones: cliffs ? { ...TONES, cliffs: true } : TONES });
+      r.setDecor(parsed.decor);
+      r.setElevation(parsed.elevation);
+      const inner = r as unknown as { decalSampleY(x: number, z: number): number; retained: { elevation: TerrainSurface | null } };
+      return { r, sample: (x, z) => inner.decalSampleY(x, z), surface: inner.retained.elevation as TerrainSurface, sim };
+    };
+    const cut = boot(true);
+    const plain = boot(false);
+    const input = { width: parsed.width, height: parsed.height, decor: parsed.decor, elevation: parsed.elevation, blocked: cut.sim.blocked, cover: cut.sim.cover, cliffs: true as const };
+    const cliff = cliffContext(input, cut.surface);
+    expect(cliff).not.toBeNull();
+    if (cliff === null) return;
+    let floors = 0;
+    let raised = 0;
+    for (let t = 0; t < parsed.width * parsed.height; t++) {
+      if (cliff.mask[t] === 0) continue;
+      const x = t % parsed.width;
+      const y = (t - x) / parsed.width;
+      for (let j = 0; j < 6; j++) {
+        for (let i = 0; i < 6; i++) {
+          const px = x + (i + 0.5) / 6;
+          const pz = y + (j + 0.5) / 6;
+          const under = decalGroundY(plain.surface, parsed.width, parsed.height, px, pz);
+          // A map that does not cut its cliffs: the field under the tile, as before.
+          expect(plain.sample(px, pz)).toBe(under);
+          const floor = cliffFloorY(cliff, px, pz);
+          if (floor === null) {
+            // Rock: never over the field.
+            expect(cut.sample(px, pz)).toBeLessThanOrEqual(under);
+            continue;
+          }
+          floors++;
+          expect(cut.sample(px, pz)).toBe(floor);
+          if (floor > under + 0.01) raised++;
+        }
+      }
+    }
+    // Counted on Tel Marum: over a thousand floor samples, most of them over the field a mark used to take.
+    expect(floors).toBeGreaterThan(600);
+    expect(raised / floors).toBeGreaterThan(0.5);
+    cut.r.dispose();
+    plain.r.dispose();
   });
   it('lays tread behind a tracked vehicle and tyre behind a wheeled one, into the fading pool', () => {
     const { r, priv } = harness();

@@ -133,6 +133,7 @@ export function windClassOfKey(key: string): WindClassId {
     case 'tree':
     case 'desert_tree':
     case 'cedar':
+    case 'old_olive':
     case 'oak':
     case 'willow':
       return WIND_CLASS_TREE;
@@ -455,6 +456,8 @@ export function windVertexChunk(wet = false, trunk = false): string {
 {
 #ifdef USE_BATCHING
   mat4 rlSwayModel = modelMatrix * batchingMatrix;
+#elif defined(USE_INSTANCING)
+  mat4 rlSwayModel = modelMatrix * instanceMatrix;
 #else
   mat4 rlSwayModel = modelMatrix;
 #endif

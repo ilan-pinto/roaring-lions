@@ -89,3 +89,25 @@ describe('briefingGlance (GH-417, derived, never authored)', () => {
     expect(row(rows, 'avoid')).toBeUndefined();
   });
 });
+
+// GH-3257: an escort may carry a deadline (GH-3189). On the briefing it reads as one, in the texts the other deadlines use.
+describe('an escort with a deadline, on the briefing (GH-3257)', () => {
+  const escort = { type: 'escort', primary: true, text: 'Bring the convoy to the quay' };
+
+  it('its clock is a limit, not a hold', () => {
+    expect(objectiveClock({ ...escort, seconds: 330 })).toBe('5:30 limit');
+  });
+
+  it('a primary one is named among what to avoid; a secondary one is not', () => {
+    const rows = briefingGlance({ objectives: [{ ...escort, seconds: 330 }] });
+    expect(row(rows, 'avoid')).toBe('5:30 limit on “Bring the convoy to the quay”');
+    expect(row(briefingGlance({ objectives: [{ ...escort, primary: false, seconds: 330 }] }), 'avoid')).toBeUndefined();
+  });
+
+  it('an escort with no deadline is unchanged: no clock, and nothing to avoid', () => {
+    expect(objectiveClock(escort)).toBeNull();
+    expect(row(briefingGlance({ objectives: [escort] }), 'avoid')).toBeUndefined();
+    // The control for the two above: the same row does read a clock that is there.
+    expect(objectiveClock({ ...escort, seconds: 330 })).not.toBeNull();
+  });
+});

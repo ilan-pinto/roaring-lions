@@ -48,7 +48,8 @@
  *
  * ## The half-size set
  *
- * Every vehicle gets a second copy under `assets/meshes-half/`, which a mission loads (GH-3179, `half-set.ts`). The same
+ * Every unit mesh (foot teams, civilians, the wounded, vehicles) gets a second copy under `assets/meshes-half/`, which a
+ * mission loads (GH-3179, `half-set.ts`). The same
  * two commands write and judge it.
  *
  * ## Staleness
@@ -93,7 +94,7 @@ const sha = (buf: Buffer): string => createHash('sha256').update(buf).digest('he
 interface Manifest {
   /** Relative path -> sha256 of the SOURCE it was encoded from. */
   readonly sources: Record<string, string>;
-  /** GH-3179: the vehicles' half-size copies (`half-set.ts`). */
+  /** GH-3179: the units' half-size copies (`half-set.ts`). */
   readonly half?: HalfManifest;
 }
 
@@ -195,7 +196,7 @@ async function main(): Promise<number> {
       console.error(`assets/meshes-half is STALE for ${half.stale.length} mesh(es): ${half.stale.join(', ')}`);
     }
     if (half.orphans.length) {
-      console.error(`assets/meshes-half has ${half.orphans.length} orphan(s) with no vehicle: ${half.orphans.join(', ')}`);
+      console.error(`assets/meshes-half has ${half.orphans.length} orphan(s) with no unit mesh: ${half.orphans.join(', ')}`);
     }
     const halfOk = half.stale.length === 0 && half.orphans.length === 0;
     if (stale.length === 0 && orphans.length === 0 && profiled.length === 0 && halfOk) {

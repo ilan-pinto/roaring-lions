@@ -8,6 +8,8 @@ Everything in this folder was written by an AI coding assistant from the content
 
 **Update of 22 Dec 2026 (GH-2938):** reporting, Block and the queue lock merged to `dev` after the third version. The parts they touch were re-checked against `dev` `48f12dd4b` and are marked **[changed 22 Dec]**; see "What changed on 22 Dec" below. Other citations were not re-read.
 
+**Update of 30 Dec 2026 (GH-3396):** every answer in the age-rating draft was checked again against `dev` `6f887fff4`. Changed rows are marked **[changed 30 Dec]**; see "What changed on 30 Dec" below. The terms draft, the privacy paragraph and the naming review were not re-read and did not change. It is still a draft for the lead and his lawyer; nothing was sent to a rating body or a store.
+
 Second version: 18 Nov 2026, from `origin/dev` `e1845a77e`. The first was PR 1475 (15 Nov). This version catches up with what has landed or opened since: the chat safety work (PRs 1476, 1479, 1484, 1488, 1490 merged; 1492 and 1502 open), the private privacy form (PR 1481, open) and the coins-for-cosmetics switch (PR 1565, closed unmerged on 18 Nov, when the lead ruled that coins buy units; the coin clauses follow that ruling and the same day's ruling that coin-bought units work everywhere, PvP included).
 
 | File | What it is |
@@ -90,6 +92,25 @@ The big change is the lead's **premium ruling of 4 Dec 2026**: the game is sold 
 
 The three drafts keep their DRAFT, not-legal-advice header (the naming review never had one: it is a ruled record, not a draft). Nothing was published, served or wired anywhere, and no bracket was filled.
 
+## The terms and privacy drafts, 30 Dec
+
+Checked against `main` `5a628ce8b`, not only `dev`: every "Not released yet" mark, and the one-day account age.
+
+- **Terms, sections 7, 9, 14 and 15:** reporting, Block and the public-match lock are on `main`, so their marks are gone.
+- **Terms, section 7, "Find an opponent":** the released queue can admit every eligible member; the one-day account age is gone (GH-3241); the six-a-day limit is released. No terms wording was written: two sentences are struck through and a third needs a verb.
+- **Terms, citations:** sections 7, 8, 9 and 15 and Q8 now cite `main`; section 8 adds the reserve of places for a first report of the day.
+- **Privacy contact:** the merge state of Block and Report, `PRIVACY_UPDATED` (27 Dec) and the reserve for a first privacy request. The quoted `/privacy` bullets match `main` word for word.
+
+**For the lawyer**
+
+1. **New words for section 7.** Who can use "Find an opponent" at publication, and a full sentence for the six-a-day limit.
+2. **No waiting period before a stranger.** A new account can be paired at once. The minimum age (16) is stated and not checked (terms Q5 and Q8).
+3. **Live before any terms are.** Report, Block and the lock are released; no terms are served and no acceptance is recorded. A locked player gets no reason, end date or appeal (Q8).
+4. **A reported member's data.** A report holds their Player ID and may hold their messages for up to 180 days. It is kept in the feedback database, and no report is part of "Download my data" (`packages/worker/src/account/tables.ts`).
+5. **A lock outlives the account** (a keyed hash of the sign-in identity, up to 365 days), and the data download leaves locks out (Q19).
+6. **Section 3 and Q21.** The lead ruled on 24 Dec that the whole game is free when the web game opens (GH-3128). The draft does not say so yet.
+7. **Section 12** says "without blood or gore". That stops being true when GH-3103 lands.
+
 ## What changed on 22 Dec, and why
 
 PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server's report path and queue lock (GH-2877), and chat Block and Report (GH-2249, PRs 2928 and 2930). All of it is on `dev` and none is on `main`. The queue itself is now on `main`.
@@ -100,10 +121,80 @@ PR 1502 closed unmerged. Its work landed as Report player (GH-2911), the server'
 4. **Age-rating answers**: rows 7.2, 7.3, 7.4 and 8.3, and section 10 items 5 and 6.
 5. **Privacy contact**: the two `/privacy` chat bullets are approved (22 Dec); `PRIVACY_UPDATED` is current; the reader now has three names, not four.
 
+## What changed on 30 Dec, and why
+
+Only `age-rating-questionnaire-draft.md` changed. The game had moved in three ways since the last full check (surrender and prisoners, hidden explosive devices and the Breach order landed; reporting, Block and the queue lock were released; the one-day account age was removed), and reading it again found answers that had been incomplete.
+
+**Answers that became stronger** (the game shows or keeps more than the draft said). These can be read alone:
+
+| Row | Was | Is now |
+|---|---|---|
+| 1.2 | Civilians are hurt only as collateral. | Also: a fire-support strike can be aimed where civilians stand. It is not refused; it costs Conduct. |
+| 1.3 | No surrender or prisoner code was found. | Enemies give up and are taken. The player can order a prisoner shot, at a cost of 5 Conduct. |
+| 1.12 | Told, not shown. | Two missions play an abduction on screen. |
+| 1.14 (new) | No row. | Hidden explosive devices, in 1 mission; a team that defuses them. |
+| 1.15 (new) | No row. | Buildings are demolished; the enemy cuts a wall in 1 mission. The player's Breach order is built and not offered. |
+| 7.2 | Released game admits testers only; account a day old. | The released game can admit every eligible member (the setting cannot be read here); no account age. |
+| 7.3, 7.4 | Block and report on `dev`, not released. | Released. |
+| 8.1 | No IP address is stored. | None as such; a daily keyed hash of it is kept for two days. |
+| 8.3 | Report and lock data not released. | Released; the public queue's records are added. |
+
+**Other changes**
+
+1. **0**: rewritten to agree with section 1, with the two pieces of open work and the sentence each brings.
+2. **1.6, 1.7**: unchanged for `dev`; marked with what they become when GH-3103 (blood) lands.
+3. **1.9**: the fall starts from the pose and the rifle drops (GH-2960). The note about stale code comments is gone: they were corrected.
+4. **1.12**: also marked with GH-3202 (the story film) and GH-3103.
+5. **1.13** (weaker): no Arabic voice take ships, so only Hebrew is heard today.
+6. **2.2**: lists prisoners and devices.
+7. **3.1**: word count re-run; still no hits.
+8. **10**: only what is still uncertain. Block and report left it; prisoners, what is drawn, and devices joined it.
+9. **11**: updated.
+
+**Recounted and unchanged:** civilians in 35 of 49 mission files (1.1), the Charge Squad in 15 (1.11), hostages in 7 (1.12). Those rows keep their old marks.
+
+**Not changed here, but seen:** `terms-of-use-draft.md` still marks Block, Report and the lock "Not released yet". They are on `main`. It needs its own pass.
+
+### How the mission counts were made
+
+Run from the repository root. "Issued" means the mission gives the player the unit: in its starting force (or as that unit's `upgrades_to`) or as a reinforcement. Units a player builds or owns are not counted.
+
+```python
+import json, glob
+missions = [json.load(open(p)) for p in glob.glob('data/missions/*.json')]
+units = [json.load(open(p)) for p in glob.glob('data/units/**/*.json', recursive=True)]
+
+def issued(m):
+    out = set()
+    for p in m.get('starting_force', []):
+        out |= {p['unit'], p.get('upgrades_to')}
+    for t in m.get('triggers', []):
+        if t['do']['kind'] == 'reinforce':
+            out |= {p['unit'] for p in t['do'].get('units', [])}
+    return out
+
+def can(ability):
+    return {u['id'] for u in units if ability in u.get('abilities', [])}
+
+print(len(missions))
+print(sum('"civilians"' in json.dumps(m) for m in missions))
+print(sum('"charge_squad"' in json.dumps(m) for m in missions))
+print(sum('"hostages_place"' in json.dumps(m) for m in missions))
+print(sum(bool(m.get('devices')) for m in missions))
+print(sum(bool(issued(m) & can('defuse')) for m in missions))
+print(sum(bool(issued(m) & can('demolish')) for m in missions))
+print(sum('breach_team' in issued(m) for m in missions))
+print(sum(any(p.get('stance', {}).get('kind') == 'breach' for p in m['enemy'].get('garrison', [])) for m in missions))
+print(sum(any(t['do']['kind'] == 'abduct' for t in m.get('triggers', [])) for m in missions))
+```
+
+It printed, on 30 Dec: 49, 35, 15, 7, 1, 11, 20, 5, 1, 2.
+
 ## How to read the citations
 
-- A path, or a path and a symbol, is the file an answer comes from, on `dev` as of 18 Dec 2026 (the third version). A row not marked **[changed 18 Dec]** was re-checked and still holds. A part marked **[changed 22 Dec]** was read on `dev` of 22 Dec.
+- A path, or a path and a symbol, is the file an answer comes from, on `dev` as of 18 Dec 2026 (the third version). A row not marked **[changed 18 Dec]** was re-checked and still holds. A part marked **[changed 22 Dec]** was read on `dev` of 22 Dec. In the age-rating draft, every row was read again on 30 Dec; a part marked **[changed 30 Dec]** differs.
 - **Open PR n** means the fact is true only once that pull request merges. Re-check it then.
+- **Open work GH-NNN** (age-rating draft) marks an answer that changes when work on that issue lands.
 - **(not verified)**, **CHECKED** or **UNCERTAIN** means I looked and could not settle it. That is weaker than a proof.
 - **PLAN** (age-rating draft) marks an answer that rests on a lead ruling not yet built, such as the desktop build of the bought game; it is true of the game only once it ships.
 - Word searches read `packages/app/src/i18n/en.json` and `data/locales/en/*.json`.
@@ -114,7 +205,9 @@ Brackets `[LIKE THIS]` belong to the lead or the lawyer: the operator's legal na
 
 ## Re-check this pack when
 
-- the release that carries reporting, Block and the queue lock reaches `main` (drop the "Not released yet" marks), or `QUEUE_LOCK_PEPPER` is set (`gh2877-queue-lock-pepper`);
+- the terms draft is next opened: reporting, Block and the queue lock are on `main`, so its "Not released yet" marks are due to go (the age-rating draft was brought up to date on 30 Dec);
+- blood lands (GH-3103) or the story film lands (GH-3202): change the answer and drop the "Open work" mark;
+- a shipped mission or a room offers the Breach order, another mission gets explosive devices, or Arabic voice takes ship;
 - the lead rules on a Report in rooms opened with a code;
 - "Find an opponent" opens beyond its tester list (the `casual` flag set to `open`), or that flag's meaning changes;
 - the web demo cut is switched on (`WEB_DEMO_OPEN`), the desktop build ships, or a store build (Steam, GH-200) exists, which brings its own content survey and the sale's terms (terms Q3, Q21);

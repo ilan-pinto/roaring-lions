@@ -19,8 +19,7 @@ export const HEAVIEST_MISSION = 'beit_sahwan_3_clearance';
  *  `mina_sahil_1`'s logistics pay for by its 14th minute (both income zones held), chosen with the full-size pictures; the
  *  brigade account that reads it owns these nine. A page of its own loads the mission with that account, puts every loaded
  *  type in view (`memory-late.ts`) and is judged on the card against the mission ceiling. With the pictures at full size it
- *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: vehicles and infantry ordered
- *  within the same money read 1,010.5 MiB at half size on Metal, 4.5 under the ceiling, and nothing watches that case. */
+ *  read 1,314 MiB. It spawns the units rather than queueing them, and it orders no infantry: `MIXED_ORDERS_READING` does. */
 export const ORDERS_READING = {
   mission: 'mina_sahil_1_buildup',
   vehicles: [
@@ -35,6 +34,45 @@ export const ORDERS_READING = {
     'veh_ambulance',
   ],
 } as const;
+
+/** Whether a fetch is a unit's full-size file (a foot team or a wounded figure at the root, a civilian, a vehicle), which a
+ *  mission must never ask for (GH-3179). Buildings, decor and the rest have no half set and load from `meshes/` rightly. */
+export const isFullUnitFile = (url: string): boolean => /\/meshes\/(?:vehicles\/|civilians\/)?[^/]+\.glb(?:\?|$)/.test(url);
+
+/** One fetch of a page, as its own resource timing has it: the address, and when it started (ms since the document). */
+export interface Fetched {
+  url: string;
+  at: number;
+}
+/** GH-3179: what the page has fetched since its document loaded. Read in the page because the raw walk never enables the
+ *  Network domain (GH-3071), so nothing outside the page hears a request. An entry is there whoever answered the fetch
+ *  (the server, the HTTP cache or the service worker). */
+export const FETCHED_SCRIPT = '(() => performance.getEntriesByType("resource").map((e) => ({ url: e.name, at: e.startTime })))()';
+/** The page keeps 250 entries unless told otherwise, and a mission fetches more: past the limit the later ones are DROPPED,
+ *  which would read as "nothing fetched". Run before any of the page's scripts. */
+export const RESOURCE_BUFFER_INIT_SCRIPT = 'try { performance.setResourceTimingBufferSize(50000); } catch (e) {}';
+/** Empties the page's storage before anything reads it: a page that carries a brigade account starts from that alone. */
+export const CLEAR_STORAGE_INIT_SCRIPT = 'try { localStorage.clear(); } catch (e) {}';
+/** The full-size unit files among `fetched` that started at or after `since`, as paths under `base`. */
+export function fullUnitFiles(fetched: readonly Fetched[], since: number, base: string): string[] {
+  return fetched.filter((f) => f.at >= since && isFullUnitFile(f.url)).map((f) => f.url.replace(base, ''));
+}
+
+/** GH-3179: the dearest set of vehicles and foot teams ordered together that the money buys (3,705 of the 3,720 the mission
+ *  pays by minute 14), so the case closest to the ceiling: 821.7 MiB on Metal with half-size pictures (26 Dec 2026). It is
+ *  mostly vehicles, which cost the most graphics memory now that foot teams are halved too. Read the way `ORDERS_READING` is,
+ *  and judged against the same ceiling; a mission that fetches any of them full size fails the walk. */
+export const MIXED_ORDERS_READING = {
+  mission: 'mina_sahil_1_buildup',
+  vehicles: ['aa_remetz', 'air_medevac_heli', 'attack_drone', 'heli_peten_gunship', 'heli_yanshuf', 'recon_drone', 'scout_shachaf', 'spg_cluster', 'spg_long_range'],
+  infantry: ['ugv_recon_dog', 'yahalom_squad'],
+} as const;
+
+/** The readings of ordered units, in walk order. `label` starts the reading's name, which is how the judge finds it. */
+export const ORDERED_READINGS: readonly { label: 'orders' | 'mixed'; mission: string; vehicles: readonly string[]; infantry: readonly string[] }[] = [
+  { label: 'orders', ...ORDERS_READING, infantry: [] },
+  { label: 'mixed', ...MIXED_ORDERS_READING },
+];
 
 /** Bad arguments, a boot that never finished, a readback that came back empty: exit 2, never a verdict. */
 export class InstrumentError extends Error {}
@@ -75,6 +113,19 @@ export interface Args {
    *  ArrayBuffers, the GL ledger, decoded bitmaps and their sum; plain Chromium under Playwright, not Electron's processes) instead of `PREVIEW_MEMORY_BUDGETS`. It is a walk of the PRODUCTION bundle, the code
    *  the desktop ships, so it implies `--serve=preview` and refuses a dev server. */
   desktop: boolean;
+  /** `--inspector=off` (default) or `on` (GH-3071). Playwright turns on the browser's network inspector in every page and service worker it drives,
+   *  and the inspector keeps a copy of every download: about 200 MiB in the renderer after a mission, +64 MiB in the service worker (GH-2933). `off`
+   *  drives the browser over the DevTools protocol itself and never enables the Network domain (`raw-cdp.ts`), so the process total is the
+   *  game's. `on` is the Playwright walk every figure in docs/PERFORMANCE.md before GH-3071 was read with. */
+  inspector: 'on' | 'off';
+  /** `--inject-leak-mib=N` (GH-3071): after the first mission is left, the page holds N MiB of canvas pixels it never lets go of, in native memory --
+   *  the process total grows, the JS heap and the GL ledger do not. The falsification input for the process ceilings: the leak a ceiling that
+   *  carries 200 MiB of the browser's own inspector copies cannot see. 0 (default) injects nothing. */
+  injectLeakMiB: number;
+  /** `--part=walk|orders` (GH-3430): read only that half of the default walk and write it with `--out`, unjudged. `all` (default): the whole walk. */
+  part: 'all' | 'walk' | 'orders';
+  /** `--judge=<walk.json>,<orders.json>` (GH-3430): no browser; judge the two parts together, with `--gate`. */
+  judgeFiles: string[];
 }
 
 /** The walk's arguments. `repoRoot` resolves `--out` and `--heap-snapshots` (the npm script's cwd is tools/). */
@@ -90,7 +141,11 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   const [w, h] = (get('viewport') ?? '1400x900').split('x').map(Number);
   const dpr = Number(get('dpr') ?? 1);
   if (!(w > 0 && h > 0 && dpr > 0)) throw new InstrumentError(`--viewport=<w>x<h> and --dpr=<n> must be positive, got ${get('viewport')} / ${get('dpr')}`);
+  const injectLeakMiB = Number(get('inject-leak-mib') ?? 0);
+  if (!Number.isFinite(injectLeakMiB) || injectLeakMiB < 0) throw new InstrumentError(`--inject-leak-mib must be a number of MiB, got ${get('inject-leak-mib')}`);
   const desktop = argv.includes('--desktop');
+  const inspector = get('inspector') ?? 'off';
+  if (inspector !== 'on' && inspector !== 'off') throw new InstrumentError(`--inspector must be on or off, got ${inspector}`);
   // GH-2905: the production bundle by default, for every walk; `--desktop` refuses anything else (the desktop ships it).
   const serve = get('serve') ?? 'preview';
   if (serve !== 'dev' && serve !== 'preview') throw new InstrumentError(`--serve must be dev or preview, got ${serve}`);
@@ -99,6 +154,14 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
   // `pnpm --filter @lions/tools`, whose cwd is tools/ (the golden gate's
   // `--out-dir` was bitten by exactly this).
   const out = get('out');
+  const part = get('part') ?? 'all';
+  if (part !== 'all' && part !== 'walk' && part !== 'orders') throw new InstrumentError(`--part must be walk or orders, got ${part}`);
+  // A part is half of the walk CI gates: it is judged only beside its other half, and only the default missions have one.
+  if (part !== 'all' && (argv.includes('--gate') || desktop || chosen)) throw new InstrumentError('--part reads half of the default walk: it takes no --gate, --desktop, --missions or --sandbox');
+  const judgeFiles = get('judge')?.split(',').filter(Boolean).map((f) => path.resolve(repoRoot, f)) ?? [];
+  if (get('judge') !== undefined && (!argv.includes('--gate') || judgeFiles.length === 0 || part !== 'all')) {
+    throw new InstrumentError('--judge=<walk.json>,<orders.json> needs --gate and takes no --part');
+  }
   return {
     missions,
     sandboxes,
@@ -115,17 +178,21 @@ export function parseArgs(argv: string[], repoRoot: string): Args {
     dpr,
     heapSnapshots: get('heap-snapshots') ? path.resolve(repoRoot, get('heap-snapshots') as string) : null,
     desktop,
+    inspector,
+    injectLeakMiB,
+    part,
+    judgeFiles,
   };
 }
 
 /** What `--gate` judges a walk by: the desktop per-tab budget under `--desktop`, else the memory budget measured on the walk's own
  *  `--serve` basis (`memoryBudgetFor`, never the other basis's). Undefined: no budget for this environment and basis, which the
  *  gate reports as exit 3 ("nothing was judged"), never a pass. */
-export function gateFor(env: string, args: Pick<Args, 'desktop' | 'serve'>): { conditions: string; judge: (rs: readonly Reading[]) => Verdict[] } | undefined {
+export function gateFor(env: string, args: Pick<Args, 'desktop' | 'serve' | 'inspector'>): { conditions: string; judge: (rs: readonly Reading[]) => Verdict[] } | undefined {
   if (args.desktop) {
     const tab = DESKTOP_TAB_BUDGETS[env];
     return tab && { conditions: tab.conditions, judge: (rs) => judgeTab(rs, tab) };
   }
-  const b = memoryBudgetFor(env, args.serve);
+  const b = memoryBudgetFor(env, args.serve, args.inspector);
   return b && { conditions: b.conditions, judge: (rs) => judge(rs, b) };
 }

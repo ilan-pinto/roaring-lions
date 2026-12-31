@@ -182,6 +182,9 @@ export function applySettings(s: Settings, root: HTMLElement, sessionLang: strin
   if (s.video.uiScale === 'auto') root.style.removeProperty('--ui-scale');
   else root.style.setProperty('--ui-scale', String(s.video.uiScale));
   root.style.setProperty('--text-size', String(s.video.textSize));
+  // GH-3387: what a stylesheet cannot read off the number. The battle screen lays its panels out tighter above 100%.
+  if (s.video.textSize > 1) root.dataset.text = 'large';
+  else delete root.dataset.text;
   root.dataset.motion = s.accessibility.motion;
   root.dataset.cvd = s.accessibility.colorVision;
   if (sessionLang === null) root.setAttribute('lang', s.language);

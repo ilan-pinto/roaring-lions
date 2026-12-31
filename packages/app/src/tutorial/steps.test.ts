@@ -89,7 +89,7 @@ describe('shipped tutorial steps', () => {
       hover: ['kind', 'target', 'projection'],
       camera: ['kind', 'tiles'],
       production: ['kind', 'bought', 'rally', 'edge'],
-      field: ['kind', 'enemies', 'spawned'],
+      field: ['kind', 'enemies', 'spawned', 'zone'],
     };
     for (const t of all) {
       for (const s of t.steps) {

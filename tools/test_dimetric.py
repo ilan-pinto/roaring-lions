@@ -154,11 +154,28 @@ check(
 # had their own sun, and those agreed only by luck.
 own_constant = re.compile(r"DIMETRIC_ELEVATION\s*=\s*math\.(atan|asin|radians)")
 own_sun = re.compile(r"lights\.new\(\s*[\"'](KEY|Key|FILL|Fill|Sun|SUN)")
-# render_building.py is the one legitimate exception and says why in its own
-# header: a vehicle is mostly horizontal surface and a 55-degree key against a
-# black world works, whereas a building is mostly vertical wall and comes out
-# near-black without ambient. That is a real difference, not drift.
-SUN_EXEMPT = {"render_building.py"}
+# The named exceptions, each a real difference and not drift. An exception lasts
+# only while the script still builds its own sun (checked below).
+SUN_EXEMPT = {
+    # its own header: a vehicle is mostly horizontal surface and a 55-degree key
+    # against a black world works, whereas a building is mostly vertical wall and
+    # comes out near-black without ambient.
+    "render_building.py",
+    # the three below are not dimetric sprites at all, so the locked rig is not
+    # theirs: a flat banner, and two true top-down campaign boards whose sun is
+    # low enough (38 and 46 degrees) to model relief by shading alone.
+    "render_brigade_flag.py",
+    "render_campaign_map.py",
+    "render_campaign_world.py",
+}
+for name in sorted(SUN_EXEMPT):
+    path = os.path.join(HERE, name)
+    src = ""
+    if os.path.isfile(path):
+        with open(path) as fh:
+            src = fh.read()
+    if not own_sun.search(src):
+        failures.append(f"{name} is exempt from the shared sun but no longer builds its own: delete its exemption.")
 for name in sorted(os.listdir(HERE)):
     if not (name.startswith("render_") and name.endswith(".py")):
         continue

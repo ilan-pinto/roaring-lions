@@ -147,5 +147,6 @@ export const SHIPPED_METAL_CAP = 0.45;
  * above it and is `prop`.
  */
 export function envClassOfDecorMesh(meshName: string): EnvClass {
-  return meshName === 'decor-sand' ? 'ground' : 'prop';
+  // A role's batch of small objects is the role's class (`decor-<role>-small`, GH-3187).
+  return meshName === 'decor-sand' || meshName === 'decor-sand-small' ? 'ground' : 'prop';
 }

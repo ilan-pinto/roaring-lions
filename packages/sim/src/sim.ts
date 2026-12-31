@@ -14,7 +14,7 @@ import { fx, ONE, HALF, FX_MAX, type Fx } from './fixed';
 import { Rng, seedStreams, streamNextU32 } from './rng';
 import { DEVICE_HASH_MARK, DEVICE_RNG_SALT, MAX_DEVICES, deviceTypeFromJson, type DeviceType, type DeviceTypeJson } from './devices';
 import { HASH_SEED, hashArray, hashWord } from './hash';
-import { FlowField, DIR_NONE, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG } from './flowfield';
+import { FlowField, DIR_NONE, DIR_DX, DIR_DY, DIR_VX, DIR_VY, COST_ORTH, COST_DIAG, FLOW_UNREACHABLE } from './flowfield';
 import { assignFormation, type FormationUnit } from './formation';
 import {
   FM_ARRIVE_AMBUSH,
@@ -54,6 +54,7 @@ import { hullCapsule, capsuleOverlap, closestSegmentPoints, bodyGapSq, pointBody
 import { overmatchShift, penetrationHpCost } from './vehicle-health';
 import {
   structureTypeFromJson,
+  footSlowFor,
   STRUCT_DAMAGE,
   DEMO_SECONDS,
   DEMO_RANGE_SQ,
@@ -137,6 +138,14 @@ import {
   MOB_DAMAGED_PCT,
   FIELD_FIX_TICKS,
   FIELD_FIX_ASSIST_RADIUS,
+  REPAIR_GAP,
+  REPAIR_FLANK_CLEAR,
+  REPAIR_FIELD_FIX_RATE,
+  REPAIR_STEP_NONE,
+  REPAIR_STEP_STUCK,
+  REPAIR_STEP_GEAR,
+  REPAIR_STEP_GUN,
+  REPAIR_STEP_HP,
   SUPP_DECAY,
   PIN_AT,
   UNPIN_AT,
@@ -166,7 +175,21 @@ import {
   PIN_SPEED_SHIFT,
   ROUT_AFTER_TICKS,
   ROUT_SPEED_SHIFT,
+  SURRENDER_REACH_SQ,
+  SURRENDER_RALLY_REACH_SQ,
+  SURRENDER_QUIET_TICKS,
+  PRISONER_GUARD_REACH_SQ,
+  PRISONER_PROCESS_TICKS,
+  SEP_INSIDE_MIN,
+  SEP_THRU_CLEAR,
+  SEP_THRU_HELD,
+  SEP_THRU_HOLD,
+  SEP_THRU_HALT_TICKS,
+  SEP_THRU_HALT_TILES_SQ,
+  SEP_THRU_TICKS,
+  SEP_THRU_TILES_SQ,
   SEP_VALVE_TICKS,
+  SEP_PASS_TICKS,
   SEP_COS_45,
   SEP_FOLLOW_HALVINGS,
   ROUT_DISTANCE,
@@ -197,6 +220,8 @@ import {
   AMBUSH_RADIUS_DEFAULT,
   MAX_PATROL_WAYPOINTS,
   MAX_SITES,
+  MAX_RUN_TILES,
+  MAX_SEAL_ANCHORS,
   BUILD_RANGE_SQ,
   MAX_BUILDERS,
   STAKE_HP_FRAC,
@@ -214,6 +239,9 @@ import {
   AIR_WANT_UNLOAD,
   AIR_WANT_DEPART,
   AIR_WANT_UNLOAD_AT,
+  AIR_WANT_EGRESS,
+  AIR_WANT_REARM,
+  AIR_WANT_REARM_ORDERED,
   MAX_EVAC_POINTS,
   EVAC_REJOIN_TICKS,
   ADMITTED_AT_FIELD,
@@ -235,6 +263,18 @@ import {
   MED_DELIVERING,
   MED_TENDING,
   MED_TENDING_ORDERED,
+  MED_DRAGGING,
+  MED_TO_WOUNDED_ORDERED,
+  DRAG_RADIUS_TILES,
+  DRAG_COVER_MIN,
+  DRAG_HOLD_REACH_SQ,
+  DRAG_FIRE_REACH_SQ,
+  DRAG_KNEEL_TICKS,
+  DRAG_MAX_TICKS,
+  DRAG_WALK_UP_TICKS,
+  MEDIC_FAR_PICK_EVERY,
+  MEDIC_FAR_SQ,
+  MEDIC_TAKEOVER_COST,
   TEND_QUIET_TICKS,
   TEND_PICK_EVERY,
   TEND_STAND_SQ,
@@ -253,10 +293,12 @@ import {
   DEVICE_EYE_RANGE_SQ,
   DEVICE_SEARCH_RANGE_SQ,
   DEVICE_HALT_RANGE_SQ,
+  BREACH_SECONDS,
   DEFUSE_SECONDS,
   DEFUSE_RANGE_SQ,
 } from './tuning';
 import { bestCoverTile, figuresStanding, rescuePriority, scaleDown, scarredShare } from './wounds';
+import { WING_RADIUS_MAX, WING_RADIUS_STEPS, wingLandWay, wingRadius, wingShort, wingTurnWay } from './wing';
 
 /** GH-698: unloadAir's spread, the LZ and its 8 neighbours in (distance, tile
  *  index) order: the centre, the four edge neighbours, the four corners. */
@@ -265,6 +307,11 @@ const AIR_SPREAD_DY = [0, -1, 0, 0, 1, -1, -1, 1, 1] as const;
 
 /** #706: FIELD_FIX_ASSIST_RADIUS squared, Q16.16 square tiles (distSqFx's unit). */
 const FIELD_FIX_ASSIST_RADIUS_SQ = fx.fromInt(FIELD_FIX_ASSIST_RADIUS * FIELD_FIX_ASSIST_RADIUS);
+/** GH-10 S2: centres further apart than this on an axis (Q16.16 tiles, 8) are never repair-adjacent; `repairAdjacent`'s broad phase. */
+const REPAIR_NEAR = fx.fromInt(8);
+/** GH-3322: centres further apart than this on an axis cannot be a goal covered by a body (the longest hull reaches 1.9
+ *  tiles from its position, the widest circle 0.5). Not tuning: a reject bound, like REPAIR_NEAR. */
+const SEP_COVER_NEAR = fx.fromInt(4);
 
 export const TICKS_PER_SECOND = 20;
 /** Tick length in Q16.16 seconds (65536 / 20, rounded). Time IS the tick
@@ -286,6 +333,12 @@ export interface WeaponJson {
   splash_tiles?: number;
   suppression?: number;
   rof_per_min?: number;
+  /** GH-3016: rounds this weapon holds. Absent is the unlimited stock. */
+  magazine?: number;
+  /** Read only to refuse it beside `magazine`: nothing reloads a weapon in the field yet (GH-3016). */
+  reload_s?: number;
+  /** GH-3282: the last rounds of the `magazine` this weapon keeps for vehicles and aircraft. Absent: it saves none. */
+  hold_last?: number;
   min_range_tiles?: number;
   can_target?: string[];
   collateral_risk?: number;
@@ -340,6 +393,8 @@ export interface UnitTypeJson {
   abilities?: readonly string[];
   /** Seconds of held station to bring a building down. Absent = DEMO_SECONDS. */
   demolition_time_s?: number;
+  /** GH-3031: seconds of held station to blow a breach (the `breach` mode of `demolish`). Absent = BREACH_SECONDS. */
+  breach_time_s?: number;
   /** How this unit takes a building apart. Absent means `charges`.
    *  Schema-constrained to charges|blade; typed loosely because JSON module
    *  imports widen string literals — same reason as `mobility.domain`. */
@@ -364,6 +419,10 @@ export interface UnitTypeJson {
   /** Field works (#277): construction speed for a `construct` unit, a multiple of the
    *  type's build time. Absent = 1 (the D9 authors 1.5). */
   construct_rate?: number;
+  /** GH-10 S2: the ordered repair job's numbers (`unit.schema.json`'s `repair` block, S1): each component step's quiet
+   *  seconds, the hp fraction a second it restores alongside, and the fraction of max hp it stops at. Read only for a type
+   *  that also has the `repair` ability (`validate:data` refuses one without the other). */
+  repair?: { component_s: number; hp_per_s: number; hp_cap: number };
   /** Authored cost, mirroring data/schemas/unit.schema.json. Only `population` is
    *  read by the sim (UnitType.population); the rest are the app's and the balance
    *  tool's. The other keys are declared, not just `population`, because TypeScript's
@@ -403,6 +462,9 @@ export interface UnitTypeJson {
     speed_tiles_s: number;
     turn_rate_deg_s?: number;
     domain?: string;
+    /** GH-3260: how an aircraft flies, `rotary` (absent: it hovers) or `fixed_wing`. Schema-constrained;
+     *  typed loosely for the same JSON-widening reason as `domain`. See `UnitType.fixedWing`. */
+    flight?: string;
     /** Rides on wheels or tracks, so a boulder field stops it. Absent means
      *  `!FOOT_ROLES.has(role)` — see UnitType.wheeled for why role alone is
      *  not enough and this field has to exist. */
@@ -418,6 +480,8 @@ export interface UnitTypeJson {
      *  typed loosely for the same JSON-widening reason as `domain`. */
     gear?: string;
   };
+  /** GH-3261: it flies sorties: home when its magazines are empty or its orders run out, then `rearm_s` on the ground. See `UnitType.sortie`. */
+  sortie?: { rearm_s: number; egress_tiles?: number };
   sensors: {
     optics: number;
     sight_tiles: number;
@@ -506,6 +570,8 @@ export const FM_DUTY_RETURN = 3;
 export const FM_PEND_DRILL = 1;
 export const FM_PEND_CALL = 2;
 const DOMAIN_COUNT = 3;
+/** GH-2978: the one value at which a ground-label set counts as fresh (`reachFootOk`, `reachVehicleOk`). */
+const REACH_FRESH = 1;
 
 /**
  * Brace states for a unit that halts to fire (`UnitType.haltsToFire`), as
@@ -635,6 +701,12 @@ export interface WeaponStats {
   /** E6 (GH-274 item 3): the dwell/heat/cooldown of a `directed_energy` weapon, or null for
    *  every other weapon (all of them today). */
   beam: BeamStats | null;
+  /** GH-3016: rounds a unit spawns with in this slot, or -1 for the unlimited stock (every weapon without `magazine`).
+   *  The rounds LEFT are `storesLeft`. */
+  magazine: number;
+  /** GH-3282: with this many rounds or fewer left, the unit's OWN choice of target passes over men on foot and buildings
+   *  (`savedFor`); an ordered target is fired on whatever it is. 0 for every weapon without `hold_last`. */
+  holdLast: number;
 }
 
 /** E3's bomblet block, loaded. `supp` is already per-stat-divided, like
@@ -646,6 +718,18 @@ export interface SubmunitionStats {
   splash: Fx;
   supp: Fx;
 }
+
+/** GH-3016: the most rounds a weapon's `magazine` may hold. The schema says the same. */
+export const MAX_MAGAZINE = 10000;
+
+/** GH-3282: where a unit's restock stands (`Sim.restockState`). NONE: nothing to fill. NO_SUPPLY: no supply point covers it.
+ *  MOVING, FIRED, HIT: covered, and the clock is held at zero by that. COUNTING: the clock runs (`Sim.restockTicksLeft`). */
+export const RESTOCK_NONE = 0;
+export const RESTOCK_NO_SUPPLY = 1;
+export const RESTOCK_MOVING = 2;
+export const RESTOCK_FIRED = 3;
+export const RESTOCK_HIT = 4;
+export const RESTOCK_COUNTING = 5;
 
 /** Bomblets a round may carry. The schema says the same; the loader holds it
  *  because a count is a loop bound per landing. */
@@ -731,6 +815,10 @@ export interface UnitType {
   canDemolish: boolean;
   /** Ticks of held station to bring a building down. Per unit since the D9. */
   demolitionTicks: number;
+  /** GH-3031: takes the `breach` mode of a `demolish` order (the ability `breach`). Never read on an automatic demolition. */
+  canBreach: boolean;
+  /** GH-3031: ticks of held station to blow a breach. */
+  breachTicks: number;
   /**
    * Grinds rather than setting charges: drains the building's structural HP
    * every tick it works, so the building crumbles as it goes and damage it has
@@ -766,6 +854,11 @@ export interface UnitType {
    * means mechanically.
    */
   isAir: boolean;
+  /** GH-3260 (GH-57 E2): flies as a wing does. It moves along its heading at its full step, turns at its own rate, and never stops
+   *  for a target, turns on the spot or goes to ground: `flyWing`, in place of the whole of `stepMovement`. False for every shipped type. */
+  fixedWing: boolean;
+  /** GH-3260: the radius of its turning circle, tiles; 0 for anything else. */
+  wingRadius: Fx;
   /**
    * Rides on wheels or tracks: a boulder field (`b`) is a wall to it, and
    * open ground to everything else.
@@ -840,6 +933,9 @@ export interface UnitType {
   /** GH-698: an air type with seats (`isAir && transportSlots > 0`). The first one
    *  registered turns on the air block's hash fold (`airLive`, see hash()). */
   isAirCarrier: boolean;
+  /** GH-3261 (GH-57 E3): `sortie` in ticks and tiles, null for every other type. The first one registered turns the air fold and the sortie
+   *  fold on (`airLive`, `sortieLive`). Not a carrier: a carrier lands for its seats. */
+  sortie: { readonly rearmTicks: number; readonly egress: Fx } | null;
   /** Dismounted element: can ride inside a transport. */
   canEmbark: boolean;
   /** Trained observer (the `mark_target` ability). Since F1 nothing in the sim
@@ -872,6 +968,10 @@ export interface UnitType {
   partialMobility: boolean;
   /** Field works: progress multiplier, Q16.16 (`construct_rate`, default ONE). */
   constructRate: Fx;
+  /** GH-10 S2: the ordered repair job (`repairJobFromJson`), null for every type that cannot take a `repair` order: a type
+   *  needs the `repair` ability AND the `repair` block. `componentTicks` is one component step's clock; `hpRate` the
+   *  fraction of max hp a tick (the aura's `healRate` rounding); `hpCap` the fraction it stops at. */
+  repair: { componentTicks: number; hpRate: Fx; hpCap: Fx } | null;
   hp: Fx;
   armorFront: Fx;
   armorSide: Fx;
@@ -932,6 +1032,8 @@ export interface UnitType {
   rescue: { radiusSq: Fx; treatTicks: number; dragMult: Fx; carryMult: Fx; tendRadiusSq: Fx } | null;
   /** E1 (GH-709): the unit's own `aura.area`, parsed; null for every type without one. */
   aura: AreaEffect[] | null;
+  /** GH-3282: one of the two weapons that fire has a `magazine`, so a restock effect has something to fill. */
+  stocked: boolean;
   /** GH-298 (officers S3): the type carries an `officer` block. Spawning one sets `officerLive`. */
   isOfficer: boolean;
   /** GH-298: the officer's `aura.hostile_area`, parsed; null for every other type. */
@@ -1201,7 +1303,39 @@ function weaponFromJson(w: WeaponJson): WeaponStats {
     submunitions: submunitionsFromJson(w.id, w.submunitions),
     coverIgnore: coverIgnoreFromJson(w.id, w.cover_ignore, w.submunitions),
     beam: beamFromJson(w, cls),
+    magazine: magazineFromJson(w, cls),
+    holdLast: holdLastFromJson(w),
   };
+}
+
+/** GH-3282: `hold_last`, loaded: a whole number of rounds from 1 to the weapon's own `magazine`, or 0 when absent. Refused
+ *  without a magazine: there would be no count to hold back. */
+function holdLastFromJson(w: WeaponJson): number {
+  const h = w.hold_last;
+  if (h === undefined) return 0;
+  if (w.magazine === undefined) throw new Error(`weapon ${w.id}: hold_last needs a magazine`);
+  if (!Number.isInteger(h) || h < 1 || h > w.magazine) throw new Error(`weapon ${w.id}: hold_last must be a whole number in 1-${w.magazine} (its magazine), got ${h}`);
+  return h;
+}
+
+/** GH-3282: `hold_last` is a single-weapon unit's. Beside a second weapon the unit's target (`leadSlot`) would be the saving
+ *  slot's, which picks nothing among men while the other slot fires at them: the hull would not turn to the fight and the
+ *  "nothing in the open" fallbacks (the building, the wall) would run in the middle of it. Refused until a unit needs it. */
+function singleSaver(id: string, weapons: WeaponStats[]): WeaponStats[] {
+  if (weapons.length > 1 && weapons.some((w) => w.holdLast > 0)) throw new Error(`unit ${id}: hold_last is for a unit with one weapon`);
+  return weapons;
+}
+
+/** GH-3016: `magazine`, loaded: a whole number of rounds, 1 to MAX_MAGAZINE, or -1 when absent (unlimited). Two pairs are
+ *  refused rather than ignored: a beam fires no rounds, so its count would never fall; and `reload_s`, because no rule
+ *  refills a weapon in the field yet, so an authored reload would silently never come. */
+function magazineFromJson(w: WeaponJson, cls: number): number {
+  const m = w.magazine;
+  if (m === undefined) return -1;
+  if (!Number.isInteger(m) || m < 1 || m > MAX_MAGAZINE) throw new Error(`weapon ${w.id}: magazine must be a whole number in 1-${MAX_MAGAZINE}, got ${m}`);
+  if (cls === WEAPON_CLASS.directed_energy) throw new Error(`weapon ${w.id}: a beam fires no rounds, so it takes no magazine`);
+  if (w.reload_s !== undefined) throw new Error(`weapon ${w.id}: reload_s beside a magazine is not supported yet (nothing reloads a weapon in the field)`);
+  return m;
 }
 
 /** E6 (GH-274 item 3): `beam`, loaded. A directed-energy weapon must carry one, no other may,
@@ -1325,7 +1459,16 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
   const wheeled = json.mobility.wheeled ?? !FOOT_ROLES.has(json.role ?? '');
   const isKamikaze = abilities.includes('kamikaze');
   const armed = (json.weapons ?? []).length > 0;
+  // GH-3016: only the first two weapons fire, so a count on a later one would never fall.
+  if ((json.weapons ?? []).some((w, s) => s >= 2 && w.magazine !== undefined)) {
+    throw new Error(`unit ${json.id}: only a unit's first two weapons fire, so a later one takes no magazine`);
+  }
+  // GH-3016: a munition that is its own warhead never fires a round (stepKamikaze), so its count would never fall.
+  if (isKamikaze && (json.weapons ?? []).some((w) => w.magazine !== undefined)) {
+    throw new Error(`unit ${json.id}: a kamikaze fires no rounds, so its weapon takes no magazine`);
+  }
   const stabiliseSq = woundRadiusSq(json.id, 'hull.stabilise_radius', json.hull.stabilise_radius ?? 0);
+  const fixedWing = fixedWingFromJson(json, isAir, isKamikaze);
   const type: UnitType = {
     id: json.id,
     name: json.name ?? json.id,
@@ -1335,6 +1478,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     demolitionTicks: fx.toInt(
       fx.mul(fx.from(json.demolition_time_s ?? DEMO_SECONDS), fx.fromInt(TICKS_PER_SECOND)),
     ),
+    canBreach: abilities.includes('breach'),
+    breachTicks: fx.toInt(fx.mul(fx.from(json.breach_time_s ?? BREACH_SECONDS), fx.fromInt(TICKS_PER_SECOND))),
     bladeDemolition: json.demolition_method === 'blade',
     swarm: swarmFromJson(json),
     placed: placedChargeFromJson(json),
@@ -1345,6 +1490,8 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     ),
     isKamikaze,
     isAir,
+    fixedWing,
+    wingRadius: 0, // below, once the step is known
     wheeled,
     fmClass: formationClassOf(json, wheeled),
     fmCall: isAir ? aircraftCallOf(json) : FM_CALL_STAY,
@@ -1363,6 +1510,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     population,
     transportSlots: json.hull.transport_slots ?? 0,
     isAirCarrier: isAir && (json.hull.transport_slots ?? 0) > 0,
+    sortie: sortieFromJson(json, isAir),
     // GH-581: on foot AND a foot role. A vehicle never embarks, so the default is decided by the
     // same `wheeled` answer that picks the movement domain -- a launcher on a 6x6 (role
     // `artillery`) or a bulldozer (role `engineer`) that omits `can_embark` is still refused.
@@ -1376,6 +1524,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     canRepair: abilities.includes('repair'),
     partialMobility: json.mobility.gear === 'wheels',
     constructRate: fx.from(json.construct_rate ?? 1),
+    repair: repairJobFromJson(json, abilities.includes('repair')),
     hp: fx.from(json.hull.hp),
     armorFront,
     armorSide,
@@ -1402,7 +1551,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     signature: fx.from(json.sensors.signature ?? 1),
     firingSigMult: fx.from(json.sensors.firing_signature_mult ?? 4),
     thermal: json.sensors.thermal ?? false,
-    weapons: (json.weapons ?? []).map(weaponFromJson),
+    weapons: singleSaver(json.id, (json.weapons ?? []).map(weaponFromJson)),
     figures: figuresFromJson(json),
     wounds: woundsFromJson(json),
     woundedTypeIdx: -1,
@@ -1421,6 +1570,7 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
             tendRadiusSq: json.rescue.tend_radius_tiles === undefined ? 0 : woundRadiusSq(json.id, 'rescue.tend_radius_tiles', json.rescue.tend_radius_tiles),
           },
     aura: unitAuraFromJson(json),
+    stocked: (json.weapons ?? []).some((w, slot) => slot < 2 && w.magazine !== undefined),
     isOfficer: json.officer !== undefined,
     hostileArea: unitHostileAreaFromJson(json),
     orders: officerOrdersFromJson(json),
@@ -1433,7 +1583,82 @@ export function unitTypeFromJson(json: UnitTypeJson): UnitType {
     const heals = (type.aura ?? []).some((e) => e.affects === AFFECTS_FOOT && e.healRate > REGEN_FRAC && e.healCap >= ONE);
     if (!heals) throw new Error(`unit ${json.id}: rescue.tend_radius_tiles needs an aura that heals foot units to full (heal_per_s above field regen, heal_cap 1.0)`);
   }
+  if (fixedWing) {
+    // Both would round to nothing long before a schema bound stops them: a wing that takes no step hangs, one that cannot turn never comes back.
+    if (type.stepPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.speed_tiles_s above 0, got ${json.mobility.speed_tiles_s}`);
+    if (turnPerTick < 1) throw new Error(`unit ${json.id}: a fixed-wing unit needs a mobility.turn_rate_deg_s above 0, got ${turnDeg}`);
+    type.wingRadius = wingRadius(type.stepPerTick, type.turnPerTick);
+    // The flight rule holds for a circle that is many steps round and fits a map several times over (see `WING_RADIUS_MAX`).
+    if (type.wingRadius > WING_RADIUS_MAX || type.wingRadius < WING_RADIUS_STEPS * type.stepPerTick) {
+      throw new Error(`unit ${json.id}: a fixed-wing unit's turning circle (mobility.speed_tiles_s over turn_rate_deg_s) must be ${WING_RADIUS_STEPS} ticks' flight to ${WING_RADIUS_MAX / ONE} tiles in radius`);
+    }
+  }
   return type;
+}
+
+/** GH-3261: `sortie`. The rules are `tools/validate_sortie.mjs`'s (R5 to R7) and the schema's bounds, said here too so that no type is sent home
+ *  that could not land, or has nothing to fill when it has. */
+function sortieFromJson(json: UnitTypeJson, isAir: boolean): { rearmTicks: number; egress: Fx } | null {
+  const s = json.sortie;
+  if (s === undefined) return null;
+  const where = `unit ${json.id}`;
+  if (!isAir) throw new Error(`${where}: a sortie needs mobility.domain air`);
+  if (!(json.weapons ?? []).slice(0, 2).some((w) => w.magazine !== undefined)) throw new Error(`${where}: a sortie needs a weapon with a magazine (there is nothing to rearm)`);
+  if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a sortie takes no hull.transport_slots (a carrier lands for its seats)`);
+  // (A kamikaze is refused above: its weapon takes no magazine.)
+  if (json.swarm !== undefined) throw new Error(`${where}: a swarm flies no sortie (it never comes home)`);
+  if (!(s.rearm_s > 0 && s.rearm_s <= 600)) throw new Error(`${where}: sortie.rearm_s must be above 0 and at most 600, got ${s.rearm_s}`);
+  const egress = s.egress_tiles ?? 0;
+  if (!(egress >= 0 && egress <= 48)) throw new Error(`${where}: sortie.egress_tiles must be 0..48, got ${egress}`);
+  return { rearmTicks: fx.toInt(fx.mul(fx.from(s.rearm_s), fx.fromInt(TICKS_PER_SECOND))), egress: fx.from(egress) };
+}
+
+/** GH-3261: how many steps short of its glide's full length a wing may still start down. It then sets off that much slower than it flew. */
+const WING_RUN_SLACK = 3;
+/** GH-3260: the abilities a wing may have, those used in passing. Every other one is a job a unit stops for, and a wing cannot stop. */
+const WING_ABILITIES: readonly string[] = ['smoke', 'mark_target', 'mark_tunnel', 'call_strike'];
+
+/** GH-3260: `mobility.flight`. The rules are `tools/validate_sortie.mjs`'s (R1, R2, R2b, R4 to R4c), said here too so that no type reaches the flight
+ *  code that could not fly by it: a wing is an aircraft with a turn rate somebody chose, no seats, no halt to fire and no dive of its own. */
+function fixedWingFromJson(json: UnitTypeJson, isAir: boolean, isKamikaze: boolean): boolean {
+  const f = json.mobility.flight ?? 'rotary';
+  if (f === 'rotary') return false;
+  const where = `unit ${json.id}`;
+  if (f !== 'fixed_wing') throw new Error(`${where}: mobility.flight must be rotary or fixed_wing, got ${f}`);
+  if (!isAir) throw new Error(`${where}: a fixed-wing unit needs mobility.domain air`);
+  if (json.mobility.turn_rate_deg_s === undefined) throw new Error(`${where}: a fixed-wing unit needs its own mobility.turn_rate_deg_s (its turning circle is speed over turn rate)`);
+  if ((json.hull.transport_slots ?? 0) > 0) throw new Error(`${where}: a fixed-wing unit takes no hull.transport_slots (a carrier hovers to land)`);
+  if (json.mobility.halts_to_fire === true) throw new Error(`${where}: a fixed-wing unit cannot have mobility.halts_to_fire`);
+  const job = (json.abilities ?? []).find((a) => a !== 'kamikaze' && !WING_ABILITIES.includes(a));
+  if (job !== undefined) throw new Error(`${where}: a fixed-wing unit cannot have the ${job} ability (it is done standing still)`);
+  if (json.rescue !== undefined || json.hull.can_embark === true || json.hull.wounds !== undefined || FOOT_ROLES.has(json.role ?? '')) {
+    throw new Error(`${where}: a fixed-wing unit is not on foot: no rescue, hull.can_embark, hull.wounds or foot role`);
+  }
+  if (isKamikaze || json.swarm !== undefined) throw new Error(`${where}: a fixed-wing unit is no kamikaze and no swarm (a dive steers by its own rule)`);
+  return true;
+}
+
+/**
+ * GH-10 S2: a type's ordered-repair numbers, converted once at load (invariant 1: authored in seconds, counted in ticks). The
+ * component clock is the aura's `repair_components_s` conversion, the hp rate the aura's `healRate` rounding, so 30 s and 1%/s
+ * mean exactly what they mean on the workshop. Null without the ability or without the block. A block outside the schema's
+ * bounds (`unit.schema.json`) throws, so a hand-built type cannot give a job a zero clock or a ceiling above max hp.
+ */
+function repairJobFromJson(json: UnitTypeJson, hasAbility: boolean): { componentTicks: number; hpRate: Fx; hpCap: Fx } | null {
+  const r = json.repair;
+  if (r === undefined || !hasAbility) return null;
+  // The bounds are compared in Q16.16, after `fx.from` (the one float boundary), rounded as it rounds the schema's own: 0.05 is 3277, 0.7 is 45875.
+  const seconds = fx.from(r.component_s);
+  const rate = fx.from(r.hp_per_s);
+  const cap = fx.from(r.hp_cap);
+  if (!(seconds >= ONE && seconds <= fx.fromInt(600))) throw new Error(`unit ${json.id}: repair.component_s must be 1..600 s, got ${r.component_s}`);
+  if (!(rate > 0 && rate <= (((ONE * 5 + 50) / 100) | 0))) throw new Error(`unit ${json.id}: repair.hp_per_s must be above 0 and at most 0.05, got ${r.hp_per_s}`);
+  if (!(cap >= (((ONE * 7 + 5) / 10) | 0) && cap <= ONE)) throw new Error(`unit ${json.id}: repair.hp_cap must be 0.7..1, got ${r.hp_cap}`);
+  return {
+    componentTicks: fx.toInt(fx.mul(seconds, fx.fromInt(TICKS_PER_SECOND))),
+    hpRate: ((rate + (TICKS_PER_SECOND >> 1)) / TICKS_PER_SECOND) | 0,
+    hpCap: cap,
+  };
 }
 
 /** GH-707: `hull.figures`, an integer 1-8, absent 1. */
@@ -1527,7 +1752,7 @@ export type Command =
    * fine for a mosque: designating the structure is how the player takes
    * responsibility for a protected site, and the ROE bill that follows.
    */
-  | { kind: 'demolish'; ids: number[]; structure: number }
+  | { kind: 'demolish'; ids: number[]; structure: number; mode?: 'breach' }
   /**
    * Set a collapse charge on a tunnel route. The team walks to the nearest
    * spoil still showing on the surface and works there; the route must be
@@ -1580,6 +1805,13 @@ export type Command =
    * its own side that is damaged. A refused id changes nothing.
    */
   | { kind: 'tend'; ids: number[]; target: number }
+  /**
+   * GH-10 S2 (the repair design, ruled on GH-10): go to THIS damaged friendly ground vehicle, stand at its nearer flank and repair it
+   * step by step (running gear, then the gun, with hp alongside) until it is sound and at the job's ceiling, or another order
+   * replaces this one. Taken by a type with a `repair` block that is not routed, carried, garrisoned or underground, for a living
+   * ground vehicle of its own side on the surface that is not itself and is damaged (`canRepairHull`). A refused id changes nothing.
+   */
+  | { kind: 'repair'; ids: number[]; target: number }
   /** N2: buy a unit. The MissionRuntime prices and queues it; the sim never
    *  executes it (R-3). Any human-held side (N3 Task 4; `MissionRuntime.applyQueued`). */
   | { kind: 'build'; side: number; unit: string; line?: number }
@@ -1600,8 +1832,12 @@ export type Command =
    * of another side are ignored). The sim re-checks `placementReason` here and answers with
    * `constructQueued` or `constructRefused`. Naming the type and origin of a live site of the
    * same side JOINS it instead (a second engineer resuming a staked site), with no new row.
+   * GH-73 (B1): a RUN type (`buildable.run`) may also name `dir` (0 east, 1 south, 2 west, 3 north) and `len` (1 to
+   * MAX_RUN_TILES): a straight line of 1x1 tiles from (x, y), one site row, staked and built a tile at a time. Both are absent
+   * on every other type (a command that names them there, or out of range, is malformed and dropped). A join must also name
+   * the same `dir` and `len`.
    */
-  | { kind: 'construct'; ids: number[]; structType: number; x: number; y: number }
+  | { kind: 'construct'; ids: number[]; structType: number; x: number; y: number; dir?: number; len?: number }
   /** Field works: take a site down. Unstaked, the row is freed; staked, the structure is
    *  removed (`removeStructure`); a completed site is no longer a site, so it is ignored. */
   | { kind: 'cancelConstruct'; site: number }
@@ -1612,7 +1848,7 @@ export type Command =
    * `build`: the sim sets it aside and `MissionRuntime.applyQueued` runs it through
    * `requestConstruct`, which takes the price and queues the sim's own `construct`.
    */
-  | { kind: 'raiseWorks'; side: number; works: string; x: number; y: number; ids: number[] }
+  | { kind: 'raiseWorks'; side: number; works: string; x: number; y: number; ids: number[]; dir?: number; len?: number }
   /** The player's request to take down one of his own field-works sites (`site` is the works
    *  row). Runtime-run (`requestCancelWorks`), which queues the sim's `cancelConstruct`. */
   | { kind: 'cancelWorks'; side: number; site: number }
@@ -1778,6 +2014,8 @@ export type SimEvent =
   | { kind: 'revealed'; tick: number; side: number; count: number }
   | { kind: 'structureHit'; tick: number; structure: number; by: number; damage: Fx; hpLeft: Fx }
   | { kind: 'structureDestroyed'; tick: number; structure: number; by: number }
+  /** GH-3031: a breach charge fired on `structure`, set by unit `by`. The building stands. */
+  | { kind: 'structureBreached'; tick: number; structure: number; by: number }
   /** GH-1438 E1: gate `structure` finished swinging open: its tiles are passable from this tick. */
   | { kind: 'gateOpened'; tick: number; structure: number }
   /** GH-1438 E1: gate `structure` finished swinging shut: its tiles are blocked from this tick. */
@@ -1826,7 +2064,22 @@ export type SimEvent =
   /** #706: a stuck ground hull's crew fixed it in the field (FIELD_FIX_TICKS of
    *  quiet, halved by a `repair` unit standing by). It is SLOWED now, not sound. */
   | { kind: 'fieldFixed'; tick: number; entity: number }
+  /** GH-10 S2: an ordered repair finished a step on hull `entity`: `gear` (slowed to sound), `gun` (gun-out to live) or `done` (the
+   *  hull is sound and at the job's ceiling, and the job ended). `by` is the repairer that worked it. Stuck to slowed is the
+   *  crew's own `fieldFixed`, counted faster while the job is in place. */
+  | { kind: 'repaired'; tick: number; entity: number; by: number; step: 'gear' | 'gun' | 'done' }
+  /** GH-3282: unit `entity` fired the last round of the `magazine` in `slot` (weapon `weaponId`). Once a time it empties. */
+  | { kind: 'storesEmpty'; tick: number; entity: number; slot: number; weaponId: string }
+  /** GH-3282: a supply point handed unit `entity` one round for `slot` (weapon `weaponId`): it now holds `left` of `of`.
+   *  One event a round; `left === of` is the unit full again. */
+  | { kind: 'restocked'; tick: number; entity: number; slot: number; weaponId: string; left: number; of: number }
   | { kind: 'rallied'; tick: number; entity: number }
+  /** GH-18 (surrender, design GH-2794 §2.3): routed `entity` gave himself up to side-0 foot unit `by`, who held him
+   *  identified within reach while no hostile fire had landed on him. Only in a world that called `enableSurrender()`. */
+  | { kind: 'surrendered'; tick: number; entity: number; by: number }
+  /** GH-18 (§3.3): prisoner `entity` was sent to the rear after PRISONER_PROCESS_TICKS under guard; `by` is the guard
+   *  of the last counted tick. He leaves the board alive (`alive` 0, `rearSent` 1), neither dead nor `removed`. */
+  | { kind: 'prisonerTaken'; tick: number; entity: number; by: number }
   | { kind: 'pinned'; tick: number; entity: number }
   | { kind: 'unpinned'; tick: number; entity: number }
   /** `cause` and `weaponId` (GH-1380) say how: the sim always sets `cause`, and `weaponId` whenever a weapon dealt the killing damage.
@@ -1878,11 +2131,11 @@ export type SimEvent =
   /** Field works (#277): a `construct` was accepted. `builder` is the lowest qualifying id the
    *  command named. `joined`: it named a live site's type and origin and joined that site rather
    *  than opening one (nothing new to pay for). */
-  | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean }
+  | { kind: 'constructQueued'; tick: number; site: number; structType: number; x: number; y: number; builder: number; joined: boolean; dir?: number; len?: number }
   /** Field works: a `construct` the sim would not take. `no_builder`: no id named was a living,
    *  surface `construct` unit that could take the order. `no_structure_slot` (GH-1798): every structure
    *  id is built or held by an unstaked site, so the site could never stake. The runtime refunds on this. */
-  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot' }
+  | { kind: 'constructRefused'; tick: number; structType: number; x: number; y: number; reason: PlacementRefusal | 'no_site_slot' | 'no_builder' | 'no_structure_slot'; dir?: number; len?: number }
   /** Field works: the first builder arrived and the footprint is now a structure, at progress 0. */
   | { kind: 'constructStaked'; tick: number; site: number; structure: number }
   /** Field works: progress reached ONE; the site row is free again. */
@@ -1890,6 +2143,13 @@ export type SimEvent =
   /** Field works: a site was cancelled. `structure` -1 when it was never staked; `progress` is
    *  what had been built (0 unstaked), for the runtime's refund. */
   | { kind: 'constructCancelled'; tick: number; site: number; structure: number; progress: Fx }
+  /** GH-73 (B1): a run's tile under work reached ONE (it replaces `structureComplete` for a run). `cursor` is the index of the
+   *  tile just completed; the next tile, if any, is the site's work from now on. */
+  | { kind: 'constructTileComplete'; tick: number; site: number; structure: number; cursor: number }
+  /** GH-73 (B1): a run is over and its row is free; what the runtime settles a run's charge on. `cursor` and `len` are the
+   *  run's at the end; `unstaked` is how many of its tiles were never staked (refunded in full); `structure` is the cursor
+   *  tile's structure when a cancel removed it (else -1), with `progress` what it had reached (0 otherwise). */
+  | { kind: 'runEnded'; tick: number; site: number; cursor: number; len: number; reason: RunEndReason; structure: number; progress: Fx; unstaked: number }
   /**
    * A mission `remove` trigger took this entity off the board — the enemy's
    * act, never the player's, and never a death. Emitted by `removeFromPlay`,
@@ -1911,14 +2171,15 @@ export type SimEvent =
  */
 export const SIM_EVENT_KINDS = [
   'spawn', 'contact', 'fire', 'aps', 'impact', 'component', 'nearMiss', 'submunition', 'ambushSprung', 'formationSprung', 'formationContact', 'formationReleased', 'formationCall',
-  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'gateOpened', 'gateClosed', 'garrison',
-  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'pinned', 'unpinned', 'destroyed',
-  'fieldFixed', 'beam',
+  'strike', 'smokeLaid', 'revealed', 'structureHit', 'structureDestroyed', 'structureBreached', 'gateOpened', 'gateClosed', 'garrison',
+  'transport', 'ventOpened', 'tunnelContact', 'surfaced', 'submerged', 'tunnelCollapsed', 'chargeSet', 'chargeDetonated', 'deviceDetonated', 'deviceContact', 'deviceDefused', 'routed', 'rallied', 'surrendered', 'prisonerTaken', 'pinned', 'unpinned', 'destroyed',
+  'fieldFixed', 'repaired', 'storesEmpty', 'restocked', 'beam',
   'removed', 'woundedDown', 'manKilled', 'bledOut', 'woundEvacuated', 'woundStabilised',
   'woundAdmitted', 'woundRejoined', 'woundLost',
   'setupReady', 'setupBell', 'fortified', 'fortifyRefused', 'unfortified', 'unfortifyRefused',
   'landRefused', 'constructQueued', 'constructRefused', 'constructStaked', 'structureComplete', 'constructCancelled',
   'orderRefused', // GH-298 (officers S5)
+  'constructTileComplete', 'runEnded',
 ] as const satisfies readonly SimEvent['kind'][];
 
 /** Compile-time proof the list above covers the whole union.
@@ -1962,6 +2223,9 @@ export interface SimConfig {
    *  config. Absent: `[true, false]`, single-player's rule. Side 2 (civilians)
    *  is never human-held. Not hashed (R-2). */
   humanHeld?: readonly [boolean, boolean];
+  /** GH-3031: whether this world takes the `breach` mode of `demolish`. Absent: false, and such an order is refused
+   *  whole. Fixed for the world's life. Not hashed. */
+  breach?: boolean;
 }
 
 /** Read-only detection factors for one observer→target pair (debug overlay). */
@@ -2015,6 +2279,14 @@ let flipFoot = new Int32Array(0);
 let flipFootN = 0;
 let flipVeh = new Int32Array(0);
 let flipVehN = 0;
+/** GH-73 B5: the tiles whose FOOT COST a structure op moved (a costed barrier staked, fallen or removed). Read by foot
+ *  fields only; `blocked` did not flip under them. */
+let flipCost = new Int32Array(0);
+let flipCostN = 0;
+/** GH-73 B5: the speed a foot unit keeps on a tile of each foot cost the column can hold, `COST_ORTH / (COST_ORTH + c)` as
+ *  Q16.16 (`footSlowFor`), made once at module load from integers. A barrier type's own `footSlow` is the same entry. */
+const FOOT_SLOW = new Int32Array(256);
+for (let c = 0; c < 256; c++) FOOT_SLOW[c] = footSlowFor(c);
 let flipDepth = 0;
 let flipClash = false;
 
@@ -2117,10 +2389,35 @@ const SEP_FOOT_VISIT_CIRCLE = 1;
 const SEP_FOOT_VISIT_HULL = 2;
 const SEP_FOOT_CELL_SHIFT_RAW = 16 + SEP_FOOT_CELL_SHIFT_TILES;
 
+/** GH-73 (B1): a run's shape is legal: dir 0..3, len 1..MAX_RUN_TILES, both whole. */
+function validRun(dir: number, len: number): boolean {
+  return Number.isInteger(dir) && dir >= 0 && dir <= 3 && Number.isInteger(len) && len >= 1 && len <= MAX_RUN_TILES;
+}
+
+/** GH-73 (B1): a run's step along x for its direction (0 east, 1 south, 2 west, 3 north). */
+export function runDx(dir: number): number {
+  return dir === 0 ? 1 : dir === 2 ? -1 : 0;
+}
+
+/** GH-73 (B1): a run's step along y for its direction. */
+export function runDy(dir: number): number {
+  return dir === 1 ? 1 : dir === 3 ? -1 : 0;
+}
+
+/** Why a run ended (`runEnded`), GH-73 B1: laid to its last tile, taken down by `cancelConstruct`, its tile under work
+ *  destroyed, or a stake refused by the anchor seal (design §2.2, §2.3). */
+export type RunEndReason = 'complete' | 'cancelled' | 'wrecked' | 'sealed';
+
 function distSqFx(dx: Fx, dy: Fx): Fx {
   const x = dx >> 8;
   const y = dy >> 8;
   return (x * x + y * y) | 0;
+}
+
+/** GH-3260: how near a wing must pass a point to have reached it, squared: its turning circle and one step (see `Sim.flyWing`). */
+function wingReachSq(type: UnitType): Fx {
+  const r = fx.add(type.wingRadius, type.stepPerTick);
+  return fx.mul(r, r);
 }
 
 /** Vehicle-separation diagnostics for tools (GH-421): see `Sim.sepDiag`. */
@@ -2141,6 +2438,15 @@ interface DetectionScan {
   all: boolean;
 }
 const DET_SCAN = new WeakMap<object, DetectionScan>();
+
+/** GH-3031: `demoMode`, one byte a unit. Written on every accepted `demolish`, so an old mode never sticks. */
+const DEMO_MODE_NONE = 0;
+/** On a breach order (the `breach` mode of `demolish`). */
+const DEMO_MODE_BREACH = 1;
+/** A demolisher that has breached, or whose breach ended, or that took a repair order (GH-3290, `repairHolds`): no automatic
+ *  demolition until an order sends it somewhere. `halt`, a held stance and a fire order keep the hold (design section 8,
+ *  trap 2; `breachOrderEnds` and `breachStops`). */
+const DEMO_MODE_BREACHED = 2;
 
 export class Sim {
   readonly width: number;
@@ -2176,6 +2482,16 @@ export class Sim {
    *  registers the whole catalogue). hash() folds `barrierWheel` only while set (the deferred fold, field works' D1 shape),
    *  so a world with no wheeled barrier hashes exactly as it did. Never cleared. */
   private barrierLive = false;
+  /** GH-73 B5 (GH-66 S4): the per-tile foot cost, `barrier.foot_cost` of the live costed barrier standing on the tile, else 0.
+   *  Foot fields add it to the step INTO the tile; vehicle and air fields never read it; a foot unit standing on the tile
+   *  walks at `FOOT_SLOW[cost]` of its speed (`stepMovement`). State (a stake and a collapse flip it), hashed behind
+   *  `footCostLive`. Only a wheeled barrier carries a cost (`structures.ts`), so a costed tile is never in `blocked`. */
+  private readonly footCost: Uint8Array;
+  /** GH-73 B5: true once a structure whose type has a foot cost is raised. hash() folds `footCost` only while set, and the
+   *  fields and `stepMovement` read the column only while set, so a world with no costed barrier hashes, paths and walks
+   *  exactly as it did. Its own flag, not `barrierLive`: a world of Jersey barriers (wheeled, no cost) folds no new word.
+   *  Never cleared. */
+  private footCostLive = false;
   readonly cover: Uint8Array;
   /** Elevation level 0-9 per tile, row-major. Stored and hashed; line of sight
    *  reads it (E2) and, since T1-A, so does the flow field -- a climb costs
@@ -2258,6 +2574,16 @@ export class Sim {
    *  the focus is held. Hashed, and added with the column above so the focus
    *  behaviour that follows is hash-neutral. */
   private readonly focusLost: Uint16Array;
+  /** GH-2978: connected ground, one label per tile (0 = blocked), for the foot mask and for the vehicle mask.
+   *  Two tiles share a label exactly when a flow field leads from one to the other. A pure function of the mask,
+   *  rebuilt lazily (`reachLabelsFor`) after any change to it. Scratch: never hashed, never in a snapshot. */
+  private readonly reachFoot: Int32Array;
+  private readonly reachVehicle: Int32Array;
+  // Each flag says its label set is fresh, and is fresh at ONE number only (`REACH_FRESH`), not as a boolean: both
+  // are read before they are written, so any other value, the fresh world's 0 or the rubbish a poisoned fork
+  // witness leaves in a scratch row, has to read as stale and cost a rebuild, never pass rubbish labels as good.
+  private reachFootOk = 0;
+  private reachVehicleOk = 0;
   /** GH-698: air flight state, AIR_AIRBORNE..AIR_LIFTING (tuning.ts). 0 (AIRBORNE)
    *  for every ground unit, and for every non-carrier aircraft until a mobility kill
    *  brings it down (#706 §3.5, the forced landing). Folded into hash() only once
@@ -2272,6 +2598,13 @@ export class Sim {
    *  non-carrier aircraft leaves AIRBORNE. hash() folds the air block only while set,
    *  so no world without either moves any pin. Same shape as field works' `fwLive` (D1). */
   private airLive = false;
+  // GH-3261 (GH-57 E3): where an aircraft with a `sortie` block goes home to. `sortieHome` is the structure whose line built it, -1 for one that
+  // no camp built; `sortieHomeX`/`sortieHomeY` that camp's exit, or where it spawned. Written at spawn and by
+  // `setSortieHome`, never by the flight itself. Folded into hash() only once `sortieLive` is set: the first type with a `sortie`.
+  private readonly sortieHome: Int32Array;
+  private readonly sortieHomeX: Int32Array;
+  private readonly sortieHomeY: Int32Array;
+  private sortieLive = false;
   // GH-707 (wounded and rescue, P1 engine). Every column below is folded into hash() only
   // once `woundLive` is set -- the `airLive`/`fwLive` deferred fold -- so a world with no
   // wound-related type moves no pin. Defaults are written in `spawn`.
@@ -2289,7 +2622,7 @@ export class Sim {
   private readonly bleedTicks: Int32Array;
   /** Ticks of treatment left at an aid post (ADMITTED). */
   private readonly woundTimer: Int32Array;
-  /** MED_IDLE..MED_DELIVERING (tuning.ts), a medic's automatic behaviour. */
+  /** MED_IDLE..MED_TO_WOUNDED_ORDERED (tuning.ts), a medic's behaviour. */
   private readonly medState: Uint8Array;
   /** The wounded a medic is working on, -1 when none. */
   private readonly medTarget: Int32Array;
@@ -2318,6 +2651,25 @@ export class Sim {
    *  role `wounded`, or `addStructure` places (or stakes) a structure with `aid`. hash() folds the wound block only
    *  while set, so no world without wound content moves any pin. */
   private woundLive = false;
+  // GH-18 (surrender and prisoners, design GH-2794 §3.1). Every column below is folded into hash() only once
+  // `surrenderLive` is set, the `woundLive`/`fmLive` deferred fold, and only `enableSurrender()` sets it, so a world
+  // that never calls it moves no pin. Each column leaves its default only while the flag is set.
+  /** 1 for a prisoner on the board: out of the fight, never fires, never picked by a scan. It stays 1 if he is then
+   *  killed (`alive` 0), so a reader of his `destroyed` event can tell a prisoner died; `sendToRear` clears it. */
+  private readonly prisoner: Uint8Array;
+  /** 1 once a prisoner has been sent to the rear: `alive` 0, distinct from `removed` and from a death. */
+  private readonly rearSent: Uint8Array;
+  /** The side-0 unit he surrendered to, -1 none: the `surrendered` event's `by`. */
+  private readonly prisonerBy: Int32Array;
+  /** Ticks a guard has stood within PRISONER_GUARD_REACH of this prisoner, cumulative. */
+  private readonly prisonerGuard: Int32Array;
+  /** The tick hostile fire last LANDED on this unit (suppression or damage from the other side): the quiet clock.
+   *  Written only while `surrenderLive`; `enableSurrender()` fills every slot with -SURRENDER_QUIET_TICKS. */
+  private readonly lastHostileTick: Int32Array;
+  /** 1 for a unit that never surrenders (`exemptFromSurrender`). */
+  private readonly surrenderExempt: Uint8Array;
+  /** GH-18: true once `enableSurrender()` has run. Never set by a plain `Sim`. */
+  private surrenderLive = false;
   /** Structure this unit is currently engaging, -1 when none. */
   private readonly curStructure: Int32Array;
   private readonly mobilityKilled: Uint8Array;
@@ -2360,8 +2712,23 @@ export class Sim {
    *  until the count falls below it again. Hashed, after the columns it was added to. */
   private readonly sepWait: Uint8Array;
   /** 1 when the hull's last separation test was blocked (a ghosted step included): the valve count
-   *  falls only on a free tick that follows a free tick. Hashed, after `sepWait`. */
+   *  falls only on a free tick that follows a free tick. 2 or more (`sepPassMark`, from the goal's tile) while the
+   *  hull is going round a parked one (GH-2962): the count is then never paid off. Hashed, after `sepWait`. */
   private readonly sepLast: Uint8Array;
+  /** GH-2990, the pass-through rule: what a hull owes before it may stop (`SEP_THRU_*` in tuning.ts). A stop of the
+   *  sim's own making is refused while the hull is inside a standing hull, and is never revoked once accepted.
+   *  Hashed, after `sepLast`, once `sepThruLive`. */
+  private readonly sepThru: Uint8Array;
+  /** GH-2990: the hash latch for `sepThru`, set by the first stop the rule refuses and never cleared. A world in
+   *  which no stop was ever refused hashes as it did before the rule (accepted stops, 255, are written there too,
+   *  and join the hash with the first refusal). */
+  private sepThruLive = false;
+  /** GH-2990: where a stop of this hull was last refused (0, 0 is "nowhere"; no order writes it). A stop is
+   *  refused once in a place: not again until the hull is SEP_THRU_TILES from here (`sepMayRefuse`). While `sepThru`
+   *  is 1..SEP_THRU_TICKS it is also the origin of that halt's own, shorter distance limit (`sepHaltFar`). Hashed
+   *  with `sepThru`. */
+  private readonly sepThruX: Int32Array;
+  private readonly sepThruY: Int32Array;
   /** Bucket grid of this tick's separation participants (4-tile cells; `sepHead` per cell, `sepNext`
    *  per unit, -1 ends a chain). Rebuilt at the top of stepMovement; scratch, never hashed. */
   private readonly sepHead: Int32Array;
@@ -2379,6 +2746,8 @@ export class Sim {
    *  `disembark`, read by `stepMovement`: scratch, never hashed, never encoded. */
   private readonly sepOff: Uint8Array;
   private readonly sepCap = new Int32Array(15);
+  /** GH-2962: the goal point and a parked hull, apart from `sepCap`, whose 0 and 5 hold the mover's own step. */
+  private readonly sepGoalCap = new Int32Array(10);
   private readonly sepOut = new Int32Array(4);
   /** True once any separating type is registered; with none, stepMovement pays nothing. */
   private sepLive = false;
@@ -2517,6 +2886,9 @@ export class Sim {
   private readonly braceClock: Int32Array;
   private readonly demoTicks: Int32Array;
   private readonly demoTarget: Int32Array;
+  /** GH-3031: 0 = no breach, 1 = this unit's `demolishOrder` is a breach, 2 = a demolisher held off the automatic
+   *  demolition since a breach of its ended (`endBreachHeld`). Written on every accepted `demolish`. */
+  private readonly demoMode: Uint8Array;
   /**
    * Structure the player explicitly designated for demolition, -1 when none.
    *
@@ -2706,6 +3078,22 @@ export class Sim {
   /** GH-298: true once a unit of an officer type has spawned. Gates every officer read and the hash fold. Never
    *  cleared; not hashed itself (a function of the spawned types, the `unitAuraLive` reasoning). */
   private officerLive = false;
+  // --- ordered repair (GH-10 S2, the design ruled on GH-10). Every column folds into hash() only behind `repairLive`.
+  /** GH-10 S2: per REPAIRER, the hull it is ordered onto, -1 for none. Set by an accepted `repair` order; cleared by any later order
+   *  naming the repairer, and by `stepRepairers` when the job ends (done, the hull gone, the repairer dead, routed or aboard). */
+  private readonly repairTarget: Int32Array;
+  /** GH-10 S2: per PATIENT, the repairer working it this tick (the lowest id in place: ordered onto it, still and adjacent), -1 for
+   *  none. Rewritten for every unit at the top of every `stepUpkeep` (`assignRepairers`) before any read. */
+  private readonly repairBy: Int32Array;
+  /** GH-10 S2: per PATIENT, the step under way (REPAIR_STEP_*), NONE while nobody is in place. */
+  private readonly repairStep: Uint8Array;
+  /** GH-10 S2: per PATIENT, the GEAR or GUN step's clock in ticks, 0..the worker's `componentTicks`. The clock belongs to the hull, so a
+   *  stand-by repairer that takes over keeps it. STUCK counts on `fieldFixTicks`, and HP has no clock. */
+  private readonly repairTicks: Int32Array;
+  /** GH-10 S2 (D13): true once one `repair` order has been accepted. hash() folds the four columns only while set (the deferred fold, as
+   *  `fmLive`), and every repair pass returns at once while it is false, so a world that never orders a repair runs exactly the code it
+   *  ran before and moves no pin. Never cleared. */
+  private repairLive = false;
   // --- field works (#277) state block. Every array is declared and hashed
   // here (Task 2) even where a later task is its only writer; see hash() for
   // why the block folds only once `fwLive` is set (D1).
@@ -2757,11 +3145,34 @@ export class Sim {
    *  `isConstructing` (the render's `work` clip); never read by the sim, never hashed. */
   private readonly constructedAt: Int32Array;
   /** Field works: `placementReason`'s seal flood. A BFS queue and a per-cell visit stamp
-   *  (a cell is visited when it equals `sealGen`), preallocated so the flood allocates
+   *  (`clearSeal` zeroes it as each question starts, and each flood stamps its own number), preallocated so the flood allocates
    *  nothing. Scratch, never hashed. */
   private readonly sealQueue: Int32Array;
   private readonly sealStamp: Int32Array;
   private sealGen = 0;
+  /** GH-73 (B1): the run columns of the site table. `siteDir` 0 east, 1 south, 2 west, 3 north; `siteLen` the tiles in the
+   *  run, 1 for every footprint work; `siteCursor` the tile under work, 0 to `siteLen` - 1. For a run, `siteStructure` is the
+   *  CURSOR tile's structure, -1 while that tile is unstaked. Zero on a free row. Hashed behind `runLive` (inside the FW block). */
+  private readonly siteDir: Int8Array;
+  private readonly siteLen: Uint8Array;
+  private readonly siteCursor: Uint8Array;
+  /** GH-73 (B1): true once a `construct` of a run type is accepted, at any length (twelve one-tile runs must turn it on as
+   *  surely as one twelve-tile run). hash() folds the run columns and the anchor digest only while it is set, and a footprint
+   *  work takes the vehicle anchor check only then, so a world with field works and no run hashes and plays as it did. Never cleared. */
+  private runLive = false;
+  /** GH-73 (B1): the seal anchors (`setSealAnchors` at load, `addSealAnchor` when a line is appended), each snapped once at
+   *  registration to the nearest open tile of the foot mask and of the vehicle mask (-1 where that mask has none):
+   *  `sealAnchorTile[2k]` on foot, `[2k + 1]` on wheels. The first `sealAnchorCount` pairs are live; `sealAnchorSkipped` counts
+   *  the registrations with no open tile on a mask. State, and folded as one digest word behind `runLive`. */
+  private readonly sealAnchorTile: Int32Array;
+  private sealAnchorCount = 0;
+  private sealAnchorSkipped = 0;
+  /** GH-73 (B1): the anchor seal's scratch. `sealBar` is 1 on a tile counted blocked for the labelling in hand (the candidate,
+   *  live runs' unstaked tiles), cleared as each check starts; `anchorBefore`/`anchorAfter` are each anchor's
+   *  component in the two labellings. Never hashed, never read across ticks. */
+  private readonly sealBar: Uint8Array;
+  private readonly anchorBefore: Int32Array;
+  private readonly anchorAfter: Int32Array;
   private readonly stCx: Int32Array;
   private readonly stCy: Int32Array;
   private readonly stMinX: Int32Array;
@@ -2790,6 +3201,21 @@ export class Sim {
   /** GH-884: true once a type carrying `hull.aps.reserve` is registered (the deferred fold, `airLive`'s shape).
    *  It must never key on `hasAps`: the golden d_tank has APS and no reserve, and its pin stays flat. */
   private apsStockLive = false;
+  /** GH-3016: rounds left in each weapon slot (`[id * 2 + slot]`), written at spawn and by each shot of a weapon with a
+   *  `magazine`; 0 and never read for any other weapon (`dry`). Hashed behind `storesLive`. */
+  private readonly storesLeft: Int32Array;
+  /** GH-3016: true once a type with a weapon `magazine` is registered (the deferred fold, `apsStockLive`'s shape). */
+  private storesLive = false;
+  /** GH-3282 (missile resupply S2): ticks a round of restock takes for this unit under the best supply point covering
+   *  it, 0 when none does. An aura column: rewritten by stepAuras every AURA_CADENCE_TICKS, and only for a `stocked`
+   *  type. Hashed behind `storesLive && restockLive`. */
+  private readonly auraRestock: Int32Array;
+  /** GH-3282: ticks counted toward this unit's next round, 0..auraRestock - 1 (`stepRestock`). Hashed with `auraRestock`. */
+  private readonly restockClock: Int32Array;
+  /** GH-3282: true once a unit or structure type with a `restock_s` effect is registered (the deferred fold, `storesLive`'s
+   *  shape). The restock pass, its two columns and their fold all wait for this AND `storesLive`: a world with magazines
+   *  and no supply point (the magazine world) and one with supply points and no magazine both play and hash as before. */
+  private restockLive = false;
   /** contact confidence and state per (side, target): index side*capacity+target */
   private readonly contact: Int32Array;
   private readonly contactState: Uint8Array;
@@ -2895,6 +3321,7 @@ export class Sim {
     readonly mobilityKilled: Uint8Array;
     readonly sepWait: Uint8Array;
     readonly sepLast: Uint8Array;
+    readonly sepThru: Uint8Array;
     /** #706: slowed (half step). */
     readonly mobilityDamaged: Uint8Array;
     /** #706: a stuck ground hull's field-fix clock, 0..FIELD_FIX_TICKS. */
@@ -2903,10 +3330,16 @@ export class Sim {
     readonly apsAmmo: Int32Array;
     /** GH-884: reserve rounds behind the magazine (0 for a type with no `reserve`). */
     readonly apsReserveLeft: Int32Array;
+    /** GH-3016: rounds left per weapon slot (`[id * 2 + slot]`); meaningful only where the weapon's `magazine` is not -1. */
+    readonly storesLeft: Int32Array;
     readonly veterancy: Uint8Array;
     /** Current primary engagement target per unit, -1 when none. */
     readonly curTarget: Int32Array;
     readonly routed: Uint8Array;
+    /** GH-18: 1 for a prisoner on the board (render's pose reads it). */
+    readonly prisoner: Uint8Array;
+    /** GH-18: 1 once sent to the rear (`alive` 0, not a death). */
+    readonly rearSent: Uint8Array;
     /** Structure the unit is fighting from, -1 when in the open. */
     readonly garrisonedIn: Int32Array;
     /** Structure a unit has been ordered into but has not reached; -1 none. */
@@ -3005,6 +3438,11 @@ export class Sim {
     readonly y: Int32Array;
     readonly side: Int8Array;
     readonly structure: Int32Array;
+    /** GH-73 (B1): a run's direction, length and the tile under work (0, 1 and 0 for a footprint work). `structure` is the
+     *  cursor tile's for a run, -1 while that tile is unstaked. */
+    readonly dir: Int8Array;
+    readonly len: Uint8Array;
+    readonly cursor: Uint8Array;
   };
 
   private readonly seed: number;
@@ -3047,6 +3485,11 @@ export class Sim {
 
   /** 1 = a person holds that side; index 2 (civilians) stays 0. */
   private readonly humanHeldBySide = new Uint8Array(3);
+  /** GH-3031: this world takes breach orders (`SimConfig.breach`). */
+  private readonly breachOpen: boolean;
+  /** GH-3031: set by the first accepted breach order, and (GH-3290) by the first repair order a demolisher takes, which
+   *  holds it in the same mode: "the `demoMode` column is in use". Every read of the column and the hash fold sit behind it. */
+  private breachLive = false;
 
   constructor(config: SimConfig) {
     const held = config.humanHeld ?? [true, false];
@@ -3055,6 +3498,7 @@ export class Sim {
     }
     this.humanHeldBySide[0] = held[0] ? 1 : 0;
     this.humanHeldBySide[1] = held[1] ? 1 : 0;
+    this.breachOpen = config.breach === true;
     this.width = config.width;
     this.height = config.height;
     this.capacity = config.capacity;
@@ -3067,6 +3511,7 @@ export class Sim {
     this.boulder = new Uint8Array(tiles);
     this.blockedVehicleMask = this.blocked;
     this.barrierWheel = new Uint8Array(tiles);
+    this.footCost = new Uint8Array(tiles);
     this.cover = new Uint8Array(tiles);
     this.elevation = new Uint8Array(tiles);
     this.openGrid = new Uint8Array(tiles);
@@ -3109,6 +3554,9 @@ export class Sim {
     this.airState = new Uint8Array(n);
     this.airTimer = new Uint16Array(n);
     this.airWant = new Uint8Array(n);
+    this.sortieHome = new Int32Array(n).fill(-1);
+    this.sortieHomeX = new Int32Array(n);
+    this.sortieHomeY = new Int32Array(n);
     this.figuresUp = new Uint8Array(n);
     this.scars = new Uint8Array(n);
     this.woundParent = new Int32Array(n).fill(-1);
@@ -3136,6 +3584,9 @@ export class Sim {
     this.displaced = new Uint8Array(n);
     this.sepWait = new Uint8Array(n);
     this.sepLast = new Uint8Array(n);
+    this.sepThru = new Uint8Array(n);
+    this.sepThruX = new Int32Array(n);
+    this.sepThruY = new Int32Array(n);
     this.fmGroup = new Int16Array(n).fill(-1);
     this.restFacing = new Uint16Array(n).fill(FM_FACING_NONE);
     this.fmArrive = new Uint8Array(n);
@@ -3176,6 +3627,7 @@ export class Sim {
     this.braceClock = new Int32Array(n);
     this.demoTicks = new Int32Array(n);
     this.demoTarget = new Int32Array(n).fill(-1);
+    this.demoMode = new Uint8Array(n);
     this.demolishOrder = new Int32Array(n).fill(-1);
     this.chargeOrder = new Int32Array(n).fill(-1);
     this.chargeTicks = new Int32Array(n);
@@ -3224,6 +3676,12 @@ export class Sim {
     this.siteY = new Int32Array(MAX_SITES);
     this.siteSide = new Int8Array(MAX_SITES);
     this.siteStructure = new Int32Array(MAX_SITES).fill(-1);
+    this.siteDir = new Int8Array(MAX_SITES);
+    this.siteLen = new Uint8Array(MAX_SITES);
+    this.siteCursor = new Uint8Array(MAX_SITES);
+    this.sealAnchorTile = new Int32Array(2 * MAX_SEAL_ANCHORS).fill(-1);
+    this.anchorBefore = new Int32Array(MAX_SEAL_ANCHORS);
+    this.anchorAfter = new Int32Array(MAX_SEAL_ANCHORS);
     this.buildSite = new Int8Array(n).fill(-1);
     this.auraHealRate = new Int32Array(n);
     this.auraHealCap = new Int32Array(n);
@@ -3247,7 +3705,10 @@ export class Sim {
     this.firstEngager = new Int32Array(n).fill(FIRST_ENGAGER_UNSET);
     this.constructedAt = new Int32Array(n).fill(-1);
     this.sealQueue = new Int32Array(tiles);
+    this.reachFoot = new Int32Array(tiles);
+    this.reachVehicle = new Int32Array(tiles);
     this.sealStamp = new Int32Array(tiles);
+    this.sealBar = new Uint8Array(tiles);
     this.stCx = new Int32Array(sc);
     this.stCy = new Int32Array(sc);
     this.stMinX = new Int32Array(sc);
@@ -3257,6 +3718,12 @@ export class Sim {
     this.structureOfTile = new Int32Array(tiles).fill(-1);
     this.pinnedTicks = new Int32Array(n);
     this.routed = new Uint8Array(n);
+    this.prisoner = new Uint8Array(n);
+    this.rearSent = new Uint8Array(n);
+    this.prisonerBy = new Int32Array(n).fill(-1);
+    this.prisonerGuard = new Int32Array(n);
+    this.lastHostileTick = new Int32Array(n);
+    this.surrenderExempt = new Uint8Array(n);
     this.lastDamagedTick = new Int32Array(n).fill(-100000);
     this.veterancy = new Uint8Array(n);
     this.apsAmmo = new Int32Array(n);
@@ -3264,7 +3731,14 @@ export class Sim {
     this.apsRecent = new Int32Array(n);
     this.apsLastTick = new Int32Array(n).fill(-100000);
     this.apsReserveLeft = new Int32Array(n);
+    this.storesLeft = new Int32Array(n * 2);
+    this.auraRestock = new Int32Array(n);
+    this.restockClock = new Int32Array(n);
     this.apsRearmClock = new Int32Array(n);
+    this.repairTarget = new Int32Array(n).fill(-1);
+    this.repairBy = new Int32Array(n).fill(-1);
+    this.repairStep = new Uint8Array(n);
+    this.repairTicks = new Int32Array(n);
     this.contact = new Int32Array(2 * n);
     this.contactState = new Uint8Array(2 * n);
     this.seenThisTick = new Uint8Array(2 * n);
@@ -3310,14 +3784,18 @@ export class Sim {
       mobilityKilled: this.mobilityKilled,
       sepWait: this.sepWait,
       sepLast: this.sepLast,
+      sepThru: this.sepThru,
       mobilityDamaged: this.mobilityDamaged,
       fieldFixTicks: this.fieldFixTicks,
       firepowerKilled: this.firepowerKilled,
       apsAmmo: this.apsAmmo,
       apsReserveLeft: this.apsReserveLeft,
+      storesLeft: this.storesLeft,
       veterancy: this.veterancy,
       curTarget: this.curTarget,
       routed: this.routed,
+      prisoner: this.prisoner,
+      rearSent: this.rearSent,
       garrisonedIn: this.garrisonedIn,
       garrisonGoal: this.garrisonGoal,
       curStructure: this.curStructure,
@@ -3384,6 +3862,9 @@ export class Sim {
       y: this.siteY,
       side: this.siteSide,
       structure: this.siteStructure,
+      dir: this.siteDir,
+      len: this.siteLen,
+      cursor: this.siteCursor,
     };
   }
 
@@ -3395,8 +3876,17 @@ export class Sim {
     const type = unitTypeFromJson(json);
     // GH-698, Q-A: the first air carrier type turns the air block's hash fold on.
     if (type.isAirCarrier) this.airLive = true;
+    // GH-3261: the first type that flies sorties turns on the air block, which holds its landing, and the sortie block, which holds its home.
+    if (type.sortie !== null) {
+      this.airLive = true;
+      this.sortieLive = true;
+    }
     // GH-884: the first type with an APS reserve turns the stock fold on. Never `hasAps`.
     if (type.apsReserve >= 0) this.apsStockLive = true;
+    // GH-3016: the first type with a weapon magazine turns the stores fold on.
+    if (type.weapons.some((w) => w.magazine >= 0)) this.storesLive = true;
+    // GH-3282: the first type that restocks (a carrier's effect) turns the restock fold on, with `storesLive`.
+    if (type.aura !== null && type.aura.some((e) => e.restockTicks > 0)) this.restockLive = true;
     // GH-707: the first wound-related type turns the wound block's hash fold on.
     if (type.wounds !== null || type.rescue !== null || type.canCarry !== null || type.isWounded) {
       this.woundLive = true;
@@ -3565,6 +4055,9 @@ export class Sim {
       flipDepth--;
       if (flipDepth === 0) flipClash = false;
     }
+    // GH-2978: every caller is here because a mask or a height moved, so the ground labels are stale.
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const n = this.fields.length;
     if (n === 0) return;
     if (this.fieldLive.length < n) this.fieldLive = new Uint8Array(n);
@@ -3583,17 +4076,25 @@ export class Sim {
         if (live[idx] === 1) {
           // An air field reads nothing terrain can change; it stays as it is.
           if (d === DOMAIN_AIR) continue;
+          const foot = this.fieldFootCost(d);
           if (repairable) {
             // Exact incremental repair (GH-913 L2): the same bytes `compute` would leave, for a cost
             // proportional to what the change touches. A field whose mask did not flip is already right.
             const veh = d === DOMAIN_VEHICLE && this.hasBoulders;
             const flips = veh ? flipVeh : flipFoot;
             const flipN = veh ? flipVehN : flipFootN;
-            if (flipN > 0) this.fields[idx].repair(mask, elev, flips, flipN, change === 'opened');
+            // GH-73 B5: a foot field also takes the foot-cost flips. One op flips a mask or a cost, never both (a costed
+            // barrier is wheeled, so it never writes `blocked`); were both ever non-empty, the field is recomputed whole.
+            const costN = d === DOMAIN_FOOT ? flipCostN : 0;
+            if (flipN > 0 && costN > 0) {
+              const gx = goal % this.width;
+              this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
+            } else if (flipN > 0) this.fields[idx].repair(mask, elev, flips, flipN, change === 'opened', foot);
+            else if (costN > 0) this.fields[idx].repair(mask, elev, flipCost, costN, change === 'opened', foot, true);
             continue;
           }
           const gx = goal % this.width;
-          this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width);
+          this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
         } else {
           // Deleting the entry being visited is defined for a Map.
           byGoal.delete(goal);
@@ -3612,9 +4113,11 @@ export class Sim {
     if (flipFoot.length < tiles) {
       flipFoot = new Int32Array(tiles);
       flipVeh = new Int32Array(tiles);
+      flipCost = new Int32Array(tiles);
     }
     flipFootN = 0;
     flipVehN = 0;
+    flipCostN = 0;
   }
 
   /**
@@ -3629,11 +4132,18 @@ export class Sim {
     this.recomputeFields();
   }
 
-  /** Record tile `t` if the write that just happened changed what either mask says about it. */
-  private noteFlip(t: number, footWas: number, vehWas: number): void {
+  /** Record tile `t` if the write that just happened changed what either mask, or the foot cost (GH-73 B5), says about it. */
+  private noteFlip(t: number, footWas: number, vehWas: number, costWas: number): void {
     if (flipDepth !== 1) return;
     if ((footWas !== 0) !== (this.blocked[t] !== 0)) flipFoot[flipFootN++] = t;
     if (this.hasBoulders && (vehWas !== 0) !== (this.blockedVehicleMask[t] !== 0)) flipVeh[flipVehN++] = t;
+    if (costWas !== this.footCost[t]) flipCost[flipCostN++] = t;
+  }
+
+  /** GH-73 B5: the foot-cost column a field of domain `d` is computed with: the column for a foot field once a costed barrier
+   *  has stood, else null (a vehicle or air field, or a world with no cost), which adds nothing. */
+  private fieldFootCost(d: number): Uint8Array | null {
+    return d === DOMAIN_FOOT && this.footCostLive ? this.footCost : null;
   }
 
   /** The mask a unit of this domain STANDS on: what goals, slots and spreads
@@ -3680,6 +4190,9 @@ export class Sim {
     // (`addStructure`), not here: every world registers the whole structure catalogue (`standMapStructures`), so
     // a registration trigger would fold the block into every versus world (a mission registers the
     // wounded types and folds from tick 0 anyway).
+    // GH-3282: a structure type that restocks turns the restock fold on, with `storesLive`. At REGISTRATION, unlike the aid post
+    // above: nothing folds or runs until a type with a magazine is registered too, and a versus room is handed neither.
+    if (type.aura !== null && type.aura.supplies) this.restockLive = true;
     this.structureTypes.push(type);
     return this.structureTypes.length - 1;
   }
@@ -3702,6 +4215,10 @@ export class Sim {
     // the first tile is written, so every vehicle-mask flip below is recorded against the array that holds it.
     const wheeled = type.barrierWheeled;
     if (wheeled) this.splitVehicleMask();
+    // GH-73 B5: a costed barrier turns the foot-cost column on BEFORE its first tile is written. Every foot field computed
+    // until now read null, which is the all-zero column this is: the repair below starts from fields that agree with it.
+    const footCost = type.footCost;
+    if (footCost > 0) this.footCostLive = true;
     const id = this.structureCount_++;
     const w = this.width;
     let minX = w;
@@ -3719,10 +4236,12 @@ export class Sim {
         this.structureOfTile[t] = id;
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         if (wheeled) this.barrierWheel[t] = 1;
         else this.blocked[t] = 1;
+        if (footCost > 0) this.footCost[t] = footCost;
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         if (tx < minX) minX = tx;
         if (ty < minY) minY = ty;
         if (tx > maxX) maxX = tx;
@@ -3811,18 +4330,22 @@ export class Sim {
     this.stChargeTicks[s] = 0; // a cancelled site takes any charge on it along (E6 G1)
     this.stChargeBy[s] = -1;
     const wheeledGone = this.structureTypes[this.stTypeIdx[s]].barrierWheeled;
+    const costGone = this.structureTypes[this.stTypeIdx[s]].footCost > 0;
     this.beginFlips(this.stTiles[s].length);
     let flipped = false;
     try {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         // A wheeled barrier never wrote `blocked`: it takes only its own column away (GH-66 S1).
         if (wheeledGone) this.barrierWheel[t] = 0;
         else this.blocked[t] = 0;
+        // GH-73 B5: and its foot cost with it.
+        if (costGone) this.footCost[t] = 0;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         this.structureOfTile[t] = -1;
       }
       for (let i = 0; i < this.count; i++) {
@@ -3915,6 +4438,7 @@ export class Sim {
       if (this.tunnelIn[i] >= 0 || this.carriedBy[i] >= 0 || this.garrisonedIn[i] >= 0) continue;
       if (this.unitTypes[this.typeIdx[i]].isAir) continue;
       if (this.woundLive && this.horsDeCombat(i)) continue;
+      if (this.prisoner[i] === 1) continue; // GH-18: a prisoner opens nothing for his side
       const dx = fx.sub(this.posX[i], cx) >> 8;
       if (dx > r || dx < -r) continue;
       const dy = fx.sub(this.posY[i], cy) >> 8;
@@ -3966,7 +4490,7 @@ export class Sim {
         this.blocked[t] = to;
         // A boulder under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, this.footCost[t]);
       }
       flipped = true;
     } finally {
@@ -4288,13 +4812,15 @@ export class Sim {
     return null;
   }
 
-  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every live field-works
-   *  site not yet staked, since `tryStake` will spend one. Ids are never reused (R0.10), so a stake-and-cancel cycle burns
-   *  one for good, and without this the 257th `addStructure` threw out of the tick. Bounded by MAX_SITES; no allocation. */
+  /** Structure ids still free for a NEW structure (GH-1798): the table's room less one id held by every tile of a live
+   *  field-works site not yet staked, since `tryStake` will spend one on each. A footprint work holds one until it stakes; a run
+   *  (GH-73 B1) holds one for every unstaked tile, `siteLen - siteCursor`, less the cursor tile once it is staked. Ids are never
+   *  reused (R0.10), so a stake-and-cancel cycle burns one for good, and without this the 257th `addStructure` threw out of the
+   *  tick. Bounded by MAX_SITES; no allocation. */
   private structureSlotsFree(): number {
     let held = 0;
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 1 && this.siteStructure[k] < 0) held++;
+      if (this.siteAlive[k] === 1) held += this.siteLen[k] - this.siteCursor[k] - (this.siteStructure[k] >= 0 ? 1 : 0);
     }
     return MAX_STRUCTURES - this.structureCount_ - held;
   }
@@ -4369,6 +4895,44 @@ export class Sim {
     return this.woundLive && this.horsDeCombat(id);
   }
 
+  /** GH-18 (design GH-2794 §3): turn surrender on for this world. From here a routed side-1 foot unit can give
+   *  himself up, and the surrender columns fold into hash() whether or not anyone ever does, so a world that calls
+   *  this changes its hash from the next `hash()`. Every unit starts quiet: the fill covers every slot up to
+   *  capacity, so a unit spawned later starts quiet too (ids are never reused). Idempotent: a second call changes
+   *  nothing (it must not restart the quiet clocks). */
+  enableSurrender(): void {
+    if (this.surrenderLive) return;
+    this.surrenderLive = true;
+    this.lastHostileTick.fill(-SURRENDER_QUIET_TICKS);
+  }
+
+  /** GH-18: true once `enableSurrender()` has run. Read-only. */
+  get surrenderEnabled(): boolean {
+    return this.surrenderLive;
+  }
+
+  /** GH-18 (Q4): `id` never surrenders, whatever happens to him. Callable before or after `enableSurrender()`. */
+  exemptFromSurrender(id: number): void {
+    if (id >= 0 && id < this.count) this.surrenderExempt[id] = 1;
+  }
+
+  /** GH-18: is `id` a prisoner? True on the board, and still true if he was then killed (`alive` 0), so a reader of his
+   *  `destroyed` event can tell; false once he has been sent to the rear (`wasSentToRear`). Read-only. */
+  isPrisoner(id: number): boolean {
+    return id >= 0 && id < this.count && this.prisoner[id] === 1;
+  }
+
+  /** GH-18: was `id` sent to the rear as a prisoner? Read-only. */
+  wasSentToRear(id: number): boolean {
+    return id >= 0 && id < this.count && this.rearSent[id] === 1;
+  }
+
+  /** GH-18 (§3.2): is `id` out of the fight -- a man down (`isDown`) or a prisoner? The question every reader asks
+   *  that wants to know whether a man holds or contests anything. `isDown` keeps its own meaning. Read-only. */
+  outOfFight(id: number): boolean {
+    return this.isDown(id) || (id >= 0 && id < this.count && this.prisoner[id] === 1);
+  }
+
   /** Field works: true once the FW state block is folded into hash() (D1). Read-only. */
   get fieldWorksLive(): boolean {
     return this.fwLive;
@@ -4429,18 +4993,46 @@ export class Sim {
    *    ('blocked'); no tile a boulder field or ditch ('no_footing');
    * 2. every tile on one elevation level ('not_level', Q6);
    * 3. no tile under a live structure or a PENDING site ('overlap');
-   * 4. no seal: the footprint must not split the open ground ('seals_passage', Q5).
+   * 4. no seal: the footprint must not split the open ground ('seals_passage', Q5). A run is asked the anchor seal in its
+   *    place, and whether it would shut one of `side`'s own ground units in (`shutsIn`, GH-2957).
    * Roads, groves and knolls are open ground and allowed; a tunnel is not a
-   * rule (refusing over an unidentified route would leak it). `side` is in the
-   * signature for the runtime and the app; no rule reads it, because a site
-   * blocks the ground for everyone whoever owns it.
+   * rule (refusing over an unidentified route would leak it), and neither is a
+   * unit of another side, for the same reason. `side` is read by `shutsIn`
+   * alone: a site blocks the ground for everyone whoever owns it.
    */
-  placementReason(structType: number, tx: number, ty: number, side: number): PlacementRefusal | null {
-    void side;
+  placementReason(structType: number, tx: number, ty: number, side: number, dir?: number, len?: number): PlacementRefusal | null {
     const type = this.structureTypes[structType];
     if (type === undefined || type.buildable === null) throw new Error(`structure type ${structType} is not buildable`);
     const b = type.buildable;
-    return this.footprintRefusal(tx, ty, b.fw, b.fh);
+    if (!b.run) {
+      if (dir !== undefined || len !== undefined) throw new Error(`structure type ${type.id} is not a run type: no dir or len`);
+      const why = this.footprintRefusal(tx, ty, b.fw, b.fh);
+      if (why !== null) return why;
+      // GH-73 (B1): once a run is live, a footprint work may not close the VEHICLE map between two anchors either (GH-66 Q8),
+      // so a 2x2 dropped into the last gap of a berm line is refused. Before any run, the local rule above is the whole test.
+      // GH-2957: nor may it close a line's last gap on an own vehicle.
+      if (this.runLive && (this.anchorsSeal(tx, ty, b.fw, b.fh, false) || this.shutsIn(side, tx, ty, b.fw, b.fh, false, true))) return 'seals_passage';
+      return null;
+    }
+    // GH-73 (B1), a run (design §2.1): every tile, in run order, passes the footprint rules at 1x1 but the local seal, which
+    // is wrong for a line; then the run as a whole passes the anchor seal on the vehicle mask, and on the foot mask too for a
+    // type that stops men (`blocks: all`).
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (!validRun(d, n)) throw new Error(`run of ${type.id}: dir ${d} len ${n}, expected dir 0..3 and len 1..${MAX_RUN_TILES}`);
+    const dx = runDx(d);
+    const dy = runDy(d);
+    for (let k = 0; k < n; k++) {
+      const why = this.footprintRefusal(tx + dx * k, ty + dy * k, 1, 1, false);
+      if (why !== null) return why;
+    }
+    const x0 = dx < 0 ? tx - (n - 1) : tx;
+    const y0 = dy < 0 ? ty - (n - 1) : ty;
+    const rw = dx !== 0 ? n : 1;
+    const rh = dy !== 0 ? n : 1;
+    if (this.anchorsSeal(x0, y0, rw, rh, !type.barrierWheeled)) return 'seals_passage';
+    if (this.shutsIn(side, x0, y0, rw, rh, !type.barrierWheeled, true)) return 'seals_passage';
+    return null;
   }
 
   /**
@@ -4448,7 +5040,7 @@ export class Sim {
    * `buildable` block). Pure, and the same rules in the same order as above: 'off_map', 'blocked', 'no_footing',
    * 'not_level', 'overlap', 'seals_passage'.
    */
-  private footprintRefusal(tx: number, ty: number, fw: number, fh: number): PlacementRefusal | null {
+  private footprintRefusal(tx: number, ty: number, fw: number, fh: number, localSeal = true): PlacementRefusal | null {
     const w = this.width;
     if (tx < 0 || ty < 0 || tx + fw > w || ty + fh > this.height) return 'off_map';
     for (let y = ty; y < ty + fh; y++) {
@@ -4468,7 +5060,7 @@ export class Sim {
         if (this.pendingSiteAt(x, y) >= 0) return 'overlap';
       }
     }
-    if (this.footprintSeals(tx, ty, fw, fh)) return 'seals_passage';
+    if (localSeal && this.footprintSeals(tx, ty, fw, fh)) return 'seals_passage';
     return null;
   }
 
@@ -4479,13 +5071,31 @@ export class Sim {
     return t >= 0 && t === this.tickCount - 1;
   }
 
-  /** The live, NOT yet staked site whose footprint holds tile (x, y), or -1.
-   *  A staked site is a structure, already in `blocked` and `structureOfTile`. */
+  /** The live site holding tile (x, y) NOT yet staked, or -1. A staked tile is a structure, already in `blocked` and
+   *  `structureOfTile`. A run (GH-73 B1) holds its unstaked tiles from the cursor on (past it, once the cursor tile is
+   *  staked) for its whole life: skipping a run once its first tile stakes would drop the rest from the overlap check and
+   *  the seal. */
   private pendingSiteAt(x: number, y: number): number {
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 0 || this.siteStructure[k] >= 0) continue;
+      if (this.siteAlive[k] === 0) continue;
       const b = this.structureTypes[this.siteType[k]].buildable;
       if (b === null) continue;
+      if (b.run) {
+        const dx = runDx(this.siteDir[k]);
+        const dy = runDy(this.siteDir[k]);
+        let i: number;
+        if (dx !== 0) {
+          if (y !== this.siteY[k]) continue;
+          i = (x - this.siteX[k]) * dx;
+        } else {
+          if (x !== this.siteX[k]) continue;
+          i = (y - this.siteY[k]) * dy;
+        }
+        const first = this.siteCursor[k] + (this.siteStructure[k] >= 0 ? 1 : 0);
+        if (i >= first && i < this.siteLen[k]) return k;
+        continue;
+      }
+      if (this.siteStructure[k] >= 0) continue;
       const sx = this.siteX[k];
       const sy = this.siteY[k];
       if (x >= sx && x < sx + b.fw && y >= sy && y < sy + b.fh) return k;
@@ -4501,16 +5111,13 @@ export class Sim {
    * footprint is open ground and 4-connected in itself, so before it is added
    * every open 4-neighbour of it is in ONE component, and the footprint splits
    * that component exactly when the flood cannot reach them all around it.
-   * Allocates nothing: `sealQueue` and the generation-stamped `sealStamp` are
-   * preallocated scratch, never hashed.
+   * Allocates nothing: `sealQueue` and `sealStamp` are preallocated scratch,
+   * never hashed.
    */
   private footprintSeals(tx: number, ty: number, fw: number, fh: number): boolean {
     const w = this.width;
     const h = this.height;
-    if (this.sealGen >= 0x7fffffff) {
-      this.sealStamp.fill(0);
-      this.sealGen = 0;
-    }
+    this.clearSeal();
     const gen = ++this.sealGen;
     const stamp = this.sealStamp;
     const queue = this.sealQueue;
@@ -4556,6 +5163,334 @@ export class Sim {
     return true;
   }
 
+  /**
+   * GH-73 (B1): register the mission's seal anchors (design §2.3), once, before the first tick: the runtime's start passes
+   * `player_start`, every wave's `from` marker, `supply_entry`, each objective zone's centre tile and each production line's
+   * exit. Each is snapped to the nearest open tile of each mask (`snapOpenTile`); a mask with none holds -1 for it and the
+   * registration is counted in `sealAnchorSkipped`. Replaces any held. Throws on a tile off the map, past MAX_SEAL_ANCHORS, or
+   * after the first tick (a mid-mission anchor is `addSealAnchor`'s).
+   */
+  setSealAnchors(tiles: readonly (readonly number[])[]): void {
+    if (this.tickCount > 0) throw new Error('setSealAnchors is setup-only (before the first tick)');
+    this.sealAnchorCount = 0;
+    this.sealAnchorSkipped = 0;
+    this.sealAnchorTile.fill(-1);
+    for (const t of tiles) this.addSealAnchor(t[0], t[1]);
+  }
+
+  /** GH-73 (B1): one more seal anchor, at any tick (a production work's line exit, `MissionRuntime.appendLine`). Snapped as
+   *  `setSealAnchors` snaps. An anchor open on neither mask is counted and not kept. */
+  addSealAnchor(x: number, y: number): void {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= this.width || y >= this.height) {
+      throw new Error(`seal anchor (${x},${y}) is not a tile of this map`);
+    }
+    if (this.sealAnchorCount >= MAX_SEAL_ANCHORS) throw new Error(`more than ${MAX_SEAL_ANCHORS} seal anchors`);
+    const foot = this.snapAnchor(x, y, this.blocked);
+    const veh = this.snapAnchor(x, y, this.blockedVehicleMask);
+    if (foot < 0 || veh < 0) this.sealAnchorSkipped++;
+    if (foot < 0 && veh < 0) return;
+    const k = this.sealAnchorCount++;
+    this.sealAnchorTile[2 * k] = foot;
+    this.sealAnchorTile[2 * k + 1] = veh;
+  }
+
+  /** GH-73 (B1): the seal anchors as the sim holds them, snapped (tile indices, -1 where a mask had no open tile), and how
+   *  many registrations had no open tile on a mask. Read-only copies, for tests and tools. */
+  get sealAnchors(): { foot: number[]; vehicle: number[]; skipped: number } {
+    const n = this.sealAnchorCount;
+    const foot: number[] = [];
+    const vehicle: number[] = [];
+    for (let k = 0; k < n; k++) {
+      foot.push(this.sealAnchorTile[2 * k]);
+      vehicle.push(this.sealAnchorTile[2 * k + 1]);
+    }
+    return { foot, vehicle, skipped: this.sealAnchorSkipped };
+  }
+
+  /** The tile `snapOpenTile` finds for (x, y) on `mask`, or -1 when the whole mask is closed. */
+  private snapAnchor(x: number, y: number, mask: Uint8Array): number {
+    this.snapOpenTile(x, y, mask);
+    const t = this.snapY * this.width + this.snapX;
+    return mask[t] === 0 ? t : -1;
+  }
+
+  /** One word for the anchor table: its count, its skip count and every snapped tile, in order. Folded behind `runLive`. */
+  private sealAnchorDigest(): number {
+    let d = hashWord(HASH_SEED, this.sealAnchorCount);
+    d = hashWord(d, this.sealAnchorSkipped);
+    for (let k = 0; k < this.sealAnchorCount; k++) {
+      d = hashWord(d, this.sealAnchorTile[2 * k]);
+      d = hashWord(d, this.sealAnchorTile[2 * k + 1]);
+    }
+    return d;
+  }
+
+  /**
+   * GH-73 (B1), the anchor seal (design §2.3): would the rectangle (rx, ry, rw x rh), with every live run's unstaked tiles,
+   * cut two seal anchors apart that are joined now? Asked on the vehicle mask always (every barrier stops wheels), and on the
+   * foot mask too when `foot` (a candidate that stops men). An empty rectangle (rw 0) asks it of the live runs alone: the
+   * re-check a run makes at each stake, since a second run may close the last road after the first was accepted. A world with
+   * fewer than two anchors never seals. Scratch only (`sealBar`, `sealStamp`, `anchorBefore`/`anchorAfter`); no allocation.
+   */
+  private anchorsSeal(rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
+    if (this.sealAnchorCount < 2) return false;
+    if (foot && this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true)) return true;
+    return this.anchorsSealOn(this.blockedVehicleMask, 1, rx, ry, rw, rh, false);
+  }
+
+  /**
+   * GH-73 (B3): EVERY pair of seal anchors a works placement of `structType` at (tx, ty) (a run: `dir` and `len`) would cut
+   * apart, as `[earlier, later]` indices in registration order, ascending by `later` then `earlier`, on the first mask that
+   * seals (the foot mask first, as `anchorsSeal` asks), or null when it cuts none: what `placementReason`'s anchor rule asked,
+   * put so the app can say which kind of ground it would wall off. Every pair, not the first, because the first is nearly
+   * always the start's (it registers first) and may be only the enemy's approach. The local seal of a footprint work names no
+   * anchor, so it answers null. Pure: it writes nothing but the seal's own scratch, as `placementReason` does; it allocates
+   * its answer, so it is for the app's hover, never the tick.
+   */
+  sealCutPairs(structType: number, tx: number, ty: number, dir?: number, len?: number): readonly (readonly [number, number])[] | null {
+    const type = this.structureTypes[structType];
+    if (type === undefined || type.buildable === null || this.sealAnchorCount < 2) return null;
+    const b = type.buildable;
+    let rx = tx;
+    let ry = ty;
+    let rw = b.fw;
+    let rh = b.fh;
+    let foot = false;
+    if (!b.run) {
+      if (!this.runLive) return null;
+    } else {
+      const d = dir ?? 0;
+      const n = len ?? 1;
+      if (!validRun(d, n)) return null;
+      const dx = runDx(d);
+      const dy = runDy(d);
+      rx = dx < 0 ? tx - (n - 1) : tx;
+      ry = dy < 0 ? ty - (n - 1) : ty;
+      rw = dx !== 0 ? n : 1;
+      rh = dy !== 0 ? n : 1;
+      foot = !type.barrierWheeled;
+    }
+    if (foot && this.anchorsSealOn(this.blocked, 0, rx, ry, rw, rh, true)) return this.brokenPairs();
+    if (this.anchorsSealOn(this.blockedVehicleMask, 1, rx, ry, rw, rh, false)) return this.brokenPairs();
+    return null;
+  }
+
+  /** Every anchor pair `anchorBefore` joins and `anchorAfter` does not, as the last `anchorsSealOn` left them. */
+  private brokenPairs(): [number, number][] {
+    const out: [number, number][] = [];
+    for (let a = 1; a < this.sealAnchorCount; a++) {
+      const la = this.anchorBefore[a];
+      if (la < 0) continue;
+      for (let b = 0; b < a; b++) {
+        if (this.anchorBefore[b] !== la) continue;
+        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) out.push([b, a]);
+      }
+    }
+    return out;
+  }
+
+  /** One mask of `anchorsSeal`: label the anchors' components as the map stands, then again with the candidate and the live
+   *  runs' unstaked tiles barred (on the foot mask, only runs whose type stops men), and say whether two anchors that shared
+   *  a component no longer do. Comparing each anchor with the FIRST anchor of its old component is enough: all of them must
+   *  still share one. */
+  private anchorsSealOn(mask: Uint8Array, slot: 0 | 1, rx: number, ry: number, rw: number, rh: number, foot: boolean): boolean {
+    this.clearSeal();
+    this.labelAnchors(mask, slot, this.anchorBefore);
+    this.markSealBar(rx, ry, rw, rh, foot);
+    this.labelAnchors(mask, slot, this.anchorAfter);
+    const n = this.sealAnchorCount;
+    for (let a = 1; a < n; a++) {
+      const la = this.anchorBefore[a];
+      if (la < 0) continue;
+      for (let b = 0; b < a; b++) {
+        if (this.anchorBefore[b] !== la) continue;
+        if (this.anchorAfter[a] < 0 || this.anchorAfter[a] !== this.anchorAfter[b]) return true;
+        break;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * GH-2957: would the rectangle (rx, ry, rw x rh) shut one of `side`'s own ground units in? `fortify` refuses any piece that
+   * splits the open ground; a run is laid across open ground on purpose, so it is asked only of the units standing there, each
+   * on the mask it moves on: men when the candidate stops them (`foot`), vehicles always. `pending` counts the live sites'
+   * unstaked tiles as blocked too (the question at placement); at a stake only the tile going up is asked, so a line is laid
+   * up to the tile that would close it. A unit ON the rectangle is not shut in: it is put out beside it (`siteApproachTile`).
+   * No unit of another side is read, so a refusal tells nobody of one. Scratch only; no allocation.
+   */
+  private shutsIn(side: number, rx: number, ry: number, rw: number, rh: number, foot: boolean, pending: boolean): boolean {
+    if (foot && this.shutsInOn(side, DOMAIN_FOOT, rx, ry, rw, rh, pending)) return true;
+    return this.shutsInOn(side, DOMAIN_VEHICLE, rx, ry, rw, rh, pending);
+  }
+
+  private shutsInOn(side: number, domain: number, rx: number, ry: number, rw: number, rh: number, pending: boolean): boolean {
+    let any = false;
+    for (let i = 0; i < this.count && !any; i++) any = this.shutInCounts(i, side, domain);
+    if (!any) return false; // no flood for a side with no such unit
+    const foot = domain === DOMAIN_FOOT;
+    this.clearSeal();
+    if (pending) this.markSealBar(rx, ry, rw, rh, foot);
+    else this.markSealRect(rx, ry, rw, rh);
+    const cut = this.cutPieces(domain, rx, ry, rw, rh);
+    let shut = false;
+    for (let i = 0; i < this.count && cut && !shut; i++) {
+      if (!this.shutInCounts(i, side, domain)) continue;
+      const h = this.garrisonedIn[i];
+      const t = h >= 0 ? this.exitTileIndex(h, true) : (this.posY[i] >> 16) * this.width + (this.posX[i] >> 16);
+      shut = t >= 0 && this.cutVerdict(t) === 1;
+    }
+    return shut;
+  }
+
+  /** `shutsIn` asks of unit `i`: alive, of this side and domain, on the ground or in a house (it comes out on the house's exit
+   *  tile). Not of men aboard a carrier, which is asked for itself, nor below ground, where the route has two ends. */
+  private shutInCounts(i: number, side: number, domain: number): boolean {
+    return this.side[i] === side && this.alive[i] === 1 && this.carriedBy[i] < 0 && this.tunnelIn[i] < 0 && this.domainOf(i) === domain;
+  }
+
+  /**
+   * GH-2957: the pieces the open ground around the rectangle falls into once it is closed (it, and whatever else counts, is
+   * barred in `sealBar` or blocked already), each flooded once and so stamped 1, 2 and on, the caller having cleared the
+   * scratch. True when one is shut in. Shut in: where two or more seal anchors stood on that ground, a
+   * piece left with none (the anchor seal has already refused a line that parts them); with fewer (a versus room has none),
+   * a piece smaller than half of it, the rectangle's own tiles counted, unless it is the only one: it was parted from nothing.
+   * `anchorBefore` and `anchorAfter` are the scratch: a piece's size, then its verdict.
+   */
+  private cutPieces(domain: number, rx: number, ry: number, rw: number, rh: number): boolean {
+    const w = this.width;
+    const mask = this.maskFor(domain);
+    const slot = domain === DOMAIN_VEHICLE ? 1 : 0;
+    const size = this.anchorBefore;
+    const held = this.anchorAfter;
+    const stamp = this.sealStamp;
+    let count = 0;
+    let total = rw * rh;
+    let anchors = 0;
+    for (let y = ry - 1; y <= ry + rh; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = rx - 1; x <= rx + rw; x++) {
+        if (x < 0 || x >= w || !this.isFootprintNeighbour(x, y, rx, ry, rw, rh)) continue;
+        const t = y * w + x;
+        if (mask[t] !== 0 || this.sealBar[t] !== 0 || stamp[t] !== 0) continue;
+        const n = this.floodSeal(mask, t);
+        let on = 0;
+        for (let a = 0; a < this.sealAnchorCount; a++) {
+          const u = this.sealAnchorTile[2 * a + slot];
+          if (u >= 0 && stamp[u] === this.sealGen) on++;
+        }
+        size[count] = n;
+        held[count] = on;
+        total += n;
+        anchors += on;
+        count++;
+      }
+    }
+    let shut = false;
+    for (let p = 0; p < count; p++) {
+      held[p] = (anchors >= 2 ? held[p] === 0 : count > 1 && 2 * size[p] < total) ? 1 : 0;
+      if (held[p] === 1) shut = true;
+    }
+    return shut;
+  }
+
+  /** Tile `t` in the last `cutPieces`: 1 in a piece shut in, 0 in one that is not, -1 in none. */
+  private cutVerdict(t: number): number {
+    const p = this.sealStamp[t];
+    return p > 0 ? this.anchorAfter[p - 1] : -1;
+  }
+
+  /** Bar a rectangle in `sealBar`, clipped to the map. */
+  private markSealRect(rx: number, ry: number, rw: number, rh: number): void {
+    const w = this.width;
+    for (let y = ry; y < ry + rh; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = rx; x < rx + rw; x++) if (x >= 0 && x < w) this.sealBar[y * w + x] = 1;
+    }
+  }
+
+  /** Bar in `sealBar` the candidate rectangle (clipped to the map), every live run's unstaked tiles (when
+   *  `foot`, only a run whose type stops men) and every unstaked footprint work's tiles: a pending 2x2 will block both masks
+   *  when it stakes, and it never asks the seal again then. */
+  private markSealBar(rx: number, ry: number, rw: number, rh: number, foot: boolean): void {
+    const w = this.width;
+    this.markSealRect(rx, ry, rw, rh);
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 0) continue;
+      const type = this.structureTypes[this.siteType[k]];
+      if (type.buildable === null) continue;
+      if (!type.buildable.run) {
+        if (this.siteStructure[k] >= 0) continue;
+        const fb = type.buildable;
+        for (let y = this.siteY[k]; y < this.siteY[k] + fb.fh; y++) for (let x = this.siteX[k]; x < this.siteX[k] + fb.fw; x++) this.sealBar[y * w + x] = 1;
+        continue;
+      }
+      if (foot && type.barrierWheeled) continue;
+      const dx = runDx(this.siteDir[k]);
+      const dy = runDy(this.siteDir[k]);
+      for (let i = this.siteCursor[k] + (this.siteStructure[k] >= 0 ? 1 : 0); i < this.siteLen[k]; i++) {
+        this.sealBar[(this.siteY[k] + dy * i) * w + this.siteX[k] + dx * i] = 1;
+      }
+    }
+  }
+
+  /** Into `out`: each live anchor's component on `mask` (its `slot`: 0 the foot tile, 1 the vehicle tile) less the `sealBar`
+   *  tiles, as the generation of the flood that reached it, or -1 for an anchor on a closed tile. One flood per component
+   *  holding an anchor. */
+  private labelAnchors(mask: Uint8Array, slot: 0 | 1, out: Int32Array): void {
+    const n = this.sealAnchorCount;
+    const anchors = this.sealAnchorTile;
+    for (let a = 0; a < n; a++) out[a] = -1;
+    const stamp = this.sealStamp;
+    for (let a = 0; a < n; a++) {
+      if (out[a] >= 0) continue;
+      const t = anchors[2 * a + slot];
+      if (t < 0 || mask[t] !== 0 || this.sealBar[t] !== 0) continue;
+      this.floodSeal(mask, t);
+      const gen = this.sealGen;
+      for (let b = a; b < n; b++) {
+        const u = anchors[2 * b + slot];
+        if (out[b] < 0 && u >= 0 && stamp[u] === gen) out[b] = gen;
+      }
+    }
+  }
+
+  /** The seal's scratch cleared: each question that floods starts here, so it reads nothing an earlier one, or a restore, left. */
+  private clearSeal(): void {
+    this.sealBar.fill(0);
+    this.sealStamp.fill(0);
+    this.sealGen = 0;
+  }
+
+  /** Flood the 4-connected open ground (`mask` 0, `sealBar` 0) from tile `start`, stamping it with a fresh `sealGen`. Returns how many tiles it reached. */
+  private floodSeal(mask: Uint8Array, start: number): number {
+    const gen = ++this.sealGen;
+    const w = this.width;
+    const h = this.height;
+    const stamp = this.sealStamp;
+    const queue = this.sealQueue;
+    const bar = this.sealBar;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = start;
+    stamp[start] = gen;
+    while (head < tail) {
+      const c = queue[head++];
+      const cx = c % w;
+      const cy = (c - cx) / w;
+      for (let dir = 0; dir < 4; dir++) {
+        const nx = dir === 0 ? cx + 1 : dir === 1 ? cx - 1 : cx;
+        const ny = dir === 2 ? cy + 1 : dir === 3 ? cy - 1 : cy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nc = ny * w + nx;
+        if (stamp[nc] === gen || mask[nc] !== 0 || bar[nc] !== 0) continue;
+        stamp[nc] = gen;
+        queue[tail++] = nc;
+      }
+    }
+    return tail;
+  }
+
   /** Tile (x, y) shares an edge with the footprint and is not in it. */
   private isFootprintNeighbour(x: number, y: number, tx: number, ty: number, fw: number, fh: number): boolean {
     const inX = x >= tx && x < tx + fw;
@@ -4572,43 +5507,54 @@ export class Sim {
   }
 
   /** A `construct` command (see the Command doc). */
-  private applyConstruct(ids: readonly number[], structType: number, x: number, y: number): void {
+  private applyConstruct(ids: readonly number[], structType: number, x: number, y: number, dir?: number, len?: number): void {
     const type = this.structureTypes[structType];
     // A malformed command (no such type, or one that cannot be built) is not
     // a placement refusal and has nothing to refund: the runtime never sends it.
     if (type === undefined || type.buildable === null) return;
+    // GH-73 (B1): `dir` and `len` are a run type's alone, in range; anything else is malformed in the same way.
+    const run = type.buildable.run;
+    if (!run && (dir !== undefined || len !== undefined)) return;
+    const d = dir ?? 0;
+    const n = len ?? 1;
+    if (run && !validRun(d, n)) return;
+    // A run's events carry its shape, so the runtime can tell two runs from one origin apart; a footprint work's never do.
+    const shape = run ? { dir: d, len: n } : {};
     // The site is the side of the LOWEST qualifying id; ids of another side
     // are ignored (an order is single-side by construction anyway).
     let lead = -1;
     for (const id of ids) {
-      if (!this.canTakeConstruct(id)) continue;
+      if (!this.canTakeConstruct(id, structType)) continue;
       if (lead < 0 || id < lead) lead = id;
     }
     if (lead < 0) {
-      this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_builder' });
+      this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_builder', ...shape });
       return;
     }
     const side = this.side[lead];
-    // The same type at the same origin for the same side is that site: join it.
+    // The same type at the same origin for the same side is that site: join it. A run must also name the same direction
+    // and length, or a second run from one origin would join the first, uncharged (GH-73 B1).
     let site = -1;
     let joined = true;
     for (let k = 0; k < MAX_SITES; k++) {
-      if (this.siteAlive[k] === 1 && this.siteType[k] === structType && this.siteX[k] === x && this.siteY[k] === y && this.siteSide[k] === side) {
+      if (this.siteAlive[k] === 1 && this.siteType[k] === structType && this.siteX[k] === x && this.siteY[k] === y && this.siteSide[k] === side &&
+          (!run || (this.siteDir[k] === d && this.siteLen[k] === n))) {
         site = k;
         break;
       }
     }
     if (site < 0) {
       joined = false;
-      const reason = this.placementReason(structType, x, y, side);
+      const reason = run ? this.placementReason(structType, x, y, side, d, n) : this.placementReason(structType, x, y, side);
       if (reason !== null) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason });
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason, ...shape });
         return;
       }
       // GH-1798: every structure id is spoken for (built, or held by an unstaked site), so this site could never stake.
-      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece.
-      if (this.structureSlotsFree() <= 0) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot' });
+      // Refused here, where the app refunds the charge, as `fortifyReason` refuses a set-up piece. A run needs an id for
+      // each of its tiles (GH-73 B1): one that cannot have them all is refused whole, never left with a tail that waits.
+      if (this.structureSlotsFree() < n) {
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_structure_slot', ...shape });
         return;
       }
       for (let k = 0; k < MAX_SITES; k++) {
@@ -4618,7 +5564,7 @@ export class Sim {
         }
       }
       if (site < 0) {
-        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_site_slot' });
+        this.pendingEvents.push({ kind: 'constructRefused', tick: this.tickCount, structType, x, y, reason: 'no_site_slot', ...shape });
         return;
       }
       this.siteAlive[site] = 1;
@@ -4627,23 +5573,31 @@ export class Sim {
       this.siteY[site] = y;
       this.siteSide[site] = side;
       this.siteStructure[site] = -1;
+      this.siteDir[site] = d;
+      this.siteLen[site] = n;
+      this.siteCursor[site] = 0;
       // D1: the site table holds state now, so the FW block folds from here on.
       this.fwLive = true;
+      // GH-73 (B1): the first accepted run turns the run fold and the footprint works' vehicle anchor check on, for good.
+      if (run) this.runLive = true;
     }
-    this.pendingEvents.push({ kind: 'constructQueued', tick: this.tickCount, site, structType, x, y, builder: lead, joined });
+    this.pendingEvents.push({ kind: 'constructQueued', tick: this.tickCount, site, structType, x, y, builder: lead, joined, ...shape });
     for (const id of ids) {
-      if (this.side[id] === side && this.canTakeConstruct(id)) this.assignBuilder(id, site);
+      if (this.side[id] === side && this.canTakeConstruct(id, structType)) this.assignBuilder(id, site);
     }
   }
 
-  /** A unit that can be handed a `construct` order: alive, listening, a
-   *  `construct` unit of a combatant side, not riding (buried ids never get
-   *  here: applyCommands' containment filter). */
-  private canTakeConstruct(id: number): boolean {
+  /** A unit that can be handed a `construct` order for `structType`: alive,
+   *  listening, a `construct` unit of a combatant side, not riding (buried ids
+   *  never get here: applyCommands' containment filter), and a blade unit when
+   *  the type is blade work (GH-73 B4, `buildable.blade_only`: the berm). */
+  private canTakeConstruct(id: number, structType: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1 || this.carriedBy[id] >= 0) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0) return false;
     if (this.side[id] > 1) return false;
-    return this.unitTypes[this.typeIdx[id]].canConstruct;
+    const unit = this.unitTypes[this.typeIdx[id]];
+    if (!unit.canConstruct) return false;
+    return this.structureTypes[structType].buildable?.bladeOnly !== true || unit.bladeDemolition;
   }
 
   /** Put `id` on `site` and walk it to the nearest open tile 4-adjacent to the
@@ -4651,26 +5605,58 @@ export class Sim {
   private assignBuilder(id: number, site: number): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.buildSite[id] = site;
+    this.sepEndPass(id); // GH-2962: a building job is a new leg
     this.wpCount[id] = 0;
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
+    this.breachOrderEnds(id); // GH-3031
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.defuseOrder[id] = -1;
     this.defuseTicks[id] = 0;
+    // GH-2990: a building job is a new leg, and ends a clearing. Said here because its goal can be the tile the
+    // builder stands on, which is how a clearing knows itself (`sepClearStep`): it would clear on out of reach of
+    // the site. Only a clearing: a refused halt's count is not an order's to restart.
+    if (this.sepClearing(id)) this.sepThru[id] = 0;
+    this.walkToSite(id, site, true);
+    this.attackMove[id] = 0;
+    this.sweepOrder[id] = 0;
+    this.engaging[id] = 0;
+    this.stance[id] = 0;
+  }
+
+  /** Send `id` to the open tile beside the site's tile(s) under work (`siteApproachTile`, or `runSpot` for a run), on its own
+   *  domain's mask. False when it can work a run's tile from nowhere it can reach: it stops, but an ORDER walks all the same, as
+   *  every order to somewhere unreachable does. */
+  private walkToSite(id: number, site: number, order: boolean): boolean {
     const d = this.domainOf(id);
-    this.siteApproachTile(site, id, this.maskFor(d));
+    const mask = this.maskFor(d);
+    if (!this.isRun(site) || !this.runSpot(site, id, mask)) {
+      if (this.isRun(site) && !order) {
+        this.moving[id] = 0;
+        this.fieldRef[id] = -1;
+        return false;
+      }
+      this.siteApproachTile(site, id, mask);
+    }
     const ax = this.snapX;
     const ay = this.snapY;
     this.goalX[id] = fx.add(fx.fromInt(ax), HALF);
     this.goalY[id] = fx.add(fx.fromInt(ay), HALF);
     this.fieldRef[id] = this.fieldFor(ax, ay, d);
     this.moving[id] = 1;
-    this.attackMove[id] = 0;
-    this.sweepOrder[id] = 0;
-    this.engaging[id] = 0;
-    this.stance[id] = 0;
+    return true;
+  }
+
+  /** GH-73 (B1): the tile of a site under work. A footprint work's origin; a run's cursor tile (cursor 0 and dir 0 make the
+   *  two the same expression). With `buildable`'s fw x fh (1 x 1 for a run), the rectangle every site helper reads. */
+  private siteCurX(site: number): number {
+    return this.siteX[site] + runDx(this.siteDir[site]) * this.siteCursor[site];
+  }
+
+  private siteCurY(site: number): number {
+    return this.siteY[site] + runDy(this.siteDir[site]) * this.siteCursor[site];
   }
 
   /** Into `snapX`/`snapY`: the open (in `mask`) tile sharing an edge with the
@@ -4678,8 +5664,8 @@ export class Sim {
    *  that, the nearest open tile to the footprint's origin. */
   private siteApproachTile(site: number, id: number, mask: Uint8Array): void {
     const b = this.structureTypes[this.siteType[site]].buildable;
-    const tx = this.siteX[site];
-    const ty = this.siteY[site];
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
     if (b === null) {
       this.snapOpenTile(tx, ty, mask);
       return;
@@ -4708,26 +5694,194 @@ export class Sim {
     this.snapY = (best - this.snapX) / w;
   }
 
+  /** GH-73 (B1): `site` is a run. */
+  private isRun(site: number): boolean {
+    return this.structureTypes[this.siteType[site]].buildable?.run === true;
+  }
+
+  /**
+   * GH-2957: into `snapX`/`snapY`, where `id` works a run's cursor tile from: `runSide`'s tile when it can walk there now, else
+   * the nearest tile in build range that it can walk to, where it stands included. False when there is none.
+   */
+  private runSpot(site: number, id: number, mask: Uint8Array): boolean {
+    const w = this.width;
+    const best = this.runSide(site, id, mask);
+    this.clearSeal();
+    this.floodSeal(mask, (this.posY[id] >> 16) * w + (this.posX[id] >> 16));
+    let t = best >= 0 && this.sealStamp[best] !== 0 ? best : -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 2; y <= ty + 2 && !(t >= 0 && t === best); y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 2; x <= tx + 2; x++) {
+        if (x < 0 || x >= w || this.sealStamp[y * w + x] === 0 || (x === tx && y === ty)) continue;
+        if (this.siteDistSq(site, 1, 1, fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)) > BUILD_RANGE_SQ) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (t < 0 || d < bestD) {
+          t = y * w + x;
+          bestD = d;
+        }
+      }
+    }
+    if (t < 0) return false;
+    this.snapX = t % w;
+    this.snapY = (t - this.snapX) / w;
+    return true;
+  }
+
+  /**
+   * GH-2957: the tile beside a run's cursor tile that a unit belongs on, whether it can reach it or not; also where one standing
+   * on the cursor tile is put out. The nearest tile sharing an edge, on ground the line does not shut off, and not one it has
+   * still to lay, except its next tile when there is no other. A line that does not stop the unit asks `siteApproachTile`, as
+   * every other work. -1 for none.
+   */
+  private runSide(site: number, id: number, mask: Uint8Array): number {
+    const w = this.width;
+    const domain = this.domainOf(id);
+    if (domain !== DOMAIN_VEHICLE && (domain !== DOMAIN_FOOT || this.structureTypes[this.siteType[site]].barrierWheeled)) {
+      this.siteApproachTile(site, id, mask);
+      const t = this.snapY * w + this.snapX;
+      return mask[t] === 0 ? t : -1;
+    }
+    this.runCut(site, domain);
+    let best = -1;
+    let bestD = 0;
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
+    for (let y = ty - 1; y <= ty + 1; y++) {
+      if (y < 0 || y >= this.height) continue;
+      for (let x = tx - 1; x <= tx + 1; x++) {
+        if (x < 0 || x >= w || (x !== tx && y !== ty) || this.cutVerdict(y * w + x) !== 0) continue;
+        const d = this.tileDistSq(id, x, y);
+        if (best < 0 || d < bestD) {
+          best = y * w + x;
+          bestD = d;
+        }
+      }
+    }
+    if (best >= 0 || this.siteCursor[site] + 1 >= this.siteLen[site]) return best;
+    const next = (ty + runDy(this.siteDir[site])) * w + tx + runDx(this.siteDir[site]);
+    return mask[next] === 0 ? next : -1;
+  }
+
+  /** Squared distance, Q16.16 tiles, from `id` to the centre of tile (x, y). */
+  private tileDistSq(id: number, x: number, y: number): Fx {
+    return distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), this.posX[id]), fx.sub(fx.add(fx.fromInt(y), HALF), this.posY[id]));
+  }
+
+  /** `cutPieces` for the ground around a run's tiles still to go up, the cursor tile on, for a unit of `domain`. */
+  private runCut(site: number, domain: number): void {
+    const dx = runDx(this.siteDir[site]);
+    const dy = runDy(this.siteDir[site]);
+    const n = this.siteLen[site] - this.siteCursor[site];
+    const x = this.siteCurX(site) - (dx < 0 ? n - 1 : 0);
+    const y = this.siteCurY(site) - (dy < 0 ? n - 1 : 0);
+    const rw = dx !== 0 ? n : 1;
+    const rh = dy !== 0 ? n : 1;
+    this.clearSeal();
+    this.markSealRect(x, y, rw, rh);
+    this.cutPieces(domain, x, y, rw, rh);
+  }
+
+  /**
+   * GH-2957: a run's tile staked this tick, and that closes ground: it may put a builder out of range, or close his way while he
+   * walks up. Every run builder of a side in `sides` (one bit each) who is neither in place nor on a way still open is sent
+   * again. Of those sides only: an enemy's stake would otherwise end a line, and tell of a work nobody has seen. Once a tick,
+   * after the sites, and one flood serves every builder on the same ground, so the cost does not grow with the stakes.
+   */
+  private resendRunBuilders(sides: number): void {
+    const w = this.width;
+    for (let d = DOMAIN_FOOT; d <= DOMAIN_VEHICLE; d++) {
+      const mask = this.maskFor(d);
+      let flooded = false;
+      for (let i = 0; i < this.count; i++) {
+        const site = this.buildSite[i];
+        if (site < 0 || this.alive[i] === 0 || this.routed[i] === 1 || !this.onSurface(i) || this.domainOf(i) !== d) continue;
+        if (!this.isRun(site) || (sides & (1 << this.siteSide[site])) === 0) continue;
+        if (this.moving[i] === 1) {
+          const own = (this.posY[i] >> 16) * w + (this.posX[i] >> 16);
+          if (!flooded || this.sealStamp[own] === 0) {
+            this.clearSeal();
+            this.floodSeal(mask, own);
+            flooded = true;
+          }
+          if (this.sealStamp[(this.goalY[i] >> 16) * w + (this.goalX[i] >> 16)] !== 0) continue;
+        } else if (this.inBuildRange(i, site)) continue;
+        this.walkToSite(i, site, false);
+        flooded = false; // it used the scratch
+      }
+    }
+    for (let k = 0; k < MAX_SITES; k++) {
+      if (this.siteAlive[k] === 1 && this.isRun(k) && (sides & (1 << this.siteSide[k])) !== 0) this.endStuckRun(k);
+    }
+  }
+
+  /**
+   * GH-2957: end a run `sealed` when it has builders and none can go on: each has stopped out of range, with nowhere to work its
+   * cursor tile from. A broken or a carried one may yet go on. A tile already staked is taken down, as on a cancel.
+   */
+  private endStuckRun(site: number): void {
+    let stuck = false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.buildSite[i] !== site || this.alive[i] === 0) continue;
+      if (this.moving[i] === 1 || this.routed[i] === 1 || !this.onSurface(i) || this.inBuildRange(i, site)) return;
+      stuck = true;
+    }
+    if (!stuck) return;
+    const s = this.siteStructure[site];
+    const progress = s < 0 ? 0 : this.stProgress[s];
+    if (s >= 0) this.removeStructure(s);
+    this.endRun(site, 'sealed', s, progress);
+  }
+
+  /** `i` stands within build range of a run's cursor tile. */
+  private inBuildRange(i: number, site: number): boolean {
+    return this.siteDistSq(site, 1, 1, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ;
+  }
+
   /** A `cancelConstruct` command. */
   private applyCancelConstruct(site: number): void {
     if (site < 0 || site >= MAX_SITES || this.siteAlive[site] === 0) return;
+    // GH-73 (B1): a run ends in a `runEnded`, never in a `constructCancelled`: its finished tiles stand (no sell, 24 Aug),
+    // the staked cursor tile is taken down and its unbuilt fraction refunded, and the unstaked tiles are refunded in full.
+    const run = this.structureTypes[this.siteType[site]].buildable?.run === true;
     const s = this.siteStructure[site];
     if (s < 0) {
+      if (run) {
+        this.endRun(site, 'cancelled', -1, 0);
+        return;
+      }
       this.freeSite(site);
       this.pendingEvents.push({ kind: 'constructCancelled', tick: this.tickCount, site, structure: -1, progress: 0 });
       return;
     }
     // Fell this tick before stepConstruction freed it: a wreck, not a cancel.
     if (this.stAlive[s] === 0) {
-      this.freeSite(site);
+      if (run) this.endRun(site, 'wrecked', -1, 0);
+      else this.freeSite(site);
       return;
     }
     // Complete: no longer a site (completion frees the row, so this is a guard).
     if (this.stProgress[s] >= ONE) return;
     const progress = this.stProgress[s];
     this.removeStructure(s);
+    if (run) {
+      this.endRun(site, 'cancelled', s, progress);
+      return;
+    }
     this.freeSite(site);
     this.pendingEvents.push({ kind: 'constructCancelled', tick: this.tickCount, site, structure: s, progress });
+  }
+
+  /** GH-73 (B1): a run is over. Say so (`runEnded`, with how many of its tiles were never staked, which the runtime refunds)
+   *  and free its row. Read before the free: the cursor tile counts as staked while `siteStructure` names it. */
+  private endRun(site: number, reason: RunEndReason, structure: number, progress: Fx): void {
+    const len = this.siteLen[site];
+    const cursor = this.siteCursor[site];
+    const unstaked = len - cursor - (this.siteStructure[site] >= 0 ? 1 : 0);
+    this.pendingEvents.push({ kind: 'runEnded', tick: this.tickCount, site, cursor, len, reason, structure, progress, unstaked });
+    this.freeSite(site);
   }
 
   /** Free a site row and take every builder off it, so a later site in the
@@ -4735,6 +5889,9 @@ export class Sim {
   private freeSite(site: number): void {
     this.siteAlive[site] = 0;
     this.siteStructure[site] = -1;
+    this.siteDir[site] = 0;
+    this.siteLen[site] = 0;
+    this.siteCursor[site] = 0;
     for (let i = 0; i < this.count; i++) {
       if (this.buildSite[i] === site) this.buildSite[i] = -1;
     }
@@ -4744,8 +5901,8 @@ export class Sim {
    *  tile centre of a site (staked or not). */
   private siteDistSq(site: number, fw: number, fh: number, px: Fx, py: Fx): Fx {
     let best = 0x7fffffff;
-    const tx = this.siteX[site];
-    const ty = this.siteY[site];
+    const tx = this.siteCurX(site);
+    const ty = this.siteCurY(site);
     for (let y = ty; y < ty + fh; y++) {
       for (let x = tx; x < tx + fw; x++) {
         const d = distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), px), fx.sub(fx.add(fx.fromInt(y), HALF), py));
@@ -4766,8 +5923,8 @@ export class Sim {
     if (this.unitTypes[this.typeIdx[i]].isAir) return false; // flies over it
     const x = this.posX[i] >> 16;
     const y = this.posY[i] >> 16;
-    const sx = this.siteX[site];
-    const sy = this.siteY[site];
+    const sx = this.siteCurX(site);
+    const sy = this.siteCurY(site);
     return x >= sx && x < sx + fw && y >= sy && y < sy + fh;
   }
 
@@ -4792,11 +5949,23 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (this.onPad(i, site, fw, fh) && this.side[i] !== side) return -1;
     }
-    // An event, not a tick: the footprint list is allocated once per stake.
+    // GH-73 (B1): a run's stake asks the anchor seal again, of every live run's unstaked tiles: a second run may have
+    // closed the last road after this one was accepted. Refused, the run ends here and its unstaked tiles are refunded.
+    const type = this.structureTypes[this.siteType[site]];
+    // GH-2957: and an own unit may have driven into the ground this tile closes. Asked of this tile alone, so a line is laid
+    // up to the one that would shut it in, and no further.
+    if (type.buildable !== null && type.buildable.run &&
+        (this.anchorsSeal(0, 0, 0, 0, !type.barrierWheeled) || this.shutsIn(side, this.siteCurX(site), this.siteCurY(site), 1, 1, !type.barrierWheeled, false))) {
+      this.endRun(site, 'sealed', -1, 0);
+      return -1;
+    }
+    // An event, not a tick: the footprint list is allocated once per stake. A run stakes its cursor tile alone.
     const tiles: number[] = [];
     const w = this.width;
-    for (let y = this.siteY[site]; y < this.siteY[site] + fh; y++) {
-      for (let x = this.siteX[site]; x < this.siteX[site] + fw; x++) tiles.push(y * w + x);
+    const sx = this.siteCurX(site);
+    const sy = this.siteCurY(site);
+    for (let y = sy; y < sy + fh; y++) {
+      for (let x = sx; x < sx + fw; x++) tiles.push(y * w + x);
     }
     // Friendlies on the pad are put out AFTER addStructure, so the footprint
     // is already blocked in the masks they are placed against.
@@ -4811,7 +5980,11 @@ export class Sim {
     for (let i = 0; i < this.count; i++) {
       if (!this.onPad(i, site, fw, fh)) continue;
       const mask = this.maskFor(this.domainOf(i));
-      this.siteApproachTile(site, i, mask);
+      const out = this.isRun(site) ? this.runSide(site, i, mask) : -1; // GH-2957: not into ground the line shuts off
+      if (out >= 0) {
+        this.snapX = out % w;
+        this.snapY = (out - this.snapX) / w;
+      } else this.siteApproachTile(site, i, mask);
       if (mask[this.snapY * w + this.snapX] !== 0) continue; // no open tile on the whole map
       this.posX[i] = fx.add(fx.fromInt(this.snapX), HALF);
       this.posY[i] = fx.add(fx.fromInt(this.snapY), HALF);
@@ -4832,18 +6005,22 @@ export class Sim {
    */
   private stepConstruction(): void {
     if (!this.fwLive) return;
+    let staked = 0; // GH-2957: a bit for each side whose run staked a tile this tick
     for (let k = 0; k < MAX_SITES; k++) {
       if (this.siteAlive[k] === 0) continue;
       let s = this.siteStructure[k];
+      const b = this.structureTypes[this.siteType[k]].buildable;
       if (s >= 0 && this.stAlive[s] === 0) {
-        this.freeSite(k);
+        // GH-73 (B1): a run's tile under work fell, so the run ends there (Q4) and its unstaked tiles are refunded.
+        if (b !== null && b.run) this.endRun(k, 'wrecked', -1, 0);
+        else this.freeSite(k);
         continue;
       }
-      const b = this.structureTypes[this.siteType[k]].buildable;
       if (b === null) continue;
       if (s < 0) {
         s = this.tryStake(k, b.fw, b.fh);
         if (s < 0) continue;
+        if (b.run) staked |= 1 << this.siteSide[k];
       }
       let delta = 0;
       let builders = 0;
@@ -4865,10 +6042,28 @@ export class Sim {
       const hp = this.stHp[s] + fx.mul(fx.mul(maxHp, BUILD_HP_FRAC), after - before);
       this.stHp[s] = hp > maxHp ? maxHp : hp;
       if (after === ONE) {
+        if (b.run) {
+          // GH-73 (B1): the tile is done; the cursor moves on, and the builders with it, or the run is laid.
+          const done = this.siteCursor[k];
+          this.pendingEvents.push({ kind: 'constructTileComplete', tick: this.tickCount, site: k, structure: s, cursor: done });
+          this.siteCursor[k] = done + 1;
+          this.siteStructure[k] = -1;
+          if (done + 1 >= this.siteLen[k]) {
+            this.endRun(k, 'complete', -1, 0);
+          } else {
+            for (let i = 0; i < this.count; i++) {
+              // Not a broken one: he is fleeing, and no order reaches him until he rallies.
+              if (this.buildSite[i] === k && this.alive[i] === 1 && this.routed[i] === 0 && this.onSurface(i)) this.walkToSite(i, k, false);
+            }
+            this.endStuckRun(k);
+          }
+          continue;
+        }
         this.pendingEvents.push({ kind: 'structureComplete', tick: this.tickCount, site: k, structure: s });
         this.freeSite(k);
       }
     }
+    if (staked !== 0) this.resendRunBuilders(staked);
   }
 
   get tunnelCount(): number {
@@ -4993,6 +6188,7 @@ export class Sim {
     this.boardGoal[unitId] = -1;
     this.garrisonGoal[unitId] = -1;
     this.demolishOrder[unitId] = -1;
+    this.breachOrderEnds(unitId); // GH-3031
     this.demoTicks[unitId] = 0;
     this.demoTarget[unitId] = -1;
     this.chargeOrder[unitId] = -1;
@@ -5148,7 +6344,9 @@ export class Sim {
       return 1 - this.stHp[s] / max;
     }
     // GH-298 (officers S3): against the ticks this job takes now, an engineer officer's work rate included.
-    return this.demoTicks[id] / (this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[id]) : type.demolitionTicks);
+    // GH-3031: a breach is measured against its own time, not the demolition's.
+    const need = this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH ? type.breachTicks : type.demolitionTicks;
+    return this.demoTicks[id] / (this.officerLive ? workTicks(need, this.auraWorkRate[id]) : need);
   }
 
   /** Fraction of a tunnel charge set, 0..1 — ticks worked over ticks needed,
@@ -5221,6 +6419,7 @@ export class Sim {
     this.moving[id] = 0;
     this.sepWait[id] = 0;
     this.sepLast[id] = 0;
+    this.sepThru[id] = 0;
     this.fmGroup[id] = -1;
     this.restFacing[id] = FM_FACING_NONE;
     this.fmArrive[id] = 0;
@@ -5265,6 +6464,9 @@ export class Sim {
     this.airState[id] = 0; // AIR_AIRBORNE
     this.airTimer[id] = 0;
     this.airWant[id] = 0; // AIR_WANT_NONE
+    this.sortieHome[id] = -1;
+    this.sortieHomeX[id] = type.sortie !== null ? this.posX[id] : 0;
+    this.sortieHomeY[id] = type.sortie !== null ? this.posY[id] : 0;
     this.figuresUp[id] = type.figures;
     this.scars[id] = 0;
     this.woundParent[id] = -1;
@@ -5289,6 +6491,12 @@ export class Sim {
     }
     this.apsAmmo[id] = type.apsMagazine;
     if (type.apsReserve >= 0) this.apsReserveLeft[id] = type.apsReserve;
+    if (this.storesLive) {
+      // GH-3016: full stores at spawn, in the two slots that fire.
+      for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
+        if (type.weapons[slot].magazine >= 0) this.storesLeft[id * 2 + slot] = type.weapons[slot].magazine;
+      }
+    }
     // E1 (GH-709): the first aura-carrying unit turns the field-works fold on, so the aura
     // columns its heal writes are hashed (spec §2 E1). At SPAWN, not at type registration:
     // only a mission that fields one pays for it, and no shipped unit carries an aura.
@@ -5327,12 +6535,7 @@ export class Sim {
   removeFromPlay(id: number): void {
     if (this.alive[id] !== 1) return;
     const side = this.side[id];
-    if (this.woundLive) this.forgetWounded(id);
-    if (this.fmLive) this.fmForget(id); // GH-859 P1a exit: taken out of play
-    // A rider taken alone gives up its seat: left set, the carrier would count a ghost aboard and
-    // a later `unload` would put the missing man down on the ground.
-    this.releaseSeat(id);
-    this.alive[id] = 0;
+    this.leaveBoard(id);
     this.removed[id] = 1;
     this.releaseSlot(id);
     this.releaseTunnel(id);
@@ -5347,6 +6550,19 @@ export class Sim {
       // The empty hull is no longer dragging or carrying anyone.
       if (this.woundLive) this.refreshSpeedMul(id);
     }
+  }
+
+  /** The bookkeeping every living unit that leaves the board WITHOUT dying shares: a mission removal
+   *  (`removeFromPlay`) and a prisoner sent to the rear (GH-18, `sendToRear`). Its wounded count and its formation
+   *  go, a rider gives up its seat, and `alive` flips to 0. The caller then sets its own flag (`removed` or
+   *  `rearSent`) and releases the garrison slot and the route, in that order. */
+  private leaveBoard(id: number): void {
+    if (this.woundLive) this.forgetWounded(id);
+    if (this.fmLive) this.fmForget(id); // GH-859 P1a exit: taken out of play
+    // A rider taken alone gives up its seat: left set, the carrier would count a ghost aboard and
+    // a later `unload` would put the missing man down on the ground.
+    this.releaseSeat(id);
+    this.alive[id] = 0;
   }
 
   /** GH-707: a living wounded (DOWN or STABILISED) is leaving play -- dead or removed -- so
@@ -5472,13 +6688,14 @@ export class Sim {
     if (!this.patrolLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.stance[i] !== STANCE_PATROL || this.alive[i] === 0) continue;
-      if (this.routed[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
+      if (this.routed[i] === 1 || this.prisoner[i] === 1 || this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
       // A downed man takes no order (applyCommands' wounded filter), and a leg issued here
       // never passes that filter, so the patrol holds for him as it does for a buried one.
       if (this.woundState[i] !== WOUND_NONE) continue;
       // A LANDING aircraft ignores a move (applyMove), so a leg would leave `moving` 0 and
       // advance the index -- with a formation pass -- every tick of the descent. Hold instead.
       if (this.airState[i] === AIR_LANDING && this.unitTypes[this.typeIdx[i]].isAir) continue;
+      if (this.rearming(i)) continue; // GH-3261: nor one whose stores are being filled: it starts its beat when they are
       const n = this.patrolCount[i];
       if ((this.curTarget[i] >= 0 || this.curStructure[i] >= 0) && this.unitTypes[this.typeIdx[i]].haltsToFire) {
         if (this.moving[i] === 1) {
@@ -5697,6 +6914,9 @@ export class Sim {
     // GH-707 Task 5: medics after the bleed (a man who bled out this tick is not walked to)
     // and before movement, so the leg a medic is given walks this same tick.
     this.stepMedics();
+    // GH-10 S2: ordered repairers, beside the medics and for the same reason: a walk given here runs this tick. Nothing before the first
+    // accepted `repair` order.
+    this.stepRepairers();
     // GH-859 P1b: after combat and before movement, so a checkpoint released here sends its members on this very
     // tick, and last tick's arrivals are the ones it counts (a one-tick delay, the same for every member).
     if (this.fmLive) this.stepFormationMarch();
@@ -5716,11 +6936,15 @@ export class Sim {
     this.stepTunnelEntry();
     // Field works: before upkeep, which reads the aura arrays every tick.
     this.stepAuras();
+    // GH-3282: after the aura pass (this tick's cover) and after combat and movement (this tick's shot, hit and step).
+    if (this.storesLive && this.restockLive) this.stepRestock();
     // E6 G1: fuses burn BEFORE stepDemolition, so a charge set on tick T first loses a tick on
     // T+1 and falls on T + fuse_s * 20 exactly (8 s = 160 ticks).
     this.stepCharges();
     this.stepDemolition();
     this.stepUpkeep();
+    // GH-18: after upkeep, which is where a man surrenders, so the guard over him counts from the surrender tick itself.
+    if (this.surrenderLive) this.stepPrisoners();
     // After upkeep rather than beside stepDemolition: the pin flag latches
     // in stepUpkeep, and a charge must abort on the very tick the team is
     // pinned — one slot earlier in the order and the interruption lands a
@@ -5768,7 +6992,7 @@ export class Sim {
       // A slot dropped by recomputeFields holds key -1: nothing in the map to remove.
       this.fieldByGoal[this.fieldDomain[idx]].delete(this.fieldGoalKey[idx]);
     }
-    this.fields[idx].compute(this.pathMaskFor(d), d === DOMAIN_AIR ? this.openGrid : this.elevation, gx, gy);
+    this.fields[idx].compute(this.pathMaskFor(d), d === DOMAIN_AIR ? this.openGrid : this.elevation, gx, gy, this.fieldFootCost(d));
     this.fieldLastIssued[idx] = this.tickCount;
     this.fieldGoalKey[idx] = key;
     this.fieldDomain[idx] = d;
@@ -5809,6 +7033,9 @@ export class Sim {
    * bad input; the pool is the encoding's, whatever the target already held.
    */
   restoreFieldPool(keys: FieldPoolKeys): void {
+    // GH-2978: the terrain columns were just written under this sim, so its ground labels describe another map.
+    this.reachFootOk = 0;
+    this.reachVehicleOk = 0;
     const cells = this.width * this.height;
     const isInt = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x);
     const { watermark, slots, order } = keys;
@@ -5867,10 +7094,11 @@ export class Sim {
     for (let d = 0; d < DOMAIN_COUNT; d++) {
       const mask = this.pathMaskFor(d);
       const elev = d === DOMAIN_AIR ? this.openGrid : this.elevation;
+      const foot = this.fieldFootCost(d);
       for (const idx of order[d]) {
         const goal = slots[idx].goal;
         const gx = goal % this.width;
-        this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width);
+        this.fields[idx].compute(mask, elev, gx, (goal - gx) / this.width, foot);
         this.fieldByGoal[d].set(goal, idx);
       }
     }
@@ -5953,7 +7181,9 @@ export class Sim {
     if (ux < 0 || uy < 0 || ux >= w || uy >= h || mask[uy * w + ux] !== 0) return false;
     if (this.approachField === null) this.approachField = new FlowField(w, h);
     const field = this.approachField;
-    field.compute(mask, this.elevation, ux, uy);
+    // GH-73 B5: on the foot mask the approach is priced with the foot cost, so a face behind wire reads as the dearer one. It
+    // is priced from the unit outward (tile to unit), as the climb already is: it pays the unit's own tile, not the candidate's.
+    field.compute(mask, this.elevation, ux, uy, mask === this.blocked ? this.fieldFootCost(DOMAIN_FOOT) : null);
     const maxR = w > h ? w : h;
     for (let r = 0; r <= maxR; r++) {
       let best = -1;
@@ -6406,12 +7636,13 @@ export class Sim {
       // movement orders is the same idea. Refused HERE, where the members
       // are gathered, so a passenger is not handed a slot on the ground
       // either — the loop below then skips it for having none.
-      if (this.alive[id] === 0 || this.routed[id] === 1 || this.carriedBy[id] >= 0) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0) continue;
       const utype = this.unitTypes[this.typeIdx[id]];
       // GH-698: a LANDING aircraft ignores a move outright -- no slot here,
       // nothing written below. #706: any air type, since a forced landing
       // brings a gunship down too.
       if (utype.isAir && this.airState[id] === AIR_LANDING) continue;
+      if (this.sortieDeaf(id, cmd.formation !== undefined)) continue; // GH-3261
       const front = utype.isAir || utype.moveDomain === DOMAIN_VEHICLE;
       const member: FormationUnit = { id, domain: utype.isAir ? DOMAIN_FOOT : utype.moveDomain, front };
       members.push(member);
@@ -6420,7 +7651,7 @@ export class Sim {
       // centroid is the only thing that fixes which way the ranks face,
       // so an appended leg has to be measured from the end of the leg
       // before it and not from a unit still standing on the start line.
-      const queued = cmd.append === true && this.moving[id] === 1;
+      const queued = cmd.append === true && (this.underWay(id) || this.jobHolds(id));
       const n = this.wpCount[id];
       const fromX = queued
         ? n > 0
@@ -6625,7 +7856,7 @@ export class Sim {
     // Ids the template order actually wrote (an order-time list, template branch only).
     const written: number[] = [];
     for (const id of cmd.ids) {
-      if (this.alive[id] === 0 || this.routed[id] === 1) continue; // broken troops aren't listening
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue; // broken troops aren't listening
       const utype = this.unitTypes[this.typeIdx[id]];
       // GH-698: a move cancels an air carrier's land plan -- except while
       // LANDING, which ignores it before any write (a goal, field or
@@ -6636,8 +7867,10 @@ export class Sim {
       // is always NONE, so only the LANDING rule bites).
       if (utype.isAir) {
         if (this.airState[id] === AIR_LANDING) continue;
+        if (this.sortieDeaf(id, cmd.formation !== undefined)) continue; // GH-3261
         const want = this.airWant[id];
         if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
+        this.sortieCancel(id);
       }
       const slot = exact ? undefined : slots.get(id);
       // GH-859: a unit the formation leaves out has its plain slot and nothing of the march: it goes straight to it,
@@ -6704,7 +7937,8 @@ export class Sim {
       }
       // Appending to a unit already under way queues the point instead of
       // overriding it: that is how a player draws a route round a block.
-      if (cmd.append === true && this.moving[id] === 1) {
+      // GH-3289, GH-3306: so does a team standing at the job its order names (`jobHolds`), which is not done with that order.
+      if (cmd.append === true && (this.underWay(id) || this.jobHolds(id))) {
         const n = this.wpCount[id];
         if (n < MAX_WAYPOINTS) {
           const k = id * MAX_WAYPOINTS + n;
@@ -6718,10 +7952,13 @@ export class Sim {
           if (placed !== null && !looseId) written.push(id);
         }
         // N3 Task 9: an appended leg is a new order too -- the patrol ends, and the
-        // unit walks its current leg and then the appended route. (This fast-path
-        // never reached the stance reset below, so a hold or ambush, which never
-        // has `moving` 1, could not notice; a patroller nearly always does.)
+        // unit walks its current leg and then the appended route.
         this.dropPatrol(id);
+        // GH-3290: a demolisher held off the automatic demolition is not released here but when the leg is taken (`advanceLeg`):
+        // a queue can still be lost to a halt or a refused door, and then nothing has sent the unit anywhere.
+        // GH-3306: and any order overrides a held stance. A mover never holds one, but a team standing at its job can
+        // (`setStance` leaves a charge and a demolition live), and it would walk its legs still in ambush.
+        this.stance[id] = 0;
         continue;
       }
       // (A passenger never reached here: the guard above turned it away —
@@ -6729,8 +7966,14 @@ export class Sim {
       // (Buried units were already dropped where the ids expanded, above
       // the append fast-path — the earth's refusal is not per-branch.)
       this.wpCount[id] = 0; // a fresh order replaces the whole path
-      this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
-      this.sepLast[id] = 0;
+      // GH-421: a fresh order starts with a closed valve. GH-3322: but not a civilian's on foot (a circle) who is under way.
+      // His walks are a RULE's (the flight to a refuge, the captives' follow), sent again while they run, every ten
+      // ticks for a captive: closed each time, the valve never opened and a parked hull on the way held him for good.
+      const body = this.unitTypes[this.typeIdx[id]];
+      if (this.side[id] !== 2 || this.moving[id] === 0 || body.sepHalfWid <= 0 || body.sepHalfLen > body.sepHalfWid) {
+        this.sepWait[id] = 0;
+        this.sepLast[id] = 0;
+      }
       if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
@@ -6738,6 +7981,7 @@ export class Sim {
       // otherwise the designation survives the player changing their mind
       // and fires again the moment the unit next halts near that building.
       this.demolishOrder[id] = -1;
+      this.breachOrderEnds(id); // GH-3031
       // A charge designation dies with the same change of mind, or the
       // team quietly resumes the countdown the next time it halts within
       // reach of that route's spoil.
@@ -7042,10 +8286,18 @@ export class Sim {
             this.fmDuty[i] = FM_DUTY_NONE;
             if (this.fgAway[g] > 0) this.fgAway[g]--;
           }
-          if ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i)) {
+          // M-3 (GH-2323): a member out on a call comes home to where the halt stopped the row, the spot it stood on
+          // now, as every halted member stays where it stands; the march slot it was bound for is gone with the march.
+          if (this.fmDuty[i] === FM_DUTY_OUT) {
+            this.fmHomeX[i] = this.posX[i];
+            this.fmHomeY[i] = this.posY[i];
+          }
+          if (ut.fixedWing || ((pend & FM_PEND_CALL) !== 0 && this.fmAnswersCall(tpl, i))) {
             // It answers the call, so it is not halted; but a halted group has no march to rejoin (Ruling 13): its queue goes
-            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there.
+            // with everyone's, and it flies to the call, comes home to `fmHome` and stops there. A wing that does not answer (GH-3260:
+            // its bombs are gone) cannot halt either: it flies the leg it is on and no further, nor hunts at the end of it.
             this.wpCount[i] = 0;
+            if (ut.fixedWing) this.sweepOrder[i] = 0;
             continue;
           }
           this.haltUnit(i);
@@ -7061,22 +8313,27 @@ export class Sim {
         this.fmEndDress(g);
       }
       // The call (Ruling 12), after the drill: a bit set on a first mark, or alone on a group already in contact.
-      if ((pend & FM_PEND_CALL) !== 0) this.fmCallAircraft(g, tpl);
+      if ((pend & FM_PEND_CALL) !== 0) this.fmCallAircraft(g, tpl, drill === FM_DRILL_HALT);
     }
   }
 
   /** Whether group member `i` is an aircraft the formation's contact call sends out (Ruling 12): `strike` or `spot`
    *  by its type, in an element that is on call for contact, and free to take an order (not coming down). The halt
-   *  drill leaves exactly these flying, because the call is about to give them somewhere to go. */
+   *  drill leaves these flying (and a wing, which cannot halt), because the call is about to give them somewhere to go. A `strike` with every
+   *  weapon dry (GH-3016) has nothing to strike with and stays with the group. */
   private fmAnswersCall(tpl: CompiledFormation, i: number): boolean {
+    if (this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE && this.allDry(i)) return false;
     return this.fmCanBeCalled(tpl, i) && this.airState[i] !== AIR_LANDING;
   }
 
   /** Whether member `i` is, by type and element, an aircraft the contact call can ever send (a `strike` or `spot` in an
-   *  element on call for contact), whatever it is doing now. Membership only shrinks, so a group with none never will have. */
+   *  element on call for contact), whatever it is doing now. Membership only shrinks, so a group with none never will have.
+   *  A mobility-killed aircraft is not one (M-5, GH-2297): it has come down or is coming down (`forcedLanding`) and nothing
+   *  ever mends it (the crew field fix and every aura skip air), so it can never fly a sortie, and counting it kept the row
+   *  sending it on one it could not fly, or rescanning on every exchange of fire, instead of latching `fgCalled` 2. */
   private fmCanBeCalled(tpl: CompiledFormation, i: number): boolean {
     const ut = this.unitTypes[this.typeIdx[i]];
-    if (!ut.isAir || ut.fmCall === FM_CALL_STAY) return false;
+    if (!ut.isAir || ut.fmCall === FM_CALL_STAY || this.mobilityKilled[i] === 1) return false;
     return tpl.elements[tpl.elementOfClass[ut.fmClass]].onCall === FM_CALL_CONTACT;
   }
 
@@ -7087,8 +8344,9 @@ export class Sim {
    *  return clears it. `fgCalled` 2 says the group has no member that could ever be called (no `strike` or `spot` aircraft
    *  in an element on call for contact, alive or on any duty): the latch is permanent (membership only shrinks), so a
    *  ground-only group in a long fight is scanned once and not on every exchange of fire (G-3). The quiet return reads
-   *  only the value 1. */
-  private fmCallAircraft(g: number, tpl: CompiledFormation): void {
+   *  only the value 1. `halted` (the halt drill ran this tick, M-3, GH-2323): home is where it stands, not the march slot
+   *  it was bound for, which the halt has taken away. */
+  private fmCallAircraft(g: number, tpl: CompiledFormation, halted = false): void {
     let could = false;
     const tx = fx.toInt(this.fgCallX[g]);
     const ty = fx.toInt(this.fgCallY[g]);
@@ -7100,8 +8358,8 @@ export class Sim {
       if (this.fmDuty[i] >= FM_DUTY_OUT || !this.fmAnswersCall(tpl, i)) continue;
       const strike = this.unitTypes[this.typeIdx[i]].fmCall === FM_CALL_STRIKE;
       if (this.fmDuty[i] === FM_DUTY_WAIT) this.fmUnwait(i, g);
-      this.fmHomeX[i] = this.moving[i] === 1 ? this.goalX[i] : this.posX[i];
-      this.fmHomeY[i] = this.moving[i] === 1 ? this.goalY[i] : this.posY[i];
+      this.fmHomeX[i] = this.moving[i] === 1 && !halted ? this.goalX[i] : this.posX[i];
+      this.fmHomeY[i] = this.moving[i] === 1 && !halted ? this.goalY[i] : this.posY[i];
       this.goalX[i] = gx;
       this.goalY[i] = gy;
       this.fieldRef[i] = this.fieldFor(tx, ty, this.domainOf(i));
@@ -7313,6 +8571,9 @@ export class Sim {
       // GH-976 (R0.5): the first statement. A command that could damage, or take a unit off the board, is dropped
       // while a set-up is active, before any side effect (the containment filter below writes columns).
       if (this.setupLive && this.setupActive && SETUP_REFUSED_KINDS.has(cmd.kind)) continue;
+      // GH-3031: a breach in a world that does not take one is refused WHOLE, before any side effect (never run as a
+      // plain demolition, which would level the building).
+      if (cmd.kind === 'demolish' && cmd.mode !== undefined && (cmd.mode !== 'breach' || !this.breachOpen)) continue;
       if (cmd.kind === 'setupReady') {
         this.applySetupReady(cmd.side);
         continue;
@@ -7342,9 +8603,11 @@ export class Sim {
         // GH-707: a wounded (DOWN, STABILISED -- any woundState but NONE) takes no order
         // either, by the same filter: he is hors de combat and goes where a medic takes him.
         // Without wound content every woundState is NONE, so this adds nothing.
+        // GH-18: nor does a prisoner, by the same filter, whoever sends it (a trigger, a wave, a rally). Without
+        // `enableSurrender()` nobody is a prisoner, so this adds nothing either.
         let anyBuried = false;
         for (const id of cmd.ids) {
-          if (this.tunnelIn[id] >= 0 || this.woundState[id] !== WOUND_NONE) {
+          if (this.tunnelIn[id] >= 0 || this.woundState[id] !== WOUND_NONE || this.prisoner[id] === 1) {
             anyBuried = true;
             break;
           }
@@ -7352,7 +8615,7 @@ export class Sim {
         if (anyBuried) {
           const kept: number[] = [];
           for (const id of cmd.ids) {
-            if (this.tunnelIn[id] < 0 && this.woundState[id] === WOUND_NONE) kept.push(id);
+            if (this.tunnelIn[id] < 0 && this.woundState[id] === WOUND_NONE && this.prisoner[id] === 0) kept.push(id);
           }
           if (kept.length === 0) continue;
           // A copy, not a splice: the queued object belongs to whoever sent
@@ -7389,7 +8652,7 @@ export class Sim {
         // picked straight back up. `rescue` and `attack` touch only the ids they accept (their
         // branches): a refused order changes nothing (GH-420). Nothing here without wound
         // content.
-        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'attack') {
+        if (this.woundLive && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair' && cmd.kind !== 'attack') {
           const park = cmd.kind === 'halt' || cmd.kind === 'setStance' || cmd.kind === 'unload';
           for (const id of cmd.ids) {
             if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].rescue === null) continue;
@@ -7412,7 +8675,7 @@ export class Sim {
         // GH-859 P1a: any later order takes a unit out of its formation, through the one exit. Not
         // `attack` and `rescue`: a refused order changes nothing (GH-420), so their branches call it
         // for the ids they accept. Behind `fmLive`, so a world with no formation order reads nothing.
-        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
+        if (this.fmLive && cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair') {
           for (const id of cmd.ids) {
             // A member leaving the ring by any order (smoke, a refused order) leaves its trap too: an
             // ambush stance it holds was the formation's (a stance of its own goes through `setStance`,
@@ -7421,12 +8684,17 @@ export class Sim {
             this.fmForget(id);
           }
         }
-        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend') {
+        if (cmd.kind !== 'attack' && cmd.kind !== 'rescue' && cmd.kind !== 'tend' && cmd.kind !== 'repair') {
+          // GH-10 S2: any order but the four that touch only the ids they accept takes a repairer off its job. Behind `repairLive`, so a
+          // world that never ordered a repair touches nothing.
+          if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
-            if (this.focusTarget[id] >= 0) {
+            // GH-3260: a wing cannot stop because its fire order went: it flies its run out (a halt stops it, below).
+            if (this.focusTarget[id] >= 0 && !this.isWing(id)) {
               this.moving[id] = 0;
               this.fieldRef[id] = -1;
             }
+            if (this.focusTarget[id] >= 0) this.sortieUnhold(id); // GH-3261: on its pad the chase is the order it holds
             this.focusTarget[id] = -1;
             this.focusLost[id] = 0;
           }
@@ -7557,11 +8825,25 @@ export class Sim {
         // of an adjacent-open-tile arrival) still aim at the real target.
         const dtx = fx.toInt(gx);
         const dty = fx.toInt(gy);
+        const breach = cmd.mode === 'breach';
+        if (breach) {
+          // GH-3031 (design section 2.1): refused whole on a gate, an unfinished work, and a building with no seats.
+          // `demolish` still handles those.
+          const st = this.structureTypes[this.stTypeIdx[s]];
+          if (st.gate !== null || this.stProgress[s] < ONE || (!st.perTile && st.garrisonSlots === 0)) continue;
+        }
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
-          if (!this.unitTypes[this.typeIdx[id]].canDemolish) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue; // GH-18: a prisoner is no demolisher
+          // Nor the side's own structure (a work it owns, or its camp): per id, by the id's side.
+          if (breach && (this.stOwner[s] === this.side[id] || this.stProducesFor[s] === this.side[id])) continue;
+          // GH-3031: a breach is filtered on `canBreach`, never on `canDemolish` (a breacher that is no demolisher must not
+          // gain the automatic demolition by taking this order).
+          if (breach ? !this.unitTypes[this.typeIdx[id]].canBreach : !this.unitTypes[this.typeIdx[id]].canDemolish) continue;
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
           this.demolishOrder[id] = s;
+          // Written on EVERY accepted demolish, so an old mode never sticks to the next order.
+          this.demoMode[id] = breach ? DEMO_MODE_BREACH : DEMO_MODE_NONE;
+          if (breach) this.breachLive = true;
           // A fresh designation restarts the clock: charges laid against the
           // last building do not carry over to this one.
           this.demoTicks[id] = 0;
@@ -7625,7 +8907,7 @@ export class Sim {
         const r = cmd.tunnel;
         if (r < 0 || r >= this.tunnelCount_ || this.tnAlive[r] === 0) continue;
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
           // Only a charge-capable team takes the order. A rifle squad handed
           // it is authoring noise, filtered the way demolish filters on
           // canDemolish — the rest of the selection keeps its current orders.
@@ -7635,6 +8917,7 @@ export class Sim {
           // A fresh designation restarts the clock, demolish's rule.
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.breachOrderEnds(id); // GH-3031
           this.defuseOrder[id] = -1; // GH-7 S3
           this.defuseTicks[id] = 0;
           // Walk to the nearest tile of the route itself. A route has no
@@ -7696,6 +8979,7 @@ export class Sim {
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.demolishOrder[id] = -1;
+          this.breachOrderEnds(id); // GH-3031
           this.wpCount[id] = 0;
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
@@ -7738,12 +9022,19 @@ export class Sim {
             if (this.airState[id] === AIR_LANDING) continue;
             const want = this.airWant[id];
             if (want === AIR_WANT_LOAD || want === AIR_WANT_UNLOAD || want === AIR_WANT_UNLOAD_AT) this.airWant[id] = AIR_WANT_NONE;
+            this.sortieCancel(id);
           }
+          // GH-2990, site C: whether it is under way. Going somewhere, as the hull grid reads every other body,
+          // AND either it really moved on the last tick or a stop of its is being refused: `moving` alone is also
+          // what a move order given earlier this tick leaves on a hull that has not taken a step. Read here,
+          // before the order forgets what says so (a formation member's checkpoint wait, a halt on a target).
+          const underWay = this.sepMoves(id) && (this.displaced[id] === 1 || this.sepOwes(id));
           this.focusTarget[id] = cmd.target;
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
           this.sepLast[id] = 0;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2: and a repairer off its job
           // GH-707: an accepted fire order takes a medic off his automatic job (the generic
           // reset above skips `attack`, so a refused id keeps his).
           if (this.woundLive && this.unitTypes[this.typeIdx[id]].rescue !== null) {
@@ -7759,6 +9050,7 @@ export class Sim {
           this.boardGoal[id] = -1;
           this.garrisonGoal[id] = -1;
           this.demolishOrder[id] = -1;
+          this.breachStops(id); // GH-3031: a fire order HOLDS a demolisher, as `halt` does (the lead, 23 Dec); see `breachStops`
           this.chargeOrder[id] = -1;
           this.chargeTicks[id] = 0;
           this.defuseOrder[id] = -1;
@@ -7767,8 +9059,21 @@ export class Sim {
           // was on, as `halt` does: nothing reads the focus yet, so leaving
           // `moving` set would keep an old leg running under an order that
           // supersedes it. Whatever movement the focus needs is stepFocus's.
-          this.moving[id] = 0;
-          this.fieldRef[id] = -1;
+          // GH-2990, site C: but a hull clearing the hull it stands in goes on clearing under its new order (stepFocus
+          // takes it up when it is clear), and a hull stopped here while under way is only PROPOSED to stop, as one
+          // stepFocus stops is: with the prey already in reach this is the stop that would leave it where it is.
+          // Under way (above) is not `moving` 1: a hull halted on its target, or held at a formation checkpoint,
+          // has `moving` 1 and stands, and has no stop to refuse. Nor is it only "moved on the last tick": a hull
+          // whose step was refused for a tick in the middle of a refused halt is under way still. A standing
+          // hull's accepted stop is never re-opened; one that has since driven off it is under way like any other.
+          // GH-3260: nor is a wing stopped by an order to fire: `stepFocus` gives it its goal, or it keeps the one it has.
+          if (!this.sepClearing(id) && !this.isWing(id)) {
+            if (underWay && this.sepIsHull(id) && this.sepMayRefuse(id)) {
+              this.sepThru[id] = SEP_THRU_HOLD;
+            }
+            this.moving[id] = 0;
+            this.fieldRef[id] = -1;
+          }
           this.attackMove[id] = 0;
           this.sweepOrder[id] = 0;
           this.engaging[id] = 0;
@@ -7780,6 +9085,7 @@ export class Sim {
         for (const id of cmd.ids) {
           if (!this.rescueGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id); // GH-859 P1a: an accepted order leaves its formation
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2
           this.beginRescue(id, cmd.target, false);
         }
       } else if (cmd.kind === 'tend') {
@@ -7787,15 +9093,23 @@ export class Sim {
         for (const id of cmd.ids) {
           if (!this.tendGate(id, cmd.target)) continue;
           if (this.fmLive) this.fmForget(id);
+          if (this.repairLive) this.repairTarget[id] = -1; // GH-10 S2
           this.beginRescue(id, cmd.target, false); // the same clean-up of every other job ...
           this.medState[id] = MED_TENDING_ORDERED; // ... then a tend, not a rescue
+        }
+      } else if (cmd.kind === 'repair') {
+        // GH-10 S2: like `tend`, before the bare halt `else`, and a refused id changes nothing (the generic releases above skip it).
+        for (const id of cmd.ids) {
+          if (!this.repairGate(id, cmd.target)) continue;
+          if (this.fmLive) this.fmForget(id);
+          this.beginRepair(id, cmd.target);
         }
       } else if (cmd.kind === 'enterTunnel') {
         this.applyEnterTunnel(cmd.ids, cmd.tunnel);
       } else if (cmd.kind === 'vent') {
         this.applyVent(cmd.ids, cmd.mode);
       } else if (cmd.kind === 'construct') {
-        this.applyConstruct(cmd.ids, cmd.structType, cmd.x, cmd.y);
+        this.applyConstruct(cmd.ids, cmd.structType, cmd.x, cmd.y, cmd.dir, cmd.len);
       } else if (cmd.kind === 'cancelConstruct') {
         this.applyCancelConstruct(cmd.site);
       } else if (cmd.kind === 'setStance') {
@@ -7804,10 +9118,12 @@ export class Sim {
         if (cmd.stance === 'patrol' && (cmd.waypoints.length < 2 || cmd.waypoints.length > MAX_PATROL_WAYPOINTS)) continue;
         // Not a plain halt: it must skip garrisoned and carried ids, which halt would pull out of their post.
         for (const id of cmd.ids) {
-          if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+          if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
           if (this.garrisonedIn[id] >= 0 || this.carriedBy[id] >= 0) continue; // the building or the vehicle is the hold (D2)
           this.defuseOrder[id] = -1; // GH-7 S3: a held stance is not a defuse
           this.defuseTicks[id] = 0;
+          this.breachStops(id); // GH-3031: nor a breach
+          if (this.homeward(id) && (cmd.stance !== 'patrol' || this.sortieDeaf(id, false))) continue; // GH-3261: it is going home already
           this.haltUnit(id);
           this.haltAir(id);
           if (cmd.stance === 'ambush') this.setAmbush(id, cmd.radius ?? AMBUSH_RADIUS_DEFAULT);
@@ -7820,6 +9136,10 @@ export class Sim {
           // not take its designation away (and the team working that device is exempt from it anyway).
           this.defuseOrder[id] = -1;
           this.defuseTicks[id] = 0;
+          // GH-3031: and a breach, or a halted team still blows the charge and is billed for it. Not in haltUnit, for the
+          // defuse's reason; a plain demolition is left standing on purpose (haltUnit).
+          if (id >= 0 && id < this.count) this.breachStops(id);
+          if (this.homeward(id)) continue; // GH-3261: a halt is what sends an aircraft home, and this one is on its way
           this.haltUnit(id);
           this.haltAir(id);
         }
@@ -7837,6 +9157,12 @@ export class Sim {
 
   // ---------------------------------------------------------------- detection
 
+  /** GH-3260: a fixed-wing aircraft (`mobility.flight`). It cannot stop in the air, so nothing that ends an order may just write `moving` 0
+   *  for it, as everything may for a unit that stands: only a halt (or a held stance) and the end of its own leg stop it. */
+  private isWing(i: number): boolean {
+    return this.unitTypes[this.typeIdx[i]].fixedWing;
+  }
+
   /** Actually displacing this tick — not merely under a move order. An
    *  attack-mover halted to fight counts as stationary for stance, target
    *  motion, and signature purposes. */
@@ -7853,7 +9179,11 @@ export class Sim {
     // would then cost the attacker his moving-target protection and buy him
     // nothing, so halt to fire changes WHEN a man shoots and moves, never
     // how hard he is to hit.
-    return this.moving[i] === 1 && !(this.attackMove[i] === 1 && this.engaging[i] === 1);
+    // GH-2990: a hull whose stop was refused is on the move, whatever `engaging` says: it fires, is fired on and is
+    // seen as a mover until its stop is accepted.
+    // GH-3260: a wing fires on the run, whatever `engaging` says, and one whose leg has just ended with another to come has not stopped.
+    if (this.isWing(i)) return this.moving[i] === 1 || this.displaced[i] === 1;
+    return this.moving[i] === 1 && (this.sepOwes(i) || !(this.attackMove[i] === 1 && this.engaging[i] === 1));
   }
 
   /** Smoke density crossed by a sight line (endpoints included).
@@ -8314,6 +9644,10 @@ export class Sim {
     if (this.garrisonedIn[target] >= 0 || this.carriedBy[target] >= 0 || this.tunnelIn[target] >= 0) {
       return { kind: 'noSolution' };
     }
+    // GH-3031, dead ground: the skip `engageable` makes, so the panel never offers the shot.
+    if (this.breachLive && this.garrisonedIn[shooter] >= 0 && this.demoMode[target] === DEMO_MODE_BREACH && this.demoTarget[target] === this.garrisonedIn[shooter]) {
+      return { kind: 'noSolution' };
+    }
     if (this.contact[sSide * cap + target] < IDENTIFIED_AT) return { kind: 'unidentified' };
 
     const tx = this.posX[target];
@@ -8326,8 +9660,10 @@ export class Sim {
 
     let best: HitProjection = { kind: 'noSolution' };
     let bestP = -1;
-    for (const w of type.weapons) {
+    for (let s = 0; s < type.weapons.length; s++) {
+      const w = type.weapons[s];
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016: no round, no shot to price
       if (dSq > this.reachSq(shooter, w) || this.minRangeBlocks(w, dSq, target)) continue;
       if (!w.isIndirect) {
         if (this.losRay(px >> 16, py >> 16, tx >> 16, ty >> 16, this.eyeLift(shooter), 0) < 0) continue;
@@ -8359,7 +9695,8 @@ export class Sim {
     for (let r = 0; r < this.tunnelCount_; r++) {
       if (this.tnAlive[r] === 0 || this.tnVentOpen[r] === 1) continue;
       const digger = this.tnDigger[r];
-      if (digger < 0 || this.alive[digger] === 0) continue;
+      // GH-18: a digger who has given himself up digs no further (his route keeps its progress, as a dead digger's does).
+      if (digger < 0 || this.alive[digger] === 0 || this.prisoner[digger] === 1) continue;
       const before = this.tnProgress[r];
       const after = fx.min(fx.add(before, this.tnDigRate[r]), this.tnLength[r]);
       this.tnProgress[r] = after;
@@ -8479,8 +9816,11 @@ export class Sim {
    *  the scripted hold (window AND volley) would then keep it up for good. A
    *  target still there keeps the hold: detection takes time, and the volley
    *  is the exposure the KDF is owed. Always false for a scripted side, whose
-   *  surfacing is exactly what it was. */
+   *  surfacing is exactly what it was, but for a raider whose every weapon is dry
+   *  (GH-3016), on either side: its volley can never finish, so holding for it would
+   *  keep it up for good. It still stays up for its whole window. */
   private raidHasNoTarget(i: number): boolean {
+    if (this.allDry(i)) return true;
     if (!this.isHumanHeld(this.side[i])) return false;
     if (this.unitTypes[this.typeIdx[i]].weapons.length === 0) return true;
     return !this.hasTargetFrom(i, this.posX[i], this.posY[i]);
@@ -8502,7 +9842,7 @@ export class Sim {
     const [mx, my] = this.mouthPos(r);
     const [vx, vy] = this.ventPos(r);
     for (const id of ids) {
-      if (this.alive[id] === 0 || this.routed[id] === 1) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) continue;
       if (this.side[id] !== owner) continue;
       if (this.carriedBy[id] >= 0) continue;
       const type = this.unitTypes[this.typeIdx[id]];
@@ -8527,6 +9867,7 @@ export class Sim {
       this.boardGoal[id] = -1;
       this.garrisonGoal[id] = -1;
       this.demolishOrder[id] = -1;
+      this.breachOrderEnds(id); // GH-3031
       this.demoTicks[id] = 0;
       this.demoTarget[id] = -1;
       this.chargeOrder[id] = -1;
@@ -8581,6 +9922,7 @@ export class Sim {
       if (
         this.alive[i] === 0 ||
         this.routed[i] === 1 ||
+        this.prisoner[i] === 1 ||
         this.tunnelIn[i] >= 0 ||
         this.carriedBy[i] >= 0 ||
         this.garrisonedIn[i] >= 0 ||
@@ -8634,7 +9976,9 @@ export class Sim {
    *  facing a wall and burns its whole window achieving nothing. */
   private hasTargetFrom(i: number, vx: Fx, vy: Fx): boolean {
     const type = this.unitTypes[this.typeIdx[i]];
-    const w = type.weapons[0];
+    const lead = this.leadSlot(i, type);
+    const w = type.weapons[lead];
+    if (this.dry(i, lead, w)) return false; // GH-3016: nothing to fire, so nothing it could engage
     const sSide = this.side[i];
     const gx = vx >> 16;
     const gy = vy >> 16;
@@ -8700,6 +10044,7 @@ export class Sim {
       if (this.alive[obs] === 0) continue;
       const oSide = this.side[obs];
       if (oSide > 1) continue; // civilians (side 2) observe nothing
+      if (this.prisoner[obs] === 1) continue; // GH-18: a prisoner spots nothing for his side
       // Underground observes nothing: the earth blocks sight outbound as well
       // as inbound, so a contained unit must not feed its side's contact
       // array. Surfacing is unaffected — hasTargetFrom deliberately reads
@@ -9254,6 +10599,9 @@ export class Sim {
     // and taking it down is the only way to reach them. A tunnel is the same
     // idea a third time — the earth is in the way, and Yahalom is the way in.
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
+    // GH-3031, dead ground: the men inside a building cannot fire at a team while its breach clock runs on THAT building
+    // (`demoTarget` is set only while the team is stopped in reach, not pinned). Every other enemy can.
+    if (this.breachLive && this.garrisonedIn[shooter] >= 0 && this.demoMode[t] === DEMO_MODE_BREACH && this.demoTarget[t] === this.garrisonedIn[shooter]) return false;
     if (this.contact[sSide * this.capacity + t] < IDENTIFIED_AT) return false;
     // A weapon that cannot elevate does not get to pick a target it could
     // never hit. Filtered here rather than at the hit roll so the shooter
@@ -9314,7 +10662,10 @@ export class Sim {
     }
   }
 
-  private selectTarget(shooter: number, w: WeaponStats): number {
+  /** `saving` (GH-3282, rule 4): the slot is down to the rounds it keeps for vehicles and aircraft, so the unit's own scan
+   *  passes over every other target (`savedFor`) and never falls back on a civilian. The ordered target is not the unit's
+   *  own choice and is returned whatever it is. False for every weapon without `hold_last`. */
+  private selectTarget(shooter: number, w: WeaponStats, saving = false): number {
     // An ORDERED target first (GH-420, ruling R-2): the focus wins this slot
     // only if the slot could have picked it anyway AND can hurt it from here.
     // A slot that cannot -- a rifle at a tank's front, a gun that cannot
@@ -9345,6 +10696,10 @@ export class Sim {
     // hull turns up, so a scan with neither pays nothing.
     let structInReach = 0;
     for (let t = 0; t < this.count; t++) {
+      // GH-18: a prisoner is never picked on a gunner's initiative. HERE, in the scan only, not in `engageable`: an
+      // ordered `attack` on him (the focus path above, `canFocus`) stays possible, and the mission prices it.
+      if (this.prisoner[t] === 1) continue;
+      if (saving && !this.savedFor(t)) continue;
       if (!this.engageable(shooter, w, t)) continue;
       const dSq = this.engageDSq;
       // "Can this weapon hurt that?" — the real penetration chance against the
@@ -9409,7 +10764,7 @@ export class Sim {
     // identified, standing civilian this weapon may engage (`engageable`'s whole filter, side 2 instead of the enemy: a
     // man down is hors de combat and never picked, so the fallen lie still). Ascending ids, nearest first, ties to the
     // lower id. No draw: the shot resolves through the same per-entity stream as any other.
-    if (best === -1 && this.civFireLive && this.civFire[shooter] === 1) {
+    if (best === -1 && !saving && this.civFireLive && this.civFire[shooter] === 1) {
       for (let t = 0; t < this.count; t++) {
         if (!this.engageable(shooter, w, t, true)) continue;
         if (best === -1 || this.engageDSq < bestDistSq) {
@@ -9456,6 +10811,9 @@ export class Sim {
         }
       }
       if (!hostileInside) continue;
+      // GH-66 S1 gap 2 (GH-73 B1): a structure this weapon's rounds do nothing to (its type's `resist` zeroes the class) is no
+      // target for it: firing at it would be zero-damage rounds for ever.
+      if (!this.hurtsStructure(w.cls, s)) continue;
       // From the window toward that building, for a man inside (G1).
       this.eyePoint(shooter, this.stCx[s], this.stCy[s]);
       const px = this.eyeX;
@@ -9470,6 +10828,23 @@ export class Sim {
       bestDistSq = dSq;
     }
     return best;
+  }
+
+  /** GH-66 S1 gap 2 (GH-73 B1): does a round of weapon class `cls` do any damage to structure `s`? The product of the class
+   *  table and the type's own `resist`, as the impact computes it (`fx.mul(STRUCT_DAMAGE, resist)`); a type with no `resist`
+   *  is the table alone, so a world with none answers as `STRUCT_DAMAGE[cls] !== 0` did. */
+  private hurtsStructure(cls: number, s: number): boolean {
+    const base = STRUCT_DAMAGE[cls];
+    if (base === 0) return false;
+    const resist = this.structureTypes[this.stTypeIdx[s]].resist;
+    return resist === null || fx.mul(base, resist[cls]) !== 0;
+  }
+
+  /** GH-73 (B1): does either of unit `i`'s two weapon slots (the ones the breach loop fires) hurt structure `s`? */
+  private canCut(i: number, s: number): boolean {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let slot = 0; slot < weapons.length && slot < 2; slot++) if (this.hurtsStructure(weapons[slot].cls, s)) return true;
+    return false;
   }
 
   /** True when a person holds `side` (the seat table). Side 2, and any number
@@ -9564,6 +10939,10 @@ export class Sim {
     // boundary: routed to a goal, the field always finds the long way round, so
     // an assault that only ever reacts to being stuck never cuts anything.
 
+    // GH-73 B6 (sim-and-orders.md "Barriers (GH-66 S1)" known gap 1; the design's §2.6 gap 3): a wheeled barrier is in `barrierWheel`, not `blocked`. It is in the way of a unit that paths
+    // on the vehicle mask, so the scan sees it for that unit alone; a man on foot climbs it and never cuts it. False until the
+    // first wheeled barrier stands (`barrierLive`), so a world without one scans exactly as it did.
+    const wheelsToo = this.barrierLive && this.unitTypes[this.typeIdx[i]].moveDomain === DOMAIN_VEHICLE;
     let best = -1;
     let bestKey = 0x7fffffff;
     for (let y = uy - BREACH_TILES; y <= uy + BREACH_TILES; y++) {
@@ -9571,7 +10950,7 @@ export class Sim {
       for (let x = ux - BREACH_TILES; x <= ux + BREACH_TILES; x++) {
         if (x < 0 || x >= w) continue;
         const t = y * w + x;
-        if (this.blocked[t] === 0) continue;
+        if (this.blocked[t] === 0 && !(wheelsToo && this.barrierWheel[t] !== 0)) continue;
         const s = this.structureOfTile[t];
         if (s < 0 || this.stAlive[s] === 0) continue;
         const type = this.structureTypes[this.stTypeIdx[s]];
@@ -9581,6 +10960,9 @@ export class Sim {
         // gun truck parked beside it razed it in six seconds of a passive run. A neutral wall (-1) and one the other side
         // owns are still the breach rule's business.
         if (this.stOwner[s] === this.side[i]) continue;
+        // GH-66 S1 gap 2 (GH-73 B1): a panel none of this unit's weapons can hurt (its `resist` zeroes them all) is not one it
+        // can cut; it looks on for one it can. With no `resist` anywhere, every panel answers alike, so the choice is as before.
+        if (!this.canCut(i, s)) continue;
         if (this.structDistSq(s, this.posX[i], this.posY[i]) > BREACH_RANGE_SQ) continue;
         // Cut the panel nearest the goal, ties by tile index so the choice does
         // not depend on scan order drifting.
@@ -9607,8 +10989,11 @@ export class Sim {
    * ever crosses, and the wall would make the compound stronger than before it
    * could be shot over at all. A man on the far side of the wire is not the
    * objective; the hole is.
+   *
+   * `wheelsToo` (GH-73 B6): also count a wheeled barrier's tile, which is in `barrierWheel` and not `blocked`. True for a unit
+   * on the vehicle mask once a wheeled barrier has stood; a man on foot climbs one, so for him a target beyond it is in reach.
    */
-  private rayCrossesLowStructure(x0: number, y0: number, x1: number, y1: number): boolean {
+  private rayCrossesLowStructure(x0: number, y0: number, x1: number, y1: number, wheelsToo: boolean): boolean {
     const w = this.width;
     let dx = x1 - x0;
     let dy = y1 - y0;
@@ -9632,7 +11017,9 @@ export class Sim {
       }
       if (x === x1 && y === y1) return false;
       const t = y * w + x;
-      if (this.blocked[t] !== 0) {
+      // GH-73 B6: for a unit on the vehicle mask a wheeled barrier is a low wall like any other (it is `low_profile` by
+      // construction); a man on foot crosses it, so for him a target beyond it is still in reach.
+      if (this.blocked[t] !== 0 || (wheelsToo && this.barrierWheel[t] !== 0)) {
         const s = this.structureOfTile[t];
         if (s >= 0 && this.structureTypes[this.stTypeIdx[s]].lowProfile) return true;
       }
@@ -9653,11 +11040,205 @@ export class Sim {
       // one spends the trap on nothing, because selectTarget then correctly
       // refuses the shot. A SURFACED enemy (tunnelIn === -1) still springs it.
       if (this.tunnelIn[t] >= 0) continue;
+      // GH-18: a prisoner lying inside the radius is no target either (selectTarget refuses him), so he springs nothing.
+      if (this.prisoner[t] === 1) continue;
       const dSq = distSqFx(fx.sub(this.posX[t], px), fx.sub(this.posY[t], py));
       if (dSq > rSq) continue;
       if (this.losRay(px >> 16, py >> 16, this.posX[t] >> 16, this.posY[t] >> 16) >= 0) return true;
     }
     return false;
+  }
+
+  /** GH-3031: unit `i`'s breach order is over, and nothing holds the unit. */
+  private endBreach(i: number): void {
+    this.demolishOrder[i] = -1;
+    this.demoMode[i] = DEMO_MODE_NONE;
+    this.demoTicks[i] = 0;
+    this.demoTarget[i] = -1;
+  }
+
+  /**
+   * GH-3031: unit `i`'s breach is over and it STAYS where the breach was: the charge fired, there was nothing to breach,
+   * the building fell to someone else, the unit broke, or the player stopped it (`halt`, a held stance). A demolisher
+   * is then held off the automatic demolition (`DEMO_MODE_BREACHED`) until an order sends it somewhere: without the hold a
+   * demo squad whose breach ended would level, one demolition time later and at the full price, the very house the
+   * player ordered left standing (design section 8, trap 2). A unit that is no demolisher has no automatic demolition to
+   * be held off, and keeps mode 0.
+   */
+  private endBreachHeld(i: number): void {
+    this.endBreach(i);
+    if (this.unitTypes[this.typeIdx[i]].canDemolish) this.demoMode[i] = DEMO_MODE_BREACHED;
+  }
+
+  /**
+   * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
+   * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
+   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`) and the repair order (GH-3290,
+   * which holds too: `repairHolds`), `garrison` and `load` among them (through `dropJob`). A queued move releases it when its leg
+   * is taken (`advanceLeg`), not when it is given. Reads nothing in a world where the
+   * column was never used (no breach order, and no repair order to a demolisher).
+   */
+  private breachOrderEnds(id: number): void {
+    if (!this.breachLive) return;
+    const m = this.demoMode[id];
+    if (m === DEMO_MODE_BREACH) this.endBreach(id);
+    else if (m !== DEMO_MODE_NONE) this.demoMode[id] = DEMO_MODE_NONE;
+  }
+
+  /**
+   * GH-3031: `halt`, a held stance or a fire order (`attack`) reached unit `id`: none of them sends it anywhere. A breach
+   * it was on is over (a halted team must not blow the charge), and a demolisher is HELD, not released: the player who
+   * stops a breach, or a squad standing at a house it breached, has not asked for the house to come down. Only an order
+   * that moves the unit releases the hold.
+   *
+   * The fire order is here by the lead's ruling of 23 Dec. It used to release the squad, and a squad whose target was
+   * already in range did not walk: it levelled the house it was breaching, or had breached, one demolition time later
+   * and at the full price, on a click the player meant for a passing enemy. A squad that does walk to its target keeps
+   * the hold on the way: it levels nothing until an order sends it somewhere.
+   */
+  private breachStops(id: number): void {
+    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
+  }
+
+  /**
+   * GH-3290 (the manager's ruling, 28 Dec 2026): an accepted `repair` reached unit `id`. A breach it was on is over with no
+   * charge, as under `halt`, and a demolisher is HELD off the automatic demolition from this tick: through the job, and
+   * after it until an order sends it somewhere (`breachOrderEnds`) or designates a building (`demolish` writes the mode).
+   * A player who asked for a repair did not ask for the house beside the tank to fall, during the job or five seconds
+   * after it. A squad already held since a breach stays held (the order used to release it). The hold is the breach's own
+   * mode, so `halt`, a held stance and a fire order keep it, exactly as after a breach.
+   *
+   * It latches `breachLive`, whose meaning is "the `demoMode` column is in use": the hash folds the column from here, so
+   * the hold is never unhashed state. Only a demolisher latches it; the repair world's engineers cannot demolish, and its
+   * pin does not move.
+   */
+  private repairHolds(id: number): void {
+    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreach(id);
+    if (!this.unitTypes[this.typeIdx[id]].canDemolish) return;
+    this.demoMode[id] = DEMO_MODE_BREACHED;
+    this.breachLive = true;
+  }
+
+  /** GH-3031: is a living man of another fighting side inside structure `s`? */
+  private enemyInside(s: number, side: number): boolean {
+    if (this.stOccupants[s] === 0) return false;
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 1 && this.garrisonedIn[i] === s && this.side[i] !== side && this.side[i] <= 1) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-3031 (design section 4): where the men inside come out when `s` is breached by a team at (px, py). The open foot
+   * tile touching the footprint, corners included, FARTHEST from the team; a tie goes to the lower tile index (the scan
+   * is in ascending index and takes a strictly greater distance). -1 when no such tile exists. Not `exitTile`: ordinary
+   * exits do not move. The scan is the bounding box grown by one, and each tile is then tested against the footprint
+   * itself: on an L-shaped house the box alone offers a corner tiles away from any wall.
+   */
+  private breachExitTile(s: number, px: Fx, py: Fx): number {
+    const w = this.width;
+    let best = -1;
+    let bestSq = -1;
+    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
+      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
+        if (x < 0 || y < 0 || x >= w || y >= this.height) continue;
+        if (this.blocked[y * w + x] !== 0) continue;
+        if (!this.touchesStructure(s, x, y)) continue;
+        const d = distSqFx(fx.sub(fx.add(fx.fromInt(x), HALF), px), fx.sub(fx.add(fx.fromInt(y), HALF), py));
+        if (d > bestSq) {
+          bestSq = d;
+          best = y * w + x;
+        }
+      }
+    }
+    return best;
+  }
+
+  /** GH-3031: is tile (x, y) one of the eight around a tile of structure `s`? */
+  private touchesStructure(s: number, x: number, y: number): boolean {
+    const w = this.width;
+    for (let ny = y - 1; ny <= y + 1; ny++) {
+      if (ny < 0 || ny >= this.height) continue;
+      for (let nx = x - 1; nx <= x + 1; nx++) {
+        if (nx < 0 || nx >= w) continue;
+        if (this.structureOfTile[ny * w + nx] === s) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * GH-3031 (design sections 2.1, 3 and 4): team `i`'s charge fires on `s`, a building with seats. The building stands.
+   * Every living man of another fighting side inside is put out on the far side, broken (suppression to the cap with the
+   * team as its source, pinned, routed), and takes no damage; with no open tile beside the building he stays inside,
+   * pinned. Men of those sides walking to it, or waiting at its door, lose that order. Every breach order of the team's
+   * side on this building ends, and each of those teams is given today's `garrison` order when the men came out.
+   * One `structureBreached` event, whatever the number of teams.
+   */
+  private fireBreach(i: number, s: number): void {
+    const mySide = this.side[i];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const out = this.breachExitTile(s, px, py);
+    for (let j = 0; j < this.count; j++) {
+      if (this.alive[j] === 0 || this.side[j] === mySide || this.side[j] > 1) continue;
+      if (this.garrisonGoal[j] === s && this.garrisonedIn[j] < 0) {
+        // On his way in, or waiting at the door: he would step in on the next tick. He stops where he is, unless he had
+        // already broken on the way (a rout keeps its garrison goal): a fleeing man is left to flee.
+        this.garrisonGoal[j] = -1;
+        if (this.routed[j] === 0) {
+          this.moving[j] = 0;
+          this.fieldRef[j] = -1;
+        }
+        continue;
+      }
+      if (this.garrisonedIn[j] !== s) continue;
+      this.suppression[j] = SUPP_CAP;
+      this.suppFromX[j] = px;
+      this.suppFromY[j] = py;
+      this.suppFromSet[j] = 1;
+      if (this.pinned[j] === 0) {
+        this.pinned[j] = 1;
+        this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: j });
+      }
+      if (out < 0) continue;
+      this.garrisonedIn[j] = -1;
+      if (this.stOccupants[s] > 0) this.stOccupants[s]--;
+      const ox = out % this.width;
+      this.posX[j] = fx.add(fx.fromInt(ox), HALF);
+      this.posY[j] = fx.add(fx.fromInt((out - ox) / this.width), HALF);
+      this.pendingEvents.push({ kind: 'garrison', tick: this.tickCount, entity: j, structure: s, entered: false });
+      // He is sent running from where he now stands, whether or not he had already broken inside: a man who broke in
+      // there never left (a rout moves nobody out of a building), and the flight he was given then was measured from the
+      // middle of the house, so it can point through the team. Only the flag and its event are one-shot.
+      const broke = this.routed[j] === 0;
+      if (broke) {
+        this.routed[j] = 1;
+        if (this.fmLive) this.fmForget(j);
+      }
+      this.startRout(j);
+      if (broke) this.pendingEvents.push({ kind: 'routed', tick: this.tickCount, entity: j });
+    }
+    for (let j = 0; j < this.count; j++) {
+      if (this.alive[j] === 0 || this.side[j] !== mySide) continue;
+      if (this.demoMode[j] !== DEMO_MODE_BREACH || this.demolishOrder[j] !== s) continue;
+      this.endBreach(j);
+      // GH-3306: a team given legs behind the breach walks them; it does not walk in.
+      const walksIn = out >= 0 && this.wpCount[j] === 0 && this.canGarrisonOrder(j);
+      if (walksIn) {
+        this.sendToGarrison(j, s, false);
+      } else {
+        // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
+        // its goal is the middle of a standing house, which it would walk at for ever.
+        this.moving[j] = 0;
+        this.fieldRef[j] = -1;
+      }
+      // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
+      // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
+      if (this.unitTypes[this.typeIdx[j]].canDemolish) this.demoMode[j] = DEMO_MODE_BREACHED;
+      if (!walksIn) this.releaseQueue(j);
+    }
+    this.pendingEvents.push({ kind: 'structureBreached', tick: this.tickCount, structure: s, by: i });
   }
 
   /**
@@ -9679,6 +11260,7 @@ export class Sim {
    * ran west into the shooter's sight.
    */
   private startRout(i: number): void {
+    this.sepEndPass(i); // GH-2962: flight is a new leg
     // Broken troops drop their fire order, on either exit below (flee or
     // hold). Rally restores no order, so the focus is not coming back.
     this.focusTarget[i] = -1;
@@ -9686,6 +11268,9 @@ export class Sim {
     // GH-7 S3: nor a defuse (else a rallied team within reach would restart its clock unordered).
     this.defuseOrder[i] = -1;
     this.defuseTicks[i] = 0;
+    // GH-3031: nor a breach, for the same reason, and a demolisher is held (a squad that rallies beside the house must not
+    // level it). A plain demolition keeps today's behaviour.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH) this.endBreachHeld(i);
     const mySide = this.side[i];
     let nx = 0;
     let ny = 0;
@@ -9693,6 +11278,8 @@ export class Sim {
     let bestSq = 0x7fffffff;
     for (let t = 0; t < this.count; t++) {
       if (this.alive[t] === 0 || this.side[t] === mySide || this.side[t] > 1) continue;
+      // GH-18: nobody breaks and runs from an unarmed prisoner.
+      if (this.prisoner[t] === 1) continue;
       if (mySide <= 1 && this.contact[mySide * this.capacity + t] < SUSPECTED_AT) continue;
       const dx = fx.sub(this.posX[i], this.posX[t]);
       const dy = fx.sub(this.posY[i], this.posY[t]);
@@ -9713,11 +11300,12 @@ export class Sim {
       ny = fx.div(dy, d);
       found = true;
     }
+    if (this.sortieRouts(i)) found = false; // GH-3261: asked with nobody to run from too, since it drops the order and the way home
     if (!found) {
       // Nowhere to run from: hold. No goal is written; `moving` 0 is what
       // keeps it still. sweepOrder goes with attackMove, as in the flight
       // branch, so a wave unit that rallies here does not resume a sweep.
-      this.moving[i] = 0;
+      if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies the leg it is on
       this.fieldRef[i] = -1;
       this.attackMove[i] = 0;
       this.sweepOrder[i] = 0;
@@ -9776,10 +11364,84 @@ export class Sim {
   /** Rotate `id` toward `desired` at its turn rate. */
   private turnToward(id: number, desired: Fx): void {
     const type = this.unitTypes[this.typeIdx[id]];
+    if (type.fixedWing) return; // GH-3260: a wing turns only as it flies (`flyWing`), never on the spot to aim or to face its slot
     const da = fx.angleDiff(desired, this.facing[id]);
     const cap = type.turnPerTick;
     const step = fx.clamp(da, -cap, cap);
     this.facing[id] = (this.facing[id] + step) & 0xffff;
+  }
+
+  /** GH-3016: is weapon `w`, in `slot` of unit `id`, out of rounds? Never true for a weapon with no `magazine`, and the
+   *  loader gives one to the two slots that fire alone, so `slot` is always one with stores of its own. */
+  private dry(id: number, slot: number, w: WeaponStats): boolean {
+    return w.magazine >= 0 && this.storesLeft[id * 2 + slot] <= 0;
+  }
+
+  /** GH-3016: does unit `id` carry weapons and have every one that can fire run dry? False for an unarmed unit, and for
+   *  any unit with one unlimited weapon. */
+  private allDry(id: number): boolean {
+    if (!this.storesLive) return false;
+    const weapons = this.unitTypes[this.typeIdx[id]].weapons;
+    if (weapons.length === 0) return false;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (!this.dry(id, s, weapons[s])) return false;
+    return true;
+  }
+
+  /** GH-3016: has unit `id` run out of rounds in what it would need against `t`? A weapon of it is dry and none it has left
+   *  could ever be aimed at `t` (`couldEngage`: an empty missile beside a gun that cannot elevate, under an aircraft). False
+   *  for a unit with nothing dry, whatever else the world holds, so such a unit keeps the old rule. */
+  private outOfRoundsFor(id: number, t: number): boolean {
+    if (!this.storesLive) return false;
+    const weapons = this.unitTypes[this.typeIdx[id]].weapons;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (this.dry(id, s, weapons[s])) return !this.couldEngage(id, t);
+    return false;
+  }
+
+  /** GH-3016: the slot that leads unit `id`: its target is the unit's (`curTarget`), the hull turns to it and a wall in the
+   *  way is judged by it. Slot 0, unless slot 0 is dry and there is a second weapon: a tank whose main gun is empty faces
+   *  what its coax shoots, and is not taken for a unit with nothing in the open to fire at. */
+  private leadSlot(id: number, type: UnitType): number {
+    return this.storesLive && type.weapons.length > 1 && this.dry(id, 0, type.weapons[0]) ? 1 : 0;
+  }
+
+  /** GH-3016: one round leaves `slot`. Called by every path that fires a round (`fireAt`, `fireAtStructure`). */
+  private spendRound(id: number, slot: number, w: WeaponStats): void {
+    if (w.magazine < 0) return;
+    // GH-3282: the round that empties the weapon says so, once (the feed's "last missile"). An event only: nothing reads it back.
+    if (--this.storesLeft[id * 2 + slot] === 0) {
+      this.pendingEvents.push({ kind: 'storesEmpty', tick: this.tickCount, entity: id, slot, weaponId: w.id });
+    }
+  }
+
+  /** GH-3282 (rule 4): is `slot` of unit `id` down to the rounds weapon `w` keeps for vehicles and aircraft? Never true for
+   *  a weapon with no `hold_last`. A dry weapon is asked about first, everywhere (`dry`). */
+  private saving(id: number, slot: number, w: WeaponStats): boolean {
+    return w.holdLast > 0 && this.storesLeft[id * 2 + slot] <= w.holdLast;
+  }
+
+  /** GH-3282 (rule 4): is `t` worth one of the rounds a weapon saves -- a ground vehicle or an aircraft, flying or landed?
+   *  Men on foot are not (`moveDomain` is DOMAIN_FOOT for every aircraft too, so `isAir` is asked first). */
+  private savedFor(t: number): boolean {
+    const type = this.unitTypes[this.typeIdx[t]];
+    return type.isAir || type.moveDomain === DOMAIN_VEHICLE;
+  }
+
+  /** GH-3282 (rule 7): would weapon `w` of unit `i` hold a target inside effective range if it had a round to spend on it?
+   *  The pick is `selectTarget`'s own with nothing saved, and the range test is the one that latches `engaging` for a unit
+   *  that fires. Reads only; the scratch it leaves is `selectTarget`'s and `eyePoint`'s. */
+  /** GH-3282 (rule 7): is every weapon unit `id` fires with empty or saving? Only such a unit "will not shoot". One with a
+   *  weapon left to fight with (a tank's coax beside an empty gun) keeps closing to that weapon's range, as GH-3016 set. */
+  private allHeld(id: number, type: UnitType): boolean {
+    const n = type.weapons.length < 2 ? type.weapons.length : 2;
+    for (let s = 0; s < n; s++) if (!this.dry(id, s, type.weapons[s]) && !this.saving(id, s, type.weapons[s])) return false;
+    return n > 0;
+  }
+
+  private stockHeld(i: number, w: WeaponStats): boolean {
+    const t = this.selectTarget(i, w, false);
+    if (t < 0) return false;
+    this.eyePoint(i, this.posX[t], this.posY[t]);
+    return distSqFx(fx.sub(this.posX[t], this.eyeX), fx.sub(this.posY[t], this.eyeY)) <= this.effSq(i, w);
   }
 
   private stepCombat(): void {
@@ -9808,6 +11470,14 @@ export class Sim {
         this.curStructure[i] = -1;
         continue;
       }
+      // GH-18: a prisoner never fires. Explicit, not left to the pinned branch below: his suppression decays and he
+      // unpins, and nothing pins him again (`applySuppression` returns early for him).
+      if (this.prisoner[i] === 1) {
+        this.engaging[i] = 0;
+        this.curTarget[i] = -1;
+        this.curStructure[i] = -1;
+        continue;
+      }
       // Gone to ground (GDD 5.5): heads down, no aimed return fire. This is
       // the threshold that makes fire superiority — and the 3:1 rule — real:
       // enough volume silences a defense, not-enough leaves it lethal.
@@ -9820,7 +11490,8 @@ export class Sim {
       // Ambush: weapons cold until a target closes to the trap range with a
       // clear line of sight — then spring and fight normally this same tick.
       if (this.stance[i] === 1) {
-        if (!this.checkAmbushSpring(i)) {
+        // GH-3016: a unit with nothing left to fire does not spring: it would give itself away for no shot.
+        if (this.allDry(i) || !this.checkAmbushSpring(i)) {
           this.engaging[i] = 0;
           this.curTarget[i] = -1;
           this.curStructure[i] = -1;
@@ -9832,6 +11503,13 @@ export class Sim {
       }
       const type = this.unitTypes[this.typeIdx[i]];
       if (type.weapons.length === 0) continue;
+      // GH-3261: a wing drops its bombs in passing, and none from the ground.
+      if (type.fixedWing && type.sortie !== null && !this.isAirborne(i)) {
+        this.engaging[i] = 0;
+        this.curTarget[i] = -1;
+        this.curStructure[i] = -1;
+        continue;
+      }
       // GH-867: a loitering munition's warhead is delivered by stepKamikaze's terminal strike and by
       // nothing else. Let it through here and it fires the warhead as an ordinary round inside its
       // weapon range (or at a building, indefinitely), the strike destroys it, and the round lands
@@ -9864,16 +11542,28 @@ export class Sim {
       let engagedClose = false;
       this.curStructure[i] = -1;
       const inside = this.garrisonedIn[i] >= 0;
+      const lead = this.leadSlot(i, type); // GH-3016: 0 for every unit whose first weapon is not dry
+      // GH-3282 (rule 7): a ground unit on an attack-move that will not fire for want of rounds (empty, or saving its
+      // last for a vehicle) still halts where it would have halted to fire: `stockHeld` and its building twin below feed
+      // `engagedClose` and nothing else, so it picks no target and fires nothing. Never for an aircraft (GH-57 has its
+      // own rearm) or a man inside a building, never off an attack-move, where the latch is read by nothing, and never
+      // while one of its weapons can still fight (`allHeld`): that unit closes to the range of the weapon it has.
+      const stockHalt = this.storesLive && this.attackMove[i] === 1 && !inside && !type.isAir && this.allHeld(i, type);
       for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
         const w = type.weapons[slot];
-        // Indirect fire does not go out of a window (G4).
-        if (inside && !w.firesFromBuilding) {
-          if (slot === 0) this.curTarget[i] = -1;
+        // Indirect fire does not go out of a window (G4), and a dry weapon picks nothing (GH-3016).
+        if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) {
+          if (slot === lead) this.curTarget[i] = -1;
+          if (stockHalt && this.stockHeld(i, w)) engagedClose = true;
           continue;
         }
-        const target = this.selectTarget(i, w);
-        if (slot === 0) this.curTarget[i] = target;
-        if (target < 0) continue;
+        const saving = this.saving(i, slot, w);
+        const target = this.selectTarget(i, w, saving);
+        if (slot === lead) this.curTarget[i] = target;
+        if (target < 0) {
+          if (saving && stockHalt && this.stockHeld(i, w)) engagedClose = true;
+          continue;
+        }
         anyTarget = true;
         // From the window, for a man inside (G1).
         this.eyePoint(i, this.posX[target], this.posY[target]);
@@ -9884,7 +11574,7 @@ export class Sim {
 
         // Hull turns toward the primary threat. Stationary, always; on the
         // move, only where facing cannot cost anything — see aimHullAt.
-        if (slot === 0) {
+        if (slot === lead) {
           this.aimHullAt(i, fx.atan2(fx.sub(this.posY[target], oy), fx.sub(this.posX[target], ox)));
         }
 
@@ -9906,8 +11596,17 @@ export class Sim {
           const w = type.weapons[slot];
           if (STRUCT_DAMAGE[w.cls] === 0) continue;
           if (inside && !w.firesFromBuilding) continue;
+          // GH-3282 (rule 4): a saved round is not spent on a building by the unit's own choice, as an empty weapon
+          // spends none (GH-3016). Rule 7: either still counts the building for the halt.
+          const held = this.dry(i, slot, w) || this.saving(i, slot, w);
+          if (held && (!stockHalt || engagedClose)) continue; // nothing more to learn once the latch is set
           const s = this.selectStructureTarget(i, w);
           if (s < 0) continue;
+          if (held) {
+            this.eyePoint(i, this.stCx[s], this.stCy[s]);
+            if (this.structDistSq(s, this.eyeX, this.eyeY) <= this.effSq(i, w)) engagedClose = true;
+            continue;
+          }
           anyTarget = true;
           // Same test the unit path makes above, for the same reason: selection
           // reaches to MAXIMUM range, and latching `engaging` on selection stalls
@@ -9921,9 +11620,9 @@ export class Sim {
           if (this.structDistSq(s, sox, soy) <= this.effSq(i, w)) {
             engagedClose = true;
           }
-          if (slot === 0) this.curStructure[i] = s;
+          if (slot === lead) this.curStructure[i] = s;
           const [tx, ty] = this.nearestStructTile(s, sox, soy);
-          if (slot === 0) {
+          if (slot === lead) {
             this.aimHullAt(i, fx.atan2(fx.sub(ty, soy), fx.sub(tx, sox)));
           }
           if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -9946,7 +11645,8 @@ export class Sim {
             this.posX[i] >> 16,
             this.posY[i] >> 16,
             this.posX[tgt] >> 16,
-            this.posY[tgt] >> 16
+            this.posY[tgt] >> 16,
+            this.barrierLive && type.moveDomain === DOMAIN_VEHICLE
           );
         if (!distracted) {
           const s = this.selectBreachTarget(i);
@@ -9954,14 +11654,15 @@ export class Sim {
             const [tx, ty] = this.nearestStructTile(s, this.posX[i], this.posY[i]);
             for (let slot = 0; slot < type.weapons.length && slot < 2; slot++) {
               const w = type.weapons[slot];
-              if (STRUCT_DAMAGE[w.cls] === 0) continue;
-              if (inside && !w.firesFromBuilding) continue;
+              if (!this.hurtsStructure(w.cls, s)) continue;
+              if ((inside && !w.firesFromBuilding) || this.dry(i, slot, w)) continue;
+              if (this.saving(i, slot, w)) continue; // GH-3282 (rule 4): a wall in the way is a building too
               const dSq = this.structDistSq(s, this.posX[i], this.posY[i]);
               if (dSq > this.reachSq(i, w) || dSq < w.minRangeSq) continue;
               engagedClose = true;
               breaching = true;
-              if (slot === 0) this.curStructure[i] = s;
-              if (slot === 0) {
+              if (slot === lead) this.curStructure[i] = s;
+              if (slot === lead) {
                 this.aimHullAt(i, fx.atan2(fx.sub(ty, this.posY[i]), fx.sub(tx, this.posX[i])));
               }
               if (this.cooldown[i * 2 + slot] > 0 || holdFire) continue;
@@ -10224,6 +11925,25 @@ export class Sim {
     return this.losRay(ex >> 16, ey >> 16, gx, gy, this.eyeLift(id), 0) >= 0;
   }
 
+  /**
+   * GH-3064: how unit `id` looks out of the building it garrisons, for the fog of war: the building, the levels its floor lifts the
+   * eye above the window's ground (`eyeLift`) and its sight radius from inside, a field work's bonus included (`sightOf`). Null in
+   * the open and for an id that is no unit. The numbers are the ones `canObserve` uses. READ-ONLY: no random draw, no state written.
+   */
+  lookoutOf(id: number): { structure: number; lift: number; sight: Fx } | null {
+    if (!(id >= 0 && id < this.count)) return null;
+    const structure = this.garrisonedIn[id];
+    return structure < 0 ? null : { structure, lift: this.eyeLift(id), sight: this.sightOf(id) };
+  }
+
+  /** GH-3064: the tile unit `id` looks from toward the point (x, y): its own, or the window its building offers that way
+   *  (`eyePoint`). `id` must be a unit. No random draw and no hashed state written; it leaves the `eyeX`/`eyeY` scratch changed, which
+   *  every reader in the sim writes again first (the argument at `focusHurts`). */
+  lookoutTile(id: number, x: Fx, y: Fx): number {
+    this.eyePoint(id, x, y);
+    return (this.eyeY >> 16) * this.width + (this.eyeX >> 16);
+  }
+
   private fireAt(shooter: number, slot: number, w: WeaponStats, target: number): void {
     const tx = this.posX[target];
     const ty = this.posY[target];
@@ -10239,6 +11959,7 @@ export class Sim {
     const willHit = roll < p;
 
     this.cooldown[shooter * 2 + slot] = w.ticksBetweenShots;
+    this.spendRound(shooter, slot, w);
     this.lastFired[shooter] = this.tickCount;
     // GH-859 P1b: a member that opens fire reports contact at its target. selectTarget is hostile-only but for one case,
     // GH-1438 E6's flagged shooter firing on a civilian (side 2): that is no contact, so it is kept out by the side test.
@@ -10411,6 +12132,7 @@ export class Sim {
     const willHit = roll < p;
 
     this.cooldown[shooter * 2 + slot] = w.ticksBetweenShots;
+    this.spendRound(shooter, slot, w);
     this.lastFired[shooter] = this.tickCount;
     if (this.fmLive) this.fmPend(shooter, tx, ty); // GH-859 P1b: and one that fires on a building (selectStructureTarget picks hostile structures only; selectBreachTarget can pick a neutral wall, but returns -1 for a side a person holds, which every formation order comes from in play, so a breach reports no contact there. A bot seat that a probe or a test orders a formation for is not person-held, so there a breach on a neutral wall does report contact)
 
@@ -10524,10 +12246,14 @@ export class Sim {
       const splashSq = fx.mul(p.splash, p.splash);
       // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
       const n = this.count;
+      // GH-2975: a carrier the strike destroys sets its riders down, a civilian among them IN PLACE under his own id, and the loop below
+      // may not have reached him yet: a man downed since the strike began is not hit again by it.
+      const evFrom = this.pendingEvents.length;
       for (let i = 0; i < n; i++) {
         if (this.alive[i] === 0) continue;
         const dSq = distSqFx(fx.sub(this.posX[i], s.x), fx.sub(this.posY[i], s.y));
         if (dSq > splashSq) continue;
+        if (this.downedSince(i, evFrom)) continue;
         const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), p.splash));
         const stSwarm = this.unitTypes[this.typeIdx[i]].swarm;
         if (stSwarm !== null) this.swarmSplash(i, stSwarm, p.splash, p.damage, s.by, 'strike', ''); // E6: a called strike is a splash
@@ -10654,6 +12380,13 @@ export class Sim {
     if (tType.isSoft) {
       // Soft targets: no armor plate to defeat. Damage applies on the hit;
       // getting shot at is suppressive whether or not it kills.
+      // GH-2946 (the lead, 22 Dec): men this round wounds survive this same round. The direct damage below can drop the
+      // target's men as wounded bodies (`fallMan`, GH-707), spawned at its feet with ids from here up; the splash is bounded
+      // to the ids that existed before it. A later round, or later fire, still hurts them.
+      // GH-2975: a man this direct damage puts down IN PLACE (a civilian, or the rider of a soft carrier it destroys: the bail-out
+      // downs him) keeps his id, below `before`; `evFrom` is where this round began in the tick's events, so the splash can skip him.
+      const before = this.count;
+      const evFrom = this.pendingEvents.length;
       this.applySuppression(
         target,
         fx.mul(this.prSupp[pr], BOUNCE_SUPP_MULT),
@@ -10664,7 +12397,7 @@ export class Sim {
         w.coverIgnore,
       );
       this.applyDamage(target, this.prDamage[pr], shooter, 'direct', w.id);
-      if (this.prSplash[pr] > 0) this.splashAt(pr, this.posX[target], this.posY[target], target);
+      if (this.prSplash[pr] > 0) this.splashAt(pr, this.posX[target], this.posY[target], target, before, evFrom);
       return;
     }
 
@@ -10855,17 +12588,29 @@ export class Sim {
       cy = this.posY[target];
     }
     const weaponId = this.weaponOf(pr).id;
+    // GH-2946: one salvo is ONE round (one shell, one `fire`; the bomblets are its payload landing on the same tick), so the
+    // count is read once, before the first bomblet: a man bomblet k wounds is not killed by bomblet k + 1. A LATER salvo still can.
+    const before = this.count;
+    // A man who goes down IN PLACE (an `in_place` type: the civilian) keeps his id, which is below `before`: the next bomblet would
+    // reach him and `applyDamage` destroys a man who is down. `downedSince` reads him back from the `woundedDown` events the salvo
+    // itself has pushed (GH-2975: the one mechanism for every splash path), so the rest of the salvo skips him.
+    const evFrom = this.pendingEvents.length;
     for (let k = 0; k < sub.count; k++) {
       const ang = this.rng.nextU32(shooter) & 0xffff;
       const rad = fx.mul(this.rng.nextU32(shooter) >>> 16, sub.scatter);
       const x = fx.add(cx, fx.mul(fx.cos(ang), rad));
       const y = fx.add(cy, fx.mul(fx.sin(ang), rad));
       this.pendingEvents.push({ kind: 'submunition', tick: this.tickCount, by: shooter, weaponId, x, y, index: k, count: sub.count });
-      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId);
+      this.splashDirect(x, y, sub.splash, sub.damage, sub.supp, shooter, -1, weaponId, before, evFrom);
     }
   }
 
-  private splashAt(pr: number, x: Fx, y: Fx, excludeId: number): void {
+  /** `upTo`, when given, bounds the ids it reaches to those below it: a direct hit passes the count from before its damage, so
+   *  the men that damage wounded are spared (GH-2946). A ground impact leaves it out and reaches every id that exists when it starts.
+   *  `evFrom` (GH-2975) is where the round began in this tick's events; left out it is where THIS pass begins, so a ground impact that
+   *  destroys a soft carrier at a lower id than its rider cannot then kill the rider its own bail-out put down. */
+  private splashAt(pr: number, x: Fx, y: Fx, excludeId: number, upTo = -1, evFromIn = -1): void {
+    const evFrom = evFromIn >= 0 ? evFromIn : this.pendingEvents.length;
     const splash = this.prSplash[pr];
     const splashSq = fx.mul(splash, splash);
     const dmg = this.prDamage[pr];
@@ -10873,7 +12618,7 @@ export class Sim {
     const coverIgnore = this.weaponOf(pr).coverIgnore;
     const weaponId = this.weaponOf(pr).id;
     // `count` read once: a man this blast wounds (GH-707) is not hit by it again.
-    const n = this.count;
+    const n = upTo >= 0 ? upTo : this.count;
     for (let i = 0; i < n; i++) {
       if (this.alive[i] === 0 || i === excludeId) continue;
       if (this.tunnelIn[i] >= 0) continue; // three metres of earth
@@ -10886,6 +12631,7 @@ export class Sim {
         // E6: a diver is not hurt by its own bomblet (it has already paid with the member).
         if (i !== shooter) this.swarmSplash(i, iType.swarm, splash, dmg, shooter, 'splash', weaponId);
       } else if (iType.isSoft) {
+        if (this.downedSince(i, evFrom)) continue;
         this.applyDamage(i, scaled, shooter, 'splash', weaponId);
       }
       this.applySuppression(
@@ -10902,9 +12648,14 @@ export class Sim {
 
   /** Splash from something that detonated in place rather than in flight. `weaponId` is the weapon that made the blast, '' for none
    *  (a placed charge, a tunnel coming down); it reaches only a `destroyed` event (GH-1380). `upTo`, when given, bounds the ids it
-   *  reaches to those below it: a device passes the count from before its direct effect, so men that effect wounded are spared
-   *  (GH-2935). Every other caller leaves it out and reaches every id that exists when the splash starts, as before. */
-  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1): void {
+   *  reaches to those below it: a device (GH-2935), a kamikaze's strike and a bomblet salvo (GH-2946) pass the count from before their
+   *  direct effect (or first bomblet), so the men that wounded are spared. `evFrom`, given by the same three (GH-2975), is where the
+   *  round began in this tick's events: a man put DOWN IN PLACE since then (a civilian, or a rider the bail-out of the carrier this round
+   *  destroyed put down) keeps his id, which `upTo` cannot see, so he is skipped. A caller that leaves them out (a placed charge,
+   *  `debugSplash`) reaches every id that exists when the splash starts, and `evFrom` is where this pass begins: it still spares a rider
+   *  its own pass puts down (a soft carrier it destroys at a lower id). */
+  private splashDirect(x: Fx, y: Fx, splash: Fx, dmg: Fx, supp: Fx, by: number, exclude: number, weaponId: string, upTo = -1, evFromIn = -1): void {
+    const evFrom = evFromIn >= 0 ? evFromIn : this.pendingEvents.length;
     const splashSq = fx.mul(splash, splash);
     // The source: whoever set it off, where they stand -- or, with nobody to
     // credit, the blast point itself.
@@ -10921,9 +12672,26 @@ export class Sim {
       const falloff = fx.sub(ONE, fx.div(fx.sqrt(dSq), splash));
       const iType = this.unitTypes[this.typeIdx[i]];
       if (iType.swarm !== null) this.swarmSplash(i, iType.swarm, splash, dmg, by, 'splash', weaponId);
-      else if (iType.isSoft) this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
+      else if (iType.isSoft) {
+        if (this.downedSince(i, evFrom)) continue;
+        this.applyDamage(i, fx.mul(dmg, falloff), by, 'splash', weaponId);
+      }
       this.applySuppression(i, fx.mul(supp, BOUNCE_SUPP_MULT), true, srcSide, srcX, srcY);
     }
+  }
+
+  /** GH-2975: whether `id` was put DOWN IN PLACE (a `woundedDown` event naming it) since index `from` of this tick's events, which is
+   *  where the round in progress began. A man downed in place keeps his id, so the count bound of GH-2946 cannot spare him; the events
+   *  can, and they need no state of their own (`pendingEvents` is reset at the end of every tick). A round reads `from` once, before its
+   *  direct effect (or first bomblet, or first strike victim), and every later splash pass of that round asks. An earlier round of the
+   *  same tick is before `from`, so a later round still kills him, as the rule says. */
+  private downedSince(id: number, from: number): boolean {
+    const ev = this.pendingEvents;
+    for (let k = from; k < ev.length; k++) {
+      const e = ev[k];
+      if (e.kind === 'woundedDown' && e.entity === id) return true;
+    }
+    return false;
   }
 
   /** E6 (GH-274): live members of a swarm, `ceil(hp / member_hp)`; -1 for a unit that is not one.
@@ -10993,6 +12761,9 @@ export class Sim {
     // and a tunnel collapse — which kills via destroy(), never through here —
     // is the only way ordnance gets to the occupants.
     if (this.garrisonedIn[target] >= 0 || this.carriedBy[target] >= 0 || this.tunnelIn[target] >= 0) return;
+    // GH-18: damage from the other side is hostile fire landing too (the suppression write covers most rounds; this
+    // covers a hit that carries none). Only while surrender is live.
+    if (this.surrenderLive && by >= 0 && this.side[by] !== this.side[target]) this.lastHostileTick[target] = this.tickCount;
     const swarm = this.unitTypes[this.typeIdx[target]].swarm;
     if (swarm !== null) {
       // E6 swarm: a single-target hit removes AT MOST one member. Damage still wears down the
@@ -11031,8 +12802,12 @@ export class Sim {
    * A spawned wounded takes the id `count` had. Every loop that can reach `applyDamage`
    * while iterating ids is harmless to that: the splash loops (`stepStrikes`, `splashAt`,
    * `splashDirect`) bound on `count` read BEFORE the loop, so the blast that downed him does
-   * not also hit the man it just made; the per-tick system loops that still read `count` live
-   * meet a fresh `wounded` (no weapon, nothing queued, default columns) and do nothing with
+   * not also hit the man it just made. A splash that follows DIRECT damage (a hit, a kamikaze,
+   * a device: GH-2935, GH-2946) is bounded to the count read before that damage, and a bomblet
+   * salvo to the count before its first bomblet, so the round that downed him spares him too.
+   * A man downed IN PLACE has no new id: a shell, a salvo, a kamikaze, a device and a strike skip him through `downedSince` (GH-2975), and so does
+   * any other splash pass for the men its own pass puts down (a placed charge, `debugSplash`: a soft carrier it destroys, then its rider);
+   * the per-tick system loops that still read `count` live meet a fresh `wounded` (no weapon, nothing queued, default columns) and do nothing with
    * it; `destroy`'s passenger loop matches `carriedBy`, which a fresh id never has. Ids are
    * never reused, so every per-id table (`contact`, rng streams) is already at its default.
    *
@@ -11491,6 +13266,11 @@ export class Sim {
    * MED_CARRYING / MED_DELIVERING (`medicDeliver`): to the nearest place that takes a wounded
    * (`deliveryTarget`); none, he holds where he is, still carrying.
    *
+   * GH-3158: a DOWN man he has just reached and who lies in view of the enemy he first walks right up to, takes aboard and pulls
+   * (MED_DRAGGING, `medicDrag`) to `dragTile`, at the team's drag speed, then put down and treated. Under fire and more than
+   * a tile off (`DRAG_FIRE_REACH_SQ`) he does neither: he treats from where he is. A man aboard does
+   * not bleed. A pinned medic does not drag, and lets go of a drag.
+   *
    * He moves only by the ordinary move machinery (`medicGoTo`: a goal and a pooled flow
    * field), never by a position write; the wounded is never given a goal (his crawl reads his
    * own goalX/goalY). A routed medic drops his job (keeping his passenger) and runs.
@@ -11501,10 +13281,13 @@ export class Sim {
       if (this.alive[m] === 0) continue;
       const r = this.unitTypes[this.typeIdx[m]].rescue;
       if (r === null) continue;
+      // GH-3158: a drag is slower than a carry, and any order, rout or delivery can end one by writing `medState`; so a
+      // loaded medic's speed is read off his state again here, before anything moves.
+      if (this.passengers[m] > 0) this.refreshSpeedMul(m);
       if (this.carriedBy[m] >= 0 || this.tunnelIn[m] >= 0 || this.garrisonedIn[m] >= 0) continue;
       if (this.woundState[m] !== WOUND_NONE) continue;
       let st = this.medState[m];
-      if (this.routed[m] === 1) {
+      if (this.routed[m] === 1 || this.prisoner[m] === 1) {
         if (st !== MED_IDLE) this.medicIdle(m);
         continue;
       }
@@ -11531,14 +13314,14 @@ export class Sim {
             this.medTimer[m] = 0;
             st = MED_TENDING;
           } else {
-            this.medTarget[m] = w;
-            this.medTimer[m] = 0;
+            this.takeWounded(m, w);
             st = MED_TO_WOUNDED;
           }
         }
         this.medState[m] = st;
       }
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      if (st === MED_TO_WOUNDED || st === MED_TO_WOUNDED_ORDERED || st === MED_TREATING) this.medicTend(m, r.treatTicks);
+      else if (st === MED_DRAGGING) this.medicDrag(m, r.treatTicks);
       else if (st === MED_TENDING || st === MED_TENDING_ORDERED) this.medicTendSquad(m, r.radiusSq);
       else this.medicDeliver(m);
     }
@@ -11570,6 +13353,7 @@ export class Sim {
     this.boardGoal[id] = -1;
     this.garrisonGoal[id] = -1;
     this.demolishOrder[id] = -1;
+    this.breachOrderEnds(id); // GH-3031
     this.chargeOrder[id] = -1;
     this.chargeTicks[id] = 0;
     this.defuseOrder[id] = -1;
@@ -11580,7 +13364,8 @@ export class Sim {
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
-    this.medState[id] = MED_TO_WOUNDED;
+    // `keepQueue` is a formation's casualty call: the sim's own choice, so it may be taken over like any pick.
+    this.medState[id] = keepQueue ? MED_TO_WOUNDED : MED_TO_WOUNDED_ORDERED;
     this.medTarget[id] = w;
     this.medTimer[id] = 0;
   }
@@ -11607,7 +13392,7 @@ export class Sim {
   private rescueGate(id: number, w: number): boolean {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
     if (this.unitTypes[this.typeIdx[id]].rescue === null) return false;
-    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) return false;
+    if (this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0) return false;
     return this.rescuable(w) && this.medicKnows(id, w);
   }
 
@@ -11636,6 +13421,8 @@ export class Sim {
     let best = -1;
     let bestP = 0;
     let bestD = 0;
+    // GH-3158: the best priority among far men skipped only because this is not their tick.
+    let deferredP = 3;
     for (let w = 0; w < this.count; w++) {
       if (w === m || !this.rescuable(w)) continue;
       const p = rescuePriority(side, this.side[w]);
@@ -11644,22 +13431,64 @@ export class Sim {
       const d = distSqFx(fx.sub(this.posX[w], mx), fx.sub(this.posY[w], my));
       if (d > radiusSq && (post < 0 || this.structDistSq(post, this.posX[w], this.posY[w]) > postRSq)) continue;
       if (best >= 0 && (p > bestP || (p === bestP && d >= bestD))) continue;
+      // GH-3158: a far man is looked at once a second, not every tick, and fetched only where no identified enemy can
+      // see him (`tileWatched`, the test a drag's safe tile passes), so a medic does not walk a long way into fire.
+      if (d > MEDIC_FAR_SQ && (this.tickCount + m) % MEDIC_FAR_PICK_EVERY !== 0) {
+        if (p < deferredP && this.medicKnows(m, w) && !this.claimedByOther(w, m)) deferredP = p;
+        continue;
+      }
       if (!this.medicKnows(m, w) || this.claimedByOther(w, m)) continue;
+      // Nor one with no route to him: the medic would stand at the wall until the man bled out.
+      if (d > MEDIC_FAR_SQ && (this.tileWatched(side, this.posX[w] >> 16, this.posY[w] >> 16) || this.walkCostTo(m, w) === FLOW_UNREACHABLE)) continue;
       best = w;
       bestP = p;
       bestD = d;
     }
-    return best;
+    // A man who comes first (D2) is never passed over for one who does not just because he is looked at once a second:
+    // wait for his tick, at most a second.
+    return best >= 0 && deferredP < bestP ? -1 : best;
   }
 
-  /** GH-707 Task 5: is wounded `w` some living medic's job other than `m`'s? */
+  /** GH-707 Task 5: is wounded `w` some living medic's job that `m` may not have? GH-3158: `m` may have it when every
+   *  holder is a medic of his own side still on his way there of his own accord, `m` is not pinned, and `m`'s walk is
+   *  shorter than the holder's by MEDIC_TAKEOVER_COST. A medic who is treating him, and one the player sent, keep him. */
   private claimedByOther(w: number, m: number): boolean {
+    let mine = -1;
     for (let o = 0; o < this.count; o++) {
       if (o === m || this.alive[o] === 0 || this.medTarget[o] !== w) continue;
       const st = this.medState[o];
-      if (st === MED_TO_WOUNDED || st === MED_TREATING) return true;
+      if (st === MED_TREATING) return true;
+      if (st === MED_TO_WOUNDED_ORDERED) return true;
+      if (st !== MED_TO_WOUNDED) continue;
+      if (this.side[o] !== this.side[m] || this.pinned[m] === 1) return true;
+      if (mine < 0) mine = this.walkCostTo(m, w) + MEDIC_TAKEOVER_COST;
+      if (mine >= this.walkCostTo(o, w)) return true;
     }
     return false;
+  }
+
+  /** What it costs `m` to walk to wounded `w` from where he stands, walls and climbs counted (`FlowField.costAt`), on the
+   *  field `medicGoTo` would walk. No route at all reads as a cost no route can reach. */
+  private walkCostTo(m: number, w: number): number {
+    const domain = this.domainOf(m);
+    this.snapOpenTile(this.posX[w] >> 16, this.posY[w] >> 16, this.maskFor(domain));
+    const field = this.fields[this.fieldFor(this.snapX, this.snapY, domain)];
+    return field.costAt((this.posY[m] >> 16) * this.width + (this.posX[m] >> 16));
+  }
+
+  /** GH-3158: wounded `w` becomes medic `m`'s own pick, taken from whoever was still walking to him. The caller sets
+   *  `medState`. */
+  private takeWounded(m: number, w: number): void {
+    this.releaseClaim(w, m);
+    this.medTarget[m] = w;
+    this.medTimer[m] = 0;
+  }
+
+  /** GH-3158: `m` has taken wounded `w` (`claimedByOther` let him): whoever was still walking to him stops. */
+  private releaseClaim(w: number, m: number): void {
+    for (let o = 0; o < this.count; o++) {
+      if (o !== m && this.alive[o] === 1 && this.medTarget[o] === w && this.medState[o] === MED_TO_WOUNDED) this.medicIdle(o);
+    }
   }
 
   /** GH-707 Task 5: one tick of medic `m` going to, then treating, his `medTarget`. */
@@ -11674,16 +13503,41 @@ export class Sim {
     }
     const d = distSqFx(fx.sub(this.posX[w], this.posX[m]), fx.sub(this.posY[w], this.posY[m]));
     if (d > MEDIC_TREAT_REACH_SQ) {
-      this.medState[m] = MED_TO_WOUNDED;
+      if (this.medState[m] !== MED_TO_WOUNDED_ORDERED) this.medState[m] = MED_TO_WOUNDED;
       this.medTimer[m] = 0;
       this.medicGoTo(m, this.posX[w], this.posY[w]);
       return;
+    }
+    // GH-3158: out of the fire first. Asked only on the way in (MED_TO_WOUNDED, ordered or not), so a drag that has ended, which leaves
+    // him MED_TREATING, does not ask again. A medic who means to drag walks right up before he takes hold.
+    // Not under fire from more than a tile off: there he treats from where he is (the lead, 25 Dec 2026). A man he is
+    // already treating is not asked again.
+    let pull = -1;
+    const heldByFire = this.suppression[m] > 0 && d > DRAG_FIRE_REACH_SQ;
+    if (!heldByFire && this.woundState[w] === WOUND_DOWN && (this.medState[m] === MED_TO_WOUNDED || this.medState[m] === MED_TO_WOUNDED_ORDERED) && this.pinned[m] === 0 && this.canSeat(m, w)) {
+      // The tiles are judged from where he will take hold: beside the man when he is there or can walk there.
+      const walk = d > DRAG_HOLD_REACH_SQ && this.canWalkUp(m, w);
+      pull = this.dragTile(m, w, walk || d <= DRAG_HOLD_REACH_SQ ? w : m);
+      if (pull >= 0 && walk) {
+        this.medTimer[m]++;
+        this.walkStraightTo(m, this.posX[w], this.posY[w]);
+        return;
+      }
     }
     // In reach: he stops where he is and works.
     this.moving[m] = 0;
     this.fieldRef[m] = -1;
     if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    // Whatever order brought him here is over, or `stepSweep` would take him, standing, for an arrived sweeper and walk
+    // him at the enemy, dragging or carrying the man.
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
     if (this.woundState[w] === WOUND_DOWN) {
+      if (pull >= 0) {
+        this.startDrag(m, w, pull);
+        return;
+      }
       if (this.medState[m] !== MED_TREATING) {
         this.medState[m] = MED_TREATING;
         this.medTimer[m] = treatTicks;
@@ -11704,6 +13558,141 @@ export class Sim {
       return;
     }
     this.medicIdle(m); // treat-only (no seat), or his seats are full: done with him
+  }
+
+  /** GH-3158: may medic `m` go nearer than the treat reach to wounded `w`? Only in a straight line, so only when every
+   *  tile of the rectangle the two stand in is open to him (at most 3x3, as he is within the reach), and not for longer
+   *  than DRAG_WALK_UP_TICKS. A route round a wall would take him back out of the reach, and the man would bleed. */
+  private canWalkUp(m: number, w: number): boolean {
+    if (this.medTimer[m] >= DRAG_WALK_UP_TICKS) return false;
+    return this.openRect(this.maskFor(this.domainOf(m)), this.posX[m] >> 16, this.posY[m] >> 16, this.posX[w] >> 16, this.posY[w] >> 16);
+  }
+
+  /** GH-3158: is every tile of the rectangle with corners (ax, ay) and (bx, by) open in `mask`? If so the straight line
+   *  between any two of its tiles is walkable. */
+  private openRect(mask: Uint8Array, ax: number, ay: number, bx: number, by: number): boolean {
+    for (let y = ay < by ? ay : by; y <= (ay > by ? ay : by); y++) {
+      for (let x = ax < bx ? ax : bx; x <= (ax > bx ? ax : bx); x++) {
+        if (mask[y * this.width + x] !== 0) return false;
+      }
+    }
+    return true;
+  }
+
+  /** GH-3158: the walk up's step: straight at (x, y) with no flow field (`canWalkUp` has checked the ground). */
+  private walkStraightTo(m: number, x: Fx, y: Fx): void {
+    if (!this.fmOnCall(m)) this.wpCount[m] = 0;
+    this.goalX[m] = x;
+    this.goalY[m] = y;
+    this.fieldRef[m] = -1;
+    this.moving[m] = 1;
+    this.attackMove[m] = 0;
+    this.sweepOrder[m] = 0;
+    this.engaging[m] = 0;
+  }
+
+  /** GH-3158: where medic `m` should pull wounded `w` before treating him: the tile index of the nearest open tile within
+   *  DRAG_RADIUS_TILES that no identified enemy can see, else of the nearest with DRAG_COVER_MIN cover; -1 to treat him
+   *  where he lies (his own tile already passes, or nothing does). The pull is a short straight walk: a tile counts only
+   *  when it is also within DRAG_RADIUS_TILES of the tile `from` stands on (the man's, where the medic will take hold
+   *  beside him; else the medic's own) with open ground between (`openRect`), so a tile behind a wall is never reached by
+   *  the long way round. Nearest first by squared tile distance, ties in scan order.
+   *  Asked each tick of the walk up (at most DRAG_WALK_UP_TICKS of them). */
+  private dragTile(m: number, w: number, from: number): number {
+    const side = this.side[m];
+    const mask = this.maskFor(this.domainOf(m));
+    const ox = this.posX[w] >> 16;
+    const oy = this.posY[w] >> 16;
+    const own = oy * this.width + ox;
+    const fromX = this.posX[from] >> 16;
+    const fromY = this.posY[from] >> 16;
+    let covered = -1;
+    for (let d = 0; d <= DRAG_RADIUS_TILES * DRAG_RADIUS_TILES; d++) {
+      for (let dy = -DRAG_RADIUS_TILES; dy <= DRAG_RADIUS_TILES; dy++) {
+        for (let dx = -DRAG_RADIUS_TILES; dx <= DRAG_RADIUS_TILES; dx++) {
+          if (dx * dx + dy * dy !== d) continue;
+          const x = ox + dx;
+          const y = oy + dy;
+          if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
+          const t = y * this.width + x;
+          if (t !== own && ((x - fromX) * (x - fromX) + (y - fromY) * (y - fromY) > DRAG_RADIUS_TILES * DRAG_RADIUS_TILES || !this.openRect(mask, fromX, fromY, x, y))) continue;
+          if (!this.tileWatched(side, x, y)) return t === own ? -1 : t;
+          if (covered < 0 && this.cover[t] >= DRAG_COVER_MIN) covered = t;
+        }
+      }
+    }
+    return covered === own ? -1 : covered;
+  }
+
+  /** GH-3158: can an enemy that `side` has IDENTIFIED see and shoot into tile (tx, ty)? Living, not down, not aboard or
+   *  underground, able to fire, with a direct-fire ground weapon in reach and a clear line from where it fires (the
+   *  window, for a garrison). Indirect weapons need no sight and are not counted. */
+  private tileWatched(side: number, tx: number, ty: number): boolean {
+    if (side > 1) return false; // `contact` has two rows: a civilian side has identified nobody (as `medicKnows`)
+    const cx = fx.add(fx.fromInt(tx), HALF);
+    const cy = fx.add(fx.fromInt(ty), HALF);
+    for (let e = 0; e < this.count; e++) {
+      if (this.alive[e] === 0 || this.side[e] === side || this.side[e] > 1) continue;
+      if (this.contact[side * this.capacity + e] < IDENTIFIED_AT) continue;
+      if (this.carriedBy[e] >= 0 || this.tunnelIn[e] >= 0 || this.woundState[e] !== WOUND_NONE || this.firepowerKilled[e] === 1) continue;
+      if (this.prisoner[e] === 1) continue; // GH-18 x GH-3158 (save epoch 11): a prisoner does not fire, so he watches nothing
+      const weapons = this.unitTypes[this.typeIdx[e]].weapons;
+      for (let k = 0; k < weapons.length; k++) {
+        const w = weapons[k];
+        if (w.isIndirect || !w.canTargetGround) continue;
+        if (this.garrisonedIn[e] >= 0 && !w.firesFromBuilding) continue;
+        this.eyePoint(e, cx, cy);
+        const px = this.eyeX;
+        const py = this.eyeY;
+        if (distSqFx(fx.sub(cx, px), fx.sub(cy, py)) > this.reachSq(e, w)) continue;
+        if (this.losRay(px >> 16, py >> 16, tx, ty, this.eyeLift(e), 0) >= 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /** GH-3158: medic `m` takes wounded `w` by the shoulders where he lies (up to the 2 tiles he works at), to set off
+   *  for tile `t` once he has knelt. The man is aboard as a carried man is, so he does not bleed and cannot be picked up twice. */
+  private startDrag(m: number, w: number, t: number): void {
+    this.medState[m] = MED_DRAGGING; // before `seat`, which reads it for his speed
+    this.medTimer[m] = 0;
+    this.seat(m, w);
+    this.posX[w] = this.posX[m];
+    this.posY[w] = this.posY[m];
+    this.facing[w] = this.facing[m];
+    const x = t % this.width;
+    const y = (t - x) / this.width;
+    // Where he will drag to. He does not set off until he has knelt (`medicDrag`); `medicTend` has already stopped him.
+    this.goalX[m] = fx.add(fx.fromInt(x), HALF);
+    this.goalY[m] = fx.add(fx.fromInt(y), HALF);
+  }
+
+  /** GH-3158: one tick of a drag. He first stands DRAG_KNEEL_TICKS where he took hold. It ends on arrival, on a pin (he lets go and treats there) or after DRAG_MAX_TICKS:
+   *  the man is put down at the medic's feet and treated. A man no longer aboard (delivered on the way past an aid post
+   *  or an evacuation point) ends the job. */
+  private medicDrag(m: number, treatTicks: number): void {
+    const w = this.medTarget[m];
+    if (w < 0 || this.alive[w] === 0 || this.carriedBy[w] !== m) {
+      this.medicIdle(m);
+      return;
+    }
+    const t = this.medTimer[m] + 1;
+    this.medTimer[m] = t;
+    if (t < DRAG_KNEEL_TICKS && this.pinned[m] === 0) return;
+    // At the tile's centre, the point `tileWatched` judged: its near edge can still be in a weapon's reach. `stepMovement`
+    // puts him exactly on the goal when he arrives.
+    const arrived = this.posX[m] === this.goalX[m] && this.posY[m] === this.goalY[m];
+    if (!arrived && this.pinned[m] === 0 && t < DRAG_MAX_TICKS) {
+      this.medicGoTo(m, this.goalX[m], this.goalY[m]);
+      return;
+    }
+    this.moving[m] = 0;
+    this.fieldRef[m] = -1;
+    this.medState[m] = MED_TREATING;
+    this.medTimer[m] = treatTicks;
+    this.disembark(w, false);
+    this.posX[w] = this.posX[m];
+    this.posY[w] = this.posY[m];
   }
 
   /** GH-1946: the hp a squad can be healed up to: its type's hp, less the share of every man it has lost (the ceiling `stepUpkeep`'s regen and
@@ -11729,7 +13718,7 @@ export class Sim {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
     const r = this.unitTypes[this.typeIdx[id]].rescue;
     if (r === null || r.tendRadiusSq <= 0) return false;
-    if (this.routed[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
+    if (this.routed[id] === 1 || this.prisoner[id] === 1 || this.carriedBy[id] >= 0 || this.tunnelIn[id] >= 0 || this.passengers[id] > 0) return false;
     return this.tendable(id, p);
   }
 
@@ -11788,9 +13777,16 @@ export class Sim {
       this.medicIdle(m);
       return;
     }
-    if (!ordered && this.pickWounded(m, radiusSq) >= 0) {
-      this.medicIdle(m);
-      return;
+    if (!ordered) {
+      const w = this.pickWounded(m, radiusSq);
+      if (w >= 0) {
+        this.medicIdle(m);
+        // GH-3158: take him now. A far man is looked at once a second, so the next tick's idle pick would miss him, or
+        // defer a near one to him, and he would tend again for as long as the squad mends.
+        this.takeWounded(m, w);
+        this.medState[m] = MED_TO_WOUNDED;
+        return;
+      }
     }
     const d = distSqFx(fx.sub(this.posX[p], this.posX[m]), fx.sub(this.posY[p], this.posY[m]));
     if (d > TEND_STAND_SQ) {
@@ -11826,6 +13822,7 @@ export class Sim {
         this.fieldRef[m] = -1;
       }
       this.medState[m] = MED_CARRYING;
+      this.treatAboard(m);
       return;
     }
     this.medState[m] = MED_DELIVERING;
@@ -11845,6 +13842,22 @@ export class Sim {
     // DELIVER_EVAC: stepEvacuation takes his wounded once he stands within a tile of the point;
     // DELIVER_AID: stepAidPosts admits them once he stands within the post's admit_radius.
     this.medicGoTo(m, this.deliverX, this.deliverY);
+  }
+
+  /** GH-3158: a drag cut short by an order or a rout leaves a DOWN man aboard. With nowhere to take him the medic treats
+   *  him where he holds, still aboard, over the usual treatment time; nothing else ever would. */
+  private treatAboard(m: number): void {
+    const treatTicks = this.unitTypes[this.typeIdx[m]].rescue?.treatTicks ?? 0;
+    for (let w = 0; w < this.count; w++) {
+      if (this.carriedBy[w] !== m || this.alive[w] === 0 || this.woundState[w] !== WOUND_DOWN) continue;
+      const t = this.medTimer[m] + 1;
+      this.medTimer[m] = t;
+      if (t < treatTicks) return;
+      this.medTimer[m] = 0;
+      this.woundState[w] = WOUND_STABILISED;
+      this.pendingEvents.push({ kind: 'woundStabilised', tick: this.tickCount, entity: w, medic: m });
+      return;
+    }
   }
 
   /**
@@ -12038,6 +14051,8 @@ export class Sim {
     // barrage over a trail routs the occupants and the counter-unit is
     // decorative.
     if (this.tunnelIn[target] >= 0) return;
+    // GH-18: a prisoner cannot be pinned or routed again. His suppression only decays; every reader asks `prisoner`.
+    if (this.prisoner[target] === 1) return;
     // E6 (GH-274, spec 3.2): a swarm cannot be pinned or routed. Nothing accumulates, so the
     // pin test in stepUpkeep never fires and the rout clause behind it never runs; a dive is
     // an ordinary fire and stays open to it however hard it is shot at. (`suppression_resistance`
@@ -12048,6 +14063,8 @@ export class Sim {
     // side's splash would otherwise flee toward the enemy: the GH-291
     // emulation found a playtest gun_truck whose "source" was its own flank.
     if (srcSide >= 0 && srcSide !== this.side[target]) {
+      // GH-18: hostile fire landed (a near miss counts): the quiet clock restarts. Only while surrender is live.
+      if (this.surrenderLive) this.lastHostileTick[target] = this.tickCount;
       this.suppFromX[target] = srcX;
       this.suppFromY[target] = srcY;
       this.suppFromSet[target] = 1;
@@ -12238,16 +14255,29 @@ export class Sim {
 
   /** First open tile beside a structure — where a garrison spills out. */
   private exitTile(s: number): [Fx, Fx] {
+    const t = this.exitTileIndex(s, false);
+    if (t < 0) return [this.stCx[s], this.stCy[s]];
+    const x = t % this.width;
+    return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt((t - x) / this.width), HALF)];
+  }
+
+  /** The tile `exitTile` stands a unit on, -1 for none. `barred`: as if the tiles marked in `sealBar` were closed (GH-2957). */
+  private exitTileIndex(s: number, barred: boolean): number {
     const w = this.width;
-    for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
-      for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
-        if (x < 0 || y < 0 || x >= this.width || y >= this.height) continue;
-        if (this.blocked[y * w + x] === 0) {
-          return [fx.add(fx.fromInt(x), HALF), fx.add(fx.fromInt(y), HALF)];
+    // GH-66 S1 gap 4 (GH-73 B1): once a wheeled barrier has stood (`barrierLive`), the first tile open to wheels as well,
+    // so a vehicle put out of a camp ringed by berms is never set down on a barrier tile it cannot leave. Gated, so a world
+    // that never raised one takes the first foot-open tile as before; boulders stay a separate decision (design §3).
+    for (let pass = this.barrierLive ? 0 : 1; pass < 2; pass++) {
+      for (let y = this.stMinY[s] - 1; y <= this.stMaxY[s] + 1; y++) {
+        for (let x = this.stMinX[s] - 1; x <= this.stMaxX[s] + 1; x++) {
+          if (x < 0 || y < 0 || x >= w || y >= this.height) continue;
+          const t = y * w + x;
+          if (this.blocked[t] !== 0 || (pass === 0 && this.barrierWheel[t] !== 0) || (barred && this.sealBar[t] !== 0)) continue;
+          return t;
         }
       }
     }
-    return [this.stCx[s], this.stCy[s]];
+    return -1;
   }
 
   private enterStructure(id: number, s: number): void {
@@ -12476,6 +14506,23 @@ export class Sim {
   }
 
   /**
+   * The role half of `seatEligible`, and the one place it is written (GH-2201): a carrier with `can_carry`
+   * seats only the roles it lists, a wounded rider only by one listing `wounded`; a carrier without it seats
+   * a healthy rider that `canEmbark`. An air carrier's `load` asks it too (`airLoadOrder`), so a medevac does
+   * not land for riders it will never seat. `canBoardOrder` does not ask it yet (see there).
+   */
+  private carryRoleOk(car: number, id: number): boolean {
+    const carType = this.unitTypes[this.typeIdx[car]];
+    const riderType = this.unitTypes[this.typeIdx[id]];
+    const woundedRider = this.woundState[id] !== WOUND_NONE || riderType.isWounded;
+    if (carType.canCarry !== null) {
+      if (woundedRider) return carType.canCarry.includes('wounded');
+      return riderType.canEmbark && carType.canCarry.includes(riderType.role);
+    }
+    return !woundedRider && riderType.canEmbark;
+  }
+
+  /**
    * GH-2206: would `car` seat `id` if it had room? `seatEligible` itself, for a caller that CHOOSES a carrier
    * (`CivilianFlight`), so the choice asks the seating rule and never sends a rider to a seat that refuses him (a medic
    * team's stretcher, `can_carry: ["wounded"]`, for a fleeing resident). A pure read: it changes nothing.
@@ -12497,18 +14544,8 @@ export class Sim {
     // `wounded` whatever his `canEmbark`, and by NO carrier without `can_carry` (an APC is not
     // an ambulance). No shipped type has `can_carry` and every woundState is NONE without
     // wound content, so the shipped answer is exactly the `canEmbark` line, as before.
-    const carType = this.unitTypes[this.typeIdx[car]];
+    if (!this.carryRoleOk(car, id)) return false;
     const riderType = this.unitTypes[this.typeIdx[id]];
-    const woundedRider = this.woundState[id] !== WOUND_NONE || riderType.isWounded;
-    if (carType.canCarry !== null) {
-      if (woundedRider) {
-        if (!carType.canCarry.includes('wounded')) return false;
-      } else if (!riderType.canEmbark || !carType.canCarry.includes(riderType.role)) {
-        return false;
-      }
-    } else if (woundedRider || !riderType.canEmbark) {
-      return false;
-    }
     // GH-707 D3: a medic carrying a wounded does not board anything himself -- no nested
     // carrying; he hands the man over instead (`transferSeat`). Only a `rescue` type can be
     // refused here, and only content gives a type one.
@@ -12548,14 +14585,14 @@ export class Sim {
   /**
    * GH-707 Task 4: `car`'s movement multiplier from what it carries. A medic (`rescue`)
    * carrying anyone moves at `dragMult`, or `carryMult` when the team has two men or more
-   * (a stretcher); empty, or not a medic, ONE. Called from `seat` and `disembark` only while
+   * (a stretcher) and is not dragging him out of the fire (GH-3158); empty, or not a medic, ONE. Called from `seat` and `disembark` only while
    * `woundLive`, so a world without wound content never writes the column.
    */
   private refreshSpeedMul(car: number): void {
     const r = this.unitTypes[this.typeIdx[car]].rescue;
     if (r === null) return;
     if (this.passengers[car] === 0) this.speedMul[car] = ONE;
-    else this.speedMul[car] = this.unitTypes[this.typeIdx[car]].figures >= 2 ? r.carryMult : r.dragMult;
+    else this.speedMul[car] = this.medState[car] !== MED_DRAGGING && this.unitTypes[this.typeIdx[car]].figures >= 2 ? r.carryMult : r.dragMult;
   }
 
   /**
@@ -12624,12 +14661,24 @@ export class Sim {
     if (!this.airLive) return;
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0 || !this.unitTypes[this.typeIdx[i]].isAir) continue;
+      // GH-2415, GH-3254: one brought down away on a formation's call (out, or on its way home) will never arrive, and
+      // arriving or the recall is all that ends that duty. It leaves its group where it comes down (`fmForget`, the one
+      // exit): no duty, no longer away, no event. Out of the group, fire on it where it lies is not the group's contact,
+      // so it does not put off the recall of the others. Whatever its air state: the landing below can find nowhere to
+      // set down, and a save made before this rule can hold one already down and still on its call. One brought down on
+      // the march stays a member (M-5, GH-2297): nothing counts it as away.
+      if (this.mobilityKilled[i] === 1 && this.fmDuty[i] >= FM_DUTY_OUT) this.fmForget(i);
       let st = this.airState[i];
       if (st === AIR_AIRBORNE) {
         // A hull that cannot move never reaches an LZ, so it would hover for
         // good with its riders shut in (4 of 160 probe runs): it comes down.
         if (this.mobilityKilled[i] === 1) {
           this.forcedLanding(i);
+          if (this.homewardWant(i)) this.airWant[i] = AIR_WANT_NONE; // GH-3261: it is down where it fell, and nobody rearms it there
+          continue;
+        }
+        if (this.unitTypes[this.typeIdx[i]].sortie !== null) {
+          this.stepSortie(i);
           continue;
         }
         const want = this.airWant[i];
@@ -12681,13 +14730,20 @@ export class Sim {
       }
       if (st === AIR_LANDING) {
         this.moving[i] = 0; // a move while landing is ignored
+        const sortie = this.unitTypes[this.typeIdx[i]].sortie;
+        if (sortie !== null) this.glideIn(i);
         const t = this.airTimer[i] - 1;
         this.airTimer[i] = t;
         if (t > 0) continue;
         this.airState[i] = AIR_LANDED;
+        if (sortie !== null && this.airWant[i] === AIR_WANT_REARM) {
+          this.airTimer[i] = sortie.rearmTicks;
+          continue;
+        }
         st = AIR_LANDED; // and the LANDED rules, this same tick
       }
       if (st === AIR_LANDED) {
+        if (this.rearming(i) && !this.stepRearm(i)) continue;
         if (this.airTimer[i] > 0) this.airTimer[i]--; // R3: ground time after an unload
         if (this.airWant[i] === AIR_WANT_UNLOAD) {
           this.unloadAir(i);
@@ -12733,6 +14789,289 @@ export class Sim {
       // A `load` while lifting keeps its plan: orderLand already set the LZ goal.
       this.moving[i] = 1;
     }
+  }
+
+  // ---- sorties (GH-3261, GH-57 E3; docs/design/f35-strike.md 2.4). An aircraft whose type has a `sortie` block flies out, and comes home by
+  // itself when its magazines are empty or it has nothing left to do: straight on for `egress_tiles` (EGRESS), to a pad by its home (REARM), down,
+  // `rearm_s` on the ground, and there it stays until it is ordered. No rng: every choice is a fixed scan order.
+
+  /** Every magazine it has is empty (of the two weapons that fire). A gun without one does not keep it out: there is nothing to go home for. */
+  private storesOut(i: number): boolean {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    let any = false;
+    for (let s = 0; s < weapons.length && s < 2; s++) {
+      if (weapons[s].magazine < 0) continue;
+      if (this.storesLeft[i * 2 + s] > 0) return false;
+      any = true;
+    }
+    return any;
+  }
+
+  private homewardWant(i: number): boolean {
+    return this.airWant[i] === AIR_WANT_EGRESS || this.airWant[i] === AIR_WANT_REARM;
+  }
+
+  /** In the air and on its way home. */
+  private homeward(i: number): boolean {
+    return this.homewardWant(i) && this.airState[i] === AIR_AIRBORNE;
+  }
+
+  /** On the ground with its stores being filled, whether or not an order is waiting. */
+  private rearming(i: number): boolean {
+    return this.airState[i] === AIR_LANDED && (this.airWant[i] === AIR_WANT_REARM || this.airWant[i] === AIR_WANT_REARM_ORDERED);
+  }
+
+  /** On a leg, or holding one until its stores are full (GH-3261): what an appended order is added to. */
+  private underWay(i: number): boolean {
+    return this.moving[i] === 1 || (this.sortieLive && this.airState[i] === AIR_LANDED && this.airWant[i] === AIR_WANT_REARM_ORDERED);
+  }
+
+  /** An order this aircraft does not take. In the air with empty magazines it is going home, and an order taken there would start its way home again
+   *  at every click; and one whose stores are being filled joins no formation, which would stand waiting for it. */
+  private sortieDeaf(i: number, formation: boolean): boolean {
+    if (this.unitTypes[this.typeIdx[i]].sortie === null) return false;
+    return this.airState[i] === AIR_AIRBORNE ? this.storesOut(i) : formation && this.rearming(i);
+  }
+
+  /** An order it did take, in the air on its way home with bombs left: it is not going home any more. */
+  private sortieCancel(i: number): void {
+    if (this.homeward(i)) this.airWant[i] = AIR_WANT_NONE;
+  }
+
+  /** The order it is holding while its stores are filled is called off: they still are, and it stays. */
+  private sortieUnhold(i: number): void {
+    if (this.airWant[i] === AIR_WANT_REARM_ORDERED) this.airWant[i] = AIR_WANT_REARM;
+  }
+
+  /** A broken aircraft with a `sortie`: true when it is on the ground or coming down, where it stays. In the air it flees as any does, and sets out
+   *  for home again when it rallies. Either way the order it held is dropped, as every broken unit's is. */
+  private sortieRouts(i: number): boolean {
+    if (this.unitTypes[this.typeIdx[i]].sortie === null) return false;
+    if (this.airState[i] === AIR_LANDING || this.airState[i] === AIR_LANDED) {
+      this.sortieUnhold(i);
+      return true;
+    }
+    this.sortieCancel(i);
+    return false;
+  }
+
+  /** One tick of an airborne aircraft with a `sortie`. Broken, it flies its flight out first. */
+  private stepSortie(i: number): void {
+    if (this.routed[i] === 1 || this.setupActive) return;
+    if (this.homewardWant(i)) {
+      if (this.airWant[i] === AIR_WANT_EGRESS) {
+        if (this.moving[i] === 0) this.flyHome(i);
+      } else if (this.isWing(i)) this.runIn(i);
+      else if (this.moving[i] === 0) this.touchDown(i);
+      return;
+    }
+    // The recall is this same line: a halt, or the end of its orders, leaves it with nowhere to go.
+    if (!this.storesOut(i) && (this.moving[i] === 1 || this.hoversToFire(i))) return;
+    if (this.fmLive) this.fmForget(i); // it answers to no formation from here on: a call it was away on is over (`fgAway`)
+    this.wpCount[i] = 0;
+    this.attackMove[i] = 0;
+    this.sweepOrder[i] = 0;
+    this.engaging[i] = 0;
+    this.stance[i] = 0;
+    this.focusTarget[i] = -1;
+    this.focusLost[i] = 0;
+    const type = this.unitTypes[this.typeIdx[i]];
+    if (type.sortie === null || type.sortie.egress === 0) {
+      this.flyHome(i);
+      return;
+    }
+    // Straight on, as far as the map goes.
+    const ux = fx.cos(this.facing[i]);
+    const uy = fx.sin(this.facing[i]);
+    let d = type.sortie.egress;
+    // Never less than none: it may stand in the half tile outside the edge it is held to.
+    const roomX = fx.max(0, ux > 0 ? fx.sub(this.clampX(FX_MAX), this.posX[i]) : fx.sub(this.posX[i], this.clampX(0)));
+    const roomY = fx.max(0, uy > 0 ? fx.sub(this.clampY(FX_MAX), this.posY[i]) : fx.sub(this.posY[i], this.clampY(0)));
+    // Divided only where the way out is longer than the room, so the divisor is not 0 and the quotient is less than `d`.
+    if (fx.mul(d, fx.abs(ux)) > roomX) d = fx.div(roomX, fx.abs(ux));
+    if (fx.mul(d, fx.abs(uy)) > roomY) d = fx.div(roomY, fx.abs(uy));
+    this.airWant[i] = AIR_WANT_EGRESS;
+    this.sortieLeg(i, this.clampX(fx.add(this.posX[i], fx.mul(ux, d))), this.clampY(fx.add(this.posY[i], fx.mul(uy, d))));
+  }
+
+  /** A helicopter standing still in the air because it is shooting: at the target it was ordered to, or at one its sweep came to. Its order is not
+   *  over. One whose guns are gone, or empty for that target, has nothing to stand there for; a wing never stands. */
+  private hoversToFire(i: number): boolean {
+    if (this.isWing(i) || this.firepowerKilled[i] === 1) return false;
+    const t = this.focusTarget[i];
+    if (t >= 0) return !this.outOfRoundsFor(i, t);
+    return this.sweepOrder[i] === 1 && (this.curTarget[i] >= 0 || this.curStructure[i] >= 0);
+  }
+
+  private sortieLeg(i: number, x: Fx, y: Fx): void {
+    this.goalX[i] = x;
+    this.goalY[i] = y;
+    this.fieldRef[i] = this.isWing(i) ? -1 : this.fieldFor(fx.toInt(x), fx.toInt(y), DOMAIN_AIR);
+    this.moving[i] = 1;
+  }
+
+  /** Whether structure `s` is a finished camp of `side`, standing or not (a destroyed one keeps its row): one the map gives the side, or a production
+   *  work it built itself (GH-277's forward camp), which has its line by its type and its side by its owner. */
+  private isCampOf(s: number, side: number): boolean {
+    if (this.stProgress[s] !== ONE) return false;
+    return this.stProducesFor[s] === side || (this.stOwner[s] === side && this.structureTypes[this.stTypeIdx[s]].production !== null);
+  }
+
+  /** Whether a camp of `side` stands: 1 yes, 0 the side has never had one, -1 it had and has none left. */
+  private campOf(side: number): number {
+    let had = 0;
+    for (let s = 0; s < this.structureCount_; s++) {
+      if (!this.isCampOf(s, side)) continue;
+      if (this.stAlive[s] === 1) return 1;
+      had = -1;
+    }
+    return had;
+  }
+
+  /** The leg home: to the clear pad nearest the exit of the camp that built it. With that camp gone, the living camp of its side nearest to where it
+   *  is (tile distance, lowest id on a tie); with none, or for one no camp built, the ground it was delivered on. */
+  private flyHome(i: number): void {
+    let camp = this.sortieHome[i];
+    if (camp >= 0 && this.stAlive[camp] === 0) {
+      camp = -1;
+      let bestSq = 0;
+      for (let s = 0; s < this.structureCount_; s++) {
+        if (this.stAlive[s] === 0 || !this.isCampOf(s, this.side[i])) continue;
+        const dx = fx.toInt(this.stCx[s]) - fx.toInt(this.posX[i]);
+        const dy = fx.toInt(this.stCy[s]) - fx.toInt(this.posY[i]);
+        const sq = dx * dx + dy * dy;
+        if (camp < 0 || sq < bestSq) {
+          camp = s;
+          bestSq = sq;
+        }
+      }
+    }
+    const [hx, hy] = camp >= 0 ? this.structureExit(camp) : [this.sortieHomeX[i], this.sortieHomeY[i]];
+    this.airWant[i] = AIR_WANT_REARM;
+    this.findPad(i, hx, hy);
+    this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
+  }
+
+  /** Into `snapX`/`snapY`, where to come down: the clear pad nearest (x, y), else the one nearest where it is, else the open tile nearest where it
+   *  is. There is always an answer, so it never waits in the air for one. */
+  private findPad(i: number, x: Fx, y: Fx): void {
+    if (this.lzFor(x, y, i, true) || this.lzFor(this.posX[i], this.posY[i], i, true)) return;
+    this.snapOpenTile(fx.toInt(this.posX[i]), fx.toInt(this.posY[i]), this.blocked);
+  }
+
+  /** A helicopter's leg home has ended over its pad: it comes down on it, or on another if that one is no longer clear (`glideIn` takes it there). */
+  private touchDown(i: number): void {
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      this.findPad(i, this.goalX[i], this.goalY[i]);
+      this.goalX[i] = fx.add(fx.fromInt(this.snapX), HALF);
+      this.goalY[i] = fx.add(fx.fromInt(this.snapY), HALF);
+    }
+    this.airState[i] = AIR_LANDING;
+    this.wpCount[i] = 0;
+    this.fieldRef[i] = -1;
+    // The two sides added are never less than the way itself, so this needs no square root.
+    const way = fx.add(fx.abs(fx.sub(this.goalX[i], this.posX[i])), fx.abs(fx.sub(this.goalY[i], this.posY[i])));
+    const step = this.baseStep(i);
+    const ticks = step > 0 ? (way - (way % step)) / step + 1 : 0;
+    this.airTimer[i] = fx.clamp(ticks, AIR_LAND_TICKS, 0xffff);
+  }
+
+  /** How far from its pad a wing starts down: what it covers slowing evenly from its flight to a stand in `AIR_LAND_TICKS` (5.6 tiles at 5.5 a
+   *  second). One so fast that this is more than the widest turning circle starts there, and slows harder at first. */
+  private glideReach(step: Fx): Fx {
+    return fx.min((step * (AIR_LAND_TICKS + 1)) >> 1, WING_RADIUS_MAX);
+  }
+
+  /** One tick of a wing's leg home: `flyWing` brings it round onto a straight run to its pad (`wingLandWay`), and with its nose on the pad and the
+   *  glide's length left it starts down, slowing from this very tick. Too near when its nose comes on, it flies over and comes round again. A pad
+   *  no longer clear by then is given up for the nearest one that is, which it flies to as to the first. With none it comes down where it was going, or, that tile
+   *  built over, on the open one nearest it: an open tile is given up only for a clear pad, so it cannot be sent on for ever. */
+  private runIn(i: number): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const step = this.baseStep(i);
+    const reach = this.glideReach(step);
+    const dx = fx.sub(this.goalX[i], this.posX[i]);
+    const dy = fx.sub(this.goalY[i], this.posY[i]);
+    this.moving[i] = 1;
+    if (dx > reach || dx < -reach || dy > reach || dy < -reach) return;
+    const sq = distSqFx(dx, dy);
+    const least = fx.sub(reach, WING_RUN_SLACK * step);
+    if (sq > fx.mul(reach, reach) || sq < fx.mul(least, least)) return;
+    const nose = fx.atan2(dy, dx);
+    const da = fx.angleDiff(nose, this.facing[i]);
+    if (da > type.turnPerTick || da < -type.turnPerTick) return;
+    if (!this.footprintClear(fx.toInt(this.goalX[i]), fx.toInt(this.goalY[i]), i, true)) {
+      const gx = fx.toInt(this.goalX[i]);
+      const gy = fx.toInt(this.goalY[i]);
+      this.findPad(i, this.goalX[i], this.goalY[i]);
+      let on = this.footprintClear(this.snapX, this.snapY, i, true);
+      if (!on && this.blocked[gy * this.width + gx] !== 0) {
+        this.snapOpenTile(gx, gy, this.blocked);
+        on = this.blocked[this.snapY * this.width + this.snapX] === 0;
+      }
+      if (on) {
+        this.sortieLeg(i, fx.add(fx.fromInt(this.snapX), HALF), fx.add(fx.fromInt(this.snapY), HALF));
+        return;
+      }
+    }
+    this.airState[i] = AIR_LANDING;
+    this.wpCount[i] = 0;
+    this.fieldRef[i] = -1;
+    this.moving[i] = 0;
+    this.facing[i] = nose;
+    this.airTimer[i] = AIR_LAND_TICKS;
+    this.glideIn(i);
+    this.airTimer[i]--;
+  }
+
+  /** One tick of the descent, the last one ending on its pad. A wing slows evenly to a stand, its nose where it was when it started down. A helicopter
+   *  takes an even share of what is left of the way, its nose coming round as it can. */
+  private glideIn(i: number): void {
+    const dx = fx.sub(this.goalX[i], this.posX[i]);
+    const dy = fx.sub(this.goalY[i], this.posY[i]);
+    if (dx === 0 && dy === 0) return;
+    const t = this.airTimer[i];
+    if (this.isWing(i)) {
+      // Speeds of t, t - 1, .. 1 parts: with t ticks left this one is t parts of the t (t + 1) / 2 still to go.
+      this.posX[i] = fx.add(this.posX[i], (2 * dx - ((2 * dx) % (t + 1))) / (t + 1));
+      this.posY[i] = fx.add(this.posY[i], (2 * dy - ((2 * dy) % (t + 1))) / (t + 1));
+      return;
+    }
+    this.posX[i] = fx.add(this.posX[i], (dx - (dx % t)) / t);
+    this.posY[i] = fx.add(this.posY[i], (dy - (dy % t)) / t);
+    const turn = this.unitTypes[this.typeIdx[i]].turnPerTick;
+    const da = fx.angleDiff(fx.atan2(dy, dx), this.facing[i]);
+    this.facing[i] = (this.facing[i] + (da > turn ? turn : da < -turn ? -turn : da)) & 0xffff;
+  }
+
+  /** One tick on its pad. An order given meanwhile is held (`AIR_WANT_REARM_ORDERED`, its goal and its queue as they were given) and flown when the
+   *  stores are full. The clock stands while its side has lost its camps and has none. True when it is done and an order is to be taken up. */
+  private stepRearm(i: number): boolean {
+    if (this.moving[i] === 1) {
+      this.airWant[i] = AIR_WANT_REARM_ORDERED;
+      this.moving[i] = 0;
+    }
+    if (this.airTimer[i] > 0) {
+      if (this.campOf(this.side[i]) < 0) return false;
+      this.airTimer[i]--;
+      if (this.airTimer[i] > 0) return false;
+    }
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let s = 0; s < weapons.length && s < 2; s++) if (weapons[s].magazine >= 0) this.storesLeft[i * 2 + s] = weapons[s].magazine;
+    const ordered = this.airWant[i] === AIR_WANT_REARM_ORDERED;
+    this.airWant[i] = AIR_WANT_NONE;
+    if (ordered) this.moving[i] = 1;
+    return ordered;
+  }
+
+  /** GH-3261: the camp whose line built `id`, its home from now on, and the exit it was delivered at. The production delivery calls it. Nothing for a type without a `sortie`. */
+  setSortieHome(id: number, structure: number): void {
+    if (id < 0 || id >= this.count || this.unitTypes[this.typeIdx[id]].sortie === null) return;
+    if (structure < 0 || structure >= this.structureCount_) throw new Error(`setSortieHome: no structure ${structure}`);
+    const [x, y] = this.structureExit(structure);
+    this.sortieHome[id] = structure;
+    this.sortieHomeX[id] = x;
+    this.sortieHomeY[id] = y;
   }
 
   /**
@@ -12817,16 +15156,27 @@ export class Sim {
     return !this.lzTaken(cx, cy, self);
   }
 
+  /** An aircraft that lands on a pad of its own choosing, and so holds one: a carrier (GH-698), or one that flies sorties (GH-3261). */
+  private landsOnPads(j: number): boolean {
+    const t = this.unitTypes[this.typeIdx[j]];
+    return t.isAirCarrier || t.sortie !== null;
+  }
+
+  /** The tile of the pad a grounded aircraft holds, on one axis: where it is; or, for one with a `sortie` that is still gliding in, its goal. */
+  private padTile(j: number, pos: Int32Array, goal: Int32Array): number {
+    return fx.toInt(this.airState[j] === AIR_LANDING && this.unitTypes[this.typeIdx[j]].sortie !== null ? goal[j] : pos[j]);
+  }
+
   /** GH-698 arrival re-check: another living air carrier of EITHER side is physically on the ground
    *  (LANDING, LANDED or LIFTING, read at its position) within Chebyshev 2 of (cx, cy). Plans are never
    *  read. Id order; no allocation. */
   private lzGroundHeld(cx: number, cy: number, self: number): boolean {
     for (let j = 0; j < this.count; j++) {
-      if (j === self || this.alive[j] === 0 || !this.unitTypes[this.typeIdx[j]].isAirCarrier) continue;
+      if (j === self || this.alive[j] === 0 || !this.landsOnPads(j)) continue;
       const st = this.airState[j];
       if (st !== AIR_LANDING && st !== AIR_LANDED && st !== AIR_LIFTING) continue;
-      const px = fx.toInt(this.posX[j]) - cx;
-      const py = fx.toInt(this.posY[j]) - cy;
+      const px = this.padTile(j, this.posX, this.goalX) - cx;
+      const py = this.padTile(j, this.posY, this.goalY) - cy;
       if (px >= -2 && px <= 2 && py >= -2 && py <= 2) return true;
     }
     return false;
@@ -12844,7 +15194,7 @@ export class Sim {
   private lzTaken(cx: number, cy: number, self: number): boolean {
     const mySide = self >= 0 ? this.side[self] : -1;
     for (let j = 0; j < this.count; j++) {
-      if (j === self || this.alive[j] === 0 || !this.unitTypes[this.typeIdx[j]].isAirCarrier) continue;
+      if (j === self || this.alive[j] === 0 || !this.landsOnPads(j)) continue;
       const st = this.airState[j];
       if (mySide >= 0 && this.side[j] !== mySide) {
         // GH-698: the other side's carrier occupies a footprint only PHYSICALLY: it is on the ground
@@ -12852,15 +15202,17 @@ export class Sim {
         // land, a lift bound for a chosen point) is its own plan, and must neither deny my landing nor
         // tell me where it is going (versus: a plan is hidden information).
         if (st !== AIR_LANDING && st !== AIR_LANDED && st !== AIR_LIFTING) continue;
-        const px = fx.toInt(this.posX[j]) - cx;
-        const py = fx.toInt(this.posY[j]) - cy;
+        const px = this.padTile(j, this.posX, this.goalX) - cx;
+        const py = this.padTile(j, this.posY, this.goalY) - cy;
         if (px >= -2 && px <= 2 && py >= -2 && py <= 2) return true;
         continue;
       }
       const want = this.airWant[j];
-      if (st !== AIR_LANDING && st !== AIR_LANDED && want !== AIR_WANT_LOAD && want !== AIR_WANT_UNLOAD && want !== AIR_WANT_UNLOAD_AT) continue;
-      const gx = fx.toInt(this.goalX[j]) - cx;
-      const gy = fx.toInt(this.goalY[j]) - cy;
+      if (st !== AIR_LANDING && st !== AIR_LANDED && want !== AIR_WANT_LOAD && want !== AIR_WANT_UNLOAD && want !== AIR_WANT_UNLOAD_AT && want !== AIR_WANT_REARM) continue;
+      // GH-3261: a landed aircraft with a `sortie` holds the ground it is on; its goal may be an order it is waiting to fly.
+      const here = st === AIR_LANDED && this.unitTypes[this.typeIdx[j]].sortie !== null;
+      const gx = fx.toInt(here ? this.posX[j] : this.goalX[j]) - cx;
+      const gy = fx.toInt(here ? this.posY[j] : this.goalY[j]) - cy;
       if (gx >= -2 && gx <= 2 && gy >= -2 && gy <= 2) return true;
     }
     return false;
@@ -12875,7 +15227,7 @@ export class Sim {
    */
   settleOnGround(id: number): boolean {
     if (id < 0 || id >= this.count || this.alive[id] === 0) return false;
-    if (!this.unitTypes[this.typeIdx[id]].isAirCarrier || this.airState[id] !== AIR_AIRBORNE) return false;
+    if (!this.landsOnPads(id) || this.airState[id] !== AIR_AIRBORNE) return false;
     // The camp's exit tile is the corner beside the building, so its own 3x3 always holds a
     // building tile and can never pass: the pad is the nearest clear footprint to the spawn
     // (ring 0 is the spawn tile itself), and the carrier is set down on its centre.
@@ -12933,8 +15285,9 @@ export class Sim {
     let sy = 0;
     for (let k = 0; k < ids.length; k++) {
       const id = ids[k];
-      if (this.alive[id] === 0 || this.routed[id] === 1 || id === car) continue;
+      if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || id === car) continue;
       if (!this.unitTypes[this.typeIdx[id]].canEmbark || this.carriedBy[id] >= 0) continue;
+      if (!this.carryRoleOk(car, id)) continue; // GH-2201: no landing for a rider its can_carry refuses
       sx += fx.toInt(this.posX[id]);
       sy += fx.toInt(this.posY[id]);
       n++;
@@ -13041,7 +15394,7 @@ export class Sim {
       this.goalX[id] = this.posX[id];
       this.goalY[id] = this.posY[id];
       this.airWant[id] = AIR_WANT_DEPART;
-    }
+    } else this.sortieUnhold(id);
   }
 
   /**
@@ -13105,6 +15458,12 @@ export class Sim {
       // clear and no command to refuse — the outbound guard has to live in
       // the step system itself, the way stepCombat's does.
       if (this.tunnelIn[i] >= 0) continue;
+      // GH-18: a prisoner from a foot kamikaze team (`charge_squad`) does not dive either. A prisoner never fires, and
+      // this is the one weapon that steers its own carrier, outside stepCombat (sim-guard's finding on B1).
+      if (this.prisoner[i] === 1) {
+        this.curTarget[i] = -1;
+        continue;
+      }
       const type = this.unitTypes[this.typeIdx[i]];
       if (!type.isKamikaze || type.weapons.length === 0) continue;
       const w = type.weapons[0];
@@ -13124,6 +15483,7 @@ export class Sim {
         // spend itself diving at three metres of dirt.
         if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) continue;
         if (this.woundLive && this.horsDeCombat(t)) continue; // GH-707: nor at a wounded man
+        if (this.prisoner[t] === 1) continue; // GH-18: nor at a prisoner
         if (this.contact[side * cap + t] < IDENTIFIED_AT) continue;
         // A munition picks its own target, so the can_target rule has to be
         // applied here too -- selectTarget is never consulted on this path. A
@@ -13157,6 +15517,10 @@ export class Sim {
       }
 
       // Terminal. Hit the target directly, splash the rest, and be gone.
+      // GH-2946: men this strike wounds (or a carrier's bail-out it causes drops) survive this same strike: the splash below
+      // is bounded to the ids that existed before the direct effect. A later round, or later fire, still hurts them.
+      const before = this.count;
+      const evFrom = this.pendingEvents.length;
       const tType = this.unitTypes[this.typeIdx[target]];
       if (tType.isSoft) {
         this.applyDamage(target, w.damage, i, 'direct', w.id);
@@ -13196,7 +15560,7 @@ export class Sim {
         }
       }
       if (w.splash > 0) {
-        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target, w.id);
+        this.splashDirect(this.posX[target], this.posY[target], w.splash, w.damage, w.suppPerMiss, i, target, w.id, before, evFrom);
       }
       this.destroy(i, target, 'spent', w.id);
     }
@@ -13395,6 +15759,7 @@ export class Sim {
       }
       this.defuseOrder[i] = -1; // GH-7 S3: halted on the way to ANOTHER device, as the halt order would end it
       this.defuseTicks[i] = 0;
+      if (this.repairLive) this.repairTarget[i] = -1; // GH-10 x GH-7 (save epoch 11): a repairer off its job, as the halt order takes it (else stepRepairers walks him on this tick)
       this.haltUnit(i);
     }
   }
@@ -13435,8 +15800,11 @@ export class Sim {
     this.dvAlive[d] = 0;
     // GH-2935 (the lead, 22 Dec): men this blast wounds survive this same blast. The direct effect below can drop the
     // trigger's men as wounded bodies (`fallMan`), spawned at the trigger's feet with ids from here up; the splash is
-    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can.
+    // bounded to the ids that existed before it, so it never reaches them. A later blast, or later fire, still can. A man put
+    // down IN PLACE keeps his old id (a civilian; a rider the trigger's bail-out downs, GH-2975), which that bound cannot see:
+    // `evFrom` is where this blast began in the tick's events, and the splash skips whoever went down since.
     const before = this.count;
+    const evFrom = this.pendingEvents.length;
     // GH-2935: the trigger reports the contact to its formation FIRST. The direct effect below can kill it, and a dead unit has
     // already left its group (`fmForget` in `destroy`), so a contact raised after would reach nobody: the Column behind a lead
     // squad killed on a device would walk on.
@@ -13474,7 +15842,7 @@ export class Sim {
       }
     }
     // No side filter: the owner's own soft units in the radius are hurt too, and every hull in it is shaken.
-    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before);
+    this.splashDirect(x, y, t.splash, t.damage, t.suppression, -1, trigger, '', before, evFrom);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -13484,10 +15852,13 @@ export class Sim {
   // machine could resolve differently. See docs/agent-notes/sim-and-orders.md.
   // ---------------------------------------------------------------------------------------------
 
-  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison). */
+  /** The filters a `garrison` order applies to each id (alive, standing, able to garrison, not aboard). */
   private canGarrisonOrder(id: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1) return false;
+    // GH-3331: a team aboard is held by its carrier until it is unloaded. Taken, the order let it enter the house as the
+    // carrier passed the door, and it was inside and aboard at once.
+    if (this.carriedBy[id] >= 0) return false;
     return this.unitTypes[this.typeIdx[id]].canGarrison;
   }
 
@@ -13495,8 +15866,7 @@ export class Sim {
   private sendToGarrison(id: number, s: number, spread: boolean): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
     this.boardGoal[id] = -1; // a garrison order replaces a pending `load`, as move, halt and attack do
-    this.defuseOrder[id] = -1; // GH-7 S3: and a defuse (a team inside cannot work a device outside)
-    this.defuseTicks[id] = 0;
+    this.dropJob(id); // GH-3320
     const gx = this.stCx[s];
     const gy = this.stCy[s];
     this.garrisonGoal[id] = s;
@@ -13648,6 +16018,8 @@ export class Sim {
    * nothing written, when there is none: it then keeps today's behaviour (wait at the door, order kept).
    */
   private redirectSpread(i: number, s: number): boolean {
+    // GH-3331: a team bound for a carrier is not moved on to another house. Only a save made before that can ask.
+    if (this.boardGoal[i] >= 0) return false;
     const side = this.side[i];
     let best = -1;
     let bestD = 0;
@@ -13671,10 +16043,14 @@ export class Sim {
   /** The filters a `load` order applies to each rider id. */
   private canBoardOrder(id: number, car: number): boolean {
     if (id < 0 || id >= this.count) return false;
-    if (this.alive[id] === 0 || this.routed[id] === 1 || id === car) return false;
+    if (this.alive[id] === 0 || this.routed[id] === 1 || this.prisoner[id] === 1 || id === car) return false;
     // Only dismounted elements ride. This also covers vehicle stacking,
     // since no carrier is a foot role.
     if (!this.unitTypes[this.typeIdx[id]].canEmbark) return false;
+    // GH-2201: deliberately NOT `carryRoleOk` here. A ground carrier whose `can_carry` refuses the rider
+    // (a medic team's stretcher seat, an ambulance) still draws the walk a player orders. A fleeing resident is no
+    // longer sent to one (GH-2206: CivilianFlight asks `wouldSeat` first), but the ground order is its own change
+    // with its own playtest read; only the air path is gated (`airLoadOrder`).
     if (this.carriedBy[id] >= 0) return false;
     // GH-707 D3: a carrying medic boards nothing (canSeat refuses him too); refused here
     // so he is not walked to a hull that will never take him.
@@ -13685,8 +16061,8 @@ export class Sim {
   /** Send one rider to walk to carrier `car` (whose position, or LZ, is `gx, gy`); the body `load` always had. */
   private sendToCarrier(id: number, car: number, gx: Fx, gy: Fx): void {
     if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
-    this.defuseOrder[id] = -1; // GH-7 S3: boarding ends a defuse (nobody works a device from inside a hull)
-    this.defuseTicks[id] = 0;
+    this.dropJob(id); // GH-3320
+    this.garrisonGoal[id] = -1; // GH-3331: the house it was sent to is dropped, as `garrison` drops a pending `load`
     this.boardGoal[id] = car;
     this.wpCount[id] = 0;
     this.goalX[id] = gx;
@@ -13788,6 +16164,14 @@ export class Sim {
     }
   }
 
+  /** GH-3057: whether a living man of any side but `side` is seated in structure `s`. */
+  private enemySeatedIn(s: number, side: number): boolean {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 1 && this.garrisonedIn[i] === s && this.side[i] !== side) return true;
+    }
+    return false;
+  }
+
   private stepGarrison(): void {
     // GH-972: what the buildings owe, built the first tick a flagged unit needs it and kept for the rest of
     // the pass (a redirect updates it, so two units do not pick the same last seat).
@@ -13802,6 +16186,39 @@ export class Sim {
       }
       const type = this.structureTypes[this.stTypeIdx[s]];
       const atDoor = this.structDistSq(s, this.posX[i], this.posY[i]) <= GARRISON_ENTER_RANGE_SQ;
+      // GH-3331: no order leaves a house goal on a team aboard, or bound for a carrier. A save made before that can.
+      if (this.carriedBy[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+        continue;
+      }
+      if (atDoor && this.boardGoal[i] >= 0) {
+        this.garrisonGoal[i] = -1;
+        continue;
+      }
+      // GH-3057 (the lead's ruling, 22 Dec 2026; design GH-3032 rule A): a man is refused at the door of a house in
+      // which a living man of the other side is seated. A LIVE scan, not the cached ledger (`enterStructure` never
+      // updates it): this loop runs by ascending id and a man who gets in is seated at once, so when two enemies reach
+      // one empty door in the same tick the lower id enters and the higher is refused. Checked BEFORE the full test, so
+      // a man at a full enemy house does not queue. Nothing is written for a man who has not reached the door, so the
+      // order itself is never refused and gives nothing away.
+      if (atDoor && this.stOccupants[s] > 0 && this.enemySeatedIn(s, this.side[i])) {
+        // A spread order goes to the nearest open house in reach, as it does at a full one; with none, he stands.
+        if (this.spreadGoal[i] === 1) {
+          // Rebuilt, not reused: a man who entered a house earlier in this pass counts once in `stOccupants` and
+          // again in the cached `ledReserved`, which would make a free seat look taken and drop this man's goal.
+          this.garrisonLedger(null);
+          ledBuilt = true;
+          if (this.redirectSpread(i, s)) continue;
+        }
+        this.garrisonGoal[i] = -1;
+        this.spreadGoal[i] = 0;
+        this.moving[i] = 0;
+        this.fieldRef[i] = -1;
+        this.wpCount[i] = 0; // he stands: a shift-queued leg would otherwise sit unwalked
+        continue;
+      }
       if (this.stOccupants[s] >= type.garrisonSlots) {
         // GH-972: a unit from a group order does not wait on a building that is full, walking or at the
         // door: it goes to the nearest one with room in reach. Staggered by id (one look in eight ticks)
@@ -13844,7 +16261,17 @@ export class Sim {
       // by definition and would quietly raze the shed above its route.
       if (this.tunnelIn[i] >= 0) continue;
       const type = this.unitTypes[this.typeIdx[i]];
-      if (!type.canDemolish) continue;
+      // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
+      const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
+      if (!type.canDemolish && !breaching) continue;
+      // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
+      // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
+      // was no longer pinned. Any count on him is thrown away, as a pinned man's is.
+      if (this.prisoner[i] === 1) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -13883,7 +16310,22 @@ export class Sim {
       // A designation outlives arrival but not the building: once it is rubble
       // the order has been carried out and must not latch onto a neighbour.
       const ordered = this.demolishOrder[i];
+      const gone = ordered >= 0 && this.stAlive[ordered] === 0;
       if (ordered >= 0 && this.stAlive[ordered] === 0) this.demolishOrder[i] = -1;
+      // GH-3031: a breach whose building is gone, or whose order was cleared elsewhere, is over. It never falls through
+      // to the automatic search below, on this tick or (a demolisher is held) on a later one: that search would level
+      // whatever stands beside the team.
+      if (breaching && this.demolishOrder[i] < 0) {
+        this.endBreachHeld(i);
+        if (gone) this.releaseQueue(i); // GH-3306
+        continue;
+      }
+      // GH-3306: a team that sets off on its legs is leaving: no automatic charge or blade on this tick.
+      if (gone && this.releaseQueue(i)) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
 
       let best = -1;
       if (this.demolishOrder[i] >= 0) {
@@ -13894,9 +16336,23 @@ export class Sim {
         // so if it is still walking, `best` simply stays -1.
         const s = this.demolishOrder[i];
         const blocked = this.stOccupants[s] > 0 && this.friendlyInside(s, this.side[i]);
-        if (!blocked && this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ) {
+        const inReach = this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
+        // GH-3031: a building with no enemy inside has nothing to breach. The order ends with no charge and no cost, at
+        // the wall (never on the walk, where the team cannot know) and on any tick of the clock.
+        if (breaching && inReach && !this.structureTypes[this.stTypeIdx[s]].perTile && !this.enemyInside(s, this.side[i])) {
+          this.endBreachHeld(i);
+          this.releaseQueue(i); // GH-3306
+          continue;
+        }
+        if (!blocked && inReach) {
           best = s;
         }
+      } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
+        // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
+        // that sends it somewhere releases it (`breachOrderEnds`; a queued move, when its leg is taken: `advanceLeg`). `halt`, a held stance and a fire order do not (`breachStops`).
+        // GH-3290: a repair order holds a demolisher the same way (`repairHolds`), through the job and after it: in place on
+        // its hull it stands still, which is all the search below asks, and the engineer squad and the D9 levelled the house
+        // beside the tank they were mending. Charges it was counting when the order came are dropped below.
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
@@ -13950,11 +16406,21 @@ export class Sim {
       // GH-298 (officers S3): under an engineer officer's work site the job takes fewer ticks; the blade's per-tick
       // bite below divides by the same count, so the total is unchanged. E6's placed charge is set in this branch, so it
       // inherits the rate with no code of its own.
-      const demoNeed = this.officerLive ? workTicks(type.demolitionTicks, this.auraWorkRate[i]) : type.demolitionTicks;
+      const baseNeed = breaching ? type.breachTicks : type.demolitionTicks;
+      const demoNeed = this.officerLive ? workTicks(baseNeed, this.auraWorkRate[i]) : baseNeed;
       if (++this.demoTicks[i] >= demoNeed) {
         this.demoTicks[i] = 0;
         this.demoTarget[i] = -1;
-        if (type.placed !== null) {
+        if (breaching && !this.structureTypes[this.stTypeIdx[best]].perTile) {
+          // GH-3031: the charge fires and the building stands. Every breach order on it is done.
+          this.fireBreach(i, best);
+        } else if (breaching) {
+          // A wall, fence or barrier: the tile falls, as a demolition's does (design section 3.2). The order is done, and a
+          // demolisher is held off the automatic search as after any breach (the fence beside the gap is not next).
+          this.endBreachHeld(i);
+          this.destroyStructure(best, i);
+          this.releaseQueue(i); // GH-3306: after the tile has fallen, so the next leg's field reads the new ground
+        } else if (type.placed !== null) {
           // The charge is SET, not the building taken: it falls when the fuse runs out
           // (stepCharges). The order is done, and the carrier backs away on its own.
           this.setPlacedCharge(best, i, type.placed);
@@ -13963,7 +16429,7 @@ export class Sim {
         } else {
           this.destroyStructure(best, i);
         }
-      } else if (type.bladeDemolition) {
+      } else if (type.bladeDemolition && !breaching) {
         // A blade takes a bite of the building every tick it works, so the
         // thing visibly comes apart and damage it has already taken counts.
         // Scaled to maxHp rather than remaining HP: a fresh building still
@@ -14030,7 +16496,7 @@ export class Sim {
         gy = fx.add(fx.fromInt(gty), HALF);
       }
     }
-    this.wpCount[i] = 0;
+    // GH-3306: the queue is kept: legs added with Shift behind the order are walked after the retreat.
     this.boardGoal[i] = -1;
     this.garrisonGoal[i] = -1;
     this.goalX[i] = gx;
@@ -14093,6 +16559,7 @@ export class Sim {
       if (r < 0 || this.tnAlive[r] === 0) {
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        if (r >= 0) this.releaseQueue(i); // GH-3306: the route is gone
         continue;
       }
       // A route nobody has found cannot be charged: they would be digging at
@@ -14142,6 +16609,7 @@ export class Sim {
         this.collapseTunnel(r, i);
         this.chargeOrder[i] = -1;
         this.chargeTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
   }
@@ -14163,6 +16631,7 @@ export class Sim {
       if (this.alive[i] === 0 || this.dvAlive[d] === 0) {
         this.defuseOrder[i] = -1;
         this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
         continue;
       }
       const dSq = distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i]));
@@ -14184,8 +16653,52 @@ export class Sim {
         this.pendingEvents.push({ kind: 'deviceDefused', tick: this.tickCount, device: d, x: this.dvX[d], y: this.dvY[d], by: i });
         this.defuseOrder[i] = -1;
         this.defuseTicks[i] = 0;
+        this.releaseQueue(i);
       }
     }
+  }
+
+  /** GH-3289, GH-3306: whether i is within reach of the job its order names -- a device to defuse, a route to charge, a
+   *  building to demolish or breach -- there, working it or waiting to. The three orders share this and `releaseQueue`. */
+  private jobHolds(i: number): boolean {
+    if (!this.jobFree(i)) return false;
+    const d = this.defuseOrder[i];
+    if (d >= 0) return distSqFx(fx.sub(this.dvX[d], this.posX[i]), fx.sub(this.dvY[d], this.posY[i])) <= DEFUSE_RANGE_SQ;
+    const r = this.chargeOrder[i];
+    if (r >= 0) return this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ;
+    const st = this.demolishOrder[i];
+    return st >= 0 && this.structDistSq(st, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ;
+  }
+
+  /** GH-3320: `garrison` and `load` end the unit's job order (a charge, a demolition or breach, a defuse) and the moves
+   *  queued behind it, as a plain move does. A unit with no job keeps its queue. */
+  private dropJob(i: number): void {
+    if (this.demolishOrder[i] >= 0 || this.chargeOrder[i] >= 0 || this.defuseOrder[i] >= 0) this.wpCount[i] = 0;
+    this.demolishOrder[i] = -1;
+    this.breachOrderEnds(i); // GH-3031: ends a breach, or releases a squad held after one
+    this.chargeOrder[i] = -1;
+    this.chargeTicks[i] = 0;
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
+  }
+
+  /** GH-3306: a unit inside a building or a carrier, or bound for one, or broken is not at its job, whatever order it still
+   *  carries. A rout leaves a demolish or a charge order on a unit. Since GH-3320 `garrison` and `load` do not (`dropJob`), but
+   *  a save made before that can restore one, and `demolish` and `chargeTunnel` are still accepted aboard. */
+  private jobFree(i: number): boolean {
+    return (
+      this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0
+    );
+  }
+
+  /** GH-3289, GH-3306: unit i's job order is over (done, or its target gone) and the caller has cleared it. A unit standing
+   *  with legs queued behind the order sets off on the first; one still walking finishes that walk and takes them as any
+   *  mover does. A dead or a broken unit takes nothing. True when it set off. */
+  private releaseQueue(i: number): boolean {
+    if (this.alive[i] !== 1 || this.moving[i] !== 0 || this.wpCount[i] === 0 || !this.jobFree(i)) return false;
+    this.moving[i] = 1;
+    this.advanceLeg(i);
+    return true;
   }
 
   private collapseTunnel(r: number, by: number): void {
@@ -14295,13 +16808,16 @@ export class Sim {
       for (const t of this.stTiles[s]) {
         const footWas = this.blocked[t];
         const vehWas = this.blockedVehicleMask[t];
+        const costWas = this.footCost[t];
         // A wheeled barrier never wrote `blocked` (GH-66 S1); its collapse takes only its own column away.
         if (fallen.barrierWheeled) this.barrierWheel[t] = 0;
         else this.blocked[t] = 0;
+        // GH-73 B5: a cut run of wire stops costing anything to cross.
+        if (fallen.footCost > 0) this.footCost[t] = 0;
         // A collapsed building leaves rubble a vehicle can cross; a boulder
         // under the same tile does not stop being a boulder.
         this.syncVehicleTile(t);
-        this.noteFlip(t, footWas, vehWas);
+        this.noteFlip(t, footWas, vehWas, costWas);
         this.cover[t] = rubble;
       }
       this.pendingEvents.push({ kind: 'structureDestroyed', tick: this.tickCount, structure: s, by });
@@ -14430,11 +16946,15 @@ export class Sim {
           this.focusLost[i] = 0;
         }
       }
-      if (ended) {
+      // GH-2990: a hull clearing the hull it stands in finishes first (the skip below); its order ends when it is clear.
+      const wing = this.isWing(i);
+      if (ended && !this.sepClearing(i)) {
         this.focusTarget[i] = -1;
         this.focusLost[i] = 0;
         this.attackMove[i] = 1;
         this.sweepOrder[i] = 0;
+        this.sortieUnhold(i);
+        if (wing) continue; // GH-3260: it cannot stop here: it flies its run out to where the target was, and that ends the leg
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -14443,15 +16963,38 @@ export class Sim {
         this.garrisonedIn[i] >= 0 ||
         this.carriedBy[i] >= 0 ||
         this.tunnelIn[i] >= 0 ||
-        this.pinned[i] === 1 ||
+        (this.pinned[i] === 1 && !wing) || // GH-3260: nothing pins an aircraft that cannot stop
         this.routed[i] === 1 ||
+        this.prisoner[i] === 1 ||
         this.mobilityKilled[i] === 1 ||
         this.unitTypes[this.typeIdx[i]].stepPerTick === 0
       ) {
         continue;
       }
-      if (this.firepowerKilled[i] === 1) {
-        // Its guns are gone: the order stands (the target may still die, or
+      // GH-2990, site C: a hull clearing the hull it stands in is left to finish, in reach or out of it. Steered
+      // from here it would step out of reach, chase back in and start its count again, with no end. At most
+      // SEP_THRU_TICKS; then it is at rest and the code below takes it up as it always has.
+      if (this.sepClearing(i)) continue;
+      if (wing) {
+        // GH-3260: a wing never stops for its target. While the order stands it is flown over it, turned round and flown over it again
+        // (`flyWing` ends no leg under a fire order). Guns gone or empty, there is no next pass: the order is dropped and the run it is on is
+        // its last. With no memory to fly at (a sweeper searched the spot) it holds the goal it has.
+        if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
+          this.focusTarget[i] = -1;
+          this.focusLost[i] = 0;
+          this.sortieUnhold(i);
+          continue;
+        }
+        if (this.lastSeenValid[k] !== 0) {
+          this.goalX[i] = this.lastSeenX[k];
+          this.goalY[i] = this.lastSeenY[k];
+          this.fieldRef[i] = -1; // it flies straight and follows no field
+          this.moving[i] = 1;
+        }
+        continue;
+      }
+      if (this.firepowerKilled[i] === 1 || this.outOfRoundsFor(i, t)) {
+        // Its guns are gone, or empty (GH-3016): the order stands (the target may still die, or
         // be lost, and hand it back), but it is not walked a step closer to
         // an enemy it can no longer shoot. A chase this step started stops
         // here -- left alone, the leg would carry it onto the target's last
@@ -14462,6 +17005,9 @@ export class Sim {
       }
       // Not lost and in reach: stop, and stepBrace kneels it next tick.
       if (!lost && this.focusInReach(i, t)) {
+        // GH-2990, site C: a hull stopped here while under way is only PROPOSED to stop. stepMovement, which has
+        // this tick's grid, decides.
+        if (this.moving[i] === 1 && this.sepIsHull(i) && this.sepMayRefuse(i)) this.sepThru[i] = SEP_THRU_HOLD;
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -14491,6 +17037,8 @@ export class Sim {
       const domain = this.domainOf(i);
       let gx = rawX;
       let gy = rawY;
+      // GH-2978: the goal below is a stand-in, the tile of this unit's own ground nearest a target it has no route to.
+      let standIn = false;
       let gtx = rtx;
       let gty = rty;
       if (!this.unitTypes[this.typeIdx[i]].isAir) {
@@ -14501,12 +17049,42 @@ export class Sim {
           gx = fx.add(fx.fromInt(gtx), HALF);
           gy = fx.add(fx.fromInt(gty), HALF);
         }
+        // GH-2978: an OPEN tile is not a REACHABLE one. A target behind a wall this unit cannot pass (a T-wall
+        // to a vehicle, a ring of boulders) gave an all-DIR_NONE field, and stepMovement's last-leg fallback drove
+        // the unit straight at it, to grind on the wall with its leg live. The lead's ruling (22 Dec 2026): it
+        // drives to the nearest spot it can reach, holds there, and fires if the target comes in range. So the
+        // goal becomes the tile of this unit's OWN ground nearest the target. Recomputed every tick from state
+        // that is already hashed (its tile, its goal, the masks): no memory of its own, nothing new in a snapshot.
+        // Nothing else about the chase changes (the lead's second ruling, 22 Dec 2026): it is still a leg that ends
+        // in a range test, so a GROUP sent at one target shares the stand-in and closes up on it exactly as a group
+        // attack on a reachable target does. Spreading a group out is GH-2990's question, not this one's.
+        // A unit standing on a blocked tile (label 0) is left to the fallback, as before.
+        // Nearest the TARGET's tile, not the snapped one: for a target standing on a tile this unit's mask blocks,
+        // `snapOpenTile` answers the first open tile in its scan order, which can be on the far side of the wall.
+        if (this.focusNoRoute(i, domain, gtx, gty)) {
+          const labels = this.reachLabelsFor(domain);
+          const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
+          const r = this.nearestOwnGround(labels, mine, rtx, rty, i);
+          gtx = r % this.width;
+          gty = (r - gtx) / this.width;
+          gx = fx.add(fx.fromInt(gtx), HALF);
+          gy = fx.add(fx.fromInt(gty), HALF);
+          standIn = true;
+        }
       }
       // Already standing on the goal tile: wait there (for the lost counter,
       // or for the side to see the target again). Walking "to" the tile it
       // is on would re-issue the leg every tick and stepMovement would end it
       // every tick -- a halt-to-fire man dropping and rising on the spot.
-      if (this.posX[i] >> 16 === gtx && this.posY[i] >> 16 === gty) {
+      // GH-2978: a stand-in is held at the tile's CENTRE, not at the edge it was entered by. The tile was chosen
+      // as the nearest to the target, and stopping on its far edge gave away up to a tile of that: enough to leave
+      // a short gun out of range of a target the centre has in range. An arrival puts the unit on the goal point
+      // exactly, so this stop is as final as the other.
+      if (
+        this.posX[i] >> 16 === gtx &&
+        this.posY[i] >> 16 === gty &&
+        (!standIn || (this.posX[i] === gx && this.posY[i] === gy))
+      ) {
         this.moving[i] = 0;
         this.fieldRef[i] = -1;
         continue;
@@ -14518,6 +17096,104 @@ export class Sim {
       if (newTile || this.fieldRef[i] < 0) this.fieldRef[i] = this.fieldFor(gtx, gty, domain);
       this.moving[i] = 1;
     }
+  }
+
+  /** GH-2978: whether the tile (tx, ty), open to `domain`, is on ground with no route from where unit i stands.
+   *  False for a unit standing on a tile its own mask blocks (label 0): "its own ground" means nothing there. */
+  private focusNoRoute(i: number, domain: number, tx: number, ty: number): boolean {
+    const labels = this.reachLabelsFor(domain);
+    const mine = labels[(this.posY[i] >> 16) * this.width + (this.posX[i] >> 16)];
+    return mine !== 0 && labels[ty * this.width + tx] !== mine;
+  }
+
+  /**
+   * GH-2978. The ground labels for `domain`'s mask, rebuilt if a mask has changed since they were last read. One
+   * pass over the map: every open tile not yet labelled starts a flood that steps as the flow field does (eight
+   * ways, a diagonal only between two open companions, `stepCost`), so a shared label is a route and a different
+   * one is none. Heights are not read: a climb costs, it never closes a way. Allocates nothing.
+   */
+  private reachLabelsFor(domain: number): Int32Array {
+    const vehicle = domain === DOMAIN_VEHICLE && this.hasBoulders;
+    const labels = vehicle ? this.reachVehicle : this.reachFoot;
+    if ((vehicle ? this.reachVehicleOk : this.reachFootOk) === REACH_FRESH) return labels;
+    const mask = vehicle ? this.blockedVehicleMask : this.blocked;
+    const w = this.width;
+    const h = this.height;
+    const queue = this.sealQueue;
+    labels.fill(0);
+    let next = 0;
+    for (let seed = 0; seed < labels.length; seed++) {
+      if (mask[seed] !== 0 || labels[seed] !== 0) continue;
+      next++;
+      let head = 0;
+      let tail = 0;
+      queue[tail++] = seed;
+      labels[seed] = next;
+      while (head < tail) {
+        const c = queue[head++];
+        const cx = c % w;
+        const cy = (c - cx) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = cx + dx;
+            if (nx < 0 || nx >= w) continue;
+            const nc = ny * w + nx;
+            if (mask[nc] !== 0 || labels[nc] !== 0) continue;
+            if (dx !== 0 && dy !== 0 && (mask[cy * w + nx] !== 0 || mask[ny * w + cx] !== 0)) continue;
+            labels[nc] = next;
+            queue[tail++] = nc;
+          }
+        }
+      }
+    }
+    if (vehicle) this.reachVehicleOk = REACH_FRESH;
+    else this.reachFootOk = REACH_FRESH;
+    return labels;
+  }
+
+  /**
+   * GH-2978. The tile labelled `mine` nearest (gx, gy) by straight-line tile distance: where unit `i` waits for
+   * a target it cannot reach. Rings outward from the target, each walked once along its edge, until no farther
+   * ring can hold a nearer tile; the unit's own tile carries the label, so the search always ends. Among tiles
+   * equally near: the goal the unit already holds (so the answer does not wander while it drives), then the
+   * one nearest the unit, then the first found. Returns the unit's own tile if it finds nothing.
+   */
+  private nearestOwnGround(labels: Int32Array, mine: number, gx: number, gy: number, i: number): number {
+    const w = this.width;
+    const h = this.height;
+    const ux = this.posX[i] >> 16;
+    const uy = this.posY[i] >> 16;
+    const held = (this.goalY[i] >> 16) * w + (this.goalX[i] >> 16);
+    let best = -1;
+    let bestD = 0x7fffffff;
+    let bestU = 0x7fffffff;
+    const maxR = w > h ? w : h;
+    for (let r = 1; r <= maxR; r++) {
+      if (best >= 0 && r * r > bestD) break;
+      const y0 = gy - r;
+      const y1 = gy + r;
+      for (let y = y0; y <= y1; y++) {
+        if (y < 0 || y >= h) continue;
+        // The top and bottom edges whole; between them only the two ends of the row.
+        const step = y === y0 || y === y1 ? 1 : 2 * r;
+        for (let x = gx - r; x <= gx + r; x += step) {
+          if (x < 0 || x >= w) continue;
+          const c = y * w + x;
+          if (labels[c] !== mine) continue;
+          const d = (x - gx) * (x - gx) + (y - gy) * (y - gy);
+          if (d > bestD) continue;
+          const u = c === held ? -1 : (x - ux) * (x - ux) + (y - uy) * (y - uy);
+          if (d < bestD || u < bestU) {
+            best = c;
+            bestD = d;
+            bestU = u;
+          }
+        }
+      }
+    }
+    return best < 0 ? uy * w + ux : best;
   }
 
   /**
@@ -14566,6 +17242,7 @@ export class Sim {
     let los = 0; // 0 not yet traced, 1 clear, -1 blocked
     for (let s = 0; s < weapons.length && s < 2; s++) {
       const w = weapons[s];
+      if (this.dry(i, s, w)) continue; // GH-3016: an empty weapon neither reaches it nor holds the unit for it
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       // The squared range this unit stops at, from where it stands (R-22).
       let reachSq = this.effSq(i, w);
@@ -14613,7 +17290,8 @@ export class Sim {
       // 19 KDF types stood 8-28 tiles from the clicked tile ten seconds after
       // reaching it, walking at whatever contact the side remembered.
       if (this.sweepOrder[i] === 0) continue;
-      if (this.garrisonedIn[i] >= 0 || this.routed[i] === 1 || this.pinned[i] === 1) continue;
+      if (this.rearming(i)) continue; // GH-3261: the order it holds is flown when its stores are full, to where it was given
+      if (this.garrisonedIn[i] >= 0 || this.routed[i] === 1 || this.prisoner[i] === 1 || this.pinned[i] === 1) continue;
       // Busy shooting something -- but only inside EFFECTIVE range counts.
       // An attack-mover that has arrived with its target out in the band
       // between effective and maximum range closes on it, exactly as a moving
@@ -14639,7 +17317,14 @@ export class Sim {
       }
       const side = this.side[i];
 
-      // Anything we are standing on has been searched.
+      // Anything we are standing on has been searched. A wing passes a point within its turning circle and cannot come closer at will
+      // (GH-3260), so that far is searched too: a memory between the two would be flown at, and never reached, for ever.
+      const wingType = this.unitTypes[this.typeIdx[i]];
+      const searchedSq = wingType.fixedWing ? fx.max(SWEEP_ARRIVE_SQ, wingReachSq(wingType)) : SWEEP_ARRIVE_SQ;
+      // Anything we are standing on has been searched. GH-3322: so has the spot this sweeper walked to and was stopped
+      // short of by a body standing on it (its own side's hull, parked over the place the enemy was last seen): with
+      // bodies it cannot stand within SWEEP_ARRIVE of that spot, and it would walk at it again every tick for good.
+      let covered = -1; // not asked yet; `sepGoalCovered` walks every unit, so it is asked once, and only when needed
       for (let t = 0; t < this.count; t++) {
         const k = side * cap + t;
         if (this.lastSeenValid[k] === 0) continue;
@@ -14647,7 +17332,11 @@ export class Sim {
           fx.sub(this.lastSeenX[k], this.posX[i]),
           fx.sub(this.lastSeenY[k], this.posY[i])
         );
-        if (d <= SWEEP_ARRIVE_SQ) this.lastSeenValid[k] = 0;
+        if (d <= searchedSq) this.lastSeenValid[k] = 0;
+        else if (this.lastSeenX[k] === this.goalX[i] && this.lastSeenY[k] === this.goalY[i]) {
+          if (covered < 0) covered = this.sepGoalCovered(i) ? 1 : 0;
+          if (covered === 1) this.lastSeenValid[k] = 0;
+        }
       }
 
       // Then walk to the nearest position still worth checking.
@@ -14671,6 +17360,9 @@ export class Sim {
         // unit carries could engage it (a rifle squad does not chase a
         // helicopter), or it is inside something selectTarget refuses.
         if (this.contactState[k] === 2 && !this.couldEngage(i, t)) continue;
+        // GH-18: nor a prisoner, whom the automatic scan refuses: once there the sweeper would stand over a man it cannot
+        // shoot, the stall above. The memory is kept (`lastSeenValid` is the side's, and a focus chase may still read it).
+        if (this.prisoner[t] === 1) continue;
         const d = distSqFx(
           fx.sub(this.lastSeenX[k], this.posX[i]),
           fx.sub(this.lastSeenY[k], this.posY[i])
@@ -14749,7 +17441,7 @@ export class Sim {
    */
   canFocus(shooter: number, target: number): boolean {
     if (shooter < 0 || shooter >= this.count || target < 0 || target >= this.count) return false;
-    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
+    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.prisoner[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
     const sType = this.unitTypes[this.typeIdx[shooter]];
     if (sType.weapons.length === 0 || sType.isKamikaze) return false;
     const sSide = this.side[shooter];
@@ -14757,6 +17449,25 @@ export class Sim {
     if (!this.focusStillTargetable(sSide, target)) return false;
     if (this.contact[sSide * this.capacity + target] < IDENTIFIED_AT) return false;
     return this.couldEngage(shooter, target);
+  }
+
+  /**
+   * GH-3282: is an empty weapon the ONE thing between `shooter` and a fire order on `target`? True when `canFocus`
+   * refuses the pair and would accept it with every magazine full. Public and read-only, for the app: a click on that
+   * enemy must not fall through to the attack-move that walks an empty team at it (design section 5). False in a world
+   * with no magazine, so every click there resolves as before.
+   */
+  emptyFor(shooter: number, target: number): boolean {
+    if (!this.storesLive || this.canFocus(shooter, target)) return false;
+    if (shooter < 0 || shooter >= this.count || target < 0 || target >= this.count) return false;
+    if (this.alive[shooter] === 0 || this.routed[shooter] === 1 || this.prisoner[shooter] === 1 || this.carriedBy[shooter] >= 0) return false;
+    const sType = this.unitTypes[this.typeIdx[shooter]];
+    if (sType.weapons.length === 0 || sType.isKamikaze) return false;
+    const sSide = this.side[shooter];
+    if (sSide > 1) return false;
+    if (!this.focusStillTargetable(sSide, target)) return false;
+    if (this.contact[sSide * this.capacity + target] < IDENTIFIED_AT) return false;
+    return this.couldEngage(shooter, target, true);
   }
 
   /**
@@ -14804,6 +17515,7 @@ export class Sim {
     for (let s = 0; s < weapons.length && s < 2; s++) {
       const w = weapons[s];
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       if (this.weaponHurts(w, target, px, py)) return true;
     }
@@ -14839,6 +17551,7 @@ export class Sim {
       const w = weapons[s];
       if (weaponId !== undefined && w.id !== weaponId) continue;
       if (this.garrisonedIn[shooter] >= 0 && !w.firesFromBuilding) continue;
+      if (this.dry(shooter, s, w)) continue; // GH-3016
       if (air ? !w.canTargetAir : !w.canTargetGround) continue;
       const z = penZ(w.penetration, this.presentedArmor(target, px, py, w.cls));
       if (fx.normCdf(z) < PEN_HURTS_MIN) continue;
@@ -14857,12 +17570,14 @@ export class Sim {
    *  worth walking toward only if, once there, combat could take the shot.
    *  A weapon that does not fire from a building does not count for a
    *  garrisoned unit. */
-  private couldEngage(i: number, t: number): boolean {
+  private couldEngage(i: number, t: number, stocked = false): boolean {
     if (this.garrisonedIn[t] >= 0 || this.carriedBy[t] >= 0 || this.tunnelIn[t] >= 0) return false;
     const air = this.isAirborne(t);
     const weapons = this.unitTypes[this.typeIdx[i]].weapons;
     for (let s = 0; s < weapons.length && s < 2; s++) {
       if (this.garrisonedIn[i] >= 0 && !weapons[s].firesFromBuilding) continue;
+      // GH-3016: so a dry unit takes no fire order and does not sweep. `stocked` (GH-3282) asks as if every magazine were full.
+      if (!stocked && this.dry(i, s, weapons[s])) continue;
       if (air ? weapons[s].canTargetAir : weapons[s].canTargetGround) return true;
     }
     return false;
@@ -14878,7 +17593,25 @@ export class Sim {
     const tight = this.setupActive;
     const region = this.setupRegion;
     for (let i = 0; i < this.count; i++) {
-      if (this.alive[i] === 0 || this.moving[i] === 0 || this.mobilityKilled[i] === 1) continue;
+      if (this.alive[i] === 0 || this.moving[i] === 0 || this.mobilityKilled[i] === 1) {
+        // GH-2990, site C: stepFocus stopped this hull a moment ago to hold its attack order. Inside a standing
+        // hull the stop is refused: it is under way again, with its order, and clears that hull first (from the
+        // next tick: this one it stands, as a leg that ends inside a hull does on the tick it ends).
+        if (this.sepThru[i] === SEP_THRU_HOLD && this.sepHoldRefused(i)) {
+          this.moving[i] = 1;
+          this.sepThru[i] = SEP_THRU_CLEAR + 1;
+          this.sepThruLive = true;
+          this.sepThruX[i] = this.posX[i];
+          this.sepThruY[i] = this.posY[i];
+          this.goalX[i] = this.posX[i];
+          this.goalY[i] = this.posY[i];
+          continue;
+        }
+        // GH-2990: a body that is not under way owes nothing. Written here, once, and not at each of the forty
+        // places that stop a unit: a count that outlived its leg would steer the next one.
+        if (this.sepThru[i] !== 0) this.sepThru[i] = 0;
+        continue;
+      }
       // The belt, not a duplicate. Every autonomous setter of `moving` is
       // individually guarded (stepSweep, stepTransport, stepKamikaze,
       // startRout via suppression refusal) and applyCommands refuses buried
@@ -14893,9 +17626,41 @@ export class Sim {
       // autonomous setter could -- a rout from long pinning is one -- and he crawls only by
       // stepWounded's own step.
       if (this.woundLive && this.woundState[i] !== WOUND_NONE) continue;
+      // GH-3260: a wing flies by its own rule and none of what follows is about it: no halt to fight, no crawl under fire, no field, no
+      // wall, no hull to steer round.
+      if (this.unitTypes[this.typeIdx[i]].fixedWing) {
+        this.flyWing(i, tight, region);
+        continue;
+      }
+      // GH-2990: a hull whose leg would have ended inside a standing hull clears it first. Ahead of the halt to
+      // fire below, so a clearing attack-mover that holds a target is not frozen where it stands.
+      let pass = this.sepThru[i];
+      if (pass === SEP_THRU_HOLD) {
+        // The belt: a hold proposed for a body something has since put under way again is no proposal.
+        pass = 0;
+        this.sepThru[i] = 0;
+      }
+      if (pass !== 0 && pass <= SEP_THRU_TICKS && this.pinned[i] === 1) {
+        // Gone to ground while passing: the stop is accepted where it is. (A pin drops `engaging`, so this is read
+        // before the target is.)
+        pass = SEP_THRU_HELD;
+        this.sepThru[i] = SEP_THRU_HELD;
+      }
+      if (this.sepClearing(i)) {
+        if (this.sepClearStep(i, tight, region)) continue;
+        pass = 0; // it has been given somewhere to go: an ordinary mover from this tick
+      }
       // Attack-movers halt to fight while they hold a target (stationary
-      // stance emerges from this — no scripted bonus needed).
-      if (this.attackMove[i] === 1 && this.engaging[i] === 1) continue;
+      // stance emerges from this — no scripted bonus needed). GH-2990: unless the halt would begin inside a
+      // standing hull, when it drives on as any mover does until it is clear.
+      if (this.attackMove[i] === 1 && this.engaging[i] === 1) {
+        if (!this.sepHaltRefused(i)) continue;
+      } else if (pass !== 0 && pass <= SEP_THRU_TICKS) {
+        // A refused halt whose target has gone for now: the count runs on until the hull is clear, so a target
+        // that flickers at the edge of range cannot start it again and again.
+        if (!this.sepInside(i)) this.sepThru[i] = 0;
+        else this.sepThru[i] = pass >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) ? SEP_THRU_HELD : pass + 1;
+      }
       // Getting down, down, or getting up: a man on one knee does not walk.
       // Only a unit that halts to fire ever leaves BRACE_NONE.
       if (this.brace[i] !== BRACE_NONE) continue;
@@ -14919,6 +17684,13 @@ export class Sim {
         step = step >> ROUT_SPEED_SHIFT; // fleeing at a crouch-run
       } else if (this.pinned[i] === 1) {
         step = step >> PIN_SPEED_SHIFT; // gone to ground
+      }
+      // GH-73 B5 (GH-66 S4): the matched slowdown. A foot unit inside a costed tile (wire, a berm) keeps
+      // `COST_ORTH / (COST_ORTH + cost)` of its step, read from the tile it stands in, so the one tile it walks there takes
+      // `cost` field units longer: the time the field charged for entering it. Nothing at all before a costed barrier stands.
+      if (this.footCostLive && type.pathDomain === DOMAIN_FOOT) {
+        const fc = this.footCost[tileY * w + tileX];
+        if (fc !== 0) step = fx.mul(step, FOOT_SLOW[fc]);
       }
 
       let nx: Fx;
@@ -14998,35 +17770,89 @@ export class Sim {
       let finishHere = false;
       if (this.sepLive && (nx !== px || ny !== py) && this.sepParticipates(i)) {
         const bj = this.sepBlockedBy(i, px, py, nx, ny);
-        const wait = this.sepWait[i];
-        const last = this.sepLast[i];
+        let wait = this.sepWait[i];
+        let last = this.sepLast[i];
+        // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
+        // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
+        // GH-3322: a hull on its way to a field work, out of reach of it and blocked by a foot team (never true with no
+        // foot body on the map).
+        const footInWay = bj >= 0 && this.hullBuilderAtFoot(i, bj);
+        const rangeGoal =
+          this.demolishOrder[i] >= 0 ||
+          this.focusTarget[i] >= 0 ||
+          this.garrisonGoal[i] >= 0 ||
+          this.boardGoal[i] >= 0 ||
+          this.chargeOrder[i] >= 0 ||
+          this.footJobLeg(i) ||
+          (footInWay && last < 2); // not in mid-pass: a range leg drops the pass's count
+        // GH-2962: a pass belongs to the goal it was made for (`sepPassMark`). Any new goal, whoever wrote it, and any
+        // range order drops it with its count.
+        const mark = this.sepPassMark(i);
+        if (last >= 2 && (rangeGoal || last !== mark)) {
+          wait = 0;
+          last = 0;
+          this.sepWait[i] = 0;
+          this.sepLast[i] = 0;
+        }
         if (bj < 0) {
           // The valve decays one a tick, so a hull that was jammed does not re-arm from zero -- but only
           // after a free tick that follows a free tick: a hull that steps clear, is pulled back and is
           // blocked again is going nowhere, and each free tick of that cycle must not pay off the last
           // blocked one.
           if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-          this.sepLast[i] = 0;
+          this.sepLast[i] = last >= 2 ? last : 0;
         } else {
           const jStill = this.sepHitStationary;
-          // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
-          // by the goal being taken: the hull keeps trying, and the valve frees it in the end.
-          const rangeGoal =
-            this.demolishOrder[i] >= 0 ||
-            this.focusTarget[i] >= 0 ||
-            this.garrisonGoal[i] >= 0 ||
-            this.boardGoal[i] >= 0 ||
-            this.chargeOrder[i] >= 0;
           // GH-1360 S5a-2 (§3.3 item 4): B+ runs BEFORE the valve when this is the final leg (nothing queued), so a
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
-          const atContact =
-            !rangeGoal && (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) && this.sepAtContact(i, bj, jStill);
-          if (wait >= SEP_VALVE_TICKS && !atContact) {
+          // GH-2962 (design: docs/superpowers/specs/2026-12-22-gh2962-drive-round-design.md): `held` is a parked hull
+          // this step would go deeper into and which the valve may not open onto. A vehicle beside a parked hull that
+          // covers its goal is held off; if the goal is past that hull it goes round, and `sepLast` holds the pass
+          // mark. From then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only
+          // `last` 0 pays), runs out at `SEP_PASS_TICKS`. A range order is never held.
+          const passing = last >= 2;
+          let held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
+          let round = passing || (held >= 0 && this.sepGoesRound(i, held));
+          // A build leg ends at its work, beside the site, and the hold must not end it anywhere else: held 1.5 tiles
+          // short, the builder stood with its order kept and the work was never raised. It still goes round where it
+          // can. Where it cannot (the parked hull is not passed on the way, or the pass's count is full) the hold
+          // gives way to what there was before it: the contact stop, or the valve.
+          if (held >= 0 && this.buildSite[i] >= 0 && (!round || wait >= SEP_PASS_TICKS)) {
+            held = -1;
+            round = false;
+          }
+          // Once a hull is inside on a full count (the fallback, below) the parked hull no longer counts as holding it
+          // (`sepParked` skips a hull it overlaps), so B+ must not end the leg there, halfway through: it goes on to
+          // its goal, where the pass-through rule refuses the end until it is clear. A count that full is a pass's, or
+          // a builder's whose pass has just given way (below): off a pass any other hull never passes 41, a step over
+          // the valve's 40. A builder inside on a full count is not ended halfway through either: stopped there it is
+          // out of reach of its site and deep in the hull, and its end is never refused, so it goes on to its tile.
+          // Asked last, so `sepAtContact` reads the bodies `sepBlockedBy` placed; whoever reads them after `sepInside`
+          // places them again.
+          const bplus =
+            !rangeGoal &&
+            !footInWay && // in mid-pass too: the team does not end the builder's walk, it waits for the valve
+            (wait < SEP_VALVE_TICKS || this.wpCount[i] === 0) &&
+            this.sepAtContact(i, bj, jStill) &&
+            !(wait >= SEP_PASS_TICKS && (this.sepEndGuarded(i) || this.buildSite[i] >= 0) && this.sepInside(i));
+          // GH-2962, the fallback: going round has failed when a pass's count is full. The hull may then drive through,
+          // as it did before the drive-round -- but only where the pass-through rule (GH-2990) can still put the end
+          // of this leg off until the hull is clear: the last leg (a queued one ends at contact and takes the next),
+          // of a kind the rule guards, with no stop refused in this place before (`sepMayRefuse`: a second end here
+          // is accepted as it falls). On any other leg it stops where it is, as before.
+          const spent =
+            round && held >= 0 && wait >= SEP_PASS_TICKS && this.wpCount[i] === 0 && this.sepEndGuarded(i) && this.sepMayRefuse(i);
+          const atContact = spent
+            ? bplus
+            : round && held >= 0
+              ? wait >= SEP_PASS_TICKS
+              : bplus || (held >= 0 && wait >= SEP_VALVE_TICKS);
+          if (wait >= SEP_VALVE_TICKS && !atContact && (held < 0 || spent)) {
             // Ghost: today's step, while the valve is open (it closes once the count decays).
-            this.sepLast[i] = 1;
+            this.sepLast[i] = round ? mark : 1;
           } else {
-            this.sepLast[i] = 1;
+            this.sepLast[i] = round ? mark : 1;
             if (atContact) {
               nx = px;
               ny = py;
@@ -15116,13 +17942,13 @@ export class Sim {
                   steered = true;
                   // Going round is progress, not waiting: a tick spent standing costs two, a tick spent
                   // steering one (a pass of a parked hull takes thirty-odd blocked ticks at full speed).
-                  this.sepWait[i] = wait + 1;
+                  this.sepWait[i] = wait >= 255 ? 255 : wait + 1;
                 }
               }
               if (followed) {
                 // Closing up on its leader: a free tick for the valve (it decays after a free tick, as above).
                 if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
-                this.sepLast[i] = 0;
+                this.sepLast[i] = round ? mark : 0;
               } else {
                 if (!steered) {
                   nx = px;
@@ -15169,8 +17995,102 @@ export class Sim {
       }
       this.posX[i] = nx;
       this.posY[i] = ny;
-      if (finishHere || (arrived && nx === this.goalX[i] && ny === this.goalY[i])) this.finishLeg(i);
+      if (finishHere || (arrived && nx === this.goalX[i] && ny === this.goalY[i])) {
+        // GH-2990: the leg does not end inside a standing hull. Tested at the pose just written.
+        if (this.sepEndRefused(i)) {
+          this.sepThru[i] = SEP_THRU_CLEAR + 1;
+          this.sepThruLive = true;
+          this.sepThruX[i] = nx;
+          this.sepThruY[i] = ny;
+          // Its leg is over but for getting clear: the goal is where it stands, kept so by every clearing step. A
+          // goal anywhere else is therefore one somebody has since given it, and the clearing gives way to it. It
+          // follows no field any more (as a hull whose hold is refused does not).
+          this.goalX[i] = nx;
+          this.goalY[i] = ny;
+          this.fieldRef[i] = -1;
+        } else {
+          this.finishLeg(i);
+        }
+      } else if ((mvx !== 0 || mvy !== 0) && this.sepThru[i] === SEP_THRU_HELD && !this.sepInside(i)) {
+        // GH-2990: an accepted stop is forgotten once the hull has really driven off: a step that leaves it clear
+        // of every standing hull. Until then a new halt is accepted untested, so a target lost for a step (or a
+        // pinned crawl) never re-opens the question with a friend parked in it.
+        this.sepThru[i] = 0;
+      }
     }
+  }
+
+  /**
+   * GH-3260 (GH-57 E2): one tick of a fixed-wing aircraft under way. It turns toward its goal by at most its own rate and then flies its whole
+   * step along its nose: it never slows, stands, spins or reverses. `wingTurnWay` picks the side, so a goal inside its turning circle is
+   * swung round to and not circled.
+   *
+   * Its leg ends when it has PASSED the goal (the goal is no longer ahead) within its turning circle, one step wider because the circle is
+   * flown in steps: whatever it was given to reach, turning at full rate brings it by the goal at least that close, so no leg lasts for ever.
+   * It also ends there when flying on would leave it no room to turn about before the map's edge, so a goal at the edge is reached with the
+   * way back open. Under a fire order no leg ends: it comes round for another pass until the order does (`stepFocus`).
+   *
+   * Going home to land (GH-3261) it comes round onto a straight run to its pad instead (`wingLandWay`), and the leg ends in `runIn`.
+   *
+   * At the edge itself (it was put there nose to it, or flew over a target there) the edge holds it as it holds any aircraft: only the part of
+   * its step along the edge counts, so it slows there until its nose is round. In a set-up it holds at its region's line, as every unit does.
+   */
+  private flyWing(i: number, tight: boolean, region: Int8Array): void {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const h0 = this.facing[i];
+    const step = this.baseStep(i);
+    const radius = type.wingRadius;
+    const hiX = this.clampX(FX_MAX);
+    const hiY = this.clampY(FX_MAX);
+    // Aimed half a turning circle in from the edges, so that it passes a goal at the edge with room to turn and never flies into a corner.
+    // To land it aims at the pad itself: it comes to a stand on it.
+    const lands = this.airWant[i] === AIR_WANT_REARM;
+    const inset = lands ? 0 : HALF + (radius >> 1);
+    const gx = fx.clamp(this.goalX[i], inset, fx.sub(fx.fromInt(this.width), inset));
+    const gy = fx.clamp(this.goalY[i], inset, fx.sub(fx.fromInt(this.height), inset));
+
+    let h = h0;
+    // A pad at the very edge can be where the edge holds it: right over it, it has still to turn away and come round.
+    const there = gx === px && gy === py;
+    if (!there || lands) {
+      const da = fx.angleDiff(fx.atan2(fx.sub(gy, py), fx.sub(gx, px)), h0);
+      if (!there && da <= type.turnPerTick && da >= -type.turnPerTick) {
+        h = (h0 + da) & 0xffff;
+      } else if (lands) {
+        const round = step === type.stepPerTick ? radius : wingRadius(step, type.turnPerTick); // a slowed one turns tighter
+        const reach = fx.sub(this.glideReach(step), (WING_RUN_SLACK - 1) * step);
+        h = (h0 + wingLandWay(px, py, h0, gx, gy, round, type.turnPerTick, reach, fx.add(round, step), hiX, hiY) * type.turnPerTick) & 0xffff;
+      } else {
+        h = (h0 + wingTurnWay(px, py, h0, gx, gy, radius, type.turnPerTick, hiX, hiY) * type.turnPerTick) & 0xffff;
+      }
+    }
+    const ux = fx.cos(h);
+    const uy = fx.sin(h);
+    let nx = this.clampX(fx.add(px, fx.mul(ux, step)));
+    let ny = this.clampY(fx.add(py, fx.mul(uy, step)));
+    const sd = this.side[i];
+    if (tight && sd <= 1 && region[(ny >> 16) * this.width + (nx >> 16)] !== sd) {
+      nx = px;
+      ny = py;
+    }
+    if (nx !== px || ny !== py) this.displaced[i] = 1;
+    this.facing[i] = h;
+    this.posX[i] = nx;
+    this.posY[i] = ny;
+
+    if (this.focusTarget[i] >= 0 || lands) return;
+    const dx = fx.sub(gx, nx);
+    const dy = fx.sub(gy, ny);
+    if (distSqFx(fx.sub(this.goalX[i], nx), fx.sub(this.goalY[i], ny)) > wingReachSq(type)) return;
+    const passed = fx.add(fx.mul(dx, ux), fx.mul(dy, uy)) <= 0;
+    if (!passed) {
+      const room = fx.add(radius, step); // a step to spare: this is asked after the step that would use it up
+      const short = wingShort(nx, ny, h, room, hiX, hiY);
+      if (short === 0 || short <= wingShort(px, py, h0, room, hiX, hiY)) return;
+    }
+    this.finishLeg(i);
   }
 
   /** GH-421: a participant is a living, surface, un-boarded, un-garrisoned, ground unit with a footprint. */
@@ -15211,26 +18131,125 @@ export class Sim {
   /** A participant's body into the capsule scratch at o: a centred circle as a point (`pointBody`, no sine or
    *  cosine), anything else as `hullCapsule` writes it. The two are the same numbers for a centred circle. */
   private sepPlace(x: Fx, y: Fx, facing: Fx, t: UnitType, o: number): void {
-    if (t.sepHalfLen <= t.sepHalfWid && t.sepCentre === 0) pointBody(x, y, t.sepHalfWid, this.sepCap, o);
-    else hullCapsule(x, y, facing, t.sepHalfLen, t.sepHalfWid, t.sepCentre, this.sepCap, o);
+    this.sepPlaceIn(this.sepCap, x, y, facing, t, o);
   }
 
-  /**
-   * GH-1360 §3.3 item 3, the pair exemptions, checked at the top of the narrow phase: a boarder and the carrier it
-   * is boarding (either way round), a medic and the casualty it is working on (either way round), and a rider for
-   * the tick it came out of a carrier (against every body). None of these can be a pair of participants until a
-   * foot type declares a footprint: no shipped type with one can embark, none is a medic, and none is a casualty.
-   */
+  private sepPlaceIn(cap: Int32Array, x: Fx, y: Fx, facing: Fx, t: UnitType, o: number): void {
+    if (t.sepHalfLen <= t.sepHalfWid && t.sepCentre === 0) pointBody(x, y, t.sepHalfWid, cap, o);
+    else hullCapsule(x, y, facing, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
+  }
+
   /** GH-1946: is `m` a medic WORKING on `t` (any job but idle)? An idle medic's `medTarget` holds the squad it gave up on (the tend give-up memory),
    *  which must not keep the pair exempt from separation: a squad he abandoned is an ordinary body again. */
   private medWorksOn(m: number, t: number): boolean {
     return this.medTarget[m] === t && this.medState[m] !== MED_IDLE;
   }
 
+  /** GH-3322: is `a` a kamikaze team diving on `b`? Its strike reach (KAMIKAZE_STRIKE) is measured centre to centre and is
+   *  INSIDE contact at a hull's nose or tail (a Namer: 1.22 against 1.22 + 0.35), so a team that stopped at the body it
+   *  dives on would never go off. `curTarget` is the dive's own pick (`stepKamikaze`), a hashed column. */
+  private kamDivesOn(a: number, b: number): boolean {
+    return this.curTarget[a] === b && this.unitTypes[this.typeIdx[a]].isKamikaze;
+  }
+
+  /**
+   * GH-3322: is foot team `i` walking to a job that ends in a reach test of its own -- a medic's walks (to a casualty, to
+   * the hand-over, a drag, a tend), a defuse, an ordered repair, a tunnel mouth, a kamikaze's run-in, a field-work site
+   * it is not yet in reach of? Such a leg is a range goal, as a garrison, board, demolish and attack leg already is: B+
+   * does not end it where a body covers the goal, it waits at contact and the valve lets it through. Without this the
+   * jobs that send their walk again every tick restart the valve's count each time and stand for good (a second medic
+   * behind the one who has just handed over, a casualty beside a parked hull), and the ones that send it once are left
+   * short of their reach with the order dead (two of three teams ordered into one tunnel mouth).
+   * A builder is one only until he is in reach of his site (of any tile of its footprint, the reach the work itself
+   * counts him by): from there B+ ends his leg again, so three builders of one site do not end on one tile.
+   * A CIVILIAN's walk is always one: he walks only where a rule sends him (the flight to a refuge, behind his captors),
+   * and the rule sends the walk again when it ends. Ended at contact with a hull parked across the refuge, six people
+   * stood outside the evacuation zone for good; and captives queued behind one another stayed further from their escort
+   * than its pacing waits for.
+   * A SWEEP is not one at all: every sweeper of a side walks to the same last-seen spot, and as range legs they would
+   * all end on it; `stepSweep` counts a covered spot as searched instead.
+   * A circle only: a HULL's legs are GH-421's, unchanged. Reads hashed columns only.
+   */
+  private footJobLeg(i: number): boolean {
+    const t = this.unitTypes[this.typeIdx[i]];
+    if (t.sepHalfLen > t.sepHalfWid) return false;
+    const m = this.medState[i];
+    const site = this.buildSite[i];
+    return (
+      this.defuseOrder[i] >= 0 ||
+      this.repairTarget[i] >= 0 ||
+      this.tunnelGoal[i] !== -1 ||
+      (site >= 0 && !this.siteInReach(i, site)) ||
+      this.side[i] === 2 || // a civilian: every walk of his is a rule's (to a refuge, behind his captors)
+      m !== MED_IDLE || // a medic's job state; an order of the player's puts him back to idle first (`medicIdle`)
+      (t.isKamikaze && this.curTarget[i] >= 0)
+    );
+  }
+
+  /** GH-3322: is `i` within build reach of site `site` -- of any tile of its footprint, as `tryStake` and
+   *  `stepConstruction` count a builder (`inBuildRange` is a run's: its one cursor tile). */
+  private siteInReach(i: number, site: number): boolean {
+    const b = this.structureTypes[this.siteType[site]].buildable;
+    return this.siteDistSq(site, b === null ? 1 : b.fw, b === null ? 1 : b.fh, this.posX[i], this.posY[i]) <= BUILD_RANGE_SQ;
+  }
+
+  /**
+   * GH-3322: is `i` a HULL on its way to a field work it is not yet in reach of, blocked this step by foot team `j`? A
+   * hull's build walk is sent once and ends on its approach tile. A team standing on that tile, or on the way to it,
+   * ended the leg at contact out of reach, and nothing sent it again: the D9 stood for good with its order set, even
+   * after the team had left. Against a CIRCLE such a leg is a range leg, as a foot builder's is (`footJobLeg`): it waits
+   * and the valve lets it by. Against another hull nothing changes (GH-421, GH-2990), so a world with no foot body
+   * never reads true here. In mid-pass round a parked hull (`sepLast` >= 2) `stepMovement` does not make the leg a
+   * range leg: that drops the pass with its count, and a D9 blocked by a team on each step of its pass then never
+   * filled the count that ends it, and shuffled without end. There the team only does not END the walk (no B+): the
+   * D9 waits, keeps its pass, and the valve lets it by.
+   */
+  private hullBuilderAtFoot(i: number, j: number): boolean {
+    const site = this.buildSite[i];
+    if (site < 0) return false;
+    const t = this.unitTypes[this.typeIdx[i]];
+    const tj = this.unitTypes[this.typeIdx[j]];
+    if (t.sepHalfLen <= t.sepHalfWid || tj.sepHalfWid <= 0 || tj.sepHalfLen > tj.sepHalfWid) return false;
+    return !this.siteInReach(i, site);
+  }
+
+  /**
+   * GH-3322: does a standing body cover foot team `i`'s goal -- would `i`'s circle, placed at its goal, overlap a
+   * stationary participant? B+'s own test (`sepAtContact`), asked of every body and not of the one that blocked this
+   * tick's step. Read by `stepSweep` alone, for a stopped sweeper whose goal is a last-seen spot it is not on. False for
+   * a hull (GH-421's legs are unchanged) and in a world with no bodies. Writes the capsule scratch at 0 and 10 before
+   * it reads it; allocates nothing.
+   */
+  private sepGoalCovered(i: number): boolean {
+    if (!this.sepLive || !this.sepParticipates(i)) return false;
+    const ti = this.unitTypes[this.typeIdx[i]];
+    if (ti.sepHalfLen > ti.sepHalfWid) return false;
+    const gx = this.goalX[i];
+    const gy = this.goalY[i];
+    for (let j = 0; j < this.count; j++) {
+      if (j === i || !this.sepParticipates(j) || this.sepMoves(j) || this.sepExempt(i, j)) continue;
+      const dx = this.posX[j] - gx;
+      const dy = this.posY[j] - gy;
+      if (dx > SEP_COVER_NEAR || dx < -SEP_COVER_NEAR || dy > SEP_COVER_NEAR || dy < -SEP_COVER_NEAR) continue;
+      this.sepPlace(gx, gy, this.facing[i], ti, 0);
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 10);
+      if (this.sepCapOverlaps(true)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * GH-1360 §3.3 item 3, the pair exemptions, checked at the top of the narrow phase: a boarder and the carrier it
+   * is boarding (either way round), a medic and the casualty it is working on (either way round), a rider for the
+   * tick it came out of a carrier (against every body), and (GH-3322) a kamikaze team and the body it dives on
+   * (`kamDivesOn`).
+   */
   private sepExempt(i: number, j: number): boolean {
     return (
       this.boardGoal[i] === j ||
       this.boardGoal[j] === i ||
+      this.kamDivesOn(i, j) ||
+      this.kamDivesOn(j, i) ||
       this.medWorksOn(i, j) ||
       this.medWorksOn(j, i) ||
       this.sepOff[i] === 1 ||
@@ -15247,10 +18266,316 @@ export class Sim {
       this.fmDuty[j] !== FM_DUTY_WAIT &&
       this.mobilityKilled[j] === 0 &&
       this.brace[j] === BRACE_NONE &&
-      !(this.attackMove[j] === 1 && this.engaging[j] === 1) &&
+      // GH-2990: a hull whose stop was refused goes on, so nobody counts it as standing.
+      (this.sepOwes(j) || !(this.attackMove[j] === 1 && this.engaging[j] === 1)) &&
       this.pinned[j] === 0 &&
-      this.routed[j] === 0
+      this.routed[j] === 0 &&
+      this.prisoner[j] === 0
     );
+  }
+
+  /** GH-2990: whether i's stop has been refused and not yet accepted (passing or clearing). */
+  private sepOwes(i: number): boolean {
+    const p = this.sepThru[i];
+    return p !== 0 && p < SEP_THRU_HELD;
+  }
+
+  /** GH-2990: whether the end of i's leg was refused and it is clearing the hull it stands in. */
+  private sepClearing(i: number): boolean {
+    const p = this.sepThru[i];
+    return p > SEP_THRU_CLEAR && p < SEP_THRU_HELD;
+  }
+
+  /** GH-2990: a hull (not a circle) that takes part in separation: the only bodies the pass-through rule reads. */
+  private sepIsHull(i: number): boolean {
+    const t = this.unitTypes[this.typeIdx[i]];
+    return this.sepLive && t.sepHalfLen > t.sepHalfWid && this.sepParticipates(i);
+  }
+
+  /**
+   * GH-2990: whether hull i's body, where it now stands, is more than SEP_INSIDE_MIN inside the body of a hull that
+   * goes nowhere this tick. Its own walk of the hull grid (`sepBlockedBy` asks
+   * about a step and returns early). Called only from stepMovement, after `buildSepGrid`, and only when no caller
+   * holds bodies in the capsule scratch. Reads only; allocates nothing.
+   */
+  private sepInside(i: number): boolean {
+    const ti = this.unitTypes[this.typeIdx[i]];
+    const cap = this.sepCap;
+    const px = this.posX[i];
+    const py = this.posY[i];
+    hullCapsule(px, py, this.facing[i], ti.sepHalfLen, ti.sepHalfWid, ti.sepCentre, cap, 0);
+    const cx = px >> SEP_CELL_SHIFT_RAW;
+    const cy = py >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (j === i || this.alive[j] === 0 || this.sepMoves(j)) continue;
+          if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+          const tj = this.unitTypes[this.typeIdx[j]];
+          const reach = fx.add(ti.sepBound, tj.sepBound);
+          const dx = this.posX[j] - px;
+          const dy = this.posY[j] - py;
+          if (dx > reach || dx < -reach || dy > reach || dy < -reach) continue;
+          if (this.sepExempt(i, j)) continue;
+          hullCapsule(this.posX[j], this.posY[j], this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 10);
+          if (capsuleOverlap(cap, 0, 10, this.sepOut) > SEP_INSIDE_MIN) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** GH-2990: whether i is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) or more, in a straight line, from where its halt to
+   *  fire was refused: the short allowance of a refused halt, which is the stop that carries a hull towards its target. */
+  private sepHaltFar(i: number): boolean {
+    return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_HALT_TILES_SQ;
+  }
+
+  /** GH-2990: whether i is 5 tiles (SEP_THRU_TILES_SQ) or more, in a straight line, from where a stop of its was last refused. */
+  private sepThruFar(i: number): boolean {
+    return distSqFx(fx.sub(this.posX[i], this.sepThruX[i]), fx.sub(this.posY[i], this.sepThruY[i])) >= SEP_THRU_TILES_SQ;
+  }
+
+  /**
+   * GH-2990: whether a stop of i's may be refused where it stands. Once in a place: a refusal is one stop put off
+   * until the hull is clear, and when it is over (clear, out of time, given somewhere else to go) no stop of that
+   * hull is refused again until it is SEP_THRU_TILES from where one last was. Without this an order given again and
+   * again started a fresh refusal each time: a hull sent every half second to a goal inside a parked hull, with a
+   * target in reach, drove for ever where before the rule it stood and fired. Nothing forgets the place but distance.
+   *
+   * One refusal may run on from a halt into the end of that leg, or into a hold: a hull whose halt is being refused
+   * now (1..SEP_THRU_TICKS) is asked no place.
+   */
+  private sepMayRefuse(i: number): boolean {
+    const p = this.sepThru[i];
+    if (p !== 0 && p <= SEP_THRU_TICKS) return true;
+    return (this.sepThruX[i] | this.sepThruY[i]) === 0 || this.sepThruFar(i);
+  }
+
+  /** GH-2990: whether tile (tx, ty) is a one-tile passage in `clip`: open, with a wall (or the map's edge) on both
+   *  sides of it, west and east or north and south. */
+  private sepPassage(clip: Uint8Array, tx: number, ty: number): boolean {
+    const w = this.width;
+    const t = ty * w + tx;
+    if (clip[t] !== 0) return false;
+    if ((tx === 0 || clip[t - 1] !== 0) && (tx === w - 1 || clip[t + 1] !== 0)) return true;
+    return (ty === 0 || clip[t - w] !== 0) && (ty === this.height - 1 || clip[t + w] !== 0);
+  }
+
+  /**
+   * GH-2990: whether hull i, were it at (x, y) heading along the unit vector (ux, uy), has a one-tile passage ahead
+   * of its centre, as far as a tile beyond its nose, and its centre is not in one. A stop the rule puts off is taken
+   * up again on the first clear ground, and beyond a hull parked before a gate that ground is the gate: the vehicle
+   * then fights, or parks, across the only way through (qasr_liwan_4_clearance: the forecourt's people shut in
+   * behind an IFV, and on another seed behind an APC whose nose was in the gate when it wanted to halt). So with a
+   * passage ahead the rule stands aside and the stop is where it was before the rule. A hull whose centre is in a
+   * passage is not held back: on is its way out.
+   * Reads the terrain mask only (a wall to this hull's kind), a quarter tile at a time.
+   */
+  private sepPassageAhead(i: number, x: Fx, y: Fx, ux: Fx, uy: Fx): boolean {
+    const type = this.unitTypes[this.typeIdx[i]];
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    if (this.sepPassage(clip, x >> 16, y >> 16)) return false;
+    const reach = fx.add(type.sepBound, ONE);
+    for (let d = ONE >> 2; d <= reach; d += ONE >> 2) {
+      const sx = fx.add(x, fx.mul(ux, d));
+      const sy = fx.add(y, fx.mul(uy, d));
+      if (sx < 0 || sy < 0) break;
+      const tx = sx >> 16;
+      const ty = sy >> 16;
+      if (tx >= this.width || ty >= this.height) break;
+      if (this.sepPassage(clip, tx, ty)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether hull i, where it stands, has a one-tile passage ahead ON ITS WAY: the tiles its next steps lead to, as
+   * `stepMovement` will take them. Not along its facing: a hull follows its flow field at once and turns at its
+   * turn rate, so one that has just come round onto a gate's row can point most of a right angle off the way it
+   * is going, and a look along the facing lands on the wall beside the gate (the sixth sim-guard read: such a hull
+   * was still driven into the gate). The way is the field's own next tiles from the tile the hull stands on, as
+   * many as `sepPassageAhead` looks; with no direction of the field's on its tile it makes straight for its goal
+   * (movement's final leg), and the look goes along that line; on its goal's tile it is not leaving the tile. A
+   * hull whose centre is in a passage is not held back. Reads only.
+   */
+  private sepGateAhead(i: number): boolean {
+    const px = this.posX[i];
+    const py = this.posY[i];
+    const type = this.unitTypes[this.typeIdx[i]];
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    const w = this.width;
+    let tx = px >> 16;
+    let ty = py >> 16;
+    if (this.sepPassage(clip, tx, ty)) return false;
+    const f = this.fieldRef[i];
+    if (f >= 0 && this.fields[f].dirs[ty * w + tx] !== DIR_NONE) {
+      const dirs = this.fields[f].dirs;
+      for (let k = (fx.add(type.sepBound, ONE) + 0xffff) >> 16; k > 0; k--) {
+        const d = dirs[ty * w + tx];
+        if (d === DIR_NONE) return false;
+        tx += DIR_DX[d];
+        ty += DIR_DY[d];
+        if (tx < 0 || ty < 0 || tx >= w || ty >= this.height) return false;
+        if (this.sepPassage(clip, tx, ty)) return true;
+      }
+      return false;
+    }
+    if (tx === this.goalX[i] >> 16 && ty === this.goalY[i] >> 16) return false;
+    const dx = fx.clamp(fx.sub(this.goalX[i], px), -3 * ONE, 3 * ONE);
+    const dy = fx.clamp(fx.sub(this.goalY[i], py), -3 * ONE, 3 * ONE);
+    const dist = fx.sqrt(fx.add(fx.mul(dx, dx), fx.mul(dy, dy)));
+    if (dist === 0) return false;
+    return this.sepPassageAhead(i, px, py, fx.div(dx, dist), fx.div(dy, dist));
+  }
+
+  /**
+   * GH-2990, site B: whether the halt to fire that attack-mover i would begin or keep this tick is refused. A halt
+   * already accepted is kept (never revoked). A halt that would begin inside a standing hull is refused, and counted,
+   * until the hull is clear, SEP_THRU_HALT_TICKS have gone (2 s), it is 1.5 tiles (SEP_THRU_HALT_TILES_SQ) from
+   * where it was first refused or a one-tile passage lies ahead of it (`sepGateAhead`), whichever comes first; then
+   * it is accepted where the hull stands. The halt has shorter limits than the end of a leg because it is the stop
+   * that carries a hull on towards its target. (A pinned unit holds no target, so none reaches here.)
+   */
+  private sepHaltRefused(i: number): boolean {
+    if (!this.sepIsHull(i)) return false;
+    const p = this.sepThru[i];
+    // A stop is not carried into a one-tile passage: with one ahead the halt is accepted where the hull stands, as
+    // before the rule (`sepGateAhead`, asked last: only of a hull that would otherwise be refused).
+    if (p === 0) {
+      if (!this.sepMayRefuse(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
+        this.sepThru[i] = SEP_THRU_HELD;
+        return false;
+      }
+      this.sepThruX[i] = this.posX[i];
+      this.sepThruY[i] = this.posY[i];
+      this.sepThruLive = true;
+    } else if (p >= SEP_THRU_HALT_TICKS || this.sepHaltFar(i) || !this.sepInside(i) || this.sepGateAhead(i)) {
+      this.sepThru[i] = SEP_THRU_HELD;
+      return false;
+    }
+    this.sepThru[i] = p + 1;
+    return true;
+  }
+
+  /** GH-2990, site C: whether the hold proposed for i this tick (by stepFocus, or by the attack order itself) is
+   *  refused: a living hull, not pinned, with its tracks, standing inside a standing hull. Whoever proposed it asked
+   *  the place (`sepMayRefuse`), which is what stops a hull whose only ground in reach is inside another from
+   *  clearing out, chasing back in and clearing out again: the second hold is accepted. */
+  private sepHoldRefused(i: number): boolean {
+    if (this.alive[i] === 0 || this.mobilityKilled[i] === 1 || this.pinned[i] === 1) return false;
+    // The hold is its attack order's. A later order in the same tick (a halt, a stance, smoke) took the focus, and
+    // the proposal goes with it: a player's halt is always obeyed.
+    if (this.focusTarget[i] < 0) return false;
+    return this.sepInside(i);
+  }
+
+  /**
+   * GH-2990, site A: whether the end of i's leg, decided this tick at the pose just written, is refused: a final leg
+   * of a hull that is not at its work, not in a formation, not pinned, and that stands inside a standing hull. It
+   * then clears that hull before the leg ends (`sepClearStep`). Once in a place (`sepMayRefuse`): a refused halt may
+   * run on into this, and a halt accepted without a refusal does not excuse it, but a second stop refused in the
+   * same place is none.
+   */
+  private sepEndRefused(i: number): boolean {
+    if (this.wpCount[i] > 0 || this.pinned[i] === 1 || !this.sepEndGuarded(i)) return false;
+    return this.sepMayRefuse(i) && this.sepInside(i);
+  }
+
+  /** GH-2990: whether i is a hull whose final leg the pass-through rule guards. GH-2962's fallback drives through a
+   *  parked vehicle only for one of these. */
+  private sepEndGuarded(i: number): boolean {
+    if (!this.sepIsHull(i)) return false;
+    if (this.fmLive && this.fmGroup[i] >= 0) return false;
+    // A leg that ends at another body, a building or a work site is where it means to be; so is a kamikaze's, and
+    // a sweeper's: it searches what it stands on only at rest, within a tile and a half, and is given its next leg
+    // from there. Cleared out of that reach it was sent straight back, and never searched.
+    return !(
+      this.sweepOrder[i] === 1 ||
+      this.demolishOrder[i] >= 0 ||
+      this.focusTarget[i] >= 0 ||
+      this.garrisonGoal[i] >= 0 ||
+      this.boardGoal[i] >= 0 ||
+      this.chargeOrder[i] >= 0 ||
+      this.defuseOrder[i] >= 0 ||
+      this.buildSite[i] >= 0 ||
+      this.unitTypes[this.typeIdx[i]].isKamikaze
+    );
+  }
+
+  /**
+   * GH-2990, site A: one tick of a hull clearing the standing hull its leg would have ended in. It takes the first
+   * step that the ground allows and that `sepBlockedBy` does not refuse (so it goes no deeper into anything): straight
+   * on along its facing, then 45 and 90 degrees to one side, then to the other. Clear, out of steps or out of time,
+   * the leg ends where the hull stands. It needs no distance limit: no step goes deeper into a hull or into one it
+   * does not already overlap, so it only ever slides out of the hulls it began in, a hull length or so.
+   *
+   * While it clears, its goal is where it stands (the gate and every step here write it). Thirty-odd places give a
+   * unit a new goal, and none of them need know about this: a goal that is not its own position is a new one, the
+   * count is dropped, and false is returned so the caller moves it as any mover.
+   *
+   * A clearing hull does not aim its body: stepCombat's provisional turn onto a target is taken back, or "straight
+   * on" would bend a little further toward the target every tick.
+   */
+  private sepClearStep(i: number, tight: boolean, region: Int8Array): boolean {
+    const p = this.sepThru[i];
+    const px = this.posX[i];
+    const py = this.posY[i];
+    if (this.goalX[i] !== px || this.goalY[i] !== py) {
+      this.sepThru[i] = 0;
+      return false;
+    }
+    if (p >= SEP_THRU_CLEAR + SEP_THRU_TICKS || this.pinned[i] === 1 || !this.sepInside(i)) {
+      this.sepThru[i] = 0;
+      this.finishLeg(i);
+      return true;
+    }
+    if (this.aimTurned[i] === 1) {
+      this.facing[i] = this.aimFrom[i];
+      this.aimTurned[i] = 0;
+    }
+    const type = this.unitTypes[this.typeIdx[i]];
+    const w = this.width;
+    const tileX = px >> 16;
+    const tileY = py >> 16;
+    const step = this.baseStep(i);
+    const ux = fx.cos(this.facing[i]);
+    const uy = fx.sin(this.facing[i]);
+    const mx = fx.mul(ux, step);
+    const my = fx.mul(uy, step);
+    const clip = type.moveDomain === DOMAIN_VEHICLE ? this.blockedVehicleMask : this.blocked;
+    const sd = this.side[i];
+    for (let k = 0; k < 5; k++) {
+      const c = k === 0 ? ONE : k === 1 || k === 3 ? SEP_COS_45 : 0;
+      const sn = k === 0 ? 0 : k === 1 ? SEP_COS_45 : k === 2 ? ONE : k === 3 ? -SEP_COS_45 : -ONE;
+      const cx = this.clampX(fx.add(px, fx.sub(fx.mul(mx, c), fx.mul(my, sn))));
+      const cy = this.clampY(fx.add(py, fx.add(fx.mul(mx, sn), fx.mul(my, c))));
+      if (cx === px && cy === py) continue;
+      const ctx = cx >> 16;
+      const cty = cy >> 16;
+      if (clip[cty * w + ctx] !== 0 || clip[tileY * w + ctx] !== 0 || clip[cty * w + tileX] !== 0) continue;
+      if (tight && sd <= 1 && region[cty * w + ctx] !== sd) continue;
+      // Not into a one-tile passage: clear to one side of it, or end where it stands. The step's own tile is asked
+      // as well as the look ahead, whose first sample is a quarter tile out: a shorter step can cut the gate's corner.
+      if (!this.sepPassage(clip, tileX, tileY) && this.sepPassage(clip, ctx, cty)) continue;
+      if (this.sepPassageAhead(i, px, py, fx.sub(fx.mul(ux, c), fx.mul(uy, sn)), fx.add(fx.mul(ux, sn), fx.mul(uy, c)))) continue;
+      if (this.sepBlockedBy(i, px, py, cx, cy) >= 0) continue;
+      this.displaced[i] = 1;
+      this.turnToward(i, fx.atan2(fx.sub(cy, py), fx.sub(cx, px)));
+      this.posX[i] = cx;
+      this.posY[i] = cy;
+      this.goalX[i] = cx;
+      this.goalY[i] = cy;
+      this.sepThru[i] = p + 1;
+      return true;
+    }
+    // No way out that goes no deeper: the leg ends where it stands, as it did before the rule.
+    this.sepThru[i] = 0;
+    this.finishLeg(i);
+    return true;
   }
 
   /** The facing i will have after stepping (mx, my): `turnToward` on the heading, as stepMovement does it
@@ -15368,6 +18693,95 @@ export class Sim {
     return mover ? 1 : 2;
   }
 
+  /**
+   * GH-2962: the parked vehicle that covers i's goal and that i is beside, when this step (in `sepCap` at 0 and 5, as
+   * `sepBlockedBy` left it) would go deeper into a parked vehicle, that one or any other; else -1.
+   */
+  private sepHeld(i: number, nx: Fx, ny: Fx): number {
+    const hull = this.sepGoalHull(i);
+    return hull >= 0 && this.sepParked(i, nx, ny) >= 0 ? hull : -1;
+  }
+
+  /** The first parked vehicle i's step would go deeper into, else -1: every one is asked, not only the blocker
+   *  `sepBlockedBy` returned first. One i already overlaps does not count: held off the vehicle it is inside, a hull
+   *  whose every way out goes deeper first could never leave it. */
+  private sepParked(i: number, nx: Fx, ny: Fx): number {
+    const ti = this.unitTypes[this.typeIdx[i]];
+    const circI = ti.sepHalfLen <= ti.sepHalfWid;
+    const cx = nx >> SEP_CELL_SHIFT_RAW;
+    const cy = ny >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (this.sepPairBlocks(i, ti, circI, j, nx, ny) !== 2) continue;
+          // `sepPairBlocks` left j at 10 beside i's present pose at 0.
+          const tj = this.unitTypes[this.typeIdx[j]];
+          if (!this.sepCapOverlaps(circI || tj.sepHalfLen <= tj.sepHalfWid)) return j;
+        }
+      }
+    }
+    return -1;
+  }
+
+  /** The first parked vehicle that covers i's goal and that i is within reach of, else -1; -1 too when the goal is
+   *  inside any parked vehicle (a taken spot, which B+ and the valve go on handling as before, GH-1360). */
+  private sepGoalHull(i: number): number {
+    const cx = this.goalX[i] >> SEP_CELL_SHIFT_RAW;
+    const cy = this.goalY[i] >> SEP_CELL_SHIFT_RAW;
+    const rows = this.sepHead.length / this.sepCols;
+    const bound = this.unitTypes[this.typeIdx[i]].sepBound;
+    let hull = -1;
+    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+      if (gy < 0 || gy >= rows) continue;
+      for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
+        if (gx < 0 || gx >= this.sepCols) continue;
+        for (let j = this.sepHead[gy * this.sepCols + gx]; j >= 0; j = this.sepNext[j]) {
+          if (j === i || this.alive[j] === 0) continue;
+          if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+          if (this.sepExempt(i, j) || this.sepMoves(j)) continue;
+          const cover = this.sepGoalCover(i, j);
+          if (cover === 2) return -1;
+          if (cover !== 1 || hull >= 0) continue;
+          const reach = fx.add(fx.add(bound, this.unitTypes[this.typeIdx[j]].sepBound), HALF);
+          if (fx.abs(fx.sub(this.posX[j], this.posX[i])) <= reach && fx.abs(fx.sub(this.posY[j], this.posY[i])) <= reach) hull = j;
+        }
+      }
+    }
+    return hull;
+  }
+
+  /** How i's goal sits to j: 2 inside j's body; 1 outside it but near enough that i's hull, there at some facing, could
+   *  touch it (nearer to j's axis than j's half width plus i's bounding radius); 0 clear. */
+  private sepGoalCover(i: number, j: number): number {
+    const cap = this.sepGoalCap;
+    pointBody(this.goalX[i], this.goalY[i], this.unitTypes[this.typeIdx[i]].sepBound, cap, 0);
+    this.sepPlaceIn(cap, this.posX[j], this.posY[j], this.facing[j], this.unitTypes[this.typeIdx[j]], 5);
+    const gap = bodyGapSq(cap, 0, 5, this.sepOut);
+    if (gap < fx.mul(cap[9], cap[9])) return 2;
+    const r = fx.add(cap[4], cap[9]);
+    return gap < fx.mul(r, r) ? 1 : 0;
+  }
+
+  /** Whether i drives round the parked j it is held off: the goal lies past j, and i is not merely queued behind it
+   *  for the same goal tile. */
+  private sepGoesRound(i: number, j: number): boolean {
+    const beyond =
+      fx.add(
+        fx.mul(fx.sub(this.goalX[i], this.posX[j]), fx.sub(this.posX[j], this.posX[i])),
+        fx.mul(fx.sub(this.goalY[i], this.posY[j]), fx.sub(this.posY[j], this.posY[i]))
+      ) > 0;
+    if (!beyond) return false;
+    if (this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16) {
+      const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
+      const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
+      if (dJ < dI) return false;
+    }
+    return true;
+  }
+
   /** Whether the bodies in the capsule scratch at 0 and 10 overlap (> 0 inside contact): GH-421's capsule overlap
    *  for two hulls, the squared compare when either is a circle (GH-1360 §3.3 item 1). */
   private sepCapOverlaps(circle: boolean): boolean {
@@ -15385,12 +18799,19 @@ export class Sim {
    * nearer to it.
    */
   private sepAtContact(i: number, j: number, jStill: boolean): boolean {
-    const sameGoal = this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
+    // GH-2990: a hull clearing out of another is leaving its goal, not making for it.
+    const sameGoal =
+      !this.sepClearing(j) && this.goalX[j] >> 16 === this.goalX[i] >> 16 && this.goalY[j] >> 16 === this.goalY[i] >> 16;
     const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
     const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
     if (jStill && this.moving[j] === 0) {
-      // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it.
-      if (sameGoal && dJ < dI) return true;
+      // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it. One knocked out
+      // on its way (GH-3322) keeps the goal it had and will never reach it: it heads no queue, and i goes on past it
+      // as past any other body in its road (the cover test below still ends i's leg against one that stands ON the
+      // goal). Not covered here, and known: a knocked-out j that was given an order afterwards has `moving` 1 and is
+      // read by the mover's half below, and `sepGoesRound` keeps its own queue exception for one lying across the
+      // goal tile's edge. Closing both together moves versus results, so that is a change of its own.
+      if (sameGoal && dJ < dI && this.mobilityKilled[j] === 0) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
@@ -15416,8 +18837,30 @@ export class Sim {
     d.log[o + 3] = j;
   }
 
+  /** GH-2962: drop a pass and its count, for a writer of a new goal that does not finish the old leg. A new goal the
+   *  other writers give drops it too, unless the two goals share a mark. */
+  private sepEndPass(i: number): void {
+    if (this.sepLast[i] >= 2) {
+      this.sepLast[i] = 0;
+      this.sepWait[i] = 0;
+    }
+  }
+
+  /** GH-2962: what `sepLast` holds while i goes round a parked hull, 2..255 from the goal's tile. */
+  private sepPassMark(i: number): number {
+    return (((this.goalX[i] >> 16) * 97 + (this.goalY[i] >> 16)) % 254) + 2;
+  }
+
   /** The unit has reached its goal: carry straight on to the next queued leg, or stop. */
   private finishLeg(i: number): void {
+    // GH-2962: a pass ends with its leg. First, so a member held at a checkpoint is cleared too.
+    this.sepEndPass(i);
+    // GH-3289: a team that has come to its job keeps what Shift added behind the order; `releaseQueue` takes it.
+    if (this.jobHolds(i)) {
+      this.moving[i] = 0;
+      this.fieldRef[i] = -1;
+      return;
+    }
     if (this.fmLive && this.fmGroup[i] >= 0) {
       // GH-859 P1b (Ruling 12): a member away on a call stops where it was sent and never takes its queue.
       const duty = this.fmDuty[i];
@@ -15449,6 +18892,7 @@ export class Sim {
 
   /** Next leg: shift the queue down and carry straight on. The caller has checked `wpCount[i] > 0`. */
   private advanceLeg(i: number): void {
+    this.sepEndPass(i); // GH-2962: a released checkpoint comes here without finishing its leg
     const queued = this.wpCount[i];
     const base = i * MAX_WAYPOINTS;
     this.goalX[i] = this.wpX[base];
@@ -15468,6 +18912,10 @@ export class Sim {
       this.domainOf(i)
     );
     this.engaging[i] = 0;
+    // GH-3290, GH-3306: a queued order ends the hold after a breach or a repair when it is taken, as a plain order does when it is
+    // given (`breachOrderEnds`). Taken is not yet gone: like a plain attack-move, one with an enemy in sight stops to fire where
+    // it stands, free to demolish. A breach under way (mode 1) is not this path's to end.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_NONE;
   }
 
   /** GH-859 P1b, Ruling 6: whether a formation member that has reached a goal waits for the group's dress
@@ -15529,15 +18977,22 @@ export class Sim {
    * counter and is not touched here. Returns at once unless `fwLive` (D1); allocates nothing.
    */
   private stepAuras(): void {
-    if (!this.fwLive) return;
+    // GH-3282: the restock cover is an aura column like the others, but it must not wait for `fwLive`: a plain camp has no
+    // owner, so a world may hold a supply point and no field work. With `fwLive` off no structure is owned and no unit
+    // carries an aura, so the pass below then writes the restock column and nothing else.
+    const restock = this.storesLive && this.restockLive;
+    if (!this.fwLive && !restock) return;
     if (this.tickCount % AURA_CADENCE_TICKS !== 0) return;
     const n = this.count;
-    for (let i = 0; i < n; i++) {
-      this.auraHealRate[i] = 0;
-      this.auraHealCap[i] = 0;
-      this.auraCompAt[i] = 0;
-      this.auraAccMult[i] = ONE;
+    if (this.fwLive) {
+      for (let i = 0; i < n; i++) {
+        this.auraHealRate[i] = 0;
+        this.auraHealCap[i] = 0;
+        this.auraCompAt[i] = 0;
+        this.auraAccMult[i] = ONE;
+      }
     }
+    if (restock) this.auraRestock.fill(0, 0, n);
     if (this.officerLive) {
       for (let i = 0; i < n; i++) {
         this.auraSuppDecay[i] = SUPP_DECAY;
@@ -15550,15 +19005,20 @@ export class Sim {
     }
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || this.stProgress[s] !== ONE) continue;
-      const owner = this.stOwner[s];
-      if (owner !== 0 && owner !== 1) continue;
       const aura = this.structureTypes[this.stTypeIdx[s]].aura;
       if (aura === null) continue;
+      const stOwner = this.stOwner[s];
+      const owned = stOwner === 0 || stOwner === 1;
+      // GH-3282: a structure with no owner projects its restock effects alone, to the side it produces for (`aidSideOf`:
+      // the plain camp, which stays unowned and so is no target). Every other field stays an owned structure's.
+      const owner = owned ? stOwner : restock && aura.supplies ? this.aidSideOf(s) : -1;
+      if (owner !== 0 && owner !== 1) continue;
       const area = aura.area;
       const cx = this.stCx[s];
       const cy = this.stCy[s];
       for (let k = 0; k < area.length; k++) {
         const e = area[k];
+        if (!owned && e.restockTicks === 0) continue;
         for (let i = 0; i < n; i++) {
           if (this.alive[i] === 0 || this.side[i] !== owner) continue;
           if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) continue;
@@ -15567,6 +19027,8 @@ export class Sim {
           if (e.affects === AFFECTS_FOOT && t.moveDomain !== DOMAIN_FOOT) continue;
           if (e.affects === AFFECTS_VEHICLE && t.moveDomain !== DOMAIN_VEHICLE) continue;
           if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
+          if (restock && e.restockTicks > 0) this.coverRestock(i, t, e.restockTicks);
+          if (!owned) continue;
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -15629,6 +19091,8 @@ export class Sim {
             if (distSqFx(fx.sub(this.posX[i], cx), fx.sub(this.posY[i], cy)) > e.radiusSq) continue;
           }
           if (this.woundLive && this.horsDeCombat(i)) continue;
+          // GH-3282: a standing carrier's restock (`restock_s` is refused at load unless the effect is `stationary`).
+          if (e.restockTicks > 0 && this.storesLive) this.coverRestock(i, this.unitTypes[this.typeIdx[i]], e.restockTicks);
           if (e.healRate > this.auraHealRate[i]) this.auraHealRate[i] = e.healRate;
           if (e.healCap > this.auraHealCap[i]) this.auraHealCap[i] = e.healCap;
           if (e.accMult > this.auraAccMult[i]) this.auraAccMult[i] = e.accMult;
@@ -15644,6 +19108,82 @@ export class Sim {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------ restock (GH-3282, missile resupply S2)
+  //
+  // The design the lead accepted on 28 Dec 2026 (GH-3190, section 1): a unit whose weapon has a `magazine` gets rounds back
+  // by standing in a supply point's `restock_s` effect -- a standing carrier (riding inside counts), or a building. One
+  // round every `restock_s` after REGEN_DELAY_TICKS of quiet; moving, firing or being hit zeroes the count toward the round
+  // in hand, and rounds already handed over stay. Two supply points do not add up: the shortest covering time wins.
+  // No RNG, no float, no allocation; nothing here runs or folds until `storesLive && restockLive`.
+
+  /** GH-3282: unit `i` (of type `t`) stands in a restock effect of `ticks` a round: keep the shortest. Only a type with a
+   *  magazine is written, so the column is 0 for everything a supply point cannot fill. */
+  private coverRestock(i: number, t: UnitType, ticks: number): void {
+    if (!t.stocked) return;
+    if (this.auraRestock[i] === 0 || ticks < this.auraRestock[i]) this.auraRestock[i] = ticks;
+  }
+
+  /** GH-3282: the first of unit `i`'s two firing slots whose magazine is below its load, -1 when none is (or it has none). */
+  private restockSlot(i: number): number {
+    const weapons = this.unitTypes[this.typeIdx[i]].weapons;
+    for (let slot = 0; slot < weapons.length && slot < 2; slot++) {
+      if (weapons[slot].magazine >= 0 && this.storesLeft[i * 2 + slot] < weapons[slot].magazine) return slot;
+    }
+    return -1;
+  }
+
+  /** GH-3282: where unit `i`'s restock stands, a RESTOCK_* code. The one rule, read by `stepRestock` and by the card
+   *  (`restockState`). In order: nothing to fill, or nobody to hand it to (a prisoner, a team that is down); no supply
+   *  point covering it; on the move (displacing: an attack-mover halted to fight, or held by rule 7, stands); fired within
+   *  REGEN_DELAY_TICKS; hit within it; else counting. */
+  private restockWhy(i: number): number {
+    if (this.alive[i] === 0 || this.restockSlot(i) < 0) return RESTOCK_NONE;
+    if (this.prisoner[i] === 1 || (this.woundLive && this.horsDeCombat(i))) return RESTOCK_NONE;
+    if (this.auraRestock[i] === 0) return RESTOCK_NO_SUPPLY;
+    if (this.isEffectivelyMoving(i)) return RESTOCK_MOVING;
+    if (this.tickCount - this.lastFired[i] < REGEN_DELAY_TICKS) return RESTOCK_FIRED;
+    if (this.tickCount - this.lastDamagedTick[i] < REGEN_DELAY_TICKS) return RESTOCK_HIT;
+    return RESTOCK_COUNTING;
+  }
+
+  /** GH-3282: one tick of every covered unit's restock clock. A unit that is not counting has no round in hand: its clock
+   *  is 0. One that is counts a tick, and on the `auraRestock`-th hands a round to its first slot below its load. The cover
+   *  is the aura pass's, so it follows a unit or a carrier to within AURA_CADENCE_TICKS, as every aura does. */
+  private stepRestock(): void {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0) {
+        this.auraRestock[i] = 0;
+        this.restockClock[i] = 0;
+        continue;
+      }
+      const rate = this.auraRestock[i];
+      if (rate === 0 && this.restockClock[i] === 0) continue;
+      if (this.restockWhy(i) !== RESTOCK_COUNTING) {
+        this.restockClock[i] = 0;
+        continue;
+      }
+      if (++this.restockClock[i] < rate) continue;
+      this.restockClock[i] = 0;
+      const slot = this.restockSlot(i);
+      const w = this.unitTypes[this.typeIdx[i]].weapons[slot];
+      const left = ++this.storesLeft[i * 2 + slot];
+      this.pendingEvents.push({ kind: 'restocked', tick: this.tickCount, entity: i, slot, weaponId: w.id, left, of: w.magazine });
+    }
+  }
+
+  /** GH-3282: where unit `id`'s restock stands, for its card: RESTOCK_NONE (nothing to fill, or not a unit), NO_SUPPLY,
+   *  MOVING, FIRED, HIT or COUNTING. Read-only; it is `stepRestock`'s own rule, so the card cannot disagree with the clock. */
+  restockState(id: number): number {
+    if (id < 0 || id >= this.count || !this.storesLive || !this.restockLive) return RESTOCK_NONE;
+    return this.restockWhy(id);
+  }
+
+  /** GH-3282: ticks until unit `id`'s next round while it is counting (`restockState` is RESTOCK_COUNTING), else 0. */
+  restockTicksLeft(id: number): number {
+    if (this.restockState(id) !== RESTOCK_COUNTING) return 0;
+    return this.auraRestock[id] - this.restockClock[id];
   }
 
   /** GH-298 (officers S3): one officer's `hostile_area` (Dalia's prove-the-route): every living ENEMY unit of the
@@ -15664,6 +19204,479 @@ export class Sim {
     }
   }
 
+  // ------------------------------------------------------------------ ordered repair (GH-10 S2)
+  //
+  // The repair design ruled on GH-10 (docs/superpowers/specs/2026-12-20-repair-resupply-design.md §2): a `repair` order sends a repairer
+  // (a type with a `repair` block) to a damaged friendly ground vehicle's flank, and while it stands there, still and unhit, the hull is
+  // worked one step at a time -- stuck to slowed on the crew's own field-fix clock at REPAIR_FIELD_FIX_RATE, then slowed to sound, then
+  // gun-out to live, `componentTicks` each -- with hp climbing alongside at the job's rate to its ceiling. No RNG, no float, no allocation.
+
+  /** GH-10 S2: may `r` hold a repair job at all -- alive, a type with a `repair` block, not routed, carried, garrisoned or underground. */
+  private repairerFit(r: number): boolean {
+    if (r < 0 || r >= this.count || this.alive[r] === 0 || this.unitTypes[this.typeIdx[r]].repair === null) return false;
+    return this.routed[r] === 0 && this.carriedBy[r] < 0 && this.garrisonedIn[r] < 0 && this.tunnelIn[r] < 0;
+  }
+
+  /** GH-10 S2: is `p` a hull repairer `r` may work -- a living ground vehicle of `r`'s side, not `r`, on the surface (not carried,
+   *  garrisoned or underground). `moveDomain` is DOMAIN_FOOT for every aircraft, so the vehicle test refuses air too (D8). Says nothing
+   *  about damage (`repairDamaged`). */
+  private repairHull(r: number, p: number): boolean {
+    if (p < 0 || p >= this.count || p === r || this.alive[p] === 0 || this.side[p] !== this.side[r]) return false;
+    if (this.unitTypes[this.typeIdx[p]].moveDomain !== DOMAIN_VEHICLE) return false;
+    return this.carriedBy[p] < 0 && this.garrisonedIn[p] < 0 && this.tunnelIn[p] < 0;
+  }
+
+  /** GH-10 S2: has hull `p` anything left for repairer `r`'s job -- stuck, slowed, gun-out, or hp below `r`'s ceiling. */
+  private repairDamaged(r: number, p: number): boolean {
+    if (this.mobilityKilled[p] !== 0 || this.mobilityDamaged[p] !== 0 || this.firepowerKilled[p] !== 0) return true;
+    const job = this.unitTypes[this.typeIdx[r]].repair;
+    return job !== null && this.hp[p] < fx.mul(this.unitTypes[this.typeIdx[p]].hp, job.hpCap);
+  }
+
+  /** GH-10 S2: the `repair` order's gate for one id. A stuck repairer (a D9 with its running gear out) cannot walk, so it takes only a
+   *  hull it is already adjacent to. GH-2939: one that can walk needs a point to walk to (`repairPoint`): a hull with both flanks and both
+   *  ends closed to it is refused, as the walk would end the job at once. */
+  private repairGate(id: number, p: number): boolean {
+    if (!this.repairerFit(id) || !this.repairHull(id, p) || !this.repairDamaged(id, p)) return false;
+    if (this.repairAdjacent(id, p)) return true;
+    return this.mobilityKilled[id] === 0 && this.repairPoint(id, p, false);
+  }
+
+  /** GH-10 S2: the app's read of the `repair` gate, so the click and the sim's refusal cannot drift (as `canTend`). Read-only. */
+  canRepairHull(id: number, target: number): boolean {
+    return this.repairGate(id, target);
+  }
+
+  /** GH-2951: the reason the app shows for a refused repair: a repairer that could take this hull (fit, an own damaged ground vehicle,
+   *  able to walk) but has no spot beside it to work from -- not adjacent with a clear line, and no flank or end point open to it with
+   *  one. False for any other refusal (those have no reason line) and for an accepted order. Read-only but for the capsule scratch. */
+  repairNoClearSpot(id: number, target: number): boolean {
+    if (id < 0 || id >= this.count || !this.repairerFit(id) || !this.repairHull(id, target) || !this.repairDamaged(id, target)) return false;
+    if (this.mobilityKilled[id] !== 0) return false;
+    return !this.repairAdjacent(id, target) && !this.repairPoint(id, target, false);
+  }
+
+  /** GH-10 S2: the hull repairer `r` is ordered onto, -1 for none (or an id out of range). Read-only, for the repairer's card. */
+  repairTargetOf(r: number): number {
+    return r >= 0 && r < this.count ? this.repairTarget[r] : -1;
+  }
+
+  /** The writes of an accepted `repair` (GH-10 S2), after the order's exit from any formation: the repairer drops every other job and
+   *  stops; `stepRepairers`, later this tick, walks it to the hull's flank (it owns its movement from now on). The first one sets the
+   *  latch. */
+  private beginRepair(id: number, p: number): void {
+    this.repairLive = true;
+    this.repairTarget[id] = p;
+    // GH-2951 (sim-guard): the goal is where it stands. The walk's stall stop reads "stopped, at contact with the hull, with this exact
+    // point as its goal" as a walk that ended short; a goal left by the last order (the same repair given again while it walks round a
+    // wall in gap reach of the hull, or after a halt) would read the same, and cancel the order the tick it was given.
+    this.goalX[id] = this.posX[id];
+    this.goalY[id] = this.posY[id];
+    this.focusTarget[id] = -1;
+    this.focusLost[id] = 0;
+    this.wpCount[id] = 0;
+    this.boardGoal[id] = -1;
+    this.garrisonGoal[id] = -1;
+    this.demolishOrder[id] = -1;
+    this.repairHolds(id); // GH-3290: off its breach, and held; a repair is not an order that sends a demolisher somewhere
+    this.chargeOrder[id] = -1;
+    this.chargeTicks[id] = 0;
+    // GH-3277 (GH-7 x GH-10): one designation at a time. Every accepted order that gives a team other work ends its defuse and zeroes that
+    // clock (a shift-appended move, smoke and dig-in are not other work, and leave it); without these two a
+    // team beside both went on clearing the device while it repaired. No shipped type has both abilities.
+    this.defuseOrder[id] = -1;
+    this.defuseTicks[id] = 0;
+    this.moving[id] = 0;
+    this.fieldRef[id] = -1;
+    this.attackMove[id] = 0;
+    this.sweepOrder[id] = 0;
+    this.engaging[id] = 0;
+    this.stance[id] = 0;
+    // A type that is a medic as well (none ships) leaves its medic job, as an accepted attack does.
+    if (this.woundLive && this.unitTypes[this.typeIdx[id]].rescue !== null) {
+      this.medState[id] = MED_IDLE;
+      this.medTarget[id] = -1;
+      this.medTimer[id] = 0;
+    }
+  }
+
+  /** GH-10 S2: unit `i`'s body into the capsule scratch at `o` for the repair reach, and its radius: a ground vehicle's GH-421 footprint
+   *  capsule (`sepPlace`; a vehicle with no footprint is a point of radius 0), anything else (foot, and air, whose `moveDomain` is foot)
+   *  a point of radius 0. */
+  private repairBody(i: number, o: number): Fx {
+    const t = this.unitTypes[this.typeIdx[i]];
+    // GH-3322: a foot team that declares a circle is a body here too, as it is to separation; one with none is a point.
+    if (t.moveDomain === DOMAIN_VEHICLE || t.sepHalfWid > 0) this.sepPlace(this.posX[i], this.posY[i], this.facing[i], t, o);
+    else pointBody(this.posX[i], this.posY[i], 0, this.sepCap, o);
+    return this.sepCap[o + 4];
+  }
+
+  /**
+   * GH-10 S2 (D6): is repairer `r` adjacent to hull `p` -- the gap between `p`'s footprint capsule and `r`'s body (its capsule for a
+   * vehicle or a foot team with a circle, GH-3322; its centre for one with no body) at most REPAIR_GAP. Compared as squares (`bodyGapSq`, no root). Centres more than 8 tiles apart on an axis
+   * are never adjacent (the widest footprint pair is under 4 tiles), which also keeps the squares inside Q16.16.
+   */
+  private repairAdjacent(r: number, p: number): boolean {
+    // GH-2951 (the lead's ruling of 22 Dec): the gap, and a clear line, no wall or building between them.
+    return this.repairGapReach(r, p) && this.repairLineClear(this.posX[r], this.posY[r], p);
+  }
+
+  /** GH-10 S2 (D6), the gap half of `repairAdjacent`: `r`'s body within REPAIR_GAP of `p`'s footprint, whatever stands between. */
+  private repairGapReach(r: number, p: number): boolean {
+    const dx = this.posX[r] - this.posX[p];
+    const dy = this.posY[r] - this.posY[p];
+    if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) return false;
+    const reach = REPAIR_GAP + this.repairBody(p, 0) + this.repairBody(r, 10);
+    return bodyGapSq(this.sepCap, 10, 0, this.sepOut) <= fx.mul(reach, reach);
+  }
+
+  /**
+   * GH-2951 (the lead's ruling of 22 Dec: a repair needs a clear line): is the tile line from (x, y) (a repairer's centre, or a point it
+   * would walk to) to the nearest point of hull `p`'s footprint axis free of anything that stands between them? Blocking is `blocked` (a
+   * building or any structure that walls a tile, and the `^` rock ridge) and `barrierWheel` (a barrier that stops wheels: a man cannot
+   * work a hull through it either). Boulders, ditches and marsh are not: they are ground a man works across, and a D9 that cannot drive
+   * them never stands in them. The start tile is the repairer's own and is not read (it stands there). A step that moves diagonally
+   * passes only if one of the two tiles it cuts between is clear: a wall's corner pair is a wall. Integer Bresenham over tiles, at most a
+   * few steps (the reach is under 4 tiles); a pure read but for the capsule scratch (slots 0 and 10, `sepOut`).
+   */
+  private repairLineClear(x: Fx, y: Fx, p: number): boolean {
+    this.repairBody(p, 0);
+    pointBody(x, y, 0, this.sepCap, 10);
+    closestSegmentPoints(this.sepCap, 10, 0, this.sepOut);
+    let x1 = this.sepOut[2] >> 16;
+    let y1 = this.sepOut[3] >> 16;
+    // A hull whose capsule overhangs a wall tile has its nearest axis point IN that wall; nothing stands between the bodies there, so the
+    // line ends on the hull's own centre tile instead (sim-guard, GH-2951: else every line from that side read "a wall", and the D9 parked).
+    if (this.repairWall(x1, y1)) {
+      x1 = this.posX[p] >> 16;
+      y1 = this.posY[p] >> 16;
+    }
+    let tx = x >> 16;
+    let ty = y >> 16;
+    let dx = x1 - tx;
+    let dy = y1 - ty;
+    const sx = dx < 0 ? -1 : 1;
+    const sy = dy < 0 ? -1 : 1;
+    dx = dx < 0 ? -dx : dx;
+    dy = dy < 0 ? -dy : dy;
+    let err = dx - dy;
+    while (tx !== x1 || ty !== y1) {
+      const e2 = 2 * err;
+      const stepX = e2 > -dy;
+      const stepY = e2 < dx;
+      if (stepX && stepY && this.repairWall(tx + sx, ty) && this.repairWall(tx, ty + sy)) return false;
+      if (stepX) {
+        err -= dy;
+        tx += sx;
+      }
+      if (stepY) {
+        err += dx;
+        ty += sy;
+      }
+      if (this.repairWall(tx, ty)) return false;
+    }
+    return true;
+  }
+
+  /** GH-2951: does tile (tx, ty) stand between a repairer and its hull: off the map, `blocked`, or a wheeled barrier. */
+  private repairWall(tx: number, ty: number): boolean {
+    if (tx < 0 || ty < 0 || tx >= this.width || ty >= this.height) return true;
+    const t = ty * this.width + tx;
+    return this.blocked[t] !== 0 || this.barrierWheel[t] !== 0;
+  }
+
+  /** GH-10 S2: is repairer `r` in place on hull `p` this tick -- ordered onto it, fit, still, and adjacent. The one rule behind
+   *  `repairBy`, `fieldFixRate`'s third case and the hit set of §2.5. The hull's own state is its callers': `stepUpkeep` reads only the
+   *  living, `fieldFixRate` and `repairJobOf` check theirs, and `stepRepairers` ends a job on a hull that is gone. A pure read but for
+   *  the capsule scratch. */
+  private repairInPlace(r: number, p: number): boolean {
+    if (this.repairTarget[r] !== p || this.moving[r] !== 0 || !this.repairerFit(r)) return false;
+    return this.repairAdjacent(r, p);
+  }
+
+  /** GH-10 S2 (D5, §2.5): has any repairer ordered onto hull `p` and adjacent to it this tick (fit; moving or not) been hit within the last
+   *  `within` ticks (1: this tick). The repairer half of "a hit on either": the patient's own hit is read beside it. Adjacent, not in
+   *  place: a stand-by that came into reach during this tick's movement is still `moving`, and a hit on it counts all the same. */
+  private repairCrewHit(p: number, within: number): boolean {
+    return this.repairCrewSince(p) < within;
+  }
+
+  /** GH-2939: ticks since the latest hit on any repairer ordered onto hull `p` and adjacent to it now (fit; moving or not): the set
+   *  `repairCrewHit` reads, as a number. 0x7fffffff with none. */
+  private repairCrewSince(p: number): number {
+    let since = 0x7fffffff;
+    for (let r = 0; r < this.count; r++) {
+      if (this.repairTarget[r] !== p) continue;
+      const t = this.tickCount - this.lastDamagedTick[r];
+      if (t < since && this.repairerFit(r) && this.repairAdjacent(r, p)) since = t;
+    }
+    return since;
+  }
+
+  /**
+   * GH-2939: the HUD's read of a hit on hull `p`'s repair crew -- ticks since any repairer ordered onto it and adjacent to it (the worker or
+   * a stand-by) was last hit, as `ticksSinceDamaged` reads one unit; a huge number with no crew or for an id out of range. The set whose
+   * hit zeroes the job's clock (§2.5), so the card's reset cue answers a hit on a stand-by too without re-deriving adjacency. A read but
+   * for the capsule scratch.
+   */
+  repairCrewTicksSinceHit(p: number): number {
+    if (!this.repairLive || p < 0 || p >= this.count) return 0x7fffffff;
+    return this.repairCrewSince(p);
+  }
+
+  /**
+   * GH-10 S2: one tick of every ordered repairer, after the medics and before movement (as `stepMedics`), so a walk set here runs this
+   * tick. A repairer that is no longer fit loses its job and nothing else (a rout or a carrier owns its movement now). A job whose hull is
+   * gone or ineligible ends, and one whose hull is sound and at the ceiling ends with a `repaired` `done`; either way the repairer holds
+   * where it stands (D7: no automatic pick). Otherwise an adjacent repairer stops and works, and one that is not walks to the hull's
+   * nearer flank point, which follows the hull when it moves.
+   */
+  private stepRepairers(): void {
+    if (!this.repairLive) return;
+    for (let r = 0; r < this.count; r++) {
+      const p = this.repairTarget[r];
+      if (p < 0) continue;
+      if (!this.repairerFit(r)) {
+        this.repairTarget[r] = -1;
+        continue;
+      }
+      if (!this.repairHull(r, p) || !this.repairDamaged(r, p)) {
+        // One `done` a hull, from the repairer that worked it last tick (`repairBy`, written in the last `stepUpkeep`): not from a
+        // stand-by, and not for a hull a workshop or the field regen finished while nobody was in place.
+        if (this.repairHull(r, p) && this.repairBy[p] === r) this.pendingEvents.push({ kind: 'repaired', tick: this.tickCount, entity: p, by: r, step: 'done' });
+        this.repairStop(r);
+        continue;
+      }
+      if (this.repairAdjacent(r, p)) {
+        this.moving[r] = 0;
+        this.fieldRef[r] = -1;
+        this.wpCount[r] = 0;
+        // GH-2951 (sim-guard): in place, its goal is where it stands. A goal left on the point it was walking to would read, to a second
+        // repairer bound for the same point, as a body holding that goal, ending its leg at contact (`sepAtContact`) -- and, were that
+        // second one in gap reach behind a wall, as a walk that ended short.
+        this.goalX[r] = this.posX[r];
+        this.goalY[r] = this.posY[r];
+        continue;
+      }
+      // A repairer stuck out of reach can never arrive (stepMovement moves no stuck unit): the job ends, as an unfit repairer's does.
+      if (this.mobilityKilled[r] !== 0) {
+        this.repairStop(r);
+        continue;
+      }
+      this.repairWalk(r, p);
+    }
+  }
+
+  /** GH-10 S2: repairer `r`'s job ends; it holds where it stands (D7: no automatic pick). */
+  private repairStop(r: number): void {
+    this.repairTarget[r] = -1;
+    this.moving[r] = 0;
+    this.fieldRef[r] = -1;
+    this.wpCount[r] = 0;
+  }
+
+  /**
+   * GH-10 S2 (D6): walk repairer `r` to hull `p`'s nearer flank point (`repairPoint`). GH-2939: with no point open to it the job ends
+   * (`repairStop`) rather than walking to a tile that cannot reach the hull and standing there for good.
+   */
+  private repairWalk(r: number, p: number): void {
+    if (!this.repairPoint(r, p, true)) this.repairStop(r);
+  }
+
+  /**
+   * GH-10 S2 (D6): repairer `r`'s point on hull `p`, walked to (`medicGoTo`) when `go`. The flanks first: the footprint's centre (the
+   * hull's position moved `sepCentre` along its facing) offset along the side normal by the hull's half-width, plus `r`'s own (its half-width; 0 with no body),
+   * plus REPAIR_FLANK_CLEAR. A flank whose tile `r` cannot stand on yields to the other. A repairer that is a separation body (a D9; GH-3322: a
+   * foot team with a circle) would be held short of reach for good by a flank another body stands on: an open flank with no other body
+   * on it beats an open one with one (`repairFlankTaken`). A repairer with no body is a point and is never held off.
+   *
+   * GH-2939: with both flanks closed (a hull in a one-tile alley) the two ends of the footprint on its axis, at the same clearance past
+   * `sepHalfLen` (the capsule's tip), ranked the same way. Before, the nearer closed flank went to `medicGoTo`, whose snap to open ground
+   * can land on the far side of a wall (the scan takes the lowest row first): the repairer stood there out of reach with its order set,
+   * for good. Every point is within REPAIR_GAP of the footprint by construction, so a repairer that stands on one is in reach: no point
+   * is ever snapped. False, and no walk, when all four are closed. A pure read when `go` is false, but for the capsule scratch.
+   */
+  private repairPoint(r: number, p: number, go: boolean): boolean {
+    const tp = this.unitTypes[this.typeIdx[p]];
+    const tr = this.unitTypes[this.typeIdx[r]];
+    const c = fx.cos(this.facing[p]);
+    const s = fx.sin(this.facing[p]);
+    const cx = fx.add(this.posX[p], fx.mul(c, tp.sepCentre));
+    const cy = fx.add(this.posY[p], fx.mul(s, tp.sepCentre));
+    const own = tr.sepHalfWid; // 0 for a body-less repairer; GH-3322: a foot team's radius, as a D9's half-width
+    const off = tp.sepHalfWid + own + REPAIR_FLANK_CLEAR;
+    if (this.repairPick(r, p, fx.sub(cx, fx.mul(s, off)), fx.add(cy, fx.mul(c, off)), fx.add(cx, fx.mul(s, off)), fx.sub(cy, fx.mul(c, off)), own, go)) {
+      return true;
+    }
+    const end = tp.sepHalfLen + own + REPAIR_FLANK_CLEAR;
+    return this.repairPick(r, p, fx.add(cx, fx.mul(c, end)), fx.add(cy, fx.mul(s, end)), fx.sub(cx, fx.mul(c, end)), fx.sub(cy, fx.mul(s, end)), own, go);
+  }
+
+  /** GH-10 S2 (D6): of two points A and B on hull `p`, the one repairer `r` takes, walked to when `go`; false when neither tile is open to
+   *  it. Rank each: 2 open and free, 1 open (a body on it, read only for a repairer that is a body), 0 closed. The higher rank wins; a tie goes
+   *  to the nearer, and an exact tie to A. */
+  private repairPick(r: number, p: number, ax: Fx, ay: Fx, bx: Fx, by: Fx, own: Fx, go: boolean): boolean {
+    const tr = this.unitTypes[this.typeIdx[r]];
+    const mask = this.maskFor(tr.moveDomain);
+    // GH-2951: a point counts only where the repairer could work from: its tile open to it AND a clear line from it to the hull.
+    const aOpen = this.repairTileOpen(ax, ay, mask) && this.repairLineClear(ax, ay, p);
+    const bOpen = this.repairTileOpen(bx, by, mask) && this.repairLineClear(bx, by, p);
+    if (!aOpen && !bOpen) return false;
+    if (!go) return true;
+    const dA = distSqFx(fx.sub(ax, this.posX[r]), fx.sub(ay, this.posY[r]));
+    const dB = distSqFx(fx.sub(bx, this.posX[r]), fx.sub(by, this.posY[r]));
+    // GH-3322: "a vehicle" was every separation body until foot teams got theirs. A foot repairer with a circle is held
+    // off a taken flank too, so it ranks the flanks as a D9 does; one with no body is a point, never held off.
+    const veh = tr.moveDomain === DOMAIN_VEHICLE || tr.sepHalfWid > 0;
+    const rankA = aOpen ? (veh && this.repairFlankTaken(r, p, ax, ay, own) ? 1 : 2) : 0;
+    const rankB = bOpen ? (veh && this.repairFlankTaken(r, p, bx, by, own) ? 1 : 2) : 0;
+    const takeB = rankA === rankB ? dB < dA : rankB > rankA;
+    const gx = takeB ? bx : ax;
+    const gy = takeB ? by : ay;
+    // GH-2951 (sim-guard): a point whose tile is open can still be out of the repairer's reach on the ground -- a D9 whose body cannot
+    // pass the gaps to it, whose leg movement ends short of it every tick, against the hull itself (`sepAtContact`). Already walked
+    // there (the goal IS this point: an order and coming into place both reset the goal to where it stands, so no other goal reads so)
+    // and stopped, with no other ground vehicle at its body: the walk has ended short at the hull, and walking again would end short
+    // again, for good. The job ends, as it does with no point at all; never a repairer parked with its order held. One stopped against
+    // another vehicle as well (a stand-by held off by the worker's body: sim-guard's walled two-D9 case) walks again: it waits, as a
+    // stand-by does, until the job ends or the way clears.
+    if (this.moving[r] === 0 && this.goalX[r] === gx && this.goalY[r] === gy && !this.repairHeldByOther(r, p)) {
+      this.repairStop(r);
+      return true;
+    }
+    this.medicGoTo(r, gx, gy);
+    return true;
+  }
+
+  /** GH-10 S2: would a body of radius `rad` at (x, y) overlap a living body on the surface (a ground vehicle; GH-3322: a foot team with a circle) other
+   *  than repairer `r` and hull `p`. Read only for a repairer that is a body, and only while it walks. */
+  private repairFlankTaken(r: number, p: number, x: Fx, y: Fx, rad: Fx): boolean {
+    pointBody(x, y, rad, this.sepCap, 10);
+    for (let j = 0; j < this.count; j++) {
+      if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+      const t = this.unitTypes[this.typeIdx[j]];
+      if (t.moveDomain !== DOMAIN_VEHICLE && t.sepHalfWid <= 0) continue; // GH-3322: a foot team with a body is in the way too
+      const dx = this.posX[j] - x;
+      const dy = this.posY[j] - y;
+      if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], t, 0);
+      const reach = rad + this.sepCap[4];
+      if (bodyGapSq(this.sepCap, 10, 0, this.sepOut) < fx.mul(reach, reach)) return true;
+    }
+    return false;
+  }
+
+  /** GH-2951 (sim-guard): is repairer `r`'s body within REPAIR_FLANK_CLEAR of a living body on the surface (as `repairFlankTaken` counts them) other
+   *  than `r` and hull `p` -- held off by another body, not by the hull alone. Read only by the walk's stall stop. */
+  private repairHeldByOther(r: number, p: number): boolean {
+    const own = this.repairBody(r, 10);
+    const x = this.posX[r];
+    const y = this.posY[r];
+    for (let j = 0; j < this.count; j++) {
+      if (j === r || j === p || this.alive[j] === 0 || this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) continue;
+      const t = this.unitTypes[this.typeIdx[j]];
+      if (t.moveDomain !== DOMAIN_VEHICLE && t.sepHalfWid <= 0) continue; // GH-3322: or a foot team with a body
+      const dx = this.posX[j] - x;
+      const dy = this.posY[j] - y;
+      if (dx > REPAIR_NEAR || dx < -REPAIR_NEAR || dy > REPAIR_NEAR || dy < -REPAIR_NEAR) continue;
+      this.sepPlace(this.posX[j], this.posY[j], this.facing[j], t, 0);
+      const reach = own + this.sepCap[4] + REPAIR_FLANK_CLEAR;
+      if (bodyGapSq(this.sepCap, 10, 0, this.sepOut) <= fx.mul(reach, reach)) return true;
+    }
+    return false;
+  }
+
+  /** GH-10 S2: is the tile under (x, y) on the map and open on `mask`. */
+  private repairTileOpen(x: Fx, y: Fx, mask: Uint8Array): boolean {
+    const tx = x >> 16;
+    const ty = y >> 16;
+    return tx >= 0 && ty >= 0 && tx < this.width && ty < this.height && mask[ty * this.width + tx] === 0;
+  }
+
+  /** GH-10 S2: who works each hull this tick, at the top of `stepUpkeep` (after movement, so on the positions the clocks are judged on):
+   *  `repairBy` is the lowest-id repairer in place on it, -1 for none. Rates never add: one worker, one job's numbers. */
+  private assignRepairers(): void {
+    for (let i = 0; i < this.count; i++) this.repairBy[i] = -1;
+    for (let r = 0; r < this.count; r++) {
+      const p = this.repairTarget[r];
+      if (p >= 0 && this.repairBy[p] < 0 && this.repairInPlace(r, p)) this.repairBy[p] = r;
+    }
+  }
+
+  /** GH-10 S2 (D4, D5): does the job's hp rate run on hull `i` this tick -- a repairer in place, the hull still (a stuck hull counts as
+   *  still), and no repairer in place hit within REGEN_DELAY_TICKS. The hull's own delay is `stepUpkeep`'s regen gate, read around it. */
+  private repairHpRuns(i: number): boolean {
+    if (this.repairBy[i] < 0) return false;
+    if (this.moving[i] !== 0 && this.mobilityKilled[i] === 0) return false;
+    return !this.repairCrewHit(i, REGEN_DELAY_TICKS);
+  }
+
+  /**
+   * GH-10 S2: one tick of the job's component clock on hull `i`, from `stepUpkeep` after the crew's field fix. The step is read off the
+   * hull (stuck, then slowed, then the gun, then hp only), and a new step starts its clock at 0. STUCK counts on `fieldFixTicks` in
+   * `stepFieldFix` and HP has no clock, so only GEAR and GUN count here: one a tick while the hull is still and neither it nor any
+   * repairer in place was hit this tick (D5: a hit or a move zeroes the clock; a step already finished stays finished). At the worker's
+   * `componentTicks` the step is done and a `repaired` event says which.
+   */
+  private stepRepairJob(i: number): void {
+    const r = this.repairBy[i];
+    if (r < 0) {
+      this.repairStep[i] = REPAIR_STEP_NONE;
+      this.repairTicks[i] = 0;
+      return;
+    }
+    const step =
+      this.mobilityKilled[i] !== 0
+        ? REPAIR_STEP_STUCK
+        : this.mobilityDamaged[i] !== 0
+          ? REPAIR_STEP_GEAR
+          : this.firepowerKilled[i] !== 0
+            ? REPAIR_STEP_GUN
+            : REPAIR_STEP_HP;
+    if (step !== this.repairStep[i]) {
+      this.repairStep[i] = step;
+      this.repairTicks[i] = 0;
+    }
+    if (step !== REPAIR_STEP_GEAR && step !== REPAIR_STEP_GUN) return;
+    const job = this.unitTypes[this.typeIdx[r]].repair;
+    if (job === null) return;
+    if (this.moving[i] !== 0 || this.lastDamagedTick[i] === this.tickCount || this.repairCrewHit(i, 1)) {
+      this.repairTicks[i] = 0;
+      return;
+    }
+    if (++this.repairTicks[i] < job.componentTicks) return;
+    this.repairTicks[i] = 0;
+    if (step === REPAIR_STEP_GEAR) this.mobilityDamaged[i] = 0;
+    else this.firepowerKilled[i] = 0;
+    this.pendingEvents.push({ kind: 'repaired', tick: this.tickCount, entity: i, by: r, step: step === REPAIR_STEP_GEAR ? 'gear' : 'gun' });
+  }
+
+  /**
+   * GH-10 S2: the HUD's read of an ordered repair on hull `i` (design §3: one pure read, as `fieldFixRate` serves the countdown), or null
+   * while no repairer is in place on it. `step` is REPAIR_STEP_*; `ticks` the step's clock and `need` where it completes (STUCK: the
+   * crew's `fieldFixTicks` against FIELD_FIX_TICKS; GEAR and GUN: `repairTicks` against the worker's `componentTicks`; HP: both 0);
+   * `rate` how much the clock counts a tick (`fieldFixRate` for STUCK, 1 for GEAR and GUN, 0 while the hull moves; for HP, which has no
+   * clock, 1 while the job's hp rate runs and 0 while it is held, GH-2939); `by` the repairer. As of the last
+   * tick: `repairBy` is written in `stepUpkeep`. The app turns it into time left; it never re-derives the rule.
+   */
+  repairJobOf(i: number): { step: number; ticks: number; need: number; rate: number; by: number } | null {
+    if (!this.repairLive || i < 0 || i >= this.count || this.alive[i] === 0) return null;
+    const by = this.repairBy[i];
+    if (by < 0) return null;
+    const step = this.repairStep[i];
+    if (step === REPAIR_STEP_STUCK) return { step, ticks: this.fieldFixTicks[i], need: FIELD_FIX_TICKS, rate: this.fieldFixRate(i), by };
+    if (step === REPAIR_STEP_GEAR || step === REPAIR_STEP_GUN) {
+      const job = this.unitTypes[this.typeIdx[by]].repair;
+      // 0 while the hull moves: the clock is held at 0 (`stepRepairJob`), so the card can say why it waits without re-deriving the rule.
+      return { step, ticks: this.repairTicks[i], need: job === null ? 0 : job.componentTicks, rate: this.moving[i] !== 0 ? 0 : 1, by };
+    }
+    // GH-2939: HP has no clock, so `rate` says only whether the job's hp rate runs on the next tick (1) or is held (0): the hull's own
+    // regen delay (`stepUpkeep`'s gate) and `repairHpRuns` (still, and no crew hit within REGEN_DELAY_TICKS), the two halves of the rule
+    // `stepUpkeep` applies. `tickCount` is already the next tick's here, as it is in `stepUpkeep` then.
+    const runs = this.tickCount - this.lastDamagedTick[i] >= REGEN_DELAY_TICKS && this.repairHpRuns(i);
+    return { step, ticks: 0, need: 0, rate: runs ? 1 : 0, by };
+  }
+
   /**
    * #706 §3.4 items 2-3: one tick of a stuck hull's crew field fix. Called from
    * stepUpkeep for a living unit with `mobilityKilled === 1`. Only a ground hull
@@ -15678,7 +19691,9 @@ export class Sim {
   private stepFieldFix(i: number): void {
     const rate = this.fieldFixRate(i);
     if (rate === 0) return;
-    if (this.lastDamagedTick[i] === this.tickCount) {
+    // GH-10 S2 (D5): with an ordered repairer in place (rate 3), a hit on it this tick zeroes the clock as a hit on the hull does. At any
+    // other rate no repairer is in place, so there is nothing more to read.
+    if (this.lastDamagedTick[i] === this.tickCount || (rate === REPAIR_FIELD_FIX_RATE && this.repairCrewHit(i, 1))) {
       this.fieldFixTicks[i] = 0;
       return;
     }
@@ -15705,11 +19720,17 @@ export class Sim {
   /**
    * #706: how fast unit `i`'s crew field fix counts -- 0 when it cannot count
    * at all (dead, not stuck, an aircraft, carried, garrisoned or underground),
-   * 2 while a living same-side `repair` unit stands still on the surface
-   * within FIELD_FIX_ASSIST_RADIUS, else 1. It does NOT read this tick's hit
+   * REPAIR_FIELD_FIX_RATE (3) while a repairer ordered onto it is in place
+   * (GH-10 S2: still and adjacent, `repairInPlace`), else 2 while a living
+   * same-side `repair` unit stands still on the surface within
+   * FIELD_FIX_ASSIST_RADIUS with a clear line to it (GH-2951), else 1. It does NOT read this tick's hit
    * (that reset is `stepFieldFix`'s). The one source of the rule: the sim's
-   * own field fix and the HUD's repair countdown both call it. A pure read,
-   * no allocation.
+   * own field fix and the HUD's repair countdown both call it. No allocation;
+   * a read but for the capsule scratch (`sepCap`, `sepOut`) that
+   * `repairInPlace` writes once the repair latch is on, and that the assist's
+   * clear-line test (GH-2951, `repairLineClear`) writes for an engineer in
+   * the radius in any world; every reader of that scratch writes its slots
+   * before it reads them.
    */
   fieldFixRate(i: number): number {
     if (
@@ -15727,12 +19748,16 @@ export class Sim {
     const side = this.side[i];
     const px = this.posX[i];
     const py = this.posY[i];
+    let rate = 1;
     for (let j = 0; j < this.count; j++) {
+      if (j === i || this.alive[j] === 0 || this.side[j] !== side) continue;
+      // GH-10 S2 (§2.6): a repairer ordered onto this hull, in place (still and adjacent), beats the assist. No world reaches it before the
+      // first accepted `repair` order, so without one the scan returns exactly what it did.
+      if (this.repairLive && this.repairTarget[j] === i && this.repairInPlace(j, i)) return REPAIR_FIELD_FIX_RATE;
       if (
-        j === i ||
-        this.alive[j] === 0 ||
-        this.side[j] !== side ||
+        rate === 2 ||
         this.moving[j] !== 0 ||
+        this.prisoner[j] === 1 || // GH-3255: a prisoner lends no hand, however near he stands
         this.carriedBy[j] >= 0 ||
         this.garrisonedIn[j] >= 0 ||
         this.tunnelIn[j] >= 0 ||
@@ -15740,12 +19765,138 @@ export class Sim {
       ) {
         continue;
       }
-      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ) return 2;
+      // GH-2951 (the lead, 22 Dec): the clear-line rule covers the assist too -- no wall or building between the engineer and the hull.
+      if (distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py)) <= FIELD_FIX_ASSIST_RADIUS_SQ && this.repairLineClear(this.posX[j], this.posY[j], i)) {
+        if (!this.repairLive) return 2;
+        rate = 2; // an ordered repairer later in the scan would still beat it
+      }
     }
-    return 1;
+    return rate;
+  }
+
+  /** GH-18 (§2.1): may routed `i` surrender at all? Side 1, a foot unit (not wheeled, not air), not a swarm, not a
+   *  `wounded` body or a man down, carrying nobody, on the surface and in the open, not already a prisoner, not exempt. */
+  private canSurrender(i: number): boolean {
+    if (this.alive[i] === 0 || this.side[i] !== 1 || this.routed[i] !== 1) return false;
+    if (this.prisoner[i] === 1 || this.surrenderExempt[i] === 1) return false;
+    if (this.garrisonedIn[i] >= 0 || this.carriedBy[i] >= 0 || this.tunnelIn[i] >= 0) return false;
+    // A man down (a wounded body, or downed in place) is hors de combat already; a team carrying someone (a stretcher)
+    // keeps its rider. Neither is reachable on side 1 today: defensive.
+    if (this.woundState[i] !== WOUND_NONE || this.passengers[i] > 0) return false;
+    const type = this.unitTypes[this.typeIdx[i]];
+    return !type.wheeled && !type.isAir && type.swarm === null && !type.isWounded;
+  }
+
+  /** GH-18 (§2.2): may side-0 unit `j` take or guard a prisoner? A man on foot (not wheeled, not air), standing,
+   *  listening and out in the open: alive, not routed, not pinned, not a prisoner, not down, not carried, garrisoned
+   *  or underground. A tank cannot take a prisoner. */
+  private canTakePrisoners(j: number): boolean {
+    if (this.alive[j] === 0 || this.side[j] !== 0) return false;
+    if (this.routed[j] === 1 || this.pinned[j] === 1 || this.prisoner[j] === 1) return false;
+    if (this.carriedBy[j] >= 0 || this.garrisonedIn[j] >= 0 || this.tunnelIn[j] >= 0) return false;
+    if (this.woundLive && this.horsDeCombat(j)) return false;
+    const type = this.unitTypes[this.typeIdx[j]];
+    return !type.wheeled && !type.isAir;
+  }
+
+  /** The nearest unit that can take prisoners within `reachSq` of `i`, ties to the lower id, or -1. With `identified`,
+   *  only while side 0 holds `i` IDENTIFIED. Both scans pass true: a guard is eligible as a captor is (design 3.3). */
+  private nearestCaptor(i: number, reachSq: number, identified: boolean): number {
+    if (identified && this.contact[i] < IDENTIFIED_AT) return -1; // side 0's row: contact[0 * capacity + i]
+    const px = this.posX[i];
+    const py = this.posY[i];
+    let best = -1;
+    let bestSq = reachSq;
+    for (let j = 0; j < this.count; j++) {
+      if (!this.canTakePrisoners(j)) continue;
+      const d = distSqFx(fx.sub(this.posX[j], px), fx.sub(this.posY[j], py));
+      if (d < bestSq || (d === bestSq && best < 0)) {
+        best = j;
+        bestSq = d;
+      }
+    }
+    return best;
+  }
+
+  /** GH-18 (§2.2-§2.3): routed `i` surrenders if no hostile fire has landed on him for SURRENDER_QUIET_TICKS and a
+   *  captor holding him identified is within SURRENDER_REACH, or within SURRENDER_RALLY_REACH on the tick he would
+   *  rally (the rally branch's own test). No draw: the same cause always gives the same result. */
+  private trySurrender(i: number): void {
+    if (!this.canSurrender(i)) return;
+    if (this.tickCount - this.lastHostileTick[i] < SURRENDER_QUIET_TICKS) return;
+    const rallying = this.pinned[i] === 1 && this.suppression[i] < UNPIN_AT;
+    const by = this.nearestCaptor(i, rallying ? SURRENDER_RALLY_REACH_SQ : SURRENDER_REACH_SQ, true);
+    if (by < 0) return;
+    this.prisoner[i] = 1;
+    this.prisonerBy[i] = by;
+    this.prisonerGuard[i] = 0;
+    this.routed[i] = 0;
+    this.pinnedTicks[i] = 0;
+    // Every order goes, as a halt takes it (`haltUnit`: goals, waypoints, the leg, attack-move, sweep, stance), and
+    // with it the fire order and the jobs a halt leaves alone. `pinned` and `suppression` decay as they would.
+    this.haltUnit(i);
+    this.focusTarget[i] = -1;
+    this.focusLost[i] = 0;
+    this.demolishOrder[i] = -1;
+    this.breachOrderEnds(i); // GH-3031 x GH-18 (rehearsal): a prisoner's cleared demolition order ends a breach, as every clear does
+    this.chargeOrder[i] = -1;
+    this.chargeTicks[i] = 0;
+    // GH-3277: and a defuse order. The rout before every surrender ends one already (`startRout`), and a routed man is given none,
+    // so this changes nothing a unit can reach today; it is here so that giving up ends it by its own rule, as it ends the rest.
+    this.defuseOrder[i] = -1;
+    this.defuseTicks[i] = 0;
+    if (this.tnOrderLive) this.tunnelGoal[i] = -1;
+    if (this.fwLive) this.buildSite[i] = -1;
+    if (this.homeTunnel[i] >= 0) this.endRaid(i); // a raider who gives up stays up: no seat takes him below again
+    if (this.woundLive && this.unitTypes[this.typeIdx[i]].rescue !== null) this.medicIdle(i);
+    if (this.fmLive) this.fmForget(i);
+    // An `attack` order given on him BEFORE he gave up ends here, with the hand-back `stepFocus` gives an ended order:
+    // a slow gun (an ATGM, a sniper, a tank) would otherwise go on firing on a prisoner on an order nobody gave after
+    // the surrender. An attack issued from now on may still name him (`canFocus`); that one is a choice (fresh review).
+    for (let j = 0; j < this.count; j++) {
+      if (this.focusTarget[j] !== i) continue;
+      this.focusTarget[j] = -1;
+      this.focusLost[j] = 0;
+      this.attackMove[j] = 1;
+      this.sweepOrder[j] = 0;
+      this.sortieUnhold(j); // GH-3261
+      // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
+      // its order is over either way, and the clearing stops it when it is clear.
+      // GH-3260: and a wing flies its run out, as `stepFocus` lets it.
+      if (!this.sepClearing(j) && !this.isWing(j)) {
+        this.moving[j] = 0;
+        this.fieldRef[j] = -1;
+      }
+    }
+    this.pendingEvents.push({ kind: 'surrendered', tick: this.tickCount, entity: i, by });
+  }
+
+  /** GH-18 (§3.3): a prisoner with a guard within PRISONER_GUARD_REACH counts a tick; with none in reach the count
+   *  holds. At PRISONER_PROCESS_TICKS he is sent to the rear. */
+  private stepPrisoners(): void {
+    for (let i = 0; i < this.count; i++) {
+      if (this.alive[i] === 0 || this.prisoner[i] === 0) continue;
+      const guard = this.nearestCaptor(i, PRISONER_GUARD_REACH_SQ, true);
+      if (guard < 0) continue;
+      this.prisonerGuard[i]++;
+      if (this.prisonerGuard[i] >= PRISONER_PROCESS_TICKS) this.sendToRear(i, guard);
+    }
+  }
+
+  /** GH-18 (§3.3): the prisoner leaves the board alive, through the cleanup a mission removal runs (`leaveBoard`),
+   *  flagged `rearSent` rather than `removed`. No escort and no path: he walks back abstractly. */
+  private sendToRear(i: number, guard: number): void {
+    this.leaveBoard(i);
+    this.rearSent[i] = 1;
+    this.prisoner[i] = 0;
+    this.releaseSlot(i);
+    this.releaseTunnel(i);
+    this.pendingEvents.push({ kind: 'prisonerTaken', tick: this.tickCount, entity: i, by: guard });
   }
 
   private stepUpkeep(): void {
+    // GH-10 S2: who works each hull this tick, before the loop reads it (the regen branch and the job clock).
+    if (this.repairLive) this.assignRepairers();
     for (let i = 0; i < this.count; i++) {
       if (this.alive[i] === 0) continue;
       // Suppression decays exponentially (GDD 5.5).
@@ -15762,6 +19913,10 @@ export class Sim {
         }
       }
       this.suppression[i] = fx.mul(this.suppression[i], decay);
+      // GH-18 (design GH-2794 §2.2): a routed man nobody is firing on gives himself up to the KDF infantry that
+      // walked up to him. AHEAD of the rally branch below, so on the tick he would rally a captor within the wider
+      // reach takes him instead (the pre-empt); afterwards `routed` is 0 and the branch cannot rally him.
+      if (this.surrenderLive && this.routed[i] === 1) this.trySurrender(i);
       if (this.pinned[i] === 0 && this.suppression[i] > pinAt) {
         this.pinned[i] = 1;
         this.pendingEvents.push({ kind: 'pinned', tick: this.tickCount, entity: i });
@@ -15771,7 +19926,7 @@ export class Sim {
         if (this.routed[i] === 1) {
           // The fire lifted: rally where they stand and await orders.
           this.routed[i] = 0;
-          this.moving[i] = 0;
+          if (!this.isWing(i)) this.moving[i] = 0; // GH-3260: a wing flies its flight out
           this.fieldRef[i] = -1;
           this.pendingEvents.push({ kind: 'rallied', tick: this.tickCount, entity: i });
         }
@@ -15787,6 +19942,10 @@ export class Sim {
         if (
           (this.officerLive ? this.pinnedTicks[i] >= this.auraRoutTicks[i] : this.pinnedTicks[i] === ROUT_AFTER_TICKS) &&
           this.routed[i] === 0 &&
+          // GH-18: a prisoner who is still pinned never routs again. DEFENSIVE at today's tuning: SUPP_CAP decays
+          // below UNPIN_AT in 199 ticks, one short of ROUT_AFTER_TICKS, and nothing pins a prisoner again; with
+          // SUPP_CAP 3.0 surrender.test.ts's "never routs again" goes red without this clause (watched).
+          this.prisoner[i] === 0 &&
           this.unitTypes[this.typeIdx[i]].isSoft &&
           this.mobilityKilled[i] === 0
         ) {
@@ -15816,8 +19975,17 @@ export class Sim {
       // cloud only ever shrinks, so the regen below skips it.
       if (this.tickCount - this.lastDamagedTick[i] >= REGEN_DELAY_TICKS && this.unitTypes[this.typeIdx[i]].swarm === null) {
         const type = this.unitTypes[this.typeIdx[i]];
-        const auraCap = this.auraHealCap[i];
-        const auraRate = this.auraHealRate[i];
+        let auraCap = this.auraHealCap[i];
+        let auraRate = this.auraHealRate[i];
+        // GH-10 S2 (D4): an ordered repair in place raises the rate and the ceiling as an aura does, each the larger, never a sum. Here,
+        // not in stepAuras: that pass runs only with field works and on its cadence, and a world with neither must still heal.
+        if (this.repairLive && this.repairHpRuns(i)) {
+          const job = this.unitTypes[this.typeIdx[this.repairBy[i]]].repair;
+          if (job !== null) {
+            if (job.hpCap > auraCap) auraCap = job.hpCap;
+            if (job.hpRate > auraRate) auraRate = job.hpRate;
+          }
+        }
         let cap = fx.mul(type.hp, auraCap > REGEN_CAP ? auraCap : REGEN_CAP);
         // GH-707: a team that has lost men heals only its standing men's shares.
         const up = this.figuresUp[i];
@@ -15835,6 +20003,8 @@ export class Sim {
           // #706: a workshop puts the running gear right too, slowed included.
           this.mobilityDamaged[i] = 0;
           this.fieldFixTicks[i] = 0;
+          // GH-10 S2: an ordered repair's clock needs no write here. `stepRepairJob`, below in this same pass, reads the step off the
+          // hull, finds it sound and zeroes the clock (a new step starts at 0); the job goes on with the hp to its ceiling.
           // GH-884: the same moment the components are mended, the interceptor stock refills fully.
           const rt = this.unitTypes[this.typeIdx[i]];
           if (rt.apsReserve >= 0) {
@@ -15852,6 +20022,8 @@ export class Sim {
       // tick restarts it, the aura's own "under fire" rule. At FIELD_FIX_TICKS
       // it steps down to SLOWED, never to sound; a lost gun stays lost.
       if (this.mobilityKilled[i] === 1) this.stepFieldFix(i);
+      // GH-10 S2: an ordered repair's component clock, after the field fix (which may have just made the hull slowed).
+      if (this.repairLive) this.stepRepairJob(i);
       // Weapon cooldowns.
       if (this.cooldown[i * 2] > 0) this.cooldown[i * 2]--;
       if (this.cooldown[i * 2 + 1] > 0) this.cooldown[i * 2 + 1]--;
@@ -16017,6 +20189,7 @@ export class Sim {
     h = hashArray(h, this.demoTicks);
     h = hashArray(h, this.demoTarget);
     h = hashArray(h, this.demolishOrder);
+    if (this.breachLive) h = hashArray(h, this.demoMode); // GH-3031: a world with no breach order keeps its hash
     h = hashWord(h, this.structureCount_);
     h = hashArray(h, this.stAlive);
     h = hashArray(h, this.stHp);
@@ -16036,6 +20209,13 @@ export class Sim {
     if (this.barrierLive) {
       h = hashWord(h, 0x42520066); // 'BR' GH-66
       h = hashArray(h, this.barrierWheel);
+    }
+    // GH-73 B5 (GH-66 S4): the foot-cost column, the deferred fold, on its own flag. Nothing, no marker and no length word,
+    // is folded before a costed barrier is raised, so no golden, versus, net or economy pin moves for a world without one
+    // (a world of Jersey barriers alone sets `barrierLive` and still folds nothing here).
+    if (this.footCostLive) {
+      h = hashWord(h, 0x46430066); // 'FC' GH-66
+      h = hashArray(h, this.footCost);
     }
     // GH-1438 E6: the civilian-fire flags, the deferred fold. Nothing before the first flag is set, so no golden,
     // versus, net or economy pin moves.
@@ -16079,6 +20259,15 @@ export class Sim {
       h = hashArray(h, this.auraCompAt);
       h = hashArray(h, this.auraRepairTicks);
       h = hashArray(h, this.auraAccMult);
+      // GH-73 (B1): the run columns and the seal anchors, folded only once a run type was accepted (`runLive`), so a world
+      // with field works and no run hashes exactly as it did (`FORWARD_LINE_PIN` in determinism.test.ts is the witness).
+      if (this.runLive) {
+        h = hashWord(h, 0x52554e73); // 'RUNs' GH-73
+        h = hashArray(h, this.siteDir);
+        h = hashArray(h, this.siteLen);
+        h = hashArray(h, this.siteCursor);
+        h = hashWord(h, this.sealAnchorDigest());
+      }
     }
     // Placed charges (E6, GH-274 G1): the deferred fold. Nothing (no marker, no length word) is
     // folded before a `placed` demolisher type is registered, so no golden, versus, net or
@@ -16096,6 +20285,20 @@ export class Sim {
       h = hashWord(h, 0x41500884); // 'AP' GH-884
       h = hashArray(h, this.apsReserveLeft);
       h = hashArray(h, this.apsRearmClock);
+    }
+    // Weapon stores (GH-3016): the deferred fold, `apsStockLive`'s shape. Nothing (no marker, no length word) is folded until
+    // a type with a weapon `magazine` is registered, so no pin moves before one is. The column leaves its default only
+    // through such a type.
+    if (this.storesLive) {
+      h = hashWord(h, 0x53543016); // 'ST' GH-3016
+      h = hashArray(h, this.storesLeft);
+    }
+    // Restock (GH-3282): the same deferred fold, behind BOTH latches. A world with magazines and no supply point (the magazine
+    // world) folds nothing more than before, so MAGAZINE_WORLD_PIN does not move; the columns leave zero only where both are set.
+    if (this.storesLive && this.restockLive) {
+      h = hashWord(h, 0x52533282); // 'RS' GH-3282
+      h = hashArray(h, this.auraRestock);
+      h = hashArray(h, this.restockClock);
     }
     // Mobility kills (#706): the deferred fold, field works' D1 shape. The two
     // columns are folded only once a mobility result (stuck or slowed) has been
@@ -16119,6 +20322,13 @@ export class Sim {
       h = hashArray(h, this.airState);
       h = hashArray(h, this.airTimer);
       h = hashArray(h, this.airWant);
+    }
+    // Sorties (GH-3261): the deferred fold, as above. Nothing until a type with a `sortie` is registered.
+    if (this.sortieLive) {
+      h = hashWord(h, 0x534f3261); // 'SO' GH-3261
+      h = hashArray(h, this.sortieHome);
+      h = hashArray(h, this.sortieHomeX);
+      h = hashArray(h, this.sortieHomeY);
     }
     // Beams (E6, GH-274 item 3): the deferred fold. Nothing (no marker, no length word) until a
     // beam weapon has first been on a target, so registering the type moves no pin. Every
@@ -16160,6 +20370,20 @@ export class Sim {
       // unconditionally: outside this block only a `remove` trigger writes it, and no pinned
       // replay calls one (see the field's own comment).
       h = hashArray(h, this.removed);
+    }
+    // Surrender and prisoners (GH-18): the same deferred fold. Nothing (no marker, no length word) until
+    // `enableSurrender()`; from then on, unconditionally, whether or not anyone surrenders. Every column here leaves
+    // its default only while the flag is set (`lastHostileTick` is written only then), except `surrenderExempt`, which a
+    // runtime may write first and which changes nothing until then, so the canary still sees every surrender
+    // divergence once the block is on.
+    if (this.surrenderLive) {
+      h = hashWord(h, 0x53520018); // 'SR' GH-18
+      h = hashArray(h, this.prisoner);
+      h = hashArray(h, this.rearSent);
+      h = hashArray(h, this.prisonerBy);
+      h = hashArray(h, this.prisonerGuard);
+      h = hashArray(h, this.lastHostileTick);
+      h = hashArray(h, this.surrenderExempt);
     }
     // Tunnel columns — every mutable one, matching how the demolition and
     // contact state above is folded in. The contact pair matters most: it
@@ -16211,6 +20435,12 @@ export class Sim {
     // GH-421: last, so the separation column is the only thing a pre-separation pin lacks.
     h = hashArray(h, this.sepWait);
     h = hashArray(h, this.sepLast);
+    // GH-2990: nothing (no marker, no length word) until the rule has refused a stop.
+    if (this.sepThruLive) {
+      h = hashArray(h, this.sepThru);
+      h = hashArray(h, this.sepThruX);
+      h = hashArray(h, this.sepThruY);
+    }
     // GH-859 P1a: the formation block, deferred like the air and wound blocks. `fmLive` is set by
     // the first formation ORDER, never by registering one, so a world that only registers the
     // shipped files hashes as before. Nothing (no marker, no length word) until then.
@@ -16292,6 +20522,16 @@ export class Sim {
       h = hashArray(h, this.digSettle);
       h = hashArray(h, this.dugIn);
       h = hashArray(h, this.bornOfOfficer);
+    }
+    // GH-10 S2 (D13): the ordered-repair block, deferred like the formation block. `repairLive` is set by the first accepted `repair`
+    // order, never by registering a type with a `repair` block, so every world that never orders one hashes as before. Nothing (no
+    // marker, no length word) until then.
+    if (this.repairLive) {
+      h = hashWord(h, 0x52500010); // 'RP' GH-10
+      h = hashArray(h, this.repairTarget);
+      h = hashArray(h, this.repairBy);
+      h = hashArray(h, this.repairStep);
+      h = hashArray(h, this.repairTicks);
     }
     return h >>> 0;
   }

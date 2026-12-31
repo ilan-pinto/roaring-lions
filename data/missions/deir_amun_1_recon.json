@@ -10,7 +10,7 @@
   "map": { "file": "deir_amun", "time_of_day": "dawn", "player_start": [24, 44] },
   "ledger": {
     "requires": ["roster.surviving_units", "intel.marked_positions"],
-    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions"]
+    "produces": ["roster.surviving_units", "roe.mission_ratings", "campaign.completed_missions", "campaign.mission_results", "intel.marked_positions", "prisoners.taken"]
   },
   "dispatch": "Everything that ever came into the Marj came through Deir Amun. The people left it in the first week of the war; the district's routes did not, and all six of them join the road east under nine empty houses.",
   "briefing": "Deir Amun is nine empty houses and a pump yard on a dry watercourse, and every route in the district joins the road east under them. A crew is digging the western route this morning, and fresh spoil on the gully floor shows where it runs. Find the crew, then get the engineers onto the route and bring it down. The bed is the short way on foot and nothing on the terrace sees into it; the shoulder is the long way, and the only one for wheels. An engineer sets the charge standing still in the open, two tiles from the route, for eight seconds. Send something with him that can shoot.",

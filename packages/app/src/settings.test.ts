@@ -175,6 +175,19 @@ describe('applySettings', () => {
     expect(root.style.getPropertyValue('--ui-scale')).toBe('');
   });
 
+  it('marks the root large above 100% text, at both larger sizes, and clears the mark back at 100%', () => {
+    const root = document.createElement('div');
+    const sized = (textSize: 1 | 1.15 | 1.3): string | undefined => {
+      applySettings({ ...DEFAULT_SETTINGS, video: { ...DEFAULT_SETTINGS.video, textSize } }, root);
+      return root.dataset.text;
+    };
+    expect(sized(1)).toBeUndefined();
+    expect(sized(1.15)).toBe('large');
+    expect(sized(1.3)).toBe('large');
+    expect(sized(1)).toBeUndefined();
+    expect(root.hasAttribute('data-text')).toBe(false);
+  });
+
   // GH-1413 review F2: the boot order of main.ts (stored settings, then the session locale, then a settings change).
   const changed = { ...DEFAULT_SETTINGS, video: { ...DEFAULT_SETTINGS.video, textSize: 1.3 as const } };
   it('a settings change keeps a session ?lang= override instead of re-applying the stored language', () => {

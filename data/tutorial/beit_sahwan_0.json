@@ -193,7 +193,8 @@
             "kind": "any_of",
             "of": [
               { "kind": "mission", "event": "roe" },
-              { "kind": "field", "enemies": "none", "spawned": 7 }
+              { "kind": "field", "enemies": "none", "spawned": 7 },
+              { "kind": "field", "enemies": "none", "zone": "z_clinic", "spawned": 2 }
             ]
           },
           { "kind": "elapsed_s", "seconds": 12 }

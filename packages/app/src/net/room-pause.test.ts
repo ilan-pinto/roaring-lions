@@ -547,3 +547,57 @@ describe('roomOrderSink: formations in versus rooms (GH-859 P1a)', () => {
     expect(formationsOpenIn('sandbox')).toBe(true);
   });
 });
+
+// GH-3031 slice 2. Mutations: the drop removed (the breach is sent); the drop replaced by a strip of `mode` (a plain demolition is
+// sent, which levels the building); the test on `mode` widened to every `demolish` (a plain demolition is swallowed).
+describe('roomOrderSink: the breach in versus rooms (GH-3031)', () => {
+  const LIVE = (): TransportStatus => ({ kind: 'live', behind: 0 });
+  const collect = (): { sink: CommandSink; got: Command[] } => {
+    const got: Command[] = [];
+    return { got, sink: { queueCommand: (c) => { got.push(c); } } };
+  };
+  const breach = (): Command => ({ kind: 'demolish', ids: [3, 4], structure: 7, mode: 'breach' });
+  const demolish = (): Command => ({ kind: 'demolish', ids: [3, 4], structure: 7 });
+
+  it('a versus room sends NOTHING for a breach: not the order, and not the order without its mode', () => {
+    const { sink, got } = collect();
+    let blocked = 0;
+    const out = roomOrderSink(LIVE, sink, () => { blocked++; }, 'versus');
+    out.queueCommand(breach());
+    expect(got).toEqual([]);
+    // Quietly: the pause note is not the reason, and slice 4's HUD is what says the breach is not offered in a room.
+    expect(blocked).toBe(0);
+  });
+  it('a plain demolition in the same room is sent as the same object, and so is every other order', () => {
+    const { sink, got } = collect();
+    const out = roomOrderSink(LIVE, sink, () => {}, 'versus');
+    const d = demolish();
+    const halt: Command = { kind: 'halt', ids: [3] };
+    out.queueCommand(d);
+    out.queueCommand(halt);
+    expect(got).toHaveLength(2);
+    expect(got[0]).toBe(d);
+    expect(got[1]).toBe(halt);
+  });
+  it('a sandbox room, and a versus room with the gate injected open, send the breach WITH its mode', () => {
+    const sandbox = collect();
+    roomOrderSink(LIVE, sandbox.sink, () => {}, 'sandbox').queueCommand(breach());
+    expect(sandbox.got).toEqual([{ kind: 'demolish', ids: [3, 4], structure: 7, mode: 'breach' }]);
+    const open = collect();
+    const b = breach();
+    roomOrderSink(LIVE, open.sink, () => {}, 'versus', undefined, undefined, undefined, true).queueCommand(b);
+    expect(open.got).toHaveLength(1);
+    expect(open.got[0]).toBe(b);
+    const shut = collect();
+    roomOrderSink(LIVE, shut.sink, () => {}, 'versus', undefined, undefined, undefined, false).queueCommand(breach());
+    expect(shut.got).toEqual([]);
+  });
+  it('a paused room says so for a breach as for any order (the pause is asked first)', () => {
+    const { sink, got } = collect();
+    let blocked = 0;
+    const out = roomOrderSink(() => ({ kind: 'paused', seat: 0, untilMs: 5 }), sink, () => { blocked++; }, 'versus');
+    out.queueCommand(breach());
+    expect(got).toEqual([]);
+    expect(blocked).toBe(1);
+  });
+});

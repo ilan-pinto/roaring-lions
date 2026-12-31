@@ -129,6 +129,18 @@ describe('tutorialPredicateRefFailures (GH-2454)', () => {
     ]);
   });
 
+  it('refuses a field zone the map lacks, nested too, and resolves none when the map is unknown (GH-1408)', () => {
+    const steps = [
+      { id: 'a', await: { kind: 'field', enemies: 'none', zone: 'z_yard' } },
+      { id: 'b', await: { kind: 'any_of', of: [{ kind: 'mission', event: 'roe' }, { kind: 'field', enemies: 'none', zone: 'z_yrad' }] } },
+    ];
+    const check = (zones?: Set<string>): string[] =>
+      tutorialPredicateRefFailures({ id: 'drill', mission: 'drill_ground', steps }, MISSION, UNITS, FILE, zones);
+    const bad = 'data/tutorial/drill.json: step "b" zone "z_yrad" is not a zone on the map of mission "drill_ground"';
+    expect(check(new Set(['z_yard']))).toEqual([bad]);
+    expect(check()).toEqual(['data/tutorial/drill.json: step "a" zone "z_yard" is not a zone on the map of mission "drill_ground"', bad]);
+  });
+
   it('checks only the fields the runtime reads on that kind', () => {
     expect(
       run([
@@ -153,8 +165,9 @@ describe('tutorialPredicateRefFailures (GH-2454)', () => {
     expect(tutorials.length).toBeGreaterThan(0);
     for (const f of tutorials) {
       const tu = JSON.parse(readFileSync(f, 'utf8')) as { mission: string };
-      const mission: unknown = JSON.parse(readFileSync(join(ROOT, 'data/missions', `${tu.mission}.json`), 'utf8'));
-      expect(tutorialPredicateRefFailures(tu, mission, units, f)).toEqual([]);
+      const mission = JSON.parse(readFileSync(join(ROOT, 'data/missions', `${tu.mission}.json`), 'utf8')) as { map: { file: string } };
+      const map = JSON.parse(readFileSync(join(ROOT, 'data/maps', `${mission.map.file}.json`), 'utf8')) as { zones?: Record<string, unknown> };
+      expect(tutorialPredicateRefFailures(tu, mission, units, f, new Set(Object.keys(map.zones ?? {})))).toEqual([]);
     }
   });
 });

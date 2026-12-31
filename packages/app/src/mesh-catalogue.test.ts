@@ -70,7 +70,8 @@ import {
   CHILD_FIGURE_FILES,
   meshUrl,
   vehicleMeshUrl,
-  MISSION_VEHICLE_PICTURES,
+  unitMeshUrl,
+  MISSION_UNIT_PICTURES,
 } from './mesh-catalogue';
 import { garageModelSource } from './garage-model-source';
 
@@ -533,12 +534,18 @@ describe('mesh catalogue: decor families', () => {
     // The saving has to be real: beit_sahwan_outskirts is arid with no knoll
     // or ridge, so it must not download a cedar, a slab or the olive; and
     // tel_marum is highland with no grove and no cover, so it fetches its
-    // open-ground pass (cedar, boulder, bush, rock) but neither sand -- the
-    // theme keeps none -- nor any grove species but its own. If this ever
+    // open-ground pass (its tree, boulder, bush, rock) but neither sand -- the
+    // theme keeps none -- nor any grove species but its own. Its tree is the
+    // old olive its `land` block names (GH-3187), so the cedar its theme
+    // would grow is not fetched either. If this ever
     // passes trivially (every map wanting every family) the whole decor half
     // of the change is dead weight and should be deleted rather than kept.
     const planned = decorFamiliesFor(parseMap(maps.tel_marum));
-    expect([...planned].sort()).toEqual(['boulder', 'bush', 'cedar', 'grass', 'rock', 'slab']);
+    expect([...planned].sort()).toEqual(['boulder', 'bush', 'grass', 'old_olive', 'rock', 'slab']);
+    // A highland map with no block still fetches the cedar (Tel Marum I carries the block; Qarn Hadid does not).
+    expect(parseMap(maps.qarn_hadid).land).toBeNull();
+    expect([...decorFamiliesFor(parseMap(maps.qarn_hadid))].sort()).toContain('cedar');
+    expect([...decorFamiliesFor(parseMap(maps.tel_marum_1))].sort()).not.toContain('cedar');
   });
 });
 
@@ -564,7 +571,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
     // to it and missing here is a missing key -- both fail `pnpm typecheck`.
     const NAMES = {
       grass: 0, sand: 0, bush: 0, wet_grass: 0, shrub: 0, reed: 0, tree: 0, desert_tree: 0,
-      cedar: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
+      cedar: 0, old_olive: 0, oak: 0, willow: 0, rock: 0, slab: 0, boulder: 0, ditch: 0,
     } satisfies Record<DecorFamilyName, 0>;
     expect(Object.keys(DECOR_MESHES).sort()).toEqual(Object.keys(NAMES).sort());
     for (const f of ['oak', 'willow', 'shrub', 'reed', 'wet_grass'] as const) {
@@ -593,6 +600,7 @@ describe('mesh catalogue: what has a mesh at all', () => {
       tree: 3,
       desert_tree: 3,
       cedar: 3,
+      old_olive: 3,
       oak: 3,
       willow: 3,
       shrub: 3,
@@ -655,7 +663,7 @@ describe('meshPlanFor', () => {
         expect(args.split(',').at(-1)?.trim()).toBe(figuresVar);
       });
       it('the late load calls riggedUnitFiles with the same variable, never the raw rigged file list', () => {
-        expect(main).toContain(`three.loadMeshUnit(typeId, riggedUnitFiles(typeId, ${figuresVar}).map(meshUrl)`);
+        expect(main).toContain(`three.loadMeshUnit(typeId, riggedUnitFiles(typeId, ${figuresVar}).map((file) => unitMeshUrl(file, MISSION_UNIT_PICTURES))`);
         expect(main.split('riggedUnitFiles(').length - 1).toBe(1);
         expect(main).not.toMatch(/rigged\.files|RIGGED_UNIT_MESHES\[[^\]]*\]\.files/);
       });
@@ -688,45 +696,64 @@ describe('meshPlanFor', () => {
   });
 });
 
-describe('which pictures a vehicle is loaded with (GH-3179)', () => {
+describe('which pictures a unit is loaded with (GH-3179)', () => {
   const APP = path.dirname(fileURLToPath(import.meta.url));
   const source = (rel: string): string => readFileSync(path.join(APP, rel), 'utf8');
   const onDisk = (url: string): string => path.resolve(APP, '../../../assets', url.replace(import.meta.env.BASE_URL, ''));
+  const half = (file: string): string => `${import.meta.env.BASE_URL}meshes-half/${file}`;
+  const emptyPlan = (): ReturnType<typeof meshPlanFor> => meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []);
 
   it('a mission takes the half-size set, and every vehicle type has its file there', () => {
-    expect(MISSION_VEHICLE_PICTURES).toBe('half');
+    expect(MISSION_UNIT_PICTURES).toBe('half');
     const ids = Object.keys(VEHICLE_UNIT_MESHES);
     expect(ids.length).toBeGreaterThan(20);
     for (const id of ids) {
-      expect(vehicleMeshUrl(id, 'half'), id).toBe(`${import.meta.env.BASE_URL}meshes-half/${VEHICLE_UNIT_MESHES[id]}`);
+      expect(vehicleMeshUrl(id, 'half'), id).toBe(half(VEHICLE_UNIT_MESHES[id]!));
       expect(vehicleMeshUrl(id, 'full'), id).toBe(meshUrl(VEHICLE_UNIT_MESHES[id]!));
       expect(existsSync(onDisk(vehicleMeshUrl(id, 'half'))), `${id}: no half-size file`).toBe(true);
     }
-    const manifest = meshManifestFor(
-      { ...meshPlanFor(parseMap(maps.beit_sahwan_outskirts), new Set(), []), vehicles: new Set(['mbt_lavi']) },
-      'half',
-    );
-    expect(manifest.vehicles).toEqual([{ id: 'mbt_lavi', url: vehicleMeshUrl('mbt_lavi', 'half') }]);
+    const manifest = meshManifestFor({ ...emptyPlan(), vehicles: new Set(['mbt_lavi']) }, 'half');
+    expect(manifest.vehicles).toEqual([{ id: 'mbt_lavi', url: half('vehicles/mbt_lavi.glb') }]);
+  });
+
+  it('every foot team, civilian and wounded figure has its file there too', () => {
+    const files = Object.values(RIGGED_UNIT_MESHES).flatMap((e) => e.files);
+    expect(files).toEqual(expect.arrayContaining(['inf_squad.glb', 'wounded_kdf.glb', 'civilians/farm_worker.glb']));
+    for (const file of files) {
+      expect(unitMeshUrl(file, 'half'), file).toBe(half(file));
+      expect(unitMeshUrl(file, 'full'), file).toBe(meshUrl(file));
+      expect(existsSync(onDisk(unitMeshUrl(file, 'half'))), `${file}: no half-size file`).toBe(true);
+    }
+  });
+
+  it("a mission's manifest asks for a team's half-size files, and a full one for its full files", () => {
+    const plan = { ...emptyPlan(), rigged: new Set(['inf_squad', 'wounded_kdf']) };
+    const urls = (pictures: 'half' | 'full'): string[] => meshManifestFor(plan, pictures).rigged.flatMap((r) => r.urls);
+    expect(urls('half')).toEqual([half('inf_squad.glb'), half('wounded_kdf.glb')]);
+    expect(urls('full')).toEqual([meshUrl('inf_squad.glb'), meshUrl('wounded_kdf.glb')]);
   });
 
   it('refuses a type it has no model for, by name', () => {
     expect(() => vehicleMeshUrl('mbt_nobody', 'half')).toThrow(/mbt_nobody/);
   });
 
-  it('every mission load in main.ts asks for the mission set, and main.ts spells no vehicle URL of its own', () => {
+  it('every mission load in main.ts asks for the mission set, and main.ts spells no unit URL of its own', () => {
     const main = source('main.ts');
     expect(main).not.toContain('VEHICLE_UNIT_MESHES');
-    const calls = [...main.matchAll(/\b(vehicleMeshUrl|meshManifestFor)\(([^()]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
+    expect(main).not.toContain('.map(meshUrl)');
+    const calls = [...main.matchAll(/\b(vehicleMeshUrl|unitMeshUrl|meshManifestFor)\(([^()]*)\)/g)].map((m) => `${m[1]}(${m[2]})`);
     expect(calls).toEqual([
-      'meshManifestFor(meshPlan, MISSION_VEHICLE_PICTURES)',
-      'vehicleMeshUrl(typeId, MISSION_VEHICLE_PICTURES)',
-      "vehicleMeshUrl('heli_peten_gunship', MISSION_VEHICLE_PICTURES)",
+      'meshManifestFor(meshPlan, MISSION_UNIT_PICTURES)',
+      'unitMeshUrl(file, MISSION_UNIT_PICTURES)',
+      'vehicleMeshUrl(typeId, MISSION_UNIT_PICTURES)',
+      "vehicleMeshUrl('heli_peten_gunship', MISSION_UNIT_PICTURES)",
     ]);
   });
 
   it('the menu scene and the garage keep the full pictures', () => {
     expect(source('front/diorama.ts')).toContain("meshManifestFor(w.plan, 'full')");
     expect(garageModelSource('mbt_lavi')).toEqual({ kind: 'vehicle', url: meshUrl('vehicles/mbt_lavi.glb') });
+    expect(garageModelSource('inf_squad')).toMatchObject({ kind: 'rigged', url: meshUrl('inf_squad.glb') });
   });
 });
 

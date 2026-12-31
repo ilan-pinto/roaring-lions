@@ -8,6 +8,8 @@
  */
 import type { GroveFamily, OpenScatter, TerrainTones } from '../../api';
 
+import type { LandField } from './land-field';
+
 /** Plain-array geometry. No three.js types, so builders stay headless. */
 export interface MeshData {
   /** xyz triples, three.js world space: game tile (x, y) -> (x, height, y). */
@@ -63,6 +65,17 @@ export interface MeshData {
 }
 
 /** Everything a terrain builder is allowed to read. */
+/**
+ * GH-3187: the map's one-tile ridges as humps. `mask` is 1 on each such tile; `top` is the hump's summit there in LEVELS
+ * (read on `mask` tiles only).
+ */
+export interface RidgeHumps {
+  readonly mask: Uint8Array;
+  readonly top: Float32Array;
+  /** Per tile, 1 where the tile is rock (`^`) and NOT a hump: a hump's flank never runs into it (`surface.ts`). */
+  readonly rock: Uint8Array;
+}
+
 export interface TerrainInput {
   width: number;
   height: number;
@@ -89,6 +102,12 @@ export interface TerrainInput {
    * or null means no crown, so every fixture that omits it is unchanged.
    */
   crown?: Uint8Array | null;
+  /**
+   * GH-3187: ridges one tile wide drawn as a HUMP (`crown.ts` `ridgeHumps`, `surface.ts`). Absent or
+   * null on every map that has none, so every fixture that omits it is unchanged. `blocked` has these tiles cleared, as it
+   * has a crown's, and `elevation` holds the ground level beside the ridge there, not the ridge's own.
+   */
+  humps?: RidgeHumps | null;
   /**
    * Which family a grove tile draws -- `TerrainTones.groveFamily`, passed
    * through by `composeTerrain`.
@@ -127,6 +146,49 @@ export interface TerrainInput {
    * `false` is never written, so a dry input is byte-for-byte what it was.
    */
   wet?: true;
+  /**
+   * GH-3187: true cuts every `^` cliff edge into stepped blocks (`cliff.ts`) and lays part of the ridge tops' slabs at the
+   * foot as low fallen stone (`decor-place.ts`). Set from a map's `land.cliffs: "blocks"` (`TerrainTones.cliffs`); absent on
+   * every other map, and `false` is never written, so their input is byte-for-byte what it was.
+   */
+  cliffs?: true;
+  /**
+   * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
+   * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
+   * a wall's foot; `low` places no scrub there and nothing on the rims (`decor-place.ts`). Counted on the three Tel Marum
+   * maps: each object is a draw of its own in every pass on ANGLE.
+   */
+  landDetail?: 'medium' | 'low';
+  /**
+   * GH-3187: true gathers the open ground's grass, scrub, trees and loose stones at cliff feet, benches and boulder fields
+   * and thins them on the open field (`clumps.ts`, `decor-place.ts`). Set from a map's `land.plants: "clumps"`
+   * (`TerrainTones.clumps`); absent on every other map, and `false` is never written.
+   */
+  clumps?: true;
+  /**
+   * GH-3187: true lays the ground out by the land field (`land-field.ts`): a flat rock top holds low shrubs where the field
+   * puts earth in its joints (`decor-place.ts`). Set from a map's `land.ground: "calm"` (`TerrainTones.landform`); absent on
+   * every other map, and `false` is never written.
+   */
+  landform?: true;
+  /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
+  landFields?: true;
+  /** GH-3394: with `landFields`, the field's two bytes lie on the map's low ground instead (`low-ground.ts`): a wadi's bars and
+   *  bed, or a salt flat's crust and damp rim. */
+  lowGround?: 'gravel' | 'salt';
+  /**
+   * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the
+   * ground builder lays the field soil and the house dust into the vertex colours. Built once, at the first terrain build
+   * (`composeTerrainFrom`), so it names the buildings the map started with, as the land program's texture does.
+   */
+  landBake?: LandField;
+  /**
+   * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
+   * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,
+   * where a grove tile draws a low shrub for its tree. Read only with `clumps`. Absent or null keeps no tile clear. It is
+   * made from the map's data alone and never changes in a mission.
+   */
+  treeClear?: Uint8Array | null;
   /**
    * The theme's own yard and roadside prop mixes -- `TerrainTones.propMix`, passed through by
    * `composeTerrain` (GH-871 P3). Absent means the shared mixes. `propPlacements` reads it.

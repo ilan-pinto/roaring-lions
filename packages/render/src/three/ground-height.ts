@@ -40,7 +40,8 @@
  * see rather than the terrace that is no longer drawn.
  */
 import { levelAt, WORLD_PER_LEVEL } from './terrain/shared';
-import { smoothWorldY, surfaceLevel, type TerrainSurface } from './terrain/surface';
+import { humpRiseAt, smoothWorldY, surfaceLevel, type TerrainSurface } from './terrain/surface';
+import { cliffMarkY, type CliffContext } from './terrain/cliff';
 import type { TerrainInput } from './terrain/types';
 
 /** Never mutated, never indexed past its own zero length -- `levelAt` only
@@ -151,14 +152,60 @@ export function tileGroundWorldY(
  * mark near a raised edge stays on its level instead of diving. The decal
  * shader discards what then hangs past the edge. Before a surface exists
  * (`Uint8Array` or null) this is `groundWorldY`.
+ *
+ * GH-3187: on a map that cuts its cliffs (`cliff`, else null) a wall's face may stand back from its tile's line, with the
+ * open ground carried in to it as a floor. That floor rises a little toward the face, so the smooth field under the tile
+ * lies UNDER it and a crater stopped on the tile's line, a ruled edge a metre short of the rock. Over the floor a vertex
+ * takes the floor's own height; over the rock it keeps the smooth field, sunk where a low ledge would let it show
+ * (`cliffMarkY`).
  */
 export function decalGroundY(
   elevation: ElevationSource,
   width: number,
   height: number,
   x: number,
-  y: number
+  y: number,
+  cliff: CliffContext | null = null
 ): number {
-  if (isSurface(elevation)) return smoothWorldY(elevation, x, y);
+  if (isSurface(elevation)) {
+    const under = smoothWorldY(elevation, x, y);
+    if (cliff === null) return under;
+    return cliffMarkY(cliff, x, y, under) ?? under;
+  }
   return groundWorldY(elevation, width, height, x, y);
+}
+
+/** GH-3187: how far over the ground under its unit's centre a unit's ring may stand on a ridge's flank, in world units:
+ *  a tenth of a tile, 0.3 m. */
+export const RING_RISE_LIMIT = 0.1;
+
+/**
+ * GH-3187 (the manager, 29 Dec 2026): the height a unit's RING takes at `(x, y)`, where `centreY` is the height of a mark
+ * under the unit's own centre (`decalGroundY` there).
+ *
+ * A ring is a mark about a unit, not on the land: on a ridge's flank it does not climb with the ground as a scorch does.
+ * Where the ridge's rise would carry it more than `RING_RISE_LIMIT` over the ground under the unit's centre it stays at
+ * that height and runs on UNDER the ridge, hidden by the ridge's own depth: it is never lifted over the ground and never
+ * drawn through it (the ring material tests depth and writes none).
+ *
+ * Only a ridge's rise is held: over the limit the ring takes the ground's height LESS the ridge's rise there, and no less
+ * than the limit. On a plain hillside the rise is 0 and the ring follows the slope as it does on every map: there the
+ * unit stands on the slope with it, and a ring held level would dig into the hill on one side and hang in the air on the
+ * other. So where the hillside a ridge stands on is itself over the limit, the ring lies on that hillside. On a surface
+ * with no one-tile ridge, and on a raw grid, this is `decalGroundY` and nothing else is read.
+ */
+export function ringGroundY(
+  elevation: ElevationSource,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  centreY: number,
+  cliff: CliffContext | null = null
+): number {
+  const drawn = decalGroundY(elevation, width, height, x, y, cliff);
+  if (!isSurface(elevation) || elevation.humps === undefined) return drawn;
+  const top = centreY + RING_RISE_LIMIT;
+  if (drawn <= top) return drawn;
+  return Math.max(top, drawn - humpRiseAt(elevation, x, y) * WORLD_PER_LEVEL);
 }

@@ -203,6 +203,15 @@ describe('attack (GH-420)', () => {
     expect(cursorFor({ ...refusal, cantPenetrate: undefined, refused: true }, { hostile: true, blocked: false })).toBe('protected');
   });
 
+  it('GH-3282: a click that only halts teams with no rounds reads blocked; with somebody acting it reads their verb', () => {
+    const stay: Resolution = { intents: [{ kind: 'halt', ids: [5] }], roe: 'free', marker: false, outOfRounds: 'all' };
+    expect(cursorFor(stay, { hostile: true, blocked: false })).toBe('blocked');
+    // Inside a building there is not even the halt.
+    expect(cursorFor({ ...stay, intents: [] }, { hostile: true, blocked: false })).toBe('blocked');
+    const mixed: Resolution = { intents: [{ kind: 'attack', ids: [4], target: 9 }, { kind: 'halt', ids: [5] }], roe: 'free', marker: true, outOfRounds: 'some' };
+    expect(cursorFor(mixed, { hostile: true, blocked: false })).toBe('attack');
+  });
+
   it('I1: a wholly pinned targeted order reads pinned, as a pinned attack-move does', () => {
     expect(cursorFor(targeted(), { hostile: true, blocked: false, pinned: true })).toBe('pinned');
     expect(cursorFor(targeted(), { hostile: true, blocked: false, pinned: false })).toBe('attack');
@@ -212,8 +221,10 @@ describe('attack (GH-420)', () => {
 describe('ANIMATED_CURSORS follows the approved sheet', () => {
   it('animates the wired sights at ORDER_SIGHT\'s own frame counts and rates, plus charge and demolish', () => {
     expect(Object.keys(ANIMATED_CURSORS).sort()).toEqual(
-      ['advance', 'attack', 'barrage', 'charge', 'defuse', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
+      ['advance', 'attack', 'barrage', 'charge', 'defuse', 'demolish', 'formationAmbush', 'formationAttack', 'formationColumn', 'move', 'moveOnly', 'patrol', 'repair', 'rescue', 'smoke', 'smokeScreen', 'strike', 'sweep']
     );
+    // GH-10 S4: the repair cursor is the rescue's art, so it steps at the rescue's rate.
+    expect(ANIMATED_CURSORS.repair).toEqual(ANIMATED_CURSORS.rescue);
     for (const [name, id] of Object.entries(SIGHT_OF)) {
       const spec = ORDER_SIGHT[id];
       expect({ name, anim: ANIMATED_CURSORS[name as keyof typeof ANIMATED_CURSORS] }).toEqual({
@@ -573,7 +584,7 @@ describe('the armed cursor of each support kind (S-F)', () => {
   // `barrage: anim('strike')` back in ANIMATED_CURSORS reddens the third line
   // (strike is 6 x 267 ms, the barrage 6 x 250).
   it('draws the barrage and the screen with sights of their own, not the strike\'s and the smoke order\'s', () => {
-    expect(CURSOR_ALIAS).toEqual({ moveOnly: 'move', attack: 'advance', 'tunnel-enter': 'garrison', defuse: 'charge' });
+    expect(CURSOR_ALIAS).toEqual({ moveOnly: 'move', attack: 'advance', 'tunnel-enter': 'garrison', defuse: 'charge', repair: 'rescue' });
     expect({ barrage: SIGHT_OF.barrage, smokeScreen: SIGHT_OF.smokeScreen }).toEqual({ barrage: 'barrage', smokeScreen: 'smokeScreen' });
     expect(ANIMATED_CURSORS.barrage).toEqual({ frames: 6, intervalMs: 250 });
     expect(ANIMATED_CURSORS.smokeScreen).toEqual({ frames: 6, intervalMs: 300 });

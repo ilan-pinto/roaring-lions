@@ -25,6 +25,7 @@ import { worksMarkSvg } from './mark';
 import { roleBadgeSvg } from './role';
 import { symbolSvg } from './symbol';
 import { bindTip } from './tooltip';
+import { watchDockFit } from './dock-fit';
 import {
   buildLine,
   lineName,
@@ -261,6 +262,8 @@ export class ReinforcementDock {
    *  additionally drop its listeners and the app-wide Escape hook if this
    *  dock's tip happens to be the one showing when the mission ends. */
   private readonly tipDisposers: Disposer[] = [];
+  /** GH-3384: keeps the grid under the radio box (`dock-fit.ts`). */
+  private readonly unfit: Disposer;
   /** The header's population readout. Built once, hidden while the mission is
    *  uncapped; unlike the credit chip it CHANGES (units die, builds queue), so
    *  `refresh()` repaints it. `popShown` is what is painted, so the 4 Hz beat
@@ -366,6 +369,7 @@ export class ReinforcementDock {
 
     this.el.append(head, this.linesEl, grid);
     host.appendChild(this.el);
+    this.unfit = watchDockFit(this.el, grid, host);
     this.refresh();
   }
 
@@ -393,6 +397,7 @@ export class ReinforcementDock {
   }
 
   destroy(): void {
+    this.unfit();
     for (const off of this.tipDisposers) off();
     this.el.remove();
   }
@@ -624,6 +629,7 @@ export class ReinforcementDock {
         unaffordable: t('works.refuse.unaffordable'),
         none_left: t('works.refuse.none_left'),
         needs_engineers: t('works.refuse.needs_engineers'),
+        needs_blade: t('works.refuse.needs_blade'),
         no_line_slot: t('works.refuse.no_line_slot'),
       };
       this.opts.note(t('dock.note.locked', { name, reason: escapeHtml(reason[state.state]) }), 'warn');
@@ -801,16 +807,16 @@ export class ReinforcementDock {
       tile.state = st.state;
       tile.el.dataset.state = st.state;
       tile.left.textContent = t('dock.works.left', { left: st.left, max: st.max });
-      const word =
-        st.state === 'locked'
-          ? t('dock.lock.locked')
-          : st.state === 'needs_engineers'
-            ? t('dock.lock.engineers')
-            : st.state === 'none_left'
-              ? t('dock.lock.noneLeft')
-              : st.state === 'no_line_slot'
-                ? t('dock.lock.noLine')
-                : '';
+      const lockWord: Record<WorksTileState['state'], string> = {
+        ready: '',
+        unaffordable: '',
+        locked: t('dock.lock.locked'),
+        needs_engineers: t('dock.lock.engineers'),
+        needs_blade: t('dock.lock.blade'),
+        none_left: t('dock.lock.noneLeft'),
+        no_line_slot: t('dock.lock.noLine'),
+      };
+      const word = lockWord[st.state];
       tile.lock.textContent = word;
       tile.el.setAttribute('aria-label', word === '' ? tile.offer.name : `${tile.offer.name} — ${word}`);
     }

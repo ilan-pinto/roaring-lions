@@ -125,7 +125,7 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-fence', match: /^art\/meshes\/buildings\/fence(_wreck)?\.glb$/, kind: 'generator', source: 'tools/buildings/export_meshy_fence.py', evidence: 'export_meshy_fence.py OUT_IDLE / OUT_WRECK' },
   { id: 'meshy-hall', match: /^art\/meshes\/buildings\/hall(_wreck)?\.glb$/, kind: 'generator', source: 'tools/buildings/export_meshy_hall.py', evidence: 'export_meshy_hall.py OUT_IDLE / OUT_WRECK' },
   { id: 'gate-wrecks', match: /^art\/meshes\/buildings\/(compound_gate|compound_gate_ns)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_gate.py', evidence: 'export_gate.py OUT_GATE_WRECK / OUT_GATE_NS_WRECK (the standing gates fall to the stem .blend the same script saves)' },
-  { id: 'barrier-wrecks', match: /^art\/meshes\/buildings\/(sandbag_post|sandbag_wall|t_wall)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_barriers.py', evidence: 'export_barriers.py OUT_*_WRECK (the standing barriers fall to the stem .blend the same script saves)' },
+  { id: 'barrier-wrecks', match: /^art\/meshes\/buildings\/(sandbag_post|sandbag_wall|t_wall|concertina_wire|earth_berm|rubble_barricade|jersey_barrier)_wreck\.glb$/, kind: 'generator', source: 'tools/buildings/export_barriers.py', evidence: 'export_barriers.py OUT_*_WRECK (the standing barriers fall to the stem .blend the same script saves)' },
   {
     id: 'field-works',
     match: /^art\/meshes\/buildings\/(kdf_(aid_post|intel_centre|medic_station|outpost|workshop)(_construction|_wreck)?|kdf_forward_camp_(construction|wreck)|militia_(field_clinic|firing_position|observation_post|weapons_workshop)(_wreck)?)\.glb$/,
@@ -138,6 +138,7 @@ export const RULES: readonly Rule[] = [
   { id: 'meshy-world', match: /^art\/meshes\/campaign\/sahar_basin\.glb$/, kind: 'generator', source: 'tools/campaign/export_meshy_world.py', evidence: 'export_meshy_world.py OUT_DEFAULT; art/src/campaign/sahar_basin.blend is tools/render_campaign_map.py\'s August board scene' },
   { id: 'meshy-decor', match: /^art\/meshes\/decor\/(boulder|bush|desert_tree|grass|rock|sand|slab|tree)_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_decor.py', evidence: 'export_meshy_decor.py "Writes ... art/meshes/decor/<family>_<variant>.glb", FAMILY_TARGET', scriptBuildsSuffix: /_[0-2]$/ },
   { id: 'meshy-cedar', match: /^art\/meshes\/decor\/cedar_[0-2]\.glb$/, kind: 'generator', source: 'tools/terrain/fit_meshy_cedar.py', evidence: 'fit_meshy_cedar.py "OUTPUT: art/meshes/decor/cedar_{0,1,2}.glb"', scriptBuildsSuffix: /_[0-2]$/ },
+  { id: 'code-olive', match: /^art\/meshes\/decor\/olive_0\.glb$/, kind: 'generator', source: 'tools/terrain/build_olive.py', evidence: 'build_olive.py "OUTPUT: `art/meshes/decor/olive_0.glb` and `art/src/terrain/highland/olive_0.blend`"; built by code, no source model' },
   { id: 'meshy-ditch', match: /^art\/meshes\/decor\/ditch_0\.glb$/, kind: 'generator', source: 'tools/terrain/export_meshy_ditch.py', evidence: 'export_meshy_ditch.py OUT_DIR, art/meshes/decor/ditch_0.glb' },
   {
     id: 'meshy-props',

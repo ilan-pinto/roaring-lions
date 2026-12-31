@@ -1,4 +1,4 @@
-// GH-1360 S5b: the plan sweep's pinned lost-seed sets (sweep-rate-bound.ts). Every seed is a literal read off the sweep on the S5b head over origin/dev of 15 Dec 2026. The sweep is
+// GH-1360 S5b: the plan sweep's pinned lost-seed sets (sweep-rate-bound.ts). Every seed is a literal read off the sweep (S5b head, 15 Dec 2026; tightened by GH-3158). The sweep is
 // deterministic, so the pin is a SET of seeds, not a count: a different lost seed is a different fight and goes red. The "one notch tighter" cases are the proof that each pin is
 // the measured one and not a loose ceiling: the same measured seeds fail against it.
 import { describe, expect, it } from 'vitest';
@@ -7,17 +7,17 @@ import { SWEEP_PINNED_MISSES, sweepVerdict } from './sweep-rate-bound';
 /** The sweep's seeds: 424242 and 1 to 29, thirty deep. */
 const SEEDS: readonly number[] = [424242, ...Array.from({ length: 29 }, (_, i) => i + 1)];
 
-/** The pinned 30-seed sweep on the S5b head: label -> seeds not won. */
+/** The pinned 30-seed sweep: label -> seeds not won. */
 const MEASURED: Readonly<Record<string, readonly number[]>> = {
-  jurf_nadi_3_clearance: [5, 8],
-  mina_sahil_1_buildup: [9],
+  jurf_nadi_4_subterranean: [15],
+  'jurf_nadi_2_foothold (barrier line)': [19],
 };
 
-describe('the plan sweep pins the lost seeds of two plans, and holds every other plan to every seed', () => {
-  it('the table is exactly the two missions, with the measured seeds as literals', () => {
+describe('the plan sweep pins the lost seeds of one plan, and holds every other plan to every seed', () => {
+  it('the table is exactly the one mission, with the measured seed as a literal', () => {
     expect(Object.fromEntries(Object.entries(SWEEP_PINNED_MISSES).map(([k, v]) => [k, [...v]]))).toEqual({
-      jurf_nadi_3_clearance: [5, 8],
-      mina_sahil_1_buildup: [9],
+      jurf_nadi_4_subterranean: [15],
+      'jurf_nadi_2_foothold (barrier line)': [19],
     });
   });
 
@@ -53,10 +53,17 @@ describe('the plan sweep pins the lost seeds of two plans, and holds every other
     expect(sweepVerdict(label, [], SEEDS.slice(0, 12))).toEqual({ ok: true }); // a shallower sweep is not judged stale
   });
 
-  it('jurf_nadi_3 losing only one of its two pinned seeds is stale for the other', () => {
-    const v = sweepVerdict('jurf_nadi_3_clearance', [5], SEEDS);
+  it('a plan losing only one of two pinned seeds is stale for the other', () => {
+    const v = sweepVerdict('jurf_nadi_3_clearance', [5], SEEDS, { jurf_nadi_3_clearance: [5, 8] });
     expect(v.ok).toBe(false);
     expect(v.failure).toContain('{8}');
+    expect(v.failure).toContain('stale pin');
+  });
+
+  // Save epoch 11: jurf_nadi_3 has no entry on the joined tree (GH-3158 won seed 5, GH-3113 wins seed 8), so either seed lost again is red, as for any plan outside the table.
+  it.each([5, 8])('jurf_nadi_3 losing seed %i again (pinned until save epoch 11) is red', (seed) => {
+    expect(Object.hasOwn(SWEEP_PINNED_MISSES, 'jurf_nadi_3_clearance')).toBe(false);
+    expect(sweepVerdict('jurf_nadi_3_clearance', [seed], SEEDS).ok).toBe(false);
   });
 
   it('a shallower sweep judges only the pinned seeds it played: seed 9 is not in an 8-seed sweep, so mina_sahil_1 losing nothing there passes', () => {

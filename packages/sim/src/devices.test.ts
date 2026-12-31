@@ -49,6 +49,22 @@ interface Small {
   jeep: number;
 }
 
+/** mulberry32's next u32 from a stream word, written out from the algorithm (the test's own oracle: it does not call the sim's). */
+function mulberry32(state: number): number {
+  const a = (state + 0x6d2b79f5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = ((t + Math.imul(t ^ (t >>> 7), 61 | t)) | 0) ^ t;
+  return (t ^ (t >>> 14)) >>> 0;
+}
+
+/** The standard normal's cumulative curve, in floating point (Abramowitz and Stegun 26.2.17, good to 1e-7). */
+function phi(z: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+  const p = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - p : p;
+}
+
 function small(seed = 77): Small {
   const sim = new Sim({ seed, width: 24, height: 12, capacity: 32 });
   const t: Small = {
@@ -342,6 +358,38 @@ describe('the blast', () => {
     expect(deviceStreams(w.sim)[0]).toBe((devices[0] + MULBERRY_STEP) >>> 0);
     expect((internals(w.sim).lastDamagedTick as Int32Array)[tank]).toBe(0);
     expect(w.sim.state.suppression[tank]).toBeGreaterThan(0);
+  });
+
+  // Design test 5: the event carries the hull roll in full. Two independent oracles, neither reading the sim: the roll is the device
+  // stream's own next draw (mulberry32 written out here, from the stream word read before the step), and the chance is the normal
+  // curve at (penetration - armour) / (0.12 x penetration), in floating point from the authored numbers 120 and 100.
+  // Mutations: the roll taken as `>>> 15`; the chance as `fx.normCdf(-z)`; `penetrated` written as `roll <= pPen` cannot be told apart
+  // here (the roll is not on the edge) and is not claimed.
+  it('test 5: the event carries the roll and its chance: the device stream\'s own draw against the curve at 120 on 100', () => {
+    const w = small();
+    w.sim.addDevice('dw_charge', 6, 5, 1);
+    w.sim.spawn(w.tank, 0, at(6.5), at(5.5));
+    const before = deviceStreams(w.sim)[0];
+    const [e] = detonations(step(w.sim));
+    expect(e.hull?.roll).toBe(mulberry32(before) >>> 16);
+    const z = (120 - 100) / (0.12 * 120);
+    expect((e.hull?.pPen ?? 0) / 65536).toBeCloseTo(phi(z), 2); // 0.918
+    expect(e.hull?.pPen).toBeGreaterThan(0.9 * 65536);
+    expect(e.hull?.pPen).toBeLessThan(0.93 * 65536);
+    expect(e.hull?.penetrated).toBe((e.hull?.roll ?? 0) < (e.hull?.pPen ?? 0));
+  });
+
+  // The other end of the curve: 120 on 400 is nineteen deviations short, so the chance is nil and any roll bounces.
+  // Mutation: the bounce's event written with `penetrated: true`.
+  it('test 5: a bounce\'s event says so: a nil chance at 120 on 400, the same stream\'s draw, not penetrated', () => {
+    const w = small();
+    w.sim.addDevice('dw_charge', 6, 5, 1);
+    w.sim.spawn(w.bunker, 0, at(6.5), at(5.5));
+    const before = deviceStreams(w.sim)[0];
+    const [e] = detonations(step(w.sim));
+    expect(e.hull?.roll).toBe(mulberry32(before) >>> 16);
+    expect(e.hull?.pPen).toBeLessThan(66); // under a thousandth
+    expect(e.hull?.penetrated).toBe(false);
   });
 
   // Mutation: splashDirect given the owner's side to skip (a side filter): the owner's squad is then unhurt.

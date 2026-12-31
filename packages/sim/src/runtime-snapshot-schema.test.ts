@@ -13,7 +13,7 @@ import {
   reliefEconomySetup,
 } from './golden-worlds.test-helper';
 import { fx } from './fixed';
-import { MissionRuntime } from './mission';
+import { MissionRuntime, type MissionContext, type MissionJson } from './mission';
 import {
   RUNTIME_REF_RULES,
   RUNTIME_ROW_SETS,
@@ -42,8 +42,9 @@ import {
 } from './runtime-snapshot-schema.test-helper';
 import { walkForward } from './runtime-forward-world.test-helper';
 import { walkVersusWorks } from './runtime-versus-works-world.test-helper';
+import { walkSurrender } from './runtime-surrender-world.test-helper';
 import { sinkWorld, walkSink, type Checkpoint } from './runtime-sink-world.test-helper';
-import type { Sim } from './sim';
+import { Sim } from './sim';
 
 // The completeness gate for the runtime snapshot schema (net sim snapshot S2, Task 1). It reflects
 // over live `MissionRuntime`s (`runtime-snapshot-schema.test-helper.ts`) and fails, naming the
@@ -228,15 +229,26 @@ describe('runtime snapshot schema: completeness over the versus works world', ()
   }, 60_000);
 });
 
+describe('runtime snapshot schema: completeness over the surrender world', () => {
+  it('every property has a row and every row a property, with a real surrender and aimed fire on the prisoner', () => {
+    const seen = new Set<string>();
+    walkSurrender((c) => {
+      expect(checkRuntime(c.label, c.rt, c.sim, seen), c.label).toEqual([]);
+    });
+    // The `when: 'surrender'` row is populated in this world and in no other: it is checked against a real value.
+    expect(seen.has('MissionRuntime.aimedAtPrisoner')).toBe(true);
+  }, 60_000);
+});
+
 describe('runtime snapshot schema: the table itself', () => {
-  it('the 108 rows are in creation order, each name once', () => {
+  it('the 110 rows are in creation order, each name once', () => {
     // 100, then the four side-1 works rows of a works-only runtime (versus field works), which every runtime HAS, then
     // E8's `abductPace` (GH-1438, the escort's pacing word per trigger), then officers S7's `officerIds` and S6's
-    // two priority-call words (GH-298).
+    // two priority-call words (GH-298), then `tunnelsSeen` (GH-3374).
     const { rt } = economySetup(ECONOMY_SEED);
     expect(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).toEqual(Object.keys(rt));
-    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(108);
-    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(108);
+    expect(RUNTIME_SNAPSHOT_SCHEMA).toHaveLength(110);
+    expect(new Set(RUNTIME_SNAPSHOT_SCHEMA.map((r) => r.name)).size).toBe(110);
   });
 
   it('the classes are exactly the ones the design names; everything else is state', () => {
@@ -435,12 +447,43 @@ describe('runtime snapshot schema: the census', () => {
     // The officer world (GH-298 S7) alone fills `officerIds`; the complaints are read, for no other spec walks it.
     const officer = officerRuntimeWorld(MAYA);
     expect(checkRuntime('officer@0', officer.rt, officer.sim, seen)).toEqual([]);
+    walkSurrender((c) => void checkRuntime(c.label, c.rt, c.sim, seen));
+    // `tunnelsSeen` (GH-3374): no replay world has a collapse objective over two routes, so this one fills it.
+    const tunnels = tunnelsSeenWorld();
+    expect(checkRuntime('tunnels@1', tunnels.rt, tunnels.sim, seen)).toEqual([]);
     const unexercised = ALL_KEYS.filter((k) => !seen.has(k)).sort();
     // A row that appears here has only ever been checked against an empty container or a null: its
     // kind is the schema's claim from reading `mission.ts`, not something a live value confirmed.
     expect(unexercised).toEqual([...UNEXERCISED_IN_SIM_WORLDS].sort());
   }, 60_000);
 });
+
+/** A two-route collapse objective with one route identified, stepped once so the runtime has remembered it. */
+function tunnelsSeenWorld(): { sim: Sim; rt: MissionRuntime } {
+  const sim = new Sim({ seed: 7, width: 24, height: 16, capacity: 16 });
+  const routes: NonNullable<MissionContext['tunnels']> = [
+    { id: 'a', points: [[3, 3], [12, 3]], dig_tiles_per_s: 1 },
+    { id: 'b', points: [[4, 6], [12, 6]], dig_tiles_per_s: 1 },
+  ];
+  for (const r of routes) sim.addTunnel(r);
+  const mission: MissionJson = {
+    id: 'tunnels_seen',
+    map: { file: 'none' },
+    ledger: { requires: [], produces: [] },
+    starting_force: [],
+    objectives: [{ id: 'o', type: 'collapse', primary: true, target: 'district', seconds: 300 }],
+  };
+  const rt = new MissionRuntime(sim, mission, {
+    typeIdOf: () => 0,
+    markers: {},
+    zones: { district: [2, 2, 8, 8] },
+    tunnels: routes,
+  });
+  rt.start();
+  sim.identifyTunnelTo(0, 0);
+  rt.step([]);
+  return { sim, rt };
+}
 
 // --- the aliasing census (Task 2) ---------------------------------------------------------------------
 // A runtime is a graph, not a tree: several objects are held by two or more paths. A codec that walks the
@@ -465,6 +508,7 @@ function censusOfSimWorlds(): ReturnType<typeof newCensus> {
   walkSink(at);
   walkForward(at);
   walkVersusWorks(at);
+  walkSurrender(at);
   return acc;
 }
 
@@ -606,6 +650,7 @@ describe('runtime snapshot schema: the aliasing census can fail', () => {
     walkSink(at);
     walkForward(at);
     walkVersusWorks(at);
+    walkSurrender(at);
     return out;
   })();
 
@@ -824,14 +869,15 @@ describe('runtime snapshot schema: the kind checks added in Task 2 can fail', ()
 // Task 4's witness needs real FIGHTS for every row it claims to cover. These rows are populated by the
 // synthetic SINK world alone (no economy or relief replay fills them): a row on this list has been
 // checked against a real value, but no real match has ever produced one. Pinned, so a replay that starts
-// filling one turns the spec red and the list shrinks, rather than going stale.
-const ROWS_ONLY_THE_SINK_WORLD_FILLS: readonly string[] = [
+// filling one turns the spec red and the list shrinks, rather than going stale. (Two rows are another world's: `abductPace`
+// the abduct world's and `aimedAtPrisoner` the surrender world's, GH-18 B2; the replays fill neither.)
+const ROWS_ONLY_ONE_WORLD_FILLS: readonly string[] = [
   'CivilianFlight.evacuatedSet', 'CivilianFlight.fledSet', 'MissionRuntime.aimedAtWounded', 'MissionRuntime.appendedAnchors', 'MissionRuntime.civIds',
   'MissionRuntime.collapseTargets', 'MissionRuntime.enemyLast', 'MissionRuntime.enemyMenu', 'MissionRuntime.entityRoster',
-  'MissionRuntime.abductPace', 'MissionRuntime.externallyCompleted', 'MissionRuntime.firedTriggers', 'MissionRuntime.marked', 'MissionRuntime.markedThisMission',
+  'MissionRuntime.abductPace', 'MissionRuntime.aimedAtPrisoner', 'MissionRuntime.externallyCompleted', 'MissionRuntime.firedTriggers', 'MissionRuntime.marked', 'MissionRuntime.markedThisMission',
   'MissionRuntime.officerIds', 'MissionRuntime.onLoan', 'MissionRuntime.patrols', 'MissionRuntime.pendingIntelEvents', 'MissionRuntime.razeExempt',
   'MissionRuntime.razeTargets', 'MissionRuntime.rescuedBack', 'MissionRuntime.roeGainJudged', 'MissionRuntime.rosterPool',
-  'MissionRuntime.routeFoundBy', 'MissionRuntime.spawnedWaves', 'MissionRuntime.tags', 'MissionRuntime.ventXY',
+  'MissionRuntime.routeFoundBy', 'MissionRuntime.spawnedWaves', 'MissionRuntime.tags', 'MissionRuntime.tunnelsSeen', 'MissionRuntime.ventXY',
   'MissionRuntime.worksList', 'MissionRuntime.worksOfferList', 'MissionRuntime.worksPending', 'MissionRuntime.worksSites',
   'MissionRuntime.worksOfferList1', 'MissionRuntime.worksPending1', 'MissionRuntime.worksSites1', 'MissionRuntime.appendedAnchors1',
   'MissionRuntime.worksStructures', 'MissionRuntime.woundParentOf', 'MissionRuntime.woundedIn', 'MissionRuntime.zoneDeductedAt',
@@ -847,6 +893,6 @@ describe('runtime snapshot schema: which rows only the sink world fills', () => 
     const seen = new Set<string>();
     walkEconomy(ECONOMY_TICKS_CHECKED, (c) => void checkRuntime(c.label, c.rt, c.sim, seen));
     walkRelief(RELIEF_TICKS_CHECKED, (c) => void checkRuntime(c.label, c.rt, c.sim, seen));
-    expect(ALL_KEYS.filter((k) => !seen.has(k)).sort()).toEqual([...ROWS_ONLY_THE_SINK_WORLD_FILLS].sort());
+    expect(ALL_KEYS.filter((k) => !seen.has(k)).sort()).toEqual([...ROWS_ONLY_ONE_WORLD_FILLS].sort());
   }, 60_000);
 });

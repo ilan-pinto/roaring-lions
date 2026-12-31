@@ -51,6 +51,7 @@ import {
   type MissionEvent,
   type MissionJson,
   type SimEvent,
+  type StructureType,
   type TunnelRouteJson,
   type UnitTypeJson,
 } from '@lions/sim';
@@ -62,7 +63,6 @@ import {
   BattleAudio,
   RAGDOLL_SHOWCASE_CAP,
   TERRAIN_DECOR,
-  isHostileSide,
   isOwnSide,
   ownsRoute,
   type AudioManifest,
@@ -109,11 +109,11 @@ import {
 // `content-wiring.test.ts` walks this file's static import graph and goes red if it reaches the JSON again.
 import { isMapId, loadMap, loadMaps, loadMission } from '@lions/data/content-lazy';
 import './ui/theme.css';
-import { siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
+import { placementRefusalKey, siteOfSelection, siteSelection, worksCardModel, worksEventNotice, worksLegendKeys, worksPreview, worksRings, worksShapeOf, type WorksShape } from './ui/works-model';
 import { sandboxWorksBuilders, sandboxWorksMission, worksTypeIdsFor } from './sandbox-works';
 import { Hud, type HudCommanderInfo, type MissionView, type OrderHandlers, type Tone } from './ui/hud';
 import { hintFor, loadSeen, markSeen } from './ui/hint-model';
-import { createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
+import { anyEnemyPinned, createShownTimer, incomeHeld, loadHintsSeen, markHintSeen, owedRule, type HintContext } from './ui/hint-rules';
 import { portraitIds, unitIcon, unitPlate } from './ui/portrait';
 import { mountBelowGround, type BelowGroundStrip } from './ui/below-ground';
 import { trackCloseup } from './ui/garage-closeup';
@@ -158,7 +158,7 @@ import { withGroundPhoto } from './ui/ground-photo';
 import { answered as promptAnswered, asked as promptAsked, ignored as promptIgnored, readPromptState, shouldAsk, writePromptState } from './feedback/prompt-policy';
 import { ReplayRecorder, replayStartPicks } from './feedback/replay';
 import { afterAction, promotionsBetween } from './ui/after-action';
-import { livingHostiles } from './ui/withdrew';
+import { livingHostiles, prisonersTaken } from './ui/withdrew';
 import { outcomeMoment, outcomeMomentOptions } from './ui/outcome-moment';
 import { beatCamera, beatFocus, beatPose, beatThenReport, hideForBeat, type BeatCamera } from './ui/outcome-beat';
 import type { SettingsDeps } from './ui/settings-panel';
@@ -199,7 +199,7 @@ import { briefingBeats, briefingHoldsDeployment, broughtFor, showDownloadProgres
 import { INTRO_MS, foldGeometry, introCamera, introPlan, introStartPose, introToward, type IntroCamera } from './ui/mission-intro';
 import { runMissionIntro, type IntroRun } from './ui/mission-intro-run';
 import { briefingGlance, objectiveClock } from './ui/briefing-glance';
-import { groundMarks } from './ui/ground-marks';
+import { briefingObjectives, groundMarks } from './ui/ground-marks';
 import { briefingSections, pickBriefingImage } from './ui/briefing-sections';
 import { deployRosterView } from './ui/deploy-roster';
 import { deployedLedger, type DeploySelection } from './ui/deploy-select';
@@ -218,6 +218,7 @@ import { escapeHtml } from './ui/escape-html';
 import { watchSmallScreen } from './ui/small-screen';
 import { watchNoGpu } from './ui/no-gpu';
 import { bootFailureCard, bootFailureKind, guardBoot, mountErrorCard, mountInterrupted, watchContextLoss } from './ui/boot-failure';
+import { errorStopCovers, missionStop, reportUncaught } from './mission-stop';
 import { webgl2Available } from './ui/webgl-probe';
 import { gpuOf } from './gpu-flag';
 import { frameLoopFrozen, setFrameLoopFrozen } from './frame-freeze';
@@ -253,16 +254,19 @@ import {
   type IntentWorld,
 } from './input/intents';
 import { ANIMATED_CURSORS, type CursorName } from './input/cursor';
-import { cursorAt, pointerPoint, simIntentWorld, type PointerView } from './input/pointer';
+import { cursorAt, pointerPoint, simBreachWorld, simIntentWorld, type PointerView } from './input/pointer';
+import { breachHoverLine, breachTeamSelected, resolveBreachOrder } from './input/breach';
 import { aimFootprint, callSupport, supportAim } from './input/support-call';
 import { callRally, canRally } from './input/rally-call';
 import { beginPatrol, patrolClick, patrolPointOk, type PatrolDraft } from './input/patrol';
 import { formationIds } from './input/formation';
 import { createFormationArming } from './input/formation-arming';
 import { formationClosedReason, formationsOpenIn, roomKindOf } from './net/versus-formations';
+import { breachOpenIn } from './net/versus-breach';
 import { formationRow } from './ui/formation-model';
 import { formationClassOfUnit, formationUnitFacts } from './ui/formation-sim';
 import { callCancelWorks, callWorks, type WorksSeat } from './input/works-call';
+import { planRun, runBuildSeconds, runFromDrag, type RunPlan } from './input/works-run';
 import { cursorAnimDriver } from './input/cursor-anim';
 import { prefersReducedMotion, prefersSaveData } from './ui/motion';
 import { firstLaunchIntro, introAvailable, replayIntro } from './ui/intro';
@@ -307,7 +311,8 @@ import {
   civilianFiguresOf,
   meshManifestFor,
   vehicleMeshUrl,
-  MISSION_VEHICLE_PICTURES,
+  unitMeshUrl,
+  MISSION_UNIT_PICTURES,
   dracoDecoderPath,
 } from './mesh-catalogue';
 import { rendererOptionsFor } from './renderer-options';
@@ -319,6 +324,7 @@ import { bootFlags } from './boot-flags';
 import { withSoftParticles } from './soft-flag';
 import { withAntiTile } from './antitile-flag';
 import { withTerrain2 } from './terrain2-flag';
+import { withLandGround } from './land-ground';
 // GH-1500 follow-up (lead ruling 16 Nov 2026): the versus and chat code loads on demand. `./versus-kit` (a dynamic import, below) holds the
 // room's transport, lobby wiring, snapshot, chat, advisor, scoreboard and end screen; this file takes ONLY its types. What stays static is
 // small and runs outside a room too (`LocalTransport`, ownership, pause copy, the frame step); `versus-kit-wiring.test.ts` pins the boundary.
@@ -411,13 +417,14 @@ import { commanderPortraitUrl } from './portrait-catalogue';
 import { selectLedgerStore, type SelectedStore } from './account/select-store';
 import type { SyncHandle } from './account/sync';
 import { isAccountStore } from './account/account-store';
+import { carriesCampaign } from './account/outbox';
 import type { SpendFlow } from './account/spend-flow';
 import { creditControls, garageServerMode, serverControls } from './account/garage-server';
-import { opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
+import { floorMsOf, opIdsOf, requestMissionStart, victoryCoinLine, victoryCreditLine } from './account/mission-flow';
 import { markNever, markShown, promptDue, saveMoment } from './account/prompt';
 import { readHeld, type HeldItem } from './account/local-held';
 import { creditsOnServer, type CampaignLedger, type LedgerStore, type LostRecord } from './ledger-store';
-import { freshLanding, menuNewCampaign } from './shell/new-campaign';
+import { askNewCampaign, freshDeclined, freshLanding, freshStays, menuNewCampaign, withoutFresh } from './shell/new-campaign';
 import type { SavesDeps } from './ui/saves';
 import type { CreditsDeps } from './ui/credits';
 import { versusMaps } from './ui/versus-maps';
@@ -659,16 +666,6 @@ function downloadFile(name: string, json: string, type = 'application/json'): vo
   a.download = name;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-/** `ui/credits.ts`'s `fetchText`: a font's OFL body, fetched only when its
- *  `<details>` is opened. Rejects on a network failure or a non-OK response
- *  (a 404 for a licence file that moved) -- that screen turns either into
- *  "licence text unavailable offline" rather than an unhandled rejection. */
-async function fetchLicenceText(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  return res.text();
 }
 
 /**
@@ -1035,14 +1032,23 @@ async function main(): Promise<void> {
   void registerServiceWorker(BASE, window.location.search);
 
   // --- where did we land? --------------------------------------------------
-  // `?fresh` purges the campaign, but never on the way INTO a mission -- the
-  // pre-router guard was `params.get('mission') === null`, and this asks the
-  // same question of the path the router is about to mount, whether the player
-  // typed a path or an old query URL.
+  // `?fresh` purges the campaign, but off a player's host never on the way INTO
+  // a mission -- the pre-router guard was `params.get('mission') === null`, and
+  // this asks the same question of the path the router is about to mount,
+  // whether the player typed a path or an old query URL.
   const landingSearch = window.location.search;
   const landingPath = legacyRedirect(landingSearch)?.path ?? stripBase(BASE, window.location.pathname);
   const landingIsMission = landingPath.startsWith('/mission/');
-  freshLanding(landingSearch, landingIsMission, ledgerStore);
+  // On a player's host a stored campaign is never removed unasked: the menu's own New campaign question, put here
+  // before the router and its listeners exist, so nothing can navigate under it. A "no" loads the page again without
+  // the flag, so the boot that follows is the one the player would have had with no flag: accounts and the store
+  // were chosen above, off the flagged address.
+  const freshHost = { prod: import.meta.env.PROD, hostname: location.hostname, protocol: location.protocol };
+  const fresh = await freshLanding(landingSearch, landingIsMission, ledgerStore, freshHost, () => askNewCampaign(document.body));
+  if (freshDeclined(fresh)) {
+    window.location.replace(withoutFresh(window.location.href));
+    return;
+  }
 
   /** The landing. The one screen that defines no `window.__lions`. */
   function mountMenu(host: HTMLElement): Disposer {
@@ -1505,19 +1511,22 @@ async function main(): Promise<void> {
       });
     },
     // GH-1388: a match against the computer seat, offline. The script, its view and its fog load only now.
-    playComputer: async (req) => {
-      const { armOfflineMatch } = await importWithRetry(() => import('./net/offline-match'));
+    playComputer: async ({ specials, ...req }) => {
+      const { armOfflineMatch, fieldedRequest } = await importWithRetry(() => import('./net/offline-match'));
       return armOfflineMatch({
         ...req,
         // GH-2362 (the lead's ruling of 15 Dec 2026, option B): the Store specials this player owns (single-player view: earned or
         // bought with coins) join their camp menu in this offline match against the computer, and in no room.
-        owned: accountState().boughtUnits,
+        // GH-3350 (the ruling of 29 Dec on GH-3345): of those, the ones left ticked on the setup screen; where the match has no
+        // camp they take a standard unit's place. Both doors send the ticks; the account's own list is read here, never theirs.
+        ...fieldedRequest(accountState().boughtUnits, specials),
         computerName: t('versus.cpu.callsign'),
         build: `${__APP_BUILD__}+${__APP_COMMIT__}`,
         seed: crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff,
       });
     },
     discardComputer: () => dropOffline(),
+    ownedUnits: () => accountState().boughtUnits,
     maps: versusMaps(),
     callsign: {
       get: () => versusStore?.getItem(VERSUS_CALLSIGN_KEY) ?? '',
@@ -1792,7 +1801,7 @@ async function main(): Promise<void> {
         name: 'credits',
         pattern: '/credits',
         mount: (host) =>
-          importWithRetry(() => import('./ui/credits')).then(({ showCredits }) =>
+          importWithRetry(() => import('./ui/credits')).then(({ showCredits, fetchLicenceText }) =>
             showCredits(host, {
               base: BASE,
               build: __APP_BUILD__,
@@ -1874,6 +1883,7 @@ async function main(): Promise<void> {
               pick: skirmishPick(req.query, versusDeps.maps),
               playComputer,
               discardComputer,
+              ownedUnits: versusDeps.ownedUnits,
               callsign: () => versusDeps.callsign.get(),
               navigate: (href) => void router.navigate(href),
               back: routes.menu(),
@@ -1990,9 +2000,10 @@ async function main(): Promise<void> {
     }).catch((err: unknown) => console.error('[quality-hint] the card failed to load', err));
   }
   // `fresh` has done its work above and is not a route parameter, so it comes
-  // off the URL -- except on the way into a mission, where it still means "run
-  // this one against an empty ledger" and `bootBattlefield` reads it back off
-  // `req.query`, exactly as the pre-router code read it off the query string.
+  // off the URL -- except on the way into a mission off a player's host
+  // (`freshStays`), where it still means "run this one against an empty ledger"
+  // and `bootBattlefield` reads it back off `req.query`, exactly as the
+  // pre-router code read it off the query string.
   // `landingPath` (computed above, pre-router) is what a legacy `?sandbox=`/
   // `?mission=` query rewrites to -- `location.pathname` here would still be
   // the raw pre-rewrite path and misclassify those links as `menu`.
@@ -2011,7 +2022,8 @@ async function main(): Promise<void> {
   }).sessionStart(telemetryScreen, 'three');
   // GH-1410: time to the first drawn frame, from navigation start (`performance.now()` counts from it). Two frames, because the first
   // callback runs BEFORE the first paint it requests.
-  requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
+  // A boot that waited on the new-campaign question sends none: the wait is the player's, not the load's.
+  if (!fresh.asked) requestAnimationFrame(() => requestAnimationFrame(() => telemetry().boot(performance.now())));
   // GH-464 (spec §12.2): ask the server's switch once a boot, so the lead can
   // close feedback without an app deploy. Cached for the session; every entry
   // point checks `isClosed()` when it is built, and the menu takes its button
@@ -2019,7 +2031,7 @@ async function main(): Promise<void> {
   // be sent (dev, tests, CI, a local host).
   const bootFeedback = browserFeedbackSession();
   if (bootFeedback.shown) void bootFeedback.open();
-  await router.start({ drop: landingIsMission ? [] : ['fresh'] });
+  await router.start({ drop: freshStays(landingIsMission, freshHost) ? [] : ['fresh'] });
 }
 
 /** What `bootBattlefield` needs off the URL, already resolved by the router:
@@ -2137,7 +2149,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** GH-1381: the side this Free play commands (`&side=`): the KDF, the default, everywhere else. The player is seat 0 and
    *  side 0 on either side; only which force stands where changes (`sandbox-sarim.ts`). The extras follow the side
    *  (`sideFlags`) and the room (`roomFlags`), in `bootFlags`, which prints what each dropped. */
-  const { side: playSide, layout: startLayout, capacity: simCapacity, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
+  const { side: playSide, layout: startLayout, capacity: simCapacity, breach: breachOffered, flags } = bootFlags(params, { missionId: req.missionId, inRoom }, (line) => console.warn(line));
   // Nothing is mounted yet, so a chunk that will not load throws a `ChunkLoadError` to the router's error card, as the versus kit's does.
   const sarim: typeof SandboxSarim | null = playSide === 'sarim' ? await sandboxSarim() : null;
   if (req.signal.aborted) return () => undefined;
@@ -2521,7 +2533,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   /** This battlefield's room, when it is one seat of a match (N1b task 8):
    *  where Escape's pause, the menu's Resume and Surrender go. Null in
    *  single-player, which keeps its local pause exactly as it was. */
-  const room = netSeat !== null && transport instanceof rk().WsTransport ? transport : null;
+  const room = netSeat !== null ? rk().reportingRoom(netSeat, transport) : null;
   /** This seat's pauses left, from the last `paused` the room sent (R-B17):
    *  a refused pause is silent, so this count is the only way to know there
    *  is none left. Hooked here, before the first await, so a rejoin into a
@@ -2556,9 +2568,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let roomEnding: MatchResult | null = null;
   if (room !== null && versusRoom && netConfig !== null) {
     room.setHooks({
-      onEnded: (reason, seat) => {
+      onEnded: (reason, seat, cause) => {
         console.info(`[net] match ended: ${reason}`);
-        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side);
+        roomEnding = rk().roomEndingOutcome(reason, seat, me, (s) => netConfig.seats[s].side, cause);
       },
     });
   }
@@ -2629,7 +2641,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // thrown error mid-mission, not a graceful cap. `simCapacity` is that 256
   // (`SIM_CAPACITY_DEFAULT`) everywhere but a Free play with `&cap=` (GH-2064,
   // a perf probe's 300 living units): `bootFlags` gives a mission and a room the default.
-  const sim = versusWorld?.sim ?? new Sim({ seed: replay?.seed ?? netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld });
+  // GH-3031 slice 2: this world takes the player's breach wherever `breachOpenIn` says so: a mission, Free play and a sandbox room.
+  // A versus room's sim is `buildMatchWorld`'s, built with the same predicate (closed).
+  const sim = versusWorld?.sim ?? new Sim({ seed: replay?.seed ?? netConfig?.seed ?? SIM_SEED, width: map.width, height: map.height, capacity: simCapacity, humanHeld: seatRules(netConfig).humanHeld, breach: breachOpenIn(netConfig?.mode) });
   /** What the ownership check asks of the live sim: single-player is seat 0
    *  on side 0 (R10), so the check runs on one code path, room or none. */
   // GH-1381: a Sarim Free play's seat 0 is Sarim's, so its tunnel verbs and its formations pass the ownership check.
@@ -2857,6 +2871,10 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       works: wantWorks,
       layout: startLayout,
     });
+    // GH-18 B2 (the lead, 20 Dec, Q2): free play fights the computer, so the rule plays as it does in the campaign. It has
+    // no Conduct, so nothing is credited. Not the Sarim branch above: there the KDF is side 1, and the KDF never gives up
+    // (Q1). Never in a room (Q6): a room's world comes from `buildMatchWorld`, which never sets it.
+    if (!inRoom) sim.enableSurrender();
   }
 
   // GH-1438 E2: `&gate`. After the force is placed (a gate never lands under a body) and before the first tick, through the sim's
@@ -2939,8 +2957,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     preset: req.settings.get().video.quality,
   });
   if (terrain2Choice.warning) console.warn(`[lions] ${terrain2Choice.warning}`);
+  // GH-3187: a map's `land.ground: "calm"`. A map without it is handed back the same object.
+  const landGroundChoice = withLandGround(terrain2Choice.options, map, { preset: req.settings.get().video.quality, timeOfDay: tod.value }, params);
+  if (landGroundChoice.warning) console.warn(`[lions] ${landGroundChoice.warning}`);
   const opts: RendererOptions = {
-    ...terrain2Choice.options,
+    ...landGroundChoice.options,
     timeOfDay: tod.value,
     // PA-24: a mission's own `map.light` (First Light's lifted dawn fill).
     ...(lightOverride !== undefined ? { lightOverride } : {}),
@@ -3007,7 +3028,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -3044,8 +3065,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // Resolved once, beside `meshPlan` and BEFORE `new ThreeRenderer` below --
   // nothing between here and the renderer's construction may throw, because
   // its teardown is not registered until the context exists.
-  // GH-3179: a mission's vehicles come from the half-size set.
-  const meshManifest = meshManifestFor(meshPlan, MISSION_VEHICLE_PICTURES);
+  // GH-3179: a mission's units (foot teams, civilians, the wounded and vehicles) come from the half-size set.
+  const meshManifest = meshManifestFor(meshPlan, MISSION_UNIT_PICTURES);
   /**
    * Types whose mesh is fetched AFTER the mission is running rather than
    * before it starts.
@@ -3247,8 +3268,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // player orders one (`warmUnitMesh`, per tick below) -- most are never
     // ordered, and each costs 16-48 MiB decoded.
     const job = rigged
-      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map(meshUrl), rigged.faction, { cold })
-      : three.loadVehicleMesh(typeId, vehicleMeshUrl(typeId, MISSION_VEHICLE_PICTURES), { cold });
+      ? three.loadMeshUnit(typeId, riggedUnitFiles(typeId, civilianFigures).map((file) => unitMeshUrl(file, MISSION_UNIT_PICTURES)), rigged.faction, { cold })
+      : three.loadVehicleMesh(typeId, vehicleMeshUrl(typeId, MISSION_UNIT_PICTURES), { cold });
     job.then(
       () => {
         if (!disposed) meshReady.add(typeId);
@@ -3338,7 +3359,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         const m = resolvedMission;
         const mapMeta = m.map as { time_of_day?: string; player_start?: number[] };
         const sections = briefingLayout(mission)?.sections ?? null;
-        const glanceObjectives = m.objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target }));
+        const glanceObjectives = briefingObjectives(m.objectives);
         return {
           glance: briefingGlance({
             mapName: mapName(mapJson.id, mapJson.name),
@@ -3366,7 +3387,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     : undefined;
   // GH-1075 A2 (§0.10, Task 2.12): a campaign mission asks the server for its start nonce while the briefing is read, and keeps
   // the answer for this mission's lifetime; the victory sends it back (`VictoryRecord.start`). Not awaited: a slow or lost
-  // answer only means no coins are promised (the victory pays the floor or nothing), and the briefing says so.
+  // answer is asked for again (GH-3131), and the briefing says that no coins come only for one refused for good, or for a signed-out player.
   const noteOfflineCoins = (): void => {
     if (stage.querySelector('.rl-loading__offline-coins') !== null) return;
     const box = stage.querySelector('.rl-loading__box');
@@ -3385,7 +3406,19 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     missionId: mission?.id,
     client: accountSession?.client ?? null,
     onFailed: noteOfflineCoins,
+    // GH-3131: the start keeps one id, is asked again while the mission runs, and what is still unanswered at the win is
+    // queued ahead of it (the handle's `settle`, at the victory).
+    newId: () => crypto.randomUUID(),
+    schedule: (ms, fn) => {
+      const id = window.setTimeout(fn, ms);
+      return () => window.clearTimeout(id);
+    },
+    now: () => performance.now(),
+    ready: () => !isAccountStore(ledgerStore) || !ledgerStore.sync.ops().some(carriesCampaign),
+    signedOut: () => ['signedOut', 'foreign'].includes(syncHandle?.status() ?? ''),
+    floorMs: floorMsOf(mission?.id),
   });
+  onDispose(() => startHandle.dispose());
   // GH-2104: a replay is not briefed or deployed, the recorded run's pick is already in `deploySelection`: with no orders to read the
   // screen resolves at once (as a sandbox's and the tutorial's do).
   const briefing = replaying ? undefined : mission?.briefing;
@@ -3454,7 +3487,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
   // GH-1393: a resumed mission was briefed and deployed before it was saved: the screen stays up as the loading screen and answers itself.
   if (resumed !== null) loading.deployNow();
-  if (startHandle.failed) noteOfflineCoins(); // an answer that failed before the briefing was up
+  if (startHandle.failed) noteOfflineCoins(); // known before the briefing was up
   // The one teardown that cannot wait for this function to return.
   //
   // `loading.done()` parks on the player's click for as long as they care to
@@ -3650,6 +3683,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       runtime = startMission(sim, resolvedMission, {
         // GH-1360 S3b: a shipped mission's starting force stands in the assembly layout (`start_layout`).
         startLayout: compileFormation(assemblyLayout as unknown as FormationJson),
+        // GH-18 B2 (the lead, 20 Dec, Q2): surrender is on in every campaign mission, the tutorial included.
+        surrender: true,
         typeIdOf: (id) => {
           const t = typeOf.get(id);
           if (t === undefined) throw new Error(`mission references unknown unit ${id}`);
@@ -3685,7 +3720,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       startInputs = sk?.startInputsJson({ ledger, tiers: bootKit, picks: branchPicks, unlocks: boughtUnits, deploy: picks === null ? null : picks.chosen, amendments: runAmendments, officer }) ?? null;
       // GH-2104: the same descriptor, plus the sim's seed and this build, is the header of the replay of this mission.
       if (sk !== null && startInputs !== null && typeof startInputs === 'object' && !Array.isArray(startInputs) && resumed === null && !replaying && !isTutorialMission) {
-        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim });
+        missionRec = new sk.MissionRecording({ build: `${__APP_BUILD__}+${__APP_COMMIT__}`, missionId: resolvedMission.id, seed: SIM_SEED, start: startInputs, sim, runtime });
       }
       if (resumed !== null && sk !== null) {
         // The world stands at tick 0, built as for a new mission. The save is written onto it, proved (sim hash and runtime digest equal
@@ -3792,7 +3827,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // can be made before it. Fails soft: a call then flies what loaded.
   afterFirstFrame.push(() => {
     three
-      .loadSupportAircraftMeshes(vehicleMeshUrl('heli_peten_gunship', MISSION_VEHICLE_PICTURES), meshUrl(VFX_MESHES.strikeJet))
+      .loadSupportAircraftMeshes(vehicleMeshUrl('heli_peten_gunship', MISSION_UNIT_PICTURES), meshUrl(VFX_MESHES.strikeJet))
       .catch((err: unknown) => console.error('support aircraft meshes failed to load', err));
   });
   /** H3: with an intro, the batch starts when the intro ENDS instead (the
@@ -3868,6 +3903,33 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // accumulator is fed, never the tick itself (invariant 1 — the sim is 20 Hz
   // whatever this says, and a replay at 2x produces the same state hash).
   let gameSpeed = 1;
+  // GH-3313: a sim or render step that throws ends the mission on this page (`mission-stop.ts`): the loop stops, play is
+  // held, and the boot-failure card says so. Missions and free play only: a match, a spectated game and a replay behave as
+  // before. The closures name things built further down; they run only from the frame loop, after all of it exists.
+  let missionErrorCard: HTMLElement | null = null;
+  const missionError = missionStop({
+    covers: errorStopCovers({ online: !transport.local, versus: versusRoom, watching }),
+    report: (err) => reportUncaught(err),
+    stopFrames: () => cancelAnimationFrame(rafId),
+    holdPlay: () => {
+      gameSpeed = 0;
+      closeOpenDialog();
+      pauseHandle?.close();
+      pauseHandle = null;
+      audio.setPaused(true);
+      hud.paintSpeed();
+    },
+    showCard: () => {
+      // A lost graphics context already has its card up: one card, not two.
+      if (contextCard !== null) return;
+      missionErrorCard = mountInterrupted(document.body, routes.menu(), undefined, 'stopped');
+    },
+    disposed: () => disposed,
+  });
+  onDispose(() => {
+    missionErrorCard?.remove();
+    missionErrorCard = null;
+  });
   // PA-07: the held beat between the mission's end and the report. While it
   // is set the tick accumulator is held (the mission has ended; the sim is
   // never slowed and never ticked by the beat), the renderer's presentation
@@ -3926,7 +3988,24 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // successor on screen after the pointer handlers instead of before them.
   /** The armed order waiting for a click on the map, if any. Only the
    *  point-targeted orders can be armed (Unload only with a loaded air carrier selected, GH-698). */
-  let armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | null = null;
+  let armedOrder: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | 'breach' | null = null;
+  // GH-3031 slice 4: the Breach button. `breachOffered` is the boot's (`&breach`, a Free play only: no shipped mission
+  // and no room offers the breach); `breachRoomOpen` is the room's own gate, asked again at the click, so a closed room
+  // prints its line and sends nothing even if the button were ever shown there.
+  const breachRoomOpen = breachOpenIn(netConfig?.mode);
+  const breachWorld = simBreachWorld(sim, me, (wx, wy) => renderer.isVisible(wx, wy));
+  /**
+   * What the mission will take off Conduct for breaching structure `s`, for the line beside the armed cursor.
+   *
+   * NOT WIRED: the sim has no public read of it. `MissionRuntime.step` works the price out privately when the
+   * `structureBreached` event arrives, from the structure type's penalty, the mission's multiplier and its raze
+   * exemptions, and the app must not keep a second copy of that rule. Until the runtime exposes it (a read such as
+   * `MissionRuntime.breachCostOf(structure)`, a sim change) this is 0 and the line reads as the bare word. That is the
+   * true price wherever the button can show today: a Free play has no mission runtime and no Conduct at all.
+   */
+  const breachCostOf: (structure: number) => number = () => 0;
+  /** The armed breach's line is on the cursor tooltip (the works preview's own element; the two are never armed together). */
+  let breachTipOn = false;
   /** The armed patrol's walkers and the points placed so far (Lane A mock, Q7). Read only
    *  while `armedOrder === 'patrol'`; `orders.patrol` writes a fresh one on every arm. */
   let patrolDraft: PatrolDraft | null = null;
@@ -3996,7 +4075,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
    * end in the same `runVerb('smoke', …)` call, so what differs between a
    * button and its key is where the point comes from and nothing else.
    */
-  const armOrder = (id: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload'): void => {
+  const armOrder = (id: 'attackMove' | 'move' | 'smoke' | 'patrol' | 'unload' | 'breach'): void => {
     armedOrder = armedOrder === id ? null : id;
     if (armedOrder !== 'patrol') patrolDraft = null;
     // Two armed modes cannot both own the next click. Arming an order disarms
@@ -4247,12 +4326,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           const type = sim.unitTypes[sim.state.typeIdx[i]];
           return isMountCarrier(type) && sim.passengerCount(i) < type.transportSlots;
         }),
-      enemyPinned: () => {
-        for (let i = 0; i < sim.entityCount; i++) {
-          if (isHostileSide(sim.state.side[i], me) && sim.state.alive[i] === 1 && sim.state.pinned[i] === 1) return true;
-        }
-        return false;
-      },
+      enemyPinned: () => anyEnemyPinned(sim.state, sim.entityCount, me),
     };
     const r = owedRule(firstUseHints, hintsSeen, ctx);
     return r ? { key: r.key, id: r.id, ...(r.keys ? { keys: r.keys } : {}) } : null;
@@ -4303,11 +4377,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       const site = siteOfSelection(st);
       if (site >= 0) {
         const u = worksRt?.unstakedWorksAtSite(site) ?? null;
-        return u === null ? null : worksCardModel(u.name, 0, ONE, u.logistics);
+        if (u === null) return null;
+        // GH-73 (B2): an unstaked run reads its tiles; `logistics` is already what a cancel of it gives back.
+        const sw = sim.works;
+        const run = sim.structureTypes[sw.type[site]].buildable?.run === true ? { tiles: sw.len[site], built: sw.cursor[site], refund: u.logistics } : null;
+        return worksCardModel(u.name, 0, ONE, u.logistics, run);
       }
       const w = worksRt?.worksAt(st) ?? null;
       if (w === null || w.done) return null;
-      return worksCardModel(w.name, sim.structures.progress[st], ONE, w.logistics);
+      return worksCardModel(w.name, sim.structures.progress[st], ONE, w.logistics, w.run);
     },
     // Through the order sink as a `cancelWorks` command (check, then send), never a direct
     // runtime call: the runtime runs it in `applyQueued` before the next tick.
@@ -4338,7 +4416,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ...(roomWorksRt !== null ? { roomEconomy: () => rk().roomWorksPurse(roomWorksRt, me) } : {}),
     commander: hudCommander,
     orders,
-    armedOrder: () => armedOrder,
+    // The Breach button is not one of the order row's own ids (it has no drawn mark yet), so the row never sees it armed.
+    armedOrder: () => (armedOrder === 'breach' ? null : armedOrder),
+    // GH-3031 slice 4: the Breach button, only on a boot that offers it. A press arms it (or puts it down); in a room
+    // closed to the breach it arms nothing and says so.
+    ...(breachOffered
+      ? {
+          breach: {
+            offered: () => true,
+            open: () => breachRoomOpen,
+            armed: () => armedOrder === 'breach',
+            press: () => {
+              if (!breachRoomOpen) {
+                hud.note(t('intent.breach.closed'), 'mute');
+                return;
+              }
+              armOrder('breach');
+            },
+          },
+        }
+      : {}),
     // GH-859 P1a: the formation row's buttons are the keys' own functions (`formationArming`, below).
     formations: {
       column: () => void formationArming.activate('column'),
@@ -4549,7 +4646,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       queueCommand: (cmd) => orderSink.queueCommand(cmd),
       validate: (cmd) => !ordersWait(room.status()) && validateCommand(cmd, myNetSeat, seatWorld),
       now: () => performance.now(),
-      describe: rk().describeCommand,
+      // GH-73 (B2): a demolish order on a barrier reads as a breach.
+      describe: (cmd) =>
+        rk().describeCommand(cmd, (st) => st >= 0 && st < sim.structures.alive.length && sim.structureTypes[sim.structures.typeIdx[st]]?.barrier === true),
       // The field's own ping (R-10): a minimap flash and a marker on the ground.
       ping: (x, y) => {
         if (x >= map.width || y >= map.height) return;
@@ -4874,6 +4973,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   });
   const pause = (): void => {
     if (watching) return;
+    // GH-3313: nothing to pause once a mission has stopped, and no menu over its card.
+    if (missionError.stopped) return;
     if (room !== null) {
       roomPause(room);
       return;
@@ -5237,6 +5338,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   let worksRingKey = '';
   /** The cursor tooltip's lines for the armed work, rebuilt with the preview. */
   let worksTip: { text: string; bad: boolean }[] | null = null;
+  /** GH-73 (B2): the tile a left press went down on while a run type was armed (the run's origin), else null. */
+  let worksRunStart: { x: number; y: number } | null = null;
   // Free play's field works (`flags.works`: on in every KDF Free play since 18 Nov 2026, `freePlayDefaults`)
   // have no mission to raise a work through, so they get a runtime over a synthetic one
   // (`sandbox-works.ts`), held apart from `runtime` so no mission-only path wakes for it.
@@ -5442,6 +5545,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
         armedSupport = kind === null || isWorksKind(kind) ? null : kind;
         armedWorks = isWorksKind(kind) ? kind.works : null;
         worksKey = '';
+        // GH-73 (B2): a run being dragged belongs to the work that was armed when the press went down; re-arming drops it.
+        worksRunStart = null;
         // The other half of the mutual exclusion in `orders.attackMove`: only
         // one armed mode can own the next click, and the one just asked for
         // wins.
@@ -5485,7 +5590,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // a loss.
   let contextCard: HTMLElement | null = null;
   const unwatchContext = watchContextLoss(canvas, () => {
-    if (disposed) return;
+    if (disposed || missionError.stopped) return;
     console.error('[lions] the graphics context was lost mid-mission');
     gameSpeed = 0;
     contextCard = mountInterrupted(document.body, routes.menu());
@@ -5517,6 +5622,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       worksShapes.set(typeId, shape);
     }
     return shape;
+  };
+  /** GH-73 (B2): the sim's structure type of works `typeId` when it is laid as a run, else null. */
+  const runTypeOf = (typeId: string): StructureType | null => {
+    const type = sim.structureTypes.find((x) => x.id === typeId);
+    return type?.buildable?.run === true ? type : null;
+  };
+  /** GH-73 (B2): what the runtime would take of the run dragged from `start` to the pointer's tile, `typeId` armed. */
+  const planWorksRun = (typeId: string, start: { x: number; y: number }, to: { x: number; y: number }, builders: readonly number[]): RunPlan | null => {
+    if (!worksRt) return null;
+    const offer = worksRt.worksOffers().find((o) => o.typeId === typeId);
+    const shape = runFromDrag(start.x, start.y, to.x, to.y, offer?.left ?? 0);
+    const ids = builders.length > 0 ? builders : undefined;
+    return planRun(start.x, start.y, shape, (len) => worksRt.constructReason(typeId, start.x, start.y, ids, worksSide, shape.dir, len));
+  };
+  /** GH-73 (B2): the run tooltip's facts line: tiles laid, their total price, and the build time with the selected builders. */
+  const runFactsLine = (typeId: string, type: StructureType, tiles: number, builders: readonly number[]): string => {
+    const offer = worksRt?.worksOffers().find((o) => o.typeId === typeId);
+    const rates = builders.map((i) => sim.unitTypes[sim.state.typeIdx[i]].constructRate);
+    const seconds = runBuildSeconds(tiles, type.buildable?.buildStep ?? 0, rates, TICKS_PER_SECOND);
+    return t('works.run.facts', { n: tiles, logistics: (offer?.logistics ?? 0) * tiles, seconds });
   };
   /** The tile under a canvas pixel, the footprint's top-left (drawn centred on the footprint). */
   const worksTileAt = (px: number, py: number): { x: number; y: number } => {
@@ -5578,6 +5703,30 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       const tx = Math.floor(gx);
       const ty = Math.floor(gy);
       const builders = ownBuilders();
+      // GH-73 (B2): a run type previews the run dragged from the pressed tile (a run of one before the press), tile by tile.
+      const runType = runTypeOf(armedWorks);
+      if (runType !== null) {
+        const start = worksRunStart ?? { x: tx, y: ty };
+        const runKey = `run:${armedWorks}:${start.x}:${start.y}:${tx}:${ty}:${builders.join(',')}:${sim.tickCount >> 2}`;
+        if (runKey !== worksKey) {
+          worksKey = runKey;
+          const plan = planWorksRun(armedWorks, start, { x: tx, y: ty }, builders);
+          if (plan === null) {
+            clearWorksPreview();
+          } else {
+            renderer.placementPreview = { x: start.x, y: start.y, w: 1, h: 1, valid: plan.send > 0, tiles: plan.tiles };
+            renderer.auraRingPreview = [];
+            worksTip = [
+              ...(plan.why === null
+                ? []
+                : [{ text: t(placementRefusalKey(plan.why, () => worksRt.sealCutKind(armedWorks ?? '', start.x, start.y, plan.dir, plan.whyLen))), bad: true }]),
+              ...(plan.send > 0 ? [{ text: runFactsLine(armedWorks, runType, plan.send, builders), bad: false }] : []),
+            ];
+          }
+        }
+        hud.showWorksTip(worksTip, lastCursor.x, lastCursor.y);
+        return;
+      }
       // The selection is in the key: selecting or deselecting an engineer re-asks the runtime.
       // `tickCount >> 2` (5 Hz) refreshes funds, occupancy and an engineer's death without
       // per-frame work.
@@ -5590,11 +5739,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.auraRingPreview = [];
           worksTip = null;
         } else {
-          const pv = worksPreview(shape, tx, ty, worksRt.constructReason(armedWorks, tx, ty, builders));
+          const typeId = armedWorks;
+          const why = worksRt.constructReason(typeId, tx, ty, builders);
+          const pv = worksPreview(shape, tx, ty, why);
           renderer.placementPreview = pv.pad;
           renderer.auraRingPreview = pv.rings;
           worksTip = [
-            ...(pv.tooltipKey === null ? [] : [{ text: t(pv.tooltipKey), bad: true }]),
+            // GH-73 (B3): a seal names the ground it would wall off.
+            ...(why === null ? [] : [{ text: t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tx, ty))), bad: true }]),
             ...worksLegendKeys(shape).map((k) => ({ text: t(k), bad: false })),
           ];
         }
@@ -5835,7 +5987,11 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   }
 
   canvas.addEventListener('pointerdown', (ev) => {
-    if (ev.button === 0) dragStart = canvasXY(ev);
+    if (ev.button !== 0) return;
+    dragStart = canvasXY(ev);
+    // GH-73 (B2): an armed run type lays its run from the pressed tile; box select is suspended while it is armed.
+    worksRunStart = armedWorks !== null && runTypeOf(armedWorks) !== null ? worksTileAt(dragStart.x, dragStart.y) : null;
+    if (worksRunStart !== null) worksKey = '';
   });
   // Edge pan's own presence gate. `pointerleave` covers the ordinary case (the
   // mouse crosses back onto the HUD or off the window into the OS chrome);
@@ -5863,7 +6019,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     lastCursor.y = hp.y;
     altHeld = ev.altKey;
 
-    if (!dragStart) return;
+    if (!dragStart || worksRunStart !== null) return;
     const p = canvasXY(ev);
     const rect = canvas.getBoundingClientRect();
     dragBox.style.display = 'block';
@@ -5875,6 +6031,44 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   onWindow('pointerup', (ev) => {
     if (ev.button !== 0 || !dragStart) return;
     const p = canvasXY(ev);
+    // GH-73 (B2): the release lays the dragged run (a click, a run of one): one `raiseWorks` with its dir and the length of
+    // its longest valid prefix. Shift keeps the work armed for the next run.
+    const runStart = worksRunStart;
+    worksRunStart = null;
+    // A run the player disarmed (or swapped for another mode) while the button was down is dropped with the gesture: the
+    // box select stayed hidden for it, so it must not select either.
+    if (runStart !== null && (armedWorks === null || runTypeOf(armedWorks) === null || !worksRt)) {
+      worksKey = '';
+      dragStart = null;
+      dragBox.style.display = 'none';
+      return;
+    }
+    if (runStart !== null && armedWorks !== null && worksRt) {
+      const typeId = armedWorks;
+      const builders = ownBuilders();
+      const plan = planWorksRun(typeId, runStart, worksTileAt(p.x, p.y), builders);
+      const out = plan === null || plan.send < 1
+        ? { ok: false as const, why: plan?.why ?? null }
+        : callWorks(worksRt, cmdSink, typeId, runStart.x, runStart.y, builders, worksSide, { dir: plan.dir, len: plan.send });
+      if (out.ok) {
+        if (builders.length > 0) {
+          voice.hint({ hostile: false });
+          voice.observe({ kind: 'order', verb: 'move', ids: builders, x: runStart.x, y: runStart.y, append: false });
+        }
+        renderer.addOrderMarker(runStart.x + 0.5, runStart.y + 0.5);
+        if (!ev.shiftKey) production?.setArmed(null);
+      } else {
+        const why = out.why;
+        // The plan's refusal is asked of the prefix it refused; a refusal from the call itself, of the tiles it sent.
+        const tiles = plan === null ? 1 : plan.send < 1 ? plan.whyLen : plan.send;
+        if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, runStart.x, runStart.y, plan?.dir ?? 0, tiles))), 'mute');
+        audio.playCue(CRITICAL_CUES.uiDeny);
+      }
+      worksKey = '';
+      dragStart = null;
+      dragBox.style.display = 'none';
+      return;
+    }
     const moved = Math.hypot(p.x - dragStart.x, p.y - dragStart.y);
     if (moved < 6) {
       // F4: an armed Set rally spends this click: a rally where the runtime
@@ -5972,7 +6166,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           renderer.addOrderMarker(tile.x + 0.5, tile.y + 0.5);
           if (!ev.shiftKey) production?.setArmed(null);
         } else {
-          if (out.why !== null) hud.note(t(`works.refuse.${out.why}`), 'mute');
+          const why = out.why;
+          if (why !== null) hud.note(t(placementRefusalKey(why, () => worksRt.sealCutKind(typeId, tile.x, tile.y))), 'mute');
           audio.playCue(CRITICAL_CUES.uiDeny);
         }
         worksKey = '';
@@ -6025,6 +6220,26 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           voice.hint({ hostile: false });
           dispatch(out.intent);
           for (const q of out.intent.points) orderMarker(q.x, q.y);
+        }
+        dragStart = null;
+        dragBox.style.display = 'none';
+        return;
+      }
+      // GH-3031 slice 4: the armed Breach button spends this click as a breach or as nothing. A refusal (nobody inside,
+      // the player's own building, a wall or a gate) keeps it armed with the deny cue, as Set rally and the patrol do
+      // on refused ground; a sent order puts it down. The point is the hover cursor's own (a wall is its building).
+      // With nobody left selected who can breach, the mode is put down and this is an ordinary click.
+      if (armedOrder === 'breach' && !breachTeamSelected(breachWorld, myLiving())) armedOrder = null;
+      if (armedOrder === 'breach') {
+        const at = pointerPoint(pointerView, sim, p.x, p.y);
+        const res = resolveBreachOrder(breachWorld, { ids: myLiving(), x: at.x, y: at.y, open: breachRoomOpen });
+        if (res.note) hud.note(res.note.text, res.note.tone);
+        if (res.refused) {
+          audio.playCue(CRITICAL_CUES.uiDeny);
+        } else {
+          armedOrder = null;
+          for (const intent of res.intents) dispatch(intent);
+          if (res.marker) orderMarker(at.x, at.y);
         }
         dragStart = null;
         dragBox.style.display = 'none';
@@ -7031,6 +7246,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             const opsBefore = isAccountStore(ledgerStore) ? opIdsOf(ledgerStore.sync.ops()) : new Set<string>();
             // Read BEFORE the settle: the server holds the credits, so the settle writes no account (GH-1680 C5).
             const creditsServer = creditsOnServer(ledgerStore);
+            const started = startHandle.settle();
             coinsSettle = posture.settleVictory(ledgerStore, {
               ledger: updatedLedger,
               account: payout ? payout.account : null,
@@ -7040,7 +7256,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                   : null,
               world: parseWorld(world),
               at: Date.now(),
-              start: startHandle.start,
+              start: started.start,
+              startPending: started.pending,
+              holdMs: started.holdMs,
               credit: creditInput,
             });
             // Signed in (Review Focus 4): the award above is the local table's, PROVISIONAL. The report's coin line opens on it and is
@@ -7050,7 +7268,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               eligible: isAccountStore(ledgerStore) && coinsSettle.write === 'saved' && !!missionId && mission.ledger.produces.length > 0,
               before: opsBefore,
               ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-              start: startHandle.start,
+              start: started.start,
               total: coinsSettle.total,
               balance: coinsSettle.balance,
             });
@@ -7063,7 +7281,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                     eligible: creditsServer && coinsSettle.write === 'saved',
                     before: opsBefore,
                     ops: isAccountStore(ledgerStore) ? ledgerStore.sync.ops() : [],
-                    start: startHandle.start,
+                    start: started.start,
                     paid: payout.paid,
                     balance: payout.account.balance,
                   });
@@ -7179,6 +7397,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
               invoice: invoiceLines(deductions, placeNames),
               failure: missionFailure,
               withdrew,
+              prisoners: prisonersTaken(sim.state, sim.entityCount, me),
               // GH-1680 C5: no static credit row when the live line below carries the credits.
               credits: creditLineFeed === undefined ? creditsInfo : undefined,
               // A signed-in win's coins are the server's: its rows ride the live line below, not this table (no rows to correct).
@@ -7445,9 +7664,18 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           for (const input of read.inputs) tut = advance(tut, input, now);
         }
         // GH-1408: whether the enemy is all gone, for a lesson that needs a
-        // live one. Read-only, like the line above. GH-2683: a man who is down
-        // (wounded) is out of the fight and does not count as alive.
-        tut = advance(tut, fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.isDown(id)), now);
+        // live one. Read-only, like the line above. GH-2683, GH-3188: a man who
+        // is out of the fight (wounded, or a prisoner) does not count as alive.
+        // The map's zones are counted too, for a lesson about one place.
+        tut = advance(
+          tut,
+          fieldCensus(sim.state.side, sim.state.alive, sim.entityCount, (id) => sim.outOfFight(id), {
+            zones: map.zones,
+            tileX: (id) => sim.state.posX[id] >> 16,
+            tileY: (id) => sim.state.posY[id] >> 16,
+          }),
+          now
+        );
         tut = advance(tut, { kind: 'tick' }, now);
         refreshHudShown();
         // GH-345, the Conduct beat (the last): the beat that reveals Conduct opens its invoice, and
@@ -7835,7 +8063,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     advisorPanel?.onPresence(null);
     const endPoints = pointsViewNow();
     // GH-2062: the match as it ran, closed on the sim's own tick and hash and held for the viewer. Null when it was not whole (a rejoin).
-    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig) : null;
+    // GH-2316: with the room's runtime, whose economy hash the file keeps (read only; an annihilation mirror room has none and its file no word).
+    const kept = recording !== null && netConfig !== null ? recording.finish(sim, result, netConfig, versusWorld?.runtime ?? null) : null;
     netEnd = rk().showNetEnd(document.body, result, me, {
       again: () => req.navigate(routes.versus()),
       menu: () => req.navigate(routes.menu()),
@@ -8210,6 +8439,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   // cursor that predicts it can never give different answers. `cursorAt`
   // (input/pointer.ts) is also what pointer.test.ts reads at a fixed pixel.
   const mine = renderer.selection.filter((i) => isOwnSide(sim.state.side[i], me) && sim.state.alive[i] === 1);
+  // GH-3031 slice 4: an armed breach with nobody left selected who can breach is put down (the button is gone too).
+  if (armedOrder === 'breach' && !breachTeamSelected(breachWorld, mine)) armedOrder = null;
   const armedFormationNow = formationArming.armed();
   const { name, key } = cursorAt(sim, intentWorld, pp, {
     ids: mine,
@@ -8217,6 +8448,8 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     confirm: altHeld,
     armedSmoke: armedOrder === 'smoke',
     armedMove: armedOrder === 'move',
+    // GH-3031 slice 4: the armed breach's cursor reads the click's own resolver (`resolveBreachOrder`).
+    breachAt: armedOrder === 'breach' ? (x, y) => !resolveBreachOrder(breachWorld, { ids: mine, x, y, open: breachRoomOpen }).refused : null,
     // GH-859 P1a: the armed formation's cursor reads the click's own resolver (`resolveFormationOrder`).
     armedFormation: armedFormationNow !== null ? { id: armedFormationNow, ids: formationOrderIds(), open: formationsOpen(), reason: formationClosedNow() } : null,
     // Lane A mock (Q9): the armed patrol's cursor reads the same `patrolPointOk` its click does.
@@ -8234,6 +8467,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
           }
         : null,
   });
+  // GH-3031 slice 4: over a building the armed click would breach, the word and the price ride beside the cursor.
+  // `name` is `demolish` exactly when `breachAt` said yes, so the line can never promise a breach the click refuses.
+  if (armedOrder === 'breach' && name === 'demolish' && hs >= 0) {
+    hud.showWorksTip([{ text: breachHoverLine(breachCostOf(hs)), bad: false }], lastCursor.x, lastCursor.y);
+    breachTipOn = true;
+  } else if (breachTipOn) {
+    hud.showWorksTip(null, 0, 0);
+    breachTipOn = false;
+  }
   hoverCursorName = name;
   // Guard the write: a dataset attribute set every frame forces needless
   // style invalidation even when the cursor hasn't changed.
@@ -8375,6 +8617,9 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
   };
   const loop = (): void => {
     rafId = requestAnimationFrame(loop);
+    missionError.run(frameBody);
+  };
+  const frameBody = (): void => {
     // GH-943 P0: the harness's frame-loop freeze (`frame-freeze.ts`). The loop keeps re-arming through the NATIVE rAF, runs no
     // tick and draws no frame, and holds the clock so nothing is owed when the flag comes down. Never set by the game.
     if (frameLoopFrozen()) {
@@ -8430,7 +8675,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     // The advisor's 2 s deadline counts the frames that run here, so a room pause holds it.
     if (netEnd === null && room !== null && !ordersWait(room.status())) advisorPanel?.frame();
     // GH-2117: a replay sets `netEnd` too and mounts no line, with no versus kit: ask for the line first, so `rk()` is reached only in a room.
-    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null);
+    if (netStatus !== null && (netEnd === null || rk().lineOverMatchEnd(transport.status()))) netStatus.paint(transport.status(), Date.now(), room?.forfeitClock() ?? null, versusRoom ? room?.outageSince() ?? null : null, versusRoom && (room?.loadingAgain() ?? false));
     // A room's pause (either seat's) quiets the mix and dims the strip as a
     // local pause does; the room's status is the only thing that says so.
     if (room !== null) {
@@ -8561,13 +8806,14 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     onDispose(() => hiddenFrames.dispose());
   }
   // GH-2104: the viewer reads the replayed sim through these two and nothing else.
-  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash() }) });
+  // GH-2316: and the runtime's economy hash, which the file's `end.economy` is read against; a read, like the other two.
+  replay?.hooks.onReady({ read: () => ({ tick: sim.tickCount }), digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(runtime === null ? {} : { economy: runtime.economyHash() }) }) });
   if (spectate !== undefined && netConfig !== null) {
     const cfg: MatchConfig = netConfig;
     spectate.hooks.onReady({
       setViewer: (v) => renderer.setViewer(v),
       read: () => ({ config: cfg, tick: sim.tickCount, behind: room?.behind() ?? 0, score: rk().scoreOf(sim), over: netEnd !== null }),
-      digest: () => ({ tick: sim.tickCount, hash: sim.hash() }),
+      digest: () => ({ tick: sim.tickCount, hash: sim.hash(), ...(versusWorld?.runtime == null ? {} : { economy: versusWorld.runtime.economyHash() }) }),
     });
   }
   // The load-bearing line of this whole teardown, and the one the route walk

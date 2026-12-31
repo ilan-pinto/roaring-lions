@@ -159,6 +159,61 @@ describe('the backdrop block (GH-161)', () => {
   it('is on Wadi Halam IV and the Ein Qasab town\u2019s two new maps (GH-912), and no other shipped map', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).backdrop !== null).map(([id]) => id);
     expect(withBlock).toEqual(['ein_qasab_3', 'jebel_matar', 'wadi_halam_4']);
+    // GH-3390: the four Mina Sahil maps, on the coast's ground (the lead, 30 December 2026).
+    for (const id of ['mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ plants: 'clumps', ground: 'coast' });
+  });
+});
+
+describe('the land block (GH-3187)', () => {
+  const land = (l: unknown): MapJson => ({ ...TINY, land: l as never });
+
+  it('is null on a map without one, and carries the parts it names (and only those) on a map with one', () => {
+    expect(parseMap(TINY).land).toBeNull();
+    expect(parseMap(land({ cliffs: 'blocks' })).land).toEqual({ cliffs: 'blocks' });
+    expect(parseMap(land({ plants: 'clumps', ground: 'calm' })).land).toEqual({ plants: 'clumps', ground: 'calm' });
+    expect(parseMap(land({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' })).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm' });
+    expect(parseMap(land({ trees: 'olive' })).land).toEqual({ trees: 'olive' });
+  });
+
+  it('refuses a block the renderer would silently ignore: no part, a part it does not know, a value it does not know', () => {
+    expect(() => parseMap(land({}))).toThrow(/land names no part/);
+    expect(() => parseMap(land([]))).toThrow(/land must be an object/);
+    expect(() => parseMap(land(null))).toThrow(/land must be an object/);
+    expect(() => parseMap(land({ cliffs: 'blocks', water: 'ponds' }))).toThrow(/land has no part 'water'/);
+    expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'olive', got 'cedar'/);
+    // The terebinth was a value while the lead chose between the two trees; it left with its model.
+    expect(() => parseMap(land({ trees: 'terebinth' }))).toThrow(/land trees must be 'olive', got 'terebinth'/);
+    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
+    expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
+    expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);
+  });
+
+  it('changes nothing the sim is given: every grid of a map with a block equals the same map without one', () => {
+    const plain = parseMap({ ...TINY, elevation: ['0012', '0012', '0000'] });
+    const drawn = parseMap({ ...TINY, elevation: ['0012', '0012', '0000'], land: { cliffs: 'blocks', plants: 'clumps', ground: 'calm' } });
+    const { land: drawnLand, ...drawnRest } = drawn;
+    const { land: plainLand, ...plainRest } = plain;
+    expect(drawnLand).not.toBeNull();
+    expect(plainLand).toBeNull();
+    expect(drawnRest).toEqual(plainRest);
+  });
+
+  it('is on Tel Marum I and the online map, whole and with the olive, and on twelve more: each map gets its block after the lead has seen its picture', () => {
+    const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'wadi_tarfan', 'wadi_tarfan_l']);
+    for (const id of ['tel_marum', 'tel_marum_1'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    // GH-3325: Tel Marum II and III wait for the rounder cliffs (the lead, 30 December 2026). The curves' change adds them.
+    for (const id of ['tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toBeNull();
+  });
+
+  it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {
+    // LITERALS, typed from the four files. Falsify: write `trees: "olive"` or `ground: "calm"` into one of them.
+    expect(parseMap(maps.beit_sahwan_outskirts as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_2 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.3 });
+    expect(parseMap(maps.beit_sahwan_3 as MapJson).land).toEqual({ plants: 'clumps', ground: 'coast' });
+    expect(parseMap(maps.beit_sahwan_4 as MapJson).land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'coast' });
+    // `coast` is a value like any other: an unknown one is still refused by name.
+    expect(() => parseMap({ ...(maps.beit_sahwan_3 as MapJson), land: { ground: 'shore' } } as unknown as MapJson)).toThrow(/land ground must be 'calm' or 'coast' or 'gravel' or 'salt', got 'shore'/);
   });
 });
 
@@ -310,7 +365,7 @@ describe('STRUCTURE_SYMBOLS', () => {
 });
 
 describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall, never a foot wall', () => {
-  // A catalogue of the test's own (literals): the shipped one has no wheeled type until the Jersey barrier's art lands.
+  // A catalogue of the test's own (literals), so this case does not follow the shipped one.
   const TYPES = { jersey: { symbol: 'j', barrier: { blocks: 'wheeled' } }, fence: { symbol: 'f', barrier: { blocks: 'all' } }, hall: { symbol: 'h' } };
 
   it('a wheeled symbol parses unblocked and is not a boulder; every other structure symbol blocks, a barrier of "all" included', () => {
@@ -320,9 +375,14 @@ describe('structureLegend (GH-66 S1): a wheeled barrier symbol is a vehicle wall
     expect(legend.h.blocked).toBe(1);
   });
 
-  it('the shipped catalogue still blocks every one of its structure symbols (nothing shipped is wheeled yet)', () => {
+  it('the shipped catalogue blocks every structure symbol but its four wheeled barriers (GH-66 S2; wire since GH-73 B5)', () => {
     const legend = structureLegend(structures as Parameters<typeof structureLegend>[0]);
-    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(1);
+    // earth_berm, jersey_barrier, rubble_barricade, concertina_wire: literals, not read from the catalogue
+    const wheeled = ['B', 'j', 'u', 'x'];
+    for (const sym of Object.keys(STRUCTURE_SYMBOLS)) expect(legend[sym].blocked, `symbol ${sym}`).toBe(wheeled.includes(sym) ? 0 : 1);
+    for (const sym of wheeled) expect(STRUCTURE_SYMBOLS[sym], `symbol ${sym}`).toBeDefined();
+    // Concertina wire was `blocks: all` until the foot cost landed (GH-66 Q1); since GH-73 B5 it is crossed on foot, at a cost.
+    expect(legend.x.blocked).toBe(0);
   });
 });
 
