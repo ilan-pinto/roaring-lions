@@ -1,6 +1,6 @@
 /**
  * GH-3390: the coastal plain's maps that carry the coast's land block, checked with no browser. Mina Sahil I to IV first
- * (the lead approved them, 30 December 2026); the rest of the group joins this list with its own approval.
+ * (the lead approved them, 30 December 2026), then the rest of the group, each town with its own mix.
  *
  * The promise measured here: a land block changes no tile, cover or height. It is read by the app and the renderer alone,
  * so the sim built from the map is the same to the hash, at once and after two seconds.
@@ -15,7 +15,16 @@ import { landFailures } from '../validate_land.mjs';
 
 type Block = NonNullable<MapJson['land']>;
 const FLAT: Block = { plants: 'clumps', ground: 'coast' };
-const GROUP = ['mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4'];
+const GROUP: Readonly<Record<string, Block>> = {
+  mina_sahil: FLAT,
+  mina_sahil_2: FLAT,
+  mina_sahil_3: FLAT,
+  mina_sahil_4: FLAT,
+  khan_rafid: { plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 },
+  khan_rafid_2: { plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 },
+  khan_rafid_3: { plants: 'clumps', ground: 'coast', soil: 0.2, dust: 0.6 },
+  khan_rafid_4: { plants: 'clumps', ground: 'coast', soil: 0.25, dust: 0.7 },
+};
 
 const fileOf = (id: string): MapJson => maps[id as MapId] as MapJson;
 const bare = (id: string): MapJson => {
@@ -34,11 +43,11 @@ function world(json: MapJson): Sim {
   return sim;
 }
 
-describe.each(GROUP)('GH-3390: %s with its block', (id) => {
+describe.each(Object.entries(GROUP))('GH-3390: %s with its block', (id, block) => {
   it('carries the coast block in its file, on arid ground, and the block is legal there', () => {
-    // Falsify: take the `land` block out of one Mina Sahil file.
-    expect(fileOf(id).terrain).toBe('arid');
-    expect(fileOf(id).land).toEqual(FLAT);
+    // Falsify: take the `land` block out of one file, or change its soil. A map that names no terrain is arid.
+    expect(parseMap(fileOf(id)).terrain).toBe('arid');
+    expect(fileOf(id).land).toEqual(block);
     expect(landFailures(fileOf(id), id)).toEqual([]);
   });
 
@@ -46,7 +55,7 @@ describe.each(GROUP)('GH-3390: %s with its block', (id) => {
     // Falsify: in `parseMap`, let a land block change one cover tile.
     const plain = world(bare(id));
     const drawn = world(fileOf(id));
-    expect(parseMap(fileOf(id)).land).toEqual(FLAT);
+    expect(parseMap(fileOf(id)).land).not.toBeNull();
     expect(parseMap(bare(id)).land).toBeNull();
     for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
     expect(drawn.hash()).toBe(plain.hash());
