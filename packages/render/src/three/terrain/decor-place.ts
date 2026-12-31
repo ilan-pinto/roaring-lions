@@ -31,6 +31,7 @@ import {
 import { buildTerrainSurface, humpReachAt, isTerrace, surfaceWorldY, type TerrainSurface } from './surface';
 import { fbm2 } from './noise';
 import { landTopPocketAt } from './land-field';
+import { PASTURE_GRASS_OFF, pastureShares } from './pasture';
 import { barShareAt, channelEdgeAt, lowBankAt, lowInside, lowPlanOf } from './low-ground';
 import { cliffCollapseHeap, cliffContext, cliffDropDistance, cliffHeightAt, cliffHeld, cliffPlainAt, cliffSeedHeight, cliffSeeds, cliffStands, CLIFF_MIN_DROP_LEVELS, type CliffContext, type CliffSeed } from './cliff';
 import {
@@ -1594,6 +1595,9 @@ function emitOpenGround(c: DecorContext, x: number, y: number, out: DecorPlaceme
   if (familyFor(d, cv, isBoulder, grove) !== 'open') return;
   // GH-3187: 1 everywhere unless the input carries `clumps`, and `p * 1` is `p` to the bit.
   const gain = c.edgeDist !== null ? clumpGain(c.edgeDist[t] as number) * c.grassShare : 1;
+  // GH-3392: no tuft stands on limestone. Every other tuft is where it was.
+  const stone = input.pasture === true ? pastureShares(input) : null;
+  const onStone = (px: number, pz: number): boolean => stone !== null && stone.rockAt(px, pz) > PASTURE_GRASS_OFF;
 
   if (tileHash(x + 2203, y + 1499) < CLUSTER_SEED_P * density * gain) {
     const clusterFamily = openObjectFamily(tileHash(x + 977, y + 311));
@@ -1605,7 +1609,7 @@ function emitOpenGround(c: DecorContext, x: number, y: number, out: DecorPlaceme
         CLUSTER_R_MIN + tileHash(x * 5 + k + 1201, y * 3 + k + 4409) * (CLUSTER_R_MAX - CLUSTER_R_MIN);
       const mx = x + 0.5 + Math.cos(angle) * radius;
       const mz = y + 0.5 + Math.sin(angle) * radius;
-      if (!isOpenScatterAt(input, graph, mx, mz)) continue;
+      if (!isOpenScatterAt(input, graph, mx, mz) || onStone(mx, mz)) continue;
       if (clusterFamily === 'sand' && !keepSand(sandKeep, mx, mz)) continue;
       out.push({
         family: remapped(c, clusterFamily),
@@ -1629,7 +1633,7 @@ function emitOpenGround(c: DecorContext, x: number, y: number, out: DecorPlaceme
     const jy = tileHash(x + 13, y + 401) - 0.5;
     const sx = x + 0.5 + jx * 0.6;
     const sz = y + 0.5 + jy * 0.6;
-    if (isOpenScatterAt(input, graph, sx, sz) && (singletonFamily !== 'sand' || keepSand(sandKeep, sx, sz))) {
+    if (isOpenScatterAt(input, graph, sx, sz) && !onStone(sx, sz) && (singletonFamily !== 'sand' || keepSand(sandKeep, sx, sz))) {
       out.push({
         family: remapped(c, singletonFamily),
         variant: Math.floor(tileHash(x + 53, y + 991) * VARIANTS_PER_FAMILY),

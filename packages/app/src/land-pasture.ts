@@ -1,0 +1,37 @@
+/**
+ * GH-3392: `land.ground: "pasture"`, the green hills of Wadi Halam in winter: grey limestone shows through the grass on slopes and
+ * crests, with a little red earth in its cracks, and the hollows are a duller, damper green (Lower Galilee, the Yarmouk valley's
+ * limestone side). Same ground program as the other land grounds (`land-ground.ts`), and the open ground keeps the theme's own
+ * tone and its own grass image. Where stone and hollows lie: `packages/render/src/three/terrain/pasture.ts`.
+ *
+ * Palette keys only. The four tones are mixed in by the ground program at the strengths beside them and are not snapped to the
+ * palette, so `karst` and `fen`, which are other themes' ramps, need no `paletteRamps`: no built tone can snap to them.
+ */
+import type { RendererOptions } from '@lions/render';
+
+type Tones = RendererOptions['terrainTones'];
+
+export const PASTURE_GROUND = {
+  rock: 'karst.1', rockStrength: 0.9,
+  joint: 'terracotta.1', jointStrength: 0.4,
+  hollow: 'fen.0', hollowStrength: 0.5,
+} as const;
+/** The loose stones and boulders, in the grey of the rock they came from. */
+export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'karst.2', 'rock:rock': 'karst.2', 'slab:rock': 'karst.3' } as const;
+
+/** `base` with the stone and the hollows. */
+export function pastureTones(base: Tones, color: (key: string) => string): Tones {
+  return {
+    ...base,
+    landform: true,
+    landFields: true,
+    pasture: true,
+    landRock: color(PASTURE_GROUND.rock),
+    landRockStrength: PASTURE_GROUND.rockStrength,
+    landJoint: color(PASTURE_GROUND.joint),
+    landJointStrength: PASTURE_GROUND.jointStrength,
+    landDust: color(PASTURE_GROUND.hollow),
+    landDustStrength: PASTURE_GROUND.hollowStrength,
+    decorColors: { ...base.decorColors, ...Object.fromEntries(Object.entries(PASTURE_ROCK_MODELS).map(([k, v]) => [k, color(v)])) },
+  };
+}

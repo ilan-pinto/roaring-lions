@@ -179,6 +179,17 @@ export interface TerrainTones {
   /** GH-3394 (`land.ground: "gravel"` or `"salt"`): the two layers above lie on the map's low ground (`TerrainInput.lowGround`):
    *  `earth` is the soil line along the banks or the crust, `calmScatter` the bars' stones or (its second) the crust's cracks, `landDust` the bed or the damp rim. */
   lowGround?: 'gravel' | 'salt';
+  /**
+   * GH-3392 (`land.ground: "pasture"`): limestone shows through the grass. The land field's fourth byte says where
+   * (`terrain/pasture.ts`), and its second is the damp hollows, drawn in `landDust`. `landRock` and `landRockStrength`: the
+   * stone's tone and its share; `landJoint` and `landJointStrength`: the earth in the stone's own cracks. Only the app's
+   * `land-ground.ts` sets these.
+   */
+  pasture?: true;
+  landRock?: string;
+  landRockStrength?: number;
+  landJoint?: string;
+  landJointStrength?: number;
   earthStrength?: number;
   landDust?: string;
   landDustStrength?: number;

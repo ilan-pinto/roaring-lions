@@ -1,6 +1,6 @@
 /**
  * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text), `"coast"` (GH-3325, further down), or
- * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`).
+ * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`), or `"pasture"` (GH-3392, `land-pasture.ts`).
  *
  * What the player is to see (the picture the lead approved on Tel Marum): a quiet, less saturated open ground with fine
  * stones where the cobble image was, so a unit stands out from it; weak brown earth at the foot of the cliffs and in the pass;
@@ -30,6 +30,7 @@ import type { RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
+import { pastureTones } from './land-pasture';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -143,7 +144,7 @@ export function withLandGround(
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
   const asked = map.land?.ground;
-  if (asked !== 'calm' && asked !== 'coast' && !isLowGround(asked)) return { options, ground: 'none' };
+  if (asked !== 'calm' && asked !== 'coast' && asked !== 'pasture' && !isLowGround(asked)) return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
@@ -152,6 +153,8 @@ export function withLandGround(
   const rockStep = map.land?.rockStep ?? 0;
   const tones = isLowGround(asked)
     ? lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep)
+    : asked === 'pasture'
+    ? pastureTones(options.terrainTones, color)
     : coast
     ? {
         ...options.terrainTones,
@@ -186,8 +189,7 @@ export function withLandGround(
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
   const plain = {
     ...tones,
-    openGrain: CALM_GROUND_PLAIN_GRAIN,
-    rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN,
+    ...(asked === 'pasture' ? {} : { openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN }),
     // GH-3325: today's program does not read the land field, so the coast's soil and dust go into the vertex colours.
     ...(coast ? { landBake: true as const } : {}),
   };
@@ -209,7 +211,8 @@ export function withLandGround(
     options: {
       ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
-      groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
+      // GH-3392: a pasture keeps the theme's own grass.
+      ...(asked === 'pasture' ? {} : { groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png` }),
       terrainTones: { ...tones, soilSoft: true as const },
     },
     ground: 'land',

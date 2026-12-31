@@ -16,7 +16,7 @@
  *      the top's edge only.
  *   G  dust, 0 to 1, only with `TerrainInput.landFields` (GH-3325, the coastal plain's ground): grey concrete dust on the open
  *      ground within `LAND_DUST_REACH` tiles of a building. 0 on every other map.
- *   A  0.
+ *   A  limestone, 0 to 1, only with `TerrainInput.pasture` (GH-3392, `pasture.ts`). 0 on every other map.
  *
  * With `landFields` R means something else on open ground: the red-brown field soil of the plain, in large soft-edged
  * patches (`landFieldAt`), never within `LAND_FIELD_HOUSE_LO` tiles of a building; a cliff's foot gets no earth (kurkar
@@ -29,6 +29,7 @@
 import { DECOR_RIDGE } from './shared';
 import { T2_SOIL_SOFT_SHARE } from './terrain2';
 import { fbm2 } from './noise';
+import { pastureShares } from './pasture';
 import { bedNear, lowGroundAt, lowPlanOf, openShares } from './low-ground';
 import type { TerrainInput } from './types';
 
@@ -77,6 +78,8 @@ export const LAND_EARTH_CUT_HI = 0.9;
 export const LAND_EARTH_TONE = 0.55;
 export const LAND_JOINT_TONE = 0.5;
 export const LAND_KEY = '-land';
+/** GH-3392: the suffix of the land program that also reads the field's limestone. */
+export const LAND_LIME_KEY = '-lime';
 /**
  * Loose stone on the plain (`decor-place.ts`'s chips and outcrops, `scatter.ts`'s calm flecks) lies in gravel: on a tile
  * within `LAND_GRAVEL_CLIFF_TILES` of a cliff's foot, and in the few patches where a noise of `LAND_GRAVEL_TILES` a cycle is
@@ -339,9 +342,10 @@ export function buildLandField(input: TerrainInput): LandField {
   const size = landFieldSize(input);
   const fields = input.landFields === true;
   const passes = fields ? new Float32Array(0) : landPasses(input);
+  const pasture = fields && input.pasture === true ? pastureShares(input) : null;
   const low = fields ? input.lowGround : undefined;
   const plan = low !== undefined ? lowPlanOf(input) : null;
-  const openShare = low !== undefined ? openShares(input) : null;
+  const openShare = low !== undefined || pasture !== null ? openShares(input) : null;
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
   // A wadi's tiles that the bed or its bank reaches: the rest of the map has neither, and is most of it.
@@ -363,6 +367,12 @@ export function buildLandField(input: TerrainInput): LandField {
           const [r, g] = lowGroundAt(low, plan, width, height, px, pz);
           data[o] = byte(r);
           data[o + 1] = byte(g * tileBilinear(openShare, width, height, px, pz));
+          continue;
+        }
+        if (pasture !== null && openShare !== null) {
+          // GH-3392: limestone on the slopes and the damp hollows of a green hill.
+          data[o + 1] = byte(pasture.hollowAt(px, pz) * tileBilinear(openShare, width, height, px, pz));
+          data[o + 3] = byte(pasture.rockAt(px, pz));
           continue;
         }
         const house = landHouseDistance(input, px, pz);
