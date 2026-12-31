@@ -7350,6 +7350,10 @@ export class Sim {
    *    either side of it in turn;
    *  - a candidate on the line between tiles needs the tiles on both sides (a coordinate belongs to one of the two only,
    *    and to the other one in the twin), and none may hold a wheeled barrier, which no one is put down on;
+   *  - reachable is not enough: a place across a wall is reachable when a way round it fits in the window, and a man put
+   *    there has gone through the wall. The walk from the request may be one tile longer than the straight way
+   *    (round a corner), no more, to every tile the candidate touches. A request on ground the unit cannot stand on
+   *    comes straight back: there is no walk from it;
    *  - a body that reaches further one way than the other (`sepCentre`) is taken to reach that far both ways: two camps
    *    build everything facing the same way, which is not the twin's facing.
    */
@@ -7361,12 +7365,11 @@ export class Sim {
     const h = this.height;
     const mask = this.maskFor(type.pathDomain);
     const reachFx = fx.fromInt(reach < 0 ? 0 : reach);
-    // Two capsules (10) and the closest points (4): local, because an own property would need a snapshot-schema row.
-    const cap = new Int32Array(10);
+    // The closest points of two capsules: local, because an own property would need a snapshot-schema row.
     const near = new Int32Array(4);
     const emerging = out >= 0;
     const eighth = emerging ? (((out + 0x1000) >> 13) + 2) & 7 : 0; // eighths of a turn clockwise from north; heading 0 is east
-    const bodyAt = (t: UnitType, bx: Fx, by: Fx, f: Fx, o: number): void => {
+    const bodyAt = (cap: Int32Array, t: UnitType, bx: Fx, by: Fx, f: Fx, o: number): void => {
       if (emerging) hullCapsule(bx, by, f, t.sepBound, t.sepHalfWid, 0, cap, o);
       else hullCapsule(bx, by, f, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
     };
@@ -7385,6 +7388,12 @@ export class Sim {
       if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
       part.push(j);
     }
+    // The capsules, 5 words each: the unit's own first (written per candidate), then every participant's.
+    const cap = new Int32Array(5 * (part.length + 1));
+    for (let q = 0; q < part.length; q++) {
+      const j = part[q];
+      bodyAt(cap, this.unitTypes[this.typeIdx[j]], this.posX[j], this.posY[j], this.facing[j], 5 * (q + 1));
+    }
     const win = reach < 0 ? 1 : reach + 1;
     const cx = fx.toInt(x);
     const cy = fx.toInt(y);
@@ -7393,7 +7402,18 @@ export class Sim {
     const y0 = cy - win < 0 ? 0 : cy - win;
     const y1 = cy + win >= h ? h - 1 : cy + win;
     const ww = x1 - x0 + 1;
-    let seen: Uint8Array | null = null; // the fill, made on the first open candidate
+    // The request's tiles: one, or with `out` two or four when it stands on the line between tiles.
+    const lcx = emerging && (x & (ONE - 1)) === 0 && cx > 0 ? cx - 1 : cx;
+    const lcy = emerging && (y & (ONE - 1)) === 0 && cy > 0 ? cy - 1 : cy;
+    if (emerging && (cx < 0 || cy < 0 || cx >= w || cy >= h || mask[cy * w + cx] !== 0)) return [x, y];
+    let seen: Uint16Array | null = null; // the fill, made on the first open candidate: steps from the request, plus 1; 0 = not reached
+    /** The walk from the request to (gx, gy) is more than one tile longer than the straight way. */
+    const roundabout = (steps: Uint16Array, gx: number, gy: number): boolean => {
+      const ax = gx > cx ? gx - cx : gx < lcx ? lcx - gx : 0;
+      const ay = gy > cy ? gy - cy : gy < lcy ? lcy - gy : 0;
+      const walk = steps[(gy - y0) * ww + (gx - x0)];
+      return walk === 0 || walk - 1 > (ax > ay ? ax : ay) + 1;
+    };
     const maxK = reach < 0 ? 0 : 2 * reach; // rings of HALF: 2 per tile
     for (let k = 0; k <= maxK; k++) {
       const n = k === 0 ? 1 : 8 * k;
@@ -7417,16 +7437,17 @@ export class Sim {
         const tx = fx.toInt(px);
         const ty = fx.toInt(py);
         if (tx >= w || ty >= h || mask[ty * w + tx] !== 0) continue;
+        const lx = (px & (ONE - 1)) === 0 ? tx - 1 : tx; // with `out`: the other tile, for a point on the line between two
+        const ly = (py & (ONE - 1)) === 0 ? ty - 1 : ty;
         if (emerging) {
-          const lx = (px & (ONE - 1)) === 0 ? tx - 1 : tx;
-          const ly = (py & (ONE - 1)) === 0 ? ty - 1 : ty;
           if (shut(tx, ty) || shut(lx, ty) || shut(tx, ly) || shut(lx, ly)) continue;
         }
         if (this.setupActive && !this.setupOwnTile(side, tx, ty)) continue;
         if (tx < x0 || tx > x1 || ty < y0 || ty > y1) continue;
+        if (emerging && (lx < x0 || ly < y0)) continue;
         if (seen === null) {
           // The component the request lies in: seeded at its own tile if open, else at this first open tile.
-          seen = new Uint8Array(ww * (y1 - y0 + 1));
+          seen = new Uint16Array(ww * (y1 - y0 + 1));
           const reqOpen = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 && mask[cy * w + cx] === 0;
           const sx = reqOpen ? cx : tx;
           const sy = reqOpen ? cy : ty;
@@ -7435,6 +7456,13 @@ export class Sim {
           let qt = 0;
           seen[(sy - y0) * ww + (sx - x0)] = 1;
           queue[qt++] = sy * w + sx;
+          for (let gy = lcy; gy <= cy; gy++) {
+            for (let gx = lcx; gx <= cx; gx++) {
+              if (!emerging || (gx === cx && gy === cy) || mask[gy * w + gx] !== 0) continue;
+              seen[(gy - y0) * ww + (gx - x0)] = 1;
+              queue[qt++] = gy * w + gx;
+            }
+          }
           while (qh < qt) {
             const t = queue[qh++];
             const vx = t % w;
@@ -7448,23 +7476,28 @@ export class Sim {
               if (ddx !== 0 && ddy !== 0 && (mask[vy * w + nx] !== 0 || mask[ny * w + vx] !== 0)) continue;
               const si = (ny - y0) * ww + (nx - x0);
               if (seen[si] !== 0) continue;
-              seen[si] = 1;
+              seen[si] = seen[(vy - y0) * ww + (vx - x0)] + 1;
               queue[qt++] = ny * w + nx;
             }
           }
         }
         if (seen[(ty - y0) * ww + (tx - x0)] === 0) continue;
+        if (emerging && (roundabout(seen, tx, ty) || roundabout(seen, lx, ty) || roundabout(seen, tx, ly) || roundabout(seen, lx, ly))) continue;
         // Clearance by pair distance: |closest points| >= r_a + r_b, against every participant.
-        bodyAt(type, px, py, facing, 0);
+        bodyAt(cap, type, px, py, facing, 0);
         let clear = true;
         for (let q = 0; q < part.length && clear; q++) {
           const j = part[q];
-          const tj = this.unitTypes[this.typeIdx[j]];
-          bodyAt(tj, this.posX[j], this.posY[j], this.facing[j], 5);
-          closestSegmentPoints(cap, 0, 5, near);
+          // Far enough apart that no turn of either body matters (a sixteenth of a tile over, for the rounding).
+          const lim = fx.add(fx.add(type.sepBound, this.unitTypes[this.typeIdx[j]].sepBound), ONE >> 4);
+          const dx = fx.sub(px, this.posX[j]);
+          const dy = fx.sub(py, this.posY[j]);
+          if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
+          const o = 5 * (q + 1);
+          closestSegmentPoints(cap, 0, o, near);
           const ex = fx.sub(near[0], near[2]);
           const ey = fx.sub(near[1], near[3]);
-          const pair = fx.add(cap[4], cap[9]);
+          const pair = fx.add(cap[4], cap[o + 4]);
           if (fx.add(fx.mul(ex, ex), fx.mul(ey, ey)) < fx.mul(pair, pair)) clear = false;
         }
         if (clear) return [px, py];

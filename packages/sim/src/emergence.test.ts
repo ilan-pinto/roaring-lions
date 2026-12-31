@@ -115,6 +115,35 @@ describe('freeSpotNear with a come-out heading (GH-3294)', () => {
     expect(b.sim.freeSpotNear(...P(10.5, 10.5), b.squad, 1, 6, 0, undefined, WEST)[0]).toBeGreaterThan(fx.from(10));
   });
 
+  /** Tiles walked from (gx, gy) to every tile, 8 ways, no corner cutting, by the test's own flood over the whole map. */
+  function walk(sim: Sim, starts: readonly (readonly [number, number])[]): Map<number, number> {
+    const d = new Map<number, number>(starts.map(([x, y]) => [y * 32 + x, 0]));
+    const open = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < 32 && y < 32 && sim.blocked[y * 32 + x] === 0;
+    for (const t of d.keys()) { // a Map visits what is added while it is walked
+      const [x, y] = [t % 32, Math.floor(t / 32)];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        if (!open(x + dx, y + dy) || !open(x + dx, y) || !open(x, y + dy) || d.has((y + dy) * 32 + x + dx)) continue;
+        d.set((y + dy) * 32 + x + dx, (d.get(t) ?? 0) + 1);
+      }
+    }
+    return d;
+  }
+
+  it('a short wall with a way round it is still a wall: the place just behind it is not taken', () => {
+    const { sim, squad } = world();
+    for (let y = 9; y <= 11; y++) sim.setBlocked(11, y, true); // three tiles; the walk to (12, 10) round either end is 4 or more
+    for (const [x, y] of [[10.5, 10.5], [10.5, 9.5], [10.5, 11.5], [9.5, 10.5], [9.5, 9.5], [9.5, 11.5], [10.5, 8.5], [10.5, 12.5]]) sim.spawn(squad, 0, ...P(x, y), EAST);
+    const [x, y] = sim.freeSpotNear(...P(10.5, 10.5), squad, 0, 6, 0, undefined, EAST);
+    const steps = walk(sim, [[10, 10]]).get((y >> 16) * 32 + (x >> 16)) ?? 99;
+    expect(steps).toBeLessThanOrEqual(Math.max(Math.abs((x >> 16) - 10), Math.abs((y >> 16) - 10)) + 1);
+  });
+
+  it('asked for a place on ground the unit cannot stand on, it gives that place back', () => {
+    const { sim, squad } = world();
+    sim.setBlocked(10, 10, true);
+    expect(sim.freeSpotNear(...P(10.5, 10.5), squad, 0, 6, 0, undefined, EAST)).toEqual(P(10.5, 10.5));
+  });
+
   it('with no room in reach the requested point comes back', () => {
     const { sim, squad } = world();
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) if (x !== 10 || y !== 10) sim.setBlocked(x, y, true);
@@ -133,16 +162,24 @@ describe('freeSpotNear with a come-out heading (GH-3294)', () => {
       for (let k = 0; k < 90; k++) {
         const x = rnd(32);
         const y = rnd(32);
-        if (Math.abs(x - 12) + Math.abs(y - 12) < 2) continue;
+        if (Math.abs(x - 11.5) < 1 && Math.abs(y - 11.5) < 1) continue;
         a.sim.setBlocked(x, y, true);
         b.sim.setBlocked(31 - x, 31 - y, true);
       }
       const out = rnd(8) * 0x2000 + rnd(0x1fff) - 0xfff;
+      const at = 12 + rnd(2) / 2; // 12.0 is on the line between two tiles, where a carrier built at a camp may stand
+      const from = at === 12 ? [[11, 11], [12, 11], [11, 12], [12, 12]] as const : [[12, 12]] as const;
+      const steps = walk(a.sim, from);
       for (let k = 0; k < 12; k++) {
         const t = rnd(2) === 0 ? 'squad' : 'tank';
-        const pa = a.sim.freeSpotNear(...P(12.5, 12.5), a[t], 0, 6, 0, undefined, out & 0xffff);
-        const pb = b.sim.freeSpotNear(...P(19.5, 19.5), b[t], 1, 6, 0, undefined, (out + 0x8000) & 0xffff);
+        const pa = a.sim.freeSpotNear(...P(at, at), a[t], 0, 6, 0, undefined, out & 0xffff);
+        const pb = b.sim.freeSpotNear(...P(32 - at, 32 - at), b[t], 1, 6, 0, undefined, (out + 0x8000) & 0xffff);
         expect(pb, `world ${n} body ${k}`).toEqual([fx.from(32) - pa[0], fx.from(32) - pa[1]]);
+        // Every tile he touches is a walk of at most one tile more than the straight way: nobody goes through a wall.
+        for (const x of new Set([pa[0] >> 16, (pa[0] - 1) >> 16])) for (const y of new Set([pa[1] >> 16, (pa[1] - 1) >> 16])) {
+          const away = (v: number): number => Math.min(...from.map((q) => Math.abs(q[0] - v)));
+          expect(steps.get(y * 32 + x) ?? 99, `world ${n} body ${k}`).toBeLessThanOrEqual(Math.max(away(x), away(y)) + 1);
+        }
         a.sim.spawn(a[t], 0, ...pa, EAST);
         b.sim.spawn(b[t], 1, ...pb, EAST);
       }
