@@ -1528,7 +1528,7 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
   every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
-  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft` for its card ("Rounds left" in `shell-and-ui.md`).
 - **What a dry unit does** (each has a test in `magazine.test.ts`):
   - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
   - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
@@ -1580,7 +1580,7 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
 - **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
   with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
   attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
-  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `blocked` cursor) or `'some'`. The note that says so is `intent.attack.noRounds` (GH-3284). `sim.restockState(id)` (a `RESTOCK_*` code) and
   `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
 - **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
   The type-level reads of the section above still do not know a unit is empty.

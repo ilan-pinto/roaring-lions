@@ -59,7 +59,7 @@ import { aimPenaltyPct, breakSeconds, combatBand, hpWord, recoverySeconds, repai
 import { bindDelegatedTip, bindTip } from './tooltip';
 import { VoiceCaption } from './voice-caption';
 import { weaponName } from './weapon-name';
-import { roundsCardLines, roundsFacts } from './rounds-card';
+import { restockCardLine, restockStanding, roundsCardLines, roundsFacts, roundsSpent, suppliesRounds } from './rounds-card';
 import type { FormationClosedReason } from '../net/versus-formations';
 import { patchChildren } from './dom-patch';
 import {
@@ -3154,7 +3154,8 @@ export class Hud {
     // never as a mark in the world. It stands in for "moving": walking the beat IS the moving.
     const beat = own ? sim.patrolCountOf(id) : 0;
     if (beat > 0 && band !== 'broken') flags.push(`<span class="rl-live">${t('hud.card.patrolling', { n: beat })}</span>`);
-    else if (st.moving[id] === 1 && band !== 'broken') flags.push(t('hud.card.moving'));
+    // GH-3284: not beside a restock line that says it stands (own units only, as that line is).
+    else if (st.moving[id] === 1 && band !== 'broken' && !(own && restockStanding(sim.restockState(id)))) flags.push(t('hud.card.moving'));
     // GH-859 P1a: a member of a combat formation says which, and what its ring is doing. Own units only.
     if (own && band !== 'broken') {
       const member = formationMemberView(sim, id);
@@ -3206,11 +3207,15 @@ export class Hud {
       flags.push(`<span class="rl-info">${apsText}</span>`);
     }
     // GH-3264: the rounds left in each weapon that can run out, read from the sim's stores (own units only; card text, never a world
-    // mark). An empty weapon says so in words and carries `data-rounds="empty"`, so it does not rest on its ink.
+    // mark). An empty weapon says so in words and carries `data-rounds="empty"`, so it does not rest on its ink. GH-3284: a low one is
+    // amber with a note, and a unit that can refill says where the sim's restock clock stands.
     if (own) {
       for (const line of roundsCardLines(roundsFacts(type.weapons, st.storesLeft, id), type.weapons.length, (w) => escapeHtml(weaponName(w)))) {
-        flags.push(`<span class="${line.state === 'empty' ? 'rl-warn' : 'rl-info'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
+        flags.push(`<span class="${line.state === 'stocked' ? 'rl-info' : 'rl-warn'}" data-rounds="${line.state}">${t(line.key, line.params)}</span>`);
+        if (line.note !== undefined) flags.push(`<span class="rl-dim">${t(line.note.key, line.note.params)}</span>`);
       }
+      const restock = restockCardLine(sim.restockState(id), sim.restockTicksLeft(id), roundsSpent(type.weapons, st.storesLeft, id), st.garrisonedIn[id] >= 0);
+      if (restock !== null) flags.push(`<span class="rl-${restock.tone}" data-restock="${restock.tone}">${t(restock.key, restock.params)}</span>`);
     }
     const wp = sim.waypointCount(id);
     if (wp > 0) flags.push(t('hud.card.waypoints', { n: wp }));
@@ -3246,6 +3251,8 @@ export class Hud {
         .join('');
       carry.push(t('hud.card.seats', { n: sim.passengerCount(id), cap: type.transportSlots }) + (badges ? ` ${badges}` : ''));
     }
+    // GH-3284: a carrier that hands out rounds says so here, for the same reason: it reads "holding position" while it does it.
+    if (own && suppliesRounds(type.aura)) carry.push(`<span class="rl-info">${t('hud.card.restocks')}</span>`);
     const carryHtml = carry.length > 0 ? `<div class="rl-card__carry">${carry.join(' · ')}</div>` : '';
 
     // Armament, so the player can tell what this unit is for.
