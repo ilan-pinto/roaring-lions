@@ -511,12 +511,14 @@ describe('the production-bundle budgets (GH-2905)', () => {
 
   // GH-3071: the gate's walk says which inspector it is judged with, and it is the budget measured that way (a walk made the other way is exit 3).
   // GH-3430: one walk line, run once per part, and one line that judges the two files it writes.
+  // GH-3448: the matrix has a third leg, the census, which the walk step skips; the walk's parts are still the two the judge reads.
   it("CI's gate walk is the inspector-off walk, judged by the inspector-off budget, and it is the only perf:memory walk in the job", () => {
     const ci = readFileSync(join(import.meta.dirname, '..', '..', '..', '.github', 'workflows', 'ci.yml'), 'utf8');
     const lines = ci.split('\n').filter((l) => /run: pnpm perf:memory -- /.test(l));
     expect(lines.length).toBe(2);
     const flags = (line: string) => /run: pnpm perf:memory -- (.+)$/.exec(line)![1]!.replace(/\$\{\{ matrix\.part \}\}/g, '{p}').trim().split(/\s+/);
-    expect(ci).toContain('part: [walk, orders]');
+    expect(ci).toContain('part: [walk, orders, census]');
+    expect(ci).toMatch(/name: memory -- the walk, and the leave \(this part\)\n {8}if: matrix\.part != 'census'\n/);
     const parts = ['walk', 'orders'].map((p) => parseArgs(flags(lines[0]!).map((f) => f.replace('{p}', p)), '/repo'));
     for (const args of parts) {
       expect(args).toMatchObject({ gate: false, inspector: 'off', serve: 'preview' });
