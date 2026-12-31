@@ -2,7 +2,7 @@
   "unit": "sniper_team",
   "variant": "lead",
   "source": "assets/meshes/sniper_team.glb",
-  "source_sha256": "ffbba88c9cebe900f3aa5aece998b9adc8a04283f44b1144c65b5be8f9daa570",
+  "source_sha256": "87dfd12626ba1196c179409f91a7d492a0efdb8c2f8e92d620fae432e42a623b",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,

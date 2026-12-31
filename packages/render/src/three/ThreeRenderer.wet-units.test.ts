@@ -271,6 +271,22 @@ describe('the decal material', () => {
     }
   });
 
+  it('GH-3389: a worn path is limestone.4, mud.2 in rain, or the tone the ground names for it, which moves no other colour', () => {
+    const colours = (extra: Partial<RendererOptions>): number[][] => {
+      const { r } = setUp(extra);
+      const c = (priv(r).decalMaterial.uniforms.uColors.value as { toArray(): number[] }[]).map((v) => v.toArray());
+      r.dispose();
+      return c;
+    };
+    const plain = colours({});
+    expect(plain[8]).toEqual(hexToLinear(ramps.limestone.colors[4]));
+    expect(colours(RAIN)[8]).toEqual(hexToLinear(ramps.mud.colors[2]));
+    // Falsify: hand the material the table's key alone in `ThreeRenderer`: this reads limestone.4 again.
+    const named = colours({ terrainTones: { ...TONES, wear: '#D9C7A7' } });
+    expect(named[8]).toEqual(hexToLinear('#D9C7A7'));
+    expect(named.slice(0, 8)).toEqual(plain.slice(0, 8));
+  });
+
   it('carries DECAL_WET with the ground\'s own uniform objects, so the A/B tuning moves it', () => {
     const { r } = setUp(RAIN);
     const m = priv(r).decalMaterial;

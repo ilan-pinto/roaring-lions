@@ -502,6 +502,8 @@ describe('resolvePointer: the hostile rung (GH-420)', () => {
   // Id 5 is a missile team with an empty launcher: the sim refuses it the order (`canFocus` false) only for want of a round.
   describe('GH-3282: an empty team stays put', () => {
     const dry = (...ids: number[]) => (i: number) => ids.includes(i);
+    /** GH-3284: the words. */
+    const OUT = 'No rounds left: an empty team stays where it is. A move order still moves it.';
 
     it('alone: a halt where it stands, no attack-move, no marker, and the click is denied', () => {
       const w = world({ canFocus: () => false, outOfRounds: dry(5) });
@@ -509,11 +511,11 @@ describe('resolvePointer: the hostile rung (GH-420)', () => {
       expect(r.intents).toEqual([{ kind: 'halt', ids: [5] }]);
       expect(r.outOfRounds).toBe('all');
       expect(r.marker).toBe(false);
-      expect(r.note).toBeUndefined(); // the words are GH-3284's
+      expect(r.note).toEqual({ text: OUT, tone: 'mute' });
       expect(orderDenied(r, 1)).toBe(true);
       const s = orderSink();
       issueOrder(w, s, [5], 12.5, 7.5, { append: false, confirm: false, hostile: 9 });
-      expect(s.log).toEqual([{ did: 'dispatch', intent: { kind: 'halt', ids: [5] } }, { did: 'deny' }]);
+      expect(s.log).toEqual([{ did: 'dispatch', intent: { kind: 'halt', ids: [5] } }, { did: 'note', text: OUT, tone: 'mute' }, { did: 'deny' }]);
     });
 
     it('without the sim\'s answer the same click is today\'s attack-move onto the enemy (what this rule replaces)', () => {
@@ -532,6 +534,7 @@ describe('resolvePointer: the hostile rung (GH-420)', () => {
         { kind: 'halt', ids: [5] },
       ]);
       expect(r.outOfRounds).toBe('some');
+      expect(r.note).toEqual({ text: OUT, tone: 'info' });
       expect(r.marker).toBe(true);
       expect(orderDenied(r, 3)).toBe(false);
       // No intent but the halt names the empty team.
@@ -553,6 +556,7 @@ describe('resolvePointer: the hostile rung (GH-420)', () => {
       const r = resolvePointer(w, ctx([1, 5]));
       expect(r.intents).toEqual([{ kind: 'halt', ids: [5] }]);
       expect(r.cantPenetrate).toBe(true);
+      expect(r.note?.text).toBe("Can't penetrate: nothing selected can hurt that armour"); // one note a click: the refusal's own
       expect(r.outOfRounds).toBe('all');
       expect(orderDenied(r, 2)).toBe(true);
     });

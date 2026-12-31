@@ -69,8 +69,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the new draw mask, cover, terrace flag and field source are diffed against the last build,
   ground and scatter re-emit only changed tiles grown by `SPLICE_RADIUS_TILES` = 2 (Catmull-Rom's
   support) and copy the rest with shifted indices, and `updateControlMapRegion` rewrites in place
-  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a road or ridge
-  tile changing still builds the map whole. Byte-identical to a full build: swept over all 1,724
+  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a ridge
+  tile changing still builds the map whole. **A road tile changes in play** (GH-3348: a gate across a road, a barrier on one) and
+  reaches `ROAD_SPLICE_MARGIN_TEXELS` = 20, since a junction reads the road two tiles off; until 31 Dec 2026 it built the map whole
+  too, 60 ms in the frame Qarn Hadid II's gate fell and 317 ms on a 124x124 map. Byte-identical to a full build: swept over all 1,724
   single collapses on every shipped map, 0 differences, and both margins are tight -- 1 tile
   differs on 13 relief maps, 3 texels on 25 maps (`packages/app/src/terrain-splice.test.ts` keeps
   chains and one witness per margin). The collapse frame at 4x CPU went 531-627 ms -> 95-103 ms.
@@ -724,9 +726,22 @@ At dawn and dusk, rows of round dark blobs lay across `milh_flats` and `wadi_tar
 - **A chunk's bytes are still the whole build's bytes**: the light normal is a function of position alone, so two chunks sharing an edge vertex agree on it (`terrain-chunks.test.ts`).
 - Both backends (legacy and node) read the same vertex `normal` attribute (`toGeometry`; the node slope light reads `normalWorldGeometry`), so one change in the data serves both.
 
+## A long straight low step takes no bare rock (GH-3321, 30 Dec 2026)
+
+The node path's height blend (GH-1226) paints pale rock by the slope and the crest baked in `terrain/height-blend-field.ts`. A one-level step reads about 17 degrees, inside the 10 to 22 the rock fades in over, so every step is painted. Some maps lay such steps dead straight from edge to edge, and there it drew pale ruled lines: `umm_zeitoun_4` below rows 31 and 37 is the one that was reported. The legacy path has no height blend and never drew them.
+
+**The rule** is `gateOf`, in the bake alone, so the ground and its decal twin both read it: beside a one-level step that runs straight along a row or a column for 12 tiles (`HEIGHT_BLEND_FIELD_STRAIGHT_TILES`; 6 where the map's edge cuts it off), slope and TPI are scaled to 0, unless the ground within two tiles spans more than one level. No map id. Every other tile keeps its bytes.
+
+**What was tried and dropped.** Treating every lone one-level step as soil cleared the lines and took the mounds and wadi edges with them (13 of the 24 census maps left their 3 points). Asking whether a step bends within 2 to 4 tiles kept those, but cut the straight sides out of small mounds and left their corners.
+
+**Rules a change will get wrong**
+- **The gate has no fixed reach.** A collapse can join or break a step 40 tiles long, so the splice also rewrites round every tile whose gate moved. A margin alone is not byte-equal to a full bake.
+- **A straight slanting step keeps its rock** (`deir_amun_3`): the walk reads rows and columns only.
+- A real terrace here is held by a dry-stone wall. That is a drawn object (levant-terrain G4), not this blend.
+
 ## Plants in clumps (GH-3187 slice 2, 27 Dec 2026)
 
-A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. Two Tel Marum maps (`tel_marum`, `_1`) carry the key (`_2` and `_3` wait for rounder cliffs, GH-3325), and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).
+A map whose `land` block says `plants: "clumps"` draws its open-ground plants gathered where they grow. The four Tel Marum maps (`tel_marum`, `_1`, `_2`, `_3`) carry the key, and a map without it places and draws what it did before, to the byte (all 59 maps hashed before and after the slice: placements, ground and scatter meshes, the input's keys, and the placements after one collapse).
 
 **What changes on a clumped map** (`terrain/clumps.ts`, `decor-place.ts`; every branch is behind `DecorContext.edgeDist !== null`):
 - Grass rolls are scaled by `clumpGain` of the tile's distance to the nearest edge feature (a `^` ridge, a knoll, a grove, a boulder field, a bench of two levels): 3x within 1.5 tiles, 0.6x to 4, 0.15x beyond. The map's share of that gain is `CLUMP_GRASS_SHARE` (0.75) or less (`clumpGrassShare`), so no map rolls more grass than it does without clumps.
@@ -748,7 +763,24 @@ Measured on the four Tel Marum maps with the key written in (open-ground trees: 
 
 ## Cut cliffs (GH-3187 slice 3, 27 Dec 2026)
 
-A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jointed, bedded limestone (`terrain/cliff.ts`). Two Tel Marum maps (`tel_marum`, `_1`) carry the key (`_2` and `_3` wait for rounder cliffs, GH-3325), and a map without it builds what it did before, to the byte. The sim's blocked tiles, elevation and sight are untouched: nothing is drawn outside a blocked tile or above its level, and a blocked tile never ramps down to open ground.
+A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jointed, bedded limestone (`terrain/cliff.ts`). The four Tel Marum maps (`tel_marum`, `_1`, `_2`, `_3`) carry the key, and a map without it builds what it did before, to the byte. The sim's blocked tiles, elevation and sight are untouched: nothing is drawn outside a blocked tile or above its level, and a blocked tile never ramps down to open ground.
+
+`land.outline: "strong"` (or `"gentle"`; it needs `cliffs`) rounds the outline of that rock (`terrain/cliff-round.ts`): the four Tel Marum maps carry it. A field of small shifts moves the whole cut, never over a tile line that a unit or a sight line depends on. A wall drawn in steps of changing length (5, 4, 3, 2, 1, 1, 2) reads as one sweep; an even staircase reads as a staircase, and rock one tile thick as a mound, so draw the tiles that way. A thin ledge is drawn at the top's height only where it reaches a block of the top (`cliffSliver`); drawn so everywhere it stood as needles.
+
+What a change to the round outline will get wrong, each held by `packages/app/src/land-round.test.ts`:
+- **The map's own edge is one plain slice.** No block leans there: blocks leaning by different amounts showed their lit sides as pale upright lines. The sheet under the rock (`pushUnderlay`, `ground.ts`) ends `UNDERLAY_IN` inside the edge, or its rim is a long pale line on the wall.
+- **The sheet has a lip on its north and west sides,** up to the open ground beyond. The camera looks that way and down, so a sight line through a slit between two bent blocks ran out under that ground.
+- **No bay near an outer corner** (`CLIFF_BAY_CORNER_ROUND`, 0.75 of a side; 0.4 on the straight cut). A set-back is a quarter as deep here, the bay's second seed is dropped, and the bay runs in to `CLIFF_BAY_REACH`: two of them round one corner left its block standing free as a post.
+- **A cut in a block's top puts a point on an edge the face below does not have;** once bent, the two part. The fill after the far-rim cut closes it (`cuts`, `cliff.ts`).
+- **The sheet never stands over the rock's own top.** Open ground can lie higher than the rock beside it (Umm Zeitoun's north edge), and there the sheet came out on top as a dark patch.
+
+What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen building before, 3.5 and 5.1 after at the median, 7 for the slowest, 30 Dec 2026):
+- **The rock is cut once** (`cliffCut`, `cliff.ts`): the blocks read the rock's tiles, the levels and the look, so the ground, the plants, the marks and every rebuild share them. Anything new that the cut reads must join the comparison there.
+- **The bend is redone in a box round what changed** (`makeRoundField`, `cliff-round.ts`); the outline itself is kept.
+- **What reads the whole map is asked once** (GH-3348): the list of steps left plain is kept by content (`keptSpare`, `cliff.ts`), and the outline's field with its surface (`cliffRoundField`). One rebuild used to work the list out three times and read the map for the field five times. It grows with the map, not with the fall: about half a millisecond at 48x48, a third to nearly half of the rebuild frame at 124x124. A new reader of anything else in `cliffSpare` must join the comparison.
+- **Time a map above 48x48 on the chunked path.** `land-build-times.test.ts` does since 31 Dec 2026; before, it timed the whole-map mesh there, which the game never makes at that size.
+- **The ground and scatter splice takes `spliceGroundMask`, not the whole margin:** 4 tiles round a tile whose value in the smooth field moved, 2 round any other. Nine falls in ten leave the field alone: 25 tiles, not 81. Every map gains, with a block or without. `dirtyTiles`, which the chunks and the grass read, is still the wide mask.
+- **Small objects are instances, not batch entries** (`addSmallInstances`, `decor-mesh.ts`). A `BatchedMesh` entry is a draw call of its own on ANGLE/Metal. Tel Marum III draws 1,335 objects in the play view against 713 without the block, 926 of them small, which are 1,037 draws (a bush has two parts); as instances they are 60 for the whole map. Every object past the large batches should go this way.
 
 **What is cut.** A cliff tile is a ridge terrace tile with a neighbour one level or more lower (`cliffContext`). Each is cut into the Voronoi cells of seeds; a cell is floor (open ground carried in), a ledge on a bedding plane, or top. `pushCliffTile` draws it, `cliffHeightAt` answers its height, and the rock tiles behind the edge stay plain.
 
@@ -790,7 +822,7 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 
 ## A map's own tree (GH-3187, 27 Dec 2026)
 
-`land.trees: "olive"` draws the old olive (`decor/olive_0.glb`, family `old_olive`: 5.0 m, a crown 5.0 m across, 1,522 triangles, no texture; the lead's choice for Tel Marum) wherever the map's theme draws its own tree. Two Tel Marum maps (`tel_marum`, `_1`) carry the key (`_2` and `_3` wait for rounder cliffs, GH-3325). A light terebinth (6.0 m, 1,522 triangles) was a second value while the lead chose between the two; it read as round, dense and too green on the map, and it left the legal values with its model. The numbers below that compare the two trees were measured while both existed.
+`land.trees: "olive"` draws the old olive (`decor/olive_0.glb`, family `old_olive`: 5.0 m, a crown 5.0 m across, 1,522 triangles, no texture; the lead's choice for Tel Marum) wherever the map's theme draws its own tree. The four Tel Marum maps (`tel_marum`, `_1`, `_2`, `_3`) carry the key. A light terebinth (6.0 m, 1,522 triangles) was a second value while the lead chose between the two; it read as round, dense and too green on the map, and it left the legal values with its model. The numbers below that compare the two trees were measured while both existed.
 
 - **The olive's crown against the tree rule (measured, 27 Dec 2026).** Its crown reaches 2.8 m from the trunk against the terebinth's 2.0 m, but it is a metre shorter, so its shadow's far tip is as far from the trunk as the terebinth's (5.4 m against 5.5 m, at size 1). The rule's 2 tiles therefore hold: on the four Tel Marum maps no protected place lies under a crown or a shadow of a tree the rule stands. A trunk may stand beside a lane, so crowns hang over 18 of tel_marum's 475 lane tiles against the terebinth's 13, and over none of the routes' own tiles there. Two things the rule does not govern: a tree on an authored `o` tile stands where the map says (33 on tel_marum_1, 27 on tel_marum_3, some of them beside a place), and the crowns of a group join, because a group's trees stand 0.8 to 1.3 tiles apart and the crown is 1.7 tiles across (on tel_marum 32 of 36 crowns touch another, 23 with the terebinth; in tel_marum_1's grove up to 8 join).
 
@@ -803,7 +835,7 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 
 ## Calm ground (GH-3187 slice 4, 27 Dec 2026)
 
-`land.ground: "calm"` is the ground of the picture the lead approved on Tel Marum. Two Tel Marum maps (`tel_marum`, `_1`) carry the key (`_2` and `_3` wait for rounder cliffs, GH-3325).
+`land.ground: "calm"` is the ground of the picture the lead approved on Tel Marum. The four Tel Marum maps (`tel_marum`, `_1`, `_2`, `_3`) carry the key.
 
 - **It adds no ground system.** On High and Medium it is the shipped terrain2 ground with data differences: the open image is terrain2's fine gravel, the open tone is `limestone.6` (the highland's `dust.5` is darker and more saturated), the soil's tone is soft-edged (`soilSoft`, program key `-t2-soft`), and the earth (`mud.1`) is laid out by the land field (`landform`, program key `-t2-soft-land`). The app's `land-ground.ts` is the only place that sets any of it, keyed on the map's block: no map id, no theme id, no sandbox flag. A map without the key is handed back the same options object.
 - **The land field** (`terrain/land-field.ts`) is one 256 x 256 texture built once a mission from the `^` tiles alone, which no collapse changes. R is earth: full at a cliff's foot, gone 1.3 to 2.8 tiles out, 0.8 through a pass, and exactly 0 on the plain. B is pockets on a rock top, in a band 0.35 to 2.3 tiles from its edge. The builders ask it the same questions on the CPU: loose stone lies in gravel only (`landGravelAt`, the scatter's chips) and a flat top holds a low shrub where a pocket is 0.3 or more (`landTopPocketAt`, 9 shrubs and 2 tufts on `tel_marum`; only with cut cliffs).
@@ -816,6 +848,7 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **A rain map** keeps its wet ground whole (terrain2 has no wetland tiles). The data gate allows `calm` on highland maps only.
 - **Not covered without a browser:** that `ThreeRenderer` hands the two options to `GroundMaterial` and binds the field as `uLand`. The picture tool refuses a page whose ground program key does not end with `--program=-t2-soft-land`. The menu's map pictures use the theme's tones, not the calm ones.
 - **Cost:** +10.6 MiB of ground textures on High and Medium (measured on the mock). The frame cost is the terrain2 ground's known +0.35 to +0.7 ms, inside the +0.85 ms ceiling the manager set for the whole look at play zoom on High; RL Old Mac measures it.
+- **The worn paths take `limestone.2` here (GH-3389, the lead on 31 Dec 2026).** At the decal's own `limestone.4` and the shipped strength (`WEAR_ALPHA`, 0.09) a path read 0 px against no path on this ground, on `tel_marum` and on `qarn_hadid` close up; `limestone.2` at the same strength read 864 and 4,633 (SwiftShader). At dusk (`tel_marum_1`) it is the same key and read 6 px: faint, where the old key read 0. The tone is `TerrainTones.wear`, set by `withLandGround` for `calm` alone; every other ground keeps the decal table's key, to the bit.
 - **On the node path (`&gpu=`, sandbox only) the calm ground is drawn without its earth, and says so.** The node twin of the ground (`mesh.node.ts`) has none of terrain2's height blend, soil or mottle (`GROUND_TERRAIN2_TERM`, true of every terrain2 map), so it cannot draw what stands on them: the soil's soft tone and the land field's earth at the cliffs' feet and in the rock's joints (`GROUND_LAND_TERM`). A land ground's twin is the terrain2 twin, statement for statement: the calm tones over the hex-tiled slot images, whole. The cliffs, the clumps, the small stones and the olive are geometry and batches and draw there as on legacy. **Until 28 Dec 2026 the land program's key was not on `legacyTwinSlot`'s list, so the node path hid a land map's ground altogether**; `mesh.node.anti-tile.test.ts` holds the adoption and the two named terms. Read from the code, not photographed: no node picture of a land map has been taken. Porting it means porting terrain2 to the twin first.
 
 

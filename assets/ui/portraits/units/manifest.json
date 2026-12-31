@@ -82,7 +82,7 @@
     "breach_team": {
       "file": "breach_team.png",
       "extent": [
-        136,
+        144,
         174
       ],
       "lead": {
@@ -405,7 +405,7 @@
       "file": "sniper_team.png",
       "extent": [
         174,
-        68
+        62
       ],
       "lead": {
         "file": "lead/sniper_team.png",

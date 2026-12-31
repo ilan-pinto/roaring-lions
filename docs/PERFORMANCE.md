@@ -2754,6 +2754,26 @@ bundle, graphics ledger in MiB:
   mission) and `menu after khan_rafid_3_clearance` 1,974.9 against 1,743 (the kind GH-3174 records on a Mac). Neither limit was touched; neither
   was read on dev the same day, so their cause is not established here.
 
+### GH-3446: the late reading on a mission that offers hesco (31 Dec 2026)
+
+The late reading only visited building types with one standing. A mission also loads the models of the field works it offers, and of those
+hesco is the one that carries pictures: with none on the map they never reached the card, and the walk stopped. It now raises one of each
+loaded type that stands nowhere, complete, on the open tile nearest the camera, and says which and where. A type it cannot raise stops the
+reading.
+
+Graphics ledger, MiB, production build, `--inspector=off`, headless ANGLE/Metal (the renderer string reads M5 Pro), 1400x900 @1x, `high`,
+100 ticks, commit `62b3932f0`, one run:
+
+| Mission | At the start | With everything seen |
+|---|---|---|
+| `tel_marum_2_foothold` | 322.7 | 417.0 |
+| `qarn_hadid_2_foothold` | 505.9 | 705.3 |
+
+- Eight missions offer hesco with none standing (`beit_sahwan_2`, `deir_amun_2`, `ein_qasab_2`, `jurf_nadi_2`, `khan_rafid_2`,
+  `qarn_hadid_2`, `tel_marum_2`, `wadi_halam_2`). Only the two above were read.
+- Not counted: the construction stages of the KDF works (no pictures, some geometry).
+- These are not comparable with the 26 Dec table above: dev's art and ground have changed since.
+
 ### What this does not measure
 
 - **A real player's process total.** Headless Chromium, one tab, no

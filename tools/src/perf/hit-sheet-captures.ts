@@ -1,6 +1,7 @@
 /**
- * GH-3088: the hit sheet. One house, four weapons (a rifle squad, a 30 mm IFV, a Kornet team, a 120 mm tank), each
- * hitting it through the real renderer, photographed at zoom 1 and zoom 2.5, before and after the branch.
+ * GH-3088: the hit sheet. One house, each weapon (a rifle squad, a 30 mm IFV, a Kornet team, a 120 mm tank, and for
+ * GH-3298 a Hellfire and the two RPGs) hitting it through the real renderer, photographed at zoom 1 and zoom 2.5,
+ * before and after the branch. A `before` checkout without a row needs this file copied into it.
  *
  *   pnpm hit-sheet:capture -- --label=before --port=5197     (run in a checkout of origin/dev; on a Mac it starts on Metal by itself,
  *                                                            --gpu=swiftshader for the software one, and it refuses to run on a backend it did not ask for)
@@ -51,13 +52,16 @@ export interface HitSubject {
   everyTicks: number;
 }
 
-/** The four rows of the sheet. A rifle squad fires a second of rounds; the 30 mm fires 1.5 s of bursts; the missile
+/** The rows of the sheet. A rifle squad fires a second of rounds; the 30 mm fires 1.5 s of bursts; a missile, an RPG
  *  and the tank round are one shot each, which is what they are. */
 export const HIT_SUBJECTS: readonly HitSubject[] = [
   { id: 'rifle', unit: 'inf_squad', weapon: 'rifles', rounds: 10, everyTicks: 2 },
   { id: '30mm', unit: 'ifv_namer', weapon: 'cannon_30', rounds: 15, everyTicks: 2 },
   { id: 'kornet', unit: 'atgm_cell', weapon: 'kornet', rounds: 1, everyTicks: 1 },
   { id: '120mm', unit: 'mbt_lavi', weapon: 'gun_120', rounds: 1, everyTicks: 1 },
+  { id: 'hellfire', unit: 'heli_peten', weapon: 'hellfire', rounds: 1, everyTicks: 1 },
+  { id: 'moto-rpg', unit: 'moto_rpg', weapon: 'rpg', rounds: 1, everyTicks: 1 },
+  { id: 'rpg7', unit: 'rpg_team', weapon: 'rpg7', rounds: 1, everyTicks: 1 },
 ];
 
 /**

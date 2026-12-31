@@ -363,7 +363,8 @@ async function readLate(id: string, page: WalkPage, cdp: Cdp, browserCdp: Cdp, t
   if (problem !== null) throw new InstrumentError(`${id}, late: ${problem}`);
   console.log(
     `[${TAG}] ${id}, late: ${late.vehicles.length} vehicle and ${late.infantry.length} infantry type(s) in view, ${late.aircraft.length} aircraft flown, ` +
-      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn`
+      `${late.fell.length} building type(s) fell, ${late.ruins.length} ruin(s) drawn` +
+      (late.raised.length > 0 ? `; raised here, none standing: ${late.raised.join(', ')}` : '')
   );
   return read(`${ordered ? ordered.label : 'late'} ${id}`, page, cdp, browserCdp, t0);
 }

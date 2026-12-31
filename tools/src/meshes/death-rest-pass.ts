@@ -1,0 +1,235 @@
+/**
+ * `pnpm rest:meshes` -- how a fallen man and his rifle lie (GH-2961). Pipeline order, load-bearing:
+ *
+ *   ... motion:meshes -> gait:meshes -> elbow:meshes -> kit:meshes --teams -> THIS -> encode:meshes
+ *
+ * WHY A PASS OF ITS OWN. A rifleman kept his rifle in his hand all the way down, so it came to rest standing in the ground
+ * beside him (its top 388 to 517 mm up), and the man lay up to 54 mm in the ground or 61 mm above it. A re-run of the motion
+ * pass would also have rewritten his living clips; this one writes the four death clips and nothing else.
+ *
+ * WHAT IT TOUCHES, by figure in `REST_TEAMS`, in `fall`, `fallAlt` and the corpses they end on: the root's height (and, for the man
+ * who would fall across another, its place), and the
+ * weapon bone's translation and rotation from the moment he lets go. How: `motion/death-rest.ts`. And ONE thing of the mesh:
+ * the 168 faces of sleeve the Rifle Squad's sculpted rifles carry off (`motion/seam-scraps.ts`). Where the table asks, also the
+ * turn of thighs and neck (`motion/dead-limbs.ts`), and a bone of its own for the headcloth (`motion/headcloth.ts`). It runs after the kit,
+ * because the kit's parts are what touches the ground first (the groin plate, the goggles) and what lies on the rifle's side.
+ *
+ * WHAT IT REFUSES: a file already through it (`extras.rl_rest` on the scene), a team that wears a kit and has not got it,
+ * and any result `restProof` finds a difference in outside those tracks: every living clip, mesh, bone, bind and picture is
+ * compared byte for byte with the file it read, before anything is written.
+ */
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NodeIO, type Accessor, type Document } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { isMain } from '../../is-main.mjs';
+import { baseHash } from './infantry-kit-pass';
+import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
+import { limbBone } from './motion/dead-limbs';
+import { proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
+import { addFronts, frontBones } from './motion/worn-front';
+import { addCloth } from './motion/headcloth';
+import { PosedMesh } from './motion/posed-mesh';
+import { clipRange, Rig, tracksOf } from './motion/rig';
+import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
+
+export const REST_VERSION = 1;
+
+/** `seamScraps`: the faces of sleeve a sculpted rifle takes with it when he drops it, all men together (`seam-scraps.ts`).
+ *  The rifles on the trigger hand: `hand_L` is the shooting hand of a figure whose root is turned to face the enemy
+ *  (`rl_hands`' own `bone_side`), and a Sarim rifleman's hand is one piece with his forearm. */
+export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number }>> = {
+  inf_squad: {
+    kit: true,
+    seamScraps: 168,
+    // At 80 mm the left man's rifle still read as a bar held out to the next man, from the usual side.
+    pictureRoomM: 0.15,
+    figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: RIFLE_PRONE },
+    fronts: true,
+    // The least that clears the man behind him, kit and rifle and all, and 10 mm.
+    goesOn: { 'fall/f1': [0.278, -0.034] },
+    // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
+    approved: {
+      'fall/f0': { side: -1, yaw: 350, dx: 0.467, dz: -0.116 },
+      'fall/f1': { side: -1, yaw: 320, dx: 0.469, dz: -0.022 },
+      'fall/f2': { side: -1, yaw: 180, dx: 0.517, dz: -0.23, fromS: 1.5 },
+    },
+  },
+  sarim_rifles: {
+    kit: false,
+    seamScraps: 0,
+    pictureRoomM: 0.08,
+    figures: ['sar0', 'sar1', 'sar2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
+    clips: [['fall', 'wreck'], ['fallAlt', 'wreckAlt']],
+    laid: { fall: ['leg_L', 'leg_R', 'head'] },
+    prone: { fallAlt: SARIM_PRONE },
+    cloth: true,
+    // The same, and his rifle's muzzle then a rifle's length from the next man's hand.
+    goesOn: { 'fallAlt/sar1': [0.2725, -0.0992] },
+    approved: {
+      'fall/sar0': { side: 1, yaw: 30, dx: 0.15, dz: 0 },
+      'fall/sar1': { side: 1, yaw: 350, dx: 0.25, dz: 0.05 },
+      'fall/sar2': { side: 1, yaw: 10, dx: 0.25, dz: 0 },
+      'fallAlt/sar0': { side: 1, yaw: 20, dx: -0.16, dz: 0.1177 },
+      'fallAlt/sar1': { side: 1, yaw: 50, dx: -0.2478, dz: 0.0266 },
+      'fallAlt/sar2': { side: -1, yaw: 310, dx: -0.1375, dz: 0.0441 },
+    },
+  },
+};
+
+export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
+
+/** The tracks the pass may write, as `clip/node.path`. */
+export function restTracks(team: RestTeam): Set<string> {
+  return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
+    'root.translation', 'weapon.translation', 'weapon.rotation',
+    ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
+    ...(team.fronts ? frontBones('').map((b) => `${b.slice(1)}.translation`) : []),
+    ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
+    ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
+  ].map((track) => `${clip}/${prefix}_${track}`)))));
+}
+
+export function restTeam(doc: Document, id: string): RestedFigure[] {
+  const team = REST_TEAMS[id];
+  if (!team) throw new Error(`death rest: ${id} is not one of ${Object.keys(REST_TEAMS).join(', ')}`);
+  const scene = doc.getRoot().listScenes()[0];
+  const extras = scene.getExtras() as Record<string, unknown>;
+  if (extras.rl_rest !== undefined) throw new Error(`death rest: ${id} is already through this pass (extras.rl_rest)`);
+  if (team.kit && !doc.getRoot().listNodes().some((n) => n.getName().startsWith('kit_') && n.getMesh())) {
+    throw new Error(`death rest: ${id} has no kit on it; run kit:meshes -- --teams first`);
+  }
+  // The kit in the file was fitted to the body as it was (`rl_kit_base`), so the pass writes down both bodies: the one it was
+  // given and the one it leaves. `infantry-kit-shipped.test.ts` holds the first to the kit's source and the second to the file.
+  const fittedTo = baseHash(doc);
+  if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
+  const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
+  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.clips.flat()) } : {};
+  const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
+  const rested = restDeaths(doc, team);
+  scene.setExtras({
+    ...extras,
+    rl_rest: { version: REST_VERSION, ...seam, ...cloth, ...fronts, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
+  });
+  return rested;
+}
+
+const raw = (a: Accessor | null | undefined): string => {
+  if (!a) return 'none';
+  const arr = a.getArray()!;
+  return `${a.getType()} ${a.getComponentType()} ${a.getNormalized()} ${Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength).toString('base64')}`;
+};
+
+/** Everything a file holds, by name, but the marker and the tracks in `free`: a map from what it is to its bytes. */
+function contents(doc: Document, free: ReadonlySet<string>): Map<string, string> {
+  const root = doc.getRoot();
+  const out = new Map<string, string>();
+  const put = (k: string, v: string): void => {
+    if (out.has(k)) throw new Error(`death rest: two of ${k}`);
+    out.set(k, v);
+  };
+  root.listNodes().forEach((n, i) => put(`node ${i} ${n.getName()}`, JSON.stringify([n.getTranslation(), n.getRotation(), n.getScale(), n.getParentNode()?.getName(), n.getMesh()?.getName(), n.getSkin() ? root.listSkins().indexOf(n.getSkin()!) : -1, n.getExtras()])));
+  root.listMeshes().forEach((m) => {
+    put(`mesh ${m.getName()} extras`, JSON.stringify(m.getExtras()));
+    m.listPrimitives().forEach((p, i) => {
+      put(`mesh ${m.getName()} ${i} indices`, raw(p.getIndices()));
+      put(`mesh ${m.getName()} ${i} material`, String(p.getMaterial()?.getName()));
+      for (const s of p.listSemantics()) put(`mesh ${m.getName()} ${i} ${s}`, raw(p.getAttribute(s)));
+    });
+  });
+  root.listSkins().forEach((s, i) => put(`skin ${i}`, `${s.listJoints().map((j) => j.getName()).join()} ${raw(s.getInverseBindMatrices())}`));
+  root.listTextures().forEach((t, i) => put(`image ${i}`, Buffer.from(t.getImage() ?? new Uint8Array()).toString('base64')));
+  root.listMaterials().forEach((m, i) => put(`material ${i}`, JSON.stringify([m.getName(), m.getBaseColorFactor(), m.getMetallicFactor(), m.getRoughnessFactor(), m.getAlphaMode(), m.getDoubleSided(), root.listTextures().indexOf(m.getBaseColorTexture()!), m.getExtras()])));
+  put('scene extras', JSON.stringify(Object.entries(root.listScenes()[0].getExtras()).filter(([k]) => k !== 'rl_rest')));
+  for (const a of root.listAnimations()) {
+    put(`clip ${a.getName()}`, String(a.listChannels().length));
+    for (const c of a.listChannels()) {
+      const key = `${a.getName()}/${c.getTargetNode()?.getName()}.${c.getTargetPath()}`;
+      const s = c.getSampler();
+      put(`track ${key}`, free.has(key) ? 'free' : `${s?.getInterpolation()} ${raw(s?.getInput())} ${raw(s?.getOutput())}`);
+    }
+  }
+  return out;
+}
+
+/** Every difference between two files outside the tracks in `free` (empty: the proof holds). */
+export function restProof(before: Document, after: Document, free: ReadonlySet<string>): string[] {
+  const a = contents(before, free);
+  const b = contents(after, free);
+  const out: string[] = [];
+  for (const [k, v] of a) if (b.get(k) !== v) out.push(b.has(k) ? `${k}: changed` : `${k}: gone`);
+  for (const k of b.keys()) if (!a.has(k)) out.push(`${k}: new`);
+  return out;
+}
+
+/** A bone of its own for his headcloth or for what he wears in front changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
+export function clothFaults(before: Document, after: Document, team: RestTeam): string[] {
+  const men = team.figures.map((f) => f.prefix);
+  const [a, b] = [before, after].map((doc) => { const rig = new Rig(doc); return { rig, mesh: new PosedMesh(rig, men), anims: doc.getRoot().listAnimations() }; });
+  const dead = new Set(team.clips.flat());
+  const out: string[] = [];
+  for (const anim of a.anims) {
+    const clip = anim.getName();
+    if (dead.has(clip)) continue;
+    const [ta, tb] = [tracksOf(anim), tracksOf(b.anims.find((x) => x.getName() === clip)!)];
+    const [t0, t1] = clipRange(ta);
+    let worst = 0;
+    for (let i = 0; i <= 8; i++) {
+      const t = t0 + ((t1 - t0) * i) / 8;
+      const [pa, pb] = [a.mesh.positions(a.rig.sample(ta, t)), b.mesh.positions(b.rig.sample(tb, t))];
+      for (let k = 0; k < pa.length; k++) worst = Math.max(worst, Math.abs(pa[k] - pb[k]));
+    }
+    if (!(worst < 1e-6)) out.push(`${clip}: a vertex moved ${(worst * 1000).toFixed(3)} mm with the new bone`);
+  }
+  return out;
+}
+
+/** Runs the pass on `original` (the file's own bytes, or an older revision's) and writes `file`. */
+export async function restFile(file: string, id: string, original: Uint8Array = new Uint8Array(readFileSync(file))): Promise<RestedFigure[]> {
+  const io = REST_IO();
+  const doc = await io.readBinary(original);
+  const rested = restTeam(doc, id);
+  const written = await io.writeBinary(doc);
+  const before = await io.readBinary(original);
+  const after = await io.readBinary(written);
+  // The changes to a mesh or a skeleton the pass makes are proved on their own, then made again on the original, so that every
+  // other byte is still compared.
+  const team = REST_TEAMS[id];
+  const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
+  if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
+  if (team.cloth || team.fronts) faults.push(...clothFaults(before, after, team));
+  if (team.cloth) addCloth(before, team.figures.map((f) => f.prefix));
+  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.clips.flat());
+  faults.push(...restProof(before, after, restTracks(team)));
+  if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
+  writeFileSync(file, written);
+  return rested;
+}
+
+async function main(): Promise<void> {
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+  const ids = process.argv.slice(2).filter((a) => a.startsWith('--id=')).map((a) => a.slice(5));
+  const from = process.argv.find((a) => a.startsWith('--from='))?.slice(7);
+  if (ids.length === 0) throw new Error(`usage: rest:meshes -- --id=<${Object.keys(REST_TEAMS).join('|')}> [--from=<rev>]`);
+  for (const id of ids) {
+    const rel = `art/meshes/${id}.glb`;
+    const old = from === undefined ? undefined : new Uint8Array(execFileSync('git', ['show', `${from}:${rel}`], { cwd: repo, maxBuffer: 1 << 28 }));
+    for (const r of await restFile(path.join(repo, rel), id, old)) {
+      console.log(
+        `${id} ${r.clip} ${r.prefix}: lets go at ${r.releaseS.toFixed(2)} s, still at ${r.landS.toFixed(2)} s, ${r.slideM.toFixed(2)} m away; rifle top ${r.topMm.toFixed(0)} mm, ` +
+          `${r.handGapMm.toFixed(0)} mm from his hand, ${r.otherGapMm.toFixed(0)} from another man's, jolt ${r.joltMs.toFixed(1)} m/s ${r.joltDegS.toFixed(0)} deg/s, open side ${(r.openShare * 100).toFixed(0)}%, slides ${(r.flatSlideM * 1000).toFixed(0)} mm once flat, tilt ${r.tiltDeg.toFixed(1)} deg; the man ${r.liftEndMm.toFixed(1)} mm at rest, ${r.liftMaxMm.toFixed(1)} at most, ${r.floatMaxMm.toFixed(0)} mm clear at most (${r.tried} tried)${r.limbDegs && `; laid down ${r.limbDegs} deg`}${r.pressedMm && `; pressed in ${r.pressedMm} mm`}`
+      );
+    }
+  }
+}
+
+if (isMain(import.meta.url, process.argv[1])) {
+  main().catch((err: unknown) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

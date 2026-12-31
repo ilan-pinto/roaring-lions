@@ -1,0 +1,6 @@
+[muzzle-look] serving on :5293 (flag)
+[muzzle-look] starting a dev server on :5293...
+inf_squad/kneel: entity 30, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 0.0 px (farthest 30.1), flash(ground)->nearest 13.7 px, rifle 10/10/11 px long, bearing off target 9/5/0 deg, recoiled 1/0/1
+  zoom 2.5: clip null, round->nearest muzzle 0.0 px (farthest 75.2), flash(ground)->nearest 34.1 px, rifle 25/25/27 px long, bearing off target 9/5/0 deg, recoiled 1/0/1
+[muzzle-look] dev server process group stopped.
