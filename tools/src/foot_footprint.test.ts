@@ -13,7 +13,7 @@ import { Sim, unitTypeFromJson, type UnitTypeJson } from '../../packages/sim/src
 const FOOT: Record<string, readonly [number, number]> = {
   civilians: [0.151, 0.25], // one figure an entity: 0.20 by the rule, held up to the floor
   ugv_recon_dog: [0.241, 0.25],
-  breach_team: [0.275, 0.3],
+  breach_team: [0.289, 0.3], // 0.275 until its two men were moved apart (GH-3141)
   manpad_team: [0.311, 0.35],
   charge_squad: [0.334, 0.35],
   at_team: [0.343, 0.35], // the design's table said 0.45, the rule on November's mesh; the team was re-made since (GH-1706, GH-1847)
@@ -32,7 +32,7 @@ const FOOT: Record<string, readonly [number, number]> = {
   // formation slots, one tile apart, are not in contact.
   recon_zikit: [0.454, 0.45],
   atgm_cell: [0.479, 0.45], // 0.449 until its two men were moved apart (GH-3133)
-  sniper_team: [0.532, 0.45],
+  sniper_team: [0.566, 0.45], // 0.532 until its two men were moved apart (GH-3141)
   mortar_crew: [0.552, 0.45],
   inf_squad: [0.553, 0.45],
   inf_grenadier: [0.586, 0.45],

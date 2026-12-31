@@ -90,7 +90,7 @@ export interface AlertLine {
 }
 
 export interface Alert {
-  kind: 'unitLost' | 'kill' | 'surrendered' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'device' | 'zone' | 'supply' | 'production';
+  kind: 'unitLost' | 'kill' | 'surrendered' | 'wounded' | 'conductGain' | 'underFire' | 'objective' | 'wave' | 'arrival' | 'pinned' | 'ambush' | 'ambushSprung' | 'formationContact' | 'formationCall' | 'landRefused' | 'removed' | 'roe' | 'broken' | 'damaged' | 'tunnel' | 'device' | 'zone' | 'supply' | 'production' | 'rounds';
   tier: AlertTier;
   /** Good or bad, as the minimap ring wears it (VR-36): the line's own tone
    *  where there is a line, and for a lineless alert the tone its line would
@@ -160,6 +160,10 @@ export interface AlertWorld {
   /** The side the player commands (network design §5.1), 0 in single-player:
    *  "ours" and "the enemy" in every line below are relative to it. */
   readonly viewer: number;
+  /** GH-3284: has this unit nothing left to fire, and is every weapon of it that can run out full (`rounds-card.ts`'s
+   *  `roundsSpent` and `roundsFull`)? Optional: a world whose units never run out supplies neither, and hears neither line. */
+  roundsSpent?(entity: number): boolean;
+  roundsFull?(entity: number): boolean;
   /** F2 P2-4: the centre of a named map zone, in tiles, or null. */
   zoneAt(zone: string): { x: number; y: number } | null;
   /** F2 P2-4: who holds an income zone right now (-1 when nobody, or when the
@@ -218,6 +222,10 @@ export interface AlertState {
   /** GH-707: has a man of ours gone down this mission yet. The FIRST is `important`, so the jump key
    *  takes the player to him; every later one is `minor`. */
   readonly manDownRaised: boolean;
+  /** GH-3284: units of ours the feed has said have no rounds left, until they are full again; the value is whether running out again
+   *  would be news. It is false while a unit fires each round as it is handed over beside a supply point (that is one line, not one a
+   *  round) and true once it has held two rounds or more since. */
+  readonly roundsOut: ReadonlyMap<number, boolean>;
 }
 
 /**
@@ -235,7 +243,7 @@ export interface AlertState {
 export const UNDER_FIRE_COOLDOWN_TICKS = 100;
 
 export function initAlertState(): AlertState {
-  return { lastUnderFire: new Map(), wavesSeen: new Set(), lastPinned: -Infinity, tunnelsAnnounced: new Set(), zones: new Map(), cuts: new Map(), zoneCued: new Map(), linesPaused: [], lineCued: new Map(), lastManDown: new Map(), manDownRaised: false };
+  return { lastUnderFire: new Map(), wavesSeen: new Set(), lastPinned: -Infinity, tunnelsAnnounced: new Set(), zones: new Map(), cuts: new Map(), zoneCued: new Map(), linesPaused: [], lineCued: new Map(), lastManDown: new Map(), manDownRaised: false, roundsOut: new Map() };
 }
 
 /** Five seconds at 20 Hz. A squad that loses several men in one burst says "man down" ONCE
@@ -596,6 +604,10 @@ export function alertsForTick(
    *  design's §3 names only these two); `fieldFixed` keeps its wording for the crew's own fix. */
   const repairedGearOwn: number[] = [];
   const repairedGunOwn: number[] = [];
+  /** GH-3284: ours that fired their last round this tick, and ours that are full again after having run out. */
+  const roundsOutOwn: number[] = [];
+  const roundsFullOwn: number[] = [];
+  let roundsOut = state.roundsOut;
   /** GH-707 P2: our men downed this tick, grouped by the squad they fell from. */
   const manDown = new Map<string, { typeId: string; entities: number[] }>();
   for (const e of sim) {
@@ -626,6 +638,26 @@ export function alertsForTick(
     if (e.kind === 'repaired') {
       if (e.step !== 'done' && isOwnSide(world.sideOf(e.entity), viewer) && !lostEntities.has(e.entity)) {
         (e.step === 'gear' ? repairedGearOwn : repairedGunOwn).push(e.entity);
+      }
+      continue;
+    }
+    if (e.kind === 'storesEmpty') {
+      if (roundsOut.get(e.entity) !== false && !lostEntities.has(e.entity) && isOwnSide(world.sideOf(e.entity), viewer) && world.roundsSpent?.(e.entity) === true) {
+        roundsOut = new Map(roundsOut).set(e.entity, false);
+        roundsOutOwn.push(e.entity);
+      }
+      continue;
+    }
+    if (e.kind === 'restocked') {
+      if (roundsOut.has(e.entity) && !lostEntities.has(e.entity)) {
+        if (world.roundsFull?.(e.entity) === true) {
+          const rest = new Map(roundsOut);
+          rest.delete(e.entity);
+          roundsOut = rest;
+          roundsFullOwn.push(e.entity);
+        } else if (e.left > 1 && roundsOut.get(e.entity) === false) {
+          roundsOut = new Map(roundsOut).set(e.entity, true);
+        }
       }
       continue;
     }
@@ -811,9 +843,9 @@ export function alertsForTick(
   const nextState: AlertState =
     lastUnderFire === state.lastUnderFire && wavesSeen === state.wavesSeen && lastPinned === state.lastPinned && tunnelsAnnounced === state.tunnelsAnnounced &&
     zones === state.zones && cuts === state.cuts && zoneCued === state.zoneCued && linesPaused === state.linesPaused && lineCued === state.lineCued &&
-    lastManDown === state.lastManDown && manDownRaised === state.manDownRaised
+    lastManDown === state.lastManDown && manDownRaised === state.manDownRaised && roundsOut === state.roundsOut
       ? state
-      : { lastUnderFire, wavesSeen, lastPinned, tunnelsAnnounced, zones, cuts, zoneCued, linesPaused, lineCued, lastManDown, manDownRaised };
+      : { lastUnderFire, wavesSeen, lastPinned, tunnelsAnnounced, zones, cuts, zoneCued, linesPaused, lineCued, lastManDown, manDownRaised, roundsOut };
 
   // --- emit, loudest first ------------------------------------------------
   for (const [typeId, entities] of lostByType) {
@@ -916,6 +948,10 @@ export function alertsForTick(
   // GH-10 S4: an engineer's repair step done is good news of the same weight as the crew's own fix.
   if (repairedGearOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGear', repairedGearOwn, world, 'minor', 'good'));
   if (repairedGunOwn.length > 0) alerts.push(ownStateAlert('damaged', 'alert.repairedGun', repairedGunOwn, world, 'minor', 'good'));
+  // GH-3284: when a unit fires its last round and when it is full again (`AlertState.roundsOut` says when a repeat is news); the rounds
+  // in between are the card's.
+  if (roundsOutOwn.length > 0) alerts.push(ownStateAlert('rounds', 'alert.roundsOut', roundsOutOwn, world, 'minor', 'warn'));
+  if (roundsFullOwn.length > 0) alerts.push(ownStateAlert('rounds', 'alert.roundsFull', roundsFullOwn, world, 'minor', 'good'));
   // GH-471: routes found this tick, one line with a count (several routes in
   // sight at once -- a mission start -- read as "3 tunnels found").
   if (tunnelsFound.length > 0) {
@@ -1056,7 +1092,7 @@ export function alertsForTick(
 
 /** A line about the state of one or more of OUR units (pass C2/C4, A1). */
 function ownStateAlert(
-  kind: 'broken' | 'damaged',
+  kind: 'broken' | 'damaged' | 'rounds',
   key: string,
   entities: readonly number[],
   world: AlertWorld,

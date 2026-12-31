@@ -251,6 +251,43 @@ describe('a team sent to the tile a knocked-out hull was bound for (GH-3322)', (
     expect(sim.state.posX[t]).toBeLessThan(x0 - f(1.3));
     expect(sim.state.posX[t]).toBeGreaterThan(x0 - f(1.6));
   });
+
+  // GH-3341, the same table as separation.test.ts's, with a team following: a knocked-out hull is a PARKED hull, whatever goal or order it carries.
+  type Carry = (sim: Sim, h: number) => void;
+  const goalOf = (sim: Sim): { goalX: Int32Array; goalY: Int32Array } => sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+  const CARRIES: readonly (readonly [string, Carry, number])[] = [
+    ['the goal it had when it fell', (sim, h) => { goalOf(sim).goalX[h] = f(30.5); goalOf(sim).goalY[h] = f(10.5); }, 0],
+    ['an order to the same tile, given after it fell', (sim, h) => go(sim, h, 30.5, 10.5), 1],
+    ['an order to another tile, given after it fell', (sim, h) => go(sim, h, 40.5, 10.5), 1],
+  ];
+  function past(x: number, carry?: Carry): { end: number[]; hullMoving: number; hullAt: Fx } {
+    const sim = new Sim({ seed: 3, width: 48, height: 32, capacity: 8 });
+    const ht = sim.addUnitType(CARRIER);
+    const tt = sim.addUnitType(team('fs5_r40', 0.4));
+    const hull = sim.spawn(ht, 0, f(x), f(10.5), EAST);
+    const t = sim.spawn(tt, 0, f(22.5), f(10.5), EAST);
+    if (carry) {
+      sim.state.mobilityKilled[hull] = 1;
+      carry(sim, hull);
+    }
+    go(sim, t, 30.5, 10.5);
+    for (let tick = 0; tick < 500; tick++) sim.tick();
+    return { end: [sim.state.posX[t], sim.state.posY[t], sim.state.facing[t], sim.state.moving[t]], hullMoving: sim.state.moving[hull], hullAt: sim.state.posX[hull] };
+  }
+  describe.each(CARRIES)('carrying %s', (_name, carry, moving) => {
+    it.each([28.4, 28.9, 29.2, 29.6, 30.5])('at x %f the team ends exactly where it ends past a parked hull', (x) => {
+      const out = past(x, carry);
+      expect(out.hullAt).toBe(f(x));
+      expect(out.hullMoving).toBe(moving);
+      expect(out.end).toEqual(past(x).end);
+      expect(out.end[3]).toBe(0);
+    });
+  });
+  it('the table is not one answer fifteen times: a team takes the tile past a hull short of it, and stops against one that stands on it', () => {
+    expect(past(28.4).end.slice(0, 2)).toEqual([f(30.5), f(10.5)]);
+    // Contact is 0.5 (the segment's end) + 0.5 + 0.4 from the hull's centre: 29.1.
+    expect(Math.abs(past(30.5).end[0] - f(29.1))).toBeLessThanOrEqual(f(0.15));
+  });
 });
 
 // GH-3293: a halted body kept the tile it had been sent to, so the next one sent there took it for the head of a queue,

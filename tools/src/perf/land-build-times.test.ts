@@ -9,7 +9,7 @@
  * test sweep and CI therefore skip it; it asserts nothing about speed, and prints.
  *
  * TWO WAYS of each map, built as the app builds them on the High preset by day (`rendererOptionsFor`, then
- * `withLandGround`): `today`, the file with no block (a block its file carries is left out), and `land`, the same file with the whole block written into it in
+ * `withLandGround`): `today`, the file with no block (a block its file carries is left out), and `land`, the same file with its own block, or where it has none the whole block written into it in
  * memory (`cliffs: "blocks"`, `plants: "clumps"`, `ground: "calm"`, `trees: "olive"`).
  *
  * TWO TIMES of each way, both of `composeTerrainFrom`, which is the whole CPU build of the ground, the scatter and the
@@ -22,7 +22,12 @@
  * first. Printed: the load's median over all samples; the splice of the MEDIAN building and of the SLOWEST building (each
  * building's own median), since a building beside a cut cliff re-cuts rock and one on the plain does not.
  *
- * NOT TIMED: anything on the GPU (the ground program, texture uploads, the draw), the GLB loads, and the renderer's own
+ * ON A MAP ABOVE 48x48 (GH-3348) the game holds no whole-map mesh: it builds the ground and the scatter chunk by chunk, and a
+ * fall is two or more frames, one for the rebuild and one for each chunk cut again (`terrain/chunk-layer.ts`). Such a map is
+ * timed on that path: `load` is the rebuild and every chunk, `splice` the rebuild frame alone, and `chunk` the slowest chunk of
+ * that fall. Before 31 Dec 2026 this tool timed the whole-map path on every map, which no map above 48x48 takes.
+ *
+ * NOT TIMED: the plants' and props' own meshes, which every fall makes again; anything on the GPU (the ground program, texture uploads, the draw), the GLB loads, and the renderer's own
  * upload of the built arrays. This is one part of a mission's load, not the load.
  *
  * ONE DIFFERENCE from a map whose FILE carries the block: the tree rule reads the tiles the fight is written at from the
@@ -41,6 +46,7 @@ import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor,
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom, type ComposedTerrainBuild } from '../../../packages/render/src/three/ThreeRenderer';
 import { buildTerrainSurface, cliffContext, crownMask, liftCrowns, type TerrainInput } from '../../../packages/render/src/three/terrain';
+import { chunkCount, chunkGridFor, chunksTouching } from '../../../packages/render/src/three/terrain/chunks';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import { withLandGround } from '../../../packages/app/src/land-ground';
 
@@ -49,7 +55,7 @@ const MAPS = (ASKED === undefined || ASKED === '1' ? 'tel_marum,tel_marum_2' : A
 const RUNS = Number(process.env.LAND_TIMES_RUNS ?? '7');
 const MAX_LOAD = Number(process.env.LAND_TIMES_MAX_LOAD ?? '20');
 const WARM_UP = 2;
-/** The whole block, as a map's file would carry it. */
+/** The whole block, for a map whose file carries none. A file's own block is built as it is, its round ends included. */
 const LAND = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 const BACKGROUND = paletteColor('shadow.1');
@@ -75,7 +81,7 @@ function rig(id: string, land: boolean): Rig {
   if (file === undefined) refuse(`no shipped map is called ${id}`);
   const bare = { ...file };
   delete bare.land;
-  const parsed = parseMap(land ? { ...bare, land: LAND } : bare);
+  const parsed = parseMap(land ? { ...bare, land: file.land ?? LAND } : bare);
   const sim = new Sim({ seed: 20261227, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
@@ -94,13 +100,15 @@ function rig(id: string, land: boolean): Rig {
   return {
     sim,
     buildings: parsed.structures.length,
-    build: (prev) => composeTerrainFrom(prev?.state ?? null, sim, parsed.decor, elevation, () => true, tones, paletteColor, BACKGROUND, crown, false),
+    build: (prev) => composeTerrainFrom(prev?.state ?? null, sim, parsed.decor, elevation, () => true, tones, paletteColor, BACKGROUND, crown, false, true, chunkGridFor(parsed.width, parsed.height, 'ground') === null ? 'whole' : 'chunks'),
   };
 }
 
 interface Sample {
   readonly load: number;
   readonly splice: number;
+  /** The slowest chunk cut again after the fall; 0 on a map drawn whole. */
+  readonly chunk: number;
   readonly spliced: number;
   readonly cliffs: boolean;
   readonly triangles: number;
@@ -111,8 +119,17 @@ interface Sample {
 function sample(id: string, land: boolean, b: number): Sample {
   const r = rig(id, land);
   if (r.buildings === 0) refuse(`${id} has no building to fell`);
+  const grid = chunkGridFor(r.sim.width, r.sim.height, 'ground');
+  let triangles = 0;
+  let scatter = 0;
   const t0 = performance.now();
   const full = r.build(null);
+  if (grid !== null) {
+    for (let c = 0; c < chunkCount(grid); c++) {
+      triangles += (full.state.groundSource.cut(grid, c)?.indices.length ?? 0) / 3;
+      scatter += (full.state.scatterSource.cut(grid, c)?.indices.length ?? 0) / 3;
+    }
+  }
   const t1 = performance.now();
   r.sim.debugDestroyStructure(b % r.buildings);
   const t2 = performance.now();
@@ -122,14 +139,24 @@ function sample(id: string, land: boolean, b: number): Sample {
   if (after.dirtyTiles === null || after.rebuiltTiles <= 0 || after.rebuiltTiles >= all) {
     refuse(`${id} ${land ? 'land' : 'today'}: felling building ${b} re-emitted ${after.rebuiltTiles} of ${all} tiles, which is not a splice`);
   }
+  let chunk = 0;
+  if (grid !== null) {
+    for (const c of chunksTouching(grid, after.dirtyTiles)) {
+      const from = performance.now();
+      after.state.groundSource.cut(grid, c);
+      after.state.scatterSource.cut(grid, c);
+      chunk = Math.max(chunk, performance.now() - from);
+    }
+  }
   const input = full.composed.input as TerrainInput;
   return {
     load: t1 - t0,
     splice: t3 - t2,
+    chunk,
     spliced: after.rebuiltTiles,
     cliffs: cliffContext(input, buildTerrainSurface(input)) !== null,
-    triangles: full.composed.ground.indices.length / 3,
-    scatter: full.composed.scatter.indices.length / 3,
+    triangles: grid === null ? full.composed.ground.indices.length / 3 : triangles,
+    scatter: grid === null ? full.composed.scatter.indices.length / 3 : scatter,
   };
 }
 
@@ -139,6 +166,9 @@ interface Reading {
   readonly splice: number;
   readonly slowest: number;
   readonly slowestAt: number;
+  /** The slowest chunk of the median fall, and of the worst one (each building's own median); 0 on a map drawn whole. */
+  readonly chunk: number;
+  readonly slowestChunk: number;
   readonly spliced: number;
   readonly cliffs: boolean;
   readonly triangles: number;
@@ -172,12 +202,15 @@ function time(id: string): { today: Reading; land: Reading; buildings: number } 
   const read = (per: Sample[][]): Reading => {
     const each = per.map((list) => median(list.map((x) => x.splice)));
     const slowest = Math.max(...each);
+    const chunks = per.map((list) => median(list.map((x) => x.chunk)));
     const flat = per.flat();
     return {
       load: median(flat.map((x) => x.load)),
       splice: median(each),
       slowest,
       slowestAt: each.indexOf(slowest),
+      chunk: median(chunks),
+      slowestChunk: Math.max(...chunks),
       spliced: median(flat.map((x) => x.spliced)),
       cliffs: flat.every((x) => x.cliffs),
       triangles: (flat[0] as Sample).triangles,
@@ -201,7 +234,8 @@ describe.skipIf(ASKED === undefined)('GH-3187 land build times (a tool: set LAND
         `${id}: load ${today.load.toFixed(1)} ms today, ${land.load.toFixed(1)} ms with the land block (ground ${today.triangles} and ${land.triangles} triangles, scatter ${today.scatter} and ${land.scatter}); ` +
           `one fallen building, the median of ${buildings} building${buildings === 1 ? '' : 's'}: ${today.splice.toFixed(1)} ms today, ${land.splice.toFixed(1)} ms with the land block; ` +
           `the slowest building: ${today.slowest.toFixed(1)} ms today (building ${today.slowestAt}), ${land.slowest.toFixed(1)} ms with the land block (building ${land.slowestAt}); ` +
-          `${today.spliced} and ${land.spliced} tiles re-emitted`
+          (land.chunk === 0 ? '' : `then one chunk a frame, the slowest of the fall: ${today.chunk.toFixed(1)} ms today and ${land.chunk.toFixed(1)} ms with the land block at the median building, ${today.slowestChunk.toFixed(1)} and ${land.slowestChunk.toFixed(1)} ms at the worst; `) +
+          `${today.spliced} and ${land.spliced} tiles ${land.chunk === 0 ? 're-emitted' : 'touched'}`
       );
     }
     const after = loadavg()[0] as number;

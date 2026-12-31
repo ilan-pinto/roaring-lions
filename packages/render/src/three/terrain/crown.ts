@@ -31,6 +31,7 @@
  * independent count).
  */
 import { DECOR_RIDGE } from './shared';
+import type { RoundStrength } from './cliff-round';
 import type { RidgeHumps } from './types';
 
 /** Levels a crown's DRAWN height is raised by: the sim's `BLOCK_RISE`. */
@@ -194,7 +195,7 @@ export interface DrawnRidges {
   readonly count: number;
 }
 
-const DRAWN_RIDGES = new WeakMap<Uint8Array, { decor: Uint8Array; summits: Uint8Array | null; drawn: DrawnRidges | null }>();
+const DRAWN_RIDGES = new WeakMap<Uint8Array, { decor: Uint8Array; bend: RoundStrength | undefined; summits: Uint8Array | null; drawn: DrawnRidges | null }>();
 
 function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
   if (a === null || b === null) return a === b;
@@ -215,13 +216,13 @@ function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
  * Remembered against `elevation`: the same grid, decor and summits give back the SAME object, so a rebuild's levels are the
  * last build's by reference and a collapse still splices (`changedTerrainTiles`).
  */
-export function drawnRidges(cliffs: boolean, decor: Uint8Array | null, elevation: Uint8Array | null, summits: Uint8Array | null, width: number, height: number): DrawnRidges | null {
+export function drawnRidges(cliffs: boolean, decor: Uint8Array | null, elevation: Uint8Array | null, summits: Uint8Array | null, width: number, height: number, bend?: RoundStrength): DrawnRidges | null {
   if (!cliffs || decor === null || elevation === null) return null;
   const held = DRAWN_RIDGES.get(elevation);
-  if (held !== undefined && held.decor === decor && sameMask(held.summits, summits)) return held.drawn;
+  if (held !== undefined && held.decor === decor && held.bend === bend && sameMask(held.summits, summits)) return held.drawn;
   const found = ridgeHumps(summits, decor, elevation, width, height);
-  const drawn = found === null ? null : { humps: found.humps, levels: lowerHumps(elevation, found), count: found.count };
-  DRAWN_RIDGES.set(elevation, { decor, summits: summits === null ? null : Uint8Array.from(summits), drawn });
+  const drawn = found === null ? null : { humps: bend === undefined ? found.humps : { ...found.humps, bend }, levels: lowerHumps(elevation, found), count: found.count };
+  DRAWN_RIDGES.set(elevation, { decor, bend, summits: summits === null ? null : Uint8Array.from(summits), drawn });
   return drawn;
 }
 

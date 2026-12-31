@@ -30,17 +30,31 @@
  * did -- and through `move` and `moveFire` that bone is carried up the
  * torso's own axis by the least amount that keeps its foot, at every sample
  * of both clips, no lower than it stands: the man lifts it to run.
+ *
+ * The TILT (GH-3141, 24 Dec): held square to the torso, the running man's
+ * knees and boots came through the plate, up to 399 mm past its back face.
+ * So in those two clips it also swings its foot forward about the point where
+ * his hand holds it, by the least angle that keeps every leg `TILT_BEHIND_M`
+ * behind the plate. The face is then carried along its normal until the hand is
+ * as near to it as standing, and the lift runs along the plate's own axis, so
+ * the hand only slides along it, and by less than before.
  */
 import type { Document } from '@gltf-transform/core';
 import { addBone, rebind, writeTrack } from './edit';
 import { rotateWorld } from './hold';
 import { lowestY } from './kneel';
-import { add, cross, deg, dot, len, norm, qconj, qfromTo, qmul, qrot, scale, sub, type V3 } from './math';
-import { denseTimes, keyTimes, restVertices, Rig, tracksOf } from './rig';
+import { add, cross, deg, dot, len, norm, qaxis, qconj, qfromTo, qmul, qrot, scale, sub, type V3 } from './math';
+import { carry, denseTimes, keyTimes, restVertices, Rig, tracksOf } from './rig';
 import type { MotionTeam } from './teams';
 
 export const CARRY_CLIPS: readonly string[] = ['move', 'moveFire'];
 export const CARRY_FPS = 120;
+/** How far behind the lifted plate's back face the carrying man's legs stay (m). */
+export const TILT_BEHIND_M = 0.01;
+/** How close behind the back face a hand is, at rest, to count as holding the item (m). */
+const GRIP_REACH_M = 0.04;
+const TILT_STEP_DEG = 0.25;
+const TILT_MAX_DEG = 45;
 
 /** The principal axis of a point set (power iteration on its covariance). */
 function principalAxis(pts: readonly V3[]): { centre: V3; axis: V3 } {
@@ -158,37 +172,136 @@ function liftCarry(doc: Document, id: string, p: string, lift: { readonly role: 
     writeTrack(doc, anim, bone, 'rotation', times, times.flatMap(() => [...rest.r]));
     writeTrack(doc, anim, bone, 'scale', times, times.flatMap(() => [1, 1, 1]));
   }
-  rig = new Rig(doc);
-  const pts = restVertices(rig).filter((v) => v.joint === rig.node(name)).map((v) => ({ joint: v.joint, p: v.p }));
-  // The torso's own up, in the spine's frame: what the carry lifts along.
-  const sw = rig.restWorld.get(rig.node(spineName))!;
+  lines.push(...poseLift(doc, id, p, lift));
+  return [`lift ${p}: ${moved} ${lift.role} vertices onto ${name}`, ...lines];
+}
+
+/**
+ * Writes the lifted item's `move` and `moveFire` pose from the file's own
+ * bytes: the bone's rest and the man's clips. So it is safe to run again on a
+ * file already through the pass (`--step=lift`), and gives the same bytes as
+ * the pass itself.
+ */
+export function poseLift(doc: Document, id: string, p: string, lift: { readonly role: string; readonly bone: string }): string[] {
+  const rig = new Rig(doc);
+  const spine = rig.node(`${p}_spine`);
+  const name = `${p}_${lift.bone}`;
+  const bone = rig.node(name);
+  const rest = rig.rest.get(bone)!;
+  const sw = rig.restWorld.get(spine)!;
+  // Everything below is in the spine's own frame, where the item is rigid.
+  const toSpine = (w: V3, t: V3, r: typeof sw.r, sc: number): V3 => scale(qrot(qconj(r), sub(w, t)), 1 / sc);
+  const all = restVertices(rig);
+  const item = all.filter((v) => v.joint === bone).map((v) => ({ joint: v.joint, p: v.p }));
+  if (item.length < 8) throw new Error(`${id}: ${name} carries ${item.length} vertices`);
+  const plate = item.map((v) => toSpine(v.p, sw.t, sw.r, sw.s));
   const up = scale(qrot(qconj(sw.r), [0, 1, 0]), 1 / sw.s);
-  let need = 0;
+  const upHat = norm(up);
+  // The item's own face: level, away from the man.
+  const centreW = scale(item.reduce((a, v) => add(a, v.p), [0, 0, 0] as V3), 1 / item.length);
+  const awayW = norm([centreW[0] - sw.t[0], 0, centreW[2] - sw.t[2]]);
+  const fwd = norm(qrot(qconj(sw.r), awayW));
+  const side = norm(cross(upHat, fwd));
+  const span = (pts: readonly V3[], axis: V3): [number, number] => {
+    const d = pts.map((q) => dot(q, axis));
+    return [Math.min(...d), Math.max(...d)];
+  };
+  const [back] = span(plate, fwd);
+  const [bottom, top] = span(plate, upHat);
+  const [left, right] = span(plate, side);
+  const within = (q: V3): boolean => dot(q, upHat) >= bottom && dot(q, upHat) <= top && dot(q, side) >= left && dot(q, side) <= right;
+  // The grip: the man's own uniform against the back face at rest, his hand.
+  const hand = all
+    .filter((v) => v.joint === spine && v.role === 'uniform')
+    .map((v) => toSpine(v.p, sw.t, sw.r, sw.s))
+    .filter((q) => within(q) && dot(q, fwd) <= back && dot(q, fwd) >= back - GRIP_REACH_M / sw.s);
+  if (hand.length === 0) throw new Error(`${id}: nothing of ${p}'s hand is against ${name}`);
+  // It swings about the middle of his hand, its foot away from him. (Where the
+  // centre is does not move the result: the face is carried to the hand below.)
+  const grip = scale(hand.reduce((a, q) => add(a, q), [0, 0, 0] as V3), 1 / hand.length);
+  const axis = norm(cross(scale(upHat, -1), fwd));
+  const centre = plate.reduce((a, q) => add(a, q), [0, 0, 0] as V3);
+  const c = scale(centre, 1 / plate.length);
+  const boneRest = rest.t;
+
+  // Every sample of the two clips: the torso's pose, and the legs in its frame.
+  const legs = all.filter((v) => v.joint.getName().startsWith(`${p}_`) && /_(thigh|shin|foot)_[LR]$/.test(v.joint.getName()));
+  if (legs.length === 0) throw new Error(`${id}: ${p} has no legs to clear`);
+  const samples: { wt: V3; wr: typeof sw.r; ws: number; legs: V3[] }[] = [];
   for (const anim of doc.getRoot().listAnimations()) {
     if (!CARRY_CLIPS.includes(anim.getName())) continue;
     const tracks = tracksOf(anim);
     for (const t of denseTimes(tracks, CARRY_FPS)) {
       const pose = rig.sample(tracks, t);
-      const w = rig.worldOf(rig.node(spineName), pose);
-      const k = qrot(w.r, scale(up, w.s))[1];
-      if (k <= 0.5) throw new Error(`${id} ${anim.getName()} ${p}: the torso leans past 60 deg -- no up to carry along`);
-      need = Math.max(need, (clear - lowestY(rig, pose, pts)) / k);
+      const w = rig.worldOf(spine, pose);
+      const cache = new Map();
+      const world = (n: Parameters<typeof rig.worldOf>[0]) => rig.worldOf(n, pose, cache);
+      samples.push({ wt: w.t, wr: w.r, ws: w.s, legs: legs.map((v) => toSpine(carry(rig, world, v.joint, v.p), w.t, w.r, w.s)) });
     }
   }
-  const at = add(rest.t, scale(up, need));
+
+  // Tilted by `a`: the least lift along the item's own axis that keeps its foot
+  // no lower than it stands, and whether the legs are then behind its face.
+  const clear = Math.min(...item.map((v) => v.p[1]));
+  // How far the hand reaches toward the face, standing.
+  const standing = Math.max(...hand.map((h) => dot(sub(h, grip), fwd)));
+  const solve = (a: number): { need: number; push: V3; through: number } => {
+    const q = qaxis(axis, a);
+    // Swinging alone would leave the face off the hand (or in it): carry it
+    // along its own normal until the hand is as near as it was standing.
+    const near = Math.max(...hand.map((h) => dot(qrot(qconj(q), sub(h, grip)), fwd)));
+    const push = scale(qrot(q, fwd), near - standing);
+    const axisUp = qrot(q, up);
+    let need = 0;
+    for (const s of samples) {
+      const k = qrot(s.wr, scale(axisUp, s.ws))[1];
+      if (k <= 0.5) throw new Error(`${id} ${p}: ${name} leans past 60 deg -- no up to carry along`);
+      let low = Infinity;
+      for (const v of plate) {
+        const at = add(add(grip, qrot(q, sub(v, grip))), push);
+        low = Math.min(low, add(s.wt, qrot(s.wr, scale(at, s.ws)))[1]);
+      }
+      need = Math.max(need, (clear - low) / k);
+    }
+    let through = -Infinity;
+    for (const s of samples) {
+      for (const leg of s.legs) {
+        // Back into the item's rest frame.
+        const local = sub(add(grip, qrot(qconj(q), sub(sub(leg, grip), push))), scale(up, need));
+        if (within(local)) through = Math.max(through, (dot(local, fwd) - back) * s.ws);
+      }
+    }
+    return { need, push, through };
+  };
+  let angle = 0;
+  let found = solve(0);
+  while (found.through > -TILT_BEHIND_M) {
+    angle += TILT_STEP_DEG;
+    if (angle > TILT_MAX_DEG) throw new Error(`${id} ${p}: no tilt to ${TILT_MAX_DEG} deg clears the legs of ${name}`);
+    found = solve(deg(angle));
+  }
+
+  const q = qaxis(axis, deg(angle));
+  const at = add(add(grip, qrot(q, sub(add(c, scale(up, found.need)), grip))), found.push);
+  // The bone sits at the item's centre; carry its own offset from it along.
+  const offset = sub(boneRest, c);
+  const t = add(at, qrot(q, offset));
+  const r = qmul(q, rest.r);
+  const lines: string[] = [];
   for (const anim of doc.getRoot().listAnimations()) {
     if (!CARRY_CLIPS.includes(anim.getName())) continue;
-    const tracks = tracksOf(anim);
-    const times = keyTimes(tracks, spineName);
-    writeTrack(doc, anim, bone, 'translation', times, times.flatMap(() => [...at]));
+    const times = keyTimes(tracksOf(anim), `${p}_spine`);
+    writeTrack(doc, anim, bone, 'translation', times, times.flatMap(() => [...t]));
+    writeTrack(doc, anim, bone, 'rotation', times, times.flatMap(() => [...r]));
     let lo = Infinity;
     const now = tracksOf(anim);
-    for (const t of denseTimes(now, CARRY_FPS)) lo = Math.min(lo, lowestY(rig, rig.sample(now, t), pts));
+    for (const at of denseTimes(now, CARRY_FPS)) lo = Math.min(lo, lowestY(rig, rig.sample(now, at), item));
     if (lo < clear - 1e-6) throw new Error(`${id} ${anim.getName()} ${p}: carried ${name} reads ${lo.toFixed(4)} m, under its ${clear.toFixed(4)}`);
     lines.push(
-      `lift ${p} ${anim.getName()}: ${name} (${pts.length} ${lift.role} vertices) up the torso ${(need * 1000).toFixed(0)} mm, ` +
+      `lift ${p} ${anim.getName()}: ${name} (${item.length} ${lift.role} vertices) tilted ${angle.toFixed(2)} deg about the grip ` +
+        `and up its own axis ${(found.need * 1000).toFixed(0)} mm, legs ${(-found.through * 1000).toFixed(0)} mm behind it, ` +
         `lowest ${(lo * 1000).toFixed(1)} mm (it stands ${(clear * 1000).toFixed(1)} mm off the ground), ${times.length} keys`
     );
   }
-  return [`lift ${p}: ${moved} ${lift.role} vertices onto ${name}`, ...lines];
+  return lines;
 }

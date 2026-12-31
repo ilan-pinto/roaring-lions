@@ -127,6 +127,14 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   under the fireball and reads 0 px / 0.3423 at 200 against 7251 px / 1.4411 at
   2000. A gated `blast` scenario here is the thing that would let this gate see
   the package at all, and it does not exist yet.
+  **Since GH-3328 (30 Dec 2026) there is a report-only one, `blast-light`:** `soft-smoke`'s ground and view, one mortar bomb
+  landed at the camera's centre (`spawnShellLandingAt`) and aged 12 frames of a fixed 16 ms, 192 ms, where the light peaks.
+  Hiding the layer moves 28653 px / 2.0358 over the world view, bit-identical on three fresh loads (linux-x64-swiftshader, the
+  same renderer string as CI's), and 0 px / 0.0000 with the landing's `flashLights.spawn` removed. The first three loads read
+  27963 to 28087: every differing pixel was dust at the blast's foot, which draws from `Math.random` (`vfx/particles.ts`), so
+  the scene gives that call a fixed sequence for its one landing and puts it back. The floor is provisional until three CI
+  readings replace it; it votes on nothing and stores no baseline. It costs about a minute in shard 1. The gate now guards a
+  report-only scene's self-checks as well as its capture, so one that throws there cannot stop the run.
   **The blast harness waits for a STEADY loop, not a fixed time** (2026-09-25).
   It waits for 5 consecutive frames of 150 ms or less, with a 30 s ceiling
   (`SETTLE_STEADY_FRAMES`, `SETTLE_STEADY_MAX_FRAME_MS`, `SETTLE_TIMEOUT_MS`;

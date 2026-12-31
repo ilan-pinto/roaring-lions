@@ -4,6 +4,13 @@
  "width": 48,
  "height": 48,
  "terrain": "highland",
+ "land": {
+  "cliffs": "blocks",
+  "outline": "strong",
+  "plants": "clumps",
+  "ground": "calm",
+  "trees": "olive"
+ },
  "markers": {
   "start_line": [
    24,

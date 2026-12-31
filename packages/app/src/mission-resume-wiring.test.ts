@@ -56,7 +56,8 @@ describe('the resume boot (main.ts bootBattlefield)', () => {
 
 describe('Save and quit (main.ts)', () => {
   it('is offered only for a running campaign mission, and cuts, seals, writes with read-back, and only then leaves', () => {
-    expect(main).toMatch(/\.\.\.\(runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !watching && netEnd === null && runtime\.result === 'ongoing'\s*\? \{ onSave: saveAndQuit \}\s*: \{\}\)/);
+    expect(main).toMatch(/const canSave = \(\): boolean =>\s*runtime !== null && startInputs !== null && resolvedMission !== undefined && !isTutorialMission && netSeat === null && !watching && netEnd === null && runtime\.result === 'ongoing';/);
+    expect(main).toMatch(/\.\.\.\(canSave\(\) \? \{ onSave: saveAndQuit \} : \{\}\),/);
     const body = main.slice(at(/const saveAndQuit = async/), at(/const pauseMenuDeps = \(\): PauseDeps/));
     const order = ['cutMission(', 'sealMission(', 'writeSuspended(', 'req.navigate(routes.campaign())'].map((s) => body.indexOf(s));
     expect(order.every((i) => i > 0)).toBe(true);
@@ -147,7 +148,7 @@ describe('the save is dropped when its mission is over, and only then', () => {
 
 describe('the lazy boundary (main red since PR 1478: the entry chunk went over its guard)', () => {
   // `pnpm --filter @lions/tools webgpu:bundle` is the byte gate; this is the cheap one that names the cause.
-  const LAZY = ['ui/resume-row', 'mission-save', 'mission-save-store', 'mission-shell', 'mission-resume', 'ui/resume-copy', 'mission-save-kit'];
+  const LAZY = ['ui/resume-row', 'mission-save', 'mission-save-store', 'mission-shell', 'mission-resume', 'ui/resume-copy', 'mission-save-kit', 'context-loss-save'];
   it('main.ts imports none of the save modules except as a type, and reaches them through one dynamic import of the kit', () => {
     for (const mod of LAZY) {
       const staticValue = new RegExp(`^import (?!type )[^;]*from '\\./${mod}';`, 'm');
