@@ -1,4 +1,5 @@
 # The Python packages every ci.yml job that runs Python installs, pinned exactly. One file (GH-2546 round 2), so that
 # setup-python's pip cache has a key: a change here is a new key and a fresh download.
+# One job needs scipy on top, for the art pipeline's own tests: requirements-py-tests.txt (GH-3315).
 numpy==2.5.4
 pillow==13.0.0

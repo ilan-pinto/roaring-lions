@@ -4,6 +4,7 @@
   "width": 48,
   "height": 48,
   "terrain": "arid",
+  "land": { "plants": "clumps", "ground": "gravel" },
   "markers": {
     "versus_0": [10, 10],
     "versus_1": [37, 37],

@@ -663,6 +663,29 @@ export function meshUrl(file: string): string {
   return `${import.meta.env.BASE_URL}meshes/${file}`;
 }
 
+/** Which copy of a unit's pictures a screen loads (GH-3179). `half` is `assets/meshes-half/`, pictures halved each way
+ *  and everything else the same bytes (`tools/src/meshes/half-set.ts`); `full` is the file a unit is shown large from.
+ *  There is no default: each caller says which it is. */
+export type UnitPictures = 'half' | 'full';
+
+/** A MISSION's units (the lead: "Yes, half size" for vehicles, 25 Dec 2026, and "Yes, smaller ones" for soldiers and
+ *  civilians, 26 Dec; full size in the Garage, on the cards and on the plates). Every unit load in `main.ts` passes this:
+ *  the boot roster, a type that arrives later, and the fire-support gunship. */
+export const MISSION_UNIT_PICTURES: UnitPictures = 'half';
+
+/** Where one unit GLB is fetched from. A file with no half-size copy fails its own load by name (the renderer's proxy box
+ *  and HUD note); nothing here falls back to the full file. */
+export function unitMeshUrl(file: string, pictures: UnitPictures): string {
+  return pictures === 'half' ? `${import.meta.env.BASE_URL}meshes-half/${file}` : meshUrl(file);
+}
+
+/** `unitMeshUrl` for a vehicle type's one file. */
+export function vehicleMeshUrl(typeId: string, pictures: UnitPictures): string {
+  const file = VEHICLE_UNIT_MESHES[typeId];
+  if (file === undefined) throw new Error(`vehicleMeshUrl: '${typeId}' is not in VEHICLE_UNIT_MESHES`);
+  return unitMeshUrl(file, pictures);
+}
+
 /**
  * Where the Draco decoder is fetched from -- `${BASE}draco/`, self-hosted
  * beside the meshes it decodes.
@@ -799,14 +822,14 @@ export function riggedUnitFiles(id: string, figures: CivilianFigures): readonly 
   return figures === 'adults' ? files.filter((f) => !CHILD_FIGURE_FILES.has(f)) : files;
 }
 
-export function meshManifestFor(plan: MeshPlan): MeshManifest {
+export function meshManifestFor(plan: MeshPlan, pictures: UnitPictures): MeshManifest {
   return {
     rigged: [...plan.rigged].map((id) => ({
       id,
-      urls: riggedUnitFiles(id, plan.civilianFigures).map(meshUrl),
+      urls: riggedUnitFiles(id, plan.civilianFigures).map((f) => unitMeshUrl(f, pictures)),
       faction: RIGGED_UNIT_MESHES[id].faction,
     })),
-    vehicles: [...plan.vehicles].map((id) => ({ id, url: meshUrl(VEHICLE_UNIT_MESHES[id]) })),
+    vehicles: [...plan.vehicles].map((id) => ({ id, url: vehicleMeshUrl(id, pictures) })),
     buildings: [...plan.buildings].map((id) => {
       const { idle, construction, lod1 } = BUILDING_MESHES[id];
       return {

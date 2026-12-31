@@ -43,3 +43,5 @@ export { describeCommand, mountAdvisorPanel } from './ui/advisor';
 export { NetScoreboard, advisorPresenceHook } from './ui/net-score';
 export { scoreOf, showsScoreboard } from './net/scoreboard';
 export { decideOnHashTick, goalsOf, productionOf, matchResult, reportOver, roomEndingOutcome } from './net/outcome';
+// GH-3351: the room a battlefield reports to, or none (an offline match has none).
+export { reportingRoom } from './net/reporting-room';

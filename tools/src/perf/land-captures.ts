@@ -7,6 +7,7 @@
  *       [--today=<map>:<x>,<y>[,<zoom>][;...] --today-rev=<git revision>]
  *       [--plain=<map>:<x>,<y>[,<zoom>][;...]]
  *       [--medium=<map>:<x>,<y>[,<zoom>][;...]] [--low=<map>:<x>,<y>[,<zoom>][;...]]
+ *       [--ringed=<map>:<x>,<y>[,<zoom>][;...]]
  *
  * WHAT IT BOOTS. `?sandbox=tel_marum&sur<query>` on the High preset under the capture freeze (`__lionsFreezeLoop`, so the page
  * holds tick 0 until this tool steps it), 1440x900 CSS at DPR 2, hardware GPU only (exit 2 on a software adapter). The dev
@@ -103,6 +104,11 @@ function landViews(name: string): LandView[] {
 }
 /** `--also=<map>:<x>,<y>[,<zoom>];...`: land pictures of other maps, taken in the same browser after tel_marum's. */
 const ALSO = landViews('also');
+/** `--ringed=<map>:<x>,<y>[,<zoom>];...`: more pictures of an `--also` or `--today` map's page, with the units the page
+ *  had selected when it booted selected again (`<tag>-<map>-ringed-<n>.png`, `<tag>-today-<map>-ringed-<n>.png`): how a
+ *  selection ring lies on the ground beside a ridge. Every other land picture is taken with nothing selected. Each shot
+ *  records how many units were selected (`rings`); nothing is refused on it, so read the record. */
+const RINGED = landViews('ringed');
 /** `--plain=<map>:<x>,<y>[,<zoom>];...`: the same, with `&terrain2=0`: the calm tones on today's ground program. */
 const PLAIN = landViews('plain');
 /** `--medium=...` and `--low=...`: the same, booted on that quality preset and not on High. `<tag>-<preset>-<map>-<n>.png`.
@@ -580,14 +586,19 @@ interface LandShot extends LandView {
   sand: number;
   /** The time of day the page's renderer was handed (`RendererOptions.timeOfDay`; `day` when it was handed none). */
   tod: string;
+  /** How many units were selected in the picture. */
+  rings: number;
 }
-/** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled. */
-async function landShot(page: Page, view: LandView, file: string): Promise<LandShot> {
+/** One land picture of the page as it stands: the camera on the view's tile, the chrome hidden, the frame settled.
+ *  `ringed`: with the units the page had selected when it was first photographed selected again; else with none. */
+async function landShot(page: Page, view: LandView, file: string, ringed: boolean = false): Promise<LandShot> {
   const seen = await page.evaluate(
-    ([zoom, x, y, frames, ms]) => {
+    ([zoom, x, y, frames, ms, rings]) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const L = (window as any).__lions;
+      const w = window as any;
+      const L = w.__lions;
       const r = L.renderer;
+      if (w.__landSelected === undefined) w.__landSelected = Array.from(r.selection as number[]);
       const canvas: HTMLCanvasElement = r.canvas;
       const keep = new Set<Element>();
       for (let e: Element | null = canvas; e; e = e.parentElement) keep.add(e);
@@ -596,7 +607,7 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       }
       canvas.style.visibility = 'visible';
       r.setDebugLayerVisible('fog', false);
-      r.selection = [];
+      r.selection = rings ? Array.from(w.__landSelected as number[]) : [];
       r.camera.x = x;
       r.camera.y = y;
       r.camera.zoom = zoom;
@@ -605,14 +616,17 @@ async function landShot(page: Page, view: LandView, file: string): Promise<LandS
       for (let i = 0; i < 8; i++) r.frame(1, 0);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       const p = r.renderer.properties.get(r.groundMat).currentProgram;
-      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day') };
+      return { tick: L.sim.tickCount as number, key: String(p?.cacheKey ?? '').slice(-40), sand: Number(r.groundMat.uniforms.uSandStrength?.value ?? -1), tod: String(r.opts?.timeOfDay ?? 'day'), rings: (r.selection as number[]).length };
     },
-    [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS] as const
+    [view.zoom, view.x, view.y, 20, SETTLE_FRAME_MS, ringed] as const
   );
   return { ...view, file: await shot(page, file), ...seen };
 }
 
 const also: LandShot[] = [];
+/** The `--ringed` pictures of the `--also` pages, then of today's. */
+const ringed: LandShot[] = [];
+const ringedToday: LandShot[] = [];
 for (const map of [...new Set(ALSO.map((a) => a.map))]) {
   const o = await boot(`${todQuery(map)}${QUERY}`, 'high', map);
   if (gpu === '') gpu = o.gpu;
@@ -623,6 +637,12 @@ for (const map of [...new Set(ALSO.map((a) => a.map))]) {
     if (PROGRAM !== '' && !seen.key.endsWith(PROGRAM)) await fail(`${TAG} ${map}: the ground program is ...${seen.key}, not ...${PROGRAM}`, 1);
     also.push(seen);
     console.log(`[also] ${TAG} ${map} ${n}: ${JSON.stringify(seen)}`);
+  }
+  let m = 0;
+  for (const view of RINGED.filter((a) => a.map === map)) {
+    const seen = await landShot(o.page, view, path.join(out, `${TAG}-${map}-ringed-${++m}.png`), true);
+    ringed.push(seen);
+    console.log(`[ringed] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
   }
   if (o.errors.length > 0) await fail(`${TAG} ${map}: ${o.errors.length} console error(s): ${o.errors[0]}`, 1);
   for (const w of o.warnings) console.log(`[warn] ${TAG} ${map}: ${w}`);
@@ -710,6 +730,12 @@ try {
       today.push(seen);
       console.log(`[today] ${TAG} ${map} ${n}: ${JSON.stringify({ ...seen, asked, rev: TODAY_REV })}`);
     }
+    let m = 0;
+    for (const view of RINGED.filter((a) => a.map === map)) {
+      const seen = await landShot(o.page, view, path.join(out, `${TAG}-today-${map}-ringed-${++m}.png`), true);
+      ringedToday.push(seen);
+      console.log(`[ringed today] ${TAG} ${map} ${m}: ${JSON.stringify(seen)}`);
+    }
     if (o.errors.length > 0) throw new Error(`${map}: ${o.errors.length} console error(s): ${o.errors[0]}`);
     for (const w of o.warnings) console.log(`[warn] ${TAG} today ${map}: ${w}`);
     await o.page.close();
@@ -729,6 +755,7 @@ writeFileSync(
       facts,
       shots,
       also,
+      ringed: { shots: ringed, today: ringedToday },
       plain: { query: PLAIN_QUERY, shots: plain, ...(plainRefused === '' ? {} : { refused: plainRefused }) },
       presets: { shots: presetShots, ...(presetRefused === '' ? {} : { refused: presetRefused }) },
       today: { rev: TODAY_REV, shots: today, ...(todayRefused === '' ? {} : { refused: todayRefused }) },

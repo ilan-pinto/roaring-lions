@@ -169,6 +169,25 @@ describe('hintTarget and stallHintLine', () => {
     expect(line({ type: 'raze' })).toBe('Nothing has moved in a while. Check your objectives.');
   });
 
+  // GH-3257: a running deadline ends by itself, so the hint passes over it; an escort is one only when it carries a clock.
+  it('passes over an escort whose deadline is running, for the next primary the player can act on', () => {
+    const rows = [row({ id: 'convoy', type: 'escort', ticksLeft: 4000 }), row({ id: 'z', type: 'capture' })];
+    expect(hintTarget(rows)?.id).toBe('z');
+    expect(hintTarget([rows[0]])).toBeNull();
+  });
+
+  it('still points at an escort with no deadline, as before', () => {
+    const rows = [row({ id: 'convoy', type: 'escort' }), row({ id: 'z', type: 'capture' })];
+    expect(hintTarget(rows)?.id).toBe('convoy');
+  });
+
+  it('passes over the other three deadline types with or without a clock, as before', () => {
+    for (const type of ['raze', 'collapse', 'evacuate_before']) {
+      expect(hintTarget([row({ id: 'd', type }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+      expect(hintTarget([row({ id: 'd', type, ticksLeft: 4000 }), row({ id: 'z', type: 'capture' })])?.id).toBe('z');
+    }
+  });
+
   it('carries no objective text, so nothing reaches innerHTML unescaped', () => {
     expect(stallHintLine(row({ id: 'o', text: '<b>Rock & roll</b>' }))).not.toContain('Rock');
   });

@@ -1,7 +1,8 @@
 // GH-1626: on Wadi Tarfan Large a Sarim computer's 2.0 tiles/s gun truck outran its 0.7 tiles/s Kornet teams across a 66-tile march and razed a
 // passive human camp alone, 35 s in, at every level. Every level now marches as a group (the fast units are walked out at the slowest's pace),
-// the looser the harder: Easy in step, Medium 1.3x, Hard 1.5x. The human is passive, so how long the camp lasts is the whole witness, and it falls
+// the looser the harder: Easy in step, Medium 1.15x, Hard 1.5x. The human is passive, so how long the camp lasts is the whole witness, and it falls
 // Easy > Medium > Hard, none of them at the old 35 s.
+// (The numbers below were read with Medium at 1.3, before GH-3156 lowered it.)
 //
 // WHY A MEAN. One seed cannot carry this. Against the KDF computer one seed's Medium-over-Hard lead spreads by nearly as much as the lead is, and
 // the one-seed test this replaces (seed 5000, "each level 8 s ahead of the next") held on 106 of dev's 200 seeds: a coin. Any change that moves a
