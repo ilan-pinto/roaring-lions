@@ -117,7 +117,7 @@ import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintClon
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint, sunGlintPassOn } from './units/sun-glint';
 import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
-import { firePointOnMap } from './units/fire-points';
+import { firePointOnMap, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import { VIEW_DIRECTION,
@@ -247,6 +247,7 @@ import {
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
 import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
+import { footMuzzleWorld, pickFootShooter } from './units/foot-muzzle';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -486,6 +487,7 @@ import {
   MISS_SCORCH_POWER,
 } from './units/missile-fx';
 import type { MissileLanding, TargetTrack } from './units/missiles';
+import { exhaustOf, launchLayer, launchLight, launchStrength } from './units/soft-launch';
 import { missileClassOf, missileDurationS, missileResolveTick, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
 import { SwarmBatch, extractSwarmParts, newSwarmEntityScratch, type SwarmBatchEvent, type SwarmFrameEnvScratch } from './units/swarm-batch';
 import type { DiveRequest } from './units/swarm-layout';
@@ -698,6 +700,7 @@ import {
   hasColdTextures,
   warmColdTextures,
   coldTexturesUnder,
+  isColdTexture,
   type ImageDecoder,
 } from './units/gltf-loader';
 import { stepTurretFacing } from './units/frame-state';
@@ -793,6 +796,7 @@ import {
   type MeshWreck,
   type MeshDeathEnv,
 } from './units/mesh-death';
+import { deathPickFor } from './units/death-posture';
 import { beginVehicleDeath, settleVehicleDeath, stepVehicleDeath, type DyingVehicle } from './units/mesh-vehicle-death';
 import { ProgramWarmer, programWarmOn } from './units/program-warm';
 import { beginMeshEvac, stepMeshEvac, type DepartingMeshUnit } from './units/mesh-evac';
@@ -937,8 +941,9 @@ import {
 import { bleedFractionOf, setWoundedLift, type BleedRead } from './units/wounded-read';
 import { SelectionRingBatch } from './units/selection-ring';
 import { capTextureSize } from './units/texture-cap';
-import { SharedTextures } from './units/shared-textures';
+import { materialsUnder, picturesOf, SharedTextures } from './units/shared-textures';
 import { TiledUploads, type TileUploader } from './units/tiled-upload';
+import { LinkedFirstUse, unitsOnField, type LinkingProgram } from './units/field-warm';
 import { widenTreeForWebGpu } from './units/webgpu-vertex-format';
 import { buildInventory, type MemoryInventory } from './memory-inventory';
 import { CONTACT_MARK, contactHaloTriangles, contactScale, contactShapeOf, contactTriangles } from './units/contact-marks';
@@ -1405,7 +1410,8 @@ const PREVIEW_ENVELOPE_STRENGTH = 0.6;
 const BACKBLAST_MAGNITUDE = 0.4;
 /** The Kornet's backblast off `atgm_cell`'s tube rear (unit polish, the
  *  approved proposal): the RPG's at 0.7 -- a tube-launched ATGM's launch
- *  charge is softer than a rocket leaving an open tube. */
+ *  charge is softer than a rocket leaving an open tube. GH-3095: every team
+ *  whose GLB measures its tube's rear, the soft-launched Spike and NLOS too. */
 const CREW_BACKBLAST_MAGNITUDE = BACKBLAST_MAGNITUDE * 0.7;
 const SQUAD_UP = new THREE.Vector3(0, 1, 0);
 const SQUAD_LATERAL = new THREE.Vector3();
@@ -1499,6 +1505,9 @@ export class ThreeRenderer implements Renderer {
   /** GH-2217: compiles each vehicle template's death programs at its first spawn (`warmVehiclePrograms`), and the first blast's
    *  at the first frame (`warmBlastPrograms`); legacy path only. */
   private programWarmer: ProgramWarmer | null = null;
+  /** GH-3424: the first use of each program once it has linked, and whether the field's pictures are up (`warmForField`). */
+  private readonly linkedFirstUse = new LinkedFirstUse();
+  private fieldPicturesUploaded = false;
   private get renderer(): THREE.WebGLRenderer {
     if (this.glRenderer === null) {
       throw new Error('ThreeRenderer: a legacy-gl path ran on a node backend boot (P1-P5 port it; see docs/agent-notes/renderer.md)');
@@ -2203,6 +2212,8 @@ export class ThreeRenderer implements Renderer {
               meanOf(),
               albedo.tiles
             );
+            // GH-3424: a textured skirt is a program of its own, and this image can land after the first frame's warm-up.
+            if (!this.disposed) this.warmPrograms('skirt', this.skirtMesh);
           }
           // The minimap's photograph is of ground that did not have this
           // texture on it, so it is dropped here for the same reason the
@@ -4006,7 +4017,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -5612,6 +5624,8 @@ export class ThreeRenderer implements Renderer {
     // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
+    this.warmScenePrograms();
+    this.warmForField();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -8101,7 +8115,10 @@ export class ThreeRenderer implements Renderer {
     // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
     // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
-    const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
+    // GH-3297: none of the records below is made for a round the sim says will miss (`willHit`). A miss damages no
+    // building (splash reaches units only), so it has no `structureHit` of its own, and a record left behind was claimed by
+    // the same shooter's next hit: a machine gun's round drawn as the tank shell that missed.
+    const hitStep = atStruct && e.willHit && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
       if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
       this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
@@ -8133,7 +8150,7 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-1197 P4: an indirect round fired AT a building (not a cluster carrier) is matched to its hit too: it punches
     // the roof. Its flight is the sim's own speed (`SHELL_PROFILES`, the copied PROJ_SPEED).
-    if (atStruct && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
+    if (atStruct && e.willHit && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
       const m = weaponMunition(wp);
       if (m !== null) {
         const sx = fx.toNumber(st.posX[e.shooter]);
@@ -8156,6 +8173,9 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
+    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
+    // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
+    let shooterFig: FigureRig | null = null;
     if (squadRig) {
       const armed = squadRig.figures.filter((f) => f.shown && f.recoil !== null && f.spine !== null);
       // A launcher team's shot always comes from its launcher, and throws
@@ -8163,14 +8183,18 @@ export class ThreeRenderer implements Renderer {
       // dust and flame).
       const launchers = armed.filter((f) => f.recoil === 'launcher');
       const fromTube = launchers.length > 0 && shellKind === 'missile';
-      if (fromTube && muzzleShown) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
+      // A team whose GLB measures the tube's rear throws it from there instead (GH-3095, below, with the crew weapons).
+      if (fromTube && muzzleShown && !firePts?.backblast) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
       // A lobbed grenade (GH-709 P2) also comes from a launcher, but a 40 mm
       // launcher throws no backblast.
       const fromGrenadeLauncher = launchers.length > 0 && shellKind === 'grenade';
       const pool = fromTube || fromGrenadeLauncher ? launchers : armed;
       if (pool.length > 0) {
         const shot = squadRig.shots++;
-        const fig = pool[(shot + (hashEntityId(e.shooter) % pool.length)) % pool.length];
+        // GH-3083: the turn goes round the men whose barrel bears on the target (`pickFootShooter`); with no measured rifles it is
+        // exactly the old `pool[(shot + hash % n) % n]`. The kick below and the muzzle read this one man.
+        const fig = pickFootShooter(pool, shot + (hashEntityId(e.shooter) % pool.length), tx, ty, this.curX[e.shooter], this.curY[e.shooter]);
+        shooterFig = fig;
         const kind = fig.recoil!;
         fig.kicks.push({
           at: shotS + shotJitterS(e.shooter, shot),
@@ -8204,7 +8228,6 @@ export class ThreeRenderer implements Renderer {
     let facingRad = meshTurretPivot
       ? this.turretFacing[e.shooter] * Math.PI * 2
       : fx.toNumber(st.facing[e.shooter]) * Math.PI * 2;
-    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
     const barrelLen = type.isSoft ? 0.4 : 0.8;
     let mzX: number;
     let mzY: number;
@@ -8220,6 +8243,9 @@ export class ThreeRenderer implements Renderer {
     let mzZ: number;
     // GH-1820: true only for a MEASURED barrel tip (below); `muzzleHeights` then raises the light and the particles to it.
     let muzzleRaised = false;
+    // GH-3095: true only for a missile out of a tube whose mouth the GLB measures (`rl_fire.muzzle`): the round and its hot
+    // core leave at the mouth's height (its smoke leaves the rear, below). A mortar's measured muzzle keeps its particles on the ground, as before.
+    let tubeRaised = false;
     if (meshTurretPivot) {
       // Anchor at the mesh vehicle's own turret pivot -- its REAL, per-entity
       // world position (position/rotation set by the last `updateVehicleMeshes`
@@ -8256,7 +8282,24 @@ export class ThreeRenderer implements Renderer {
       const m = firePointOnMap(firePts.muzzle, this.curX[e.shooter], this.curY[e.shooter], facingRad);
       mzX = m.x;
       mzY = m.y;
-      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + m.up;
+      tubeRaised = shellKind === 'missile';
+      // The mesh stands on the ground under the team's CENTRE, so on a slope that is what a tube's height is measured from.
+      const standX = tubeRaised ? this.curX[e.shooter] : mzX;
+      const standY = tubeRaised ? this.curY[e.shooter] : mzY;
+      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, standX, standY) + m.up;
+    } else if (
+      shooterFig !== null &&
+      shooterFig.weapon !== null &&
+      shooterFig.muzzleTip !== null &&
+      footMuzzleWorld(shooterFig.weapon, shooterFig.muzzleTip, this.curX[e.shooter], this.curY[e.shooter], this.scratchMuzzleWorld) !== null
+    ) {
+      // GH-3083: a foot soldier's shot leaves his OWN rifle, in the pose he is in (`units/foot-muzzle.ts`): the man who recoils for
+      // this shot, one matrix product, the bone's world matrix as of the last render. Falls through to the centre guess below for a
+      // team with no measured tip, a launcher team, a hidden man and a bone matrix that is not believable.
+      mzX = this.scratchMuzzleWorld.x;
+      mzY = this.scratchMuzzleWorld.z;
+      mzZ = this.scratchMuzzleWorld.y;
+      muzzleRaised = true;
     } else {
       mzX = this.curX[e.shooter] + Math.cos(facingRad) * barrelLen;
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
@@ -8278,12 +8321,19 @@ export class ThreeRenderer implements Renderer {
     // squad path above cannot give a team on one shared `prop` bone -- the
     // Kornet's backblast out of its tube's rear, and the mortar's baseplate
     // slamming dust up. Presentation only.
-    if (firePts && muzzleShown && !squadRig) {
-      if (firePts.backblast && shellKind === 'missile') {
-        const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
-        this.spawnBackblast(e.shooter, facingRad, { x: b.x, y: b.y, magnitude: CREW_BACKBLAST_MAGNITUDE });
-      }
-      if (firePts.base && cls === WEAPON_CLASS.mortar) {
+    // GH-3095: a missile tube's measured rear, for a squad rig too (the NLOS team, a seated Spike). Everything thrown backwards by
+    // the launch leaves from here: the backblast, and the launch emitter's own rearward smoke below. `level` is the share of the
+    // tube's axis that lies along the ground: a tube standing nearly upright blows down, not in a flat jet behind the team.
+    let tubeRear: { x: number; y: number; up: number; level: number } | null = null;
+    if (firePts?.backblast && shellKind === 'missile') {
+      const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
+      const standsOn = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, this.curX[e.shooter], this.curY[e.shooter]);
+      const under = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, b.x, b.y);
+      tubeRear = { x: b.x, y: b.y, up: Math.max(0, standsOn + b.up - under), level: firePts.muzzle ? levelShare(firePts.backblast, firePts.muzzle) : 1 };
+    }
+    if (firePts && muzzleShown) {
+      if (tubeRear) this.spawnBackblast(e.shooter, facingRad, { ...tubeRear, magnitude: CREW_BACKBLAST_MAGNITUDE });
+      if (!squadRig && firePts.base && cls === WEAPON_CLASS.mortar) {
         const b = firePointOnMap(firePts.base, this.curX[e.shooter], this.curY[e.shooter], facingRad);
         this.spawnNamedBurst('mortar_base_dust', b.x, b.y, facingRad);
       }
@@ -8324,6 +8374,7 @@ export class ThreeRenderer implements Renderer {
         target: atStruct ? -1 : e.target, willHit: e.willHit,
         shooterAir: type.isAir, targetAir, tick: e.tick, shooter: e.shooter,
         indirect: wp?.isIndirect === true,
+        ...(tubeRaised ? { launchLiftPx: muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL } : {}),
       });
       // GH-1197: a missile with a reach (Hellfire, RPG) draws its ring where it lands.
       const missileMunition = weaponMunition(wp);
@@ -8432,8 +8483,9 @@ export class ThreeRenderer implements Renderer {
     // resolved through the same `overlayColor` every other palette-key
     // consumer in this file already uses, falling back to `vfx.fire`'s own
     // shipped `#FFB43C` if the key is missing.
+    const strength = shellKind === 'missile' ? launchStrength(type.id) : 1;
     if (muzzleShown && emitter?.light) {
-      const light = emitter.light;
+      const light = launchLight(emitter.light, strength);
       this.flashLights.spawn(
         mzX,
         mzY,
@@ -8499,7 +8551,18 @@ export class ThreeRenderer implements Renderer {
         const fxLayer = fxLayerIndex(emitter.layer, layer.additive ?? false);
         // GH-1820 (lead, 29 Nov): drawn at the barrel tip's height for its whole life when the tip is measured, not on the
         // ground under it (which read as a bright ball low on the hull front).
-        this.particleSystem.spawn(layer, mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, muzzleAt.particleLiftWu);
+        // GH-3095: what a missile throws backwards leaves its tube's rear, never the mouth: from there it would blow through the
+        // tube and the crew.
+        if (tubeRear !== null && layer.direction_offset_deg === 180) {
+          const out = exhaustOf(layer, tubeRear.level);
+          this.particleSystem.spawn(out.layer, tubeRear.x, tubeRear.y, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, out.speed, tubeRear.up, true);
+          continue;
+        }
+        // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
+        // and dust is on the ground whatever the tube's height.
+        const atMouth = tubeRaised && (layer.cone_deg ?? 360) < 360;
+        const lift = atMouth ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
+        this.particleSystem.spawn(launchLayer(layer, strength), mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
       }
     } else if (muzzleShown && !airLaunch) {
       // No emitter authored for this weapon class yet: the flat-colour
@@ -12003,7 +12066,7 @@ export class ThreeRenderer implements Renderer {
     return missileDurationS(WEAPON_CLASS.heat, req.simDistTiles);
   }
 
-  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number }): void {
+  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number; level: number }): void {
     const em = this.emitterLibrary.byName('rpg_backblast');
     if (!em || !this.particleSystem) return;
     const x = at ? at.x : this.curX[shooter] - Math.cos(facingRad) * 0.25;
@@ -12013,11 +12076,13 @@ export class ThreeRenderer implements Renderer {
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
-      this.particleSystem.spawn(layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false));
+      const out = exhaustOf(layer, at?.level ?? 1);
+      this.particleSystem.spawn(out.layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, out.speed, at?.up ?? 0, at !== undefined);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
-      this.flashLights.spawn(x, y, gy, em.light, this.overlayColor(em.light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+      const light = launchLight(em.light, launchStrength(this.sim.unitTypes[this.sim.state.typeIdx[shooter]].id));
+      this.flashLights.spawn(x, y, gy, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
   }
 
@@ -12345,7 +12410,11 @@ export class ThreeRenderer implements Renderer {
         disposeMeshUnitEntity(entity);
       } else {
         const kx = this.killerX[id];
-        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] });
+        // GH-3095: a crew killed at its weapon falls from there, if its file has a death for it (`unitDepth` still holds its last pose).
+        const variants = this.infantryTemplates(entity.typeId, st.side[id]);
+        const says = variants && pickMeshVariant(variants, id).deathByPosture;
+        const pick = deathPickFor(id, new Set(entity.actions.keys()), says, this.unitDepth[id]);
+        const dying = beginMeshDeath(entity, id, Number.isNaN(kx) ? null : { x: kx, y: this.killerY[id] }, pick);
         this.meshDying.push(dying);
         const offer = this.ragdollOffer(id, dying);
         if (offer !== null) ragdollOffers.push(offer);
@@ -14127,6 +14196,61 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /**
+   * GH-3424 (the first full zoom-out): three compiles a program the first time it DRAWS an object, so whatever stood out of view
+   * since boot -- soldier rigs, vehicle instance sets, their outlines -- paid in the one frame the camera pulled back (11 programs,
+   * about 160 ms on `milh_flats_l`). The first frame's updates have just placed them all: compile the whole scene once, in view or
+   * not, hidden or not. Once, by the warmer's key: a later frame is one key read, and anything made later has its own warm-up or
+   * compiles where it did before.
+   */
+  private warmScenePrograms(): void {
+    this.warmPrograms('scene', this.scene);
+  }
+
+  /**
+   * GH-3424: the load's warm for the units standing on the field. The first frame that has a unit uploads the pictures of every unit
+   * type on the field, and every frame gives the programs that have linked since their first use (`units/field-warm.ts`). Legacy path
+   * and `programWarmOn` as `warmPrograms`: a node boot keeps its own way.
+   */
+  private warmForField(): void {
+    const gl = this.glRenderer;
+    if (gl === null || this.nodeDrawn() || !programWarmOn()) return;
+    if (!this.fieldPicturesUploaded && this.snapshottedCount > 0) {
+      this.fieldPicturesUploaded = true;
+      this.uploadFieldPictures(gl);
+    }
+    const programs = (gl.info as Partial<THREE.WebGLInfo> | undefined)?.programs;
+    if (programs) this.linkedFirstUse.step(programs as unknown as readonly LinkingProgram[]);
+  }
+
+  /**
+   * GH-3424: every picture of every unit type on the field, both sides, in view or not (a fogged enemy too), through three's own
+   * `initTexture`, so none goes up inside the frame that first finds it. A picture still encoded (`isColdTexture`) is left alone.
+   */
+  private uploadFieldPictures(gl: THREE.WebGLRenderer): void {
+    const units = unitsOnField(
+      this.sim.state,
+      this.snapshottedCount,
+      (typeIdx) => this.sim.unitTypes[typeIdx].id,
+      (typeId, side) => this.vehicleTemplateKey(typeId, side)
+    );
+    const pictures = new Set<THREE.Texture>();
+    for (const { key, typeId, side } of units) {
+      const roots: THREE.Object3D[] = (this.infantryTemplates(typeId, side) ?? []).map((t) => t.root);
+      const hull = this.vehicleMeshTemplates.get(key);
+      if (hull !== undefined) roots.push(hull.root);
+      for (const root of roots) for (const picture of picturesOf(materialsUnder(root))) pictures.add(picture);
+    }
+    for (const picture of pictures) if (!isColdTexture(picture)) gl.initTexture(picture);
+  }
+
+  /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */
+  private warmPrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(key, root, this.viewCamera, this.scene);
+  }
+
   /** GH-3403: which of the two decor sets draws at this zoom. */
   private stepFarDecor(): void {
     const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
@@ -14798,6 +14922,7 @@ export class ThreeRenderer implements Renderer {
       at: { x, y, z, yaw },
       away: [ax, az],
       push: ragdollPushForKill(this.killerWeapon[id]),
+      pick: dying.pick,
       handle: dying,
     };
   }
@@ -15951,7 +16076,11 @@ export class ThreeRenderer implements Renderer {
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    // GH-3298: a wall's pieces are the STEP's, not the weapon's game splash (`dustMul` is the step's scale): a missile or an
+    // RPG throws its class row at the reference size, so one with a short `splash_tiles` (a Hellfire) throws no less than one
+    // with none. The drawn ring and a ground burst stay on the splash.
+    const stepSized = m.cls === 'direct_he' || m.cls === 'missile_he';
+    const t = debrisThrowFor(row.debris, stepSized ? row.reference_splash_tiles * dustMul : m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
@@ -18913,7 +19042,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null

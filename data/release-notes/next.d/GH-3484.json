@@ -1,0 +1,8 @@
+{
+  "$comment": "The line the lead approved word for word on 31 Dec 2026 (GH-3484).",
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "Sending a very large force on patrol on a big map no longer makes the game stutter."
+  ]
+}

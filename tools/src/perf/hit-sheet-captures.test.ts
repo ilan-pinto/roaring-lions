@@ -7,10 +7,18 @@ const REPO = path.resolve(__dirname, '../../..');
 const munitions = JSON.parse(fs.readFileSync(path.join(REPO, 'data/vfx/munitions.json'), 'utf8')) as { structure_hits: { weapons: Record<string, string> } };
 
 describe('the GH-3088 hit sheet (the pure half)', () => {
-  it('shows one weapon from each step, by literal: rifle on small_arms, 30 mm on light_he, Kornet and 120 mm on warhead', () => {
+  it('shows its weapons by step, by literal: rifle on small_arms, 30 mm on light_he, the missiles, RPGs and 120 mm on warhead', () => {
     const step = (id: string): string | undefined => munitions.structure_hits.weapons[HIT_SUBJECTS.find((s) => s.id === id)!.weapon];
-    expect(HIT_SUBJECTS.map((s) => s.id)).toEqual(['rifle', '30mm', 'kornet', '120mm']);
-    expect([step('rifle'), step('30mm'), step('kornet'), step('120mm')]).toEqual(['small_arms', 'light_he', 'warhead', 'warhead']);
+    expect(HIT_SUBJECTS.map((s) => s.id)).toEqual(['rifle', '30mm', 'kornet', '120mm', 'hellfire', 'moto-rpg', 'rpg7']);
+    expect(HIT_SUBJECTS.map((s) => step(s.id))).toEqual(['small_arms', 'light_he', 'warhead', 'warhead', 'warhead', 'warhead', 'warhead']);
+  });
+  it('each row\'s unit ships, and carries the weapon the row fires', () => {
+    const units = path.join(REPO, 'data/units');
+    const weaponsOf = (unit: string): string[] => {
+      const file = fs.readdirSync(units).map((side) => path.join(units, side, `${unit}.json`)).find((f) => fs.existsSync(f));
+      return file === undefined ? [] : (JSON.parse(fs.readFileSync(file, 'utf8')) as { weapons: { id: string }[] }).weapons.map((w) => w.id);
+    };
+    for (const s of HIT_SUBJECTS) expect(weaponsOf(s.unit), `${s.id}: ${s.unit}`).toContain(s.weapon);
   });
   it('lays one row per subject, zoom and rung, one column per label, and escapes a label', () => {
     const html = hitSheetHtml(['before', 'a<b'], [{ subject: 'rifle', zoom: 1, tMs: 150, files: { before: 'b.png', 'a<b': 'a.png' } }]);

@@ -979,6 +979,19 @@ A cut keeps a wall, so a cut building still reads as a house with people inside 
   itself has to be ported first (control C, the coverage, the ripples and their hash). After that the glint needs `glintAt` in the ripple nodes
   and the shroud as a texture node. It no longer needs the sun's shadowed colour, so no lighting model of its own.
 
+## The load warm for the units on the field (GH-3424)
+
+- **The hitch.** On `milh_flats_l` the first full zoom-out took 116 ms (M3 Pro, ANGLE/Metal) with every shader already compiled
+  (`warmScenePrograms`): 16 pictures of vehicles and soldiers that had stood out of view since boot went to the graphics card inside
+  that frame, and the programs compiled ahead got their first use there.
+- **The cure.** The first frame that has a unit uploads, through `initTexture`, every picture of every unit type on the field, both
+  sides, fogged ones too (`ThreeRenderer.uploadFieldPictures`). Every frame, each program whose link has ended gets its first use
+  (`getUniforms`/`getAttributes`, `LinkedFirstUse`); one three has drawn had it in that draw, so this only finds the warmed ones.
+  Legacy path only; `window.__rlProgramWarm = false` turns both off.
+- **One list.** `unitsOnField` (`units/field-warm.ts`) is the list of what is on the field. Anything else that warms or budgets "the
+  units on the field" reads it, never a second loop over the sim. A memory budget counts BOTH sides of it as held: all their pictures
+  are on the card from the first frame.
+
 ## The vehicle death-program warm-up (GH-2217)
 
 - **The hitch.** A living hull never draws its own parts (GH-2099 draws them through instanced sets) and its `WRECK_` subtree is

@@ -13,7 +13,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildTerrainSurface } from './surface';
-import { cliffContext } from './cliff';
+import { cliffContext, forgetCliffCut } from './cliff';
+import { cliffRoundField } from './cliff-bend';
 import type { TerrainInput } from './types';
 
 const W = 32;
@@ -83,5 +84,83 @@ describe('GH-3389: the cliffs\' budget on a stepped massif', () => {
     // 144 steps, columns 23 to 31, the nearest of them 20 tiles from the open one.
     expect(plain).toBe(144);
     expect(shallowest).toBe(20);
+  });
+});
+
+describe('GH-3348: the plain steps are kept from one call to the next, and are never another map\'s', () => {
+  const of = (input: TerrainInput): { plain: number[]; cut: number[] } => {
+    const ctx = cliffContext(input, buildTerrainSurface(input));
+    if (ctx === null) throw new Error('no cliff tile');
+    return { plain: Array.from(ctx.spared ?? []), cut: Array.from(ctx.mask) };
+  };
+  const twin = (change: (m: { decor: Uint8Array; blocked: Uint8Array; elevation: Uint8Array }) => void): TerrainInput => {
+    const m = massif();
+    change(m as { decor: Uint8Array; blocked: Uint8Array; elevation: Uint8Array });
+    return m;
+  };
+  // Each differs from the massif in one thing `cliffSpare` reads, and in no other.
+  const twins: Record<string, TerrainInput> = {
+    // Falsify: drop `sameBytes(had.decor, decor)` in `keptSpare`. Row 15 is the low one of its pair, so no cliff tile goes.
+    'a tile in the middle that is not rock': twin((m) => { m.decor[15 * W + 26] = 0; }),
+    // Falsify: drop `sameBytes(had.levels, levels)`. The same tiles stand over a drop, and row 16's is two levels now.
+    'a row one level higher': twin((m) => { for (let x = 9; x < W; x++) m.elevation[16 * W + x] = 6; }),
+    // Falsify: drop `sameBytes(had.mask, mask)`. The rock is there and drawn as open ground.
+    'a step drawn smooth': twin((m) => { m.blocked[16 * W + 30] = 0; }),
+    // Falsify: the whole comparison -> `had !== null`. A map that fits, loaded after one that does not.
+    'a rock that fits the budget': twin((m) => { m.elevation.fill(6); m.elevation.fill(8, 0, W); }),
+  };
+  for (const [name, input] of Object.entries(twins)) {
+    it(`${name}: loaded after the massif, it is cut as if it were the first`, () => {
+      forgetCliffCut();
+      const alone = of(input);
+      forgetCliffCut();
+      const massifs = of(massif());
+      expect(alone, 'the twin is another case').not.toEqual(massifs);
+      expect(of(input)).toEqual(alone);
+      // And back: the massif after its twin.
+      expect(of(massif())).toEqual(massifs);
+    });
+  }
+
+  it('a second call for the same rock takes the first one\'s answer', () => {
+    // Falsify: in `keptSpare`, never keep (`SPARE = null` for the last assignment); or drop `mask.set(had.cut)`, or keep
+    // `whole` for `cut`: the ground would leave a step plain and the plants beside it stand as if it were cut.
+    forgetCliffCut();
+    const a = cliffContext(massif(), buildTerrainSurface(massif()));
+    const b = cliffContext(massif(), buildTerrainSurface(massif()));
+    expect(a?.spared).not.toBeNull();
+    expect(b?.spared).toBe(a?.spared);
+    expect(b?.mask).toEqual(a?.mask);
+  });
+
+  it('the outline\'s field is read off a surface once, and made afresh for another strength or another rock on it', () => {
+    // The massif has no open side to curve: a rock three levels high whose east side steps out by one, two and three tiles.
+    const isRock = (x: number, y: number): boolean => x >= 6 && y >= 6 && y < 26 && x < (y < 11 ? 14 : y < 17 ? 16 : y < 22 ? 19 : 15);
+    const input: TerrainInput = { ...massif(), cliffsRound: 'strong' };
+    for (let t = 0; t < W * W; t++) {
+      const rock = isRock(t % W, Math.floor(t / W));
+      (input.decor as Uint8Array)[t] = rock ? 4 : 0;
+      (input.blocked as Uint8Array)[t] = rock ? 1 : 0;
+      (input.elevation as Uint8Array)[t] = rock ? 3 : 0;
+    }
+    const real = buildTerrainSurface(input);
+    let reads = 0;
+    const surface = Object.create(real, { terrace: { get: () => { reads++; return real.terrace; } } }) as typeof real;
+    const field = cliffRoundField(input, surface);
+    expect(field).not.toBeNull();
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    // Falsify: `had !== undefined` -> `had === undefined` in `cliffRoundField`, with the field asked for again.
+    expect(cliffRoundField(input, surface)).toBe(field);
+    expect(reads).toBe(first);
+    // Falsify: drop `had.strength === input.cliffsRound`.
+    const gentle = cliffRoundField({ ...input, cliffsRound: 'gentle' }, surface);
+    expect(gentle).not.toBeNull();
+    expect(gentle?.dx).not.toEqual(field?.dx);
+    // Falsify: drop `had.decor === input.decor`.
+    const decor = (input.decor as Uint8Array).slice();
+    for (let y = 0; y < W; y++) for (let x = 12; x < W; x++) decor[y * W + x] = 0;
+    cliffRoundField(input, surface);
+    expect(cliffRoundField({ ...input, decor }, surface)?.dx).not.toEqual(field?.dx);
   });
 });

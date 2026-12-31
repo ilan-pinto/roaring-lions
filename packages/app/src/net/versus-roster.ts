@@ -69,11 +69,14 @@ export const VERSUS_HELD_UNITS: ReadonlySet<string> = new Set([
  * (`buildMatchWorld`, the net test world, the versus probe), so
  * the type-index layout cannot differ between them. Each type is the shipped
  * one, wounds included (see `VERSUS_HELD_UNITS`), except where a job closed in
- * versus is stripped: `withoutTend` (GH-1946) and `withoutRepair` (GH-10 S3, which
- * today copies `demo_squad` and `dozer_d9` without their `repair` block).
+ * versus is stripped: `withoutTend` (GH-1946), `withoutRepair` (GH-10 S3, which
+ * today copies `demo_squad` and `dozer_d9` without their `repair` block) and
+ * `withoutMissileStock` (GH-3283), unless the room's config opens it: `missileStock`
+ * is `missileStockRoom(config)`, false for every room there is.
  */
-export function versusRoster(): readonly VersusRosterUnit[] {
-  return (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend).map(withoutRepair);
+export function versusRoster(missileStock = false): readonly VersusRosterUnit[] {
+  const roster = (Object.values(units) as VersusRosterUnit[]).filter((u) => !VERSUS_HELD_UNITS.has(u.id)).map(withoutTend).map(withoutRepair);
+  return missileStock ? roster : roster.map(withoutMissileStock);
 }
 
 /**
@@ -100,4 +103,42 @@ export function withoutRepair(u: VersusRosterUnit): VersusRosterUnit {
   const rest: Record<string, unknown> = { ...u };
   delete rest.repair;
   return rest as VersusRosterUnit;
+}
+
+/**
+ * GH-3283 (the missile resupply design, section 6): missiles stay WITHOUT LIMIT in every room until a fairness read, so a room registers a missile
+ * team without its stock (`magazine`, `hold_last`) and a carrier without its supply (`withoutSupply`). A unit with neither is returned ITSELF, by
+ * reference, so every room before the switch-on is byte-identical. A unit with a `sortie` block keeps its stores: an aircraft rearms them at its
+ * base, by a rule of its own, and is no missile team.
+ */
+export function withoutMissileStock(u: VersusRosterUnit): VersusRosterUnit {
+  const plain = withoutSupply(u);
+  const { sortie, weapons } = plain as { sortie?: unknown; weapons?: readonly { magazine?: number; hold_last?: number }[] };
+  if (sortie !== undefined || weapons === undefined || !weapons.some((w) => w.magazine !== undefined)) return plain;
+  const dry = weapons.map((w) => {
+    const rest = { ...w };
+    delete rest.magazine;
+    delete rest.hold_last;
+    return rest;
+  });
+  return { ...plain, weapons: dry } as unknown as VersusRosterUnit;
+}
+
+/** The fields of an area effect that say where it reaches. One that has nothing else left does nothing, and would still draw its ring. */
+const EFFECT_REACH: ReadonlySet<string> = new Set(['radius', 'affects', 'stationary']);
+
+/** GH-3283: a unit or structure type without the supply it hands out (`restock_s`). An effect that did only that goes whole, and the `aura` with
+ *  its last part; one that also heals, repairs or steadies keeps the rest. A type with no supply is returned ITSELF, by reference. */
+export function withoutSupply<T extends object>(type: T): T {
+  const { aura, ...rest } = type as { aura?: { area?: readonly Record<string, unknown>[] } };
+  if (aura?.area === undefined || !aura.area.some((e) => e.restock_s !== undefined)) return type;
+  const area = aura.area.flatMap((e) => {
+    if (e.restock_s === undefined) return [e];
+    const left = { ...e };
+    delete left.restock_s;
+    return Object.keys(left).every((k) => EFFECT_REACH.has(k)) ? [] : [left];
+  });
+  const kept: Record<string, unknown> = { ...aura, area };
+  if (area.length === 0) delete kept.area;
+  return (Object.keys(kept).length === 0 ? rest : { ...type, aura: kept }) as T;
 }

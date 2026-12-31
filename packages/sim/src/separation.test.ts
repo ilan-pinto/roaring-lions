@@ -276,6 +276,57 @@ describe('a hull knocked out on its way is not the head of a queue (GH-3322)', (
     expect(Math.abs(fx.toNumber(sim.state.posX[next]) - 28.4)).toBeLessThanOrEqual(0.15);
     expect(worst).toBeLessThanOrEqual(0);
   });
+
+  // GH-3341: the whole rule in one table. A knocked-out hull is a PARKED hull, whatever goal and whatever order it still
+  // carries. The follower's run past each is compared, bit for bit, with its run past a hull that was simply parked
+  // on the same spot. The spots run from short of the goal (28.4: the follower takes the tile), over the band where
+  // the parked hull lies across the tile's edge and the follower goes round it (GH-2962), to on the goal (30.5: it
+  // stops against it). An order to a knocked-out hull sets its `moving` and takes it nowhere; before this rule that
+  // sent it down the mover's half of B+, which skips the cover test: the follower stopped beside it two tiles short
+  // (same tile), or drove into it (another tile).
+  const CARRIES = [
+    ['the goal it had when it fell', (sim: Sim, h: number): void => {
+      const g = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+      g.goalX[h] = fx.from(30.5);
+      g.goalY[h] = fx.from(20.5);
+    }, 0],
+    ['an order to the same tile, given after it fell', (sim: Sim, h: number): void => go(sim, h, 30.5, 20.5), 1],
+    ['an order to another tile, given after it fell', (sim: Sim, h: number): void => go(sim, h, 40.5, 20.5), 1],
+  ] as const;
+  function past(x: number, carry?: (sim: Sim, h: number) => void): { end: number[]; rest: Fx; hulkMoving: number; hulkAt: Fx } {
+    const { sim, tank } = world();
+    const hulk = sim.spawn(tank, 0, fx.from(x), fx.from(20.5), EAST);
+    const next = sim.spawn(tank, 0, fx.from(12.5), fx.from(20.5), EAST);
+    if (carry) {
+      knockOut(sim, hulk);
+      carry(sim, hulk);
+    }
+    go(sim, next, 30.5, 20.5);
+    for (let t = 0; t < 600; t++) sim.tick();
+    return {
+      end: [sim.state.posX[next], sim.state.posY[next], sim.state.facing[next], sim.state.moving[next]],
+      rest: overlap(sim, hulk, next),
+      hulkMoving: sim.state.moving[hulk],
+      hulkAt: sim.state.posX[hulk],
+    };
+  }
+  describe.each(CARRIES)('carrying %s', (_name, carry, moving) => {
+    it.each([28.4, 28.5, 28.8, 29.0, 29.6, 30.5])('at x %f the follower ends exactly where it ends past a parked hull, clear of it', (x) => {
+      const parked = past(x);
+      const out = past(x, carry);
+      expect(out.hulkAt).toBe(fx.from(x));
+      expect(out.hulkMoving).toBe(moving);
+      expect(out.end).toEqual(parked.end);
+      expect(out.end[3]).toBe(0);
+      expect(out.rest).toBeLessThanOrEqual(0);
+    });
+  });
+  it('the table is not one answer eighteen times: past the parked hull the follower takes the tile, goes round, or stops short', () => {
+    const at = (x: number): number[] => past(x).end.slice(0, 2).map((v) => Math.round(fx.toNumber(v) * 10) / 10);
+    expect(at(28.4)).toEqual([30.5, 20.5]); // short of the goal: the tile is free
+    expect(at(30.5)).toEqual([28.4, 20.5]); // on the goal: nose to tail behind it
+    expect(at(29.0)[0]).toBeGreaterThan(30); // across the tile's edge: round it, to the far side
+  });
 });
 
 describe('arrival at contact, B+ (GH-421)', () => {

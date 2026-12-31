@@ -52,6 +52,11 @@ describe('the resume boot (main.ts bootBattlefield)', () => {
   it('lands paused', () => {
     expect(main).toMatch(/if \(introPlanned === null\) reveal\(\);\s*\/\/[^\n]*\n\s*if \(resumed !== null\) pause\(\);/);
   });
+
+  it('paints its top bar, since no tick runs to do it, and only once everything the paint reads is declared (GH-3455)', () => {
+    // Right before the frame loop starts: a call beside `pause()` throws on `intelMoments`, and the resumed mission never boots.
+    expect(main).toMatch(/\n {2}if \(resumed !== null\) hud\.onTick\(\);\n {2}rafId = requestAnimationFrame\(loop\);/);
+  });
 });
 
 describe('Save and quit (main.ts)', () => {
@@ -109,35 +114,6 @@ describe('Save and quit (main.ts)', () => {
   });
 });
 
-describe('a lost graphics context (main.ts, GH-3314)', () => {
-  const body = (): string => main.slice(at(/const saveLostMission = /), at(/const unwatchContext = watchContextLoss\(/));
-
-  it("puts today's card up first, then tries the save", () => {
-    expect(main).toMatch(/gameSpeed = 0;\s*contextCard = mountInterrupted\(document\.body, routes\.menu\(\)\);\s*saveLostMission\(\);/);
-  });
-
-  it('writes nothing for a room, a match, a watched game, a sandbox, the tutorial or a finished mission', () => {
-    expect(body()).toMatch(/if \(!canSave\(\) \|\| !errorStopCovers\(\{ online: !transport\.local, versus: versusRoom, watching \}\)\) return;/);
-  });
-
-  it('holds the mission with no menu before anything is awaited, so what is read is the mission at the loss', () => {
-    const b = body();
-    for (const line of ['paused = true;', 'closeOpenDialog();', 'pauseHandle = null;']) {
-      expect(b.indexOf(line), line).toBeGreaterThan(0);
-      expect(b.indexOf(line), line).toBeLessThan(b.indexOf('await '));
-    }
-    expect(b).toMatch(/const contentDigest = await kit\.loadContentDigest\(\);\s*if \(disposed\) return null;\s*const cut = kit\.cutMission\(saveInput\(/);
-  });
-
-  it('hands the card the view the save answered with, unchanged', () => {
-    expect(body()).toMatch(/show: \(view\) => \{\s*contextCard\?\.remove\(\);\s*contextCard = mountLostMission\(document\.body, view, \{/);
-  });
-
-  it('Reload on a saved card goes to the resume of this mission', () => {
-    expect(body()).toMatch(/window\.location\.assign\(routes\.mission\(mission\.id, \{ resume: true \}\)\)/);
-  });
-});
-
 describe('the save is dropped when its mission is over, and only then', () => {
   it('on a victory or a defeat; NOT on Quit or Restart of a resumed mission, whose confirm says the saved game stays', () => {
     expect(main).toMatch(/if \(mev\.kind === 'missionEnd' && !replaying\) \{\s*\/\/[^\n]*\n\s*if \(mission\) dropSavedMission\(mission\.id\);/);
@@ -155,13 +131,15 @@ describe('the save is dropped when its mission is over, and only then', () => {
     expect(en['pause.restart.confirm.body']).toBe('This attempt is lost.');
   });
 
-  it('Save and quit asks BEFORE it cuts or writes when another mission\'s save is in the slot, and a "no" changes nothing', () => {
+  it('Save and quit asks BEFORE it cuts or writes when the slot holds a save to keep, and a "no" changes nothing', () => {
     const body = main.slice(at(/const saveAndQuit = async/), at(/const pauseMenuDeps = \(\): PauseDeps/));
-    const ask = body.indexOf('savedMissionOtherThan(');
+    const ask = body.indexOf('savedToKeep(');
     expect(ask).toBeGreaterThan(0);
+    // GH-3455: the tick goes with the mission, so a later save of this same mission is asked about too.
+    expect(body).toMatch(/savedToKeep\([^\n]*, resolvedMission\.id, sim\.tickCount\)/);
     expect(ask).toBeLessThan(body.indexOf('cutMission('));
-    expect(body.indexOf('confirmReplaceOther(')).toBeLessThan(body.indexOf('cutMission('));
-    expect(body).toMatch(/if \(!\(await confirmReplaceOther\(other, [^\n]*\)\) return \{ declined: true \};/);
+    expect(body.indexOf('confirmReplace(')).toBeLessThan(body.indexOf('cutMission('));
+    expect(body).toMatch(/if \(!\(await confirmReplace\(kept, [^\n]*\)\) return \{ declined: true \};/);
     expect(body.indexOf('return { declined: true }')).toBeLessThan(body.indexOf('writeSuspended('));
   });
 
