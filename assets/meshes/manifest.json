@@ -129,15 +129,15 @@
     "decor/willow_0.glb": "aa897571ffa58b3ad09e0c7f61918144741fb0360e39cfeb418558166463e05a",
     "decor/willow_1.glb": "dbd3f66122f6cecc10af91819f0db4282f5d6866821eb5181a794ecf0d04a9bc",
     "decor/willow_2.glb": "827053ca65e8c4dd0f5fbfba4fa1ec1a23663a2a7938660ab07f7c1562bc1902",
-    "demo_squad.glb": "c7c0c8869ef1bda4a923d6f6b0a1ec2f4737fc834b8231b4cf2a312949f95d44",
+    "demo_squad.glb": "34c600d8735ac3fe410f4831bcbe15e3696b3e982606f4a8f1c1f569ddc1e176",
     "digger_crew.glb": "9d2b3ee02ed9a0d54a1821d422a78c9f66dbb82a002dfadffb31c078b7bc9de0",
-    "inf_grenadier.glb": "79bcd844032a253d5e6a175da772742612e061a78bec55dc8fb7bac568a371a1",
+    "inf_grenadier.glb": "ecb04ec93bf37db020902321f0bde6445a9a2dc9459deaa72f0e09e7c88b1275",
     "inf_medic_squad.glb": "0afaa6c11a1dcc6f660f2fef66fc887203d2d01fe8c530b6219074ac8930761f",
-    "inf_squad.glb": "145a9f560d6ed18a52cdb6c480e1fcd19703c3209cbff2d5c4fb36edac142c61",
+    "inf_squad.glb": "d5a8f66d8aadd82a240af2c5f03d7fac83423d5a6cab669537390d483e6a0ad1",
     "manpad_team.glb": "c4c1fb390a5befd2147d89baf8a7be936ff3ba346f4572b443a24478dea199f2",
     "militia_cell.glb": "16f3bda30eddb957ef7e46da62fe7a3b209e942547fe0acc8ab7cb9011fd08c1",
     "mortar_crew.glb": "6d3beccded120dd388701ff648770068ab7679905a55879113a057f844ded714",
-    "mortar_team.glb": "99808392ace15868d6b75f10277f6611df6f8cb016c4cd9d3ad0373c009f6c48",
+    "mortar_team.glb": "7b9c241627edf9abc10cda403102c4591f938cbbc9bda1a4da83f10e4080cca0",
     "moto_rpg.glb": "23315705e6cd3c0141b1c9568575f2d1ab1358461823753cd10993840d04c1af",
     "officer_engineer.glb": "7ddcaa1fde81793a2425e860844d6f3f523b006d82f4c1cc14ccd18949f48c80",
     "officer_fires.glb": "ef5e8374c379aebafa4a6cb17e88dda5cf6794a23c8a8e0cb3e2553637e62352",
@@ -159,7 +159,7 @@
     "recoilless_team.glb": "49c247a53f52d12d35f512b044dbc436224b5f45353254d5da106026db60f5f9",
     "recon_zikit.glb": "845b937427257b01ba8de9d46acd657ed6a56e987075667c2e940d19100e309f",
     "rpg_team.glb": "d29b08506973d50e793d0a498bf544014569d5bfd58a4146bac517fe0686a48e",
-    "sarim_rifles.glb": "126633c4b15b704289ea568ef6c24acb9fa485dff74b99eb05fa374966a27254",
+    "sarim_rifles.glb": "387f4fa22a8fd4420898274a62786f282e080e85b60b86dde88a6feae0e366df",
     "sniper_team.glb": "557a6642438c0c9c63b039aece62a27315289339bf4811707fba0b5fdb752c79",
     "ugv_recon_dog.glb": "86c51a627ca94333e5cfe95bcce1abb396a8c4b95cc0e8c2ab4578c0a9da1012",
     "vehicles/aa_remetz.glb": "91ff4cf1e16c1a539fa655d21a9dc306521b4f6ecf005eb853394d6538adf821",
@@ -194,7 +194,7 @@
     "vfx/strike_jet.glb": "ef5227b786a801dde309f31ae87bb70240d6cb5213769e7fcf70dc559f4b37f5",
     "wounded_kdf.glb": "bcc0c7b5afade68168bd3f337daf1b1aef20591b07fa5ad5cf0444cac8cd647e",
     "wounded_sarim.glb": "5e5f44c44331de805d4147d844544538c0468367329ca18036c6620bc6d90c38",
-    "yahalom_squad.glb": "607f01ccd5cdb676d24431caa561e75df4d4dcf9c4d3698e2d0166cb3eeb78f4"
+    "yahalom_squad.glb": "989210cf8e1bdf2992d133d3851ee3281cd18193d824673433ebd16bc5376c31"
   },
   "half": {
     "recipe": "1: mean of four texels, colour in linear light, JPEG q95 4:4:4",
@@ -236,24 +236,24 @@
         "sha": "8c54ae95a16a9a44d59c290ae1f7b7e3814d9416e6c836615757d5f2e2049284"
       },
       "demo_squad.glb": {
-        "from": "a95636f94b414cb66dfd13136ea476b9f80efc9c58c6ea8ef7b6cd650090801e",
-        "sha": "2af547a8cb1ff02354ad3095941c10fed13cd2dd115b4e7f35c81fd6fd3215fe"
+        "from": "c7761408db62ffcfb8e70bf73d06b63e5e8cc17b6710ac44aed25af6d8cc058c",
+        "sha": "9dbb2b586c72710df2f03d05b192267f12d68bb84035d17d0dbe17d11cd7756e"
       },
       "digger_crew.glb": {
         "from": "cda99846571b68c946104cce482a5cb57d4c4bd071a2042a1c0b01d6730176b5",
         "sha": "5f2131674179b851af77e10375ce8894bae9c4882b9820a51e7bf1add0991016"
       },
       "inf_grenadier.glb": {
-        "from": "2e07cd10a1a823b33ff7066fefd47d7cda0aa6006a4aa35326e8462a44c8dc3f",
-        "sha": "921aea901acf6219b3815a016fd8929995e3f549feeb9470c6eecbd1ef4d382e"
+        "from": "d8241e364b2ae207c169e68b464b6b2972c8147e86ac3c38bed3a85c83c38936",
+        "sha": "6b222947c1a37374570c0b59b80d40781013a48c6fe66ab4982d6b232c749673"
       },
       "inf_medic_squad.glb": {
         "from": "36df2b1d23fa90f6027ebeb27f163c02af0c9f96c04c23583a7de6a9af6d5d51",
         "sha": "efcfac9f835871d68cbc40cfa7bcef2efe03a8c04e92510b905dcbd3c26f19fe"
       },
       "inf_squad.glb": {
-        "from": "35cc7a8995b0149031a016ab15c8685e5dec428280f00f3b4ae36471ddd0b632",
-        "sha": "881d6fea63d3d4e3192d94825f6ae2a8113d310f8e2d4b6d45f37f15bf103ba5"
+        "from": "bc34e1f84792a7e222e990d71a3e81a796b785ac5adeb09831abee77fc677d8a",
+        "sha": "ce0afc402c2e33ff421656f969797d3908f728f4f202de3edf95a8316ca7ff3d"
       },
       "manpad_team.glb": {
         "from": "f1ea70ddf80c26b6eef7c59e0bc68e041fb3990645d44e88a585d1190b17b8a5",
@@ -268,8 +268,8 @@
         "sha": "a626fdc574603c40b655d446e4b3b6661c766f649407aa855280a12ebb4e316c"
       },
       "mortar_team.glb": {
-        "from": "00a613a5ba81a7dbe708a04d2b66c1d42fefd812a91458c2245d24f080338639",
-        "sha": "706201968c732d8efe95f7332f7272a801f5ec0db2d21e7d124e5efb6835c93e"
+        "from": "0f08a6f4ecb8569113e1d8dfcc0c815cc7ac40bd5cff0ebfcf4e3b629f459785",
+        "sha": "f5efefbf33cf28a7165ebfa7fb447a6a762121cf0c2a5cc31b7f1f10b1b30046"
       },
       "moto_rpg.glb": {
         "from": "f9de4a7160c5279222f5168730edd22d89c1bae95e29deebde365dcfd4e0ee08",
@@ -300,8 +300,8 @@
         "sha": "418178fe18ba58075f7edc482d410499e668952dffa0fa0fc304bf0e02b7d332"
       },
       "sarim_rifles.glb": {
-        "from": "21d3ad19557d4cd16a7e3e5bdcfd49c4c33c84ddac7237543798128d23ad7265",
-        "sha": "a321d9b0d807c2515a9db079a96c4247aa53faf891ee526843d778637eebb79f"
+        "from": "98daf201c214a805a55b3857efce6331aba7981bb08fb81ccb846913be60b263",
+        "sha": "a541406827e4730d3537b74abf46f5a5eed9bb9c0270fd411395f0a9335537a1"
       },
       "sniper_team.glb": {
         "from": "87dfd12626ba1196c179409f91a7d492a0efdb8c2f8e92d620fae432e42a623b",
@@ -424,8 +424,8 @@
         "sha": "665fa708a0b9121f4f838d29fd2575e6f042e4a49256d9ff99e94b9e5eb8fff0"
       },
       "yahalom_squad.glb": {
-        "from": "417a407819c03095f47982fbd985937b325ae0bfcd93911f7c95a97479ed4b86",
-        "sha": "31e42300aeac8be9f93edf429c8aab50d0ba8fbbf7b64dece276891c905ee577"
+        "from": "142dfa541505e9d29763289c321be76d72e9ea9c241a62163da999ba8a0c4ecd",
+        "sha": "e2163c0d747d245df054e98896634286b7625e01256170a64ff2acbf6094eebd"
       }
     }
   }

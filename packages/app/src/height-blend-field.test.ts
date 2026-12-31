@@ -110,7 +110,8 @@ const CENSUS: Record<string, readonly [number, number]> = {
   umm_zeitoun_4: [6.7, 3.9],
   beit_sahwan_2: [4.2, 3.9],
   beit_sahwan_4: [18.0, 8.8],
-  deir_amun: [15.6, 7.8],
+  // 15.6 when the design was measured and 13.1 just before GH-3321, which makes its ruler-straight one-level steps soil.
+  deir_amun: [11.4, 7.8],
   deir_amun_2: [19.0, 10.6],
   deir_amun_3: [11.0, 6.3],
   khan_rafid_2: [4.8, 1.2],
@@ -156,6 +157,20 @@ describe('the field on every shipped map', () => {
     const [wantRock, wantHollow] = CENSUS[id] as readonly [number, number];
     expect(Math.abs(rock - wantRock), `${id} rock ${rock.toFixed(1)} against ${wantRock}`).toBeLessThanOrEqual(3);
     expect(Math.abs(hollow - wantHollow), `${id} hollow ${hollow.toFixed(1)} against ${wantHollow}`).toBeLessThanOrEqual(3);
+  });
+
+  it('rules no pale line across umm_zeitoun_4, and leaves the rock on its hills (GH-3321)', () => {
+    const input = loadInput('umm_zeitoun_4');
+    const f = bakeHeightBlendField(buildTerrainSurface(input), input.width, input.height);
+    // Texels past 10 degrees, where the rock starts to show (byte 40 of 255 over 64 degrees), a row of texels at a time.
+    const rockIn = (j0: number, j1: number): number => {
+      let n = 0;
+      for (let j = j0; j < j1; j++) for (let i = 0; i < f.width; i++) if ((f.data[(j * f.width + i) * 4] as number) >= 40) n++;
+      return n;
+    };
+    // The ground drops one level between rows 31 and 32 and again between 37 and 38, edge to edge. dev 6f887fff4 had 1,266 here.
+    expect(rockIn(28 * 4, 41 * 4)).toBe(0);
+    expect(rockIn(0, 20 * 4)).toBeGreaterThan(1500);
   });
 
   it('is deterministic on a real map: two bakes are byte-equal', () => {

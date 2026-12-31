@@ -41,13 +41,14 @@ const REPO = fileURLToPath(new URL('../../../', import.meta.url));
  * its `kit_*` nodes stripped by `stripKit`, then the encode pass's own draco()) is 1,965,212 after round 3's fists and
  * retints (1,950,160, then 1,953,472 before), 1,961,376 after round 4's capped fists; shipped with the kit 1,992,080
  * (+30,704 at about 2,700 kit triangles a figure, inside the +64 KiB; with the v7 kit, 7,200 a figure, +110,104 and the Rifle Squad's
- * budget is 128 KiB). `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
+ * budget is 128 KiB). GH-2961 (23 Dec 2026): his fall grew, not his kit. A dead man who lies flat has turns of his own in `fall` (pre-kit
+ * 1,946,508 on dev, 2,112,288 now, the same procedure); the kit costs 112,664, from 111,848. `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
  * `hosts` are the role primitives its kit joins. `leaderOnly` are the parts only the radio man carries.
  */
 const TEAMS: Readonly<
   Record<string, { figures: string[]; hosts: string[]; leader: string; preKitEncodedBytes: number; growthKiB: number; radio?: string[]; noRadio?: string[] }>
 > = {
-  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 1_961_376, growthKiB: 128 },
+  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 2_112_288, growthKiB: 128 },
   // GH-826 unit 1 (13 Nov 2026): the Combat Engineers are a skinned Meshy body with a textured carbine, so their devices ride
   // `weapon` as the Rifle Squad's do, and their kit is the same v7 set (demo_a 6,735 and demo_b 6,931 triangles drawn). Pre-kit
   // encode 1,559,820 (the shipped file with its kit stripped by `stripKit`, through the encode pass's draco()); with the kit
@@ -56,8 +57,10 @@ const TEAMS: Readonly<
   // GH-2694 (20 Dec 2026): the base is now the blend's own export with the firing-cable reel (`webbing`, 284 triangles, for the
   // spool's 40, worn by demo_a) and the forward fall, and the kit carries the apron's and the plate bag's break-up: pre-kit
   // encode 1,555,884 (the same procedure; the committed file at HEAD reads 1,560,088 by it), with the kit 1,635,468: +79,584 bytes,
-  // 77.7 KiB of the 80, 2.3 KiB spare.
-  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_555_884, growthKiB: 80 },
+  // 77.7 KiB of the 80, 2.3 KiB spare. GH-1572 (23 Dec 2026): his fall grew, not his kit: pre-kit 1,555,336 before by the same
+  // procedure, 1,654,132 now that he lies flat; the kit costs 80,412, from 79,588: 1.5 KiB spare.
+  // His reel has a bone and two tracks of its own in the death clips: 1,663,836, the kit 80,412 still.
+  demo_squad: { figures: ['demo_a', 'demo_b'], hosts: ['uniform', 'weapon'], leader: 'demo_b', preKitEncodedBytes: 1_663_836, growthKiB: 80 },
   // GH-826 unit "Yahalom" (17 Nov 2026): the Combat Engineers' body, the same v7 set less the back radio (the pack holds its
   // slot) plus the four specialist items (yah_a 6,655 and yah_b 6,910 triangles drawn). Pre-kit encode 1,529,300 since GH-2800
   // (forward fall only, no fallAlt/wreckAlt: the same procedure: the motion and gait passes, then the encode pass's draco()); with the kit 1,606,140: +76,840 bytes, 75.0 KiB
@@ -66,8 +69,10 @@ const TEAMS: Readonly<
   // Combat Engineers' 80 KiB, so the same row. `leader` here is who carries the radio parts: yah_b, not the team's leader;
   // `radio` is what he alone carries (the pouch on his pack's side, the whips off its top) and `noRadio` what nobody does
   // (the assault pack holds the back radio's slot: the 30 Oct "baked gear wins" rule).
+  // GH-1572 (23 Dec 2026): his fall grew, not his kit, as the Rifle Squad's did (GH-2961): pre-kit 1,528,804 before by the same
+  // procedure, 1,627,620 now that he lies flat; the kit costs 77,488, from 76,840.
   yahalom_squad: {
-    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_529_300, growthKiB: 80,
+    figures: ['yah_a', 'yah_b'], hosts: ['uniform', 'weapon'], leader: 'yah_b', preKitEncodedBytes: 1_627_620, growthKiB: 80,
     radio: ['whip_short', 'whip_long', 'radio_pouch'], noRadio: ['radio_panel', 'radio_pack'],
   },
 };
@@ -198,7 +203,9 @@ describe(`${team}: the kit in art/meshes`, () => {
         j.getElement(v, ej);
         w.getElement(v, ew);
         const p = rl.parts[tag.getScalar(v)];
-        expect(joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
+        // What gives way under a man lying on it has a bone of its own, a leaf on the table's bone (`worn-front.ts`, GH-2961).
+        const leaf = /_front(vest|belt)_[LR]$/.test(joints[ej[0]]) ? skin.listJoints()[ej[0]].getParentNode() : null;
+        expect(leaf?.getName() ?? joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
         expect(ew[0]).toBe(1);
       }
     }
@@ -206,7 +213,14 @@ describe(`${team}: the kit in art/meshes`, () => {
 
   it('is the body the Blender source was fitted to', async () => {
     const source = await plain.read(SOURCE);
-    expect(source.getRoot().listScenes()[0].getExtras().rl_kit_base).toBe(baseHash(await doc));
+    const fittedTo = source.getRoot().listScenes()[0].getExtras().rl_kit_base;
+    const here = baseHash(await doc);
+    // The rest pass takes the seam's scraps of sleeve off the Rifle Squad's rifles after the graft (GH-2961), and gives the engineer's reel a
+    // bone (GH-1572), and names both
+    // bodies: the one the kit was fitted to, and the one it left, which must be the one in the file.
+    const rest = (await doc).getRoot().listScenes()[0].getExtras().rl_rest as { body?: { before: string; after: string } } | undefined;
+    if (rest?.body) expect([rest.body.before, rest.body.after]).toEqual([fittedTo, here]);
+    else expect(here).toBe(fittedTo);
   });
 });
 

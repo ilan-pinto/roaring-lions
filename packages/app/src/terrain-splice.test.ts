@@ -324,6 +324,27 @@ describe('a collapse at a cliff\'s foot splices a cut cliff to the bytes a full 
     }
   }, 60_000);
 
+  // GH-3348. Qarn Hadid II is over the cliffs' budget, so some of its steps are left plain, and that list is kept too.
+  // Falsify: `keptSpare`'s comparison (`cliff.ts`) -> `had !== null && had.width === width`.
+  it('a second map loaded in the same session keeps none of the first one\'s plain steps, and the first comes back whole', () => {
+    const cut = (id: MapId): MapJson => ({ ...(maps[id] as MapJson), land: { cliffs: 'blocks', plants: 'clumps', outline: 'strong' } });
+    const alone = (id: MapId): ComposedTerrainBuild => {
+      forgetCliffCut();
+      return rig(cut(id)).build(null);
+    };
+    const order: MapId[] = ['qarn_hadid_2', 'tel_marum_2', 'qarn_hadid_2', 'umm_zeitoun_4', 'qarn_hadid_2'];
+    const want = new Map(order.map((id) => [id, alone(id)]));
+    const first = want.get('qarn_hadid_2') as ComposedTerrainBuild;
+    expect(cliffContext(first.composed.input, first.state.surface)?.spared, 'the first map leaves steps plain').not.toBeNull();
+    forgetCliffCut();
+    for (const id of order) {
+      const got = rig(cut(id)).build(null);
+      expect(meshDiff(got.composed.ground, (want.get(id) as ComposedTerrainBuild).composed.ground), `${id}: ground`).toBeNull();
+      expect(meshDiff(got.composed.scatter, (want.get(id) as ComposedTerrainBuild).composed.scatter), `${id}: scatter`).toBeNull();
+      expect(got.composed.decorPlacements, `${id}: plants`).toEqual((want.get(id) as ComposedTerrainBuild).composed.decorPlacements);
+    }
+  }, 60_000);
+
   // Falsify: the field put back over the whole rock but for the box round the house one node too small, or `spliceGroundMask`
   // without its curve clause.
   it('tel_marum_3 with its outline curved, eight houses at cliff feet collapsed in a row: the bend is redone round each', () => {

@@ -107,13 +107,16 @@ export function readSuspended(store: KeyStore | null, o: ParseOptions = {}): Rea
 }
 
 /**
- * The mission whose save is stored now, when it is NOT `missionId` (GH-1393 follow-up): the one save slot would be replaced by a Save for
- * `missionId`, and the pause menu asks first. Null when the slot is empty, unreadable, unavailable, refused (a save that cannot load is
- * not worth a warning: Discard on the card is its own door) or this mission's own (a re-save is an ordinary checkpoint).
+ * The stored save a write must not replace unasked (GH-1393 follow-up, GH-3474, GH-3455): the slot holds ONE, so a write of `missionId` at
+ * `simTick` would take another mission's save, or this mission's from further on (`further`). Null when the slot may be written: it is
+ * empty, unreadable, unavailable, refused (a save that cannot load is not worth a warning: Discard on the card is its own door), or this
+ * mission's own at the same tick or an earlier one (a re-save is an ordinary checkpoint). Save and quit and the lost-graphics save both ask.
  */
-export function savedMissionOtherThan(store: KeyStore | null, missionId: string, o: ParseOptions = {}): string | null {
+export function savedToKeep(store: KeyStore | null, missionId: string, simTick: number, o: ParseOptions = {}): { mission: string; further: boolean } | null {
   const r = readSuspended(store, o);
-  return r.state === 'ready' && r.record.missionId !== missionId ? r.record.missionId : null;
+  if (r.state !== 'ready') return null;
+  if (r.record.missionId !== missionId) return { mission: r.record.missionId, further: false };
+  return r.record.simTick > simTick ? { mission: missionId, further: true } : null;
 }
 
 /** Removes the record. False when the browser refused, so the caller can say so instead of showing a card that is still there. */
