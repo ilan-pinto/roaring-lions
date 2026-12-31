@@ -64,3 +64,12 @@ export function firePointOnMap(p: FirePoint, x: number, y: number, bearingRad: n
     up: p[1] / MESH_UNITS_PER_TILE,
   };
 }
+
+/** How much of the line from a tube's rear to its mouth lies along the ground: 1 for a level tube, 0 for an upright one. */
+export function levelShare(rear: FirePoint, mouth: FirePoint): number {
+  const ahead = mouth[0] - rear[0];
+  const up = mouth[1] - rear[1];
+  const right = mouth[2] - rear[2];
+  const length = Math.hypot(ahead, up, right);
+  return length > 0 ? Math.hypot(ahead, right) / length : 1;
+}

@@ -295,18 +295,17 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
     - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
       or sharing between the slots of one order. **Met by GH-2779 (spread):** a group order's slot fields are built
       under `FIELD_BUILD_BUDGET_CELLS` a tick, half to each side, and the rest are queued. See "The field-build
-      budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms at the first budget, since doubled, against 28.06 ms with
-      the spreading off). Many single orders in one
-      tick (the spike's `scatter` scene) are not spread.
-      **Two player orders are one order a unit inside the sim, and the budget sees neither (read 23 Dec 2026, 7aca68e7f; nothing
-      built):** a patrol (`stepPatrolStance` gives each member its own single move in one tick: a field a unit and a one-unit slot
+      budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms at the first budget, since doubled, against 28.06 ms
+      with the spreading off). Many single orders in one
+      tick (the spike's `scatter` scene) are spread the same way since 31 Dec 2026: the unit stands until its field is built.
+      **Two player orders are one order a unit inside the sim (read 23 Dec 2026, 7aca68e7f, when the budget saw neither; since 31 Dec
+      a patrol's fields are spread and its legs share their slot searches, GH-3484: 300 units read 42 ms on 96x96):** a patrol (`stepPatrolStance` gives each member its own single move in one tick: a field a unit and a one-unit slot
       search) and a garrison or demolish walk (`snapReachableTile` builds a scratch field from each unit's own tile, never cached).
       On a 96x96 map a patrol order crosses 20 ms at about 50 units (40 units: 17.9 ms, 51: 21.1 ms) and a garrison at about 40
       infantry (19: 9.5 ms; 40: 22.2 ms); on 48x48 a 54-unit patrol is 8.1 ms. No game played for the read reached that: the
       largest side was 40 units in 24 economy rooms and 25 in 70 mission runs. Nobody outside the sim sends an order a unit: the app
       sends one command with all the ids, the computer player group orders, and missions at most 11 uncharged builds a tick. A busy
-      M5 Pro, medians of five worlds. If armies grow toward 300 the patrol comes first (123 units: 96.6 ms on 96x96): a patrol leg
-      can be one group move, which the budget already spreads, at the price of every replay with a patrol in it.
+      M5 Pro, medians of five worlds. If armies grow toward 300 the garrison and demolish walks are what is left.
     - **The renderer is not the obstacle.** The empty scene draws 26 more calls (131 -> 157): 12 because the ground
       and scatter chunk above 48x48, and 14 for the props the mirror added. A unit costs no more than it did. One
       frame at 300 units read 1,048 and 1,058 calls. A 64x64 map in the CI census would need its own empty-scene
@@ -378,7 +377,38 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
       equals 48x48's.
     - The 48x48 world had no tick over 8 ms after the order tick in the same diagnostic.
     - Whether the group scene's max has the same cause was not checked. Neither was the like-for-like size scaling
-      of a repair.
+      of a repair. (The sizes were compared since: GH-3327, next.)
+  - **A building falling, on both sizes (GH-3327, 30 Dec 2026), a measurement, not a rule.**
+    - **No fix slice is worth filing yet:** the worst step read was 26 ms of the 50 ms budget, and 64x64 was no worse
+      than 48x48.
+    - **The scene.** `npx tsx src/perf/collapse-stall.ts --runs=9`, in `tools/`. The spike's two maps, roster and
+      orders at 300 units: 5 warmup ticks, the order, 10 ticks. The timed step is then `debugDestroyStructure` on one
+      standing structure plus one tick, for each structure in turn (7 on 48x48, 14 on 64x64). The quiet step is the
+      same tick with nothing removed. Each cell below spans two runs of 9 passes.
+
+| map | order | routes held | quiet step ms | step ms, median structure | step ms, worst structure | routes repaired | full rebuilds, worst | repair ms, worst | tiles flipped, max |
+|---|---|---|---|---|---|---|---|---|---|
+| 48x48 | scatter | 251 | 9.8-10.8 | 16.4-17.8 | 20.5-24.1 | 225 | 3 | 10.2-10.7 | 20 |
+| 48x48 | group | 242 | 10.1-10.3 | 15.9-17.6 | 25.3-26.4 | 216 | 19 | 14.4-14.9 | 20 |
+| 64x64 | scatter | 250 | 9.7-10.0 | 15.3-16.9 | 23.5-25.6 | 228 | 2 | 15.1-15.4 | 20 |
+| 64x64 | group | 219 | 9.5-11.2 | 14.1-17.8 | 18.7-25.9 | 196 | 2 | 8.9-11.3 | 20 |
+
+    - A fall added up to about 16 ms to the step. Every followed route that the change touches is repaired in that one
+      step.
+    - The building's size matters more than the map's. The three 64x64 buildings that opened 3-4 tiles cost about a
+      quiet step, with under 1.2 ms of repair.
+    - The counts were the same in both runs, and the bare and wrapped readings ended on the same state hash.
+    - **Not measured:** two buildings falling in one step (each fall runs its own repair, so the repair part should
+      add up); a slower machine (at half this one's speed the worst step would be about the whole budget); drawing.
+    - A step over 16.7 ms is longer than one frame at 60 fps: 26 of the 42 falls (7 and 14 buildings, two orders)
+      were in one run, and 12 in the other.
+    - **The machine.** A cloud container: Intel Xeon at 2.60 GHz, 4 cores, Node 22.23.5, CPU only. Load average at
+      1 min was 0.7 at the start of each run and 1.0 at the end. Commit de8869d81 (`dev` 6f887fff4 plus the tool).
+      GH-2779 was still open, so field building and repair are as `dev` has them.
+    - **Read again on `dev` eacd35119 (31 Dec 2026)**, on an Apple M5 Pro with 3 passes: the routes held, routes repaired,
+      full rebuilds and tiles flipped are the same in all four rows. The worst step was 21.0 ms and the quiet step 9.2-10.3 ms.
+      The machine was busy (load 25 to 21 on 18 cores), so read those times as rough. The spike's 17.7 ms above was one
+      reading on the same model.
   - **The draw-call census on both maps.** These are calls counted, not frame time.
     - **Commands**, run in `tools/`:
       - `npx tsx src/perf/backend-curve-gate.ts --only=census --gpu=swiftshader --repeat=2`;

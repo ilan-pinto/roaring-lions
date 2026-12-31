@@ -26,10 +26,11 @@ import { NodeIO, type Accessor, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { isMain } from '../../is-main.mjs';
 import { baseHash } from './infantry-kit-pass';
-import { cutFaults, cutSeamScraps } from './motion/seam-scraps';
+import { addShreds, cutFaults, cutSeamScraps } from './motion/seam-scraps';
 import { limbBone } from './motion/dead-limbs';
-import { proneBones, RIFLE_PRONE, SARIM_PRONE } from './motion/dead-prone';
-import { addFronts, frontBones } from './motion/worn-front';
+import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HANDS } from './motion/dead-prone';
+import { addWornBack } from './motion/worn-back';
+import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
@@ -40,7 +41,7 @@ export const REST_VERSION = 1;
 /** `seamScraps`: the faces of sleeve a sculpted rifle takes with it when he drops it, all men together (`seam-scraps.ts`).
  *  The rifles on the trigger hand: `hand_L` is the shooting hand of a figure whose root is turned to face the enemy
  *  (`rl_hands`' own `bone_side`), and a Sarim rifleman's hand is one piece with his forearm. */
-export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number }>> = {
+export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: boolean; readonly seamScraps: number; readonly shreds?: number }>> = {
   inf_squad: {
     kit: true,
     seamScraps: 168,
@@ -49,7 +50,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     figures: ['f0', 'f1', 'f2'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
     clips: [['fall', 'wreck']],
     prone: { fall: RIFLE_PRONE },
-    fronts: true,
+    fronts: ['frontscrap', ...KIT_FRONTS],
     // The least that clears the man behind him, kit and rifle and all, and 10 mm.
     goesOn: { 'fall/f1': [0.278, -0.034] },
     // The lead's look of 23 Dec 2026 (the sheet of GH-2961), and the Sarim men's below. `mesh_death_rest.test.ts` holds them.
@@ -58,6 +59,57 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
       'fall/f1': { side: -1, yaw: 320, dx: 0.469, dz: -0.022 },
       'fall/f2': { side: -1, yaw: 180, dx: 0.517, dz: -0.23, fromS: 1.5 },
     },
+  },
+  yahalom_squad: {
+    kit: true,
+    seamScraps: 0,
+    pictureRoomM: 0.15,
+    figures: ['yah_a', 'yah_b'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: ENGINEER_PRONE },
+    fronts: KIT_FRONTS,
+    // Both go on 0.15 m the way they fall and part by 0.33 m each to the side: clear of each other at rest and on the whole way down.
+    // One man alone would have to go 0.47 m, and they would still fall through each other.
+    goesOn: { 'fall/yah_a': [-0.1, -0.38], 'fall/yah_b': [0.28, 0.18] },
+  },
+  demo_squad: {
+    kit: true,
+    seamScraps: 0,
+    pictureRoomM: 0.15,
+    figures: ['demo_a', 'demo_b'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: ENGINEER_PRONE },
+    fronts: KIT_FRONTS,
+    // demo_b's rifle stood through demo_a, and flat the two men would cross: 0.18 m to the side clears them, on the way down too.
+    goesOn: { 'fall/demo_a': [0, 0.18] },
+    // The cable reel, worn on his upper back clear of the thickest vest. The lowest it can lie on his back's middle line through no
+    // kit he can wear is the hollow of his waist, leant against the vest: 0.13 m lower, and with no vest on it could go 21 mm more (54 where he wears it).
+    wornBack: { prefix: 'demo_a', role: 'webbing', bone: 'reel', middle: [-0.076, 1.272, 0.2], by: [0.1091, -0.3130, 0.0146], turnDeg: 20.3, about: [0.434, 0.125, 0.892] },
+  },
+  inf_grenadier: {
+    kit: false,
+    seamScraps: 0,
+    pictureRoomM: 0.08,
+    figures: ['gre0', 'gre1', 'gre2'].map((prefix) => ({ prefix, fireBone: 'forearm_R' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: SUPINE },
+    // The boot of the first lay in the second's helmet.
+    goesOn: { 'fall/gre0': [0, 0.14] },
+    goesOnS: { 'fall/gre0': [0.3, 1] },
+  },
+  mortar_team: {
+    kit: false,
+    seamScraps: 0,
+    shreds: 165,
+    pictureRoomM: 0.08,
+    figures: ['mtr_crew0', 'mtr_crew1', 'mtr_no3'].map((prefix) => ({ prefix, fireBone: 'hand_L' })),
+    clips: [['fall', 'wreck']],
+    prone: { fall: SUPINE_HANDS },
+    goesOn: { 'fall/mtr_crew0': [-0.32, -0.18], 'fall/mtr_crew1': [0.575, 0.35], 'fall/mtr_no3': [-0.61, 0.05] },
+    goesOnS: { 'fall/mtr_crew0': [0.3, 1.3], 'fall/mtr_crew1': [0.3, 1.35], 'fall/mtr_no3': [0.3, 1.3] },
+    // Once his hand has hit the ground: the carbine is a hand's breadth up at most then, and slow. The swing before it is no moment to open it.
+    letsGoS: { 'fall/mtr_crew0': [1.33, 1.46], 'fall/mtr_crew1': [1.24, 1.38], 'fall/mtr_no3': [1.39, 1.54] },
+    setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.8, toS: 1.2 },
   },
   sarim_rifles: {
     kit: false,
@@ -84,13 +136,16 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
 export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
 /** The tracks the pass may write, as `clip/node.path`. */
-export function restTracks(team: RestTeam): Set<string> {
+export function restTracks(team: RestTeam & { readonly shreds?: number }): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
     ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
-    ...(team.fronts ? frontBones('').map((b) => `${b.slice(1)}.translation`) : []),
+    ...(team.fronts ? frontBones('', team.fronts).map((b) => `${b.slice(1)}.translation`) : []),
     ...(team.laid?.[pair[0]] ?? []).map((limb) => `${limbBone('', limb).slice(1)}.rotation`),
+    ...(team.wornBack?.prefix === prefix ? [`${team.wornBack.bone}.translation`, `${team.wornBack.bone}.rotation`] : []),
+    ...(team.setDown?.prefix === prefix ? [`${team.setDown.bone}.translation`, `${team.setDown.bone}.rotation`] : []),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
+    ...(team.shreds ? ['shreds.translation', 'shreds.rotation'] : []),
   ].map((track) => `${clip}/${prefix}_${track}`)))));
 }
 
@@ -108,12 +163,15 @@ export function restTeam(doc: Document, id: string): RestedFigure[] {
   const fittedTo = baseHash(doc);
   if (team.seamScraps > 0) cutSeamScraps(doc, team.figures.map((f) => f.prefix), team.seamScraps);
   const cloth = team.cloth ? { cloth: addCloth(doc, team.figures.map((f) => f.prefix)) } : {};
-  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.clips.flat()) } : {};
-  const seam = team.seamScraps > 0 ? { seamScraps: team.seamScraps, body: { before: fittedTo, after: baseHash(doc) } } : {};
+  const fronts = team.fronts ? { fronts: addFronts(doc, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat()) } : {};
+  const wornBack = team.wornBack ? { wornBack: { [`${team.wornBack.prefix}_${team.wornBack.bone}`]: addWornBack(doc, team.wornBack, team.clips.flat()) } } : {};
+  const shreds = team.shreds ? { shreds: addShreds(doc, team.figures.map((f) => f.prefix), team.shreds, team.clips.flat()) } : {};
+  const left = baseHash(doc);
+  const seam = { ...(team.seamScraps > 0 && { seamScraps: team.seamScraps }), ...(team.kit && left !== fittedTo && { body: { before: fittedTo, after: left } }) };
   const rested = restDeaths(doc, team);
   scene.setExtras({
     ...extras,
-    rl_rest: { version: REST_VERSION, ...seam, ...cloth, ...fronts, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
+    rl_rest: { version: REST_VERSION, ...seam, ...cloth, ...fronts, ...wornBack, ...shreds, letGoS: Object.fromEntries(rested.map((r) => [`${r.clip}/${r.prefix}`, Math.round(r.releaseS * 1e4) / 1e4])) },
   });
   return rested;
 }
@@ -166,7 +224,7 @@ export function restProof(before: Document, after: Document, free: ReadonlySet<s
   return out;
 }
 
-/** A bone of its own for his headcloth or for what he wears in front changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
+/** A bone of its own for his headcloth or for what he wears in front or on his back changes nothing in a living man: every vertex of every clip the pass may not write stands where it stood. */
 export function clothFaults(before: Document, after: Document, team: RestTeam): string[] {
   const men = team.figures.map((f) => f.prefix);
   const [a, b] = [before, after].map((doc) => { const rig = new Rig(doc); return { rig, mesh: new PosedMesh(rig, men), anims: doc.getRoot().listAnimations() }; });
@@ -201,9 +259,11 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   const team = REST_TEAMS[id];
   const faults = team.seamScraps > 0 ? cutFaults(before, after, team.seamScraps) : [];
   if (team.seamScraps > 0) cutSeamScraps(before, team.figures.map((f) => f.prefix), team.seamScraps);
-  if (team.cloth || team.fronts) faults.push(...clothFaults(before, after, team));
+  if (team.cloth || team.fronts || team.wornBack || team.shreds) faults.push(...clothFaults(before, after, team));
   if (team.cloth) addCloth(before, team.figures.map((f) => f.prefix));
-  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.clips.flat());
+  if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat());
+  if (team.wornBack) addWornBack(before, team.wornBack, team.clips.flat());
+  if (team.shreds) addShreds(before, team.figures.map((f) => f.prefix), team.shreds, team.clips.flat());
   faults.push(...restProof(before, after, restTracks(team)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);
