@@ -7,11 +7,15 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { AO_UPSAMPLE_GLSL, aoDepthTolerance } from './ao-upsample';
+import { AO_UPSAMPLE_GLSL, aoDepthPerUv, aoDepthTolerance } from './ao-upsample';
 import { dimetricCamera } from './camera';
 
 interface GlslTwin {
   rlAoDepthWeight(pixelDepth: number, tapDepth: number, tolerance: number): number;
+  rlAoTapWeight(
+    pixelDepth: number, tapDepth: number, tolerance: number,
+    dx: number, dy: number, nx: number, ny: number, nz: number
+  ): number;
   rlAoUpsample(
     plain: number, fx: number, fy: number,
     a00: number, a10: number, a01: number, a11: number,
@@ -23,8 +27,10 @@ function twin(): GlslTwin {
   const body = AO_UPSAMPLE_GLSL
     .replace(/^float (\w+)\(([^)]*)\) \{/gm, (_m, name: string, params: string) => `function ${name}(${params.replace(/\bfloat\s+/g, '')}) {`)
     .replace(/^(\s*)float (\w+) =/gm, '$1let $2 =');
-  const make = new Function('abs', 'min', 'clamp', `${body}\nreturn { rlAoDepthWeight, rlAoUpsample };`) as (...a: unknown[]) => GlslTwin;
-  return make(Math.abs, Math.min, (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)));
+  const make = new Function('abs', 'min', 'max', 'clamp', `${body}\nreturn { rlAoDepthWeight, rlAoTapWeight, rlAoUpsample };`) as (
+    ...a: unknown[]
+  ) => GlslTwin;
+  return make(Math.abs, Math.min, Math.max, (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x)));
 }
 
 /** The four taps of one upsample, in the order the shader takes them: (0,0), (1,0), (0,1), (1,1). */
@@ -142,3 +148,81 @@ describe('aoDepthTolerance, on the game camera', () => {
     expect(twin().rlAoDepthWeight(barrel, ground, tol)).toBe(0);
   });
 });
+
+// One surface much steeper than the ground (a tree facet or a hull side seen nearly edge-on): its own depth runs faster across the
+// four taps than the tolerance, and a weight that reads depth alone paints a grid of unshaded pixels over it.
+describe('a face seen nearly edge-on keeps all four taps of its own surface', () => {
+  const VIEW = { width: 1440, height: 900 };
+  const LOW = { width: 720, height: 450 };
+  /** View-space normals: the face turned `degrees` away from the camera, sideways and upward, both ways. */
+  const faces = (degrees: number): THREE.Vector3[] => {
+    const s = Math.sin((degrees * Math.PI) / 180);
+    const c = Math.cos((degrees * Math.PI) / 180);
+    return [new THREE.Vector3(s, 0, c), new THREE.Vector3(-s, 0, c), new THREE.Vector3(0, s, c), new THREE.Vector3(0, -s, c)];
+  };
+
+  it.each([1, 2.5, 6])('at zoom %s', (zoom) => {
+    const cam = dimetricCamera({ x: 24, y: 24, zoom }, VIEW);
+    cam.updateMatrixWorld();
+    const tol = aoDepthTolerance(cam, LOW.height);
+    const t = twin();
+    const ray = new THREE.Raycaster();
+    for (const view of faces(82)) {
+      const normal = view.clone().transformDirection(cam.matrixWorld);
+      const at = (u: number, v: number): number => {
+        ray.setFromCamera(new THREE.Vector2(u * 2 - 1, v * 2 - 1), cam);
+        const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, new THREE.Vector3(24, 0, 24));
+        const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
+        if (!hit) throw new Error('the ray missed the face');
+        return (hit.project(cam).z + 1) / 2;
+      };
+      const pixel = { u: 1440.5 / 2880, v: 900.5 / 1800 };
+      const x = Math.floor(pixel.u * LOW.width - 0.5);
+      const y = Math.floor(pixel.v * LOW.height - 0.5);
+      for (const i of [0, 1]) {
+        for (const j of [0, 1]) {
+          const tap = { u: (x + i + 0.5) / LOW.width, v: (y + j + 0.5) / LOW.height };
+          const per = aoDepthPerUv(cam, new THREE.Vector2());
+          const weight = t.rlAoTapWeight(
+            at(pixel.u, pixel.v), at(tap.u, tap.v), tol,
+            (pixel.u - tap.u) * per.x, (pixel.v - tap.v) * per.y, view.x, view.y, view.z
+          );
+          expect(weight, `${view.x},${view.y} tap ${i},${j}`).toBe(1);
+        }
+      }
+    }
+  });
+});
+
+describe('the surface test still refuses what stands clear of the tap\'s surface', () => {
+  const VIEW = { width: 1440, height: 900 };
+  it.each([0.75, 1, 2.5, 6])('at zoom %s, a barrel 0.3 of a tile over ground, every offset of the four taps', (zoom) => {
+    const cam = dimetricCamera({ x: 24, y: 24, zoom }, VIEW);
+    cam.updateMatrixWorld();
+    const tol = aoDepthTolerance(cam, 450);
+    const per = aoDepthPerUv(cam, new THREE.Vector2());
+    const up = new THREE.Vector3(0, 1, 0).transformDirection(cam.matrixWorldInverse);
+    const ray = new THREE.Raycaster();
+    const depthAt = (u: number, v: number, height: number): number => {
+      ray.setFromCamera(new THREE.Vector2(u * 2 - 1, v * 2 - 1), cam);
+      const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3());
+      if (!hit) throw new Error('the ray missed the plane');
+      return (hit.project(cam).z + 1) / 2;
+    };
+    for (const du of [-1, -0.5, 0, 0.5, 1]) {
+      for (const dv of [-1, -0.5, 0, 0.5, 1]) {
+        const tap = { u: 0.5 + du / 720, v: 0.5 + dv / 450 };
+        const weight = twin().rlAoTapWeight(
+          depthAt(0.5, 0.5, 0.3), depthAt(tap.u, tap.v, 0), tol,
+          (0.5 - tap.u) * per.x, (0.5 - tap.v) * per.y, up.x, up.y, up.z
+        );
+        expect(weight, `offset ${du},${dv}`).toBe(0);
+      }
+    }
+  });
+
+  it('has no depth per UV for a perspective camera', () => {
+    expect(aoDepthPerUv(new THREE.PerspectiveCamera(), new THREE.Vector2(1, 1)).toArray()).toEqual([0, 0]);
+  });
+});
+

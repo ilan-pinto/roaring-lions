@@ -1,5 +1,5 @@
 {
   "units": [],
   "rules": [],
-  "fixes": ["On High graphics, thin bright edges such as gun barrels and masts no longer show a row of dark dots."]
+  "fixes": ["On High graphics, tank decks lose a jagged dark stain, and thin edges their row of dark dots."]
 }

@@ -105,10 +105,15 @@ yours; each one records what the next phase inherits.
   edge the shade of the ground under it: dark dots, one a low-size texel. `AO_COMPOSITE_FRAGMENT` weighs the four
   low-size taps by their depth against the pixel's (`ao-upsample.ts`, full within two AO texels of the world, nothing
   from four; `ao-upsample.test.ts` runs the GLSL), and a pixel no tap matches is unshaded. Where all four match, the
-  hardware value stands. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
+  hardware value stands. Depth alone is not enough: a face seen nearly edge-on runs through more depth between two
+  taps than that, and was painted with a 4 px grid of unshaded pixels. So a tap the depth refuses still counts where
+  the pixel lies within two AO texels (full within one) of the tap's own surface, by the G-buffer's view normal. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
   so `WorldGTAOPass` copies it into the OTHER composer target's depth texture first (no new memory; sampling it in
   place is a feedback loop that drops the draw). `createPostChain` reads which buffer the scene went to off the render
   pass each frame. The node composite is unchanged: it denoises at full size, a different fault surface.
+  The G-buffer also draws a two-sided mesh from both sides (the override material is front-faced): the textured
+  Meshy hulls are two-sided with winding that is not all outward, so the AO's own depth had holes in them and their
+  panels took the shade of what lay under (a jagged stain on a tank's rear deck). That change shows far from edges.
   **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
   smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
   `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as

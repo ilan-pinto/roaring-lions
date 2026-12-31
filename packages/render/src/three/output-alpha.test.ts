@@ -93,7 +93,7 @@ describe('GH-1705 A1: the AO composite weights by the scene alpha and writes alp
     expect([m.blendEquationAlpha, m.blendSrcAlpha, m.blendDstAlpha]).toEqual([THREE.AddEquation, THREE.OneFactor, THREE.ZeroFactor]);
     // The base pass binds `tDiffuse` and `intensity` by name every frame; `WorldGTAOPass.render` binds the rest (`tScene`, and
     // GH-3437's two depths and their tolerance).
-    expect(Object.keys(m.uniforms).sort()).toEqual(['depthTolerance', 'intensity', 'tAoDepth', 'tDiffuse', 'tScene', 'tSceneDepth']);
+    expect(Object.keys(m.uniforms).sort()).toEqual(['depthPerUv', 'depthTolerance', 'intensity', 'tAoDepth', 'tAoNormal', 'tDiffuse', 'tScene', 'tSceneDepth']);
     pass.dispose();
   });
 

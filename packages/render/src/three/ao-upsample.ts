@@ -4,7 +4,8 @@
  * The AO is computed at a quarter of the frame and was scaled up with a plain bilinear filter. A pixel on a thin light edge then
  * took the AO of the ground under it, which the edge does not stand in: a row of dark dots, one a low-size texel, on every barrel,
  * wing and mast. The composite now weighs each of the four low-size taps by how close that tap's depth (the AO's own G-buffer) is
- * to the pixel's depth (the frame's), and a pixel no tap matches is left unshaded.
+ * to the pixel's depth (the frame's), and a pixel no tap matches is left unshaded. A tap whose own surface the pixel lies on (by the
+ * AO G-buffer's normal) also counts: a face seen nearly edge-on runs through more depth between two taps than the tolerance.
  *
  * The GLSL is scalar on purpose, so `ao-upsample.test.ts` runs the very text the shader compiles. Presentation only.
  */
@@ -21,6 +22,10 @@ export const AO_UPSAMPLE_FULL_TEXELS = 2;
 /**
  * `rlAoDepthWeight`: 1 while the tap is within `tolerance` of the pixel, falling to 0 at twice it.
  *
+ * `rlAoTapWeight`: the larger of that and the same weight of the pixel's distance from the tap's surface (`n`, its view-space
+ * normal; `dx`, `dy`, the screen offset from tap to pixel as depth). The distance has half the tolerance: a gap over flat ground is
+ * half as long measured to the surface as along the view, so what stands above the ground is refused just as far.
+ *
  * `rlAoUpsample`: `plain` is the hardware bilinear value. Where all four taps match, it is returned as it is, so a frame changes
  * only along depth edges. Otherwise the four are weighted by bilinear share times depth weight. The small constant on both sides
  * pulls a pixel no tap matches to 1 (no shade): it is a thin thing standing clear of everything around it.
@@ -28,6 +33,10 @@ export const AO_UPSAMPLE_FULL_TEXELS = 2;
 export const AO_UPSAMPLE_GLSL = /* glsl */ `
 float rlAoDepthWeight(float pixelDepth, float tapDepth, float tolerance) {
   return clamp(2.0 - abs(tapDepth - pixelDepth) / tolerance, 0.0, 1.0);
+}
+float rlAoTapWeight(float pixelDepth, float tapDepth, float tolerance, float dx, float dy, float nx, float ny, float nz) {
+  float off = nx * dx + ny * dy - nz * (pixelDepth - tapDepth);
+  return max(rlAoDepthWeight(pixelDepth, tapDepth, tolerance), rlAoDepthWeight(0.0, off, 0.5 * tolerance));
 }
 float rlAoUpsample(float plain, float fx, float fy, float a00, float a10, float a01, float a11, float w00, float w10, float w01, float w11) {
   if (min(min(w00, w10), min(w01, w11)) >= 1.0) return plain;
@@ -49,4 +58,15 @@ export function aoDepthTolerance(camera: THREE.Camera, lowHeight: number): numbe
   // `elements[5]` is 2 over the frustum's height in the world, zoom included.
   const worldPerTexel = 2 / (ortho.projectionMatrix.elements[5] * lowHeight);
   return (AO_UPSAMPLE_FULL_TEXELS * worldPerTexel) / (ortho.far - ortho.near);
+}
+
+/**
+ * Depth-buffer units per unit of screen UV, across and up: with it a screen offset and a depth difference are lengths of one kind.
+ * Orthographic only, like the tolerance.
+ */
+export function aoDepthPerUv(camera: THREE.Camera, target: THREE.Vector2): THREE.Vector2 {
+  if (!(camera as THREE.OrthographicCamera).isOrthographicCamera) return target.set(0, 0);
+  const ortho = camera as THREE.OrthographicCamera;
+  const span = ortho.far - ortho.near;
+  return target.set(2 / (ortho.projectionMatrix.elements[0] * span), 2 / (ortho.projectionMatrix.elements[5] * span));
 }

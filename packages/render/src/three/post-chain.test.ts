@@ -324,6 +324,24 @@ describe('createPostChain', () => {
     pass.dispose();
   });
 
+  // GH-3437: rings, rain, beams and FX are two-sided AND see-through. They stay out of the G-buffer: the two-sided stand-in is only
+  // for what was going to be drawn there anyway.
+  it('keeps a two-sided see-through mesh hidden rather than drawing it two-sided', () => {
+    const { scene, pass } = aoOverScene();
+    const ring = meshWith({ normals: true, transparent: true, depthWrite: false });
+    (ring.material as THREE.Material).side = THREE.DoubleSide;
+    const own = ring.material;
+    scene.add(ring);
+    const seen: Array<{ visible: boolean; same: boolean }> = [];
+    const renderer = fakeRendererWithShadows(scene, () => seen.push({ visible: ring.visible, same: ring.material === own }));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+    expect(seen).toEqual([{ visible: false, same: true }]);
+    expect(ring.visible).toBe(true);
+    target.dispose();
+    pass.dispose();
+  });
+
   it('leaves a mesh that was already hidden hidden', () => {
     // The restore list is "what THIS render hid", not "every non-occluder":
     // a decal pool or overlay the game had switched off must not be switched
@@ -476,6 +494,10 @@ describe('createPostChain', () => {
       expect(uniforms.tSceneDepth.value).toBe(read.depthTexture);
       expect(uniforms.tAoDepth.value).toBe(ao.depthTexture);
       expect(uniforms.depthTolerance.value).toBeGreaterThan(0);
+      // The surface test reads the G-buffer's own normals, and both screen axes as depth.
+      expect(uniforms.tAoNormal.value).toBe((ao as unknown as { normalRenderTarget: THREE.WebGLRenderTarget }).normalRenderTarget.texture);
+      expect((uniforms.depthPerUv.value as THREE.Vector2).x).toBeGreaterThan(0);
+      expect((uniforms.depthPerUv.value as THREE.Vector2).y).toBeGreaterThan(0);
       ao.dispose();
     });
 

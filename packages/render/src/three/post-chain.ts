@@ -90,7 +90,7 @@ import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { OutputVignette } from './vignette-pass';
 import { OutputGrade } from './output-grade';
 import { AO_RADIUS_TILES, AO_RESOLUTION_SCALE, AO_SCALE, isAoOccluder, seededAoNoiseTexture } from './ao-occluder';
-import { AO_UPSAMPLE_GLSL, aoDepthTolerance } from './ao-upsample';
+import { AO_UPSAMPLE_GLSL, aoDepthPerUv, aoDepthTolerance } from './ao-upsample';
 import type { PostChainLike } from './post-chain-shared';
 
 // GH-943 P1 (T2): these moved to `./ao-occluder` (addon-free, shared with the node twin) and are re-exported so no importer moves.
@@ -148,8 +148,16 @@ uniform sampler2D tDiffuse;
 uniform sampler2D tScene;
 uniform highp sampler2D tSceneDepth;
 uniform highp sampler2D tAoDepth;
+uniform highp sampler2D tAoNormal;
+uniform vec2 depthPerUv;
 varying vec2 vUv;
 ${AO_UPSAMPLE_GLSL}
+// One low-size tap against this pixel (GH-3437): its depth, or failing that its surface (the AO G-buffer's view normal).
+float rlTapWeight(ivec2 tap, ivec2 size, float d) {
+  vec3 n = texelFetch(tAoNormal, tap, 0).xyz * 2.0 - 1.0;
+  vec2 off = (vUv - (vec2(tap) + 0.5) / vec2(size)) * depthPerUv;
+  return rlAoTapWeight(d, texelFetch(tAoDepth, tap, 0).x, depthTolerance, off.x, off.y, n.x, n.y, n.z);
+}
 void main() {
   float a = texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).a;
   vec3 ao = texture2D(tDiffuse, vUv).rgb;
@@ -164,6 +172,10 @@ void main() {
     float w01 = rlAoDepthWeight(d, texelFetch(tAoDepth, ivec2(lo.x, hi.y), 0).x, depthTolerance);
     float w11 = rlAoDepthWeight(d, texelFetch(tAoDepth, hi, 0).x, depthTolerance);
     if (min(min(w00, w10), min(w01, w11)) < 1.0) {
+      w00 = rlTapWeight(lo, last + 1, d);
+      w10 = rlTapWeight(ivec2(hi.x, lo.y), last + 1, d);
+      w01 = rlTapWeight(ivec2(lo.x, hi.y), last + 1, d);
+      w11 = rlTapWeight(hi, last + 1, d);
       ao = vec3(rlAoUpsample(ao.r, fract(at.x), fract(at.y),
         texelFetch(tDiffuse, lo, 0).r, texelFetch(tDiffuse, ivec2(hi.x, lo.y), 0).r,
         texelFetch(tDiffuse, ivec2(lo.x, hi.y), 0).r, texelFetch(tDiffuse, hi, 0).r,
@@ -187,6 +199,8 @@ export function createAoCompositeMaterial(): THREE.ShaderMaterial {
       tScene: { value: null },
       tSceneDepth: { value: null },
       tAoDepth: { value: null },
+      tAoNormal: { value: null },
+      depthPerUv: { value: new THREE.Vector2() },
       depthTolerance: { value: 0 },
       intensity: { value: 1.0 },
     },
@@ -262,6 +276,8 @@ class WorldGTAOPass extends GTAOPass {
     }
     uniforms.tSceneDepth.value = depth;
     uniforms.tAoDepth.value = this.depthTexture;
+    uniforms.tAoNormal.value = this.normalTexture;
+    aoDepthPerUv(this.camera, uniforms.depthPerUv.value as THREE.Vector2);
     uniforms.depthTolerance.value = depth === null ? 0 : aoDepthTolerance(this.camera, this.height);
   }
 
