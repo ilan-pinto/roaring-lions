@@ -30,6 +30,7 @@ import { DECOR_RIDGE } from './shared';
 import { T2_SOIL_SOFT_SHARE } from './terrain2';
 import { fbm2 } from './noise';
 import { bedNear, lowGroundAt, lowPlanOf, openShares } from './low-ground';
+import { valleyLayersAt } from './valley-ground';
 import type { TerrainInput } from './types';
 
 /** Texels a side, stretched over the map like the macro field (5.3 a tile on a 48-tile map). */
@@ -341,7 +342,8 @@ export function buildLandField(input: TerrainInput): LandField {
   const passes = fields ? new Float32Array(0) : landPasses(input);
   const low = fields ? input.lowGround : undefined;
   const plan = low !== undefined ? lowPlanOf(input) : null;
-  const openShare = low !== undefined ? openShares(input) : null;
+  const valley = fields && input.valley === true;
+  const openShare = low !== undefined || valley ? openShares(input) : null;
   const data = new Uint8Array(size * size * 4);
   const byte = (v: number): number => Math.min(255, Math.max(0, Math.round(v * 255)));
   // A wadi's tiles that the bed or its bank reaches: the rest of the map has neither, and is most of it.
@@ -363,6 +365,13 @@ export function buildLandField(input: TerrainInput): LandField {
           const [r, g] = lowGroundAt(low, plan, width, height, px, pz);
           data[o] = byte(r);
           data[o + 1] = byte(g * tileBilinear(openShare, width, height, px, pz));
+          continue;
+        }
+        if (valley && openShare !== null) {
+          // GH-3393: wet mud along the water and wet stone at its edge and at a cliff's foot.
+          const [mud, stone] = valleyLayersAt(input, px, pz, landCliffDistance(input, px, pz));
+          data[o] = byte(mud * smoothstep(0, LAND_FIELD_CAMP_TILES, landCampDistance(input, px, pz)));
+          data[o + 1] = byte(stone * tileBilinear(openShare, width, height, px, pz));
           continue;
         }
         const house = landHouseDistance(input, px, pz);

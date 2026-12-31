@@ -10,7 +10,7 @@
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name. Twin of `LAND_GROUND_BY_THEME` in
  *  packages/data/src/map.ts, held equal by tools/src/land_block.test.ts (this script runs with no build step and cannot
  *  import the package). */
-export const LAND_GROUND_BY_THEME = { highland: ['calm'], arid: ['coast', 'gravel', 'salt'] };
+export const LAND_GROUND_BY_THEME = { highland: ['calm'], arid: ['coast', 'gravel', 'salt'], wetland: ['valley'] };
 export const LAND_THEMES = Object.keys(LAND_GROUND_BY_THEME);
 /** The theme whose land the block was first made for: its maps may name any part alone. */
 const FIRST_THEME = 'highland';

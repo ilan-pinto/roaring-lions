@@ -30,6 +30,7 @@ import type { RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
+import { valleyTones } from './land-valley';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
@@ -143,6 +144,11 @@ export function withLandGround(
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
   const asked = map.land?.ground;
+  // GH-3393: the wet valley is the one ground drawn in the rain, and only there: everything wet follows the weather.
+  if (asked === 'valley') {
+    if (options.weather !== 'rain') return { options, ground: 'none', warning: 'land.ground: "valley" is a rain ground; this sky is clear' };
+    return { options: { ...options, terrainTones: valleyTones(options.terrainTones, color) }, ground: 'tones' };
+  }
   if (asked !== 'calm' && asked !== 'coast' && !isLowGround(asked)) return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;

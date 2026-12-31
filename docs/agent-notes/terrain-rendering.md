@@ -851,3 +851,12 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **Not drawn:** on Low neither layer and no program of its own, though the plants, rocks and marks are the same; on the WebGPU path neither layer.
 - **Cost against dev** (two small maps, High): 0.3 to 0.6 ms a frame less, 15 to 17 MiB less graphics memory. Objects: 1,514 to 1,385 on Wadi Tarfan, 1,440 to 992 on Milh Flats. Measured before `bushOfScale` reached these maps: their shrubs under a metre now draw as two batches of their own on screen, and in neither the shadow nor the AO pass.
 - **The visual gate** frames none of the four maps.
+
+## Wet valley (GH-3393, a picture for the lead, not yet approved)
+
+`land.ground: "valley"` is a wetland map's ground in the rain (`ein_qasab` alone so far). The data gate allows it on wetland maps only, and a wetland block must name it.
+
+- **No shader change and no two-layer program.** It draws on today's wet ground: darker rock tones (`land-valley.ts`), and two layers laid into the vertex colours at load on every preset (`landBake`), R the wet mud and G the wet stones (`valley-ground.ts`, read by `buildLandField`). Under a clear sky it draws nothing.
+- **The layout is read from the water and the rock**: mud along `~` and in a few patches on the floor, none on a camp; stones at the water's edge and at a `^` foot, fading out towards a cover tile's middle.
+- **Plants gather at the water** (`isClumpFeature`), and no stone heaps lie on the open floor (a heap there reads as cover). Willows beside water are 0.25 a bank tile (the wetland's own 0.12).
+- **The open ground keeps `fen.0`**: it is 15.8 from the KDF uniform on a floor of 15.6, so the dark is in the rock and the mud.

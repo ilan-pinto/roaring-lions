@@ -20,7 +20,7 @@
  * (`decor-place.ts`, `groupGroundStatic`).
  */
 import { tileHash } from '../../tile-hash';
-import { DECOR_GROVE, DECOR_KNOLL, DECOR_RIDGE } from './shared';
+import { DECOR_GROVE, DECOR_KNOLL, DECOR_MARSH, DECOR_RIDGE } from './shared';
 import { landFieldEdgeAt } from './land-field';
 import { lowBankAt, lowPlanOf } from './low-ground';
 import type { TerrainInput } from './types';
@@ -224,7 +224,10 @@ export function isClumpFeature(input: TerrainInput, x: number, y: number): boole
   if (boulder && boulder[t] !== 0) return true;
   // GH-3325 (the coastal plain): a field patch's edge is where the plain's scrub gathers.
   // GH-3394: in a wadi and on a salt flat it is the foot of the bank round the low ground.
-  if (input.lowGround !== undefined) {
+  // GH-3393: in a wet valley it is the water.
+  if (input.valley === true) {
+    if (d === DECOR_MARSH) return true;
+  } else if (input.lowGround !== undefined) {
     if (lowBankAt(lowPlanOf(input), width, height, x, y)) return true;
   } else if (input.landFields === true && landFieldEdgeAt(x + 0.5, y + 0.5)) return true;
   if (!elevation) return false;

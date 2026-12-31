@@ -179,6 +179,9 @@ export interface TerrainTones {
   /** GH-3394 (`land.ground: "gravel"` or `"salt"`): the two layers above lie on the map's low ground (`TerrainInput.lowGround`):
    *  `earth` is the soil line along the banks or the crust, `calmScatter` the bars' stones or (its second) the crust's cracks, `landDust` the bed or the damp rim. */
   lowGround?: 'gravel' | 'salt';
+  /** GH-3393 (`land.ground: "valley"`): the two layers above are wet mud (`earth`) and wet stone (`landDust`), laid from the map's
+   *  water and rock (`TerrainInput.valley`). */
+  valley?: true;
   earthStrength?: number;
   landDust?: string;
   landDustStrength?: number;

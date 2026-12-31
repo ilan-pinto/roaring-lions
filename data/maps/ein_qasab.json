@@ -4,6 +4,7 @@
  "width": 48,
  "height": 48,
  "terrain": "wetland",
+ "land": { "cliffs": "blocks", "plants": "clumps", "ground": "valley" },
  "markers": {
   "kdf_start": [
    4,

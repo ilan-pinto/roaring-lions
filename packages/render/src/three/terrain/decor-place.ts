@@ -1721,7 +1721,8 @@ function emitOpenScatter(c: DecorContext, s: OpenScatter, x: number, y: number, 
   const treesStay = input.landFields === true;
   if (c.edgeDist !== null && !treesStay && treeGroupAnchor(c, x, y)) emitTreeGroup(c, s, x, y, out);
   // GH-3394: no loose stone group on a wadi or a salt flat, where a heap on open ground would read as something to hide behind.
-  if (c.edgeDist !== null && input.lowGround === undefined && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
+  // GH-3393: nor on a wet valley's floor.
+  if (c.edgeDist !== null && input.lowGround === undefined && input.valley !== true && stoneGroupAnchor(c, x, y)) emitStoneGroup(c, x, y, out);
   const boulderP = foot ? s.boulderFoothill : s.boulderPlain;
   const chipP = foot ? s.chipFoothill : s.chipPlain;
   const scaleRoll = tileHash(x + 303, y + 7001);

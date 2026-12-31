@@ -238,7 +238,7 @@ export interface MapLand {
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
    *  field soil in patches and dust near buildings (GH-3325). */
-  ground?: 'calm' | 'coast' | 'gravel' | 'salt';
+  ground?: 'calm' | 'coast' | 'gravel' | 'salt' | 'valley';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
   /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
@@ -252,7 +252,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'valley'], trees: ['olive'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {
@@ -271,6 +271,7 @@ export const LAND_NUMBERS = {
 export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, readonly NonNullable<MapLand['ground']>[]>>> = {
   highland: ['calm'],
   arid: ['coast', 'gravel', 'salt'],
+  wetland: ['valley'],
 };
 export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 

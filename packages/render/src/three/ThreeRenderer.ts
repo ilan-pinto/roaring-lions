@@ -19688,6 +19688,7 @@ export function composeTerrainFrom(
     ...(tones.landform === true ? { landform: true as const } : {}),
     ...(tones.landFields === true ? { landFields: true as const } : {}),
     ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
+    ...(tones.valley === true ? { valley: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };
