@@ -161,6 +161,176 @@ describe('the budget spreads one group order over ticks (GH-2779)', () => {
   });
 });
 
+// GH-2779, the other half: a single order (one unit, or the leg a patrol gives each of its units) wants a field of its own as well, and has no
+// group's click to walk toward meanwhile. Past its side's half the unit keeps its order and stands (`fpAnchor` -1) until its field is built.
+describe('an order a unit, all in one tick, is spread as well: the unit stands until its own field is built', () => {
+  /** The budget world's units on open ground, one plain move a unit to a tile of its own; side `first`'s orders are applied first. */
+  function each(first: 0 | 1 = 0, spread = true): { w: FieldBudgetWorld; all: number[]; goalOf: Map<number, number> } {
+    const w = fieldBudgetWorld();
+    if (!spread) (w.sim as unknown as { fieldBudgetSpent: () => boolean }).fieldBudgetSpent = () => false;
+    const goalOf = new Map<number, number>();
+    const send = (ids: readonly number[], col0: number): void =>
+      ids.forEach((id, k) => {
+        const x = col0 + 2 * (k % 8);
+        const y = 4 + 2 * ((k - (k % 8)) / 8);
+        goalOf.set(id, y * FIELD_BUDGET_W + x);
+        w.sim.queueCommand({ kind: 'move', ids: [id], x: fx.from(x + 0.5), y: fx.from(y + 0.5) });
+      });
+    if (first === 1) send(w.east, 2);
+    send(w.ids, 36);
+    if (first === 0) send(w.east, 2);
+    return { w, all: [...w.ids, ...w.east], goalOf };
+  }
+  const at = (sim: Sim, i: number): string => `${sim.state.posX[i]},${sim.state.posY[i]}`;
+  const tile = (sim: Sim, i: number): number => (sim.state.posY[i] >> 16) * sim.width + (sim.state.posX[i] >> 16);
+
+  // The red-first check: on the build before, the order tick builds all 200.
+  it('no tick builds more than each side\'s 32 and one lone order, and side 0\'s 160 are all served by the fifth tick', () => {
+    for (const first of [0, 1] as const) {
+      const { w } = each(first);
+      const seen: number[] = [];
+      const left: number[] = [];
+      for (let t = 0; t < 6; t++) {
+        builds = 0;
+        w.sim.tick();
+        seen.push(builds);
+        left.push(w.sim.deferredSlotFields);
+      }
+      // The order tick: 32 a side and one more, the lone order that may pass the half. Then side 0's 127 left are 32 a tick and side 1's 7
+      // go in one, whichever side is applied first.
+      expect(seen).toEqual([66, 39, 32, 32, 31, 0]);
+      expect(left).toEqual([134, 95, 63, 31, 0, 0]);
+    }
+  });
+
+  it('a unit that waits has its order and stands still, and walks the tick its field is built', () => {
+    const { w, all } = each();
+    const start = new Map(all.map((i) => [i, at(w.sim, i)]));
+    w.sim.tick();
+    let stood = 0;
+    while (w.sim.deferredSlotFields > 0) {
+      for (const i of queue(w.sim)) {
+        stood++;
+        expect(w.sim.state.moving[i], `unit ${i} moving`).toBe(1);
+        expect(at(w.sim, i), `unit ${i} position`).toBe(start.get(i));
+      }
+      w.sim.tick();
+    }
+    expect(stood).toBe(134 + 95 + 63 + 31);
+    for (const i of all) {
+      expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
+      expect(at(w.sim, i), `unit ${i} has set off`).not.toBe(start.get(i));
+    }
+  });
+
+  it('every unit ends on its own tile, as with the spreading off', () => {
+    for (const spread of [true, false]) {
+      const { w, all, goalOf } = each(0, spread);
+      for (let t = 0; t < 2400; t++) w.sim.tick();
+      expect(all.filter((i) => tile(w.sim, i) !== goalOf.get(i)), `spread ${spread}`).toEqual([]);
+      expect(all.filter((i) => w.sim.state.moving[i] === 1)).toEqual([]);
+    }
+  }, 60_000);
+
+  it('a halt, or a rule that sends a waiting unit straight somewhere else, is not held by the old entry', () => {
+    const { w } = each();
+    w.sim.tick();
+    const [a, b] = queue(w.sim).slice(125, 127); // side 0's last two, whose entries are not reached for three more ticks
+    const it2 = internals(w.sim);
+    const startA = at(w.sim, a);
+    const startB = at(w.sim, b);
+    w.sim.queueCommand({ kind: 'halt', ids: [a] });
+    // What a rule that walks a unit straight at a point writes (the medic's walk-up): a goal and no field.
+    (it2.goalX as Int32Array)[b] += 3 << 16;
+    w.sim.tick();
+    expect(queue(w.sim)).toEqual(expect.arrayContaining([a, b]));
+    expect(w.sim.state.moving[a]).toBe(0);
+    expect(at(w.sim, a)).toBe(startA);
+    expect(at(w.sim, b)).not.toBe(startB);
+    for (let t = 0; t < 5; t++) w.sim.tick();
+    expect((it2.fieldRef as Int32Array)[a]).toBe(-1);
+    expect((it2.fieldRef as Int32Array)[b]).toBe(-1);
+  });
+
+  it('a patrol, one order that the sim gives each unit, is spread the same way', () => {
+    const w = fieldBudgetWorld();
+    w.sim.queueCommand({ kind: 'setStance', ids: w.ids.slice(0, 150), stance: 'patrol', waypoints: [[fx.from(48.5), fx.from(31.5)], [fx.from(20.5), fx.from(31.5)]] });
+    let most = 0;
+    let waited = 0;
+    for (let t = 0; t < 12; t++) {
+      builds = 0;
+      w.sim.tick();
+      most = builds > most ? builds : most;
+      waited = w.sim.deferredSlotFields > waited ? w.sim.deferredSlotFields : waited;
+    }
+    expect(waited).toBeGreaterThan(50);
+    expect(most).toBe(PER_TICK + 1);
+    expect(w.sim.deferredSlotFields).toBe(0);
+  });
+
+  // Mutation: drop `this.fieldRef[i] < 0 &&` from `fpStands`. The old entry holds the unit although its field is there.
+  it('a waiting unit sent again to the same tile, whose field is built at once, sets off and does not wait for the old entry', () => {
+    const { w, goalOf } = each();
+    w.sim.tick();
+    const id = queue(w.sim)[120]; // side 0's, three ticks from its turn
+    const goal = goalOf.get(id) ?? 0;
+    const start = at(w.sim, id);
+    const [gx, gy] = [goal % FIELD_BUDGET_W, (goal - (goal % FIELD_BUDGET_W)) / FIELD_BUDGET_W];
+    w.sim.queueCommand({ kind: 'move', ids: [id], x: fx.from(gx + 0.5), y: fx.from(gy + 0.5) });
+    w.sim.tick();
+    expect(queue(w.sim), 'premise: the old entry is still listed').toContain(id);
+    expect(onOwnField(w.sim, id)).toBe(true);
+    expect(at(w.sim, id)).not.toBe(start);
+  });
+
+  // Mutation: queue a lone unit in the foot domain (`this.fpDomain[id] = ax < 0 ? 0 : d` in `deferSlotField`). The trucks' fields ignore the boulders.
+  it('a lone truck that waited gets a field of its own domain on a map with a boulder', () => {
+    const { w } = each();
+    w.sim.setBoulder(100, 60, true);
+    w.sim.tick();
+    const trucks = queue(w.sim).filter((i) => i >= 150 && i < 160);
+    expect(trucks.length).toBe(10);
+    while (w.sim.deferredSlotFields > 0) w.sim.tick();
+    const it2 = internals(w.sim);
+    for (const i of trucks) expect((it2.fieldDomain as number[])[(it2.fieldRef as Int32Array)[i]], `truck ${i}`).toBe(1);
+  });
+
+  // Mutation: `exact` orders never deferred (`!cmd.exact &&`). They build all 100 in one tick.
+  it('an exact order is spread too', () => {
+    const w = fieldBudgetWorld();
+    for (let k = 0; k < 100; k++) w.sim.queueCommand({ kind: 'move', ids: [w.ids[k]], x: fx.from(36.5 + (k % 10)), y: fx.from(4.5 + (k - (k % 10)) / 10), exact: true });
+    builds = 0;
+    w.sim.tick();
+    expect(builds).toBe(PER_TICK + 1);
+    expect(w.sim.deferredSlotFields).toBe(100 - PER_TICK - 1);
+  });
+
+  // Mutation: drop `!this.fpStands(j) &&` from `sepMoves`.
+  it('others read a unit that stands waiting as standing, not as a mover', () => {
+    const { w } = each();
+    w.sim.tick();
+    const id = queue(w.sim)[0];
+    const moves = (w.sim as unknown as { sepMoves: (j: number) => boolean }).sepMoves.bind(w.sim);
+    expect(moves(id)).toBe(false);
+    w.sim.tick();
+    expect(onOwnField(w.sim, id)).toBe(true);
+    expect(moves(id)).toBe(true);
+  });
+
+  it('a snapshot cut while units stand waiting restores and replays to the same hashes', () => {
+    const { w } = each();
+    for (let t = 0; t < 2; t++) w.sim.tick();
+    expect(w.sim.deferredSlotFields).toBe(95);
+    const copy = fieldBudgetWorld().sim;
+    restoreSim(copy, encodeSim(w.sim));
+    for (let t = 0; t < 120; t++) {
+      expect(copy.hash(), `tick ${t}`).toBe(w.sim.hash());
+      copy.tick();
+      w.sim.tick();
+    }
+  });
+});
+
 // Teams on foot have bodies since GH-3293: they wait for, steer round and stop beside each other. A member that is held or steering while
 // its slot field is still queued walks the shared anchor field meanwhile; none of that may cost it its own path, or leave it anywhere else
 // than the same order leaves it with the spreading off.
@@ -251,17 +421,19 @@ describe('the budget is each side\'s, whichever order applies first (GH-2779, th
 });
 
 describe('what the budget defers, and what it never does', () => {
-  // Mutation: `members.length >= 2` -> `>= 1` in applyMove. The lone unit is deferred behind the spent budget and this is red.
-  it('a one-unit order in a tick whose budget is spent still builds its own field', () => {
+  // A player sends the army, then picks one unit out while the army's paths are still being built. Mutation: `if (lone)` in
+  // `fieldBudgetSpent` made false. The lone unit stands behind 95 others and this is red.
+  it('a one-unit order given while a big one is still being served sets off in its own tick, one a side a tick', () => {
     const w = fieldBudgetWorld();
-    run(w, FIELD_BUDGET_ORDER_TICK);
-    w.drive(FIELD_BUDGET_ORDER_TICK); // the 160-unit order spends side 0's half
-    const lone = w.ids[0];
-    w.sim.queueCommand({ kind: 'move', ids: [lone], x: fx.fromInt(50), y: fx.fromInt(60) });
-    w.sim.tick();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
     expect(w.sim.deferredSlotFields).toBe(127 + 8);
-    expect(queue(w.sim)).not.toContain(lone);
-    expect(onOwnField(w.sim, lone)).toBe(true);
+    const [first, second] = w.ids;
+    w.sim.queueCommand({ kind: 'move', ids: [first], x: fx.fromInt(50), y: fx.fromInt(60) });
+    w.sim.queueCommand({ kind: 'move', ids: [second], x: fx.fromInt(40), y: fx.fromInt(60) });
+    w.sim.tick(); // the drain spends side 0's half before the orders are read
+    expect(queue(w.sim)).not.toContain(first);
+    expect(onOwnField(w.sim, first)).toBe(true);
+    expect(queue(w.sim)).toContain(second);
   });
 
   // With a boulder under the click, a vehicle's snapped click tile is not the foot one, so a deferred truck's anchor must be the
