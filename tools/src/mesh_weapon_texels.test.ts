@@ -13,7 +13,7 @@
  *
  * The ceilings are literals, per man: faces and cm2.
  *  - `demo_squad` is held at what it ships with since the importer keeps only the vest's skirt (`gun_skirt_vest_only`).
- *  - `inf_squad` (the pilot, accepted by the lead on 12 Nov) carries 253-318 such faces, most of them its stock's pocket
+ *  - `inf_squad` (the pilot, accepted by the lead on 12 Nov) carries 241-251 such faces, most of them its stock's pocket
  *    in the vest and its fists' contact faces. It is a RATCHET at those readings: named, not fixed here, may not grow.
  *
  * Falsified (13 Nov 2026): by mutation of the implementation, `gun_skirt_vest_only=False` in demo_squad's importer row,
@@ -41,7 +41,8 @@ const CEILING: Readonly<Record<string, Readonly<Record<string, { faces: number; 
   // (2 faces a man, 1.3 and 1.4 cm2)
   yahalom_squad: { yah_a: { faces: 2, cm2: 1.5 }, yah_b: { faces: 2, cm2: 1.5 } },
   // the pilot's own, read 13 Nov 2026 on its shipped bytes: a ratchet, not a pass
-  inf_squad: { f0: { faces: 253, cm2: 375 }, f1: { faces: 318, cm2: 475 }, f2: { faces: 311, cm2: 497 } },
+  // 23 Dec 2026 (GH-2961): the rest pass took the seam's cloth off his rifles; 253 / 318 / 311 faces, 375 / 475 / 497 cm2 before
+  inf_squad: { f0: { faces: 241, cm2: 355 }, f1: { faces: 250, cm2: 363 }, f2: { faces: 251, cm2: 387 } },
   // the Mortar + Spike uplift (20 Nov 2026): the pilot's body through the pilot's row (no `gun_skirt_vest_only`), so the
   // pilot's class of skirt; read 20 Nov on the shipped bytes (310 / 252 / 298 faces, 479.4 / 359.8 / 439.5 cm2): a ratchet.
   // The bearer's re-read on L1 (the lead, 21 Nov 2026: his trunk 7 % broader): the same 298 faces, 445.0 cm2, the skirt
@@ -109,7 +110,7 @@ describe('the cloth reading can fail (constructed input)', () => {
  * hands-pass team), so the rows above never read it. Read on the re-import's bytes: 95 warm faces of 380, 1,226.6 cm2
  * (the carbine's olive patches, its Meshy bake; the file before GH-1905 read 0, its weapon black). A ratchet, not a
  * pass: the next change to the carbine's texels or UVs moves it.
- * Falsified: the Rifle Squad's f1 (318 warm faces) read against this ceiling, below.
+ * Falsified: the Rifle Squad's f1 (250 warm faces) read against this ceiling, below.
  */
 const GRENADIER_LEADER = { faces: 95, cm2: 1227 };
 describe("inf_grenadier's leader's carbine (GH-1905)", () => {

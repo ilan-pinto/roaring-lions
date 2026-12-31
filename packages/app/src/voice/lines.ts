@@ -8,13 +8,13 @@ export const VOICE_CLASSES: readonly VoiceClass[] = ['infantry', 'crew', 'engine
 
 /** What a gesture can mean to the voice: the cursor's ranked verbs, plus the
  *  two `winningVerb` has no rung for (`move`, and the keyboard's `halt`). */
-export type OrderVerb = 'move' | 'attack' | 'demolish' | 'charge' | 'garrison' | 'mount' | 'dismount' | 'smoke' | 'halt';
+export type OrderVerb = 'move' | 'attack' | 'demolish' | 'breach' | 'charge' | 'garrison' | 'mount' | 'dismount' | 'smoke' | 'halt';
 export const ORDER_VERBS: readonly OrderVerb[] = [
-  'move', 'attack', 'demolish', 'charge', 'garrison', 'mount', 'dismount', 'smoke', 'halt',
+  'move', 'attack', 'demolish', 'breach', 'charge', 'garrison', 'mount', 'dismount', 'smoke', 'halt',
 ];
 
-/** The six verbs every class answers with one shared line (spec §4). */
-export const COMMON_VERBS = ['garrison', 'smoke', 'mount', 'dismount', 'halt', 'charge'] as const;
+/** The seven verbs every class answers with one shared line (spec §4; `breach`, GH-3300). */
+export const COMMON_VERBS = ['garrison', 'smoke', 'mount', 'dismount', 'halt', 'charge', 'breach'] as const;
 export type CommonVerb = (typeof COMMON_VERBS)[number];
 
 /** Calls, not verbs (GH-262): reactions the director volunteers on its own

@@ -1,6 +1,6 @@
 import { applyTerrain, flagBlockOf, formations, parseMap, structures, roadMaskOf, setupLineOf, setupRegionOf, SETUP_KIT_PIECES, units, versusCapacityOf, versusMissionOf, versusModeMissionOf, versusModes, versusRules, versusTunnelsOf, versusZonesOf, type MapJson, type ParsedMap, type SetupKitPiece } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { FIELD_WORKS_LOGISTICS, economyRoom, endOfSeat, fieldWorksRoom, flagSetupRoom, seatRules, type Faction, type MatchConfig, type SeatConfig, type SpawnEnd, type WinMode } from '@lions/net';
+import { FIELD_WORKS_LOGISTICS, economyRoom, endOfSeat, fieldWorksRoom, flagSetupRoom, missileStockRoom, seatRules, type Faction, type MatchConfig, type SeatConfig, type SpawnEnd, type WinMode } from '@lions/net';
 import type { ResolvedDoctrine } from '@lions/data';
 import { MissionRuntime, Sim, type MissionContext, type MissionEvent, type MissionJson, type SimEvent, type TunnelRouteJson } from '@lions/sim';
 import { standMapStructures } from '../map-sim';
@@ -10,7 +10,7 @@ import { upgradePrepass, type UpgradePrepass } from '../upgrade-prepass';
 import { doctrinePrepass, NO_PICKS, type DoctrinePicks } from '../doctrine-prepass';
 import { factionsBySide, versusSpawns, type ForceSwap } from './versus-force';
 import { roomReserved } from './versus-reserved';
-import { versusRoster, withoutTend } from './versus-roster';
+import { versusRoster, withoutMissileStock, withoutSupply, withoutTend } from './versus-roster';
 import { offlineSpecialsBySide } from './offline-specials';
 import { offlineSwapsBySide } from './offline-swaps';
 import { breachOpenIn } from './versus-breach';
@@ -135,7 +135,9 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   // GH-1896 (the lead's ruling of 30 Nov 2026): an annihilation room ends a side that has had only aircraft alive for the grace. A win-mode room
   // plays its goal and never switches this on; a mission is built elsewhere and never does either.
   if (config.winMode === undefined) sim.setAirOnlyRule(AIR_ONLY_GRACE_TICKS);
-  const structTypes = standMapStructures(sim, map, economy);
+  // GH-3283: missiles are without limit unless the config opens the stock, so neither the units below nor these buildings carry one or refill one.
+  const missileStock = missileStockRoom(config);
+  const structTypes = standMapStructures(sim, map, economy, missileStock ? undefined : withoutSupply);
 
   // Positional: entry r IS the sim's route index, so assert it (see main.ts).
   const tunnelRoutes = map.tunnels.map(tunnelRouteOf);
@@ -154,7 +156,7 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
   const swapsBySide = offlineSwapsBySide(config);
   const swapped = swapsBySide[0].length + swapsBySide[1].length > 0;
   const fieldedBySide = swapped ? [[...specialsBySide[0], ...swapsBySide[0].map(([special]) => special)], [...specialsBySide[1], ...swapsBySide[1].map(([special]) => special)]] as const : specialsBySide;
-  const baseRoster: readonly RosterUnit[] = withSpecials(versusRoster(), fieldedBySide);
+  const baseRoster: readonly RosterUnit[] = withSpecials(versusRoster(missileStock), fieldedBySide, missileStock);
   // GH-1383 slice 2: the doctrine FIRST (a pick's prices), the kit second. With no pick `registered` and both catalogues ARE
   // `baseRoster`, by reference, so every type below is the unit it always was.
   const prepassed = doctrinePrepass(baseRoster, factions, picks);
@@ -196,14 +198,17 @@ export function buildMatchWorld(config: MatchConfig, picks: DoctrinePicks = NO_P
 }
 
 /** GH-2362: `roster` with each Store special either side fields that it lacks (the held ones, `VERSUS_HELD_UNITS`) appended, in
- *  `units` order (`specialsBySide` already is), through `withoutTend` as every versus type is. `roster` ITSELF when none is
+ *  `units` order (`specialsBySide` already is), through `withoutTend` and, unless `missileStock`, `withoutMissileStock` (GH-3283), as every versus type is. `roster` ITSELF when none is
  *  appended, so a room registers exactly the array it always did. */
-function withSpecials(roster: readonly RosterUnit[], specialsBySide: readonly [readonly string[], readonly string[]]): readonly RosterUnit[] {
+function withSpecials(roster: readonly RosterUnit[], specialsBySide: readonly [readonly string[], readonly string[]], missileStock: boolean): readonly RosterUnit[] {
   const fielded = new Set([...specialsBySide[0], ...specialsBySide[1]]);
   if (fielded.size === 0) return roster;
   const inRoster = new Set(roster.map((u) => u.id));
   const all = units as Readonly<Record<string, RosterUnit>>;
-  const appended = Object.keys(units).filter((id) => fielded.has(id) && !inRoster.has(id)).map((id) => withoutTend(all[id]));
+  const appended = Object.keys(units)
+    .filter((id) => fielded.has(id) && !inRoster.has(id))
+    .map((id) => withoutTend(all[id]))
+    .map((u) => (missileStock ? u : withoutMissileStock(u)));
   return appended.length === 0 ? roster : [...roster, ...appended];
 }
 

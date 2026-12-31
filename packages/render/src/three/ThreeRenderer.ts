@@ -8091,7 +8091,10 @@ export class ThreeRenderer implements Renderer {
     // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
     // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
-    const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
+    // GH-3297: none of the records below is made for a round the sim says will miss (`willHit`). A miss damages no
+    // building (splash reaches units only), so it has no `structureHit` of its own, and a record left behind was claimed by
+    // the same shooter's next hit: a machine gun's round drawn as the tank shell that missed.
+    const hitStep = atStruct && e.willHit && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
       if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
       this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
@@ -8123,7 +8126,7 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-1197 P4: an indirect round fired AT a building (not a cluster carrier) is matched to its hit too: it punches
     // the roof. Its flight is the sim's own speed (`SHELL_PROFILES`, the copied PROJ_SPEED).
-    if (atStruct && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
+    if (atStruct && e.willHit && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
       const m = weaponMunition(wp);
       if (m !== null) {
         const sx = fx.toNumber(st.posX[e.shooter]);
@@ -15941,7 +15944,11 @@ export class ThreeRenderer implements Renderer {
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    // GH-3298: a wall's pieces are the STEP's, not the weapon's game splash (`dustMul` is the step's scale): a missile or an
+    // RPG throws its class row at the reference size, so one with a short `splash_tiles` (a Hellfire) throws no less than one
+    // with none. The drawn ring and a ground burst stay on the splash.
+    const stepSized = m.cls === 'direct_he' || m.cls === 'missile_he';
+    const t = debrisThrowFor(row.debris, stepSized ? row.reference_splash_tiles * dustMul : m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];

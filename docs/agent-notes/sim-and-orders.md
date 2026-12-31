@@ -1528,7 +1528,7 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
   every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
-  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft` for its card ("Rounds left" in `shell-and-ui.md`).
 - **What a dry unit does** (each has a test in `magazine.test.ts`):
   - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
   - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
@@ -1580,10 +1580,25 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
 - **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
   with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
   attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
-  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `blocked` cursor) or `'some'`. The note that says so is `intent.attack.noRounds` (GH-3284). `sim.restockState(id)` (a `RESTOCK_*` code) and
   `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
 - **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
   The type-level reads of the section above still do not know a unit is empty.
+- **Closed in every room (S3, GH-3283), until a fairness read.** Missiles stay without limit online and in an offline match against the
+  computer. `versusRoster()` hands out each team through `withoutMissileStock` (`magazine` and `hold_last` go) and each carrier through
+  `withoutSupply` (`restock_s` goes, and the effect and the `aura` with it when nothing else is left, so no ring is drawn); `standMapStructures`
+  takes `withoutSupply` for the buildings of a room; a bought special of an offline match (`at_nlos_team`) is cut in `withSpecials`,
+  from the camp menu and as a stand-in where there is no camp (GH-3349). A unit with
+  a `sortie` block keeps its stores. `versus-missile-stock.test.ts` puts the switch-on's data in itself and holds the mirror, placed, economy and
+  works-only rooms to today's types, hashes and events. When S5's data lands, the literal list in `versus-roster.test.ts` ("the room changes
+  exactly the two repairers' shipped types") grows by the teams and the carriers.
+- **The setting travels.** `MatchConfig.missileStock` is `true` or absent, and absent is no limit; `missileStockRoom(config)` is its one
+  reader. No room mints it and `/create` does not read it: a probe or a test sets it. The day a room may, the choice goes from the room's
+  stored meta into `mintConfig`, beside `fieldWorks`, and both pages, a rejoin, a spectator and a replay read it from the same config.
+- **Two pages on different versions.** A page's build is its version AND commit, so every deploy is a new one. The room refuses a hello, and the
+  queue a pairing, on any other build (`build_mismatch`), so an old page never gets a config whose setting it does not know. Behind that, each
+  page folds the digest of its own content into the hash it reports, and a room with the setting on hashes apart from one with it off before the
+  first tick, so two pages that did meet would be caught at the first compare.
 
 ## Fixed-wing flight (GH-3260, GH-57 E2)
 
@@ -2012,20 +2027,25 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   only; a Namer between costs 42), a wave and a commit onto a held point (first shot 3 to 30 ticks later). **Not probed**:
   an officer's order, resupply and workshop auras, formation checkpoints, `escort` objectives. A group sent to the
   centre of a small hold zone mostly stands OUTSIDE it with bodies on (2 of 6 inside a 3 x 3); one inside still counts.
-- **A knocked-out hull heads no queue** (`sepAtContact`; the one rule here that is NOT dead without foot bodies). B+
-  ends a blocked leg behind a stopped body bound for the same goal tile and nearer to it: the queue at a goal. A hull
-  knocked out on its way keeps its goal and never gets there, so whatever was sent to that tile next stopped behind it
-  for good. Found in Bir Tarsha III's plan once squads had bodies (its Namer is knocked out 5 tiles short of its tile
-  and the squad sent there after it never arrived; 4 of 30 seeds lost), and a hull behind a hull could meet it on dev.
-  `mobilityKilled[j] === 0` is now part of the queue test; one that stands ON the goal with `moving` 0 still ends the
-  leg (the cover test). Read on this tree, no foot body: the versus and playtest logs are byte-identical to dev's and
-  no golden hash moves. **Two more places still read a knocked-out hull wrongly, and are NOT changed here** (the
-  sim-guard read of 28 Dec): an order to a knocked-out hull sets its `moving` (`applyMove` has no guard), so B+ reads
-  it in the MOVER's half, where the cover test is skipped: a follower stops beside it two tiles short of a shared tile,
-  or drives into one that lies on its goal when that one was ordered to another tile; and `sepGoesRound` (GH-2962) keeps its own queue exception for one lying
-  across the goal tile's edge. Closing both together makes a knocked-out hull exactly a parked hull (a table of 18 runs, bit
-  for bit) and moves 8 of 25 versus cells (outside 60/40: 10 to 8) and three playtest medians, so it is a change of
-  its own.
+- **To a unit that has to get past it, a knocked-out hull is a parked hull, whatever goal or order it still carries**
+  (GH-3322, closed by GH-3341; the one rule here that is NOT dead without foot bodies). B+ ends a blocked leg behind a stopped body bound for the same goal
+  tile and nearer to it: the queue at a goal. A hull knocked out on its way keeps its goal and never gets there, so
+  whatever was sent to that tile next stopped behind it for good. Found in Bir Tarsha III's plan once squads had bodies
+  (its Namer is knocked out 5 tiles short of its tile; 4 of 30 seeds lost), and a hull behind a hull could meet it too.
+  Three places asked the wrong question, and all three now ask `mobilityKilled`:
+  1. the queue test in `sepAtContact` (GH-3322): a knocked-out body heads no queue;
+  2. the branch above it (GH-3341): an order to a knocked-out hull sets its `moving` and takes it nowhere (`applyMove`
+     has no guard), which sent it down the MOVER's half, where the cover test is skipped. The follower stopped beside it
+     two tiles short of a shared tile, or drove into one that lay on its goal. It is now read as stopped;
+  3. the queue exception in `sepGoesRound` (GH-3341): the follower goes round it as round any parked hull (GH-2962).
+  The proof is one table in `separation.test.ts` (a hull follows) and one in `foot-separation.test.ts` (a team follows):
+  the hull carries a stale goal, a new order to the same tile, or one to another, and the follower ends bit for bit where
+  it ends past a hull parked there. One that lies on or against the goal still ends the leg at contact.
+  **This is about the way past it (separation), and two other places still read a knocked-out hull as one that can go**
+  (GH-3468; found by the review of GH-3341, both older than it): `reservedTilesFor` reserves the goal of one that was
+  given an order and not the tile it lies on, so a plain order to that tile stops against it instead of taking the tile
+  beside; and one knocked out on a march stays in its formation, so `groupPace` keeps its speed and every checkpoint
+  waits the whole dress (a column of three: 58 s against 19 s when the same hull is destroyed).
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.
