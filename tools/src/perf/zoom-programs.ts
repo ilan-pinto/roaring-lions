@@ -7,9 +7,9 @@
 // object, material and pass that asked for it: a player would have waited for it.
 //
 // Each map is booted twice: `without`, with the call to `warmScenePrograms` cut out of the served module, and `with`, as
-// built. Any program compiled by the zoom-out in the `with` arm is exit 1. `linkMs` is read at the same point of the first
-// frame in both arms (the warm-up, or nothing, then a wait until every program has linked), so their difference is what the
-// warm-up adds to the load.
+// built. Any program compiled by the zoom-out in the `with` arm is exit 1. `firstFrameMs` runs in both arms from the call's
+// place in the first frame, through that frame's draw, to the moment every program has linked, so their difference is what
+// the warm-up adds to the load. One load each: read it as a size, not a precise figure.
 //
 // It serves its own tree on `--port` (a port something holds is refused), runs headless and starts with music off.
 import fs from 'node:fs';
@@ -87,16 +87,17 @@ const PROBE = `(async () => {
   const programs = (gl.info.programs || []).filter((p) => p.id > atLoad)
     .map((p) => ({ name: p.name, shader: p.cacheKey.split(',', 1)[0].slice(0, 40), differs: nearest(p.cacheKey), ...(asked.get(p.id) || { object: 'not from a draw' }) }));
   const keys = (gl.info.programs || []).map((p) => p.name + ',' + p.cacheKey);
-  return { atLoad: before.length, programs, keys, frameMs, linkMs: window.__gh3424LinkMs, sceneWarm: scene || null,
+  return { atLoad: before.length, programs, keys, frameMs, firstFrameMs: window.__gh3424FirstFrameMs, sceneWarm: scene || null,
     renderer: (() => { const c = gl.getContext(), e = c.getExtension('WEBGL_debug_renderer_info'); return e ? c.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; })() };
 })()`;
 
 /** The warm-up's one call in the served module, and what each arm puts in its place (the same wait around it in both). */
 const CALL = 'this.warmScenePrograms();';
+// The microtask runs when the frame's own call stack is done, so after its draw.
 const timed = (call: string): string =>
-  `if (window.__gh3424LinkMs === undefined) { const t = performance.now(); ${call} const c = this.renderer.getContext(); ` +
-  `for (const p of this.renderer.info.programs) c.getProgramParameter(p.program, c.LINK_STATUS); ` +
-  `window.__gh3424LinkMs = Math.round(performance.now() - t); }`;
+  `if (!window.__gh3424Clock) { window.__gh3424Clock = true; const t = performance.now(), gl = this.renderer; ` +
+  `queueMicrotask(() => { const c = gl.getContext(); for (const p of gl.info.programs) c.getProgramParameter(p.program, c.LINK_STATUS); ` +
+  `window.__gh3424FirstFrameMs = Math.round(performance.now() - t); }); } ${call}`;
 const ARMS = [
   ['without', timed('')],
   ['with', timed(CALL)],
@@ -108,7 +109,7 @@ interface Report {
   keys: string[];
   renderer: string;
   frameMs: number[];
-  linkMs: number;
+  firstFrameMs: number;
   sceneWarm: { programs: number; ms: number } | null;
   programs: { name: string; object: string; material?: string; kind?: string; camera?: string }[];
 }
@@ -145,7 +146,7 @@ try {
       if (arm === 'with') late += report.programs.length;
       console.log(
         `[${TAG}] ${map} ${arm}: ${report.renderer}; booted in ${((Date.now() - t0) / 1000).toFixed(0)} s; ${report.atLoad} programs at load, ` +
-          `${report.programs.length} compiled by the zoom-out; zoom-out frames ms ${report.frameMs.join(' ')}; first-frame link wait ${report.linkMs} ms; ` +
+          `${report.programs.length} compiled by the zoom-out; zoom-out frames ms ${report.frameMs.join(' ')}; first frame, every program linked ${report.firstFrameMs} ms; ` +
           `scene warm-up ${report.sceneWarm ? `${report.sceneWarm.programs} programs, ${report.sceneWarm.ms.toFixed(0)} ms` : 'none'}`
       );
       for (const p of report.programs) console.log(`  ${JSON.stringify(p)}`);
@@ -153,8 +154,19 @@ try {
     }
     // What the warm-up compiled that neither the load nor the zoom-out asked for without it: the price over what was needed.
     const [without, built] = ARMS.map(([arm]) => reports[`${map}:${arm}`]);
-    const plain = new Set(without.keys);
-    const extra = built.keys.filter((k) => !plain.has(k)).map((k) => `${k.split(',', 2).join(':')}:${k.slice(-40)}`);
+    // Compared by cache key, not name (a program is named for whichever material compiled it first). A custom shader's key
+    // opens with two ids that three numbers in compile order, so they differ between the arms: cut them. Counted as a
+    // multiset, since two programs may then read alike.
+    const plain = new Map<string, number>();
+    const same = (k: string): string => k.slice(k.indexOf(',') + 1).replace(/^\d+,\d+,/, '');
+    for (const k of without.keys.map(same)) plain.set(k, (plain.get(k) ?? 0) + 1);
+    const extra: string[] = [];
+    for (const full of built.keys) {
+      const k = same(full);
+      const left = plain.get(k) ?? 0;
+      if (left > 0) plain.set(k, left - 1);
+      else extra.push(`${full.split(',', 1)[0] || '(unnamed)'} ...${k.slice(-60)}`);
+    }
     console.log(`[${TAG}] ${map}: ${extra.length} program(s) only the warm-up asked for`);
     for (const e of extra) console.log(`  + ${e}`);
   }
