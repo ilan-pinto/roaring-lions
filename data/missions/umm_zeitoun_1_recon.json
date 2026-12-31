@@ -49,7 +49,7 @@
     { "unit": "inf_squad", "count": 1, "at": [22.5, 44.5], "facing_deg": 270, "from_ledger": true },
     { "unit": "at_team", "count": 1, "at": [28.5, 44.5], "facing_deg": 270, "from_ledger": true },
     { "unit": "apc_eitan", "count": 1, "at": [27.5, 42.5], "facing_deg": 270 },
-    { "unit": "inf_medic_squad", "count": 1, "at": [26, 42], "facing_deg": 270 }
+    { "unit": "inf_medic_squad", "count": 1, "at": [20.5, 44.5], "facing_deg": 270 }
   ],
   "objectives": [
     {
