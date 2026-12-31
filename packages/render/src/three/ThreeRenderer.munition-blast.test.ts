@@ -116,14 +116,15 @@ interface Priv {
 function world(
   file: string,
   typeId: string,
-  quality?: RendererOptions['quality']
+  quality?: RendererOptions['quality'],
+  reducedMotion?: () => boolean
 ): { sim: Sim; r: ThreeRenderer; p: Priv; shooter: number; target: number } {
   const sim = new Sim({ seed: 3, width: 40, height: 40, capacity: 8 });
   const st = sim.addUnitType(shooterType(file, typeId));
   const tt = sim.addUnitType(TARGET);
   const shooter = sim.spawn(st, 0, fx.from(5.5), fx.from(20.5));
   const target = sim.spawn(tt, 1, fx.from(17.5), fx.from(20.5));
-  const r = new ThreeRenderer(sim, { ...makeOpts(), ...(quality ? { quality } : {}) });
+  const r = new ThreeRenderer(sim, { ...makeOpts(), ...(quality ? { quality } : {}), ...(reducedMotion ? { reducedMotion } : {}) });
   r.useEmitters(
     [shellImpact, barrageImpact, airStrikeImpact] as unknown as EmitterSpec[],
     (key) => (key.startsWith('#') ? key : '#FFB43C')
@@ -217,6 +218,53 @@ describe('the ring colours reach the vertex buffer LINEAR (CLAUDE.md: hexToLinea
     expect([outer.r, outer.g, outer.b].map((c, i) => c - dust[i]).every((d) => Math.abs(d) < 1e-6)).toBe(true);
     // And not the raw sRGB channels: the oracle can tell the two apart for this key.
     expect(Math.abs(outer.r - parseInt(paletteHex('dust.2').slice(1, 3), 16) / 255)).toBeGreaterThan(1e-3);
+    r.dispose();
+  });
+});
+
+/**
+ * GH-3312. A round lands INSIDE `frame()`, so its shake and freeze are asked for after that frame's own check: this is the
+ * path the kill and the collapse (`ThreeRenderer.blast.test.ts`), which arrive between frames, do not cover.
+ */
+describe('reduced motion: a landing round neither shakes the view nor holds a frame (GH-3312)', () => {
+  it.each([
+    ['howitzer_155', 'kdf/spg_long_range.json', true],
+    ['howitzer_155', 'kdf/spg_long_range.json', false],
+    ['mortar_82', 'enemy/mortar_crew.json', true],
+    ['mortar_82', 'enemy/mortar_crew.json', false],
+  ] as const)('%s (%s), with reduced motion %s', (weapon, file, reduced) => {
+    const { r, p, shooter, target } = world(file, 't_gun', undefined, () => reduced);
+    const priv = r as unknown as { threeCamera(): THREE.OrthographicCamera; updateOverlays(alpha: number): void };
+    const light = vi.spyOn(p.flashLights, 'spawn');
+    const stamps = vi.spyOn(p, 'stampGroundDecal');
+    r.camera.x = 17.5;
+    r.camera.y = 20.5;
+    const still = priv.threeCamera().position.clone();
+    r.onEvents([fireEvent(shooter, target, weapon)]);
+    light.mockClear(); // the muzzle's own flash
+    const overlays = vi.spyOn(priv, 'updateOverlays');
+    let moved = 0;
+    let held = 0;
+    // Until the round is down, and 600 ms more: past the longest freeze and shake. 4 ms a frame, because a mortar's freeze
+    // is shorter than one 16 ms frame.
+    for (let i = 0, after = 0; after < 150 && i < 4000; i++) {
+      const alpha = (i % 97) / 97;
+      overlays.mockClear();
+      r.frame(alpha, 4);
+      if (!priv.threeCamera().position.equals(still)) moved++;
+      if (overlays.mock.calls[0][0] !== alpha) held++;
+      if (p.shells.length === 0) after++;
+    }
+    expect(p.shells).toHaveLength(0);
+    // The flash, the ring and the marks are the same either way.
+    expect(light).toHaveBeenCalledTimes(1);
+    expect(new Set(stamps.mock.calls.map(([s]) => s.kind))).toEqual(new Set(['ejecta', 'crater', 'scorch']));
+    if (reduced) expect({ moved, held }).toEqual({ moved: 0, held: 0 });
+    else {
+      expect(moved).toBeGreaterThan(5);
+      if (weapon === 'mortar_82') expect(held).toBeGreaterThan(0);
+      else expect(held).toBe(0); // the lead's ruling of 9 Nov: no shell freezes
+    }
     r.dispose();
   });
 });

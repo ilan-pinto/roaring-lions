@@ -122,7 +122,9 @@ describe('rebuildTerrain chunks the ditch of a map above 48 x 48, and nothing el
     // Chunked decor was built, measured on Rujm Sawda (Metal, DPR 2) and taken out: +0.2 to +1.8 ms
     // for no lower a pan cull, because a draw is dear and a visible chunk still walks its instances.
     // Do not put it back without a measurement that says otherwise.
-    const batches = (priv.decorGroup as THREE.Group).children as THREE.BatchedMesh[];
+    // The far-zoom twin (GH-3403, `ThreeRenderer.decor-far.test.ts`) stands beside them in a group of its own.
+    const batches = (priv.decorGroup as THREE.Group).children.filter((c): c is THREE.BatchedMesh => (c as THREE.BatchedMesh).isBatchedMesh === true);
+    expect(batches.length).toBeGreaterThan(0);
     expect(new Set(batches.map((b) => b.name)).size, 'one batch per role').toBe(batches.length);
     for (const b of batches) {
       expect(b.perObjectFrustumCulled).toBe(true);

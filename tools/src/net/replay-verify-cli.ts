@@ -3,7 +3,8 @@
  * whether it ends where it was recorded.
  *
  * Reports the final state hash (recorded and replayed), and for a version 2 file the first checkpoint, taken every N ticks, whose hash
- * differs, with the window the replay left the recording in. It REFUSES, and replays nothing, a recording of another format or another
+ * differs, with the window the replay left the recording in. Where the economy's word at the end differs it says so, with both words
+ * (GH-2316): the state hashes do not cover it, so they can agree. It REFUSES, and replays nothing, a recording of another format or another
  * build (`--build` names the build to check against; default this checkout's `buildId()`, the string a browser on it sends).
  *
  * Exit code: 0 the recording re-sims to its recorded hash at every checkpoint and at the end; 1 it does not (a desync); 2 it was refused,
@@ -44,16 +45,21 @@ export function describeVerdict(v: RecordingVerdict, path: string, build: string
   lines.push(`final state hash: recorded ${v.recorded.hash} at tick ${v.recorded.tick}, replayed ${v.replayed.hash} at tick ${v.replayed.tick}`);
   lines.push(checkText);
   const d = v.divergence;
+  // Every state hash agreed, checkpoints and end: what is left to differ is the economy (GH-2316).
+  const economyOnly = d === null && v.recorded.tick === v.replayed.tick && v.recorded.hash === v.replayed.hash;
   if (d !== null) {
     lines.push(
       d.atEnd
         ? `first divergence: in the last window, after tick ${d.afterTick} and by the end at tick ${d.atTick} (every checkpoint matched; the end hash does not)`
         : `first divergence: checkpoint at tick ${d.atTick}, so between ticks ${d.afterTick} and ${d.atTick}: recorded ${d.recorded}, replayed ${d.replayed}`,
     );
+  } else if (economyOnly) {
+    lines.push('first divergence: not located (every state hash matches: only the economy differs, and it is compared at the end alone)');
   } else {
     lines.push('first divergence: not located (the file has no checkpoints)');
   }
-  lines.push('DESYNC: the recording does not re-sim to its recorded state');
+  if (v.economy !== null) lines.push(`economy at the end: recorded ${v.economy.recorded}, replayed ${v.economy.replayed}`);
+  lines.push(`DESYNC: the recording does not re-sim to its recorded ${economyOnly ? 'economy' : 'state'}`);
   return lines.join('\n');
 }
 
@@ -93,7 +99,7 @@ export function runVerifyCli(argv: readonly string[], deps: VerifyCliDeps): Veri
         ? { verdict: 'refused', code: v.code, why: v.why, build: on }
         : v.kind === 'ok'
           ? { verdict: 'ok', ticks: v.digest.tick, hash: v.digest.hash, checked: v.checked }
-          : { verdict: 'desync', recorded: v.recorded, replayed: v.replayed, checked: v.checked, divergence: v.divergence };
+          : { verdict: 'desync', recorded: v.recorded, replayed: v.replayed, checked: v.checked, divergence: v.divergence, economy: v.economy };
     return { code, out: JSON.stringify(body) };
   }
   return { code, out: describeVerdict(v, path, on) };

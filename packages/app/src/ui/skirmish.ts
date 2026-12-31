@@ -7,7 +7,8 @@
  * GH-2749, the lead's pick of 18 Dec (mock A plus mock B's banner): a setup screen read in one order. On the left, (1) the ground, a
  * grid of map cards, each its own ground painted from its JSON (`mapPreviewCanvas`, Free Play's painter, with relief), its size and
  * the sides it plays. On the right, one panel: the chosen ground large, the face-off ("You: KDF against Computer: Sarim"), (2) the side,
- * three cards with each side's flavour in a line, (3) the computer's level, a segmented control whose line follows it, and one Start.
+ * three cards with each side's flavour in a line, (3) the computer's level, a segmented control whose line follows it, (4) the
+ * Store specials the player owns, a tick list that follows the side (GH-3350, `skirmish-specials.ts`), and one Start.
  * Every choice is a native radio group, so a screen reader names it and arrows walk it; in the map grid Up and Down move a row, and
  * Enter on any choice starts. A closed choice is greyed and says why, in words, on a line of its own.
  */
@@ -21,6 +22,7 @@ import { panel } from './panel';
 import { factionArt, factionBlurb, matchupLabel } from './versus-faction';
 import { skirmishMaps, type SkirmishMap } from './skirmish-model';
 import { mapPreviewCanvas } from './menu';
+import { specialsPicker } from './skirmish-specials';
 
 export interface SkirmishDeps {
   /** The versus map list (`versusMaps()`), the same source the lobby draws. */
@@ -28,9 +30,11 @@ export interface SkirmishDeps {
   /** GH-2749: each listed map's JSON, for its picture and size. A map missing here is a card by its name alone, and still plays. */
   previews?: Readonly<Record<string, MapJson>>;
   /** Arms an offline match and resolves to the `?net=` value that opens it (`VersusDeps.playComputer`). */
-  playComputer(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel }): Promise<string>;
+  playComputer(req: { map: string; matchup: Matchup; winMode?: WinMode; callsign: string; level?: ComputerLevel; specials?: readonly string[] }): Promise<string>;
   /** Drops a match that armed after this screen was left. */
   discardComputer?(): void;
+  /** GH-3350: the unit ids the player's account owns, for the tick list of Store specials. Absent: owns none. */
+  ownedUnits?(): Iterable<string>;
   /** The callsign the player last used, or ''. */
   callsign(): string;
   navigate(href: string): void;
@@ -258,6 +262,12 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
     seg.appendChild(label);
   }
 
+  // --- (4) the Store specials the player fields (GH-3350) -----------------------------------------------------------------------
+  // Every match this screen starts is won by annihilation, so the goal is always null here.
+  const fieldSet = step(4, t('skirmish.field.legend'), 'rl-skirmish__fieldset');
+  const field = specialsPicker(deps.ownedUnits?.() ?? []);
+  fieldSet.appendChild(field.el);
+
   // --- Start -------------------------------------------------------------------------------------------------------------------
   const go = document.createElement('div');
   go.className = 'rl-skirmish__go';
@@ -273,7 +283,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
   msg.setAttribute('role', 'status');
   go.append(summary, start, msg);
 
-  rail.append(hero, faceoff, sideSet, levelSet, go);
+  rail.append(hero, faceoff, sideSet, levelSet, fieldSet, go);
   grid.append(mapSet, rail);
 
   const openNow = (): boolean => map.options.some((o) => o.open && o.matchup === matchup);
@@ -339,10 +349,11 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
       seat(t('skirmish.setup.computer'), computerFaction(matchup), true),
     );
     levelBlurbEl.textContent = t(`versus.cpu.level.${level}.blurb`);
+    field.show(matchup, null);
     summary.textContent = t('skirmish.setup.summary', { map: map.label, side: matchupLabel(matchup), level: t(`versus.cpu.level.${level}.label`) });
     start.disabled = busy || !openNow();
     // While a match arms, nothing on the screen may change: the request already carries the choices it was started with.
-    for (const set of [mapSet, sideSet, levelSet]) set.disabled = busy;
+    for (const set of [mapSet, sideSet, levelSet, fieldSet]) set.disabled = busy;
   }
 
   function begin(): void {
@@ -351,7 +362,7 @@ export function showSkirmish(stage: HTMLElement, deps: SkirmishDeps): Disposer {
     sync();
     msg.textContent = '';
     const id = map.id;
-    deps.playComputer({ map: id, matchup, callsign: callsignOrDefault(deps.callsign()), level }).then(
+    deps.playComputer({ map: id, matchup, callsign: callsignOrDefault(deps.callsign()), level, specials: field.fielded() }).then(
       (net) => {
         if (disposed) { deps.discardComputer?.(); return; }
         deps.navigate(`${routes.sandbox(id)}?net=${encodeURIComponent(net)}`);

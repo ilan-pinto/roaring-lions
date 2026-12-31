@@ -169,8 +169,8 @@ describe('the GLSL carries every TS constant', () => {
       expect(chunk).toContain(name);
     }
     // GH-3187: a small plant is an instance. Its origin is its own, or every tuft of the map leans as one.
-    expect(chunk).toContain('#elif defined( USE_INSTANCING )\n  mat4 rlSwayModel = modelMatrix * instanceMatrix;');
-    expect(disturbVertexChunk()).toContain('#elif defined( USE_INSTANCING )\n  mat4 rlDModel = modelMatrix * instanceMatrix;');
+    expect(chunk).toContain('#elif defined(USE_INSTANCING)\n  mat4 rlSwayModel = modelMatrix * instanceMatrix;');
+    expect(disturbVertexChunk()).toContain('#elif defined(USE_INSTANCING)\n  mat4 rlDModel = modelMatrix * instanceMatrix;');
   });
 });
 
