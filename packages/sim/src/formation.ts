@@ -74,6 +74,8 @@ export interface FormationInput {
   units: readonly FormationUnit[];
   /** 1 where a same-side unit outside this order stands or is bound. */
   reserved: Uint8Array;
+  /** The walks an earlier order of the same pass made over these masks. Absent, each order walks for itself; the slots are the same. */
+  walks?: WalkMemo;
 }
 
 export interface Slot {
@@ -125,6 +127,27 @@ export function walk(
     }
   }
   return { order, hit };
+}
+
+/** The walks one pass of single-unit orders has already made (GH-3484). Every unit of a patrol leg searches the ground round the same
+ *  waypoint; the walk depends on the mask, the origin and the depth alone, so the pass hands each `Reach` on (nothing writes to one). The
+ *  mask is compared by identity: a memo must not outlive a moment in which no mask can change, so it is made and dropped in one pass. */
+export type WalkMemo = { mask: Uint8Array; ox: number; oy: number; depth: number; reach: Reach }[];
+/** The most walks a memo holds. Full, it is emptied and starts again: a miss costs a walk and never changes an answer. */
+export const WALK_MEMO_MAX = 64;
+
+/** `walk`, or the same walk already in `memo`. */
+export function sharedWalk(memo: WalkMemo | undefined, mask: Uint8Array, w: number, h: number, origin: readonly [number, number], depth: number): Reach {
+  if (memo === undefined) return walk(mask, w, h, origin, depth);
+  const [ox, oy] = origin;
+  for (let k = 0; k < memo.length; k++) {
+    const m = memo[k];
+    if (m.mask === mask && m.ox === ox && m.oy === oy && m.depth === depth) return m.reach;
+  }
+  if (memo.length === WALK_MEMO_MAX) memo.length = 0;
+  const reach = walk(mask, w, h, origin, depth);
+  memo.push({ mask, ox, oy, depth, reach });
+  return reach;
 }
 
 /** 0, +s, −s, +2s, −2s … while the offset fits inside MAX_LATERAL. */
@@ -225,7 +248,7 @@ function seatGrid(input: FormationInput, sorted: readonly FormationUnit[], radiu
       if (input.masks[e] === mask && ex === ox && ey === oy) same = e;
     }
     if (same < 0) {
-      const r = walk(mask, w, h, input.origins[d], depth);
+      const r = sharedWalk(input.walks, mask, w, h, input.origins[d], depth);
       reached += r.order.length;
       reach.push(r);
     } else reach.push(reach[same]);
