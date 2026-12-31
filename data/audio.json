@@ -925,6 +925,9 @@
       "ar.common.gunout": {
         "variants": []
       },
+      "ar.common.breach": {
+        "variants": []
+      },
       "ar.common.halt": {
         "variants": []
       },
@@ -1134,6 +1137,9 @@
         "variants": []
       },
       "he.common.gunout": {
+        "variants": []
+      },
+      "he.common.breach": {
         "variants": []
       },
       "he.common.halt": {

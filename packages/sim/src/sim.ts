@@ -6364,6 +6364,20 @@ export class Sim {
     return this.demoTicks[id] / (this.officerLive ? workTicks(need, this.auraWorkRate[id]) : need);
   }
 
+  /**
+   * GH-3300: the building living unit `id` still holds a breach order on, or -1. A presentation read: it writes nothing
+   * and folds into nothing. The order outlives everything that only stops the clock (pinned, pushed off station, out of
+   * reach, a friend inside), and is gone once an accepted order replaces or clears it, after a rout, or when the charge
+   * fires. An order on a building that has fallen is spent, though the sim clears it only once the unit is free to act.
+   * `demoTarget` and `demolitionProgress` read the same for a stopped clock and an ended order, so they cannot tell the
+   * two apart. It answers for either side: a caller that shows it to a player filters to that player's own.
+   */
+  breachOrderOf(id: number): number {
+    if (this.alive[id] !== 1 || this.demoMode[id] !== DEMO_MODE_BREACH) return -1;
+    const s = this.demolishOrder[id];
+    return s >= 0 && this.stAlive[s] === 1 ? s : -1;
+  }
+
   /** Fraction of a tunnel charge set, 0..1 — ticks worked over ticks needed,
    *  0 while no charge is being worked (walking to the route, pinned,
    *  displaced and interrupted all read 0, because chargeTicks itself
