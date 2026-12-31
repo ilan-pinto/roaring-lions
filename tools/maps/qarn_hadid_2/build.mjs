@@ -41,6 +41,9 @@ export const MAP_PATH = join(ROOT, 'data', 'maps', `${ID}.json`);
 
 const N = SIZE;
 
+/** The limestone ground, the same five lines as the other six hill maps (GH-3389). */
+export const LAND = { cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' };
+
 /** What the shoulder's ground moved by, from the 48x48 map: the mission's positions around the shoulder move by the same. */
 export const SHIFT = [21, 50];
 /** The wall: sixteen rows of rock the whole width, as before. */
@@ -51,6 +54,8 @@ export const WALL_LEVELS = [3, 4, 5, 6, 6, 7, 7, 7, 7, 7, 7, 7, 6, 5, 4, 3];
 export const NOTCH = { x0: 85, x1: 87, road: 86, ditch: [69, 70] };
 /** The spur north of the wall, between the two gate fields. */
 export const SPUR = { x0: 60, x1: 65, top: 50, bottom: 61 };
+/** Its shape, [first column, last column] by row: broad at the wall, bent to the east at its tip. */
+export const SPUR_ROWS = [[62, 64], [61, 65], [61, 65], [61, 65], [60, 64], [60, 64], [60, 64], [60, 65], [60, 65], [60, 65], [60, 65], [60, 65]];
 /** The boulder bench at the wall's foot, west of the notch mouth, and the hollow below it. */
 export const BENCH = { x0: 70, x1: 83, y0: 78, y1: 81, level: 3 };
 export const HOLLOW = { x: 72, y: 92, floor: 4, rim: 7 };
@@ -116,9 +121,26 @@ export const START_COVER = [
   [52, 90, '2'], [53, 90, '2'], [51, 84, '1'], [39, 88, '1'],
 ];
 
-/** Rock the wall throws out: [x0, x1, rows]. South buttresses reach down from row 78, north ones up from row 61. */
-export const BUTTRESS_SOUTH = [[3, 8, 3], [13, 17, 2], [58, 62, 3], [92, 97, 3], [108, 114, 4], [119, 123, 2]];
-export const BUTTRESS_NORTH = [[5, 10, 3], [16, 20, 2], [72, 76, 2], [96, 101, 3], [111, 116, 4]];
+/** How far the rock stands out from the wall, as runs of [tiles, rows], west to east. Written by hand, with steps of changing length:
+ *  an even step is drawn as a staircase. Each list covers the 124 columns and is 0 at the shoulder's cutting and at the notch. */
+export const FACE_NORTH = [
+  [3, 1], [2, 2], [6, 4], [3, 3], [2, 1], [5, 0], [4, 2], [3, 1], [22, 0], [5, 1], [5, 0], [6, 0], [4, 1], [7, 0], [3, 1], [4, 0],
+  [2, 0], [5, 0], [2, 1], [3, 3], [5, 4], [2, 3], [3, 1], [2, 0], [2, 1], [2, 3], [6, 5], [3, 4], [3, 2],
+];
+export const FACE_SOUTH = [
+  [2, 0], [2, 2], [5, 4], [2, 3], [4, 1], [6, 2], [3, 1], [21, 0], [4, 1], [2, 2], [5, 4], [3, 3], [2, 2], [4, 1], [18, 0], [7, 0],
+  [2, 1], [4, 3], [3, 2], [5, 0], [3, 1], [2, 3], [6, 5], [2, 4], [4, 2], [3, 1],
+];
+/** The rock in the map's corners: how many tiles deep, row by row from the edge of the map. */
+export const CORNERS = {
+  nw: [12, 12, 11, 9, 9, 8, 6, 6, 5, 3, 3, 3, 2, 2],
+  ne: [15, 15, 13, 12, 12, 10, 10, 9, 7, 7, 7, 5, 5, 4, 4, 2, 2],
+  sw: [13, 13, 12, 10, 9, 9, 7, 7, 6, 6, 4, 4, 2, 2, 2],
+  se: [16, 16, 13, 13, 10, 9, 7, 7, 4, 4, 2, 2],
+};
+/** The horn: a rock knoll in the notch's field, [first column, tiles] by row, from HORN_AT. */
+export const HORN_AT = [99, 36];
+export const HORN = [[3, 2], [2, 5], [0, 8], [0, 9], [1, 8], [1, 7], [2, 6], [4, 3]];
 
 /** The village on the plateau: [x, y, w, h, symbol]. Two blocks of one symbol never touch (the loader would join them). */
 export const VILLAGE = [
@@ -206,40 +228,37 @@ export function tileMap() {
     if (x % 2 === 1 && !(x >= 41 && x <= 43) && !(x >= NOTCH.x0 - 1 && x <= NOTCH.x1 + 1)) el[WALL.bottom + 1][x] = 2;
   }
 
-  // --- 2. rock: the corners, the horn, the wall, its buttresses and the spur --------------------------------------------
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const nw = x * 3 + y * 2;
-      const ne = (N - 1 - x) * 3 + y * 2;
-      const sw = x * 3 + (N - 1 - y) * 2;
-      const se = (N - 1 - x) * 2 + (N - 1 - y) * 3;
-      if (nw <= 30) put(x, y, '^', nw <= 14 ? 5 : 4);
-      else if (ne <= 44) put(x, y, '^', ne <= 20 ? 5 : 4);
-      else if (sw <= 36) put(x, y, '^', sw <= 16 ? 4 : 3);
-      else if (se <= 30) put(x, y, '^', se <= 12 ? 4 : 3);
-    }
+  // --- 2. rock: the corners, the horn, the wall, what stands out of its faces, and the spur --------------------------------------------
+  for (const [corner, depths] of Object.entries(CORNERS)) {
+    depths.forEach((deep, j) => {
+      for (let i = 0; i < deep; i++) {
+        const y = corner[0] === 'n' ? j : N - 1 - j;
+        put(corner[1] === 'w' ? i : N - 1 - i, y, '^', (corner[0] === 'n' ? 4 : 3) + (i + j < deep / 2 ? 1 : 0));
+      }
+    });
   }
-  // the horn: a rock knoll in the notch's field, with scree round it
-  for (let dy = -5; dy <= 5; dy++) {
-    for (let dx = -5; dx <= 5; dx++) {
-      const d = ring(dx, dy);
-      if (d <= 3) put(103 + dx, 40 + dy, '^', d <= 1 ? 5 : 4);
-      else if (d <= 5 && hash(103 + dx, 40 + dy, 5) % 100 < 60) put(103 + dx, 40 + dy, 'b');
+  // the horn, with scree round it
+  for (let dy = -2; dy < HORN.length + 2; dy++) {
+    for (let dx = -2; dx < 12; dx++) {
+      const near = Math.max(0, Math.min(HORN.length - 1, dy));
+      const [a, n] = HORN[near];
+      const x = HORN_AT[0] + dx;
+      const y = HORN_AT[1] + dy;
+      if (dy === near && dx >= a && dx < a + n) put(x, y, '^', dx > a && dx < a + n - 1 && dy > 1 && dy < 6 ? 5 : 4);
+      else if (dx >= a - 2 && dx < a + n + 2 && hash(x, y, 5) % 100 < 60) put(x, y, 'b');
     }
   }
   for (let y = WALL.top; y <= WALL.bottom; y++) {
     for (let x = 0; x < N; x++) put(x, y, '^', Math.min(8, WALL_LEVELS[y - WALL.top] + ((x >> 2) & 1)));
   }
-  for (const [x0, x1, rows] of BUTTRESS_SOUTH) {
-    for (let j = 1; j <= rows; j++) for (let x = x0 + (j === rows ? 1 : 0); x <= x1 - (j === rows ? 1 : 0); x++) put(x, WALL.bottom + j, '^', 3);
+  for (const [face, from, dir] of [[FACE_NORTH, WALL.top, -1], [FACE_SOUTH, WALL.bottom, 1]]) {
+    let x = 0;
+    for (const [tiles, rows] of face) for (let i = 0; i < tiles; i++, x++) for (let j = 1; j <= rows; j++) put(x, from + dir * j, '^', 3);
+    if (x !== N) throw new Error(`a face of the wall covers ${x} columns, not ${N}`);
   }
-  for (const [x0, x1, rows] of BUTTRESS_NORTH) {
-    for (let j = 1; j <= rows; j++) for (let x = x0 + (j === rows ? 1 : 0); x <= x1 - (j === rows ? 1 : 0); x++) put(x, WALL.top - j, '^', 3);
-  }
-  for (let y = SPUR.top; y <= SPUR.bottom; y++) {
-    const tip = y < SPUR.top + 2;
-    for (let x = SPUR.x0 + (tip ? 1 : 0); x <= SPUR.x1 - (tip ? 1 : 0); x++) put(x, y, '^', y >= 56 ? 5 : y >= 52 ? 4 : 3);
-  }
+  SPUR_ROWS.forEach(([a, b], j) => {
+    for (let x = a; x <= b; x++) put(x, SPUR.top + j, '^', j >= 6 ? 5 : j >= 2 ? 4 : 3);
+  });
 
   // --- 3. the shoulder and the notch ---------------------------------------------------------------------------------------
   SHOULDER_TILES.forEach((row, j) => {
@@ -359,8 +378,20 @@ export function tileMap() {
   return { t, el };
 }
 
+/** The first rock tile that belongs to no two-by-two block of rock: rock one tile thick is drawn as a thin cone, not as a cliff. */
+export function thinRock(t) {
+  const r = (x, y) => t[y]?.[x] === '^';
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++)
+      if (r(x, y) && ![[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([i, j]) => r(x + i, y + j) && r(x + i + 1, y + j) && r(x + i, y + j + 1) && r(x + i + 1, y + j + 1)))
+        return [x, y];
+  return null;
+}
+
 export function build() {
   const { t, el } = tileMap();
+  const thin = thinRock(t);
+  if (thin !== null) throw new Error(`rock one tile thick at (${thin})`);
   for (const [name, [x, y]] of Object.entries(MARKERS)) {
     if ('^d'.includes(t[y][x]) || 'ahsw'.includes(t[y][x])) throw new Error(`marker ${name} at (${x},${y}) stands on '${t[y][x]}'`);
   }
@@ -370,6 +401,7 @@ export function build() {
     width: N,
     height: N,
     terrain: 'highland',
+    land: LAND,
     markers: sortedByKey(MARKERS),
     zones: sortedByKey(ZONES),
     rows: t.map((r) => r.join('')),
