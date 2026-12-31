@@ -59,7 +59,7 @@ import {
 } from './tuning';
 import type { TunnelRouteJson } from './tunnels';
 import type { CompiledFormation } from './formation-template';
-import { frontToward, startFaceOf, startLayout, START_FREE_SPOT_REACH, type StartBody, type StartFront, type StartPlacement } from './start-layout';
+import { frontToward, startFaceOf, startLayout, SOFT_FREE_SPOT_REACH, START_FREE_SPOT_REACH, type StartBody, type StartFront, type StartPlacement } from './start-layout';
 import { reinforceKey, unlockReason, type UnlockGate } from './unlock';
 
 // ---------------------------------------------------------------------------
@@ -4036,13 +4036,12 @@ export class MissionRuntime {
         }
         const done = advance(line, line.current !== null && this.lineIsContested(line));
         if (done === null) continue;
-        // `origin` is the same channel a carrier's passengers use. With no camp (side 0's
-        // `player_start` line) it is undefined and the placement falls through, unchanged.
+        // `origin` is the same channel a carrier's passengers use (`deploySpot`, GH-3294).
         const group = line.side === 1 ? this.mission.enemy?.production?.group : undefined;
         const ids = this.spawnPlacement(
           group === undefined ? { unit: done.unit, count: 1 } : { unit: done.unit, count: 1, group },
           line.side,
-          line.anchor >= 0 ? this.sim.structureExit(line.anchor) : undefined,
+          this.deploySpot(line, done.unit),
           true
         );
         if (ids.length === 0) {
@@ -4065,6 +4064,41 @@ export class MissionRuntime {
       }
     }
     this.stepEnemyBuy();
+  }
+
+  /**
+   * GH-3294: where a unit built on `line` stands: the camp's exit, or `player_start` for a line with no camp, else the
+   * nearest place its body clears every other's, fanning out from the door (`Sim.freeSpotNear`). An exit its type cannot
+   * stand on (a boulder, a berm) is first moved as `spawnPlacement` moves it, so the search starts on ground it can drive
+   * away from. An aircraft keeps the exit: its pad. With no room in reach it is put at the exit, as it always was. Undefined
+   * for a line with neither: `spawnPlacement` reports it.
+   */
+  private deploySpot(line: ProductionLine, unitId: string): readonly [Fx, Fx] | undefined {
+    const sim = this.sim;
+    const ps = this.mission.map.player_start;
+    let at: [Fx, Fx];
+    let out = 0;
+    if (line.anchor >= 0) {
+      at = sim.structureExit(line.anchor);
+      out = sim.structureExitHeading(line.anchor);
+    } else if (ps !== undefined && ps.length >= 2) {
+      at = [fx.from(ps[0]), fx.from(ps[1])];
+    } else {
+      return undefined;
+    }
+    const typeIdx = this.ctx.typeIdOf(unitId);
+    const type = sim.unitTypes[typeIdx];
+    if (type === undefined || type.isAir) return at;
+    const mask = type.moveDomain === DOMAIN_VEHICLE ? sim.blockedVehicle : sim.blocked;
+    const tx = at[0] >> 16;
+    const ty = at[1] >> 16;
+    if (mask[ty * sim.width + tx] !== 0) {
+      const t = this.nearestOpenTile(mask, tx, ty, this.mainGround(mask));
+      if (t < 0) return at;
+      const col = t % sim.width;
+      at = [fx.add(fx.fromInt(col), HALF), fx.add(fx.fromInt((t - col) / sim.width), HALF)];
+    }
+    return sim.freeSpotNear(at[0], at[1], typeIdx, line.side, SOFT_FREE_SPOT_REACH, 0, undefined, out);
   }
 
   /**

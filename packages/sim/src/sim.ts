@@ -7317,7 +7317,7 @@ export class Sim {
    * GH-1360 S2, the free spot (design 2026-11-15-unit-spacing-design.md, section 3.4). Where a unit of
    * `typeIdx` and `side` that APPEARS at (x, y) should stand so that its body clears every living
    * body within `reach` tiles. A pure read: it writes no sim state and draws no RNG, so calling it
-   * (or not) moves no hash byte. Nothing in the sim calls it yet.
+   * (or not) moves no hash byte.
    *
    * Candidates are tried in a fixed order, the first that passes wins: the requested point, then
    * rings k = 1, 2, ... on a 0.5-tile lattice around it (Chebyshev ring k holds 8k points), each
@@ -7339,8 +7339,18 @@ export class Sim {
    * `skip` (GH-1360 S3b), per entity: a body with `skip[j] !== 0` is not a participant. The starting
    * layout runs on a force that is already spawned at its authored positions, so the bodies it has
    * not laid out yet (and the asking body itself) must not block the spots it hands out.
+   *
+   * `out` (GH-3294), 0..0xffff: the heading the unit COMES OUT along (away from a camp's door), for a body that appears
+   * in play; -1, the default, is the start's search as described above, to the bit. With it the answer turns with the map: a
+   * world and its half-turn twin give spots that are half-turn twins, which a clockwise walk from north does not. So:
+   *  - each ring is walked as a fan: the lattice point `out` points at (to the nearest eighth of a turn), then one step to
+   *    either side of it in turn;
+   *  - a candidate on the line between tiles needs the tiles on both sides (a coordinate belongs to one of the two only,
+   *    and to the other one in the twin), and none may hold a wheeled barrier, which no one is put down on;
+   *  - a body that reaches further one way than the other (`sepCentre`) is taken to reach that far both ways: two camps
+   *    build everything facing the same way, which is not the twin's facing.
    */
-  freeSpotNear(x: Fx, y: Fx, typeIdx: number, side: number, reach: number, facing: Fx = 0, skip?: Uint8Array): [Fx, Fx] {
+  freeSpotNear(x: Fx, y: Fx, typeIdx: number, side: number, reach: number, facing: Fx = 0, skip?: Uint8Array, out: Fx = -1): [Fx, Fx] {
     const type = this.unitTypes[typeIdx];
     if (type === undefined) throw new Error(`no unit type ${typeIdx}`);
     if (type.isAir) return [x, y];
@@ -7350,7 +7360,15 @@ export class Sim {
     const reachFx = fx.fromInt(reach < 0 ? 0 : reach);
     // Two capsules (10) and the closest points (4): local, because an own property would need a snapshot-schema row.
     const cap = new Int32Array(10);
-    const out = new Int32Array(4);
+    const near = new Int32Array(4);
+    const emerging = out >= 0;
+    const eighth = emerging ? (((out + 0x1000) >> 13) + 2) & 7 : 0; // eighths of a turn clockwise from north; heading 0 is east
+    const bodyAt = (t: UnitType, bx: Fx, by: Fx, f: Fx, o: number): void => {
+      if (emerging) hullCapsule(bx, by, f, t.sepBound, t.sepHalfWid, 0, cap, o);
+      else hullCapsule(bx, by, f, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
+    };
+    const shut = (sx: number, sy: number): boolean =>
+      sx < 0 || sy < 0 || mask[sy * w + sx] !== 0 || this.barrierWheel[sy * w + sx] !== 0 || (this.setupActive && !this.setupOwnTile(side, sx, sy));
     // Participants within reach of the request, in id order.
     const part: number[] = [];
     for (let j = 0; j < this.count; j++) {
@@ -7380,7 +7398,9 @@ export class Sim {
         let ox = 0;
         let oy = 0;
         if (k > 0) {
-          const m = (i + k) % n; // m = 0 is the north-west corner; i = 0 is due north
+          // m = 0 is the north-west corner; i = 0 is due north, or with `out` the fan's middle, then one step right, left, ...
+          const step = !emerging ? i : eighth * k + ((i & 1) === 1 ? (i + 1) >> 1 : n - (i >> 1));
+          const m = (step + k) % n;
           const pos = m % (2 * k);
           const sd = (m - pos) / (2 * k);
           if (sd === 0) { ox = -k + pos; oy = -k; }
@@ -7394,6 +7414,11 @@ export class Sim {
         const tx = fx.toInt(px);
         const ty = fx.toInt(py);
         if (tx >= w || ty >= h || mask[ty * w + tx] !== 0) continue;
+        if (emerging) {
+          const lx = (px & (ONE - 1)) === 0 ? tx - 1 : tx;
+          const ly = (py & (ONE - 1)) === 0 ? ty - 1 : ty;
+          if (shut(tx, ty) || shut(lx, ty) || shut(tx, ly) || shut(lx, ly)) continue;
+        }
         if (this.setupActive && !this.setupOwnTile(side, tx, ty)) continue;
         if (tx < x0 || tx > x1 || ty < y0 || ty > y1) continue;
         if (seen === null) {
@@ -7427,15 +7452,15 @@ export class Sim {
         }
         if (seen[(ty - y0) * ww + (tx - x0)] === 0) continue;
         // Clearance by pair distance: |closest points| >= r_a + r_b, against every participant.
-        hullCapsule(px, py, facing, type.sepHalfLen, type.sepHalfWid, type.sepCentre, cap, 0);
+        bodyAt(type, px, py, facing, 0);
         let clear = true;
         for (let q = 0; q < part.length && clear; q++) {
           const j = part[q];
           const tj = this.unitTypes[this.typeIdx[j]];
-          hullCapsule(this.posX[j], this.posY[j], this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 5);
-          closestSegmentPoints(cap, 0, 5, out);
-          const ex = fx.sub(out[0], out[2]);
-          const ey = fx.sub(out[1], out[3]);
+          bodyAt(tj, this.posX[j], this.posY[j], this.facing[j], 5);
+          closestSegmentPoints(cap, 0, 5, near);
+          const ex = fx.sub(near[0], near[2]);
+          const ey = fx.sub(near[1], near[3]);
           const pair = fx.add(cap[4], cap[9]);
           if (fx.add(fx.mul(ex, ex), fx.mul(ey, ey)) < fx.mul(pair, pair)) clear = false;
         }
@@ -14265,6 +14290,12 @@ export class Sim {
     const ox = this.stExitX[s];
     if (ox >= 0) return [fx.add(fx.fromInt(ox), HALF), fx.add(fx.fromInt(this.stExitY[s]), HALF)];
     return this.exitTile(s);
+  }
+
+  /** GH-3294: the heading out of structure `s` through its door (`structureExit`), away from its centre. */
+  structureExitHeading(s: number): Fx {
+    const [ex, ey] = this.structureExit(s);
+    return fx.atan2(fx.sub(ey, this.stCy[s]), fx.sub(ex, this.stCx[s]));
   }
 
   /**

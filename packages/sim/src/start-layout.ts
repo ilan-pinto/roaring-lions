@@ -23,6 +23,8 @@ const ASSEMBLY_LINK_TILES = 6;
 const EDGE_MARGIN = 1;
 /** How far `freeSpot` is asked to look for an overflowing member (the spec's start reach is 12 tiles). */
 export const START_FREE_SPOT_REACH = 12;
+/** The same for a unit that appears in play: built at a camp (GH-3294) (the spec's soft reach). */
+export const SOFT_FREE_SPOT_REACH = 6;
 
 export interface StartBody extends TemplateUnit {
   /** The authored position, Q16.16 tiles. */
