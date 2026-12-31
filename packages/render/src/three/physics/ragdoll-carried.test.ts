@@ -36,8 +36,9 @@ const TOP_M = 0.4;
 /**
  * How far off the ground the lowest point of a dropped launcher may stay, in its highest death: more is propped on the man or hung in
  * the air. 2 cm for a shipped file. The launcher made here has 7 cm, and ONLY it, ONLY until the rest of the deaths work lands:
- * lying on its outline on this tree's ragdoll, it rests 6.4 cm up on the man in 1 of its 16 deaths. With that work in (the deaths
- * stack), 2 cm passes: whoever lands it puts `MADE_HANGS_M` back to `FILE_HANGS_M` and deletes it.
+ * lying on its outline on this tree's ragdoll, 1 of its 16 deaths leaves it 6.4 cm up: another man of the squad holds it (never its
+ * own, a figure does not collide with itself) and the 4 s cap freezes it there. With the rest of that work in (the deaths stack),
+ * 2 cm passes: whoever lands it puts `MADE_HANGS_M` back to `FILE_HANGS_M` and deletes it.
  */
 const MADE_HANGS_M = 0.07;
 const FILE_HANGS_M = 0.02;
