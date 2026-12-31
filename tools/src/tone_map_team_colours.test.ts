@@ -142,7 +142,7 @@ describe('on screen, the four colours a player has to tell apart (GH-3326)', () 
     expect(screenReadings(sets)).toHaveLength(4 * 3 * 6 * 5);
   });
 
-  it('keeps them apart on screen: the floor of 25, or nine tenths of what a pair under it had', () => {
+  it('keeps them apart on screen: the floor of 25, or, for a shaded pair that starts under it, nine tenths of what it had', () => {
     expect(screenFailures(sets)).toEqual([]);
   });
 
@@ -152,5 +152,13 @@ describe('on screen, the four colours a player has to tell apart (GH-3326)', () 
       'deuteranopia level 1 dawn@1: enemy/warning',
       'deuteranopia level 1 dawn@1.5: enemy/warning',
     ]);
+  });
+
+  it.each(['enemy', 'civilian'] as const)('REFUSES a warning colour identical to the %s colour, in every set, by day and under each grade', (role) => {
+    for (const s of sets) {
+      const same = { ...s, colors: { ...s.colors, warning: s.colors[role] } };
+      const refused = screenFailures([same]).map((f) => f.split(' is ')[0]);
+      for (const stage of ['day', 'dawn@1', 'dawn@1.5', 'dusk@1', 'dusk@1.5']) expect(refused).toContain(`${s.name} level 1 ${stage}: ${role}/warning`);
+    }
   });
 });

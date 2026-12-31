@@ -128,7 +128,7 @@ export function listed(rows: readonly Row[]): Row[] {
 /**
  * GH-3326: THE GATE over what the reading found. The grade gate (`grade_team_colours.ts`) starts from a colour taken as already
  * tone mapped, so it read 32.7 where a deuteranope's enemy colour against the warning yellow is 23.6 on screen at dawn. This
- * holds the grade gate's own rule (`FLOOR`, `KEEP`, its three levels) AFTER the mapper, by day as well as under each grade on
+ * holds the grade gate's own rule (`FLOOR`, `KEEP`, its three levels; at level 1 the floor alone) AFTER the mapper, by day as well as under each grade on
  * disk, at the two strengths the grade gate reads.
  *
  * The colours are the four a player has to tell apart, per colour set: their own, the enemy's, the civilians' (the third slot
@@ -184,7 +184,9 @@ export function screenReadings(sets: readonly ScreenSet[], tonemap: Tonemap = ac
         for (let j = i + 1; j < SCREEN_ROLES.length; j++) {
           const [a, b] = [SCREEN_ROLES[i], SCREEN_ROLES[j]];
           const before = seen(plain(a), plain(b), set.kind);
-          const need = before >= FLOOR ? FLOOR : before * KEEP;
+          // At full strength the colour drawn IS the swatch, so nothing under the floor is excused: the relaxed arm there would pass
+          // two identical colours (0 needs 0). It is for the shaded levels, where a pair can start under the floor.
+          const need = level === 1 || before >= FLOOR ? FLOOR : before * KEEP;
           for (const [stage, f] of stages) {
             out.push({ set: set.name, level, pair: `${a}/${b}`, stage, before, after: seen(toHex(f(scene(a))), toHex(f(scene(b))), set.kind), need });
           }

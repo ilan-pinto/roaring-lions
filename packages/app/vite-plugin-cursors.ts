@@ -870,7 +870,7 @@ function selectorsFor(key: string, frame: number | null, variant: string | null)
  *  the default's frame k (or its frame 0) when it does not -- and emitted
  *  (0,4,1) whenever that is not already the right image. Variants whose
  *  markup is byte-identical for a rule share it as one selector list
- *  (deuteranopia and protanopia share every team hex but the warning yellow); a key no variant
+ *  (deuteranopia and protanopia share the own and enemy hexes); a key no variant
  *  changes emits nothing beyond the default sheet.
  */
 export function cursorRules(palette: Palette): string {

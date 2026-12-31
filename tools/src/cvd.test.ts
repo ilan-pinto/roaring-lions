@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { labDistance, simulate, toLab } from './cvd';
+import { seen } from './grade_team_colours';
 
 const palette = JSON.parse(readFileSync(new URL('../../data/palette.json', import.meta.url), 'utf8')) as {
   reserved: { team: { colors: Record<string, string>; variants: Record<string, Record<string, string>> } };
@@ -45,6 +46,16 @@ describe('team colours under simulated colour-vision deficiency', () => {
       const v = palette.reserved.team.variants[k];
       const pairs: [string, string][] = [[v.kedem, v.hostile], [v.kedem, v.neutral], [v.hostile, v.neutral]];
       for (const [a, b] of pairs) expect(labDistance(simulate(a, k), simulate(b, k)), `${a} vs ${b}`).toBeGreaterThanOrEqual(FLOOR);
+    });
+  }
+  // GH-3326: the enemy colour as TEXT (`team.hostile_text`: menu strings, the offensive cursors) beside the warning colour, flat,
+  // because the interface goes through no tone mapper. Each set as its own player sees it, the default plainly. Nothing held this
+  // pair, so a lighter deuteranopia yellow took it from 27.4 to 19.4 unseen.
+  const texts = { default: palette.reserved.team.colors, ...palette.reserved.team.variants };
+  for (const [set, kind] of [['default', null], ...KINDS.map((k) => [k, k] as const)] as const) {
+    it(`${set}: the enemy colour as text stays apart from the warning colour by ΔE ≥ ${FLOOR}`, () => {
+      const { hostile_text, neutral } = texts[set];
+      expect(seen(hostile_text, neutral, kind), `${hostile_text} vs ${neutral}`).toBeGreaterThanOrEqual(FLOOR);
     });
   }
   // I7 (final review). This test used to read:
