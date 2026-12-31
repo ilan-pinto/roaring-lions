@@ -13,12 +13,19 @@
  *  - B, the patch noise: `fbm2` at a 3-tile period, 2 octaves, seed 1226, mapped (v + 1) / 2 to 0..255.
  *  - A: 255, reserved.
  *
+ * A LONG STRAIGHT LOW STEP IS SOIL (GH-3321). Before they are written, the slope and the TPI are both scaled by the tile's GATE (`gateOf`): 1
+ * everywhere, except beside a one-level step that runs dead straight for `HEIGHT_BLEND_FIELD_STRAIGHT_TILES`, where it is 0 unless there is a hill
+ * there as well. One level dropped along a ruler is a farmed terrace, whose stone is a laid wall if anything and never bedrock showing through;
+ * drawn as bare rock such steps were pale lines ruled across the map. A mound, a ring or a wadi's edge turns before it is that long, and
+ * keeps every byte.
+ *
  * The field is whole-map and never per chunk. It is indexed by `worldXZ / mapSize`, so every chunk samples the same texel at a
  * shared edge.
  *
  * THE SPLICE. A building collapse changes the terrace set, and with it the smoothing source, around its footprint. Levels and
  * slope change within `HEIGHT_BLEND_FIELD_LEVEL_MARGIN_TILES` (2: the surface reads field columns x-2..x+2) of a changed tile; the
- * TPI changes a further `HEIGHT_BLEND_FIELD_BOX_RADIUS_TEXELS` (6 texels, the box radius) beyond that. A full bake IS a splice whose
+ * TPI changes a further `HEIGHT_BLEND_FIELD_BOX_RADIUS_TEXELS` (6 texels, the box radius) beyond that. The gate has
+ * no such reach (a building can break a straight step far from it), so `refresh` also rewrites round every tile whose gate moved. A full bake IS a splice whose
  * changed rectangle is the whole map, and the box mean is a direct 13-tap sum in a fixed order (no running sum), so the splice is
  * byte-identical to a full bake by construction, not by luck (`packages/app/src/height-blend-field.test.ts` walks real collapses).
  *
@@ -48,6 +55,10 @@ export const HEIGHT_BLEND_FIELD_BOX_RADIUS_TEXELS = (HEIGHT_BLEND_FIELD_BOX_TEXE
 /** How far, in tiles, a changed smoothing-source tile reaches into the surface's level and slope (the Catmull-Rom support). */
 export const HEIGHT_BLEND_FIELD_LEVEL_MARGIN_TILES = 2;
 
+/** GH-3321: a one-level step this long, in tiles, in one straight line along a row or a column is a drawn terrace and not a hillside. One the
+ *  map's edge cuts off counts double: half of it is off the map. The longest straight side of a shipped mound is 10. */
+export const HEIGHT_BLEND_FIELD_STRAIGHT_TILES = 12;
+
 /** The neutral bytes of a flat map: slope 0, TPI 0. */
 export const HEIGHT_BLEND_FIELD_NEUTRAL_R = 0;
 export const HEIGHT_BLEND_FIELD_NEUTRAL_G = 128;
@@ -71,6 +82,9 @@ export interface HeightBlendFieldData {
     /** The smooth level at every texel centre, and the box mean's horizontal pass. */
     readonly levels: Float64Array;
     readonly hpass: Float64Array;
+    /** The slope in degrees at every texel centre (0 on a terrace), before the gate scales it, and the gate of every tile. */
+    readonly slopes: Float64Array;
+    gate: Float64Array;
   };
 }
 
@@ -184,23 +198,83 @@ export function levelAndNormalY(s: TerrainSurface, x: number, z: number): { leve
   return sample;
 }
 
-/** One texel's R and B, and (relief only) its level, at texel `(i, j)`. */
+/** GH-3321: how much of its slope and TPI each tile keeps (the head's long straight low step). Read from the smoothing source, so a building's
+ *  own height is neither a step nor a hill. */
+function gateOf(surface: TerrainSurface): Float64Array {
+  const w = surface.width;
+  const h = surface.height;
+  const field = surface.field;
+  const gate = new Float64Array(w * h).fill(1);
+  /** How far the ground spans over the tiles `[x0, x1] x [y0, y1]`, clamped to the map. */
+  const span = (x0: number, y0: number, x1: number, y1: number): number => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++) {
+      for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) {
+        const l = field[y * w + x];
+        if (l < lo) lo = l;
+        if (l > hi) hi = l;
+      }
+    }
+    return hi - lo;
+  };
+  // The two directions share one walk: `a` runs along the step, `b` crosses it, between tile `b` and `b + 1`.
+  const walk = (along: number, across: number, tile: (a: number, b: number) => number, spanAt: (a0: number, b0: number, a1: number, b1: number) => number): void => {
+    const step = (a: number, b: number): number => {
+      const d = field[tile(a, b + 1)] - field[tile(a, b)];
+      // Fractions come from a building's filled ground: half a level is a step, and a hair over one level is still one.
+      return Math.abs(d) >= 0.5 && spanAt(a, b - 1, a, b + 2) <= 1.01 ? Math.sign(d) : 0;
+    };
+    for (let b = 0; b + 1 < across; b++) {
+      for (let a = 0; a < along; ) {
+        const way = step(a, b);
+        let end = a + 1;
+        while (end < along && step(end, b) === way) end++;
+        const length = (end - a) * (a === 0 || end === along ? 2 : 1);
+        if (way !== 0 && length >= HEIGHT_BLEND_FIELD_STRAIGHT_TILES) {
+          // One tile past each end, so its last corner is not left behind as a speck.
+          for (let q = Math.max(0, b - 1); q <= Math.min(across - 1, b + 2); q++) {
+            for (let p = Math.max(0, a - 1); p <= Math.min(along - 1, end); p++) {
+              gate[tile(p, q)] = Math.max(0, Math.min(1, spanAt(p - 2, q - 2, p + 2, q + 2) - 1));
+            }
+          }
+        }
+        a = end;
+      }
+    }
+  };
+  walk(w, h, (a, b) => b * w + a, (a0, b0, a1, b1) => span(a0, b0, a1, b1));
+  walk(h, w, (a, b) => a * w + b, (a0, b0, a1, b1) => span(b0, a0, b1, a1));
+  return gate;
+}
+
+/** The gate at texel `(i, j)`, blended between the four tile centres round it. */
+function gateAt(f: HeightBlendFieldData, i: number, j: number): number {
+  const u = (i + 0.5) / N - 0.5;
+  const v = (j + 0.5) / N - 0.5;
+  const x = Math.floor(u);
+  const y = Math.floor(v);
+  const x0 = Math.max(0, x);
+  const x1 = Math.min(f.tilesW - 1, x + 1);
+  const a = Math.max(0, y) * f.tilesW;
+  const b = Math.min(f.tilesH - 1, y + 1) * f.tilesW;
+  const g = f.source.gate;
+  const top = g[a + x0] + (g[a + x1] - g[a + x0]) * (u - x);
+  const bottom = g[b + x0] + (g[b + x1] - g[b + x0]) * (u - x);
+  return top + (bottom - top) * (v - y);
+}
+
+/** One texel's B, and (relief only) its level and its slope, at texel `(i, j)`. R waits for the gate (`refresh`). */
 function bakeLevelTexel(f: HeightBlendFieldData, surface: TerrainSurface, noiseAt: (x: number, z: number) => number, i: number, j: number): void {
   const x = (i + 0.5) / N;
   const z = (j + 0.5) / N;
   const o = (j * f.width + i) * 4;
-  let slope = 0;
   if (!surface.flat) {
     levelAndNormalY(surface, x, z);
     f.source.levels[j * f.width + i] = sample.level;
     const tile = Math.floor(z) * f.tilesW + Math.floor(x);
-    if (surface.terrace[tile] === 0) {
-      const theta = (Math.acos(sample.ny) * 180) / Math.PI;
-      // Clamped: a Uint8Array store wraps (66 degrees would read byte 7, nearly flat).
-      slope = Math.round(Math.min(1, theta / HEIGHT_BLEND_FIELD_SLOPE_RANGE_DEG) * 255);
-    }
+    f.source.slopes[j * f.width + i] = surface.terrace[tile] === 0 ? (Math.acos(sample.ny) * 180) / Math.PI : 0;
   }
-  f.data[o] = slope;
   const noise = noiseAt(x, z);
   f.data[o + 2] = clampInt(Math.round((noise * 0.5 + 0.5) * 255), 0, 255);
   f.data[o + 3] = 255;
@@ -209,7 +283,7 @@ function bakeLevelTexel(f: HeightBlendFieldData, surface: TerrainSurface, noiseA
 /**
  * Rebakes everything that depends on the changed tile rectangle `[tx0, tx1] x [ty0, ty1]` (inclusive): levels, slope and noise
  * within `levelMargin` tiles of it, the box mean's horizontal pass over those rows, and the TPI over the result grown by the box
- * radius. Returns the texels whose G it wrote.
+ * radius, with the slope byte over the same, and then round every tile whose gate moved. Returns the texels whose R and G it wrote.
  */
 function refresh(
   f: HeightBlendFieldData,
@@ -238,6 +312,7 @@ function refresh(
   }
   const w = f.width;
   const taps = 2 * boxRadius + 1;
+  const slopes = f.source.slopes;
   // Horizontal pass: only the rows whose levels changed, over the columns the output reads. A fixed-order direct sum.
   for (let j = ly0; j < ly1; j++) {
     for (let i = ox0; i < ox1; i++) {
@@ -248,16 +323,43 @@ function refresh(
       hpass[row + i] = sum / taps;
     }
   }
-  for (let j = oy0; j < oy1; j++) {
-    for (let i = ox0; i < ox1; i++) {
-      let sum = 0;
-      if (j - boxRadius >= 0 && j + boxRadius < f.height) for (let k = j - boxRadius; k <= j + boxRadius; k++) sum += hpass[k * w + i];
-      else for (let k = -boxRadius; k <= boxRadius; k++) sum += hpass[clampInt(j + k, 0, f.height - 1) * w + i];
-      const tpi = levels[j * w + i] - sum / taps;
-      f.data[(j * w + i) * 4 + 1] = Math.round(128 + 127 * Math.max(-1, Math.min(1, tpi)));
+  const before = f.source.gate;
+  const gate = gateOf(surface);
+  f.source.gate = gate;
+  const write = (i: number, j: number): void => {
+    let sum = 0;
+    if (j - boxRadius >= 0 && j + boxRadius < f.height) for (let k = j - boxRadius; k <= j + boxRadius; k++) sum += hpass[k * w + i];
+    else for (let k = -boxRadius; k <= boxRadius; k++) sum += hpass[clampInt(j + k, 0, f.height - 1) * w + i];
+    const kept = gateAt(f, i, j);
+    const tpi = (levels[j * w + i] - sum / taps) * kept;
+    // Clamped: a Uint8Array store wraps (66 degrees would read byte 7, nearly flat).
+    f.data[(j * w + i) * 4] = Math.round(Math.min(1, (slopes[j * w + i] * kept) / HEIGHT_BLEND_FIELD_SLOPE_RANGE_DEG) * 255);
+    f.data[(j * w + i) * 4 + 1] = Math.round(128 + 127 * Math.max(-1, Math.min(1, tpi)));
+  };
+  for (let j = oy0; j < oy1; j++) for (let i = ox0; i < ox1; i++) write(i, j);
+  let written = (ox1 - ox0) * (oy1 - oy0);
+  // A tile whose gate moved is read by the texels of its neighbours too.
+  const moved = new Set<number>();
+  for (let t = 0; t < gate.length; t++) {
+    if (gate[t] === before[t]) continue;
+    const x = t % f.tilesW;
+    const y = (t - x) / f.tilesW;
+    for (let v = Math.max(0, y - 1); v <= Math.min(f.tilesH - 1, y + 1); v++) {
+      for (let u = Math.max(0, x - 1); u <= Math.min(f.tilesW - 1, x + 1); u++) moved.add(v * f.tilesW + u);
     }
   }
-  return (ox1 - ox0) * (oy1 - oy0);
+  for (const t of moved) {
+    const x = (t % f.tilesW) * N;
+    const y = Math.floor(t / f.tilesW) * N;
+    for (let j = y; j < y + N; j++) {
+      for (let i = x; i < x + N; i++) {
+        if (i >= ox0 && i < ox1 && j >= oy0 && j < oy1) continue;
+        write(i, j);
+        written++;
+      }
+    }
+  }
+  return written;
 }
 
 /** The whole-map bake. */
@@ -280,6 +382,8 @@ export function bakeHeightBlendField(surface: TerrainSurface, tilesW: number, ti
       field: surface.field.slice(),
       levels: new Float64Array(surface.flat ? 0 : width * height),
       hpass: new Float64Array(surface.flat ? 0 : width * height),
+      slopes: new Float64Array(surface.flat ? 0 : width * height),
+      gate: new Float64Array(surface.flat ? 0 : tilesW * tilesH),
     },
   };
   refresh(f, surface, 0, 0, tilesW - 1, tilesH - 1, 0, R);

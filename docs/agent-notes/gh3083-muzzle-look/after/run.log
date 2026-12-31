@@ -1,0 +1,16 @@
+[muzzle-look] serving on :5183 (default)
+[muzzle-look] starting a dev server on :5183...
+inf_squad/kneel: entity 30, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 3.9 px (farthest 30.5), flash(ground)->nearest 15.8 px, rifle 11/9/10 px long, bearing off target 77/85/80 deg, recoiled 1/0/0
+  zoom 2.5: clip null, round->nearest muzzle 9.6 px (farthest 76.3), flash(ground)->nearest 39.6 px, rifle 27/23/25 px long, bearing off target 77/85/80 deg, recoiled 1/0/0
+inf_squad/standing: entity 32, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 5.9 px (farthest 25.8), flash(ground)->nearest 9.7 px, rifle 8/12/11 px long, bearing off target 107/52/102 deg, recoiled 0/1/0
+  zoom 2.5: clip null, round->nearest muzzle 14.9 px (farthest 64.4), flash(ground)->nearest 24.1 px, rifle 21/29/27 px long, bearing off target 107/52/102 deg, recoiled 0/1/0
+sarim_rifles/kneel: entity 34, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 1.7 px (farthest 23.8), flash(ground)->nearest 4.5 px, rifle 12/12/12 px long, bearing off target 72/76/70 deg, recoiled 0/0/1
+  zoom 2.5: clip null, round->nearest muzzle 4.2 px (farthest 59.4), flash(ground)->nearest 11.3 px, rifle 31/31/31 px long, bearing off target 72/76/70 deg, recoiled 0/0/1
+sarim_rifles/standing: entity 36, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 4.2 px (farthest 22.2), flash(ground)->nearest 11.6 px, rifle 12/13/11 px long, bearing off target 87/55/78 deg, recoiled 0/1/0
+  zoom 2.5: clip null, round->nearest muzzle 10.5 px (farthest 55.6), flash(ground)->nearest 28.9 px, rifle 29/33/27 px long, bearing off target 87/55/78 deg, recoiled 0/1/0
+[muzzle-look] dev server process group stopped.
+exit 0
