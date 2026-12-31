@@ -1,0 +1,9 @@
+{
+  "$comment": "Lines the lead approved word for word: the first on 28 Dec 2026, the second on 30 Dec 2026.",
+  "units": [],
+  "rules": [
+    "The heavy machine gun, autocannon, tank gun, near misses and destroyed units now use real recordings.",
+    "Missile launches, mortars, hits through armour and active protection now use sounds made from real recordings."
+  ],
+  "fixes": []
+}

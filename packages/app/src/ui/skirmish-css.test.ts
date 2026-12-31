@@ -24,6 +24,23 @@ describe('the Skirmish screen keeps Start in view (GH-2969)', () => {
     expect(go).toContain('background: var(--well)');
   });
 
+  // GH-3350: with the list of special units the setup panel scrolls at every text size, and the rows under the Start block showed
+  // through below the button (2 px at 1280x720, 8 px and a line of text at 1920x1080, in a browser). The fill now runs from the
+  // block's foot to the panel's own foot, whatever the distance; the panel clips it, so at rest nothing is painted outside.
+  it('fills the panel below the Start block, and the panel clips that fill to itself', () => {
+    const guarded = /@supports \(overflow: clip\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+    const rule = (selector: string): string => new RegExp(`${selector.replace(/[.:]/g, '\\$&')} \\{([^}]*)\\}`).exec(guarded)?.[1] ?? '';
+    expect(rule('.rl-skirmish__rail')).toContain('overflow: clip');
+    const fill = rule('.rl-skirmish__go::after');
+    expect(fill).toContain("content: ''");
+    expect(fill).toContain('position: absolute');
+    expect(fill).toContain('top: 100%');
+    expect(fill).toContain('height: 100vh');
+    expect(fill).toContain('background: var(--well)');
+    // Clip, not hidden or auto: either would make the panel a scroller, and the Start block would hold to it and never stick.
+    expect(css).not.toMatch(/\.rl-skirmish__rail \{[^}]*overflow: (hidden|auto|scroll)/);
+  });
+
   it('leaves the screen as the only scroller, or the sticky block holds to a panel body that never scrolls', () => {
     expect(body('.rl-menu--skirmish .rl-panel__body')).toContain('overflow: visible');
   });

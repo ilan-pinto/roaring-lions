@@ -41,6 +41,11 @@
  * mesh's `castShadow` and `userData.rlAoExempt` as legacy does. (2) The old olive (`old_olive`) is a tree to the wind (`wind.ts`'s `windClassOfKey`): the class is baked into the
  * geometry's nature attribute by the legacy build, and that attribute is all this graph reads of it. Nothing of either is unported.
  *
+ * **The far-zoom set (GH-3403) is NOT ported, and nothing here draws it.** On the legacy path a large map's plants are drawn far out
+ * as one `InstancedMesh` per model, so the two GLSL chunks gained a branch that reads the origin from `instanceMatrix`. A node boot
+ * builds no such set (`ThreeRenderer`, where `farDecor` is built; held by `ThreeRenderer.foliage-twin-clock.test.ts`) and draws its batches at
+ * every zoom. Porting it means an instanced origin in `position` below: an object that is not a `BatchedMesh` reads the origin (0, 0, 0).
+ *
  * Imports the backend's own addon-free modules and TYPES of the legacy files: the maths arrives as values (`FoliageMaths`), or the
  * node chunk would statically load the ThreeRenderer chunk (`MATERIAL_MATHS_MARKER`, `tools/src/perf/bundle-census.ts`).
  *

@@ -107,6 +107,28 @@ function isCacheable(response) {
   return !!response && response.status === 200 && response.type === 'basic';
 }
 
+/**
+ * Stores `copy` for next time, after the page has its answer. The cache is a
+ * convenience: a refused one (a full disk, a private window, a body that
+ * breaks off half-way) costs the next load its saving and nothing else, so no
+ * refusal may reach the page or go unhandled (GH-2933). `opened` is a promise
+ * of the cache, because opening it can be refused too. `waitUntil` keeps the
+ * worker alive until the copy is stored. A copy the cache never began to read
+ * is cancelled, or it would buffer the whole file again beside the page's
+ * (GH-2929); one it had begun to read is the cache's own to cancel. Nothing
+ * waits for that cancel: it settles only once the page is done with its half,
+ * and a page that never reads it would hold the worker alive.
+ */
+function keep(event, opened, copy) {
+  event.waitUntil(
+    opened
+      .then((cache) => cache.put(event.request, copy))
+      .catch(() => {
+        if (copy.body) copy.body.cancel().catch(() => {});
+      })
+  );
+}
+
 self.addEventListener('install', (event) => {
   // Nothing is precached -- deliberately. `publicDir` is 112 MiB and a level
   // touches ~16.6 of it, so a precache manifest would download the whole
@@ -150,10 +172,10 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const fresh = await fetch(event.request);
-          if (isCacheable(fresh)) (await caches.open(CACHE)).put(event.request, fresh.clone());
+          if (isCacheable(fresh)) keep(event, caches.open(CACHE), fresh.clone());
           return fresh;
         } catch (err) {
-          const cached = await caches.match(event.request);
+          const cached = await caches.match(event.request).catch(() => undefined);
           if (cached) return cached;
           throw err;
         }
@@ -164,8 +186,9 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE);
-      const cached = await cache.match(event.request);
+      // A cache that cannot be opened or read is a miss, never a failed file.
+      const opened = caches.open(CACHE);
+      const cached = await opened.then((cache) => cache.match(event.request)).catch(() => undefined);
       if (cached && strategy === 'cache-first') return cached;
 
       // Stale-while-revalidate: hand back what we have and let the refresh
@@ -175,14 +198,14 @@ self.addEventListener('fetch', (event) => {
       // whole, never cloned (GH-2929). A clone tees the body, and the branch
       // no one reads buffers every byte the other branch reads until the
       // response is collected: a second copy of every mesh and texture the
-      // walk had already loaded: about 94 MiB of the worker's renderer cost
-      // after a mission (one walk each, Metal, M5 Pro: +226 MiB over a
-      // blocked worker with the clone, +132 without). A refresh that is not
+      // walk had already loaded: about 41 MiB of the renderer after a mission,
+      // until a garbage collection (n=3, Metal, M5 Pro: +50 MiB over a blocked
+      // worker with the clone, +9 without; GH-2933). A refresh that is not
       // worth storing has its body cancelled, so nothing holds it either.
       if (cached) {
         event.waitUntil(
           fetch(event.request)
-            .then((fresh) => (isCacheable(fresh) ? cache.put(event.request, fresh) : fresh.body && fresh.body.cancel()))
+            .then(async (fresh) => (isCacheable(fresh) ? (await opened).put(event.request, fresh) : fresh.body && fresh.body.cancel()))
             .catch(() => {})
         );
         return cached;
@@ -190,11 +213,13 @@ self.addEventListener('fetch', (event) => {
 
       // A miss: the page reads the response and the cache reads a clone, so
       // once both have finished reading, neither branch of the tee holds the
-      // body. (A store refused part-way, or a page that drops the response
-      // early, leaves the other branch holding what it buffered until both
-      // are collected: unchanged by GH-2929, and named in GH-2933.)
+      // body. Storing first and serving the stored copy would avoid the tee,
+      // which is garbage: about 57 MiB as a mission starts, gone within a
+      // minute, when the browser stops the idle worker. But where the store is
+      // refused, every file would be downloaded twice (GH-2933; the 64 MiB
+      // that issue saw was the test browser's inspector keeping downloads).
       const fresh = await fetch(event.request);
-      if (isCacheable(fresh)) cache.put(event.request, fresh.clone());
+      if (isCacheable(fresh)) keep(event, opened, fresh.clone());
       return fresh;
     })()
   );

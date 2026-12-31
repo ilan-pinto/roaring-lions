@@ -2,6 +2,8 @@
 // changes the result. The cells are the probe's (`commander-probe.ts`); every number below was read off the run and every comparison seen red with the
 // behaviour's switch the other way (the commit lists the mutations). Deterministic: same seed, same game.
 import { describe, expect, it } from 'vitest';
+import type { Command } from '@lions/sim';
+import type { CommanderOptions } from '../../../packages/app/src/net/computer/commander';
 import { playGame, seedOf, type Cell } from './commander-probe';
 
 const CAP = 9000; // 7.5 sim-minutes: long enough for production to matter, short enough for a test
@@ -41,50 +43,73 @@ describe('zones: taking, apart from holding', () => {
   }, 120_000);
 });
 
-describe('defend: a threat at the camp is met at the camp', () => {
-  it('with it, the commander stands with more units against a rushing opponent, on two seeds, than without it', () => {
-    // Seeds 1 and 3 since the review of PR 1893 (the room is spawned with its reserved ground and the two ends are exact twins; was seeds 3 and 7 under the first cut of GH-1360 S4,
-    // and 0 and 1 before it): of seedOf(0..7) the defend switch wins on 1 (3 against 1 units), 3 (20 against 1) and 5 (13 against 10), ties on 0, 2, 4 and 7, and loses on 6.
-    // Seeds 4 and 6 since GH-1963 (tracked hulls pivot at 35 to 40 deg/s; the games reshuffle): of seedOf(0..7) the defend switch now wins on 4 (12 against 4), 6 (12 against 3) and 7 (38 against 37), ties on 0 and 2, and loses on 1, 3 and 5.
-    // Seeds 4 and 14 since GH-1807 (the plain group order's origin is the tile that holds the members' mean): only the games of seeds 1, 6 and 8 of seedOf(0..15) moved (the other 13 are
-    // byte for byte what dev plays, the commander seat's 16 games on the other end of the map are all unchanged), so seed 6 (12 against 3 on dev) now ends 0 against 3. Of seedOf(0..15) the defend
-    // switch wins on 4 (12 against 4), 7 (38 against 37) and 14 (37 against 35), ties on 0, 2, 10, 12, 13 and 15, and loses on 1, 3, 5, 6, 8, 9 and 11. On dev it won on 4, 6, 7, 8 and 14 and lost on 1, 3, 5, 9 and 11.
-    // Seeds 4 and 8 since GH-1360 S5b (VEHICLE_TO_INFANTRY_GAP 1 -> 2: the rush opponent's opening group dresses one row deeper and the fights re-toss; seed 14 now ties, 35 against 35): of
-    // seedOf(0..19) the defend switch wins on 4 (17 against 8), 6 (1 against 0), 8 (16 against 0), 11 (4 against 2) and 18 (4 against 2), ties on 0, 2, 5, 7, 10, 13, 14 and 15, and loses on 1, 3, 9, 12, 16, 17 and 19.
-    // Seeds 1 and 7 since GH-2962 / GH-2990 (a vehicle holds off a standing one, drives round it, and on a full count drives through and clears it; every game with vehicles re-tosses):
-    // seed 4 now ties (31 against 31) and seed 8 loses (1 against 13). Of seedOf(0..19) the defend switch wins on 0 (23 against 20), 1 (6 against 5), 2 (7 against 3), 3 (12 against 11),
-    // 7 (16 against 6), 9 (8 against 4), 12 (28 against 7) and 15 (23 against 19), ties on 4, 5, 10, 11, 13, 14, 16, 17 and 18, and loses on 6, 8 and 19. Those are read with Sarim's own
-    // starting table for this map (GH-2990, a commit that can be left out); with the generic table the switch wins on 1 (2 against 0), 5, 7 (29 against 20), 8, 13 and 18. Seeds 1 and
-    // 7 win under both, so the pick holds either way.
-    // Seeds 0 and 1 since GH-3293 (teams on foot have bodies, so every room re-tosses): seed 7 now ties (29 against 29). Of seedOf(0..19) the defend switch wins on 0 (26 against 12), 1 (21 against 20),
-    // 3, 4, 8 (18 against 13), 10 (26 against 16) and 17 (6 against 1), ties on 2, 6, 7, 12, 13 and 15, and loses on 5, 9, 11, 14, 16, 18 and 19.
-    // Like the earlier picks, these are seeds where it wins and not a rate: the scan is GH-1921.
-    for (const n of [0, 1]) {
-      const on = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP });
-      const off = playGame(underAttack, seedOf(n), { commander: 'slice1', capTicks: CAP, options: { defend: false } });
-      expect(on.ownUnitsEnd, `seed ${n}`).toBeGreaterThan(off.ownUnitsEnd);
+// GH-3051. These two used to claim an OUTCOME against `rush` on Wadi Tarfan: with the behaviour, more units left, on seeds where that was so. Read over
+// 1,024 games it is not true (GH-3399): against a rushing opponent neither behaviour can be shown to leave more units, and the guard leaves fewer. What is
+// held here is what is true: WHO is called to a threat or kept back, and when, in played games; and the guard's gain against an opponent that stays home.
+
+/** One decision of the commander in a played game, reduced to what the two behaviours are about. Literals on purpose: home is ten tiles from the camp. */
+interface Decision { threatAt: [number, number] | null; home: number[]; field: number[]; builtHome: number[]; commands: readonly Command[]; keep: ReadonlySet<number> }
+const decisionsOf = (options: CommanderOptions): Decision[] => {
+  const out: Decision[] = [];
+  let start: Set<number> | null = null;
+  playGame(underAttack, seedOf(0), {
+    commander: 'slice1', capTicks: CAP, options,
+    watch: (view, answer) => {
+      if (start === null && view.units.length > 0) start = new Set(view.units.map((u) => u.id));
+      const far = (t: readonly number[]): number => Math.hypot(t[0]! - view.camp[0], t[1]! - view.camp[1]);
+      const near = view.contacts.filter((c) => far(c.tile) <= 10).sort((x, y) => far(x.tile) - far(y.tile))[0];
+      const idle = view.units.filter((u) => u.flags.includes('idle') && !u.flags.some((f) => f === 'disarmed' || f === 'immobile' || f === 'routed'));
+      const home = idle.filter((u) => far(u.tile) <= 10).map((u) => u.id);
+      out.push({
+        threatAt: near === undefined ? null : [near.tile[0], near.tile[1]],
+        home, field: idle.filter((u) => far(u.tile) > 10).map((u) => u.id), builtHome: home.filter((id) => !start!.has(id)),
+        commands: answer.commands, keep: answer.keep,
+      });
+    },
+  });
+  return out;
+};
+const named = (c: Command): readonly number[] => ('ids' in c ? c.ids : []);
+/** The ids sent, with the sweep, to the very tile of the nearest contact at the camp. */
+const sentAtThreat = (d: Decision): number[] => d.commands.flatMap((c) =>
+  c.kind === 'attackMove' && c.sweep === true && d.threatAt !== null && Math.floor(c.x / 65536) === d.threatAt[0] && Math.floor(c.y / 65536) === d.threatAt[1] ? [...c.ids] : []);
+
+describe('defend: a threat at the camp calls every able unit standing idle at home, and nobody from the field', () => {
+  it('on each decision with a contact within ten tiles of the camp; with defend off the same units are not sent at it', () => {
+    const threats = decisionsOf({}).filter((d) => d.threatAt !== null && d.home.length > 0);
+    expect(threats.length).toBeGreaterThan(0);
+    expect(threats.some((d) => d.field.length > 0), 'a unit stands idle in the field on some threat decision').toBe(true);
+    for (const d of threats) {
+      expect(sentAtThreat(d)).toEqual(expect.arrayContaining(d.home));
+      for (const id of d.field) expect(sentAtThreat(d)).not.toContain(id);
     }
-  }, 240_000);
+    const off = decisionsOf({ defend: false }).find((d) => d.threatAt !== null && d.home.length > 0);
+    expect(off).toBeDefined();
+    expect(sentAtThreat(off!)).not.toEqual(expect.arrayContaining(off!.home));
+  }, 120_000);
 });
 
-describe('the guard: what was built stays to defend', () => {
-  it('with it, the commander stands with more units against a rushing opponent than with the built units marched out at once', () => {
-    // Seed 3 since GH-1360 S4 (20 units against 4 with the guard off after the review of PR 1893; was 22 against 10; on seedOf(0..7) the guard is also ahead on 1, level on 0, 2 and 4, and behind on 5, 6 and 7). Was seed 0.
-    // Seed 6 since GH-1963 (12 units against 5 with the guard off; on seedOf(0..7) the guard is also ahead on 4 (12 against 6) and 7 (38 against 37), level on 2, behind on 0, 1, 3 and 5).
-    // Seed 4 since GH-1807 (12 units against 6 with the guard off): seed 6 (12 against 5 on dev) now ends 0 against 1, the only change to the guard's pair. Of seedOf(0..15) the guard is ahead on 1, 4, 7, 9, 11
-    // and 14, level on 10, 13 and 15, and behind on 0, 2, 3, 5, 6, 8 and 12.
-    // Seed 8 since GH-2750 (anti-armour weapons rank KDF's unarmed D9 at its plain distance; 12 units against 9 with the guard off): seed 4 now ends 19 against 30. Of seedOf(0..15)
-    // the guard is ahead on 8, 9 (9 against 5) and 11 (4 against 1), level on 2, 6, 7, 10, 13, 14 and 15, and behind on 0, 1, 3, 4, 5 and 12 (it was ahead on six). Fewer seeds show
-    // the guard's gain: a real drop on this one cell and sixteen seeds, so a read to watch, not a measured rate.
-    // Seed 19 since GH-2962 / GH-2990 (9 units against 5 with the guard off): seed 8 now ends 1 against 0 with Sarim's own starting table for this map (GH-2990, a commit that can be
-    // left out) and 17 against 22 with the generic one. Of seedOf(0..19), with the map's own table, the guard is ahead on 1 (6 against 1), 2, 3, 8, 9, 10, 12 and 19, level on 6 and 11, and
-    // behind on 0, 4, 5, 7 and 13 to 18; with the generic table it is ahead on 2, 4, 14, 15, 16 and 19 (7 against 0). Seeds 2 and 19 are ahead under both, so the pick holds either way.
-    // GH-3293 (teams on foot have bodies): seed 19 still shows it (4 against 2). Of seedOf(0..19) the guard is ahead on 0, 1 (21 against 8), 2, 6 (15 against 1), 8 (18 against 9), 9, 14, 16, 17 and 19,
-    // level on 13, and behind on 3, 4, 5, 7, 10, 11, 12, 15 and 18.
-    const on = playGame(underAttack, seedOf(19), { commander: 'slice1', capTicks: CAP });
-    const off = playGame(underAttack, seedOf(19), { commander: 'slice1', capTicks: CAP, options: { guard: false } });
-    expect(on.ownUnitsEnd).toBeGreaterThan(off.ownUnitsEnd);
+describe('the guard: what was built stays at home while nobody is at the camp', () => {
+  it('a built unit standing idle at home is named in no order and kept from the sweep; with the guard off such a unit is ordered away', () => {
+    const quiet = decisionsOf({}).filter((d) => d.threatAt === null && d.builtHome.length > 0);
+    expect(quiet.length).toBeGreaterThan(0);
+    for (const d of quiet) {
+      for (const id of d.builtHome) {
+        expect(d.commands.flatMap(named)).not.toContain(id);
+        expect(d.keep.has(id)).toBe(true);
+      }
+    }
+    const off = decisionsOf({ guard: false }).filter((d) => d.threatAt === null);
+    expect(off.some((d) => d.builtHome.some((id) => d.commands.flatMap(named).includes(id)))).toBe(true);
   }, 120_000);
+
+  // The gain it does give: against an opponent that stays home. Seeds 0 to 7, none picked. Read at 27.8 units left against 14.6 on Wadi Tarfan and 11.0
+  // against 3.1 on Tel Marum; asked here for four a game, about half the smaller gap.
+  it.each(['wadi_tarfan', 'tel_marum'])('against an opponent that stays home it leaves at least four more units a game (%s, the mean over seeds 0 to 7)', (map) => {
+    const cell: Cell = { map, matchup: 'sarim', winMode: null, commanderSeat: 0, baseline: 'passive' };
+    const mean = (options: CommanderOptions): number => [0, 1, 2, 3, 4, 5, 6, 7].reduce((sum, n) => sum + playGame(cell, seedOf(n), { commander: 'slice1', capTicks: CAP, options }).ownUnitsEnd, 0) / 8;
+    expect(mean({})).toBeGreaterThanOrEqual(mean({ guard: false }) + 4);
+  }, 600_000);
 });
 
 describe('what the commander does not change', () => {
