@@ -965,7 +965,9 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
       if (k >= 0 && k < pts.length && Math.hypot(fx.toNumber(sim.state.posX[lead]) - pts[k][0], fx.toNumber(sim.state.posY[lead]) - pts[k][1]) > 0.35) {
         // Ordered again every 5 s until it arrives, as a player clicks again: in the bought run on seed 424242 the first
         // order was dropped (the team stood at (29, 19) for the rest of the mission).
-        if (++waited % 5 === 0) sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
+        // GH-3293: and at once when the team stands still short of it: a team that lost five seconds to a dropped order was still on the lane, in the
+        // open, when the counter-wave of 135 s came in along row 23 (Harder, seed 7).
+        if (++waited % 5 === 0 || sim.state.moving[lead] === 0) sim.queueCommand({ kind: 'move', ids, ...M(pts[k][0], pts[k][1]) });
         return false;
       }
       k++;
@@ -1011,6 +1013,15 @@ const bs4Plan: Plan = (sim, rt, ids, at) => {
       // Not onto the road while a fighting enemy is on it or near it (the rocket team at the west mouth, or a counter-wave
       // up the haul road: in the bought run on seed 424242 one met the team alone at (40, 20) and killed it), until the cap.
       if (!beltDuty && hostileNear(38.5, 19.5, 7) && sec < PIT_CAP_S) return;
+      // GH-3293: nor a second time. A team driven off before it reached the road comes back after the wave of 135 s, and walked into the last of it at
+      // (41.7, 23.4) (bought run, Harder, seed 7). It waits beside the Eitan, which goes toward the road and takes what is left
+      // from (33, 22.5): two tiles short of the lane's first point, which a hull parked on it would close to the team.
+      const eastLead = east.find((i) => sim.state.alive[i] === 1);
+      if (beltDuty && !eastAtGate && sec >= 140 && sec < PIT_CAP_S && eastLead !== undefined && fx.toNumber(sim.state.posX[eastLead]) < 37 && hostileNear(38.5, 19.5, 7)) {
+        if (sec % 5 === 0) sim.queueCommand({ kind: 'move', ids: east, ...M(30, 23.5) });
+        if (sec % 10 === 0) sim.queueCommand({ kind: 'attackMove', ids: eitan, ...M(33, 22.5) });
+        return;
+      }
       beltDuty = true;
       if (!eastAtGate) {
         eastAtGate = eastLeg(EAST_LANE) || sim.deviceContactLevel(0, 2) === 2;
@@ -1795,6 +1806,7 @@ run(
       let k = 0;
       let phase: 'go' | 'charge' = 'go';
       let since = 0;
+      let down = false;
       for (let s = 0; s <= 280; s++) {
         at(s, () => {
           const live = team.filter((i) => sim.state.alive[i] === 1);
@@ -1805,7 +1817,16 @@ run(
               sim.queueCommand({ kind: 'attackMove', ids: escort, ...M(leg.mouth[0], leg.mouth[1]) });
               // The foot of each ravine is a stocked vent (the north route's in the west chute, the
               // east route's on the road): the escort goes down first and the charge crew follows.
-              if (k > 0 || s >= LEAD) sim.queueCommand({ kind: 'move', ids: live, ...M(leg.mouth[0], leg.mouth[1]) });
+              // GH-3293: the crews come down the EAST road, behind the armour. The west chute is one lane of boulders
+              // with a stocked vent at its foot; while squads had no bodies the crews walked through the escort held
+              // there, and with bodies they wait behind it under the vent's fire (both down by 70 s on seeds 5 and 14).
+              if (k === 0 && !down) {
+                const y = Number(sim.state.posY[live[0]]) / 65536;
+                const x = Number(sim.state.posX[live[0]]) / 65536;
+                if (y >= 19 || s - since > 70) down = true;
+                else if (s >= LEAD) sim.queueCommand({ kind: 'move', ids: live, ...(x >= 37.5 ? M(39, 20) : M(39, 11)) });
+              }
+              if (k > 0 || (down && s >= LEAD)) sim.queueCommand({ kind: 'move', ids: live, ...M(leg.mouth[0], leg.mouth[1]) });
             }
             const px = Number(sim.state.posX[live[0]]) / 65536;
             const py = Number(sim.state.posY[live[0]]) / 65536;
@@ -2240,7 +2261,14 @@ const ledQH2 = run(
     for (let when = 110; when <= 290; when += 10)
       at(when, () => {
         if (!demoSent || rt.objectiveStatus('open_the_shoulder') !== 'active') return;
-        for (const d of demo) if (sim.state.alive[d] === 1 && sim.state.moving[d] === 0 && sim.state.demoTarget[d] < 0) sim.queueCommand({ kind: 'move', ids: [d], ...M(14, 15) });
+        // GH-3293: one that stands at the gate with no charge going has stopped beside the Lavi parked there, a hair out of the wall's
+        // two-tile reach (the slot it is sent to, (15.5, 15.5), is exactly two tiles from the wall, and a squad with a body ends its walk
+        // where the hull begins). It is sent to the open tile under the wall, as a player who sees it standing idle would.
+        for (const d of demo) {
+          if (sim.state.alive[d] !== 1 || sim.state.moving[d] !== 0 || sim.state.demoTarget[d] >= 0) continue;
+          const atGate = Math.hypot(fx.toNumber(sim.state.posX[d]) - 15.5, fx.toNumber(sim.state.posY[d]) - 15.5) <= 2;
+          sim.queueCommand({ kind: 'move', ids: [d], ...(atGate ? M(15, 14) : M(14, 15)) });
+        }
       });
   },
   ledQH1,
@@ -2442,6 +2470,16 @@ const qarnHadid3Plan: Plan = (sim, rt, ids, at) => {
         const [x, y] = SWEEP[leg++ % SWEEP.length];
         sim.queueCommand({ kind: 'attackMove', ids: col, ...M(x, y) });
       }
+    });
+  // GH-3293: on seed 9 on Harder the crew at the relay outlived the first pass (the column was called on to the notch at 110 s with one team of it still
+  // standing), and once the village was held nobody had an order: the tank and three carriers stood on the square until the clock ran out. A player with the
+  // village in hand and the relay still up goes back for it, with every hull that is not on the families.
+  for (let when = 200; when <= 1190; when += 10)
+    at(when, () => {
+      if (rt.objectiveStatus('take_the_village') !== 'complete' || rt.objectiveStatus('kill_the_relay') !== 'active') return;
+      const busy = carriersWithFamilies();
+      const free = main.filter((i) => sim.state.alive[i] === 1 && sim.state.moving[i] === 0 && !busy.has(i) && !(fetching.has(i) && rt.objectiveStatus('get_the_families_clear') === 'active'));
+      if (free.length > 0) sim.queueCommand({ kind: 'attackMove', ids: free, ...M(10, 16) });
     });
 };
 
@@ -4496,7 +4534,8 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // GH-3271 (2026-12-28, concertina wire outside First Light's wall): +10, 11269 -> 11279, read off the printed per-mission credits of a full playtest on the branch against a full
 // playtest of its base (dev 1676c8bc8, seed 424242). One mission moves: beit_sahwan_breach 190 -> 200, the loaned medic squad survives. Over the 30 swept seeds the plan's own losses do not move (3.23 a run
 // with and without the wire). Stars (113) did not move. Was 11269. `CAMPAIGN_CREDITS` moves with it. No `min_win_seconds` floor moved.
-const LADDER_CREDITS = 11279;
+// epoch-close (epoch 12): -128, 11279 -> 11151 (GH-3293: teams on foot have bodies). Moved: beit_sahwan_4_subterranean: 230 -> 220; beit_sahwan_breach: 200 -> 190; bir_tarsha_2_foothold: 164 -> 174; bir_tarsha_4_clearance: 295 -> 305; deir_amun_2_foothold: 247 -> 237; ein_qasab_3_buildup: 155 -> 145; jurf_nadi_2_foothold: 185 -> 165; jurf_nadi_3_clearance: 200 -> 199; mina_sahil_2_clearance: 210 -> 226; qarn_hadid_2_foothold: 220 -> 210; qarn_hadid_3_clearance: 219 -> 206; qasr_liwan_4_clearance: 230 -> 220; tel_marum_2_foothold: 218 -> 228; umm_zeitoun_1_recon: 248 -> 238; umm_zeitoun_2_buildup: 240 -> 230; umm_zeitoun_3_clearance: 290 -> 280; umm_zeitoun_4_clearance: 245 -> 225; wadi_halam_5_depot: 200 -> 170. Was 11279. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11151;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

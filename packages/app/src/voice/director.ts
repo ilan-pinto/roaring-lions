@@ -28,8 +28,10 @@ import {
   ackLineKey,
   callLineKey,
   deathLineKey,
+  jeepMoveLineKey,
   languageOf,
   lineTriggerOf,
+  missileLineKey,
   orderLineKey,
   pinnedLineKey,
   type CommonCall,
@@ -82,6 +84,10 @@ export interface DirectorLook {
   /** GH-262: is this unit pinned right now? Absent means "never pinned" --
    *  a `look` with no member behaves exactly as before the feature. */
   isPinned?(id: number): boolean;
+  /** GH-1904: is this one of the unit's guided missiles, not its gun? Absent means "never", as `isPinned` does. */
+  isMissile?(id: number, weaponId: string): boolean;
+  /** GH-1904: is this unit a jeep? Its driver has a move line of their own. Absent means "never". */
+  isJeep?(id: number): boolean;
   /** The side the player commands (network design §5.1), 0 in single-player:
    *  the radio net is that side's, and every other side's death is the enemy
    *  line. */
@@ -112,6 +118,8 @@ export interface DirectorState {
   /** Pass C2/C4 (A1): `decideCalls`' clocks -- the last state call on the
    *  net, and per unit. Optional, so a state built before them reads never. */
   readonly callAt?: number;
+  /** GH-1904: `decideMissiles`' clock, across the net. */
+  readonly missileAt?: number;
   readonly callByUnit?: Readonly<Record<number, number>>;
 }
 
@@ -126,7 +134,9 @@ export type Why =
   | 'silent:unvoiced'
   | 'silent:throttle'
   | 'silent:unseen'
-  | 'silent:far';
+  | 'silent:far'
+  /** GH-1904: this launch lost the draw; most of them do. */
+  | 'silent:chance';
 
 /** Every duration the director throttles on, named once. Wall time (N-clock
  *  rulings), not sim ticks -- a paused sim must not freeze these windows. */
@@ -142,6 +152,10 @@ export const VOICE_TIMING = {
   /** Pass C2/C4 (A1): the state calls throttle as the death calls do. */
   callRepeatMs: 4000,
   callGlobalMs: 2500,
+  /** GH-1904: one missile call across the net. Under a helicopter's own 10 s reload, so one alone is never held back by it. */
+  missileGlobalMs: 8000,
+  /** GH-1904: the share of launches that are called at all, drawn at random. */
+  missileChance: 0.35,
 } as const;
 
 export const INITIAL_DIRECTOR: DirectorState = Object.freeze({
@@ -341,8 +355,12 @@ export function decideOrder(
   const why: Why = run.count === 2 ? 'ack:repeat' : onCooldown ? 'ack:cooldown' : 'line';
   const isAck = why !== 'line';
 
+  // GH-1904: jeeps alone, so a jeep driving with tanks does not put its line on all of them.
+  const jeeps = speaker.cls === 'crew' && verb.verb === 'move' && verb.ids.every((id) => look.isJeep?.(id) === true);
+  const lineKey = jeeps ? jeepMoveLineKey(speaker.lang) : orderLineKey(speaker.lang, speaker.cls, verb.verb);
+
   const cue: VoiceCue = {
-    key: isAck ? ackLineKey(speaker.lang) : orderLineKey(speaker.lang, speaker.cls, verb.verb),
+    key: isAck ? ackLineKey(speaker.lang) : lineKey,
     lang: speaker.lang,
     speaker: speaker.cls,
     trigger: isAck ? 'ack' : lineTriggerOf(verb.verb),
@@ -525,4 +543,37 @@ export function decideCalls(
     return { state, notes };
   }
   return { state: s, notes };
+}
+
+/**
+ * The missile call (GH-1904): a helicopter of OURS says so as its missile leaves the rail, on the radio net. It reads
+ * the sim's `fire` event, so it lands with the launch and not with the order; its gun, a ground missile team and an
+ * enemy aircraft say nothing. An order's priority: it never talks over a death call. A launch inside
+ * `missileGlobalMs` of the last call is silent, so a pair of helicopters does not chatter, and of the rest only
+ * `missileChance` speak. `rand` is a presentation draw in [0, 1), never the sim's.
+ */
+export function decideMissiles(
+  s: DirectorState,
+  events: readonly SimEvent[],
+  look: DirectorLook,
+  languages: Readonly<Record<string, string>>,
+  nowMs: number,
+  rand: () => number
+): { state: DirectorState; notes: { why: Why; cue: VoiceCue | null }[] } {
+  if (!look.isMissile) return { state: s, notes: [] };
+  for (const event of events) {
+    if (event.kind !== 'fire' || !isOwnSide(look.side(event.shooter), look.viewer)) continue;
+    const unit = look.unitOf(event.shooter);
+    if (!unit || unit.voice !== 'air' || !look.isMissile(event.shooter, event.weaponId)) continue;
+    const lang = languageOf(unit.faction, languages);
+    if (lang === null) continue;
+    if (nowMs - (s.missileAt ?? Number.NEGATIVE_INFINITY) < VOICE_TIMING.missileGlobalMs) {
+      return { state: s, notes: [{ why: 'silent:throttle', cue: null }] };
+    }
+    if (rand() >= VOICE_TIMING.missileChance) return { state: s, notes: [{ why: 'silent:chance', cue: null }] };
+    const cue: VoiceCue = { key: missileLineKey(lang), lang, speaker: 'air', trigger: 'missile', priority: 'order', at: null };
+    const state: DirectorState = { ...s, missileAt: nowMs, spoke: { ...s.spoke, [`${lang}.air`]: nowMs } };
+    return { state, notes: [{ why: 'line', cue }] };
+  }
+  return { state: s, notes: [] };
 }

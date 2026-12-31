@@ -72,7 +72,7 @@ def main():
 
     def commercial(source):
         failures = []
-        man = {"voices": {"lines": {"he.common.ack": {"variants": [{"file": "voice/he/common/ack_01a.ogg", "source": source}]}}}}
+        man = {"voices": {"lines": {"he.common.ack": {"variants": [{"file": "voice/he/common/ack_09a.ogg", "source": source}]}}}}
         mod.check_commercial(man, failures)
         return failures
 
@@ -87,7 +87,7 @@ def main():
     # AU-10: the commercial manifest. What the release step ships is the
     # shipped manifest with every unconfirmed variant taken out; it must pass
     # the commercial gate, and the files it leaves out are exactly the
-    # ElevenLabs voice takes (five takes on four keys, two encodings each) and, since GH-2156, the theme and its two
+    # ElevenLabs voice takes (four takes on three keys, two encodings each) and, since GH-2156, the theme and its two
     # beds (marked "licence unconfirmed (item 3)"): five files, the mp3 and two encodings of each bed.
     # The ElevenLabs sound effects (GH-782) were cleared on 25 Oct 2026 (a paid
     # plan, the lead's word) and are in the manifest, not left out.
@@ -102,12 +102,12 @@ def main():
     mod.check_commercial(shipped_man, failures)
     check("...while the shipped manifest still fails it (the gate is not vacuous)", failures, "cannot ship in a commercial build")
     want = sorted(f"voice/he/{p}.{ext}" for p in ("infantry/move_01a", "infantry/attack_01a", "infantry/death_01a",
-                                                 "infantry/death_02a", "common/ack_01a") for ext in ("ogg", "m4a"))
+                                                 "infantry/death_02a") for ext in ("ogg", "m4a"))
     want += ["music/holding_the_perimeter.mp3"] + [f"music/holding_the_perimeter_{b}.{ext}" for b in ("calm", "battle") for ext in ("ogg", "m4a")]
     SUPPORT_TAKES = {"barrage_impact": 3, "strike_impact": 3, "jet_flyby": 4, "incoming_whistle": 2}
     want = sorted(want)
     ok = sorted(excluded) == want
-    print(f"{'ok  ' if ok else 'FAIL'} it leaves out exactly the ten ElevenLabs voice files and the theme with its two beds -> {sorted(excluded)}")
+    print(f"{'ok  ' if ok else 'FAIL'} it leaves out exactly the eight ElevenLabs voice files and the theme with its two beds -> {sorted(excluded)}")
     if not ok:
         bad.append("excluded files")
     sfx = sorted(f"{name}/{name}_0{i}.{ext}" for name, n in SUPPORT_TAKES.items() for i in range(1, n + 1) for ext in ("ogg", "m4a"))
@@ -119,16 +119,22 @@ def main():
     if not ok:
         bad.append("sfx kept")
     lines = stripped["voices"]["lines"]
-    ok = all(lines[k]["variants"] == [] for k in ("he.infantry.move", "he.infantry.death", "he.common.ack"))
+    ok = all(lines[k]["variants"] == [] for k in ("he.infantry.move", "he.infantry.death"))
     ok = ok and set(lines) == set(shipped_man["voices"]["lines"])
     print(f"{'ok  ' if ok else 'FAIL'} every key stays declared, its stripped takes an empty list (plays nothing)")
     if not ok:
         bad.append("stripped keys")
     # The lead's own recordings (9 Oct 2026; the "Medic!" call, 26 Oct 2026, GH-753) are his voice, not generated:
-    # they stay in a commercial build, the attack key keeping his take alone.
+    # they stay in a commercial build, the attack key keeping his take alone. His eight unit takes of Dec 2026 (GH-1904)
+    # stay too; the ack key holds his two alone since its generated take was removed (31 Dec 2026).
     kept = {k: [v["file"] for v in line["variants"]] for k, line in lines.items() if line["variants"]}
     ok = kept == {
         "he.infantry.attack": ["voice/he/infantry/attack_02a.ogg"],
+        "he.common.ack": ["voice/he/common/ack_02a.ogg", "voice/he/common/ack_03a.ogg"],
+        "he.crew.attack": ["voice/he/crew/attack_01a.ogg", "voice/he/crew/attack_02a.ogg"],
+        "he.crew.jeep": ["voice/he/crew/jeep_01a.ogg"],
+        "he.engineer.move": ["voice/he/engineer/move_01a.ogg"],
+        "he.air.missile": ["voice/he/air/missile_01a.ogg", "voice/he/air/missile_02a.ogg"],
         **{f"he.common.announce_{e}": [f"voice/he/common/announce_{e}_01a.ogg"]
            for e in ("defeat", "medic", "mission_start", "objective_active", "objective_complete", "reinforcements")},
     }

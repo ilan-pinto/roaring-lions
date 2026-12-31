@@ -2026,6 +2026,76 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.
 
+## Foot teams have bodies (GH-3293, GH-1360 slice S5c, 28 Dec 2026)
+
+Every foot type declares `mobility.footprint` as a CIRCLE (`half_length_tiles == half_width_tiles`), so foot teams take part
+in GH-421's separation as vehicles do: no push, stop at contact, the valve. The job rules above (GH-3322) are live from here.
+
+- **The radius is the lead's RULE (D3), not a table**: the measured idle half-diagonal (`unitFootprintTable()`), rounded up
+  to 0.05 tile, held to 0.25-0.45. `tools/src/foot_footprint.test.ts` keeps each team's measurement and radius as literals.
+  **A re-exported foot mesh turns it red on purpose**; its message says what to write. `validate:data`
+  (`tools/validate_footprint.mjs`) requires a body on every ground type, a circle on every foot type, and r <= 0.5
+  (`INFANTRY_SPACING` / 2: above it, neighbouring formation slots would be in contact and no formation would dress).
+- **One more pair exemption**: a medic delivering a casualty and the same-side carrier he hands it to (`medDeliversTo`), so
+  the hand-over at a carrier's tail needs no valve.
+- `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
+  type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.
+
+### Two teams on crossing courses walk through each other (GH-3293, 30 Dec 2026)
+
+The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What to know before touching it:
+
+- **It is the one place two bodies are let inside each other on purpose.** Two foot circles of one side, both
+  walking (`sepMoves`), courses more than 45 degrees apart, goals further apart than the bodies touch. Never two
+  sides (enemies; a squad and civilians). Everything else is
+  held off as before: a standing, halted, kneeling, pinned or routed team, any vehicle (a round one included), any
+  hull, two teams walking the same way, two teams bound for one point.
+- **Course is the road, not the facing**: the flow field's direction on the team's tile, or the line to the goal on
+  the last stretch (`sepSetCourse`, read once a tick in `buildSepGrid` into the scratch rows `sepCrsX/Y` and
+  `sepDstX/Y`). `sepCrossing` reads only those, so the answer is the same for both teams whichever is stepped first.
+  It draws no random number. Exactly 45 degrees is NOT crossing (two field directions one compass step apart).
+- **`sepThru` on a circle is the pass**: 0, or 1 to 120 (ticks since the pass began, plus one), or 255 (ran out). A
+  hull's states in the same column are gated by `sepIsHull`; no circle is ever given one. While 1 to 120 the team
+  does not kneel (`stepBrace`) and does not halt to fire (`sepHaltRefused`). `sepAgePasses` runs once a tick before
+  anything moves: clear of every round body ends the pass; time pinned does not count. **When it ends or runs
+  out a pass there it reads the team's course again**: the grid read it while the pass was still owed, and a team
+  that halts this tick must be a standing team for all of it, or id order decides whether it walks.
+- **The limit is six seconds (`SEP_THRU_TICKS`), not a hull halt's two.** With two, the urban smoke row left about
+  one pair a run down inside each other (25 pair-seconds a run; 2 with six) and no row moved.
+- **The snapshot bytes pin moved once** (194989695 to 94221712, read on the tree with save epoch 12): four scratch rows change the schema digest, so
+  a save from before is refused by digest. No golden hash moved (no pinned world has two foot bodies crossing).
+
+The §5.7 urban rows, 2:1, base roster. Sixty gate seeds (62000 to 62059) and 240 fresh ones (62300 to 62539), with
+exact 95% ranges:
+
+| | plain, gate seeds | smoke, gate seeds | plain, 240 fresh | smoke, 240 fresh |
+|---|---|---|---|---|
+| dev (no foot bodies) | 30% (19 to 43) | 100% (94 to 100) | 28.8% (23.1 to 34.9) | 98.8% (96.4 to 99.7) |
+| foot bodies, no crossing rule | 83% (72 to 92) | 68% MISS (55 to 80) | 73.8% (67.7 to 79.2) | 73.8% (67.7 to 79.2) |
+| foot bodies with the crossing rule | 38% (26 to 52) | 98% (91 to 100) | 44.2% (37.8 to 50.7) | 98.8% (96.4 to 99.7) |
+
+**The plain row is easier than on dev with the rule: 8 points on the gate seeds, 15 on the fresh ones, and the
+fresh ranges do not overlap.** Both are inside the band (at most 85%, and 15 points under 3:1's 100%). At max tier
+the gate seeds read 45% and 100% (dev 42% and 93%).
+
+What still rests overlapped in those rows (squad-pair seconds a run, both standing): dev 710, bodies with no
+crossing rule 173, with the rule 309 plain and 76 with smoke. Nearly all of it is GH-421's valve (a team that
+walks into a STANDING team, waits two seconds and goes through, then halts to fire inside it), which the rule
+makes more of in the plain row because more squads reach the fight. The rule's own residue, pairs that came out of
+a pass both stopped: 1.8 pair-seconds a run plain, 2.1 with smoke.
+
+**A halted body drops its goal (`haltUnit`).** `sepAtContact` ends a leg behind a stopped body bound for the same tile
+and nearer to it: the head of a queue. A unit halted on the way kept that goal, so the next one sent to the tile
+stopped behind it with its order done, 28 tiles short in one case. Tanks did it before teams had bodies. `haltUnit` now
+writes the unit's own position as its goal, for a ground unit with a footprint only, so no golden hash moved. One
+mission felt it: in Jurf Nadi II two patrol cells share a beat, and the fault used to turn the second one back from a
+halted first; it now walks round and joins the fight.
+
+Not closed, each constructed or seen: a player's stop order to both teams in mid-pass (obeyed at once); a pass
+that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
+from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
+would close all three and the valve's residue with them; it is not built.
+
 ## Explosive devices (GH-7; the design is GH-2791, accepted 20 Dec 2026)
 
 A device is a hidden hazard on a tile, not a unit. It has its own table (`packages/sim/src/devices.ts`, `MAX_DEVICES` 16) and

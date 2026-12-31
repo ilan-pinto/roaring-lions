@@ -340,7 +340,8 @@ describe('the economy runtime (N3 Task 3)', () => {
     // GH-2786: Sarim's tel_marum table re-authored after GH-2750: the KDF host's room spawns that table, so its world moved. Was -1731130541. wadi_tarfan did not move.
     // Re-pinned for GH-2990: Sarim's wadi_tarfan table is its own (`VERSUS_SARIM_WADI_TARFAN`, the generic one without its last rocket battery), so this room
     // spawns one unit fewer; with the map's row taken out of `SARIM_BY_SEATS` the old value reads back (watched). Was wadi_tarfan -1414091855. tel_marum did not move.
-    const VERSUS_ECONOMY_PINS =[['tel_marum', 1452728152], ['wadi_tarfan', 633547000]] as const;
+    // Re-pinned for GH-3293: the tel_marum Sarim table's second Kornet line stands at dx 1 (was 3). Was tel_marum 1452728152. wadi_tarfan did not move.
+    const VERSUS_ECONOMY_PINS =[['tel_marum', 690151256], ['wadi_tarfan', 633547000]] as const;
     for (const [map, pin] of VERSUS_ECONOMY_PINS) {
       const w = buildMatchWorld(config(map, ['kdf', 'sarim'], 20260727));
       run(w, 200);

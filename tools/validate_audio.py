@@ -27,8 +27,8 @@ Checks (all fail the build):
                   and, when ffmpeg is on PATH, the track's measured true
                   peak plus its trim at or under -1 dBTP (the skip is named).
   9. COMMERCIAL (`--commercial` only) -- no variant whose `source` says its
-                  licence is not yet confirmed: the five ElevenLabs takes on
-                  four voice keys (D5, A3) stay out of a commercial build
+                  licence is not yet confirmed: the four ElevenLabs takes on
+                  three voice keys (D5, A3) stay out of a commercial build
                   until it is. `--commercial-manifest OUT` writes the
                   manifest a commercial build ships -- every such variant
                   taken out, its key kept with what is left (an empty list

@@ -12,6 +12,6 @@
     "figures": 1,
     "wounds": { "wound_chance": 0.6, "bleed_s": 60, "type": "civilians", "in_place": true }
   },
-  "mobility": { "speed_tiles_s": 0.8, "turn_rate_deg_s": 360 },
+  "mobility": { "footprint": { "half_length_tiles": 0.25, "half_width_tiles": 0.25 }, "speed_tiles_s": 0.8, "turn_rate_deg_s": 360 },
   "sensors": { "optics": 0.5, "sight_tiles": 4, "signature": 0.7, "firing_signature_mult": 1.0 }
 }
