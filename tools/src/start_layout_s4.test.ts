@@ -50,15 +50,12 @@ const MAX_VERSUS_MOVE_TILES = 19.5;
 
 const FACING_OF: Record<StartFront, [number, number]> = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] };
 
-/** The five free-play starts that keep an overlapping pair, and why: the free spot (`Sim.freeSpotNear`) sees a foot team as a POINT until S5c gives foot
+/** The three free-play starts that keep an overlapping pair, and why: the free spot (`Sim.freeSpotNear`) sees a foot team as a POINT until S5c gives foot
  *  their circles, and the opposition keeps `placeOnOpen`'s table positions (its bands are content, design 3.2), so a foot body beside a hull on the next tile
- *  stands inside the hull's body by up to the foot radius. `umm_zeitoun` and `umm_zeitoun_2` are the PLAYER's mortar team against the Lavi (the force stands
- *  against the southern ridge, so the rear rank overflows to the free spot: the same pair as `umm_zeitoun_1_recon` in `start_layout.test.ts`); the other three
- *  are the OPPOSITION's foot teams beside a gun truck or a technical on the map's edge rows. Each is `[unit, unit, depth in tiles]`. When S5c lands the pairs go,
+ *  stands inside the hull's body by up to the foot radius. All three are the OPPOSITION's foot teams beside a gun truck or a technical on the map's edge rows. Each is `[unit, unit, depth in tiles]`. (`umm_zeitoun` and
+ *  `umm_zeitoun_2` stood here for the player's mortar team against the Lavi until GH-3293 gave foot their circles.) When S5c lands the pairs go,
  *  the demotion check below fails, and the entry is deleted. */
 const FREE_PLAY_EXEMPT: Readonly<Record<string, readonly (readonly [string, string, number])[]>> = {
-  umm_zeitoun: [['mbt_lavi', 'mortar_team', 0.26]],
-  umm_zeitoun_2: [['mbt_lavi', 'mortar_team', 0.26]],
   bir_tarsha_5: [['militia_cell', 'gun_truck', 0.25], ['gun_truck', 'charge_squad', 0.2]],
   jurf_nadi_4: [['atgm_cell', 'technical', 0.13]],
   wadi_halam_3: [['militia_cell', 'gun_truck', 0.13]],

@@ -29,6 +29,9 @@ export const jn1Plan: Plan = (sim, rt, ids, at) => {
   // The sniper takes the belts where they stand or where they gather: first the road belt from the east ground, then whatever is left from the road's east side, out of reach of the cells' sight.
   mv(0, sniper, 38.5, 22.5);
   mv(75, sniper, 36.5, 10.5);
+  // GH-3293: the medic goes back to the east ground as the sniper comes up. A belt that has gathered in the north pen leaves a wounded man there, and
+  // from (39.5, 12.5) the medic sets off to him on its own: two belts see it, and the sniper two tiles away is caught with it (top tier, seed 424242).
+  mv(75, medic, 43.0, 17.0);
   when(at, 80, 400, () => belts.every(dead), () => sim.queueCommand({ kind: 'move', ids: aliveOf(sim, sniper), ...M(26.5, 10.5) }));
   mv(0, jeep, 41.5, 32.5);
   // The zikit reads the south and west of the quarter from outside the sight of anything in it: the patrol from the ring road, the south block's cell from the west edge, the west block's from the main lane's west end.
@@ -93,7 +96,15 @@ export const jn2Plan: Plan = (sim, rt, ids, at) => {
     });
   // Two squads and the medic walk the square's north side, outside the muster yard (its top edge is row 17), and stay out there: the Lavi and the gun do not want them in the crossing's fight.
   const go = (): void => {
-    chain(sim, at, () => shepherds, [[30.5, 13.5], [24.5, 13.5], [18.5, 14.5], [14.5, 14.5], [22.5, 14.5], [30.5, 22.5], [36.5, 30.5]], Math.ceil(Number(sim.tickCount) / 20), 500);
+    const square: [number, number][] = [[24.5, 13.5], [18.5, 14.5], [14.5, 14.5], [22.5, 14.5]];
+    // GH-3293: sent at 100 s with a lane cell still alive, the shepherds do not walk up the order road past it. A cell hurt at the crossing
+    // falls back to the lane's east houses, three to four tiles from that road (seed 1: to (27.6, 25.7)); it pins the first squad there, the
+    // squad falls back and stands, and the walk, which goes on when its first squad reaches each point, never reaches the square. They go
+    // north by the east ground instead, fourteen tiles from the lane, and come back the same way.
+    const pts: [number, number][] = clear()
+      ? [[30.5, 13.5], ...square, [30.5, 22.5], [36.5, 30.5]]
+      : [[41.5, 14.5], [30.5, 13.5], ...square, [30.5, 13.5], [41.5, 14.5], [36.5, 30.5]];
+    chain(sim, at, () => shepherds, pts, Math.ceil(Number(sim.tickCount) / 20), 500);
   };
   when(at, 3, 130, () => clear(), go);
   at(100, () => { if (!clear()) go(); });
@@ -102,13 +113,18 @@ export const jn2Plan: Plan = (sim, rt, ids, at) => {
     const p = posOf(sim, i);
     return p.x >= 27 && p.x < 35 && p.y >= 32 && p.y < 39;
   };
+  // A man who is down holds nothing (GH-707), so he does not count: on seed 21 one lay in the zone from the first push on, and with
+  // the crossing lost nobody was ever sent back to it (GH-3293). The shepherds are left to their walk until the residents are through: called
+  // back in the middle of it, they never took it up again.
   for (let s = 120; s < 700; s += 5)
     at(s, () => {
       const mine: number[] = [];
-      for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1 && !sim.unitTypes[sim.state.typeIdx[i]].isAir) mine.push(i);
+      for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1 && !sim.outOfFight(i) && !sim.unitTypes[sim.state.typeIdx[i]].isAir) mine.push(i);
       if (mine.some((i) => inZone(i) && sim.unitTypes[sim.state.typeIdx[i]].id !== 'jeep_shoded')) return;
       // The hull goes in with the rifles: nothing in the lane can hurt it, and its rounds on the ring road land outside the quarter.
-      sim.queueCommand({ kind: 'move', ids: aliveOf(sim, [...shepherds, ...seen, ...lavi]), ...M(31.5, 35.5) });
+      const walking = rt.objectiveStatus('residents_through') === 'active' ? shepherds : [];
+      const back = aliveOf(sim, [...shepherds, ...seen, ...lavi]).filter((i) => !walking.includes(i));
+      sim.queueCommand({ kind: 'move', ids: back, ...M(31.5, 35.5) });
     });
   if (process.env.JN_DBG)
     for (const t of [20, 40, 60, 90, 120, 140, 160, 180, 200, 220, 250, 300, 400, 500])
@@ -195,6 +211,9 @@ export const jn3Plan: Plan = (sim, rt, ids, at) => {
         sim.queueCommand({ kind: 'demolish', ids: [d], structure: next });
       }
     });
+  // GH-3293: the mortar's work is the firing position and the yard. With the workshop down it goes back to the east ground: left on the lane's east end
+  // at top tier it opens fire by itself on an occupied house of the main lane, and one round there is five Conduct of the ten (seed 424242).
+  when(at, 20, 500, () => rt.objectiveStatus('bring_the_workshop_down') === 'complete', () => sim.queueCommand({ kind: 'move', ids: aliveOf(sim, ids('mortar_team')), ...M(41.5, 14.5) }));
   // The workshop down, the rifles take the square from the north. The hull stays where it is, on the north lane: the second push's two vests run at the nearest thing of ours they can see, and from (10,3) that is the hull, not the rifles in the square; from the lane its gun is out of reach of every occupied house.
   // Re-ordered every ten seconds, for the ones short of the square (the camp's squads arrive one by one, and a squad that stopped to fight does not always go on).
   for (let s = 20; s < 700; s += 10)
@@ -258,7 +277,12 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
   });
   // The rifles go ON the vent: standing over it is what brings the stock up, and they are the ones to meet it.
   let cAt = 1e9;
-  when(at, 3, 300, () => gone(3) && gone(4), () => {
+  // GH-3293: but not under the tube. The hull is what silences it (by 26 to 39 s), and the vent is inside its reach. When the missile team's
+  // first round has stopped the hull or put its gun out (seeds 8 and 25: at 10 s, at (32.0, 33.3), 12.06 tiles from the tube with a
+  // twelve-tile gun), the tube stands until the camp's own tube has it (64 to 70 s), and two squads standing on the vent from 45 s were cut
+  // to 237 and 79 before an engineer came up. With the hull out, the rifles wait at the start line, out of the tube's reach, until it is down.
+  const hullUp = (): boolean => aliveOf(sim, lavi).some((h) => sim.state.mobilityKilled[h] === 0 && sim.state.firepowerKilled[h] === 0);
+  when(at, 3, 300, () => gone(3) && gone(4) && (hullUp() || quietAtC()), () => {
     cAt = Math.ceil(Number(sim.tickCount) / 20);
     sim.queueCommand({ kind: 'attackMove', ids: foot(), ...M(30.5, 27.5) });
   });

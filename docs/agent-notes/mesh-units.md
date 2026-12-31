@@ -1312,8 +1312,8 @@ drawn half-way shows its missing tiles black. The bounds:
   started one is marked for a whole upload, with its bitmap still open;
 - `wrecksReady()` (the capture precondition) empties the queue in the call: a started picture is finished, an unstarted one
   is three's to upload whole. A capture never waits on frames, and the stored pictures are of the same texture either way;
-- a node boot (`glRenderer === null`) queues nothing and uploads as before. **That is a written limit, not a fix**: the
-  stall is still there under `&gpu=`.
+- a node boot (`&gpu=`) uploads in the same 17 steps since GH-3302, through `RenderBackend.tiles` (below). A backend with no
+  tiles to offer, or a lost WebGPU device, gives every picture back to three, whole.
 
 Only the five ruins with their own base colour (apartment, clinic, hall, house, warehouse) queue: the other eleven draw with
 their standing building's textures and have nothing cold. (That sharing needs the pictures' names, which need SubtleCrypto:
@@ -1341,6 +1341,18 @@ corner) was refused at level 0, off by 109 of 255. Its timings on SwiftShader sa
 `cd tools && npx tsx src/perf/tiled-upload-probe.ts <out dir> --gpu=metal --port=5192 --reps=30 --three`. One thing only that
 run can settle: the allocation step also runs three's mipmap pass over the empty storage, which the raw page's schemes did
 not do in that step.
+
+**The node path (GH-3302, `backend/node-tile-upload.ts`).** three's own `copyTextureToTexture` cannot send a tile there: the
+node renderer runs `updateTexture(src)` first, which uploads the whole picture, the very stall. So the allocation is still
+three's (`initTexture` with `dataReady` false), and a tile goes by `device.queue.copyExternalImageToTexture` on WebGPU, or by
+the WebGL2 fallback's own backend copy, with the mipmap pass on the last tile only. `--three --arm=webgpu` and `--arm=webgl2`
+run the shipped module on the real node renderer. On SwiftShader (28 Dec 2026) both matched a whole upload at every level
+read, off by 0, in 17 steps; `--break=skip` was refused on both (109 of 255), and `--break=three` (three's own copy) was
+refused too. In the game, on SwiftShader, `&gpu=webgl2` on The Long Crest took one house's ruin up in 17 frames. **Not seen
+here: the game on WebGPU.** The software WebGPU device is lost in the first frames of any map, before a building is hit.
+The timing on a graphics card is owed as well: the run line above with `--arm=webgpu`, and in the game `&gpu=webgpu`,
+where `tiledUploadStats()` must read `steps` 17 for one ruin. Read `steps`, not `finished`: a picture whose copy threw
+(a `console.error` names it) is handed back to three and still counts in `finished`.
 
 **Not measured: the game.** No frame time of a falling house with the queue on has been read on a graphics card, and the
 acceptance run of GH-3146 (no frame over 33 ms from a ruin's texture, in GH-3100's conditions) is still owed. A run that
@@ -1392,7 +1404,11 @@ Now a type with an own-bake twin and an unsent full picture is HELD (`ThreeRende
   twin's A/B switch off let every hold go too;
 - a ruin that draws with a picture its standing type's hold is still sending has the rest sent before it stands (one
   stall, counted in `rushed`). No shipped type with a twin shares: the house's ruin has a picture of its own;
-- legacy renderer only; the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
+- on a node boot too (GH-3302), by three things its first version lacked, so that it held nothing there. The wait for the
+  first upload is a record of its own (`gltf-loader.ts`, `awaitsFirstUpload`), because a node boot never closes its bitmaps;
+  the node census leaves the hook that keeps it (`UploadRecordHook`); and a building is held before the backend exists,
+  because the game loads every building before `init`. **Not seen in the game**: only the tests have run it;
+- the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
 
 Graphics memory is unchanged in amount: 21.3 MiB, once, with the 16 MiB bitmap closed after the last tile; nothing for a
 house destroyed outright or a mission that never asks. It can be taken EARLIER than before: `fullArtWanted` does not ask
