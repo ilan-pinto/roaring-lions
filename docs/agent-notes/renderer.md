@@ -97,10 +97,18 @@ yours; each one records what the next phase inherits.
   lead on 2026-09-15; `lighting.ts`'s header and the spec's Deviations entry 3
   carry both retired alternatives with their measurements.
   The frame goes through `post-chain.ts`: `RenderPass → FogOfWarPass →
-  WorldGTAOPass (half resolution) → bloom (quarter resolution) → OutputPass →
+  WorldGTAOPass (a quarter of the frame on `high`) → bloom (quarter resolution) → OutputPass →
   SMAAPass`; AO, bloom and SMAA are present or not by preset. The corner vignette is
   not a pass: it is the last statement of `OutputPass`'s shader (`vignette-pass.ts`, GH-829),
   pixel-identical to the pass it replaced only because it rounds through half float first.
+  **The AO is scaled back up by depth (GH-3437).** A plain bilinear read of the quarter-size AO gave a thin light
+  edge the shade of the ground under it: dark dots, one a low-size texel. `AO_COMPOSITE_FRAGMENT` weighs the four
+  low-size taps by their depth against the pixel's (`ao-upsample.ts`, full within two AO texels of the world, nothing
+  from four; `ao-upsample.test.ts` runs the GLSL), and a pixel no tap matches is unshaded. Where all four match, the
+  hardware value stands. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
+  so `WorldGTAOPass` copies it into the OTHER composer target's depth texture first (no new memory; sampling it in
+  place is a feedback loop that drops the draw). `createPostChain` reads which buffer the scene went to off the render
+  pass each frame. The node composite is unchanged: it denoises at full size, a different fault surface.
   **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
   smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
   `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as
