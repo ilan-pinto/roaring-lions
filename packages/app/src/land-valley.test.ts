@@ -8,7 +8,8 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { crownMask, liftCrowns } from '@lions/render/terrain';
+import { crownMask, DECOR_MARSH, liftCrowns } from '@lions/render/terrain';
+import type { TerrainTones } from '@lions/render';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -80,40 +81,45 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
     expect('valley' in boot(bare(mapOf('ein_qasab'))).choice.options.terrainTones).toBe(false);
   });
 
-  it('reaches the drawn ground: the silt is in the vertex colours', () => {
+  it('reaches the drawn ground: the silt is in the vertex colours at the water', () => {
     // Falsify: `landBake: true` left out of the valley's tones.
-    const colours = (json: MapJson): Float32Array => {
-      const parsed = parseMap(json);
+    const parsed = parseMap(mapOf('ein_qasab'));
+    const water: { x: number; y: number }[] = [];
+    for (let t = 0; t < parsed.decor.length; t++) if (parsed.decor[t] === DECOR_MARSH) water.push({ x: t % parsed.width, y: Math.floor(t / parsed.width) });
+    expect(water.length).toBeGreaterThan(20);
+    /** Tiles from a point to the nearest `~` tile: 0 on one. */
+    const fromWater = (px: number, pz: number): number =>
+      Math.min(...water.map((w) => Math.hypot(Math.max(w.x - px, 0, px - (w.x + 1)), Math.max(w.y - pz, 0, pz - (w.y + 1)))));
+    /** How much greener than red the ground is, on average, over the ground just off the water. */
+    const greenAtTheWater = (tones: TerrainTones): number => {
       const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
       applyTerrain(parsed, sim);
       const typeIdx = new Map<string, number>();
       for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
       for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
       const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
-      const tones = boot(json).choice.options.terrainTones;
-      const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, paletteColor('shadow.1'), crown, true);
-      return Float32Array.from(built.composed.ground.colors);
-    };
-    const json = mapOf('ein_qasab');
-    const muddy = colours(json);
-    // The same block with the layers taken out again: only the bake differs.
-    const parsed = parseMap(json);
-    const tones = boot(json).choice.options.terrainTones;
-    const unbaked = without(tones, 'landBake');
-    const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
-    applyTerrain(parsed, sim);
-    const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
-    const flat = Float32Array.from(
-      composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, unbaked, paletteColor, paletteColor('shadow.1'), crown, true).composed.ground.colors
-    );
-    // A greyer ground: the silt takes some of the green out, over the whole build (which lays its vertices differently when baked,
-    // so they are not compared one for one).
-    const green = (c: Float32Array): number => {
+      const ground = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tones, paletteColor, paletteColor('shadow.1'), crown, true).composed.ground;
       let sum = 0;
-      for (let o = 0; o < c.length; o += 3) sum += (c[o + 1] as number) - (c[o] as number);
-      return sum / (c.length / 3);
+      let n = 0;
+      // By triangle, so a corner on the water's line counts with the land it belongs to: the water's own tiles are brown already.
+      for (let k = 0; k < ground.indices.length; k += 3) {
+        const corners = [0, 1, 2].map((c) => (ground.indices[k + c] as number) * 3);
+        const mid = (axis: number): number => corners.reduce((a, o) => a + (ground.positions[o + axis] as number), 0) / 3;
+        const d = fromWater(mid(0), mid(2));
+        if (d <= 0 || d > 0.25) continue;
+        for (const o of corners) {
+          sum += (ground.colors[o + 1] as number) - (ground.colors[o] as number);
+          n++;
+        }
+      }
+      expect(n).toBeGreaterThan(50);
+      return sum / n;
     };
-    expect(green(muddy)).toBeLessThan(green(flat) * 0.97);
+    const tones = boot(mapOf('ein_qasab')).choice.options.terrainTones;
+    // A greyer rim: the silt takes green out of the ground beside the water.
+    const unbaked = greenAtTheWater(without(tones, 'landBake'));
+    expect(unbaked).toBeGreaterThan(0);
+    expect(greenAtTheWater(tones)).toBeLessThan(unbaked * 0.92);
   });
 
   it('the renderer hands the flag to the terrain: without it the same tones bake another ground', () => {
