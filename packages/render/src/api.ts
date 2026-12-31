@@ -138,6 +138,16 @@ export interface TerrainTones {
    */
   cliffs?: true;
   /**
+   * GH-3389: the cut cliffs are a wind-worn sandstone bank and not jointed limestone (a map's `land.cliffs: "worn"`, which
+   * sets `cliffs` too): `TerrainInput.cliffsWorn`. Absent on every other map.
+   */
+  cliffsWorn?: true;
+  /**
+   * GH-3187: how much the cut cliffs' outline curves (a map's `land.outline`), handed to the terrain builders as
+   * `TerrainInput.cliffsRound`. Absent: it follows the tiles.
+   */
+  cliffsRound?: 'gentle' | 'strong';
+  /**
    * GH-3187: how much of a land block's small growth is drawn, by the player's preset (the app's `landTonesFor`). Absent on
    * High and on every map without a block: everything. `medium`: one bush of each group of scrub at a wall's foot. `low`:
    * no scrub at a wall's foot and nothing on the rims of the cut rock. Handed on as `TerrainInput.landDetail`.
@@ -169,6 +179,19 @@ export interface TerrainTones {
    */
   landform?: true;
   /**
+   * GH-3389 (the olive basin): the land field lays tilled earth under a grove and a little past its edge, and the ground
+   * draws a grove tile as open ground under it (`TerrainInput.landOrchard`). Only the app's `land-ground.ts` sets it, on a
+   * map with the land ground whose own `grove` key is the olive, and only where the land program is drawn.
+   */
+  landOrchard?: true;
+  /**
+   * GH-3389: the map's groves are worked orchards, so no wild shrub grows on their tilled floor: a grove tile whose tree
+   * is left out draws its low shrub only beside a road or a building, and an open tile beside a grove draws no bush
+   * (`TerrainInput.landTilled`). Only the app's `landTonesFor` sets it, with `clumps`, on a map whose own `grove` key is
+   * the olive, and on every preset: it is what holds such a map to a fifth more objects than it draws without the block.
+   */
+  landTilled?: true;
+  /**
    * GH-3325 (the coastal plain's ground, `land.ground: "coast"`); only the app's `land-ground.ts` sets these four.
    * `landFields`: the land field lays out field soil in patches and dust near buildings (`TerrainInput.landFields`), today's
    * trees stay where they stand, and the map's own edge takes the open ground's tone. `earthStrength`: how much of the
@@ -190,6 +213,9 @@ export interface TerrainTones {
    *  program, which would draw both twice. */
   landBake?: true;
   calmScatter?: readonly [string, string];
+  /** GH-3389: the worn paths' tone (a resolved colour) on this ground, in place of the decal table's own (`DECAL_PALETTE_KEYS.wear`,
+   *  or the wet table's in rain). Only `land-ground.ts` sets it, on calm ground; without it a path is drawn as ever. */
+  wear?: string;
   soilSoft?: true;
   /**
    * The ground macro field's two hue targets, `[bright, dark]`, as resolved

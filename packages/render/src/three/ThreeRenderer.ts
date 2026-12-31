@@ -351,7 +351,7 @@ import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terr
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
 import { readBackdropKit } from './terrain/backdrop-load';
 import { buildScatterTiled, scatterTileEmitter, spliceScatter } from './terrain/scatter';
-import { changedTerrainTiles, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
+import { changedTerrainTiles, spliceGroundMask, spliceMask, terrainBuildState, wholeBuilds, type TerrainBuildState } from './terrain/incremental';
 import type { TiledMeshData } from './terrain/tiled-mesh';
 import { buildBuildings, type StructureFootprint } from './terrain/buildings';
 import {
@@ -2202,6 +2202,8 @@ export class ThreeRenderer implements Renderer {
               meanOf(),
               albedo.tiles
             );
+            // GH-3424: a textured skirt is a program of its own, and this image can land after the first frame's warm-up.
+            if (!this.disposed) this.warmPrograms('skirt', this.skirtMesh);
           }
           // The minimap's photograph is of ground that did not have this
           // texture on it, so it is dropped here for the same reason the
@@ -2514,7 +2516,7 @@ export class ThreeRenderer implements Renderer {
     if (surface === null || decor === null) return null;
     if (this.cliffMarks === null || this.cliffMarks.surface !== surface || this.cliffMarks.decor !== decor) {
       // The levels the cliffs were cut from: under a hump, the ground's beside it (`drawnRidges`).
-      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true };
+      const input: TerrainInput = { width: this.sim.width, height: this.sim.height, decor, elevation: this.drawnRidges()?.levels ?? this.retained.elevationLevels, blocked: this.sim.blocked, cover: this.sim.cover, cliffs: true, ...(this.opts.terrainTones.cliffsRound !== undefined ? { cliffsRound: this.opts.terrainTones.cliffsRound } : {}) };
       this.cliffMarks = { surface, decor, cliff: cliffContext(input, surface) };
     }
     return this.cliffMarks.cliff;
@@ -4003,7 +4005,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -5609,6 +5612,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
+    this.warmScenePrograms();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -8091,7 +8095,10 @@ export class ThreeRenderer implements Renderer {
     // GH-3088: how big the burst is comes from the weapon's step (`structure_hits` in `munitions.json`): a round the class
     // table maps keeps its own size, one it does not (a 30 mm cannon, a Kornet, an RPG-7) takes the direct_he row scaled by
     // its step's cube-root. A step with no burst (small arms, an MG) throws none; its hit is drawn at the face (below).
-    const hitStep = atStruct && wp !== undefined ? structureHitStepOf(wp.id) : null;
+    // GH-3297: none of the records below is made for a round the sim says will miss (`willHit`). A miss damages no
+    // building (splash reaches units only), so it has no `structureHit` of its own, and a record left behind was claimed by
+    // the same shooter's next hit: a machine gun's round drawn as the tank shell that missed.
+    const hitStep = atStruct && e.willHit && wp !== undefined ? structureHitStepOf(wp.id) : null;
     if (hitStep !== null && !hitStep.burst && cls !== WEAPON_CLASS.demolition) {
       if (this.structPuffShotTick.size > 512) for (const [k, t] of this.structPuffShotTick) if (e.tick - t > 40) this.structPuffShotTick.delete(k);
       this.structPuffShotTick.set(e.shooter * 65536 + (e.structure as number), e.tick);
@@ -8123,7 +8130,7 @@ export class ThreeRenderer implements Renderer {
     }
     // GH-1197 P4: an indirect round fired AT a building (not a cluster carrier) is matched to its hit too: it punches
     // the roof. Its flight is the sim's own speed (`SHELL_PROFILES`, the copied PROJ_SPEED).
-    if (atStruct && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
+    if (atStruct && e.willHit && wp !== undefined && wp.submunitions === null && shellKind !== null && shellKind !== 'missile' && isIndirectShell(shellKind)) {
       const m = weaponMunition(wp);
       if (m !== null) {
         const sx = fx.toNumber(st.posX[e.shooter]);
@@ -9485,7 +9492,7 @@ export class ThreeRenderer implements Renderer {
   /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
    *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
   private drawnRidges(): DrawnRidges | null {
-    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height);
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height, this.opts.terrainTones.cliffsRound);
   }
 
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
@@ -14117,6 +14124,24 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /**
+   * GH-3424 (the first full zoom-out): three compiles a program the first time it DRAWS an object, so whatever stood out of view
+   * since boot -- soldier rigs, vehicle instance sets, their outlines -- paid in the one frame the camera pulled back (11 programs,
+   * about 160 ms on `milh_flats_l`). The first frame's updates have just placed them all: compile the whole scene once, in view or
+   * not, hidden or not. Once, by the warmer's key: a later frame is one key read, and anything made later has its own warm-up or
+   * compiles where it did before.
+   */
+  private warmScenePrograms(): void {
+    this.warmPrograms('scene', this.scene);
+  }
+
+  /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */
+  private warmPrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(key, root, this.viewCamera, this.scene);
+  }
+
   /** GH-3403: which of the two decor sets draws at this zoom. */
   private stepFarDecor(): void {
     const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
@@ -15941,7 +15966,11 @@ export class ThreeRenderer implements Renderer {
     }
     const pool = this.debris;
     if (pool === null) return 0;
-    const t = debrisThrowFor(row.debris, m.splash, row.reference_splash_tiles, dustMul);
+    // GH-3298: a wall's pieces are the STEP's, not the weapon's game splash (`dustMul` is the step's scale): a missile or an
+    // RPG throws its class row at the reference size, so one with a short `splash_tiles` (a Hellfire) throws no less than one
+    // with none. The drawn ring and a ground burst stay on the splash.
+    const stepSized = m.cls === 'direct_he' || m.cls === 'missile_he';
+    const t = debrisThrowFor(row.debris, stepSized ? row.reference_splash_tiles * dustMul : m.splash, row.reference_splash_tiles, dustMul);
     const n = t.clods + t.chunks;
     const keys = wallMasonryKeysFor(type.color);
     const plans: DebrisPlan[] = [];
@@ -18885,7 +18914,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null
@@ -19648,7 +19677,7 @@ export function composeTerrainFrom(
   // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
   const cut = tones.cliffs === true;
   const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
-  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height, tones.cliffsRound);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
@@ -19682,11 +19711,19 @@ export function composeTerrainFrom(
     ...(tones.clumps === true ? { clumps: true as const, ...(tones.treeClear !== undefined ? { treeClear: tones.treeClear } : {}) } : {}),
     // GH-3187: cliffs cut into blocks; no key at all on a map without `land.cliffs`.
     ...(tones.cliffs === true ? { cliffs: true as const } : {}),
+    // GH-3389: and worn round, a sandstone bank.
+    ...(tones.cliffsWorn === true ? { cliffsWorn: true as const } : {}),
+    // GH-3187: and its outline curved; no key at all on a map without `land.outline`.
+    ...(tones.cliffsRound !== undefined ? { cliffsRound: tones.cliffsRound } : {}),
     // GH-3187: how much of the block's small growth the preset draws; no key at all on High or without a block.
     ...(tones.landDetail !== undefined ? { landDetail: tones.landDetail } : {}),
     // GH-3187: and its ground laid out by the land field.
     ...(tones.landform === true ? { landform: true as const } : {}),
     ...(tones.landFields === true ? { landFields: true as const } : {}),
+    // GH-3389: tilled earth under an olive grove.
+    ...(tones.landOrchard === true ? { landOrchard: true as const } : {}),
+    // GH-3389: and no wild shrub on its floor, on every preset.
+    ...(tones.landTilled === true ? { landTilled: true as const } : {}),
     ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
     ...(tones.valley === true ? { valley: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
@@ -19711,8 +19748,9 @@ export function composeTerrainFrom(
   const frozen = retain === 'chunks' ? { blocked: input.blocked.slice(), cover: input.cover.slice() } : undefined;
   const sourceInput: TerrainInput = frozen === undefined ? input : { ...input, blocked: frozen.blocked, cover: frozen.cover };
   if (prev !== null && changed !== null) {
-    const dirty = spliceMask(changed, input.width, input.height);
-    dirtyTiles = dirty;
+    dirtyTiles = spliceMask(changed, input.width, input.height);
+    // A whole-map build is spliced tile by tile, so it takes the closer mask; a chunk is cut again whole, so it takes the wide one.
+    const dirty = retain === 'whole' ? spliceGroundMask(changed, prev, input, surface) : dirtyTiles;
     rebuiltTiles = 0;
     for (let t = 0; t < dirty.length; t++) rebuiltTiles += dirty[t];
     if (retain === 'whole') {

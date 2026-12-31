@@ -74,7 +74,7 @@ import { panel } from './panel';
 import { importWithRetry } from '../shell/chunk';
 import type { SettingsDeps } from './settings-panel';
 
-/** What Save and quit came to: null (kept, and on its way out), a refusal line, or `{ declined: true }` (the player would not replace another mission's save). */
+/** What Save and quit came to: null (kept, and on its way out), a refusal line, or `{ declined: true }` (the player would not replace the stored save). */
 export type SaveOutcome = string | null | { declined: true };
 
 export interface PauseDeps {
@@ -99,8 +99,8 @@ export interface PauseDeps {
   onRestart?: () => void;
   /**
    * GH-1393: Save and quit. Present only for a mission that can be saved (a campaign mission with a ledger, not the tutorial, a sandbox or a
-   * match). Resolves to null when the mission was saved AND read back, in which case the caller leaves; to `{ declined: true }` when another
-   * mission's save was in the slot and the player would not replace it; otherwise to the line to show: the
+   * match). Resolves to null when the mission was saved AND read back, in which case the caller leaves; to `{ declined: true }` when the slot held
+   * another mission's save, or this one's from further on, and the player would not replace it; otherwise to the line to show: the
    * menu stays open and the mission is not left, so a refused write costs the player nothing. The words are the caller's (`t()` keys), never a
    * reason code.
    */

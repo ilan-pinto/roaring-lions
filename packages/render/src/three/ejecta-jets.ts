@@ -71,7 +71,8 @@ export const JET_STRETCH_S = 0.2;
 /** A fire lobe trails this share of the way back to the blast (`stretch_s` < 0): the lobes and the soot they turn to are spikes
  *  that hold their shape as they slow, not round blobs. */
 export const LOBE_TRAIL = -0.5;
-/** The lobes of a class with jets: at least this many, thrown evenly round (`ring`), at least this fast (tiles/s, before drag). */
+/** The lobes of a class with jets: at least this many, thrown evenly round (`ring`), at least this fast (tiles/s, before drag),
+ *  unless the layer names its own floor (`jets_radial_min`, GH-3292). */
 export const LOBE_MIN_COUNT = 5;
 export const LOBE_MIN_RADIAL = 3.5;
 /** A jet's billows live this share of its TIP's flight: the tip is gone before it lands, so the star stays crisp. */
@@ -319,11 +320,12 @@ export function jetsBody(layers: readonly FlipbookLayerSpec[], fireballLife = FI
         continue;
       }
       const v = l.velocity;
+      const floor = l.jets_radial_min ?? LOBE_MIN_RADIAL;
       out.push({
         ...l,
         count: Math.max(l.count, LOBE_MIN_COUNT),
         stretch_s: LOBE_TRAIL,
-        velocity: { ...v, radial: [Math.max(v.radial[0], LOBE_MIN_RADIAL), Math.max(v.radial[1], LOBE_MIN_RADIAL)], ring: true, ring_jitter_rad: v.ring_jitter_rad ?? 0.6 },
+        velocity: { ...v, radial: [Math.max(v.radial[0], floor), Math.max(v.radial[1], floor)], ring: true, ring_jitter_rad: v.ring_jitter_rad ?? 0.6 },
       });
       continue;
     }

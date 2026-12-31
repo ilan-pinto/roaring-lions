@@ -66,6 +66,9 @@ export interface FlipbookLayerSpec {
   scale: { base: number; per_power?: number; per_index_power?: number; rand?: number };
   /** The fireball scale is layer 0's `base + per_power * power`. */
   scale_from?: 'fireball';
+  /** GH-3292: on the thrown lobes, the slowest they leave sideways when the landing throws ejecta jets
+   *  (`jetsBody`), in place of the shared `LOBE_MIN_RADIAL`. */
+  jets_radial_min?: number;
   velocity: {
     /** Horizontal speed away from the origin, at a random heading -- or at
      *  heading `2 pi k / count (+ U(0, ring_jitter_rad))` when `ring`. */
