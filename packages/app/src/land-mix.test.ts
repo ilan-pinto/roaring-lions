@@ -89,7 +89,10 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     const base = tones(FILE);
     const one = tones(withLand(FILE, { rock_step: 1 }));
     expect([one.rockLit, one.rock, one.blocked]).toEqual(['#B8A182', '#8C7659', '#A28C6E']);
-    expect({ ...one, rockLit: '', rock: '', blocked: '' }).toEqual({ ...base, rockLit: '', rock: '', blocked: '' });
+    // The fourth tone a step brings is the shaded sides' own (`land-rock-shade.test.ts`).
+    const { rockShade, ...rest } = one;
+    expect(rockShade).toBeDefined();
+    expect({ ...rest, rockLit: '', rock: '', blocked: '' }).toEqual({ ...base, rockLit: '', rock: '', blocked: '' });
     const two = tones(withLand(FILE, { rock_step: 2 }));
     expect([two.rockLit, two.rock, two.blocked]).toEqual(['#A28C6E', '#75624A', '#8C7659']);
     // At dusk the two rock keys step once more, as every coast key does; the top's own tone does not (the theme's never did).
@@ -100,13 +103,13 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
   it('the rock top is DRAWN a step darker: limestone.4 without a step, limestone.5 with one, on a map given the block', () => {
     // The handed tone is not the drawn one: the top is the blocked tone 0.4 of the way to the lit rock, snapped to the palette.
     // Falsify: step `rockLit` and `rock` alone (drop the `blocked` line): the second line reads #B8A182.
-    // The block is written here: `deir_amun_3` waits for the rounder cliffs (the lead, 30 Dec 2026) and its file carries none.
+    // The block is written here: the map's own names step 2 and worn banks.
     const json: MapJson = { ...(maps.deir_amun_3 as MapJson), land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast', rock_step: 1 } };
     expect(rockTop(withLand(json, { rock_step: 0 }))).toBe('#B8A182');
     expect(rockTop(json)).toBe('#A28C6E');
   });
 
-  it('only beit_sahwan_2 names any of the three today (its dusk soil, GH-3325): every other map draws its ground\'s own numbers', () => {
+  it('beit_sahwan_2 (its dusk soil, GH-3325) and the eight maps of the plain name some of the three: every other map draws its ground\'s own numbers', () => {
     // Falsify: add `"soil": 0.4` to beit_sahwan_3.json: the list is one longer.
     const naming = Object.entries(maps)
       .filter(([, m]) => {
@@ -114,7 +117,8 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
         return land !== undefined && (land.soil !== undefined || land.dust !== undefined || land.rock_step !== undefined);
       })
       .map(([id]) => id);
-    expect(naming).toEqual(['beit_sahwan_2']);
+    const plain = ['deir_amun', 'deir_amun_2', 'deir_amun_3', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter'];
+    expect(naming.sort()).toEqual(['beit_sahwan_2', ...plain]);
   });
 });
 

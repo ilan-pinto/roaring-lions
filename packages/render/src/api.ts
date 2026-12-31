@@ -210,6 +210,12 @@ export interface TerrainTones {
    *  program, which would draw both twice. */
   landBake?: true;
   calmScatter?: readonly [string, string];
+  /**
+   * GH-3390: the tone (a resolved colour) of a cut bank's sides where they are turned from the sun, and the unit direction to
+   * the sun that decides which are (`terrain/rock-shade.ts`). The rock's top and its sunlit sides keep their own tone. The app's
+   * `land-ground.ts` sets it, and only on a map that darkens its rock (`land.rock_step` above 0). Absent, not a byte moves.
+   */
+  rockShade?: { readonly tone: string; readonly sun: readonly [number, number, number] };
   /** GH-3389: the worn paths' tone (a resolved colour) on this ground, in place of the decal table's own (`DECAL_PALETTE_KEYS.wear`,
    *  or the wet table's in rain). Only `land-ground.ts` sets it, on calm ground; without it a path is drawn as ever. */
   wear?: string;

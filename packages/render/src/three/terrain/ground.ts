@@ -78,6 +78,7 @@ import { landBakedColour, landBakeVaries, landSample, landSoilShare, LAND_EARTH_
 import { buildTiledMesh, spliceTiledMesh, type TiledMeshData, type TileEmitter, type TileSink } from './tiled-mesh';
 import { cliffContext, crownEdgeMask, crownRockWeightAt, pushCliffStones, pushCliffTile, CLIFF_EARTH_ROCK, CLIFF_TOP_LIFT } from './cliff';
 import { BEND_UNDER_SINK, bendVertices, pushRoundFloor } from './cliff-bend';
+import { shadeRock, type RockShade } from './rock-shade';
 import type { TerrainTones } from '../../api';
 
 export type { MeshData, TerrainInput };
@@ -328,6 +329,10 @@ export function groundTileEmitter(
           floor: hexToUnit(quantise(composite(background, tones.open, 1), quantisePalette(tones))),
         };
 
+  // GH-3390: the lighter tone of a bank's sides turned from the sun; null on every map but one that darkens its rock.
+  const rockShade: RockShade | null =
+    tones.rockShade === undefined ? null : { tone: hexToUnit(quantise(tones.rockShade.tone, quantisePalette(tones))), sun: tones.rockShade.sun };
+
   // The marsh's ragged shoreline (`shoreline.ts`): only a theme that has a
   // marsh tone, on a map that has a `~` tile, selects any tile, so every
   // other build runs the old path below on every tile.
@@ -492,6 +497,8 @@ export function groundTileEmitter(
         pushUnderlay(x, y, cliffShared.tread);
         pushRoundFloor(target, cliff.round, cliff.mask, surface, x, y, shoreOpen, WALL_ALBEDO_TOP);
       }
+      // After the bend, which turns the faces' normals.
+      if (rockShade !== null) shadeRock(target, from, rockShade, cliffShared.face, WALL_ALBEDO_ROCK);
       return;
     }
 
@@ -612,6 +619,7 @@ export function groundTileEmitter(
         edgeStone !== null && y === input.height - 1 && ridgeAt(x, y) ? SOUTH_NORMAL : UP_NORMAL
       );
     }
+    if (rockShade !== null && edgeStone !== null) shadeRock(target, firstTopVertex, rockShade, edgeStone, WALL_ALBEDO_ROCK);
   };
 }
 

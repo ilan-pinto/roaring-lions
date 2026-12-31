@@ -26,7 +26,7 @@
  * ground, `tools/validate_land.mjs`: `calm` the highland, `coast` the arid plain, GH-3325 below). A map without `land.ground`
  * is handed back the SAME options object, so its boot is today's to the bit. Presentation only: nothing here reaches the sim.
  */
-import type { RendererOptions } from '@lions/render';
+import { resolveTimeOfDay, sunDirectionFor, TIME_OF_DAY_PRESETS, type RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
@@ -112,6 +112,14 @@ export const COAST_GROUND = {
   tuft: 'limestone.5',
   haze: 'limestone.1',
 } as const;
+/**
+ * GH-3390: a bank's sides where they are turned from the sun, on a map that darkens its rock (`land.rock_step`). The sky's light
+ * alone reaches them, and in the darkened stone they drew near black by day: L* 5 of 100 on Deir Amun III, against 24 before the
+ * land block. `dust.0` is the palette's lightest warm key. The sky is blue, and the pale limestones, a little brighter, came
+ * out slate grey beside the brown rock. At a low sun the rock's top is dim itself and its sides were no darker than before the
+ * block: with `dust.0` a side stood as bright as the top (21 and 23 at dawn on I), so those hours take a small lift.
+ */
+export const ROCK_SHADE = { dawn: 'dust.3', day: 'dust.0', dusk: 'dust.3' } as const;
 /** The sand's own palette ramp, which the coast ground names so that the ground build may snap to it (`theme_only`). */
 export const COAST_GROUND_RAMP = 'sand';
 /**
@@ -168,8 +176,10 @@ export function withLandGround(
   const orchard = !coast && map.grove === ORCHARD_GROVE;
   // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
   const rockStep = map.land?.rockStep ?? 0;
+  const hour = resolveTimeOfDay(at.timeOfDay as RendererOptions['timeOfDay']);
+  const shade = rockStep > 0 ? { rockShade: { tone: color(ROCK_SHADE[hour]), sun: sunDirectionFor(TIME_OF_DAY_PRESETS[hour]) } } : {};
   const tones = isLowGround(asked)
-    ? lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep)
+    ? { ...lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep), ...shade }
     : coast
     ? {
         ...options.terrainTones,
@@ -183,6 +193,7 @@ export function withLandGround(
         rockLit: tone(rampStep(COAST_GROUND.rockLit, rockStep)),
         // Not at step 0, and never stepped again at dusk: a map that names no step keeps its theme's own blocked tone.
         ...(rockStep > 0 ? { blocked: color(rampStep(COAST_GROUND.rockTop, rockStep)) } : {}),
+        ...shade,
         haze: tone(COAST_GROUND.haze),
         decorColors: { ...options.terrainTones.decorColors, 'grass:foliage': tone(COAST_GROUND.tuft) },
         landform: true as const,

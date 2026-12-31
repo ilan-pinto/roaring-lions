@@ -34,6 +34,8 @@ export { sameTrackTiers, templateKey, type KitTiers, type KitTiersBySide } from 
 // VR-33: the ground colour of every order's route and marker -- backend-
 // neutral (zero imports), read by the app's cursor-agreement test.
 export { ORDER_GROUND_COLOR_KEY } from './order-ground';
+// GH-3390: where a time of day's sun stands, three-free: the app names it with the tone of a rock's shaded sides.
+export { TIME_OF_DAY_PRESETS, resolveTimeOfDay, sunDirectionFor } from './three/time-of-day';
 export { DebugOverlay } from './overlay';
 // ThreeRenderer is deliberately NOT re-exported here. It lives behind its own
 // entry point, `@lions/render/three`, so that `import '@lions/render'` does
