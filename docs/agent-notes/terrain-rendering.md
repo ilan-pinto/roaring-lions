@@ -893,8 +893,13 @@ smooth mudflat on the lowest level alone and no crack lines (the salt flat's rea
 - **The open ground keeps `limestone.3`.** Every black key is under the readability floor (15.6) against a unit's darkest parts, so the
   black is in rock, boulders and stones no bigger than 54 cm across, which lie flat and cannot read as cover.
 - **The rock top is not the key you give it.** The ground build lays the cut cliff's top and face at `blocked` 0.4 of the way to `rockLit`
-  and snaps it: `karst.4` with `karst.3` lands on `gunmetal.2`, blue-green. `mud.3` with `karst.3` lands on `karst.4`
-  (`land-basalt.test.ts` pins the drawn colour).
+  and snaps it: `karst.4` with `karst.3` lands on `gunmetal.2`, blue-green. Give both one key and it is drawn as named
+  (`karst.3` now, `land-basalt.test.ts` pins the drawn colour).
+- **No wandering summit edge here.** Under `cliffs` a rock summit's tone wanders onto the ground round it (`crownEdgeMask`). Black on pale
+  it read as a stain, so `lowGround: 'basalt'` has none: the dark ends at the top of the slope. The cut cliffs near both camps stay.
+- **A second rock colour for some boulders** is a `decorColors` key ending `:dark`, taken by `DECOR_DARK_SHARE` of that family's
+  models, chosen by where each stands. It is +0 draws.
+- **A knoll takes more stones** (`BASALT_KNOLL_STONES`) than the plain, beside its own four blobs; a cover tile takes none from here.
 - **Black rock costs dark squads contrast** (Metal, High, mean CIEDE2000 over the same pixels, today → basalt): on the flat a KDF squad
   26.5 → 26.1 and a Sarim squad 14.5 → 19.2; at the mesa foot 17.5 → 12.3 and 16.3 → 14.3; among the boulders 14.2 → 11.1 and
   5.4 → 3.4 (partly hidden both sides). The issue asks for at least today's, so the rock's tone is open for the lead.

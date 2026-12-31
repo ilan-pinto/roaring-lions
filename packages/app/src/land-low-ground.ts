@@ -25,14 +25,15 @@ export const LOW_GROUNDS = {
  * against a unit's darkest parts. The black is in the rock, the boulders and flat stones (`flecks`); `layer1` is the pale
  * mudflat and `layer2` the stony ring round it (the salt flat's own layout).
  */
-export const BASALT_GROUND = { open: 'limestone.3', macro: ['limestone.2', 'limestone.4'], layer1: 'karst.0', soil: 0.7, layer2: 'karst.2', dust: 0.35, flecks: ['karst.4', 'karst.3'], haze: 'limestone.1' } as const;
+export const BASALT_GROUND = { open: 'limestone.3', macro: ['limestone.2', 'limestone.4'], layer1: 'sand.0', soil: 0.7, layer2: 'karst.2', dust: 0.35, flecks: ['karst.4', 'karst.3'], haze: 'limestone.1' } as const;
 /**
- * Black rock. `karst` is theme-only, so the tones name its ramp. The cut cliff's top and face are not `top` as it stands: the
- * ground build lays it 0.4 of the way to `lit` and snaps that to the palette. From `karst.4` that landed on `gunmetal.2`, a
- * blue-green grey; from `mud.3`, a brown black, it lands on `karst.4`, which is what is drawn.
+ * Black rock, the mesa a shade lighter than the darkest so that dark squads at its foot stand out. `karst` is theme-only, so
+ * the tones name its ramp. The cut cliff's top and face are not `top` as it stands: the ground build lays it 0.4 of the way to
+ * `lit` and snaps that to the palette, so `top` and `lit` are one key and it is drawn as named. (From `karst.4` toward
+ * `karst.3` it lands on `gunmetal.2`, a blue-green grey.)
  */
-export const BASALT_ROCK = { lit: 'karst.3', shade: 'karst.4', top: 'mud.3', tuft: 'limestone.5' } as const;
-export const BASALT_ROCK_MODELS = { 'boulder:rock': 'karst.4', 'rock:rock': 'karst.4', 'slab:rock': 'karst.3' } as const;
+export const BASALT_ROCK = { lit: 'karst.3', shade: 'karst.4', top: 'karst.3', tuft: 'limestone.5' } as const;
+export const BASALT_ROCK_MODELS = { 'boulder:rock': 'karst.3', 'boulder:rock:dark': 'karst.4', 'rock:rock': 'karst.3', 'slab:rock': 'karst.3' } as const;
 export const BASALT_RAMP = 'karst';
 
 /** Lit and shaded rock, the rock top's blocked tone and the dry tufts: the coast's own keys. */

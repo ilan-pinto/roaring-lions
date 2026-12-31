@@ -429,6 +429,28 @@ describe('buildDecorMesh decorColors (GH-322)', () => {
     // The foliage batch had no key and is untouched.
     expect(colorsTexture(byName(g, 'decor-foliage'))).toBeNull();
   });
+
+  it('gives a share of a family a second colour, the smaller share, and none without the second key (GH-3395)', () => {
+    // Falsify: `DECOR_DARK_SHARE` -> 0, or 1; or `tintFor` never looks at the darker map.
+    const many: DecorPlacement[] = Array.from({ length: 80 }, (_, i) => ({ family: 'rock', variant: 0, x: i + 0.3, z: (i % 7) + 0.6, y: 0, yawTurns: 0, scale: 1 }));
+    const count = (colors: Record<string, string>): Map<string, number> => {
+      const rock = byName(buildDecorMesh(many, set, undefined, colors), 'decor-rock');
+      const c = new THREE.Color();
+      const out = new Map<string, number>();
+      for (let i = 0; i < many.length; i++) {
+        rock.getColorAt(i, c);
+        out.set(c.getHexString(), (out.get(c.getHexString()) ?? 0) + 1);
+      }
+      return out;
+    };
+    const base = new THREE.Color('#6E6960').getHexString();
+    const darker = new THREE.Color('#524E47').getHexString();
+    expect([...count({ 'rock:rock': '#6E6960' })]).toEqual([[base, 80]]);
+    const mixed = count({ 'rock:rock': '#6E6960', 'rock:rock:dark': '#524E47' });
+    expect((mixed.get(base) ?? 0) + (mixed.get(darker) ?? 0)).toBe(80);
+    expect(mixed.get(darker) ?? 0).toBeGreaterThan(8);
+    expect(mixed.get(darker) ?? 0).toBeLessThan(40);
+  });
 });
 
 describe('the wet foliage batch (GH-871 P4 T5): the direct witness', () => {

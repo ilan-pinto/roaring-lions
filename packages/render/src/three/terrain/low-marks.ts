@@ -5,6 +5,7 @@
  */
 import { tileHash } from '../../tile-hash';
 import { barShareAt, bedNear, lowGroundAt, lowPlanOf, type LowGroundPlan } from './low-ground';
+import { DECOR_KNOLL } from './shared';
 import type { TerrainInput } from './types';
 
 /** One mark: its centre in tiles from the tile's own centre, its four corners in tiles from that, and which of the two tones. */
@@ -47,6 +48,8 @@ export function barStones(input: TerrainInput, x: number, y: number): LowMark[] 
 /** GH-3395: the black stones of a basalt desert, tried on a tile of the plain, and on a tile of a boulder field. */
 export const BASALT_STONES = 14;
 export const BASALT_FIELD_STONES = 32;
+/** A knoll is cover: it takes far more stones than the plain, so it reads apart from it. */
+export const BASALT_KNOLL_STONES = 40;
 /** A stone's half width in tiles: 9 to 27 cm. Most are small (the roll is squared). */
 export const BASALT_STONE_R_MIN = 0.03;
 export const BASALT_STONE_R_SPAN = 0.06;
@@ -58,7 +61,9 @@ export function basaltStones(input: TerrainInput, x: number, y: number): LowMark
   const out: LowMark[] = [];
   const plan = lowPlanOf(input);
   const field = (input.boulder?.[y * input.width + x] ?? 0) !== 0;
-  for (let k = 0; k < (field ? BASALT_FIELD_STONES : BASALT_STONES); k++) {
+  const knoll = input.decor?.[y * input.width + x] === DECOR_KNOLL;
+  const count = field ? BASALT_FIELD_STONES : knoll ? BASALT_KNOLL_STONES : BASALT_STONES;
+  for (let k = 0; k < count; k++) {
     const dx = tileHash(x * 7 + k * 131 + 36011, y * 5 + k + 36107) - 0.5;
     const dz = tileHash(x * 5 + k + 36209, y * 7 + k * 137 + 36307) - 0.5;
     if (!field && lowGroundAt('basalt', plan, input.width, input.height, x + 0.5 + dx, y + 0.5 + dz)[0] > BASALT_FLAT_CLEAR) continue;

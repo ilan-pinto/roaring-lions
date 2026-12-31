@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { memoizeBatchCulling } from './batch-cull';
+import { tileHash } from '../../tile-hash';
 import { liftTone, rampMaterial } from '../world-materials';
 import { rampForDecorRole, type DecorMeshRole } from './decor-role';
 import type { DecorPlacement } from './decor-place';
@@ -332,13 +333,15 @@ function addDecorBatches(
     const ramp = rampForDecorRole(role);
     const material = (role === 'foliage' || role === 'trunk') && sway !== undefined ? swayingFoliageMaterial(ramp, sway, wet, role === 'trunk') : rampMaterial(ramp);
     const tinted = tintsForRole(decorColors, role, acc.parts);
+    const darker = tinted === null ? null : tintsForRole(decorColors, role, acc.parts, DECOR_DARK_SUFFIX);
+    const tintFor = (p: DecorPlacement): THREE.Color | undefined => (darker !== null && isDarkPlacement(p) ? darker.get(p.family) : undefined) ?? tinted?.get(p.family);
     let roleTone: THREE.Color | null = null;
     if (tinted !== null) {
       material.color.set(0xffffff);
       roleTone = new THREE.Color(liftTone(ramp));
     }
     if (small) {
-      addSmallInstances(group, `decor-${role}${DECOR_SMALL_SUFFIX}`, role, material, live, used, (p) => (tinted !== null && roleTone !== null ? (tinted.get(p.family) ?? roleTone) : null));
+      addSmallInstances(group, `decor-${role}${DECOR_SMALL_SUFFIX}`, role, material, live, used, (p) => (tinted !== null && roleTone !== null ? (tintFor(p) ?? roleTone) : null));
       continue;
     }
     const mesh = new THREE.BatchedMesh(maxInstances, acc.verts, acc.idx, material);
@@ -373,7 +376,7 @@ function addDecorBatches(
       for (const id of ids) {
         const inst = mesh.addInstance(id);
         mesh.setMatrixAt(inst, placementMatrix(p, m));
-        if (tinted !== null && roleTone !== null) mesh.setColorAt(inst, tinted.get(p.family) ?? roleTone);
+        if (tinted !== null && roleTone !== null) mesh.setColorAt(inst, tintFor(p) ?? roleTone);
         added++;
       }
     }
@@ -436,6 +439,16 @@ function addSmallInstances(
   if (!drawn) material.dispose();
 }
 
+/** GH-3395: a `decorColors` key ending in this names a second colour for some of a family's models. */
+const DECOR_DARK_SUFFIX = ':dark';
+/** The share of a family's models that take it. */
+export const DECOR_DARK_SHARE = 0.3;
+
+/** Which models take the second colour: by where each stands, so it is the same on every build. */
+function isDarkPlacement(p: DecorPlacement): boolean {
+  return tileHash(Math.floor(p.x * 16) + 38011, Math.floor(p.z * 16) + 38113) < DECOR_DARK_SHARE;
+}
+
 /** The `decorColors` entries that apply to `role`'s batch, by family, as
  *  colours -- or null when none does, which is what keeps an untinted theme's
  *  batches byte-identical to before (no material change, no colour
@@ -444,14 +457,15 @@ function addSmallInstances(
 function tintsForRole(
   decorColors: Readonly<Record<string, string>> | undefined,
   role: string,
-  keys: ReadonlySet<string>
+  keys: ReadonlySet<string>,
+  suffix = ''
 ): Map<string, THREE.Color> | null {
   if (decorColors === undefined) return null;
   const out = new Map<string, THREE.Color>();
   for (const key of keys) {
     const family = key.replace(/_\d+$/, '');
     if (out.has(family)) continue;
-    const hex = decorColors[`${family}:${role}`];
+    const hex = decorColors[`${family}:${role}${suffix}`];
     if (hex !== undefined) out.set(family, new THREE.Color(hex));
   }
   return out.size === 0 ? null : out;

@@ -667,6 +667,11 @@ export function scatterTileEmitter(
             needsContainment
           );
         }
+        // GH-3395: on a basalt desert the knoll's black stones too, many more than the plain's.
+        const calm = tones.calmScatter;
+        if (calm !== undefined && input.lowGround === 'basalt') {
+          for (const m of basaltStones(input, x, y)) pushMark(cx, cz, MARK_EPSILON, ...worldToScreenOffset(m.dx, m.dz), m.corners.map(([u, v]) => worldToScreenOffset(u, v)), calm[m.tone], false);
+        }
       } else if (decorHere === DECOR_GROVE) {
         // Trunk shadow + canopy (renderer.ts:1558-1564) are sprited/
         // depth-sorted tree geometry, not scatter -- out of this task's

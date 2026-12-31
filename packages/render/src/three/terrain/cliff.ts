@@ -547,7 +547,9 @@ function takesCrownEdge(input: TerrainInput, surface: TerrainSurface, x: number,
  * map with no such summit, so every other build runs the old path on every tile.
  */
 export function crownEdgeMask(input: TerrainInput, surface: TerrainSurface): Uint8Array | null {
-  if (input.cliffs !== true || surface.flat || input.decor === null) return null;
+  // GH-3395: not on a basalt desert. Its summit is black on pale ground, and the wandering edge ran the black down the slope
+  // like a stain; without it the dark ends at the top of the slope. The cut cliffs are as they were.
+  if (input.cliffs !== true || input.lowGround === 'basalt' || surface.flat || input.decor === null) return null;
   const { width, height } = input;
   const mask = new Uint8Array(width * height);
   let any = false;
