@@ -417,6 +417,32 @@ describe('createPostChain', () => {
     pass.dispose();
   });
 
+  // GH-3437: the override material is front-faced, so a mesh the frame draws two-sided (the textured Meshy hulls) had holes in the AO's
+  // own depth, and wore the shade of what lay under it. Such a mesh draws the G-buffer two-sided; every other keeps the override.
+  it('draws a two-sided mesh two-sided into the AO G-buffer, leaves a one-sided one alone, and gives it its material back', () => {
+    const { scene, pass, world } = aoOverScene();
+    const oneSided = meshWith({ normals: true });
+    scene.add(oneSided);
+    (world.material as THREE.Material).side = THREE.DoubleSide;
+    const own = world.material;
+    const ownOneSided = oneSided.material;
+    const seen: Array<{ two: THREE.Material; one: THREE.Material | THREE.Material[] }> = [];
+    const renderer = fakeRendererWithShadows(scene, () => seen.push({ two: world.material as THREE.Material, one: oneSided.material }));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].two).not.toBe(own);
+    expect(seen[0].two.type).toBe('MeshNormalMaterial');
+    expect(seen[0].two.side).toBe(THREE.DoubleSide);
+    expect(seen[0].two.allowOverride).toBe(false);
+    expect(seen[0].two.blending).toBe(THREE.NoBlending);
+    expect(seen[0].one).toBe(ownOneSided);
+    expect(world.material).toBe(own);
+    target.dispose();
+    pass.dispose();
+  });
+
   describe('GH-3437: the depth the AO upsample reads', () => {
     type AoInternals = GTAOPass & {
       sceneDepth: (() => THREE.DepthTexture | null) | null;

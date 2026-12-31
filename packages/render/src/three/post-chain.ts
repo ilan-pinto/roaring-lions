@@ -209,6 +209,9 @@ class WorldGTAOPass extends GTAOPass {
   private readonly resolutionScale: number;
   /** The depth of the frame this pass composites onto, set by the chain that slots it (GH-3437). Null: the plain upsample. */
   sceneDepth: (() => THREE.DepthTexture | null) | null = null;
+  /** The G-buffer's material for a mesh the frame draws two-sided (GH-3437): the override is front-faced, and a textured Meshy hull,
+   *  whose winding is not all outward, was drawn with holes, so its panels took the shade of what lay under them. */
+  private readonly twoSidedNormal = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, resolutionScale: number) {
     super(scene, camera, Math.max(1, Math.round(width * resolutionScale)), Math.max(1, Math.round(height * resolutionScale)));
@@ -224,6 +227,12 @@ class WorldGTAOPass extends GTAOPass {
     // is replaced by a shader that reads the scene itself. Same two full-screen draws as before (the base still runs its copy).
     this.blendMaterial.dispose();
     this.blendMaterial = createAoCompositeMaterial();
+    this.twoSidedNormal.allowOverride = false;
+  }
+
+  override dispose(): void {
+    this.twoSidedNormal.dispose();
+    super.dispose();
   }
 
   override setSize(width: number, height: number): void {
@@ -307,11 +316,15 @@ class WorldGTAOPass extends GTAOPass {
       }
       // GH-1225 slice 2: a cut building's mesh occludes through the cut's mask material (`allowOverride` false), so the
       // override cannot draw its walls back over the units inside. Put back in `finally`, like the hidden set.
+      const mesh = object as THREE.Mesh;
+      if (!object.visible || !mesh.isMesh) return;
       const cutAo = (object.userData as { rlCutAo?: THREE.Material }).rlCutAo;
-      if (cutAo !== undefined && object.visible && (object as THREE.Mesh).isMesh) {
-        const mesh = object as THREE.Mesh;
-        swapped.push([mesh, mesh.material]);
-        mesh.material = cutAo;
+      const own = mesh.material;
+      const twoSided = Array.isArray(own) ? own.some((m) => m.side === THREE.DoubleSide) : own.side === THREE.DoubleSide;
+      const stand = cutAo ?? (twoSided ? this.twoSidedNormal : undefined);
+      if (stand !== undefined) {
+        swapped.push([mesh, own]);
+        mesh.material = stand;
       }
     });
     this.bindUpsampleDepth(renderer, writeBuffer, readBuffer);
