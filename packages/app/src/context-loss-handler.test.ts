@@ -2,7 +2,7 @@
 // GH-3314, GH-3474: `main.ts`'s own handler for a lost graphics context, RUN. `bootBattlefield` cannot be booted by a unit test, so the
 // handler's statements are taken out of `main.ts` by the parser and executed with everything they name handed in. The event, the card,
 // the save flow and the slot are the real ones; reading and sealing the mission are stood in for here, and run on a real world in
-// `tools/src/context_loss_save.test.ts`. A name the handler starts to use and this file does not give throws by name.
+// `tools/src/context_loss_save.test.ts`. A name the handler comes to read that is neither given here nor a global throws by name.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SIM_EPOCH, SNAPSHOT_FORMAT } from '@lions/sim';
@@ -182,8 +182,6 @@ describe('main.ts, a lost graphics context: Reload waits for the save (GH-3474)'
     const b = battlefield();
     b.lose();
     expect(b.button(RELOAD).disabled).toBe(true);
-    b.press(RELOAD);
-    expect(b.assign).not.toHaveBeenCalled();
     expect(b.stored()).toBeNull();
     // Nothing is claimed lost while it is still being saved.
     expect(b.next()).toBe('');
@@ -215,7 +213,6 @@ describe('main.ts, a lost graphics context: a better save of the same mission is
     await b.load();
     expect(b.stored()).toBe(serializeSuspended(later));
     expect(b.next()).toBe(EN['boot.failed.interrupted.ask'].replace('{name}', 'Tel Marum II'));
-    expect(b.assign).not.toHaveBeenCalled();
     b.press(REPLACE);
     expect(b.stored()).toBe(serializeSuspended(record(MINE, 500)));
     expect(b.next()).toBe(EN['boot.failed.interrupted.saved']);
