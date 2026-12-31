@@ -9,7 +9,7 @@
  * test sweep and CI therefore skip it; it asserts nothing about speed, and prints.
  *
  * TWO WAYS of each map, built as the app builds them on the High preset by day (`rendererOptionsFor`, then
- * `withLandGround`): `today`, the file with no block (a block its file carries is left out), and `land`, the same file with the whole block written into it in
+ * `withLandGround`): `today`, the file with no block (a block its file carries is left out), and `land`, the same file with its own block, or where it has none the whole block written into it in
  * memory (`cliffs: "blocks"`, `plants: "clumps"`, `ground: "calm"`, `trees: "olive"`).
  *
  * TWO TIMES of each way, both of `composeTerrainFrom`, which is the whole CPU build of the ground, the scatter and the
@@ -49,7 +49,7 @@ const MAPS = (ASKED === undefined || ASKED === '1' ? 'tel_marum,tel_marum_2' : A
 const RUNS = Number(process.env.LAND_TIMES_RUNS ?? '7');
 const MAX_LOAD = Number(process.env.LAND_TIMES_MAX_LOAD ?? '20');
 const WARM_UP = 2;
-/** The whole block, as a map's file would carry it. */
+/** The whole block, for a map whose file carries none. A file's own block is built as it is, its round ends included. */
 const LAND = { cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' } as const;
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 const BACKGROUND = paletteColor('shadow.1');
@@ -75,7 +75,7 @@ function rig(id: string, land: boolean): Rig {
   if (file === undefined) refuse(`no shipped map is called ${id}`);
   const bare = { ...file };
   delete bare.land;
-  const parsed = parseMap(land ? { ...bare, land: LAND } : bare);
+  const parsed = parseMap(land ? { ...bare, land: file.land ?? LAND } : bare);
   const sim = new Sim({ seed: 20261227, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();

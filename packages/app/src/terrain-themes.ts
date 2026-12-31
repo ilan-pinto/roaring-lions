@@ -345,6 +345,10 @@ export const TERRAIN_THEMES: Record<TerrainTheme, TerrainTones> = {
  * `grove`). Total, so a species added to the schema without a mesh family is
  * a compile error.
  */
+/** GH-3389: the `grove` key of a map whose groves are worked orchards. With the land block, the calm ground lays tilled
+ *  earth under them (`land-ground.ts`) and the clumped plants leave their floor bare (`renderer-options.ts`). */
+export const ORCHARD_GROVE: GroveSpecies = 'olive';
+
 export const GROVE_SPECIES_FAMILY: Record<GroveSpecies, GroveFamily> = {
   olive: 'tree',
   desert: 'desert_tree',

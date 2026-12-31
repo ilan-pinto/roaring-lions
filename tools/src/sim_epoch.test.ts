@@ -177,7 +177,7 @@ describe('the sim epoch follows the golden pins (GH-1393 G9)', () => {
     const marum = 'data/maps/tel_marum.json';
     const tm = files[marum] as { rows: string[]; land?: object };
     // The file carries its block now, so the two ways it could move the pin: the block taken out, and another block.
-    expect(tm.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    expect(tm.land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
     const bare: { rows: string[]; land?: object } = { ...tm };
     delete bare.land;
     expect(contentPin({ ...files, [marum]: bare })).toBe(base);

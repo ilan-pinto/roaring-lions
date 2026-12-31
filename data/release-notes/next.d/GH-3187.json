@@ -1,5 +1,9 @@
 {
+  "$comment": "GH-3187. The first line is the lead's, approved 30 Dec 2026 (\"Approve both\") with the look of the Tel Marum maps.",
   "units": [],
-  "rules": ["On the Low graphics setting, the rock on Tel Marum's cliff tops is calmer and no longer looks like paving."],
+  "rules": [
+    "The Tel Marum missions have cliffs that curve, and the second and third also have new ground, with olives and scrub in clumps.",
+    "On the Low graphics setting, the rock on Tel Marum's cliff tops is calmer and no longer looks like paving."
+  ],
   "fixes": []
 }

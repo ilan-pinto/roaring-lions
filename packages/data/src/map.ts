@@ -218,6 +218,7 @@ export const WIND_STRENGTH_MAX = 2;
 /** A map's `land` block as a JSON module types it: plain strings, checked by `parseMap`. */
 export interface MapLandJson {
   cliffs?: string;
+  outline?: string;
   plants?: string;
   ground?: string;
   trees?: string;
@@ -232,8 +233,12 @@ export interface MapLandJson {
  * outline, so nothing here can make an open tile look blocked or a blocked tile look open.
  */
 export interface MapLand {
-  /** `^` cliff edges cut into stepped blocks, with fallen stone at the foot. */
-  cliffs?: 'blocks';
+  /** `^` cliff edges cut, with fallen stone at the foot: `blocks` into stepped, jointed limestone; `worn` into a wind-worn
+   *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
+  cliffs?: 'blocks' | 'worn';
+  /** How much the cut cliffs' outline curves, seen from above. Without it the outline follows the tiles. Never by as much as
+   *  half a tile, and the blocked tiles stay what they are. */
+  outline?: 'gentle' | 'strong';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
@@ -252,7 +257,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'pasture'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'pasture'], trees: ['olive'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {
