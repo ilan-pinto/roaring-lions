@@ -1842,7 +1842,7 @@ const WEAPON_RIGS: readonly {
   // GH-746 Meshy pilot (9 Nov): Meshy's own gun, not kdf_carbine, so not HANDS_CARBINE_AXIS_BIAS_DEG. Its cloud's
   // principal axis sits 3.65 / 4.28 / 4.86 deg above the level bore per body (the bodies are anisotropic scalings of
   // one sculpt, so the same gun's shape tilts differently), read on the bytes: per joint, literals.
-  { file: 'inf_squad.glb', role: 'weapon', joint: /_weapon$/, figures: 3, clips: ['fire', 'moveFire', 'kneel'], aimDeg: { f0_weapon: 0.82, f1_weapon: 3.9, f2_weapon: 4.2 } }, // re-read 9 Nov round 3 (moveFire upright, fists by weight); round 2 5.6 / 6.17 / 1.04, before 3.65 / 4.28 / 4.86
+  { file: 'inf_squad.glb', role: 'weapon', joint: /_weapon$/, figures: 3, clips: ['fire', 'moveFire', 'kneel'], aimDeg: { f0_weapon: 0.55, f1_weapon: 0.81, f2_weapon: 1.29 } }, // re-read 23 Dec with the sleeve scraps off the rifle (GH-2961; the clips did not change): 0.82 / 3.9 / 4.2 before; re-read 9 Nov round 3 (moveFire upright, fists by weight); round 2 5.6 / 6.17 / 1.04, before 3.65 / 4.28 / 4.86
   { file: 'sarim_rifles.glb', role: 'weapon', joint: /_weapon$/, figures: 3, clips: ['fire', 'moveFire', 'kneel'], aimDeg: 0 },
   // GH-709 phase 3 (22 Oct): two revolving launchers and the leader's carbine,
   // every one a `rifle`-kind hold, so the same 0 deg aim and -30 deg low ready.
@@ -2060,9 +2060,12 @@ const WEAPON_IDLE_ELEVATION_DEG: Readonly<Record<string, number>> = {
   // Re-read 9 Nov after the real-size fists and forearms (the elbows and wrists moved; the gun did not): -43.51 / -41.38 /
   // -37.55 before.
   // Round 3 (9 Nov: the fists by hand weight, the firing fist 10 mm off the gun): -41.59 / -39.51 / -41.38 before.
-  'inf_squad.glb f0_weapon': -46.35,
-  'inf_squad.glb f1_weapon': -41.77,
-  'inf_squad.glb f2_weapon': -38.22,
+  // GH-2961 (23 Dec): 168 faces of sleeve came off the three rifles; the clips and the gun's own vertices are byte for byte
+  // what they were, only the cloud this axis is read from is cleaner (`fire` reads 0.6 / 0.8 / 1.3 now, 0.8 / 3.9 / 4.2 with
+  // the cloth on). -46.35 / -41.77 / -38.22 before.
+  'inf_squad.glb f0_weapon': -46.63,
+  'inf_squad.glb f1_weapon': -44.86,
+  'inf_squad.glb f2_weapon': -41.13,
   'inf_grenadier.glb gre0_weapon': -30,
   'inf_grenadier.glb gre1_weapon': -30,
   'inf_grenadier.glb gre2_weapon': -30,
@@ -2505,6 +2508,10 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
   // 0.17-0.35 m, a third of idle's -- so it is one-sided: at least
   // three-quarters of idle's own height, no upper bound (a fall may start
   // from any upright pose).
+  // Two men go on by exactly this much, on purpose (GH-2961, 23 Dec 2026): each used to come to rest under the head of the man behind
+  // him (`goesOn`, motion/death-rest.ts; `mesh_death_rest.test.ts` counts the crossings). Not a capture's own travel left in: that is
+  // what the 0.05 is for, and it stands for every other man.
+  const GOES_ON_M: Readonly<Record<string, number>> = { 'inf_squad.glb fall f1_root': 0.28, 'sarim_rifles.glb fallAlt sar1_root': 0.29 };
   it.each(pairs)('%s %s: 0.5-5.0 s, starts standing, ends prone, no horizontal root motion', (_file, clip, _wreck, r) => {
     const seconds = clipSeconds(r.path, clip);
     expect(seconds).toBeGreaterThanOrEqual(0.5);
@@ -2517,7 +2524,9 @@ describe('mesh unit death -- the fall clips (design D3, gate 3)', () => {
       const rest = idle.find((i) => i.root === f.root);
       expect(rest, `${r.file} ${clip}: ${f.root} has no idle counterpart`).toBeDefined();
       // Falsified by pointing this at 'move': the run reads metres, not centimetres.
-      expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
+      const goesOn = GOES_ON_M[`${r.file} ${clip} ${f.root}`];
+      if (goesOn === undefined) expect(f.horizontalM, `${r.file} ${clip} ${f.root}: horizontal drift`).toBeLessThan(0.05);
+      else expect(Math.abs(f.horizontalM - goesOn), `${r.file} ${clip} ${f.root}: goes on ${f.horizontalM.toFixed(4)} m, by the table ${goesOn}`).toBeLessThan(0.002);
       // Opens standing: at least three-quarters of the file's own idle hip
       // height. One-sided on purpose -- `meshy_soldier`'s fall opens TALLER
       // than its low-ready idle (0.96 m vs 0.81 m), and a fall may start
@@ -3266,7 +3275,7 @@ describe('below the ground -- every rigged file, recorded by number', () => {
  *                   pouches f0 -101.6 (-93.1), f2 -69.2 (-48.4); carriers
  *                   f0 -50.4 (-17.8), f1 -42.5 (-23.2), f2 -25.3 (+13.0): all gone, fall and wreck.
  *
- * Every one, 10 in all (GH-2883; counted from the table: yahalom 2, demo 2, sarim 6; inf_squad's 15 were deleted), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
+ * Every one, 4 in all (counted from the table: yahalom 2, demo 2; inf_squad's 15 went with GH-2883, sarim's 6 sling lines with GH-2961), ships as debt in `BACK_GEAR_UNDER`, a two-sided pin
  * at 1 mm: it fails if the piece sinks deeper than its line, if it rises more
  * than 1 mm (shrink the line to the new reading), and if it is out of the
  * ground ("delete its line"). Anything with no line must read at or above
@@ -3392,13 +3401,8 @@ const BACK_GEAR_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<
       'demo_b_root kit:carrier': -8.7,
     },
   },
-  // GH-2690, read on this commit's bytes: the only gear mesh is the SLING, which rides the rifle on the weapon bone and so takes the
-  // rifle's own dip (GH-2680's `WEAPON_UNDER` reads the rifle at -145.6 / -153.5 / -128.7 in `fall` and -310.5 / -312.2 / -312.1 in
-  // `fallAlt`). Debt, not design: the day the fall clip keeps the rifle off the ground, these lines go with GH-2680's.
-  'sarim_rifles.glb': {
-    fall: { 'sar0_root sling': -119.0, 'sar1_root sling': -123.0, 'sar2_root sling': -114.1 },
-    fallAlt: { 'sar0_root sling': -147.2, 'sar1_root sling': -148.3, 'sar2_root sling': -148.9 },
-  },
+  // sarim_rifles had six lines here (GH-2690): its SLING rides the rifle on the weapon bone and took the rifle's own dip. The rifle
+  // now leaves his hands and lies on the ground (GH-2961, `pnpm rest:meshes`), so rifle and sling read at or above it.
   // GH-2883 (the lead, ruling A): inf_squad dies FORWARD only (the Sarim capture's `fallAlt` as `fall`, its last frame as `wreck`), so
   // its radio pack, panel, both whips, the pouches, the carriers, throat and yoke all read ABOVE the ground in `fall` and `wreck`:
   // the 15 lines that stood here (fall -408.0 whip_long ... wreck -48.4 f2 pouch) are deleted, none left. The rifle's burial is
@@ -3580,6 +3584,9 @@ describe('the militia_cell sling rides the rifle (GH-2799)', () => {
  *   at_team        at_spot binos (88, `uniform`), strap (48, `uniform`), slung
  *                  launcher (817, `weapon`): drawn in neither `down` nor `wreck`
  *   breach_team    brc_point shield (48, `metal`): drawn in neither
+ *   inf_squad      each man's vest front and belt front (`kit_uniform`), scrap at the belly (`uniform`; GH-2961): drawn in both, clear
+ *   sarim_rifles   each man's loose headcloth (146, `keffiyeh`; GH-2961): drawn in every
+ *                  death clip, and never under
  *   inf_medic      med_a_litter (under `rig`; the litter and the casualty on it, 3,319
  *                  in seven meshes): drawn in neither (it is the `carry` clip's)
  *   yahalom_squad  yah_b_charge (under `rig`, 24 in `charge`): drawn in no death clip
@@ -3599,14 +3606,18 @@ const GEAR_BONES: Readonly<Record<string, readonly string[]>> = {
   'at_team.glb': ['at_spot_binos', 'at_spot_sling', 'at_spot_strap'],
   'breach_team.glb': ['brc_point_shield'],
   'inf_medic_squad.glb': ['med_a_litter'],
+  'inf_squad.glb': ['f0_frontbelt_L', 'f0_frontbelt_R', 'f0_frontscrap', 'f0_frontvest_L', 'f0_frontvest_R', 'f1_frontbelt_L', 'f1_frontbelt_R', 'f1_frontscrap', 'f1_frontvest_L', 'f1_frontvest_R', 'f2_frontbelt_L', 'f2_frontbelt_R', 'f2_frontscrap', 'f2_frontvest_L', 'f2_frontvest_R'],
   'mortar_team.glb': ['mtr_crew0_tube', 'mtr_crew1_plate', 'mtr_crew1_round', 'mtr_no3_bag', 'mtr_no3_round'],
+  'sarim_rifles.glb': ['sar0_cloth', 'sar1_cloth', 'sar2_cloth'],
   'yahalom_squad.glb': ['yah_b_charge'],
 };
 
 /** The gear bones drawn in a death clip, by file, as `<root> joint:<bone>` -- the same in each of the
  *  file's death clips. Every other gear bone must read nothing there. */
 const GEAR_BONES_DRAWN_IN_DEATH: Readonly<Record<string, readonly string[]>> = {
+  'inf_squad.glb': ['f0_root joint:f0_frontbelt_L', 'f0_root joint:f0_frontbelt_R', 'f0_root joint:f0_frontscrap', 'f0_root joint:f0_frontvest_L', 'f0_root joint:f0_frontvest_R', 'f1_root joint:f1_frontbelt_L', 'f1_root joint:f1_frontbelt_R', 'f1_root joint:f1_frontscrap', 'f1_root joint:f1_frontvest_L', 'f1_root joint:f1_frontvest_R', 'f2_root joint:f2_frontbelt_L', 'f2_root joint:f2_frontbelt_R', 'f2_root joint:f2_frontscrap', 'f2_root joint:f2_frontvest_L', 'f2_root joint:f2_frontvest_R'],
   'mortar_team.glb': ['mtr_no3_root joint:mtr_no3_bag'],
+  'sarim_rifles.glb': ['sar0_root joint:sar0_cloth', 'sar1_root joint:sar1_cloth', 'sar2_root joint:sar2_cloth'],
 };
 
 /** Under the ground, by file, clip and `<root> joint:<bone>`: mm, recorded on b5b3da8b6. Debt, not design. */
@@ -3739,14 +3750,14 @@ describe('gear on its own bone in the death clips -- found on disk, at or above 
  *                  corpse demo_a's rifle -5.7 and both men's suppressor and foregrip
  *   inf_grenadier  rifle -186..-286 (fall and wreck), about half the rifle under
  *   mortar_team    the three riflemen -256..-286 (fall and wreck); the tube (`prop`) +1.0
- *   sarim_rifles   a mid-fall dip only: -129..-154 (fall), -311..-312 (fallAlt); the
- *                  corpses +47..+78
+ *   sarim_rifles   was a mid-fall dip, -129..-154 (fall), -311..-312 (fallAlt); none since
+ *                  GH-2961, when a dead man began to let go of it (inf_squad's 40 likewise)
  *   sniper_team    `snp_a_death_root`'s rifle 0.0: it rests ON the ground, no line. The
  *                  reading is exactly 0 on purpose (the death twin is authored lying on
  *                  y = 0), so it passes `>= 0` with no tolerance; a 0.1 mm sink fails
  *   `down`         clear everywhere (a standing fallback in the fall files)
  *
- * Every one under, 92 in all (GH-2883; counted from the table: 91 before, inf_squad's 39 lines become 40), ships as debt in `WEAPON_UNDER`, a two-sided pin at
+ * Every one under, 46 in all (counted from the table; 92 until GH-2961 took inf_squad's 40 and sarim_rifles' 6), ships as debt in `WEAPON_UNDER`, a two-sided pin at
  * `WEAPON_PIN_MM` (1 mm): it fails if the piece sinks deeper than its line, if it rises
  * more than 1 mm (shrink the line), and when it is out of the ground ("delete its
  * line"); a line nobody reads fails too. Anything with no line must read at or above
@@ -3866,52 +3877,6 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'gre2_root weapon': -274.1,
     },
   },
-  'inf_squad.glb': {
-    fall: {
-      'f0_root kit:foregrip': -285.9,
-      'f0_root kit:laser_box': -279.4,
-      'f0_root kit:lpvo': -317.2,
-      'f0_root kit:red_dot': -34.9,
-      'f0_root kit:suppressor': -542.4,
-      'f0_root kit:weapon_light': -330.6,
-      'f0_root weapon': -401.8,
-      'f1_root kit:foregrip': -294.4,
-      'f1_root kit:laser_box': -282.4,
-      'f1_root kit:lpvo': -319.3,
-      'f1_root kit:red_dot': -38.5,
-      'f1_root kit:suppressor': -544.5,
-      'f1_root kit:weapon_light': -335.2,
-      'f1_root weapon': -402.3,
-      'f2_root kit:foregrip': -255.8,
-      'f2_root kit:laser_box': -233.4,
-      'f2_root kit:lpvo': -268.2,
-      'f2_root kit:suppressor': -492.6,
-      'f2_root kit:weapon_light': -289.0,
-      'f2_root weapon': -361.7,
-    },
-    wreck: {
-      'f0_root kit:foregrip': -285.9,
-      'f0_root kit:laser_box': -279.4,
-      'f0_root kit:lpvo': -317.2,
-      'f0_root kit:red_dot': -34.9,
-      'f0_root kit:suppressor': -542.4,
-      'f0_root kit:weapon_light': -330.6,
-      'f0_root weapon': -401.8,
-      'f1_root kit:foregrip': -294.4,
-      'f1_root kit:laser_box': -282.4,
-      'f1_root kit:lpvo': -319.3,
-      'f1_root kit:red_dot': -38.5,
-      'f1_root kit:suppressor': -544.5,
-      'f1_root kit:weapon_light': -335.2,
-      'f1_root weapon': -402.3,
-      'f2_root kit:foregrip': -255.8,
-      'f2_root kit:laser_box': -233.4,
-      'f2_root kit:lpvo': -268.2,
-      'f2_root kit:suppressor': -492.6,
-      'f2_root kit:weapon_light': -289.0,
-      'f2_root weapon': -361.7,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': -257.4,
@@ -3922,18 +3887,6 @@ const WEAPON_UNDER: Readonly<Record<string, Readonly<Record<string, Readonly<Rec
       'mtr_crew0_root weapon': -256.0,
       'mtr_crew1_root weapon': -286.3,
       'mtr_no3_root weapon': -276.0,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': -145.6,
-      'sar1_root weapon': -153.5,
-      'sar2_root weapon': -128.7,
-    },
-    fallAlt: {
-      'sar0_root weapon': -310.5,
-      'sar1_root weapon': -312.2,
-      'sar2_root weapon': -312.1,
     },
   },
   // GH-2800: forward fall only; the corpse is its last frame. The rifle and its suppressor are still pushed into the ground at arm's length.
@@ -4123,18 +4076,6 @@ const WEAPON_TOP_ABOVE: RestDebt = {
       'gre2_root weapon': 268.3,
     },
   },
-  'inf_squad.glb': {
-    fall: {
-      'f0_root weapon': 403.3,
-      'f1_root weapon': 387.9,
-      'f2_root weapon': 426.7,
-    },
-    wreck: {
-      'f0_root weapon': 403.3,
-      'f1_root weapon': 387.9,
-      'f2_root weapon': 426.7,
-    },
-  },
   'mortar_team.glb': {
     fall: {
       'mtr_crew0_root weapon': 385.8,
@@ -4145,28 +4086,6 @@ const WEAPON_TOP_ABOVE: RestDebt = {
       'mtr_crew0_root weapon': 385.8,
       'mtr_crew1_root weapon': 367.6,
       'mtr_no3_root weapon': 369.2,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': 517.1,
-      'sar1_root weapon': 515.2,
-      'sar2_root weapon': 517.1,
-    },
-    fallAlt: {
-      'sar0_root weapon': 425.9,
-      'sar1_root weapon': 425.9,
-      'sar2_root weapon': 423.3,
-    },
-    wreck: {
-      'sar0_root weapon': 517.1,
-      'sar1_root weapon': 515.2,
-      'sar2_root weapon': 517.1,
-    },
-    wreckAlt: {
-      'sar0_root weapon': 425.9,
-      'sar1_root weapon': 425.9,
-      'sar2_root weapon': 423.3,
     },
   },
   'sniper_team.glb': {
@@ -4185,30 +4104,8 @@ const WEAPON_TOP_ABOVE: RestDebt = {
     },
   },
 };
-const WEAPON_REST_FLOATING: RestDebt = {
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root weapon': 49.4,
-      'sar1_root weapon': 47.4,
-      'sar2_root weapon': 49.4,
-    },
-    fallAlt: {
-      'sar0_root weapon': 78.3,
-      'sar1_root weapon': 78.3,
-      'sar2_root weapon': 75.7,
-    },
-    wreck: {
-      'sar0_root weapon': 49.4,
-      'sar1_root weapon': 47.4,
-      'sar2_root weapon': 49.4,
-    },
-    wreckAlt: {
-      'sar0_root weapon': 78.3,
-      'sar1_root weapon': 78.3,
-      'sar2_root weapon': 75.7,
-    },
-  },
-};
+/** Empty since GH-2961: sarim_rifles' twelve lines were the whole table. */
+const WEAPON_REST_FLOATING: RestDebt = {};
 const BODY_FLOATING: RestDebt = {
   'demo_squad.glb': {
     fall: {
@@ -4218,18 +4115,6 @@ const BODY_FLOATING: RestDebt = {
     wreck: {
       'demo_a_root': 72.1,
       'demo_b_root': 79.5,
-    },
-  },
-  'sarim_rifles.glb': {
-    fall: {
-      'sar0_root': 60.9,
-      'sar1_root': 59,
-      'sar2_root': 60.9,
-    },
-    wreck: {
-      'sar0_root': 60.9,
-      'sar1_root': 59,
-      'sar2_root': 60.9,
     },
   },
   'ugv_recon_dog.glb': {
@@ -4249,39 +4134,6 @@ const BODY_FLOATING: RestDebt = {
   },
 };
 const KIT_SINK_UNDER: RestDebt = {
-  'inf_squad.glb': {
-    fall: {
-      'f0_root kit:battle_belt': -88.1,
-      'f0_root kit:groin': -150,
-      'f0_root kit:nvg_bino': -36,
-      'f0_root kit:nvg_mono': -25,
-      'f1_root kit:battle_belt': -62.6,
-      'f1_root kit:groin': -93.8,
-      'f1_root kit:nvg_bino': -39.3,
-      'f1_root kit:nvg_mono': -28.3,
-      'f2_root kit:battle_belt': -20.6,
-      'f2_root kit:groin': -55.3,
-      'f2_root kit:nvg_bino': -18.3,
-      'f2_root kit:nvg_mono': -7.3,
-      'f0_root joint:f0_hand_L': -31.3,
-      'f1_root joint:f1_hand_L': -38.9,
-      'f2_root joint:f2_hand_L': -7,
-    },
-    wreck: {
-      'f0_root kit:battle_belt': -7.9,
-      'f0_root kit:groin': -53.7,
-      'f0_root kit:nvg_bino': -36,
-      'f0_root kit:nvg_mono': -25,
-      'f1_root kit:groin': -24.6,
-      'f1_root kit:nvg_bino': -39.3,
-      'f1_root kit:nvg_mono': -28.3,
-      'f2_root kit:nvg_bino': -18.3,
-      'f2_root kit:nvg_mono': -7.3,
-      'f0_root joint:f0_hand_L': -29.6,
-      'f1_root joint:f1_hand_L': -38.9,
-      'f2_root joint:f2_hand_L': -7,
-    },
-  },
   'demo_squad.glb': {
     fall: {
       'demo_a_root kit:battle_belt': -1.8,

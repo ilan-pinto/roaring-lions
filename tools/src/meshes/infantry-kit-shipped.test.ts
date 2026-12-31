@@ -41,13 +41,14 @@ const REPO = fileURLToPath(new URL('../../../', import.meta.url));
  * its `kit_*` nodes stripped by `stripKit`, then the encode pass's own draco()) is 1,965,212 after round 3's fists and
  * retints (1,950,160, then 1,953,472 before), 1,961,376 after round 4's capped fists; shipped with the kit 1,992,080
  * (+30,704 at about 2,700 kit triangles a figure, inside the +64 KiB; with the v7 kit, 7,200 a figure, +110,104 and the Rifle Squad's
- * budget is 128 KiB). `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
+ * budget is 128 KiB). GH-2961 (23 Dec 2026): his fall grew, not his kit. A dead man who lies flat has turns of his own in `fall` (pre-kit
+ * 1,946,508 on dev, 2,112,288 now, the same procedure); the kit costs 112,664, from 111,848. `growthKiB` is PER TEAM (the Combat Engineers' row says what theirs is).
  * `hosts` are the role primitives its kit joins. `leaderOnly` are the parts only the radio man carries.
  */
 const TEAMS: Readonly<
   Record<string, { figures: string[]; hosts: string[]; leader: string; preKitEncodedBytes: number; growthKiB: number; radio?: string[]; noRadio?: string[] }>
 > = {
-  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 1_961_376, growthKiB: 128 },
+  inf_squad: { figures: ['f0', 'f1', 'f2'], hosts: ['uniform', 'weapon'], leader: 'f1', preKitEncodedBytes: 2_112_288, growthKiB: 128 },
   // GH-826 unit 1 (13 Nov 2026): the Combat Engineers are a skinned Meshy body with a textured carbine, so their devices ride
   // `weapon` as the Rifle Squad's do, and their kit is the same v7 set (demo_a 6,735 and demo_b 6,931 triangles drawn). Pre-kit
   // encode 1,559,820 (the shipped file with its kit stripped by `stripKit`, through the encode pass's draco()); with the kit
@@ -198,7 +199,9 @@ describe(`${team}: the kit in art/meshes`, () => {
         j.getElement(v, ej);
         w.getElement(v, ew);
         const p = rl.parts[tag.getScalar(v)];
-        expect(joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
+        // What gives way under a man lying on it has a bone of its own, a leaf on the table's bone (`worn-front.ts`, GH-2961).
+        const leaf = /_front(vest|belt)_[LR]$/.test(joints[ej[0]]) ? skin.listJoints()[ej[0]].getParentNode() : null;
+        expect(leaf?.getName() ?? joints[ej[0]]).toBe(`${p.figure}_${p.bone}`);
         expect(ew[0]).toBe(1);
       }
     }
@@ -206,7 +209,13 @@ describe(`${team}: the kit in art/meshes`, () => {
 
   it('is the body the Blender source was fitted to', async () => {
     const source = await plain.read(SOURCE);
-    expect(source.getRoot().listScenes()[0].getExtras().rl_kit_base).toBe(baseHash(await doc));
+    const fittedTo = source.getRoot().listScenes()[0].getExtras().rl_kit_base;
+    const here = baseHash(await doc);
+    // The rest pass takes the seam's scraps of sleeve off the Rifle Squad's rifles after the graft (GH-2961), and names both
+    // bodies: the one the kit was fitted to, and the one it left, which must be the one in the file.
+    const rest = (await doc).getRoot().listScenes()[0].getExtras().rl_rest as { body?: { before: string; after: string } } | undefined;
+    if (rest?.body) expect([rest.body.before, rest.body.after]).toEqual([fittedTo, here]);
+    else expect(here).toBe(fittedTo);
   });
 });
 
