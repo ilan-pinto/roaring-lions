@@ -1,7 +1,7 @@
 # GH-3393: the ridge's foot, with the stone layer cut to a rim
 
 Picture: `gh3393-ridge-foot.jpg`. Today on the left, new on the right. Ein Qasab, High, Metal, 1440x900 at DPR 2, tick 1010,
-fog off, HUD hidden. Code head: `eddee233e` (dev merged in). The ridge itself is as in the first round; the ridge try is
+fog off, HUD hidden. Code head: `eddee233e` (pushed; dev merged in). The ridge itself is as in the first round; the ridge try is
 dropped (kept locally on `claude/gh3393-ridge-try`).
 
 ## Numbers
@@ -35,5 +35,9 @@ it now measures the ground beside the water.
 
 ## Draw calls and frame time
 
-192 today, 212 new in this frame (it was 195 new before dev was merged in). Triangles about the same. Frame time: not yet
-measured on this head.
+192 today, 212 new in this frame (it was 195 new before dev was merged in). Triangles about the same. The 20 extra are three
+groups of small objects (`decor-foliage-small`, `decor-rock-small`, `decor-trunk-small`) that only the new side draws: dev's
+round-cliffs change (PR 3462) gives small objects their own batches.
+
+Frame time (High, Metal on an M3 Pro, synced, mean of three alternating rounds, the Mac quiet): 18.32 ms today, 18.33 ms
+new. Under the +0.85 ms limit.
