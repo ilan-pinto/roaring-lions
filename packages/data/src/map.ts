@@ -253,12 +253,13 @@ export interface MapLand {
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
 export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
-/** Each `land` key that takes a number (GH-3390), as the file spells it: its least and greatest value, whether it is a whole
+/** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {
-  soil: { min: 0, max: 1, whole: false, as: 'soil' },
-  dust: { min: 0, max: 1, whole: false, as: 'dust' },
-  rock_step: { min: 0, max: 2, whole: true, as: 'rockStep' },
+  // Over 0: a block that names a soil has one (GH-3325).
+  soil: { min: 0, over: true, max: 1, whole: false, as: 'soil' },
+  dust: { min: 0, over: false, max: 1, whole: false, as: 'dust' },
+  rock_step: { min: 0, over: false, max: 2, whole: true, as: 'rockStep' },
 } as const;
 
 /** The themes a `land` block is legal on, each with the `ground`s its maps may name: the look was made for the Sur
@@ -474,10 +475,10 @@ function parseLand(json: MapJson): MapLand | null {
   if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
   const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(l)) {
-    const num: { min: number; max: number; whole: boolean; as: string } | undefined = (LAND_NUMBERS as Readonly<Record<string, { min: number; max: number; whole: boolean; as: string }>>)[key];
+    const num: { min: number; max: number; over: boolean; whole: boolean; as: string } | undefined = (LAND_NUMBERS as Readonly<Record<string, { min: number; max: number; over: boolean; whole: boolean; as: string }>>)[key];
     if (num !== undefined) {
-      if (typeof value !== 'number' || !Number.isFinite(value) || value < num.min || value > num.max || (num.whole && !Number.isInteger(value))) {
-        bad(`${key} must be a ${num.whole ? 'whole ' : ''}number from ${num.min} to ${num.max}, got '${String(value)}'`);
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < num.min || (num.over && value === num.min) || value > num.max || (num.whole && !Number.isInteger(value))) {
+        bad(`${key} must be a ${num.whole ? 'whole ' : ''}number ${num.over ? `over ${num.min} and at most` : `from ${num.min} to`} ${num.max}, got '${String(value)}'`);
       }
       out[num.as] = value as number;
       continue;

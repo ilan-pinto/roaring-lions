@@ -17,7 +17,7 @@ import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_MIX_GROUNDS, LA
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const schema = JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'map.schema.json'), 'utf8')) as {
-  properties: { land: { properties: Record<string, { enum?: string[]; type: string; minimum?: number; maximum?: number }> } };
+  properties: { land: { properties: Record<string, { enum?: string[]; type: string; minimum?: number; exclusiveMinimum?: number; maximum?: number }> } };
 };
 const Ajv2020 = (AjvModule as unknown as { default?: typeof AjvModule }).default ?? AjvModule;
 type Validator = ((d: unknown) => boolean) & { errors?: { instancePath: string }[] | null };
@@ -71,7 +71,10 @@ describe('the land block in map.schema.json', () => {
     // Falsify: `"maximum": 1` -> `"maximum": 2` on soil in map.schema.json: the first refusal reads [] and the table differs.
     const coast = { ...RIDGE, terrain: 'arid', land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast' } };
     const withNumbers = (more: Record<string, unknown>): unknown => ({ ...coast, land: { ...coast.land, ...more } });
-    expect(faults(withNumbers({ soil: 0, dust: 1, rock_step: 2 }))).toEqual([]);
+    expect(faults(withNumbers({ soil: 0.01, dust: 1, rock_step: 2 }))).toEqual([]);
+    // GH-3325: a block that names a soil has one, so 0 is refused; no dust is a choice.
+    expect(faults(withNumbers({ soil: 0 }))).toEqual(['/land/soil']);
+    expect(faults(withNumbers({ dust: 0 }))).toEqual([]);
     expect(faults(withNumbers({ soil: 0.55, dust: 0.85, rock_step: 0 }))).toEqual([]);
     expect(faults(withNumbers({ soil: 1.01 }))).toEqual(['/land/soil']);
     expect(faults(withNumbers({ dust: -0.01 }))).toEqual(['/land/dust']);
@@ -81,11 +84,11 @@ describe('the land block in map.schema.json', () => {
     const inSchema = Object.fromEntries(
       Object.entries(schema.properties.land.properties)
         .filter(([, s]) => s.type !== 'string')
-        .map(([part, s]) => [part, { min: s.minimum, max: s.maximum, whole: s.type === 'integer' }])
+        .map(([part, s]) => [part, { min: s.exclusiveMinimum ?? s.minimum, over: s.exclusiveMinimum !== undefined, max: s.maximum, whole: s.type === 'integer' }])
     );
-    expect(inSchema).toEqual(Object.fromEntries(Object.entries(LAND_NUMBERS).map(([part, n]) => [part, { min: n.min, max: n.max, whole: n.whole }])));
+    expect(inSchema).toEqual(Object.fromEntries(Object.entries(LAND_NUMBERS).map(([part, n]) => [part, { min: n.min, over: n.over, max: n.max, whole: n.whole }])));
     // Literals: the three, and their bounds.
-    expect(inSchema).toEqual({ soil: { min: 0, max: 1, whole: false }, dust: { min: 0, max: 1, whole: false }, rock_step: { min: 0, max: 2, whole: true } });
+    expect(inSchema).toEqual({ soil: { min: 0, over: true, max: 1, whole: false }, dust: { min: 0, over: false, max: 1, whole: false }, rock_step: { min: 0, over: false, max: 2, whole: true } });
   });
 });
 

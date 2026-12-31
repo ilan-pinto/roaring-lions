@@ -849,5 +849,5 @@ A map whose `land` block says `cliffs: "blocks"` draws its `^` cliff edges as jo
 - **Rocks** take Tel Marum's grey through `decorColors`, on these maps only.
 - **A map's cracks are cut once**, kept by the plan, which is kept by the elevation array. Cut tile by tile they took the large salt map 746 ms to build and up to 32 ms when a building fell; they take 112 and 6. A new mark that looks round its tile belongs in the same cache.
 - **Not drawn:** on Low neither layer and no program of its own, though the plants, rocks and marks are the same; on the WebGPU path neither layer.
-- **Cost against dev** (two small maps, High): 0.3 to 0.6 ms a frame less, 15 to 17 MiB less graphics memory. Objects: 1,514 to 1,385 on Wadi Tarfan, 1,440 to 992 on Milh Flats.
+- **Cost against dev** (two small maps, High): 0.3 to 0.6 ms a frame less, 15 to 17 MiB less graphics memory. Objects: 1,514 to 1,385 on Wadi Tarfan, 1,440 to 992 on Milh Flats. Measured before `bushOfScale` reached these maps: their shrubs under a metre now draw as two batches of their own on screen, and in neither the shadow nor the AO pass.
 - **The visual gate** frames none of the four maps.

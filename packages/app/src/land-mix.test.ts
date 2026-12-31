@@ -75,8 +75,9 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     const t = tones(withLand(FILE, { soil: 0.3, dust: 0.4 }));
     expect([t.earthStrength, t.landDustStrength]).toEqual([0.3, 0.4]);
     expect({ ...t, earthStrength: 0, landDustStrength: 0 }).toEqual({ ...base, earthStrength: 0, landDustStrength: 0 });
-    expect(tones(withLand(FILE, { soil: 0 })).landDustStrength).toBe(0.85);
-    expect(tones(withLand(FILE, { soil: 0 })).earthStrength).toBe(0);
+    expect(tones(withLand(FILE, { soil: 0.1 })).landDustStrength).toBe(0.85);
+    expect(tones(withLand(FILE, { soil: 0.1 })).earthStrength).toBe(0.1);
+    expect(tones(withLand(FILE, { dust: 0 })).landDustStrength).toBe(0);
     expect(tones(withLand(FILE, { dust: 1 })).earthStrength).toBe(0.55);
     // Today's ground program (Low) is handed the same numbers.
     const low = tones(withLand(FILE, { soil: 0.3, dust: 0.4 }), undefined, 'low');
@@ -128,7 +129,7 @@ describe('GH-3390: the map loader on the three numbers', () => {
   it('refuses a number out of its range, a part step, and a number written as text', () => {
     // Falsify: drop `value > num.max` from the loader's test: the first line does not throw.
     const bad = (more: Record<string, unknown>): (() => unknown) => () => parseMap(withLand(FILE, more as Partial<Land>));
-    expect(bad({ soil: 1.2 })).toThrow(/land soil must be a number from 0 to 1, got '1.2'/);
+    expect(bad({ soil: 1.2 })).toThrow(/land soil must be a number over 0 and at most 1, got '1.2'/);
     expect(bad({ dust: -0.1 })).toThrow(/land dust must be a number from 0 to 1/);
     expect(bad({ rock_step: 3 })).toThrow(/land rock_step must be a whole number from 0 to 2, got '3'/);
     expect(bad({ rock_step: 0.5 })).toThrow(/land rock_step must be a whole number/);
