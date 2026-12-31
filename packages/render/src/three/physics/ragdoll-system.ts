@@ -27,9 +27,11 @@ import {
   drawnFigureRoots,
   groundPatch,
   writePose,
+  holdStanding,
   type RagdollDriver,
   type ScreenPose,
 } from './ragdoll-rig';
+import type { DeathClipPick } from '../units/mesh-anim';
 import { POSE_STRIDE, RagdollIncident, type StaticBox } from './ragdoll-world';
 
 /** One death offered to the system. `handle` is the caller's own record of the death sequence (handed back at the
@@ -45,6 +47,8 @@ export interface RagdollDeath<H> {
   readonly away: readonly [number, number];
   /** The push from the killing weapon's class, m/s; absent = the default (1.0 / 0.4). */
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
+  /** The death already picked at the kill; absent = the pick by entity id. */
+  readonly pick?: DeathClipPick;
   readonly handle: H | null;
 }
 
@@ -169,6 +173,7 @@ export class RagdollSystem<H> {
       deathTick: d.deathTick,
       away: d.away,
       push: d.push,
+      pick: d.pick,
     });
     const target = captureScreenPose(d.entity.root);
     const inc = new RagdollIncident(R, {
@@ -201,6 +206,8 @@ export class RagdollSystem<H> {
     a.entity.root.rotation.y = t.rootYaw;
     a.entity.root.updateMatrixWorld(true);
     writePose(a.driver, a.inc.poseAt(simMs, a.pose));
-    blendFromScreen(a.screen, a.entity.root, (simMs - a.tHandoffMs) / BLEND_MS);
+    const w = (simMs - a.tHandoffMs) / BLEND_MS;
+    blendFromScreen(a.screen, a.entity.root, w);
+    holdStanding(a.driver, a.entity.root, w);
   }
 }
