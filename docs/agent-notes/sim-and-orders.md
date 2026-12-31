@@ -1528,7 +1528,7 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
   every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
-  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft` for its card ("Rounds left" in `shell-and-ui.md`).
 - **What a dry unit does** (each has a test in `magazine.test.ts`):
   - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
   - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
@@ -1580,10 +1580,25 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
 - **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
   with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
   attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
-  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `blocked` cursor) or `'some'`. The note that says so is `intent.attack.noRounds` (GH-3284). `sim.restockState(id)` (a `RESTOCK_*` code) and
   `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
 - **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
   The type-level reads of the section above still do not know a unit is empty.
+- **Closed in every room (S3, GH-3283), until a fairness read.** Missiles stay without limit online and in an offline match against the
+  computer. `versusRoster()` hands out each team through `withoutMissileStock` (`magazine` and `hold_last` go) and each carrier through
+  `withoutSupply` (`restock_s` goes, and the effect and the `aura` with it when nothing else is left, so no ring is drawn); `standMapStructures`
+  takes `withoutSupply` for the buildings of a room; a bought special of an offline match (`at_nlos_team`) is cut in `withSpecials`,
+  from the camp menu and as a stand-in where there is no camp (GH-3349). A unit with
+  a `sortie` block keeps its stores. `versus-missile-stock.test.ts` puts the switch-on's data in itself and holds the mirror, placed, economy and
+  works-only rooms to today's types, hashes and events. When S5's data lands, the literal list in `versus-roster.test.ts` ("the room changes
+  exactly the two repairers' shipped types") grows by the teams and the carriers.
+- **The setting travels.** `MatchConfig.missileStock` is `true` or absent, and absent is no limit; `missileStockRoom(config)` is its one
+  reader. No room mints it and `/create` does not read it: a probe or a test sets it. The day a room may, the choice goes from the room's
+  stored meta into `mintConfig`, beside `fieldWorks`, and both pages, a rejoin, a spectator and a replay read it from the same config.
+- **Two pages on different versions.** A page's build is its version AND commit, so every deploy is a new one. The room refuses a hello, and the
+  queue a pairing, on any other build (`build_mismatch`), so an old page never gets a config whose setting it does not know. Behind that, each
+  page folds the digest of its own content into the hash it reports, and a room with the setting on hashes apart from one with it off before the
+  first tick, so two pages that did meet would be caught at the first compare.
 
 ## Fixed-wing flight (GH-3260, GH-57 E2)
 

@@ -19,9 +19,15 @@ import { localizedStructure } from './structure-text';
  * Register every structure type the game knows against `sim`, then stand one
  * structure per run the map declares. Returns the type-id -> sim type-index
  * map, keyed exactly like `structures` (`@lions/data`). `economyRoom` is true only in a versus economy
- * room (`buildMatchWorld`): it gives the camp its `versus_aid` block.
+ * room (`buildMatchWorld`): it gives the camp its `versus_aid` block. `closed` is a room's own cut of a type
+ * (GH-3283: `withoutSupply`, the buildings that refill missiles); a mission passes none and registers the shipped type.
  */
-export function standMapStructures(sim: Sim, map: ParsedMap, economyRoom = false): ReadonlyMap<string, number> {
+export function standMapStructures(
+  sim: Sim,
+  map: ParsedMap,
+  economyRoom = false,
+  closed?: <T extends object>(type: T) => T,
+): ReadonlyMap<string, number> {
   const structTypeIdx = new Map<string, number>();
   for (const [id, source] of Object.entries(structureCatalogue)) {
     // GH-1406: the type's DISPLAY name goes through the structure overlay, on a copy (`structure-text.ts`); nothing the sim hashes changes.
@@ -31,7 +37,7 @@ export function standMapStructures(sim: Sim, map: ParsedMap, economyRoom = false
     // camp is registered exactly as before, and the type index is the same either way.
     const versusAid = (spec as { versus_aid?: unknown }).versus_aid;
     const json = economyRoom && versusAid !== undefined ? { ...spec, aid: versusAid } : spec;
-    structTypeIdx.set(id, sim.addStructureType(json as Parameters<typeof sim.addStructureType>[0]));
+    structTypeIdx.set(id, sim.addStructureType((closed === undefined ? json : closed(json)) as Parameters<typeof sim.addStructureType>[0]));
   }
   for (const b of map.structures) {
     const t = structTypeIdx.get(b.type);
