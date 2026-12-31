@@ -257,7 +257,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'basalt'], trees: ['olive'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {
@@ -275,7 +275,7 @@ export const LAND_NUMBERS = {
  *  read it, as it does not read `THEME_SYMBOLS`. */
 export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, readonly NonNullable<MapLand['ground']>[]>>> = {
   highland: ['calm'],
-  arid: ['coast', 'gravel', 'salt'],
+  arid: ['coast', 'gravel', 'salt', 'basalt'],
 };
 export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 

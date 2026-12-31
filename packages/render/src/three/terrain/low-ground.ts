@@ -6,6 +6,8 @@
  *   'gravel'  the stream bed is the LOWEST level alone. G is its pale silt: full in three channels that wind and cross, a quarter of
  *             it on the gravel bars they leave between them (long lenses along the flow, Nahal Paran), which are drawn by their
  *             stones (`low-marks.ts`) and not by a paint. R is a thin, broken line of darker soil along the drop of both banks.
+ *   'basalt'  the salt flat's own layout (GH-3395): R a basalt desert's pale mudflat (qa'), G the stony ring round it; its
+ *             black stones are marks (`low-marks.ts`).
  *   'salt'    R the pale crust, in the middle of the low ground and in a few pans on the plain; G the damp rim round each
  *             (Sebkha Rharra: a pale crust inside a dark ring).
  *
@@ -19,7 +21,7 @@
 import { boxBlur, fbm2 } from './noise';
 import type { TerrainInput } from './types';
 
-export type LowGround = 'gravel' | 'salt';
+export type LowGround = 'gravel' | 'salt' | 'basalt';
 
 /** Tiles this many levels above the map's lowest are still low ground: a salt flat's floor and its first bench. */
 export const LOW_LEVELS = 1;
@@ -316,7 +318,7 @@ export function lowBankAt(plan: LowGroundPlan, width: number, height: number, x:
 }
 
 /** The plan of an input's elevation grid, kept by the grid itself: the plants, the marks and the field all ask for it. */
-const PLANS: Record<LowGround, WeakMap<object, LowGroundPlan>> = { gravel: new WeakMap(), salt: new WeakMap() };
+const PLANS: Record<LowGround, WeakMap<object, LowGroundPlan>> = { gravel: new WeakMap(), salt: new WeakMap(), basalt: new WeakMap() };
 export function lowPlanOf(input: Pick<TerrainInput, 'width' | 'height' | 'elevation' | 'lowGround'>): LowGroundPlan {
   const kind = input.lowGround ?? 'salt';
   const levels = kind === 'gravel' ? BED_LEVELS : LOW_LEVELS;

@@ -884,3 +884,15 @@ What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen bu
 - **Not drawn:** on Low neither layer and no program of its own, though the plants, rocks and marks are the same; on the WebGPU path neither layer.
 - **Cost against dev** (two small maps, High): 0.3 to 0.6 ms a frame less, 15 to 17 MiB less graphics memory. Objects: 1,514 to 1,385 on Wadi Tarfan, 1,440 to 992 on Milh Flats. Measured before `bushOfScale` reached these maps: their shrubs under a metre now draw as two batches of their own on screen, and in neither the shadow nor the AO pass.
 - **The visual gate** frames none of the four maps.
+
+## Basalt desert (GH-3395, a picture for the lead, not yet approved)
+
+`land.ground: "basalt"` is an arid map's ground (`rujm_sawda` alone so far): the salt flat's layout (`lowGround: 'basalt'`) with a pale
+mudflat on the low ground, flat black stones on the plains (thicker on a boulder field, none on the flat) and black rock and boulders.
+
+- **The open ground keeps `limestone.3`.** Every black key is under the readability floor (15.6) against a unit's darkest parts, so the
+  black is in rock, boulders and stones no bigger than 54 cm across, which lie flat and cannot read as cover.
+- **The rock top is not the key you give it.** The ground build lays the cut cliff's top and face at `blocked` 0.4 of the way to `rockLit`
+  and snaps it: `karst.4` with `karst.3` lands on `gunmetal.2`, blue-green. `mud.3` with `karst.3` lands on `karst.4`
+  (`land-basalt.test.ts` pins the drawn colour).
+

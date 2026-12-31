@@ -190,7 +190,7 @@ export interface TerrainInput {
   landTilled?: true;
   /** GH-3394: with `landFields`, the field's two bytes lie on the map's low ground instead (`low-ground.ts`): a wadi's bars and
    *  bed, or a salt flat's crust and damp rim. */
-  lowGround?: 'gravel' | 'salt';
+  lowGround?: 'gravel' | 'salt' | 'basalt';
   /**
    * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the
    * ground builder lays the field soil and the house dust into the vertex colours. Built once, at the first terrain build

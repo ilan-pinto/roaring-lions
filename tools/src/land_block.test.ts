@@ -114,17 +114,17 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
     expect(landFailures({ ...arid, land: { ground: 'coast' } }, 'a.json')).toEqual([]);
     expect(landFailures({ ...arid, land: { plants: 'clumps', ground: 'calm' } }, 'a.json')).toEqual([
-      'a.json: land.ground "calm" is not this theme\'s: a "arid" map\'s ground is "coast", "gravel" or "salt"',
+      'a.json: land.ground "calm" is not this theme\'s: a "arid" map\'s ground is "coast", "gravel", "salt" or "basalt"',
     ]);
     expect(landFailures({ ...RIDGE, land: { plants: 'clumps', ground: 'coast' } }, 'h.json')).toEqual([
       'h.json: land.ground "coast" is not this theme\'s: a "highland" map\'s ground is "calm"',
     ]);
     // The cut cliffs and the clumps are drawn in the ground's tones, so on arid neither may come without it.
     for (const land of [{ plants: 'clumps' }, { cliffs: 'blocks' }]) {
-      expect(landFailures({ ...arid, land }, 'a.json'), JSON.stringify(land)).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel" or "salt"']);
+      expect(landFailures({ ...arid, land }, 'a.json'), JSON.stringify(land)).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel", "salt" or "basalt"']);
     }
     // The absent theme is arid.
-    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'a.json')).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel" or "salt"']);
+    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'a.json')).toEqual(['a.json: a land block on a "arid" map must name ground: "coast", "gravel", "salt" or "basalt"']);
     expect(landFailures({ ...without('terrain'), land: { plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
     // No olive on the plain: an arid map keeps its own tree. The highland may still name any part alone.
     expect(landFailures({ ...arid, land: { ground: 'coast', trees: 'olive' } }, 'a.json')).toEqual([
@@ -137,19 +137,19 @@ describe('the data gate on a land block', () => {
     // Falsify: drop the `LAND_MIX_KEYS` loop from validate_land.mjs: the three highland lines read [].
     const arid = { ...RIDGE, terrain: 'arid' };
     expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast', soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json')).toEqual([]);
-    for (const ground of ['gravel', 'salt']) expect(landFailures({ ...arid, land: { ground, soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json'), ground).toEqual([]);
+    for (const ground of ['gravel', 'salt', 'basalt']) expect(landFailures({ ...arid, land: { ground, soil: 0.4, dust: 0.6, rock_step: 1 } }, 'a.json'), ground).toEqual([]);
     for (const key of ['soil', 'dust', 'rock_step']) {
       expect(landFailures({ ...RIDGE, land: { ground: 'calm', [key]: 1 } }, 'h.json'), key).toEqual([
-        `h.json: land.${key} is read by ground: "coast", "gravel" or "salt" alone, but this block's ground is "calm"`,
+        `h.json: land.${key} is read by ground: "coast", "gravel", "salt" or "basalt" alone, but this block's ground is "calm"`,
       ]);
     }
     expect(landFailures({ ...RIDGE, land: { plants: 'clumps', soil: 0.4 } }, 'h.json')).toEqual([
-      'h.json: land.soil is read by ground: "coast", "gravel" or "salt" alone, but this block\'s ground is not named',
+      'h.json: land.soil is read by ground: "coast", "gravel", "salt" or "basalt" alone, but this block\'s ground is not named',
     ]);
     // The same keys as @lions/data, and the ground is one the schema knows.
     expect(LAND_MIX_KEYS).toEqual(Object.keys(LAND_NUMBERS));
     expect(LAND_MIX_KEYS).toEqual(['soil', 'dust', 'rock_step']);
-    expect(LAND_MIX_GROUNDS).toEqual(['coast', 'gravel', 'salt']);
+    expect(LAND_MIX_GROUNDS).toEqual(['coast', 'gravel', 'salt', 'basalt']);
     for (const ground of LAND_MIX_GROUNDS) expect(LAND_VALUES.ground).toContain(ground);
   });
 
@@ -173,7 +173,7 @@ describe('the data gate on a land block', () => {
     expect(GATE_LAND_THEMES).toEqual([...LAND_THEMES]);
     expect(GATE_LAND_GROUND_BY_THEME).toEqual({ ...LAND_GROUND_BY_THEME });
     // Literals: the two themes and their grounds, and every ground is a value the schema and parseMap know.
-    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: ['calm'], arid: ['coast', 'gravel', 'salt'] });
+    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: ['calm'], arid: ['coast', 'gravel', 'salt', 'basalt'] });
     expect(Object.values(GATE_LAND_GROUND_BY_THEME).flat().sort()).toEqual([...LAND_VALUES.ground].sort());
   });
 

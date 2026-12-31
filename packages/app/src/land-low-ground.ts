@@ -11,7 +11,7 @@ import type { RendererOptions } from '@lions/render';
 import type { MapLand } from '@lions/data';
 
 type Tones = RendererOptions['terrainTones'];
-export type LowGroundName = 'gravel' | 'salt';
+export type LowGroundName = 'gravel' | 'salt' | 'basalt';
 
 export const LOW_GROUNDS = {
   // Pale silt channels, gravel bars between them that are the open ground's tone under many grey stones, and a broken line of darker
@@ -20,6 +20,21 @@ export const LOW_GROUNDS = {
   // Pale crust in plates (the second fleck tone is the cracks'), a dark damp rim round it, loess between (Sebkha Rharra).
   salt: { open: 'limestone.3', macro: ['limestone.2', 'limestone.4'], layer1: 'limestone.0', soil: 0.65, layer2: 'karst.2', dust: 0.3, flecks: ['limestone.4', 'limestone.2'], haze: 'limestone.1' },
 } as const;
+/**
+ * GH-3395: a basalt desert. The open ground stays today's `limestone.3`, because every black key is under the readability floor
+ * against a unit's darkest parts. The black is in the rock, the boulders and flat stones (`flecks`); `layer1` is the pale
+ * mudflat and `layer2` the stony ring round it (the salt flat's own layout).
+ */
+export const BASALT_GROUND = { open: 'limestone.3', macro: ['limestone.2', 'limestone.4'], layer1: 'karst.0', soil: 0.7, layer2: 'karst.2', dust: 0.35, flecks: ['karst.4', 'karst.3'], haze: 'limestone.1' } as const;
+/**
+ * Black rock. `karst` is theme-only, so the tones name its ramp. The cut cliff's top and face are not `top` as it stands: the
+ * ground build lays it 0.4 of the way to `lit` and snaps that to the palette. From `karst.4` that landed on `gunmetal.2`, a
+ * blue-green grey; from `mud.3`, a brown black, it lands on `karst.4`, which is what is drawn.
+ */
+export const BASALT_ROCK = { lit: 'karst.3', shade: 'karst.4', top: 'mud.3', tuft: 'limestone.5' } as const;
+export const BASALT_ROCK_MODELS = { 'boulder:rock': 'karst.4', 'rock:rock': 'karst.4', 'slab:rock': 'karst.3' } as const;
+export const BASALT_RAMP = 'karst';
+
 /** Lit and shaded rock, the rock top's blocked tone and the dry tufts: the coast's own keys. */
 /** The rock MODELS, in the grey the highland's rocks have at Tel Marum and not the arid theme's brown, which reads as basalt. */
 export const LOW_ROCK_MODELS = { 'boulder:rock': 'karst.2', 'rock:rock': 'karst.2', 'slab:rock': 'karst.3' } as const;
@@ -35,12 +50,14 @@ export const GRAVEL_SCATTER = {
 export const SALT_SCATTER = { ...GRAVEL_SCATTER, bush: 0 } as const;
 
 export function isLowGround(ground: string | undefined): ground is LowGroundName {
-  return ground === 'gravel' || ground === 'salt';
+  return ground === 'gravel' || ground === 'salt' || ground === 'basalt';
 }
 
 /** `base` in the wadi's or the salt flat's tones. `tone` resolves a key for the time of day, `step` moves one down its ramp. */
 export function lowGroundTones(ground: LowGroundName, base: Tones, land: MapLand, tone: (key: string) => string, step: (key: string, steps: number) => string): Tones {
-  const g = LOW_GROUNDS[ground];
+  const basalt = ground === 'basalt';
+  const g = basalt ? BASALT_GROUND : LOW_GROUNDS[ground];
+  const rock = basalt ? BASALT_ROCK : LOW_ROCK;
   const rockStep = land.rockStep ?? 0;
   return {
     ...base,
@@ -51,11 +68,12 @@ export function lowGroundTones(ground: LowGroundName, base: Tones, land: MapLand
     landDust: tone(g.layer2),
     landDustStrength: land.dust ?? g.dust,
     calmScatter: [tone(g.flecks[0]), tone(g.flecks[1])],
-    rock: tone(step(LOW_ROCK.shade, rockStep)),
-    rockLit: tone(step(LOW_ROCK.lit, rockStep)),
-    ...(rockStep > 0 ? { blocked: tone(step(LOW_ROCK.top, rockStep)) } : {}),
+    rock: tone(step(rock.shade, rockStep)),
+    rockLit: tone(step(rock.lit, rockStep)),
+    ...(basalt || rockStep > 0 ? { blocked: tone(step(rock.top, rockStep)) } : {}),
+    ...(basalt ? { paletteRamps: [...(base.paletteRamps ?? []), BASALT_RAMP] } : {}),
     haze: tone(g.haze),
-    decorColors: { ...base.decorColors, 'grass:foliage': tone(LOW_ROCK.tuft), ...Object.fromEntries(Object.entries(LOW_ROCK_MODELS).map(([k, v]) => [k, tone(v)])) },
+    decorColors: { ...base.decorColors, 'grass:foliage': tone(rock.tuft), ...Object.fromEntries(Object.entries(basalt ? BASALT_ROCK_MODELS : LOW_ROCK_MODELS).map(([k, v]) => [k, tone(v)])) },
     openScatter: ground === 'gravel' ? GRAVEL_SCATTER : SALT_SCATTER,
     landform: true,
     landFields: true,

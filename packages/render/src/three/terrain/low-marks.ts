@@ -1,6 +1,6 @@
 /**
- * GH-3394: the flat marks of the two low grounds (`low-ground.ts`), for `scatter.ts` to drape: the stones of a wadi's gravel bars
- * and the crack pattern of a salt crust. Each is a quad in the ground's own mark mesh: no texture, no shader, no extra draw call,
+ * GH-3394: the flat marks of the low grounds (`low-ground.ts`), for `scatter.ts` to drape: the stones of a wadi's gravel bars,
+ * the crack pattern of a salt crust, and the black stones of a basalt desert (GH-3395). Each is a quad in the ground's own mark mesh: no texture, no shader, no extra draw call,
  * and nothing that stands up from the ground.
  */
 import { tileHash } from '../../tile-hash';
@@ -40,6 +40,37 @@ export function barStones(input: TerrainInput, x: number, y: number): LowMark[] 
       return [Math.cos(a) * r * (q % 2 === 0 ? 1 : long), Math.sin(a) * r * (q % 2 === 0 ? 1 : long)];
     });
     out.push({ dx, dz, corners, tone: k % 3 === 0 ? 1 : 0 });
+  }
+  return out;
+}
+
+/** GH-3395: the black stones of a basalt desert, tried on a tile of the plain, and on a tile of a boulder field. */
+export const BASALT_STONES = 14;
+export const BASALT_FIELD_STONES = 32;
+/** A stone's half width in tiles: 9 to 27 cm. Most are small (the roll is squared). */
+export const BASALT_STONE_R_MIN = 0.03;
+export const BASALT_STONE_R_SPAN = 0.06;
+/** No stone lies where the pale flat's share is over this, so the flat stays smooth. A boulder field keeps its own. */
+export const BASALT_FLAT_CLEAR = 0.15;
+
+/** Flat quads in the ground's own mark mesh, as the bar stones are: nothing stands up, so nothing reads as cover. */
+export function basaltStones(input: TerrainInput, x: number, y: number): LowMark[] {
+  const out: LowMark[] = [];
+  const plan = lowPlanOf(input);
+  const field = (input.boulder?.[y * input.width + x] ?? 0) !== 0;
+  for (let k = 0; k < (field ? BASALT_FIELD_STONES : BASALT_STONES); k++) {
+    const dx = tileHash(x * 7 + k * 131 + 36011, y * 5 + k + 36107) - 0.5;
+    const dz = tileHash(x * 5 + k + 36209, y * 7 + k * 137 + 36307) - 0.5;
+    if (!field && lowGroundAt('basalt', plan, input.width, input.height, x + 0.5 + dx, y + 0.5 + dz)[0] > BASALT_FLAT_CLEAR) continue;
+    const size = tileHash(x * 17 + k * 5 + 36401, y * 19 + k * 3 + 36503);
+    const r = BASALT_STONE_R_MIN + size * size * BASALT_STONE_R_SPAN;
+    const turn = tileHash(x * 23 + k * 11 + 36607, y * 29 + k * 13 + 36709) * Math.PI * 2;
+    const long = 0.6 + 0.4 * tileHash(x * 31 + k + 36809, y * 37 + k + 36901);
+    const corners = [0, 1, 2, 3].map((q): readonly [number, number] => {
+      const a = turn + (q * Math.PI) / 2;
+      return [Math.cos(a) * r * (q % 2 === 0 ? 1 : long), Math.sin(a) * r * (q % 2 === 0 ? 1 : long)];
+    });
+    out.push({ dx, dz, corners, tone: k % 4 === 0 ? 1 : 0 });
   }
   return out;
 }

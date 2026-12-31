@@ -10,14 +10,14 @@
 /** The themes a `land` block is legal on, each with the one `ground` its maps may name. Twin of `LAND_GROUND_BY_THEME` in
  *  packages/data/src/map.ts, held equal by tools/src/land_block.test.ts (this script runs with no build step and cannot
  *  import the package). */
-export const LAND_GROUND_BY_THEME = { highland: ['calm'], arid: ['coast', 'gravel', 'salt'] };
+export const LAND_GROUND_BY_THEME = { highland: ['calm'], arid: ['coast', 'gravel', 'salt', 'basalt'] };
 export const LAND_THEMES = Object.keys(LAND_GROUND_BY_THEME);
 /** The theme whose land the block was first made for: its maps may name any part alone. */
 const FIRST_THEME = 'highland';
 /** GH-3390: the numbers of a ground's own mix, and the grounds that read them (GH-3394: the wadi and the salt flat too). Twin of the keys of `LAND_NUMBERS`
  *  in packages/data/src/map.ts, held equal by tools/src/land_block.test.ts. */
 export const LAND_MIX_KEYS = ['soil', 'dust', 'rock_step'];
-export const LAND_MIX_GROUNDS = ['coast', 'gravel', 'salt'];
+export const LAND_MIX_GROUNDS = ['coast', 'gravel', 'salt', 'basalt'];
 /** `"a"`, `"a" or "b"`, `"a", "b" or "c"`. */
 const either = (names) => names.map((n) => `"${n}"`).join(', ').replace(/, ([^,]*)$/, ' or $1');
 

@@ -152,12 +152,20 @@ describe('GH-3187 land.plants: dark on every shipped map, and one switch', () =>
   it('only the four Tel Marum maps, the four Beit Sahwan maps (GH-3325), the four Mina Sahil maps (GH-3390) and the salt flat\'s and the wadi\'s four (GH-3394) hand the renderer clumps, and the manifest lists written tiles for them alone', () => {
     const ids = Object.keys(shipped) as (keyof typeof shipped)[];
     expect(ids.length).toBeGreaterThan(40);
-    // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
-    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
-    expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED);
+    // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key. A block need
+    // not ask for clumps: Rujm Sawda's (GH-3395) names cut cliffs and a ground alone.
+    expect(LANDED).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'rujm_sawda', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
+    expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(LANDED.filter((id) => (shipped[id as keyof typeof shipped] as MapJson).land?.plants === 'clumps'));
     for (const id of ids) {
       const parsed = parseMap(shipped[id] as MapJson);
       const tones = landTonesFor(parsed);
+      if (LANDED.includes(id) && (shipped[id] as MapJson).land?.plants !== 'clumps') {
+        // A block that asks for no clumps hands none, and the manifest writes no tiles for it.
+        expect('clumps' in tones, id).toBe(false);
+        expect('treeClear' in tones, id).toBe(false);
+        expect(authoredFor(id), id).toEqual({ starts: [], points: [] });
+        continue;
+      }
       if (LANDED.includes(id)) {
         expect(tones.clumps, id).toBe(true);
         expect(tones.treeClear, id).toBeInstanceOf(Uint8Array);

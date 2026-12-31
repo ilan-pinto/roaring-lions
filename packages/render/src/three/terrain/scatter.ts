@@ -25,7 +25,7 @@ import { FACE_ALPHA_EAST, FACE_ALPHA_SOUTH } from './ground';
 import { TILE_W, TILE_H } from '../../project';
 import { composite, quantise, groundTone, quantisePalette } from './tones';
 import { tileHash } from '../../tile-hash';
-import { barStones, crustCracks } from './low-marks';
+import { barStones, basaltStones, crustCracks } from './low-marks';
 import { CLAMP_LIMIT, clampCenterToTile } from './clamp';
 import {
   DECOR_ROAD,
@@ -734,7 +734,7 @@ export function scatterTileEmitter(
           const bare = calm !== undefined && tones.landform === true && !landGravelAt(input, x, y);
           // GH-3394: the stones of a wadi's bars, the cracks of a salt crust.
           if (calm !== undefined && input.lowGround !== undefined && coverHere === 0) {
-            const marks = input.lowGround === 'gravel' ? barStones(input, x, y) : crustCracks(input, x, y);
+            const marks = input.lowGround === 'gravel' ? barStones(input, x, y) : input.lowGround === 'basalt' ? [...basaltStones(input, x, y), ...crustCracks(input, x, y)] : crustCracks(input, x, y);
             for (const m of marks) pushMark(cx, cz, MARK_EPSILON, ...worldToScreenOffset(m.dx, m.dz), m.corners.map(([u, v]) => worldToScreenOffset(u, v)), calm[m.tone], input.lowGround === 'gravel' && needsContainment);
           }
           const n = bare ? 0 : calm !== undefined ? calmFleckCount(rnd) : stoneFleckCount(rnd);
