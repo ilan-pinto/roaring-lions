@@ -275,6 +275,8 @@ budget. The manager then split the budget per side, after the sim-guard found th
     ticks); in every mission's winning plan nobody.
   - **These readings are about twice a quieter machine's.** The 64x64 spike's `group` order tick on dev read 62.3 CPU ms the same day and
     28.06 ms on 20 Dec; with the budget it read 43.6 (133 builds against 211).
+  - **GH-2779's bound, 25 ms at 64x64, is missed by 0.67 ms on RL Old Mac** (quiet, load 5 to 6): the spike's `group` order tick read 25.67 ms
+    with 133 builds, dev 36.71 with 211. The manager accepted it: the placed rooms play as on dev (2,304 games identical, 31 Dec 2026).
   - **The 48x48 maps cost what they cost on dev** (25 to 48 ms): the budget hardly acts there.
   - **The margin at 96x96 is thin.** With 3 worlds at a load of about 100, `milh_flats_l` read 50.6; every other shipped map read under 50.
 - **Measured at the first budget, 262,144 cells.** `tools/src/perf/map64-spike.ts` (GH-2766), 300 units, the median of three worlds. Run on an M5 Pro, Node
