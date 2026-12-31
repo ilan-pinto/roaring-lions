@@ -10,10 +10,10 @@
   },
   "ops": [
     {"op": "menu_remove", "units": ["rocket_battery", "atgm_cell"]},
-    {"op": "menu_add", "units": ["technical", "moto_rpg"]},
-    {"op": "set_pop_cap", "value": 44},
-    {"op": "set_price", "unit": "gun_truck", "logistics": 345},
+    {"op": "set_pop_cap", "value": 49},
+    {"op": "set_price", "unit": "gun_truck", "logistics": 354},
     {"op": "set_price", "unit": "manpad_team", "logistics": 218},
+    {"op": "set_price", "unit": "moto_rpg", "logistics": 230},
     {"op": "set_price", "unit": "technical", "logistics": 315}
   ]
 }

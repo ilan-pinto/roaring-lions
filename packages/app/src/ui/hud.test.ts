@@ -1065,17 +1065,15 @@ describe('commander', () => {
   });
 
   it('shows Shai and Idit by their own plates, and never looks a name up for the enemy', () => {
-    const r = rig(mission());
-    const who = (): string => r.host.querySelector('.rl-cmd__who')!.textContent!;
-
-    r.hud.say('shai', 'Hold what you have.');
-    expect(who()).toBe('Hammai');
-
-    r.hud.say('net', 'Reinforcements are twelve minutes out.');
-    expect(who()).toBe('NET');
-
-    r.hud.say('enemy', 'We see you.');
-    expect(who()).toBe('ENEMY');
+    // A bar each: one bar would keep the first line for its reading time (GH-3061).
+    const who = (speaker: string): string => {
+      const r = rig(mission());
+      r.hud.say(speaker, 'We see you.');
+      return r.host.querySelector('.rl-cmd__who')!.textContent!;
+    };
+    expect(who('shai')).toBe('Hammai');
+    expect(who('net')).toBe('NET');
+    expect(who('enemy')).toBe('ENEMY');
   });
 
   it('stays ENEMY -- never the villain\'s name -- even once a face is resolved for him (storyline.md G18)', () => {

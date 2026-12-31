@@ -201,7 +201,8 @@ export const ORDER_DIGEST_EMPTY = 0x811c9dc5;
 /** Plays one game of a cell on one seed. Never throws for a cell: a refusal or an error is a record. */
 export type CommanderKind = 'rush' | 'silent' | 'slice1' | 'slice2' | 'slice3' | 'slice4';
 /** `opponent` (GH-3296, the scenario tests): the other seat plays the commander with these options, in place of the cell's baseline. */
-export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions; opponent?: CommanderOptions } = {}): GameRecord {
+/** `watch`: each decision of the commander, as its view showed it and as it answered. For a test that asks who was ordered and who was kept; it cannot change the game. */
+export function playGame(cell: Cell, seed: number, o: { capTicks?: number; commander?: CommanderKind; options?: CommanderOptions; opponent?: CommanderOptions; watch?: (view: Parameters<CommanderPolicy>[0], out: ReturnType<CommanderPolicy>) => void } = {}): GameRecord {
   const t0 = Date.now();
   const base: GameRecord = {
     cell, seed, commanderFaction: commanderFaction(cell), status: 'played', ticks: 0, capTicks: 0, winner: 'undecided', by: '',
@@ -283,7 +284,9 @@ export function playGame(cell: Cell, seed: number, o: { capTicks?: number; comma
         for (const k of v.contacts) { const cl = classOf(k.type); if (cl === 'armour') a++; else if (cl === 'soft') sft++; }
         seenPeak.armour = Math.max(seenPeak.armour, a);
         seenPeak.soft = Math.max(seenPeak.soft, sft);
-        return inner(v, c);
+        const out = inner(v, c);
+        o.watch?.(v, out);
+        return out;
       };
     }
     const transport = new PairTransport(seats, (seat, tick, cmd) => {
