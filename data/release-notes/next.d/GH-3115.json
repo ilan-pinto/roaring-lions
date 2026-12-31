@@ -1,0 +1,6 @@
+{
+  "$comment": "The lead approved this wording on 24 Dec 2026 (GH-3115).",
+  "units": [],
+  "rules": [],
+  "fixes": ["Grenadiers and mortar crews now go down one after another, and their legs no longer fly up as they fall."]
+}

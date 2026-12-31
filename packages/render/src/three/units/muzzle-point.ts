@@ -101,7 +101,8 @@ export function headingOf(direction: THREE.Vector3): number {
  *
  * `raised` is true only when the origin is a MEASURED barrel tip (a mesh vehicle with a `turret_pivot`, `muzzleTip` found).
  * Every other origin (a crew-served weapon's fire point, the infantry fallback at ground height, an unmeasured turret) keeps
- * today's layers exactly: particles on the ground and the light `flashHeight` above it.
+ * today's layers exactly: particles on the ground and the light `flashHeight` above it. A missile out of a measured tube is the one
+ * exception (GH-3095): `onFire` puts its hot core at `aboveGroundWu` itself.
  *
  * - `aboveGroundWu`: how far the muzzle stands above the ground (never negative). The round's lift is derived from it.
  * - `particleLiftWu`: the height a muzzle particle is drawn above the ground for its whole life: the tip's, when raised.

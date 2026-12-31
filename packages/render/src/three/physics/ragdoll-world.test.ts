@@ -192,3 +192,38 @@ describe('a carried thing is roped to the man, not held by him (GH-2960)', () =>
     expect(carrying(false).rodUpDeg).toBeGreaterThan(12);
   });
 });
+
+describe('a thing whose outline has no inside lies on its capsules (GH-3095)', () => {
+  /** The man and his slung rod of the case above, the rod's shape given as `hull` (metres from its origin); its pose after 4 s. */
+  function rest(hull?: readonly number[]): string {
+    const man = figure(0, 0, [-1, 0.4, 0]);
+    const at: V3 = [0.15, 1.35, 0];
+    const s = Math.SQRT1_2;
+    const rod: RagdollBodySpec = {
+      parent: 1, at,
+      capsule: { centre: [0.5, 1.35, 0], rot: [0, 0, -s, s], halfHeight: 0.35, radius: 0.03 },
+      hinge: null, linvel: [-1, 0.4, 0], angvel: [0, 0, 0.3], slung: true,
+      ...(hull && { hull }),
+    };
+    const inc = new RagdollIncident(R, { t0Ms: 0, figures: [{ bodies: [...man.bodies, rod] }], ground: ground(0, 0), boxes: [] });
+    inc.advanceTo(10_000);
+    const digest = poseDigest(inc.snapshot());
+    inc.dispose();
+    return digest;
+  }
+  const square = (lift: number): number[] => [0, 0, -0.1, 0.6, 0.6 * lift, -0.1, 0.6, 0.6 * lift, 0.1, 0, 0, 0.1];
+
+  it.each([
+    ['all at one spot', [0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0, 0.1, 0, 0]],
+    ['on one line', [0, 0, 0, 0.2, 0, 0, 0.4, 0, 0, 0.7, 0, 0]],
+    ['flat and level', square(0)],
+    ['flat and tilted', square(0.5)],
+  ])('%s', (_what, hull) => {
+    expect(rest(hull)).toBe(rest());
+  });
+
+  it('and one with an inside is what it lies on: the check above can tell them apart', () => {
+    const box = [0, 0.7].flatMap((x) => [-0.1, 0.1].flatMap((y) => [-0.1, 0.1].flatMap((z) => [x, y, z])));
+    expect(rest(box)).not.toBe(rest());
+  });
+});
