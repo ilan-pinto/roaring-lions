@@ -3,7 +3,9 @@
 // demand, holding whoever `deploy-select.ts` has chosen for it; a click opens
 // that type's bench -- every eligible body of the type, ranked by record --
 // and a pick there swaps them in. Bodies the mission brings itself (non-ledger
-// placements) sit at the end as fixed cards.
+// placements) sit at the end as fixed cards -- except the medic, which leads the
+// strip (GH-3508): the strip scrolls sideways, and a force of nine cards or more
+// put its last card past the right edge at 1280x720, where no player looked.
 //
 // Every RULE is `deploy-select.ts`'s, unchanged: `defaultSelection` is the
 // opening state (the sim's own draw, so an untouched screen fields exactly
@@ -32,6 +34,8 @@ export interface AttachedUnit {
   count: number;
   /** The brigade has not earned this type: the mission lends it (GH-183). */
   onLoan: boolean;
+  /** Drawn first in the strip, before the player's own places (GH-3508). */
+  medic?: boolean;
 }
 
 /** The bench's order: stripes, then missions, then kills, then pool order --
@@ -267,6 +271,16 @@ export function forceBar(opts: {
   const paint = (): void => {
     slots.innerHTML = '';
     let filled = 0;
+    const attachedCards = (medics: boolean): void => {
+      for (const a of opts.attached) {
+        if ((a.medic === true) !== medics) continue;
+        // A lent card says so whether or not there is a choice to make: it is a
+        // fact about the unit. A brigade card names its source only when choosing.
+        const note = a.onLoan ? t('deploy.onLoan') : choosing ? t('deploy.attached') : null;
+        for (let i = 0; i < a.count; i++) slots.appendChild(fixedCard(a.type, a.name, note));
+      }
+    };
+    attachedCards(true);
     for (const [type, count] of demanded) {
       const pool = ofType(type);
       if (pool.length === 0) {
@@ -327,12 +341,7 @@ export function forceBar(opts: {
         slots.appendChild(li);
       }
     }
-    for (const a of opts.attached) {
-      // A lent card says so whether or not there is a choice to make: it is a
-      // fact about the unit. A brigade card names its source only when choosing.
-      const note = a.onLoan ? t('deploy.onLoan') : choosing ? t('deploy.attached') : null;
-      for (let i = 0; i < a.count; i++) slots.appendChild(fixedCard(a.type, a.name, note));
-    }
+    attachedCards(false);
     placed.textContent = totalPlaces > 0 ? t('deploy.placed', { n: filled, of: totalPlaces }) : '';
     placed.hidden = totalPlaces === 0;
     opts.deploy.disabled = view ? !isComplete(view, sel) : false;

@@ -20,7 +20,7 @@ import {
 import { stallHintLine, stallStart, stallStep, tickIsActive } from './ui/stall-hint';
 import { nameKind, type NamesJson } from './names';
 import { applyRosterCarryover } from './roster-carryover';
-import { attachedFor } from './attached-force';
+import { attachedFor, isMedicUnit } from './attached-force';
 import { logDestroyed, logMissionEvent, logWoundEvacuated, newMissionLog, type MissionLog } from './mission-log';
 import { lostRecordFor, predecessorOf } from './roster-lost';
 import {
@@ -3383,7 +3383,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             zoneName: briefPlaces.zone,
           }),
           // From the RESOLVED force, the array `loanedForce` indexes (GH-183).
-          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName),
+          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName, (id) => isMedicUnit(units[id as keyof typeof units])),
           unitName,
         };
       })()
