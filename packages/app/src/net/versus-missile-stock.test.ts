@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { matchDigest, validateConfig, type MatchConfig } from '@lions/net';
 import { structures, units } from '@lions/data';
 import { buildMatchWorld, matchTick, type MatchWorld } from './match-world';
@@ -6,8 +6,8 @@ import { offlineConfig } from './offline-match';
 import { VERSUS_HELD_UNITS, versusRoster, withoutMissileStock, withoutSupply, type VersusRosterUnit } from './versus-roster';
 
 // GH-3283 (the missile resupply design, section 6): a room fields its missile teams without a stock and its supply points without a supply, unless its
-// config says `missileStock: true`. The shipped data has neither yet, so this spec puts the switch-on's data in itself (`switchOn`, literals from the
-// design's section 4), reads each room before and after, and puts the data back.
+// config says `missileStock: true`. The shipped data has both since GH-3285, so this spec first reads each room with the shipped types cut back to what
+// they were before it (`beforeTheStock`: the literals of the design's section 4 taken out by hand, not by the code under test), then with the shipped data.
 
 type Json = Record<string, unknown>;
 type AreaJson = Record<string, unknown>;
@@ -19,27 +19,37 @@ const TEAMS = ['at_team', 'at_nlos_team', 'atgm_cell'];
 const CARRIERS = ['ifv_namer', 'apc_eitan', 'apc_kipod'];
 const SUPPLIES = ['camp', 'kdf_forward_camp', 'kdf_workshop', 'militia_weapons_workshop'];
 
-/** Lays the switch-on's data over the shipped types, in place, and returns the undo. */
-function switchOn(): () => void {
+/** What GH-3285 put on each type, as literals. */
+const STOCK = { magazine: 4, hold_last: 2 };
+const CARRIER_SUPPLY: readonly AreaJson[] = [
+  { radius: 2, affects: 'foot', stationary: true, restock_s: 15 },
+  { radius: 1, affects: 'passengers', stationary: true, restock_s: 15 },
+];
+const BUILDING_SUPPLY: AreaJson = { radius: 4, affects: 'foot', restock_s: 15 };
+
+/** The shipped types as they were before GH-3285, in place; returns the undo. It throws when a type does not carry exactly what is taken off it. */
+function beforeTheStock(): () => void {
   const undo: (() => void)[] = [];
   const put = (o: Json, key: string, value: unknown): void => {
-    const had = key in o;
     const was = o[key];
-    undo.push(() => { if (had) o[key] = was; else delete o[key]; });
-    o[key] = value;
+    undo.push(() => { o[key] = was; });
+    if (value === undefined) delete o[key];
+    else o[key] = value;
   };
-  for (const id of TEAMS) put(U[id], 'weapons', (U[id].weapons as Json[]).map((w) => ({ ...w, magazine: 4, hold_last: 2 })));
-  const addArea = (o: Json, more: AreaJson[]): void => {
-    const aura = (o.aura ?? {}) as { area?: AreaJson[] };
-    put(o, 'aura', { ...aura, area: [...(aura.area ?? []), ...more] });
-  };
-  for (const id of CARRIERS) {
-    addArea(U[id], [
-      { radius: 2, affects: 'foot', stationary: true, restock_s: 15 },
-      { radius: 1, affects: 'passengers', stationary: true, restock_s: 15 },
-    ]);
+  for (const id of TEAMS) {
+    const [first, ...others] = U[id].weapons as Json[];
+    const { magazine, hold_last, ...rest } = first;
+    expect({ magazine, hold_last }, id).toEqual(STOCK);
+    put(U[id], 'weapons', [rest, ...others]);
   }
-  for (const id of SUPPLIES) addArea(S[id], [{ radius: 4, affects: 'foot', restock_s: 15 }]);
+  const cut = (o: Json, supply: readonly AreaJson[]): void => {
+    const { area, ...others } = o.aura as { area: AreaJson[] };
+    expect(area.slice(area.length - supply.length), String(o.id)).toEqual(supply);
+    const left = area.slice(0, area.length - supply.length);
+    put(o, 'aura', left.length > 0 ? { ...others, area: left } : Object.keys(others).length > 0 ? others : undefined);
+  };
+  for (const id of CARRIERS) cut(U[id], CARRIER_SUPPLY);
+  for (const id of SUPPLIES) cut(S[id], [BUILDING_SUPPLY]);
   return () => { for (const f of undo.reverse()) f(); };
 }
 
@@ -90,29 +100,31 @@ function partsAt(a: readonly number[], b: readonly number[]): number {
 }
 
 describe('GH-3283: a room keeps missiles without limit', () => {
-  // Read while the shipped data is still today's.
-  const rosterToday = JSON.stringify(versusRoster());
-  const today = new Map<string, ReturnType<typeof record>>();
-  let undo = (): void => undefined;
+  let rosterBefore = '';
+  const before = new Map<string, ReturnType<typeof record>>();
   beforeAll(() => {
-    for (const [name, config] of ROOMS) today.set(name, record(buildMatchWorld(config())));
-    undo = switchOn();
+    const undo = beforeTheStock();
+    try {
+      rosterBefore = JSON.stringify(versusRoster());
+      for (const [name, config] of ROOMS) before.set(name, record(buildMatchWorld(config())));
+    } finally {
+      undo();
+    }
   }, 240_000);
-  afterAll(() => undo());
 
-  it('the fixture is the switch-on: three teams with four missiles, seven supply points, and none of it in today\'s data', () => {
-    for (const id of TEAMS) expect((U[id].weapons as Json[])[0], id).toMatchObject({ magazine: 4, hold_last: 2 });
+  it('the baseline has none of the stock in it, and the shipped data has it back', () => {
+    expect(rosterBefore).not.toMatch(/restock_s|hold_last|"magazine":4/);
+    for (const id of TEAMS) expect((U[id].weapons as Json[])[0], id).toMatchObject(STOCK);
     for (const o of [...CARRIERS.map((id) => U[id]), ...SUPPLIES.map((id) => S[id])]) expect(JSON.stringify(o.aura), String(o.id)).toContain('restock_s');
-    expect(rosterToday).not.toMatch(/restock_s|hold_last|"magazine":4/);
     expect(TEAMS.filter((id) => VERSUS_HELD_UNITS.has(id))).toEqual(['at_nlos_team']);
   });
 
-  it('the roster a room registers equals today\'s, byte for byte, with the switch-on\'s data in', () => {
-    expect(JSON.stringify(versusRoster())).toBe(rosterToday);
+  it('the roster a room registers is the one from before the stock, byte for byte', () => {
+    expect(JSON.stringify(versusRoster())).toBe(rosterBefore);
   });
 
-  it.each(ROOMS)('%s: the same types, the same hash on every tick and the same events as today', (name, config) => {
-    const was = today.get(name);
+  it.each(ROOMS)('%s: the same types, the same hash on every tick and the same events as before the stock', (name, config) => {
+    const was = before.get(name);
     if (was === undefined) throw new Error('no record');
     const now = record(buildMatchWorld(config()));
     expect(now.types).toBe(was.types);
@@ -122,7 +134,7 @@ describe('GH-3283: a room keeps missiles without limit', () => {
   }, 120_000);
 
   it.each(ROOMS)('%s: with the setting on the stocks are real, and the hash parts from a closed room\'s before the first tick', (name, config) => {
-    const was = today.get(name);
+    const was = before.get(name);
     if (was === undefined) throw new Error('no record');
     const w = buildMatchWorld({ ...config(), missileStock: true });
     const stocked = w.sim.unitTypes.filter((t) => t.weapons.some((x) => x.magazine === 4)).map((t) => t.id).sort();

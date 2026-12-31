@@ -101,6 +101,15 @@
       "color": "olive.1",
       "roe_penalty": 0,
       "produces_for": 0,
+      "aura": {
+        "area": [
+          {
+            "radius": 4,
+            "affects": "foot",
+            "restock_s": 15
+          }
+        ]
+      },
       "versus_aid": {
         "admit_radius": 1.5,
         "treat_s": 20,
@@ -345,6 +354,11 @@
             "radius": 4,
             "affects": "any",
             "accuracy_mult": 1.06
+          },
+          {
+            "radius": 4,
+            "affects": "foot",
+            "restock_s": 15
           }
         ]
       }
@@ -468,6 +482,11 @@
             "radius": 4,
             "affects": "any",
             "accuracy_mult": 1.06
+          },
+          {
+            "radius": 4,
+            "affects": "foot",
+            "restock_s": 15
           }
         ]
       }
@@ -507,6 +526,11 @@
             "affects": "vehicle",
             "repair_per_s": 0.01,
             "repair_components_s": 30
+          },
+          {
+            "radius": 4,
+            "affects": "foot",
+            "restock_s": 15
           }
         ]
       }

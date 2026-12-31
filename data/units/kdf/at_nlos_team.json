@@ -46,6 +46,8 @@
       "damage": 450,
       "suppression": 20,
       "rof_per_min": 2,
+      "magazine": 4,
+      "hold_last": 2,
       "min_range_tiles": 4,
       "can_target": [
         "ground",

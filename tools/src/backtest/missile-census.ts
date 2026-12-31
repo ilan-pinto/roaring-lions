@@ -6,11 +6,14 @@
 // events, and `tapMissionEvents` says which Sim is a mission run. No sim or harness file changes. A run counts when it is a mission's
 // own winning plan (`expect` 'victory', labelled with the mission id), won or lost, once a mission a seed.
 //
+// With no flag it counts the SHIPPED data: since GH-3285 that is a stock of 4, the last 2 saved, refilled at a supply point.
+// `--unlimited` counts the campaign as it was before that: no stock and no supply point.
 // `--stock=N` gives each of the four teams' missile weapon a `magazine` of N (the sim's own finite stores, GH-3016) in the child,
 // before the plans run; the shipped data is not written. Nothing refills it and no team holds any back, so this is the design's plain
-// "stock N, both sides" trial: its supply point and `hold_last` are slice S2. A team that fires more than its stock fails the run.
+// "stock N, both sides" trial. A team that fires more than its stock fails the run.
 //
 //   pnpm missiles:census                      30 seeds (424242 and 1 to 29), 4 processes
+//   pnpm missiles:census -- --unlimited       the same with missiles that never run out
 //   pnpm missiles:census -- --stock=4         the same with a stock of 4
 //   pnpm missiles:census -- --seeds=1         the first N seeds (a look, not the design's reading)
 //   pnpm missiles:census -- --jobs=8          processes at once
@@ -22,8 +25,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Sim, SimEvent } from '@lions/sim';
-import { units } from '@lions/data';
+import { structures, units } from '@lions/data';
 import { isMain } from '../../is-main.mjs';
+import { withoutSupply } from '../../../packages/app/src/net/versus-roster';
 import { SWEEP_SEEDS } from './passive-sweep';
 
 /** The repo root: a relative `--json` is read from here. */
@@ -98,15 +102,27 @@ export function teamsOf(sim: Sim, shots: ReadonlyMap<number, Shots>): TeamRow[] 
   return out;
 }
 
-/** `all` with a `magazine` of `stock` on each missile team's missile weapon. A new object: `all` is not changed. */
+/** A trial's missiles: a plain stock of N, or `Infinity` for no limit. Absent is the shipped data. */
+export type Stock = number | undefined;
+
+/** `all` with a `magazine` of `stock` on each missile team's missile weapon (none at all for `Infinity`), nothing saved (`hold_last`) and no
+ *  unit handing out rounds. A new object: `all` is not changed. */
 export function withStock<T extends Record<MissileTeam, { weapons: readonly { type: string }[] }>>(all: T, stock: number): T {
-  const out = { ...all };
+  const out = Object.fromEntries(Object.entries(all).map(([id, u]) => [id, withoutSupply(u as object)])) as T;
   for (const id of MISSILE_TEAMS) {
     const unit = all[id];
     if (!unit.weapons.some((w) => w.type === MISSILE_WEAPON)) throw new Error(`missile-census: ${id} has no missile weapon to stock`);
-    out[id] = { ...unit, weapons: unit.weapons.map((w) => (w.type === MISSILE_WEAPON ? { ...w, magazine: stock } : w)) };
+    out[id] = { ...unit, weapons: unit.weapons.map((w) => (w.type === MISSILE_WEAPON ? plainStock(w, stock) : w)) };
   }
   return out;
+}
+
+/** One weapon with a stock of `stock`, or none for `Infinity`, and nothing saved of it. */
+function plainStock<W extends object>(w: W, stock: number): W {
+  const out = { ...w } as { magazine?: number; hold_last?: number };
+  delete out.magazine;
+  delete out.hold_last;
+  return (stock === Infinity ? out : { ...out, magazine: stock }) as W;
 }
 
 /** The indices of the runs that count: a mission's own winning plan, the first time each mission has one. */
@@ -196,7 +212,7 @@ const pct = (x: number): string => `${x.toFixed(x > 0 && x < 1 ? 1 : 0)}%`;
 export function report(runs: readonly RunRow[], stock: number | undefined, seeds: number): string {
   const missions = [...new Set(runs.map((r) => r.mission))].sort();
   const lines = [
-    `== missile census (GH-3281): ${missions.length} missions, ${seeds} seed(s), ${runs.length} runs, ${stock === undefined ? 'no limit (today)' : `stock ${stock}, no resupply`}`,
+    `== missile census (GH-3281): ${missions.length} missions, ${seeds} seed(s), ${runs.length} runs, ${stock === undefined ? 'the shipped stock' : stock === Infinity ? 'no limit' : `stock ${stock}, no resupply`}`,
     '',
     '| Team | Teams seen | Never fired | Mean | Most by one team | Fired 3 or more | 4 or more | 5 or more | 7 or more | Missions | Busiest fired 4+ in half the seeds |',
     '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
@@ -211,7 +227,7 @@ export function report(runs: readonly RunRow[], stock: number | undefined, seeds
     const t = targetShares(runs, u);
     lines.push(`| \`${u}\` | ${t.total} | ${pct(t.men)} | ${pct(t.vehicle)} | ${pct(t.building)} | ${pct(t.aircraft)} | ${num(out.vehicleShots[u], 2)} |`);
   }
-  if (stock !== undefined) {
+  if (stock !== undefined && stock !== Infinity) {
     const empty = MISSILE_TEAMS.flatMap((u) => {
       const mine = runs.flatMap((r) => r.teams.filter((t) => t.unit === u));
       return mine.length === 0 ? [] : [`\`${u}\` ${pct((100 * mine.filter((t) => shotsOf(t.shots) >= stock).length) / mine.length)}`];
@@ -260,12 +276,24 @@ export function checkSeedCounts(each: readonly number[]): void {
   if (each.some((n) => n === 0 || n !== each[0])) throw new Error(`missile-census: the seeds counted ${each.join(', ')} missions; they should all count the same`);
 }
 
+/** What the flags ask for: `--unlimited`, `--stock=N`, or neither (the shipped data). */
+export function stockOf(args: readonly string[]): Stock {
+  const n = whole(args, 'stock');
+  if (!args.includes('--unlimited')) return n;
+  if (n !== undefined) throw new Error('missile-census: --unlimited and --stock are two different trials; give one');
+  return Infinity;
+}
+
 /** One seed, in this process: the env is read when `playtest-run` is imported, so one seed a process. */
 async function child(seed: number, stock: number | undefined, to: string): Promise<void> {
   Object.assign(process.env, { PT_SEED: String(seed), PT_PLAN_CHILD: '1', PT_SWEEP_WORKERS: '0', PT_RELIEF_JOIN: '0', PT_CHALLENGE: '0' });
   delete process.env.PT_POSTURE;
   // The harness registers `Object.values(units)`, the very object imported here, so the trial stock is put on its entries.
-  if (stock !== undefined) Object.assign(units, withStock(units, stock));
+  if (stock !== undefined) {
+    Object.assign(units, withStock(units, stock));
+    const types = structures as Record<string, object>;
+    for (const id of Object.keys(types)) types[id] = withoutSupply(types[id]);
+  }
   const { Sim } = await import('@lions/sim');
   const watch = watchMissiles(Sim.prototype);
   const { tapMissionEvents, runLog } = await import('./playtest-run');
@@ -309,7 +337,7 @@ async function child(seed: number, stock: number | undefined, to: string): Promi
 }
 
 function runChild(seed: number, stock: number | undefined, to: string): Promise<RunRow[]> {
-  const args = [fileURLToPath(import.meta.url), `--child=${seed}`, `--out=${to}`, ...(stock === undefined ? [] : [`--stock=${stock}`])];
+  const args = [fileURLToPath(import.meta.url), `--child=${seed}`, `--out=${to}`, ...(stock === undefined ? [] : [stock === Infinity ? '--unlimited' : `--stock=${stock}`])];
   return new Promise((done, fail) => {
     const c = spawn(process.execPath, [...process.execArgv, ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
@@ -323,7 +351,7 @@ function runChild(seed: number, stock: number | undefined, to: string): Promise<
 }
 
 export async function main(args: readonly string[]): Promise<void> {
-  const stock = whole(args, 'stock');
+  const stock = stockOf(args);
   const one = flag(args, 'child');
   if (one !== undefined) return child(Number(one), stock, flag(args, 'out') as string);
 
@@ -348,7 +376,7 @@ export async function main(args: readonly string[]): Promise<void> {
   console.error(`${seeds.length} seed(s) on ${jobs} processes in ${Math.round((Date.now() - started) / 1000)} s`);
   console.log(report(runs, stock, seeds.length));
   const json = flag(args, 'json');
-  if (json !== undefined) writeFileSync(resolve(ROOT, json), `${JSON.stringify({ stock: stock ?? null, seeds, runs })}\n`);
+  if (json !== undefined) writeFileSync(resolve(ROOT, json), `${JSON.stringify({ stock: stock === undefined ? 'shipped' : stock === Infinity ? 'unlimited' : stock, seeds, runs })}\n`);
 }
 
 if (isMain(import.meta.url, process.argv[1])) {

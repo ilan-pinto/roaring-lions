@@ -93,13 +93,13 @@ describe('withoutRepair: the repair design D9 (the ordered repair is closed in v
     expect(withoutRepair(plain)).toBe(plain);
   });
 
-  it('the room changes exactly the two repairers\' shipped types and keeps every other one by reference (the shipped medic carries no tend field to strip)', () => {
+  it('the room changes exactly the two repairers, the missile teams and the carriers that refill them (GH-3285), and keeps every other one by reference (the shipped medic carries no tend field to strip)', () => {
     const changed: string[] = [];
     for (const u of versusRoster()) {
       const shipped = (units as Record<string, unknown>)[u.id];
       if (u !== shipped) changed.push(u.id);
     }
-    expect(changed.sort()).toEqual(['demo_squad', 'dozer_d9']);
+    expect(changed.sort()).toEqual(['apc_eitan', 'apc_kipod', 'at_team', 'atgm_cell', 'demo_squad', 'dozer_d9', 'ifv_namer']);
   });
 
   it('the room\'s engineer and D9 carry no `repair` block and keep the `repair` ability (the passive field-fix assist)', () => {

@@ -175,8 +175,8 @@ describe('PA-08 / GH-420: the cursor over an enemy says what the click does', ()
     expect(c.name).toBe('blocked');
   });
 
-  // GH-3282 (missile resupply): the acceptance line, on a real sim. No shipped unit has a magazine yet, so the team here is the
-  // shipped AT team with two missiles written onto its launcher.
+  // GH-3282 (missile resupply): the acceptance line, on a real sim. The team here is the shipped AT team with
+  // two missiles written onto its launcher.
   it('GH-3282: a right-click on an enemy with an empty missile team never walks the team at the enemy', () => {
     const { sim, militia, cam } = setup(true);
     const launcher = units.at_team.weapons?.[0];

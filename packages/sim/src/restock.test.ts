@@ -1,7 +1,7 @@
 // GH-3282 (missile resupply, slice S2): the engine half of the design the lead accepted on 28 Dec 2026 (GH-3190). A unit whose
 // weapon has a `magazine` gets rounds back by standing in a supply point's `restock_s` effect; a weapon with `hold_last` keeps its
 // last rounds for vehicles and aircraft; a unit on an attack-move that will not fire for want of rounds stops where it would have
-// stopped to fire. No shipped data uses any of it. Every expected number is a literal with its arithmetic beside it, or a tick the
+// stopped to fire. The types here are constructed. Every expected number is a literal with its arithmetic beside it, or a tick the
 // run itself reports (a shot, a hit, a stop) plus a literal; each rule was falsified by a one-line mutation of sim.ts,
 // structures.ts or snapshot.ts (listed in the commit message).
 import { describe, expect, it } from 'vitest';

@@ -1,0 +1,10 @@
+{
+  "$comment": "GH-3285. PROPOSED wording: none of these lines is approved yet, they wait for the lead. The rule itself is the lead's (GH-3190, 28 Dec 2026).",
+  "units": [],
+  "rules": [
+    "The Spike AT Team, Zaron Missile Team and enemy ATGM Cell now carry four missiles each. They keep the last two for vehicles and aircraft.",
+    "A missile team gets a missile back every 15 seconds beside a parked Namer, Eitan or Kipod, a camp or a workshop, after 10 quiet seconds.",
+    "The enemy's ATGM Cells restock only beside their own weapons workshop. Online and in matches against the computer, missiles stay without limit."
+  ],
+  "fixes": []
+}

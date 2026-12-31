@@ -417,7 +417,9 @@ describe('the shipped kdf_forward_camp (lead rulings, 4 Nov 2026)', () => {
     const t = parse('kdf_forward_camp');
     const med = parse('kdf_medic_station').aura?.area[0];
     const shop = parse('kdf_workshop').aura?.area[0];
-    expect(t.aura?.area).toHaveLength(2);
+    // The third is GH-3285's: a missile every 15 s (300 ticks) for a team within 4 tiles, and no heal or repair in it.
+    expect(t.aura?.area).toHaveLength(3);
+    expect(t.aura?.area[2]).toMatchObject({ healRate: 0, compTicks: 0, restockTicks: 300, radiusSq: 1048576, affects: 0 });
     // heal 0.010/s = fx 655, (655 + 10) / 20 = 33 raw a tick, cap 1.0, radius 4 = 16 tile^2 = 1048576, foot (0)
     expect(t.aura?.area[0]).toMatchObject({ healRate: 33, healCap: ONE, radiusSq: 1048576, affects: 0 });
     // repair 33 raw a tick, 30 s = 600 ticks of component repair, radius 4, vehicle (1)

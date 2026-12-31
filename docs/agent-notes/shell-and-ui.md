@@ -1136,8 +1136,8 @@ A weapon may carry a `magazine` since GH-3016. The unit card and the group's chi
 sim's own stores: `state.storesLeft[id * 2 + slot]` beside `unitTypes[..].weapons[slot].magazine` (-1 is the unlimited
 stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and lines, with no DOM and no `Sim`.
 
-- **No shipped unit has a magazine**, so no shipped card or chip shows a line. `rounds-hud.test.ts` reads the whole
-  roster and has a control (the Spike team given four rounds).
+- **Three shipped teams have a magazine** since GH-3285 (`at_team`, `at_nlos_team`, `atgm_cell`), and only their cards and chips show a
+  line. `rounds-hud.test.ts` reads the whole roster: those three say "Rounds 4 of 4", and every other unit says nothing.
 - **The card** has one line a weapon with a magazine, in the condition line beside APS. A unit with one weapon says
   "Rounds 3 of 4". A unit with more names the weapon, also when only one of them can run out.
 - **Empty is said in words** ("No rounds left (0 of 4)"), in the warning ink, with `data-rounds="empty"` on the line.
@@ -1169,7 +1169,7 @@ stock). The app keeps no count. `ui/rounds-card.ts` turns those into facts and l
   on 29 Dec 2026. `hud.rounds.next` holds a non-breaking space before its "s", so the seconds never break over two lines.
 
 **Seen in the game, one run (28 Dec 2026, commit 554ef405d).** A production build, `?sandbox=beit_sahwan_outskirts`,
-High, headless Chromium on ANGLE Metal (Apple M5 Pro), DPR 2, music off. No shipped unit has a magazine, so the capture
+High, headless Chromium on ANGLE Metal (Apple M5 Pro), DPR 2, music off. No shipped unit had a magazine then, so the capture
 script gave the Spike team one in the page (4 rounds) and the Lavi two (40 and 8), and wrote `storesLeft` for each
 picture; nothing in the build was changed. At 1440x900 and at 1280x720 alike: the Spike team's line is one line and is
 not cut at 4, 1 and 0 of 4; the cluster stays inside the window. The Lavi's two named lines beside its APS line wrap the

@@ -5,8 +5,8 @@
 // arrays into facts and the facts into catalogue keys, with no DOM and no `Sim` in it, so a test describes a unit instead of building a
 // world. Like every unit status it is card and chip text and never a mark in the world.
 //
-// A unit whose weapons have no magazine has no fact, so it gets no line and its card is the card it had: that is every shipped unit today
-// (`rounds-hud.test.ts` reads the whole roster).
+// A unit whose weapons have no magazine has no fact, so it gets no line and its card is the card it had: that is every shipped unit but
+// the three missile teams of GH-3285 (`rounds-hud.test.ts` reads the whole roster).
 //
 // GH-3284 (missile resupply S4) adds what a team that is running out or refilling says. The count lines above are the lead's approved
 // words, so neither addition touches them: a low stock (at or under the rounds the weapon keeps, `holdLast`) is the same line in amber

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
 // GH-3264: the rounds left in a weapon that can run out, on the unit card and on the group's chip, in the DOM and over a real `Sim`. The Hud
-// is the real class. No shipped unit has a magazine yet, so the units here are constructed, with shipped weapon ids so the names are the
-// catalogue's own. Oracles are literal lines and literal counts; the count on the card is checked against the shots the sim reports, never
+// is the real class. Most units here are constructed, with shipped weapon ids so the names are the catalogue's own. Oracles are literal lines and literal counts; the count on the card is checked against the shots the sim reports, never
 // against a count kept here.
 import { afterEach, describe, expect, it } from 'vitest';
 import { units } from '@lions/data';
@@ -257,23 +256,24 @@ describe('a unit without a magazine keeps today\'s card: the whole shipped roste
     return { marks, text };
   };
 
-  it('reads all 50 shipped units, and none of them has a magazine', () => {
+  /** The three missile teams that can run out (GH-3285). */
+  const STOCKED = ['at_nlos_team', 'at_team', 'atgm_cell'];
+
+  it('reads all 50 shipped units, and exactly the three missile teams have a magazine', () => {
     expect(ROSTER.length).toBe(50);
-    expect(ROSTER.filter(([, json]) => (json.weapons ?? []).some((x) => x.magazine !== undefined)).map(([id]) => id)).toEqual([]);
+    expect(ROSTER.filter(([, json]) => (json.weapons ?? []).some((x) => x.magazine !== undefined)).map(([id]) => id).sort()).toEqual(STOCKED);
   });
 
-  it.each(ROSTER)('%s: no rounds line on its card, its chip or an enemy\'s card', (_id, json) => {
+  it.each(ROSTER.filter(([id]) => !STOCKED.includes(id)))('%s: no rounds line on its card, its chip or an enemy\'s card', (_id, json) => {
     const got = draw(json);
     expect(got.marks).toBe(0);
     expect(got.text).not.toMatch(/rounds|none left|\d of \d|empty/i);
   });
 
-  it('the control: the Spike team given four rounds does get the line, so the check above can see one', () => {
-    const spike = units.at_team as unknown as UnitTypeJson;
-    const got = draw({ ...spike, weapons: (spike.weapons ?? []).map((x, i) => (i === 0 ? { ...x, magazine: 4 } : x)) });
+  it.each(ROSTER.filter(([id]) => STOCKED.includes(id)))('%s: four of four on its own card, and nothing on an enemy\'s', (_id, json) => {
+    const got = draw(json);
     expect(got.marks).toBe(1);
     expect(got.text).toContain('Rounds 4 of 4');
-    expect(got.text).toContain('Rounds 8 of 8');
   });
 });
 
@@ -432,7 +432,7 @@ describe('a team that restocks says so on its card (GH-3284)', () => {
     expect(carry(w.carrier)).toContain('restocks missile teams when parked');
     expect(w.cond(w.carrier)).toBe('holding position');
     expect(carry(w.foeCarrier)).not.toMatch(/restock/);
-    // And a carrier with no such effect, which is every shipped one.
+    // And a carrier with no such effect, which is every shipped one but the Namer, the Eitan and the Kipod.
     const plain = w.sim.spawn(w.sim.addUnitType({ ...CARRIER, id: 'rl_plain', aura: undefined }), 0, at(20), at(4));
     expect(carry(plain)).not.toMatch(/restock/);
   });

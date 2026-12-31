@@ -54,6 +54,12 @@
   "abilities": [
     "smoke"
   ],
+  "aura": {
+    "area": [
+      { "radius": 2, "affects": "foot", "stationary": true, "restock_s": 15 },
+      { "radius": 1, "affects": "passengers", "stationary": true, "restock_s": 15 }
+    ]
+  },
   "upgrades": {
     "armour": {
       "tiers": [

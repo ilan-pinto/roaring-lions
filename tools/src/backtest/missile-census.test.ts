@@ -11,6 +11,7 @@ import {
   outcomesOf,
   pairedRecord,
   report,
+  stockOf,
   targetClassOf,
   teamStats,
   targetShares,
@@ -110,9 +111,21 @@ describe('the trial stock', () => {
     const stocked = withStock(units, 3);
     for (const id of ['at_team', 'atgm_cell', 'manpad_team', 'at_nlos_team'] as const) {
       expect(stocked[id].weapons.map((w) => (w as { magazine?: number }).magazine)).toEqual([3]);
-      expect(units[id].weapons[0]).not.toHaveProperty('magazine');
+      expect(stocked[id].weapons[0], id).not.toHaveProperty('hold_last');
     }
+    // The shipped data keeps its own: four with the last two saved, and none on the shoulder-launched anti-air team.
+    for (const id of ['at_team', 'atgm_cell', 'at_nlos_team'] as const) expect(units[id].weapons[0], id).toMatchObject({ magazine: 4, hold_last: 2 });
+    expect(units.manpad_team.weapons[0]).not.toHaveProperty('magazine');
     expect(stocked.gun_truck).toBe(units.gun_truck);
+  });
+
+  it('no limit is no magazine at all, and either trial has no unit that hands rounds out', () => {
+    for (const trial of [withStock(units, Infinity), withStock(units, 3)]) {
+      expect(JSON.stringify(trial)).not.toMatch(/restock_s|hold_last/);
+    }
+    const free = withStock(units, Infinity);
+    for (const id of ['at_team', 'atgm_cell', 'manpad_team', 'at_nlos_team'] as const) expect(free[id].weapons[0], id).not.toHaveProperty('magazine');
+    expect(JSON.stringify(units.ifv_namer)).toContain('restock_s');
   });
 
   it('refuses a team with no missile weapon to stock', () => {
@@ -159,6 +172,8 @@ describe('the refusals that keep a reading honest', () => {
     expect(whole(['--seeds=1'], 'seeds', 30)).toBe(1);
     expect(whole([], 'seeds', 30)).toBe(30);
     expect(whole([], 'stock')).toBeUndefined();
+    expect([stockOf([]), stockOf(['--stock=3']), stockOf(['--unlimited'])]).toEqual([undefined, 3, Infinity]);
+    expect(() => stockOf(['--stock=3', '--unlimited'])).toThrow('give one');
     for (const bad of ['0', '-2', '1.5', 'four', '']) expect(() => whole([`--jobs=${bad}`], 'jobs', 4), bad).toThrow('missile-census: --jobs takes a whole number from 1');
   });
   it('a tapped run is paired with the one record it added, and a run that added none is not counted', () => {

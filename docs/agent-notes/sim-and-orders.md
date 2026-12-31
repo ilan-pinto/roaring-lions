@@ -1518,8 +1518,9 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
 ## Weapon magazines (GH-3016, GH-57 slice S2)
 
 - **The rule.** `weapons[].magazine` (whole, 1 to 10,000) is the rounds a unit spawns with in that slot. `fireAt` and `fireAtStructure` each
-  cost one (`spendRound`); at 0 the slot is silent (`dry`). Absent is -1 in `WeaponStats.magazine`, the unlimited stock. No shipped unit has one.
-- **One refill.** A `restock_s` effect of a supply point hands rounds back (GH-3282, the next section); no shipped data has one. Nothing else
+  cost one (`spendRound`); at 0 the slot is silent (`dry`). Absent is -1 in `WeaponStats.magazine`, the unlimited stock. Three shipped
+  teams have one since GH-3285: `at_team`, `at_nlos_team` and `atgm_cell`, 4 each.
+- **One refill.** A `restock_s` effect of a supply point hands rounds back (GH-3282, the next section). Nothing else
   reloads a weapon in the field: not `reload_s`, the regen or an APS aura. The loader and `tools/validate_sortie.mjs` (R8) REFUSE `reload_s`
   beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
@@ -1532,12 +1533,14 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   - With every weapon dry (`allDry`): it does not sweep; its ambush does not spring; it does not surface; a raider goes back below when its window
     ends although its volley is unfinished; a `strike` aircraft does not answer a formation call.
 - **Type-level reads do not know.** `versus` outcome rules, the computer's composition and the formation class ask whether the TYPE has weapons, so
-  a dry unit still counts as armed there. Decide that before a versus roster unit gets a magazine.
+  a dry unit still counts as armed there. No room's roster carries a stock (GH-3283), so none of them meets one. Decide that before a room opens it.
 
 ## Missile resupply: restock, the saved rounds, the stop (GH-3282, design GH-3190 slice S2)
 
-The engine half of the resupply design the lead accepted on 28 Dec 2026. **No shipped data uses it** (S5 is the data slice, S4 the card and
-feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WORLD_PIN` (`restock-world.test-helper.ts`).
+The resupply design the lead accepted on 28 Dec 2026. S2 is the engine, S3 the versus strip, S4 the card and feed, and S5 (GH-3285) the data:
+`magazine` 4 and `hold_last` 2 on `at_team`, `at_nlos_team` and `atgm_cell`; 15 s a round from a standing `ifv_namer`, `apc_eitan` or `apc_kipod`
+(2 tiles, and its riders) and from `camp`, `kdf_forward_camp`, `kdf_workshop` and `militia_weapons_workshop` (4 tiles). `missile-supply.test.ts`
+in the app holds those numbers and each supply point on a real sim. Tests: `restock.test.ts`; the replay is `RESTOCK_WORLD_PIN` (`restock-world.test-helper.ts`).
 
 - **Data.** `restock_s` (0.05 to 600) on an aura `area` effect of a unit or a structure: seconds for one round. On a unit the effect must be
   `stationary: true` (the loader and `validate_sortie.mjs` R10 refuse otherwise), and `affects: passengers` covers its riders. `hold_last`
@@ -1578,16 +1581,15 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
   attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
   `blocked` cursor) or `'some'`. The note that says so is `intent.attack.noRounds` (GH-3284). `sim.restockState(id)` (a `RESTOCK_*` code) and
   `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
-- **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
-  The type-level reads of the section above still do not know a unit is empty.
+- **The enemy workshop** restocks its own side because its type is owned by side 1 (`owner: 1`); an unowned structure that produces for nobody
+  restocks nobody. **Left open:** the type-level reads of the section above still do not know a unit is empty.
 - **Closed in every room (S3, GH-3283), until a fairness read.** Missiles stay without limit online and in an offline match against the
   computer. `versusRoster()` hands out each team through `withoutMissileStock` (`magazine` and `hold_last` go) and each carrier through
   `withoutSupply` (`restock_s` goes, and the effect and the `aura` with it when nothing else is left, so no ring is drawn); `standMapStructures`
   takes `withoutSupply` for the buildings of a room; a bought special of an offline match (`at_nlos_team`) is cut in `withSpecials`,
   from the camp menu and as a stand-in where there is no camp (GH-3349). A unit with
-  a `sortie` block keeps its stores. `versus-missile-stock.test.ts` puts the switch-on's data in itself and holds the mirror, placed, economy and
-  works-only rooms to today's types, hashes and events. When S5's data lands, the literal list in `versus-roster.test.ts` ("the room changes
-  exactly the two repairers' shipped types") grows by the teams and the carriers.
+  a `sortie` block keeps its stores. `versus-missile-stock.test.ts` cuts the shipped types back to what they were before S5 and holds the mirror, placed, economy
+  and works-only rooms to those types, hashes and events.
 - **The setting travels.** `MatchConfig.missileStock` is `true` or absent, and absent is no limit; `missileStockRoom(config)` is its one
   reader. No room mints it and `/create` does not read it: a probe or a test sets it. The day a room may, the choice goes from the room's
   stored meta into `mintConfig`, beside `fieldWorks`, and both pages, a rejoin, a spectator and a replay read it from the same config.

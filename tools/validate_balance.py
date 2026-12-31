@@ -615,6 +615,16 @@ def main():
                 f"deviation={dev:+.1%} (limit +/-{args.tolerance:.0%})"
             )
 
+    # The curve prices the rate of fire and never reads a weapon's `magazine` (GH-3190, design section 9), so a team that can run out is
+    # priced as if it could not. Said on every run, so a green gate is not read as a verdict on the stock.
+    for _, u in units:
+        for w in u.get("weapons") or []:
+            if "magazine" in w:
+                print(
+                    f"not priced: {u['id']} carries {w['magazine']} rounds for {w['id']}, "
+                    "and this curve counts it as if they never ran out"
+                )
+
     if args.report:
         print(f"{'unit':<20}{'power':>10}{'cost':>10}{'expected':>10}{'dev':>9}")
         for r in sorted(rows, key=lambda r: -abs(r[4])):

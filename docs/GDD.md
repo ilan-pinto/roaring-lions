@@ -222,6 +222,18 @@ Soft units pinned continuously for ~10 s **rout**: they abandon orders and flee 
 
 **Iron Dome** (structure): intercepts ballistic rocket fire in an arc. Pk ≈ 0.85 per interceptor. Interceptors cost Logistics, so the player chooses what to protect.
 
+### 5.6a Missile stock and resupply
+
+**A ground missile team can run out (GH-3190).** The Spike AT Team (`at_team`), the Zaron Missile Team (`at_nlos_team`) and the enemy's ATGM Cell (`atgm_cell`) each carry **4** missiles and start every mission full. Guns, mortars, rockets and the shoulder-launched anti-air team have no stock.
+
+- **It saves its last 2 for vehicles and aircraft.** On its own a team will not spend them on men on foot or on buildings. The player's attack order on an enemy in the open overrides that; there is no such order on men inside a building, as for every unit.
+- **It restocks beside a supply point: one missile every 15 s, after 10 quiet seconds.** For the player that is a parked Namer, Eitan or Kipod (within 2 tiles, or riding inside), the camp, the forward camp or the workshop (within 4 tiles). Moving, firing or being hit loses the missile in hand, never one already handed over. It costs nothing and does not run out: the price is time and standing still.
+- **Empty, it goes quiet and stays put.** On an attack-move it stops where it would have stopped to fire, and stays while that enemy is in range. It is not lost.
+- **The enemy plays by the same count.** An ATGM Cell restocks only beside a militia weapons workshop, within 4 tiles.
+- **Closed in every room and in the offline match against the computer**, where missiles stay without limit, until a fairness reading.
+
+Three is the floor for the stock: the standoff case below scores three missiles a cell. The cost curve does not read a stock, so these teams are priced as if they never ran out; the check prints a line that says so.
+
 ### 5.7 Validation targets
 
 **§5.7 measures the model without smoke.** No scenario behind these targets lays a screen. Smoke is a combined-arms skill on top of the model, and `pnpm balance` pins what it may buy as a separate case: an urban assault at 2:1 that screens the defender's position (one screen per assault group, one use each) must land in the 3:1 band (≥90% over 60 seeds; measured 60/60 base, 58/60 max tier), and 1:1 with the same smoke must still fail (≤25%; measured 0/60). Smoke buys exactly one ratio step (lead ruling D1, 2026-09-29).
