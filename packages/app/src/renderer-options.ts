@@ -18,7 +18,7 @@ import { paletteColor, paletteTeamColors, variantAwareResolver, type ParsedMap }
 import { QUALITY_PRESETS, type RendererOptions, type TerrainTones } from '@lions/render';
 import { dracoDecoderPath } from './mesh-catalogue';
 import type { ColorVision, Quality } from './settings';
-import { TERRAIN_GROUND_TEXTURE, TERRAIN_SLOT_TEXTURES, TERRAIN_WEATHER, TERRAIN_WIND, terrainTonesFor } from './terrain-themes';
+import { ORCHARD_GROVE, TERRAIN_GROUND_TEXTURE, TERRAIN_SLOT_TEXTURES, TERRAIN_WEATHER, TERRAIN_WIND, terrainTonesFor } from './terrain-themes';
 import { authoredFor, treeClearMask } from './tree-clear';
 
 /** The slice of the player's settings a `RendererOptions` is built from.
@@ -48,12 +48,19 @@ export interface RendererSettings {
 export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): TerrainTones {
   const tones = terrainTonesFor(map);
   const clumps = map.land?.plants === 'clumps';
-  const cliffs = map.land?.cliffs === 'blocks';
+  const cut = map.land?.cliffs;
+  const cliffs = cut === 'blocks' || cut === 'worn';
   if (!clumps && !cliffs) return tones;
   return {
     ...tones,
     ...(clumps ? { clumps: true as const, treeClear: treeClearMask(map, authoredFor(map.id)) } : {}),
+    // GH-3389: a map whose own groves are worked orchards keeps their floor bare (`TerrainTones.landTilled`), on every preset.
+    ...(clumps && map.grove === ORCHARD_GROVE ? { landTilled: true as const } : {}),
     ...(cliffs ? { cliffs: true as const } : {}),
+    // GH-3389: the same cut worn round, for a sandstone bank (`TerrainTones.cliffsWorn`).
+    ...(cut === 'worn' ? { cliffsWorn: true as const } : {}),
+    // GH-3187: the cut rock's outline curves (`TerrainTones.cliffsRound`).
+    ...(cliffs && map.land?.outline !== undefined ? { cliffsRound: map.land.outline } : {}),
     // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
     ...(quality === 'high' ? {} : { landDetail: quality }),
   };

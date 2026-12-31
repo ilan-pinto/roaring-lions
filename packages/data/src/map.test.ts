@@ -183,7 +183,9 @@ describe('the land block (GH-3187)', () => {
     expect(() => parseMap(land({ trees: 'cedar' }))).toThrow(/land trees must be 'olive', got 'cedar'/);
     // The terebinth was a value while the lead chose between the two trees; it left with its model.
     expect(() => parseMap(land({ trees: 'terebinth' }))).toThrow(/land trees must be 'olive', got 'terebinth'/);
-    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks', got 'steps'/);
+    // GH-3389: two cuts, the limestone's blocks and the sandstone's worn bank.
+    expect(() => parseMap(land({ cliffs: 'steps' }))).toThrow(/land cliffs must be 'blocks' or 'worn', got 'steps'/);
+    expect(parseMap(land({ cliffs: 'worn' })).land).toEqual({ cliffs: 'worn' });
     expect(() => parseMap(land({ plants: true }))).toThrow(/land plants must be 'clumps'/);
     expect(() => parseMap(land({ ground: 'calmer' }))).toThrow(/land ground must be 'calm'/);
   });
@@ -198,12 +200,11 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on Tel Marum I and the online map, whole and with the olive, and on twelve more: each map gets its block after the lead has seen its picture', () => {
+  it('is on the four Tel Marum maps, whole and with the olive, and on twelve more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'wadi_tarfan', 'wadi_tarfan_l']);
-    for (const id of ['tel_marum', 'tel_marum_1'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
-    // GH-3325: Tel Marum II and III wait for the rounder cliffs (the lead, 30 December 2026). The curves' change adds them.
-    for (const id of ['tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toBeNull();
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
+    // GH-3187: the four Tel Marum maps' cut rock has strong round ends as well (the lead's ruling).
+    for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });
 
   it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {

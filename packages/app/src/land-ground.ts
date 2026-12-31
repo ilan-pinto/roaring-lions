@@ -31,6 +31,7 @@ import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
+import { ORCHARD_GROVE } from './terrain-themes';
 
 /** The open image, a file terrain2 already ships (`T2_ALBEDOS`). */
 export const CALM_GROUND_TILE = 'gravelly_sand';
@@ -122,7 +123,16 @@ export const COAST_GROUND_OPEN_DUSK = 'limestone.3';
  * it is `limestone.5`.
  */
 export const COAST_EARTH_STRENGTH = 0.55;
+/**
+ * GH-3389: an olive basin's earth, one step over the land program's own 0.55 (the renderer's `LAND_EARTH_TONE`). At 0.55 a
+ * grove's tilled floor was a faint stain at zoom 0.6 and the grove read as trees on open ground (the pictures of
+ * 30 Dec 2026). The tone stays the calm ground's brown. It is the map's one earth strength, so the earth at a cliff's foot
+ * and in a pass takes the same step.
+ */
+export const ORCHARD_EARTH_STRENGTH = 0.7;
 export const COAST_DUST_STRENGTH = 0.85;
+
+export { ORCHARD_GROVE } from './terrain-themes';
 
 export interface LandGroundChoice {
   readonly options: RendererOptions;
@@ -137,7 +147,7 @@ export interface LandGroundChoice {
  */
 export function withLandGround(
   options: RendererOptions,
-  map: Pick<ParsedMap, 'land'>,
+  map: Pick<ParsedMap, 'land'> & Partial<Pick<ParsedMap, 'grove'>>,
   at: { preset: string; timeOfDay?: string },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
@@ -148,6 +158,7 @@ export function withLandGround(
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
   const coast = asked === 'coast';
+  const orchard = !coast && map.grove === ORCHARD_GROVE;
   // GH-3390: the plain's own mix, a town at a time. A map that names none of the three draws the constants, to the bit.
   const rockStep = map.land?.rockStep ?? 0;
   const tones = isLowGround(asked)
@@ -210,7 +221,9 @@ export function withLandGround(
       ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
       groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
-      terrainTones: { ...tones, soilSoft: true as const },
+      // GH-3389: an olive basin's groves stand on tilled earth. Keyed on the map's own `grove` key, and set here alone,
+      // where the land program is drawn: today's program has a grove floor image of its own and reads no land field.
+      terrainTones: { ...tones, soilSoft: true as const, ...(orchard ? { landOrchard: true as const, earthStrength: ORCHARD_EARTH_STRENGTH } : {}) },
     },
     ground: 'land',
   };
