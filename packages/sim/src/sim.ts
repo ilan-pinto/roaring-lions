@@ -8872,6 +8872,9 @@ export class Sim {
           // GH-3031: a breach is filtered on `canBreach`, never on `canDemolish` (a breacher that is no demolisher must not
           // gain the automatic demolition by taking this order).
           if (breach ? !this.unitTypes[this.typeIdx[id]].canBreach : !this.unitTypes[this.typeIdx[id]].canDemolish) continue;
+          // GH-3435: a team aboard works no charge, so it takes no order for one, as `garrison` and `defuse` refuse it.
+          // The rest of the selection does.
+          if (this.carriedBy[id] >= 0) continue;
           if (this.garrisonedIn[id] >= 0) this.leaveStructure(id);
           this.demolishOrder[id] = s;
           // Written on EVERY accepted demolish, so an old mode never sticks to the next order.
@@ -16362,6 +16365,14 @@ export class Sim {
         this.demoTarget[i] = -1;
         continue;
       }
+      // GH-3435: a team riding in a carrier stands where the carrier stands and is not there. It sets no charge, its own or
+      // an ordered one, until it is on the ground: a parked APC levelled the house beside it, and a helicopter the house
+      // under it.
+      if (this.carriedBy[i] >= 0) {
+        this.demoTicks[i] = 0;
+        this.demoTarget[i] = -1;
+        continue;
+      }
       // GH-976 (R0.5): weapons tight. No charge is set before the bell, wherever the team halts.
       if (tight) {
         this.demoTicks[i] = 0;
@@ -16748,7 +16759,7 @@ export class Sim {
 
   /** GH-3306: a unit inside a building or a carrier, or bound for one, or broken is not at its job, whatever order it still
    *  carries. A rout leaves a demolish or a charge order on a unit. Since GH-3320 `garrison` and `load` do not (`dropJob`), but
-   *  a save made before that can restore one, and `demolish` and `chargeTunnel` are still accepted aboard. */
+   *  a save made before that can restore one, and `chargeTunnel` is still accepted aboard. */
   private jobFree(i: number): boolean {
     return (
       this.garrisonedIn[i] < 0 && this.garrisonGoal[i] < 0 && this.carriedBy[i] < 0 && this.boardGoal[i] < 0 && this.routed[i] === 0

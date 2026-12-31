@@ -1969,6 +1969,14 @@ What was checked, and what holds each (`packages/sim/src/prisoner-work.test.ts` 
   "A prisoner spots nothing for his side" holds for unit contacts only.
 Whether a captured medic should go on treating his own wounded is a design question, not a bug.
 
+## A team aboard works no charge (GH-3435, 31 Dec 2026)
+
+A carried unit holds its carrier's position, so every test of reach and of standing still passed from inside a hull: a
+parked APC levelled the house beside it, a hovering helicopter the house under it, and a team aboard could be ordered
+onto a demolition or a breach. `demolish` (both modes) now skips a carried id, as `garrison`, `defuse`, `construct` and
+`repair` do, and `stepDemolition` counts nothing for one: an order a team aboard already holds (from an older save) waits
+until it is on the ground. A garrisoned team is not aboard: `demolish` still takes it out of its building.
+
 ## Foot jobs when foot teams have bodies (GH-3322, 28 Dec 2026)
 
 Slice S5c of the unit-spacing design (GH-3293) gives every foot type a circle in `mobility.footprint`, so foot teams take part
