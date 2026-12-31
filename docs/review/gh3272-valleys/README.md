@@ -4,12 +4,13 @@ Metal on an M3 Pro, 1440x900 at 2x, High, the sandbox with its fog as a player s
 
 | Picture | Map | New | Today |
 |---|---|---|---|
-| `1`, `3`, `4` | Wadi Halam I, III and V | `80587b380` | `09be7051d` |
+| `3` | Wadi Halam III | `acfa3c1b4` | `09be7051d` |
+| `1`, `4` | Wadi Halam I and V | `80587b380` | `09be7051d` |
 | `5` | the green ground map | `80587b380` | `09be7051d` |
 | `7`, `8` | Ein Qasab III and Jebel Matar, in rain | `80587b380` | `09be7051d` |
 | `2`, `6`, `9` | Wadi Halam II, Ein Qasab and Wadi Halam IV (the control) | `e5f29c187` | `6f887fff4` |
 
-The last row was not taken again: those three maps have the same valley pieces in both versions.
+The last row was not taken again: those three maps have the same valley pieces in both versions. `acfa3c1b4` changes one wall piece on Wadi Halam III and nothing on the other maps, so only that sheet was taken again for it.
 
 **Dark slab on the wall:** none on any of the six new sheets. Today's Ein Qasab III and Jebel Matar each show one, so the change also cures two shipped maps. Wadi Halam IV keeps its one slab, as approved.
 
@@ -18,7 +19,7 @@ The last row was not taken again: those three maps have the same valley pieces i
 | Map | What I see |
 |---|---|
 | Wadi Halam I | the same rockfall patch twice on the west wall, seen zoomed out |
-| Wadi Halam III | the same rockfall patch three times: west, north near the corner, north at the far end. Zoomed out, the two outer ones face each other and read as a mirror image |
+| Wadi Halam III | the mirror image is gone. The same rockfall patch is there twice, on the west wall and on the north wall near the corner, at different distances from the corner |
 | Wadi Halam V | the same rockfall patch twice on the north wall, seen zoomed out |
 | Green ground map | no repeat on the map itself |
 | Ein Qasab III | the mirror image is gone: one side valley is near the corner, the other far |
