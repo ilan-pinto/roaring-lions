@@ -21,6 +21,7 @@
  */
 import { tileHash } from '../../tile-hash';
 import { DECOR_GROVE, DECOR_KNOLL, DECOR_RIDGE } from './shared';
+import { landFieldEdgeAt } from './land-field';
 import type { TerrainInput } from './types';
 
 /** Within this many tiles of an edge feature, plants are `CLUMP_NEAR_GAIN` times as likely. */
@@ -111,6 +112,35 @@ export const TREE_APART_TILES = 2;
 export const GROVE_SHRUB_R_MIN = 0.25;
 export const GROVE_SHRUB_R_MAX = 0.4;
 export const TREE_GROUP_EDGE_TILES = 3;
+/**
+ * GH-3389 (an olive basin, `TerrainInput.landTilled`): a small worked orchard is planted in rows. On a map whose open tree
+ * is the old olive and whose grove tiles number at most `ORCHARD_ROWS_MAX_TILES`, a grove tile on a row draws one old olive
+ * and a tile between rows draws none: two diagonals of tiles in every `ORCHARD_ROW_EVERY`, the empty one at
+ * `ORCHARD_ROW_GAP`. The camera sees a diagonal of tiles as a level line, so these are level rows with earth between.
+ * The trees are `ORCHARD_SCALE_MIN` to `ORCHARD_SCALE_MAX` of the old olive, 3 m tall with a crown 3 m across at 0.6: at
+ * full size the crowns of rows a tile apart are one roof. There is no 2-tile thinning (`TREE_APART_TILES`): an orchard is
+ * planted close, and thinned it read as bare ground with a few saplings (the pictures of 30 Dec 2026, Umm Zeitoun: 7 trees
+ * on the 27 tiles by the wells).
+ * The tile limit is a triangle budget. The old olive is 1,522 triangles, so rows on Umm Zeitoun III's 165 grove tiles would
+ * be 110 trees and 167,000 triangles; a map with more grove tiles than the limit is planted on an even grid instead, the
+ * same tree on every `ORCHARD_GRID_TILES`th tile each way (6 m apart, a quarter of the grove's tiles). It was the thinned
+ * grove of small olives, two to a tile and 2,900 triangles each, which read as a tangle and not as anything planted.
+ */
+export const ORCHARD_ROWS_MAX_TILES = 40;
+export const ORCHARD_ROW_EVERY = 3;
+export const ORCHARD_ROW_GAP = 2;
+export const ORCHARD_SCALE_MIN = 0.55;
+export const ORCHARD_SCALE_MAX = 0.65;
+export const ORCHARD_JITTER = 0.3;
+export const ORCHARD_GRID_TILES = 2;
+/**
+ * GH-3389 (an olive basin, `TerrainInput.landTilled`): a lone tree. The plain of a clumps map has no single tree, and on
+ * Umm Zeitoun that left the western and southern slopes with none at all. There, a tile where today's map rolls its tree
+ * keeps ONE old olive when its own roll is under `LONE_TREE_P`, it is not kept clear (`treeClear`), no tilled strip lies on
+ * it, and no tree group is anchored within `LONE_TREE_APART` tiles: a lone tree stands on empty ground, not beside a group.
+ */
+export const LONE_TREE_P = 0.3;
+export const LONE_TREE_APART = 8;
 /**
  * The tree and bush models are flat fans (the olive 3.0 m wide and 1.1 m deep, the bushes 0.4 to 1.8 m wide and 0.1 to
  * 0.4 m deep), and a random turn stands half of them edge-on to the camera, which never turns: a crown reads as a stick and
@@ -220,6 +250,8 @@ export function isClumpFeature(input: TerrainInput, x: number, y: number): boole
   const d = decor ? decor[t] : 0;
   if (d === DECOR_RIDGE || d === DECOR_KNOLL || d === DECOR_GROVE) return true;
   if (boulder && boulder[t] !== 0) return true;
+  // GH-3325 (the coastal plain): a field patch's edge is where the plain's scrub gathers.
+  if (input.landFields === true && landFieldEdgeAt(x + 0.5, y + 0.5)) return true;
   if (!elevation) return false;
   const h = elevation[t] as number;
   const steps: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];

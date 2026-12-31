@@ -138,7 +138,10 @@ export function tileSurface(input: TerrainInput, x: number, y: number): TileSurf
   if (decorHere === DECOR_RIDGE) return { kind: 'rock', strength: 1 };
   if (input.blocked[ti] !== 0) return { kind: 'pad', strength: 0 };
   if (decorHere === DECOR_ROAD) return { kind: 'road', strength: 1 };
-  if (decorHere === DECOR_GROVE) return { kind: 'grove', strength: 1 };
+  // GH-3389 (the olive basin): under the land program a grove's floor has no image of its own (it is the open ground's grain
+  // under the open ground's tone), so with `landOrchard` it is the open slot itself, which is the slot the land field's
+  // earth is drawn on.
+  if (decorHere === DECOR_GROVE) return input.landOrchard === true ? { kind: 'open', strength: 1 } : { kind: 'grove', strength: 1 };
   if (decorHere === DECOR_KNOLL) return { kind: 'knoll', strength: 1 };
   // A marsh tile (`~`, wetland only) is scrub at the cover-1 strength (R-11):
   // it carries cover 1 in the sim, and the `decorHere === 0` guard below

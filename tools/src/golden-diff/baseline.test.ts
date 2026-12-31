@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { parseMap } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { PNG } from 'pngjs';
-import { meshManifestFor, meshPlanFor } from '../../../packages/app/src/mesh-catalogue';
+import { meshManifestFor, meshPlanFor, MISSION_UNIT_PICTURES } from '../../../packages/app/src/mesh-catalogue';
 import { rendererOptionsFor } from '../../../packages/app/src/renderer-options';
 import {
   BASELINES,
@@ -494,7 +494,7 @@ describe('HALAM_BACKDROP_SCENARIO framing (GH-2656)', () => {
   it('boots a map on which the backdrop toggle has something to switch: the block reaches the renderer and the kit is loaded', () => {
     const opts = rendererOptionsFor(map, { colorVision: 'default', quality: 'high' }, '/');
     expect(opts.backdrop?.pieces.length).toBe(46);
-    const kitUrl = meshManifestFor(meshPlanFor(map, new Set())).backdrop;
+    const kitUrl = meshManifestFor(meshPlanFor(map, new Set()), MISSION_UNIT_PICTURES).backdrop;
     expect(kitUrl).toBe('/meshes/backdrop/wadi_halam_kit.glb');
     // And the file that URL serves is on disk (`assets/meshes/` is what the dev server and the build serve at `/meshes/`).
     const served = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../assets', (kitUrl ?? '').replace(/^\//, ''));
@@ -813,7 +813,7 @@ describe('BASELINES layerChecks', () => {
     expect(withoutChecks.sort()).toEqual(['combat', 'dusk']);
   });
 
-  it('covers all three maps the gate looks at, for scatter, decor and ground albedo alike', () => {
+  it('covers more than one map the gate looks at, for scatter, decor and ground albedo alike', () => {
     // Coverage stated as a fact rather than assumed from the table's shape: the
     // decor erase that walked past the old self-check has to fail on more than
     // one map, and the scatter defect has to be visible somewhere other than
@@ -825,9 +825,9 @@ describe('BASELINES layerChecks', () => {
       }
     }
     // GH-3187: `relief` no longer declares scatter. Its map's calm ground leaves almost no grain mesh in the frame (134 px
-    // against a floor of 1375), and the floor was not lowered to fit. Scatter still has three maps: `quiet` and
-    // `open-ground` are arid, `aftermath` is the highland's.
-    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground', 'quiet']);
+    // against a floor of 1375), and the floor was not lowered to fit. GH-3325: `quiet` left the same way (25 px against
+    // 162). Scatter still has two maps: `open-ground` is arid, `aftermath` is the highland's.
+    expect(byLayer.get('scatter')?.sort()).toEqual(['aftermath', 'open-ground']);
     expect(byLayer.get('decor')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     expect(byLayer.get('ground-albedo')?.sort()).toEqual(['open-ground', 'quiet', 'relief']);
     // Only two scenarios frame a building at all; `open-ground` and `relief`
@@ -1123,22 +1123,14 @@ describe('BASELINES layerChecks', () => {
   });
 });
 
-describe('the `quiet` scatter self-check under the never-seen floor (GH-2053)', () => {
-  const spec = BASELINES.quiet.layerChecks?.find((c) => c.layer === 'scatter');
-  // Literals: the three CI readings of 7 Dec 2026 (bit-identical), and the floors a third of them gives. The oracle imports nothing it checks.
-  it('passes the reading under the floor and fails when the scatter layer is gone', () => {
-    expect(spec).toBeDefined();
-    if (spec === undefined) return;
-    expect(spec.minDiffPixels).toBe(162);
-    expect(spec.minMeanAbsChannelDelta).toBe(0.0439);
-    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(true);
-    // The layer removed (or its draw erased): hiding it moves nothing. This is the red the check exists for.
-    const gone = evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), spec);
-    expect(gone.ok).toBe(false);
-    expect(gone.failures.join(' ')).toMatch(/hiding "scatter" moved meanAbsChannelDelta 0\.0000 < 0\.0439/);
-    // Just under either floor is red too: the floor is not a rounding of nothing.
-    expect(evaluateLayerCheck(summary({ diffPixels: 161, meanAbsChannelDelta: 0.1319 }), spec).ok).toBe(false);
-    expect(evaluateLayerCheck(summary({ diffPixels: 486, meanAbsChannelDelta: 0.0438 }), spec).ok).toBe(false);
+describe('scatter leaves `quiet`, whose map carries the new ground (GH-3325)', () => {
+  it('declares no scatter check there, and `open-ground` keeps the toggle and the tone check', () => {
+    // Falsify: put a `scatter` check back on `quiet`, or take `toneCheck` off `open-ground`'s.
+    expect((BASELINES.quiet.layerChecks ?? []).some((c) => c.layer === 'scatter')).toBe(false);
+    const open = BASELINES['open-ground'].layerChecks?.find((c) => c.layer === 'scatter');
+    expect(open?.minDiffPixels).toBe(1159);
+    expect(open?.minMeanAbsChannelDelta).toBe(0.46);
+    expect(open?.toneCheck?.minFootprintRatio).toBe(0.8);
   });
 });
 

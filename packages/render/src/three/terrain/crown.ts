@@ -31,6 +31,8 @@
  * independent count).
  */
 import { DECOR_RIDGE } from './shared';
+import type { RoundStrength } from './cliff-round';
+import type { HumpJoins, RidgeHumps } from './types';
 
 /** Levels a crown's DRAWN height is raised by: the sim's `BLOCK_RISE`. */
 export const CROWN_LIFT_LEVELS = 2;
@@ -102,6 +104,191 @@ export function crownMask(
     }
     return true;
   }
+}
+
+/**
+ * GH-3187: the least a hump's summit stands over the higher ground beside it, in levels. A ridge a level over its
+ * neighbours would stand 3 levels (2.3 m) with the crown's lift alone, no taller than a tank: at 5.3 its crest, which sags
+ * by up to 26% along its run (`surface.ts` `HUMP_SAG`), stands 3.0 to 4.1 m. Drawing only: the sim's grid and its sight
+ * are untouched, and they see such a ridge 2 levels over its own ground (lower than this draws it).
+ */
+export const HUMP_LEAST_LEVELS = 5.3;
+
+/** What `ridgeHumps` finds: the humps themselves (`TerrainInput.humps`) and, for each hump tile, the level of the LOWER
+ *  ground beside it, which the drawn elevation holds there (`lowerHumps`). */
+export interface RidgeHumpsFound {
+  readonly humps: RidgeHumps;
+  readonly beside: Uint8Array;
+  readonly count: number;
+}
+
+/**
+ * GH-3187: the map's RIBS, drawn as humps. A rib is a `^` tile whose two neighbours across it (north and south, or west and
+ * east) both lie a level or more lower and are not rock themselves: a ridge one tile wide, standing on open ground.
+ * `crownMask` leaves such a ridge out on two counts (its run is longer than `CROWN_MAX_TILES`: tel_marum_2's are 3 to 48
+ * tiles; and it may touch other blocked rock, where it meets a wide cliff), and cut into blocks it read as a palisade
+ * (run 13). A tile `crown` already marks stays a crown.
+ *
+ * NOT a rib: a one-tile spine on top of a wider plateau, with `^` on both sides (tel_marum_3's row 17). A hump stands on
+ * the ground beside it and comes down to that ground along its foot (`surface.ts`); a spine has rock beside it and no
+ * ground to come down to, so it stays cut rock, a step on the plateau.
+ *
+ * A thin tile the rule leaves out, touching a rib by a side or a corner, goes on as a hump with it (GH-3389).
+ *
+ * The summit is the tile's own level and the crown's lift, `CROWN_LIFT_LEVELS`, or `HUMP_LEAST_LEVELS` over the higher of
+ * the two neighbours where that is more. It is a float and is not clamped to 9: a ridge at level 9 stood no higher than
+ * its own terrace under the crown's clamp (the 2.3 m humps of run 14).
+ *
+ * `levels` is the RAW grid. Null when the map has no rib (and for a flat map).
+ */
+export function ridgeHumps(crown: Uint8Array | null, decor: Uint8Array, levels: Uint8Array | null, width: number, height: number): RidgeHumpsFound | null {
+  if (levels === null) return null;
+  const mask = new Uint8Array(decor.length);
+  const top = new Float32Array(decor.length);
+  const beside = new Uint8Array(decor.length);
+  let count = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const t = y * width + x;
+      if (decor[t] !== DECOR_RIDGE || (crown !== null && crown[t] !== 0)) continue;
+      const own = levels[t] as number;
+      // The two neighbours across, when both lie a level or more lower: [the higher, the lower], else null.
+      const across = (ax: number, ay: number, bx: number, by: number): readonly [number, number] | null => {
+        if (ax < 0 || ay < 0 || bx >= width || by >= height) return null;
+        if (decor[ay * width + ax] === DECOR_RIDGE || decor[by * width + bx] === DECOR_RIDGE) return null;
+        const a = levels[ay * width + ax] as number;
+        const b = levels[by * width + bx] as number;
+        return own - a >= 1 && own - b >= 1 ? [Math.max(a, b), Math.min(a, b)] : null;
+      };
+      const ns = across(x, y - 1, x, y + 1);
+      const we = across(x - 1, y, x + 1, y);
+      if (ns === null && we === null) continue;
+      const higher = Math.max(ns !== null ? ns[0] : -Infinity, we !== null ? we[0] : -Infinity);
+      const lower = Math.min(ns !== null ? ns[1] : Infinity, we !== null ? we[1] : Infinity);
+      mask[t] = 1;
+      top[t] = Math.max(own + CROWN_LIFT_LEVELS, higher + HUMP_LEAST_LEVELS);
+      beside[t] = lower;
+      count++;
+    }
+  }
+  if (count === 0) return null;
+  // GH-3389: a thin line of rock is one thing. Where a rib turns, or one side of it lies level with it, the rule above says no,
+  // and the line broke there into humps and square blocks (qarn_hadid_3's ring). Such a tile goes on with the humps beside it.
+  const near = (t: number, visit: (n: number) => void): void => {
+    const x = t % width;
+    const y = (t - x) / width;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i !== 0 || j !== 0) && x + i >= 0 && y + j >= 0 && x + i < width && y + j < height) visit((y + j) * width + x + i);
+  };
+  const line: number[] = [];
+  for (let t = 0; t < decor.length; t++) if (mask[t] !== 0) line.push(t);
+  while (line.length > 0) {
+    near(line.pop() as number, (t) => {
+      if (mask[t] !== 0 || (crown !== null && crown[t] !== 0) || !thinRidge(decor, t, width, height)) return;
+      const own = levels[t] as number;
+      let higher = 0;
+      let lower = own;
+      const x = t % width;
+      near(t, (n) => {
+        if ((n % width !== x && Math.floor(n / width) !== Math.floor(t / width)) || decor[n] === DECOR_RIDGE) return;
+        higher = Math.max(higher, levels[n] as number);
+        lower = Math.min(lower, levels[n] as number);
+      });
+      mask[t] = 1;
+      top[t] = Math.max(own + CROWN_LIFT_LEVELS, higher + HUMP_LEAST_LEVELS);
+      beside[t] = lower;
+      count++;
+      line.push(t);
+    });
+  }
+  // Rock that is not a hump: a wall to a hump's flank (`surface.ts` `humpShare`).
+  const rock = new Uint8Array(decor.length);
+  for (let t = 0; t < decor.length; t++) rock[t] = decor[t] === DECOR_RIDGE && mask[t] === 0 ? 1 : 0;
+  const joins = humpJoins(mask, crown, decor, levels, width, height);
+  return { humps: { mask, top, rock, ...(joins !== null ? { joins } : {}) }, beside, count };
+}
+
+/** A `^` tile inside the map's rim that is part of no two-by-two of rock: a line one tile wide passes through it. */
+function thinRidge(decor: Uint8Array, t: number, width: number, height: number): boolean {
+  const x = t % width;
+  const y = (t - x) / width;
+  if (decor[t] !== DECOR_RIDGE || x === 0 || y === 0 || x === width - 1 || y === height - 1) return false;
+  for (const j of [-width, width]) for (const i of [-1, 1]) if (decor[t + i] === DECOR_RIDGE && decor[t + j] === DECOR_RIDGE && decor[t + i + j] === DECOR_RIDGE) return false;
+  return true;
+}
+
+/** Where a hump touches a hump or cut rock at a corner alone (`HumpJoins`). A smooth summit is not joined: it touches no rock. */
+function humpJoins(mask: Uint8Array, crown: Uint8Array | null, decor: Uint8Array, levels: Uint8Array, width: number, height: number): HumpJoins | null {
+  const corner = new Uint8Array((width + 1) * (height + 1));
+  const under = new Uint8Array(corner.length);
+  let any = false;
+  const rock = (t: number): boolean => decor[t] === DECOR_RIDGE && (crown === null || crown[t] === 0);
+  for (let y = 1; y < height; y++) {
+    for (let x = 1; x < width; x++) {
+      const nw = (y - 1) * width + x - 1;
+      const [ne, sw, se] = [nw + 1, nw + width, nw + width + 1];
+      const falling = rock(nw) && rock(se) && decor[ne] !== DECOR_RIDGE && decor[sw] !== DECOR_RIDGE;
+      const rising = rock(ne) && rock(sw) && decor[nw] !== DECOR_RIDGE && decor[se] !== DECOR_RIDGE;
+      if (!falling && !rising) continue;
+      const [a, b] = falling ? [nw, se] : [ne, sw];
+      if (mask[a] === 0 && mask[b] === 0) continue;
+      const c = y * (width + 1) + x;
+      corner[c] = falling ? 1 : 2;
+      if (mask[a] === 0) under[c] = levels[a] as number;
+      else if (mask[b] === 0) under[c] = levels[b] as number;
+      any = true;
+    }
+  }
+  return any ? { corner, under } : null;
+}
+
+/**
+ * Copy of `levels` with every hump tile at the level of the lower ground beside it. The drawn surface fills a hump's tile
+ * from the open ground round it whatever this holds (`surface.ts`); what reads the integer there is the cut cliff, which
+ * decides from it that a standing block beside a hump has a face to draw down to that ground.
+ */
+export function lowerHumps(levels: Uint8Array, found: RidgeHumpsFound): Uint8Array {
+  const out = new Uint8Array(levels);
+  for (let i = 0; i < out.length; i++) if (found.humps.mask[i] !== 0) out[i] = found.beside[i] as number;
+  return out;
+}
+
+/** What a map that cuts its cliffs draws its ribs from: the humps, and the levels and the draw mask the terrain builds on. */
+export interface DrawnRidges {
+  readonly humps: RidgeHumps;
+  /** `lowerHumps` of the elevation asked with. */
+  readonly levels: Uint8Array;
+  readonly count: number;
+}
+
+const DRAWN_RIDGES = new WeakMap<Uint8Array, { decor: Uint8Array; bend: RoundStrength | undefined; summits: Uint8Array | null; drawn: DrawnRidges | null }>();
+
+function sameMask(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * GH-3187: the ONE place that decides whether a map draws humps, for the renderer's own surface (what a mark stands on) and
+ * for the terrain build alike. `cliffs` is `TerrainTones.cliffs`: only a map that cuts its cliffs into blocks (`land.cliffs`)
+ * has them, so every other map is untouched. `elevation` is the grid the terrain builds on, crown lift included (a rib never
+ * stands beside a crown: every neighbour of a crown is open ground). Null for no hump.
+ *
+ * `summits` is the map's crown summits (`crownMask`) whether they are DRAWN or not: with the `crown` debug layer hidden a
+ * summit is today's terraced pad, never a hump.
+ *
+ * Remembered against `elevation`: the same grid, decor and summits give back the SAME object, so a rebuild's levels are the
+ * last build's by reference and a collapse still splices (`changedTerrainTiles`).
+ */
+export function drawnRidges(cliffs: boolean, decor: Uint8Array | null, elevation: Uint8Array | null, summits: Uint8Array | null, width: number, height: number, bend?: RoundStrength): DrawnRidges | null {
+  if (!cliffs || decor === null || elevation === null) return null;
+  const held = DRAWN_RIDGES.get(elevation);
+  if (held !== undefined && held.decor === decor && held.bend === bend && sameMask(held.summits, summits)) return held.drawn;
+  const found = ridgeHumps(summits, decor, elevation, width, height);
+  const drawn = found === null ? null : { humps: bend === undefined ? found.humps : { ...found.humps, bend }, levels: lowerHumps(elevation, found), count: found.count };
+  DRAWN_RIDGES.set(elevation, { decor, bend, summits: summits === null ? null : Uint8Array.from(summits), drawn });
+  return drawn;
 }
 
 /** Copy of `levels` (all 0 when `null`) with every crown tile raised by `lift`, clamped to 9. */

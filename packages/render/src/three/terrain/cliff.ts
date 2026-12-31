@@ -38,7 +38,10 @@
 import { tileHash } from '../../tile-hash';
 import { fbm2 } from './noise';
 import { DECOR_RIDGE, DECOR_ROAD, WORLD_PER_LEVEL } from './shared';
-import { isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
+import { sameBytes } from './cliff-round';
+import { humpAt, isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
+import { cliffRoundField } from './cliff-bend';
+import { roundFrom, roundShift, roundTo, type RoundField } from './cliff-round';
 import type { TerrainInput } from './types';
 import type { TileSink } from './tiled-mesh';
 
@@ -66,6 +69,9 @@ export const CLIFF_BAY_MIN = 0.05;
 export const CLIFF_BAY_MAX = 0.14;
 /** No bay within this share of a side's length of a corner whose other side drops too (`cliffBayAt`). */
 export const CLIFF_BAY_CORNER = 0.4;
+/** The same where the outline curves. A set-back there is a quarter as deep, so a bay's second seed often falls within the seed
+ *  gap of the first and is dropped, and the bay runs in to `CLIFF_BAY_REACH`. Two such bays round one corner cut its block loose. */
+export const CLIFF_BAY_CORNER_ROUND = 0.75;
 /** The share of stretches with no bay (a salient: the face on the tile line), and stretches per tile along an edge. */
 export const CLIFF_BAY_NONE = 0.45;
 export const CLIFF_BAY_STRETCHES_PER_TILE = 2.4;
@@ -222,8 +228,16 @@ export interface CliffTile {
 export interface CliffContext {
   readonly width: number;
   readonly height: number;
+  /** The cut is a wind-worn bank (`TerrainInput.cliffsWorn`, THE WORN BANK below). */
+  readonly worn: boolean;
+  /** GH-3187: the field the drawn tiles are bent by (`TerrainInput.cliffsRound`); null on a map without it. */
+  readonly round: RoundField | null;
+  /** The set-backs' share of their own depth: less where the outline curves, so the two together stay under half a tile. */
+  readonly backShare: number;
   /** 1 on every tile this module draws. */
   readonly mask: Uint8Array;
+  /** 1 on every bench step the budget left plain (`CLIFF_BUDGET_TRIANGLES`); null on a map that fits it, which is most. */
+  readonly spared: Uint8Array | null;
   readonly levels: Uint8Array;
   readonly surface: TerrainSurface;
   /** Each tile's seeds before the guards its neighbours' bays add (`cliffSeeds`), and after. */
@@ -234,6 +248,8 @@ export interface CliffContext {
   readonly lines: Map<number, CliffLine>;
   /** Whether a ledge is too thin to stand as one (`cliffThin`). */
   readonly thin: Map<CliffSeed, boolean>;
+  /** Whether a thin ledge is part of the top (`cliffSliver`). */
+  readonly slivers: Map<CliffSeed, boolean>;
   /** Each raw seed's level once no ledge lies in a pit (`cliffSettled`). */
   readonly settled: Map<CliffSeed, number[]>;
   /** What `cliffSettled` reads round each seed (`cliffWalk`). */
@@ -265,6 +281,8 @@ export interface CliffColors {
   readonly face: readonly [number, number, number];
   /** The strip along a top's north and west edge where the ground beyond is lower (`cliffFarRim`). */
   readonly rim: readonly [number, number, number];
+  /** THE WORN BANK's bay floor: the open ground's own tone, so the sand runs up to the rock and no earth lies at its foot. */
+  readonly floor: readonly [number, number, number];
 }
 
 /**
@@ -277,11 +295,17 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
   const { width, height } = input;
   const levels = surface.levels;
   const mask = new Uint8Array(width * height);
+  const worn = input.cliffsWorn === true;
   let any = false;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const t = y * width + x;
       if (input.decor[t] !== DECOR_RIDGE || !isTerrace(surface, x, y)) continue;
+      // THE WORN BANK stops one tile short of the map's border (GH-3390). A bank that runs off the map ended there in a
+      // face towards nothing: set back, in slabs, with a dark streak down each gap (the manager, from the picture of
+      // deir_amun_3's east end, 30 Dec 2026). A border tile is left the plain terrace every map without the block draws,
+      // one straight cut flush with the map's own edge, and the worn shape starts on the tile inside it.
+      if (worn && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) continue;
       const top = levels[t] as number;
       let foot = false;
       for (let dy = -1; dy <= 1 && !foot; dy++) {
@@ -302,7 +326,162 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
       }
     }
   }
-  return any ? { width, height, mask, levels, surface, raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } : null;
+  if (!any) return null;
+  const spared = cliffSpare(input, mask, levels);
+  const round = cliffRoundField(input, surface);
+  return { width, height, worn, round, backShare: round === null ? 1 : CLIFF_ROUND_BACK_SHARE, mask, spared, levels, surface, ...cliffCut(width, height, worn, round !== null, mask, levels) };
+}
+
+/** The blocks a map's rock is cut into: everything in a `CliffContext` that is worked out once and kept. */
+type CliffCut = Pick<CliffContext, 'raw' | 'seeds' | 'tiles' | 'lines' | 'thin' | 'slivers' | 'settled' | 'walks' | 'rolled' | 'around'>;
+
+/** The last cut, and all it was made from. */
+let CUT: { width: number; height: number; worn: boolean; round: boolean; mask: Uint8Array; levels: Uint8Array; cut: CliffCut } | null = null;
+
+/**
+ * The blocks read the rock's own tiles, the levels, and which of the looks is on, and nothing else: not the open ground, not a
+ * building. So the ground, the plants and the renderer's marks share one cut, and a building that falls cuts no rock again
+ * (GH-3187). A new reader of anything else in here must join the comparison below; `terrain-splice.test.ts` holds a rebuild with
+ * the cut kept to a build without it, byte for byte.
+ */
+function cliffCut(width: number, height: number, worn: boolean, round: boolean, mask: Uint8Array, levels: Uint8Array): CliffCut {
+  if (CUT === null || CUT.width !== width || CUT.height !== height || CUT.worn !== worn || CUT.round !== round || !sameBytes(CUT.mask, mask) || !sameBytes(CUT.levels, levels)) {
+    CUT = { width, height, worn, round, mask: mask.slice(), levels: levels.slice(), cut: { raw: new Map(), seeds: new Map(), tiles: new Map(), lines: new Map(), thin: new Map(), slivers: new Map(), settled: new Map(), walks: new Map(), rolled: new Map(), around: new Map() } };
+  }
+  return CUT.cut;
+}
+
+/** Forget the kept cut: for a test that builds a map both with and without it. */
+export function forgetCliffCut(): void {
+  CUT = null;
+}
+
+/**
+ * THE BUDGET (GH-3389). Cutting a map's cliffs may add `CLIFF_BUDGET_TRIANGLES` to its ground and no more. A ridge that is
+ * one long wall fits with room to spare (the four Tel Marum maps add 9,000 to 45,000). A ridge that is a broad stepped
+ * massif does not: Qarn Hadid II has 466 cliff tiles, and 292 of them are BENCH STEPS, a tile of the rock one level over
+ * rock on every side that is lower, never over open ground. Cut, they added 48,000 of that map's 67,705 triangles.
+ *
+ * So a map is costed before it is cut, each cliff tile at its kind's price (`CLIFF_COST_*`: what such a tile adds, measured
+ * on the twelve maps that carry the block, taken high). A map that fits is cut whole, exactly as it was before this rule.
+ * A map that does not fit leaves bench steps plain, a kind at a time, until it does:
+ *
+ *   1. the benches whose drop faces north or west, the deepest in the rock first. The camera looks from the south-east
+ *      and never sees those faces; plain, such a step is the straight terrace every map without the block draws, a
+ *      quarter of a level's shadow on rock of its own tone;
+ *   2. then the benches with a face the camera does see, the deepest first, and never one within `CLIFF_SPARE_SEEN_DEPTH`
+ *      tiles of ground that is not rock: the steps a unit stands beside stay cut.
+ *
+ * "Deep" is the tile's distance, counted in tiles with diagonals, to the nearest tile that is not ridge rock. A whole depth
+ * is taken at a time, so no line of the massif is half cut. A tile over open ground is never left plain: a map whose
+ * walls alone do not fit is over the budget and `land-hills.test.ts` says so.
+ *
+ * Reads the map's own symbols and levels alone, which no running mission changes, so every caller agrees on the tiles
+ * (`ground.ts`, `scatter.ts`, `decor-place.ts`, the renderer's marks).
+ */
+export const CLIFF_BUDGET_TRIANGLES = 60000;
+/** A cliff tile with a drop across its east or south side: the largest drop round it is one level, or more. */
+export const CLIFF_COST_SEEN_LOW = 225;
+export const CLIFF_COST_SEEN_TALL = 145;
+/** A cliff tile whose drops are all across its north or west side, or across a corner. */
+export const CLIFF_COST_FAR_LOW = 145;
+export const CLIFF_COST_FAR_TALL = 100;
+export const CLIFF_SPARE_SEEN_DEPTH = 2;
+
+/** What `cliffSpare` reads of each cliff tile. */
+interface CliffKind {
+  readonly seen: boolean;
+  readonly low: boolean;
+  readonly bench: boolean;
+}
+
+function cliffKind(input: TerrainInput, levels: Uint8Array, x: number, y: number): CliffKind {
+  const { width, height } = input;
+  const decor = input.decor as Uint8Array;
+  const top = levels[y * width + x] as number;
+  let seen = false;
+  let most = 0;
+  let bench = true;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const drop = top - (levels[ny * width + nx] as number);
+      if (drop < CLIFF_MIN_DROP_LEVELS) continue;
+      if (drop > most) most = drop;
+      if (decor[ny * width + nx] !== DECOR_RIDGE) bench = false;
+      if ((dx === 1 && dy === 0) || (dx === 0 && dy === 1)) seen = true;
+    }
+  }
+  return { seen, low: most <= 1, bench: bench && most <= 1 };
+}
+
+/** The estimate `cliffSpare` holds to the budget: every cliff tile of `mask` at its kind's price. */
+export function cliffCost(input: TerrainInput, mask: Uint8Array, levels: Uint8Array): number {
+  const { width, height } = input;
+  let cost = 0;
+  for (let t = 0; t < width * height; t++) {
+    if (mask[t] === 0) continue;
+    const k = cliffKind(input, levels, t % width, Math.floor(t / width));
+    cost += k.seen ? (k.low ? CLIFF_COST_SEEN_LOW : CLIFF_COST_SEEN_TALL) : k.low ? CLIFF_COST_FAR_LOW : CLIFF_COST_FAR_TALL;
+  }
+  return cost;
+}
+
+/** Takes the bench steps a map cannot afford out of `mask` (see THE BUDGET) and returns them, or null when it took none. */
+function cliffSpare(input: TerrainInput, mask: Uint8Array, levels: Uint8Array): Uint8Array | null {
+  let cost = cliffCost(input, mask, levels);
+  if (cost <= CLIFF_BUDGET_TRIANGLES) return null;
+  const { width, height } = input;
+  const decor = input.decor as Uint8Array;
+  // Each tile's distance to the nearest tile that is not ridge rock, diagonals counting one: a walk outward from them all.
+  const depth = new Int32Array(width * height).fill(-1);
+  let ring: number[] = [];
+  for (let t = 0; t < width * height; t++) {
+    if (decor[t] !== DECOR_RIDGE) {
+      depth[t] = 0;
+      ring.push(t);
+    }
+  }
+  let deepest = 0;
+  while (ring.length > 0) {
+    const next: number[] = [];
+    for (const t of ring) {
+      const x = t % width;
+      const y = (t - x) / width;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const n = ny * width + nx;
+          if (depth[n] !== -1) continue;
+          depth[n] = (depth[t] as number) + 1;
+          deepest = depth[n] as number;
+          next.push(n);
+        }
+      }
+    }
+    ring = next;
+  }
+  const spared = new Uint8Array(width * height);
+  let any = false;
+  for (const seen of [false, true]) {
+    for (let d = deepest; d >= (seen ? CLIFF_SPARE_SEEN_DEPTH : 1) && cost > CLIFF_BUDGET_TRIANGLES; d--) {
+      for (let t = 0; t < width * height; t++) {
+        if (mask[t] === 0 || depth[t] !== d) continue;
+        const k = cliffKind(input, levels, t % width, Math.floor(t / width));
+        if (!k.bench || k.seen !== seen) continue;
+        mask[t] = 0;
+        spared[t] = 1;
+        any = true;
+        cost -= seen ? CLIFF_COST_SEEN_LOW : CLIFF_COST_FAR_LOW;
+      }
+    }
+  }
+  return any ? spared : null;
 }
 
 /**
@@ -324,9 +503,10 @@ export const CROWN_EDGE_HI = 0.58;
 const CROWN_EDGE_SEED_X = 7253;
 const CROWN_EDGE_SEED_Z = 7351;
 
-/** Is tile `ti` a rock summit drawn smooth: a ridge tile the draw mask does not terrace? */
+/** Is tile `ti` a rock summit drawn smooth: a ridge tile the draw mask does not terrace? Not a hump: a hump carries its own
+ *  tone, earth low down and rock toward its crest (`surface.ts` `humpRockAt`), and lays none on the ground beside it. */
 function smoothRock(input: TerrainInput, surface: TerrainSurface, x: number, y: number): boolean {
-  return input.decor !== null && input.decor[y * input.width + x] === DECOR_RIDGE && !isTerrace(surface, x, y);
+  return input.decor !== null && input.decor[y * input.width + x] === DECOR_RIDGE && !isTerrace(surface, x, y) && !humpAt(surface, x, y);
 }
 
 /** Can tile `(x, y)` carry the mixed edge: a smooth tile that is the summit's rock or plain ground (never a road, never a
@@ -645,15 +825,88 @@ export function cliffFootShare(drop: number): number {
   return Math.min(1, Math.max(CLIFF_FOOT_SHARE, CLIFF_FOOT_MIN_LEVELS / drop));
 }
 
-/** How deep the bay is at `along` on the edge `line`, in tiles: 0 on a salient. */
-export function cliffBayDepth(along: number, line: number): number {
+/**
+ * THE WORN BANK (GH-3389, `land.cliffs: "worn"`; made for the coastal plain's sandstone, which the wind rounds and which
+ * does not break into jointed blocks). The SAME cut as the blocks: the same seeds, the same cells, the same guards (nothing
+ * outside the blocked tile, nothing above its level, a first face a man cannot step up), so every rule of this file holds
+ * for it, and it draws fewer triangles than the blocks do. What differs, each behind `CliffContext.worn`:
+ *  - No joints and no blocks. Every top block lies on its tile's level with no tilt, no notch and no worn-down neighbour,
+ *    and every one is drawn sharp, so no joint is cut between two (a joint is a cut into a block's own outline, and a
+ *    sharp block has none): the top is one sheet to its brow. No stretch of the face is a narrow crack.
+ *  - Few bed planes. The first face is the same share of the drop everywhere (`CLIFF_WORN_BED`), where the blocks roll it
+ *    anew every four tiles: the ledges under one height of wall lie on four planes at the most across a whole map (the
+ *    blocks' on up to 24), so a ledge reads as a bedding line. (Which bed a block lies on, and how wide a ledge is, are
+ *    the blocks' own rolls still: making them smooth changed nothing that could be measured, so it was not kept.)
+ *  - A wandering face. A set-back is a smooth wander along the wall (`cliffWander`), each stretch of face at its own
+ *    depth, not runs of blocks at four depths; a low rock's bay wanders the same way, from nothing.
+ *  - A rounded brow, in the LIGHT. No bevel is cut and no face leans: every block is drawn sharp. (Two other brows were
+ *    built and looked at in the preview. A bevel half a metre wide that fell stood as a row of teeth and holes where two
+ *    cells' faces part. The same strip kept level was held by the room rule to 15 cm on most blocks, the blocks' own
+ *    bevel, and read as a ruled line.) The corners of a top that lie on a drop, and the head of the face under them,
+ *    carry one normal, half-way from straight up to the face's own (`browNormal`); the light turns over the edge across
+ *    the block's own width, 0.3 to 1.5 m, and the edge is no line.
+ *  - No vertical creases. A face's normal is turned most of the way (`CLIFF_WORN_FLOW`) to the bank's own outward
+ *    direction at that point (`flow` in `pushCliffTile`), so two cells' faces that meet at an angle are lit nearly alike.
+ */
+export const CLIFF_WORN_FLOW = 0.7;
+/** A drop line turns a face's normal within this many tiles of it; under a tile, so a line of the next tile turns nothing here. */
+export const CLIFF_WORN_FLOW_REACH = 0.75;
+/** The deepest set-back of a worn face, the share of the wander's range that is no set-back at all, and its period in tiles. */
+export const CLIFF_WORN_BACK_MAX = 0.3;
+export const CLIFF_WORN_BACK_NONE = 0.3;
+export const CLIFF_WORN_BACK_PERIOD = 2.2;
+/** The one first-face roll of every worn wall, where the blocks roll one every four tiles. */
+export const CLIFF_WORN_BED = 0.5;
+/**
+ * THE WORN BANK's stones (`pushCliffStones`). Two uses, one shape, in the theme's rock (`CliffColors.tread`):
+ *  - an edge a player can see where there is no drop. Where a rock tile meets open ground of its own level there is no face
+ *    and no shadow, only a faint step of tone, and nothing says the tile is blocked. A broken line of low stones lies on
+ *    the rock tile's side of that edge: one run to a tile's side, `RUN_MIN` to `RUN_MAX` of a tile long and `RUN_END` or
+ *    more from each end of the side (so two runs are never nearer than twice that), each stone `STONE_LENGTH` long or so,
+ *    `IN_MIN` to `IN_MAX` in from the edge, `RISE_MIN` to `RISE` of a level high (8 to 19 cm).
+ *  - a few fallen stones at the foot, where the blocks lay a strip of earth: on one bay floor in `FOOT_SHARE`.
+ * Nothing here is read by the sim: a stone is a picture of an edge the grid already has.
+ */
+export const CLIFF_WORN_STONE_RISE = 0.25;
+export const CLIFF_WORN_STONE_RISE_MIN = 0.1;
+export const CLIFF_WORN_STONE_IN_MIN = 0.15;
+export const CLIFF_WORN_STONE_IN_MAX = 0.35;
+/** A rock one tile thick, open at its own level on both sides: its two lines lie this far in at the most, so they read as
+ *  stones strewn over a low rock and not as a ring of them round a square. */
+export const CLIFF_WORN_STONE_IN_THIN = 0.5;
+export const CLIFF_WORN_STONE_RUN_MIN = 0.3;
+export const CLIFF_WORN_STONE_RUN_MAX = 0.8;
+export const CLIFF_WORN_STONE_RUN_END = 0.1;
+export const CLIFF_WORN_STONE_LENGTH = 0.2;
+/** A stone's half-width across its line, in tiles, at the most; and how far its foot is sunk under what it lies on. */
+export const CLIFF_WORN_STONE_ACROSS = 0.11;
+export const CLIFF_WORN_STONE_SUNK = 0.01;
+export const CLIFF_WORN_FOOT_SHARE = 0.3;
+/** A fallen stone's half-length at the most and the least worth drawing, in tiles. */
+export const CLIFF_WORN_FOOT_MAX = 0.1;
+export const CLIFF_WORN_FOOT_MIN = 0.04;
+
+/** A smooth roll in 0..1 along a line `b`: the tile hash at whole steps of `v`, eased between them. */
+export function cliffWander(v: number, b: number): number {
+  const i = Math.floor(v);
+  const f = v - i;
+  const u = f * f * (3 - 2 * f);
+  return tileHash(i, b) * (1 - u) + tileHash(i + 1, b) * u;
+}
+
+/** How deep the bay is at `along` on the edge `line`, in tiles: 0 on a salient. `worn`: a smooth wander, from nothing. */
+export function cliffBayDepth(along: number, line: number, worn = false): number {
+  if (worn) {
+    const w = cliffWander(along / CLIFF_WORN_BACK_PERIOD + 3301, line + 947);
+    return w < CLIFF_BAY_NONE ? 0 : (CLIFF_BAY_MAX * (w - CLIFF_BAY_NONE)) / (1 - CLIFF_BAY_NONE);
+  }
   const r = tileHash(Math.floor(along * CLIFF_BAY_STRETCHES_PER_TILE) + 3301, line + 947);
   if (r < CLIFF_BAY_NONE) return 0;
   return CLIFF_BAY_MIN + ((CLIFF_BAY_MAX - CLIFF_BAY_MIN) * (r - CLIFF_BAY_NONE)) / (1 - CLIFF_BAY_NONE);
 }
 
 /**
- * The bay of tile `(x, y)`'s side `(dx, dy)` at `along` on its line: `cliffBayDepth`, and none within `CLIFF_BAY_CORNER` of a
+ * The bay of tile `(x, y)`'s side `(dx, dy)` at `along` on its line: `cliffBayDepth`, and none within `CLIFF_BAY_CORNER` (`CLIFF_BAY_CORNER_ROUND`) of a
  * corner whose other side drops too. A bay's floor there ran round the corner behind the other face, a low step in a blocked
  * tile. (A diagonal has no bay: `cliffSeedAt` only reads its depth to start the ledges.)
  */
@@ -662,11 +915,12 @@ export function cliffBayAt(c: CliffContext, x: number, y: number, dx: number, dy
   const top = c.levels[y * c.width + x] as number;
   const drops = (nx: number, ny: number): boolean => nx >= 0 && ny >= 0 && nx < c.width && ny < c.height && top - (c.levels[ny * c.width + nx] as number) >= CLIFF_MIN_DROP_LEVELS;
   const f = along - Math.floor(along);
-  if (f < CLIFF_BAY_CORNER && (dy === 0 ? drops(x, y - 1) : drops(x - 1, y))) return 0;
-  if (f > 1 - CLIFF_BAY_CORNER && (dy === 0 ? drops(x, y + 1) : drops(x + 1, y))) return 0;
+  const corner = c.round === null ? CLIFF_BAY_CORNER : CLIFF_BAY_CORNER_ROUND;
+  if (f < corner && (dy === 0 ? drops(x, y - 1) : drops(x - 1, y))) return 0;
+  if (f > 1 - corner && (dy === 0 ? drops(x, y + 1) : drops(x + 1, y))) return 0;
   // A wall of two levels or more: its face is set back in runs (`cliffLine`).
   if (top - (c.levels[(y + dy) * c.width + x + dx] as number) >= CLIFF_BAY_TALL_DROP) return cliffSetBackAt(c, dy === 0 ? x : y, dx, dy, along);
-  return cliffBayDepth(along, line);
+  return cliffBayDepth(along, line, c.worn) * c.backShare;
 }
 
 /**
@@ -679,6 +933,10 @@ export function cliffBayAt(c: CliffContext, x: number, y: number, dx: number, dy
  * `CLIFF_BAY_REACH` of the line.
  */
 export const CLIFF_SETBACKS: readonly number[] = [0, 0.13, 0.24, 0.35];
+/** GH-3187: where the outline curves (`cliff-round.ts`), a set-back is this share of its depth. */
+export const CLIFF_ROUND_BACK_SHARE = 0.25;
+/** The same for a worn bank's wandering face: it is all the shape that bank has, so it keeps half. */
+export const CLIFF_ROUND_WORN_SHARE = 0.5;
 export const CLIFF_SETBACK_RUN_MIN = 2;
 export const CLIFF_SETBACK_RUN_MAX = 5;
 export const CLIFF_SETBACK_SALIENT_MAX = 2;
@@ -727,6 +985,8 @@ export function cliffLine(c: CliffContext, fixed: number, dx: number, dy: number
     if (tileHash(key + 61, 6907) >= CLIFF_RUN_KEEP) narrow = !narrow;
     // A steep face is cut by few cracks.
     if (steepAt(at)) narrow = tileHash(key + 63, 6911) < CLIFF_STEEP_NARROW;
+    // A worn bank has no cracks: every stretch of its face is a wide one.
+    if (c.worn) narrow = false;
     const g = tileHash(key + 67, 6421);
     const gap = narrow ? CLIFF_RUN_NARROW_MIN + (CLIFF_RUN_NARROW_MAX - CLIFF_RUN_NARROW_MIN) * g : CLIFF_RUN_WIDE_MIN + (CLIFF_RUN_WIDE_MAX - CLIFF_RUN_WIDE_MIN) * g;
     let back = 0;
@@ -746,7 +1006,12 @@ export function cliffLine(c: CliffContext, fixed: number, dx: number, dy: number
         left = least + Math.floor(tileHash(key + 73, 6619) * (most - least + 1));
         grown = 0;
       }
-      back = CLIFF_SETBACKS[depth] as number;
+      back = (CLIFF_SETBACKS[depth] as number) * c.backShare;
+      if (c.worn) {
+        // A worn face wanders: no run of blocks at one depth, no step of a third of a metre between two.
+        const w = cliffWander(at / CLIFF_WORN_BACK_PERIOD + 6521, line + 947);
+        back = w < CLIFF_WORN_BACK_NONE ? 0 : ((c.round === null ? 1 : CLIFF_ROUND_WORN_SHARE) * CLIFF_WORN_BACK_MAX * (w - CLIFF_WORN_BACK_NONE)) / (1 - CLIFF_WORN_BACK_NONE);
+      }
       left--;
       grown += gap;
     }
@@ -871,7 +1136,7 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
       if (s >= 1) continue;
       // This stretch's own foot face: the least one, or some of the rest of the drop more; the least one where the face has
       // collapsed. One height for `CLIFF_BED_STRETCH_TILES` along the wall.
-      const stretch = tileHash(Math.floor(along / CLIFF_BED_STRETCH_TILES) + 5501, line + 2909);
+      const stretch = c.worn ? CLIFF_WORN_BED : tileHash(Math.floor(along / CLIFF_BED_STRETCH_TILES) + 5501, line + 2909);
       const tall = !broken && drop >= 2;
       const share = broken ? least : tall ? Math.max(least, CLIFF_STEEP_FACE_MIN + (CLIFF_STEEP_FACE_MAX - CLIFF_STEEP_FACE_MIN) * stretch) : least + (1 - least) * CLIFF_FOOT_EXTRA * stretch;
       const n = tall ? 1 : cliffLedges(drop) + (broken ? 1 : 0);
@@ -919,7 +1184,7 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   }
   let tone = CLIFF_TOP;
   let notch = false;
-  if (!stands && !ledge && nearDrop >= 2 && reach < Math.min(nearBand + CLIFF_NOTCH_BEHIND, CLIFF_LEDGE_REACH) && tileHash(key + 8111, 4201) < CLIFF_NOTCH_SHARE) {
+  if (!c.worn && !stands && !ledge && nearDrop >= 2 && reach < Math.min(nearBand + CLIFF_NOTCH_BEHIND, CLIFF_LEDGE_REACH) && tileHash(key + 8111, 4201) < CLIFF_NOTCH_SHARE) {
     // A notch in the rim: the block's top lies a hand's breadth or two under the tile's, level like a ledge's.
     level = top - (CLIFF_NOTCH_MIN_LEVELS + (CLIFF_NOTCH_MAX_LEVELS - CLIFF_NOTCH_MIN_LEVELS) * tileHash(key + 8219, 4219));
     ledge = true;
@@ -928,14 +1193,15 @@ export function cliffSeedAt(c: CliffContext, x: number, y: number, px: number, p
   if (ledge) {
     // A ledge is the same rock as the top above it; one in four is a cleaner, lighter slab.
     const slab = tileHash(Math.floor(px / CLIFF_LEDGE_DARK_PATCH) + 5003, Math.floor(pz / CLIFF_LEDGE_DARK_PATCH) + 2707);
-    tone = !lit && slab < CLIFF_LEDGE_DARK_SHARE ? CLIFF_TREAD : CLIFF_TOP;
-  } else if (!stands && (nearBroken || nearDrop < 2) && reach < CLIFF_WEAR_REACH && tileHash(key + 449, 823) < CLIFF_WEAR_SHARE * (1 - (0.6 * reach) / CLIFF_WEAR_REACH)) {
+    tone = !c.worn && !lit && slab < CLIFF_LEDGE_DARK_SHARE ? CLIFF_TREAD : CLIFF_TOP;
+  } else if (!c.worn && !stands && (nearBroken || nearDrop < 2) && reach < CLIFF_WEAR_REACH && tileHash(key + 449, 823) < CLIFF_WEAR_SHARE * (1 - (0.6 * reach) / CLIFF_WEAR_REACH)) {
     level -= CLIFF_WEAR_MIN_LEVELS + (CLIFF_WEAR_MAX_LEVELS - CLIFF_WEAR_MIN_LEVELS) * tileHash(key + 977, 311);
   }
   if (level < floor) level = floor;
   if (level > top) level = top;
   // Behind a steep face the top is plain to the ledge's edge: no rank of small worn blocks under the rim.
-  const plain = !ledge && level === top && (reach > CLIFF_JOINT_REACH || (nearDrop >= 2 && !nearBroken));
+  // A worn bank's top is plain everywhere: one sheet to its brow.
+  const plain = !ledge && level === top && (c.worn || reach > CLIFF_JOINT_REACH || (nearDrop >= 2 && !nearBroken));
   // A ledge's top is a bedding plane and lies level; a worn top block is tilted a few degrees.
   const tilt = plain || ledge ? 0 : CLIFF_TILT_MAX * (0.25 + 0.75 * tileHash(key + 7103, 3511));
   const turn = 2 * Math.PI * tileHash(key + 7211, 3607);
@@ -1253,7 +1519,7 @@ function cliffSettle(c: CliffContext, s: CliffSeed): CliffSeed {
   const level = cliffSettled(c, s);
   if (level === s.level) return s;
   if (level < s.top) return { ...s, level, notch: false };
-  return { ...s, level, ledge: false, notch: false, tone: CLIFF_TOP, plain: s.reach > CLIFF_JOINT_REACH || (s.drop >= 2 && !s.collapsed) };
+  return { ...s, level, ledge: false, notch: false, tone: CLIFF_TOP, plain: c.worn || s.reach > CLIFF_JOINT_REACH || (s.drop >= 2 && !s.collapsed) };
 }
 
 /**
@@ -1391,9 +1657,55 @@ export function cliffThin(c: CliffContext, s: CliffSeed): boolean {
   return thin;
 }
 
+/**
+ * Whether ledge `s` is a sliver that is part of the top: a thin one that lies against a block of the top, or reaches one over
+ * other slivers. A thin ledge with only wider, lower ledges round it has no top to be part of: drawn as top it stood alone as
+ * a needle, so it keeps its own height.
+ */
+export function cliffSliver(c: CliffContext, s: CliffSeed): boolean {
+  if (!s.ledge || !cliffThin(c, s)) return false;
+  const cached = c.slivers.get(s);
+  if (cached !== undefined) return cached;
+  const seen = new Set<CliffSeed>([s]);
+  let joined = false;
+  // A Set walks what is added to it while it is walked. All that is seen hangs together, so one answer holds for all of it.
+  for (const a of seen) {
+    const x0 = a.tile % c.width;
+    const y0 = (a.tile - x0) / c.width;
+    for (let y = Math.max(0, y0 - 1); y <= Math.min(c.height - 1, y0 + 1); y++) {
+      for (let x = Math.max(0, x0 - 1); x <= Math.min(c.width - 1, x0 + 1); x++) {
+        const t = y * c.width + x;
+        if (c.mask[t] === 0 || (c.levels[t] as number) !== a.top) continue;
+        const cut = cliffTile(c, x, y);
+        for (const part of cut.parts) {
+          if (part.seed !== a) continue;
+          for (const tag of part.tags) {
+            if (tag >= 0) {
+              const q = cut.near[tag] as CliffSeed;
+              if (q.bay) continue;
+              if (!q.ledge) joined = true;
+              else if (cliffThin(c, q)) seen.add(q);
+              continue;
+            }
+            const nx = x + (tag === CLIFF_SIDE_W ? -1 : tag === CLIFF_SIDE_E ? 1 : 0);
+            const ny = y + (tag === CLIFF_SIDE_N ? -1 : tag === CLIFF_SIDE_S ? 1 : 0);
+            if (nx < 0 || ny < 0 || nx >= c.width || ny >= c.height) continue;
+            const nt = ny * c.width + nx;
+            // Rock as high beside it that is not cut is top too.
+            if (c.mask[nt] === 0 && (c.levels[nt] as number) >= a.top) joined = true;
+          }
+        }
+      }
+    }
+    if (joined) break;
+  }
+  for (const a of seen) c.slivers.set(a, joined);
+  return joined;
+}
+
 /** Whether block `s` is drawn as the tile's own plain top: a plain block, or a ledge too thin to stand as one. */
 export function cliffAsTop(c: CliffContext, s: CliffSeed): boolean {
-  return s.plain || (s.ledge && cliffThin(c, s));
+  return s.plain || cliffSliver(c, s);
 }
 
 /**
@@ -1404,7 +1716,7 @@ export function cliffSeedHeight(c: CliffContext, s: CliffSeed, x: number, y: num
   if (s.bay) return (bayGround(c, s, px, pz) + CLIFF_BAY_LIFT_LEVELS) * WORLD_PER_LEVEL;
   const topY = s.top * WORLD_PER_LEVEL;
   // A ledge too thin to stand on is part of the top behind it.
-  if (s.ledge && cliffThin(c, s)) return topY;
+  if (cliffSliver(c, s)) return topY;
   let h = Math.min(topY, Math.max(s.floor * WORLD_PER_LEVEL, s.level * WORLD_PER_LEVEL + s.tx * (px - s.x) + s.tz * (pz - s.z)));
   if (!s.ledge && h < topY) {
     const back = cliffBackDistance(c, x, y, s.top, px, pz);
@@ -1413,9 +1725,13 @@ export function cliffSeedHeight(c: CliffContext, s: CliffSeed, x: number, y: num
   return h;
 }
 
-/** Keeps the side `a * x + b * z <= k` of a convex polygon; the cut edge takes `tag`. Null when nothing is left. */
+/** Keeps the side `a * x + b * z <= k` of a convex polygon; the cut edge takes `tag`. Null when nothing is left, and the lists
+ *  handed in themselves where the line misses the polygon, which most do. */
 function clip(xs: number[], zs: number[], tags: number[], a: number, b: number, k: number, tag: number): [number[], number[], number[]] | null {
   const n = xs.length;
+  let first = 0;
+  while (first < n && a * (xs[first] as number) + b * (zs[first] as number) - k <= 0) first++;
+  if (first === n) return n < 3 ? null : [xs, zs, tags];
   const ox: number[] = [];
   const oz: number[] = [];
   const ot: number[] = [];
@@ -1438,6 +1754,18 @@ function clip(xs: number[], zs: number[], tags: number[], a: number, b: number, 
     }
   }
   return ox.length < 3 ? null : [ox, oz, ot];
+}
+
+/** The square of the distance from `s` to the farthest corner of a polygon. */
+function farthest(xs: readonly number[], zs: readonly number[], s: { readonly x: number; readonly z: number }): number {
+  let far = 0;
+  for (let i = 0; i < xs.length; i++) {
+    const dx = (xs[i] as number) - s.x;
+    const dz = (zs[i] as number) - s.z;
+    const d = dx * dx + dz * dz;
+    if (d > far) far = d;
+  }
+  return far;
 }
 
 function area(xs: readonly number[], zs: readonly number[]): number {
@@ -1478,12 +1806,18 @@ export function cliffTile(c: CliffContext, x: number, y: number): CliffTile {
       [y, y, y + 1, y + 1],
       [CLIFF_SIDE_N, CLIFF_SIDE_E, CLIFF_SIDE_S, CLIFF_SIDE_W],
     ];
+    // A seed more than twice as far off as the block's farthest corner cannot take a piece of it: most of them, once the first
+    // few have cut. (A hair over twice, so rounding never decides.)
+    let reach = 4.001 * farthest(poly[0], poly[1], s);
     for (let b = 0; b < near.length && poly !== null; b++) {
       if (b === a) continue;
       const q = near[b] as CliffSeed;
       const ax = q.x - s.x;
       const az = q.z - s.z;
+      if (ax * ax + az * az > reach) continue;
+      const before: number[] = poly[0];
       poly = clip(poly[0], poly[1], poly[2], ax, az, (q.x * q.x + q.z * q.z - s.x * s.x - s.z * s.z) / 2, b);
+      if (poly !== null && poly[0] !== before) reach = 4.001 * farthest(poly[0], poly[1], s);
     }
     if (poly === null || area(poly[0], poly[1]) < 1e-12) continue;
     parts.push({ seed: s, xs: poly[0], zs: poly[1], tags: poly[2] });
@@ -1545,6 +1879,8 @@ export function cliffFloorY(c: CliffContext, px: number, pz: number): number | n
 /** How far under the rock a ground mark's vertex is kept, in WORLD units: more than a mark's lift, its own hair's breadth
  *  and the depth of a joint cut into the rock together (`DECAL_LIFT_CAP` 0.08, `MARK_EPSILON` 0.01, a joint 0.01). */
 export const CLIFF_MARK_SINK = 0.12;
+/** Where the outline curves, a mark on a floor in front of a face lies no more than this over the ground, in WORLD units. */
+export const CLIFF_MARK_OVER = 0.05;
 
 /**
  * The height a ground mark's vertex takes at `(px, pz)` of a cut tile, in WORLD units; null on any other tile. Over the
@@ -1553,6 +1889,20 @@ export const CLIFF_MARK_SINK = 0.12;
  * ledge can stand lower than the open ground on the tile's other side, and a mark from that side must not hang over it.
  */
 export function cliffMarkY(c: CliffContext, px: number, pz: number, under: number): number | null {
+  if (c.round !== null) {
+    // GH-3187: where the outline curves the rock over this point was cut somewhere else, and its foot stands on the ground
+    // here and not there. Ground the rock has left is plain ground.
+    const [qx, qz] = roundFrom(c.round, px, pz);
+    if (qx !== px || qz !== pz) {
+      const there = smoothLevel(c.surface, qx, qz) * WORLD_PER_LEVEL;
+      const y = cutMarkY(c, qx, qz, there);
+      return y === null ? null : Math.min(y - there + under, under + CLIFF_MARK_OVER);
+    }
+  }
+  return cutMarkY(c, px, pz, under);
+}
+
+function cutMarkY(c: CliffContext, px: number, pz: number, under: number): number | null {
   const x = Math.floor(px);
   const y = Math.floor(pz);
   if (x < 0 || y < 0 || x >= c.width || y >= c.height || c.mask[y * c.width + x] === 0) return null;
@@ -1597,6 +1947,42 @@ const EDGE_JOINT = 4;
  * the first to the second, ascending. That ground is drawn in `SURFACE_SUBDIVISIONS` straight pieces a tile, so a straight
  * run beside it differs from it the most at one of these.
  */
+/**
+ * How far the open ground beside a tile line stands, as DRAWN, over the field at a point of that line: the ground is drawn
+ * on the straight piece between the two knots round the point, which lies off the curved field by the piece's sagitta. 0 at
+ * a knot. `alongX`: the line runs west-east.
+ */
+function drawnOverField(surface: TerrainSurface, x: number, z: number, alongX: boolean): number {
+  const v = alongX ? x : z;
+  const k = Math.floor(v * SURFACE_SUBDIVISIONS + 1e-9);
+  const f = v * SURFACE_SUBDIVISIONS - k;
+  if (f < 1e-9) return 0;
+  const v0 = k / SURFACE_SUBDIVISIONS;
+  const v1 = (k + 1) / SURFACE_SUBDIVISIONS;
+  const g0 = alongX ? smoothLevel(surface, v0, z) : smoothLevel(surface, x, v0);
+  const g1 = alongX ? smoothLevel(surface, v1, z) : smoothLevel(surface, x, v1);
+  return (g0 + (g1 - g0) * f - smoothLevel(surface, x, z)) * WORLD_PER_LEVEL;
+}
+
+/**
+ * BESIDE A HUMP (a one-tile ridge, `surface.ts`), an end of a floor's edge on a far line is closed against the ground as
+ * DRAWN there, where that stands over the field by more than this (world units: 0.03 mm, the least gap
+ * `land-cliffs.test.ts` calls a hole). Such an end lies between two of the ground's knots on ground that bends sharply
+ * along the line: the ground round the end of a ridge, where the standing block that ends a hump's run is cut with a floor
+ * whose corner lay 2 mm under the ground drawn beyond it (tel_marum_2, tile 9,41).
+ *
+ * Only beside a hump, so a map with none is cut exactly as before (its mesh is byte-equal). The same reading at every far
+ * edge moves risers on the other Tel Marum maps by under a millimetre: a change for those maps' own review, not this one.
+ */
+const CLIFF_CHORD_MIN = 1e-4;
+
+/** True where one of tile `(x, y)`'s eight neighbours is drawn as a hump. */
+function humpBeside(surface: TerrainSurface, x: number, y: number): boolean {
+  if (surface.humps === undefined) return false;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx !== 0 || dy !== 0) && humpAt(surface, x + dx, y + dy)) return true;
+  return false;
+}
+
 export function cliffKnotsBetween(ax: number, az: number, bx: number, bz: number): number[] {
   const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
   const a = alongX ? ax : az;
@@ -1625,7 +2011,68 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
   const top = levels[tile] as number;
   const topY = top * WORLD_PER_LEVEL;
   const { near, parts } = cliffTile(c, x, y);
+  /** Whether the camera may see a face on the edge `a -> b`: as cut, or as the outline's curve turns it. */
+  const edgeSeen = (ax: number, az: number, bx: number, bz: number): boolean => {
+    if ((bz - az - (bx - ax)) / (Math.hypot(bx - ax, bz - az) || 1) > -0.1) return true;
+    if (c.round === null) return false;
+    const [cx, cz] = roundTo(c.round, ax, az);
+    const [dx, dz] = roundTo(c.round, bx, bz);
+    return (dz - cz - (dx - cx)) / (Math.hypot(dx - cx, dz - cz) || 1) > -0.1;
+  };
+  /** How far the level direction `(nx, nz)` at `(px, pz)` faces the camera once the outline's curve has turned it. */
+  const turned = (nx: number, nz: number, px: number, pz: number): number => {
+    if (c.round === null) return nx + nz;
+    // A direction out of an edge turns as the edge does: bend a short piece of it.
+    const [ax, az] = roundTo(c.round, px + nz * 0.05, pz - nx * 0.05);
+    const [bx, bz] = roundTo(c.round, px - nz * 0.05, pz + nx * 0.05);
+    return (bz - az - (bx - ax)) / (Math.hypot(bx - ax, bz - az) || 1);
+  };
   const byTone = [colors.top, colors.tread, colors.treadLit, colors.scree] as const;
+  const worn = c.worn;
+  // THE WORN BANK: which of the tile's eight neighbours lie a drop below it. A corner counts only where neither side
+  // beside it drops, as a corner's own drop.
+  const falls: (readonly [number, number])[] = [];
+  if (worn) {
+    const lower = (dx: number, dy: number): boolean => {
+      const nx = x + dx;
+      const ny = y + dy;
+      return nx >= 0 && ny >= 0 && nx < width && ny < height && top - (levels[ny * width + nx] as number) >= CLIFF_MIN_DROP_LEVELS;
+    };
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx === 0 && dy === 0) || !lower(dx, dy)) continue;
+        if (dx !== 0 && dy !== 0 && (lower(dx, 0) || lower(0, dy))) continue;
+        falls.push([dx, dy]);
+      }
+    }
+  }
+  /** A face's level outward direction `(nx, nz)` at `(px, pz)`, turned towards the bank's own outward direction there. */
+  const flow = (px: number, pz: number, nx: number, nz: number): [number, number] => {
+    if (!worn) return [nx, nz];
+    let sx = 0;
+    let sz = 0;
+    for (const [dx, dy] of falls) {
+      const ddx = dx < 0 ? px - x : dx > 0 ? x + 1 - px : 0;
+      const ddz = dy < 0 ? pz - y : dy > 0 ? y + 1 - pz : 0;
+      const near = Math.max(0, 1 - Math.hypot(ddx, ddz) / CLIFF_WORN_FLOW_REACH);
+      const l = Math.hypot(dx, dy);
+      sx += (near * dx) / l;
+      sz += (near * dy) / l;
+    }
+    const sl = Math.hypot(sx, sz);
+    if (sl < 1e-6) return [nx, nz];
+    // Far from every drop line the pull fades to nothing, so the turn has no edge of its own.
+    const k = CLIFF_WORN_FLOW * Math.min(1, sl * 3);
+    const bx = nx * (1 - k) + (sx / sl) * k;
+    const bz = nz * (1 - k) + (sz / sl) * k;
+    const bl = Math.hypot(bx, bz);
+    return bl < 1e-6 ? [nx, nz] : [bx / bl, bz / bl];
+  };
+  /** The brow: half-way from straight up to a face's normal, which a bevel's lower edge and its face's head both carry. */
+  const browNormal = (nx: number, ny: number, nz: number): [number, number, number] => {
+    const l = Math.hypot(nx, ny + 1, nz);
+    return l < 1e-6 ? [0, 1, 0] : [nx / l, (ny + 1) / l, nz / l];
+  };
 
   const vertex = (px: number, py: number, pz: number, u: number, v: number, col: readonly [number, number, number], wall: number, nx: number, ny: number, nz: number): void => {
     positions.push(px, py, pz);
@@ -1636,7 +2083,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
   };
 
   /** A flat-shaded fan over a convex polygon in the ground's winding, facing up. */
-  const fan = (px: readonly number[], py: readonly number[], pz: readonly number[], col: readonly [number, number, number]): void => {
+  const fan = (px: readonly number[], py: readonly number[], pz: readonly number[], col: readonly [number, number, number], lit?: readonly (readonly [number, number, number])[]): void => {
     const n = px.length;
     if (n < 3) return;
     // Newell's normal, turned up.
@@ -1658,7 +2105,12 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     // Nothing to draw: a bevel whose block had no room for it.
     if (len < 1e-12) return;
     const base = positions.length / 3;
-    for (let i = 0; i < n; i++) vertex(px[i] as number, py[i] as number, pz[i] as number, px[i] as number, pz[i] as number, col, -1, nx / len, ny / len, nz / len);
+    for (let i = 0; i < n; i++) {
+      // THE WORN BANK: a bevel is lit as a curve, each corner with the normal it was handed.
+      const own = lit?.[i];
+      if (own !== undefined) vertex(px[i] as number, py[i] as number, pz[i] as number, px[i] as number, pz[i] as number, col, -1, own[0], own[1], own[2]);
+      else vertex(px[i] as number, py[i] as number, pz[i] as number, px[i] as number, pz[i] as number, col, -1, nx / len, ny / len, nz / len);
+    }
     for (let i = 1; i + 1 < n; i++) indices.push(base, base + i + 1, base + i);
   };
 
@@ -1666,7 +2118,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
   const face = (
     ax: number, az: number, ta: number, bx: number, bz: number, tb: number,
     ex: number, ez: number, ba: number, fx: number, fz: number, bb: number,
-    col: readonly [number, number, number]
+    col: readonly [number, number, number],
+    brow = false
   ): void => {
     const lowA = Math.min(ba, ta);
     const lowB = Math.min(bb, tb);
@@ -1688,10 +2141,24 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     const base = positions.length / 3;
     const ua = ((ax * ux + az * uz) / ul) * CLIFF_GRAIN_ALONG;
     const ub = ((bx * ux + bz * uz) / ul) * CLIFF_GRAIN_ALONG;
-    vertex(ax, ta, az, ua, ta * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
-    vertex(bx, tb, bz, ub, tb * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
-    vertex(fx, lowB, fz, ub, lowB * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
-    vertex(ex, lowA, ez, ua, lowA * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+    if (worn) {
+      // Each end's own normal, turned to the bank's outward direction there; under a bevel the head carries the brow's.
+      const [hax, haz] = flow(ax, az, uz / ul, -ux / ul);
+      const [hbx, hbz] = flow(bx, bz, uz / ul, -ux / ul);
+      const na: [number, number, number] = [hax / nl, ny, haz / nl];
+      const nb: [number, number, number] = [hbx / nl, ny, hbz / nl];
+      const ha = brow ? browNormal(na[0], na[1], na[2]) : na;
+      const hb = brow ? browNormal(nb[0], nb[1], nb[2]) : nb;
+      vertex(ax, ta, az, ua, ta * CLIFF_GRAIN_UP, col, 1, ha[0], ha[1], ha[2]);
+      vertex(bx, tb, bz, ub, tb * CLIFF_GRAIN_UP, col, 1, hb[0], hb[1], hb[2]);
+      vertex(fx, lowB, fz, ub, lowB * CLIFF_GRAIN_UP, col, 1, nb[0], nb[1], nb[2]);
+      vertex(ex, lowA, ez, ua, lowA * CLIFF_GRAIN_UP, col, 1, na[0], na[1], na[2]);
+    } else {
+      vertex(ax, ta, az, ua, ta * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+      vertex(bx, tb, bz, ub, tb * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+      vertex(fx, lowB, fz, ub, lowB * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+      vertex(ex, lowA, ez, ua, lowA * CLIFF_GRAIN_UP, col, 1, nx, ny, nz);
+    }
     if (tb - lowB > EPS) indices.push(base, base + 1, base + 2);
     if (ta - lowA > EPS) indices.push(base, base + 2, base + 3);
   };
@@ -1768,8 +2235,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       const hb = hs[j] as number;
       const tag = part.tags[i] as number;
       // The camera looks from +X and +Z: an edge whose outward side points away from both shows no face and no bevel.
-      const el = Math.hypot(bx - ax, bz - az) || 1;
-      const faces = (bz - az - (bx - ax)) / el > -0.1;
+      const faces = edgeSeen(ax, az, bx, bz);
       if (tag >= 0) {
         const q = near[tag] as CliffSeed;
         const qa = cliffSeedHeight(c, q, x, y, ax, az);
@@ -1812,7 +2278,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       }
       const nx = tag === CLIFF_SIDE_E ? x + 1 : tag === CLIFF_SIDE_W ? x - 1 : x;
       const ny = tag === CLIFF_SIDE_S ? y + 1 : tag === CLIFF_SIDE_N ? y - 1 : y;
-      const seen = tag === CLIFF_SIDE_E || tag === CLIFF_SIDE_S;
+      const seen = tag === CLIFF_SIDE_E || tag === CLIFF_SIDE_S || (c.round !== null && faces);
       const off = nx < 0 || ny < 0 || nx >= width || ny >= height;
       const nt = ny * width + nx;
       // A cliff tile of this level: as a rule the block carries on across the line. But the tile across cuts its own
@@ -1875,6 +2341,15 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         la = ra - CLIFF_FOOT_SINK_LEVELS * WORLD_PER_LEVEL - dip;
         lb = rb - CLIFF_FOOT_SINK_LEVELS * WORLD_PER_LEVEL - dip;
         curved[i] = 1;
+        // Beside a hump, a rise on a far line closes the edge against the ground as it is drawn, at its ends too
+        // (`CLIFF_CHORD_MIN`).
+        if (!seen && humpBeside(surface, x, y)) {
+          const alongX = Math.abs(bx - ax) > Math.abs(bz - az);
+          const overA = drawnOverField(surface, ax, az, alongX);
+          const overB = drawnOverField(surface, bx, bz, alongX);
+          if (overA > CLIFF_CHORD_MIN) ra += overA;
+          if (overB > CLIFF_CHORD_MIN) rb += overB;
+        }
       }
       acrossA[i] = ra;
       acrossB[i] = rb;
@@ -1889,6 +2364,9 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         inset[i] = w;
         fall[i] = Math.min(w * CLIFF_BEVEL_FALL, down * 0.6);
         batter[i] = Math.min(CLIFF_BATTER, CLIFF_BATTER_MIN + CLIFF_BATTER_PER_UNIT * Math.max(ha - ra, hb - rb), CLIFF_BATTER_SHARE * down);
+        // The map's own edge is a slice through the rock and no cliff: on a map whose outline curves it stands plumb. Leaning, each
+        // block showed a lit side beside the plain wall of the next, a pale upright line down the front of the map.
+        if (off && c.round !== null) batter[i] = 0;
       } else if (seen && proud > -CLIFF_STEP_MIN && (ha - la > EPS || hb - lb > EPS)) {
         // Level with the ground across, or a hair above it: the face that closes the step, and nothing else.
         kind[i] = EDGE_SKIRT;
@@ -1962,7 +2440,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     // A block too small for its own bevels is drawn sharp: its polygon as it is.
     const edgeOf = (poly: readonly [readonly number[], readonly number[], readonly number[]] | null, i: number): number =>
       poly === null ? -1 : poly[2].indexOf(i);
-    let sharp = (drops && (q1 === null || q2 === null)) || (joints && q2 === null);
+    // THE WORN BANK cuts no bevel and leans no face: every block is drawn sharp, and its brow is in its normals (`browsOf`).
+    let sharp = worn || (drops && (q1 === null || q2 === null)) || (joints && q2 === null);
     for (let i = 0; i < n && !sharp; i++) if (kind[i] === EDGE_DROP && (edgeOf(q1, i) < 0 || edgeOf(q2, i) < 0)) sharp = true;
     if (sharp) {
       q1 = null;
@@ -1973,11 +2452,46 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
     const topPoly = q2 ?? whole;
     const heightsOf = (poly: readonly [readonly number[], readonly number[], readonly number[]], lower: number): number[] =>
       poly[0].map((px, i) => cliffSeedHeight(c, s, x, y, px, poly[1][i] as number) - lower);
-    const tone = byTone[cliffAsTop(c, s) ? CLIFF_TOP : s.tone] as readonly [number, number, number];
+    // THE WORN BANK: a bay's floor is the open ground's own tone. No earth lies at the foot.
+    const tone = worn && s.bay ? colors.floor : (byTone[cliffAsTop(c, s) ? CLIFF_TOP : s.tone] as readonly [number, number, number]);
+    /**
+     * THE WORN BANK's brow, on the top: a corner of the top that lies on one of the block's drops carries the brow's normal
+     * (half-way to that face's, which the face's head carries too), every other corner straight up. The light then turns
+     * over the edge across the block's width, and the edge itself is no line. Null on a block with no drop.
+     */
+    const browsOf = (poly: readonly [readonly number[], readonly number[], readonly number[]]): [number, number, number][] | undefined => {
+      if (!worn || !drops) return undefined;
+      let any = false;
+      const out: [number, number, number][] = poly[0].map((px, v) => {
+        const pz = poly[1][v] as number;
+        let sx = 0;
+        let sz = 0;
+        for (let i = 0; i < n; i++) {
+          if (kind[i] !== EDGE_DROP) continue;
+          const j = i + 1 === n ? 0 : i + 1;
+          const ex = (part.xs[j] as number) - (part.xs[i] as number);
+          const ez = (part.zs[j] as number) - (part.zs[i] as number);
+          const el = Math.hypot(ex, ez);
+          if (el < 1e-9) continue;
+          const along = ((px - (part.xs[i] as number)) * ex + (pz - (part.zs[i] as number)) * ez) / el;
+          const off = Math.abs((px - (part.xs[i] as number)) * ez - (pz - (part.zs[i] as number)) * ex) / el;
+          if (off > 1e-6 || along < -1e-6 || along > el + 1e-6) continue;
+          sx += ez / el;
+          sz += -ex / el;
+        }
+        const sl = Math.hypot(sx, sz);
+        if (sl < 1e-9) return [0, 1, 0];
+        any = true;
+        const [hx, hz] = flow(px, pz, sx / sl, sz / sl);
+        return browNormal(hx, 0, hz);
+      });
+      return any ? out : undefined;
+    };
 
     // Where the ground beyond a north or west side is lower no face shows, and the top would meet the ground past it at
     // nearly its own brightness. The top's last `cliffFarRim` tiles there are the darker rock.
     let body: readonly [readonly number[], readonly number[], readonly number[]] | null = topPoly;
+    const cuts: [number, number, number][] = [];
     if (!s.bay) {
       for (let flank = 0; flank < 2 && body !== null; flank++) {
         const fx = flank === 0 ? x : x - 1;
@@ -1995,12 +2509,28 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         const k = (flank === 0 ? y : x) + back + rim;
         const strip = clip(body[0].slice(), body[1].slice(), body[2].slice(), a, b, k, -9);
         if (strip === null || area(strip[0], strip[1]) <= 1e-7) continue;
-        fan(strip[0], heightsOf(strip, 0), strip[1], colors.rim);
+        fan(strip[0], heightsOf(strip, 0), strip[1], colors.rim, browsOf(strip));
+        cuts.push([a, b, k]);
         const rest = clip(body[0].slice(), body[1].slice(), body[2].slice(), -a, -b, -k, -9);
         body = rest !== null && area(rest[0], rest[1]) > 1e-7 ? rest : null;
       }
     }
-    if (body !== null) fan(body[0], heightsOf(body, 0), body[1], tone);
+    if (body !== null) fan(body[0], heightsOf(body, 0), body[1], tone, browsOf(body));
+    // A cut puts a point on two of the top's edges that the bevel or the face under them does not have. On a straight wall it
+    // lies on their line. Bent (`land.outline`) it leaves that line by up to 4 cm and the camera saw through: the sliver
+    // between the edge's ends and the point is filled, in the tone of the face.
+    if (c.round !== null && cuts.length > 0) {
+      for (let i = 0; i < topPoly[0].length; i++) {
+        const j = i + 1 === topPoly[0].length ? 0 : i + 1;
+        const [ax, az, bx, bz] = [topPoly[0][i] as number, topPoly[1][i] as number, topPoly[0][j] as number, topPoly[1][j] as number];
+        const at = cuts.map(([a, b, k]) => (k - a * ax - b * az) / (a * (bx - ax) + b * (bz - az))).filter((f) => f > 1e-3 && f < 1 - 1e-3).sort((f, g) => f - g);
+        const line = [0, ...at, 1].map((f): [number, number] => [ax + (bx - ax) * f, az + (bz - az) * f]);
+        if (at.length === 0 || line.every(([px, pz]) => roundShift(c.round as RoundField, px, pz).every((d) => d === 0))) continue;
+        const base = positions.length / 3;
+        for (const [px, pz] of line) vertex(px, cliffSeedHeight(c, s, x, y, px, pz), pz, px, pz, colors.face, -1, 0, 1, 0);
+        for (let v = 1; v + 1 < line.length; v++) indices.push(base, base + v + 1, base + v);
+      }
+    }
     // The earth in the joints, under the top: the block's whole outline a finger down. Drawn AFTER the top, which lies
     // over all of it but the joints: the top has then written its depth, and the earth's pixels under it fail the depth
     // test before they are shaded. Drawn first, every pixel of a jointed block was shaded twice by the ground program.
@@ -2030,7 +2560,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       // Outward of the edge beside, in this winding: it runs `other -> corner` before the face and `corner -> other` after.
       const nx = before ? -wz : wz;
       const nz = before ? wx : -wx;
-      if (nx + nz <= -0.1) {
+      const away = (): void => {
         // The edge beside looks away from the camera, so what the camera sees there is the side of whatever stands ACROSS
         // it: the rock beside this block, bare where this face leans back from the corner. From the foot up the face's
         // end to as high as that rock stands, and back to the corner. The inner corner of two walls is this, twice.
@@ -2052,8 +2582,11 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         // Above the face's top the block's edge is worn back along its bevel, and the rock beside shows over that too.
         const g = (beside - th) / (ih - th);
         patch(tx + (ix - tx) * g, beside, tz + (iz - tz) * g, vx, beside, vz, vx, th, vz, tx, th, tz, -nx, -nz, rock);
-        return;
-      }
+      };
+      const flat = nx + nz;
+      const bent = turned(nx, nz, vx, vz);
+      if (flat <= -0.1 || bent <= -0.1) away();
+      if (flat <= -0.1 && bent <= -0.1) return;
       if (kind[adj] === EDGE_DROP || kind[adj] === EDGE_SKIRT) {
         // The face beside stands on this corner too, down to its own foot: a block lower or higher than the one this face
         // stands over. Between the two feet the two leaning faces part: the gap is this face's corner and the two feet.
@@ -2121,8 +2654,7 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
       }
       const ux = bx - ax;
       const uz = bz - az;
-      const ul = Math.hypot(ux, uz) || 1;
-      const seen = uz / ul - ux / ul > -0.1;
+      const seen = edgeSeen(ax, az, bx, bz);
       if (kind[i] === EDGE_JOINT && seen && ((hs[i] as number) - (acrossA[i] as number) > EPS || (hs[j] as number) - (acrossB[i] as number) > EPS)) {
         // A joint is cut between two blocks of one height, but a tilted or worn top may stand a few centimetres under its
         // neighbour at one end of it, under the step that makes a drop. The joint's own small wall, from the earth in it
@@ -2176,8 +2708,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         );
       }
       if (!seen) continue;
-      face(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, rock);
-      if (uz - ux < 0) {
+      face(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, rock, worn && kind[i] === EDGE_DROP);
+      if (uz - ux < 0 || turned(uz, -ux, (ax + bx) / 2, (az + bz) / 2) < 0) {
         // The face's foot stands sunk under what lies across the edge, so at that height the face is a little way in
         // from the edge, and a camera behind the face looked down between the two: the floor from the edge to the face.
         const fa = Math.min(ta, acrossA[i] as number);
@@ -2222,5 +2754,186 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         }
       }
     }
+  }
+}
+
+/** The corners of a stone's outline. */
+const STONE_CORNERS = 5;
+
+/**
+ * One low stone: a five-cornered outline `half` long on its axis `(ax, az)` and `across` wide, a shoulder ring at 0.6 of
+ * its height and 0.7 of its outline, and a crown. Its normals run from straight up at the crown to level at the foot, so
+ * it is lit as a rounded thing. A side that faces away from the camera (which looks from +X and +Z) is not drawn.
+ */
+function pushWornStone(
+  sink: TileSink,
+  cx: number, cz: number, base: number,
+  ax: number, az: number, half: number, across: number, rise: number,
+  key: number,
+  col: readonly [number, number, number]
+): void {
+  const positions = sink.positions;
+  const cols = sink.colors;
+  const indices = sink.indices;
+  const normals = sink.normals as number[];
+  const wallAlbedo = sink.wallAlbedo as number[];
+  const groundUv = sink.groundUv as number[];
+  const vertex = (px: number, py: number, pz: number, wall: number, nx: number, ny: number, nz: number): void => {
+    positions.push(px, py, pz);
+    cols.push(col[0], col[1], col[2]);
+    normals.push(nx, ny, nz);
+    wallAlbedo.push(wall);
+    groundUv.push(px, pz);
+  };
+  const ox: number[] = [];
+  const oz: number[] = [];
+  for (let i = 0; i < STONE_CORNERS; i++) {
+    const turn = ((i + (tileHash(key + i * 31, 6143) - 0.5) * 0.5) / STONE_CORNERS) * Math.PI * 2;
+    const reach = 0.8 + 0.2 * tileHash(key + i * 17, 2713);
+    const along = Math.cos(turn) * half * reach;
+    const side = Math.sin(turn) * across * reach;
+    // The axis and its left: with a turn that grows, the outline runs in the ground's own winding.
+    ox.push(ax * along - az * side);
+    oz.push(az * along + ax * side);
+  }
+  const foot = base - CLIFF_WORN_STONE_SUNK * WORLD_PER_LEVEL;
+  const shoulder = base + rise * 0.6;
+  const out = (i: number): [number, number] => {
+    const l = Math.hypot(ox[i] as number, oz[i] as number);
+    return l < 1e-9 ? [0, 0] : [(ox[i] as number) / l, (oz[i] as number) / l];
+  };
+  // The crown: a fan from the middle to the shoulder ring.
+  const crown = positions.length / 3;
+  vertex(cx, base + rise, cz, -1, 0, 1, 0);
+  for (let i = 0; i < STONE_CORNERS; i++) {
+    const [hx, hz] = out(i);
+    vertex(cx + (ox[i] as number) * 0.7, shoulder, cz + (oz[i] as number) * 0.7, -1, hx * Math.SQRT1_2, Math.SQRT1_2, hz * Math.SQRT1_2);
+  }
+  for (let i = 0; i < STONE_CORNERS; i++) indices.push(crown, crown + 1 + ((i + 1) % STONE_CORNERS), crown + 1 + i);
+  // The sides, shoulder to foot.
+  for (let i = 0; i < STONE_CORNERS; i++) {
+    const j = (i + 1) % STONE_CORNERS;
+    const ux = (ox[j] as number) - (ox[i] as number);
+    const uz = (oz[j] as number) - (oz[i] as number);
+    const ul = Math.hypot(ux, uz);
+    if (ul < 1e-9) continue;
+    // Outward of the edge `i -> j` in this winding is `(uz, -ux)`. Away from the camera: not drawn.
+    if (uz / ul - ux / ul < -0.6) continue;
+    const [ix, iz] = out(i);
+    const [jx, jz] = out(j);
+    const at = positions.length / 3;
+    vertex(cx + (ox[i] as number) * 0.7, shoulder, cz + (oz[i] as number) * 0.7, 1, ix * Math.SQRT1_2, Math.SQRT1_2, iz * Math.SQRT1_2);
+    vertex(cx + (ox[j] as number) * 0.7, shoulder, cz + (oz[j] as number) * 0.7, 1, jx * Math.SQRT1_2, Math.SQRT1_2, jz * Math.SQRT1_2);
+    vertex(cx + (ox[j] as number), foot, cz + (oz[j] as number), 1, jx, 0, jz);
+    vertex(cx + (ox[i] as number), foot, cz + (oz[i] as number), 1, ix, 0, iz);
+    indices.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  }
+}
+
+/** Whether `(px, pz)` lies in the convex polygon, in the ground's winding. */
+function inPart(part: CliffPart, px: number, pz: number): boolean {
+  const n = part.xs.length;
+  for (let i = 0; i < n; i++) {
+    const j = i + 1 === n ? 0 : i + 1;
+    const ux = (part.xs[j] as number) - (part.xs[i] as number);
+    const uz = (part.zs[j] as number) - (part.zs[i] as number);
+    // Outward is `(uz, -ux)`: a point outside has a positive reach along it.
+    if ((px - (part.xs[i] as number)) * uz - (pz - (part.zs[i] as number)) * ux > 1e-9) return false;
+  }
+  return true;
+}
+
+/**
+ * THE WORN BANK's stones on the rock tile `(x, y)` (see `CLIFF_WORN_STONE_RISE`): the broken line along each side that meets
+ * open ground of the tile's own level, and on a cut tile the fallen stones on its bay floors. Called for every rock tile
+ * that is a terrace, cut or not, after its top is drawn; draws nothing unless the cut is worn.
+ */
+export function pushCliffStones(sink: TileSink, c: CliffContext, input: TerrainInput, x: number, y: number, colors: CliffColors): void {
+  if (!c.worn) return;
+  const { width, height, levels } = c;
+  const tile = y * width + x;
+  // Rock only: a building is blocked too, and marks its own edge.
+  if (input.decor === null || input.decor[tile] !== DECOR_RIDGE) return;
+  // And only rock with a flat top: a cut tile, or a terrace. A smooth summit (a hump, a lifted crown) has a wandering edge
+  // of its own and no level top for a stone to lie on.
+  if (c.mask[tile] === 0 && (humpAt(c.surface, x, y) || !(c.surface.flat || isTerrace(c.surface, x, y)))) return;
+  const top = levels[tile] as number;
+  const topY = top * WORLD_PER_LEVEL;
+  const cut = c.mask[tile] !== 0 ? cliffTile(c, x, y) : null;
+  /** On a cut tile a stone lies only where the top under it is the tile's own level: not over a ledge or a bay. */
+  const onTop = (px: number, pz: number): boolean => {
+    if (cut === null) return true;
+    for (const part of cut.parts) {
+      if (!inPart(part, px, pz)) continue;
+      return !part.seed.bay && Math.abs(cliffSeedHeight(c, part.seed, x, y, px, pz) - topY) < 1e-6;
+    }
+    return false;
+  };
+  // North, south, west, east: the step to the neighbour, and whether the side runs along x.
+  const sides = [[0, -1, 1], [0, 1, 1], [-1, 0, 0], [1, 0, 0]] as const;
+  for (let k = 0; k < sides.length; k++) {
+    const [dx, dy, alongX] = sides[k] as (typeof sides)[number];
+    const qx = x + dx;
+    const qy = y + dy;
+    if (qx < 0 || qy < 0 || qx >= width || qy >= height) continue;
+    const q = qy * width + qx;
+    if (input.blocked[q] !== 0 || (levels[q] as number) !== top) continue;
+    // The side across the tile: open at this level too, and the rock is one tile thick here.
+    const ox = x - dx;
+    const oy = y - dy;
+    const thin = ox >= 0 && oy >= 0 && ox < width && oy < height && input.blocked[oy * width + ox] === 0 && (levels[oy * width + ox] as number) === top;
+    const inMost = thin ? CLIFF_WORN_STONE_IN_THIN : CLIFF_WORN_STONE_IN_MAX;
+    const from = alongX === 1 ? x : y;
+    const line = (alongX === 1 ? y + (dy > 0 ? 1 : 0) : x + (dx > 0 ? 1 : 0)) * 4 + k;
+    const run = CLIFF_WORN_STONE_RUN_MIN + (CLIFF_WORN_STONE_RUN_MAX - CLIFF_WORN_STONE_RUN_MIN) * tileHash(from + 9001, line + 77);
+    const start = CLIFF_WORN_STONE_RUN_END + (1 - run - 2 * CLIFF_WORN_STONE_RUN_END) * tileHash(from + 4409, line + 1213);
+    const count = Math.max(1, Math.round(run / CLIFF_WORN_STONE_LENGTH));
+    const each = run / count;
+    for (let i = 0; i < count; i++) {
+      const key = (from * 131 + line) * 16 + i;
+      const along = from + start + (i + 0.5) * each;
+      const half = (each / 2) * (0.7 + 0.25 * tileHash(key + 5, 331));
+      const across = Math.min(CLIFF_WORN_STONE_ACROSS, half) * (0.6 + 0.4 * tileHash(key + 9, 733));
+      const inward = Math.max(CLIFF_WORN_STONE_IN_MIN + (inMost - CLIFF_WORN_STONE_IN_MIN) * tileHash(key + 3, 1877), across + 0.05);
+      const cx = alongX === 1 ? along : dx < 0 ? x + inward : x + 1 - inward;
+      const cz = alongX === 1 ? (dy < 0 ? y + inward : y + 1 - inward) : along;
+      const ax = alongX === 1 ? 1 : 0;
+      const az = alongX === 1 ? 0 : 1;
+      if (!onTop(cx, cz) || !onTop(cx + ax * half, cz + az * half) || !onTop(cx - ax * half, cz - az * half) || !onTop(cx - az * across, cz + ax * across) || !onTop(cx + az * across, cz - ax * across)) continue;
+      const rise = (CLIFF_WORN_STONE_RISE_MIN + (CLIFF_WORN_STONE_RISE - CLIFF_WORN_STONE_RISE_MIN) * tileHash(key + 7, 2969)) * WORLD_PER_LEVEL;
+      pushWornStone(sink, cx, cz, topY, ax, az, half, across, rise, key, colors.tread);
+    }
+  }
+  if (cut === null) return;
+  // The fallen stones: one bay floor in `CLIFF_WORN_FOOT_SHARE`, a stone at its middle as large as the floor has room for.
+  for (const part of cut.parts) {
+    const s = part.seed;
+    if (!s.bay) continue;
+    const n = part.xs.length;
+    if (n < 3) continue;
+    const key = Math.round(s.x * 1000) * 7 + Math.round(s.z * 1000) * 13;
+    if (tileHash(key + 5003, 811) >= CLIFF_WORN_FOOT_SHARE) continue;
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < n; i++) {
+      cx += part.xs[i] as number;
+      cz += part.zs[i] as number;
+    }
+    cx /= n;
+    cz /= n;
+    let room = Infinity;
+    for (let i = 0; i < n; i++) {
+      const j = i + 1 === n ? 0 : i + 1;
+      const ux = (part.xs[j] as number) - (part.xs[i] as number);
+      const uz = (part.zs[j] as number) - (part.zs[i] as number);
+      const ul = Math.hypot(ux, uz);
+      if (ul < 1e-9) continue;
+      room = Math.min(room, -((cx - (part.xs[i] as number)) * uz - (cz - (part.zs[i] as number)) * ux) / ul);
+    }
+    const half = Math.min(CLIFF_WORN_FOOT_MAX, room * 0.8);
+    if (!(half >= CLIFF_WORN_FOOT_MIN)) continue;
+    const turn = tileHash(key + 61, 4099) * Math.PI;
+    const rise = (CLIFF_WORN_STONE_RISE_MIN + (CLIFF_WORN_STONE_RISE - CLIFF_WORN_STONE_RISE_MIN) * tileHash(key + 7, 2969)) * WORLD_PER_LEVEL;
+    pushWornStone(sink, cx, cz, cliffSeedHeight(c, s, x, y, cx, cz), Math.cos(turn), Math.sin(turn), half, half * (0.6 + 0.3 * tileHash(key + 9, 733)), rise, key, colors.tread);
   }
 }

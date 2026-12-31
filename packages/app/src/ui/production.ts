@@ -25,6 +25,7 @@ import { worksMarkSvg } from './mark';
 import { roleBadgeSvg } from './role';
 import { symbolSvg } from './symbol';
 import { bindTip } from './tooltip';
+import { watchDockFit } from './dock-fit';
 import {
   buildLine,
   lineName,
@@ -261,6 +262,8 @@ export class ReinforcementDock {
    *  additionally drop its listeners and the app-wide Escape hook if this
    *  dock's tip happens to be the one showing when the mission ends. */
   private readonly tipDisposers: Disposer[] = [];
+  /** GH-3384: keeps the grid under the radio box (`dock-fit.ts`). */
+  private readonly unfit: Disposer;
   /** The header's population readout. Built once, hidden while the mission is
    *  uncapped; unlike the credit chip it CHANGES (units die, builds queue), so
    *  `refresh()` repaints it. `popShown` is what is painted, so the 4 Hz beat
@@ -366,6 +369,7 @@ export class ReinforcementDock {
 
     this.el.append(head, this.linesEl, grid);
     host.appendChild(this.el);
+    this.unfit = watchDockFit(this.el, grid, host);
     this.refresh();
   }
 
@@ -393,6 +397,7 @@ export class ReinforcementDock {
   }
 
   destroy(): void {
+    this.unfit();
     for (const off of this.tipDisposers) off();
     this.el.remove();
   }

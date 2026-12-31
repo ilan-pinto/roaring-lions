@@ -344,6 +344,8 @@ export function build() {
     width: N,
     height: N,
     terrain: 'highland',
+    // GH-3348: the hill maps' limestone ground (GH-3389), on the trial's rock as drawn, for the build-time reading.
+    land: { cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' },
     markers: sortedByKey(MARKERS),
     zones: sortedByKey(ZONES),
     rows: t.map((r) => r.join('')),

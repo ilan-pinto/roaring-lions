@@ -182,7 +182,9 @@ describe('4. the computer seat keeps the standard kit', () => {
     const rich = buildMatchWorld(offlineConfig({ ...REQ, owned: STORE_SPECIALS }));
     expect(rich.doctrineBySide[1]).toEqual(plain.doctrineBySide[1]);
     // `data/doctrines/sarim.json`'s menu, as a literal.
-    expect(rich.doctrineBySide[1].menu).toEqual(['sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team']);
+    expect(rich.doctrineBySide[1].menu).toEqual([
+      'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor',
+    ]);
     expect(rich.catalogueBySide[1].find((u) => u.id === 'atgm_cell')?.cost.logistics).toBe(plain.catalogueBySide[1].find((u) => u.id === 'atgm_cell')?.cost.logistics);
     expect(rich.specialsBySide[1]).toEqual([]);
     const rt = rich.runtime;
@@ -258,9 +260,10 @@ describe('the shell hands the owned units to the offline match, and to nothing e
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
     const main = readFileSync(join(__dirname, '../main.ts'), 'utf8');
-    const play = main.slice(main.indexOf('playComputer: async (req) => {'), main.indexOf('discardComputer: () => dropOffline()'));
-    expect(play).toMatch(/owned: accountState\(\)\.boughtUnits/);
-    const open = main.slice(main.indexOf('open: async (req, signal) => {'), main.indexOf('playComputer: async (req) => {'));
+    // GH-3350: the bought units go through `fieldedRequest`, with the setup screen's ticks (`offline-swaps.test.ts` pins that line).
+    const play = main.slice(main.indexOf('playComputer: async ({ specials, ...req }) => {'), main.indexOf('discardComputer: () => dropOffline()'));
+    expect(play).toMatch(/\.\.\.fieldedRequest\(accountState\(\)\.boughtUnits, specials\),/);
+    const open = main.slice(main.indexOf('open: async (req, signal) => {'), main.indexOf('playComputer: async ({ specials, ...req }) => {'));
     expect(open.length).toBeGreaterThan(0);
     expect(open).not.toMatch(/accountState|boughtUnits|owned/);
   });

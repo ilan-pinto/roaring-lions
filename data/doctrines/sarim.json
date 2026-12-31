@@ -8,7 +8,13 @@
     "gun_truck",
     "manpad_team",
     "rocket_battery",
-    "recoilless_team"
+    "recoilless_team",
+    "technical",
+    "moto_rpg",
+    "rpg_team",
+    "militia_cell",
+    "mortar_crew",
+    "paramotor"
   ],
   "pop_cap": 56,
   "budget": {

@@ -38,7 +38,9 @@ const PRESET = (process.env.LAND_CENSUS_PRESET ?? 'high') as 'high' | 'medium' |
 const BACKGROUND = paletteColor('shadow.1');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
-const WAYS: Record<string, Record<string, string> | null> = {
+/** `LAND_CENSUS_WAY='{"plants":"clumps","ground":"calm"}'`: count today beside this one block and no other. */
+const ONE_WAY = process.env.LAND_CENSUS_WAY;
+const WAYS: Record<string, Record<string, string> | null> = ONE_WAY !== undefined ? { today: null, asked: JSON.parse(ONE_WAY) as Record<string, string> } : {
   today: null,
   cliffs: { cliffs: 'blocks' },
   plants: { plants: 'clumps', trees: 'olive' },

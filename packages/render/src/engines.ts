@@ -36,8 +36,8 @@ export interface EngineLoopVariant {
 export interface EngineLoopSpec {
   /** Level on the sfx bus at the camera centre, 0..1, before the speed mix. */
   gain?: number;
-  /** `a` or `b`: the candidate a mission plays. PROVISIONAL `a` until the lead
-   *  picks -- the pick is this one line. */
+  /** `a` or `b`: the candidate a mission plays, the lead's pick by ear
+   *  (24 Dec 2026, docs/audio/sound-answers.md). */
   pick?: string;
   a?: EngineLoopVariant;
   b?: EngineLoopVariant;

@@ -218,9 +218,11 @@ export const WIND_STRENGTH_MAX = 2;
 /** A map's `land` block as a JSON module types it: plain strings, checked by `parseMap`. */
 export interface MapLandJson {
   cliffs?: string;
+  outline?: string;
   plants?: string;
   ground?: string;
   trees?: string;
+  soil?: number;
 }
 
 /**
@@ -229,23 +231,34 @@ export interface MapLandJson {
  * outline, so nothing here can make an open tile look blocked or a blocked tile look open.
  */
 export interface MapLand {
-  /** `^` cliff edges cut into stepped blocks, with fallen stone at the foot. */
-  cliffs?: 'blocks';
+  /** `^` cliff edges cut, with fallen stone at the foot: `blocks` into stepped, jointed limestone; `worn` into a wind-worn
+   *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
+  cliffs?: 'blocks' | 'worn';
+  /** How much the cut cliffs' outline curves, seen from above. Without it the outline follows the tiles. Never by as much as
+   *  half a tile, and the blocked tiles stay what they are. */
+  outline?: 'gentle' | 'strong';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
-  /** Quieter open ground, with earth at the cliffs' feet. */
-  ground?: 'calm';
+  /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
+   *  field soil in patches and dust near buildings (GH-3325). */
+  ground?: 'calm' | 'coast';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
+  /** A coast map's field soil, 0 to 1 over the sand, in place of the ground's own strength (GH-3325). */
+  soil?: number;
 }
 
-/** Each `land` key and the values it takes today (one each). `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks'], plants: ['clumps'], ground: ['calm'], trees: ['olive'] } as const;
+/** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast'], trees: ['olive'] } as const;
 
-/** The themes a `land` block is legal on: the look was made for the Sur highland's limestone, and every other theme needs its
- *  own tones first. The data gate enforces it (`tools/validate_land.mjs` keeps a twin, held equal by
- *  `tools/src/land_block.test.ts`); `parseMap` does not read it, as it does not read `THEME_SYMBOLS`. */
-export const LAND_THEMES: readonly TerrainTheme[] = ['highland'];
+/** The themes a `land` block is legal on, each with the one `ground` its maps may name: the look was made for the Sur
+ *  highland's limestone (`calm`) and then for the sandy coastal plain, which is arid (`coast`, GH-3325); every other theme
+ *  needs its own tones first. On a theme whose ground is not the highland's, a block must name that ground (the cut cliffs
+ *  and the clumps are drawn in its tones) and may not name `trees` (the theme keeps its own tree). The data gate enforces
+ *  all of it (`tools/validate_land.mjs` keeps a twin, held equal by `tools/src/land_block.test.ts`); `parseMap` does not
+ *  read it, as it does not read `THEME_SYMBOLS`. */
+export const LAND_GROUND_BY_THEME: Readonly<Partial<Record<TerrainTheme, NonNullable<MapLand['ground']>>>> = { highland: 'calm', arid: 'coast' };
+export const LAND_THEMES: readonly TerrainTheme[] = Object.keys(LAND_GROUND_BY_THEME) as TerrainTheme[];
 
 export interface ParsedMap {
   /** How the land is drawn, or null (as it has always been). Presentation only -- read by the app and the renderer, never
@@ -446,10 +459,15 @@ function parseLand(json: MapJson): MapLand | null {
     throw new Error(`map ${json.id}: land ${what}`);
   };
   if (typeof l !== 'object' || l === null || Array.isArray(l)) bad('must be an object');
-  const out: Record<string, string> = {};
+  const out: Record<string, string | number> = {};
   for (const [key, value] of Object.entries(l)) {
+    if (key === 'soil') {
+      if (typeof value !== 'number' || !(value > 0 && value <= 1)) bad(`soil must be a number over 0 and at most 1, got '${String(value)}'`);
+      else out[key] = value;
+      continue;
+    }
     const legal: readonly string[] | undefined = (LAND_VALUES as Readonly<Record<string, readonly string[]>>)[key];
-    if (legal === undefined) bad(`has no part '${key}' (parts: ${Object.keys(LAND_VALUES).join(', ')})`);
+    if (legal === undefined) bad(`has no part '${key}' (parts: ${[...Object.keys(LAND_VALUES), 'soil'].join(', ')})`);
     else if (typeof value !== 'string' || !legal.includes(value)) bad(`${key} must be ${legal.map((v) => `'${v}'`).join(' or ')}, got '${String(value)}'`);
     else out[key] = value;
   }

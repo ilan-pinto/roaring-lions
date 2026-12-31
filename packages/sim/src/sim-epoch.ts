@@ -264,12 +264,18 @@
 // (the witness bytes pin and the old-save pair read as before the join), and the field is read only by a unit on a breach (`breachLive`), which no
 // shipped mission or room can order: no world plays differently, so the epoch stays 11 and the fingerprint follows the data (2813741104 -> 747294806;
 // 327607096 -> 2449376548 on the same tree before Milh Flats joined, and 2823845051 on the breach's own branch, before the epoch-11 joins).
-// Epoch 11, fingerprint 4093741799: THE 124x124 PILOT, ON ITS BRANCH ONLY (GH-3348, the manager's order of 30 Dec 2026; not for merge as it stands).
-// `data/maps/qarn_hadid_2.json` is redrawn at 124x124 by `tools/maps/qarn_hadid_2/build.mjs` and `data/missions/qarn_hadid_2_foothold.json` moves its
-// positions onto it and starts its two village waves earlier (185 s and 280 s). No pin, snapshot row or `tuning.ts` export moved and no sim code
-// changed: the fingerprint follows the two files (747294806 -> 4093741799). A mission of Qarn Hadid II suspended on the 48x48 map is refused on
-// this one by the size check in `restoreSnapshot` whatever the epoch reads, so the epoch is left at 11 here; a slice that LANDS a redrawn map
-// decides the epoch at its own promotion (GH-3348).
-export const SIM_EPOCH_RECORD = { epoch: 11, fingerprint: 4093741799 } as const;
+// Epoch 11, fingerprint 1930957537: the skirmish swap table (GH-3349, slice S1 of GH-3345). One content file joins the fingerprint:
+// `data/computer/swaps.json`, the eight pairs in which a Store special takes a standard unit's place in an offline match against the
+// computer that has no camp. No golden pin, snapshot row or `tuning.ts` export moved, and no sim code changed. The table is read by the
+// app alone (`offline-swaps.ts`), and only for a config whose seat carries `swaps`, which `validateConfig` refuses in every room and which
+// no shipped caller writes yet; a mission never reads it. No world a save can be made in plays differently, so the epoch stays 11 and
+// the fingerprint follows the data (747294806 -> 1930957537, the same figure on the slice's own branch and on dev of 30 Dec 2026).
+// Epoch 12, fingerprint 3835211000: Save epoch 12, closed once on the joined tree of 30 Dec 2026. Play changes for a save an earlier build made: a repair order holds a demolisher (GH-3290); a Shift move waits behind a defuse, a charge, a demolition or a breach (GH-3289, GH-3306); an order to go inside or aboard ends the old job (GH-3320), and one to a carrier ends the one to a house (GH-3331); a hull sent where a knocked-out hull stands gets past it (GH-3322); an aircraft down on its formation's call is released (GH-2415, GH-3254); First Light has wire outside its wall (GH-3271, data/missions/beit_sahwan_breach.json). Seven snapshot rows are appended, three for the restock (GH-3282) and four for the sortie (GH-3261), and one runtime row, tunnelsSeen (GH-3374), so an older mid-mission save is refused. Three golden pins are ADDED and none moved: WING_WORLD_PIN, the replay with a fixed-wing type in it (GH-3260), SORTIE_WORLD_PIN (GH-3261) and RESTOCK_WORLD_PIN (GH-3282). tuning.ts gains AIR_WANT_EGRESS, AIR_WANT_REARM and AIR_WANT_REARM_ORDERED. No shipped unit flies fixed-wing, has a sortie or restocks yet.
+// Epoch 12, fingerprint 204590865: all twelve Sarim units on the versus camp menu (GH-3051, the lead's ruling of 22 Dec 2026). The Sarim camp menu file
+// gains six ids at its end and the three Sarim pick files are redrawn on it. A versus room, the offline skirmish and the store's list read those
+// files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
+// and the fingerprint follows the data (3835211000 -> 204590865).
+// Epoch 12, fingerprint 1279753799: GH-3187: the walls of Tel Marum I and III sweep in curves (the lead's ruling of 30 Dec 2026). tel_marum_1.json opens 26 rock tiles and tel_marum_3.json changes 142 tiles between rock, open ground and road, with the heights beside them; no marker, zone, start or placement moved and no sim code changed. A mission on either map plays on other ground, so a save of one made on an earlier epoch-12 build does not fit; epoch 12 is unshipped, so the epoch stays 12 and the fingerprint follows the data
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 1279753799 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

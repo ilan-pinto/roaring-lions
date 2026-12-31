@@ -7,6 +7,9 @@
  * these rather than redeclaring them.
  */
 import type { GroveFamily, OpenScatter, TerrainTones } from '../../api';
+import type { RoundStrength } from './cliff-round';
+
+import type { LandField } from './land-field';
 
 /** Plain-array geometry. No three.js types, so builders stay headless. */
 export interface MeshData {
@@ -63,6 +66,34 @@ export interface MeshData {
 }
 
 /** Everything a terrain builder is allowed to read. */
+/**
+ * GH-3389: the corners of the tile grid where a hump touches other rock and the two other tiles are open. The sim lets no
+ * unit through one, so the rock is drawn whole across it.
+ */
+export interface HumpJoins {
+  /** Per corner, `(width + 1)` to a row: 0, or 1 where the rock is north-west and south-east of it, or 2 where it is
+   *  north-east and south-west. */
+  readonly corner: Uint8Array;
+  /** The least the two rocks' own levels are, per corner, where one of the two is cut rock: the join stands no higher
+   *  there. 0 where both are humps. */
+  readonly under: Uint8Array;
+}
+
+/**
+ * GH-3187: the map's one-tile ridges as humps. `mask` is 1 on each such tile; `top` is the hump's summit there in LEVELS
+ * (read on `mask` tiles only).
+ */
+export interface RidgeHumps {
+  readonly mask: Uint8Array;
+  readonly top: Float32Array;
+  /** Per tile, 1 where the tile is rock (`^`) and NOT a hump: a hump's flank never runs into it (`surface.ts`). */
+  readonly rock: Uint8Array;
+  /** Where the rock touches at a corner alone, and is drawn joined (`crown.ts` `humpJoins`). Absent: nowhere. */
+  readonly joins?: HumpJoins;
+  /** How much the mounds' outline curves (`TerrainInput.cliffsRound`). Absent: they stand on their tiles' lines. */
+  readonly bend?: RoundStrength;
+}
+
 export interface TerrainInput {
   width: number;
   height: number;
@@ -89,6 +120,12 @@ export interface TerrainInput {
    * or null means no crown, so every fixture that omits it is unchanged.
    */
   crown?: Uint8Array | null;
+  /**
+   * GH-3187: ridges one tile wide drawn as a HUMP (`crown.ts` `ridgeHumps`, `surface.ts`). Absent or
+   * null on every map that has none, so every fixture that omits it is unchanged. `blocked` has these tiles cleared, as it
+   * has a crown's, and `elevation` holds the ground level beside the ridge there, not the ridge's own.
+   */
+  humps?: RidgeHumps | null;
   /**
    * Which family a grove tile draws -- `TerrainTones.groveFamily`, passed
    * through by `composeTerrain`.
@@ -133,6 +170,13 @@ export interface TerrainInput {
    * every other map, and `false` is never written, so their input is byte-for-byte what it was.
    */
   cliffs?: true;
+  /** GH-3389: with `cliffs`, the cut is a wind-worn bank (`cliff.ts`, THE WORN BANK). From a map's `land.cliffs: "worn"`. */
+  cliffsWorn?: true;
+  /**
+   * GH-3187: the outline of the cut cliffs and of the one-tile mounds curves (a map's `land.outline`, `cliff-round.ts`).
+   * Absent: they stand on their tiles' lines.
+   */
+  cliffsRound?: RoundStrength;
   /**
    * GH-3187: how much of the land block's small growth is placed (`TerrainTones.landDetail`, from the player's preset).
    * Absent: all of it, which is High and every map without a block. `medium` keeps the first bush of each group of scrub at
@@ -152,6 +196,19 @@ export interface TerrainInput {
    * every other map, and `false` is never written.
    */
   landform?: true;
+  /** GH-3325 (the coastal plain's ground): the land field lays out field soil and house dust, not earth at cliff feet (`land-field.ts`). */
+  landFields?: true;
+  /** GH-3389 (the olive basin): tilled earth under a grove and a little past its edge (`land-field.ts`, `landOrchardAt`), and a
+   *  grove tile's ground is the open ground's slot, so that earth is drawn on it (`control-map.ts`, `tileSurface`). */
+  landOrchard?: true;
+  /** GH-3389: a worked orchard's floor carries no wild shrub (`decor-place.ts`, `tilledFloor`). From `TerrainTones.landTilled`. */
+  landTilled?: true;
+  /**
+   * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the
+   * ground builder lays the field soil and the house dust into the vertex colours. Built once, at the first terrain build
+   * (`composeTerrainFrom`), so it names the buildings the map started with, as the land program's texture does.
+   */
+  landBake?: LandField;
   /**
    * GH-3187: per tile, not 0 where no tree of a clump group may stand: the map's start positions, objectives and lanes,
    * grown by the reach of a tree's crown and shadow (the app's `treeClearMask`). Its second bit (2) marks a camp's ground,

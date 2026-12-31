@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 import AjvModule from 'ajv/dist/2020.js';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
-import { LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
+import { LAND_GROUND_BY_THEME, LAND_THEMES, LAND_VALUES, applyTerrain, parseMap, structures as structureCatalogue, type MapId, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
-import { LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
+import { LAND_GROUND_BY_THEME as GATE_LAND_GROUND_BY_THEME, LAND_THEMES as GATE_LAND_THEMES, landFailures } from '../validate_land.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const schema = JSON.parse(readFileSync(join(ROOT, 'data', 'schemas', 'map.schema.json'), 'utf8')) as {
@@ -75,13 +75,38 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...RIDGE, land: ALL }, 'ridge.json')).toEqual([]);
   });
 
-  it('refuses a block on any theme but the highland, the absent theme (arid) included', () => {
-    for (const terrain of ['arid', 'green', 'wetland']) {
+  it('refuses a block on any theme but the highland and arid', () => {
+    for (const terrain of ['green', 'wetland']) {
       const out = landFailures({ ...RIDGE, terrain, land: { plants: 'clumps' } }, 'ridge.json');
       expect(out, terrain).toHaveLength(1);
       expect(out[0]).toContain(`this map's terrain is "${terrain}"`);
     }
-    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'ridge.json')[0]).toContain('terrain is "arid"');
+  });
+
+  it('GH-3325: each theme has its own ground, and an arid block must name it and may not name a tree', () => {
+    // Falsify, one line each in validate_land.mjs: drop the `land.ground !== ground` test (the two "not this theme's" lines
+    // read []); drop the `land.ground === undefined` test (the "must name" lines read []); drop the `land.trees` test.
+    const arid = { ...RIDGE, terrain: 'arid' };
+    expect(landFailures({ ...arid, land: { cliffs: 'blocks', plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
+    expect(landFailures({ ...arid, land: { ground: 'coast' } }, 'a.json')).toEqual([]);
+    expect(landFailures({ ...arid, land: { plants: 'clumps', ground: 'calm' } }, 'a.json')).toEqual([
+      'a.json: land.ground "calm" is not this theme\'s: a "arid" map\'s ground is "coast"',
+    ]);
+    expect(landFailures({ ...RIDGE, land: { plants: 'clumps', ground: 'coast' } }, 'h.json')).toEqual([
+      'h.json: land.ground "coast" is not this theme\'s: a "highland" map\'s ground is "calm"',
+    ]);
+    // The cut cliffs and the clumps are drawn in the ground's tones, so on arid neither may come without it.
+    for (const land of [{ plants: 'clumps' }, { cliffs: 'blocks' }]) {
+      expect(landFailures({ ...arid, land }, 'a.json'), JSON.stringify(land)).toEqual(['a.json: a land block on a "arid" map must name ground: "coast"']);
+    }
+    // The absent theme is arid.
+    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps' } }, 'a.json')).toEqual(['a.json: a land block on a "arid" map must name ground: "coast"']);
+    expect(landFailures({ ...without('terrain'), land: { plants: 'clumps', ground: 'coast' } }, 'a.json')).toEqual([]);
+    // No olive on the plain: an arid map keeps its own tree. The highland may still name any part alone.
+    expect(landFailures({ ...arid, land: { ground: 'coast', trees: 'olive' } }, 'a.json')).toEqual([
+      'a.json: land.trees is not legal on a "arid" map: it keeps its own tree',
+    ]);
+    for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
   });
 
   it('refuses cliffs on a map with no ridge tile or no elevation grid, and asks neither of the other two parts', () => {
@@ -93,12 +118,19 @@ describe('the data gate on a land block', () => {
     expect(landFailures({ ...level, land: { cliffs: 'blocks' } }, 'level.json')).toEqual([
       'level.json: land.cliffs is set but the map has no elevation grid, so no "^" tile stands above its neighbours',
     ]);
+    // `outline` curves the cut cliffs, so without `cliffs` it would do nothing.
+    expect(landFailures({ ...RIDGE, land: { outline: 'strong' } }, 'ridge.json')).toEqual(["ridge.json: land.outline curves the cut cliffs' outline, but land.cliffs is not set, so nothing is cut"]);
+    expect(landFailures({ ...RIDGE, land: { cliffs: 'blocks', outline: 'gentle' } }, 'ridge.json')).toEqual([]);
     expect(landFailures({ ...flat, land: { plants: 'clumps', ground: 'calm' } }, 'flat.json')).toEqual([]);
     expect(landFailures({ ...level, land: { plants: 'clumps', ground: 'calm' } }, 'level.json')).toEqual([]);
   });
 
-  it('keeps the same theme list as @lions/data', () => {
+  it('keeps the same theme list, and the same ground for each theme, as @lions/data', () => {
     expect(GATE_LAND_THEMES).toEqual([...LAND_THEMES]);
+    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ ...LAND_GROUND_BY_THEME });
+    // Literals: the two themes and their grounds, and every ground is a value the schema and parseMap know.
+    expect(GATE_LAND_GROUND_BY_THEME).toEqual({ highland: 'calm', arid: 'coast' });
+    expect(Object.values(GATE_LAND_GROUND_BY_THEME).sort()).toEqual([...LAND_VALUES.ground].sort());
   });
 
   it('is called by the gate on every map file', () => {
@@ -139,6 +171,28 @@ describe('a land block never reaches the sim', () => {
     for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
     return sim;
   };
+  // GH-3325: the four Beit Sahwan maps with the block their files carry, against the same files with the block left out.
+  // "No tile, cover or path changes" is this: the four grids and the hash, at once and after two seconds.
+  it.each(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4'] as const)('%s with its coast block is the same sim as without one', (id) => {
+    const file = maps[id as MapId] as MapJson;
+    expect(file.land?.ground).toBe('coast');
+    expect(file.land?.plants).toBe('clumps');
+    expect('trees' in (file.land ?? {})).toBe(false);
+    expect(landFailures(file, id)).toEqual([]);
+    const bare = { ...file };
+    delete bare.land;
+    expect(parseMap(bare).land).toBeNull();
+    const plain = world(bare);
+    const drawn = world(file);
+    for (const grid of ['blocked', 'boulder', 'cover', 'elevation'] as const) expect(Array.from(drawn[grid]), grid).toEqual(Array.from(plain[grid]));
+    expect(drawn.hash()).toBe(plain.hash());
+    for (let k = 0; k < 40; k++) {
+      plain.tick();
+      drawn.tick();
+    }
+    expect(drawn.hash()).toBe(plain.hash());
+  });
+
   it.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const)('%s with every part of the block is the same sim as without one', (id) => {
     const file = maps[id as MapId] as MapJson;
     const plain = world(file);

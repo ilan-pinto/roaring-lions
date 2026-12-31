@@ -511,24 +511,48 @@ describe('small objects cast no shadow (GH-3187)', () => {
       expect(c.userData.rlAoExempt, c.name).toBeUndefined();
     }
   });
-  it('the small ones go into a second batch of their role, which receives shadows, casts none and stays out of the AO pre-pass', () => {
+  it('the small ones are instances of their role, which receive shadows, cast none and stay out of the AO pre-pass', () => {
     const group = buildDecorMesh(some(), geometrySetOfEveryRole(), sway);
-    const by = new Map(batchesOf(group).map((c) => [c.name, c]));
+    const by = new Map(group.children.map((c) => [c.name, c as THREE.BatchedMesh | THREE.InstancedMesh]));
     expect([...by.keys()].sort()).toEqual(['decor-foliage', 'decor-foliage-small', 'decor-rock', 'decor-rock-small', 'decor-sand', 'decor-trunk', 'decor-trunk-small']);
     // Counted as written above: one bush (a foliage and a trunk part), one rock and one sand that are not small; one bush and
     // two rocks that are.
     const counts: Record<string, number> = { 'decor-foliage': 1, 'decor-trunk': 1, 'decor-rock': 1, 'decor-sand': 1, 'decor-foliage-small': 1, 'decor-trunk-small': 1, 'decor-rock-small': 2 };
     for (const [name, c] of by) {
       const small = name.endsWith('-small');
-      expect(c.instanceCount, name).toBe(counts[name]);
+      expect((c as THREE.InstancedMesh).isInstancedMesh === true, name).toBe(small);
+      expect(c instanceof THREE.BatchedMesh ? c.instanceCount : c.count, name).toBe(counts[name]);
       expect(c.castShadow, name).toBe(!small);
       expect(c.receiveShadow, name).toBe(true);
       expect(c.userData.rlAoExempt, name).toBe(small ? true : undefined);
     }
   });
-  it('and a small batch draws with its role\'s own program: the foliage sways as the large foliage does', () => {
+  it('a small object stands, turns and is coloured exactly as the batch would have it, one draw for each shape and square of the map', () => {
+    // Falsify: drop `p.yawTurns` from `placementMatrix`'s call for one of the two, or `setColorAt` in `addSmallInstances`.
+    const places = Array.from({ length: 60 }, (_, i): DecorPlacement => ({ family: i % 3 === 0 ? 'bush' : 'rock', variant: 0, x: (i * 7.3) % 48, z: (i * 11.9) % 48, y: i / 50, yawTurns: (i * 0.37) % 1, scale: 0.2 + i / 100 }));
+    const tints = { 'rock:rock': '#8899aa' };
+    const large = buildDecorMesh(places, geometrySetOfEveryRole(), sway, tints);
+    const small = buildDecorMesh(places.map((p) => ({ ...p, small: true })), geometrySetOfEveryRole(), sway, tints);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const read = (mesh: THREE.BatchedMesh | THREE.InstancedMesh, n: number, tinted: boolean): string[] =>
+      Array.from({ length: n }, (_, i) => {
+        mesh.getMatrixAt(i, m);
+        if (tinted) mesh.getColorAt(i, c);
+        return `${m.elements.join()} ${tinted ? c.getHexString() : ''}`;
+      });
+    for (const role of ['foliage', 'trunk', 'rock']) {
+      const batch = batchesOf(large).find((b) => b.name === `decor-${role}`) as THREE.BatchedMesh;
+      const parts = small.children.filter((b): b is THREE.InstancedMesh => b.name === `decor-${role}-small`);
+      expect(parts.length, role).toBe(4);
+      expect(new Set(parts.map((p) => p.material)).size, role).toBe(1);
+      expect(((parts[0] as THREE.InstancedMesh).material as THREE.MeshStandardMaterial).color.getHex(), role).toBe((batch.material as THREE.MeshStandardMaterial).color.getHex());
+      expect(parts.flatMap((p) => read(p, p.count, role === 'rock')).sort(), role).toEqual(read(batch, batch.instanceCount, role === 'rock').sort());
+    }
+  });
+  it('and a small object draws with its role\'s own program: the foliage sways as the large foliage does', () => {
     const group = buildDecorMesh(some(), geometrySetOfEveryRole(), sway);
-    const key = (name: string): string => ((batchesOf(group).find((c) => c.name === name) as THREE.BatchedMesh).material as THREE.Material).customProgramCacheKey();
+    const key = (name: string): string => ((group.children.find((c) => c.name === name) as THREE.Mesh).material as THREE.Material).customProgramCacheKey();
     expect(key('decor-foliage-small')).toBe(key('decor-foliage'));
     expect(key('decor-foliage-small')).toBe('rl-foliage-sway');
     expect(key('decor-trunk-small')).toBe(key('decor-trunk'));

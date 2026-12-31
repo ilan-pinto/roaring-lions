@@ -114,7 +114,7 @@ describe('GH-1226 S5: the map opt-out', () => {
       expect(differing.sort(), id).toEqual(['decorColors', 'groveFamily', 'openScatter']);
     }
     expect(blended).toBeGreaterThan(20);
-    // The maps a land tree is the reason for, by name: a third must be added here, with its picture.
-    expect(landTrees.sort()).toEqual(['tel_marum', 'tel_marum_1']);
+    // The maps a land tree is the reason for, by name: another must be added here, with its picture.
+    expect(landTrees.sort()).toEqual(['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3']);
   });
 });

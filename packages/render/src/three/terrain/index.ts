@@ -81,6 +81,8 @@ export * from './chunks';
 export * from './incremental';
 export * from './crown';
 export * from './cliff';
+export * from './cliff-round';
+export * from './cliff-bend';
 export * from './clumps';
 export * from './land-field';
 export * from './grass-field-place';

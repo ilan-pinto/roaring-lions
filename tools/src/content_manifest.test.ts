@@ -127,12 +127,15 @@ describe('a clumped map\'s written tiles (GH-3187)', () => {
     expect(mapSummary({ name: 'M', land: { plants: 'clumps' } })).toEqual({ name: 'M', authored: { starts: [], points: [] } });
   });
 
-  it('the checked-in manifest lists them for the two maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
+  it('the checked-in manifest lists them for the fifteen maps whose files carry the block, and Tel Marum\'s are its camps and its 136 tiles', () => {
     const onDisk = readFileSync(join(ROOT, MANIFEST_PATH), 'utf8');
     const lines = onDisk.split('\n').filter((l) => l.includes('"authored"'));
-    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['tel_marum', 'tel_marum_1']);
+    expect(lines.map((l) => l.trim().split(':')[0])).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4']);
     // LITERALS again, read off the checked-in line itself and not through the generator.
-    expect(lines[0]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
+    expect(lines[7]).toContain('"authored":{"starts":[[25,14],[20,46]],"points":[');
+    // GH-3325: a Beit Sahwan map's force forms up at its mission's own start (4, 23), and the Rubble Quarter's at (26, 34).
+    expect(lines[0]).toContain('"authored":{"starts":[[4,23]],"points":[');
+    expect(lines[3]).toContain('"authored":{"starts":[[26,34]],"points":[');
     const map = { ...JSON.parse(readFileSync(join(ROOT, 'data/maps/tel_marum.json'), 'utf8')), land: { plants: 'clumps' } };
     const users = [JSON.parse(readFileSync(join(ROOT, 'data/versus/tel_marum.json'), 'utf8')), JSON.parse(readFileSync(join(ROOT, 'data/versus/modes/tel_marum.json'), 'utf8'))];
     const authored = mapSummary(map, users).authored as { starts: number[][]; points: number[][] };
