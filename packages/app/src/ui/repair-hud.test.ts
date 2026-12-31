@@ -128,8 +128,9 @@ describe('the repair on the cards (GH-10 S4)', () => {
     w.sim.queueCommand({ kind: 'repair', ids: [w.eng], target: w.hull });
     w.run(1);
     expect(w.card(w.eng)).toContain('Going to repair Lavi MBT');
-    w.run(99); // tick 100: the crew's clock at 156 of 1800, counting 3 a tick: 548 ticks, 0:28
-    expect(w.sim.repairJobOf(w.hull)).toEqual({ step: 1, ticks: 156, need: 1800, rate: 3, by: w.eng });
+    // 176 since GH-3293 (was 156): the team's body meets the hull's sooner, so the work begins ten ticks earlier.
+    w.run(99); // tick 100: the crew's clock at 176 of 1800, counting 3 a tick: 542 ticks, 0:28
+    expect(w.sim.repairJobOf(w.hull)).toEqual({ step: 1, ticks: 176, need: 1800, rate: 3, by: w.eng });
     expect(w.card(w.eng)).toContain('Repairing Lavi MBT 0:28');
     const hull = w.card(w.hull);
     expect(hull).toContain('Repairing 0:28');
