@@ -146,11 +146,13 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
     // Falsify: drop the `wear` line in `withLandGround`; or give it `tone(` for `color(`, and dusk reads #C8B494.
     for (const preset of ['high', 'medium', 'low'] as const) for (const at of [undefined, 'dusk']) expect(calm(preset, at).terrainTones.wear, `${preset} ${at}`).toBe('#D9C7A7');
     // Falsify: set the tone for every land ground, outside the calm branch.
-    for (const [ground, id] of [['coast', 'beit_sahwan_outskirts'], ['gravel', 'wadi_tarfan'], ['salt', 'milh_flats']] as const) {
-      const g = boot({ ground }, 'high', undefined, '', id).choice;
-      expect(g.ground, ground).toBe('land');
-      expect('wear' in g.options.terrainTones, ground).toBe(false);
-    }
+    // Or set it in `plain`, the tones Low draws with: High alone does not see that.
+    for (const [ground, id] of [['coast', 'beit_sahwan_outskirts'], ['gravel', 'wadi_tarfan'], ['salt', 'milh_flats']] as const)
+      for (const preset of ['high', 'medium', 'low'] as const) {
+        const g = boot({ ground }, preset, undefined, '', id).choice;
+        expect(g.ground, `${ground} ${preset}`).toBe(preset === 'low' ? 'tones' : 'land');
+        expect('wear' in g.options.terrainTones, `${ground} ${preset}`).toBe(false);
+      }
     expect('wear' in base.terrainTones).toBe(false);
   });
 
