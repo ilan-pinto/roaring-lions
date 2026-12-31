@@ -30,7 +30,7 @@ import type { RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
-import { pastureTones } from './land-pasture';
+import { pastureModelTones, pastureTones } from './land-pasture';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 import { ORCHARD_GROVE } from './terrain-themes';
 
@@ -198,9 +198,11 @@ export function withLandGround(
       };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  const plain = {
+  // GH-3392: today's program draws no limestone, so the pasture keeps today's ground there and only its boulders change.
+  const plain = asked === 'pasture' ? pastureModelTones(options.terrainTones, color) : {
     ...tones,
-    ...(asked === 'pasture' ? {} : { openGrain: CALM_GROUND_PLAIN_GRAIN, rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN }),
+    openGrain: CALM_GROUND_PLAIN_GRAIN,
+    rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN,
     // GH-3325: today's program does not read the land field, so the coast's soil and dust go into the vertex colours.
     ...(coast ? { landBake: true as const } : {}),
   };

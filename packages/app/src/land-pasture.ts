@@ -20,10 +20,16 @@ export const PASTURE_GROUND = {
 /** The loose stones and boulders, well darker than the ground's stone: a boulder stops a vehicle, so it must not be lost on it. */
 export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'limestone.6', 'rock:rock': 'limestone.6', 'slab:rock': 'limestone.7' } as const;
 
-/** `base` with the stone and the hollows. */
+/** `base` with the pasture's boulders alone: what a preset whose ground program draws no stone gets. The grass keeps off the
+ *  stone, so where no stone is drawn it must not thin, and everything else stays today's. */
+export function pastureModelTones(base: Tones, color: (key: string) => string): Tones {
+  return { ...base, decorColors: { ...base.decorColors, ...Object.fromEntries(Object.entries(PASTURE_ROCK_MODELS).map(([k, v]) => [k, color(v)])) } };
+}
+
+/** `base` with the stone, the hollows and the boulders. */
 export function pastureTones(base: Tones, color: (key: string) => string): Tones {
   return {
-    ...base,
+    ...pastureModelTones(base, color),
     landform: true,
     landFields: true,
     pasture: true,
@@ -33,6 +39,5 @@ export function pastureTones(base: Tones, color: (key: string) => string): Tones
     landJointStrength: PASTURE_GROUND.jointStrength,
     landDust: color(PASTURE_GROUND.hollow),
     landDustStrength: PASTURE_GROUND.hollowStrength,
-    decorColors: { ...base.decorColors, ...Object.fromEntries(Object.entries(PASTURE_ROCK_MODELS).map(([k, v]) => [k, color(v)])) },
   };
 }

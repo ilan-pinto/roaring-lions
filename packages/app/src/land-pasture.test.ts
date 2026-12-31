@@ -19,7 +19,7 @@ function choice(json: MapJson, quality: 'high' | 'low' = 'high'): ReturnType<typ
   const parsed = parseMap(json);
   return withLandGround(rendererOptionsFor(parsed, { colorVision: 'default', quality }, '/'), parsed, { preset: quality });
 }
-function compose(json: MapJson): { input: TerrainInput; decor: readonly DecorPlacement[] } {
+function compose(json: MapJson, quality: 'high' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[] } {
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
@@ -27,7 +27,7 @@ function compose(json: MapJson): { input: TerrainInput; decor: readonly DecorPla
   for (const [sid, spec] of Object.entries(structureCatalogue)) typeIdx.set(sid, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
-  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, choice(json).options.terrainTones, paletteColor, paletteColor('shadow.1'), crown, false);
+  const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, choice(json, quality).options.terrainTones, paletteColor, paletteColor('shadow.1'), crown, false);
   return { input: built.composed.input as TerrainInput, decor: built.composed.decorPlacements };
 }
 
@@ -68,6 +68,21 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
     expect(gone.length).toBeGreaterThan(20);
     for (const p of gone) expect(['grass', 'sand', 'fern'], p.family).toContain(p.family);
     expect(now.decor.filter((p) => p.family === 'grass' && stone.rockAt(p.x, p.z) > 0.6)).toEqual([]);
+  });
+
+  it('Low draws no stone, so it keeps today\'s ground, its plants and its blades whole, and takes the boulders\' tones alone', () => {
+    // Falsify: hand today's program `tones` in `land-ground.ts`, as the other grounds do.
+    const low = compose(JSON2, 'low');
+    const lowToday = compose(BARE, 'low');
+    expect(low.decor).toEqual(lowToday.decor);
+    const t = choice(JSON2, 'low').options.terrainTones;
+    const was = choice(BARE, 'low').options.terrainTones;
+    const blades = (input: TerrainInput, tones: typeof t): number => buildScatter(input, tones, paletteColor('shadow.1')).positions.length;
+    expect(blades(low.input, t)).toBe(blades(lowToday.input, was));
+    const { decorColors, ...ground } = t;
+    const { decorColors: wasColors, ...groundWas } = was;
+    expect(ground).toEqual(groundWas);
+    expect(decorColors).toEqual({ ...wasColors, 'boulder:rock': '#8C7659', 'rock:rock': '#8C7659', 'slab:rock': '#75624A' });
   });
 
   it('every built tone is today\'s, the map\'s cut edge too: the stone and the hollows are the program\'s alone', () => {
