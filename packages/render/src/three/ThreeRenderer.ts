@@ -18914,7 +18914,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null

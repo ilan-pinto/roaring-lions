@@ -505,16 +505,26 @@ function writeWetTexel(
  * 0.2 + 0.25 = 0.45 tile past its edge -- 3.6 texels at 8 a tile, and the
  * first texel centre beyond that is the fifth: 4 texels.
  *
- * A ridge's APRON reaches further (0.2 + `APRON_TILES` = 0.7 tile), and a
- * road tile's blocked flag feeds the road graph behind control B's distance
- * channels, which reaches two tiles. A collapse changes neither -- a
- * structure never stands on a `^` ridge or an `r` road tile -- so
- * `changedControlTiles` sends either case to a full build rather than carry a
- * wider margin for a change that does not happen.
+ * A ridge's APRON reaches further (0.2 + `APRON_TILES` = 0.7 tile). No
+ * structure stands on a `^` ridge, so `changedControlTiles` sends that case to
+ * a full build. A road tile reaches further still and does change in play:
+ * `ROAD_SPLICE_MARGIN_TEXELS`.
  */
 export const CONTROL_SPLICE_MARGIN_TEXELS = Math.ceil(
   (EDGE_BEND_TILES + EDGE_BAND_TILES / 2) * CONTROL_TEXELS_PER_TILE
 );
+
+/**
+ * How far, in TEXELS, a road tile that opens or closes reaches into the control map beyond its own texels (GH-3348: a gate
+ * across a road, a barrier on one). It is a node of the road graph, or stops being one, and control B holds two distances to
+ * that graph, each cut off at `ROAD_DISTANCE_RANGE_TILES` (1 tile).
+ *
+ * Derived from `road-graph.ts`, not measured: whether a node is a junction reads the road two tiles off (the rung rule), so the
+ * furthest node that changes stands 2 tiles from this one, centre to centre, and is seen from under 1 tile further: 3 tiles from
+ * this tile's centre, 2.5 from its edge. An edge of the graph that comes or goes stays within 1 tile of this one's centre, which
+ * is nearer. Control C asks for the road within `ROAD_HALF_WIDTH`, nearer again.
+ */
+export const ROAD_SPLICE_MARGIN_TEXELS = 2.5 * CONTROL_TEXELS_PER_TILE;
 
 /**
  * How far, in TEXELS, a changed tile's surface reaches into control C beyond
@@ -538,18 +548,21 @@ export const CHANGED_TILE = 1;
 /** ...or, on a wet map, the smoothing field or the terrace flag at the tile
  *  differs (a collapse can re-flow the fill under a neighbouring building). */
 export const CHANGED_SURFACE = 2;
+/** ...or the tile is road, whose reach is `ROAD_SPLICE_MARGIN_TEXELS`. Set beside `CHANGED_TILE`. */
+export const CHANGED_ROAD = 4;
 
 /**
  * Which tiles' control-map inputs differ between `prev` and `input`
  * (`blocked`, `cover`), or `null` when the map cannot be updated in place: a
- * different size or decor array, or a changed tile that is road or ridge
- * (see `CONTROL_SPLICE_MARGIN_TEXELS`).
+ * different size or decor array, or a changed tile that is ridge
+ * (see `CONTROL_SPLICE_MARGIN_TEXELS`). A changed road tile is marked
+ * `CHANGED_ROAD` as well.
  *
  * On a wet map (`input.wet` and a `surface`), control C also reads the
  * surface, so the answer is also `null` when wetness itself differs from the
  * snapshot, and a tile whose smoothing field
- * or terrace flag changed is marked `CHANGED_SURFACE`. A mask of 0 and 1 is
- * exactly the dry answer.
+ * or terrace flag changed is marked `CHANGED_SURFACE`. A mask without that
+ * bit is exactly the dry answer.
  */
 export function changedControlTiles(
   prev: ControlInputs,
@@ -567,8 +580,8 @@ export function changedControlTiles(
   for (let t = 0; t < n; t++) {
     if (prev.blocked[t] === input.blocked[t] && prev.cover[t] === input.cover[t]) continue;
     const d = input.decor ? input.decor[t] : 0;
-    if (d === DECOR_ROAD || d === DECOR_RIDGE) return null;
-    changed[t] = CHANGED_TILE;
+    if (d === DECOR_RIDGE) return null;
+    changed[t] = d === DECOR_ROAD ? CHANGED_TILE | CHANGED_ROAD : CHANGED_TILE;
   }
   if (wet && surface !== undefined && !surface.flat && prev.field !== null && prev.terrace !== null) {
     for (let t = 0; t < n; t++) {
@@ -583,6 +596,7 @@ export function changedControlTiles(
  * `changed` marks, from `input` -- so the map ends byte-identical to
  * `buildControlMap(input)` when the margin covers every texel those tiles
  * reach (`CONTROL_SPLICE_MARGIN_TEXELS`, held by `packages/app/src/terrain-splice.test.ts`).
+ * Round a tile marked `CHANGED_ROAD` the margin is `roadMargin` instead.
  * Returns how many texels it rewrote.
  *
  * A wet map (`map.c` non-null) also takes `surface` and rewrites control C
@@ -596,7 +610,8 @@ export function updateControlMapRegion(
   changed: Uint8Array,
   margin: number = CONTROL_SPLICE_MARGIN_TEXELS,
   surface?: TerrainSurface,
-  wetMargin: number = WET_SPLICE_MARGIN_TEXELS
+  wetMargin: number = WET_SPLICE_MARGIN_TEXELS,
+  roadMargin: number = ROAD_SPLICE_MARGIN_TEXELS
 ): number {
   // Control C reads the drawn surface. A wet map spliced WITHOUT one would
   // rewrite A and B and leave C silently stale (the wrong puddles under a
@@ -614,10 +629,11 @@ export function updateControlMapRegion(
     const x = t % input.width;
     const y = (t - x) / input.width;
     if ((changed[t] & CHANGED_TILE) !== 0) {
-      const i0 = Math.max(0, x * N - margin);
-      const i1 = Math.min(width, (x + 1) * N + margin);
-      const j0 = Math.max(0, y * N - margin);
-      const j1 = Math.min(height, (y + 1) * N + margin);
+      const reach = (changed[t] & CHANGED_ROAD) !== 0 ? roadMargin : margin;
+      const i0 = Math.max(0, x * N - reach);
+      const i1 = Math.min(width, (x + 1) * N + reach);
+      const j0 = Math.max(0, y * N - reach);
+      const j1 = Math.min(height, (y + 1) * N + reach);
       for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) mark[j * width + i] |= 1;
     }
     if (wet && (changed[t] & CHANGED_SURFACE) !== 0) {
