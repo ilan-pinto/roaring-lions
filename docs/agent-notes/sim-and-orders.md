@@ -270,6 +270,11 @@ budget. The manager then split the budget per side, after the sim-guard found th
   lowest of 5 to 7; 300 units, both sides ordered in one tick). The order's longest tick, dev to here: `milh_flats_l` 120 to 45,
   `wadi_tarfan_l` 105 to 43, `long_crest` 114 to 37, `rujm_sawda` 80 to 43, a 124x124 trial map 204 to 35. The last unit is on its own
   path after 3 ticks at 96x96 and 6 at 124x124.
+  - **Who waits at today's army sizes** (one game each): in 31 computer-seat rooms nobody (at the first budget somebody in 11, up to 13
+    units for a tick); in 24 economy games one unit for one tick, in 2 of them (at the first budget 9 games, up to 15 units in up to 7
+    ticks); in every mission's winning plan nobody.
+  - **These readings are about twice a quieter machine's.** The 64x64 spike's `group` order tick on dev read 62.3 CPU ms the same day and
+    28.06 ms on 20 Dec; with the budget it read 43.6 (133 builds against 211).
   - **The 48x48 maps cost what they cost on dev** (25 to 48 ms): the budget hardly acts there.
   - **The margin at 96x96 is thin.** With 3 worlds at a load of about 100, `milh_flats_l` read 50.6; every other shipped map read under 50.
 - **Measured at the first budget, 262,144 cells.** `tools/src/perf/map64-spike.ts` (GH-2766), 300 units, the median of three worlds. Run on an M5 Pro, Node
@@ -285,9 +290,6 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **On the join with dev 09be7051d** (31 Dec 2026, a busy M5 Pro; main-thread CPU ms, the lowest of 7 identical worlds a tick; 300
     units, both sides ordered in one tick). The order's longest tick: `long_crest` 114 to 34 ms, `milh_flats_l` 123 to 29,
     `rujm_sawda` 80 to 32, `tel_marum` 33 to 22.
-  - **Who waits at today's army sizes** (same day, one game each): in 31 computer-seat rooms at most 13 units, for one tick, on
-    `wadi_tarfan_l` and `milh_flats_l` only; in 24 economy games at most 15 units, in at most 7 ticks of a game, on the four big maps
-    only; in every mission's winning plan nobody.
   - **The `scatter` scene** (a goal and a command for each unit) is unchanged at 64x64: 32.12 ms, 244 builds, as said above.
 
 ---
