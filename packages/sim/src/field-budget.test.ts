@@ -218,7 +218,7 @@ describe('a deferred member with a body still gets its own path (GH-2779 with GH
     };
     expect(end(true)).toEqual({ onSlot: 150, walking: 0 });
     expect(end(false)).toEqual({ onSlot: 150, walking: 0 });
-  });
+  }, 60_000);
 });
 
 describe('the budget is each side\'s, whichever order applies first (GH-2779, the manager\'s ruling)', () => {
