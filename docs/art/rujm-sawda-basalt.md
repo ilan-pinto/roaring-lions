@@ -57,6 +57,8 @@ Levels 0 and 1 are 52% of the map: the low ground the pale mudflats belong on.
 | loose gravel | none | separate stones in `karst.3`, thickest beside `b` and `^` |
 | haze | `dust.0` (orange) | `limestone.1`, as `salt` has it |
 
+The keys in the table: `limestone.0` #F2E8D5, `limestone.1` #E6D8BE, `limestone.3` #C8B494, `limestone.4` #B8A182, `limestone.6` #8C7659, `karst.2` #8A857A, `karst.3` #6E6960, `karst.4` #524E47, `basalt.0` #625A4D, `dust.0` #E0B87A. All ten are in the palette today; no new colour is needed.
+
 ## How far a unit stands out
 
 Lightness (L*) of the unit less that of what is behind it. Minus means the unit is the darker one; **further from 0 is
@@ -88,7 +90,7 @@ Sarim rifles 54.4.
 |---|---|---|
 | `ground: "salt"` | the layout, not the colours | it already puts pale pans on the low ground; its rock is limestone |
 | `plants: "clumps"` | yes | sparse scrub gathered at cliff feet and benches |
-| `cliffs: "blocks"` | allowed, wrong shape | it cuts bedded limestone. [PR 3462](https://github.com/ilan-pinto/roaring-lions/pull/3462) works on a rounder cliff; judge again when it lands |
+| `cliffs: "blocks"` or `"worn"`, with `outline` | allowed, wrong stone | `blocks` cuts bedded limestone and `worn` a wind-worn sandstone bank. `outline` curves the edge ([PR 3462](https://github.com/ilan-pinto/roaring-lions/pull/3462), on dev since 31 December). Basalt breaks into rough dark blocks: try `blocks` with a curved outline and the dark keys first |
 | `rock_step` | no | its limit of 2 only reaches `limestone.7`, a brown |
 | `trees: "olive"` | no | refused on `arid` with a named ground, and wrong for this desert |
 
