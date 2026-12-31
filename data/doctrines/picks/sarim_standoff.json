@@ -10,8 +10,9 @@
   },
   "ops": [
     {"op": "menu_remove", "units": ["gun_truck"]},
-    {"op": "menu_add", "units": ["mortar_crew"]},
+    {"op": "set_pop_cap", "value": 57},
     {"op": "set_price", "unit": "atgm_cell", "logistics": 222},
+    {"op": "set_price", "unit": "mortar_crew", "logistics": 189},
     {"op": "set_price", "unit": "sarim_rifles", "logistics": 355}
   ]
 }

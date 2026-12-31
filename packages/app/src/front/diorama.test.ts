@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fx } from '@lions/sim';
-import { menuDiorama, parseMap, units, type DioramaJson, type MapJson } from '@lions/data';
+import { menuDiorama, paletteColor, parseMap, units, type DioramaJson, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 // Test-only, like terrain-parity.test.ts:91: production app code asks the
 // renderer for projection, but a test may hold data to project.ts's own maths.
@@ -132,10 +132,23 @@ describe('loadDioramaSceneOptions (B6-6: the menu loads its one map by id)', () 
 describe('dioramaSceneOptions', () => {
   it('hands the door the mission’s own options and a zoom that follows the cover law', () => {
     const o = dioramaSceneOptions(menuDiorama, { colorVision: 'default', quality: 'high' }, '/', mapOf);
-    expect(o.renderer.groundTextureUrl).toBe('/textures/desert_sand_tile.jpg');
+    // GH-3325: the land ground's own open image, not the plain sand tile.
+    expect(o.renderer.groundTextureUrl).toBe('/textures/t2/gravelly_sand.png');
     expect(o.camera).toEqual({ x: 27, y: 22 });
     expect(o.zoomFor(1920, 1080)).toBeCloseTo(1.6, 10);
     expect(o.meshes.vehicles.map((v) => v.id).sort()).toEqual(['apc_eitan', 'mbt_lavi']);
+  });
+
+  it('GH-3325: the backdrop draws the land block its map carries, clumps and ground, as a mission does', () => {
+    const json = mapOf(menuDiorama.map) as MapJson;
+    expect(json.land).toBeDefined();
+    // LITERALS: the coast's sand, and the two things only the block's ground sets. Falsify: hand `rendererOptionsFor`
+    // `{ ...w.map, land: null }` again, or drop the `withLandGround` call: red both ways.
+    const tones = dioramaSceneOptions(menuDiorama, { colorVision: 'default', quality: 'high' }, '/', mapOf).renderer.terrainTones;
+    expect(tones.clumps).toBe(true);
+    expect(tones.open).toBe(paletteColor('sand.0'));
+    expect(tones.landFields).toBe(true);
+    expect(tones.landDustStrength).toBe(0.85);
   });
 });
 

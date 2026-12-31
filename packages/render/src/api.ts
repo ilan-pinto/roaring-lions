@@ -152,6 +152,12 @@ export interface TerrainTones {
    */
   openGrain?: number;
   /**
+   * GH-3187: the same share for the ROCK image (`uRockStrength`), which a rock top and a cliff's face both draw. Absent is
+   * 1. The app sets it with `openGrain`, for the same reason: on today's ground program a cut cliff's flat top showed the
+   * highland rock image at full strength, and its stones read as laid flagstones.
+   */
+  rockGrain?: number;
+  /**
    * GH-3187: calm ground (a map's `land.ground: "calm"`); only the app's `land-ground.ts` sets these three.
    * `landform`: the land field (`terrain/land-field.ts`) lays the ground out. Loose stone lies in gravel only (a cliff's
    * foot, a few patches) and the plain between is bare, a rock top holds low shrubs where the field puts earth in its joints,
@@ -162,6 +168,24 @@ export interface TerrainTones {
    * `soilSoft`: a terrain2 ground fades the soil patch's TONE over the macro field's own band and not on the height-cut edge.
    */
   landform?: true;
+  /**
+   * GH-3325 (the coastal plain's ground, `land.ground: "coast"`); only the app's `land-ground.ts` sets these four.
+   * `landFields`: the land field lays out field soil in patches and dust near buildings (`TerrainInput.landFields`), today's
+   * trees stay where they stand, and the map's own edge takes the open ground's tone. `earthStrength`: how much of the
+   * `earth` tone the land program mixes over open ground at the field's strongest (default `LAND_EARTH_TONE`). `landDust` and
+   * `landDustStrength`: the dust's tone (a resolved colour) and its share at a wall.
+   */
+  landFields?: true;
+  /** GH-3394 (`land.ground: "gravel"` or `"salt"`): the two layers above lie on the map's low ground (`TerrainInput.lowGround`):
+   *  `earth` is the soil line along the banks or the crust, `calmScatter` the bars' stones or (its second) the crust's cracks, `landDust` the bed or the damp rim. */
+  lowGround?: 'gravel' | 'salt';
+  earthStrength?: number;
+  landDust?: string;
+  landDustStrength?: number;
+  /** GH-3325: the ground program in use does not read the land field (Low, `&terrain2=0`), so the ground build lays its soil
+   *  and dust into the vertex colours (`TerrainInput.landBake`). Only `land-ground.ts` sets it, and never beside a land
+   *  program, which would draw both twice. */
+  landBake?: true;
   calmScatter?: readonly [string, string];
   soilSoft?: true;
   /**
