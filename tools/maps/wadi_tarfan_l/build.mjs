@@ -310,6 +310,7 @@ export function build() {
     width: SIZE,
     height: SIZE,
     terrain: 'arid',
+    land: { plants: 'clumps', ground: 'gravel' }, // GH-3394: Wadi Tarfan's own block. Drawing only.
     markers: sortedByKey(markers),
     zones: sortedByKey(zones),
     rows: t.map((r) => r.join('')),
