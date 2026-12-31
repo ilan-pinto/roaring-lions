@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { Sim } from '@lions/sim';
 import { parseMap, applyTerrain, structures as structureCatalogue, paletteColor, type MapId, type MapJson } from '@lions/data';
 import { maps } from './land-before.fixture';
+import { maps as shipped } from '@lions/data/content';
 import type { TerrainTones } from '@lions/render';
 import { composeTerrainFrom } from '@lions/render/three';
 import {
@@ -49,8 +50,8 @@ const BG = paletteColor('shadow.1');
 const LEVEL = 0.255155;
 
 /** The terrain as the renderer composes it. `land`: the block written into the map's file. */
-function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high'): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
-  const parsed = parseMap(land === undefined ? (maps[id] as MapJson) : { ...(maps[id] as MapJson), land });
+function compose(land?: { cliffs?: 'blocks'; plants?: 'clumps' }, id: MapId = MAP, quality: 'high' | 'medium' | 'low' = 'high', from: Record<string, MapJson> = maps): { input: TerrainInput; decor: readonly DecorPlacement[]; tones: TerrainTones } {
+  const parsed = parseMap(land === undefined ? (from[id] as MapJson) : { ...(from[id] as MapJson), land });
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
   const typeIdx = new Map<string, number>();
@@ -1480,43 +1481,65 @@ describe('GH-3187 land.cliffs on Tel Marum: stones at the foot, too low to read 
     expect(cliffs.decor.length).toBeLessThanOrEqual(today.decor.length * 1.2);
   });
 
-  it('the small objects alone stay out of the shadow pass: nothing taller than 0.5 m, and no scrub, tree or boulder among them', () => {
+  it('Tel Marum II: all 196 bushes under a metre are small and none of the 157 a metre and more, 353 bushes as before', () => {
+    // The trim RL Old Mac timed: 173 bushes more than the 23 of the rims leave the sun's map and the AO pre-pass.
+    // The map as it ships, with a whole land block (not the recorded map from before the land, with a block put on). GH-3325:
+    // its file carries none until the rounder cliffs, so it is handed tel_marum_1's, which is the one it carried.
+    const landed = { ...shipped, tel_marum_2: { ...(shipped.tel_marum_2 as MapJson), land: (shipped.tel_marum_1 as MapJson).land } };
+    const bushes = compose(undefined, 'tel_marum_2' as MapId, 'high', landed as Record<string, MapJson>).decor.filter((p) => p.family === 'bush');
+    expect(bushes.length).toBe(353);
+    expect(bushes.filter((p) => 0.9 * p.scale < 1).length).toBe(196);
+    expect(bushes.filter((p) => p.small === true).length).toBe(196);
+    for (const p of bushes) expect(p.small === true, `bush ${(0.9 * p.scale).toFixed(2)} m`).toBe(0.9 * p.scale < 1);
+  });
+
+  it('the small objects alone stay out of the shadow pass: nothing a metre tall, and no tree or boulder among them', () => {
     // `small` is what keeps an object out of the sun's map and the AO pre-pass (`decor-mesh.ts`). No map draws one without the
     // block. Model heights at scale 1 as in the rim test above: grass 0.40 m, bush 0.90 m, rock 0.552 m; a fallen slab lies
     // flat, at scale 1 or under.
     expect(today.decor.filter((p) => p.small === true).length).toBe(0);
     const small = both.decor.filter((p) => p.small === true);
     const count: Record<string, number> = {};
+    let lowBushes = 0;
     for (const p of small) {
       count[p.family] = (count[p.family] ?? 0) + 1;
       expect(['grass', 'bush', 'rock', 'slab']).toContain(p.family);
       if (p.family === 'rock') expect(0.552 * p.scale).toBeLessThanOrEqual(0.34);
-      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
+      // A bush: under a metre. On a rock top it is the rim's cushion, under half a metre.
+      if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThan(1);
+      if (p.family === 'bush' && both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] === 0) lowBushes++;
+      else if (p.family === 'bush') expect(0.9 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'grass') expect(0.4 * p.scale).toBeLessThanOrEqual(0.5);
       if (p.family === 'slab') expect(p.scale).toBeLessThanOrEqual(1);
     }
     // The rim's tufts and stones and the fallen stone at the feet are all there: a hundred or more of each kind of thing.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeGreaterThanOrEqual(100);
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeGreaterThanOrEqual(100);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeGreaterThanOrEqual(200);
     // And no more than the frame can pay for: 119 plants and 256 stones on this map since the rim's shares were cut (they
     // were 0.035 and 0.05, and the rim alone drew 361 objects here) and the fans of fallen stone made smaller.
-    expect((count.grass ?? 0) + (count.bush ?? 0)).toBeLessThanOrEqual(135);
+    // The open ground's low bushes are counted apart: they were drawn before, and are only out of the sun's map now.
+    expect((count.grass ?? 0) + (count.bush ?? 0) - lowBushes).toBeLessThanOrEqual(135);
     expect((count.rock ?? 0) + (count.slab ?? 0)).toBeLessThanOrEqual(266);
-    // And what throws a shadow a player can see still throws it: every bush 0.9 m tall or more, every tree, every boulder,
-    // and every object of the open ground that today's map draws too.
+    // And what throws a shadow a player can see still throws it: every bush a metre tall or more (the model is 0.9 m at
+    // scale 1), every tree, every boulder, and every object of the open ground that today's map draws too. A bush under a
+    // metre throws none: on Tel Marum 95 of them, cushions of the plain and the lowest scrub.
     const todays = new Set(today.decor.map((p) => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`));
     let tallBushes = 0;
     let kept = 0;
     for (const p of both.decor) {
-      const tall = (p.family === 'bush' && p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      const tall = (p.family === 'bush' && 0.9 * p.scale >= 1) || p.family === 'boulder' || p.family === 'cedar' || p.family === 'old_olive';
+      if (p.family === 'bush' && 0.9 * p.scale < 1) expect(p.small, `bush ${(0.9 * p.scale).toFixed(2)} m at ${p.x},${p.z}`).toBe(true);
       if (tall) expect(p.small, `${p.family} at ${p.x},${p.z}`).toBeUndefined();
-      if (p.family === 'bush' && p.scale >= 1) tallBushes++;
+      if (p.family === 'bush' && 0.9 * p.scale >= 1) tallBushes++;
       if (todays.has(`${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`)) {
         kept++;
-        expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
+        // Today's objects keep their shadow, but for a cover's bush under a metre, which follows the bushes' rule.
+        if (p.family === 'bush' && 0.9 * p.scale < 1) expect(p.small, `today's low bush at ${p.x},${p.z}`).toBe(true);
+        else expect(p.small, `today's ${p.family} at ${p.x},${p.z}`).toBeUndefined();
       }
     }
-    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes 0.9 m tall or more, ${kept} of today's objects`);
+    note(`[small tel_marum] ${small.length} small objects of ${both.decor.length}: ${JSON.stringify(count)}; ${tallBushes} bushes a metre tall or more, ${lowBushes} small bushes on open ground, ${kept} of today's objects`);
+    expect(lowBushes).toBe(95);
     expect(tallBushes).toBeGreaterThanOrEqual(50);
     expect(kept).toBeGreaterThanOrEqual(300);
   });
@@ -1917,11 +1940,13 @@ describe('GH-3187 land on Medium and Low: less of the small growth, by the playe
   const medium = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'medium');
   const low = compose({ cliffs: 'blocks', plants: 'clumps' }, MAP, 'low');
   const known = new Set([...cliffs.decor, ...clumps.decor].map(key));
+  /** A small bush on open ground is a low bush of the plain (out of the sun's map, drawn on every preset), not the rim's. */
+  const onRock = (p: DecorPlacement): boolean => both.input.blocked[Math.floor(p.z) * both.input.width + Math.floor(p.x)] !== 0;
   /** The scrub against the walls: bushes that only a map with both keys draws, a metre tall or more. */
-  const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && p.small !== true && !known.has(key(p)));
+  const scrubOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.family === 'bush' && (p.small !== true || !onRock(p)) && !known.has(key(p)));
   /** What stands on the rims: every small plant, and the small stones of a gravel patch (0.25 of the model or under; a
    *  fallen stone is 0.3 or over). No `landform` here, so no shrub of a top's earth is among them. */
-  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || p.family === 'bush' || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
+  const rimOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'grass' || (p.family === 'bush' && onRock(p)) || (p.family === 'rock' && p.scale <= 0.25 + 1e-9)));
   const fallenOf = (list: readonly DecorPlacement[]): DecorPlacement[] => list.filter((p) => p.small === true && (p.family === 'slab' || (p.family === 'rock' && p.scale > 0.25 + 1e-9)));
 
   it('a map without the block is the same on every preset: no key, the same objects', () => {
@@ -1983,9 +2008,13 @@ const SIGHT_TILES = 700;
  * Bushes at the cliffs' feet over the four maps. The row they stood in before they were grouped held 519, and so did the
  * groups of one to four. The frame's cost on tel_marum_2 and tel_marum_3 (RL Old Mac, 27 Dec: +1.87 and +2.36 ms against a
  * ceiling of +0.85) took the groups down to one to three, as many groups as before: 354 bushes, two thirds.
+ *
+ * tel_marum_2's 95 ridge tiles one tile wide are no longer cut walls but humps of the ground (`ridgeHumps`): the scrub at
+ * their feet is the hump's own (69 bushes, held in `land-humps.test.ts`) and is not counted here, which leaves 262 at the
+ * walls that are still cut. 331 in all, where 354 stood.
  */
 let scrubPlants = 0;
-const SCRUB_PLANTS = 354;
+const SCRUB_PLANTS = 262;
 
 /**
  * THE THREE FAULTS of the first cut of these cliffs: a long wall ruled along one plane, a side wall of
@@ -2227,7 +2256,10 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
         const near = cliffTile(ctx, x, y).near;
         for (let k = 0; k < 40; k++) {
           const s = (dx !== 0 ? y : x) + (k + 0.5) / 40;
-          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * 1e-4 : s, dx !== 0 ? s : line + out * 1e-4, false);
+          // A one-tile ridge drawn as a hump stands at the ground ON the line and climbs steeply from it (1.5 mm in the first
+          // 0.3 mm), so its ground is read a thousand times nearer the line than open ground's.
+          const reach = input.humps && input.humps.mask[ny * width + nx] !== 0 ? 1e-7 : 1e-4;
+          const beyond = drawnAt(ny * width + nx, dx !== 0 ? line + out * reach : s, dx !== 0 ? s : line + out * reach, false);
           if (beyond === null) continue;
           // On a far line only a floor is read: rock there stands over the ground, and the side of a leaning face is not
           // an edge of the tile.
@@ -2429,7 +2461,9 @@ describe.each(['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as cons
     // are read along each wall line.
     const key = (p: DecorPlacement): string => `${p.family}|${p.variant}|${p.x}|${p.z}|${p.scale}`;
     const known = new Set([...compose({ cliffs: 'blocks' }, id as MapId).decor, ...compose({ plants: 'clumps' }, id as MapId).decor].map(key));
-    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)));
+    // The scrub at the foot of a one-tile ridge's hump is not a wall's: `land-humps.test.ts` holds its groups.
+    // (It stands on the open tile beside the ridge, so it is told by its own mark, `DecorPlacement.foot`.)
+    const scrub = compose({ cliffs: 'blocks', plants: 'clumps' }, id as MapId).decor.filter((p) => p.family === 'bush' && !known.has(key(p)) && p.foot !== true);
     const lines = new Map<string, number[]>();
     for (const p of scrub) {
       const tx = Math.floor(p.x);

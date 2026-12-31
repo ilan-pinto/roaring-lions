@@ -542,8 +542,10 @@ describe('mesh catalogue: decor families', () => {
     // of the change is dead weight and should be deleted rather than kept.
     const planned = decorFamiliesFor(parseMap(maps.tel_marum));
     expect([...planned].sort()).toEqual(['boulder', 'bush', 'grass', 'old_olive', 'rock', 'slab']);
-    // A highland map with no block still fetches the cedar.
-    expect([...decorFamiliesFor(parseMap(maps.tel_marum_2))].sort()).toContain('cedar');
+    // A highland map with no block still fetches the cedar (Tel Marum I carries the block; Qarn Hadid does not).
+    expect(parseMap(maps.qarn_hadid).land).toBeNull();
+    expect([...decorFamiliesFor(parseMap(maps.qarn_hadid))].sort()).toContain('cedar');
+    expect([...decorFamiliesFor(parseMap(maps.tel_marum_1))].sort()).not.toContain('cedar');
   });
 });
 

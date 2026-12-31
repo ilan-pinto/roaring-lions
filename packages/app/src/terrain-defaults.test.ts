@@ -24,6 +24,8 @@
  * plants in clumps and the old olive, a deliberate change to how those two maps draw. No other entry moved.
  * `tel_marum` was recorded again for GH-3293 (30 Dec 2026): Sarim's second missile line stands elsewhere, so the tiles
  * its trees keep clear of moved (`FORMED_UP` in tree-clear.ts). No other entry moved.
+ * `tel_marum_2` was recorded again for GH-3187's humps (28 Dec 2026): its 95 ridge tiles one tile wide are drawn as a
+ * hump of the ground, not as cut rock (`terrain/crown.ts` `ridgeHumps`). No other entry moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map
