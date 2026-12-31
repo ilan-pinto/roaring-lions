@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -247,6 +247,7 @@ import {
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
 import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
+import { footMuzzleWorld, pickFootShooter } from './units/foot-muzzle';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -4005,7 +4006,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -8152,6 +8154,8 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
+    // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
+    let shooterFig: FigureRig | null = null;
     if (squadRig) {
       const armed = squadRig.figures.filter((f) => f.shown && f.recoil !== null && f.spine !== null);
       // A launcher team's shot always comes from its launcher, and throws
@@ -8166,7 +8170,10 @@ export class ThreeRenderer implements Renderer {
       const pool = fromTube || fromGrenadeLauncher ? launchers : armed;
       if (pool.length > 0) {
         const shot = squadRig.shots++;
-        const fig = pool[(shot + (hashEntityId(e.shooter) % pool.length)) % pool.length];
+        // GH-3083: the turn goes round the men whose barrel bears on the target (`pickFootShooter`); with no measured rifles it is
+        // exactly the old `pool[(shot + hash % n) % n]`. The kick below and the muzzle read this one man.
+        const fig = pickFootShooter(pool, shot + (hashEntityId(e.shooter) % pool.length), tx, ty, this.curX[e.shooter], this.curY[e.shooter]);
+        shooterFig = fig;
         const kind = fig.recoil!;
         fig.kicks.push({
           at: shotS + shotJitterS(e.shooter, shot),
@@ -8253,6 +8260,19 @@ export class ThreeRenderer implements Renderer {
       mzX = m.x;
       mzY = m.y;
       mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + m.up;
+    } else if (
+      shooterFig !== null &&
+      shooterFig.weapon !== null &&
+      shooterFig.muzzleTip !== null &&
+      footMuzzleWorld(shooterFig.weapon, shooterFig.muzzleTip, this.curX[e.shooter], this.curY[e.shooter], this.scratchMuzzleWorld) !== null
+    ) {
+      // GH-3083: a foot soldier's shot leaves his OWN rifle, in the pose he is in (`units/foot-muzzle.ts`): the man who recoils for
+      // this shot, one matrix product, the bone's world matrix as of the last render. Falls through to the centre guess below for a
+      // team with no measured tip, a launcher team, a hidden man and a bone matrix that is not believable.
+      mzX = this.scratchMuzzleWorld.x;
+      mzY = this.scratchMuzzleWorld.z;
+      mzZ = this.scratchMuzzleWorld.y;
+      muzzleRaised = true;
     } else {
       mzX = this.curX[e.shooter] + Math.cos(facingRad) * barrelLen;
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
@@ -18913,7 +18933,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null

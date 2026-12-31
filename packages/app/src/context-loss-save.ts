@@ -9,7 +9,7 @@
  * never with the entry chunk.
  */
 import type { SuspendedMission } from './mission-save';
-import { readSuspended, writeSuspended, type KeyStore } from './mission-save-store';
+import { savedToKeep, writeSuspended, type KeyStore } from './mission-save-store';
 
 export type LossView =
   /** Not written yet: the card must not offer Reload, which would end the page before the save is there. */
@@ -31,14 +31,6 @@ export interface LossSaveDeps {
   show(view: LossView): void;
 }
 
-/** The mission whose stored save `record` must not replace unasked: another one, or this one further in. Null when the slot may be
- *  written, which includes a save that will not load. */
-function savedToKeep(store: KeyStore | null, record: SuspendedMission): string | null {
-  const r = readSuspended(store);
-  if (r.state !== 'ready') return null;
-  return r.record.missionId !== record.missionId || r.record.simTick > record.simTick ? r.record.missionId : null;
-}
-
 export async function saveAfterLoss(deps: LossSaveDeps): Promise<void> {
   if (deps.disposed()) return;
   deps.show({ kind: 'saving' });
@@ -51,9 +43,9 @@ export async function saveAfterLoss(deps: LossSaveDeps): Promise<void> {
   const write = (agreed: string | null): void => {
     if (deps.disposed()) return;
     const store = deps.store();
-    const kept = savedToKeep(store, record);
-    if (kept !== null && kept !== agreed) {
-      deps.show({ kind: 'ask', mission: kept, further: kept === record.missionId, replace: () => write(kept) });
+    const kept = savedToKeep(store, record.missionId, record.simTick);
+    if (kept !== null && kept.mission !== agreed) {
+      deps.show({ kind: 'ask', ...kept, replace: () => write(kept.mission) });
       return;
     }
     deps.show({ kind: writeSuspended(store, record).ok ? 'saved' : 'unsaved' });

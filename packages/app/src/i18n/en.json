@@ -133,6 +133,7 @@
   "pause.save.busy": "Saving\u2026",
   "pause.save.replace.title": "Replace your saved game?",
   "pause.save.replace.body": "{name} is saved now. Saving this mission replaces it, and it cannot be resumed afterwards.",
+  "pause.save.replace.further": "You have a save from further on in {name}. Saving now replaces it.",
   "pause.save.replace.action": "Replace",
   "pause.save.replace.declined": "Not saved. Your earlier saved game is unchanged.",
   "save.err.storage": "This browser would not keep the save. Free some space or turn off private browsing, then try again.",

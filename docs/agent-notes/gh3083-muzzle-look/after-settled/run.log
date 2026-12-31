@@ -1,0 +1,10 @@
+[muzzle-look] serving on :5183 (default)
+[muzzle-look] starting a dev server on :5183...
+inf_squad/kneel: entity 30, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 0.0 px (farthest 24.8), flash(ground)->nearest 2.4 px, rifle 10/11/12 px long, bearing off target 9/8/3 deg, recoiled 1/1/0
+  zoom 2.5: clip null, round->nearest muzzle 0.0 px (farthest 62.0), flash(ground)->nearest 6.0 px, rifle 26/29/30 px long, bearing off target 9/8/3 deg, recoiled 1/1/0
+sarim_rifles/kneel: entity 32, fired true, pinned flag 0
+  zoom 1: clip null, round->nearest muzzle 1.4 px (farthest 27.4), flash(ground)->nearest 3.7 px, rifle 11/11/11 px long, bearing off target 4/1/6 deg, recoiled 1/1/1
+  zoom 2.5: clip null, round->nearest muzzle 3.6 px (farthest 68.6), flash(ground)->nearest 9.3 px, rifle 27/29/27 px long, bearing off target 4/1/6 deg, recoiled 1/1/1
+[muzzle-look] dev server process group stopped.
+exit 0
