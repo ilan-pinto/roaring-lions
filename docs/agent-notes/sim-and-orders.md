@@ -2095,3 +2095,60 @@ Not closed, each constructed or seen: a player's stop order to both teams in mid
 that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
 would close all three and the valve's residue with them; it is not built.
+
+## Explosive devices (GH-7; the design is GH-2791, accepted 20 Dec 2026)
+
+A device is a hidden hazard on a tile, not a unit. It has its own table (`packages/sim/src/devices.ts`, `MAX_DEVICES` 16) and
+its own random stream (`dvRng`, salted with `DEVICE_RNG_SALT` so device `k` does not replay unit `k`). Its columns fold into
+`hash()` only once a device exists. `MissionRuntime.start()` places them after the mission's structures and before any force,
+owned by side 1, so a device's index is its place in `mission.devices`. `roadside_charge`: trigger 0.75 tiles, splash 1.6,
+damage 420, penetration 120, suppression 90, signature 0.15. Authoring rules: `docs/campaign/README.md`.
+
+**Spotting** (`stepDeviceContact`, at the end of `stepDetection`). No random draw.
+- A looker is a living ground unit of the side, on the surface and not down wounded.
+- A `defuse` team, unpinned, within 4 tiles with a clear line identifies at once.
+- Otherwise eyes within 3 tiles with a clear line accrue (optics × signature × linear falloff, `K_DEVICE`); the tunnel
+  ladder's thresholds move the state to suspected, then identified. An optics-1 squad at 2 tiles: suspected at tick 51,
+  identified at tick 216. An unidentified contact decays.
+- Identified latches.
+
+**Stop on find.** The tick a side identifies a device, each of its surface units moving within 5 tiles halts, before
+`stepMovement`. The halt drops more than the design said it would: queued waypoints, attack-move, stance, garrison or board
+goal, ordered target, formation, a medic's or repairer's job and a defuse of another device. A demolish or tunnel-charge
+order stays. The team ordered to defuse this device walks on. It happens once per side and device.
+
+**Going off** (`stepDevices`, directly after `stepMovement`; devices in index order, the lowest-id eligible unit).
+- Not the owner's side, civilians, aircraft, units below ground, garrisoned or carried, or a wounded man down. A ground
+  carrier is a unit itself and does set one off, whoever is aboard.
+- The trigger reports contact to its formation first (`fmPend`), so a dead lead unit still halts the group.
+- A soft unit takes the damage whole. A hull rolls against the lowest of its three arcs, on the device's stream, and the
+  component roll is on that stream too; a bounce restarts the regen delay and suppresses.
+- Then `splashDirect`, with no side filter: soft units of either side are hurt and hulls are only suppressed. Men this blast
+  wounds survive this blast (GH-2935, GH-2975).
+- The event is `deviceDetonated`, with the hull roll, never an `impact`. Nobody is credited.
+
+**Defuse.** `{ kind: 'defuse', ids, device }`; only `defuse` types, never aircraft, a carried or a buried team; a garrisoned
+one leaves the building. It is refused during set-up and dropped in a versus room (no mission, so no device).
+- A team within 1 tile is not walked. Any other goes to the device's own tile, or the first open neighbour.
+- `stepDefuse` runs after `stepTunnelCharge`. The clock counts only while the side has identified the device and the team is
+  within 1 tile, not pinned and not displaced; anything else puts it back to 0. 15 s unless the type authors `defuse_time_s`.
+- Done: `deviceDefused`, no blast.
+- The order ends with death, a rout, giving up, `move` or `attackMove`, `halt`, `setStance`, `attack`, `demolish`,
+  `chargeTunnel`, `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the
+  device being gone.
+- An accepted `repair` order ends it too (GH-3277); a refused one does not. No shipped type has both `defuse` and `repair`.
+- A Shift-appended move does not end it, whether the team is still walking or at work within reach of the device: the
+  move queues behind, and the team walks it once the device is cleared or gone (GH-3289). A plain move ends the order.
+
+**The ledger.** Side 0 identifying a tagged device adds the tag to `intel.marked_positions`; a device whose tag is already
+there starts identified for side 0. A `locate` objective counts units, not devices.
+
+**The app.** A suspected device draws a suspicion marker, a found one a marker with its trigger ring. With a `defuse` team selected, a right-click on a found device orders it; on a suspected one the click keeps its
+usual meaning and says to find it first. The defuse shows a progress ring, and both outcomes reach the feed. Not built: a
+Defuse button on the order row (GH-2884), a device cause in the loss feed, the device's hull roll in the debug roll
+overlay, shooting a found device until it goes off and a dozer clearing one by driving through (design 6.3), and the
+buried-charge blast art (GH-2887, held). A device does not damage structures.
+
+**Tests.** `devices.test.ts`, `devices-spotting.test.ts`, `devices-defuse.test.ts`, `devices-wounded.test.ts`,
+`officer-device.test.ts`; `DEVICE_WORLD_PIN` in `determinism.test.ts`. The device world's resume witness runs in
+`pnpm snapshot:witness`, not in `test:determinism`.

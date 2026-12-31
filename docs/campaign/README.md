@@ -261,6 +261,64 @@ tall and hides about 2.5 tiles; nothing draws under 1.2), so streets go on the c
 of tall buildings and most of a town is low. The geometry and the four authoring rules are in
 `ground-ladder.md` §15.
 
+## Explosive devices
+
+A mission may hide explosive devices on the enemy's side: `devices` in `mission.schema.json`, with the types in
+`data/devices.json` (one today, `roadside_charge`). An unfound device is not drawn; a suspected one shows a suspicion
+marker, and a found one a marker with its trigger ring. It goes off under the first opposing ground unit that comes within its trigger radius (0.75 tiles). A `defuse` team (`yahalom_squad`, the only
+one) finds it from 4 tiles with a clear line and clears it in 15 s. The rules of the sim are in
+`docs/agent-notes/sim-and-orders.md`, "Explosive devices".
+
+The word on screen is "explosive device", never "IED". No name, briefing, data file or comment describes how a device is
+made, placed or set off.
+
+### Where to put them
+
+From the device design (GH-2791, section 7, accepted 20 Dec 2026). They are rules of encounter design: where a player meets
+a device, and what makes that a decision rather than a toll.
+
+1. **On the player's route.** The streets before an objective, a shaft or a bunker, or an escort's route. A device nobody's
+   route crosses is decoration.
+2. **Part of an encounter.** It sits inside the sight of an authored `ambush` team, so clearing it is a fight the escort has
+   to win. A device with no fight around it is only a delay.
+3. **Findable.** Every device on a primary route has a fair chance of being found, in one of three ways:
+   - an earlier mission's recon marked it (below);
+   - a `defuse` team walks at the head of the advance;
+   - a watcher stands still within 3 tiles of it with a clear line. A column on the march does not spot one by eye.
+4. **Few.** 2 to 6 a mission. More than that and the mission is a minesweeper, not a battle.
+5. **Never a spawn trap, never on the civilians' flight route, and never the only way to a primary objective for a force
+   with no `defuse` team.**
+6. **Doctrine, never a people.** Names, tags and text follow the campaign's naming rule.
+
+**A find halts the column.** When the player's side identifies a device, every one of its units moving within 5 tiles
+stops, and loses its queued waypoints, attack-move, stance and formation. Plan escort and timed objectives knowing that.
+
+**Marking for a later mission.** The ledger's `intel.marked_positions` reveals a device whose `tag` it holds. A tag gets
+there when the player's side identifies an enemy placement or a device carrying it. So a town's recon can mark a later
+mission's device by sighting a unit: give the device that unit's tag. It must not be a unit's tag in the same mission.
+
+### What `validate:data` refuses
+
+`tools/validate_devices.mjs`: an unknown type; a repeated tag, or a unit placement's tag; a tile off the map, blocked, inside
+a structure the mission raises, or on the exit tile of a building a unit can garrison; a device within 4 tiles of the player's
+start, a `starting_force` body or the officer's start; devices with no `defuse` unit in `starting_force` or a `reinforce`
+trigger; more than 16. The validator reads the force as authored, before the start layout moves it:
+`tools/src/validate_devices.test.ts` checks the laid-out force, and a mission must pass both.
+
+### The example: Beit Sahwan IV
+
+`beit_sahwan_4_subterranean` issues two `yahalom_squad` and has three `roadside_charge`:
+
+| Tile | Tag | Where |
+|---|---|---|
+| (38, 21) | `bs_hvt_atgm` | the east haul road, 1.6 tiles from the RPG team `bs4_ambush_mouth_west` |
+| (38, 18) | `bs_technical_patrol` | the same road, further north |
+| (34, 10) | none | the pit gate |
+
+The haul road is the Eitan's only way to the shaft head, since the scree is a wall to a wheeled hull. The two tags are ones
+enemy placements carry in `beit_sahwan_1_recon`: a thorough recon starts both road devices found, and a rushed one starts all
+three unknown. The pit gate device is found only by a search or by eyes. `tools/src/bs4_devices.test.ts` holds this.
+
 ## Verification for narrative content
 
 ```bash
