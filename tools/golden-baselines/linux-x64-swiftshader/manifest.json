@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "2b3960a8a7dc99f89697dd42d1329d235f4bcafd",
-  "blessedAt": "2026-12-30T21:30:11.963Z",
-  "reason": "GH-3325 and GH-3187: the approved coastal ground on Beit Sahwan and calmer rock on Tel Marum; pictures checked from CI run 52830498842 before this bless",
+  "commit": "eb2e401d272cb20038ba2548b52d5c99df6c59f1",
+  "blessedAt": "2026-12-31T09:00:29.808Z",
+  "reason": "GH-3187: the curved Tel Marum cliffs the lead approved on 30 December; pictures are looked at in the review PR before use",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -109,7 +109,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "644c97add1a82377f018f8075a5c9f51143083645ec73737af63021ba0c5f2fc"
+      "sha256": "d344b10820a24abcbe3d7dfd490284809c58430a055675f75f5df0b8c3e7d437"
     },
     "aftermath": {
       "tick": 300,
@@ -179,7 +179,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "69e41a0efa2139f58c4cd75df0715edc6878bb1656d4268585663c942948e4a1"
+      "sha256": "887423f7a176b170c157f39fed9afb7d8095707f58640657cec86b481cf96eaf"
     }
   }
 }
