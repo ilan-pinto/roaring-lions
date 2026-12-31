@@ -68,13 +68,11 @@ function column(input: TerrainInput, px: number): [number, number] {
 }
 
 describe('GH-3393: the wet valley', () => {
-  it('lies mud along the water, and far less of it away from the water', () => {
-    // Falsify: `VALLEY_MUD_REACH` -> 0: the bank reads as the plain.
+  it('lies silt on a rim at the water and nowhere a unit stands off it', () => {
+    // Falsify: `VALLEY_MUD_REACH` -> 0 (no rim), or -> 2.2 with `VALLEY_MUD_FULL` 0.9 (the first picture's, which hid the Sarim).
     const wet = grid(true, false);
-    const bank = column(wet, 4.7)[0];
-    const plain = column(wet, 10.5)[0];
-    expect(bank).toBeGreaterThan(170);
-    expect(plain).toBeLessThan(bank * 0.55);
+    expect(column(wet, 4.15)[0]).toBeGreaterThan(120);
+    for (let px = 4.75; px < W; px += 0.5) expect(column(wet, px)[0], `x ${px}`).toBe(0);
   });
 
   it('lies wet stones at the water\'s edge only', () => {
@@ -104,7 +102,7 @@ describe('GH-3393: the wet valley', () => {
     const clear = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 4; x < 9; x++) clear[y * W + x] = 2;
     const camp = { ...grid(true, false), treeClear: clear };
-    expect(column(camp, 4.7)[0]).toBe(0);
+    expect(column(camp, 4.15)[0]).toBeLessThan(5);
   });
 
   it('gathers plants at the water, in a valley only', () => {
