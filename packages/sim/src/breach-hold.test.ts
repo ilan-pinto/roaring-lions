@@ -123,7 +123,9 @@ function world(body?: typeof BODY): World {
     },
     standing: (s) => sim.structures.alive[s] === 1,
     from(s) {
-      const [x, y] = origin.get(s)!;
+      const at = origin.get(s);
+      if (!at) throw new Error(`house ${s} was not added here`);
+      const [x, y] = at;
       const px = fx.toNumber(sim.state.posX[squad]);
       const py = fx.toNumber(sim.state.posY[squad]);
       return Math.min(...[x + 0.5, x + 1.5].flatMap((tx) => [y + 0.5, y + 1.5].map((ty) => Math.hypot(tx - px, ty - py))));
