@@ -2,7 +2,7 @@
 
 Written by `python3 tools/sound_review.py` from `data/audio.json` and the files. Do not edit by hand.
 
-**97 sounds on disk** (each also ships as `.m4a`, except the theme): 32 synthesised, 21 AI-generated, 44 real recordings.
+**96 sounds on disk** (each also ships as `.m4a`, except the theme): 32 synthesised, 20 AI-generated, 44 real recordings.
 
 **Heard often and still synthesised (9, marked ⚠):** Button click, Order refused, Small alert, Important alert, Standing tank engine (B), Driving tank engine (A), Tank tracks (A), Standing wheeled engine (A), Driving wheeled engine (A).
 
@@ -69,9 +69,8 @@ Written by `python3 tools/sound_review.py` from `data/audio.json` and the files.
 | **Voices** | | | | | |
 | Air missile 1 | real recording | 1 | 1.8 s | -17 |  |
 | Air missile 2 | real recording | 1 | 2.3 s | -18 |  |
-| Understood 1 | AI-generated | 1 | 1.0 s | -20 |  |
+| Understood 1 | real recording | 1 | 1.5 s | -19 |  |
 | Understood 2 | real recording | 1 | 1.5 s | -19 |  |
-| Understood 3 | real recording | 1 | 1.5 s | -19 |  |
 | Announcer: defeat | real recording | 1 | 0.8 s | -21 |  |
 | Announcer: medic | real recording | 1 | 1.0 s | -20 |  |
 | Announcer: mission start | real recording | 1 | 1.7 s | -18 |  |

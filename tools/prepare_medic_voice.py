@@ -312,7 +312,7 @@ def register_row(variants, date, run_date, own=False):
         f"`tools/voice_prep.py`, checked and written by `tools/prepare_medic_voice.py` | ElevenLabs; ffmpeg "
         f"| **Yes**: ElevenLabs speech "
         f"| Declared `LicenseRef-owned`, credit Ilan Pinto; commercial use cleared: a paid ElevenLabs plan (tier not named), "
-        f"stated by the lead when he ran the prepare step with `--paid-plan` on {run_date} (the five older voice takes, "
+        f"stated by the lead when he ran the prepare step with `--paid-plan` on {run_date} (the older voice takes, "
         f"item 2, stay unconfirmed) | `data/audio.json` `voices.lines[\"{KEY}\"]`, `voices.announcements.events.medic` |"
     )
 
