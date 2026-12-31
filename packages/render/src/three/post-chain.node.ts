@@ -521,7 +521,9 @@ export function createNodeAoStage(deps: NodeAoDeps): NodeAoStage {
   const stands = new WeakMap<THREE.Material, InstanceType<typeof W.NodeMaterial>>();
   const twoSidedFor = (mesh: THREE.Mesh): THREE.Material | undefined => {
     const own = mesh.material;
-    const source = Array.isArray(own) ? own.find((m) => m.side === THREE.DoubleSide) : own.side === THREE.DoubleSide ? own : undefined;
+    // The ground twin is left to the override though the frame draws it two-sided (`rlAoOneSided`, `terrain/mesh.ts`).
+    const bothSides = (m: THREE.Material): boolean => m.side === THREE.DoubleSide && (m as { rlAoOneSided?: boolean }).rlAoOneSided !== true;
+    const source = Array.isArray(own) ? own.find(bothSides) : bothSides(own) ? own : undefined;
     if (source === undefined) return undefined;
     const moved = (source as { positionNode?: TslNode | null }).positionNode ?? null;
     let stand = stands.get(source);

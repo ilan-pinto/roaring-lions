@@ -117,6 +117,10 @@ yours; each one records what the next phase inherits.
   The G-buffer also draws a two-sided mesh from both sides (the override material is front-faced): the textured
   Meshy hulls are two-sided with winding that is not all outward, so the AO's own depth had holes in them and their
   panels took the shade of what lay under (a jagged stain on a tank's rear deck). That change shows far from edges.
+  **The ground is left out** (`GroundMaterial.rlAoOneSided`, copied onto the node twin): it is two-sided for the
+  frame too, and drawn so into the G-buffer it smeared soft black down Tel Marum's shaded rock walls (CI's `relief`
+  view; 800 pixels to near black against dev, 57 with the ground back on the override). A new two-sided world surface
+  wants the same question asked, and `relief` looked at.
   **The node composite (`post-chain.node.ts`) does the same**, over the same maths (`aoUpsampleOps`, handed in through
   `AoMaths`). It had the same two faults: its denoise runs at the frame's size over a low depth read by screen position
   alone, and three 0.186.1 copies a source's side onto an override material for shadows only. Its full-size denoise is

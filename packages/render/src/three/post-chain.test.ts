@@ -25,6 +25,7 @@ import { GTAOPass as THREE_GTAOPass } from 'three/addons/postprocessing/GTAOPass
 import type { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { QUALITY_PRESETS } from '../quality';
 import { bloomPassFor, QuarterBloomPass } from './bloom';
+import { GroundMaterial } from './terrain/mesh';
 import type { Pass } from 'three/addons/postprocessing/Pass.js';
 
 /**
@@ -459,6 +460,24 @@ describe('createPostChain', () => {
     expect(world.material).toBe(own);
     target.dispose();
     pass.dispose();
+  });
+
+  // GH-3437: the ground is two-sided for the frame as well, but drawn two-sided into the G-buffer it smeared black down the rock
+  // walls (Tel Marum). It keeps the front-faced override, as before the two-sided draw.
+  it('leaves the two-sided ground to the override, so only the other two-sided meshes are drawn from both sides', () => {
+    const { scene, pass, world } = aoOverScene();
+    const ground = new GroundMaterial();
+    world.material = ground;
+    let seen: THREE.Material | THREE.Material[] | undefined;
+    const renderer = fakeRendererWithShadows(scene, () => (seen = world.material));
+    const target = new THREE.WebGLRenderTarget(8, 6);
+    pass.render(renderer, target, target, 0, false);
+
+    expect(ground.side).toBe(THREE.DoubleSide);
+    expect(seen).toBe(ground);
+    target.dispose();
+    pass.dispose();
+    ground.dispose();
   });
 
   describe('GH-3437: the depth the AO upsample reads', () => {

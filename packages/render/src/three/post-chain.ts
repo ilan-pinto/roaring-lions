@@ -336,7 +336,9 @@ class WorldGTAOPass extends GTAOPass {
       if (!object.visible || !mesh.isMesh) return;
       const cutAo = (object.userData as { rlCutAo?: THREE.Material }).rlCutAo;
       const own = mesh.material;
-      const twoSided = Array.isArray(own) ? own.some((m) => m.side === THREE.DoubleSide) : own.side === THREE.DoubleSide;
+      // The ground is left to the override though the frame draws it two-sided (`rlAoOneSided`, `terrain/mesh.ts`).
+      const bothSides = (m: THREE.Material): boolean => m.side === THREE.DoubleSide && (m as { rlAoOneSided?: boolean }).rlAoOneSided !== true;
+      const twoSided = Array.isArray(own) ? own.some(bothSides) : bothSides(own);
       const stand = cutAo ?? (twoSided ? this.twoSidedNormal : undefined);
       if (stand !== undefined) {
         swapped.push([mesh, own]);

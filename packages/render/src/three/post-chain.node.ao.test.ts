@@ -13,6 +13,9 @@ import {
   type NodeAoDeps,
 } from './post-chain.node';
 import { seededAoNoiseTexture } from './ao-occluder';
+import { MATERIAL_MATHS } from './material-maths';
+import { GroundMaterial } from './terrain/mesh';
+import { createNodeGroundMaterial } from './terrain/mesh.node';
 import { createOrthoAwareGtao } from './gtao-ortho.node';
 import { AO_MATHS, OUTPUT_MATHS } from './output-maths';
 import { QUALITY_PRESETS } from '../quality';
@@ -553,6 +556,20 @@ describe('the node AO pre-pass draws a two-sided mesh from both sides', () => {
     const second = t.draw().material as Stand;
     expect(second).toBe(stand);
     expect(second.positionNode).toBe(source.positionNode);
+  });
+
+  it('leaves the two-sided ground twin to the override, as the legacy pass does', async () => {
+    const owner = new GroundMaterial();
+    const t = await drawn((deps, scene) => {
+      const twin = createNodeGroundMaterial({ W: deps.W, TSL: deps.TSL, maths: MATERIAL_MATHS.ground }, owner);
+      const mesh = new THREE.Mesh(world().terrain.geometry, twin);
+      scene.add(mesh);
+      return mesh;
+    });
+    const source = t.mesh.material as Stand;
+    expect(source.side).toBe(THREE.DoubleSide);
+    expect(t.draw().material).toBe(source);
+    owner.dispose();
   });
 
   it('keeps a two-sided see-through mesh hidden rather than drawing it two-sided', async () => {

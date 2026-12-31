@@ -1662,6 +1662,9 @@ export function landTexture(field: { readonly size: number; readonly data: Uint8
 }
 
 export class GroundMaterial extends THREE.MeshStandardMaterial {
+  /** GH-3437: the AO G-buffer draws a two-sided mesh from both sides, for the textured hulls. Not the ground: drawn so, it smeared
+   *  black down the rock walls (Tel Marum). Both post chains read this; the node twin copies it. */
+  readonly rlAoOneSided = true;
   readonly uniforms: Record<string, THREE.IUniform>;
   /** True for a wet ground (GH-871 P4): `THEME_WET` is defined, the wet
    *  uniforms exist and the program is `rl-ground-wet`. */
