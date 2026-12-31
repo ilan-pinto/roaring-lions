@@ -739,6 +739,10 @@ export const STRUCT_DAMAGE = new Int32Array([
 export const DEMO_SECONDS = 5;
 /** How close the team must be to a structure tile: squared tiles, Q16.16. */
 export const DEMO_RANGE_SQ = 262144; // 4.0 tile^2 = 2 tiles
+/** GH-3435: how far a team held after a breach must be from every building it could level before the hold ends. Wider
+ *  than `DEMO_RANGE_SQ` on purpose: a team that stopped at the edge of reach walks just past it on its way round a
+ *  corner (2.14 tiles seen) and comes back. Squared tiles, Q16.16. */
+export const DEMO_CLEAR_RANGE_SQ = 409600; // 6.25 tile^2 = 2.5 tiles
 /** How close a unit must be to walk in the door: squared tiles, Q16.16. */
 export const GARRISON_ENTER_RANGE_SQ = 147456; // 2.25 tile^2 = 1.5 tiles
 /** Suppression radius squared when a building comes down, Q16.16 tile². */

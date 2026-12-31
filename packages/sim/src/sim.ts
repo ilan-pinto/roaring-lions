@@ -57,6 +57,7 @@ import {
   footSlowFor,
   STRUCT_DAMAGE,
   DEMO_SECONDS,
+  DEMO_CLEAR_RANGE_SQ,
   DEMO_RANGE_SQ,
   GARRISON_ENTER_RANGE_SQ,
   COLLAPSE_SHOCK_SQ,
@@ -2445,11 +2446,13 @@ const DEMO_MODE_NONE = 0;
 /** On a breach order (the `breach` mode of `demolish`). */
 const DEMO_MODE_BREACH = 1;
 /** A demolisher that has breached, or whose breach ended, or that took a repair order (GH-3290, `repairHolds`): no automatic
- *  demolition until an order sends it somewhere. `halt`, a held stance and a fire order keep the hold (design section 8,
+ *  demolition until an order sends it somewhere and it has stepped away (`DEMO_MODE_LEAVING`). `halt`, a held stance and a
+ *  fire order keep the hold (design section 8,
  *  trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
 /** GH-3435: such a squad that an order has sent somewhere and that has not yet stepped away. Held as `DEMO_MODE_BREACHED`
- *  is, until no building it could ever level on its own is within its reach (`buildingInReach`, read by `stepDemolition`). */
+ *  is, until no building it could ever level on its own is within `DEMO_CLEAR_RANGE_SQ` of it (`stillAtBuilding`, read by
+ *  `stepDemolition`). */
 const DEMO_MODE_LEAVING = 3;
 
 export class Sim {
@@ -11090,7 +11093,7 @@ export class Sim {
   /**
    * GH-3031: unit `i`'s breach is over and it STAYS where the breach was: the charge fired, there was nothing to breach,
    * the building fell to someone else, the unit broke, or the player stopped it (`halt`, a held stance). A demolisher
-   * is then held off the automatic demolition (`DEMO_MODE_BREACHED`) until an order sends it somewhere: without the hold a
+   * is then held off the automatic demolition (`DEMO_MODE_BREACHED`) until an order sends it somewhere and it has stepped away: without the hold a
    * demo squad whose breach ended would level, one demolition time later and at the full price, the very house the
    * player ordered left standing (design section 8, trap 2). A unit that is no demolisher has no automatic demolition to
    * be held off, and keeps mode 0.
@@ -11103,7 +11106,7 @@ export class Sim {
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
    * automatic demolition (`DEMO_MODE_BREACHED`) starts to step away (GH-3435, `DEMO_MODE_LEAVING`): the hold ends when it
-   * has left the reach of every building, not when the order is given, or a squad that stops to fire at the door levels
+   * is clear of every building (`stillAtBuilding`), not when the order is given, or a squad that stops to fire at the door levels
    * the house it has just breached. Called by every order that clears `demolishOrder` but the fire order (`attack`, which
    * holds: `breachStops`) and the repair order (GH-3290, which holds too: `repairHolds`), `garrison` and `load` among them
    * (through `dropJob`). A queued move does the same when its leg is taken (`advanceLeg`), not when it is given. A
@@ -11121,24 +11124,26 @@ export class Sim {
    * GH-3031: `halt`, a held stance or a fire order (`attack`) reached unit `id`: none of them sends it anywhere. A breach
    * it was on is over (a halted team must not blow the charge), and a demolisher is HELD, not released: the player who
    * stops a breach, or a squad standing at a house it breached, has not asked for the house to come down. Only an order
-   * that moves the unit releases the hold.
+   * that moves the unit starts it stepping away (`breachOrderEnds`).
    *
    * The fire order is here by the lead's ruling of 23 Dec. It used to release the squad, and a squad whose target was
    * already in range did not walk: it levelled the house it was breaching, or had breached, one demolition time later
    * and at the full price, on a click the player meant for a passing enemy. A squad that does walk to its target keeps
-   * the hold on the way: it levels nothing until an order sends it somewhere.
+   * the hold on the way: it levels nothing until an order sends it somewhere and it has stepped away.
    */
   private breachStops(id: number): void {
     if (!this.breachLive) return;
     if (this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
     // GH-3435: stopped before it got away, the squad is held as it was before the order that was sending it off.
-    else if (this.demoMode[id] === DEMO_MODE_LEAVING) this.demoMode[id] = DEMO_MODE_BREACHED;
+    // A squad aboard a carrier is not at the wall: the halt leaves it stepping away, and it is released as it is driven off.
+    else if (this.demoMode[id] === DEMO_MODE_LEAVING && this.carriedBy[id] < 0) this.demoMode[id] = DEMO_MODE_BREACHED;
   }
 
   /**
    * GH-3290 (the manager's ruling, 28 Dec 2026): an accepted `repair` reached unit `id`. A breach it was on is over with no
    * charge, as under `halt`, and a demolisher is HELD off the automatic demolition from this tick: through the job, and
-   * after it until an order sends it somewhere (`breachOrderEnds`) or designates a building (`demolish` writes the mode).
+   * after it until an order sends it somewhere and it has stepped away (`breachOrderEnds`), or designates a building
+   * (`demolish` writes the mode).
    * A player who asked for a repair did not ask for the house beside the tank to fall, during the job or five seconds
    * after it. A squad already held since a breach stays held (the order used to release it). The hold is the breach's own
    * mode, so `halt`, a held stance and a fire order keep it, exactly as after a breach.
@@ -11269,7 +11274,7 @@ export class Sim {
         this.fieldRef[j] = -1;
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
-      // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
+      // neighbour until an order sends it away (design section 8, trap 2). Before the queue, whose first leg does.
       if (this.unitTypes[this.typeIdx[j]].canDemolish) this.demoMode[j] = DEMO_MODE_BREACHED;
       if (!walksIn) this.releaseQueue(j);
     }
@@ -16318,12 +16323,12 @@ export class Sim {
     return this.stOwner[s] !== side;
   }
 
-  /** GH-3435: whether any standing building `autoTakes` for unit i's side is within its demolition reach. One with a
+  /** GH-3435: whether any standing building `autoTakes` for unit i's side is within `DEMO_CLEAR_RANGE_SQ` of it. One with a
    *  friendly inside counts: he may walk out while the squad is still beside it. */
-  private buildingInReach(i: number): boolean {
+  private stillAtBuilding(i: number): boolean {
     for (let s = 0; s < this.structureCount_; s++) {
       if (this.stAlive[s] === 0 || !this.autoTakes(s, this.side[i])) continue;
-      if (this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ) return true;
+      if (this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_CLEAR_RANGE_SQ) return true;
     }
     return false;
   }
@@ -16346,9 +16351,9 @@ export class Sim {
       // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
       const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
       if (!type.canDemolish && !breaching) continue;
-      // GH-3435: the hold ends once the squad has stepped away. Read before the automatic search, so a squad released on
-      // this tick has, by the same measure, nothing in reach to take.
-      if (this.breachLive && this.demoMode[i] === DEMO_MODE_LEAVING && !this.buildingInReach(i)) this.demoMode[i] = DEMO_MODE_NONE;
+      // GH-3435: the hold ends once the squad has stepped away. Read before the automatic search: a squad released on
+      // this tick is farther from every building than that search reaches.
+      if (this.breachLive && this.demoMode[i] === DEMO_MODE_LEAVING && !this.stillAtBuilding(i)) this.demoMode[i] = DEMO_MODE_NONE;
       // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
       // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
       // was no longer pinned. Any count on him is thrown away, as a pinned man's is.

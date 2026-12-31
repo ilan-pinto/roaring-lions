@@ -45,6 +45,15 @@ const HULL: UnitTypeJson = {
   weapons: [],
 };
 
+const CARRIER: UnitTypeJson = {
+  id: 'bh_carrier',
+  role: 'apc',
+  hull: { hp: 900, armor: { front: 40, side: 30, rear: 20 }, transport_slots: 4 },
+  mobility: { speed_tiles_s: 1.5 },
+  sensors: SENSORS,
+  weapons: [],
+};
+
 const HOUSE: StructureTypeJson = { id: 'bh_house', hp_per_tile: 100, garrison_slots: 4, rubble_cover: 1, roe_penalty: 6 };
 const FENCE: StructureTypeJson = { id: 'bh_fence', hp_per_tile: 50, per_tile: true, low_profile: true, rubble_cover: 0 };
 
@@ -85,7 +94,7 @@ function world(body?: typeof BODY): World {
   const sim = new Sim({ seed: 0x3435, width: W, height: H, capacity: 24, breach: true });
   const types: Record<string, number> = {};
   const given = (t: UnitTypeJson): UnitTypeJson => (body && t !== HULL ? { ...t, mobility: { ...t.mobility, footprint: body } } : t);
-  for (const t of [SQUAD, MEN, HULL]) types[t.id] = sim.addUnitType(given(t));
+  for (const t of [SQUAD, MEN, HULL, CARRIER]) types[t.id] = sim.addUnitType(given(t));
   const houseType = sim.addStructureType(HOUSE);
   const origin = new Map<number, [number, number]>();
   const addHouse = (x: number, y: number): number => {
@@ -387,5 +396,68 @@ describe('GH-3435: with bodies', () => {
     w.run(300);
     expect(w.standing(w.house)).toBe(true);
     expect([priv(w.sim).demoMode[w.squad], priv(w.sim).demoMode[second]]).toEqual([3, 3]);
+  });
+});
+
+describe('GH-3435: how far "stepped away" is', () => {
+  // Mutation: the hold released at the demolition reach itself. This walk back to the same house leaves reach by a
+  // fraction of a tile on its way round, and the squad then levels the house.
+  it('a walk that swings just past its reach and comes back keeps the hold', () => {
+    const w = world();
+    breaching(w);
+    w.sim.queueCommand({ kind: 'halt', ids: [w.squad] });
+    w.run(2);
+    w.sim.queueCommand({ kind: 'move', ids: [w.squad], x: fx.from(19.5), y: fx.from(12) });
+    let farthest = 0;
+    for (let t = 0; t < 200; t++) {
+      w.run(1);
+      farthest = Math.max(farthest, w.from(w.house));
+    }
+    expect(farthest, 'it did leave reach on the way').toBeGreaterThan(2);
+    expect(w.from(w.house), 'and ended within it').toBeLessThanOrEqual(2);
+    expect(w.standing(w.house)).toBe(true);
+    expect(w.mode()).toBe(3);
+  });
+
+  // Mutation: the release radius widened to 3 tiles.
+  it('a squad that ends nearly three tiles off has stepped away', () => {
+    const w = world();
+    breached(w);
+    w.order(17.75, 9.5);
+    w.run(200);
+    expect(w.from(w.house)).toBeGreaterThan(2.5);
+    expect(w.from(w.house)).toBeLessThan(3);
+    expect(w.mode()).toBe(0);
+  });
+
+  // Mutation: `breachStops` putting a carried squad back to mode 2.
+  it('a halt given aboard a carrier beside the house does not hold the squad after it is driven off', () => {
+    const w = world();
+    breaching(w);
+    w.sim.queueCommand({ kind: 'halt', ids: [w.squad] });
+    w.run(2);
+    const carrier = w.sim.spawn(w.types[CARRIER.id], 0, fx.from(18.5), fx.from(11.5));
+    w.run(2);
+    w.sim.queueCommand({ kind: 'load', ids: [w.squad], carrier });
+    w.until('aboard', () => w.sim.state.carriedBy[w.squad] === carrier);
+    expect([w.mode(), w.from(w.house) <= 2.5]).toEqual([3, true]);
+    w.sim.queueCommand({ kind: 'halt', ids: [w.squad] });
+    w.run(2);
+    expect(w.mode()).toBe(3);
+    w.sim.queueCommand({ kind: 'move', ids: [carrier], x: fx.from(5.5), y: fx.from(15.5) });
+    w.until('driven off', () => w.from(w.house) > 6);
+    expect(w.mode()).toBe(0);
+  });
+
+  // Mutation: `advanceLeg` leaving a held squad in mode 2 (a patrol's legs are taken there, so the patrol releases it).
+  it('a patrol given while the squad is stepping away lets it go on stepping away', () => {
+    const w = world();
+    breached(w);
+    w.order(5.5, 9.6);
+    w.until('out of the house', () => priv(w.sim).garrisonedIn[w.squad] < 0);
+    expect(w.mode()).toBe(3);
+    w.sim.queueCommand({ kind: 'setStance', ids: [w.squad], stance: 'patrol', waypoints: [[fx.from(7.5), fx.from(9.6)], [fx.from(6.5), fx.from(9.6)]] });
+    w.until('clear of the house', () => w.from(w.house) > 6);
+    expect(w.mode()).toBe(0);
   });
 });

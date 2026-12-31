@@ -1050,7 +1050,7 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     if (homeX[i] < 0 || homeX[i] >= (self.width as number) * ONE || homeY[i] < 0 || homeY[i] >= (self.height as number) * ONE) throw new SnapshotRefused(`unit ${i}: a home off the map`);
     if ((self.airState as Uint8Array)[i] === AIR_LANDING && (self.airTimer as Uint16Array)[i] === 0) throw new SnapshotRefused(`unit ${i}: coming down with no time left`);
   }
-  // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
+  // GH-3031: the breach columns. A mode is 0, 1, 2 or 3 (GH-3435), and a slot past the unit count holds none. `breachLive` is latched by the
   // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two
   // peers unseen (the officer columns' reason), and a world built without the option (`breachOpen`) refuses every breach
   // order, so no unit of its can be ON a breach (mode 1). GH-3290: such a world can still have latched, and can hold mode 2:
