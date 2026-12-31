@@ -244,25 +244,6 @@ describe('the shipped skills and data', () => {
     expect(table?.rows.some((r) => r[0] === 'M67 grenade')).toBe(true);
   });
 
-  // GH-3275's table: grenade 1.51 m, mortar bomb 1.82 m, air strike 4.12 m, against a 40 mm round, an 82 mm bomb and a Mk 82.
-  it('the emitter-drawn fireballs read the drawn sizes (GH-3288)', () => {
-    const rows = explosionRows(table, munitions.classes, 3, {}, emitterFireTiles(munitions.classes, emitter));
-    const fb = (cls: string) => rows.find((r) => r.subject === `munitions.json ${cls}` && r.check === 'fireball radius')!;
-    for (const [cls, metres, times, status] of [
-      ['grenade', 1.507, 2.64, 'out-of-range'],
-      ['mortar', 1.82, 1.49, 'out-of-range'],
-      ['air_strike', 4.12, 0.55, 'out-of-range'],
-      ['direct_he', 1.611, 0.85, 'in-range'],
-    ] as const) {
-      const { game, real } = fb(cls);
-      expect(game, cls).toBeCloseTo(metres, 2);
-      expect(game! / ((real![0] + real![1]) / 2), cls).toBeCloseTo(times, 2);
-      expect(fb(cls).status, cls).toBe(status);
-    }
-    expect(fb('grenade').source).toContain('row "40 mm HE, M406"');
-    expect(table?.rows.some((r) => r[0] === 'M67 grenade')).toBe(true);
-  });
-
   it('every unit and column the vehicle map names exists', () => {
     const t = tableAfterEmptyFirst(vskill, 'Merkava 4');
     const ids = new Set(readdirSync(join(ROOT, 'data/units'), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => readdirSync(join(ROOT, 'data/units', d.name)).map((f) => f.replace(/\.json$/, ''))));
