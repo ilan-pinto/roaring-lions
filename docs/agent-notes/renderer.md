@@ -113,10 +113,15 @@ yours; each one records what the next phase inherits.
   the test and lost its shade. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
   so `WorldGTAOPass` copies it into the OTHER composer target's depth texture first (no new memory; sampling it in
   place is a feedback loop that drops the draw). `createPostChain` reads which buffer the scene went to off the render
-  pass each frame. The node composite is unchanged: it denoises at full size, a different fault surface.
+  pass each frame.
   The G-buffer also draws a two-sided mesh from both sides (the override material is front-faced): the textured
   Meshy hulls are two-sided with winding that is not all outward, so the AO's own depth had holes in them and their
   panels took the shade of what lay under (a jagged stain on a tank's rear deck). That change shows far from edges.
+  **The node composite (`post-chain.node.ts`) does the same**, over the same maths (`aoUpsampleOps`, handed in through
+  `AoMaths`). It had the same two faults: its denoise runs at the frame's size over a low depth read by screen position
+  alone, and three 0.186.1 copies a source's side onto an override material for shadows only. Its full-size denoise is
+  still the plain read; a second denoise at the AO's size (`low`) gives the four taps. Its two-sided stand-in is one
+  material per source, because `allowOverride` false also skips the override's copy of `positionNode`.
   **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
   smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
   `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as

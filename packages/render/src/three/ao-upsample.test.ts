@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { AO_UPSAMPLE_GLSL, aoDepthPerUv, aoDepthTolerance } from './ao-upsample';
+import { AO_UPSAMPLE_GLSL, aoDepthPerUv, aoDepthTolerance, aoDepthWeightOps, aoTapWeightOps, aoUpsampleOps } from './ao-upsample';
+import { NUMBER_OPS as O } from './fog-ops';
 import { dimetricCamera } from './camera';
 
 interface GlslTwin {
@@ -234,3 +235,45 @@ describe('the surface test still refuses what stands clear of the tap\'s surface
   });
 });
 
+
+// The node twin builds its composite from these (`post-chain.node.ts`), so they are held to the shader's own text.
+describe('the Ops copy of the upsample maths (the node twin)', () => {
+  const tol = 0.001;
+  it('weighs a depth, a surface and the four taps as written', () => {
+    expect(aoDepthWeightOps(O, 0.4, 0.4009, tol)).toBe(1);
+    expect(aoDepthWeightOps(O, 0.4, 0.4015, tol)).toBeCloseTo(0.5, 6);
+    expect(aoDepthWeightOps(O, 0.4, 0.45, tol)).toBe(0);
+    // A face running 0.003 of depth between the tap and the pixel, seen nearly edge-on: the pixel is on its plane.
+    expect(aoTapWeightOps(O, 0.403, 0.4, tol, 0.0031, 0, 0.7, 0, 0.7233)).toBe(1);
+    expect(aoTapWeightOps(O, 0.4, 0.45, tol, 0, 0, 0, 0, 1)).toBe(0);
+    // All four taps match: the plain read, untouched. None match: no shade.
+    expect(aoUpsampleOps(O, 0.7, 0.25, 0.75, [0.1, 0.2, 0.3, 0.4], [1, 1, 1, 1])).toBe(0.7);
+    expect(aoUpsampleOps(O, 0.7, 0.25, 0.75, [0.1, 0.2, 0.3, 0.4], [0, 0, 0, 0])).toBe(1);
+    // One tap matches: its value.
+    expect(aoUpsampleOps(O, 0.7, 0.5, 0.5, [0.1, 0.2, 0.3, 0.4], [0, 1, 0, 0])).toBeCloseTo(0.2, 2);
+  });
+
+  it('agrees with the GLSL text over a grid of depths, offsets, normals and weights', () => {
+    const g = twin();
+    let checked = 0;
+    for (const dp of [0.4, 0.4008, 0.4015, 0.403, 0.45]) {
+      for (const [dx, dy] of [[0, 0], [0.0031, 0], [0, -0.0022], [0.001, 0.0015]]) {
+        for (const [nx, ny, nz] of [[0, 0, 1], [0.7, 0, 0.7233], [0, -0.99, 0.14], [0.5, 0.5, 0.7071]]) {
+          const want = g.rlAoTapWeight(dp, 0.4, tol, dx, dy, nx, ny, nz);
+          expect(aoTapWeightOps(O, dp, 0.4, tol, dx, dy, nx, ny, nz)).toBeCloseTo(want, 12);
+          checked++;
+        }
+      }
+    }
+    for (const w of [[1, 1, 1, 1], [0, 1, 0.5, 1], [0, 0, 0, 0], [0.2, 0.9, 0.4, 0.05]] as Taps[]) {
+      for (const fx of [0.125, 0.375, 0.875]) {
+        for (const fy of [0.125, 0.625]) {
+          const ao: Taps = [0.95, 0.5, 0.7, 0.3];
+          expect(aoUpsampleOps(O, 0.62, fx, fy, ao, w)).toBeCloseTo(g.rlAoUpsample(0.62, fx, fy, ...ao, ...w), 12);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBe(104);
+  });
+});

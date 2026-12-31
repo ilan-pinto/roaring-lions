@@ -10,6 +10,7 @@
  * The GLSL is scalar on purpose, so `ao-upsample.test.ts` runs the very text the shader compiles. Presentation only.
  */
 import * as THREE from 'three';
+import type { Ops } from './fog-ops';
 
 /**
  * How far a tap's depth may stand from the pixel's and still count in full, in AO texels of the world. Two: flat ground under the
@@ -76,4 +77,44 @@ export function aoDepthPerUv(camera: THREE.Camera, target: THREE.Vector2): THREE
   const ortho = camera as THREE.OrthographicCamera;
   const span = ortho.far - ortho.near;
   return target.set(2 / (ortho.projectionMatrix.elements[0] * span), 2 / (ortho.projectionMatrix.elements[5] * span));
+}
+
+/** The four low-size taps, in the order the shader takes them: (0,0), (1,0), (0,1), (1,1). */
+export type AoTaps<T> = readonly [T, T, T, T];
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The same maths against `Ops<T>` (`fog-ops.ts`), for the node twin (`post-chain.node.ts`), which builds it as a TSL graph. The GLSL
+// above keeps its own text; `ao-upsample.test.ts` holds the two together.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** `rlAoDepthWeight`. */
+export function aoDepthWeightOps<T>(o: Ops<T>, pixelDepth: T, tapDepth: T, tolerance: T): T {
+  return o.clamp01(o.sub(o.lit(2), o.div(o.abs(o.sub(tapDepth, pixelDepth)), tolerance)));
+}
+
+/** `rlAoTapWeight`. */
+export function aoTapWeightOps<T>(
+  o: Ops<T>, pixelDepth: T, tapDepth: T, tolerance: T, dx: T, dy: T, nx: T, ny: T, nz: T
+): T {
+  const off = o.sub(o.add(o.mul(nx, dx), o.mul(ny, dy)), o.mul(nz, o.sub(pixelDepth, tapDepth)));
+  return o.max(
+    aoDepthWeightOps(o, pixelDepth, tapDepth, tolerance),
+    aoDepthWeightOps(o, o.lit(0), off, o.mul(o.lit(0.5), tolerance))
+  );
+}
+
+/** `rlAoUpsample`. */
+export function aoUpsampleOps<T>(o: Ops<T>, plain: T, fx: T, fy: T, ao: AoTaps<T>, w: AoTaps<T>): T {
+  const one = o.lit(1);
+  const gx = o.sub(one, fx);
+  const gy = o.sub(one, fy);
+  const b00 = o.mul(o.mul(gx, gy), w[0]);
+  const b10 = o.mul(o.mul(fx, gy), w[1]);
+  const b01 = o.mul(o.mul(gx, fy), w[2]);
+  const b11 = o.mul(o.mul(fx, fy), w[3]);
+  const eps = o.lit(0.0001);
+  const sum = o.add(o.add(o.mul(ao[0], b00), o.mul(ao[1], b10)), o.add(o.mul(ao[2], b01), o.mul(ao[3], b11)));
+  const share = o.add(o.add(b00, b10), o.add(b01, b11));
+  const blend = o.div(o.add(sum, eps), o.add(share, eps));
+  return o.selectLt(o.min(o.min(w[0], w[1]), o.min(w[2], w[3])), one, blend, plain);
 }
