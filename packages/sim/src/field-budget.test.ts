@@ -24,10 +24,10 @@ import {
 
 // GH-2779: the field-build budget. A group order whose slot fields would take one tick past FIELD_BUILD_BUDGET_CELLS builds what the tick
 // can afford, sends the rest of its members along the order's anchor field toward the click, and queues their own fields for later
-// ticks, oldest first. The world is `field-budget-world.test-helper.ts`'s: 150 walkers on a 64 x 64 map with a wall, one plain group
-// move at tick 10, a newer order and a halt for 40 of them at tick 11, everyone sent back at tick 300.
+// ticks, oldest first. The world is `field-budget-world.test-helper.ts`'s: side 0's 150 walkers and 10 trucks and side 1's 40 walkers on a
+// 64 x 64 map with a wall, one plain group move a side at tick 10, a newer order and a halt for 40 of them at tick 11, everyone sent back at tick 300.
 
-/** Fields one side may build in a 64 x 64 tick: half of 262,144, over 4,096. Every unit of this world is side 0. */
+/** Fields one side may build in a 64 x 64 tick: half of 262,144, over 4,096. */
 const PER_TICK = (FIELD_BUILD_BUDGET_CELLS >> 1) / (FIELD_BUDGET_W * FIELD_BUDGET_H);
 
 // `FlowField.compute` counted, so a test reads how many fields each tick built; restored after every test.
@@ -372,7 +372,7 @@ describe('the drain honours an entry only while the unit still walks the anchor 
     expect(queue(w.sim)).not.toContain(id);
   });
 
-  // Mutation: drop `this.moving[id] === 1 &&`. A unit that has stopped (an arrival writes `moving` 0 and leaves `fieldRef`) is given one.
+  // Mutation: drop `this.moving[id] === 1 &&`. A unit that has stopped (an aircraft lifting off or being armed on its pad has `moving` 0 and keeps `fieldRef`) is given one.
   it('a unit that stopped while queued is not given a field', () => {
     const { w, id, anchor } = atHead();
     (internals(w.sim).moving as Uint8Array)[id] = 0;

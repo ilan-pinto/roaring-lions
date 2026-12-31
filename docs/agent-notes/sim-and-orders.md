@@ -203,7 +203,7 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - Only a group order's slot fields (slot, two members or more) and their anchors are charged (`chargedField`, read as a
     difference of `fbCells`), and only they are deferred.
   - A single order, a formation's checkpoint field, a patrol, a garrison walk, recovery and every other caller build as before,
-    uncharged.
+    uncharged. A map change's repairs and recomputes (`recomputeFields`) are outside the count as well.
   - A cached field costs nothing.
 - **Deferring.** In `applyMove`, a member whose slot field is not cached and would take its side past its half walks the order's
   ANCHOR field instead, in its own domain, and is queued (`deferSlotField`). The anchor is the snapped click tile (foot
@@ -228,8 +228,8 @@ budget. The manager then split the budget per side, after the sim-guard found th
     dropped and it never gets its own field. It flies the anchor's field to the click, then straight to its slot.
     A helicopter given an order while it is armed on its pad (`stepRearm`, GH-3261) is the same case.
   - **Bodies on foot (GH-3293).** A queued member that waits for, steers round or passes through another team keeps its goal,
-    `moving` and `fieldRef`, so its entry stands and it gets its own field on time: the walking rules read the goal, never the
-    field. `field-budget.test.ts` holds it (150 teams sent through 50 that stand among them; all 150 end on their slots, as
+    `moving` and `fieldRef`, so its entry stands and it gets its own field on time. Until then its crossing course (`sepSetCourse`) and a
+    hull's look for a gate ahead (`sepGateAhead`) read the anchor, the field it does walk that tick. `field-budget.test.ts` holds it (150 teams sent through 50 that stand among them; all 150 end on their slots, as
     with the spreading off).
   - **When a side stops.** The first entry the side cannot afford stops that side's drain. A field another order built
     meanwhile costs nothing.
