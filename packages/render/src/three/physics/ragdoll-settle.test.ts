@@ -59,7 +59,7 @@ const PUSHES = Object.values(munitions.classes).flatMap((c) => (c.ragdoll_push ?
 const STRONGEST = PUSHES.reduce((a, b) => (b.horizontal_m_s > a.horizontal_m_s ? b : a));
 const pushOf = (p: PushJson): Death['push'] => ({ horizontalMS: p.horizontal_m_s, upMS: p.up_m_s });
 
-function deaths(clips: readonly ('idle' | 'move')[]): Death[] {
+function deaths(clips: readonly Death['clip'][]): Death[] {
   const pushes = OUT ? [undefined, { horizontalMS: 3.5, upMS: 1.8 }, pushOf(STRONGEST)] : [undefined, pushOf(STRONGEST)];
   const bearings = OUT ? [0, 1, 2, 3] : [0, 2];
   const out: Death[] = [];
@@ -94,8 +94,10 @@ describe('a settled ragdoll lies on the ground (GH-2960)', () => {
     const bytes = readFileSync(`${MESHES}${team}.glb`);
     const template = buildMeshUnitTemplate(await parseGlbHeadless(bytes), 'kdf', team);
     const raw = (await parseGlbHeadless(bytes)).scene;
+    // A crew whose file says how it dies at the weapon it has set up (GH-3095) dies there too.
+    const all: readonly Death['clip'][] = template.deathByPosture?.deployed ? [...clips, 'kneel'] : clips;
     const men: SettledFigure[] = [];
-    for (const d of deaths(clips)) {
+    for (const d of deaths(all)) {
       const { figures } = settle(R, template, team, raw, d);
       expect(figures.length, `${team}: a death with no figure`).toBeGreaterThan(0);
       if (d.left !== undefined && template.figureClips) expect(figures.length, `${team}: men drawn, of a squad down to one`).toBe(d.left);

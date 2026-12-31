@@ -18,6 +18,7 @@
  *   plate). Every rig binds them to the spine, so held stiff they stood in the air over a man lying on his back (the rifle's top
  *   over 0.5 m on 78 of 128 Rifle Squad deaths, 22 Dec). A dead man holds nothing: each is a body of its own, tied to the body
  *   that carried it by a rope as long as it was held from it (its sling), and falls (design L7: it stays with him, not in hand).
+ *   A launcher with parts of its own is no leaf: its file NAMES it (`DeathByPosture.standing`), and it falls the same way.
  * - **Joints** are at each body's bone origin. A body that ends a two-link chain (its parent body has no other link
  *   child: forearm, shin) is a HINGE about the figure's lateral axis; every other is a ball.
  *
@@ -27,8 +28,9 @@
  */
 import * as THREE from 'three';
 import type { ClipName } from '../../sheet';
+import { droppedBonesOf, standingBonesOf } from '../units/death-posture';
 import { jointShapesOf, type JointMoments } from '../units/joint-shapes';
-import { pickDeathClips } from '../units/mesh-anim';
+import { pickDeathClips, type DeathClipPick } from '../units/mesh-anim';
 import { liveFigureRoots } from '../units/mesh-death';
 import { reassertHiddenFigures } from '../units/squad-rig';
 import type { MeshUnitEntity, MeshUnitTemplate } from '../units/mesh-unit';
@@ -96,8 +98,11 @@ function shapeSources(root: THREE.Object3D): Map<THREE.Bone, BoneShapeSource[]> 
   return out;
 }
 
-function boneChildren(b: THREE.Object3D): THREE.Bone[] {
-  return b.children.filter((c): c is THREE.Bone => (c as THREE.Bone).isBone === true);
+const NONE: ReadonlySet<string> = new Set();
+
+/** The child bones that belong to the man: a bone set `apart` from him (one that stays standing, or is dropped) is left out, and all it carries. */
+function boneChildren(b: THREE.Object3D, apart: ReadonlySet<string> = NONE): THREE.Bone[] {
+  return b.children.filter((c): c is THREE.Bone => (c as THREE.Bone).isBone === true && !apart.has(c.name));
 }
 
 /** One body: its bone, the bones whose vertices shape it, its parent body. */
@@ -111,13 +116,15 @@ export interface RagdollLink {
 }
 
 /** The bodies of the figure under `figureRoot`, parents before children (`traverse` order). */
-export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
+export function figureLinks(figureRoot: THREE.Bone, apart: ReadonlySet<string> = NONE): RagdollLink[] {
   const links: THREE.Bone[] = [];
-  figureRoot.traverse((o) => {
+  const visit = (o: THREE.Object3D): void => {
     const b = o as THREE.Bone;
-    if (b === figureRoot || !b.isBone) return;
-    if (boneChildren(b).length > 0) links.push(b);
-  });
+    if (b.isBone && apart.has(b.name)) return;
+    if (b !== figureRoot && b.isBone && boneChildren(b, apart).length > 0) links.push(b);
+    o.children.forEach(visit);
+  };
+  visit(figureRoot);
   const index = new Map(links.map((b, i) => [b, i]));
   const parentOf = (b: THREE.Bone): number => {
     for (let p = b.parent; p !== null && p !== figureRoot; p = p.parent) {
@@ -127,11 +134,11 @@ export function figureLinks(figureRoot: THREE.Bone): RagdollLink[] {
     return -1;
   };
   const isLink = (b: THREE.Bone): boolean => index.has(b);
-  const linkKids = (b: THREE.Bone): number => boneChildren(b).filter(isLink).length;
+  const linkKids = (b: THREE.Bone): number => boneChildren(b, apart).filter(isLink).length;
   return links.map((bone) => {
     const parent = parentOf(bone);
     const endsChain = linkKids(bone) === 0;
-    const shapeBones = endsChain ? [bone, ...boneChildren(bone)] : [bone];
+    const shapeBones = endsChain ? [bone, ...boneChildren(bone, apart)] : [bone];
     const hinge = parent >= 0 && endsChain && linkKids(links[parent]) === 1;
     return { bone, parent, shapeBones, hinge, endsChain };
   });
@@ -193,10 +200,10 @@ function rodCapsule(bone: THREE.Bone, sources: Map<THREE.Bone, BoneShapeSource[]
 const drawn = (bone: THREE.Bone): boolean => Math.abs(bone.matrixWorld.determinant()) > 1e-12;
 
 /** The drawn leaves riding `link` that are limbs of their own (`LIMB_LEAF_M`), each with its capsule in its own frame. */
-function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
+function limbLeaves(link: RagdollLink, sources: Map<THREE.Bone, BoneShapeSource[]>, apart: ReadonlySet<string>): { bone: THREE.Bone; capsule: LocalCapsule }[] {
   const out: { bone: THREE.Bone; capsule: LocalCapsule }[] = [];
-  for (const bone of boneChildren(link.bone)) {
-    if (boneChildren(bone).length > 0 || !drawn(bone)) continue;
+  for (const bone of boneChildren(link.bone, apart)) {
+    if (boneChildren(bone, apart).length > 0 || !drawn(bone)) continue;
     const capsule = rodCapsule(bone, sources);
     if (capsule !== null) out.push({ bone, capsule });
   }
@@ -321,6 +328,34 @@ export interface RagdollDriver {
   /** Each body bone's world rotation and scale at the handoff (bodies start at the identity rotation). */
   readonly rot0: readonly THREE.Quaternion[];
   readonly scale0: readonly THREE.Vector3[];
+  /** The bones here whose parent is not (a launcher in a hand, which rides the forearm): its matrix is a pose behind. */
+  readonly loose: ReadonlySet<THREE.Bone>;
+  /** The bones that stay standing, in the entity root's frame: as drawn at the handoff, and in the sampled pose. */
+  readonly held: readonly { readonly bone: THREE.Bone; readonly from: Placed; readonly to: Placed }[];
+}
+
+interface Placed {
+  readonly p: THREE.Vector3;
+  readonly q: THREE.Quaternion;
+  readonly s: THREE.Vector3;
+}
+
+/** The drawn bones of `root` that stay standing, each placed in `root`'s frame as it would be turned to `yaw`: a ragdoll's root takes the
+ *  sim's yaw at the handoff, whatever the screen drew. */
+function standingBones(root: THREE.Object3D, standing: ReadonlySet<string>, yaw: number): { bone: THREE.Bone; to: Placed }[] {
+  if (standing.size === 0) return [];
+  root.updateMatrixWorld(true);
+  const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(root.rotation.x, yaw, root.rotation.z, root.rotation.order));
+  const inv = new THREE.Matrix4().compose(root.position, turned, root.scale);
+  if (root.parent) inv.premultiply(root.parent.matrixWorld);
+  inv.invert();
+  return bonesOf(root)
+    .filter((b) => standing.has(b.name) && drawn(b))
+    .map((bone) => {
+      const to = { p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
+      inv.clone().multiply(bone.matrixWorld).decompose(to.p, to.q, to.s);
+      return { bone, to };
+    });
 }
 
 export interface RagdollSeed {
@@ -330,6 +365,8 @@ export interface RagdollSeed {
   readonly away: readonly [number, number];
   /** The push, m/s, from the killing weapon's class (`munitions.json`); absent = the default constants below. */
   readonly push?: { readonly horizontalMS: number; readonly upMS: number };
+  /** The death picked at the kill; absent = the pick by entity id. */
+  readonly pick?: DeathClipPick;
 }
 
 function worldOf(b: THREE.Object3D): { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 } {
@@ -351,7 +388,13 @@ export function buildFigures(
   entity: MeshUnitEntity, template: MeshUnitTemplate,
   at: { x: number; y: number; z: number; yaw: number }, seed: RagdollSeed
 ): { figures: RagdollFigureSpec[]; driver: RagdollDriver } {
-  const pick = pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
+  const pick = seed.pick ?? pickDeathClips(seed.entityId, new Set(entity.actions.keys()));
+  const standing = new Set(standingBonesOf(template.deathByPosture, pick));
+  const from = standingBones(entity.root, standing, at.yaw);
+  // GH-3095: a crew's weapon in the hands of a man killed carrying it. Its own bones made it a joint of his spine, and it came to
+  // rest propped on him; it is a carried thing (above), and drops as his rifle does.
+  const dropped = new Set(droppedBonesOf(template.deathByPosture, pick));
+  const apart = new Set([...standing, ...dropped]);
   const falls = entity.actions.has(pick.fall);
   const clip: ClipName = falls ? pick.fall : standingClip(entity, template, at);
   const h = PHYSICS_STEP_MS;
@@ -370,7 +413,7 @@ export function buildFigures(
   const scale0: THREE.Vector3[] = [];
   const up = new THREE.Vector3(0, 1, 0);
   drawnFigureRoots(entity.root).forEach((froot, f) => {
-    const links = figureLinks(froot);
+    const links = figureLinks(froot, apart);
     if (links.length === 0) return;
     const fw = worldOf(froot);
     const lateral = new THREE.Vector3(0, 0, 1).applyQuaternion(fw.q).normalize();
@@ -407,11 +450,11 @@ export function buildFigures(
       linvel.add(push);
       return { linvel: v3(linvel), angvel: v3(angvel) };
     };
-    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number }[] = [];
+    const carried: { bone: THREE.Bone; capsule: LocalCapsule; parent: number; limbs?: { bone: THREE.Bone; capsule: LocalCapsule }[] }[] = [];
     const bodies: RagdollBodySpec[] = links.map((link, index) => {
       const w1 = worldOf(link.bone);
       const w2 = later.get(link.bone) ?? w1;
-      const leaves = limbLeaves(link, sources);
+      const leaves = limbLeaves(link, sources, apart);
       const limbs = link.endsChain ? leaves : [];
       if (!link.endsChain) for (const l of leaves) carried.push({ ...l, parent: index });
       const cap = localCapsule(link, sources, limbs.map((l) => l.bone));
@@ -435,6 +478,21 @@ export function buildFigures(
         ...motionOf(w1, w2, atM),
       };
     });
+    // A dropped weapon has parts of its own (a tripod's legs), so no leaf rule finds it: it is named. Each drawn part of it with
+    // vertices, however deep, is a capsule on it, but for one named itself: that one is a body.
+    froot.traverse((o) => {
+      const bone = o as THREE.Bone;
+      if (!bone.isBone || !dropped.has(bone.name) || !drawn(bone)) return;
+      let parent = -1;
+      for (let p = bone.parent; p !== null && parent < 0; p = p.parent) parent = links.findIndex((l) => l.bone === p);
+      if (parent < 0) return;
+      const shapeOf = (b: THREE.Bone): LocalCapsule =>
+        rodCapsule(b, sources) ?? localCapsule({ bone: b, parent, shapeBones: [b], hinge: false, endsChain: true }, sources, []);
+      const partsOf = (b: THREE.Bone): THREE.Bone[] =>
+        boneChildren(b, dropped).filter(drawn).flatMap((c) => (sources.get(c)?.some((s) => s.own !== null) ? [c, ...partsOf(c)] : partsOf(c)));
+      const limbs = partsOf(bone).map((b) => ({ bone: b, capsule: shapeOf(b) }));
+      carried.push({ bone, capsule: shapeOf(bone), parent, limbs });
+    });
     // After the links, so a link's index is its body's and a carried thing's parent is written before it (`writePose`).
     for (const c of carried) {
       const w1 = worldOf(c.bone);
@@ -442,16 +500,22 @@ export function buildFigures(
       bones.push(c.bone);
       rot0.push(w1.q.clone());
       scale0.push(w1.s.clone());
-      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true, ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
+      bodies.push({ parent: c.parent, at: v3(atM), capsule: inWorld(c.capsule, c.bone, w1), hinge: null, slung: true,
+        ...(c.limbs?.length && { extra: c.limbs.map((l) => inWorld(l.capsule, l.bone, worldOf(l.bone))) }), ...motionOf(w1, later.get(c.bone) ?? w1, atM) });
     }
     figures.push({ bodies });
   });
-  return { figures, driver: { bones, rot0, scale0 } };
+  const to = standingBones(entity.root, standing, at.yaw);
+  const held = to.map((t) => ({ ...t, from: from.find((f) => f.bone === t.bone)?.to ?? t.to }));
+  const driven = new Set<THREE.Object3D>(bones);
+  const loose = new Set(bones.filter((b) => b.parent !== null && !driven.has(b.parent)));
+  return { figures, driver: { bones, rot0, scale0, loose, held } };
 }
 
 const _m = new THREE.Matrix4();
 const _pinv = new THREE.Matrix4();
 const _p = new THREE.Vector3();
+const _s = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 
@@ -466,6 +530,7 @@ export function writePose(driver: RagdollDriver, pose: Float64Array): void {
     _m.compose(_p, _q, driver.scale0[k]);
     const parent = bone.parent;
     if (parent) {
+      if (driver.loose.has(bone)) parent.updateWorldMatrix(true, false);
       _pinv.copy(parent.matrixWorld).invert();
       _m.premultiply(_pinv);
     }
@@ -474,6 +539,23 @@ export function writePose(driver: RagdollDriver, pose: Float64Array): void {
     if (parent) bone.matrixWorld.multiplyMatrices(parent.matrixWorld, bone.matrix);
     else bone.matrixWorld.copy(bone.matrix);
   });
+}
+
+/**
+ * Puts the standing bones back where they stood, after the man they hang from has been posed: from where the screen drew them
+ * (weight 0) to the sampled pose (weight 1), in the root's frame.
+ */
+export function holdStanding(driver: RagdollDriver, root: THREE.Object3D, w: number): void {
+  if (driver.held.length === 0) return;
+  const t = Math.min(1, Math.max(0, w));
+  root.updateMatrixWorld(true);
+  for (const { bone, from, to } of driver.held) {
+    _m.compose(_p.lerpVectors(from.p, to.p, t), _q.slerpQuaternions(from.q, to.q, t), _s.lerpVectors(from.s, to.s, t));
+    _m.premultiply(root.matrixWorld);
+    if (bone.parent) _m.premultiply(_pinv.copy(bone.parent.matrixWorld).invert());
+    _m.decompose(bone.position, bone.quaternion, bone.scale);
+    bone.updateMatrixWorld(true);
+  }
 }
 
 /** Every bone's local transform: what the screen showed at the handoff, for the blend. */
