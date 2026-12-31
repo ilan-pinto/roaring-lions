@@ -69,8 +69,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the new draw mask, cover, terrace flag and field source are diffed against the last build,
   ground and scatter re-emit only changed tiles grown by `SPLICE_RADIUS_TILES` = 2 (Catmull-Rom's
   support) and copy the rest with shifted indices, and `updateControlMapRegion` rewrites in place
-  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a road or ridge
-  tile changing still builds the map whole. Byte-identical to a full build: swept over all 1,724
+  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a ridge
+  tile changing still builds the map whole. **A road tile changes in play** (GH-3348: a gate across a road, a barrier on one) and
+  reaches `ROAD_SPLICE_MARGIN_TEXELS` = 20, since a junction reads the road two tiles off; until 31 Dec 2026 it built the map whole
+  too, 60 ms in the frame Qarn Hadid II's gate fell and 317 ms on a 124x124 map. Byte-identical to a full build: swept over all 1,724
   single collapses on every shipped map, 0 differences, and both margins are tight -- 1 tile
   differs on 13 relief maps, 3 texels on 25 maps (`packages/app/src/terrain-splice.test.ts` keeps
   chains and one witness per margin). The collapse frame at 4x CPU went 531-627 ms -> 95-103 ms.
