@@ -157,14 +157,15 @@ describe('Wadi Tarfan (48x48) is exactly as it was', () => {
     expect(wadi.game).toEqual({ ground: null, ditch: null });
   });
 
-  it('one ground draw, one scatter draw and one ditch draw a pass, and four decor batches that still cull per instance, with two more on screen for its small shrubs', () => {
+  it('one ground draw, one scatter draw and one ditch draw a pass, and four decor batches that still cull per instance, with six more on screen for its small shrubs', () => {
     for (const layer of ['ground', 'scatter', 'ditch']) {
       expect(row.layers[layer].main.calls, layer).toBe(1);
       expect(row.layers[layer].ao.calls, layer).toBe(1);
     }
-    // GH-3394: the wadi's land block adds shrubs under a metre, which draw as two batches of their own (bark, foliage) on screen
-    // and in neither other pass (`bushOfScale`, GH-3187). Falsify: hand back `{ scale }` alone there: the first reads 4.
-    expect(row.layers.decor.main.calls).toBe(6);
+    // GH-3394: the wadi's land block adds shrubs under a metre, which draw as instances of their own (bark, foliage) in each
+    // of the three 24-tile squares in view (`addSmallInstances`), on screen and in neither other pass (`bushOfScale`, GH-3187).
+    // Falsify: hand back `{ scale }` alone there: the first reads 4.
+    expect(row.layers.decor.main.calls).toBe(10);
     expect(row.layers.decor.ao.calls).toBe(4);
     expect(row.decorInstancesWalked, 'the exact per-instance cull and sort, both cameras').toBeGreaterThan(2000);
   });
