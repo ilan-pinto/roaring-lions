@@ -16524,15 +16524,19 @@ export class Sim {
   }
 
   /**
-   * GH-3494: whether demolisher i is on its last leg to ground from which it would charge a building by itself, and is
-   * not within reach of one yet. A click on the ground beside a wall means the wall, and the charge is set only within
-   * two tiles: ended short at a vehicle parked on the spot, the team stood idle for good.
+   * GH-3494: whether foot demolisher i is on its last leg to ground from which it would charge a building by itself. A click
+   * on the ground beside a wall means the wall, and the charge is set only within two tiles: ended short at a vehicle on
+   * the spot, parked or rolling to it, the team stood idle for good. Until it is in reach the leg is a range leg against a
+   * vehicle, as a job's is (`footJobLeg`); at a team on foot, of either side, it waits, goes round or stops as any other
+   * walk does. Asked only of a blocked step.
    */
   private demoLeg(i: number): boolean {
-    if (this.wpCount[i] !== 0 || this.unitTypes[this.typeIdx[i]].placed !== null) return false;
-    // Nor one that is not going there to charge: searching (see `footJobLeg`), fleeing, or held after a breach.
-    if (this.sweepOrder[i] === 1 || this.routed[i] === 1 || this.demoMode[i] === DEMO_MODE_BREACHED) return false;
-    return this.demoPick(i, this.goalX[i], this.goalY[i]) >= 0 && this.demoPick(i, this.posX[i], this.posY[i]) < 0;
+    const t = this.unitTypes[this.typeIdx[i]];
+    if (!t.canDemolish || t.placed !== null || t.sepHalfLen > t.sepHalfWid) return false;
+    // Nor one that is not going there to charge: with more legs to come, searching (see `footJobLeg`), fleeing, or held
+    // after a breach.
+    if (this.wpCount[i] !== 0 || this.sweepOrder[i] === 1 || this.routed[i] === 1 || this.demoMode[i] === DEMO_MODE_BREACHED) return false;
+    return this.demoPick(i, this.goalX[i], this.goalY[i]) >= 0;
   }
 
   /**
@@ -18028,7 +18032,8 @@ export class Sim {
       // GH-421: a hull never pushes another; it steers round, waits or, at its goal, stops.
       let finishHere = false;
       if (this.sepLive && (nx !== px || ny !== py) && this.sepParticipates(i)) {
-        const bj = this.sepBlockedBy(i, px, py, nx, ny);
+        let bj = this.sepBlockedBy(i, px, py, nx, ny);
+        let jStill = this.sepHitStationary;
         let wait = this.sepWait[i];
         let last = this.sepLast[i];
         // A leg that ends in a range test (demolish, focus, garrison, board, charge) is not finished
@@ -18036,6 +18041,19 @@ export class Sim {
         // GH-3322: a hull on its way to a field work, out of reach of it and blocked by a foot team (never true with no
         // foot body on the map).
         const footInWay = bj >= 0 && this.hullBuilderAtFoot(i, bj);
+        // GH-3494: a demolition team goes on past a vehicle until it is in reach of the wall it was sent to, but not past a
+        // team on foot as well: the walk finds the vehicle first, and a team stands inside it. Such a walk is never held
+        // off the vehicle (`held`, below), in reach or out: the pass begun there was dropped, count and all, by the next
+        // step the vehicle alone blocked out of reach, and the team shuffled on the spot for minutes.
+        const toWall = bj >= 0 && this.demoLeg(i);
+        // In reach of THAT building: contact in reach of another ended the walk there and brought the wrong one down.
+        const pastHull =
+          toWall && this.structDistSq(this.demoPick(i, this.goalX[i], this.goalY[i]), this.posX[i], this.posY[i]) > DEMO_RANGE_SQ;
+        const footToo = pastHull ? this.sepBlockedBy(i, px, py, nx, ny, true) : -1;
+        if (footToo >= 0) {
+          bj = footToo;
+          jStill = this.sepHitStationary;
+        }
         const rangeGoal =
           this.demolishOrder[i] >= 0 ||
           this.focusTarget[i] >= 0 ||
@@ -18043,6 +18061,7 @@ export class Sim {
           this.boardGoal[i] >= 0 ||
           this.chargeOrder[i] >= 0 ||
           this.footJobLeg(i) ||
+          (pastHull && footToo < 0) ||
           (footInWay && last < 2); // not in mid-pass: a range leg drops the pass's count
         // GH-2962: a pass belongs to the goal it was made for (`sepPassMark`). Any new goal, whoever wrote it, and any
         // range order drops it with its count.
@@ -18061,7 +18080,6 @@ export class Sim {
           if (wait > 0 && last === 0) this.sepWait[i] = wait - 1;
           this.sepLast[i] = last >= 2 ? last : 0;
         } else {
-          const jStill = this.sepHitStationary;
           // GH-1360 S5a-2 (§3.3 item 4): B+ runs BEFORE the valve when this is the final leg (nothing queued), so a
           // unit whose valve opened while it queued ends at contact with the goal another holds, and does not ghost
           // into it and rest inside. On a leg with more to come the valve still goes first.
@@ -18071,7 +18089,7 @@ export class Sim {
           // mark. From then to the leg's end it is held off EVERY parked vehicle, and the count, never paid off (only
           // `last` 0 pays), runs out at `SEP_PASS_TICKS`. A range order is never held.
           const passing = last >= 2;
-          let held = rangeGoal ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
+          let held = rangeGoal || toWall ? -1 : passing ? this.sepParked(i, nx, ny) : this.sepHeld(i, nx, ny);
           let round = passing || (held >= 0 && this.sepGoesRound(i, held));
           // A build leg ends at its work, beside the site, and the hold must not end it anywhere else: held 1.5 tiles
           // short, the builder stood with its order kept and the work was never raised. It still goes round where it
@@ -18584,8 +18602,6 @@ export class Sim {
    * short of their reach with the order dead (two of three teams ordered into one tunnel mouth).
    * A builder is one only until he is in reach of his site (of any tile of its footprint, the reach the work itself
    * counts him by): from there B+ ends his leg again, so three builders of one site do not end on one tile.
-   * So is a demolition team sent to ground beside a building it would charge from there (GH-3494, `demoLeg`), until it is
-   * in reach of one.
    * A CIVILIAN's walk is always one: he walks only where a rule sends him (the flight to a refuge, behind his captors),
    * and the rule sends the walk again when it ends. Ended at contact with a hull parked across the refuge, six people
    * stood outside the evacuation zone for good; and captives queued behind one another stayed further from their escort
@@ -18606,8 +18622,7 @@ export class Sim {
       (site >= 0 && !this.siteInReach(i, site)) ||
       this.side[i] === 2 || // a civilian: every walk of his is a rule's (to a refuge, behind his captors)
       m !== MED_IDLE || // a medic's job state; an order of the player's puts him back to idle first (`medicIdle`)
-      (t.isKamikaze && this.curTarget[i] >= 0) ||
-      (t.canDemolish && this.demoLeg(i))
+      (t.isKamikaze && this.curTarget[i] >= 0)
     );
   }
 
@@ -19023,9 +19038,9 @@ export class Sim {
    * j < i is read where it now stands; a moving j > i one nominal step ahead along its facing.
    * A stationary blocker wins over a moving one; sepHitStationary says which was returned.
    * The hull grid is walked first, exactly as GH-421 walks it, then the foot grid (GH-1360 §4) when it holds
-   * anyone. Reads only; allocates nothing.
+   * anyone; `footOnly` (GH-3494) walks the foot grid alone. Reads only; allocates nothing.
    */
-  private sepBlockedBy(i: number, px: Fx, py: Fx, nx: Fx, ny: Fx): number {
+  private sepBlockedBy(i: number, px: Fx, py: Fx, nx: Fx, ny: Fx, footOnly = false): number {
     const ti = this.unitTypes[this.typeIdx[i]];
     const circI = ti.sepHalfLen <= ti.sepHalfWid;
     if (circI && ti.sepCentre === 0) {
@@ -19044,7 +19059,7 @@ export class Sim {
     const rows = this.sepHead.length / this.sepCols;
     let found = -1;
     this.sepHitStationary = false;
-    for (let gy = cy - SEP_VISIT; gy <= cy + SEP_VISIT; gy++) {
+    for (let gy = cy - SEP_VISIT; !footOnly && gy <= cy + SEP_VISIT; gy++) {
       if (gy < 0 || gy >= rows) continue;
       for (let gx = cx - SEP_VISIT; gx <= cx + SEP_VISIT; gx++) {
         if (gx < 0 || gx >= this.sepCols) continue;

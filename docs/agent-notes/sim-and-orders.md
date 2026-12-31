@@ -2174,8 +2174,20 @@ in GH-421's separation as vehicles do: no push, stop at contact, the valve. The 
 ### Engineers sent to the ground beside a wall (GH-3494, 31 Dec 2026)
 
 A team on foot that brings buildings down by itself (`canDemolish`, not `placed`), on its last leg to ground within reach of
-a building it would charge from there, walks a job's leg (`footJobLeg`, `demoLeg`) until it is in reach of one: a vehicle
-parked on the spot does not end the walk, the valve lets the team past as it does for a team ordered onto the wall itself.
+a building it would charge from there, is not ended by a VEHICLE on the spot, parked or rolling to it, until it is in reach
+(`demoLeg`, asked in `stepMovement` of a blocked step only): the valve lets the team past, as it does for a team ordered onto
+the wall itself. **It passes no team on foot, of either side**: there it waits, goes round or stops as any walk does, and
+since `sepBlockedBy` returns a parked vehicle first, the step is asked again of the foot bodies alone (`footOnly`). Without
+that second look two teams sent to one vehicle ended on top of each other inside it; with the rule in `footJobLeg`, as first
+written, the team walked into any squad standing there. Passing only a STOPPED vehicle left 98 of 1,000 random layouts of a
+team and a vehicle sent to one spot idle: the walk ended at a vehicle about to stop there.
+**Nor is such a walk ever held off the vehicle (`held`), in reach or out**: a detour begun beside another team, or in reach
+of the wall, was dropped with its count by the next step out of reach that only the vehicle blocked, and the team shuffled
+on the spot, for up to 8 minutes. So a team already in reach that is sent along the wall past a vehicle stops at it and
+sets its charge there, where any other team goes round. "In reach" is of the building the clicked spot picks: measured to any
+building, a team between two houses brought down the one it started beside. A search of random layouts found both; the first draft of the search used a generator
+with a short loop, so check that the layouts differ before trusting a count. The valve still opens after its 40 ticks at a
+vehicle with a squad in it, as on any walk, so a team can end inside a squad there (about as often as without the rule).
 `demoPick` is the one search for "which building", for the leg and for the charge, so a hall, a fence or the side's own camp
 never makes one. Every other team, and a dozer, still ends at contact, and so does an engineer team that is searching,
 fleeing or held after a breach. **The walk ends on the first tick in reach, which can be inside the vehicle's outline, and
