@@ -28,7 +28,11 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the precomputed `WeaponStats.garrison*` fields, which is why a world with no edited JSON is byte-identical. The shipped
   table is pinned in `tools/src/garrison_range_bonus.test.ts` (`apartment: 2`); `garrison-probes.ts --reach` prints the
   reach per building. A field work's `aura.garrison.range_bonus` still adds on top. The `fire` breakdown has no garrison
-  term and the range ring still draws the open-ground envelope (GH-34 acceptance 2 and 3, the next slice). A
+  term and the range ring still draws the open-ground envelope (GH-34 acceptance 2 and 3, the next slice).
+  **Corrected 30 Dec 2026 (GH-3334): both shipped on 12 Nov 2026.** The roll feed names the building's extra tiles
+  (`garrisonRangeTerm`, `packages/render/src/overlay.ts`, PR 1293; the `fire` event itself still carries no garrison
+  term), and a selected garrisoned unit's ring draws the longer reach (`envelopeRangesTiles`,
+  `units/overlay-geometry.ts`, PR 1299). Neither includes a field work's aura bonus. A
   dead or removed occupant frees its slot; an overflow unit waits at the door, stopped, and fights.
   **The §5.7 urban target builds no structures, so `pnpm balance` is blind to all of this** --
   `tools/src/backtest/garrison-probes.ts` is the report-only instrument that can see it (the #280 raid
@@ -1524,7 +1528,7 @@ An idle medic with `rescue.tend_radius_tiles` (8 on `inf_medic_squad`; absent = 
   beside a magazine, and a magazine on a beam or a kamikaze (neither fires a round) or on a third weapon (only two slots fire).
 - **State.** `storesLeft` (`[id * 2 + slot]`) and the `storesLive` latch, set when a type with a magazine is registered. Both are snapshot rows
   every world encodes, so older saves are refused; hash() folds the column only behind the latch, so no pin moved.
-  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft`; there is no card readout yet.
+  `MAGAZINE_WORLD_PIN` is the replay that sees it. The app reads `sim.state.storesLeft` for its card ("Rounds left" in `shell-and-ui.md`).
 - **What a dry unit does** (each has a test in `magazine.test.ts`):
   - A dry slot 0 hands the lead to slot 1 (`leadSlot`): `curTarget`, the hull's facing and the wall rule follow the weapon that can fire.
   - With nothing left that could be aimed at the target (`outOfRoundsFor`: a dry missile beside a gun that cannot elevate, too): it takes no
@@ -1576,10 +1580,25 @@ feed, S3 the versus strip). Tests: `restock.test.ts`; the replay is `RESTOCK_WOR
 - **For the app.** `sim.emptyFor(shooter, target)`: an empty weapon is the ONE thing that refuses the fire order (`canFocus` false, and true
   with every magazine full). `resolvePointer`'s hostile rung asks it (`IntentWorld.outOfRounds`): such a unit gets a `halt` and is never
   attack-moved onto the enemy; the rest of the selection resolves as if it were not selected; `Resolution.outOfRounds` is `'all'` (deny cue,
-  `blocked` cursor) or `'some'`. There is no note: the words are GH-3284's. `sim.restockState(id)` (a `RESTOCK_*` code) and
+  `blocked` cursor) or `'some'`. The note that says so is `intent.attack.noRounds` (GH-3284). `sim.restockState(id)` (a `RESTOCK_*` code) and
   `sim.restockTicksLeft(id)` are the card's reads and are the clock's own rule.
 - **Left open.** An unowned structure that produces for nobody restocks nobody, so the enemy workshop needs an owner or `produces_for` in S5.
   The type-level reads of the section above still do not know a unit is empty.
+- **Closed in every room (S3, GH-3283), until a fairness read.** Missiles stay without limit online and in an offline match against the
+  computer. `versusRoster()` hands out each team through `withoutMissileStock` (`magazine` and `hold_last` go) and each carrier through
+  `withoutSupply` (`restock_s` goes, and the effect and the `aura` with it when nothing else is left, so no ring is drawn); `standMapStructures`
+  takes `withoutSupply` for the buildings of a room; a bought special of an offline match (`at_nlos_team`) is cut in `withSpecials`,
+  from the camp menu and as a stand-in where there is no camp (GH-3349). A unit with
+  a `sortie` block keeps its stores. `versus-missile-stock.test.ts` puts the switch-on's data in itself and holds the mirror, placed, economy and
+  works-only rooms to today's types, hashes and events. When S5's data lands, the literal list in `versus-roster.test.ts` ("the room changes
+  exactly the two repairers' shipped types") grows by the teams and the carriers.
+- **The setting travels.** `MatchConfig.missileStock` is `true` or absent, and absent is no limit; `missileStockRoom(config)` is its one
+  reader. No room mints it and `/create` does not read it: a probe or a test sets it. The day a room may, the choice goes from the room's
+  stored meta into `mintConfig`, beside `fieldWorks`, and both pages, a rejoin, a spectator and a replay read it from the same config.
+- **Two pages on different versions.** A page's build is its version AND commit, so every deploy is a new one. The room refuses a hello, and the
+  queue a pairing, on any other build (`build_mismatch`), so an old page never gets a config whose setting it does not know. Behind that, each
+  page folds the digest of its own content into the hash it reports, and a room with the setting on hashes apart from one with it off before the
+  first tick, so two pages that did meet would be caught at the first compare.
 
 ## Fixed-wing flight (GH-3260, GH-57 E2)
 
@@ -2095,3 +2114,60 @@ Not closed, each constructed or seen: a player's stop order to both teams in mid
 that runs out (orders changed in mid-pass to the same way, or both held up for six seconds); two teams that rout
 from inside each other (they run and stop side by side). A "step aside" for a pair found resting overlapped
 would close all three and the valve's residue with them; it is not built.
+
+## Explosive devices (GH-7; the design is GH-2791, accepted 20 Dec 2026)
+
+A device is a hidden hazard on a tile, not a unit. It has its own table (`packages/sim/src/devices.ts`, `MAX_DEVICES` 16) and
+its own random stream (`dvRng`, salted with `DEVICE_RNG_SALT` so device `k` does not replay unit `k`). Its columns fold into
+`hash()` only once a device exists. `MissionRuntime.start()` places them after the mission's structures and before any force,
+owned by side 1, so a device's index is its place in `mission.devices`. `roadside_charge`: trigger 0.75 tiles, splash 1.6,
+damage 420, penetration 120, suppression 90, signature 0.15. Authoring rules: `docs/campaign/README.md`.
+
+**Spotting** (`stepDeviceContact`, at the end of `stepDetection`). No random draw.
+- A looker is a living ground unit of the side, on the surface and not down wounded.
+- A `defuse` team, unpinned, within 4 tiles with a clear line identifies at once.
+- Otherwise eyes within 3 tiles with a clear line accrue (optics × signature × linear falloff, `K_DEVICE`); the tunnel
+  ladder's thresholds move the state to suspected, then identified. An optics-1 squad at 2 tiles: suspected at tick 51,
+  identified at tick 216. An unidentified contact decays.
+- Identified latches.
+
+**Stop on find.** The tick a side identifies a device, each of its surface units moving within 5 tiles halts, before
+`stepMovement`. The halt drops more than the design said it would: queued waypoints, attack-move, stance, garrison or board
+goal, ordered target, formation, a medic's or repairer's job and a defuse of another device. A demolish or tunnel-charge
+order stays. The team ordered to defuse this device walks on. It happens once per side and device.
+
+**Going off** (`stepDevices`, directly after `stepMovement`; devices in index order, the lowest-id eligible unit).
+- Not the owner's side, civilians, aircraft, units below ground, garrisoned or carried, or a wounded man down. A ground
+  carrier is a unit itself and does set one off, whoever is aboard.
+- The trigger reports contact to its formation first (`fmPend`), so a dead lead unit still halts the group.
+- A soft unit takes the damage whole. A hull rolls against the lowest of its three arcs, on the device's stream, and the
+  component roll is on that stream too; a bounce restarts the regen delay and suppresses.
+- Then `splashDirect`, with no side filter: soft units of either side are hurt and hulls are only suppressed. Men this blast
+  wounds survive this blast (GH-2935, GH-2975).
+- The event is `deviceDetonated`, with the hull roll, never an `impact`. Nobody is credited.
+
+**Defuse.** `{ kind: 'defuse', ids, device }`; only `defuse` types, never aircraft, a carried or a buried team; a garrisoned
+one leaves the building. It is refused during set-up and dropped in a versus room (no mission, so no device).
+- A team within 1 tile is not walked. Any other goes to the device's own tile, or the first open neighbour.
+- `stepDefuse` runs after `stepTunnelCharge`. The clock counts only while the side has identified the device and the team is
+  within 1 tile, not pinned and not displaced; anything else puts it back to 0. 15 s unless the type authors `defuse_time_s`.
+- Done: `deviceDefused`, no blast.
+- The order ends with death, a rout, giving up, `move` or `attackMove`, `halt`, `setStance`, `attack`, `demolish`,
+  `chargeTunnel`, `construct`, `tend`, `rescue`, `garrison`, `load`, going below ground, a find of another device, or the
+  device being gone.
+- An accepted `repair` order ends it too (GH-3277); a refused one does not. No shipped type has both `defuse` and `repair`.
+- A Shift-appended move does not end it, whether the team is still walking or at work within reach of the device: the
+  move queues behind, and the team walks it once the device is cleared or gone (GH-3289). A plain move ends the order.
+
+**The ledger.** Side 0 identifying a tagged device adds the tag to `intel.marked_positions`; a device whose tag is already
+there starts identified for side 0. A `locate` objective counts units, not devices.
+
+**The app.** A suspected device draws a suspicion marker, a found one a marker with its trigger ring. With a `defuse` team selected, a right-click on a found device orders it; on a suspected one the click keeps its
+usual meaning and says to find it first. The defuse shows a progress ring, and both outcomes reach the feed. Not built: a
+Defuse button on the order row (GH-2884), a device cause in the loss feed, the device's hull roll in the debug roll
+overlay, shooting a found device until it goes off and a dozer clearing one by driving through (design 6.3), and the
+buried-charge blast art (GH-2887, held). A device does not damage structures.
+
+**Tests.** `devices.test.ts`, `devices-spotting.test.ts`, `devices-defuse.test.ts`, `devices-wounded.test.ts`,
+`officer-device.test.ts`; `DEVICE_WORLD_PIN` in `determinism.test.ts`. The device world's resume witness runs in
+`pnpm snapshot:witness`, not in `test:determinism`.
