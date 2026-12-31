@@ -7057,7 +7057,7 @@ export class Sim {
     return this.fieldByGoal[d].has(gy * this.width + gx);
   }
 
-  /** GH-2779: the budget key of a side: 0 and 1 their own, every other side (civilians, which never issue a group order) a third. */
+  /** GH-2779: the budget key of a side: 0 and 1 their own, every other side (civilians) a third. */
   private fpSideOf(id: number): number {
     const s = this.side[id];
     return s < 2 ? s : 2;

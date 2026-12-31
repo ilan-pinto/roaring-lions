@@ -8,7 +8,7 @@ import { Sim, type UnitTypeJson } from './sim';
 // - the snapshot census in `tools/src/net/snapshot-witness.ts`: the one world in which the queue's columns move.
 // The file name is not matched by vitest's `*.test.ts` glob on purpose, as `gate-world.test-helper.ts`: it holds no spec.
 //
-// The shape: a 64 x 64 field (4,096 cells, so each side's half of the 262,144-cell budget is 32 fields a tick) with a wall at x = 32,
+// The shape: a 128 x 64 field (8,192 cells, so each side's half of the 524,288-cell budget is 32 fields a tick) with a wall at x = 32,
 // rows 8 to 55, so the fields route round it. Side 0: 150 unarmed infantry in a 15 x 10 block on the west, and 10 unarmed wheeled trucks
 // (ids 150 to 159) in a row behind them, so its list holds vehicle-domain entries as well (`fpDomain` 1; with no boulders on the map the
 // pool keys them as foot fields, which `fieldCached` must match). Side 1: 40 unarmed infantry (ids 160 to 199) in an 8 x 5 block on the
@@ -22,7 +22,7 @@ import { Sim, type UnitTypeJson } from './sim';
 
 export const FIELD_BUDGET_WORLD_SEED = 0x2779;
 export const FIELD_BUDGET_WORLD_TICKS = 500;
-export const FIELD_BUDGET_W = 64;
+export const FIELD_BUDGET_W = 128;
 export const FIELD_BUDGET_H = 64;
 export const FIELD_BUDGET_UNITS = 150;
 export const FIELD_BUDGET_TRUCKS = 10;

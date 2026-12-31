@@ -141,13 +141,16 @@ export const FIELD_FIX_TICKS = 90 * 20;
  *  manager's ruling: keyed by side, not by the order commands apply in, so neither seat of a versus room is the one always deferred). A
  *  member past its side's half walks the order's anchor field (toward the click, or checkpoint 1 on a march) and its own field is built
  *  on a later tick, oldest order first (`Sim.drainSlotFields`). Only group orders' slot fields (and their anchors) are charged and only
- *  they are deferred. 262,144 cells is 64 fields at 64x64 (32 a side), 113 at 48x48 (56), 40 at 80x80 (20) and 28 at 96x96 (14): about
- *  7 ms of builds a tick on the M5 Pro at the GH-2766 per-build cost (105-111 µs a 64x64 field). No scripted world (the golden pins, balance,
+ *  they are deferred. 524,288 cells is 128 fields at 64x64 (64 a side), 227 at 48x48 (113), 81 at 80x80 (40) and 56 at 96x96 (28): about
+ *  14 ms of builds a tick on the M5 Pro at the GH-2766 per-build cost (105-111 µs a 64x64 field).
+ *  Why this much: equal shares are not equal waits, because one army is twice as large. In a KDF against Sarim versus room the KDF orders
+ *  13 ground units and Sarim 26 or 27. At 262,144 a side built 14 fields a tick at 96x96, so about 12 of Sarim's started each big order a
+ *  tick late and at most one of the KDF's did. At 28 neither army waits at the sizes the placed rooms field. A side that orders more than
+ *  28 ground units on a 96x96 map still waits a tick or two, and the larger army still waits longer. No scripted world (the golden pins, balance,
  *  playtest's plans) comes near a side's half (the most one tick builds is 55,296 cells, in playtest), so all of them play byte for byte as
- *  before. A PLAYER's group order can: more than about 56 uncached slot fields in one tick on a 48x48 map (a box-select of the whole
- *  force), and the placed armies' orders in the versus rooms on the four big maps (80x80 and 96x96). Those are spread over a few ticks;
- *  the members waiting walk toward the click meanwhile. */
-export const FIELD_BUILD_BUDGET_CELLS = 262_144;
+ *  before. A PLAYER's group order can: more than 113 uncached slot fields in one tick on a 48x48 map, 40 at 80x80 or 28 at 96x96. Those are
+ *  spread over a few ticks; the members waiting walk toward the click meanwhile. */
+export const FIELD_BUILD_BUDGET_CELLS = 524_288;
 /** A `repair` unit (demo_squad, dozer_d9) standing still within this many
  *  tiles of a stuck hull doubles its field-fix rate (45 s). 2 tiles is the
  *  spec's number (§3.4 item 3): close enough to read as "working on it". */

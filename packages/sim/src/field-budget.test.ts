@@ -25,9 +25,9 @@ import {
 // GH-2779: the field-build budget. A group order whose slot fields would take one tick past FIELD_BUILD_BUDGET_CELLS builds what the tick
 // can afford, sends the rest of its members along the order's anchor field toward the click, and queues their own fields for later
 // ticks, oldest first. The world is `field-budget-world.test-helper.ts`'s: side 0's 150 walkers and 10 trucks and side 1's 40 walkers on a
-// 64 x 64 map with a wall, one plain group move a side at tick 10, a newer order and a halt for 40 of them at tick 11, everyone sent back at tick 300.
+// 128 x 64 map with a wall, one plain group move a side at tick 10, a newer order and a halt for 40 of them at tick 11, everyone sent back at tick 300.
 
-/** Fields one side may build in a 64 x 64 tick: half of 262,144, over 4,096. */
+/** Fields one side may build in a tick at 128 x 64: half of 524,288, over 8,192, which is 32. */
 const PER_TICK = (FIELD_BUILD_BUDGET_CELLS >> 1) / (FIELD_BUDGET_W * FIELD_BUDGET_H);
 
 // `FlowField.compute` counted, so a test reads how many fields each tick built; restored after every test.
@@ -131,6 +131,22 @@ describe('the budget spreads one group order over ticks (GH-2779)', () => {
       if (FIELD_BUDGET_REORDERED.includes(i) || FIELD_BUDGET_HALTED.includes(i)) continue;
       expect(onOwnField(w.sim, i), `unit ${i}`).toBe(true);
     }
+  });
+
+  // Why the budget is what it is. In a placed KDF against Sarim room the KDF orders 13 ground units and Sarim 27, on maps of 96 x 96 at
+  // most. Equal shares are not equal waits, so a share has to cover the larger army. Mutation: the budget back at 262,144 (14 a side a
+  // tick): 12 of the 27 wait and this is red.
+  it('on a 96 x 96 map a side\'s share covers the larger army of a placed room: neither 13 units nor 27 wait', () => {
+    const sim = new Sim({ seed: 9, width: 96, height: 96, capacity: 48 });
+    const t = sim.addUnitType({ id: 'fb_room', role: 'infantry', hull: { hp: 100, armor: { front: 1, side: 1, rear: 1 } }, mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 4, signature: 1 } });
+    const side = (s: 0 | 1, n: number, x: number): number[] => Array.from({ length: n }, (_, k) => sim.spawn(t, s, fx.fromInt(x + (k % 7)), fx.fromInt(40 + (k - (k % 7)) / 7)));
+    const small = side(0, 13, 8);
+    const large = side(1, 27, 80);
+    sim.queueCommand({ kind: 'attackMove', ids: small, x: fx.fromInt(70), y: fx.fromInt(44) });
+    sim.queueCommand({ kind: 'attackMove', ids: large, x: fx.fromInt(20), y: fx.fromInt(44) });
+    sim.tick();
+    expect(sim.deferredSlotFields).toBe(0);
+    for (const i of [...small, ...large]) expect(onOwnField(sim, i), `unit ${i}`).toBe(true);
   });
 
   it('an order the budget can afford builds every slot field in its own tick and queues nothing', () => {
@@ -267,7 +283,7 @@ describe('what the budget defers, and what it never does', () => {
   // On a map of more cells than the budget, no second field fits a tick, so the first build of a tick must always be affordable.
   // Mutation: drop `used > 0 &&` from fieldBudgetSpent. Every slot is deferred and the drain never builds: the queue stays full.
   it('on a map larger than the budget, a group order still gets one field a tick', () => {
-    const side = 520; // 270,400 cells > 262,144
+    const side = 730; // 532,900 cells > 524,288
     expect(side * side).toBeGreaterThan(FIELD_BUILD_BUDGET_CELLS);
     const sim = new Sim({ seed: 5, width: side, height: side, capacity: 8 });
     const t = sim.addUnitType({ id: 'fb_big', role: 'infantry', hull: { hp: 100, armor: { front: 1, side: 1, rear: 1 } }, mobility: { speed_tiles_s: 1 }, sensors: { optics: 1, sight_tiles: 4, signature: 1 } });

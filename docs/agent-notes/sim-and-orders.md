@@ -197,14 +197,19 @@ field toward its own tile. On a 64x64 map a 240-unit order built 211 fields in i
 share one field per block of slots: A moves every group order's arrival geometry and every replay, and B moves none below the
 budget. The manager then split the budget per side, after the sim-guard found the seat bias below.
 
-- **The budget.** `FIELD_BUILD_BUDGET_CELLS` (262,144, `tuning.ts`) a tick, split evenly between the sides (`fbSide`). Each side's
-  group orders may build half of it a tick: 32 fields at 64x64, 56 at 48x48, 20 at 80x80, 14 at 96x96. The key is side 0, side 1,
+- **The budget.** `FIELD_BUILD_BUDGET_CELLS` (524,288, `tuning.ts`) a tick, split evenly between the sides (`fbSide`). Each side's
+  group orders may build half of it a tick: 64 fields at 64x64, 113 at 48x48, 40 at 80x80, 28 at 96x96, 17 at 124x124. The key is side 0, side 1,
   or any other side, by `fpSideOf`, never the order commands apply in.
   - Only a group order's slot fields (slot, two members or more) and their anchors are charged (`chargedField`, read as a
     difference of `fbCells`), and only they are deferred.
   - A single order, a formation's checkpoint field, a patrol, a garrison walk, recovery and every other caller build as before,
     uncharged. A map change's repairs and recomputes (`recomputeFields`) are outside the count as well.
   - A cached field costs nothing.
+  - **Why this much (doubled from 262,144 on 31 Dec 2026, the manager's ruling).** Equal shares are not equal waits, because one army is
+    twice as large. In a placed KDF against Sarim room the KDF orders 13 ground units and Sarim 26 or 27. At 14 fields a side a tick
+    about 12 of Sarim's started each big order a tick (0.05 s) late, and at most one of the KDF's did. At 28 nobody waits.
+  - **What it does not fix.** A side that orders more than 28 ground units at once on a 96x96 map still waits a tick or two, and the
+    larger army waits longer. The largest side seen in 24 economy games was 44.
 - **Deferring.** In `applyMove`, a member whose slot field is not cached and would take its side past its half walks the order's
   ANCHOR field instead, in its own domain, and is queued (`deferSlotField`). The anchor is the snapped click tile (foot
   `(fgx, fgy)`, vehicle `(vgx, vgy)`), or checkpoint 1's tile on a formation march, whose goal is checkpoint 1's slot. It is
@@ -240,15 +245,12 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **No scripted world comes near a half.** The most one tick builds is 55,296 cells (playtest's plans, 24 fields at 48x48),
     27,648 in `pnpm balance` and 20,736 in `test:determinism`. Every golden pin, `pnpm balance` and `pnpm playtest` read byte
     for byte as before (compared; determinism three runs).
-  - **A player's big group order DOES reach it.** On a 48x48 mission map that is more than about 56 uncached slot fields in
-    one tick (a box-select of most of the force). The rest of the members walk toward the click for a few ticks, so a played
+  - **A player's big group order DOES reach it.** On a 48x48 mission map that is more than 113 uncached slot fields in
+    one tick. The rest of the members walk toward the click for a few ticks, so a played
     mission can differ from the same commands on the build before (deterministically; the fingerprint moved).
-  - **The versus rooms on the four big maps DO reach it** (`wadi_tarfan_l`, `milh_flats_l`, `long_crest` at 96x96, `rujm_sawda`
-    at 80x80): their placed armies' group orders spread over a few ticks. `pnpm versus:probe` and `pnpm s4:gate -- --arm=build`
-    read them before and after, on fresh seeds n 91000..91191, and set B n 91192..91383 where the gate asked for it.
-    The result: 12 cells, 0 TRIP. Every kdf/kdf cell, and every rujm_sawda cell, matched to the game. The largest share
-    shift was 1.0 point (2 seeds flipped).
-- **The witness.** `FIELD_BUDGET_WORLD_PIN` is the replay that fills the lists (`field-budget-world.test-helper.ts`): 64x64, side 0
+  - **The placed armies of the versus rooms do not reach it**, on the four big maps included (`wadi_tarfan_l`, `milh_flats_l`,
+    `long_crest` at 96x96, `rujm_sawda` at 80x80). An economy room whose side has grown past 28 ground units (40 at 80x80) can.
+- **The witness.** `FIELD_BUDGET_WORLD_PIN` is the replay that fills the lists (`field-budget-world.test-helper.ts`): 128x64, side 0
   sends 150 men and 10 trucks east and side 1 sends 40 men west in the same tick, with side 1's order applied second. A newer
   order and a halt arrive mid-queue at tick 11, and a second round of orders at 300.
   - The snapshot witness census registers that world: the only census world in which the list rows move.
@@ -264,7 +266,13 @@ budget. The manager then split the budget per side, after the sim-guard found th
 - **What it is not.** Many single orders in one tick (the spike's `scatter` scene: a goal for every unit, a command each) are
   not spread: none of them is a group order's slot. Share (option A) would also cut the pool's watermark. It is its own slice if
   memory ever matters (4.3-4.9 MiB at 300 units on 64x64).
-- **Measured.** `tools/src/perf/map64-spike.ts` (GH-2766), 300 units, the median of three worlds. Run on an M5 Pro, Node
+- **Measured at 524,288 cells** (31 Dec 2026, a very busy M5 Pro; main-thread CPU ms, the lowest of 9 identical worlds a tick, dev the
+  lowest of 5 to 7; 300 units, both sides ordered in one tick). The order's longest tick, dev to here: `milh_flats_l` 120 to 45,
+  `wadi_tarfan_l` 105 to 43, `long_crest` 114 to 37, `rujm_sawda` 80 to 43, a 124x124 trial map 204 to 35. The last unit is on its own
+  path after 3 ticks at 96x96 and 6 at 124x124.
+  - **The 48x48 maps cost what they cost on dev** (25 to 48 ms): the budget hardly acts there.
+  - **The margin at 96x96 is thin.** With 3 worlds at a load of about 100, `milh_flats_l` read 50.6; every other shipped map read under 50.
+- **Measured at the first budget, 262,144 cells.** `tools/src/perf/map64-spike.ts` (GH-2766), 300 units, the median of three worlds. Run on an M5 Pro, Node
   v26.13.1, CPU only, 20 Dec 2026, with the load average falling from about 37 to 30 (an 18-core machine).
   - **64x64 `group` scene** (both sides' group orders in one tick): the order tick was 12.53 ms, with 66 builds (each side's
     32, plus two anchors). The worst later tick was 11.79 ms, against the 25 ms acceptance bound.

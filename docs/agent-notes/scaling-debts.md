@@ -295,7 +295,8 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
     - **The condition:** before 300-unit 64x64 missions ship, one order's field builds want spreading over ticks,
       or sharing between the slots of one order. **Met by GH-2779 (spread):** a group order's slot fields are built
       under `FIELD_BUILD_BUDGET_CELLS` a tick, half to each side, and the rest are queued. See "The field-build
-      budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms, against 28.06 ms with the spreading off). Many single orders in one
+      budget" in `sim-and-orders.md` (the spike's 64x64 group order: 12.53 ms at the first budget, since doubled, against 28.06 ms with
+      the spreading off). Many single orders in one
       tick (the spike's `scatter` scene) are not spread.
       **Two player orders are one order a unit inside the sim, and the budget sees neither (read 23 Dec 2026, 7aca68e7f; nothing
       built):** a patrol (`stepPatrolStance` gives each member its own single move in one tick: a field a unit and a one-unit slot

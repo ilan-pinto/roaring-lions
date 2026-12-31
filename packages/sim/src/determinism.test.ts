@@ -2038,9 +2038,9 @@ describe('determinism of an aircraft-only world (2,400-tick replay, GH-1896)', (
 
 // ---------------------------------------------------------------------------------------------
 // FIELD_BUDGET_WORLD_PIN (GH-2779): a NEW pin, not a moved one. No other replay in this file asks one tick for more slot fields than a side's
-// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every scripted mission, balance and playtest world peaks at 21% of the whole budget), so the
+// half of FIELD_BUILD_BUDGET_CELLS (none comes near: every scripted mission, balance and playtest world peaks at 11% of the whole budget), so the
 // deferred slot-field lists stay empty in all of them and their block of hash() is skipped; this is the replay that fills them. The world
-// is `field-budget-world.test-helper.ts`'s, 500 ticks on a 64 x 64 map: at tick 10 side 0 sends 150 men and 10 trucks east and side 1 sends
+// is `field-budget-world.test-helper.ts`'s, 500 ticks on a 128 x 64 map: at tick 10 side 0 sends 150 men and 10 trucks east and side 1 sends
 // 40 men west, side 1's order applied second (each side builds its 32, side 0 also its trucks' anchor; 127 and 8 queued); a newer order
 // (re-queued) and a halt (stale entries) for 40 of side 0's at tick 11; everyone sent back at tick 300 (both lists fill again). The run
 // asserts the lists' depth at the ticks that matter, so a change that quietly stops deferring fails here and not only on the number. The
@@ -2058,8 +2058,9 @@ function fieldBudgetWorldRun(): { hash: number; queued: number[] } {
 }
 
 // FIELD_BUDGET_WORLD_PIN: born 2026-12-20 (GH-2779), read from the first run. It moves when the budget, its split, the lists, the drain or
-// their fold changes; say why in the commit that moves it. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
-const FIELD_BUDGET_WORLD_PIN = 2027923252;
+// their fold changes; say why in the commit that moves it. Moved 31 Dec 2026 from 2027923252: the budget doubled, and the world's
+// map doubled with it (64 x 64 to 128 x 64), so a side still builds 32 a tick and the lists still fill. With the budget at 1e12 (spreading off) the queue never fills and the pin reads otherwise.
+const FIELD_BUDGET_WORLD_PIN = 2751196980;
 
 describe('determinism of a world that fills the field-build budget (500-tick replay, GH-2779)', () => {
   it('two runs from the seed agree, and both rounds of big orders queue 135 slot fields (side 0 127, side 1 8)', () => {
