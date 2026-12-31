@@ -200,13 +200,13 @@ describe('the land block (GH-3187)', () => {
     expect(drawnRest).toEqual(plainRest);
   });
 
-  it('is on the four Tel Marum maps, whole and with the olive, and on seventeen more: each map gets its block after the lead has seen its picture', () => {
+  it('is on the four Tel Marum maps, whole and with the olive, and on eighteen more: each map gets its block after the lead has seen its picture', () => {
     const withBlock = Object.entries(maps).filter(([, m]) => parseMap(m as MapJson).land !== null).map(([id]) => id);
-    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'tile_green', 'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_5', 'wadi_tarfan', 'wadi_tarfan_l']);
-    // GH-3392: every green map but Wadi Halam IV carries the pasture (the lead's ruling, 31 December 2026; IV's own look was approved with its valley).
+    expect(withBlock).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'tile_green', 'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'wadi_tarfan', 'wadi_tarfan_l']);
+    // GH-3392: every green map carries the pasture. On Wadi Halam IV it stops at the map's edge: the valley beyond is its own.
     const green = Object.values(maps).map((m) => parseMap(m as MapJson)).filter((m) => m.terrain === 'green');
-    expect(green.filter((m) => m.land === null).map((m) => m.id)).toEqual(['wadi_halam_4']);
-    for (const m of green) if (m.id !== 'wadi_halam_4') expect(m.land, m.id).toEqual({ ground: 'pasture' });
+    expect(green.length).toBe(6);
+    for (const m of green) expect(m.land, m.id).toEqual({ ground: 'pasture' });
     // GH-3187: the four Tel Marum maps' cut rock has strong round ends as well (the lead's ruling).
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
   });

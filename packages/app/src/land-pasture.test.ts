@@ -79,8 +79,8 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
   });
 
   it('on the other green maps too: no tree moves, nothing is added, and stone shows on open ground', () => {
-    // Falsify: take the `land` block off any one of the four (its grass keeps today's count).
-    for (const id of ['wadi_halam_basin', 'wadi_halam_3', 'wadi_halam_5', 'tile_green'] as const) {
+    // Falsify: take the `land` block off any one of the five (its grass keeps today's count).
+    for (const id of ['wadi_halam_basin', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5', 'tile_green'] as const) {
       const json = maps[id] as MapJson;
       const drawn = compose(json);
       const bare = compose(Object.fromEntries(Object.entries(json).filter(([k]) => k !== 'land')) as unknown as MapJson);

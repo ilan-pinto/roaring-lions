@@ -155,7 +155,7 @@ describe('GH-3187 land.plants: dark on every shipped map, and one switch', () =>
     // The pin a map's turning-on edits: the maps whose files carry a block, and the manifest entries with the key.
     // GH-3392: the green hills' pasture asks for no clumps, so its maps are drawn from no written tile.
     const pasture = LANDED.filter((id) => parseMap(shipped[id as keyof typeof shipped] as MapJson).land?.ground === 'pasture');
-    expect(pasture).toEqual(['tile_green', 'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_5']);
+    expect(pasture).toEqual(['tile_green', 'wadi_halam_basin', 'wadi_halam_2', 'wadi_halam_3', 'wadi_halam_4', 'wadi_halam_5']);
     const clumped = LANDED.filter((id) => !(pasture as string[]).includes(id));
     expect(clumped).toEqual(['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4', 'milh_flats', 'milh_flats_l', 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3', 'wadi_tarfan', 'wadi_tarfan_l']);
     expect(Object.entries(mapManifest).filter(([, m]) => 'authored' in m).map(([id]) => id)).toEqual(clumped);
