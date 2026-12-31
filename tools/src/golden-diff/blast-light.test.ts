@@ -24,7 +24,6 @@ function run(liveCount: number): { log: string[]; draws: number[]; threw: string
   const real = Math.random;
   let threw: string | null = null;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     new Function('window', landing)({ __lions: { renderer } });
   } catch (e) {
     threw = (e as Error).message;
