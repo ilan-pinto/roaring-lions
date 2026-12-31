@@ -388,6 +388,8 @@ export function groundTileEmitter(
     }
   };
 
+  /** The lowest ground round each corner (`pushUnderlay`): four tiles meet at one, and it is worked out once. */
+  const lowest = new Map<number, number>();
   /**
    * GH-3187, where the rock's outline curves: rock's own tone under the rock, a little below the ground. Two blocks that met along
    * one straight line meet along two slightly different ones once each is bent by its own corners, and through a slit a
@@ -404,8 +406,13 @@ export function groundTileEmitter(
     // Each corner lies under the lowest ground within a tile of it. So no part of the piece stands over the curving ground,
     // and two tiles side by side agree on their corners and leave no step.
     const at = (px: number, pz: number): [number, number, number] => {
-      let low = rock(px, pz);
-      for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) low = Math.min(low, smoothLevel(surface, px + i / 2, pz + j / 2));
+      const corner = pz * (width + 1) + px;
+      let low = lowest.get(corner);
+      if (low === undefined) {
+        low = rock(px, pz);
+        for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) low = Math.min(low, smoothLevel(surface, px + i / 2, pz + j / 2));
+        lowest.set(corner, low);
+      }
       // On the map's own edge the piece ends a hand inside the wall, or its rim is drawn on the wall's face: a pale line.
       const inside = (v: number, size: number): number => Math.max(UNDERLAY_IN, Math.min(size - UNDERLAY_IN, v));
       return [inside(px, width), low * WORLD_PER_LEVEL - 2 * BEND_UNDER_SINK, inside(pz, height)];

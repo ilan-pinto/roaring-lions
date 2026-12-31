@@ -558,8 +558,33 @@ function humpCutAt(s: TerrainSurface, x: number, z: number): [number, number] {
   return s.humpRound === undefined ? [x, z] : roundFrom(s.humpRound, x, z);
 }
 
+/**
+ * 1 on every tile a hump may rise over: a hump stands within two tiles of it. A flank ends inside the eight tiles round a
+ * hump (`humpShare`), and the outline's field moves a point by less than a tile (`humpCutAt`). Kept with the humps it was
+ * read from.
+ */
+const NEAR_HUMPS = new WeakMap<RidgeHumps, Uint8Array>();
+function nearHumps(s: TerrainSurface, h: RidgeHumps): Uint8Array {
+  const had = NEAR_HUMPS.get(h);
+  if (had !== undefined) return had;
+  const { width, height } = s;
+  const near = new Uint8Array(width * height);
+  for (let t = 0; t < near.length; t++) {
+    if (h.mask[t] === 0) continue;
+    const x = t % width;
+    const y = (t - x) / width;
+    for (let ny = Math.max(0, y - 2); ny <= Math.min(height - 1, y + 2); ny++) for (let nx = Math.max(0, x - 2); nx <= Math.min(width - 1, x + 2); nx++) near[ny * width + nx] = 1;
+  }
+  NEAR_HUMPS.set(h, near);
+  return near;
+}
+
 /** How far a hump stands over the field at `(x, z)`, in levels, where the field there is `base`. 0 beyond its flank's foot. */
 function humpRise(s: TerrainSurface, h: RidgeHumps, x: number, z: number, base: number): number {
+  // Most of a map has no hump in reach, and a fallen building's rock asks here thousands of times (GH-3389).
+  const tx = Math.min(s.width - 1, Math.max(0, Math.floor(x)));
+  const ty = Math.min(s.height - 1, Math.max(0, Math.floor(z)));
+  if (nearHumps(s, h)[ty * s.width + tx] === 0) return 0;
   const [qx, qz] = humpCutAt(s, x, z);
   const share = humpShare(s, h, qx, qz);
   if (share <= 0) return 0;
