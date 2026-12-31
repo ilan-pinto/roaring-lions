@@ -3383,7 +3383,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             zoneName: briefPlaces.zone,
           }),
           // From the RESOLVED force, the array `loanedForce` indexes (GH-183).
-          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName, (id) => isMedicUnit(units[id as keyof typeof units])),
+          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName, (id) => isMedicUnit(units[id as keyof typeof units] as { abilities?: string[] } | undefined)),
           unitName,
         };
       })()
