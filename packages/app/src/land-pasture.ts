@@ -1,23 +1,24 @@
 /**
- * GH-3392: `land.ground: "pasture"`, the green hills of Wadi Halam in winter: grey limestone shows through the grass on slopes and
- * crests, with a little red earth in its cracks, and the hollows are a duller, damper green (Lower Galilee, the Yarmouk valley's
- * limestone side). Same ground program as the other land grounds (`land-ground.ts`), and the open ground keeps the theme's own
+ * GH-3392: `land.ground: "pasture"`, the green hills of Wadi Halam in winter: buff limestone shows through the grass on slopes
+ * and crests, darker in its cracks, and the hollows are a fresher green (the Yarmouk valley's limestone side: warm pale stone, dun
+ * earth and no red in the photograph on the issue). Grey stone (`karst.1`) was drawn first: a Sarim squad stood out less on it than on
+ * today's grass. Same ground program as the other land grounds (`land-ground.ts`), and the open ground keeps the theme's own
  * tone and its own grass image. Where stone and hollows lie: `packages/render/src/three/terrain/pasture.ts`.
  *
  * Palette keys only. The four tones are mixed in by the ground program at the strengths beside them and are not snapped to the
- * palette, so `karst` and `fen`, which are other themes' ramps, need no `paletteRamps`: no built tone can snap to them.
+ * palette, so they need no `paletteRamps`: no built tone can snap to them.
  */
 import type { RendererOptions } from '@lions/render';
 
 type Tones = RendererOptions['terrainTones'];
 
 export const PASTURE_GROUND = {
-  rock: 'karst.1', rockStrength: 0.9,
-  joint: 'terracotta.1', jointStrength: 0.4,
-  hollow: 'fen.0', hollowStrength: 0.5,
+  rock: 'limestone.2', rockStrength: 0.8,
+  joint: 'limestone.5', jointStrength: 0.4,
+  hollow: 'grass.3', hollowStrength: 0.5,
 } as const;
-/** The loose stones and boulders, in the grey of the rock they came from. */
-export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'karst.2', 'rock:rock': 'karst.2', 'slab:rock': 'karst.3' } as const;
+/** The loose stones and boulders, a step or two darker than the rock they came from, so they stand off it. */
+export const PASTURE_ROCK_MODELS = { 'boulder:rock': 'limestone.4', 'rock:rock': 'limestone.4', 'slab:rock': 'limestone.5' } as const;
 
 /** `base` with the stone and the hollows. */
 export function pastureTones(base: Tones, color: (key: string) => string): Tones {

@@ -7,7 +7,7 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildLandField, buildScatter, crownMask, landFieldSize, liftCrowns, pastureShares, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildGround, buildLandField, buildScatter, crownMask, landFieldSize, liftCrowns, pastureShares, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -45,10 +45,10 @@ describe('GH-3392: the pasture\'s tones', () => {
     expect(now.options.groundTextureUrl).toBe(today.options.groundTextureUrl);
   });
 
-  it('stone is karst.1 at 0.9 with terracotta.1 at 0.4 in its cracks, a hollow fen.0 at 0.5', () => {
+  it('stone is limestone.2 at 0.8 with limestone.5 at 0.4 in its cracks, a hollow grass.3 at 0.5', () => {
     // Falsify: any one number of `PASTURE_GROUND`.
     const t = choice(JSON2).options.terrainTones;
-    expect([t.landRock, t.landRockStrength, t.landJoint, t.landJointStrength, t.landDust, t.landDustStrength]).toEqual([paletteColor('karst.1'), 0.9, paletteColor('terracotta.1'), 0.4, paletteColor('fen.0'), 0.5]);
+    expect([t.landRock, t.landRockStrength, t.landJoint, t.landJointStrength, t.landDust, t.landDustStrength]).toEqual(['#D9C7A7', 0.8, '#A28C6E', 0.4, '#8AB04E', 0.5]);
   });
 });
 
@@ -66,6 +66,12 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
     expect(gone.length).toBeGreaterThan(20);
     for (const p of gone) expect(['grass', 'sand', 'fern'], p.family).toContain(p.family);
     expect(now.decor.filter((p) => p.family === 'grass' && stone.rockAt(p.x, p.z) > 0.6)).toEqual([]);
+  });
+
+  it('every built tone is today\'s, the map\'s cut edge too: the stone and the hollows are the program\'s alone', () => {
+    // Falsify: drop `&& tones.pasture !== true` from `edgeOwn` in `ground.ts` (the map's side turns green).
+    const colors = (made: { input: TerrainInput }, json: MapJson): Float32Array => buildGround(made.input, choice(json).options.terrainTones, paletteColor('shadow.1')).colors as Float32Array;
+    expect(Array.from(colors(now, JSON2))).toEqual(Array.from(colors(today, BARE)));
   });
 
   it('the grass blades keep off the stone too', () => {

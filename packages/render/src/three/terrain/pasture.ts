@@ -36,7 +36,7 @@ export const OUTCROP_LO = 0.16;
 export const OUTCROP_HI = 0.5;
 /** An outcrop is stones lying in the grass and not one slab (the Yarmouk photograph on GH-3392): a second noise of this many tiles a
  *  cycle cuts it up, and only where the outcrop is strongest do the stones close. */
-export const STONE_TILES = 0.9;
+export const STONE_TILES = 0.65;
 export const STONE_CUT = 0.55;
 export const STONE_CLOSE = 1.15;
 /** Half the width a stone's share runs over at its rim. The stone image's own height cuts the drawn edge inside it (`mesh.ts`). */
