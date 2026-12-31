@@ -13,8 +13,8 @@ import { rampStep, withLandGround } from './land-ground';
 import { authoredFor } from './tree-clear';
 
 const COAST_MAPS = ['beit_sahwan_outskirts', 'beit_sahwan_2', 'beit_sahwan_3', 'beit_sahwan_4'] as const;
-/** GH-3390: the four Mina Sahil maps, the four Khan Rafid maps, Marj Perimeter and the three Deir Amun maps name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts. */
-const NAMED = [...COAST_MAPS, 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter', 'deir_amun', 'deir_amun_2', 'deir_amun_3'] as const;
+/** GH-3390: the four Mina Sahil maps, the four Khan Rafid maps, Marj Perimeter, the three Deir Amun maps and the training ground name the same ground. Their own numbers are held in tools/src/coastal_plain_land.test.ts. */
+const NAMED = [...COAST_MAPS, 'mina_sahil', 'mina_sahil_2', 'mina_sahil_3', 'mina_sahil_4', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter', 'deir_amun', 'deir_amun_2', 'deir_amun_3', 'tutorial_ground'] as const;
 
 function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'high'): ReturnType<typeof withLandGround> & { before: ReturnType<typeof rendererOptionsFor> } {
   const parsed = parseMap(json);
@@ -24,7 +24,7 @@ function choice(json: MapJson, timeOfDay?: string, quality: 'high' | 'low' = 'hi
 const tones = (timeOfDay?: string): ReturnType<typeof choice>['options']['terrainTones'] => choice(maps.beit_sahwan_outskirts as MapJson, timeOfDay).options.terrainTones;
 
 describe('GH-3325: the coastal plain\'s ground is chosen by the map\'s own block', () => {
-  it('the four Beit Sahwan maps, the four Mina Sahil maps, the four Khan Rafid maps, Marj Perimeter and the three Deir Amun maps name it, and no other shipped map does', () => {
+  it('the four Beit Sahwan maps, the four Mina Sahil maps, the four Khan Rafid maps, Marj Perimeter, the three Deir Amun maps and the training ground name it, and no other shipped map does', () => {
     // Falsify: take `ground` out of one of the four blocks: the list is one short.
     const named = Object.entries(maps).filter(([, m]) => (m as MapJson).land?.ground === 'coast').map(([id]) => id);
     expect(named.sort()).toEqual([...NAMED].sort());

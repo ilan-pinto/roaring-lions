@@ -28,6 +28,7 @@ const GROUP: Readonly<Record<string, Block>> = {
   deir_amun: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
   deir_amun_2: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
   deir_amun_3: { cliffs: 'worn', outline: 'strong', plants: 'clumps', ground: 'coast', soil: 0.3, dust: 0.7, rock_step: 2 },
+  tutorial_ground: { plants: 'clumps', ground: 'coast', soil: 0.15, dust: 0.5 },
 };
 
 const fileOf = (id: string): MapJson => maps[id as MapId] as MapJson;

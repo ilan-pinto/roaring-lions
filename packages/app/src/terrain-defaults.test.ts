@@ -30,7 +30,7 @@
  * against no top is no longer drawn at the top's height (`terrain/cliff.ts` `cliffSliver`). The four Tel Marum maps' rock
  * has strong round ends as well (`land.outline`), and the walls of `tel_marum_1` and `tel_marum_3` sweep in curves. No
  * other entry moved.
- * The coastal plain's maps were recorded again for GH-3390 (31 Dec 2026): the four Khan Rafid maps, Marj Perimeter and the three Deir Amun maps
+ * The coastal plain's maps were recorded again for GH-3390 (31 Dec 2026): the four Khan Rafid maps, Marj Perimeter, the three Deir Amun maps and the training ground
  * carry the coast ground with clumped plants, and Deir Amun a worn bank with a rounded outline. No other entry moved.
  * The three Deir Amun maps were recorded again for GH-3390 (1 Jan 2027): the edge of a worn bank's sandy floor is drawn as sand
  * (`terrain/cliff.ts` `sill`). 48, 54 and 154 triangles changed their colour, none its place. No other entry moved.

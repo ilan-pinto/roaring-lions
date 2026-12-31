@@ -73,7 +73,7 @@ export const mapManifest = {
   tile_orchard: {"name":"Tile Study — Orchard Floor"},
   tile_road: {"name":"Tile Study — Road Track"},
   tile_scrub: {"name":"Tile Study — Rough Scrub"},
-  tutorial_ground: {"name":"Tutorial Ground"},
+  tutorial_ground: {"name":"Tutorial Ground","authored":{"starts":[[11,24]],"points":[[16,15],[2,18],[29,18],[24,20],[5,24],[6,24],[11,24],[26,24],[38,24],[5,25],[6,25],[21,25],[31,30],[32,35],[33,35]]}},
   umm_zeitoun: {"name":"Umm Zeitoun — The Basin"},
   umm_zeitoun_2: {"name":"Umm Zeitoun — The South Rim"},
   umm_zeitoun_3: {"name":"Umm Zeitoun — Between the Horns"},

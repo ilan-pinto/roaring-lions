@@ -109,7 +109,7 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     expect(rockTop(json)).toBe('#A28C6E');
   });
 
-  it('beit_sahwan_2 (its dusk soil, GH-3325) and the eight maps of the plain name some of the three: every other map draws its ground\'s own numbers', () => {
+  it('beit_sahwan_2 (its dusk soil, GH-3325) and the nine maps of the plain name some of the three: every other map draws its ground\'s own numbers', () => {
     // Falsify: add `"soil": 0.4` to beit_sahwan_3.json: the list is one longer.
     const naming = Object.entries(maps)
       .filter(([, m]) => {
@@ -117,7 +117,7 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
         return land !== undefined && (land.soil !== undefined || land.dust !== undefined || land.rock_step !== undefined);
       })
       .map(([id]) => id);
-    const plain = ['deir_amun', 'deir_amun_2', 'deir_amun_3', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter'];
+    const plain = ['deir_amun', 'deir_amun_2', 'deir_amun_3', 'khan_rafid', 'khan_rafid_2', 'khan_rafid_3', 'khan_rafid_4', 'marj_perimeter', 'tutorial_ground'];
     expect(naming.sort()).toEqual(['beit_sahwan_2', ...plain]);
   });
 });
