@@ -36,6 +36,8 @@
 import type { LandField } from './land-field';
 import type { ChunkSource } from './chunks';
 import type { TiledDecorPlacements } from './decor-place';
+import { cliffRoundField } from './cliff-bend';
+import { ROUND_STEPS, type RoundField } from './cliff-round';
 import { LIGHT_FIELD_RADIUS, type TerrainSurface } from './surface';
 import type { TiledMeshData } from './tiled-mesh';
 import { dilateTileMask } from './tiled-mesh';
@@ -46,6 +48,9 @@ import type { TerrainInput } from './types';
  *  for the derivation. `packages/app/src/terrain-splice.test.ts` holds a splice at this radius
  *  byte-equal to a full build, and shows one at radius 1 is not. */
 export const SPLICE_RADIUS_TILES = 2 + LIGHT_FIELD_RADIUS;
+
+/** The same where the changed tile's height in the smooth field stayed: the light field's window is nothing to it. */
+export const SPLICE_NEAR_RADIUS_TILES = 2;
 
 /** What the last ground/scatter build was made from, and what it made. */
 export interface TerrainBuildState {
@@ -60,6 +65,8 @@ export interface TerrainBuildState {
   readonly blocked: Uint8Array;
   readonly cover: Uint8Array;
   readonly surface: TerrainSurface;
+  /** GH-3187: the field the rock was bent by; null where its outline does not curve. */
+  readonly round: RoundField | null;
   /** The whole-map ground build, kept so a collapse can splice it. NULL on a CHUNKED map (GH-1819, cut C): there nothing
    *  whole-map is held at all, and `groundSource` re-emits a touched chunk from the inputs instead. */
   readonly ground: TiledMeshData | null;
@@ -98,6 +105,7 @@ export function terrainBuildState(
     blocked: frozen?.blocked ?? input.blocked.slice(),
     cover: frozen?.cover ?? input.cover.slice(),
     surface,
+    round: cliffRoundField(input, surface),
     ground: ground.tiled,
     scatter: scatter.tiled,
     groundSource: ground.source,
@@ -144,6 +152,33 @@ export function changedTerrainTiles(
 /** `changed` grown by `radius` tiles: the tiles a splice must re-emit. */
 export function spliceMask(changed: Uint8Array, width: number, height: number, radius = SPLICE_RADIUS_TILES): Uint8Array {
   return dilateTileMask(changed, width, height, radius);
+}
+
+/**
+ * The tiles the ground and the scatter really have to be made again on: `changed` grown by `SPLICE_RADIUS_TILES` where the
+ * smooth field's own value moved, and by `SPLICE_NEAR_RADIUS_TILES` everywhere else. A house on level ground leaves the field
+ * alone: 25 tiles instead of 81 (GH-3187), and nine falls in ten are such. Where the rock is bent, a tile whose piece of that
+ * field moved counts as changed too: a pad that opens lets go of the rock beside it.
+ */
+export function spliceGroundMask(changed: Uint8Array, prev: TerrainBuildState, input: TerrainInput, surface: TerrainSurface): Uint8Array {
+  const { width, height } = input;
+  const near = changed.slice();
+  const far = new Uint8Array(changed.length);
+  if (!surface.flat) for (let t = 0; t < far.length; t++) if (prev.surface.field[t] !== surface.field[t]) far[t] = 1;
+  const round = cliffRoundField(input, surface);
+  if (round !== prev.round) {
+    if (round === null || prev.round === null) return dilateTileMask(near.fill(1), width, height, 0);
+    const cols = width * ROUND_STEPS + 1;
+    for (let node = 0; node < round.dx.length; node++) {
+      if (round.dx[node] === prev.round.dx[node] && round.dz[node] === prev.round.dz[node]) continue;
+      const x = Math.min(width - 1, Math.floor((node % cols) / ROUND_STEPS));
+      near[Math.min(height - 1, Math.floor(Math.floor(node / cols) / ROUND_STEPS)) * width + x] = 1;
+    }
+  }
+  const out = dilateTileMask(near, width, height, SPLICE_NEAR_RADIUS_TILES);
+  const wide = dilateTileMask(far, width, height, SPLICE_RADIUS_TILES);
+  for (let t = 0; t < out.length; t++) if (wide[t] !== 0) out[t] = 1;
+  return out;
 }
 
 /** True when no tile is marked. */

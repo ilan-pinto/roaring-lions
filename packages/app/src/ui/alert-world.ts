@@ -13,6 +13,7 @@
 import { fx, type MissionJson, type MissionRuntime, type Sim } from '@lions/sim';
 import { isOwnSide } from '@lions/render';
 import type { Place } from './alert-place';
+import { roundsFull, roundsSpent } from './rounds-card';
 import type { AlertTier, AlertWave, AlertWorld } from './alerts';
 import { reinforceTrigger } from './mission-notice';
 import { objectivePoint, type MinimapMap } from './minimap';
@@ -81,6 +82,9 @@ export function alertWorldFor(d: AlertWorldDeps): AlertWorld {
       return type.isAir || type.wheeled ? 'major' : 'important';
     },
     isWoundedType: (typeId) => sim.unitTypes.find((u) => u.id === typeId)?.isWounded === true,
+    // GH-3284: the unit's own magazines, read now.
+    roundsSpent: (entity) => roundsSpent(sim.unitTypes[sim.state.typeIdx[entity]]?.weapons ?? [], sim.state.storesLeft, entity),
+    roundsFull: (entity) => roundsFull(sim.unitTypes[sim.state.typeIdx[entity]]?.weapons ?? [], sim.state.storesLeft, entity),
     waves: (d.mission?.enemy?.waves ?? []) as readonly AlertWave[],
     objectiveDone: (id) => d.runtime()?.objectiveList.find((o) => o.id === id)?.status === 'complete',
     markerAt,
