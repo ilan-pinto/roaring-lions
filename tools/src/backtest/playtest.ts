@@ -4541,11 +4541,11 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // playtest of its base (dev 1676c8bc8, seed 424242). One mission moves: beit_sahwan_breach 190 -> 200, the loaned medic squad survives. Over the 30 swept seeds the plan's own losses do not move (3.23 a run
 // with and without the wire). Stars (113) did not move. Was 11269. `CAMPAIGN_CREDITS` moves with it. No `min_win_seconds` floor moved.
 // epoch-close (epoch 12): -128, 11279 -> 11151 (GH-3293: teams on foot have bodies). Moved: beit_sahwan_4_subterranean: 230 -> 220; beit_sahwan_breach: 200 -> 190; bir_tarsha_2_foothold: 164 -> 174; bir_tarsha_4_clearance: 295 -> 305; deir_amun_2_foothold: 247 -> 237; ein_qasab_3_buildup: 155 -> 145; jurf_nadi_2_foothold: 185 -> 165; jurf_nadi_3_clearance: 200 -> 199; mina_sahil_2_clearance: 210 -> 226; qarn_hadid_2_foothold: 220 -> 210; qarn_hadid_3_clearance: 219 -> 206; qasr_liwan_4_clearance: 230 -> 220; tel_marum_2_foothold: 218 -> 228; umm_zeitoun_1_recon: 248 -> 238; umm_zeitoun_2_buildup: 240 -> 230; umm_zeitoun_3_clearance: 290 -> 280; umm_zeitoun_4_clearance: 245 -> 225; wadi_halam_5_depot: 200 -> 170. Was 11279. `CAMPAIGN_CREDITS` moves with it.
-// GH-1387 (Tel Marum III, the purse trial) on the epoch-12 tree: -204, 11151 -> 10947, the printed per-mission credits of a full playtest of the
-// merged tree (31 Dec 2026, seed 424242) against dev's. Four missions move: tel_marum_3_clearance 295 -> 116 (two stars, a dearer win on a smaller
+// GH-1387 (Tel Marum III, the purse trial) on the epoch-12 tree: -181, 11151 -> 10970, the printed per-mission credits of a full playtest of the
+// merged tree (31 Dec 2026, seed 424242) against dev's. Four missions move: tel_marum_3_clearance 295 -> 139 (two stars, a dearer win on a smaller
 // loan), qarn_hadid_2_foothold 210 -> 200, umm_zeitoun_3_clearance 280 -> 255 and umm_zeitoun_4_clearance 225 -> 235 (the lighter roster it hands on).
 // Stars 112. Was 11151. `CAMPAIGN_CREDITS` moves with it.
-const LADDER_CREDITS = 10947;
+const LADDER_CREDITS = 10970;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

@@ -36,7 +36,7 @@
  *
  * **A land map's plants (GH-3187) need nothing more here, and that is held by `decor-mesh.node.test.ts`.** Two things changed on
  * the legacy side. (1) Small objects (`DecorPlacement.small`) go into a second batch of their role, `decor-<role>-small`, that casts
- * no shadow and is out of the AO pre-pass. It draws with a second material of the role's own program, bound to the same sway record,
+ * no shadow and is out of the AO pre-pass. They are instanced meshes, so the plant's origin is read from the instance matrix. It draws with a second material of the role's own program, bound to the same sway record,
  * so the adoption makes it a twin of the same kind as the large batch's, and the shadow pass and the node AO pre-pass read the
  * mesh's `castShadow` and `userData.rlAoExempt` as legacy does. (2) The old olive (`old_olive`) is a tree to the wind (`wind.ts`'s `windClassOfKey`): the class is baked into the
  * geometry's nature attribute by the legacy build, and that attribute is all this graph reads of it. Nothing of either is unported.
@@ -83,7 +83,8 @@ const NAME_PREFIX = 'rl-node-material-';
 /** The slice of the node builder the position graph reads at build time. */
 interface BuilderLike {
   readonly material: (Material & { isShadowPassMaterial?: boolean }) | null;
-  readonly object: (THREE.Object3D & { isBatchedMesh?: boolean; _matricesTexture?: THREE.DataTexture }) | null;
+  readonly object: (THREE.Object3D & { isBatchedMesh?: boolean; _matricesTexture?: THREE.DataTexture; instanceMatrix?: THREE.InstancedBufferAttribute }) | null;
+  getUniformBufferLimit?(): number;
 }
 
 /** The TSL members this file uses beyond `Tsl` (`fog-pass.node.ts`), as a structural handle, cast once. */
@@ -107,6 +108,8 @@ interface FoliageTsl {
   readonly modelWorldMatrix: N;
   readonly modelWorldMatrixInverse: N;
   readonly batchIndirectIndex: N;
+  buffer(values: unknown, type: string, count: number): N & { element(i: N | number): N & { element(i: number): N } };
+  readonly instanceIndex: N;
 }
 
 /** `N` plus what the disturber loop uses: the boolean joins, a node index into a uniform array, and the comparison N lacks. */
@@ -369,7 +372,11 @@ export function createNodeFoliageMaterial(
     if (mat !== twin && mat?.isShadowPassMaterial !== true) return T.positionLocal;
     const obj = builder.object;
     const matrices = obj?.isBatchedMesh === true ? obj._matricesTexture : undefined;
-    const originLocal = matrices !== undefined ? batchOriginLocal(T, matrices) : T.vec3(0, 0, 0);
+    // The small objects draw as instances (`decor-mesh.ts`): the buffer three has already applied to `positionLocal`.
+    const placed = obj?.instanceMatrix;
+    if (placed !== undefined && placed.count * 64 > (builder.getUniformBufferLimit?.() ?? Infinity)) throw new Error(`createNodeFoliageMaterial: ${placed.count} instances exceed the uniform buffer limit`);
+    const originLocal =
+      matrices !== undefined ? batchOriginLocal(T, matrices) : placed !== undefined ? T.buffer(placed.array, 'mat4', placed.count).element(T.instanceIndex).element(3).xyz : T.vec3(0, 0, 0);
     // Vars, so each is fetched and transformed once however many terms (and select branches) read it.
     const v: FoliageVertex = {
       TSL: deps.TSL,

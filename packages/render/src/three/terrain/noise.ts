@@ -90,6 +90,42 @@ export function fbm2(x: number, z: number, periodTiles: number, octaves: number,
   return amplitudeSum > 0 ? sum / amplitudeSum : 0;
 }
 
+/**
+ * `fbm2` with everything but the point fixed, for a caller that asks again and again beside the last place (a slope read off four
+ * points round a vertex): each octave keeps the lattice cell it read last. The same number as `fbm2`, to the bit.
+ */
+export function makeFbm2(periodTiles: number, octaves: number, seed: number): (x: number, z: number) => number {
+  const cells: { frequency: number; amplitude: number; ix: number; iz: number; v00: number; v10: number; v01: number; v11: number }[] = [];
+  let amplitudeSum = 0;
+  for (let o = 0, frequency = 1 / periodTiles, amplitude = 1; o < octaves; o++, frequency *= 2, amplitude *= 0.5) {
+    cells.push({ frequency, amplitude, ix: NaN, iz: NaN, v00: 0, v10: 0, v01: 0, v11: 0 });
+    amplitudeSum += amplitude;
+  }
+  return (x, z) => {
+    let sum = 0;
+    for (let o = 0; o < octaves; o++) {
+      const c = cells[o] as (typeof cells)[number];
+      const sx = x * c.frequency;
+      const sz = z * c.frequency;
+      const ix = Math.floor(sx);
+      const iz = Math.floor(sz);
+      if (ix !== c.ix || iz !== c.iz) {
+        c.ix = ix;
+        c.iz = iz;
+        c.v00 = latticeValue(ix, iz, seed + o);
+        c.v10 = latticeValue(ix + 1, iz, seed + o);
+        c.v01 = latticeValue(ix, iz + 1, seed + o);
+        c.v11 = latticeValue(ix + 1, iz + 1, seed + o);
+      }
+      const tx = fade(sx - ix);
+      const vx0 = c.v00 + (c.v10 - c.v00) * tx;
+      const vx1 = c.v01 + (c.v11 - c.v01) * tx;
+      sum += c.amplitude * (vx0 + (vx1 - vx0) * fade(sz - iz));
+    }
+    return amplitudeSum > 0 ? sum / amplitudeSum : 0;
+  };
+}
+
 function clampIndex(i: number, n: number): number {
   return i < 0 ? 0 : i >= n ? n - 1 : i;
 }

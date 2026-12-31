@@ -65,9 +65,9 @@ const TREES = [
 const count = (decor: readonly DecorPlacement[], family: string): number => decor.filter((p) => p.family === family).length;
 
 describe('GH-3187 land.trees: no shipped map names a tree yet', () => {
-  it('Tel Marum I and the online map alone name a tree, the olive; every map without a block is handed the tones it was always handed', () => {
+  it('the four Tel Marum maps alone name a tree, the olive; every map without a block is handed the tones it was always handed', () => {
     const named = Object.entries(shipped).map(([id, json]) => [id, parseMap(json as MapJson).land?.trees] as const).filter(([, tree]) => tree !== undefined);
-    expect(named).toEqual([['tel_marum', 'olive'], ['tel_marum_1', 'olive']]);
+    expect(named).toEqual([['tel_marum', 'olive'], ['tel_marum_1', 'olive'], ['tel_marum_2', 'olive'], ['tel_marum_3', 'olive']]);
     for (const [id, json] of Object.entries(maps)) {
       const parsed = parseMap(json as MapJson);
       expect(parsed.land, id).toBeNull();

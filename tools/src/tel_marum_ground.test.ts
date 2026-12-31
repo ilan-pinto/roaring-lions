@@ -166,7 +166,7 @@ describe('I: the long valley', () => {
     expect(elev(45, 30)).toBeGreaterThanOrEqual(5);
     expect(elev(2, 30) - elev(24, 44)).toBeGreaterThanOrEqual(5);
     const rock = tilesOf(m, '^');
-    expect(rock.filter(([, y]) => y < 8 || y > 13).every(([x, y]) => y === 17 && x >= 6 && x <= 13)).toBe(true);
+    expect(rock.filter(([, y]) => y < 8 || y > 14).every(([x, y]) => y === 17 && x >= 6 && x <= 13)).toBe(true);
     expect(path(m, 'foot', start, [3, 30])).not.toBeNull();
     expect(path(m, 'vehicle', start, [3, 30])).not.toBeNull();
   });
@@ -206,18 +206,23 @@ describe('I: the long valley', () => {
       expect(sees(m, 10, p, hollow), tag).toBe(false);
     }
   });
-  it('the pass is a notch in a six-row rock band; shut it and wheels go round the slopes, 38 tiles becoming 54', () => {
-    for (let y = 8; y <= 13; y++) {
-      expect(m.rows[y].slice(8, 23)).toBe('^'.repeat(15));
-      expect(m.rows[y].slice(23, 27)).toBe('rrrr');
-      expect(m.rows[y].slice(27, 40)).toBe('^'.repeat(13));
-    }
+  it('the pass is a notch in a rock band that comes forward to it in two wide arcs; shut it and wheels go round the slopes, 38 tiles becoming 52', () => {
+    // GH-3187 (the lead: the walls sweep in curves): two straight blocks six rows deep became two ridges whose outer ends
+    // sweep back from the pass. The notch keeps its four tiles and its six rows.
+    expect(m.rows.slice(8, 14).map((r) => r.slice(8, 40))).toEqual([
+      '....^^^^^^^^^^^rrrr^^^^^^^^^....',
+      '.^^^^^^^^^^^^^^rrrr^^^^^^^^^^^^.',
+      '^^^^^^^^^^^^^^^rrrr^^^^^^^^^^^^^',
+      '^^^^^^^^^^^^^^^rrrr^^^^^^^^^^^^^',
+      '..^^^^^^^^^^^^^rrrr^^^^^^^^^^^..',
+      '......^^^^^^^^^rrrr^^^^^^^......',
+    ]);
     expect(elev(10, 10) - elev(24, 16)).toBeGreaterThanOrEqual(3);
     expect(steps(path(m, 'vehicle', start, battery))).toBe(38);
     expect(steps(path(m, 'foot', start, battery))).toBe(38);
     const shut = edited(m, rect(23, 8, 26, 13, '^'));
-    expect(steps(path(shut, 'vehicle', start, battery))).toBe(54);
-    expect(steps(path(shut, 'foot', start, battery))).toBe(53);
+    expect(steps(path(shut, 'vehicle', start, battery))).toBe(52);
+    expect(steps(path(shut, 'foot', start, battery))).toBe(51);
   });
   it('each Kornet pocket stands on a spur four levels over the floor under it', () => {
     const w = post(MID, 'tm_pocket_west');
@@ -391,15 +396,15 @@ describe('III: the massif', () => {
     expect(elev(25, 22) - elev(24, 40)).toBeGreaterThanOrEqual(5);
     expect(elev(25, 22) - elev(24, 10)).toBeGreaterThanOrEqual(3);
     // (road tile, rock tile beside it): the approach, the first leg, the hairpin, the second leg, the exit
-    for (const [x, y, rx, ry] of [[31, 30, 29, 30], [25, 27, 25, 25], [20, 22, 18, 22], [25, 19, 25, 21], [33, 16, 31, 16]] as const)
+    for (const [x, y, rx, ry] of [[31, 30, 29, 30], [25, 27, 25, 25], [20, 22, 17, 22], [25, 19, 25, 22], [33, 16, 31, 16]] as const)
       expect(elev(rx, ry) - elev(x, y), `(${x},${y})`).toBeGreaterThanOrEqual(3);
   });
-  it('the saddle is a Z of three legs, each walled from the next by a five-row rib; a Lavi drives it in 49 tiles', () => {
+  it('the saddle is a Z of three legs, each walled from the next by a rib five rows deep at its middle; a Lavi drives it in 49 tiles', () => {
     const r = path(m, 'vehicle', start, pass) as Pt[];
     expect(steps(r)).toBe(49);
-    expect(r.some(([x, y]) => x <= 21 && y >= 26 && y <= 28)).toBe(true); // west end of the first leg
+    expect(r.some(([x, y]) => x <= 20 && y >= 22 && y <= 26)).toBe(true); // round the west hairpin
     expect(r.some(([x, y]) => x >= 31 && y >= 18 && y <= 20)).toBe(true); // east end of the second
-    for (const y of [21, 22, 23, 24, 25]) expect(m.rows[y].slice(22, 36)).toBe('^'.repeat(14));
+    for (const y of [22, 23, 24, 25, 26]) expect(m.rows[y].slice(27, 34), `rib ${y}`).toBe('^'.repeat(7));
     expect(elev(31, 31)).toBe(2);
     expect(elev(20, 22)).toBe(3);
     expect(elev(33, 16)).toBe(4);

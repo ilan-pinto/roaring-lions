@@ -276,13 +276,14 @@
 // files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
 // and the fingerprint follows the data (3835211000 -> 204590865).
 // Epoch 12, fingerprint 647792280: GH-3293: teams on foot have bodies
-// Epoch 12, fingerprint 3038211338: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 12, fingerprint 738239267: GH-3187: the walls of Tel Marum I and III sweep in curves (the lead's ruling of 30 Dec 2026), joined to dev with GH-3293. tel_marum_1.json opens 26 rock tiles and tel_marum_3.json changes 142 tiles between rock, open ground, road and grove, with the heights beside them; no marker, zone, start or placement moved and no sim code changed. A mission on either map plays on other ground, so a save of one made on an earlier build does not fit it.
+// Epoch 12, fingerprint 4160705680: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
 // The releases that shipped epochs 8 to 11 went out without it, so a Tel Marum III save from them would resume into other rules: it shares
 // epoch 12, which has not shipped on 31 Dec 2026 (one bump per promotion, the lead, 14 Dec); after that release it needs the next one.
-// No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint follows the content pin alone (647792280 -> 3038211338 merged over this tree).
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 3038211338 } as const;
+// No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint follows the content pin alone (738239267 -> 4160705680 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 4160705680 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

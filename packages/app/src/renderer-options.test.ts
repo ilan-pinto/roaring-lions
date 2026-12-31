@@ -238,7 +238,7 @@ describe('rendererOptionsFor: the player\'s preset reaches a land block\'s small
 
   it('the shipped tel_marum file is handed its block: stepped cliffs, clumps and the keep-clear mask, and the preset', () => {
     const file = parseMap(shipped.tel_marum as MapJson);
-    expect(file.land).toEqual({ cliffs: 'blocks', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    expect(file.land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
     for (const q of ['high', 'medium', 'low'] as const) {
       const t = tonesOn(file, q);
       expect(t.cliffs).toBe(true);

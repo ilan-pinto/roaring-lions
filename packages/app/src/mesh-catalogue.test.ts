@@ -37,8 +37,10 @@ import {
   applyTerrain,
   type MapId,
   type ParsedMap,
+  type MapJson,
 } from '@lions/data';
 import { maps, missions } from '@lions/data/content';
+import { maps as before } from './land-before.fixture';
 import { decorPlacements, type TerrainInput } from '@lions/render/terrain';
 import { terrainTonesFor } from './terrain-themes';
 import {
@@ -542,10 +544,10 @@ describe('mesh catalogue: decor families', () => {
     // of the change is dead weight and should be deleted rather than kept.
     const planned = decorFamiliesFor(parseMap(maps.tel_marum));
     expect([...planned].sort()).toEqual(['boulder', 'bush', 'grass', 'old_olive', 'rock', 'slab']);
-    // A highland map with no block still fetches the cedar (Tel Marum I carries the block; Qarn Hadid does not).
-    expect(parseMap(maps.qarn_hadid).land).toBeNull();
-    expect([...decorFamiliesFor(parseMap(maps.qarn_hadid))].sort()).toContain('cedar');
-    expect([...decorFamiliesFor(parseMap(maps.tel_marum_1))].sort()).not.toContain('cedar');
+    // A highland map with no block still fetches the cedar (Qarn Hadid as it was before its own).
+    expect(parseMap(before.qarn_hadid as MapJson).land).toBeNull();
+    expect([...decorFamiliesFor(parseMap(before.qarn_hadid as MapJson))].sort()).toContain('cedar');
+    expect([...decorFamiliesFor(parseMap(maps.tel_marum_2))].sort()).not.toContain('cedar');
   });
 });
 

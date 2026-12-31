@@ -111,7 +111,14 @@ describe('buildFarDecor', () => {
     const far = buildFarDecor(group);
     const twins = far.group.children as THREE.InstancedMesh[];
     expect(twins.length).toBe(batches.reduce((n, b) => n + new Set(Array.from({ length: b.instanceCount }, (_, i) => b.getGeometryIdAt(i))).size, 0));
-    expect(batches.some((b) => !b.castShadow), 'the fixture has a small batch').toBe(true);
+    // GH-3187: the small objects are instances already and no batch, so the twin holds none and they draw at every zoom.
+    const small = group.children.filter((c): c is THREE.InstancedMesh => (c as THREE.InstancedMesh).isInstancedMesh === true);
+    expect(small.length, 'the fixture has small objects').toBeGreaterThan(0);
+    expect(batches.every((b) => b.castShadow)).toBe(true);
+    for (const on of [true, false]) {
+      far.set(on);
+      expect(small.every((s) => s.visible)).toBe(true);
+    }
     for (const t of twins) {
       const b = batches.find((x) => x.name === t.name) as THREE.BatchedMesh;
       expect(t.material).toBe(b.material);
