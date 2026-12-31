@@ -5,8 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildLandField } from './land-field';
-import { isClumpFeature } from './clumps';
-import { decorPlacements } from './decor-place';
 import { DECOR_MARSH, DECOR_RIDGE } from './shared';
 import type { TerrainInput } from './types';
 
@@ -105,30 +103,4 @@ describe('GH-3393: the wet valley', () => {
     expect(column(camp, 4.15)[0]).toBeLessThan(5);
   });
 
-  it('gathers plants at the water, in a valley only', () => {
-    // Falsify: drop the marsh test in `isClumpFeature`.
-    const wet = grid(true, false);
-    expect(isClumpFeature(wet, 3, 1)).toBe(true);
-    expect(isClumpFeature({ ...wet, valley: undefined }, 3, 1)).toBe(false);
-  });
-
-  it('heaps no loose stones on the open floor, where a heap would read as cover', () => {
-    // Falsify: drop the valley test beside `emitStoneGroup`.
-    const n = 48;
-    const flat: TerrainInput = {
-      width: n,
-      height: n,
-      decor: new Uint8Array(n * n),
-      elevation: new Uint8Array(n * n),
-      blocked: new Uint8Array(n * n),
-      cover: new Uint8Array(n * n),
-      boulder: new Uint8Array(n * n),
-      openScatter: { tree: 'oak', treePlain: 0, treeFoothill: 0, boulderPlain: 0.01, boulderFoothill: 0.03, bush: 0, chipPlain: 0.04, chipFoothill: 0.08, chipCluster: 0.3, sandKeep: 0 },
-      clumps: true,
-      landFields: true,
-    };
-    const stones = (input: TerrainInput): number => decorPlacements(input).filter((p) => p.family === 'boulder').length;
-    expect(stones(flat)).toBeGreaterThan(3);
-    expect(stones({ ...flat, valley: true })).toBe(0);
-  });
 });

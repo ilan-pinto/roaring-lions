@@ -13,7 +13,7 @@ import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
 type Preset = 'high' | 'medium' | 'low';
-const VALLEY = { cliffs: 'blocks', plants: 'clumps', ground: 'valley' };
+const VALLEY = { cliffs: 'blocks', ground: 'valley' };
 
 function boot(json: MapJson, preset: Preset = 'high'): { before: ReturnType<typeof rendererOptionsFor>; choice: ReturnType<typeof withLandGround> } {
   const parsed = parseMap(json);
@@ -116,7 +116,7 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
     expect(green(muddy)).toBeLessThan(green(flat) * 0.97);
   });
 
-  it('the renderer hands the flag to the terrain: without it the same tones lay other plants', () => {
+  it('the renderer hands the flag to the terrain: without it the same tones bake another ground', () => {
     // Falsify: drop the `valley` line of `composeTerrainFrom`.
     const parsed = parseMap(mapOf('ein_qasab'));
     const tones = boot(mapOf('ein_qasab')).choice.options.terrainTones;
@@ -129,7 +129,7 @@ describe('GH-3393: a wet valley, by the map\'s own block', () => {
       for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
       const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
       const built = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, t, paletteColor, paletteColor('shadow.1'), crown, true);
-      return JSON.stringify(built.composed.decorPlacements.map((p) => [p.family, p.x.toFixed(2), p.z.toFixed(2)]));
+      return JSON.stringify(Array.from(built.composed.ground.colors));
     };
     expect(placed(tones)).not.toBe(placed(coastal));
   });

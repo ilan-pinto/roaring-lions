@@ -176,8 +176,7 @@ export interface TerrainInput {
   /** GH-3394: with `landFields`, the field's two bytes lie on the map's low ground instead (`low-ground.ts`): a wadi's bars and
    *  bed, or a salt flat's crust and damp rim. */
   lowGround?: 'gravel' | 'salt';
-  /** GH-3393: with `landFields`, the field's two bytes are a wet valley's mud and stones (`valley-ground.ts`), and plants gather at
-   *  the water. */
+  /** GH-3393: with `landFields`, the field's two bytes are a wet valley's silt and stones (`valley-ground.ts`). */
   valley?: true;
   /**
    * GH-3325: the mission's own land field, on a preset whose ground program does not read it (`TerrainTones.landBake`): the

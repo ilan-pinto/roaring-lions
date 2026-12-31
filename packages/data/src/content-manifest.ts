@@ -37,7 +37,7 @@ export const mapManifest = {
   deir_amun: {"name":"Deir Amun"},
   deir_amun_2: {"name":"Deir Amun — The Bend"},
   deir_amun_3: {"name":"Deir Amun — The Lip"},
-  ein_qasab: {"name":"Ein Qasab","authored":{"starts":[[4,44]],"points":[[39,9],[24,13],[39,14],[10,16],[42,22],[44,22],[21,35],[4,42],[3,43],[6,43],[2,44],[4,44],[7,44],[3,45],[5,45]]}},
+  ein_qasab: {"name":"Ein Qasab"},
   ein_qasab_3: {"name":"Ein Qasab — The Lower Causeway"},
   jebel_matar: {"name":"Ein Qasab — The Hill Farm"},
   jurf_nadi: {"name":"Jurf Nadi"},
