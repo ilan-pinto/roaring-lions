@@ -327,9 +327,32 @@ export function cliffContext(input: TerrainInput, surface: TerrainSurface): Clif
     }
   }
   if (!any) return null;
-  const spared = cliffSpare(input, mask, levels);
+  const spared = keptSpare(input, mask, levels);
   const round = cliffRoundField(input, surface);
   return { width, height, worn, round, backShare: round === null ? 1 : CLIFF_ROUND_BACK_SHARE, mask, spared, levels, surface, ...cliffCut(width, height, worn, round !== null, mask, levels) };
+}
+
+/** The last map's plain steps (THE BUDGET, below), all they were read from, and the mask with them taken out. */
+let SPARE: { width: number; height: number; decor: Uint8Array; mask: Uint8Array; levels: Uint8Array; spared: Uint8Array | null; cut: Uint8Array } | null = null;
+
+/**
+ * `cliffSpare`, kept from one call to the next (GH-3348). It walks the whole map and reads its symbols, its levels and its
+ * standing rock alone, which no building's fall changes; and a fall asks for it once each for the ground, the marks and the
+ * plants, all in one frame. Compared by CONTENT: another map, or another relief on the same rock, is worked out afresh. A new
+ * reader of anything else in `cliffSpare` must join the comparison.
+ */
+function keptSpare(input: TerrainInput, mask: Uint8Array, levels: Uint8Array): Uint8Array | null {
+  const { width, height } = input;
+  const decor = input.decor as Uint8Array;
+  const had = SPARE;
+  if (had !== null && had.width === width && had.height === height && sameBytes(had.decor, decor) && sameBytes(had.mask, mask) && sameBytes(had.levels, levels)) {
+    mask.set(had.cut);
+    return had.spared;
+  }
+  const whole = mask.slice();
+  const spared = cliffSpare(input, mask, levels);
+  SPARE = { width, height, decor: decor.slice(), mask: whole, levels: levels.slice(), spared, cut: mask.slice() };
+  return spared;
 }
 
 /** The blocks a map's rock is cut into: everything in a `CliffContext` that is worked out once and kept. */
@@ -351,9 +374,10 @@ function cliffCut(width: number, height: number, worn: boolean, round: boolean, 
   return CUT.cut;
 }
 
-/** Forget the kept cut: for a test that builds a map both with and without it. */
+/** Forget the kept cut and the kept plain steps: for a test that builds a map both with and without them. */
 export function forgetCliffCut(): void {
   CUT = null;
+  SPARE = null;
 }
 
 /**
