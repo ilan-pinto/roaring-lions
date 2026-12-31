@@ -1,6 +1,6 @@
 /**
- * GH-2083: the art inspector's baseline audit of the shipped roster. Headless: it reads every GLB under assets/meshes and every texture, portrait,
- * plate and garage close-up under assets/, measures what can be measured without a GPU, and writes
+ * GH-2083: the art inspector's baseline audit of the shipped roster. Headless: it reads every GLB under assets/meshes and assets/meshes-half and every
+ * texture, portrait, plate and garage close-up under assets/, measures what can be measured without a GPU, and writes
  *   docs/art/roster-ledger.json   one row per asset, with the band tables (STANDING and PROPOSED, each labelled) and the provisional reference set
  *   docs/art/roster-audit.md      the reading: families, bands, the worst twenty, the contact-sheet hand-off
  *
@@ -8,6 +8,9 @@
  * (relative to the provisional reference set) are not.
  *
  *   npx tsx tools/src/art-inspector/audit.ts [--out=docs/art] [--only=<substring of an id>] [--rev=<git rev>]
+ *
+ * The half-size set a mission loads (GH-3179) is judged against bands built from the half files alone, and `halfFindings` (half-sets.ts) says which
+ * half files are missing, stale or not half the size (GH-3182).
  *
  * It edits no asset, spends no Meshy credit, and starts no browser. `--only` measures a subset and writes NOTHING (a quick look at a few rows).
  * The output is deterministic for a given tree: no clock, numbers rounded, rows sorted by id.
@@ -18,7 +21,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildBands, judgeEntry, judgeLeaveOneOut, type ClassBands, type RosterEntry } from './bands';
 import { CHECKS, checkById, appliesTo, type CheckResult } from './checks';
-import { BANDED_CLASSES, classify, exposureOf, loadExposureModel, type ArtClass } from './classify';
+import { BANDED_CLASSES, classify, exposureOf, loadExposureModel, type ArtClass, type AssetSet } from './classify';
+import { halfFindings, type HalfFinding } from './half-sets';
 import { measureGlb, measureImageFile, type Measures } from './measure-asset';
 import { isMain } from '../../is-main.mjs';
 
@@ -38,6 +42,7 @@ export function listAssets(root: string): string[] {
   };
   const assets = path.join(root, 'assets');
   walk(path.join(assets, 'meshes'), 'meshes', (r) => r.endsWith('.glb'));
+  walk(path.join(assets, 'meshes-half'), 'meshes-half', (r) => r.endsWith('.glb'));
   walk(path.join(assets, 'textures'), 'textures', (r) => /\.(jpg|png)$/.test(r));
   walk(path.join(assets, 'ui/portraits'), 'ui/portraits', (r) => r.endsWith('.png'));
   walk(path.join(assets, 'ui/plates'), 'ui/plates', (r) => r.endsWith('.jpg'));
@@ -59,6 +64,7 @@ interface LedgerRow {
   file: string;
   class: ArtClass;
   variant: string;
+  set: AssetSet;
   source: string;
   lastInspectedRev: string;
   verdict: string;
@@ -86,40 +92,57 @@ function finding(r: CheckResult, ref: string): string {
   return `${c.label}: ${f(r.value)} ${c.unit}, band [${f(r.lo)}, ${f(r.hi)}] around ${ref}`;
 }
 
+/** One measured file, ready to be judged. */
+export type AuditEntry = RosterEntry & { file: string; base: string; set: AssetSet; variantExposure: number };
+
 export async function runAudit(opts: { root: string; only?: string; rev: string; log?: (s: string) => void }): Promise<{
   rows: LedgerRow[];
   bands: Map<ArtClass, ClassBands>;
+  halfBands: Map<ArtClass, ClassBands>;
   entries: RosterEntry[];
 }> {
   const log = opts.log ?? (() => undefined);
   const files = listAssets(opts.root).filter((f) => !opts.only || f.includes(opts.only));
   const model = loadExposureModel(opts.root);
-  const entries: (RosterEntry & { file: string; base: string; variantExposure: number })[] = [];
+  const entries: AuditEntry[] = [];
   let i = 0;
   for (const rel of files) {
     i++;
     const c = classify(rel);
     const abs = path.join(opts.root, 'assets', rel);
     const m = rel.endsWith('.glb') ? await measureGlb(abs, { cls: c.cls, name: c.base, faction: c.id.startsWith('meshes/civilians/') ? 'civilian' : undefined }) : measureImageFile(abs);
-    entries.push({ id: c.id, cls: c.cls, variant: c.variant, m, file: `assets/${rel}`, base: c.base, variantExposure: exposureOf(c, model) });
+    entries.push({ id: c.id, cls: c.cls, variant: c.variant, set: c.set, m, file: `assets/${rel}`, base: c.base, variantExposure: exposureOf(c, model) });
     if (i % 25 === 0) log(`  ${i}/${files.length} measured`);
   }
-  const bands = buildBands(entries);
+  return { ...judgeRoster(entries, opts.rev), entries };
+}
+
+/** Each file against the bands of its own set: a half file has half the texel density, and is judged against half files. */
+export function judgeRoster(entries: readonly AuditEntry[], rev: string): {
+  rows: LedgerRow[];
+  bands: Map<ArtClass, ClassBands>;
+  halfBands: Map<ArtClass, ClassBands>;
+} {
+  const sets: Record<AssetSet, AuditEntry[]> = { full: entries.filter((e) => e.set === 'full'), half: entries.filter((e) => e.set === 'half') };
+  const bands = buildBands(sets.full);
+  const halfBands = buildBands(sets.half);
   const rows: LedgerRow[] = entries.map((e) => {
-    const j = judgeEntry(e, bands);
-    const cb = bands.get(e.cls);
+    const own = e.set === 'half' ? halfBands : bands;
+    const j = judgeEntry(e, own);
+    const cb = own.get(e.cls);
     const refName = cb ? cb.reference.join(', ') : 'no class reference';
     const verdict = BANDED_CLASSES.includes(e.cls) ? j.verdict : 'cannot judge';
-    const lo = BANDED_CLASSES.includes(e.cls) ? judgeLeaveOneOut(e, entries) : j;
-    const sj = BANDED_CLASSES.includes(e.cls) ? judgeEntry(e, bands, 'standing') : j;
+    const lo = BANDED_CLASSES.includes(e.cls) ? judgeLeaveOneOut(e, sets[e.set]) : j;
+    const sj = BANDED_CLASSES.includes(e.cls) ? judgeEntry(e, own, 'standing') : j;
     const looVerdict = BANDED_CLASSES.includes(e.cls) ? lo.verdict : 'cannot judge';
     return {
       id: e.id,
       file: e.file,
       class: e.cls,
       variant: e.variant,
+      set: e.set,
       source: e.m.source === 'image' ? (e.cls === 'portrait_character' ? 'generated image' : 'render') : e.m.source,
-      lastInspectedRev: opts.rev,
+      lastInspectedRev: rev,
       verdict: verdict === 'cannot judge' && !BANDED_CLASSES.includes(e.cls) ? 'cannot judge: no class reference (not a roster-scale asset)' : verdict,
       looVerdict,
       looDistance: looVerdict === 'cannot judge' ? null : round(lo.distance, 3),
@@ -135,7 +158,7 @@ export async function runAudit(opts: { root: string; only?: string; rev: string;
       measures: roundMeasures(e.m),
     };
   });
-  return { rows, bands, entries };
+  return { rows, bands, halfBands };
 }
 
 /** Pretty-print the ledger with one row per line, so a diff of a re-audit reads row by row and the file stays small. */
@@ -158,7 +181,24 @@ export const CONTACT_SHEET_CAMERAS = [
   { id: 'turntable', zoom: 1.0, azimuthsDeg: [0, 90, 180, 270], note: 'four azimuths of the asset about its own vertical axis at play zoom: the generator-tell inspection (seams, mirroring, fused parts)' },
 ] as const;
 
-export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtClass, ClassBands>, rev: string): string {
+/** The half-size set's own section: its rows, its density bands, and what `halfFindings` says of the files. */
+function halfSection(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtClass, ClassBands>, findings: readonly HalfFinding[]): string[] {
+  const L = ['## The half-size set', '', `${rows.length} files under \`assets/meshes-half/\`, which a mission loads (GH-3179). Each is judged against bands built from the half files alone, never the full files'. A class of six or fewer has no proposed band, as above. These rows are in the ledger (\`set\`: \`half\`) and in none of the tables above.`, ''];
+  L.push(findings.length ? `**${findings.length} fault${findings.length === 1 ? '' : 's'}:**` : 'Every half file is there, current and half the size.');
+  for (const f of findings) L.push(`- ${f.file}: ${f.fault} (${f.why})`);
+  L.push('', '| Class | Half files | Texel density band (px/m) |', '|---|---|---|');
+  for (const cb of bands.values()) {
+    const b = cb.bands.find((x) => x.check === 'texel_density');
+    L.push(`| ${cb.cls} | ${cb.members} | ${b ? `proposed ${round(b.lo, 3)} to ${round(b.hi, 3)}` : 'none'} |`);
+  }
+  L.push('', '| Asset | Class | Texel density (px/m) | Verdict |', '|---|---|---|---|');
+  for (const r of rows) L.push(`| \`${r.id}\` | ${r.class} | ${r.measures.texelDensity ?? 'n/a'} | ${r.verdict} |`);
+  L.push('');
+  return L;
+}
+
+export function renderReport(all: readonly LedgerRow[], bands: ReadonlyMap<ArtClass, ClassBands>, rev: string, halfBands: ReadonlyMap<ArtClass, ClassBands> = new Map(), findings: readonly HalfFinding[] = []): string {
+  const rows = all.filter((r) => r.set !== 'half');
   const L: string[] = [];
   const pct = (n: number, d: number): string => (d ? `${Math.round((100 * n) / d)}%` : '0%');
   L.push('# Roster audit: the baseline as of v0.136.0 (GH-2083)', '');
@@ -245,6 +285,7 @@ export function renderReport(rows: readonly LedgerRow[], bands: ReadonlyMap<ArtC
     if (rs.length) L.push(`| ${cls} (${rs.length}) | ${rs.map((r) => `\`${r.id.replace(/^meshes\//, '')}\``).join(', ')} | play, close, turntable |`);
   }
   L.push('', 'The image classes (ground tiles, portraits, plates, close-ups) need no render: a grid of the files themselves, at one scale, is the sheet.', '');
+  L.push(...halfSection(all.filter((r) => r.set === 'half'), halfBands, findings));
   L.push('## What this audit cannot see', '', 'Waxy skin, mushy cloth or webbing, fused faces or hands, smeared lettering or insignia, melted small parts (straps, antennas, hands, wheels, barrels), value against each theme\'s ground, and whether a team mark reads at play zoom. Those need a capture and an eye (the tech-artist\'s and the inspector\'s first-sight pass); the headless tells it does compute are baked light, mirroring and texture seams. A row with no applicable check reads "cannot judge", never "in register".', '');
   return L.join('\n');
 }
@@ -256,8 +297,10 @@ async function main(): Promise<void> {
   const only = arg('only');
   const rev = arg('rev') ?? revOf();
   const t0 = Date.now();
-  const { rows, bands } = await runAudit({ root: ROOT, only, rev, log: (s) => console.log(s) });
+  const { rows, bands, halfBands } = await runAudit({ root: ROOT, only, rev, log: (s) => console.log(s) });
   console.log(`measured ${rows.length} rows in ${Math.round((Date.now() - t0) / 1000)} s`);
+  const findings = halfFindings(path.join(ROOT, 'assets'));
+  for (const f of findings) console.log(`half-size set: ${f.file}: ${f.fault} (${f.why})`);
   if (only) {
     for (const r of rows) console.log(`${r.verdict.padEnd(16)} ${String(r.distance).padStart(6)} ${r.id}  ${r.openFindings.slice(0, 2).join(' | ')}`);
     console.log('--only given: nothing written.');
@@ -270,11 +313,12 @@ async function main(): Promise<void> {
     revision: rev,
     status: 'REPORT-ONLY, nothing gates (GH-2083). STANDING: the anchored and fixed bands (adopted 8 Dec by the lead\'s delegation). PROPOSED, NOT ADOPTED: the reference-relative bands; the reference set is PROVISIONAL; low-sample classes carry no proposed band; the family of the split classes is the lead\'s call',
     checks: CHECKS.map((c) => ({ id: c.id, label: c.label, unit: c.unit, mode: c.mode, tolerance: c.tol, side: c.side, fixedHi: c.fixedHi ?? null, why: c.why, anchor: c.anchor ?? null, classes: BANDED_CLASSES.filter((k) => appliesTo(c, k)) })),
+    halfBands: [...halfBands.values()].map((b) => ({ class: b.cls, reference: b.reference, liveMembers: b.members, bands: b.bands.map((x) => ({ check: x.check, status: x.status, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
     referenceSet: [...bands.values()].map((b) => ({ class: b.cls, reference: b.reference, basis: b.basis, provisional: true, liveMembers: b.members, lowSample: b.lowSample, relativeBands: b.relativeBands, mixedReference: b.mixedReference, familyOpen: b.familyOpen })),
     bands: [...bands.values()].map((b) => ({ class: b.cls, relativeBands: b.relativeBands, familyOpen: b.familyOpen, bands: b.bands.map((x) => ({ check: x.check, status: x.status, anchored: x.anchored === true, ref: round(x.ref), lo: round(x.lo), hi: round(x.hi) })) })),
     rows,
     worstTwenty: rows
-      .filter((r) => r.score !== null && r.verdict === 'out of register')
+      .filter((r) => r.set === 'full' && r.score !== null && r.verdict === 'out of register')
       .sort((a, b) => (b.score as number) - (a.score as number) || a.id.localeCompare(b.id))
       .slice(0, 20)
       .map((r, k) => ({ rank: k + 1, id: r.id, class: r.class, distance: r.distance, exposure: r.exposure, score: r.score })),
@@ -282,7 +326,7 @@ async function main(): Promise<void> {
   };
   mkdirSync(out, { recursive: true });
   writeFileSync(path.join(out, 'roster-ledger.json'), `${formatLedger(ledger)}\n`);
-  writeFileSync(path.join(out, 'roster-audit.md'), `${renderReport(rows, bands, rev)}\n`);
+  writeFileSync(path.join(out, 'roster-audit.md'), `${renderReport(rows, bands, rev, halfBands, findings)}\n`);
   console.log(`wrote ${path.join(out, 'roster-ledger.json')} and roster-audit.md`);
 }
 
