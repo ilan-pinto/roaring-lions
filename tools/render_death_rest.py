@@ -6,9 +6,10 @@
 One Blender run, many frames. Each shot is `<clip>:<seconds>:<close|strip>`:
   close  226.3 px a metre, 3 times the game at zoom 2.5 on a 2x screen (the sheet scales it down to zoom 1 and 2.5);
   strip   75.4 px a metre, zoom 2.5 on a 2x screen.
-The scale is the game's (64 px a tile diagonal, 3 m a tile, so 15.08 CSS px a metre at zoom 1), the camera its dimetric one
-and the sun its own `SUN_DIRECTION` (from the left of the screen). A flat ground plane at y = 0 takes the shadows: a man or a
-rifle off the ground shows a gap. The kit parts are hidden (the squad as it starts) unless `--kit`.
+The scale is the game's (64 px a tile diagonal, 3 m a tile, so 15.08 CSS px a metre at zoom 1) and the camera its dimetric one.
+The sun is the render rig's shared key and fill (`dimetric.build_lights()`), NOT the game's side sun, so shadows fall
+differently than in the game. A flat ground plane at y = 0 takes the shadows: a man or a rifle off the ground shows a gap.
+The kit parts are hidden (the squad as it starts) unless `--kit`.
 """
 import math
 import os
@@ -60,14 +61,8 @@ def main():
     sc = bpy.context.scene
     sc.cycles.samples = int(opt.get("samples", "32"))
     sc.render.film_transparent = False
-    for o in [o for o in sc.objects if o.type == "LIGHT"]:
-        bpy.data.objects.remove(o, do_unlink=True)
-    sun = bpy.data.objects.new("SUN", bpy.data.lights.new("SUN", "SUN"))
-    sun.data.energy = 3.0
-    sun.data.angle = math.radians(1.5)
-    sun.rotation_euler = Vector((-0.406, 0.406, 0.819)).to_track_quat("Z", "Y").to_euler()
-    bpy.context.collection.objects.link(sun)
-    bg = sc.world.node_tree.nodes["Background"]
+    # The key and fill are `build_rig`'s, from `dimetric.build_lights()`: the one sun every render tool shares.
+    bg =sc.world.node_tree.nodes["Background"]
     bg.inputs[0].default_value = render_team.AMBIENT_COLOR
     bg.inputs[1].default_value = render_team.AMBIENT
     bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, 0))
