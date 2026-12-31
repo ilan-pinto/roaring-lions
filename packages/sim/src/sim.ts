@@ -16341,6 +16341,8 @@ export class Sim {
    */
   private demoLeg(i: number): boolean {
     if (this.wpCount[i] !== 0 || this.unitTypes[this.typeIdx[i]].placed !== null) return false;
+    // Nor one that is not going there to charge: searching (see `footJobLeg`), fleeing, or held after a breach.
+    if (this.sweepOrder[i] === 1 || this.routed[i] === 1 || this.demoMode[i] === DEMO_MODE_BREACHED) return false;
     return this.demoPick(i, this.goalX[i], this.goalY[i]) >= 0 && this.demoPick(i, this.posX[i], this.posY[i]) < 0;
   }
 

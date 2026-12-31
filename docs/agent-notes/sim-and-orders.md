@@ -2071,7 +2071,9 @@ A team on foot that brings buildings down by itself (`canDemolish`, not `placed`
 a building it would charge from there, walks a job's leg (`footJobLeg`, `demoLeg`) until it is in reach of one: a vehicle
 parked on the spot does not end the walk, the valve lets the team past as it does for a team ordered onto the wall itself.
 `demoPick` is the one search for "which building", for the leg and for the charge, so a hall, a fence or the side's own camp
-never makes one. Every other team, and a dozer, still ends at contact. Why not "go on to the nearest free place": measured,
+never makes one. Every other team, and a dozer, still ends at contact, and so does an engineer team that is searching,
+fleeing or held after a breach. **The walk ends on the first tick in reach, which can be inside the vehicle's outline, and
+the team stays there for the charge and until its next order** (276 of 2,000 random layouts), as it does on an order onto the wall. Why not "go on to the nearest free place": measured,
 and it failed. At Qarn Hadid II the parked Lavi and Namer close the pocket in front of the wall, so there is often no free
 place in reach and no way to one (25 of 30 seeds still idle, against 30 of 30).
 

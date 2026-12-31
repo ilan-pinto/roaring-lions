@@ -38,6 +38,13 @@ const HOUSE: StructureTypeJson = { id: 'er_house', hp_per_tile: 100 };
 const f = fx.from;
 const W = 32;
 
+interface Internals {
+  sweepOrder: Uint8Array;
+  routed: Uint8Array;
+  demoMode: Uint8Array;
+  goalX: Int32Array;
+  goalY: Int32Array;
+}
 interface Scene {
   sim: Sim;
   team: number;
@@ -130,6 +137,28 @@ describe('a demolition team sent to ground beside a wall (GH-3494)', () => {
     expect(stands(s)).toBe(true);
     expect(s.sim.state.moving[s.team]).toBe(0);
     expect(y(s)).toBeGreaterThan(13.15);
+  });
+
+  // The walk is a job's only when the team is on its way to charge: not on these three, whose state is set here by hand.
+  it.each([
+    ['searching (a spot a body covers counts as searched)', (r: Internals, i: number) => (r.sweepOrder[i] = 1)],
+    ['fleeing', (r: Internals, i: number) => (r.routed[i] = 1)],
+    ['held from charging after a breach', (r: Internals, i: number) => (r.demoMode[i] = 2)],
+  ] as [string, (r: Internals, i: number) => void][])('leaves a team %s stopped at the vehicle', (_name, set) => {
+    const s = scene();
+    send(s);
+    const r = s.sim as unknown as Internals;
+    run(s, 20); // under way, well short of the vehicle
+    let north = 99;
+    for (let n = 0; n < 400; n++) {
+      set(r, s.team);
+      r.goalX[s.team] = f(14);
+      r.goalY[s.team] = f(12.25);
+      s.sim.tick();
+      north = Math.min(north, y(s));
+    }
+    expect(north).toBeGreaterThan(13.15);
+    expect(stands(s)).toBe(true);
   });
 
   it('leaves a dozer behind a parked vehicle: a hull drives through no one', () => {
