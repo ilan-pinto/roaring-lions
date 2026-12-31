@@ -39,7 +39,7 @@ import { tileHash } from '../../tile-hash';
 import { fbm2 } from './noise';
 import { DECOR_RIDGE, DECOR_ROAD, WORLD_PER_LEVEL } from './shared';
 import { sameBytes } from './cliff-round';
-import { humpAt, isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
+import { humpAt, isTerrace, smoothLevel, smoothLightNormal, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import { cliffRoundField } from './cliff-bend';
 import { roundFrom, roundShift, roundTo, type RoundField } from './cliff-round';
 import type { TerrainInput } from './types';
@@ -2188,6 +2188,24 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
   };
 
   /**
+   * THE WORN BANK: the edge of a bay's floor, `CLIFF_BAY_LIFT_LEVELS` over the sand it runs out to, or a little under it where
+   * that sand rises. It is sand as well, lit and grained as the ground is: in the rock's tone the step was a line thinner than
+   * a pixel, a row of dark dots on open sand. No more than 0.019 world units of one shows on the maps that have them; the rest
+   * of its height runs on under the ground.
+   */
+  const sill = (ax: number, az: number, ta: number, bx: number, bz: number, tb: number, ba: number, bb: number): void => {
+    const lowA = Math.min(ba, ta);
+    const lowB = Math.min(bb, tb);
+    const base = positions.length / 3;
+    for (const [px, py, pz] of [[ax, ta, az], [bx, tb, bz], [bx, lowB, bz], [ax, lowA, az]] as const) {
+      const n = smoothLightNormal(surface, px, pz);
+      vertex(px, py, pz, px, pz, colors.floor, -1, n[0], n[1], n[2]);
+    }
+    if (tb - lowB > EPS) indices.push(base, base + 1, base + 2);
+    if (ta - lowA > EPS) indices.push(base, base + 2, base + 3);
+  };
+
+  /**
    * A piece of wall that is no whole face: the side of a block where a leaning face left it bare. Four vertices in a
    * face's own order (the top's two ends, then the foot under each, back the other way) with a face's own grain, so that
    * whatever reads a face reads this; two of the four that share a place make the piece one triangle.
@@ -2670,7 +2688,8 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
           const t1 = f1 === 1 ? Math.max(hb, botB[i] as number) : Math.max(low1, Math.min(topY, smoothLevel(surface, x1, z1) * WORLD_PER_LEVEL));
           const x0 = ax + (bx - ax) * f0;
           const z0 = az + (bz - az) * f0;
-          face(x1, z1, t1, x0, z0, t0, x1, z1, low1 - deep, x0, z0, ha + (hb - ha) * f0 - deep, rock);
+          if (worn && s.bay) sill(x1, z1, t1, x0, z0, t0, low1 - deep, ha + (hb - ha) * f0 - deep);
+          else face(x1, z1, t1, x0, z0, t0, x1, z1, low1 - deep, x0, z0, ha + (hb - ha) * f0 - deep, rock);
           f0 = f1;
           t0 = t1;
         }
@@ -2732,6 +2751,10 @@ export function pushCliffTile(sink: TileSink, c: CliffContext, x: number, y: num
         );
       }
       if (!seen) continue;
+      if (worn && s.bay) {
+        sill(ax, az, ta, bx, bz, tb, botA[i] as number, botB[i] as number);
+        continue;
+      }
       face(tax, taz, ta, tbx, tbz, tb, ax, az, botA[i] as number, bx, bz, botB[i] as number, rock, worn && kind[i] === EDGE_DROP);
       if (uz - ux < 0 || turned(uz, -ux, (ax + bx) / 2, (az + bz) / 2) < 0) {
         // The face's foot stands sunk under what lies across the edge, so at that height the face is a little way in

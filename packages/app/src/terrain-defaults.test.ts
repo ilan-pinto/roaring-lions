@@ -32,6 +32,8 @@
  * other entry moved.
  * The coastal plain's maps were recorded again for GH-3390 (31 Dec 2026): the four Khan Rafid maps, Marj Perimeter and the three Deir Amun maps
  * carry the coast ground with clumped plants, and Deir Amun a worn bank with a rounded outline. No other entry moved.
+ * The three Deir Amun maps were recorded again for GH-3390 (1 Jan 2027): the edge of a worn bank's sandy floor is drawn as sand
+ * (`terrain/cliff.ts` `sill`). 48, 54 and 154 triangles changed their colour, none its place. No other entry moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map

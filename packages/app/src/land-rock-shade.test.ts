@@ -65,7 +65,7 @@ describe('GH-3390: the lighter tone of a bank\'s shaded sides', () => {
 
   it.each([
     ['deir_amun', 20, 600],
-    ['deir_amun_2', 600, 350],
+    ['deir_amun_2', 550, 350],
     ['deir_amun_3', 230, 1200],
   ] as const)('%s: only the sides turned from the sun change, and every one of those does', (id, shaded, sunlit) => {
     // Falsify: hand `shadeRock` `cliffShared.tread` for the face, or skip the border wall: a dark side is left.
