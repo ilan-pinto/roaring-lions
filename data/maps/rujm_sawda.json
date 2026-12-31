@@ -5,7 +5,10 @@
   "height": 80,
   "terrain": "arid",
   "ground_blend": false,
-  "land": { "cliffs": "blocks", "ground": "basalt" },
+  "land": {
+    "cliffs": "blocks",
+    "ground": "basalt"
+  },
   "markers": {
     "bir_sawda": [35, 35],
     "bir_sawda_1": [44, 44],
