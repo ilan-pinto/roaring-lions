@@ -111,7 +111,7 @@ export function orderGroups(sim: Sim): number {
   return n;
 }
 
-function registerTunnels(sim: Sim, map: ParsedMap): number {
+export function registerTunnels(sim: Sim, map: ParsedMap): number {
   const routes: TunnelRouteJson[] = map.tunnels.map((t) => ({ id: t.id, points: t.points, dig_tiles_per_s: t.digTilesPerS, pre_dug: t.preDug }));
   for (let i = 0; i < routes.length; i++) {
     const got = sim.addTunnel(routes[i]);
