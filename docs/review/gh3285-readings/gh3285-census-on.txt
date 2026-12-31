@@ -1,0 +1,73 @@
+$ pnpm --filter @lions/tools missiles:census -- --seeds=30 --jobs=6 --json=gh3285-census-on.json
+$ tsx src/backtest/missile-census.ts -- --seeds=30 --jobs=6 --json=gh3285-census-on.json
+30 seed(s) on 6 processes in 87 s
+== missile census (GH-3281): 48 missions, 30 seed(s), 1440 runs, the shipped stock
+
+| Team | Teams seen | Never fired | Mean | Most by one team | Fired 3 or more | 4 or more | 5 or more | 7 or more | Missions | Busiest fired 4+ in half the seeds |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `at_team` | 1381 | 26% | 1.9 | 12 | 26% | 20% | 4% | 2% | 38 | 8 |
+| `atgm_cell` | 1260 | 35% | 1.1 | 4 | 14% | 4% | 0% | 0% | 26 | 1 |
+| `manpad_team` | 270 | 100% | 0.0 | 0 | 0% | 0% | 0% | 0% | 8 | 0 |
+| `at_nlos_team` | 0 | 0% | 0.0 | 0 | 0% | 0% | 0% | 0% | 0 | 0 |
+
+| Team | Missiles | Men on foot | Vehicles | Buildings | Aircraft and drones | Missiles at vehicles, a run |
+|---|---:|---:|---:|---:|---:|---:|
+| `at_team` | 2680 | 47% | 37% | 15% | 1% | 0.69 |
+| `atgm_cell` | 1406 | 18% | 69% | 13% | 0% | 0.67 |
+| `manpad_team` | 0 | 0% | 0% | 0% | 0% | 0.00 |
+| `at_nlos_team` | 0 | 0% | 0% | 0% | 0% | 0.00 |
+
+Runs lost: 0 of 1440. Starting-force units lost a run: 1.15.
+
+By mission (teams a run; missiles a team, mean / most):
+
+| Mission | `at_team` | `atgm_cell` | `manpad_team` | `at_nlos_team` |
+|---|---|---|---|---|
+| beit_sahwan_1_recon | 1.0; 1.0 / 1 | 2.0; 0.0 / 0 |  |  |
+| beit_sahwan_2_foothold | 1.0; 4.7 / 6 |  |  |  |
+| beit_sahwan_3_clearance | 1.0; 3.1 / 4 | 1.0; 2.6 / 4 |  |  |
+| beit_sahwan_4_subterranean |  |  |  |  |
+| beit_sahwan_breach | 2.0; 3.3 / 4 |  |  |  |
+| bir_tarsha_1_recon |  | 1.0; 1.0 / 1 |  |  |
+| bir_tarsha_2_foothold |  | 2.0; 1.3 / 3 |  |  |
+| bir_tarsha_3_clearance |  | 2.0; 3.6 / 4 |  |  |
+| bir_tarsha_4_clearance |  | 4.0; 1.1 / 2 |  |  |
+| bir_tarsha_5_subterranean |  |  |  |  |
+| deir_amun_1_recon | 1.0; 1.7 / 2 |  |  |  |
+| deir_amun_2_foothold | 1.0; 2.5 / 5 |  |  |  |
+| deir_amun_3_subterranean | 1.0; 1.5 / 2 | 2.0; 0.0 / 0 |  |  |
+| ein_qasab_1_recon | 1.0; 0.0 / 0 |  |  |  |
+| ein_qasab_2_foothold | 1.0; 4.0 / 4 |  |  |  |
+| ein_qasab_3_buildup | 6.0; 1.4 / 4 |  |  |  |
+| jurf_nadi_1_recon |  | 1.0; 0.0 / 0 |  |  |
+| jurf_nadi_2_foothold | 1.0; 2.1 / 3 | 1.0; 0.0 / 0 |  |  |
+| jurf_nadi_3_clearance | 1.0; 1.7 / 2 |  |  |  |
+| jurf_nadi_4_subterranean |  | 1.0; 1.3 / 3 |  |  |
+| khan_rafid_1_recon | 1.0; 0.0 / 0 | 1.0; 0.0 / 0 |  |  |
+| khan_rafid_2_foothold | 1.0; 1.8 / 2 |  |  |  |
+| khan_rafid_3_clearance | 1.0; 1.0 / 1 | 1.0; 2.1 / 3 |  |  |
+| khan_rafid_4_clearance |  | 1.0; 0.0 / 1 |  |  |
+| mina_sahil_1_buildup | 1.0; 2.0 / 2 | 1.0; 1.0 / 1 |  |  |
+| mina_sahil_2_clearance | 1.0; 0.0 / 0 | 1.0; 1.0 / 1 |  |  |
+| mina_sahil_3_clearance | 1.0; 2.0 / 2 | 2.0; 0.9 / 3 |  |  |
+| mina_sahil_4_clearance | 1.0; 1.9 / 2 | 2.0; 1.3 / 3 |  |  |
+| qarn_hadid_1_recon | 1.0; 0.0 / 0 | 2.0; 0.0 / 0 | 1.0; 0.0 / 0 |  |
+| qarn_hadid_2_foothold | 1.0; 2.0 / 2 | 2.0; 1.3 / 4 | 1.0; 0.0 / 0 |  |
+| qarn_hadid_3_clearance | 1.0; 0.0 / 1 | 1.0; 2.9 / 3 | 1.0; 0.0 / 0 |  |
+| qasr_liwan_1_recon |  |  |  |  |
+| qasr_liwan_2_foothold | 1.0; 0.0 / 0 |  |  |  |
+| qasr_liwan_3_buildup | 3.0; 2.1 / 5 |  |  |  |
+| qasr_liwan_4_clearance | 1.0; 0.0 / 0 |  |  |  |
+| qasr_liwan_5_subterranean | 1.0; 0.0 / 0 |  |  |  |
+| tel_marum_1_recon | 1.0; 0.0 / 0 | 2.0; 0.8 / 2 |  |  |
+| tel_marum_2_foothold | 1.0; 1.5 / 2 | 2.0; 1.8 / 3 |  |  |
+| tel_marum_3_clearance | 1.0; 1.9 / 2 | 2.0; 1.0 / 1 | 1.0; 0.0 / 0 |  |
+| umm_zeitoun_1_recon | 1.0; 2.1 / 3 | 2.0; 0.8 / 1 | 2.0; 0.0 / 0 |  |
+| umm_zeitoun_2_buildup | 1.0; 2.5 / 5 |  | 1.0; 0.0 / 0 |  |
+| umm_zeitoun_3_clearance | 1.0; 1.6 / 2 | 2.0; 0.9 / 2 | 1.0; 0.0 / 0 |  |
+| umm_zeitoun_4_clearance | 1.0; 2.0 / 2 | 1.0; 2.9 / 4 | 1.0; 0.0 / 0 |  |
+| wadi_halam_1_fords | 1.0; 4.0 / 4 |  |  |  |
+| wadi_halam_2_laager | 1.0; 4.6 / 8 |  |  |  |
+| wadi_halam_3_counterraid | 1.0; 7.7 / 10 |  |  |  |
+| wadi_halam_4_village | 1.0; 3.0 / 12 |  |  |  |
+| wadi_halam_5_depot | 1.0; 3.8 / 5 |  |  |  |
