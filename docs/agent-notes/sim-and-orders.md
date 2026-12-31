@@ -274,6 +274,12 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **300 units on 96x96 in a versus room** (both sides ordered in one tick, about 290 uncached fields, 23 Dec 2026, a busy
     machine, three seeds): 32 builds in the order tick instead of about 290, the rest over the next 10 ticks. The order tick on
     `long_crest` fell from 138 to 30 ms, with 41 ms in the worst tick after it.
+  - **On the join with dev 09be7051d** (31 Dec 2026, a busy M5 Pro; main-thread CPU ms, the lowest of 7 identical worlds a tick; 300
+    units, both sides ordered in one tick). The order's longest tick: `long_crest` 114 to 34 ms, `milh_flats_l` 123 to 29,
+    `rujm_sawda` 80 to 32, `tel_marum` 33 to 22.
+  - **Who waits at today's army sizes** (same day, one game each): in 31 computer-seat rooms at most 13 units, for one tick, on
+    `wadi_tarfan_l` and `milh_flats_l` only; in 24 economy games at most 15 units, in at most 7 ticks of a game, on the four big maps
+    only; in every mission's winning plan nobody.
   - **The `scatter` scene** (a goal and a command for each unit) is unchanged at 64x64: 32.12 ms, 244 builds, as said above.
 
 ---
