@@ -2,7 +2,7 @@ import { HASH_SEED, hashWord } from './hash';
 import { ONE } from './fixed';
 import type { MissionRuntime } from './mission';
 import { MAX_RUNTIME_BYTES, encodeRuntimeSection, parseRuntimeSection, planRuntime, runtimeSchemaDigestOf } from './runtime-snapshot';
-import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
+import { SIM_EVENT_KINDS, STRIKE_SNAPSHOT_KEYS, TICKS_PER_SECOND, type Command, type FieldPoolKeys, type RuntimeCommand, type Sim } from './sim';
 import {
   RNG_SNAPSHOT_SCHEMA,
   SIM_SNAPSHOT_SCHEMA,
@@ -11,8 +11,8 @@ import {
   type SnapshotRow,
   type TypedCtor,
 } from './snapshot-schema';
-import { FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
-import { MAX_BARRIER_FOOT_COST } from './structures';
+import { AIR_LANDING, AIR_WANT_EGRESS, AIR_WANT_REARM_ORDERED, FIRE_SUPPORT_KINDS, MAX_PATROL_WAYPOINTS, MAX_RUN_TILES, ROUT_AFTER_TICKS, SUPP_DECAY } from './tuning';
+import { MAX_BARRIER_FOOT_COST, MAX_RESTOCK_S } from './structures';
 
 // encodeSim / restoreSim (net sim snapshot, stage 1, Task 3).
 //
@@ -1006,16 +1006,63 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
     const load = rounds > 0 ? rounds : 0;
     if (stores[k] < 0 || stores[k] > load) throw new SnapshotRefused(`unit ${id}: ${stores[k]} rounds left in slot ${k & 1}, outside 0..${load}`);
   }
+  // GH-3282: restock. `restockLive` is a function of the registered types too (a unit or a structure type with a `restock_s`
+  // effect), and hash() folds the two columns only while it AND `storesLive` are set, so with either off a value in them would
+  // part two peers unseen: both columns are then all zero. With both on: a cover time is a load-time tick count, 0 for a slot
+  // past the unit count and for a unit with no magazine (the aura pass writes only a `stocked` type), and a clock runs only
+  // under a cover and never reaches it (`stepRestock` hands the round over and starts again).
+  const supplyUnits = self.unitTypes as { readonly stocked: boolean; readonly aura: readonly { readonly restockTicks: number }[] | null }[];
+  const supplyPosts = self.structureTypes as { readonly aura: { readonly supplies: boolean } | null }[];
+  const wantRestock = supplyUnits.some((t) => t.aura !== null && t.aura.some((e) => e.restockTicks > 0)) || supplyPosts.some((t) => t.aura !== null && t.aura.supplies);
+  if ((self.restockLive === true) !== wantRestock) throw new SnapshotRefused(`restockLive is ${String(self.restockLive)} and the registered types say ${wantRestock}`);
+  const cover = self.auraRestock as Int32Array;
+  const clock = self.restockClock as Int32Array;
+  const restockOn = wantStores && wantRestock;
+  for (let id = 0; id < cover.length; id++) {
+    const may = restockOn && id < (self.count as number) && supplyUnits[typeIdx[id]].stocked;
+    if (cover[id] < 0 || cover[id] > MAX_RESTOCK_S * TICKS_PER_SECOND || (!may && cover[id] !== 0)) {
+      throw new SnapshotRefused(`unit ${id}: a restock time of ${cover[id]} ticks, ${may ? `outside 0..${MAX_RESTOCK_S * TICKS_PER_SECOND}` : 'where nothing restocks'}`);
+    }
+    if (clock[id] < 0 || (cover[id] === 0 ? clock[id] !== 0 : clock[id] >= cover[id])) {
+      throw new SnapshotRefused(`unit ${id}: a restock clock of ${clock[id]} under a restock time of ${cover[id]}`);
+    }
+  }
+  // GH-3261: sorties. The latch is a function of the registered types, as `storesLive` is, and a type with a `sortie` has the air block folded too.
+  // A home is a raised structure or none, on the map, and only an aircraft that flies sorties has one or is on its way there; one that is coming
+  // down has a tick left to do it in (`glideIn` divides by them).
+  const sorties = self.unitTypes as { readonly sortie: object | null }[];
+  const wantSorties = sorties.some((t) => t.sortie !== null);
+  if ((self.sortieLive === true) !== wantSorties) throw new SnapshotRefused(`sortieLive is ${String(self.sortieLive)} and the registered types say ${wantSorties}`);
+  if (wantSorties && self.airLive !== true) throw new SnapshotRefused('a type that flies sorties is registered with airLive false');
+  const sortieHome = self.sortieHome as Int32Array;
+  const homeX = self.sortieHomeX as Int32Array;
+  const homeY = self.sortieHomeY as Int32Array;
+  const airWant = self.airWant as Uint8Array;
+  for (let i = 0; i < sortieHome.length; i++) {
+    const flies = i < (self.count as number) && sorties[typeIdx[i]].sortie !== null;
+    if (airWant[i] > AIR_WANT_REARM_ORDERED) throw new SnapshotRefused(`unit ${i}: air want ${airWant[i]} is not a want`);
+    if (!flies) {
+      if (sortieHome[i] !== -1 || homeX[i] !== 0 || homeY[i] !== 0) throw new SnapshotRefused(`unit ${i}: a home on a unit that flies no sorties`);
+      if (airWant[i] >= AIR_WANT_EGRESS) throw new SnapshotRefused(`unit ${i}: going home (${airWant[i]}) and it flies no sorties`);
+      continue;
+    }
+    if (sortieHome[i] < -1 || sortieHome[i] >= (self.structureCount_ as number)) throw new SnapshotRefused(`unit ${i}: home ${sortieHome[i]} is no structure`);
+    if (homeX[i] < 0 || homeX[i] >= (self.width as number) * ONE || homeY[i] < 0 || homeY[i] >= (self.height as number) * ONE) throw new SnapshotRefused(`unit ${i}: a home off the map`);
+    if ((self.airState as Uint8Array)[i] === AIR_LANDING && (self.airTimer as Uint16Array)[i] === 0) throw new SnapshotRefused(`unit ${i}: coming down with no time left`);
+  }
   // GH-3031: the breach columns. A mode is 0, 1 or 2, and a slot past the unit count holds none. `breachLive` is latched by the
   // first accepted breach order and never cleared; with it false hash() does not fold `demoMode`, so a set byte would part two
   // peers unseen (the officer columns' reason), and a world built without the option (`breachOpen`) refuses every breach
-  // order, so it can never have latched. A unit on a breach is alive or was (the order outlives nobody: stepDemolition skips
-  // the dead), so no order check is made on the dead.
+  // order, so no unit of its can be ON a breach (mode 1). GH-3290: such a world can still have latched, and can hold mode 2:
+  // a repair order holds a demolisher off the automatic demolition in the breach's own mode, in every world. So the refusal
+  // is on the breach itself, not on the latch. A unit on a breach is alive or was (the order outlives nobody: stepDemolition
+  // skips the dead), so no order check is made on the dead.
   const demoMode = self.demoMode as Uint8Array;
   const breachLive = self.breachLive === true;
-  if (breachLive && self.breachOpen !== true) throw new SnapshotRefused('the snapshot holds a breach, this world does not take the order');
+  const breachOpen = self.breachOpen === true;
   for (let i = 0; i < demoMode.length; i++) {
     if (demoMode[i] > 2) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} is not 0, 1 or 2`);
+    if (demoMode[i] === 1 && !breachOpen) throw new SnapshotRefused('the snapshot holds a breach, this world does not take the order');
     if (demoMode[i] !== 0 && !breachLive) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} with breachLive false`);
     if (demoMode[i] !== 0 && i >= (self.count as number)) throw new SnapshotRefused(`unit ${i}: a demolition mode past the unit count`);
   }

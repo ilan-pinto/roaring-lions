@@ -69,7 +69,8 @@ describe('a 256 room builds the world it always built', () => {
       // Re-pinned for GH-2678: the tel_marum Sarim table's second Kornet line stands at dy 6..12 (was 4..10): the spawn moved and the runtime digest did not. Was 3811230471.
       // Re-pinned for GH-2786: the tel_marum Sarim table re-authored after GH-2750 (the first Kornet line at dx 4, the trucks and MANPADS teams at dx -9, the whole
       // table one tile along the line): the spawn moved and the runtime digest did not. Was 3798385415.
-      ['tel_marum', ['kdf', 'sarim'], 3129000711, 733838646],
+      // Re-pinned for GH-3293: the tel_marum Sarim table's second Kornet line stands at dx 1 (was 3): the spawn moved and the runtime digest did not. Was 3129000711.
+      ['tel_marum', ['kdf', 'sarim'], 3897737991, 733838646],
     ];
     for (const [map, f, hash, digest] of pins) {
       const w = buildMatchWorld(config(map, f));

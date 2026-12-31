@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "With larger text, the cards of your selected units now stay in one row that scrolls, leaving more of the battle in view."
+  ]
+}

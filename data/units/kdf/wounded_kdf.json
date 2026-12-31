@@ -20,6 +20,7 @@
     "suppression_resistance": 0
   },
   "mobility": {
+    "footprint": { "half_length_tiles": 0.40, "half_width_tiles": 0.40 },
     "speed_tiles_s": 0.12,
     "turn_rate_deg_s": 90,
     "wheeled": false

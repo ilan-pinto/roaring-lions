@@ -9,6 +9,9 @@
 // abducting missions' 1626469548 -> 171936596. Epoch 10 (B1) already refuses every save an earlier promotion made, so no save a
 // player holds is newly refused; B1's own pair, which never shipped, was retired and re-made at B2.
 //
+// GH-3374 (epoch 12) added the unconditional row `tunnelsSeen`, so all four numbers moved once more: 65675699 -> 2496806230,
+// 1626469548 -> 1134174467, 3001543675 -> 3801795198, 171936596 -> 2718336747.
+//
 // The second half checks that a mission save made before the next change still loads, against the saves in
 // `fixtures/old-mission-saves/` (its README says which build made them and keeps the history). The sim half for the abduct row
 // (the section, the refusal, the poison) is `packages/sim/src/abduct-snapshot-row.test.ts`.
@@ -29,13 +32,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
 
 /** The runtime schema digest of every runtime but a works-only one before E8 (the table at 93448908f; versus-works.test.ts). */
-const DIGEST_BEFORE_E8 = 65675699;
+const DIGEST_BEFORE_E8 = 2496806230;
 /** An abduct runtime's (`abduct-snapshot-row.test.ts` pins the same number). */
-const DIGEST_ABDUCT = 1626469548;
+const DIGEST_ABDUCT = 1134174467;
 /** A surrender runtime's, every campaign mission's since GH-18 B2 (read from this test's red run, then held here as a literal). */
-const DIGEST_SURRENDER = 3001543675;
+const DIGEST_SURRENDER = 3801795198;
 /** A runtime with both: Jurf Nadi I and Khan Rafid IV since GH-18 B2. */
-const DIGEST_ABDUCT_SURRENDER = 171936596;
+const DIGEST_ABDUCT_SURRENDER = 2718336747;
 
 const headerDigest = (raw: Uint8Array): number => new DataView(raw.buffer, raw.byteOffset, raw.byteLength).getUint32(SNAPSHOT_FIXED_HEADER_BYTES - 4, true);
 
@@ -61,7 +64,7 @@ describe('every shipped mission carries the surrender runtime digest, gated agai
     expect(ABDUCTS).toEqual(['jurf_nadi_1_recon', 'khan_rafid_4_clearance']);
   });
 
-  it.each(SHIPPED)('%s: 3001543675 in the saved header, 171936596 for an abduct mission', (id) => {
+  it.each(SHIPPED)('%s: 3801795198 in the saved header, 2718336747 for an abduct mission', (id) => {
     expect(savedDigest(missionWorld(id, {}), id)).toBe(ABDUCTS.includes(id) ? DIGEST_ABDUCT_SURRENDER : DIGEST_SURRENDER);
   });
 

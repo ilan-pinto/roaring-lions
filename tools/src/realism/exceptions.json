@@ -18,6 +18,23 @@
         ]
       },
       "reason": "0.47x of the dense column (about 11 m), by tech art's judgement: four tanks firing would stack dust over the fight (explosion-physics rule 7), and it stays thinner than the smoke screen (rule 6)."
+    },
+    {
+      "id": "GH-3275 air strike fireball",
+      "skill": "explosion-physics",
+      "check": "fireball radius",
+      "subject": "munitions.json air_strike",
+      "ruled": { "value": 4.120377, "unit": "m", "as_shipped": "air_strike_impact's fire at power 1.5 (1.37 tiles)" },
+      "ruling": {
+        "issue": "GH-3275",
+        "by": "the lead",
+        "date": "2026-12-28",
+        "summary": "Asked whether they approve the three fireball sizes, with the to-scale drawing, the lead said yes: the air strike's fireball is kept at 1.37 tiles.",
+        "records": [
+          { "issue": "GH-3275", "comment_at": "2026-12-28T14:07:12Z", "excerpt": "air strike kept at 1.37 tiles (4.12 m)" }
+        ]
+      },
+      "reason": "0.55x of a Mk 82's fireball (7.2 to 7.9 m radius): at the real size the fire would reach past the 2.0 tiles that take damage, and show fire over men the strike does not hurt."
     }
   ],
   "bounds": [

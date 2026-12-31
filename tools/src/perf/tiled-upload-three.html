@@ -5,10 +5,13 @@
   GH-3146: the shipped queue (packages/render/src/three/units/tiled-upload.ts, served transpiled) against the real three
   WebGLRenderer. Two things only: does a texture uploaded in tiles hold what one uploaded whole holds, level by level, and
   what does each step cost through three's own calls. Served and driven by tiled-upload-probe.ts --three.
+
+  GH-3302: `?arm=webgpu` and `?arm=webgl2` run the same comparison on three's WebGPURenderer (its WebGPU backend, or its WebGL2 one),
+  through the shipped `backend/node-tile-upload.ts`. The arm is asserted after init: three falls back to WebGL2 without saying so.
 -->
 <canvas id="c" width="1280" height="720"></canvas>
 <pre id="log"></pre>
-<script type="importmap">{ "imports": { "three": "/three/three.module.js" } }</script>
+<script type="importmap">{ "imports": { "three": "/three/three.module.js", "three/webgpu": "/three/three.webgpu.js", "three/tsl": "/three/three.tsl.js" } }</script>
 <script type="module">
 import * as THREE from 'three';
 import { TiledUploads } from '/tiled-upload.js';
@@ -18,12 +21,39 @@ const REPS = Number(q.get('reps') ?? 10);
 // Falsification switch for the tool's own check: every tile is cut from the picture's top-left corner.
 const BREAK = q.get('break');
 const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
-const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: false, alpha: false, powerPreference: 'high-performance' });
+const ARM = q.get('arm') ?? 'legacy';
+const canvas = document.getElementById('c');
+let renderer;
+let gl = null;
+let device = null;
+/** What the queue calls: the legacy renderer itself, or the node boot's own uploader. */
+let uploader;
+/** three's WebGPU module, on a node arm. */
+let W = null;
+if (ARM === 'legacy') {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
+  gl = renderer.getContext();
+  uploader = renderer;
+} else {
+  W = await import('three/webgpu');
+  const { gpuTileUploader, glTileUploader } = await import('/node-tile-upload.js');
+  renderer = new W.WebGPURenderer({ canvas, antialias: false, alpha: false, forceWebGL: ARM === 'webgl2' });
+  await renderer.init();
+  const isGpu = renderer.backend.isWebGPUBackend === true;
+  if (isGpu !== (ARM === 'webgpu')) throw new Error(`asked for ${ARM}, three chose its ${isGpu ? 'WebGPU' : 'WebGL2'} backend`);
+  if (isGpu) device = renderer.backend.device;
+  else gl = renderer.backend.gl;
+  uploader = isGpu ? gpuTileUploader(renderer, renderer.backend) : glTileUploader(renderer, renderer.backend);
+  // What this file replaces, for the record: the queue on three's own calls.
+  if (BREAK === 'three') uploader = renderer;
+}
 renderer.setPixelRatio(1);
-const gl = renderer.getContext();
 if (BREAK === 'skip') {
-  const copy = renderer.copyTextureToTexture.bind(renderer);
-  renderer.copyTextureToTexture = (src, dst, region, at) => copy(src, dst, region.clone().translate(region.min.clone().negate()), at);
+  const inner = uploader;
+  uploader = {
+    initTexture: (x) => inner.initTexture(x),
+    copyTextureToTexture: (src, dst, region, at) => inner.copyTextureToTexture(src, dst, region.clone().translate(region.min.clone().negate()), at),
+  };
 }
 
 // The picture: the base colour of the GLB the tool serves, decoded as three's ImageBitmapLoader decodes it.
@@ -53,17 +83,34 @@ async function picture() {
 
 // One level of a texture, read exactly: a 64 x 64 grid of textureLod samples into a target, raw (no colour management).
 const SAMPLES = 64;
-const target = new THREE.WebGLRenderTarget(SAMPLES, SAMPLES, { depthBuffer: false });
-const material = new THREE.RawShaderMaterial({
+const target = ARM === 'legacy' ? new THREE.WebGLRenderTarget(SAMPLES, SAMPLES, { depthBuffer: false }) : new W.RenderTarget(SAMPLES, SAMPLES, { depthBuffer: false });
+const TSL = ARM === 'legacy' ? null : await import('three/tsl');
+const material = ARM !== 'legacy' ? new W.NodeMaterial() : new THREE.RawShaderMaterial({
   glslVersion: THREE.GLSL3,
   uniforms: { map: { value: null }, level: { value: 0 } },
   vertexShader: 'in vec3 position; out vec2 uv; void main() { uv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: 'precision highp float; uniform sampler2D map; uniform float level; in vec2 uv; out vec4 o; void main() { o = vec4(textureLod(map, uv, level).rgb, 1.0); }',
 });
 const scene = new THREE.Scene();
-scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+mesh.frustumCulled = false;
+scene.add(mesh);
 const camera = new THREE.Camera();
-function read(texture, level) {
+const orthographic = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+async function read(texture, level) {
+  if (ARM !== 'legacy') {
+    // A material of its own a read: the node graph binds the texture object it was built with.
+    const m = new W.NodeMaterial();
+    m.fragmentNode = TSL.vec4(TSL.texture(texture, TSL.uv(), TSL.float(level)).rgb, 1);
+    m.depthTest = false;
+    mesh.material = m;
+    renderer.setRenderTarget(target);
+    renderer.render(scene, orthographic);
+    renderer.setRenderTarget(null);
+    const px = await renderer.readRenderTargetPixelsAsync(target, 0, 0, SAMPLES, SAMPLES);
+    m.dispose();
+    return new Uint8Array(px.buffer, px.byteOffset, SAMPLES * SAMPLES * 4);
+  }
   material.uniforms.map.value = texture;
   material.uniforms.level.value = level;
   renderer.setRenderTarget(target);
@@ -74,18 +121,20 @@ function read(texture, level) {
   return px;
 }
 const one = new Uint8Array(4);
-const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one);
+/** The graphics card has finished: a 1-pixel read on WebGL, the queue's own promise on WebGPU. */
+const sync = () => (device !== null ? device.queue.onSubmittedWorkDone() : gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, one));
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function timed(step) {
   await frame();
   const t0 = performance.now();
-  step?.();
-  sync();
+  await step?.();
+  await sync();
   return performance.now() - t0;
 }
 
 const result = {
-  renderer: (() => { const i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : 'unknown'; })(),
+  arm: ARM,
+  renderer: device !== null ? `WebGPU ${renderer.backend.adapter?.info?.vendor ?? ''} ${renderer.backend.device.adapterInfo?.vendor ?? ''} ${renderer.backend.device.adapterInfo?.architecture ?? ''} ${renderer.backend.device.adapterInfo?.description ?? ''}`.trim() : (() => { const i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : 'unknown'; })(),
   three: THREE.REVISION,
   reps: REPS,
   idleMs: [],
@@ -108,7 +157,7 @@ for (let rep = 0; rep < REPS; rep++) {
   let done = [];
   while (done.length === 0) {
     const closedBefore = tiled.state.closed;
-    steps.push(await timed(() => { done = queue.step(renderer); }));
+    steps.push(await timed(() => { done = queue.step(uploader); }));
     if (done.length === 0 && tiled.state.closed !== closedBefore) throw new Error('the bitmap was closed before the last tile');
   }
   result.stepMs.push(steps);
@@ -118,8 +167,8 @@ for (let rep = 0; rep < REPS; rep++) {
   result.firstDrawMs.tiled.push(await timed(() => read(tiled.texture, 0)));
   if (rep === 0) {
     for (const level of [0, 1, 2, 4, 8, 11]) {
-      const a = read(whole.texture, level);
-      const b = read(tiled.texture, level);
+      const a = await read(whole.texture, level);
+      const b = await read(tiled.texture, level);
       let maxDelta = 0;
       let lit = 0;
       for (let i = 0; i < a.length; i++) {

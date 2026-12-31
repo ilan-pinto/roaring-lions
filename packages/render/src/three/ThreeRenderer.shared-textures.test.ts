@@ -9,7 +9,7 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { MESH_SCALE } from './units/mesh-anim';
 import type { BuildingMeshTemplate } from './units/mesh-building';
-import { markColdTexture, releaseImageAfterUpload } from './units/gltf-loader';
+import { markColdTexture, releaseImageAfterUpload, setImageReleaseEnabled } from './units/gltf-loader';
 import { setImageKey } from './units/shared-textures';
 
 vi.mock('three', async (importOriginal) => {
@@ -246,13 +246,16 @@ describe('a ruin with its standing building\'s pictures', () => {
     r.dispose();
     expect(pool.size).toBe(0);
   });
-  it('GH-3168: the loader holds a full model behind its own-bake twin when its picture is decoded and unsent, and only then', async () => {
+  // GH-3302: a node boot loads its buildings before `init` builds the backend, with the image release off.
+  it.each(['legacy', 'node'])('GH-3168: the loader holds a full model behind its own-bake twin when its picture is decoded and unsent, and only then (%s boot)', async (boot) => {
     const bitmap = (): object => ({ width: 2048, height: 2048, close: () => {} });
     files.pictures = { 'house.glb': { map: 'house-base' }, 'house_lod1.glb': { map: 'house-small' }, 'hall.glb': { map: 'hall-base' } };
     files.bitmaps = { 'house-base': bitmap(), 'house-small': bitmap(), 'hall-base': bitmap() };
-    const { r, p } = world(['house', 'hall']);
+    setImageReleaseEnabled(true);
+    const { r, p } = world(['house', 'hall'], boot === 'node' ? { gpu: 'webgl2' } : {});
     const held = (r as unknown as { heldFullArt: Map<string, { pictures: THREE.Texture[] }> }).heldFullArt;
-    (r as unknown as { glRenderer: unknown }).glRenderer = {}; // a legacy boot
+    if (boot === 'legacy') (r as unknown as { glRenderer: unknown }).glRenderer = {};
+    expect((r as unknown as { glRenderer: unknown }).glRenderer === null).toBe(boot === 'node');
     await r.loadBuildingMesh('house', 'house.glb', null, undefined, 'house_lod1.glb');
     await r.loadBuildingMesh('hall', 'hall.glb', null); // no twin: its full model draws from the first frame
     expect([...held.keys()]).toEqual(['house']);

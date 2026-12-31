@@ -29,7 +29,7 @@ const READY = pr(false);
 const DEV_PUSH: Ctx = { github: { event_name: 'push', ref: 'refs/heads/dev', event: {} }, needs: { changes: { outputs: {} } } };
 const DISPATCH: Ctx = { github: { event_name: 'workflow_dispatch', ref: 'refs/heads/dev', event: {} }, needs: { changes: { outputs: {} } } };
 
-const SLICES = ['gates-core', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-playtest', 'visual-scenes', 'visual-engines', 'visual-routes'];
+const SLICES = ['gates-core', 'gates-test', 'gates-heldout', 'gates-meshes', 'gates-playtest', 'visual-scenes', 'visual-engines', 'visual-routes', 'memory-parts'];
 const REQUIRED = ['gates', 'visual', 'memory', 'determinism'];
 
 describe('the trigger', () => {

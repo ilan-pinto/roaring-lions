@@ -19,7 +19,7 @@
     },
     "mortar": {
       "blast_from": "emitter",
-      "fireball_f": 0.28,
+      "fireball_f": 0.21,
       "crater_c": 0.25,
       "crater_spread": 0.2,
       "scorch_s": 0.45,

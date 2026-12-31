@@ -199,7 +199,14 @@ describe('quantisePalette (GH-322 theme-only ramps)', () => {
       expect(PALETTE_HEXES).toContain(hex);
       expect(SHARED_PALETTE_HEXES).not.toContain(hex);
     }
-    expect(SHARED_PALETTE_HEXES.length).toBe(PALETTE_HEXES.length - karst.length - WETLAND_HEXES.length - SIGNAL.length);
+    // GH-3325: the coastal plain's sand, a ramp of one colour that only the coast ground names.
+    const sand = ['#D1BE9E'];
+    for (const hex of sand) {
+      expect(PALETTE_HEXES).toContain(hex);
+      expect(SHARED_PALETTE_HEXES).not.toContain(hex);
+    }
+    expect(quantisePalette({ paletteRamps: ['sand'] })).toEqual([...SHARED_PALETTE_HEXES, ...sand]);
+    expect(SHARED_PALETTE_HEXES.length).toBe(PALETTE_HEXES.length - karst.length - WETLAND_HEXES.length - SIGNAL.length - sand.length);
   });
 
   it('keeps the thirteen wetland hexes (fen, mud, overcast, basalt) out of the shared set', () => {

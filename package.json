@@ -51,6 +51,7 @@
     "spacing:sheet": "pnpm --filter @lions/tools spacing:sheet",
     "vehicle-health:probe": "pnpm --filter @lions/tools vehicle-health:probe",
     "repair:probe": "pnpm --filter @lions/tools repair:probe",
+    "skirmish:probe": "pnpm --filter @lions/tools skirmish:probe",
     "vehicle-facing:probe": "pnpm --filter @lions/tools vehicle-facing:probe",
     "passive:probe": "pnpm --filter @lions/tools passive:probe",
     "splash-wound:probe": "pnpm --filter @lions/tools splash-wound:probe",

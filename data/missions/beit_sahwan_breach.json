@@ -228,6 +228,72 @@
         4,
         1
       ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        10,
+        12
+      ],
+      "size": [
+        5,
+        1
+      ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        17,
+        13
+      ],
+      "size": [
+        4,
+        1
+      ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        31,
+        14
+      ],
+      "size": [
+        6,
+        1
+      ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        8,
+        33
+      ],
+      "size": [
+        5,
+        1
+      ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        21,
+        35
+      ],
+      "size": [
+        5,
+        1
+      ]
+    },
+    {
+      "type": "concertina_wire",
+      "at": [
+        29,
+        35
+      ],
+      "size": [
+        5,
+        1
+      ]
     }
   ],
   "civilians": {

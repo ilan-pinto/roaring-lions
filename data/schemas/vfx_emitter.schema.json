@@ -379,6 +379,11 @@
           ],
           "description": "Multiply `scale` by layer 0's base + per_power * power."
         },
+        "jets_radial_min": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "GH-3292: on a fireball's thrown lobes (`scale_from`), the slowest they leave sideways when the landing throws ejecta jets, in place of the shared 3.5 (`ejecta-jets.ts`)."
+        },
         "velocity": {
           "type": "object",
           "additionalProperties": false,

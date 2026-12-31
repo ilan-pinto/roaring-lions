@@ -120,6 +120,13 @@ export const VERSUS_SARIM: readonly SandboxPlacement[] = [
  * sits near the floor (38.0% on seedOf(97192..97383) alone). Still a sharp landscape: the first line at dx 5 reads 66.1% to 74.0%, the whole table at dy +2
  * 62.0% to 65.6%. And with the D9 never ordered this table reads 29.2% / 24.5% against the previous one's 36.5% / 21.9% (seedOf(97000..97191)): outside the band
  * on both.
+ *
+ * GH-3293: once foot squads keep their own circles apart (neighbours used to stand in each other and share ground), the walk in changes and this table read KDF
+ * 60.07% on the placed sarim/kdf cell, over the band, on seedOf(97000..97287) and seedOf(98000..98287) alike. The second Kornet line now stands two tiles further
+ * back, dx 1 (dy 7..13 as before); nothing else moves. It was chosen on the tuning blocks seedOf(0..), (2000..), (3000..) and (4000..), 768 games a cell: placed
+ * 53.3% / 52.2% and economy 48.3% / 47.8%, against 54.3% / 59.9% and 49.2% / 57.3% on the table before it. Read once on two fresh blocks, 288 games a cell (kdf/sarim, sarim/kdf):
+ * seedOf(99000..99287) placed 47.2% / 51.4%, economy 43.4% / 46.2%; seedOf(100000..100287) placed 58.3% / 52.8%, economy 49.7% / 47.9%. The placed kdf/sarim cell differs by
+ * eleven points between the two, so read the pair and not one of them. `tel_marum_heldout.test.ts` now judges seedOf(99000..99287).
  */
 export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['sarim_rifles', 2, -11],
@@ -131,13 +138,13 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
   ['atgm_cell', 4, -5],
   ['atgm_cell', 4, -4],
   ['atgm_cell', 4, -3],
-  ['atgm_cell', 3, 7],
-  ['atgm_cell', 3, 8],
-  ['atgm_cell', 3, 9],
-  ['atgm_cell', 3, 10],
-  ['atgm_cell', 3, 11],
-  ['atgm_cell', 3, 12],
-  ['atgm_cell', 3, 13],
+  ['atgm_cell', 1, 7],
+  ['atgm_cell', 1, 8],
+  ['atgm_cell', 1, 9],
+  ['atgm_cell', 1, 10],
+  ['atgm_cell', 1, 11],
+  ['atgm_cell', 1, 12],
+  ['atgm_cell', 1, 13],
   ['gun_truck', -9, -3],
   ['manpad_team', -9, -2],
   ['gun_truck', -9, -1],
@@ -155,7 +162,7 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
  * through it if it must and does not stop inside (GH-2962, GH-2990), the KDF's armour arrives differently on these two maps and the generic table reads off
  * level in opposite directions: Sarim ahead on the small map, the KDF ahead on the large one. So the small map's Sarim fields one rocket battery fewer (the
  * table's last entry, so no other id or per-entity stream moves) and the large map's one Kornet team more (appended, for the same reason; it stands in the
- * second line at dy -3, between two of its own). Neither changes an offset of the other 25.
+ * second line, between two of its own). Neither changed an offset of the other 25 (the large map's all moved later, see GH-3293 below).
  *
  * KDF share, KDF / Sarim at the friendly end, three seed blocks summed (the probe's seed indices 240..431, 12000..12191 and 13000..13383; 768 games a cell). The
  * first block is the one the twelve candidates were screened on and the second the one the finalists were compared on, so the sum flatters the choice a little;
@@ -167,9 +174,16 @@ export const VERSUS_SARIM_TEL_MARUM: readonly SandboxPlacement[] = [
  * Every cell is inside 60/40 with the generic table too (the narrowest 40.2%); the tables bring all eight to between 45% and 55%. Still tuned points: twelve
  * one-unit tables were read on the first block (one more or one fewer of each type, and the whole force a tile forward or back), and on the large map one more
  * rocket battery reads as well as one more Kornet team (50.7% / 52.6% and 54.6% / 55.7%).
+ *
+ * GH-3293: foot squads keep their own circles apart, and the large map's placed rooms lean further to the KDF. Its whole force now stands one tile further forward
+ * and one along the line (dx + 1, dy + 1); who is in it does not change. Ten tables were read, all by place, on the tuning blocks seedOf(0..), (2000..), (3000..) and
+ * (4000..), 768 games a cell: this one read 47.7% to 56.8% in the eight cells (placed and economy, with and without the Attack). Judged once on seedOf(120000..120383),
+ * 384 games a cell, KDF share: placed 62.2% / 57.8%, in the Attack 64.1% / 60.4%; economy 52.3% / 47.1%, in the Attack 50.5% / 53.9%. The table before it reads placed 65.6% /
+ * 63.5% and 70.6% / 61.2% there, and the build before squads had bodies 67.4% / 55.7% and 63.0% / 57.3%. So this brings the placed rooms back to where they were, a little
+ * over 60/40 with the KDF at the friendly end, and does not cure that. A move of places alone looks too weak for it. Both blocks are used now (110000..110383 too).
  */
 export const VERSUS_SARIM_WADI_TARFAN: readonly SandboxPlacement[] = VERSUS_SARIM.slice(0, -1);
-export const VERSUS_SARIM_WADI_TARFAN_L: readonly SandboxPlacement[] = [...VERSUS_SARIM, ['atgm_cell', 0, -3]];
+export const VERSUS_SARIM_WADI_TARFAN_L: readonly SandboxPlacement[] = [...VERSUS_SARIM, ['atgm_cell', 0, -3] as const].map(([id, dx, dy]) => [id, dx + 1, dy + 1] as const);
 
 /** Per-map force tables, keyed by the map's SEAT ENTRY itself (`VERSUS_SEATS`' own object, which `versusAnchors` hands back): the spawner knows its anchors, not
  *  the map's name, and keying here means no caller has to pass the table (the probes that forgot the reserved ground once described a world no room builds). */

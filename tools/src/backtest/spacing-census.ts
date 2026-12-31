@@ -8,8 +8,9 @@
 // A BODY is what a unit occupies for the purpose of "do these two stand inside each other":
 //   - a vehicle is its GH-421 capsule, read back from the sim's registered type (`sepHalfLen`, `sepHalfWid`,
 //     `sepCentre`, i.e. `mobility.footprint`);
-//   - a foot team is the spec's proposed circle (3.1): `FOOT_RADIUS`, a literal table here because no foot type
-//     declares a footprint yet. S5c puts the same numbers in the unit JSON; `spacing-census.test.ts` pins them.
+//   - a foot team is its circle (spec 3.1), read back the same way since S5c (GH-3293) put one in every foot type's
+//     JSON. `FOOT_RADIUS`, the literal table this census used before that, stays as the body of a type that declares
+//     none (a test-only type, or a tree from before S5c), so a "before" reading measures the same bodies.
 // Two bodies overlap when the distance between their axis segments is under the sum of their half-widths, by more
 // than CONTACT_EPS (0.02 tile, the GH-421 probe's threshold). Aircraft have no body and are left out, as are units that
 // are carried, garrisoned or in a tunnel.
@@ -27,9 +28,8 @@
 //   3. THE CHOKE: 12 teams through a 1-tile gap, today (no footprint) and with circles (a test-only footprint), with
 //      time to clear, valve opens and legs ended at contact. The S5c gate is "every team through and no deadlock".
 //
-// `sepDiag` counts only participants (a type with a footprint). Today that is vehicles, so the foot valve and contact
-// counts read zero until S5c. That zero is a reading, not a gap in the instrument; the circles arm of the choke probe
-// is where the foot valve is visible now.
+// `sepDiag` counts only participants (a type with a footprint). Before S5c that was vehicles alone, so a "before"
+// reading's foot valve and contact counts are zero: a reading, not a gap in the instrument.
 import { writeFileSync } from 'node:fs';
 import { FORMATION_CLASSES, MissionRuntime, Sim, TICKS_PER_SECOND, fx, type Command, type UnitType, type UnitTypeJson } from '@lions/sim';
 import { applyTerrain, parseMap, roadMaskOf, units, type MapId } from '@lions/data';
@@ -67,7 +67,9 @@ export interface Body {
   centre: number;
 }
 
-/** The spec's proposed foot radii (3.1), tiles, by unit id. Literal on purpose: S5c writes them into the unit JSON and the test pins both. */
+/** The spec's foot radii (3.1), tiles, by unit id: the body of a foot type that declares no footprint. S5c (GH-3293) wrote the shipped
+ *  radii into the unit JSON, which wins; where the two differ (`at_team`, `yahalom_squad`), the JSON is the ruling and this is the
+ *  spec's first table, kept so a reading of a tree from before S5c is unchanged. */
 export const FOOT_RADIUS: Readonly<Record<string, number>> = {
   civilians: 0.25,
   ugv_recon_dog: 0.25,
@@ -199,7 +201,9 @@ export interface Entry {
 export function bodyOfType(t: Pick<UnitType, 'id' | 'isAir' | 'wheeled' | 'sepHalfLen' | 'sepHalfWid' | 'sepCentre'>): { kind: Kind; halfLen: number; halfWid: number; centre: number; unlisted: boolean } | null {
   if (t.isAir) return null;
   if (t.sepHalfWid > 0) {
-    return { kind: 'vehicle', halfLen: fx.toNumber(t.sepHalfLen), halfWid: fx.toNumber(t.sepHalfWid), centre: fx.toNumber(t.sepCentre), unlisted: false };
+    // A declared circle (half length equal to half width, on the centre) is a team: class `foot`, as the table made it before S5c.
+    const kind: Kind = t.sepHalfLen === t.sepHalfWid && t.sepCentre === 0 ? 'foot' : 'vehicle';
+    return { kind, halfLen: fx.toNumber(t.sepHalfLen), halfWid: fx.toNumber(t.sepHalfWid), centre: fx.toNumber(t.sepCentre), unlisted: false };
   }
   // A wheeled type with no footprint and no foot radius is a hull the census cannot measure; one WITH a table entry (moto_rpg) is a circle.
   if (t.wheeled && !Object.hasOwn(FOOT_RADIUS, t.id)) return null;
@@ -697,7 +701,15 @@ export function runChoke(opts: ChokeOpts): ChokeReading {
   };
 }
 
-/** `inf_squad` with a circle footprint of radius `r`: the S5c participant, available now as a test-only type. */
+/** `inf_squad` with NO footprint: the team as it was before S5c (GH-3293), the choke probe's control arm. */
+export function footPointType(id = 'inf_squad_point'): UnitTypeJson {
+  const base = JSON.parse(JSON.stringify((units as Record<string, unknown>).inf_squad)) as UnitTypeJson & { mobility: Record<string, unknown> };
+  (base as { id: string }).id = id;
+  delete base.mobility.footprint;
+  return base;
+}
+
+/** `inf_squad` with a circle footprint of radius `r`, as a test-only type. */
 export function footCircleType(r: number, id = 'inf_squad_circle'): UnitTypeJson {
   const base = JSON.parse(JSON.stringify((units as Record<string, unknown>).inf_squad)) as UnitTypeJson & { mobility: Record<string, unknown> };
   (base as { id: string }).id = id;
@@ -806,7 +818,7 @@ export function playTable(accs: readonly PlayAcc[]): string[] {
   lines.push('');
   const pt = sumTallies(accs.map((a) => a.pairTicks));
   lines.push(`Overlapping pair-ticks (bodies): foot-foot ${pt['foot-foot']}, foot-vehicle ${pt['foot-vehicle']}, vehicle-vehicle ${pt['vehicle-vehicle']}`);
-  lines.push(`Valve opens ${sum((a) => a.valve)} (${per1000(sum((a) => a.valve), all)} per 1,000 unit-ticks); legs ended at contact ${sum((a) => a.contact)} (${per1000(sum((a) => a.contact), all)} per 1,000). Both count participants only: vehicles today.`);
+  lines.push(`Valve opens ${sum((a) => a.valve)} (${per1000(sum((a) => a.valve), all)} per 1,000 unit-ticks); legs ended at contact ${sum((a) => a.contact)} (${per1000(sum((a) => a.contact), all)} per 1,000). Both count participants only: vehicles, and since GH-3293 teams on foot.`);
   const fm = sum((a) => a.footMoving);
   lines.push(`Foot unit-ticks under a move order: ${fm}. Speed-zero runs of 1-2 ticks inside a moving leg: ${sum((a) => a.zeroRuns)} (${per1000(sum((a) => a.zeroRuns), foot)} per 1,000 foot unit-ticks; S7's bar is a real count).`);
   lines.push(`Facing reversals over 30 degrees within 3 ticks: ${sum((a) => a.reversals)} (${per1000(sum((a) => a.reversals), foot)} per 1,000 foot unit-ticks; S7's bar is 1).`);
@@ -904,8 +916,9 @@ export function headOn(unit: string, extraTypes: readonly UnitTypeJson[] = []): 
 export function chokeArms(): { arm: string; r: ChokeReading }[] {
   const circle = footCircleType(0.45);
   return [
-    { arm: '12 teams, today: no foot footprint', r: chokeTwelve('inf_squad') },
-    { arm: '12 teams, circles r 0.45 (S5c participants)', r: chokeTwelve('inf_squad_circle', [circle]) },
+    { arm: '12 teams, no foot footprint (before S5c)', r: chokeTwelve('inf_squad_point', [footPointType()]) },
+    { arm: '12 teams, circles r 0.45 (test-only type)', r: chokeTwelve('inf_squad_circle', [circle]) },
+    { arm: '12 teams, the shipped inf_squad', r: chokeTwelve('inf_squad') },
     { arm: 'head-on pair, two Lavis (1.14 wide: cannot pass)', r: headOn('mbt_lavi') },
     { arm: 'head-on pair, two jeeps (0.78 wide: slide past)', r: headOn('jeep_shoded') },
     { arm: 'head-on pair, two circle teams r 0.45', r: headOn('inf_squad_circle', [circle]) },

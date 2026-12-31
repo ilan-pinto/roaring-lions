@@ -369,7 +369,7 @@ const MANIFEST: AudioManifest = {
     lines: {
       'he.infantry.move': { variants: [V('voice/he/infantry/move_01a.ogg', 'moving')] },
       'he.infantry.death': { variants: [V('voice/he/infantry/death_01a.ogg', 'we are hit')] },
-      'he.common.ack': { variants: [V('voice/he/common/ack_01a.ogg', 'copy')] },
+      'he.common.ack': { variants: [V('voice/he/common/ack_02a.ogg', 'copy')] },
       'he.crew.death': { variants: [] },
       'ar.infantry.death': { variants: [V('voice/ar/infantry/death_01a.ogg', 'we are hit')] },
     },
@@ -578,7 +578,7 @@ describe('voice decoding (N16, spec §7 decode order)', () => {
       '/a/ui/alert_01.ogg',
       '/a/voice/he/infantry/move_01a.ogg',
       '/a/voice/he/infantry/death_01a.ogg',
-      '/a/voice/he/common/ack_01a.ogg',
+      '/a/voice/he/common/ack_02a.ogg',
       '/a/battle/tank_gun_01.ogg',
     ]);
   });

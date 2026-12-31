@@ -412,6 +412,15 @@ function tintsForRole(
 
 export function disposeDecorMesh(group: THREE.Group): void {
   for (const child of [...group.children]) {
+    // GH-3403: the far-zoom set (`decor-far.ts`): its geometries share the batches' buffers, and its materials are theirs.
+    if ((child as THREE.Group).isGroup) {
+      for (const far of child.children as THREE.InstancedMesh[]) {
+        far.geometry.dispose();
+        far.dispose();
+      }
+      group.remove(child);
+      continue;
+    }
     const mesh = child as THREE.BatchedMesh;
     (mesh.material as THREE.Material).dispose();
     mesh.dispose();

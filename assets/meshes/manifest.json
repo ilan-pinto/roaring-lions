@@ -2,9 +2,9 @@
   "sources": {
     "at_nlos_team.glb": "5bf77b42a5fe05ba4d130e890c8af3e3b97e6ecb648bb6052ed641e93c77c696",
     "at_team.glb": "dfd31fb20d23c5ea329156d42da0e245626c870fa7bb037e2aca56648c0dbab4",
-    "atgm_cell.glb": "e57c668de1d0dd2f0cf6677c2deabb597be52d5edf080d6f6ee4e794e896d78a",
+    "atgm_cell.glb": "93fdb29c3308b1e091df8cce49becce770bf838a457feb0a6051db29af2a7d0d",
     "backdrop/wadi_halam_kit.glb": "fa6f668d9a4e58bc9596f6a9251a723fe433dc5608dbcf1279be7e1b19f7a5e5",
-    "breach_team.glb": "a25e100ba4f36155309212fb5269ede6fc88bb19dc8df298016b87aa72ee385b",
+    "breach_team.glb": "c1b4ba9dccea63b57de7ae75c8664e5aaa5b390aa12f68680e731c50720c3fe3",
     "buildings/apartment.glb": "805112e4a89a1cdddd1d12790bfe7439e553593c16bf67e2260e27ff7d5cb901",
     "buildings/apartment_wreck.glb": "9848672d465133a0ea84ebc6b8e307a0955dd7b80c3ec31c38bd3bfd6939fa5c",
     "buildings/camp.glb": "ed82effbb4d81d61416b1bd80397ae77fd9166cb71243fa6e98cef013945a2cb",
@@ -160,7 +160,7 @@
     "recon_zikit.glb": "845b937427257b01ba8de9d46acd657ed6a56e987075667c2e940d19100e309f",
     "rpg_team.glb": "d29b08506973d50e793d0a498bf544014569d5bfd58a4146bac517fe0686a48e",
     "sarim_rifles.glb": "387f4fa22a8fd4420898274a62786f282e080e85b60b86dde88a6feae0e366df",
-    "sniper_team.glb": "425017d2200ab4a8e9307189b85c4231e5258470b50903417ef3d77038deea39",
+    "sniper_team.glb": "557a6642438c0c9c63b039aece62a27315289339bf4811707fba0b5fdb752c79",
     "ugv_recon_dog.glb": "86c51a627ca94333e5cfe95bcce1abb396a8c4b95cc0e8c2ab4578c0a9da1012",
     "vehicles/aa_remetz.glb": "91ff4cf1e16c1a539fa655d21a9dc306521b4f6ecf005eb853394d6538adf821",
     "vehicles/air_medevac_heli.glb": "3c2470e753632334860f63bc4a3c51ca22e061afc45d8a641821a74841d830f4",
@@ -208,12 +208,12 @@
         "sha": "943ebcf74bd1d358cc3d2efcf94d872bc6226004840d31fa83957c99fca4709f"
       },
       "atgm_cell.glb": {
-        "from": "8fa8f84803bea591fb603db079d5fca931771527833d43302ee3dbaa361b3b24",
-        "sha": "f478ab1252e9644c15297f05ca275c2cec2c00b6566ce4c95e8f568d4a452f73"
+        "from": "dbaf33b1e0f13ad1b0d4500aa942f82367caa6cf471d323389c0ad6ea7f3dd19",
+        "sha": "2968bcb0c24b71392e139a019eb98575fe59975cc91d81ba106f2a64352c3277"
       },
       "breach_team.glb": {
-        "from": "3891d52381c4766c64e866d9e40ee443cf197ab66c9b9d52dcac46b955e44263",
-        "sha": "1459b7b353790dcef5ea1b4e80b861dd6c61895c65595ba4982e56b851908125"
+        "from": "530996b6723eb4924c490b21bf562c1a13f2c3351f463d97f20da619c189c32b",
+        "sha": "667b79002f1b1701b5b94963fca088832e32c46c7a128b796f6f315150b45731"
       },
       "charge_squad.glb": {
         "from": "23c73d50abce8cded3a3bf1aaf1136cce7fa1017f705367e3683f4c7c20ff5ef",
@@ -304,8 +304,8 @@
         "sha": "a541406827e4730d3537b74abf46f5a5eed9bb9c0270fd411395f0a9335537a1"
       },
       "sniper_team.glb": {
-        "from": "8a39366405215ae40fa9faf990f3c21589f938d8e610186f3a1cab4f72518957",
-        "sha": "327b653e33db8e6556efefddba2ca910951c4c69dcd7830c6d546620ab2d2b07"
+        "from": "87dfd12626ba1196c179409f91a7d492a0efdb8c2f8e92d620fae432e42a623b",
+        "sha": "89183eb794548d58f9e5b569748f4f567b46aac020e72052ed31d138c84292cf"
       },
       "ugv_recon_dog.glb": {
         "from": "eca7ed24b9af248631c88bfc0eedb7adc56d885ded37ae6ef2e03433ff03518d",

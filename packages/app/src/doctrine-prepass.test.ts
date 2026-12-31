@@ -19,7 +19,7 @@ function config(map: string, factions: ['kdf' | 'sarim', 'kdf' | 'sarim'], seed 
 
 const ECONOMY = config('tel_marum', ['kdf', 'sarim']);
 const KDF_ARMOUR_MENU = ['mbt_lavi', 'ifv_namer', 'apc_eitan', 'inf_squad', 'at_team', 'mortar_team', 'recon_drone', 'dozer_d9', 'inf_medic_squad', 'apc_kipod'];
-const SARIM_RAID_MENU = ['sarim_rifles', 'gun_truck', 'manpad_team', 'recoilless_team', 'technical', 'moto_rpg'];
+const SARIM_RAID_MENU = ['sarim_rifles', 'gun_truck', 'manpad_team', 'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor'];
 
 /** The orders both worlds are driven by: a Lavi, an IFV and a rifle squad for the KDF seat; a technical, a gun truck and a moto-RPG for the Sarim seat. */
 const BUYS: readonly (readonly [0 | 1, string])[] = [
@@ -57,12 +57,13 @@ function withLiteralWorld<R>(laviPrice: number, run: (w: MatchWorld) => R): R {
     set('inf_squad', 308);
     set('at_team', 245);
     set('technical', 315);
-    set('gun_truck', 345);
+    set('gun_truck', 354);
     set('manpad_team', 218);
+    set('moto_rpg', 230);
     doc.kdf.menu = [...KDF_ARMOUR_MENU];
     doc.kdf.pop_cap = 42;
     doc.sarim.menu = [...SARIM_RAID_MENU];
-    doc.sarim.pop_cap = 44;
+    doc.sarim.pop_cap = 49;
     return run(buildMatchWorld(ECONOMY));
   } finally {
     for (const [id, v] of Object.entries(was)) price[id].cost.logistics = v;
@@ -96,7 +97,7 @@ describe('doctrinePrepass (T2: no doctrine, no change)', () => {
 
   it('with a pick, a unit no op names is the very object in the roster; a priced one is a copy that differs in cost.logistics alone', () => {
     const p = doctrinePrepass(roster, ['kdf', 'sarim'], ['kdf_armour', 'sarim_raid']);
-    const priced = new Set(['mbt_lavi', 'ifv_namer', 'inf_squad', 'at_team', 'gun_truck', 'manpad_team', 'technical']);
+    const priced = new Set(['mbt_lavi', 'ifv_namer', 'inf_squad', 'at_team', 'gun_truck', 'manpad_team', 'technical', 'moto_rpg']);
     let copies = 0;
     roster.forEach((u, k) => {
       if (!priced.has(u.id)) {
@@ -161,7 +162,7 @@ describe('buildMatchWorld with a pick (T1b, T2d): the sim saw only JSON', () => 
     const rt = w.runtime;
     if (rt === null) throw new Error('no runtime');
     expect(rt.populationView(0)?.cap).toBe(42);
-    expect(rt.populationView(1)?.cap).toBe(44);
+    expect(rt.populationView(1)?.cap).toBe(49);
     // The purses are the faction's own, untouched (no purse op in v1).
     expect(rt.logisticsOf(0)).toBe(1500);
     expect(rt.logisticsOf(1)).toBe(2400);
