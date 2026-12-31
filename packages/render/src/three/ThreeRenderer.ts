@@ -2202,6 +2202,8 @@ export class ThreeRenderer implements Renderer {
               meanOf(),
               albedo.tiles
             );
+            // GH-3424: a textured skirt is a program of its own, and this image can land after the first frame's warm-up.
+            if (!this.disposed) this.warmPrograms('skirt', this.skirtMesh);
           }
           // The minimap's photograph is of ground that did not have this
           // texture on it, so it is dropped here for the same reason the
@@ -5609,6 +5611,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
+    this.warmScenePrograms();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -14118,6 +14121,24 @@ export class ThreeRenderer implements Renderer {
     this.programWarmer ??= new ProgramWarmer(this.glRenderer);
     this.programWarmer.warm('fx:blast-rings', this.blastRings.group, this.viewCamera, this.scene);
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
+  }
+
+  /**
+   * GH-3424 (the first full zoom-out): three compiles a program the first time it DRAWS an object, so whatever stood out of view
+   * since boot -- soldier rigs, vehicle instance sets, their outlines -- paid in the one frame the camera pulled back (11 programs,
+   * about 160 ms on `milh_flats_l`). The first frame's updates have just placed them all: compile the whole scene once, in view or
+   * not, hidden or not. Once, by the warmer's key: a later frame is one key read, and anything made later has its own warm-up or
+   * compiles where it did before.
+   */
+  private warmScenePrograms(): void {
+    this.warmPrograms('scene', this.scene);
+  }
+
+  /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */
+  private warmPrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(key, root, this.viewCamera, this.scene);
   }
 
   /** GH-3403: which of the two decor sets draws at this zoom. */
