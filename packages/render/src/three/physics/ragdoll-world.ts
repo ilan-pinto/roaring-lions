@@ -62,6 +62,12 @@ export interface RagdollBodySpec {
   readonly capsule: RagdollCapsule;
   /** Further capsules on the same body, for the long leaves that ride it (a forearm with no hand bone, a rifle). */
   readonly extra?: readonly RagdollCapsule[];
+  /**
+   * What it is drawn with, x, y, z of each point in metres from `at`: the body collides as the convex hull of these, with the weight
+   * its capsules give it. A rigid thing lies on the ground on its hull exactly; on a capsule along its tube a launcher lay with its
+   * sight unit 0.11 m in the ground. Absent, or too flat to make a hull of: its capsules.
+   */
+  readonly hull?: readonly number[];
   /** A hinge's axis (world), or null for a ball joint. Ignored on a root body. */
   readonly hinge: V3 | null;
   /** A thing the man carried (a rifle): no joint, only a rope to its parent body as long as it was held from it. */
@@ -154,7 +160,12 @@ export class RagdollIncident {
             .setLinvel(b.linvel[0], b.linvel[1], b.linvel[2])
             .setAngvel({ x: b.angvel[0], y: b.angvel[1], z: b.angvel[2] })
         );
-        for (const c of capsulesOf(b)) {
+        const hull = b.hull ? R.ColliderDesc.convexHull(new Float32Array(b.hull)) : null;
+        if (hull) {
+          const mass = capsulesOf(b).reduce((w, c) => w + capsuleVolume(c), 0) * density;
+          world.createCollider(hull.setMass(mass).setCollisionGroups(figureGroups(f)).setFriction(RAGDOLL_FRICTION).setRestitution(RAGDOLL_RESTITUTION), rb);
+        }
+        for (const c of hull ? [] : capsulesOf(b)) {
           world.createCollider(
             R.ColliderDesc.capsule(c.halfHeight, c.radius)
               .setTranslation(c.centre[0] - b.at[0], c.centre[1] - b.at[1], c.centre[2] - b.at[2])
