@@ -271,13 +271,17 @@
 // no shipped caller writes yet; a mission never reads it. No world a save can be made in plays differently, so the epoch stays 11 and
 // the fingerprint follows the data (747294806 -> 1930957537, the same figure on the slice's own branch and on dev of 30 Dec 2026).
 // Epoch 12, fingerprint 3835211000: Save epoch 12, closed once on the joined tree of 30 Dec 2026. Play changes for a save an earlier build made: a repair order holds a demolisher (GH-3290); a Shift move waits behind a defuse, a charge, a demolition or a breach (GH-3289, GH-3306); an order to go inside or aboard ends the old job (GH-3320), and one to a carrier ends the one to a house (GH-3331); a hull sent where a knocked-out hull stands gets past it (GH-3322); an aircraft down on its formation's call is released (GH-2415, GH-3254); First Light has wire outside its wall (GH-3271, data/missions/beit_sahwan_breach.json). Seven snapshot rows are appended, three for the restock (GH-3282) and four for the sortie (GH-3261), and one runtime row, tunnelsSeen (GH-3374), so an older mid-mission save is refused. Three golden pins are ADDED and none moved: WING_WORLD_PIN, the replay with a fixed-wing type in it (GH-3260), SORTIE_WORLD_PIN (GH-3261) and RESTOCK_WORLD_PIN (GH-3282). tuning.ts gains AIR_WANT_EGRESS, AIR_WANT_REARM and AIR_WANT_REARM_ORDERED. No shipped unit flies fixed-wing, has a sortie or restocks yet.
-// Epoch 12, fingerprint 3593034527: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
+// Epoch 12, fingerprint 204590865: all twelve Sarim units on the versus camp menu (GH-3051, the lead's ruling of 22 Dec 2026). The Sarim camp menu file
+// gains six ids at its end and the three Sarim pick files are redrawn on it. A versus room, the offline skirmish and the store's list read those
+// files; no mission does, and a changed data digest refuses no save. No golden pin, snapshot row or `tuning.ts` export moved: the epoch stays 12
+// and the fingerprint follows the data (3835211000 -> 204590865).
+// Epoch 12, fingerprint 2617140250: Tel Marum III's starting force, hold clock and start-line buying change (GH-1387, the purse trial).
 // Data only, in `tel_marum_3_clearance.json`: the starting force is two ledger rifle squads (was three) and one Eitan (was two), with
 // both Lavis and the Namer gone; a new 150 s `hold_for` on the pass; two garrison posts removed (`tm_bay_lip`, `tm_picket_wide`) and the
 // waves 2 -> 8, three of them trigger-keyed; and logistics raised (start 400 -> 1200, 80 -> 150 a minute) for buying at the start line.
 // The releases that shipped epochs 8 to 11 went out without it, so a Tel Marum III save from them would resume into other rules: it shares
-// epoch 12, which has not shipped on 30 Dec 2026 (one bump per promotion, the lead, 14 Dec); after that release it needs the next one.
-// No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint follows the content pin alone (3835211000 -> 3593034527 merged over this tree).
-export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 3593034527 } as const;
+// epoch 12, which has not shipped on 31 Dec 2026 (one bump per promotion, the lead, 14 Dec); after that release it needs the next one.
+// No golden pin, `tuning.ts` export or snapshot row moved; the fingerprint follows the content pin alone (204590865 -> 2617140250 merged over this tree).
+export const SIM_EPOCH_RECORD = { epoch: 12, fingerprint: 2617140250 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

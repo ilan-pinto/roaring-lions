@@ -255,7 +255,7 @@ describe('the battlefield is wired to it', () => {
     expect(main).toMatch(/if \(versusWorld !== null && isOfflineTransport\(transport\)\) transport\.attach\(versusWorld\);/);
     expect(main).toMatch(/if \(transport\.local\) \{[\s\S]{0,400}if \(versusRoom\) \{[\s\S]{0,200}matchResult\(matchDecided\?\.result \?\? null, null, false\)[\s\S]{0,120}showMatchEnd\(result\)/);
     expect(main).toMatch(/err instanceof OfflineMatchGone\) \{\s*req\.navigate\(routes\.versus\(\), \{ replace: true \}\);/);
-    expect(main).toMatch(/playComputer: async \(req\) => \{[\s\S]{0,200}import\('\.\/net\/offline-match'\)/);
+    expect(main).toMatch(/playComputer: async \(\{ specials, \.\.\.req \}\) => \{[\s\S]{0,200}import\('\.\/net\/offline-match'\)/);
   });
 });
 

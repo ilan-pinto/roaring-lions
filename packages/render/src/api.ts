@@ -570,8 +570,11 @@ export interface RendererOptions {
   /**
    * Pass C2/C4 (P5): the player's reduced-motion preference, asked live (a
    * settings change mid-mission takes effect at once). Absent reads as
-   * "full motion". Today it gates one thing: a suppressed or pinned
-   * infantryman's flinch at a round landing near him.
+   * "full motion". On, there is no camera shake and no hit-stop (GH-3312), no
+   * rain and no ripples, no wind beyond the old sway (bent grass leans but
+   * does not spring back), no clods from a vehicle, no puffs or fire from a
+   * knocked-out gun, no pulse on the wound ring, and no flinch of a suppressed
+   * or pinned infantryman at a round landing near him.
    */
   reducedMotion?: () => boolean;
   /**

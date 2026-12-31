@@ -206,6 +206,8 @@ function whereText(w: WhereLine, missionName: (id: string) => string | undefined
       });
     case 'loaned':
       return t('stores.adds.where.loaned', { n: w.n });
+    case 'skirmishSwap':
+      return t('stores.adds.where.skirmishSwap', { base: shipped().all.get(w.base)?.name ?? w.base });
     default:
       return t(`stores.adds.where.${w.kind}`);
   }

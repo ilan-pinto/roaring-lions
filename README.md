@@ -128,7 +128,7 @@ Your brigade starts with the five units marked *start*. The rest open on **Condu
 
 ### The other side
 
-You meet these in the campaign, mainly one doctrine per front, though Kornet teams, technicals and gun trucks turn up on the Marj too: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds six of them, the Rif's AA gun truck among them (listed below). In [free play](#free-play-a-developer-tool), the developer tool, the *Sarim roster* option adds Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery to the enemy.
+You meet these in the campaign, mainly one doctrine per front, though Kornet teams, technicals and gun trucks turn up on the Marj too: the **Ashwar** on the Marj Strip (militia cells, RPG teams, mortar crews, diggers, charge squads, powered parachutes), the **Sarim** on Sur (rifles, Kornet ATGM cells, recoilless teams, MANPAD teams, Grad rocket batteries, loitering munitions and drone swarms) and the **Rif** on Naharin (armed technicals and motorcycles, AA gun trucks). In a [KDF-against-Sarim match](#play-with-a-friend-or-the-computer) the Sarim player builds twelve of them, drawn from all three fronts (listed below). In [free play](#free-play-a-developer-tool), the developer tool, the *Sarim roster* option adds Sarim riflemen, a recoilless team, a MANPAD team and a Grad battery to the enemy.
 
 ## The brigade, credits and Roar coins
 
@@ -187,7 +187,7 @@ In a KDF-against-Sarim room only annihilation is offered, except *Destroy the ca
 **What a KDF-against-Sarim match plays like.** In an annihilation room each side starts with a placed force and a camp. The camp is a production line: buy units from your side's menu, and hold **income zones** on the map (ground you hold alone pays on top; an enemy inside pays nobody). A camp under attack stops delivering.
 
 - The KDF menu: Lavi MBT, Namer IFV, Eitan APC, Rifle Squad, Spike AT Team, 60mm Mortar Team, Shoded Jeep, Recon Drone, D9 Dov, AH-64 Peten, Yahalom Engineers, Nemala Medic Team.
-- The Sarim menu: Sarim Rifles, ATGM Cell, AA Gun Truck, MANPAD Team, Rocket Battery, Recoilless Team.
+- The Sarim menu: Sarim Rifles, ATGM Cell, AA Gun Truck, MANPAD Team, Rocket Battery, Recoilless Team, Armed Technical, Armed Motorcycle, RPG Team, Militia Cell, Mortar Crew, Powered Parachute.
 - The Sarim go **underground**. Each end has tunnel routes: Sarim foot units can enter one, travel unseen, and come up at the far vent. The KDF answer is a recon drone to find a route and Yahalom engineers to collapse it.
 
 **Rules of the room.**
