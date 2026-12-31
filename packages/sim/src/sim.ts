@@ -9268,7 +9268,8 @@ export class Sim {
           // AND either it really moved on the last tick or a stop of its is being refused: `moving` alone is also
           // what a move order given earlier this tick leaves on a hull that has not taken a step. Read here,
           // before the order forgets what says so (a formation member's checkpoint wait, a halt on a target).
-          const underWay = this.sepMoves(id) && (this.displaced[id] === 1 || this.sepOwes(id));
+          // Not `sepMoves`: a move given before this order may still wait for its path (GH-2779), and the wait is no answer to this.
+          const underWay = this.sepOnItsWay(id) && (this.displaced[id] === 1 || this.sepOwes(id));
           this.focusTarget[id] = cmd.target;
           this.focusLost[id] = 0;
           this.sepWait[id] = 0; // GH-421: a fresh order starts with a closed valve
@@ -18685,12 +18686,16 @@ export class Sim {
 
   /** Whether j is going somewhere this tick (the stepMovement skip list, as a predicate). */
   private sepMoves(j: number): boolean {
+    // GH-2779: a unit that stands until its own field is built is not moving.
+    return this.sepOnItsWay(j) && !this.fpStands(j);
+  }
+
+  /** `sepMoves`, a unit that stands only because its newest order waits for a path included. */
+  private sepOnItsWay(j: number): boolean {
     return (
       this.moving[j] === 1 &&
       // GH-1360 S5a-2 (§3.3 item 2): a member held at a formation checkpoint keeps `moving` 1 but goes nowhere.
       this.fmDuty[j] !== FM_DUTY_WAIT &&
-      // GH-2779: nor does a unit that stands until its own field is built.
-      !this.fpStands(j) &&
       this.mobilityKilled[j] === 0 &&
       this.brace[j] === BRACE_NONE &&
       // GH-2990: a hull whose stop was refused goes on, so nobody counts it as standing.

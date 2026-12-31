@@ -1173,6 +1173,25 @@ describe("site C: the hold of an attack order (GH-2990)", () => {
     expect(inner(sim).focusTarget[mover]).toBe(prey);
   });
 
+  it('and so is one whose newest order still waits for its path (GH-2779): driving out of a hull, sent on and then told to attack in the same tick, it clears', () => {
+    // Past its side's build budget an order of one unit queues for its field and the unit stands, and others read it as standing
+    // (`sepMoves`). This question is about the tick before the order, so it must not. Mutation: ask `sepMoves` there. It ends a tile inside.
+    const { sim, parked, mover, prey } = attackFromInside(GUNNER, { order: false, preyX: 29.5 });
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(44.5), y: fx.from(20.5), exact: true });
+    for (let t = 0; t < 4; t++) sim.tick();
+    expect(inner(sim).displaced[mover], 'it is driving').toBe(1);
+    expect(overlap(sim, mover, parked), 'and still inside').toBeGreaterThan(TENTH);
+    (sim as unknown as { fieldBudgetSpent: () => boolean }).fieldBudgetSpent = () => true;
+    sim.queueCommand({ kind: 'move', ids: [mover], x: fx.from(44.5), y: fx.from(30.5), exact: true });
+    sim.queueCommand({ kind: 'attack', ids: [mover], target: prey });
+    sim.tick();
+    expect(sim.deferredSlotFields, 'its move waits for a path').toBe(1);
+    for (let t = 0; t < 250; t++) sim.tick();
+    expect(overlap(sim, mover, parked), `at rest at ${at(sim, mover)}`).toBeLessThanOrEqual(TENTH);
+    expect(sim.state.moving[mover]).toBe(0);
+    expect(inner(sim).focusTarget[mover]).toBe(prey);
+  });
+
   it('a hull that has driven off an accepted stop and is still inside the hull beside it is a hull under way: its hold is refused like any other', () => {
     // The other half of "an accepted stop is never re-opened": what the order reads is whether the hull really
     // moved on the last tick, not whether a stop was once accepted here. Read from the mark of the accepted stop

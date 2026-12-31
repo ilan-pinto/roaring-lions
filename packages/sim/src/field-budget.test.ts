@@ -253,6 +253,20 @@ describe('an order a unit, all in one tick, is spread as well: the unit stands u
     expect((it2.fieldRef as Int32Array)[b]).toBe(-1);
   });
 
+  // Mutation: drop `this.fpAnchor[i] < 0 &&` from `fpStands`. The member is held by an entry that is not its rule's.
+  it('a waiting member of a group order that a rule sends straight at its goal walks: only an order of one unit stands', () => {
+    const w = fieldBudgetWorld();
+    run(w, FIELD_BUDGET_ORDER_TICK + 1);
+    const id = queue(w.sim)[120];
+    const it2 = internals(w.sim);
+    expect((it2.fpAnchor as Int32Array)[id]).toBeGreaterThanOrEqual(0);
+    (it2.fieldRef as Int32Array)[id] = -1;
+    const start = at(w.sim, id);
+    w.sim.tick();
+    expect(queue(w.sim), 'premise: still listed').toContain(id);
+    expect(at(w.sim, id)).not.toBe(start);
+  });
+
   it('a patrol, one order that the sim gives each unit, is spread the same way', () => {
     const w = fieldBudgetWorld();
     w.sim.queueCommand({ kind: 'setStance', ids: w.ids.slice(0, 150), stance: 'patrol', waypoints: [[fx.from(48.5), fx.from(31.5)], [fx.from(20.5), fx.from(31.5)]] });

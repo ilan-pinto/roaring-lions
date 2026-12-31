@@ -228,8 +228,10 @@ budget. The manager then split the budget per side, after the sim-guard found th
   - **The lone order.** Each side's first one in a tick may go one field past the half (`fieldBudgetSpent`'s `lone`), so a unit picked out
     while a big order is still being served sets off at once. So a side builds at most its half, its anchors and one more. Not in
     the big order's own tick when that order built an anchor past the half: the lone unit then waits its turn.
-  - **To others it is standing.** `fpStands` is the one test, read by `stepMovement` and by `sepMoves`, so nobody waits behind it as if
-    it were about to move. It has no field meanwhile, so its own course and gate look-ahead read the straight line to its goal.
+  - **To other bodies it is standing.** `fpStands` is the one test, read by `stepMovement` and by `sepMoves`, so nobody waits behind it
+    as if it were about to move, and it starts no crossing course of its own. An attack order's "was it under way" (GH-2990, site C) asks
+    `sepOnItsWay` instead: it is about the tick before the order, and a hull caught inside another must still clear it. Fire and
+    detection read `moving`, so to them it moves, as a member held at a formation checkpoint does.
   - **Measured** (300 units, an order each in one tick, main-thread CPU ms, busy M5 Pro): 129 to 34 ms on `long_crest`, 223 to 35 on a
     124x124 map, the last unit served after 3 and 6 ticks. At 48x48 nobody waits and the cost stays as it was (35 ms on `tel_marum`).
   - **A patrol searches its waypoint once (GH-3484).** Each patroller is an order of its own, so each walked the ground round the same
