@@ -22,8 +22,23 @@ const tonesFor = (json: MapJson) => {
   return withLandGround(rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' }, '/'), parsed, { preset: 'high' }).options.terrainTones;
 };
 
-/** The colours the ground lays on the top of the middle mesa (tiles 46 to 49, rows 24 and 25), as hex. */
-function mesaTop(json: MapJson): string[] {
+/** How many corners of black marks lie on a stretch of the mudflat (tiles 37 to 40, rows 24 to 26) of the drawn scatter. */
+function blackOnTheFlat(json: MapJson): number {
+  const scatter = composed(json).scatter;
+  const byte = (v: number): string => Math.round(v * 255).toString(16).padStart(2, '0');
+  let n = 0;
+  for (let o = 0; o < scatter.positions.length; o += 3) {
+    const x = scatter.positions[o] as number;
+    const z = scatter.positions[o + 2] as number;
+    if (x < 37 || x > 41 || z < 24 || z > 27) continue;
+    const hex = `#${byte(scatter.colors[o] as number)}${byte(scatter.colors[o + 1] as number)}${byte(scatter.colors[o + 2] as number)}`;
+    if (hex === '#524e47' || hex === '#6e6960') n++;
+  }
+  return n;
+}
+
+/** A map's drawn ground and scatter. */
+function composed(json: MapJson) {
   const parsed = parseMap(json);
   const sim = new Sim({ seed: 1, width: parsed.width, height: parsed.height, capacity: 64 });
   applyTerrain(parsed, sim);
@@ -31,7 +46,12 @@ function mesaTop(json: MapJson): string[] {
   for (const [id, spec] of Object.entries(structureCatalogue)) typeIdx.set(id, sim.addStructureType(spec as Parameters<typeof sim.addStructureType>[0]));
   for (const b of parsed.structures) sim.addStructure(typeIdx.get(b.type) as number, b.tiles);
   const crown = crownMask(parsed.decor, sim.blocked, parsed.elevation, parsed.width, parsed.height);
-  const ground = composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tonesFor(json), paletteColor, paletteColor('shadow.1'), crown, true).composed.ground;
+  return composeTerrainFrom(null, sim, parsed.decor, liftCrowns(parsed.elevation, crown), () => true, tonesFor(json), paletteColor, paletteColor('shadow.1'), crown, true).composed;
+}
+
+/** The colours the ground lays on the top of the middle mesa (tiles 46 to 49, rows 24 and 25), as hex. */
+function mesaTop(json: MapJson): string[] {
+  const ground = composed(json).ground;
   const seen = new Set<string>();
   const byte = (v: number): string => Math.round(v * 255).toString(16).padStart(2, '0');
   for (let o = 0; o < ground.positions.length; o += 3) {
@@ -65,6 +85,11 @@ describe('GH-3395: a basalt desert, by the map\'s own block', () => {
     // Falsify: `BASALT_ROCK.top` -> 'karst.4' (the snap then lands on a blue-green grey).
     expect(mesaTop(bare())).toEqual(['#8c7659']); // limestone.6
     expect(mesaTop(JSON_)).toEqual(['#524e47']); // karst.4
+  });
+
+  it('keeps the mudflat smooth: no black stone and no crack line lies on it', () => {
+    // Falsify: add `...crustCracks(input, x, y)` to the basalt marks in `scatter.ts`; or `BASALT_FLAT_CLEAR` -> 1.
+    expect(blackOnTheFlat(JSON_)).toBe(0);
   });
 
   it('adds no tree, boulder, shrub or loose stone to open ground', () => {

@@ -6,12 +6,12 @@
  *   'gravel'  the stream bed is the LOWEST level alone. G is its pale silt: full in three channels that wind and cross, a quarter of
  *             it on the gravel bars they leave between them (long lenses along the flow, Nahal Paran), which are drawn by their
  *             stones (`low-marks.ts`) and not by a paint. R is a thin, broken line of darker soil along the drop of both banks.
- *   'basalt'  the salt flat's own layout (GH-3395): R a basalt desert's pale mudflat (qa'), G the stony ring round it; its
- *             black stones are marks (`low-marks.ts`).
+ *   'basalt'  the salt flat's layout on the LOWEST level alone (GH-3395): R a basalt desert's pale mudflat (qa'), G the ring
+ *             round it. The flat is smooth, with no crack lines; the black stones are marks (`low-marks.ts`).
  *   'salt'    R the pale crust, in the middle of the low ground and in a few pans on the plain; G the damp rim round each
  *             (Sebkha Rharra: a pale crust inside a dark ring).
  *
- * LOW GROUND is a tile at most `LOW_LEVELS` above the map's lowest (a wadi's bed: `BED_LEVELS`). It is read from the elevation grid and from nothing else: no
+ * LOW GROUND is a tile at most `LOW_LEVELS` above the map's lowest (a wadi's bed and a basalt desert's mudflat: `BED_LEVELS`). It is read from the elevation grid and from nothing else: no
  * map id, no zone, no marker. A map with no grid, or a level one, has none.
  *
  * NOTHING HERE MAY READ AS COVER, and cover must go on reading as itself. The ground program draws R on open ground only. It draws
@@ -321,7 +321,7 @@ export function lowBankAt(plan: LowGroundPlan, width: number, height: number, x:
 const PLANS: Record<LowGround, WeakMap<object, LowGroundPlan>> = { gravel: new WeakMap(), salt: new WeakMap(), basalt: new WeakMap() };
 export function lowPlanOf(input: Pick<TerrainInput, 'width' | 'height' | 'elevation' | 'lowGround'>): LowGroundPlan {
   const kind = input.lowGround ?? 'salt';
-  const levels = kind === 'gravel' ? BED_LEVELS : LOW_LEVELS;
+  const levels = kind === 'salt' ? LOW_LEVELS : BED_LEVELS;
   if (input.elevation === null) return lowGroundPlan(input, levels);
   const kept = PLANS[kind].get(input.elevation);
   if (kept !== undefined) return kept;

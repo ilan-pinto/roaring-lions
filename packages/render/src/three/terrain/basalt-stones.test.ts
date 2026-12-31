@@ -56,4 +56,19 @@ describe('GH-3395: black stones on a basalt desert', () => {
     }
     expect(n).toBeGreaterThan(50);
   });
+
+  it('lies the pale flat on the lowest level alone, not on the bench one over it', () => {
+    // Falsify: `lowPlanOf` takes `LOW_LEVELS` for 'basalt'. Three bands of 16 tiles: levels 0, 1 and 3.
+    const width = 48;
+    const height = 16;
+    const elevation = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 16; x < width; x++) elevation[y * width + x] = x < 32 ? 1 : 3;
+    const input: TerrainInput = { width, height, decor: new Uint8Array(width * height), elevation, blocked: new Uint8Array(width * height), cover: new Uint8Array(width * height), landFields: true, lowGround: 'basalt' };
+    const plan = lowPlanOf(input);
+    expect(lowGroundAt('basalt', plan, width, height, 8, 8)[0]).toBeGreaterThan(0.9);
+    // Clear of the lowest level's edge and of any pan's middle, the bench is stony: most of it is not flat.
+    let stony = 0;
+    for (let x = 20; x < 30; x++) for (let y = 2; y < 14; y++) if (lowGroundAt('basalt', plan, width, height, x + 0.5, y + 0.5)[0] < 0.5) stony++;
+    expect(stony).toBeGreaterThan(60);
+  });
 });

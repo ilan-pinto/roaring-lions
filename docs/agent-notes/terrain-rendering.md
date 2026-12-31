@@ -888,7 +888,7 @@ What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen bu
 ## Basalt desert (GH-3395, a picture for the lead, not yet approved)
 
 `land.ground: "basalt"` is an arid map's ground (`rujm_sawda` alone so far): the salt flat's layout (`lowGround: 'basalt'`) with a pale
-mudflat on the low ground, flat black stones on the plains (thicker on a boulder field, none on the flat) and black rock and boulders.
+smooth mudflat on the lowest level alone and no crack lines (the salt flat's read as paving here), flat black stones on the plains (thicker on a boulder field, none on the flat) and black rock and boulders.
 
 - **The open ground keeps `limestone.3`.** Every black key is under the readability floor (15.6) against a unit's darkest parts, so the
   black is in rock, boulders and stones no bigger than 54 cm across, which lie flat and cannot read as cover.
