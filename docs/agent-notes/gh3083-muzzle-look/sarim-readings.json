@@ -1,0 +1,261 @@
+{
+  "gpu": "swiftshader",
+  "rows": [
+    {
+      "subject": "sarim_rifles",
+      "posture": "kneel",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 716.1290985138191,
+        "y": 449.10889830524957
+      },
+      "flashGround": {
+        "x": 716.1290985138191,
+        "y": 454.1088983052496
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 694.1372992220993,
+            "y": 446.7061803208459
+          },
+          "stock": {
+            "x": 682.0314859542328,
+            "y": 444.47199998920985
+          },
+          "lengthPx": 12.31025087602687
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 716.4684987820871,
+            "y": 443.3245759147288
+          },
+          "stock": {
+            "x": 704.3626859846044,
+            "y": 441.09039664829027
+          },
+          "lengthPx": 12.31025022013282
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 711.55163977316,
+            "y": 428.2257375988636
+          },
+          "stock": {
+            "x": 699.6425318755659,
+            "y": 427.61395672506404
+          },
+          "lengthPx": 11.924811392809785
+        }
+      ],
+      "nearestRoundPx": 5.794271141358499,
+      "farthestRoundPx": 22.122664617985503,
+      "nearestFlashPx": 10.789661809565144,
+      "file": "sarim_rifles-kneel-z1-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "kneel",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 740.3227462845481,
+        "y": 447.772245763124
+      },
+      "flashGround": {
+        "x": 740.3227462845481,
+        "y": 460.2722457631241
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 685.3432480552483,
+            "y": 441.7654508021146
+          },
+          "stock": {
+            "x": 655.0787148855821,
+            "y": 436.1799999730246
+          },
+          "lengthPx": 30.775627190067212
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 741.1712469552177,
+            "y": 433.3114397868221
+          },
+          "stock": {
+            "x": 710.9067149615107,
+            "y": 427.7259916207256
+          },
+          "lengthPx": 30.775625550332297
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 728.8790994328997,
+            "y": 395.564343997159
+          },
+          "stock": {
+            "x": 699.1063296889145,
+            "y": 394.03489181266013
+          },
+          "lengthPx": 29.81202848202435
+        }
+      ],
+      "nearestRoundPx": 14.485677853396238,
+      "farthestRoundPx": 55.30666154496388,
+      "nearestFlashPx": 26.974154523912826,
+      "file": "sarim_rifles-kneel-z2.5-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "standing",
+      "zoom": 1,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 681.8980664848191,
+        "y": 445.00086775057264
+      },
+      "flashGround": {
+        "x": 681.8980664848191,
+        "y": 450.0008677505727
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 710.1331842371497,
+            "y": 426.19516046660726
+          },
+          "stock": {
+            "x": 719.7999684586226,
+            "y": 431.4275540555917
+          },
+          "lengthPx": 10.992027103976893
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 683.6990097821523,
+            "y": 433.5208930008615
+          },
+          "stock": {
+            "x": 696.9604195777797,
+            "y": 431.70648805606527
+          },
+          "lengthPx": 13.384956296950074
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 0.25,
+          "muzzle": {
+            "x": 696.5320507978216,
+            "y": 453.4561422219288
+          },
+          "stock": {
+            "x": 693.8628272422847,
+            "y": 442.31188587301153
+          },
+          "lengthPx": 11.45945914778776
+        }
+      ],
+      "nearestRoundPx": 11.620379383402863,
+      "farthestRoundPx": 33.92457075540038,
+      "nearestFlashPx": 15.036369859298148,
+      "file": "sarim_rifles-standing-z1-marked.png"
+    },
+    {
+      "subject": "sarim_rifles",
+      "posture": "standing",
+      "zoom": 2.5,
+      "fired": true,
+      "pinnedFlag": 0,
+      "clip": null,
+      "roundStart": {
+        "x": 654.7451662120477,
+        "y": 437.5021693764317
+      },
+      "flashGround": {
+        "x": 654.7451662120477,
+        "y": 450.0021693764317
+      },
+      "figures": [
+        {
+          "prefix": "sar0",
+          "shown": true,
+          "depth": 1,
+          "muzzle": {
+            "x": 725.3329605928743,
+            "y": 390.4879011665182
+          },
+          "stock": {
+            "x": 749.4999211465569,
+            "y": 403.56888513897934
+          },
+          "lengthPx": 27.48006775994253
+        },
+        {
+          "prefix": "sar1",
+          "shown": true,
+          "depth": 0.75,
+          "muzzle": {
+            "x": 659.2475244553808,
+            "y": 408.80223250215374
+          },
+          "stock": {
+            "x": 692.4010489444491,
+            "y": 404.26622014016317
+          },
+          "lengthPx": 33.462390742375014
+        },
+        {
+          "prefix": "sar2",
+          "shown": true,
+          "depth": 0.25,
+          "muzzle": {
+            "x": 691.3301269945541,
+            "y": 458.640355554822
+          },
+          "stock": {
+            "x": 684.6570681057118,
+            "y": 430.7797146825289
+          },
+          "lengthPx": 28.64864786946929
+        }
+      ],
+      "nearestRoundPx": 29.050948458507335,
+      "farthestRoundPx": 84.81142688850093,
+      "nearestFlashPx": 37.59092464824543,
+      "file": "sarim_rifles-standing-z2.5-marked.png"
+    }
+  ]
+}
