@@ -2065,6 +2065,16 @@ in GH-421's separation as vehicles do: no push, stop at contact, the valve. The 
 - `pnpm spacing:census` reads a foot body from the unit's JSON since this slice; its own `FOOT_RADIUS` table is the body of a
   type that declares none (a tree from before it), where `at_team` and `yahalom_squad` are still the design's first 0.45.
 
+### Engineers sent to the ground beside a wall (GH-3494, 31 Dec 2026)
+
+A team on foot that brings buildings down by itself (`canDemolish`, not `placed`), on its last leg to ground within reach of
+a building it would charge from there, walks a job's leg (`footJobLeg`, `demoLeg`) until it is in reach of one: a vehicle
+parked on the spot does not end the walk, the valve lets the team past as it does for a team ordered onto the wall itself.
+`demoPick` is the one search for "which building", for the leg and for the charge, so a hall, a fence or the side's own camp
+never makes one. Every other team, and a dozer, still ends at contact. Why not "go on to the nearest free place": measured,
+and it failed. At Qarn Hadid II the parked Lavi and Namer close the pocket in front of the wall, so there is often no free
+place in reach and no way to one (25 of 30 seeds still idle, against 30 of 30).
+
 ### Two teams on crossing courses walk through each other (GH-3293, 30 Dec 2026)
 
 The rule and its limits are in the spacing spec, §3.3 "Crossing courses". What to know before touching it:

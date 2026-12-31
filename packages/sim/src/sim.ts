@@ -16291,6 +16291,59 @@ export class Sim {
     }
   }
 
+  /** The building demolisher i would set a charge on by itself, standing at (x, y): the nearest within reach, else -1. */
+  private demoPick(i: number, x: Fx, y: Fx): number {
+    let best = -1;
+    let bestD = DEMO_RANGE_SQ;
+    for (let s = 0; s < this.structureCount_; s++) {
+      if (this.stAlive[s] === 0) continue;
+      // Protected sites are never levelled on a sapper's initiative, for
+      // the same reason selectStructureTarget will not fire on one: charges
+      // go in whenever a demolisher merely holds station, so without this a
+      // dozer halted beside a mosque to let its escort catch up brings the
+      // mosque down two seconds later and costs the player 30 ROE they
+      // never spent. A `demolish` order is how you level one on purpose.
+      if (this.structureTypes[this.stTypeIdx[s]].roePenalty >= PROTECTED_ROE) continue;
+      // Nor a fence, for a plainer reason: a sapper or a dozer halted inside
+      // its own compound would quietly eat the perimeter it is defending,
+      // one panel every few seconds, and the player would never see why the
+      // wall was falling down. Cutting your own wire is an order.
+      if (this.structureTypes[this.stTypeIdx[s]].lowProfile) continue;
+      // Nor the side's own field camp. Production deploys there and is
+      // lost with it, and a demolisher that merely spawns or halts within
+      // two tiles of it would level it on its own initiative before the
+      // first order: Umm Zeitoun II's demo_squad, placed one tile off the
+      // camp's footprint, brought the camp down at tick 100 and every
+      // build card read 'field camp destroyed' for the rest of the mission
+      // (2026-09-06). The scripted plan never saw it because it orders
+      // the squad away at tick 20. Levelling your own camp is an order,
+      // like cutting your own wire.
+      if (this.stProducesFor[s] === this.side[i]) continue;
+      // Nor a field work the side owns (#277): a `demo_squad` is both the engineer who
+      // raises one and a demolisher, and standing beside its own site to build it would
+      // otherwise bring the site down 100 ticks after staking. Razing your own works is an
+      // order. An enemy's works (owner 1 against side 0) is fair game, as any building is.
+      if (this.stOwner[s] === this.side[i]) continue;
+      if (this.stOccupants[s] > 0 && this.friendlyInside(s, this.side[i])) continue;
+      const d = this.structDistSq(s, x, y);
+      if (d <= bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * GH-3494: whether demolisher i is on its last leg to ground from which it would charge a building by itself, and is
+   * not within reach of one yet. A click on the ground beside a wall means the wall, and the charge is set only within
+   * two tiles: ended short at a vehicle parked on the spot, the team stood idle for good.
+   */
+  private demoLeg(i: number): boolean {
+    if (this.wpCount[i] !== 0 || this.unitTypes[this.typeIdx[i]].placed !== null) return false;
+    return this.demoPick(i, this.goalX[i], this.goalY[i]) >= 0 && this.demoPick(i, this.posX[i], this.posY[i]) < 0;
+  }
+
   /**
    * Demolition: a sapper team that holds position beside a building sets
    * charges. Moving loses the work — the tension is that the safest place to
@@ -16401,43 +16454,7 @@ export class Sim {
       } else if (type.placed === null) {
         // A `placed` demolisher has no initiative (E6 G1): it sets a charge only on an explicit
         // `demolish` order, never because it halted beside a house. `best` stays -1.
-        let bestD = DEMO_RANGE_SQ;
-        for (let s = 0; s < this.structureCount_; s++) {
-          if (this.stAlive[s] === 0) continue;
-          // Protected sites are never levelled on a sapper's initiative, for
-          // the same reason selectStructureTarget will not fire on one: charges
-          // go in whenever a demolisher merely holds station, so without this a
-          // dozer halted beside a mosque to let its escort catch up brings the
-          // mosque down two seconds later and costs the player 30 ROE they
-          // never spent. A `demolish` order is how you level one on purpose.
-          if (this.structureTypes[this.stTypeIdx[s]].roePenalty >= PROTECTED_ROE) continue;
-          // Nor a fence, for a plainer reason: a sapper or a dozer halted inside
-          // its own compound would quietly eat the perimeter it is defending,
-          // one panel every few seconds, and the player would never see why the
-          // wall was falling down. Cutting your own wire is an order.
-          if (this.structureTypes[this.stTypeIdx[s]].lowProfile) continue;
-          // Nor the side's own field camp. Production deploys there and is
-          // lost with it, and a demolisher that merely spawns or halts within
-          // two tiles of it would level it on its own initiative before the
-          // first order: Umm Zeitoun II's demo_squad, placed one tile off the
-          // camp's footprint, brought the camp down at tick 100 and every
-          // build card read 'field camp destroyed' for the rest of the mission
-          // (2026-09-06). The scripted plan never saw it because it orders
-          // the squad away at tick 20. Levelling your own camp is an order,
-          // like cutting your own wire.
-          if (this.stProducesFor[s] === this.side[i]) continue;
-          // Nor a field work the side owns (#277): a `demo_squad` is both the engineer who
-          // raises one and a demolisher, and standing beside its own site to build it would
-          // otherwise bring the site down 100 ticks after staking. Razing your own works is an
-          // order. An enemy's works (owner 1 against side 0) is fair game, as any building is.
-          if (this.stOwner[s] === this.side[i]) continue;
-          if (this.stOccupants[s] > 0 && this.friendlyInside(s, this.side[i])) continue;
-          const d = this.structDistSq(s, this.posX[i], this.posY[i]);
-          if (d <= bestD) {
-            bestD = d;
-            best = s;
-          }
-        }
+        best = this.demoPick(i, this.posX[i], this.posY[i]);
       }
       if (best < 0) {
         this.demoTicks[i] = 0;
@@ -18376,6 +18393,8 @@ export class Sim {
    * short of their reach with the order dead (two of three teams ordered into one tunnel mouth).
    * A builder is one only until he is in reach of his site (of any tile of its footprint, the reach the work itself
    * counts him by): from there B+ ends his leg again, so three builders of one site do not end on one tile.
+   * So is a demolition team sent to ground beside a building it would charge from there (GH-3494, `demoLeg`), until it is
+   * in reach of one.
    * A CIVILIAN's walk is always one: he walks only where a rule sends him (the flight to a refuge, behind his captors),
    * and the rule sends the walk again when it ends. Ended at contact with a hull parked across the refuge, six people
    * stood outside the evacuation zone for good; and captives queued behind one another stayed further from their escort
@@ -18396,7 +18415,8 @@ export class Sim {
       (site >= 0 && !this.siteInReach(i, site)) ||
       this.side[i] === 2 || // a civilian: every walk of his is a rule's (to a refuge, behind his captors)
       m !== MED_IDLE || // a medic's job state; an order of the player's puts him back to idle first (`medicIdle`)
-      (t.isKamikaze && this.curTarget[i] >= 0)
+      (t.isKamikaze && this.curTarget[i] >= 0) ||
+      (t.canDemolish && this.demoLeg(i))
     );
   }
 
