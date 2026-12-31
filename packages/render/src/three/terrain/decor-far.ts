@@ -8,7 +8,8 @@
  *
  * An `InstancedMesh` is not culled per instance, so zoomed IN it draws the whole map's plants and loses to the batches (up to
  * 2.5 ms). Hence two sets over one list of objects, and exactly one of them visible (`FarDecor.set`). The batches stay the
- * source: this reads every object back out of them, so the two sets cannot disagree.
+ * source: this reads every object back out of them, so the two sets cannot disagree. The small objects of a map with a `land`
+ * block are no part of it: they are instances at every zoom (`decor-mesh.ts` `addSmallInstances`).
  *
  * Only maps above 48 x 48 get one (`chunkGridFor`'s rule, applied by `ThreeRenderer.rebuildTerrain`), and only on the WebGL2
  * path: the node foliage twin (`decor-mesh.node.ts`) reads a plant's place from the batch's matrix texture alone.

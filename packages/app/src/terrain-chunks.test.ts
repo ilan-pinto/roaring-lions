@@ -38,6 +38,8 @@ import {
   type TiledMeshData,
 } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
+import { cliffContext } from '../../render/src/three/terrain/cliff';
+import { roundShift, type RoundField } from '../../render/src/three/terrain/cliff-round';
 
 const HIGH = { colorVision: 'default', quality: 'high' } as const;
 const BACKGROUND = paletteColor('shadow.1');
@@ -141,7 +143,7 @@ function comparePartition(whole: TiledMeshData, grid: ChunkGrid, label: string):
  * both sides with the same height and the same normal, byte for byte. Returns how many shared
  * vertices were compared, so a map where nothing is shared cannot pass for free.
  */
-function compareSeams(whole: TiledMeshData, terrace: Uint8Array, grid: ChunkGrid, label: string): number {
+function compareSeams(whole: TiledMeshData, terrace: Uint8Array, grid: ChunkGrid, label: string, round: RoundField | null = null): number {
   let shared = 0;
   const surfaceRecords = (m: MeshData, axis: 0 | 2, line: number): Map<number, string[]> => {
     const out = new Map<number, string[]>();
@@ -179,6 +181,8 @@ function compareSeams(whole: TiledMeshData, terrace: Uint8Array, grid: ChunkGrid
       for (const [along, recs] of left) {
         const mate = right.get(along);
         if (mate === undefined) continue;
+        // Where the rock's outline curves, a point just past a tile's line may be the foot of the rock of the tile before.
+        if (round !== null && roundShift(round, ...(axis === 0 ? ([line, along] as const) : ([along, line] as const))).some((d) => d !== 0)) continue;
         const row = Math.floor(along);
         const t0 = axis === 0 ? row * grid.width + (line - 1) : (line - 1) * grid.width + row;
         const t1 = axis === 0 ? row * grid.width + line : line * grid.width + row;
@@ -263,7 +267,7 @@ describe('a chunk is the bytes of its tiles in the whole-map build', () => {
       comparePartition(wholeBuilds(build.state).ground, grid, `${c.id} ground`);
       comparePartition(wholeBuilds(build.state).scatter, grid, `${c.id} scatter`);
       // Non-vacuous: a real number of surface vertices sit on both sides of a chunk edge.
-      const shared = compareSeams(wholeBuilds(build.state).ground, build.state.surface.terrace, grid, `${c.id} ground`);
+      const shared = compareSeams(wholeBuilds(build.state).ground, build.state.surface.terrace, grid, `${c.id} ground`, cliffContext(build.composed.input, build.state.surface)?.round ?? null);
       expect(shared, `${c.id}: vertices compared across chunk edges`).toBeGreaterThan(grid.cols * grid.rows);
     }, 60_000);
   }

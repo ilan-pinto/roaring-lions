@@ -19,7 +19,7 @@
     },
     "mortar": {
       "blast_from": "emitter",
-      "fireball_f": 0.28,
+      "fireball_f": 0.21,
       "crater_c": 0.25,
       "crater_spread": 0.2,
       "scorch_s": 0.45,
@@ -213,7 +213,7 @@
       "cannon_30": "light_he",
       "chain_gun_30": "light_he",
       "zu23_twin": "light_he",
-      "bomblet_dive": "warhead",
+      "bomblet_dive": "light_he",
       "charges": "warhead",
       "dpicm_155": "warhead",
       "gl_40": "light_he",
