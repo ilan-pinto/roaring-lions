@@ -212,7 +212,7 @@ describe('main.ts, a lost graphics context: a better save of the same mission is
     b.lose();
     await b.load();
     expect(b.stored()).toBe(serializeSuspended(later));
-    expect(b.next()).toBe(EN['boot.failed.interrupted.ask'].replace('{name}', 'Tel Marum II'));
+    expect(b.next()).toBe(EN['boot.failed.interrupted.askFurther'].replace('{name}', 'Tel Marum II'));
     b.press(REPLACE);
     expect(b.stored()).toBe(serializeSuspended(record(MINE, 500)));
     expect(b.next()).toBe(EN['boot.failed.interrupted.saved']);

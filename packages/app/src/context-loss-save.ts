@@ -15,8 +15,9 @@ export type LossView =
   /** Not written yet: the card must not offer Reload, which would end the page before the save is there. */
   | { kind: 'saving' }
   | { kind: 'saved' }
-  /** A save of `mission` is in the slot that this one must not replace unasked; nothing has been written. `replace` is the yes. */
-  | { kind: 'ask'; mission: string; replace: () => void }
+  /** A save of `mission` is in the slot that this one must not replace unasked; nothing has been written. `further` when it is
+   *  this same mission, further in. `replace` is the yes. */
+  | { kind: 'ask'; mission: string; further: boolean; replace: () => void }
   /** The storage would not keep it: today's card. */
   | { kind: 'unsaved' };
 
@@ -52,7 +53,7 @@ export async function saveAfterLoss(deps: LossSaveDeps): Promise<void> {
     const store = deps.store();
     const kept = savedToKeep(store, record);
     if (kept !== null && kept !== agreed) {
-      deps.show({ kind: 'ask', mission: kept, replace: () => write(kept) });
+      deps.show({ kind: 'ask', mission: kept, further: kept === record.missionId, replace: () => write(kept) });
       return;
     }
     deps.show({ kind: writeSuspended(store, record).ok ? 'saved' : 'unsaved' });

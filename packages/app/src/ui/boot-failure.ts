@@ -181,11 +181,12 @@ export function lostSavedCard(): ErrorCard {
   return { ...bootFailureCard('interrupted'), next: t('boot.failed.interrupted.saved') };
 }
 
-/** GH-3314: ...and when the one slot holds a save of mission `name` to keep: nothing is written unless `replace` is pressed. */
-export function lostAskCard(name: string, replace: () => void): ErrorCard {
+/** GH-3314: ...and when the one slot holds a save of mission `name` to keep: nothing is written unless `replace` is pressed.
+ *  `further` (GH-3474) is this same mission, further in, and says so. */
+export function lostAskCard(name: string, further: boolean, replace: () => void): ErrorCard {
   return {
     ...bootFailureCard('interrupted'),
-    next: t('boot.failed.interrupted.ask', { name }),
+    next: further ? t('boot.failed.interrupted.askFurther', { name }) : t('boot.failed.interrupted.ask', { name }),
     action: { label: t('boot.failed.interrupted.replace'), run: replace },
   };
 }
@@ -222,7 +223,7 @@ export function mountLostMission(
       : view.kind === 'saved'
         ? lostSavedCard()
         : view.kind === 'ask'
-          ? lostAskCard(o.missionName(view.mission) ?? view.mission, view.replace)
+          ? lostAskCard(o.missionName(view.mission) ?? view.mission, view.further, view.replace)
           : 'interrupted';
   return mountInterrupted(host, o.home, view.kind === 'saved' ? () => o.resume() : undefined, card);
 }

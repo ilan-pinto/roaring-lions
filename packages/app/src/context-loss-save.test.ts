@@ -162,7 +162,7 @@ describe('the card the player meets (GH-3314)', () => {
         card?.remove();
         card = mountLostMission(document.body, view, {
           home: '/',
-          missionName: (id) => (id === OTHER ? 'Khan Rafid III' : undefined),
+          missionName: (id) => ({ [OTHER]: 'Khan Rafid III', [MINE]: 'Tel Marum II' })[id],
           resume: () => (resumed += 1),
         });
       },
@@ -196,6 +196,16 @@ describe('the card the player meets (GH-3314)', () => {
     c.press('Save and replace');
     expect(c.next()).toBe(SAVED);
     expect(c.cards()).toBe(1);
+    expect(c.stored()).not.toBe(before);
+  });
+
+  it('about to replace a later save of this mission: says it is further on, not that another is saved (GH-3474)', async () => {
+    const c = await lose({ saved: record(MINE, 2000) });
+    const before = c.stored();
+    expect(c.next()).toBe('You have a save from further on in Tel Marum II. Saving now replaces it. Without saving, this attempt is lost.');
+    expect(c.stored()).toBe(before);
+    c.press('Save and replace');
+    expect(c.next()).toBe(SAVED);
     expect(c.stored()).not.toBe(before);
   });
 
