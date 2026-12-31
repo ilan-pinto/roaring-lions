@@ -78,13 +78,6 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
     expect(share).toBeLessThan(0.2);
   });
 
-  it('a hollow gives way where the stone comes out', () => {
-    // Falsify: drop `* (1 - rock)` from `hollow[k]` in `pasture.ts`.
-    let both = 0;
-    for (let z = 0; z < 48; z += 0.1) for (let x = 0; x < 48; x += 0.1) both = Math.max(both, stone.rockAt(x, z) * stone.hollowAt(x, z));
-    expect(both).toBeLessThan(0.3);
-  });
-
   it('the field carries stone in its fourth byte and hollows in its second, and no hollow reaches a cover tile\'s middle', () => {
     // Falsify: write `data[o + 3] = 0`, or drop the open share from the hollow.
     const f = buildLandField(now.input);

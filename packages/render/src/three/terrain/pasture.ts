@@ -32,12 +32,18 @@ export const PASTURE_GRASS_OFF = 0.35;
  *  `OUTCROP_LO`, whole from `OUTCROP_HI`. */
 export const OUTCROP_TILES = 5;
 export const OUTCROP_THIN = 0.5;
-export const OUTCROP_LO = 0.34;
-export const OUTCROP_HI = 0.48;
+export const OUTCROP_LO = 0.16;
+export const OUTCROP_HI = 0.5;
+/** An outcrop is stones lying in the grass and not one slab (the Yarmouk photograph on GH-3392): a second noise of this many tiles a
+ *  cycle cuts it up, and only where the outcrop is strongest do the stones close. */
+export const STONE_TILES = 0.9;
+export const STONE_CUT = 0.55;
+export const STONE_CLOSE = 1.15;
 /** The hollows' damp comes and goes on a slower noise, so none is drawn as a ditch along a bund's whole foot. */
 export const HOLLOW_TILES = 8;
 const SEED_OUTCROP = 3392;
 const SEED_HOLLOW = 3397;
+const SEED_STONE = 3401;
 
 export interface PastureShares {
   /** Limestone at a world point, 0 to 1. */
@@ -69,7 +75,7 @@ function makeShares(input: TerrainInput): PastureShares {
   const surface = buildTerrainSurface({ width, height, elevation: input.elevation, blocked: new Uint8Array(n), cover: new Uint8Array(n) } as unknown as TerrainInput);
   const f = bakeHeightBlendField(surface, width, height);
   const texels = f.width * f.height;
-  const rock = new Float32Array(texels);
+  const outcrop = new Float32Array(texels);
   const hollow = new Float32Array(texels);
   for (let k = 0; k < texels; k++) {
     const slope = ((f.data[k * 4] as number) / 255) * SLOPE_BYTE_RANGE_DEG;
@@ -78,11 +84,20 @@ function makeShares(input: TerrainInput): PastureShares {
     const m = heightBlendMasks(NUMBER_OPS, slope, over, noise, 1, { textureEdge: false, joints: false, slope: PASTURE_SLOPE });
     const px = (((k % f.width) + 0.5) / f.width) * width;
     const pz = ((Math.floor(k / f.width) + 0.5) / f.height) * height;
-    rock[k] = smoothstep(OUTCROP_LO, OUTCROP_HI, fbm2(px, pz, OUTCROP_TILES, 3, SEED_OUTCROP) + OUTCROP_THIN * m.exposure);
-    hollow[k] = m.hollow * smoothstep(-0.25, 0.15, fbm2(px, pz, HOLLOW_TILES, 2, SEED_HOLLOW)) * (1 - (rock[k] as number));
+    outcrop[k] = smoothstep(OUTCROP_LO, OUTCROP_HI, fbm2(px, pz, OUTCROP_TILES, 3, SEED_OUTCROP) + OUTCROP_THIN * m.exposure);
+    hollow[k] = m.hollow * smoothstep(-0.25, 0.15, fbm2(px, pz, HOLLOW_TILES, 2, SEED_HOLLOW));
   }
   const at = (grid: Float32Array) => (px: number, pz: number): number => bilinear(grid, f.width, f.height, (px / width) * f.width, (pz / height) * f.height);
-  return { rockAt: at(rock), hollowAt: at(hollow) };
+  const outcropAt = at(outcrop);
+  // A stone is where its own noise passes a bar that falls as the outcrop grows. Asked at the point and not baked: it is finer
+  // than the grid.
+  const rockAt = (px: number, pz: number): number => {
+    const o = outcropAt(px, pz);
+    if (o <= 0) return 0;
+    const bar = STONE_CUT * (1 - STONE_CLOSE * o);
+    return smoothstep(bar - 0.12, bar + 0.12, fbm2(px, pz, STONE_TILES, 2, SEED_STONE));
+  };
+  return { rockAt, hollowAt: at(hollow) };
 }
 
 /** One value a texel, read between texel centres, held at the edge. */
