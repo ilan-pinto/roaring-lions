@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MISSION_SAVE_VERSION, serializeSuspended, type SuspendedMission } from './mission-save';
-import { SUSPEND_KEY, discardSuspended, openSuspendStore, readSuspended, savedMissionOtherThan, writeSuspended, type KeyStore } from './mission-save-store';
+import { SUSPEND_KEY, discardSuspended, openSuspendStore, readSuspended, savedToKeep, writeSuspended, type KeyStore } from './mission-save-store';
 import { SIM_EPOCH, SNAPSHOT_FORMAT } from '@lions/sim';
 import { digestOf } from './mission-save';
 import { missions } from '@lions/data/content';
@@ -160,28 +160,36 @@ describe('readSuspended: what is there, checked as far as it can be, never delet
   });
 });
 
-describe('savedMissionOtherThan: would a Save replace somebody else\'s save?', () => {
+describe('savedToKeep: would a write take a save the player should be asked about?', () => {
   const OTHER = Object.keys(missions).find((id) => id !== MISSION) ?? '';
-  it('names the stored mission when it is not the one being saved', () => {
+  const holding = (over: Partial<SuspendedMission> = {}) => {
     const s = store();
-    writeSuspended(s, record({ missionId: OTHER }));
-    expect(savedMissionOtherThan(s, MISSION)).toBe(OTHER);
+    writeSuspended(s, record(over));
+    return s;
+  };
+  it('names another mission\'s save, at any tick', () => {
+    expect(savedToKeep(holding({ missionId: OTHER, simTick: 1 }), MISSION, 40)).toEqual({ mission: OTHER, further: false });
+    expect(savedToKeep(holding({ missionId: OTHER, simTick: 900 }), MISSION, 40)).toEqual({ mission: OTHER, further: false });
   });
-  it('is null for an empty slot, this mission\'s own save, no storage, a blocked read, and a save that cannot load', () => {
+  it('names this mission\'s own save when it is further on than the attempt being written', () => {
+    expect(savedToKeep(holding({ simTick: 41 }), MISSION, 40)).toEqual({ mission: MISSION, further: true });
+  });
+  it('is null for this mission\'s own save at the same tick or an earlier one: a re-save is an ordinary checkpoint', () => {
+    expect(savedToKeep(holding({ simTick: 40 }), MISSION, 40)).toBeNull();
+    expect(savedToKeep(holding({ simTick: 39 }), MISSION, 40)).toBeNull();
+  });
+  it('is null for an empty slot, no storage, a blocked read, and a save that cannot load', () => {
     const s = store();
-    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
-    writeSuspended(s, record());
-    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
-    expect(savedMissionOtherThan(null, MISSION)).toBeNull();
+    expect(savedToKeep(s, MISSION, 40)).toBeNull();
+    expect(savedToKeep(null, MISSION, 40)).toBeNull();
     s.failGet = true;
-    expect(savedMissionOtherThan(s, MISSION)).toBeNull();
-    expect(savedMissionOtherThan(store({ [SUSPEND_KEY]: serializeSuspended(record({ missionId: OTHER, simEpoch: SIM_EPOCH + 1 })) }), MISSION)).toBeNull();
+    expect(savedToKeep(s, MISSION, 40)).toBeNull();
+    expect(savedToKeep(store({ [SUSPEND_KEY]: serializeSuspended(record({ missionId: OTHER, simEpoch: SIM_EPOCH + 1 })) }), MISSION, 40)).toBeNull();
   });
   it('reads, never writes or deletes', () => {
-    const s = store();
-    writeSuspended(s, record({ missionId: OTHER }));
+    const s = holding({ missionId: OTHER });
     const before = s.sets.length;
-    savedMissionOtherThan(s, MISSION);
+    savedToKeep(s, MISSION, 40);
     expect(s.sets.length).toBe(before);
     expect(s.data.has(SUSPEND_KEY)).toBe(true);
   });
@@ -192,9 +200,9 @@ describe('the store module keeps each function\'s own doc (a function inserted b
   it('discardSuspended is documented by its own "Removes the record" line, directly above it', () => {
     expect(src).toMatch(/\/\*\* Removes the record\.[^\n]*\*\/\nexport function discardSuspended\(/);
   });
-  it('savedMissionOtherThan is documented by its own block, directly above it', () => {
-    expect(src).toMatch(/\*\/\nexport function savedMissionOtherThan\(/);
-    expect(src).toMatch(/\/\*\*\n \* The mission whose save is stored now[\s\S]*?\*\/\nexport function savedMissionOtherThan\(/);
+  it('savedToKeep is documented by its own block, directly above it', () => {
+    expect(src).toMatch(/\*\/\nexport function savedToKeep\(/);
+    expect(src).toMatch(/\/\*\*\n \* The stored save a write must not replace unasked[\s\S]*?\*\/\nexport function savedToKeep\(/);
   });
 });
 

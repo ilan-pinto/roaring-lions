@@ -103,7 +103,7 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
       expect([g.terrainTones.open, g.terrainTones.earth, ...(g.terrainTones.calmScatter ?? [])]).toEqual(['limestone.6', 'mud.1', 'limestone.7', 'limestone.5'].map((k) => paletteColor(k)));
       // GH-1226's height blend is the theme's own, untouched; so is every tone the calm ground does not name.
       expect(g.terrainTones.heightBlend).toBe(b.before.terrainTones.heightBlend);
-      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined });
+      const rest = (t: typeof g.terrainTones): unknown => ({ ...t, open: '', macroHue: undefined, earth: '', calmScatter: undefined, soilSoft: undefined, landform: undefined, wear: undefined });
       expect(rest(g.terrainTones)).toEqual(rest(b.before.terrainTones));
       // And every option but the ground's own is the boot's.
       const others = (o: RendererOptions): unknown => ({ ...o, terrain2: undefined, groundTextureUrl: '', scrubTextureUrl: '', groveTextureUrl: '', rockTextureUrl: '', knollTextureUrl: '', soilTextureUrl: '', mottleTextureUrl: '', terrainTones: undefined });
@@ -139,6 +139,21 @@ describe('GH-3187 land.ground: the options a map with the key boots with', () =>
         expect(key in boot({ cliffs: 'blocks', plants: 'clumps' }, preset).choice.options.terrainTones, `${key} ${preset}`).toBe(false);
       }
     }
+  });
+
+  it('GH-3389: the worn paths take limestone.2 on the calm ground, on every preset and at dusk too, and no other ground names a tone for them', () => {
+    // The lead's ruling of 31 Dec 2026. A literal, `limestone.2` in data/palette.json.
+    // Falsify: drop the `wear` line in `withLandGround`; or give it `tone(` for `color(`, and dusk reads #C8B494.
+    for (const preset of ['high', 'medium', 'low'] as const) for (const at of [undefined, 'dusk']) expect(calm(preset, at).terrainTones.wear, `${preset} ${at}`).toBe('#D9C7A7');
+    // Falsify: set the tone for every land ground, outside the calm branch.
+    // Or set it in `plain`, the tones Low draws with: High alone does not see that.
+    for (const [ground, id] of [['coast', 'beit_sahwan_outskirts'], ['gravel', 'wadi_tarfan'], ['salt', 'milh_flats']] as const)
+      for (const preset of ['high', 'medium', 'low'] as const) {
+        const g = boot({ ground }, preset, undefined, '', id).choice;
+        expect(g.ground, `${ground} ${preset}`).toBe(preset === 'low' ? 'tones' : 'land');
+        expect('wear' in g.options.terrainTones, `${ground} ${preset}`).toBe(false);
+      }
+    expect('wear' in base.terrainTones).toBe(false);
   });
 
   it('a rain map keeps its wet ground whole, and is told why', () => {

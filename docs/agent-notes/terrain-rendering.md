@@ -69,8 +69,10 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
   the new draw mask, cover, terrace flag and field source are diffed against the last build,
   ground and scatter re-emit only changed tiles grown by `SPLICE_RADIUS_TILES` = 2 (Catmull-Rom's
   support) and copy the rest with shifted indices, and `updateControlMapRegion` rewrites in place
-  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a road or ridge
-  tile changing still builds the map whole. Byte-identical to a full build: swept over all 1,724
+  the texels within `CONTROL_SPLICE_MARGIN_TEXELS` = 4 (0.2 bend + 0.25 band); a ridge
+  tile changing still builds the map whole. **A road tile changes in play** (GH-3348: a gate across a road, a barrier on one) and
+  reaches `ROAD_SPLICE_MARGIN_TEXELS` = 20, since a junction reads the road two tiles off; until 31 Dec 2026 it built the map whole
+  too, 60 ms in the frame Qarn Hadid II's gate fell and 317 ms on a 124x124 map. Byte-identical to a full build: swept over all 1,724
   single collapses on every shipped map, 0 differences, and both margins are tight -- 1 tile
   differs on 13 relief maps, 3 texels on 25 maps (`packages/app/src/terrain-splice.test.ts` keeps
   chains and one witness per margin). The collapse frame at 4x CPU went 531-627 ms -> 95-103 ms.
@@ -833,6 +835,7 @@ What keeps a curved map's rebuild cheap (Tel Marum III and II: 17 ms a fallen bu
 - **A rain map** keeps its wet ground whole (terrain2 has no wetland tiles). The data gate allows `calm` on highland maps only.
 - **Not covered without a browser:** that `ThreeRenderer` hands the two options to `GroundMaterial` and binds the field as `uLand`. The picture tool refuses a page whose ground program key does not end with `--program=-t2-soft-land`. The menu's map pictures use the theme's tones, not the calm ones.
 - **Cost:** +10.6 MiB of ground textures on High and Medium (measured on the mock). The frame cost is the terrain2 ground's known +0.35 to +0.7 ms, inside the +0.85 ms ceiling the manager set for the whole look at play zoom on High; RL Old Mac measures it.
+- **The worn paths take `limestone.2` here (GH-3389, the lead on 31 Dec 2026).** At the decal's own `limestone.4` and the shipped strength (`WEAR_ALPHA`, 0.09) a path read 0 px against no path on this ground, on `tel_marum` and on `qarn_hadid` close up; `limestone.2` at the same strength read 864 and 4,633 (SwiftShader). At dusk (`tel_marum_1`) it is the same key and read 6 px: faint, where the old key read 0. The tone is `TerrainTones.wear`, set by `withLandGround` for `calm` alone; every other ground keeps the decal table's key, to the bit.
 - **On the node path (`&gpu=`, sandbox only) the calm ground is drawn without its earth, and says so.** The node twin of the ground (`mesh.node.ts`) has none of terrain2's height blend, soil or mottle (`GROUND_TERRAIN2_TERM`, true of every terrain2 map), so it cannot draw what stands on them: the soil's soft tone and the land field's earth at the cliffs' feet and in the rock's joints (`GROUND_LAND_TERM`). A land ground's twin is the terrain2 twin, statement for statement: the calm tones over the hex-tiled slot images, whole. The cliffs, the clumps, the small stones and the olive are geometry and batches and draw there as on legacy. **Until 28 Dec 2026 the land program's key was not on `legacyTwinSlot`'s list, so the node path hid a land map's ground altogether**; `mesh.node.anti-tile.test.ts` holds the adoption and the two named terms. Read from the code, not photographed: no node picture of a land map has been taken. Porting it means porting terrain2 to the twin first.
 
 

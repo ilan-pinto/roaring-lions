@@ -159,7 +159,7 @@ import {
   wrapAngle,
   type KneelHeading,
 } from './units/squad-motion';
-import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type SquadRig } from './units/squad-rig';
+import { concealFigures, keepClean, putBackClean, revealFigures, rotateBoneWorld, scrubAction, setDrawnAsOne, stopSquadPlayersForDeath, type FigureRig, type SquadRig } from './units/squad-rig';
 import { figuresShown, rescueClipFor, woundedHiddenByCarry } from './units/rescue-pose';
 import { stanceOf } from './units/stance';
 import {
@@ -247,6 +247,7 @@ import {
 } from './support-air';
 import { MuzzleFlashManager, MUZZLE_FLASH_DEFAULT_DURATION_MS } from './units/muzzle-flash';
 import { headingOf, muzzleHeights, muzzleWorld } from './units/muzzle-point';
+import { footMuzzleWorld, pickFootShooter } from './units/foot-muzzle';
 import {
   ExplosionBurstManager,
   EXPLOSION_BURST_CAPACITY,
@@ -2202,6 +2203,8 @@ export class ThreeRenderer implements Renderer {
               meanOf(),
               albedo.tiles
             );
+            // GH-3424: a textured skirt is a program of its own, and this image can land after the first frame's warm-up.
+            if (!this.disposed) this.warmPrograms('skirt', this.skirtMesh);
           }
           // The minimap's photograph is of ground that did not have this
           // texture on it, so it is dropped here for the same reason the
@@ -4003,7 +4006,8 @@ export class ThreeRenderer implements Renderer {
         rubbleB: this.overlayColor(decalKeys.rubbleB),
         tread: this.overlayColor(decalKeys.tread),
         tyre: this.overlayColor(decalKeys.tyre),
-        wear: this.overlayColor(decalKeys.wear),
+        // GH-3389: a ground may name its own (calm limestone, where the table's tone cannot be told from the ground).
+        wear: opts.terrainTones.wear ?? this.overlayColor(decalKeys.wear),
       },
       {
         uControlB: this.groundMat.uniforms.uControlB,
@@ -5609,6 +5613,7 @@ export class ThreeRenderer implements Renderer {
     // GH-2181: the last word before anything draws. A building mesh can be stood up after `updateBuildingMeshes` (the cutaway's
     // promotion, a growing settle), and one over a geometry still waiting for its arrays would throw in three's buffer upload.
     this.holdBuildingMeshesOut();
+    this.warmScenePrograms();
     if (this.nodeBackend) {
       this.applyZoomFade();
       this.flushNodeAdoption();
@@ -8149,6 +8154,8 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
+    // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
+    let shooterFig: FigureRig | null = null;
     if (squadRig) {
       const armed = squadRig.figures.filter((f) => f.shown && f.recoil !== null && f.spine !== null);
       // A launcher team's shot always comes from its launcher, and throws
@@ -8163,7 +8170,10 @@ export class ThreeRenderer implements Renderer {
       const pool = fromTube || fromGrenadeLauncher ? launchers : armed;
       if (pool.length > 0) {
         const shot = squadRig.shots++;
-        const fig = pool[(shot + (hashEntityId(e.shooter) % pool.length)) % pool.length];
+        // GH-3083: the turn goes round the men whose barrel bears on the target (`pickFootShooter`); with no measured rifles it is
+        // exactly the old `pool[(shot + hash % n) % n]`. The kick below and the muzzle read this one man.
+        const fig = pickFootShooter(pool, shot + (hashEntityId(e.shooter) % pool.length), tx, ty, this.curX[e.shooter], this.curY[e.shooter]);
+        shooterFig = fig;
         const kind = fig.recoil!;
         fig.kicks.push({
           at: shotS + shotJitterS(e.shooter, shot),
@@ -8250,6 +8260,19 @@ export class ThreeRenderer implements Renderer {
       mzX = m.x;
       mzY = m.y;
       mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + m.up;
+    } else if (
+      shooterFig !== null &&
+      shooterFig.weapon !== null &&
+      shooterFig.muzzleTip !== null &&
+      footMuzzleWorld(shooterFig.weapon, shooterFig.muzzleTip, this.curX[e.shooter], this.curY[e.shooter], this.scratchMuzzleWorld) !== null
+    ) {
+      // GH-3083: a foot soldier's shot leaves his OWN rifle, in the pose he is in (`units/foot-muzzle.ts`): the man who recoils for
+      // this shot, one matrix product, the bone's world matrix as of the last render. Falls through to the centre guess below for a
+      // team with no measured tip, a launcher team, a hidden man and a bone matrix that is not believable.
+      mzX = this.scratchMuzzleWorld.x;
+      mzY = this.scratchMuzzleWorld.z;
+      mzZ = this.scratchMuzzleWorld.y;
+      muzzleRaised = true;
     } else {
       mzX = this.curX[e.shooter] + Math.cos(facingRad) * barrelLen;
       mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
@@ -14120,6 +14143,24 @@ export class ThreeRenderer implements Renderer {
     if (this.debris) this.programWarmer.warm('fx:debris', this.debris.group, this.viewCamera, this.scene);
   }
 
+  /**
+   * GH-3424 (the first full zoom-out): three compiles a program the first time it DRAWS an object, so whatever stood out of view
+   * since boot -- soldier rigs, vehicle instance sets, their outlines -- paid in the one frame the camera pulled back (11 programs,
+   * about 160 ms on `milh_flats_l`). The first frame's updates have just placed them all: compile the whole scene once, in view or
+   * not, hidden or not. Once, by the warmer's key: a later frame is one key read, and anything made later has its own warm-up or
+   * compiles where it did before.
+   */
+  private warmScenePrograms(): void {
+    this.warmPrograms('scene', this.scene);
+  }
+
+  /** `root`'s programs, compiled once for `key`. `programWarmOn` and the legacy-path rule as `warmVehiclePrograms`. */
+  private warmPrograms(key: string, root: THREE.Object3D): void {
+    if (this.glRenderer === null || this.nodeDrawn() || !programWarmOn()) return;
+    this.programWarmer ??= new ProgramWarmer(this.glRenderer);
+    this.programWarmer.warm(key, root, this.viewCamera, this.scene);
+  }
+
   /** GH-3403: which of the two decor sets draws at this zoom. */
   private stepFarDecor(): void {
     const on = farDecorWanted(this.farDecorOn, this.camera.zoom);
@@ -18892,7 +18933,7 @@ export class ThreeRenderer implements Renderer {
     if (!controlReused) {
       // A collapse changes `blocked` and `cover` under one footprint: rewrite
       // only the texels those tiles reach, in place, and re-upload. Anything
-      // else -- the first build, a road or ridge tile changing -- builds the
+      // else -- the first build, a ridge tile changing -- builds the
       // map whole (`changedControlTiles`).
       const changed =
         this.controlTex !== null && this.controlMap !== null && this.controlInputs !== null

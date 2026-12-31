@@ -537,7 +537,8 @@ describe('snapshot format pin', () => {
     // They are not encoded; the header's schema digest covers every row of the table, and it is the only thing that moved:
     // with those four rows cut from snapshot-schema.ts the same run reads 194989695 again (watched). 94221712 is read
     // off a fresh run. No golden hash moved: this world has no two teams with bodies on crossing courses.
-    expect(h >>> 0).toBe(94221712);
+    // Was 94221712. the field-build budget (GH-2779), joined to dev with GH-3341. A side's group orders build at most half of FIELD_BUILD_BUDGET_CELLS (524,288 cells) of slot fields a tick; a member past it walks toward the order's point and gets its own field on a later tick. FIELD_BUDGET_WORLD_PIN and the tuning export are ADDED and no golden pin moved. Nine snapshot rows are appended, so the schema digest refuses a save an earlier build made; epoch 12 has not been released (v0.142.1 records 11), so the epoch stays 12, as it did for GH-2978's rows at 11. No scripted mission reaches the budget: all 82 mission worlds play as on dev, hash for hash. Rows appended: fbCells, fbSide, fpNext, fpFirst, fpLast, fpCount, fpTile, fpDomain, fpAnchor. 1243244905 is read off a fresh run.
+    expect(h >>> 0).toBe(1243244905);
   });
 });
 
