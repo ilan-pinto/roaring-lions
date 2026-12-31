@@ -1033,12 +1033,16 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     expect(f.sim.structures.alive[f.house]).toBe(1);
     expect(f.sim.structures.alive[next]).toBe(1);
     expect(f.sim.state.demoTarget[f.team]).toBe(-1);
-    // Today's rule returns with the order that sends it somewhere: here a step of 0.2 tiles, still beside both houses.
+    // GH-3435: an order that keeps it beside both houses, a step of 0.2 tiles, does not end the hold.
     f.sim.queueCommand({ kind: 'move', ids: [f.team], x: fx.from(8.6), y: fx.from(7.7) });
-    f.run(f.sim.tickCount + 1);
+    f.run(f.sim.tickCount + 100);
+    expect(f.priv.demoMode[f.team]).toBe(3);
+    expect(f.sim.structures.alive[f.house] + f.sim.structures.alive[next]).toBe(2);
+    // Sent clear of both, the hold ends on the way.
+    f.sim.queueCommand({ kind: 'move', ids: [f.team], x: fx.from(2.5), y: fx.from(7.5) });
+    f.run(f.sim.tickCount + 200);
     expect(f.priv.demoMode[f.team]).toBe(0);
-    f.run(f.sim.tickCount + 60);
-    expect(f.sim.structures.alive[f.house] + f.sim.structures.alive[next]).toBe(1);
+    expect(f.sim.structures.alive[f.house] + f.sim.structures.alive[next]).toBe(2);
   });
 
   // Stopping is not being sent somewhere: `halt` and a held stance leave the squad where the breach was, so they keep the hold.
@@ -1085,9 +1089,9 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
     expect(f.sim.structures.hp[f.house]).toBe(fx.fromInt(300));
   });
 
-  // Mutations: the release dropped from `applyMove`.
+  // Mutations: the release dropped from `applyMove`; GH-3435: the hold ended at the order, not once the squad is clear.
   for (const order of ['move', 'attackMove'] as const) {
-    it(`an order that sends it somewhere releases it: ${order}`, () => {
+    it(`an order that sends it somewhere releases it once it has stepped away: ${order}`, () => {
       const f = field({ team: SAPPERS, teamAt: [8.6, 7.9] });
       f.run(ORDER);
       f.breach();
@@ -1096,11 +1100,13 @@ describe('a demolisher after its breach (design section 8, trap 2)', () => {
       expect(f.sim.structures.alive[f.house]).toBe(1);
       // A step of 0.2 tiles, still inside the house's reach.
       f.sim.queueCommand({ kind: order, ids: [f.team], x: fx.from(8.6), y: fx.from(7.7) });
-      f.run(f.sim.tickCount + 1);
-      expect(f.priv.demoMode[f.team]).toBe(0);
-      // Released, the demolisher is today's: standing in reach of the house, it levels it (a 1 s charge).
       f.run(f.sim.tickCount + 80);
-      expect(f.sim.structures.alive[f.house]).toBe(0);
+      expect(f.priv.demoMode[f.team]).toBe(3);
+      expect(f.sim.structures.alive[f.house]).toBe(1);
+      f.sim.queueCommand({ kind: order, ids: [f.team], x: fx.from(2.5), y: fx.from(7.5) });
+      f.run(f.sim.tickCount + 200);
+      expect(f.priv.demoMode[f.team]).toBe(0);
+      expect(f.sim.structures.alive[f.house]).toBe(1);
     });
   }
 
@@ -1460,8 +1466,8 @@ describe('a fire order on a team that is breaching, or has breached (design 2.1,
     expect(w.events.some((e) => e.kind === 'structureDestroyed')).toBe(false);
     expect(w.sim.structures.alive[w.house]).toBe(1);
     expect(w.sim.structures.alive[w.other]).toBe(1);
-    // The positive control. A step of a fifth of a tile releases it, and it levels the house it stands beside (a 1 s charge).
-    w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(8.6), y: fx.from(9.2) });
+    // The positive control. A demolish order ends the hold at once, and it levels the house it is told to (a 1 s charge).
+    w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.other });
     w.run(w.sim.tickCount + 1);
     expect(w.priv.demoMode[w.team]).toBe(0);
     w.run(w.sim.tickCount + 120);
@@ -1469,10 +1475,10 @@ describe('a fire order on a team that is breaching, or has breached (design 2.1,
     expect(w.sim.structures.alive[w.house]).toBe(1);
   });
 
-  // The hold a fire order leaves is the same hold: an order that sends the squad somewhere still releases it. Sent a
-  // step along the wall, the squad is today's demolisher again and levels the house it stands at (a 1 s charge).
-  // Mutation: the `move` order's `breachOrderEnds` dropped (the hold outlives the move, and the house stands).
-  it('a move after the fire order releases the squad, as it does after a halt', () => {
+  // The hold a fire order leaves is the same hold: an order that sends the squad somewhere ends it, once the squad has
+  // stepped away (GH-3435). Sent a step along the wall it is still held; sent clear, it is today's demolisher again.
+  // Mutation: the `move` order's `breachOrderEnds` dropped (the hold outlives the move, mode 2).
+  it('a move after the fire order releases the squad once it is clear, as it does after a halt', () => {
     const w = fireWorld(ARMED_SAPPERS_SLOW);
     w.run(ORDER);
     w.sim.queueCommand({ kind: 'demolish', ids: [w.team], structure: w.house, mode: 'breach' });
@@ -1482,10 +1488,12 @@ describe('a fire order on a team that is breaching, or has breached (design 2.1,
     expect(w.priv.demoMode[w.team]).toBe(2);
     expect(w.sim.structures.alive[w.house]).toBe(1);
     w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(8.6), y: fx.from(7.7) });
-    w.run(w.sim.tickCount + 1);
-    expect(w.priv.demoMode[w.team]).toBe(0);
     w.run(w.sim.tickCount + 120);
-    expect(w.sim.structures.alive[w.house]).toBe(0);
+    expect(w.priv.demoMode[w.team]).toBe(3);
+    expect(w.sim.structures.alive[w.house]).toBe(1);
+    w.sim.queueCommand({ kind: 'move', ids: [w.team], x: fx.from(2.5), y: fx.from(7.5) });
+    w.run(w.sim.tickCount + 200);
+    expect(w.priv.demoMode[w.team]).toBe(0);
   });
 });
 
@@ -1562,7 +1570,7 @@ describe('the breach columns in the hash and the snapshot (design section 6)', (
     };
     expect(() => restoreSim(breachWorld().sim, encodeSim(mid().sim, {}))).not.toThrow();
     const cases: [string, (c: { demoMode: Uint8Array; breachLive: boolean }, w: ReturnType<typeof breachWorld>) => void, RegExp][] = [
-      ['no mode', (c, w) => (c.demoMode[w.team] = 3), /demolition mode 3 is not 0, 1 or 2/],
+      ['no mode', (c, w) => (c.demoMode[w.team] = 4), /demolition mode 4 is not 0, 1, 2 or 3/],
       ['a mode with the latch down', (c) => (c.breachLive = false), /demolition mode 1 with breachLive false/],
       // Slot 9 holds no unit (the world spawns three).
       ['a mode past the unit count', (c) => (c.demoMode[9] = 1), /unit 9: a demolition mode past the unit count/],

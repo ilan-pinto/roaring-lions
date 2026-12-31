@@ -1061,7 +1061,7 @@ function restoreInner(sim: Sim, bytes: Uint8Array, runtime: MissionRuntime | und
   const breachLive = self.breachLive === true;
   const breachOpen = self.breachOpen === true;
   for (let i = 0; i < demoMode.length; i++) {
-    if (demoMode[i] > 2) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} is not 0, 1 or 2`);
+    if (demoMode[i] > 3) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} is not 0, 1, 2 or 3`);
     if (demoMode[i] === 1 && !breachOpen) throw new SnapshotRefused('the snapshot holds a breach, this world does not take the order');
     if (demoMode[i] !== 0 && !breachLive) throw new SnapshotRefused(`unit ${i}: demolition mode ${demoMode[i]} with breachLive false`);
     if (demoMode[i] !== 0 && i >= (self.count as number)) throw new SnapshotRefused(`unit ${i}: a demolition mode past the unit count`);

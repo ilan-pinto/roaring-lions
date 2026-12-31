@@ -2448,6 +2448,9 @@ const DEMO_MODE_BREACH = 1;
  *  demolition until an order sends it somewhere. `halt`, a held stance and a fire order keep the hold (design section 8,
  *  trap 2; `breachOrderEnds` and `breachStops`). */
 const DEMO_MODE_BREACHED = 2;
+/** GH-3435: such a squad that an order has sent somewhere and that has not yet stepped away. Held as `DEMO_MODE_BREACHED`
+ *  is, until no building it could ever level on its own is within its reach (`buildingInReach`, read by `stepDemolition`). */
+const DEMO_MODE_LEAVING = 3;
 
 export class Sim {
   readonly width: number;
@@ -11099,17 +11102,19 @@ export class Sim {
 
   /**
    * GH-3031: an order that sends unit `id` elsewhere reached it. A breach it was on is over, and a squad held off the
-   * automatic demolition (`DEMO_MODE_BREACHED`) is released: where it goes next, today's rule applies. Called by every
-   * order that clears `demolishOrder` but the fire order (`attack`, which holds: `breachStops`) and the repair order (GH-3290,
-   * which holds too: `repairHolds`), `garrison` and `load` among them (through `dropJob`). A queued move releases it when its leg
-   * is taken (`advanceLeg`), not when it is given. Reads nothing in a world where the
-   * column was never used (no breach order, and no repair order to a demolisher).
+   * automatic demolition (`DEMO_MODE_BREACHED`) starts to step away (GH-3435, `DEMO_MODE_LEAVING`): the hold ends when it
+   * has left the reach of every building, not when the order is given, or a squad that stops to fire at the door levels
+   * the house it has just breached. Called by every order that clears `demolishOrder` but the fire order (`attack`, which
+   * holds: `breachStops`) and the repair order (GH-3290, which holds too: `repairHolds`), `garrison` and `load` among them
+   * (through `dropJob`). A queued move does the same when its leg is taken (`advanceLeg`), not when it is given. A
+   * `demolish` order writes the mode itself. Reads nothing in a world where the column was never used (no breach order,
+   * and no repair order to a demolisher).
    */
   private breachOrderEnds(id: number): void {
     if (!this.breachLive) return;
     const m = this.demoMode[id];
     if (m === DEMO_MODE_BREACH) this.endBreach(id);
-    else if (m !== DEMO_MODE_NONE) this.demoMode[id] = DEMO_MODE_NONE;
+    else if (m === DEMO_MODE_BREACHED) this.demoMode[id] = DEMO_MODE_LEAVING;
   }
 
   /**
@@ -11124,7 +11129,10 @@ export class Sim {
    * the hold on the way: it levels nothing until an order sends it somewhere.
    */
   private breachStops(id: number): void {
-    if (this.breachLive && this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
+    if (!this.breachLive) return;
+    if (this.demoMode[id] === DEMO_MODE_BREACH) this.endBreachHeld(id);
+    // GH-3435: stopped before it got away, the squad is held as it was before the order that was sending it off.
+    else if (this.demoMode[id] === DEMO_MODE_LEAVING) this.demoMode[id] = DEMO_MODE_BREACHED;
   }
 
   /**
@@ -16278,6 +16286,49 @@ export class Sim {
   }
 
   /**
+   * The buildings the automatic demolition may ever take for `side`, whoever happens to be inside them now.
+   */
+  private autoTakes(s: number, side: number): boolean {
+    // Protected sites are never levelled on a sapper's initiative, for
+    // the same reason selectStructureTarget will not fire on one: charges
+    // go in whenever a demolisher merely holds station, so without this a
+    // dozer halted beside a mosque to let its escort catch up brings the
+    // mosque down two seconds later and costs the player 30 ROE they
+    // never spent. A `demolish` order is how you level one on purpose.
+    if (this.structureTypes[this.stTypeIdx[s]].roePenalty >= PROTECTED_ROE) return false;
+    // Nor a fence, for a plainer reason: a sapper or a dozer halted inside
+    // its own compound would quietly eat the perimeter it is defending,
+    // one panel every few seconds, and the player would never see why the
+    // wall was falling down. Cutting your own wire is an order.
+    if (this.structureTypes[this.stTypeIdx[s]].lowProfile) return false;
+    // Nor the side's own field camp. Production deploys there and is
+    // lost with it, and a demolisher that merely spawns or halts within
+    // two tiles of it would level it on its own initiative before the
+    // first order: Umm Zeitoun II's demo_squad, placed one tile off the
+    // camp's footprint, brought the camp down at tick 100 and every
+    // build card read 'field camp destroyed' for the rest of the mission
+    // (2026-09-06). The scripted plan never saw it because it orders
+    // the squad away at tick 20. Levelling your own camp is an order,
+    // like cutting your own wire.
+    if (this.stProducesFor[s] === side) return false;
+    // Nor a field work the side owns (#277): a `demo_squad` is both the engineer who
+    // raises one and a demolisher, and standing beside its own site to build it would
+    // otherwise bring the site down 100 ticks after staking. Razing your own works is an
+    // order. An enemy's works (owner 1 against side 0) is fair game, as any building is.
+    return this.stOwner[s] !== side;
+  }
+
+  /** GH-3435: whether any standing building `autoTakes` for unit i's side is within its demolition reach. One with a
+   *  friendly inside counts: he may walk out while the squad is still beside it. */
+  private buildingInReach(i: number): boolean {
+    for (let s = 0; s < this.structureCount_; s++) {
+      if (this.stAlive[s] === 0 || !this.autoTakes(s, this.side[i])) continue;
+      if (this.structDistSq(s, this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ) return true;
+    }
+    return false;
+  }
+
+  /**
    * Demolition: a sapper team that holds position beside a building sets
    * charges. Moving loses the work — the tension is that the safest place to
    * stand is exactly where the defenders are shooting.
@@ -16295,6 +16346,9 @@ export class Sim {
       // GH-3031: a unit on a breach order is admitted whether or not it is a demolisher.
       const breaching = this.breachLive && this.demoMode[i] === DEMO_MODE_BREACH;
       if (!type.canDemolish && !breaching) continue;
+      // GH-3435: the hold ends once the squad has stepped away. Read before the automatic search, so a squad released on
+      // this tick has, by the same measure, nothing in reach to take.
+      if (this.breachLive && this.demoMode[i] === DEMO_MODE_LEAVING && !this.buildingInReach(i)) this.demoMode[i] = DEMO_MODE_NONE;
       // GH-3255 (GH-18): a prisoner sets no charge. The automatic branch below needs no order, only a demolisher
       // holding still within reach, and a prisoner holds still: he levelled the house he gave up beside as soon as he
       // was no longer pinned. Any count on him is thrown away, as a pinned man's is.
@@ -16378,9 +16432,10 @@ export class Sim {
         if (!blocked && inReach) {
           best = s;
         }
-      } else if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) {
+      } else if (this.breachLive && this.demoMode[i] >= DEMO_MODE_BREACHED) {
         // GH-3031: since its last breach this squad sets no charge on its own initiative; `best` stays -1 until an order
-        // that sends it somewhere releases it (`breachOrderEnds`; a queued move, when its leg is taken: `advanceLeg`). `halt`, a held stance and a fire order do not (`breachStops`).
+        // has sent it somewhere (`breachOrderEnds`; a queued move, when its leg is taken: `advanceLeg`) AND it has stepped
+        // away (GH-3435, above). `halt`, a held stance and a fire order keep the hold (`breachStops`).
         // GH-3290: a repair order holds a demolisher the same way (`repairHolds`), through the job and after it: in place on
         // its hull it stands still, which is all the search below asks, and the engineer squad and the D9 levelled the house
         // beside the tank they were mending. Charges it was counting when the order came are dropped below.
@@ -16389,34 +16444,7 @@ export class Sim {
         // `demolish` order, never because it halted beside a house. `best` stays -1.
         let bestD = DEMO_RANGE_SQ;
         for (let s = 0; s < this.structureCount_; s++) {
-          if (this.stAlive[s] === 0) continue;
-          // Protected sites are never levelled on a sapper's initiative, for
-          // the same reason selectStructureTarget will not fire on one: charges
-          // go in whenever a demolisher merely holds station, so without this a
-          // dozer halted beside a mosque to let its escort catch up brings the
-          // mosque down two seconds later and costs the player 30 ROE they
-          // never spent. A `demolish` order is how you level one on purpose.
-          if (this.structureTypes[this.stTypeIdx[s]].roePenalty >= PROTECTED_ROE) continue;
-          // Nor a fence, for a plainer reason: a sapper or a dozer halted inside
-          // its own compound would quietly eat the perimeter it is defending,
-          // one panel every few seconds, and the player would never see why the
-          // wall was falling down. Cutting your own wire is an order.
-          if (this.structureTypes[this.stTypeIdx[s]].lowProfile) continue;
-          // Nor the side's own field camp. Production deploys there and is
-          // lost with it, and a demolisher that merely spawns or halts within
-          // two tiles of it would level it on its own initiative before the
-          // first order: Umm Zeitoun II's demo_squad, placed one tile off the
-          // camp's footprint, brought the camp down at tick 100 and every
-          // build card read 'field camp destroyed' for the rest of the mission
-          // (2026-09-06). The scripted plan never saw it because it orders
-          // the squad away at tick 20. Levelling your own camp is an order,
-          // like cutting your own wire.
-          if (this.stProducesFor[s] === this.side[i]) continue;
-          // Nor a field work the side owns (#277): a `demo_squad` is both the engineer who
-          // raises one and a demolisher, and standing beside its own site to build it would
-          // otherwise bring the site down 100 ticks after staking. Razing your own works is an
-          // order. An enemy's works (owner 1 against side 0) is fair game, as any building is.
-          if (this.stOwner[s] === this.side[i]) continue;
+          if (this.stAlive[s] === 0 || !this.autoTakes(s, this.side[i])) continue;
           if (this.stOccupants[s] > 0 && this.friendlyInside(s, this.side[i])) continue;
           const d = this.structDistSq(s, this.posX[i], this.posY[i]);
           if (d <= bestD) {
@@ -19129,10 +19157,10 @@ export class Sim {
       this.domainOf(i)
     );
     this.engaging[i] = 0;
-    // GH-3290, GH-3306: a queued order ends the hold after a breach or a repair when it is taken, as a plain order does when it is
-    // given (`breachOrderEnds`). Taken is not yet gone: like a plain attack-move, one with an enemy in sight stops to fire where
-    // it stands, free to demolish. A breach under way (mode 1) is not this path's to end.
-    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_NONE;
+    // GH-3290, GH-3306: a queued order, when it is taken, does to the hold after a breach or a repair what a plain order does
+    // when it is given (`breachOrderEnds`): the squad starts to step away, and is held until it has (GH-3435). A breach under
+    // way (mode 1) is not this path's to end.
+    if (this.breachLive && this.demoMode[i] === DEMO_MODE_BREACHED) this.demoMode[i] = DEMO_MODE_LEAVING;
   }
 
   /** GH-859 P1b, Ruling 6: whether a formation member that has reached a goal waits for the group's dress
@@ -20056,6 +20084,8 @@ export class Sim {
     this.focusLost[i] = 0;
     this.demolishOrder[i] = -1;
     this.breachOrderEnds(i); // GH-3031 x GH-18 (rehearsal): a prisoner's cleared demolition order ends a breach, as every clear does
+    // GH-3435: and no hold to step away from: he sets no charge at all (GH-3255).
+    if (this.breachLive) this.demoMode[i] = DEMO_MODE_NONE;
     this.chargeOrder[i] = -1;
     this.chargeTicks[i] = 0;
     // GH-3277: and a defuse order. The rout before every surrender ends one already (`startRout`), and a routed man is given none,
