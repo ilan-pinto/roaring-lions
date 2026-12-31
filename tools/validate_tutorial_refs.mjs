@@ -6,6 +6,7 @@
 //     event `objective` an objective id of it;
 //   - an `id` on any other mission event can never match either (the runtime reads an authored id on
 //     `trigger` and `objective` only), so it is refused too;
+//   - a `field` predicate's `zone` names a zone of the mission's map (GH-1408);
 //   - an `intent` predicate's `unit` and a `sim` predicate's `by_unit` name a unit id under data/units.
 // Only the fields the runtime reads on that kind are checked, so nothing that can match is refused.
 // Every predicate is walked, the ones nested in `all_of` and `any_of` included.
@@ -40,9 +41,10 @@ function triggerIdsOf(triggers) {
  * @param {unknown} mission the mission that tutorial names
  * @param {Set<string>} unitIds every unit id under data/units
  * @param {string} file the tutorial's path, for the message
+ * @param {Set<string>} zoneNames every zone of the mission's map; with none given, no zone resolves
  * @returns {string[]} one line per name that resolves to nothing
  */
-export function tutorialPredicateRefFailures(tutorial, mission, unitIds, file) {
+export function tutorialPredicateRefFailures(tutorial, mission, unitIds, file, zoneNames = new Set()) {
   const out = [];
   const triggerIds = triggerIdsOf(mission?.triggers);
   const objectiveIds = objectiveIdsOf(mission?.objectives);
@@ -62,6 +64,9 @@ export function tutorialPredicateRefFailures(tutorial, mission, unitIds, file) {
       } else if (!AUTHORED_ID_EVENTS.has(pred.event)) {
         out.push(`${file}: step "${step}" id "${pred.id}" on mission event "${pred.event}", which carries no authored id, so the step can never advance`);
       }
+    }
+    if (pred.kind === 'field' && pred.zone !== undefined && !zoneNames.has(pred.zone)) {
+      out.push(`${file}: step "${step}" zone "${pred.zone}" is not a zone on the map of mission "${missionId}"`);
     }
     if (NESTING_KINDS.has(pred.kind)) for (const child of Array.isArray(pred.of) ? pred.of : []) visit(child, step);
   };

@@ -234,8 +234,8 @@ change into a priced trade-off without touching combat. Deliberately absent from
 | P2 | Exactly three picks per faction (the lead's "three"; a constant to change, not a loop bound). |
 | P3 | Ops are in canonical order: `menu_remove`, `menu_add`, `set_pop_cap`, then `set_price` sorted by unit id; each kind at most once except `set_price`, at most once per unit. One resolution order, whatever the author typed. |
 | P4 | Every `menu_remove` id is on the base menu. Every `menu_add` id is a unit of the doctrine's side (the existing KDF / opposition rule), not on the base menu, not `loiter_drone` (LD3), and not a Store special (`STORE_SPECIALS`; Q7). That it is in `versusRoster()` (not `VERSUS_HELD_UNITS`) needs app code, so `tools/src/validate_doctrine.test.ts` checks it, as it checks the base menu today. |
-| P5 | Each pick removes at least one base unit and adds at least one (it gives something up and gets something). |
-| P6 | **No superset.** For any two doctrines of one faction, base included, neither resolved menu contains the other's as a set. With P5 the base check is redundant but cheap; it stays, because P5 is the one that will be argued with. |
+| P5 | Each pick removes at least one base unit and adds at least one (it gives something up and gets something). **Except (GH-3051) on a side whose base menu holds its whole roster** (`holdsWholeRoster`, with `KEPT_OFF_CAMP_MENU` naming the units a camp menu leaves out): a pick there may add nothing if it cuts a price. |
+| P6 | **No superset.** For any two doctrines of one faction, base included, neither resolved menu contains the other's as a set. With P5 the base check is redundant but cheap; it stays, because P5 is the one that will be argued with. **Except (GH-3051)** that a base holding its side's whole roster may contain a pick; no pick may contain another, or the base. |
 | P7 | `set_price` names a unit on the RESOLVED menu, within ±10% of that unit's own JSON price (proposal), and the price passes §3's gate. |
 | P8 | `set_pop_cap` equals the neutral cap (§3.2) exactly. A cap off the rule is a lever the lead has not priced (Q6). |
 | P9 | `signature.formation` names a file in `data/formations/doctrine/` whose `doctrines` list is exactly `[<this id>]`; every file there is named by exactly one doctrine, and no file in `data/formations/` itself carries `doctrines` (§2.5; `index.test.ts`'s directory pin for `formations` skips the subfolder, and a second pin holds `doctrineFormations` to it). |
@@ -434,24 +434,26 @@ KDF ids available to add (in the versus roster, not on the base menu, not Store 
 | `kdf_airmobile` | `mbt_lavi`, `dozer_d9` (the tank and the dozer) | `scout_shachaf`, `sniper_team` | `heli_peten` 402 -> 375 (-9.8%), `jeep_shoded` 317 -> 300 (-8.6%), `ifv_namer` 630 -> 665 (-1.8%), `apc_eitan` 520 -> 525 (+1.1%) | 40 -> **35** | **+0.0031** | -0.0032 |
 | `kdf_urban` | `ifv_namer`, `heli_peten` (the IFV and air) | `breach_team`, `demo_squad` | `breach_team` 306 -> 290 (-7.1%), `demo_squad` 300 -> 283 (-3.0%), `mbt_lavi` 906 -> 915 (-7.7%) | 40 -> **35** | **-0.0009** | -0.0009 |
 
-**Sarim base menu** (6): `sarim_rifles` 340, `atgm_cell` 235, `gun_truck` 324, `manpad_team` 210, `rocket_battery` 201,
-`recoilless_team` 205. Opposition ids available to add (Ashwar and Rif units already in every room's roster): `mortar_crew`,
-`technical`, `moto_rpg`, `militia_cell`, `rpg_team`, `charge_squad`, `paramotor`, `digger_crew` (the last left out until a
-digger's place in a versus room is designed).
+**Sarim base menu** (12, GH-3051: the lead, 22 Dec 2026, "all 12"): `sarim_rifles` 340, `atgm_cell` 235, `gun_truck`
+324, `manpad_team` 210, `rocket_battery` 201, `recoilless_team` 205, `technical` 331, `moto_rpg` 244, `rpg_team` 210,
+`militia_cell` 280, `mortar_crew` 198, `paramotor` 275. Off the menu: `charge_squad`, `digger_crew`, `drone_swarm`,
+`wounded_sarim` and `loiter_drone`. With the whole roster on the base menu a Sarim pick only removes (the lead ruled on
+19 Nov that the picks are redrawn when the menu grows), and gets cheaper prices on the units its description names.
 
-| Doctrine (placeholder id) | Gives up | Gets | Prices (was -> is, curve dev) | Cap | Δ base |
+| Doctrine (placeholder id) | Gives up | Gets (cheaper) | Prices (was -> is, curve dev) | Cap | Δ base |
 |---|---|---|---|---|---|
-| `sarim_standoff` | `gun_truck` (its mobile gun and AA) | `mortar_crew` | `atgm_cell` 235 -> 222 (-6.7%), `sarim_rifles` 340 -> 355 (+15.1%) | 56 -> **56** | **+0.0007** |
-| `sarim_raid` | `rocket_battery`, `atgm_cell` (the rockets and the Kornet wall) | `technical`, `moto_rpg` | `technical` 331 -> 315 (-5.7%), `gun_truck` 324 -> 345 (+3.1%), `manpad_team` 210 -> 218 (-6.6%) | 56 -> **44** | **+0.0000** |
-| `sarim_militia` | `manpad_team`, `rocket_battery` (AA and the rockets) | `militia_cell`, `rpg_team` | `militia_cell` 280 -> 258 (-7.8%), `recoilless_team` 205 -> 212 (-6.6%), `sarim_rifles` 340 -> 345 (+11.9%) | 56 -> **44** | **-0.0003** |
+| `sarim_standoff` | `gun_truck` (its mobile gun and AA) | ATGM cells and mortars | `atgm_cell` 235 -> 222 (-6.7%), `mortar_crew` 198 -> 189 (-6.6%), `sarim_rifles` 340 -> 355 (+15.1%) | 56 -> **57** | **+0.0046** |
+| `sarim_raid` | `rocket_battery`, `atgm_cell` (the rockets and the Kornet wall) | technicals and motorcycles | `technical` 331 -> 315 (-5.7%), `moto_rpg` 244 -> 230 (-7.8%), `gun_truck` 324 -> 354 (+5.8%), `manpad_team` 210 -> 218 (-6.6%) | 56 -> **49** | **+0.0045** |
+| `sarim_militia` | `manpad_team`, `rocket_battery` (AA and the rockets) | militia cells and RPG teams | `militia_cell` 280 -> 258 (-7.8%), `rpg_team` 210 -> 198 (-9.4%), `recoilless_team` 205 -> 212 (-6.6%), `sarim_rifles` 340 -> 355 (+15.1%) | 56 -> **49** | **+0.0033** |
 
-Every price moves by at most 7.9% of the unit's own price; every priced unit stays inside ±18% (the widest is
-`sarim_rifles` at +15.1% in `sarim_standoff`, already +10.3% at base). Every net value is within ±0.0036 at base tier, and
-every KDF one within ±0.0032 at max tier as computed before PR 1584 (to be re-read per branch, §3.1).
+Every KDF price moves by at most 6.7% of the unit's own price, every Sarim one by at most 9.3% (`gun_truck`), inside
+P7's 10%; every priced unit stays inside ±18% of the curve (the widest is `sarim_rifles` at +15.1%, already +10.3% at
+base). Every net value is within ±0.0046 at base tier, and every KDF one within ±0.0032 at max tier as computed before
+PR 1584 (to be re-read per branch, §3.1).
 
 **No superset, checked by hand** (P6 checks it in data): each KDF doctrine holds a unit no other KDF menu does (`apc_kipod`,
-`scout_shachaf`/`sniper_team`, `breach_team`/`demo_squad`), each Sarim one likewise (`mortar_crew`, `technical`/`moto_rpg`,
-`militia_cell`/`rpg_team`), and each drops a base unit, so none contains another or the base.
+`scout_shachaf`/`sniper_team`, `breach_team`/`demo_squad`), and each drops a base unit, so none contains another or the
+base. The Sarim three only remove, each a different set of units, none inside another: the base contains them all.
 
 **What the set does not claim.** It changes no combat number, no `tuning.ts` constant and no purse. §5.7's targets (`pnpm
 balance`) price exchanges with unit costs, so a doctrine's prices move their margins: the gate runs them per doctrine as a

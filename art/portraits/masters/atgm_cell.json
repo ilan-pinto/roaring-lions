@@ -2,7 +2,7 @@
   "unit": "atgm_cell",
   "variant": "team",
   "source": "assets/meshes/atgm_cell.glb",
-  "source_sha256": "db6d276af487bb326e7177aef0f661b883c45a779e57d09af60863b0254c71e7",
+  "source_sha256": "dbaf33b1e0f13ad1b0d4500aa942f82367caa6cf471d323389c0ad6ea7f3dd19",
   "yaw_deg": -125.0,
   "elevation_deg": 12.0,
   "fov_deg": 30.0,
@@ -13,8 +13,8 @@
   "ndc_box": [
     0.06,
     0.94,
-    0.1102,
-    0.8898
+    0.1685,
+    0.8315
   ],
   "materials": {
     "baked": 5,

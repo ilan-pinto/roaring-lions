@@ -142,14 +142,14 @@ interface Private {
 const HOST = { clientWidth: 320, clientHeight: 240, appendChild(): void {} } as unknown as HTMLElement;
 const SIZE = 32;
 
-async function boot(): Promise<{ r: ThreeRenderer; sim: Sim; priv: Private }> {
+async function boot(size = SIZE): Promise<{ r: ThreeRenderer; sim: Sim; priv: Private }> {
   const W = await import('three/webgpu');
   const TSL = await import('three/tsl');
   const { createFoliageTwinFactory } = await import('./terrain/decor-mesh.node');
   const { MATERIAL_MATHS } = await import('./material-maths');
   seam.kit = { ...NULL_P3_SLOTS, ground: null, ring: null, foliage: createFoliageTwinFactory({ W, TSL, maths: MATERIAL_MATHS.foliage }) };
-  const sim = new Sim({ seed: 1, width: SIZE, height: SIZE, capacity: 4 });
-  for (let y = 0; y < SIZE; y += 3) for (let x = 0; x < SIZE; x += 3) sim.cover[y * SIZE + x] = 1;
+  const sim = new Sim({ seed: 1, width: size, height: size, capacity: 4 });
+  for (let y = 0; y < size; y += 3) for (let x = 0; x < size; x += 3) sim.cover[y * size + x] = 1;
   const r = new ThreeRenderer(sim, OPTS);
   const priv = r as unknown as Private;
   const tri = (): THREE.BufferGeometry => {
@@ -163,8 +163,8 @@ async function boot(): Promise<{ r: ThreeRenderer; sim: Sim; priv: Private }> {
     for (let v = 0; v < 3; v++) priv.decorSet.parts.set(`${family}_${v}`, [{ role: 'foliage', geometry: tri() }, { role: 'trunk', geometry: tri() }]);
   }
   await r.init(HOST);
-  r.camera.x = SIZE / 2;
-  r.camera.y = SIZE / 2;
+  r.camera.x = size / 2;
+  r.camera.y = size / 2;
   frameAt(r, 1, 0);
   return { r, sim, priv };
 }
@@ -283,6 +283,17 @@ describe('the node foliage twin reads the sim clock, at the twin', () => {
     for (const b of twins(priv)) expect((b.uSwayAmp as unknown as { value: number }).value).toBe(1);
     // The mode is the record's, whatever frame() wrote into it.
     for (const b of twins(priv)) expect((b.uWindMode as unknown as { value: number }).value).toBe(priv.windU.mode.value);
+    r.dispose();
+  });
+
+  // GH-3403: the legacy path draws a large map's far-out plants by instancing; the twin has no instanced origin, so it must never meet one.
+  it('80 x 80, zoomed right out: a node boot has no far set, so every plant the twin draws is batched', async () => {
+    const { r, priv } = await boot(80);
+    r.camera.zoom = 0.35;
+    frameAt(r, 1, 0);
+    const decor = (priv.decorGroup as THREE.Group).children;
+    expect(twins(priv).length).toBe(decor.length);
+    for (const c of decor) expect([(c as THREE.BatchedMesh).isBatchedMesh, c.visible]).toEqual([true, true]);
     r.dispose();
   });
 });

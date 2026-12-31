@@ -7,9 +7,13 @@
 // A block that asks for something the map cannot draw is refused here and not skipped at run time: a switch that
 // draws nothing reads, in a picture, exactly like a switch that was never set.
 
-/** The themes a `land` block is legal on. Twin of `LAND_THEMES` in packages/data/src/map.ts, held equal by
- *  tools/src/land_block.test.ts (this script runs with no build step and cannot import the package). */
-export const LAND_THEMES = ['highland'];
+/** The themes a `land` block is legal on, each with the one `ground` its maps may name. Twin of `LAND_GROUND_BY_THEME` in
+ *  packages/data/src/map.ts, held equal by tools/src/land_block.test.ts (this script runs with no build step and cannot
+ *  import the package). */
+export const LAND_GROUND_BY_THEME = { highland: 'calm', arid: 'coast' };
+export const LAND_THEMES = Object.keys(LAND_GROUND_BY_THEME);
+/** The theme whose land the block was first made for: its maps may name any part alone. */
+const FIRST_THEME = 'highland';
 
 export function landFailures(m, label) {
   const out = [];
@@ -22,6 +26,19 @@ export function landFailures(m, label) {
       `${label}: a land block is legal on terrain ${LAND_THEMES.map((t) => `"${t}"`).join(', ')} only, ` +
         `but this map's terrain is "${theme}" (its look needs that theme's own tones first)`
     );
+  } else {
+    const ground = LAND_GROUND_BY_THEME[theme];
+    if (land.ground !== undefined && land.ground !== ground) {
+      out.push(`${label}: land.ground "${land.ground}" is not this theme's: a "${theme}" map's ground is "${ground}"`);
+    }
+    if (theme !== FIRST_THEME) {
+      // The cut cliffs and the clumps are drawn in the ground's tones; without it they would wear the theme's old ones.
+      if (land.ground === undefined) out.push(`${label}: a land block on a "${theme}" map must name ground: "${ground}"`);
+      if (land.trees !== undefined) out.push(`${label}: land.trees is not legal on a "${theme}" map: it keeps its own tree`);
+    }
+  }
+  if (land.soil !== undefined && land.ground !== 'coast') {
+    out.push(`${label}: land.soil is the coast ground's field soil: it needs ground: "coast"`);
   }
   if (land.cliffs !== undefined) {
     const rows = Array.isArray(m.rows) ? m.rows : [];

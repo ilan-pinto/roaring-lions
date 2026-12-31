@@ -534,69 +534,12 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
           'Floors 986 / 0.2515 (a third of 0.7545 is 0.2515 exactly in binary floating point). Falsified by removing the ' +
           '`setHaze` call (`uHazeFar` left at its default 0): 0 px / 0.0000, FAIL.',
       },
-      {
-        layer: 'scatter',
-        // GH-2053 (the lead's ruling of 7 Dec 2026, option 1): 586 / 0.07 -> 162 / 0.0439. The never-seen floor (`fog-pass.ts`) lifts
-        // ground nobody has scouted to a minimum, and on `quiet` the grain mesh sits on exactly that ground, so hiding it now moves
-        // 486 px / 0.1319 where it moved 1758 / 0.2242 (D9) with no floor. That is by design, not a lost layer: the grain's contrast
-        // under the floor is what the floor takes away. Three fresh readings of ci.yml run 47682769887 on head 51e6c1232 (attempts 1-3,
-        // visual-scenes (1) jobs 146187394916, 146733914172 and 146745122685), bit-identical: 486 px / 0.1319. A third, rounded down:
-        // 162 px, 0.0439. A soft knee that kept this floor at 586 was measured (slope 0.75: 655 px here, but luma 20.7 on the Tel Marum
-        // witness against its 28.6 minimum) and cannot meet both, so the floor moved instead. No other threshold moved.
-        minDiffPixels: 162,
-        minMeanAbsChannelDelta: 0.0439,
-        // GROUND TASK 11: hiding the grain mesh moves 1724 px / 0.2152 here, bit-identical across
-        // r1-r3 -- 1.9% below the D9 1758/0.2242 reading the floor was set from. Within 5% (N-7
-        // exempts scatter from the "never re-derive downward" stop in any case): floor unchanged.
-        toneCheck: {
-          over: ['ground-albedo', 'macro'],
-          minFootprintRatio: 0.8,
-          rationale:
-            'GROUND TASK 11 (2026-09-28): footprint re-measures at 31057 / 28728 = 0.9250 on all 3 ' +
-            'of r1-r3 (bit-identical), 0.09 points above D9\'s 0.9241 -- comfortably above 0.8, ratio ' +
-            'floor unchanged (it never moves under N-7). ' +
-            'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims (stone flecks halve ' +
-            'from 3-7 a tile to 2-4, the earth disc retires), the tone footprint re-measures at ' +
-            '31150 / 28785 = 0.9241 on all 3 of this task\'s re-derivation runs (bit-identical), ' +
-            'comfortably above the 0.8 floor. The ratio floor does not move under N-7 -- only the ' +
-            'toggle floor below does -- so 0.8 stays; re-derived under N-7, approved by the lead ' +
-            'on 2026-09-27. ' +
-            'the grain mesh covers 52767-52768 px of this frame over textured ground and 49082 px ' +
-            'over the flat palette tone -- ratio 0.9301-0.9302 over the 5 side-light runs, the ' +
-            'one-pixel spread being the only tone footprint in the gate that is not bit-identical ' +
-            '(it was 53427 / 49830 = 0.9326 under the front-lit sun, and 8938 / 8318 = 0.9306 ' +
-            'before the lights at all; the footprints grew when the scene gained a sun, because a ' +
-            'lit mark differs from lit ground over its whole area, not only where the tone ' +
-            'stepped). THE DEFECT WAS RE-MEASURED ON THIS RENDERER on 2026-09-15 and the 0.8 ' +
-            'floor still separates: with the scatter no-op re-injected (the 671acdb composite, ' +
-            'd9fd1c7 reverted by hand) this reads 50651 / 33898 = 0.6692, against a pre-lit ' +
-            '8794 / 5212 = 0.5927. The sun moved the defective ratio UP by 0.077 -- exactly the ' +
-            'direction predicted (a lit mark differs from lit ground by its own micro-relief ' +
-            'shading even when its colour has collapsed into the ground tone) -- and the gap is ' +
-            'now 0.67 to 0.93 rather than 0.59 to 0.93. Still a gap, not a fitted line. ' +
-            'GROUND TASK 5 (2026-09-25: the control-map splat under the macro field; bit-identical over 3 full-gate runs for ground-albedo, 2 for the tone pairs): the backdrop is now `ground-albedo` + `macro` hidden ' +
-            'together, and the footprints read 52200 / 48994 = 0.9386 clean and 49619 / 28646 = ' +
-            '0.5773 with the no-op re-injected -- a wider gap than before the splat. With ' +
-            '`ground-albedo` ALONE hidden the macro survived the flattening and the no-op read ' +
-            '0.9328 and PASSED: scatter marks carry no macro, so a colour-collapsed mark still ' +
-            'differed from macro-shaded ground. That is why `over` names both layers.',
-        },
-        rationale:
-          PRE_LIT +
-          'hiding the grain mesh moves 2105 px / 0.4032 here (2151 / 0.4168 under the front-lit ' +
-          'sun, 1730 / 0.1318 before the lights at all). The side light cost this check 2% of its ' +
-          'pixels and 3% of its magnitude, which is the smallest move of any check in the gate: ' +
-          'the sun\'s Y stayed at 0.819, so the ground the marks sit on is lit exactly as it was ' +
-          'and only the shading of the marks\' own micro-relief changed. The weakest of the three ' +
-          'scatter witnesses -- this camera looks at a town, not at open ground -- which is why ' +
-          'open-ground carries the same check at 1.7x the signal. ' +
-          'D9 (ground plan 2, Task 2, 2026-09-27): after the grain trims, hiding the grain mesh ' +
-          'moves 1758 px / 0.2242 here, bit-identical across 3 consecutive full-gate runs ' +
-          '(r1-r3). Floor re-derived per N-7 as a third of the smallest of the three readings, ' +
-          'rounded down: 586 px / 0.07, down from the pre-D9 700 px / 0.13 -- a fall, not a ' +
-          'tightening, so it is kept rather than held at the higher pre-D9 number. Re-derived ' +
-          'under N-7, approved by the lead on 2026-09-27.',
-      },
+      // NO `scatter` CHECK HERE (GH-3325, 30 Dec 2026), as on `relief` below. This scenario draws `beit_sahwan_outskirts`,
+      // which carries a `land` block now: its ground lays loose flecks on gravel only, so hiding "scatter" moves 25 px /
+      // 0.0393 (CI, PR 3442, `visual-scenes (1)`) against a floor of 162 px / 0.0439. That is the block working as
+      // designed, not a lost layer, so the floor was NOT lowered to fit. Scatter is still gated on maps without a block,
+      // which draw it in full: `open-ground` (`tutorial_ground`, arid), with its tone check, and `aftermath`
+      // (`qarn_hadid`). What is lost: the second tone witness, and any witness on a map with the new ground.
       {
         layer: 'decor',
         // RAISED, ground plan 2 Task 11 (2026-09-28): 3500/0.25 -> 7274/0.4421. Hiding both decor
@@ -1597,8 +1540,8 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
       // the old ground against a floor of 1375. That is the block working as designed (loose stone in a few gravel
       // patches only, the plain between bare), not a lost layer, so the floor was NOT lowered to fit: a floor of 44 px
       // would pass a frame with the layer gone. The check was taken out of this scenario instead. The scatter layer is
-      // still gated three times, on ground that draws it in full: `quiet` and `open-ground`, both arid maps, each with
-      // its tone check, and `aftermath`. What is lost is the one scatter witness on a map with relief; its own tone
+      // still gated twice, on ground that draws it in full: `open-ground`, with its tone check, and `aftermath`
+      // (`quiet`'s own check left with GH-3325). What is lost is the one scatter witness on a map with relief; its own tone
       // check was already a texture witness and not a defect witness (the record of that is in this file's history).
       // NO `macro` check, by F-18 and not by measurement. The pure
       // `buildMacroField(48, 48)` predicts mean |m| 0.181 over this frame's
