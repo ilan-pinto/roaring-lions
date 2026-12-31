@@ -1399,7 +1399,11 @@ Now a type with an own-bake twin and an unsent full picture is HELD (`ThreeRende
   twin's A/B switch off let every hold go too;
 - a ruin that draws with a picture its standing type's hold is still sending has the rest sent before it stands (one
   stall, counted in `rushed`). No shipped type with a twin shares: the house's ruin has a picture of its own;
-- legacy renderer only; the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
+- on a node boot too (GH-3302), by three things its first version lacked, so that it held nothing there. The wait for the
+  first upload is a record of its own (`gltf-loader.ts`, `awaitsFirstUpload`), because a node boot never closes its bitmaps;
+  the node census leaves the hook that keeps it (`UploadRecordHook`); and a building is held before the backend exists,
+  because the game loads every building before `init`. **Not seen in the game**: only the tests have run it;
+- the shanty (sent at load) and the wall (its twin draws with the full material) are never held.
 
 Graphics memory is unchanged in amount: 21.3 MiB, once, with the 16 MiB bitmap closed after the last tile; nothing for a
 house destroyed outright or a mission that never asks. It can be taken EARLIER than before: `fullArtWanted` does not ask

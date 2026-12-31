@@ -8,7 +8,8 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { MESH_SCALE } from './units/mesh-anim';
 import type { BuildingMeshTemplate } from './units/mesh-building';
-import { markColdTexture, releaseImageAfterUpload } from './units/gltf-loader';
+import { censusUnported } from './backend/unported';
+import { imageReleaseIsEnabled, markColdTexture, releaseImageAfterUpload, setImageReleaseEnabled } from './units/gltf-loader';
 import { STRUCTURE_CHUNK_TILES_BUILDING, type StructureInstances } from './units/structure-instances';
 
 vi.mock('three', async (importOriginal) => {
@@ -53,6 +54,7 @@ function makeOpts(): RendererOptions {
 
 interface Priv {
   camera: { zoom: number };
+  scene: THREE.Scene;
   buildingMeshIdleTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshWreckTemplates: Map<string, BuildingMeshTemplate>;
   buildingMeshLod1Templates: Map<string, BuildingMeshTemplate>;
@@ -150,11 +152,15 @@ interface RigOptions {
 function rig(o: RigOptions = {}) {
   const { size = 2048, boot = 'legacy', instanced = false, houses = 1, wreck = false, twinRefused = false, sentAtLoad = false, sharedWreck = false } = o;
   const sim = new Sim({ seed: 1, width: 32, height: 8, capacity: 1 });
-  const r = new ThreeRenderer(sim, makeOpts());
+  // A node boot is asked for as the game asks (`&gpu=`): the constructor then makes no GL renderer and turns the image release off,
+  // before anything is loaded. Its backend exists only from `init`, which the game calls after every building has loaded.
+  setImageReleaseEnabled(true); // a page's own start: nothing turns it back on after a node boot
+  const r = new ThreeRenderer(sim, { ...makeOpts(), ...(boot === 'legacy' ? {} : { gpu: 'webgl2' as const }) });
   const p = r as unknown as Priv;
+  expect(imageReleaseIsEnabled()).toBe(boot === 'legacy');
   const rec = recorder();
-  p.glRenderer = boot === 'legacy' ? rec.gl : null;
-  if (boot !== 'legacy') p.nodeBackend = { ...(boot === 'node' ? { tiles: () => rec.gl } : {}), dispose: () => {} };
+  if (boot === 'legacy') p.glRenderer = rec.gl;
+  expect([p.glRenderer === null, p.nodeBackend]).toEqual([boot !== 'legacy', null]);
   p.camera.zoom = 1;
   p.frameLive = true; // a running frame loop: what `frame(alpha, dt, true)` says, for the tests that call the building update directly
   const { tex, closes, full, twin, fullMat, twinMat } = art(size);
@@ -182,7 +188,10 @@ function rig(o: RigOptions = {}) {
   }
   if (sentAtLoad) tex.onUpdate?.(tex); // three's call after an upload: the loader's hook closes the bitmap
   p.holdFullArt('house'); // what `loadBuildingMesh` does once both templates are filed
+  if (boot !== 'legacy') p.nodeBackend = { ...(boot === 'node' ? { tiles: () => rec.gl } : {}), dispose: () => {} }; // `init`
   p.updateBuildingMeshes(); // the standing buildings
+  // The node backend's census: before its first frame and every 60, over everything in the scene, drawn or not.
+  if (boot !== 'legacy') censusUnported(p.scene);
   /** One frame, in the frame's own order. */
   const frame = (): void => {
     p.stepTiledUploads();
@@ -232,19 +241,25 @@ describe('GH-3168: a full model behind its own-bake twin waits for its own pictu
     expect([shows(s), calls.length]).toEqual(['full', 17]);
   });
 
-  // GH-3302. Red before it: a node boot held nothing, and the full model drew in the frame of the hit.
-  it('a node boot: the first hit waits behind the twin for its 17 steps, as on the legacy renderer', () => {
-    const { r, p, ids, calls, frame, hit, shows } = rig({ boot: 'node' });
+  // GH-3302. Red before it, three times over: the picture was only marked as waiting when its bitmap would be closed after the
+  // upload, which a node boot never does; the census took the mark away; and the backend is not there yet when a building loads.
+  it.each([{ instanced: false }, { instanced: true }])('a node boot: the first hit waits behind the twin for its 17 steps, as on the legacy renderer (%o)', (how) => {
+    const { r, p, ids, tex, twinMat, closes, calls, frame, hit, shows, drawn } = rig({ boot: 'node', ...how });
     const [s] = ids;
+    const now = (): string => (how.instanced ? drawn().map((m) => (m === twinMat ? 'twin' : (m as THREE.MeshStandardMaterial).map === tex ? 'full' : 'other')).join() : shows(s));
     expect(p.heldFullArt.size).toBe(1);
     hit(s);
     for (let i = 0; i <= 16; i++) {
       frame();
-      expect([i, shows(s), calls.length]).toEqual([i, 'twin', i]);
+      expect([i, now(), calls.length]).toEqual([i, 'twin', i]);
     }
     frame();
-    expect([shows(s), calls.length, p.heldFullArt.size]).toEqual(['full', 17, 0]);
+    expect([now(), calls.length, p.heldFullArt.size]).toEqual(['full', 17, 0]);
     expect(r.tiledUploadStats()).toEqual({ queued: 0, pictures: 1, steps: 17, finished: 1, rushed: 0 });
+    // A node renderer may upload it again, so its bitmap stays open. And it has been uploaded: a second load holds nothing.
+    expect([closes.mock.calls.length, (tex.image as { width: number }).width]).toEqual([0, 2048]);
+    p.holdFullArt('house');
+    expect(p.heldFullArt.size).toBe(0);
   });
 
   it('a second house hit while the picture goes up waits with the first, and neither is hit twice by the wait', () => {
@@ -421,10 +436,9 @@ describe('GH-3168: a full model behind its own-bake twin waits for its own pictu
   it('holds nothing where there is nothing to wait for: a node backend with no tiles, a small picture, a picture three already has, a type with no twin', () => {
     // A backend that cannot send tiles: the hit shows the full model at once, and three sends the picture whole.
     const node = rig({ boot: 'node-no-tiles' });
-    expect(node.p.heldFullArt.size).toBe(0);
     node.hit(node.ids[0]);
     node.frame();
-    expect(node.shows(node.ids[0])).toBe('full');
+    expect([node.shows(node.ids[0]), node.calls.length, node.p.heldFullArt.size]).toEqual(['full', 0, 0]);
 
     // One tile or less is not worth cutting: three uploads it at its first draw, and the hold lets go in the frame of the hit.
     const small = rig({ size: 512 });

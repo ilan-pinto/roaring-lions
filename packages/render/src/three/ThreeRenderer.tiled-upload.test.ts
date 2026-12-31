@@ -7,7 +7,7 @@ import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
 import { MESH_SCALE } from './units/mesh-anim';
 import type { BuildingMeshTemplate } from './units/mesh-building';
-import { markColdTexture } from './units/gltf-loader';
+import { markColdTexture, setImageReleaseEnabled } from './units/gltf-loader';
 
 vi.mock('three', async (importOriginal) => {
   const actual = await importOriginal<typeof import('three')>();
@@ -90,7 +90,8 @@ function recorder(): { gl: unknown; calls: { kind: string; dst: THREE.Texture }[
 /** One building of each type, standing, each with a ruin whose one picture is still encoded (as a ruin's own bake ships). */
 function rig(types: readonly string[], size = 2048, boot: 'legacy' | 'node' | 'node-no-tiles' = 'legacy') {
   const sim = new Sim({ seed: 1, width: 8, height: 8, capacity: 1 });
-  const r = new ThreeRenderer(sim, makeOpts());
+  setImageReleaseEnabled(true); // a page's own start; asking for a node boot (`&gpu=`) turns it off in the constructor
+  const r = new ThreeRenderer(sim, { ...makeOpts(), ...(boot === 'legacy' ? {} : { gpu: 'webgl2' as const }) });
   const p = r as unknown as Priv;
   const closes = vi.fn();
   p.imageDecoder = vi.fn(async () => ({ width: size, height: size, close: closes }) as unknown as ImageBitmap);
@@ -292,6 +293,7 @@ describe('a ruin whose own picture is uploaded in tiles', () => {
     expect(calls.map((c) => c.kind)).toEqual(['init', ...Array<string>(16).fill('copy')]);
     expect([ruined(p, s), standing(p, s)]).toEqual([true, false]);
     expect((r as unknown as { tiledUploadStats(): unknown }).tiledUploadStats()).toEqual({ queued: 0, pictures: 1, steps: 17, finished: 1, rushed: 0 });
+    expect(closes, 'a node renderer may upload it again: its bitmap stays open').not.toHaveBeenCalled();
   });
 
   it('a node boot: a lost device mid-way gives the picture back to three, whole, and holds nothing', async () => {

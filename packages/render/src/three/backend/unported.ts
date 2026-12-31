@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { NODE_PMREM_TAG } from '../environment.node';
 import { hookSegments } from '../material-names';
+import type { UploadRecordHook } from '../units/gltf-loader'; // a type only: this chunk must not load the loader
 
 export type UnportedKind = 'shader-material' | 'on-before-compile' | 'env-map' | 'image-release' | 'partial' | 'unadopted';
 
@@ -208,11 +209,12 @@ export function censusUnported(root: THREE.Object3D, opts: CensusOptions = {}): 
         }
       }
       // GLB bitmaps are closed after their first upload (`units/gltf-loader.ts`); WebGPU uploads more than once and would
-      // draw them black. Already-armed textures are disarmed here while their bitmap is still open.
+      // draw them black. Already-armed textures are disarmed here while their bitmap is still open. (GH-3302: a hook that only
+      // records the upload closes nothing, and the tiled upload needs it: it stays.)
       for (const v of Object.values(m)) {
         const t = v as THREE.Texture | null;
         const img = t && t.isTexture === true ? (t.image as { close?: unknown; width?: number } | null) : null;
-        if (t && img && typeof img.close === 'function' && (img.width ?? 0) > 0 && t.onUpdate !== null) {
+        if (t && img && typeof img.close === 'function' && (img.width ?? 0) > 0 && t.onUpdate !== null && (t.onUpdate as Partial<UploadRecordHook>).rlRecordsUpload !== true) {
           t.onUpdate = null;
           note('image-release', censusKey(m, o));
         }
