@@ -1,27 +1,32 @@
-// Qarn Hadid II, "The Shoulder and the Notch", redrawn at 124x124 (GH-3348, the pilot of the bigger-maps plan).
+// Qarn Hadid II, "The Shoulder and the Notch", redrawn at 124x124 (GH-3348).
 //
 //   node tools/maps/qarn_hadid_2/build.mjs          writes data/maps/qarn_hadid_2.json
 //   node tools/maps/qarn_hadid_2/build.mjs --check  writes nothing, exits 1 if the file differs from what this builds
 //   node tools/maps/qarn_hadid_2/build.mjs --print  draws the map (--print-elev: its relief)
 //
 // A REDRAW, NOT A STRETCH. 124 is 2.58 times 48, so no tile of the 48x48 map maps onto a whole number of tiles here. What
-// this file does instead is the manager's ruling of 30 Dec 2026 for the pilot: keep the mission 5 to 7 minutes and the fight
+// this file does instead is the ruling of 30 Dec 2026: keep the mission 5 to 7 minutes and the fight
 // about today's size, and spend the new ground on the flank, the depth and the vehicles.
 //
 //   - THE FIGHT KEEPS ITS DISTANCES. The shoulder (the switchback, its gate, the road up from the start line and the cover
 //     beside it) is drawn from the same sketch as the 48x48 map, moved by SHIFT (+21, +50). A vehicle still climbs it in 38
 //     tiles from the start. The three legs, the two ribs and their levels are the map's identity and are not re-proportioned.
 //   - THE FLANK IS REAL. The notch is 51 tiles east of the shoulder gate (20 before). A man who finds the shoulder shut walks
-//     103 tiles to the north junction by the notch (40 before). A rock spur north of the wall stands between the two gate
+//     99 tiles to the north junction by the notch (40 before). A rock spur north of the wall stands between the two gate
 //     fields, so the lateral road goes round its tip and neither gate sees the other's field.
 //   - DEPTH. North of the wall there are 62 rows (12 before): the gate fields at level 1, a middle terrace at 2 and the
 //     village plateau at 3, so what comes down from the village crosses about forty rows in view of the gates.
-//   - ROOM FOR VEHICLES. The south plain is 46 rows by 124 columns. The track from the start to the notch mouth is 41 tiles,
+//   - ROOM FOR VEHICLES. The south plain is 46 rows by 124 columns. The track from the start to the notch mouth is 43 tiles,
 //     past the hollow and under the boulder bench. Outside the fight's own ground, knoll and scree clumps stand on a
 //     nine-tile grid (a bound is about eight tiles), so a vehicle has cover to move between.
 //
-// The symbols are the 48x48 map's own (. 1 2 ^ b d n r and the buildings a h s w), on purpose: the frame-time reading of the
-// pilot then measures the SIZE, not a new kind of content. The village has 19 buildings (8 before); the mission adds 4.
+//   - A REASON TO LEAVE THE SHOULDER. North: the battery falls back onto a terrace from which it still reaches the shoulder, past
+//     two low rises to wait behind. South: a second track to the notch runs behind a swell the hollow cannot see over. The outer
+//     rows are scenery.
+//
+// The symbols are the 48x48 map's own (. 1 2 ^ b d n r and the buildings a h s w). The village has 19 buildings (8 before); the
+// mission adds 4. The rock is written by hand, in steps of changing length and never one tile thick: the limestone ground cuts
+// it into blocks, and an even step draws as a staircase.
 //
 // Scatter is a function of the tile (`hash`), never of a random stream. Nothing here reads the old 48x48 file.
 import { dirname, join } from 'node:path';

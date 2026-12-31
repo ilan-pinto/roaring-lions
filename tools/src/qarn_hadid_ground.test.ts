@@ -11,7 +11,7 @@ import { maps, missions } from '@lions/data/content';
 import { fx } from '../../packages/sim/src/fixed';
 import { DIR_DX, DIR_DY, DIR_NONE, FlowField } from '../../packages/sim/src/flowfield';
 import { Sim, TICKS_PER_SECOND, type UnitTypeJson } from '../../packages/sim/src/sim';
-import { MAP_PATH, outputs } from '../maps/qarn_hadid_2/build.mjs';
+import { LOOP, MAP_PATH, outputs, RISES, SWELL, thinRock } from '../maps/qarn_hadid_2/build.mjs';
 
 type Pt = readonly [number, number];
 const J = (id: string): MapJson => (maps as unknown as Record<string, MapJson>)[id];
@@ -103,7 +103,7 @@ function gaps(json: MapJson, [x, y, w, h]: readonly number[]): Pt[] {
 }
 
 
-// GH-3348: II is the 124x124 pilot. Its shoulder is the 48x48 map's, moved by (+21, +50), so the switchback numbers below are the old ones.
+// GH-3348: II is 124x124. Its shoulder is the 48x48 map's, moved by (+21, +50), so the switchback numbers below are the old ones.
 const REVETMENT = [{ type: 'concrete', at: [34, 63] as Pt, size: [4, 1] as Pt }];
 
 describe('every wave route on II (on foot) and III (on wheels) reaches its target', () => {
@@ -197,7 +197,7 @@ describe('II: the shoulder and the notch', () => {
   });
 });
 
-describe('II at 124x124 (GH-3348, the pilot of the bigger-maps plan): what the room is spent on', () => {
+describe('II at 124x124 (GH-3348): what the room is spent on', () => {
   const m = J('qarn_hadid_2');
   const start = missionOf('qarn_hadid_2_foothold').map.player_start;
   const crest = mk(m, 'shoulder_gate');
@@ -238,6 +238,87 @@ describe('II at 124x124 (GH-3348, the pilot of the bigger-maps plan): what the r
     const open = (p: Pt) => !'^ahsw'.includes(m.rows[p[1]][p[0]]);
     for (const u of mission.starting_force) expect(open(u.at), `force at ${u.at}`).toBe(true);
     for (const g of mission.enemy.garrison) if (g.stance?.kind !== 'garrison') expect(open(g.at), `garrison at ${g.at}`).toBe(true);
+  });
+});
+
+// GH-3348. The larger map gives three reasons to leave the shoulder, and each is a fact of the ground. A claim about sight has its
+// control: the same map with that one piece of ground flat.
+describe('II at 124x124 (GH-3348): why anyone goes north or south', () => {
+  const m = J('qarn_hadid_2');
+  type Group = { unit: string; at: Pt; group?: string };
+  type Trigger = { id: string; on: { kind: string; zone?: string }; do: { kind: string; group?: string; to?: string } };
+  const mission = (missions as unknown as Record<string, { enemy: { garrison: Group[] }; triggers: Trigger[] }>)['qarn_hadid_2_foothold'];
+  const flat = (rects: readonly (readonly number[])[], level: number): MapJson =>
+    ({ ...m, elevation: (m.elevation as string[]).map((row, y) => row.split('').map((c, x) => (rects.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) ? String(level) : c)).join('')) }) as MapJson;
+  const dist = (a: Pt, b: Pt): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+  it('north: from the terrace, a level over the junction, the battery still has the shoulder in range and not the notch', () => {
+    // Falsify: TERRACE_LOBE -> 80 in build.mjs (the marker is left on the gate field's level), or the trigger's `to` -> 'village_square'.
+    const post = mk(m, mission.triggers.find((t) => t.do.group === 'tube')?.do.to as string);
+    // The rocket battery's range in tiles, a literal.
+    const GRAD = 20;
+    expect(dist(post, mk(m, 'shoulder_gate'))).toBeLessThan(GRAD);
+    expect(dist(post, mk(m, 'saddle_gate'))).toBeGreaterThan(GRAD);
+    expect(elev124(m, post[0], post[1])).toBe(2);
+    const junction = mk(m, 'north_junction');
+    expect(elev124(m, junction[0], junction[1])).toBe(1);
+  });
+
+  it('north: a low rise stands on each side of the village road, and hides what waits behind it', () => {
+    // Falsify: RISES -> [] in build.mjs, or one rise's levels.
+    expect(RISES.length).toBe(2);
+    const level = flat(RISES.map(([cx, cy, w, h]) => [cx - w, cy - h, cx + w, cy + h]), 2);
+    for (const [cx, cy] of RISES) {
+      expect(sees(m, 40, [cx, cy + 8], [cx, cy - 6]), `${cx},${cy}`).toBe(false);
+      expect(sees(level, 40, [cx, cy + 8], [cx, cy - 6]), `${cx},${cy} flat`).toBe(true);
+    }
+  });
+
+  it('south: the track runs from the start line to the mouth of the notch behind a swell, and the hollow does not see it', () => {
+    // Falsify: SWELL -> [] in build.mjs; or a `b` on the track.
+    for (let i = 0; i + 1 < LOOP.length; i++) {
+      const [ax, ay] = LOOP[i];
+      const [bx, by] = LOOP[i + 1];
+      const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+      for (let k = 0; k <= n; k++) expect(m.rows[ay + Math.sign(by - ay) * k][ax + Math.sign(bx - ax) * k], `track ${i}, tile ${k}`).toBe('r');
+      expect(steps(path(m, 'vehicle', [ax, ay], [bx, by]))).toBe(n);
+    }
+    const level = flat(SWELL.map(([x0, y0, x1, y1]) => [x0 - 1, y0 - 1, x1 + 1, y1 + 1]), 1);
+    for (const [from, to] of [[[80, 98], [76, 105]], [[80, 98], [86, 105]], [[86, 92], [97, 92]], [[84, 95], [97, 98]]] as const) {
+      expect(sees(m, 40, from, to), `${from} to ${to}`).toBe(false);
+      expect(sees(level, 40, from, to), `${from} to ${to}, no swell`).toBe(true);
+    }
+  });
+
+  it('the notch crew leaves for the engineers\' road when the gates are entered: through the notch, with the low leg in range only at the end of its walk', () => {
+    // Falsify: the trigger's `group` -> 'gate' (the crew never leaves), or its `to` -> 'hollow_floor'.
+    const go = mission.triggers.find((t) => t.do.kind === 'commit' && t.do.group === 'notch_crew');
+    expect(go?.on).toEqual({ kind: 'zone_entered', zone: 'the_gates' });
+    const crew = mission.enemy.garrison.filter((g) => g.group === 'notch_crew');
+    expect(crew.map((g) => g.unit)).toEqual(['atgm_cell']);
+    const walk = path(m, 'foot', crew[0].at, mk(m, go?.do.to as string)) as Pt[];
+    expect(walk.filter(([x, y]) => x >= 85 && x <= 87 && y >= 62 && y <= 77).length).toBe(16);
+    // The missile's range in tiles, a literal. The low leg of the switchback is row 76.
+    const KORNET = 14;
+    const leg: Pt = [38, 76];
+    const inRange = walk.filter((p) => dist(p, leg) <= KORNET);
+    expect(inRange.length).toBeGreaterThan(0);
+    expect(inRange.length).toBeLessThan(walk.length / 4);
+    expect(sees(m, KORNET, walk[walk.length - 1], leg)).toBe(true);
+  });
+
+  it('no rock is one tile thick: the cut rock draws such a tile as a lone post', () => {
+    const rows = m.rows.map((r) => r.split(''));
+    expect(thinRock(rows)).toBeNull();
+    // The control: one tile of rock alone on the south plain.
+    rows[90][50] = '^';
+    expect(thinRock(rows)).toEqual([50, 90]);
+  });
+
+  it('it stands on the limestone ground of the other hill maps', () => {
+    // Falsify: any line of LAND in build.mjs.
+    expect(m.land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
+    expect(m.land).toEqual(J('qarn_hadid').land);
   });
 });
 
