@@ -1065,17 +1065,15 @@ describe('commander', () => {
   });
 
   it('shows Shai and Idit by their own plates, and never looks a name up for the enemy', () => {
-    const r = rig(mission());
-    const who = (): string => r.host.querySelector('.rl-cmd__who')!.textContent!;
-
-    r.hud.say('shai', 'Hold what you have.');
-    expect(who()).toBe('Hammai');
-
-    r.hud.say('net', 'Reinforcements are twelve minutes out.');
-    expect(who()).toBe('NET');
-
-    r.hud.say('enemy', 'We see you.');
-    expect(who()).toBe('ENEMY');
+    // A bar each: one bar would keep the first line for its reading time (GH-3061).
+    const who = (speaker: string): string => {
+      const r = rig(mission());
+      r.hud.say(speaker, 'We see you.');
+      return r.host.querySelector('.rl-cmd__who')!.textContent!;
+    };
+    expect(who('shai')).toBe('Hammai');
+    expect(who('net')).toBe('NET');
+    expect(who('enemy')).toBe('ENEMY');
   });
 
   it('stays ENEMY -- never the villain\'s name -- even once a face is resolved for him (storyline.md G18)', () => {
@@ -1582,6 +1580,54 @@ function clusterRig(
 }
 
 describe('multi-select chips', () => {
+  // GH-3387: at the larger text sizes the row scrolls sideways. jsdom lays nothing out, so its widths are given.
+  it('takes the wheel sideways and brings a card picked by key into view', () => {
+    const world = makeForce();
+    const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    Object.defineProperty(row, 'scrollWidth', { value: 900 });
+    Object.defineProperty(row, 'clientWidth', { value: 100 });
+    row.getBoundingClientRect = () => ({ left: 0, right: 100 }) as DOMRect;
+    r.chips().forEach((chip, i) => {
+      chip.getBoundingClientRect = () => ({ left: i * 80, right: i * 80 + 60 }) as DOMRect;
+    });
+    expect(r.hud.cycleChipFocus()).toBe(true);
+    expect(row.scrollLeft).toBe(40);
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+    r.hud.destroy();
+    row.dispatchEvent(new WheelEvent('wheel', { deltaY: 50, cancelable: true }));
+    expect(row.scrollLeft).toBe(90);
+  });
+
+  it('starts a new selection’s row at its left end, and leaves it where it was when a unit dies', () => {
+    const world = makeForce();
+    let list = [...world.squads, world.at];
+    const r = clusterRig(() => list, {}, world);
+    const row = r.host.querySelector<HTMLElement>('.rl-cluster')!;
+    // The card redraws on every fifth tick.
+    const redraw = (): void => {
+      for (let i = 0; i < 5; i++) r.tick();
+    };
+    const scrolledThen = (change: () => void): number => {
+      row.scrollLeft = 30;
+      change();
+      redraw();
+      return row.scrollLeft;
+    };
+    expect(scrolledThen(() => {})).toBe(30);
+    expect(scrolledThen(() => (world.sim.state.alive[world.at] = 0))).toBe(30);
+    // One more unit: a new selection.
+    expect(scrolledThen(() => (list = [...world.squads, world.namer]))).toBe(0);
+    // A living unit let go: a new selection too.
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    // Nothing selected, then the same units again.
+    list = [];
+    redraw();
+    expect(scrolledThen(() => (list = [...world.squads]))).toBe(0);
+    r.hud.destroy();
+  });
+
   it('draws one chip per unit type, with the count and the name', () => {
     const world = makeForce();
     const r = clusterRig(() => [...world.squads, world.at, world.namer], {}, world);
@@ -4832,5 +4878,83 @@ describe('the enemy card: a prisoner', () => {
     const head = clusterRig(() => [world.at], { hoverEntity: () => enemy }, world).host.querySelector<HTMLElement>('.rl-fire .rl-label')!;
     expect(head.querySelector('.rl-fire__note')!.textContent).toBe(t('unit.state.prisoner'));
     expect(head.querySelector('[data-symbol="pinned"]')).toBeNull();
+  });
+});
+
+// GH-3374: the strip's short form of the same count, as its own segment after the line it belongs to.
+describe('the tunnel count on the strip', () => {
+  const seal = (found: number, down: number) => ({
+    id: 'seal', type: 'collapse', text: 'Close the routes', primary: true, status: 'active', tunnels: { total: 4, found, down },
+  });
+  const tally = (r: Rig, id = 'seal'): string | null => r.host.querySelector(`[data-tally="${id}"]`)?.textContent ?? null;
+
+  it('reads each state', () => {
+    expect(tally(rig(mission({ objectives: [seal(0, 0)] })))).toBe('tunnels 0/4');
+    expect(tally(rig(mission({ objectives: [seal(2, 0)] })))).toBe('tunnels 2/4');
+    expect(tally(rig(mission({ objectives: [seal(3, 1)] })))).toBe('tunnels 3/4 · 1 down');
+    expect(tally(rig(mission({ objectives: [seal(4, 4)] })))).toBe('tunnels 4/4 down');
+  });
+
+  it('follows the deadline line when the strip is showing another objective', () => {
+    const r = rig(
+      mission({
+        objectives: [
+          { id: 'hold', type: 'hold_for', text: 'Hold the gate', primary: true, status: 'active' },
+          { ...seal(2, 0), ticksLeft: 90 * 20 },
+        ],
+      })
+    );
+    const segment = r.host.querySelector('[data-tally="seal"]')!;
+    expect(segment.previousElementSibling?.getAttribute('data-obj')).toBe('seal');
+    expect(segment.textContent).toBe('tunnels 2/4');
+  });
+
+  it('draws nothing for an objective without a count', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    expect(r.host.querySelector('[data-tally]')).toBeNull();
+  });
+
+  it('never shrinks, since the line beside it can be cut to nothing', () => {
+    const block = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').match(/\n\.rl-strip__tally \{([^}]*)\}/);
+    expect(block?.[1]).toMatch(/flex-shrink:\s*0;/);
+  });
+
+  it('is hidden at no width: below 1600 it stands on the second row (GH-3384, GH-3439)', () => {
+    const css = readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const blocks = [...css.matchAll(/([^{}]*\.rl-strip__tally[^{}]*)\{([^{}]*)\}/g)].map((m) => m[2]);
+    expect(blocks.length).toBeGreaterThanOrEqual(2); // its own rule, and the second row's
+    expect(blocks.filter((b) => /display:\s*none/.test(b))).toEqual([]);
+  });
+});
+
+// GH-3374: the count beside it takes room, so the line is shorter. The words give it up, never the time. On the joined tree the
+// box is GH-3258's (`rl-strip__obj--counted`, `rl-strip__obj-text`), which landed first; GH-3374's own pair of classes is gone.
+describe('an objective line that carries its clock', () => {
+  const sheet = (): string => readFileSync(resolve(process.cwd(), 'packages/app/src/ui/theme.css'), 'utf8');
+  const decls = (selector: string): string => sheet().split(`\n${selector} {`)[1]?.split('}')[0] ?? '';
+
+  it('boxes the words and leaves the clock outside the box', () => {
+    const r = rig(mission());
+    const line = r.host.querySelector('[data-obj="hold_west"]')!;
+    expect(line.classList.contains('rl-strip__obj--counted')).toBe(true);
+    const words = line.querySelector(':scope > .rl-strip__obj-text')!;
+    expect(words.textContent?.trim()).toBe('Hold the west');
+    expect(words.querySelector('b')).toBeNull();
+    expect(line.querySelector(':scope > b')?.textContent).toContain('2:40');
+  });
+
+  it('leaves a line without a clock as one run of text', () => {
+    const r = rig(mission({ objectives: [{ id: 'a', text: 'Take the town', primary: true, status: 'active' }] }));
+    const line = r.host.querySelector('[data-obj="a"]')!;
+    expect(line.classList.contains('rl-strip__obj--counted')).toBe(false);
+    expect(line.querySelector('.rl-strip__obj-text')).toBeNull();
+  });
+
+  it('cuts the words with an ellipsis and never shrinks the clock', () => {
+    expect(decls('.rl-strip__obj--counted')).toMatch(/display:\s*flex;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/min-width:\s*0;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/overflow:\s*hidden;/);
+    expect(decls('.rl-strip__obj--counted > .rl-strip__obj-text')).toMatch(/text-overflow:\s*ellipsis;/);
+    expect(decls('.rl-strip__obj--counted > b')).toMatch(/flex:\s*none;/);
   });
 });

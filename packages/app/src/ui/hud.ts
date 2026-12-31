@@ -34,6 +34,7 @@ import type { RosterEntry } from '../ledger-store';
 import type { HintLine } from './hint-model';
 import type { AlertTier } from './alerts';
 import { bearingBetween } from './alert-place';
+import { showCard, sidewaysWheel } from './card-row';
 import { placePhrase } from './mission-notice';
 import { FeedModel } from './feed-model';
 import { t } from '../i18n/t';
@@ -46,6 +47,7 @@ import { flash, leave, titleCard } from './motion';
 import { markSvg } from './mark';
 import { fireState } from './fire-state';
 import { bleedView, type BleedView } from './bleed';
+import { SayQueue, type SayLine } from './say-queue';
 import { woundRecordText } from './service-record';
 import { invoiceClock, type InvoiceLine } from './conduct-invoice';
 import type { HudElement } from './hud-elements';
@@ -97,8 +99,10 @@ import {
   flightKey,
   ridersOf,
   type MissionView,
+  type ObjectiveView,
   type Tone,
 } from './hud-model';
+import { tunnelTallyText } from './tunnel-tally';
 import {
   ORDERS,
   breachButton,
@@ -533,6 +537,16 @@ export interface HudDeps {
   hoverFriendly?: () => number;
 }
 
+/** GH-3374: a collapse objective's route count, as a segment of its own after the line it belongs to. Outside that
+ *  line because the line is the strip's one shrinking field and is cut to nothing on a narrow screen. */
+function tallySegment(o: ObjectiveView): string[] {
+  if (!o.tunnels) return [];
+  return [
+    `<span class="rl-strip__obj rl-strip__tally" data-tally="${escapeHtml(o.id)}">` +
+      `${escapeHtml(tunnelTallyText(o.tunnels, 'strip'))}</span>`,
+  ];
+}
+
 export class Hud {
   private readonly strip: HTMLDivElement;
   /** S-F F2 C3: the logistics figure under the pointer / holding focus. */
@@ -583,6 +597,8 @@ export class Hud {
    *  fill (which eases its width) does not slide from one unit's health to
    *  another's. */
   private clusterCardUnit = -1;
+  /** The selection the card row was last drawn for (GH-3387). */
+  private rowSel = new Set<number>();
   /** The chip row's own data from the last `renderChips`, so the delegated
    *  chip tooltip (bound once, in the constructor) can look a hovered chip's
    *  name and count back up by `data-tip` at SHOW time, rather than needing
@@ -661,7 +677,9 @@ export class Hud {
    *  -- see `say()`. Cleared by paging (`pageCommander`) or replaced by the
    *  next line; never by a timer, so a radio transmission does not vanish
    *  mid-read the way a beat's own timed fold would. */
-  private activeSay: { speaker: string; text: string } | null = null;
+  private activeSay: SayLine | null = null;
+  /** GH-3061: the lines waiting for the one above to be read. */
+  private readonly sayQueue = new SayQueue();
 
   /** Objective status and ROE from the previous refresh, so a change can be
    *  punctuated. Without this the HUD can only show state, never report that
@@ -1056,6 +1074,7 @@ export class Hud {
     });
     this.tipDisposers.push(chipTip.dispose);
     this.refreshChipTip = chipTip.refresh;
+    this.tipDisposers.push(sidewaysWheel(this.cluster));
     this.orderRows = document.createElement('div');
     this.orderRows.className = 'rl-sel__orders';
     this.orderRows.append(this.formationBar, this.orderBar);
@@ -1249,6 +1268,7 @@ export class Hud {
     this.feedRows.clear();
     window.clearTimeout(this.beatTimer);
     window.clearTimeout(this.landTimer);
+    this.sayQueue.clear();
     // `dismiss()` releases the card's two window listeners and its timer, then
     // fades it over 250 ms before removing the node -- so the element is still
     // on the host when this returns. Teardown has to be synchronous (the
@@ -1284,6 +1304,8 @@ export class Hud {
     chips.forEach((el, i) => {
       el.dataset.focus = i === this.chipFocus ? '1' : '0';
     });
+    const picked = chips[this.chipFocus];
+    if (picked !== undefined) showCard(this.cluster, picked);
   }
 
   /** Mission start punctuation. `dispatch` is the story voice (GDD §11):
@@ -1345,13 +1367,19 @@ export class Hud {
    * The story voice (GDD §11): a `say` line takes over the commander bar,
    * showing the speaker's own plate in place of the rank/beat line, until
    * the next line replaces it or the player pages a beat (`pageCommander`
-   * clears it -- see that method's own comment). Independent of `brief()`:
+   * clears it -- see that method's own comment). A line that arrives while
+   * another is still being read waits its turn (GH-3061, `say-queue.ts`); a
+   * briefing beat is not waited for. Independent of `brief()`:
    * a mission can carry `say` events on its triggers with no authored
    * `briefing` prose at all, so this forces the bar visible and cancels any
    * pending beat-fold timer rather than assuming `brief()` already ran.
    */
   say(speaker: string, text: string): void {
-    this.activeSay = { speaker, text };
+    if (this.sayQueue.offer({ speaker, text })) this.showSay({ speaker, text });
+  }
+
+  private showSay(line: SayLine): void {
+    this.activeSay = line;
     window.clearTimeout(this.beatTimer);
     this.cmd.style.display = '';
     this.cmd.dataset.open = '1';
@@ -1443,6 +1471,10 @@ export class Hud {
   onTick(): void {
     this.applyVisibility();
     this.updateBanner();
+    // Before the 4 Hz gate: the queue's clock is the gap between two of these calls.
+    const m = this.deps.getMission();
+    const line = m && m.result !== 'ongoing' ? this.sayQueue.finish() : this.sayQueue.tick(performance.now());
+    if (line !== null) this.showSay(line);
     // A full innerHTML rebuild at 20 Hz stalls the page exactly when combat
     // floods events. 4 Hz reads identically.
     if (this.tickN++ % 5 !== 0) {
@@ -1751,9 +1783,10 @@ export class Hud {
    *  means the buttons' enabled state and what they step are unaffected by
    *  the overlay. A manual page is also how a `say` line is dismissed by
    *  hand, short of waiting for the next one: it clears `activeSay` before
-   *  stepping, so the very next render shows the beat paging landed on. */
+   *  stepping, so the very next render shows the beat paging landed on --
+   *  or the next line, when one was waiting for this one to be read. */
   private pageCommander(dir: number): void {
-    this.activeSay = null;
+    this.activeSay = this.sayQueue.dismiss();
     this.beatIdx = stepBeat(this.beatIdx, this.beats.length, dir);
     this.renderCommander();
   }
@@ -1866,6 +1899,7 @@ export class Hud {
                 `<span class="rl-strip__obj-text">${words}</span> <b class="${textToneClass(hold.tone)}">${hold.text}</b></span>`
             : `<span class="rl-strip__obj ${tone}" data-obj="${escapeHtml(primary.id)}" tabindex="0">${words}</span>`
         );
+        rows.push(...tallySegment(primary));
       }
       if (deadline && this.shown('objective') && this.shown('clock')) {
         // A failable primary's clock, running out while the strip shows a
@@ -1880,6 +1914,7 @@ export class Hud {
             `<b class="${textToneClass(deadline.tone)}">${escapeHtml(deadline.text)}</b> ` +
             `${escapeHtml(deadline.objective.text)}</span>`
         );
+        rows.push(...tallySegment(deadline.objective));
       }
       // GH-540: the time limit's last minute (Ruling (lead, 2026-10-13), D2). Its own segment, after
       // the deadline line, so it never displaces an objective's clock.
@@ -2533,6 +2568,7 @@ export class Hud {
       this.formationBar.style.display = 'none';
       this.chipTypes = [];
       this.clusterCardUnit = -1;
+      this.rowSel.clear();
       // Field works: a selected own works under construction gets its card here.
       const ws = this.deps.selectedWorks?.() ?? -1;
       const card = ws !== -1 ? (this.deps.worksCardOf?.(ws) ?? null) : null;
@@ -2566,6 +2602,11 @@ export class Hud {
 
     this.renderOrders(sel);
     this.renderFormations(sel);
+    // GH-3387: a new selection starts the card row at its left end. A unit that dies leaves the row where it was.
+    const picked = new Set(sel);
+    const dropped = [...this.rowSel].some((i) => !picked.has(i) && sim.state.alive[i] === 1);
+    if (dropped || sel.some((i) => !this.rowSel.has(i))) this.cluster.scrollLeft = 0;
+    this.rowSel = picked;
     if (sel.length === 1) {
       this.chipTypes = [];
       // The card is PATCHED in place when the last render was also a card

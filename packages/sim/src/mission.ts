@@ -652,6 +652,13 @@ class ZoneIncomeState implements ZoneIncome {
   }
 }
 
+/** GH-3374: a collapse objective's routes, counted. See `MissionRuntime.objectiveList`. */
+export interface TunnelTally {
+  total: number;
+  found: number;
+  down: number;
+}
+
 export type ObjectiveStatus = 'active' | 'complete' | 'failed';
 
 export type MissionEvent =
@@ -1394,6 +1401,10 @@ export class MissionRuntime {
   private priorityCalls = 0;
   /** GH-298 (officers S6): the sim tick the next priority call may be made on. */
   private priorityReadyTick = 0;
+  /** GH-3374: the counted collapse routes side 0 has identified at least once. Written by `step` alone and read by the
+   *  `objectiveList` count alone: no rule reads it, and neither `digest()` nor the sim hash folds it. A mid-mission
+   *  save carries it as an ordinary `state` row. */
+  private readonly tunnelsSeen = new Set<number>();
 
   constructor(sim: Sim, mission: MissionJson, ctx: MissionContext) {
     this.sim = sim;
@@ -1811,6 +1822,7 @@ export class MissionRuntime {
    *    `markedThisMission`, `entityRoster` and `promotedValue` feed only the
    *    outgoing ledger and veterancy at the end, or show up later in folded
    *    state (a `first_contact` trigger fires);
+   *  - `tunnelsSeen` (GH-3374) feeds only the objective line's count;
    *  - `woundedIn`, `rescuedBack` and `woundParentOf` (GH-707 P2) feed only the outgoing roster
    *    entry's service-record counts;
    *  - `zoneDeductedAt` is a cooldown whose effect is the ROE score;
@@ -3310,6 +3322,9 @@ export class MissionRuntime {
     zone?: string;
     /** `no_collateral_above` only: Conduct lost so far (100 minus the ROE score) against the ceiling. */
     collateral?: { lost: number; limit: number };
+    /** `collapse` over more than one route only (GH-3374): how many routes the objective covers, how many of them
+     *  side 0 has found (down, or identified at least once) and how many are down. Counts, never a place. */
+    tunnels?: TunnelTally;
   }[] {
     return this.objectives.map((o) => {
       let ticksLeft: number | undefined;
@@ -3360,8 +3375,34 @@ export class MissionRuntime {
           o.def.type === 'no_collateral_above'
             ? { lost: 100 - this.roeScoreValue, limit: o.def.threshold ?? 0 }
             : undefined,
+        tunnels: o.def.type === 'collapse' ? this.tunnelTally(o.def.id) : undefined,
       };
     });
+  }
+
+  /** GH-3374: remembers each counted route side 0 has identified, from the sim's own contact level, so a count does not
+   *  fall when the contact fades. The map mark still fades. */
+  private noteTunnelsSeen(): void {
+    for (const routes of this.collapseTargets.values()) {
+      if (routes.length < 2) continue;
+      for (const r of routes) if (this.sim.tunnelContactLevel(0, r) === 2) this.tunnelsSeen.add(r);
+    }
+  }
+
+  /** GH-3374: the `objectiveList` count for one collapse objective, over the route set snapshotted at start. A read
+   *  only. A single route needs no count. */
+  private tunnelTally(id: string): TunnelTally | undefined {
+    const routes = this.collapseTargets.get(id);
+    if (routes === undefined || routes.length < 2) return undefined;
+    let found = 0;
+    let down = 0;
+    for (const r of routes) {
+      if (this.sim.tnAlive[r] === 0) {
+        down++;
+        found++;
+      } else if (this.tunnelsSeen.has(r) || this.sim.tunnelContactLevel(0, r) === 2) found++;
+    }
+    return { total: routes.length, found, down };
   }
 
   /** Spawn everything the mission declares. Call once before the first tick.
@@ -3750,6 +3791,7 @@ export class MissionRuntime {
       this.stepWorks(simEvents, tick, out);
       return out;
     }
+    this.noteTunnelsSeen();
 
     // Digest sim events: contacts feed locate + first_contact; kills feed
     // veterancy progression.
@@ -4011,6 +4053,8 @@ export class MissionRuntime {
         }
         // GH-1007 R1: an air carrier built at a camp stands on the pad (LANDED) when the footprint
         // is clear, and the rally below lifts it; otherwise it spawns airborne as before.
+        // GH-3261: and an aircraft that flies sorties comes home to this camp.
+        if (line.anchor >= 0) this.sim.setSortieHome(ids[0], line.anchor);
         this.sim.settleOnGround(ids[0]);
         // D5: a rally point is a no-sweep attack-move, queued on the deploy tick. `sweep` is left
         // off on purpose: an arrived attack-mover holds (sweepOrder 0, #537).

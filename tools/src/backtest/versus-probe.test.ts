@@ -358,10 +358,12 @@ describe('the seat table (N3 Task 7: a room\'s, by default)', () => {
     // play the SAME game under both seat tables (seedOf(0) = 1000: side 0 at 2640 under both), and seedOf(8) = 64352 is the first of seeds 0-23 that differs,
     // the same winner, side 0 by annihilation: at 1940 ticks under the room's table, at 1800 under the single-player one. Were seedOf(0): 4200 / 3800, side 1;
     // with the map's row taken out of `SARIM_BY_SEATS` those read back (watched).
-    const seed = seedOf(8);
-    expect(seed).toBe(64352);
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1940 });
-    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 0, by: 'annihilation', ticks: 1800 });
+    // Re-read for GH-3293 (foot teams have bodies): seedOf(0) = 1000 is the first of seeds 0-23 that differs, and the winner differs with it: side 0 at 1760 under
+    // the room's table, side 1 at 3040 under the single-player one (seeds 12 and 22 differ too). Were seedOf(8): 1940 / 1800, side 0.
+    const seed = seedOf(0);
+    expect(seed).toBe(1000);
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed)).toEqual({ winner: 0, by: 'annihilation', ticks: 1760 });
+    expect(play('wadi_tarfan', ['sarim', 'kdf'], seed, { rules: 'default' })).toEqual({ winner: 1, by: 'annihilation', ticks: 3040 });
   }, FULL_GAMES_TIMEOUT_MS);
 });
 
@@ -370,7 +372,8 @@ describe('the economy arm (N3 Task 7)', () => {
   // throughout: the mixes and costs are read off data/ by hand, not from the code.
   // KDF placed force: Lavi 2, Namer 2, Eitan 1, squad 3, AT team 2, mortar 1, jeep 1,
   // Peten 1 (drone and D9 unarmed); Yahalom is on the menu and not in the force.
-  // Sarim: rifles 2, Kornet 14, ZU truck 6, MANPADS 2, Grad 2; recoilless not in the force.
+  // Sarim: rifles 2, Kornet 14, ZU truck 6, MANPADS 2, Grad 2; recoilless and the six GH-3051 added (technical, motorcycle,
+  // RPG team, militia cell, mortar crew, paramotor) are on the menu and not in the force.
   const freshPlan = (arr: ['kdf', 'sarim'] | ['sarim', 'kdf'], map = 'tel_marum' as MapId) => {
     // The literal sequences below were read off a 3000 / 4800 start (the doctrines' value until the
     // lead's 1500 / 2400 of 22 Oct), so the world is built under that override: a purse change must
@@ -388,15 +391,15 @@ describe('the economy arm (N3 Task 7)', () => {
     expect(plan(0)).toEqual(['yahalom_squad', 'mbt_lavi', 'ifv_namer', 'apc_eitan', 'inf_squad', 'at_team']);
     expect(rt.logisticsOf(0)).toBe(156);
     expect(rt.productionOf(0).map((p) => p.unit)).toEqual(['yahalom_squad', 'mbt_lavi', 'ifv_namer', 'apc_eitan', 'inf_squad', 'at_team']);
-    // Sarim 4800: recoilless (0/1), then one of each at ratio 1 in menu order, recoilless again
-    // (1/1 is the lowest), then the Kornet wall and the ZU screen climb by ratio
-    // (15/14 < 7/6 < 16/14 ...), rifles at the 3/2 tie, and the line's queue bound
-    // (one in progress + 16) ends the round with the purse unspent.
+    // Sarim 4800: the seven types not in the force (0/1) first, in menu order -- recoilless 205, technical 331, motorcycle 244,
+    // RPG 210, militia 280, mortar crew 198, paramotor 275 (1743) -- then the ratio-1 ties in menu order -- rifles 340, Kornet 235,
+    // ZU 324, MANPADS 210, Grad 201, recoilless 205, technical 331, motorcycle 244, RPG 210, militia 280 (2580) -- and the line's
+    // queue bound (one in progress + 16) ends the round with 477 unspent.
     expect(plan(1)).toEqual([
-      'recoilless_team', 'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team',
-      'atgm_cell', 'atgm_cell', 'gun_truck', 'atgm_cell', 'atgm_cell', 'gun_truck', 'atgm_cell', 'atgm_cell', 'sarim_rifles', 'atgm_cell',
+      'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor',
+      'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell',
     ]);
-    expect(rt.logisticsOf(1)).toBe(447);
+    expect(rt.logisticsOf(1)).toBe(477);
     // What is queued and in progress counts. Cancel the queued AT team (refund 236, purse 392):
     // the line holds Yahalom in progress and Lavi, Namer, Eitan, squad queued, so the AT team
     // (2 living / 2) ties at 1 with the mortar, jeep, Peten and Yahalom and is first by menu.
@@ -422,12 +425,26 @@ describe('the economy arm (N3 Task 7)', () => {
     // and the plan falls through to the squad (292): 36 left.
     expect(plan(0)).toEqual(['inf_squad', 'yahalom_squad', 'inf_squad', 'inf_squad', 'mbt_lavi', 'ifv_namer', 'inf_squad']);
     expect(rt.logisticsOf(0)).toBe(36);
-    // Sarim, 7 of 14 Kornet teams lost: recoilless (0), then seven Kornets back up to 14/14,
-    // then the ratio-1 ties in menu order.
-    expect(plan(1).slice(0, 14)).toEqual([
-      'recoilless_team', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell',
-      'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team',
+    // Sarim, 7 of 14 Kornet teams lost: the seven types not in the force (0), then seven Kornets back up to 14/14,
+    // then the ratio-1 ties in menu order until the queue is full.
+    expect(plan(1)).toEqual([
+      'recoilless_team', 'technical', 'moto_rpg', 'rpg_team', 'militia_cell', 'mortar_crew', 'paramotor',
+      'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell', 'atgm_cell',
+      'sarim_rifles', 'atgm_cell', 'gun_truck',
     ]);
+    expect(rt.logisticsOf(1)).toBe(513);
+  });
+  it('the ratio climb, on the six types a force of this shape is bought from: unequal ratios are ordered, not only ties', () => {
+    // The twelve-unit menu fills the queue before any type gets far past 1, so the climb is read on the six-unit menu (GH-3051).
+    // Sarim 4800: recoilless (0/1), one of each at ratio 1, recoilless again (1/1 is the lowest), then the Kornet wall and the
+    // ZU screen climb by ratio (15/14 < 7/6 < 16/14 ...), rifles at the 3/2 tie, to the queue bound.
+    const { w, rt } = freshPlan(['kdf', 'sarim']);
+    const six = ['sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team'];
+    expect(planRound(rt, w.sim, six, forceMixOf(w.factions[1]), 1, 'after')).toEqual([
+      'recoilless_team', 'sarim_rifles', 'atgm_cell', 'gun_truck', 'manpad_team', 'rocket_battery', 'recoilless_team',
+      'atgm_cell', 'atgm_cell', 'gun_truck', 'atgm_cell', 'atgm_cell', 'gun_truck', 'atgm_cell', 'atgm_cell', 'sarim_rifles', 'atgm_cell',
+    ]);
+    expect(rt.logisticsOf(1)).toBe(447);
   });
   it('the plan is the same for a faction on either end: swapping the ends changes nothing either buys', () => {
     for (const map of Object.keys(versusRules) as MapId[]) {
@@ -697,7 +714,8 @@ describe('seed sets, one tunnel cell and per-seed files (GH-859 P1b Task 7, the 
     const a = tmp('a.json');
     const b = tmp('b.json');
     expect(main([...base, `--per-seed=${a}`])).toBe(0);
-    expect(main([...base, '--seed-from=192', `--per-seed=${b}`])).toBe(0);
+    // From 194 since GH-3293 (was 192): seeds 1 and 193 now happen to end alike, side 1 by annihilation at 2260.
+    expect(main([...base, '--seed-from=194', `--per-seed=${b}`])).toBe(0);
     const ra = read(a).cells[0].rows;
     const rb = read(b).cells[0].rows;
     expect(ra.map((r) => r.n)).toEqual([0, 1]);
