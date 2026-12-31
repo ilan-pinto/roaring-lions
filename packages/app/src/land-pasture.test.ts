@@ -70,6 +70,22 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
     expect(now.decor.filter((p) => p.family === 'grass' && stone.rockAt(p.x, p.z) > 0.6)).toEqual([]);
   });
 
+  it('on the other green maps too: no tree moves, nothing is added, and stone shows on open ground', () => {
+    // Falsify: take the `land` block off any one of the four (its grass keeps today's count).
+    for (const id of ['wadi_halam_basin', 'wadi_halam_3', 'wadi_halam_5', 'tile_green'] as const) {
+      const json = maps[id] as MapJson;
+      const drawn = compose(json);
+      const bare = compose(Object.fromEntries(Object.entries(json).filter(([k]) => k !== 'land')) as unknown as MapJson);
+      const key = (p: DecorPlacement): string => `${p.family}:${p.variant}:${p.x.toFixed(3)},${p.z.toFixed(3)}`;
+      const was = new Set(bare.decor.map(key));
+      const is = new Set(drawn.decor.map(key));
+      expect(drawn.decor.filter((p) => !was.has(key(p))).map(key), id).toEqual([]);
+      const gone = bare.decor.filter((p) => !is.has(key(p)));
+      expect(gone.length, id).toBeGreaterThan(20);
+      for (const p of gone) expect(['grass', 'sand', 'fern'], `${id} ${p.family}`).toContain(p.family);
+    }
+  });
+
   it('Low draws no stone, so it keeps today\'s ground, its plants and its blades whole, and takes the boulders\' tones alone', () => {
     // Falsify: hand today's program `tones` in `land-ground.ts`, as the other grounds do.
     const low = compose(JSON2, 'low');
