@@ -23,6 +23,7 @@
  *              (white_hot/fire for its first ~16% of life).
  *  - sunGlint  `sun-glint.ts`: the extra lobe on the sun's direct light, on unit glass and gunmetal clones (GH-1361).
  *  - sunGlintBarrel  the same lobe on a vehicle's gunmetal, the `barrel` tier (GH-2158): a thin line, not a rod.
+ *  - sunGlintHand  the same lobe on a figure's gunmetal, the `hand` tier (GH-3183): a small highlight that never blooms.
  *  - beam*     `beam-batch.ts` (E6 chunk C), as a factor on the vertex colour of the
  *              core ribbon, the ember sheath and the lens/target glows.
  *
@@ -74,8 +75,12 @@ export const HDR_GAINS = Object.freeze({
   // GH-2158 (option B with D, decided 8 Dec 2026 under the lead's delegation): the same lobe on a VEHICLE's gunmetal, at a 6-degree
   // cone. A lined-up barrel is a line, not a point. Measured on Metal at z3: the Lavi's pre-bloom peak 4.56 -> 1.49 (the done-when,
   // amended 8 Dec, is <= 1.5), the Eitan 3.92 -> 0.98. The decision's first estimate (about 0.97) took the whole peak as glint; the
-  // barrel's own shading is about 0.6 of it. Glass and infantry weapons keep `sunGlint`.
+  // barrel's own shading is about 0.6 of it. Glass keeps `sunGlint`.
   sunGlintBarrel: 0.45,
+  // GH-3183: a hand weapon's gunmetal (a figure's `weapon` and `metal`), the `hand` tier. At `sunGlint`'s 2 a lined-up rifle or tube
+  // bloomed into a white haze or a rod. 0.2 adds 0.42 (0.2 x sun 2.12), so even over 0.55 of the surface's own shading it stays
+  // under the 1.0 bloom threshold.
+  sunGlintHand: 0.2,
 });
 
 /** The most a dusk team ring's own contribution (core alpha x colour luminance x gain) may add to a pixel, in linear
