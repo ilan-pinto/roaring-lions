@@ -65,8 +65,9 @@ export const WALL_LEVEL = 5;
 export const TABLE_LEVEL = 7;
 export const TABLES = [
   [18, 66, [[7, 5], [3, 9], [0, 12], [1, 11], [4, 8], [7, 4], [9, 2]]], // these two hold the switchback's legs: no road stands over its rock
-  [44, 64, [[6, 5], [0, 11], [0, 14], [0, 16], [0, 17], [0, 15], [2, 11], [5, 5]]],
-  [106, 66, [[10, 6], [3, 14], [0, 18], [2, 15], [7, 7]]],
+  [44, 64, [[3, 5], [0, 10], [0, 13], [0, 11], [0, 7]]],
+  [68, 64, [[11, 6], [6, 11], [2, 15], [0, 17], [3, 14], [5, 12], [10, 7]]], // and these two the notch's: each stands on its edge
+  [88, 65, [[0, 5], [0, 10], [0, 14], [0, 16], [0, 13], [0, 9], [0, 4]]],
 ];
 /** The notch: a straight cutting three tiles wide at plain level, with a two-row ditch that stops wheels. */
 export const NOTCH = { x0: 85, x1: 87, road: 86, ditch: [69, 70] };

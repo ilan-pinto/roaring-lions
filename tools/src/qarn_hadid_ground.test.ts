@@ -135,9 +135,12 @@ describe('II: the shoulder and the notch', () => {
 
   it('the wall is sixteen rows of rock, rising to level 7: it reads three or more levels over the plains either side', () => {
     for (const x of [0, 20, 50, 100, 123]) for (let y = 62; y <= 77; y++) expect(m.rows[y][x], `(${x},${y})`).toBe('^');
-    expect(elev(50, 70)).toBeGreaterThanOrEqual(7);
-    expect(elev(50, 70) - elev(50, 84)).toBeGreaterThanOrEqual(3);
-    expect(elev(50, 70) - elev(50, 55)).toBeGreaterThanOrEqual(3);
+    // Falsify: `WALL_LEVEL` -> 3 in build.mjs (the columns), or `TABLE_LEVEL` -> 5 (the top).
+    expect([elev(84, 67), elev(88, 67)], 'the tables on the two edges of the notch').toEqual([7, 7]);
+    for (const x of [0, 20, 50, 100, 123]) {
+      expect(elev(x, 70) - elev(x, 85), `${x}, over the south plain`).toBeGreaterThanOrEqual(3);
+      expect(elev(x, 70) - elev(x, 55), `${x}, over the north plain`).toBeGreaterThanOrEqual(3);
+    }
   });
   it('the shoulder is a switchback: three legs at levels 2, 4 and 6, each walled from the next by a two-row rib', () => {
     for (const [y, lvl] of [[76, 2], [71, 4], [66, 6]] as const) for (const x of [35, 39]) expect(elev(x, y), `(${x},${y})`).toBe(lvl);
@@ -360,7 +363,7 @@ describe('II at 124x124 (GH-3348): why anyone goes north or south', () => {
     expect(sunk(m.elevation as string[])).toEqual([]);
     // The control: without the tables the rock is at level 5 beside the top leg's 6 and the connector's 5.
     const bare = (m.elevation as string[]).map((row) => row.replaceAll(String(TABLE_LEVEL), '5'));
-    expect(TABLES.length).toBe(3);
+    expect(TABLES.length).toBe(4);
     expect(sunk(bare)).toEqual(['44,65 beside 43,65', '44,66 beside 43,66', '44,67 beside 43,67', '44,68 beside 43,68']);
   });
 

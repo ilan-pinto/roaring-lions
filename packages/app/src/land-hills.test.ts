@@ -38,7 +38,7 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
   ['umm_zeitoun_3', '4704ff3c204d0e07e770e13914fdb9013ea855778d3d18b9a5b701e8a951664d'],
   ['umm_zeitoun_4', '93d504410edb9d092f4ebc385a697841a4f21ca81c661bd8b50b8aaa76f175ba'],
   ['qarn_hadid', '0f4e04f05937e71ae7dc0a20613eaa29b49ab545d15c3043cfc95b4e307e76f2'],
-  ['qarn_hadid_2', '9f78bd0c2861967bdd5e8a26c6098a7b7de7fd8cc8e4d1700f0e762b2cabe529'],
+  ['qarn_hadid_2', 'e3f1608ffa202ef13e2beda646c44f93f45d7a3d747c27cbadb37e94c8f964d8'],
   ['qarn_hadid_3', '4f827a43defaaa0a74510cbb9cc24aa438e3d739213b2db726a6bea0cc385f23'],
 ];
 
@@ -58,7 +58,7 @@ const HILLS: readonly (readonly [id: string, side: number, groundToday: number, 
   ['umm_zeitoun_4', 48, 64996, 95979, 1556, 1658],
   ['qarn_hadid', 48, 67286, 94804, 1619, 1570],
   // GH-3348: redrawn at 124x124. The 48x48 map read 55,971, 112,950, 1,377 and 1,584.
-  ['qarn_hadid_2', 124, 428325, 482715, 10579, 10119],
+  ['qarn_hadid_2', 124, 428347, 483420, 10579, 10231],
   ['qarn_hadid_3', 48, 65666, 98946, 1345, 1167],
 ];
 /** Tel Marum's rule, typed: a map with the block draws at most a fifth more objects than it does today. */
@@ -225,6 +225,6 @@ describe('GH-3389: the cliffs\' budget, 60,000 triangles added to a 48x48 map\'s
     for (const v of b.ctx.mask) cut += v;
     note(`[spared] far ${far} seen ${seen} cut ${cut}`);
     // LITERALS, counted on the map of 31 Dec 2026.
-    expect([far, seen, cut]).toEqual([40, 2, 525]);
+    expect([far, seen, cut]).toEqual([40, 2, 540]);
   });
 });
