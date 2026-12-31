@@ -60,7 +60,9 @@ const ROOM_NOT_STARTED = 2;
 
 interface Queued { build: string; sides: Side[]; maps: CasualMap[]; at: number; newcomer: boolean; last?: string; stage: number;
   /** The count of other searchers this entry was last told (`tellCounts`). */
-  told?: number }
+  told?: number;
+  /** Its page can read the reason `missed` (the join's own word). */
+  missed?: true }
 /** An open offer. `map`, `matchup` and `seat` are the draw (pairing's), kept so the mint reads them back and draws nothing. */
 interface Offered { id: string; deadline: number; accepted: boolean; map: CasualMap; matchup: Matchup; seat: 0 | 1 }
 /** A socket's attachment: the whole of an entry. */
@@ -223,7 +225,9 @@ export class Matchmaker {
   private closeAfter(e: Entry, d: ReturnType<Matchmaker['dodged']>, reason: ClosedReason): void {
     if (typeof d === 'number') this.closeWith(e, 'cooldown', d); else this.closeWith(e, d === 'missed' ? 'missed' : reason);
   }
-  private closeWith(e: Entry, reason: ClosedReason, until?: number): void {
+  private closeWith(e: Entry, why: ClosedReason, until?: number): void {
+    // An older page takes a reason it does not know for a lost connection: a free miss is told to it as a cooldown that is already over.
+    const reason = why === 'missed' && e.att.q?.missed !== true ? 'cooldown' : why;
     const ms = reason === 'cooldown' && until !== undefined ? { ms: Math.max(0, until - this.nowFn()) } : {};
     send(e.ws, { t: 'closed', reason, ...(until === undefined ? {} : { until }), ...ms });
     shut(e.ws, 1000, reason);
@@ -341,7 +345,7 @@ export class Matchmaker {
     const elsewhere = others.filter((o) => o.att.q !== undefined && o.att.h !== e.att.h && !sameNet(netOf(o), netOf(e)));
     const waiting = elsewhere.length + 1;
     const told = Math.min(elsewhere.length, QUEUE_COUNT_CAP);
-    e.att.q = { told, build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }) };
+    e.att.q = { told, build: msg.build, sides: msg.sides, maps: msg.maps, at, newcomer: e.att.head.newcomer && started < QUEUE_LIMITS.newcomerStarted, stage: 0, ...(last === undefined ? {} : { last }), ...(msg.missed === true ? { missed: true as const } : {}) };
     this.save(e);
     send(e.ws, { t: 'queued', position: waiting < 10 ? 'few' : waiting < 50 ? 'some' : 'many', others: told, ...(waitToken === undefined ? {} : { requeue: waitToken }) });
     await this.settleSoon();

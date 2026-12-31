@@ -648,7 +648,7 @@ export function showVersusPublic(stage: HTMLElement, deps: VersusPublicDeps): Di
   const join = (): void => {
     if (heldUntil !== null && heldUntil.holdEnd > now()) { closed(heldUntil.reason, heldUntil.until, true); return; }
     heldUntil = null;
-    const msg: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
+    const msg: QueueClientMsg = { t: 'join', build: deps.build, sides: [...prefs.sides], maps: [...prefs.maps], missed: true, ...(heldRequeue === null ? {} : { requeue: heldRequeue }) };
     const c: Conn = { s: deps.openSocket(queueUrl(deps.origin)), open: false, shut: false };
     conn = c;
     c.s.onopen = () => {

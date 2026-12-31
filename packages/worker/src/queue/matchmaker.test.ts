@@ -2369,8 +2369,8 @@ describe('GH-2250: the first missed Accept of a day carries no wait (the lead, 2
   };
   let partner = 500;
   /** Member 1 is offered and says nothing, while the partner accepts: what member 1 is told, and the two sockets. */
-  async function miss(q: Queue) {
-    const A = await q.join(1);
+  async function miss(q: Queue, j: { old?: boolean } = {}) {
+    const A = await q.join(1, j);
     const P = lastOf(A.ws, 'found') === undefined ? await q.join(partner++) : null;
     expect(lastOf(A.ws, 'found'), 'member 1 is offered').toBeDefined();
     if (P !== null) await q.send(P.ws, { t: 'accept' });
@@ -2389,6 +2389,16 @@ describe('GH-2250: the first missed Accept of a day carries no wait (the lead, 2
     const again = await q.join(1, { requeue: tokenIn(A.ws) });
     expect(lastOf(again.ws, 'closed')).toBeUndefined();
     expect(att(again.ws)?.q?.at, 'the wait before the miss is not given back').toBe(q.clock.t);
+  });
+
+  it('a page opened before the reason existed is told a cooldown with no time, and may search again at once', async () => {
+    const q = await makeQueue();
+    const { A, told } = await miss(q, { old: true });
+    expect(told).toEqual({ t: 'closed', reason: 'cooldown' });
+    expect(A.ws.closed).not.toBeNull();
+    const again = await q.join(1, { old: true });
+    expect(lastOf(again.ws, 'closed')).toBeUndefined();
+    expect(await rowOf(q, 1)).toMatchObject({ cd_until: 0, rung: 0 });
   });
 
   it('the second that day waits 1 minute and the third 2; the next day has a free one again', async () => {

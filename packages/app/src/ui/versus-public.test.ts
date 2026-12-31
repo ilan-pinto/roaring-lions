@@ -248,7 +248,7 @@ describe('the socket', () => {
 
   it('joins with the build, the ticked sides and maps, and nothing else', async () => {
     const { s } = await searching();
-    expect(s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] }]);
+    expect(s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true }]);
   });
 
   it('a socket that closes before it says anything is Closed, unreachable, with the computer and a friend', async () => {
@@ -420,7 +420,7 @@ describe('Find another opponent searches at once', () => {
     expect(q(h.stage, '.rl-versus__public-search')).toBeNull();
     expect(h.sockets).toHaveLength(1);
     h.sockets[0]!.open();
-    expect(h.sockets[0]!.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['sarim'], maps: ['tel_marum'] }]);
+    expect(h.sockets[0]!.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['sarim'], maps: ['tel_marum'], missed: true }]);
     expect(member).toHaveBeenCalledTimes(1);
     // Cancel is Set up, as in any search.
     click(h.stage, '.rl-versus__public-cancel');
@@ -499,7 +499,7 @@ describe('Found', () => {
     expect(no).not.toBeNull();
     no!.click();
     await flush();
-    expect(h.s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'] }]);
+    expect(h.s.msgs()).toEqual([{ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true }]);
     expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-accept')?.disabled).toBe(false);
     expect(q<HTMLButtonElement>(h.stage, '.rl-versus__public-decline')?.disabled).toBe(false);
   });
@@ -516,7 +516,7 @@ describe('Found', () => {
     click(h.stage, '.rl-versus__public-cancel');
     await pressSearch(h.stage);
     h.sockets[1]!.open();
-    expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], requeue: 'wait-tok' });
+    expect(h.sockets[1]!.msgs()[0]).toEqual({ t: 'join', build: 'b1+abc', sides: ['kdf', 'sarim'], maps: ['beit_sahwan_outskirts', 'tel_marum', 'wadi_tarfan', 'milh_flats'], missed: true, requeue: 'wait-tok' });
   });
 });
 

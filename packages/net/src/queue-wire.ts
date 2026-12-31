@@ -36,7 +36,8 @@ export type QueueClosedReason =
   | 'replaced' | 'rate' | 'bad';
 
 export type QueueClientMsg =
-  | { t: 'join'; build: string; sides: QueueSide[]; maps: CasualMap[]; requeue?: string }
+  /** `missed`: this page can read the reason `missed`. One opened before it existed does not say so, and is told `cooldown` with no time. */
+  | { t: 'join'; build: string; sides: QueueSide[]; maps: CasualMap[]; requeue?: string; missed?: true }
   | { t: 'accept' }
   | { t: 'decline' }
   | { t: 'leave' };
