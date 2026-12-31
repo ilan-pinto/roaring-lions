@@ -78,7 +78,10 @@ const MTRI = 1e6;
  * the north-west corner, so the seat view must cull it away and the centre only partly sees it.
  */
 function rujmWithDitch(): MapJson {
-  const base = maps.rujm_sawda as MapJson;
+  // Without the map's later `land` look (GH-3395): this pins chunking on the old Rujm, and the look's round cut rock adds
+  // decor batches of its own (terrain draws a whole-map view 19 -> 30..38), which no ditch or chunk has a part in.
+  const base = { ...(maps.rujm_sawda as MapJson) } as MapJson & { land?: unknown };
+  delete base.land;
   const rows = base.rows.map((r) => r.split(''));
   for (let i = 10; i < 70; i++) {
     rows[62][i] = 'd';

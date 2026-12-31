@@ -30,6 +30,7 @@
  * against no top is no longer drawn at the top's height (`terrain/cliff.ts` `cliffSliver`). The four Tel Marum maps' rock
  * has strong round ends as well (`land.outline`), and the walls of `tel_marum_1` and `tel_marum_3` sweep in curves. No
  * other entry moved.
+ * `rujm_sawda` was recorded again for GH-3395 (31 Dec 2026): its `land` block draws cut cliffs and a basalt desert.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map
