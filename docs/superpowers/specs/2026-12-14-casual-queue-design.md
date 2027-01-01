@@ -219,10 +219,10 @@ rule of `cron-budget.test.ts` and `claim-budget.test.ts`).
 (4 rows a pairing; **as built, GH-2892: none of their own, and per MEMBER only**: the count is the `offer` rows' `day` column with their member hashes, kept for the UTC day and swept after it, and a refunded room drops out of it by its `outcome`; the per-`netKey` count is dropped from this slice by the lead's ruling of 21 Dec 2026, and no stored row carries an address key), the started-match count for the newcomer pool, `busy` (a member in a live public room), the requeue nonces it
 has spent, and the daily public count. Rows are keyed by an HMAC of the member id under a key derived from `TICKET_SECRET`, never
 the raw id, and the object's daily alarm deletes what has expired: nonces after 10 minutes, cooldowns after an hour without a new
-one, daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
+one (the clean-up is hourly, so within two hours), daily counts after the UTC day, `busy` after 35 minutes. The started count is the only row kept longer: it stops at 5 and is
 KEPT there, swept after 180 days without a match (slice 1 as built: a deleted row would read 0, and a member who voided every
 match would be a newcomer again, against §2.2). An account deletion therefore leaves the day's hashed counts and at most one
-started-count row (an HMAC and a number, which nothing links back to a deleted member), for at most 180 days; the slice 4
+started-count row (an HMAC, a number and the day the last match started, which nothing links back to a deleted member), for at most 180 days; the slice 4
 `/privacy` paragraph says so. Entries never touch storage: they live in socket
 attachments (at most 2 KiB each). PR 1894's model pins at most 2 rows and 1 alarm a pairing for the entry side, with the "lazy
 alarm" rule: a pending alarm that is no later than the wanted moment is left alone.
@@ -413,8 +413,8 @@ Each limit sits where it is cheapest to apply. Values are starting values; the l
 | Account age | game Worker | not asked (GH-3241) |
 
 **Not stored:** no address (only the daily keyed hash, in the entry for the wait and in the object's daily count), no continent,
-nothing in a URL. `/privacy` gains a paragraph for the queue: the hashed address and daily counts (kept a day), cooldowns (an
-hour), and the identity lock (§7, its term). That text is part of slice 4.
+nothing in a URL. `/privacy` gains a paragraph for the queue: the hashed address and daily counts (kept a day), cooldowns (up to
+two hours), and the identity lock (§7, its term). That text is part of slice 4.
 Public docs name limits and policies, never a method for defeating them (the PM design's §3.3).
 
 ---
