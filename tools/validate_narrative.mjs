@@ -21,7 +21,7 @@ const MAX_SAY_LENGTH = 240;
 /** `$defs/say`'s own `speaker` enum in mission.schema.json, copied here for
  *  the same reason MAX_SAY_LENGTH is: a direct, importable test rather than
  *  one that can only be exercised through ajv. */
-const LEGAL_SPEAKERS = new Set(['shai', 'idit', 'net', 'enemy']);
+const LEGAL_SPEAKERS = new Set(['shai', 'idit', 'gal', 'net', 'enemy']);
 
 /**
  * Every `group` any placement in this mission declares -- enemy garrison,

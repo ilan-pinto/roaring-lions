@@ -29,9 +29,12 @@ describe('campaignComplete', () => {
 });
 
 describe('closingExchange', () => {
-  it('speaks on the victory that finishes the campaign: Idit, Shai, alternating', () => {
+  it('speaks on the victory that finishes the campaign: Gal, Shai, Shai, Gal (GH-2176)', () => {
     const lines = closingExchange(world, allButLast, everything, 'victory');
-    expect(lines?.map((l) => l.speaker)).toEqual(['idit', 'shai', 'idit', 'shai']);
+    expect(lines?.map((l) => l.speaker)).toEqual(['gal', 'shai', 'shai', 'gal']);
+    // Line 3 is Shai owning the number, and line 4 is Gal's, to him.
+    expect(lines?.[2]?.text).toContain('because I would not');
+    expect(lines?.[3]?.text).toContain('sir');
     expect(lines?.map((l) => l.text)).toEqual([1, 2, 3, 4].map((n) => t(`debrief.closing.${n}`)));
     // Every line is a real catalogue entry, not a key echoed back.
     for (const l of lines ?? []) expect(l.text).not.toMatch(/^debrief\.closing/);

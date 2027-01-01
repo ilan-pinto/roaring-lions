@@ -4529,7 +4529,8 @@ for (const missionId of missionOrder) ladderCredits += missionCredits.get(missio
 // playtest of its base (dev 1676c8bc8, seed 424242). One mission moves: beit_sahwan_breach 190 -> 200, the loaned medic squad survives. Over the 30 swept seeds the plan's own losses do not move (3.23 a run
 // with and without the wire). Stars (113) did not move. Was 11269. `CAMPAIGN_CREDITS` moves with it. No `min_win_seconds` floor moved.
 // epoch-close (epoch 12): -128, 11279 -> 11151 (GH-3293: teams on foot have bodies). Moved: beit_sahwan_4_subterranean: 230 -> 220; beit_sahwan_breach: 200 -> 190; bir_tarsha_2_foothold: 164 -> 174; bir_tarsha_4_clearance: 295 -> 305; deir_amun_2_foothold: 247 -> 237; ein_qasab_3_buildup: 155 -> 145; jurf_nadi_2_foothold: 185 -> 165; jurf_nadi_3_clearance: 200 -> 199; mina_sahil_2_clearance: 210 -> 226; qarn_hadid_2_foothold: 220 -> 210; qarn_hadid_3_clearance: 219 -> 206; qasr_liwan_4_clearance: 230 -> 220; tel_marum_2_foothold: 218 -> 228; umm_zeitoun_1_recon: 248 -> 238; umm_zeitoun_2_buildup: 240 -> 230; umm_zeitoun_3_clearance: 290 -> 280; umm_zeitoun_4_clearance: 245 -> 225; wadi_halam_5_depot: 200 -> 170. Was 11279. `CAMPAIGN_CREDITS` moves with it.
-const LADDER_CREDITS = 11151;
+// epoch-close (epoch 13): -20, 11151 -> 11131 (a unit built at a camp takes the exit if nobody stands there, else the nearest clear place beside it (GH-3294), where every build used to appear on the one exit tile. Missions with a camp play differently. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.). Moved: deir_amun_2_foothold: 237 -> 247; jurf_nadi_4_subterranean: 225 -> 195. Was 11151. `CAMPAIGN_CREDITS` moves with it.
+const LADDER_CREDITS = 11131;
 
 console.log(`credit ladder: ${ladderCredits} over ${missionOrder.length} missions`);
 if (ladderCredits !== LADDER_CREDITS) {

@@ -20,14 +20,13 @@
     },
     {
       "id": "advance",
-      "reveal": ["orders", "hint"],
+      "reveal": ["orders", "hint", "feed"],
       "await": { "kind": "intent", "intent": "order" },
       "focus": { "kind": "marker", "marker": "field" },
       "nudge_after_s": 15
     },
     {
       "id": "make_contact",
-      "reveal": ["feed"],
       "await": {
         "kind": "all_of",
         "of": [

@@ -501,7 +501,7 @@ What this does not close, each measured or constructed:
 
 - the starting layout's overflow;
 - the enemy and civilian spread;
-- production at a camp exit (today every build spawns on `structureExit` and stacks until it moves);
+- production at a camp exit (as built, GH-3294: "Coming out" below);
 - unloading;
 - leaving a building;
 - surfacing at a vent;
@@ -518,6 +518,18 @@ lattice outward, each ring visited clockwise from north. A candidate is taken wh
 - its body clears every living participant within reach by the pair distance.
 
 The first candidate that passes wins. Reach is 6 tiles for a soft (mid-mission) spawn and 12 for a start.
+
+**Coming out (GH-3294, the first part of S6 as built).** A ring walked clockwise from north is not the same walk at the
+other end of a mirrored map, so a camp there would have set its units down in a different pattern. The helper
+takes one more argument, `out`, the heading the unit comes out along: each ring is then a fan, the lattice point
+`out` looks at and one step to either side in turn, and a map and its half-turn twin give half-turn twins. With
+`out` it also refuses the line between a closed tile and an open one, a tile with a wheeled barrier, and a place
+whose walk is more than one tile longer than the straight way (being reachable is not enough: the first form put
+men across a wall when a way round it fitted in the window), and takes
+a hull whose middle is off its centre as reaching its longer way both ways (both camps build facing the same way,
+which is not the twin's facing). Without `out`, which is what every start uses, the search is the one above, to
+the bit.
+
 **With no candidate, the requested point is used: today's behaviour, never a refusal, never a throw** for a
 soft spawn.
 

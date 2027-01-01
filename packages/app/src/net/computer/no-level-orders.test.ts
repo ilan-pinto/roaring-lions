@@ -26,7 +26,9 @@ const CAMP_ROOM: OfflineRequest = { map: 'wadi_tarfan', matchup: 'kdf', winMode:
 /** FNV-1a over the text of every command the computer seat released, each with the tick of its frame. */
 function ordersOf(req: OfflineRequest, ticks: number): { hash: number; count: number } {
   const { transport, config, computer } = offlineMatch(req);
-  const w = buildMatchWorld(config);
+  // GH-3508: the medics are taken out. These numbers pin the COMMANDER, and a unit more on the field is not a change to it; the
+  // same literals hold without them, so the medic is all that moved.
+  const w = buildMatchWorld({ ...config, seats: config.seats.map((s) => ({ ...s, medic: undefined })) as typeof config.seats });
   transport.attach(w);
   let hash = 0x811c9dc5;
   let count = 0;
