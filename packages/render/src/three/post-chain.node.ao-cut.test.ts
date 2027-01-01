@@ -51,7 +51,7 @@ async function cutBuilding(opts: { holes: boolean }) {
 
 const ctxFor = (deps: NodeAoDeps, scene: THREE.Scene) => ({
   input: deps.TSL.vec4(0.5, 0.5, 0.5, 1) as never,
-  scenePass: {} as never,
+  scenePass: { getTextureNode: () => deps.TSL.texture(new THREE.DepthTexture(1, 1)) } as never,
   TSL: deps.TSL,
   scene,
   camera: new THREE.OrthographicCamera(),

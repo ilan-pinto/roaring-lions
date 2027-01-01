@@ -1,8 +1,0 @@
-{
-  "$comment": "GH-3322 and GH-3341, one line for both. The lead approved it word for word on 31 Dec 2026 (ruling on GH-3341).",
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "Units now get past a knocked-out vehicle that was heading for the same place, or stop beside it if it lies there. They used to stop behind it for good."
-  ]
-}

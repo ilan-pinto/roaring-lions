@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { firePointOnMap, parseFireExtras } from './fire-points';
+import { firePointOnMap, launchPoints, parseFireExtras } from './fire-points';
 import { MESH_SCALE, meshYawFromFacing } from './mesh-anim';
 
 describe('rl_fire', () => {
@@ -11,6 +11,27 @@ describe('rl_fire', () => {
     expect(warn).toHaveBeenCalledTimes(2);
     expect(parseFireExtras(undefined, 'x.glb')).toBeUndefined();
     warn.mockRestore();
+  });
+
+  it('reads a standing pair whole, or not at all', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const standing = { muzzle: [1, 5, 3], backblast: [0, 5, 3] };
+    expect(parseFireExtras({ muzzle: [1, 2, 3], standing }, 'x.glb')).toEqual({ muzzle: [1, 2, 3], standing });
+    expect(warn).not.toHaveBeenCalled();
+    for (const bad of [null, 4, { muzzle: [1, 5, 3] }, { backblast: [0, 5, 3] }, { muzzle: [1, 5], backblast: [0, 5, 3] }]) {
+      expect(parseFireExtras({ muzzle: [1, 2, 3], standing: bad }, 'x.glb')).toEqual({ muzzle: [1, 2, 3] });
+    }
+    expect(warn).toHaveBeenCalledTimes(5);
+    warn.mockRestore();
+  });
+
+  it('launches from the standing pair in a building only, and keeps the rest', () => {
+    const down = { muzzle: [1, 2, 3], backblast: [0, 2, 3], base: [0, 0, 1] } as const;
+    const standing = { muzzle: [1, 5, 3], backblast: [0, 5, 3] } as const;
+    expect(launchPoints({ ...down, standing }, false)).toEqual({ ...down, standing });
+    expect(launchPoints({ ...down, standing }, true)).toEqual({ muzzle: [1, 5, 3], backblast: [0, 5, 3], base: [0, 0, 1], standing });
+    expect(launchPoints(down, true)).toBe(down);
+    expect(launchPoints(undefined, true)).toBeUndefined();
   });
 
   // The oracle is three.js itself: the point the root's own matrix carries

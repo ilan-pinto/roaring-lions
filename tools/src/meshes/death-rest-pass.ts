@@ -32,6 +32,7 @@ import { ENGINEER_PRONE, proneBones, RIFLE_PRONE, SARIM_PRONE, SUPINE, SUPINE_HA
 import { addWornBack } from './motion/worn-back';
 import { addFronts, frontBones, KIT_FRONTS } from './motion/worn-front';
 import { addCloth } from './motion/headcloth';
+import { movingTracks } from './motion/goes-later';
 import { PosedMesh } from './motion/posed-mesh';
 import { clipRange, Rig, tracksOf } from './motion/rig';
 import { restDeaths, type RestedFigure, type RestTeam } from './motion/death-rest';
@@ -96,6 +97,15 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     // The boot of the first lay in the second's helmet.
     goesOn: { 'fall/gre0': [0, 0.14] },
     goesOnS: { 'fall/gre0': [0.3, 1] },
+    // GH-3115: 0.15 and 0.35 s after the first, where the bought falls had them 0.08 apart, and nobody's legs in the air.
+    later: { 'fall/gre1': 0.0625, 'fall/gre2': 0.1875 },
+    bootsDownS: { 'fall/gre0': 1.8, 'fall/gre1': 1.95, 'fall/gre2': 2.15 },
+    // As they lay on the sheet of GH-1572: with the falls moved the search would choose again.
+    approved: {
+      'fall/gre0': { side: -1, yaw: 260, dx: -0.2, dz: -0.1 },
+      'fall/gre1': { side: -1, yaw: 230, dx: -0.1, dz: -0.15 },
+      'fall/gre2': { side: -1, yaw: 210, dx: -0.5, dz: -0.05 },
+    },
   },
   mortar_team: {
     kit: false,
@@ -106,10 +116,18 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
     clips: [['fall', 'wreck']],
     prone: { fall: SUPINE_HANDS },
     goesOn: { 'fall/mtr_crew0': [-0.32, -0.18], 'fall/mtr_crew1': [0.575, 0.35], 'fall/mtr_no3': [-0.61, 0.05] },
-    goesOnS: { 'fall/mtr_crew0': [0.3, 1.3], 'fall/mtr_crew1': [0.3, 1.35], 'fall/mtr_no3': [0.3, 1.3] },
-    // Once his hand has hit the ground: the carbine is a hand's breadth up at most then, and slow. The swing before it is no moment to open it.
-    letsGoS: { 'fall/mtr_crew0': [1.33, 1.46], 'fall/mtr_crew1': [1.24, 1.38], 'fall/mtr_no3': [1.39, 1.54] },
-    setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.8, toS: 1.2 },
+    goesOnS: { 'fall/mtr_crew0': [0.3, 1.36], 'fall/mtr_crew1': [0.3, 1.35], 'fall/mtr_no3': [0.35, 1.38] },
+    // GH-3115, as the Grenadiers. The first man down is crew1; his right boot is home early, before his shin would sweep the mortar.
+    later: { 'fall/mtr_crew0': 0.0625, 'fall/mtr_no3': 0.1875 },
+    bootsDownS: { 'fall/mtr_crew1': 1.6, 'fall/mtr_crew0': 1.95, 'fall/mtr_no3': 2.15 },
+    // About when his hand has hit the ground: the carbine is a hand's breadth up at most then, and slow. The swing before it is no moment to open it.
+    letsGoS: { 'fall/mtr_crew0': [1.2, 1.75], 'fall/mtr_crew1': [1.24, 1.38], 'fall/mtr_no3': [1.4, 1.95] },
+    approved: {
+      'fall/mtr_crew0': { side: -1, yaw: 130, dx: -0.55, dz: -0.1 },
+      'fall/mtr_crew1': { side: -1, yaw: 100, dx: -0.45, dz: -0.15 },
+      'fall/mtr_no3': { side: -1, yaw: 150, dx: -0.55, dz: -0.05 },
+    },
+    setDown: { prefix: 'mtr_no3', bone: 'bag', by: [0.5, 0.4], yawDeg: 30, fromS: 0.99, toS: 1.39 },
   },
   sarim_rifles: {
     kit: false,
@@ -136,7 +154,7 @@ export const REST_TEAMS: Readonly<Record<string, RestTeam & { readonly kit: bool
 export const REST_IO = (): NodeIO => new NodeIO().registerExtensions(ALL_EXTENSIONS);
 
 /** The tracks the pass may write, as `clip/node.path`. */
-export function restTracks(team: RestTeam & { readonly shreds?: number }): Set<string> {
+export function restTracks(team: RestTeam & { readonly shreds?: number }, doc: Document): Set<string> {
   return new Set(team.clips.flatMap((pair) => pair.flatMap((clip) => team.figures.flatMap(({ prefix }) => [
     'root.translation', 'weapon.translation', 'weapon.rotation',
     ...(team.prone?.[pair[0]] ? proneBones(team.prone[pair[0]]).map((b) => `${b}.rotation`) : []),
@@ -146,7 +164,11 @@ export function restTracks(team: RestTeam & { readonly shreds?: number }): Set<s
     ...(team.setDown?.prefix === prefix ? [`${team.setDown.bone}.translation`, `${team.setDown.bone}.rotation`] : []),
     ...(team.cloth ? ['cloth.translation', 'cloth.rotation'] : []),
     ...(team.shreds ? ['shreds.translation', 'shreds.rotation'] : []),
-  ].map((track) => `${clip}/${prefix}_${track}`)))));
+  ].map((track) => `${clip}/${prefix}_${track}`)))).concat(team.clips.flatMap(([fall]) => team.figures.flatMap(({ prefix }) => [
+    // Later than he was, every track of his that moves; with his boots on the ground, the feet as well. In the fall alone: he lies as he lay.
+    ...(team.later?.[`${fall}/${prefix}`] ? movingTracks(doc.getRoot().listAnimations().find((a) => a.getName() === fall)!, prefix).map((track) => `${fall}/${track}`) : []),
+    ...(team.bootsDownS?.[`${fall}/${prefix}`] ? ['L', 'R'].map((x) => `${fall}/${prefix}_foot_${x}.rotation`) : []),
+  ]))));
 }
 
 export function restTeam(doc: Document, id: string): RestedFigure[] {
@@ -264,7 +286,7 @@ export async function restFile(file: string, id: string, original: Uint8Array = 
   if (team.fronts) addFronts(before, team.figures.map((f) => f.prefix), team.fronts, team.clips.flat());
   if (team.wornBack) addWornBack(before, team.wornBack, team.clips.flat());
   if (team.shreds) addShreds(before, team.figures.map((f) => f.prefix), team.shreds, team.clips.flat());
-  faults.push(...restProof(before, after, restTracks(team)));
+  faults.push(...restProof(before, after, restTracks(team, before)));
   if (faults.length > 0) throw new Error(`death rest: ${id} failed its byte proof:\n  ${faults.slice(0, 20).join('\n  ')}`);
   writeFileSync(file, written);
   return rested;
