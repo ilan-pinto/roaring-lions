@@ -10316,7 +10316,7 @@ fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabl
 .rl-loading__box--field .rl-loading__face-img {
   object-position: 50% 8%;
 }
-/* The five answers (`briefing-glance.ts`). */
+/* The briefing's answers (`briefing-glance.ts`). */
 .rl-glance {
   margin: 0;
   display: grid;
@@ -10342,6 +10342,7 @@ fieldset:disabled .rl-specials__row { cursor: not-allowed; opacity: var(--disabl
   padding-top: calc(var(--s2) + 0.2rem);
 }
 .rl-glance__k--matters { color: var(--commend); }
+.rl-glance__k--lose,
 .rl-glance__k--avoid { color: var(--bad-text); }
 .rl-glance__v {
   font-family: var(--font-body);

@@ -1890,8 +1890,6 @@
   "glance.matters.carries": "La tercera estrella exige {list}; pasa a una misión posterior",
   "glance.matters.carriesMany": "La tercera estrella exige los {n} objetivos opcionales que pasan a una misión posterior",
   "glance.avoid.zone": "No abrir fuego en {place}",
-  "glance.avoid.conduct": "Una Conducta inferior a {n} termina la misión",
-  "glance.avoid.deadline": "Límite de {clock} para «{text}»",
   "glance.clock.deadline": "límite de {clock}",
   "glance.clock.endure": "resistir {clock}",
   "ground.start": "Inicio",

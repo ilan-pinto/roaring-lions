@@ -46,9 +46,29 @@ export type BriefingObjective = GlanceObjective & { target?: string; zone?: stri
  *  function (GH-3258), because the list was written out inline in main.ts and left an escort's `zone` behind, so the briefing
  *  could not mark where an escort goes whatever `groundMarks` did. */
 export function briefingObjectives(
-  objectives: readonly { type: string; primary: boolean; carries?: boolean; text?: string; seconds?: number; target?: string; zone?: string }[]
+  objectives: readonly {
+    type: string;
+    primary: boolean;
+    carries?: boolean;
+    text?: string;
+    seconds?: number;
+    target?: string;
+    zone?: string;
+    threshold?: number;
+    fail_after_losses?: number;
+  }[]
 ): BriefingObjective[] {
-  return objectives.map((o) => ({ type: o.type, primary: o.primary, carries: o.carries, text: o.text, seconds: o.seconds, target: o.target, zone: o.zone }));
+  return objectives.map((o) => ({
+    type: o.type,
+    primary: o.primary,
+    carries: o.carries,
+    text: o.text,
+    seconds: o.seconds,
+    target: o.target,
+    zone: o.zone,
+    threshold: o.threshold,
+    failAfterLosses: o.fail_after_losses,
+  }));
 }
 
 /** One side of a mark, in tile units, and which way the mark's ground lies from it. */

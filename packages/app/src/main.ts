@@ -3379,6 +3379,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             beats: m.briefing ? briefingBeats(m.briefing) : [],
             sections,
             objectives: glanceObjectives,
+            timeLimitS: (m as { time_limit_s?: number }).time_limit_s,
             roe: m.roe,
             zoneName: briefPlaces.zone,
           }),

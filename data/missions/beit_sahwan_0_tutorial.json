@@ -115,8 +115,8 @@
       "id": "contact_east",
       "label": "Movement in the open to the east",
       "on": {
-        "kind": "zone_entered",
-        "zone": "z_field"
+        "kind": "timer_s",
+        "value": 15
       },
       "do": {
         "kind": "spawn",
