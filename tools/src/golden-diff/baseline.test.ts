@@ -902,8 +902,8 @@ describe('BASELINES layerChecks', () => {
       'soft-smoke': {
         // GH-1873: ci.yml run 46055616289 attempts 1-2 and run 46059436724 attempt 2, linux-x64-swiftshader, world view, bit-identical.
         'soft-depth': { px: 2641, mean: 0.229 },
-        // GH-3507, 1 Jan 2027: one local load (Mac, SwiftShader), world view. PROVISIONAL: the smallest of three CI readings replaces it.
-        bloom: { px: 1619, mean: 0.6722 },
+        // GH-3507, 1 Jan 2027: ci.yml run 53177758929 and the three captures of bless run 53177756650, linux-x64-swiftshader, world view, all the same.
+        bloom: { px: 1869, mean: 0.7501 },
       },
       quiet: {
         // L1 (GH-943), 2 Nov 2026: relief-read-signal.ts --layers=environment, 3 fresh-page runs, bit-identical.
@@ -1567,7 +1567,7 @@ describe('report-only layer checks (GH-2170)', () => {
     const found = Object.entries(BASELINES).flatMap(([id, spec]) => (spec.layerChecks ?? []).filter((c) => c.layer === 'bloom' && c.kind !== 'zero').map((c) => ({ id, c })));
     expect(found.map((f) => f.id)).toEqual(['soft-smoke']);
     const c = found[0].c;
-    expect([c.minDiffPixels, c.minMeanAbsChannelDelta, c.reportOnly, c.holdHidden]).toEqual([539, 0.224, undefined, undefined]);
+    expect([c.minDiffPixels, c.minMeanAbsChannelDelta, c.reportOnly, c.holdHidden]).toEqual([623, 0.25, undefined, undefined]);
     expect(c.arms).toEqual(['legacy']);
     expect(votingFailures(evaluateLayerCheck(summary({ diffPixels: 0, meanAbsChannelDelta: 0 }), c)).length).toBeGreaterThan(0);
   });

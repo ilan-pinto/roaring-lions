@@ -402,7 +402,7 @@ reasoning and superseded statements behind them, unedited. Nothing here has been
 - No parked vehicle replaces the hand weapons at this view and zoom: 16 facings of seven types, best single copy 13 px,
   none blooming. A zoomed or driven subject is untried (`hdr-gains.ts`: a lined-up Lavi barrel is 1.49 at zoom 3).
 - The one POSITIVE bloom check is `soft-smoke`'s (GH-3507): a seventh grenade landing the scene places itself, two frames old,
-  so its fire is still hot (1619 px / 0.6722 locally; 0 with the bloom strength at 0, and 0 once the landing is 12 frames old).
+  so its fire is still hot (1869 px / 0.7501 on CI, floors a third of that; 0 with the bloom strength at 0, and 0 once the landing is 12 frames old).
   Until 1 Jan 2027 it was `aftermath`'s, on light nobody had placed: the sandbox force shot one militia cell between ticks 137
   and 200, and the one frame drawn after the step to tick 300 still held every muzzle flash of it at age 0 (the GH-2141 defect).
   The stored pictures of `aftermath` and `rubble` were washed orange by them, and moved when a missile's speed did. `QARN_CLEAR`

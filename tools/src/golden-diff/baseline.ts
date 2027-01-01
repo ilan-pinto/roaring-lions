@@ -2035,14 +2035,15 @@ const BASELINES_DECLARED: Readonly<Record<string, BaselineSpec>> = {
         arms: ['legacy'],
         // The world view only, like `soft-depth`: the landing stands in it, and the HUD takes no bloom.
         region: { x: 0, y: 48, w: 1170, h: 852 },
-        minDiffPixels: 539,
-        minMeanAbsChannelDelta: 0.224,
+        minDiffPixels: 623,
+        minMeanAbsChannelDelta: 0.25,
         rationale:
           'GH-3507 (1 Jan 2027): the one POSITIVE bloom question, asked on a bright thing this scene places itself: the seventh grenade landing, ' +
           'just down, its fire still hot. A dead bloom pass passes every zero check. It was asked on `aftermath` (GH-3183), whose light was the ' +
-          'muzzle flashes of a sandbox fight that was over, drawn by the GH-2141 defect; nobody fires there now. PROVISIONAL floor, a third of ' +
-          'one local reading (a Mac, ANGLE on SwiftShader, 1400x900): 1619 px / 0.6722. The final one is a third of ' +
-          'the smallest of three CI readings. WATCHED GOING RED: BLOOM_STRENGTH = 0 in `bloom-spec.ts` reads 0 px / 0.0000. At 12 frames ' +
+          'muzzle flashes of a sandbox fight that was over, drawn by the GH-2141 defect; nobody fires there now. Floors a third ' +
+          'of four CI readings, all the same, 1869 px / 0.7501, rounded down (623, 0.25): ci.yml run 53177758929 and the three captures of ' +
+          'bless run 53177756650 (linux-x64-swiftshader, 1400x900, targetTick 300). WATCHED GOING RED on a local page (Mac, SwiftShader; ' +
+          '1619 px / 0.6722 there): BLOOM_STRENGTH = 0 in `bloom-spec.ts` reads 0 px / 0.0000. At 12 frames ' +
           'instead of 2 the landing has cooled and it reads 0 px too. Legacy arm only: the node arms have not been read.',
       },
     ],
