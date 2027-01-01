@@ -2415,6 +2415,15 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
       plate: commanderData.people.idit.plate,
       portrait: commanderPortraitUrl(commanderData.people.idit.portrait),
     },
+    ...(commanderData.people.gal
+      ? {
+          gal: {
+            name: commanderData.people.gal.name,
+            plate: commanderData.people.gal.plate,
+            portrait: commanderPortraitUrl(commanderData.people.gal.portrait),
+          },
+        }
+      : {}),
     enemy: {
       portrait: commanderPortraitUrl(villainPortrait(commanderData, enemyRegion?.id)),
     },
@@ -7392,7 +7401,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
                 name: localizedUnit(u).name ?? u.id,
                 unlock: kdfUnlockGate(u, boughtUnits),
               }));
-            const tier = tierLine(runtime.stars);
+            const tier = tierLine(runtime.stars, mission);
             const promotion = mev.result === 'victory' ? promotionAfter(commanderData, worldData, missionId) : null;
             // The end of the war: said on the report of the victory that
             // finished the campaign, and never again (`campaign-close.ts`).
