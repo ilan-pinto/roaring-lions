@@ -350,7 +350,7 @@ function deploySpread(choice: DeployChoice, deployButton: HTMLButtonElement): HT
 }
 
 /**
- * The Field order briefing (GH-417, direction A, ruled 7 Oct): the five-row
+ * The Field order briefing (GH-417, direction A, ruled 7 Oct): the six-row
  * glance card, the marked ground and the force as places. Derived by
  * `main.ts` from data the mission already declares (`briefing-glance.ts`,
  * `ground-marks.ts`); absent for a sandbox, which keeps the plain screen.

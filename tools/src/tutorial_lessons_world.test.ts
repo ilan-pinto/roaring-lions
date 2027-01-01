@@ -553,9 +553,14 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
   // cleared in 94.6 s and 49.9 s. 1 and 20 still clear on the mortar's own bill.
   // GH-1408: they waited on a man left on the range; reading the clinic alone
   // they clear in 34.6 s and 12.05 s, so what they pin is the clinic, not the map.
+  // GH-1408: the first man then came to arrive on the clock, which re-rolls every
+  // walk, so the seeds below were measured again (90 seeds, both plays: beat 12
+  // releases on every seed that opens it). Each names the branch it witnesses:
+  // 17 and 18 an empty clinic, 5 and 20 the mortar's bill, 2 a wounded man, 23
+  // and leave_range 13 an enemy still on the range, 25 an empty field.
   const SECONDS = 300;
 
-  it.each([424242, 12])('seed %i: a player who empties the clinic is released once nobody is left at the clinic', (seed) => {
+  it.each([17, 18])('seed %i: a player who empties the clinic is released once nobody is left at the clinic', (seed) => {
     const r = clinicFirst(steps, seed, SECONDS);
     expect(r.took, 'beat 12 never released the player: nothing left for the mortar to bill').not.toBeNull();
     // 75.45 s and 49.85 s when the beat waited for the whole map.
@@ -564,7 +569,7 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
     expect(r.billed, 'a round was billed, so it may have ended on the roe event, not the field').toBe(false);
   });
 
-  it.each([1, 20])('seed %i: with enemies left by the clinic the mortar\'s own bill still ends it', (seed) => {
+  it.each([5, 20])('seed %i: with enemies left by the clinic the mortar\'s own bill still ends it', (seed) => {
     const r = clinicFirst(steps, seed, SECONDS);
     expect(r.took).not.toBeNull();
     expect(r.billed, 'the beat ended without a billed round').toBe(true);
@@ -576,9 +581,9 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
   // dev's census against this one: 10 released at 109.75 s against 49.8 s, 9 at 154.8 against 94.85, 424242 at 94.55 against
   // 75.45, every other seed the same (12 is held by a live digger crew on the range, not by its wounded). Pinned as a fact,
   // not a time: the beat ends while a wounded man is still down, which dev's census can never do.
-  // GH-1408: read at the clinic now, so the seed is one where the wounded man lies there: 12, not 10.
-  it('seed 12: the beat releases while a wounded man is still down: he no longer holds it until he bleeds out', () => {
-    const r = clinicFirst(steps, 12, SECONDS);
+  // GH-1408: read at the clinic now, so the seed is one where the wounded man lies there (2 since the first man's timer).
+  it('seed 2: the beat releases while a wounded man is still down: he no longer holds it until he bleeds out', () => {
+    const r = clinicFirst(steps, 2, SECONDS);
     expect(r.took, 'beat 12 never released the player').not.toBeNull();
     expect(r.atClinic).toBe(0);
     expect(r.down, 'no wounded man lay at the clinic when it released, so this seed proves nothing about him').toBeGreaterThan(0);
@@ -603,8 +608,8 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
   // nudge asks for can bill a round. Measured over 20 seeds of each play on dev: these two never cleared before the mission's
   // 720 s end (nudged for 435 s and 528 s), and five more sat 10 to 70 s under the nudge with nobody at the clinic.
   it.each([
-    [13, 'clear_all'],
-    [14, 'leave_range'],
+    [23, 'clear_all'],
+    [13, 'leave_range'],
   ] as const)('seed %i, %s: a player who empties the clinic is released though an enemy still lives on the range', (seed, play) => {
     const r = clinicFirst(steps, seed, SECONDS, play);
     expect(r.alive, 'the whole field was empty, so this seed proves nothing about the clinic alone').toBeGreaterThan(0);
@@ -616,7 +621,7 @@ describe('tutorial beat 12 when the clinic is cleared first (GH-2650)', () => {
   });
 
   it('control: the same player on steps with no field leaf is never released', () => {
-    const r = clinicFirst(withoutField(steps), 424242, SECONDS);
+    const r = clinicFirst(withoutField(steps), 25, SECONDS);
     expect(r.alive).toBe(0);
     expect(r.took).toBeNull();
   });
@@ -631,5 +636,54 @@ describe('the app feeds the field census to the tutorial (GH-1408)', () => {
     expect(src).toMatch(
       /fieldCensus\(sim\.state\.side,\s*sim\.state\.alive,\s*sim\.entityCount,\s*\(id\)\s*=>\s*sim\.outOfFight\(id\),\s*\{\s*zones:\s*map\.zones,\s*tileX:\s*\(id\)\s*=>\s*sim\.state\.posX\[id\]\s*>>\s*16,\s*tileY:\s*\(id\)\s*=>\s*sim\.state\.posY\[id\]\s*>>\s*16,?\s*\}\s*\)/
     );
+  });
+});
+
+// GH-1408: beat 4 names a man ("Someone is in the open ahead"). He used to be
+// spawned by a walk into `z_field`, a 5x7 patch, while beat 3 is passed by ANY
+// order, so a first order that missed the patch left beat 4 open with nobody on
+// the map and nothing but "skip tutorial" to leave it. He now arrives on the
+// mission clock, whatever the player did.
+describe('tutorial beat 4 after any first order (GH-1408)', () => {
+  const FIRST_ORDERS: [string, { x: number; y: number } | null][] = [
+    ['north', { x: 11, y: 16 }],
+    ['south', { x: 11, y: 32 }],
+    ['east, onto the marked ground', { x: 15, y: 24 }],
+    ['west', { x: 7, y: 24 }],
+    ['no order at all', null],
+  ];
+  const order = (w: World, tut: TutorialState, at: { x: number; y: number }): TutorialState => {
+    const intent: PlayerIntent = { kind: 'order', verb: 'attackMove', ids: [w.ids('inf_squad')[0]], x: at.x, y: at.y, append: false };
+    applyIntent(w.sim, intent, w.size);
+    return advance(tut, { kind: 'intent', intent }, w.sim.tickCount * MS_PER_TICK);
+  };
+
+  it.each(FIRST_ORDERS)('%s: the man is on the range by 16 s, and the beat can still be finished', (_name, to) => {
+    const w = world();
+    let tut = openAt('advance', 0);
+    if (to !== null) tut = order(w, tut, to);
+    while (w.sim.tickCount < 16 * TICKS_PER_SECOND) tut = step(w, tut);
+    // By where he stands, not by a head count: a squad sent south also sets off the camp's digger, who is not this man.
+    const man = livingEnemies(w).filter((e) => Math.abs(fx.toNumber(w.sim.state.posX[e]) - 26.5) < 1 && Math.abs(fx.toNumber(w.sim.state.posY[e]) - 24.5) < 1);
+    expect(man).toHaveLength(1);
+    expect(typeIdOf(w)(man[0])).toBe('digger_crew');
+    expect(tut.steps[tut.index].id).toBe(to === null ? 'advance' : 'make_contact');
+    // What the card then asks: a right-click past him.
+    tut = order(w, tut, { x: 28, y: 24 });
+    if (tut.steps[tut.index].id === 'advance') throw new Error('the order did not pass beat 3');
+    expect(runBeat(w, tut, 'make_contact', 90)).not.toBeNull();
+  });
+
+  // The feed line "Movement in the open to the east" is the trigger's label, and
+  // a line written while the feed is hidden is dropped (GH-345). So he must not
+  // arrive before a player can have reached the step that shows the feed, and
+  // that step must be no later than the one that sends the squad east.
+  // A player who takes longer than 15 s to reach it still misses the line; step 4's card says the same.
+  it('arrives after the opening seconds, with the feed shown from the step that sends the squad east', () => {
+    const w = world();
+    until(w, () => w.sim.tickCount >= 14 * TICKS_PER_SECOND, 20);
+    expect(livingEnemies(w)).toHaveLength(0);
+    const shownAt = steps.findIndex((s) => (s as { reveal?: string[] }).reveal?.includes('feed'));
+    expect(steps[shownAt].id).toBe('advance');
   });
 });

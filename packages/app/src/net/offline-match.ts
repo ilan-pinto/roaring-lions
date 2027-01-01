@@ -24,6 +24,10 @@ import { pickedOfflineSwaps, swapsAfterLevel } from './offline-swaps';
 export const HUMAN_SEAT: Seat = 0;
 export const COMPUTER_SEAT: Seat = 1;
 
+/** GH-3508: whether the computer's own KDF seat starts with a medic team too, as the player's does, so that playing Sarim against
+ *  it is not a different deal from playing KDF. Set `false` to give the player's seat alone. */
+export const COMPUTER_KDF_STARTS_WITH_MEDIC = true;
+
 export class OfflineMatchTransport implements MatchTransport, OfflineHandle {
   readonly local = true;
   readonly offline = true as const;
@@ -124,6 +128,8 @@ export function offlineConfig(r: OfflineRequest): MatchConfig {
     ...(kind === 'bot' ? handicap : {}),
     // GH-2202: the level's NAME rides the computer seat, so the config (a stored one, a replay) says which computer it played, `hard` included.
     ...(kind === 'bot' && r.level !== undefined ? { level: r.level } : {}),
+    // GH-3508: a KDF seat of a match against the computer starts with a medic team (Sarim has none).
+    ...(factions[s] === 'kdf' && (kind === 'human' || COMPUTER_KDF_STARTS_WITH_MEDIC) ? { medic: true as const } : {}),
   });
   const c = validateConfig({
     matchId: OFFLINE_CODE, code: OFFLINE_CODE, seed: r.seed, map: r.map, mode: 'versus',

@@ -80,6 +80,15 @@ function driveAway(w: World, id: number, x: number, y: number): void {
   expect(until(w, 2400, near), `unit ${id} drives from (${from}) to (${x},${y}); it is at (${tileOf(w, id)}), alive ${w.sim.state.alive[id]} moving ${w.sim.state.moving[id]}, goal closed ${w.sim.blocked[y * w.sim.width + x]}`).toBe(true);
 }
 
+/** Remove every own unit within 3 tiles of (x, y): the subject is the ground, and since GH-3294 a unit is not built onto a
+ *  tile somebody's body is in (`emergence.test.ts`). */
+function clearAround(w: World, x: number, y: number): void {
+  for (let i = 0; i < w.sim.entityCount; i++) {
+    const [tx, ty] = tileOf(w, i);
+    if (w.sim.state.side[i] === 0 && w.sim.state.alive[i] === 1 && Math.abs(tx - x) <= 3 && Math.abs(ty - y) <= 3) w.sim.debugKill(i);
+  }
+}
+
 /** Raise `work` at (x, y) and step until it stands on (cx, cy). */
 function raise(w: World, work: string, x: number, y: number, cx: number, cy: number): void {
   expect(w.rt.requestConstruct(work, x, y), `${work} may be placed at (${x},${y})`).toBe(true);
@@ -110,6 +119,7 @@ describe('GH-3309: a work raised over player_start no longer stops the mission a
         step(w, 600);
       }
       raise(w, c.work, c.at[0], c.at[1], c.start[0], c.start[1]);
+      clearAround(w, c.east[0], c.east[1]);
 
       const squad = build(w, 'inf_squad', 0);
       expect(tileOf(w, squad)).toEqual(c.east);
@@ -126,6 +136,7 @@ describe('GH-3309: a work raised over player_start no longer stops the mission a
     // Stronger than a player can manage (works may not seal a passage): every tile within 3 of the start is closed.
     const w = world('umm_zeitoun_4_clearance');
     for (let y = 42; y <= 47; y++) for (let x = 21; x <= 27; x++) w.sim.setBlocked(x, y, true);
+    clearAround(w, 24, 41);
     const jeep = build(w, 'jeep_shoded', 0);
     // The start is (24,45) and the block reaches rows 42..47: the nearest open tiles are three rows off (south is off
     // the map, so north (24,41)... and west (20,45) are both 4 away; north has the lower index).

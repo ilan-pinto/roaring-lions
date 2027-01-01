@@ -38,6 +38,11 @@ export interface SeatConfig {
    *  standard force, as every match before it; an empty list is refused, so "none" has one spelling. Which unit a special
    *  replaces is the app's and the data's (`data/computer/swaps.json`, `offline-swaps.ts`): this names the specials and nothing else. */
   swaps?: string[];
+  /** GH-3508 (the lead's ruling of 1 Jan 2027: matches against the computer also start with a medic; online matches stay as they
+   *  are): this seat's placed force has a medic team on top of its table. Only on a KDF seat of an offline match against the
+   *  computer (`offlineMedicAllowed`); `offlineConfig` writes it, so a stored config or a replay rebuilds the same world.
+   *  Strictly `true`; absent is the force as it always was. */
+  medic?: true;
   player: string;
   callsign: string;
   kind: 'human' | 'bot';
@@ -594,6 +599,18 @@ export function offlineSwapsAllowed(c: Pick<MatchConfig, 'matchId' | 'code' | 'm
   return (seat.swaps ?? []).every((id) => humans.has(id));
 }
 
+/**
+ * GH-3508: THE ROOM GUARD for a seat's `medic`, net's half. Only an offline match against the computer (a versus config whose
+ * `matchId` and `code` are both `OFFLINE_MATCH_CODE`, one human seat and one bot seat) may carry it, and only on a KDF seat (Sarim
+ * has no medic). No room's code is the offline one, so a room config, a lobby message or a room's replay that carries the field
+ * fails `validateConfig`.
+ */
+export function offlineMedicAllowed(c: Pick<MatchConfig, 'matchId' | 'code' | 'mode' | 'seats'>, seat: SeatConfig): boolean {
+  const other = c.seats.find((s) => s !== seat);
+  return c.mode === 'versus' && c.matchId === OFFLINE_MATCH_CODE && c.code === OFFLINE_MATCH_CODE &&
+    seat.faction === 'kdf' && other !== undefined && seat.kind !== other.kind;
+}
+
 function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
   if (typeof v !== 'object' || v === null) return false;
   const s = v as Record<string, unknown>;
@@ -609,7 +626,9 @@ function isSeatConfig(v: unknown, seat: Seat): v is SeatConfig {
     // GH-2202: so is the level's name.
     (s.level === undefined || (s.kind === 'bot' && isComputerLevel(s.level))) &&
     // GH-3349: a swap list is a list of ids; where one may ride is `validateConfig`'s question, asked of the whole config.
-    (s.swaps === undefined || isSwaps(s.swaps));
+    (s.swaps === undefined || isSwaps(s.swaps)) &&
+    // GH-3508: strictly `true`; where it may ride is `validateConfig`'s question too.
+    (s.medic === undefined || s.medic === true);
 }
 
 function isPace(v: unknown): v is Pace {
@@ -630,6 +649,8 @@ export function validateConfig(v: unknown): MatchConfig | null {
   if (seated.some((s) => s.unlocks.length > 0 && !offlineSpecialsAllowed(c as unknown as MatchConfig, s))) return null;
   // GH-3349: the same guard for `swaps`: only an offline match against the computer with no camp, on a KDF seat.
   if (seated.some((s) => s.swaps !== undefined && !offlineSwapsAllowed(c as unknown as MatchConfig, s))) return null;
+  // GH-3508: and for `medic`: only an offline match against the computer, on a KDF seat.
+  if (seated.some((s) => s.medic !== undefined && !offlineMedicAllowed(c as unknown as MatchConfig, s))) return null;
   // GH-1389: a placed force is a versus room's, so a sandbox config carries no handicap on one.
   if (c.mode !== 'versus' && (c.seats as Record<string, unknown>[]).some((s) => s.withhold !== undefined || s.level !== undefined)) return null;
   if (!isPace(c.pace) || !isInt(c.hashEveryTicks) || c.hashEveryTicks < 1 || !isInt(c.bufferTicks) || c.bufferTicks < 0) return null;

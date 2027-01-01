@@ -202,6 +202,11 @@ const LADDER_ISSUE = 'GH-3091';
  */
 const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
 /**
+ * The lead's two rulings of 31 Dec 2026 on GH-3294, for Jurf Nadi III on Harder alone: 7 of CI's 8 and 28 of the nightly's 30. It is the
+ * one entry that holds at CI's depth. Over 101 seeds the plan wins 96 with GH-3294 and 96 without; seed 5 went and seed 69 came.
+ */
+const CAMP_EXIT_RULING = 'lead, 31 Dec 2026 ("Yes to both", "Approve all")';
+/**
  * Every reading below was taken on the save-epoch-11 tree on 27 Dec 2026, at both depths: CI's 8 seeds and the nightly's 30
  * (the rules, the fog and the player's breach read the same, line for line). `nightly` entries miss seeds CI does not play. A
  * monotone cell can fail at CI's depth while each posture wins its 8: the ladder holds CI's 8 Easier and Harder seeds against
@@ -223,7 +228,7 @@ const LADDER_RULING = 'lead, 27 Dec 2026 ("Accept them")';
  * A cell is parked AT its recorded figure (`accepted`, GH-3220), not at any: one that reads worse is red.
  */
 export const POSTURE_REPORT_ONLY: readonly PostureExemption[] = [
-  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 17 (defeat)' },
+  { plan: 'jurf_nadi_3_clearance', variant: 'harder', check: 'all-seeds', depth: 'both', accepted: { ci: 7, nightly: 28 }, measured: '28/30, missed 5, 17 (defeat); CI: 7/8, missed 5 (defeat)', issue: 'GH-3294', ruling: CAMP_EXIT_RULING },
   { plan: 'jurf_nadi_4_subterranean', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 24 (defeat)' },
   { plan: 'wadi_halam_1_fords', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 18 (defeat)' },
   { plan: 'khan_rafid_4_clearance', variant: 'harder', check: 'all-seeds', depth: 'nightly', accepted: { nightly: 29 }, measured: '29/30, missed 16 (defeat)', issue: LADDER_ISSUE, ruling: LADDER_RULING },
