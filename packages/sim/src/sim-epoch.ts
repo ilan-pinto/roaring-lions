@@ -286,6 +286,10 @@
 // `timer_s` 15, not when a unit enters `z_field`, so a first order in another direction no longer strands step 4. One play field, in the tutorial
 // alone; no golden pin, `tuning.ts` export or snapshot row moved (3128467354 -> 1426649470). Epoch 13 opened after the last release, with the
 // mission text above, so the epoch stays 13 and only the fingerprint follows (one bump per promotion).
-export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 1426649470 } as const;
+// Epoch 13, fingerprint 3476033720: medic teams (GH-3508). The medics of `mina_sahil_4_clearance` and `umm_zeitoun_1_recon` start beside their
+// squads (the `at` of one placement each), and one ridge tile comes off `jebel_matar` (25,47), beside Ein Qasab II's start. Data only for a
+// mission; the extra medic of a match against the computer is set up by the app and no mission reads it. No golden pin, `tuning.ts` export or
+// snapshot row moved (1426649470 -> 3476033720), and epoch 13 has not been released, so the epoch stays 13.
+export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 3476033720 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

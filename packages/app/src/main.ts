@@ -20,7 +20,7 @@ import {
 import { stallHintLine, stallStart, stallStep, tickIsActive } from './ui/stall-hint';
 import { nameKind, type NamesJson } from './names';
 import { applyRosterCarryover } from './roster-carryover';
-import { attachedFor } from './attached-force';
+import { attachedFor, isMedicUnit } from './attached-force';
 import { logDestroyed, logMissionEvent, logWoundEvacuated, newMissionLog, type MissionLog } from './mission-log';
 import { lostRecordFor, predecessorOf } from './roster-lost';
 import {
@@ -3039,7 +3039,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
     ? withWoundedTypes(missionUnitTypes(resolvedMission ?? mission, new Set(Object.keys(units))), woundsOf)
     : versusRoom
       // A versus room fields its two factions' forces and nothing else.
-      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide), woundsOf)
+      ? withWoundedTypes(rk().versusUnitTypes(versusFactions, versusWorld?.swapsBySide, versusWorld?.medicBySide), woundsOf)
       : sarim !== null
         ? withWoundedTypes(sarim.sarimSandboxUnitTypes({ civ: wantCiv }), woundsOf)
         : withWoundedTypes(sandboxUnitTypes({ tunnel: wantTunnel, sur: wantSur, civ: wantCiv, works: wantWorks }), woundsOf);
@@ -3392,7 +3392,7 @@ async function bootBattlefield(stage: HTMLElement, req: BattlefieldRequest): Pro
             zoneName: briefPlaces.zone,
           }),
           // From the RESOLVED force, the array `loanedForce` indexes (GH-183).
-          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName),
+          attached: attachedFor(m.starting_force ?? [], loanedForce, unitName, (id) => isMedicUnit(units[id as keyof typeof units] as { abilities?: string[] } | undefined)),
           unitName,
         };
       })()

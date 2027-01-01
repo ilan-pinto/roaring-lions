@@ -160,7 +160,9 @@ describe('the levels: Easy remembers nothing, Medium and Hard the same length', 
  */
 function playChecked(req: OfflineRequest, ticks: number): { checked: number; remembered: number; byMemory: number; problems: string[] } {
   const { transport, config, computer } = offlineMatch(req);
-  const w = buildMatchWorld(config);
+  // GH-3508: the medics are taken out. The seeds below were picked for what these games make the memory do, a medic has no part in
+  // that, and a unit more on the field changes which seeds show it.
+  const w = buildMatchWorld({ ...config, seats: config.seats.map((s) => ({ ...s, medic: undefined })) as typeof config.seats });
   transport.attach(w);
   const side = config.seats[COMPUTER_SEAT].side;
   const humanSide = config.seats[HUMAN_SEAT].side;

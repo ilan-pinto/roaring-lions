@@ -54,6 +54,20 @@ function mount(v: DeployRosterView | null = view(), attached: AttachedUnit[] = [
 const names = (el: HTMLElement, sel: string): string[] => [...el.querySelectorAll(sel)].map((n) => n.querySelector('.rl-force__name')?.textContent?.trim() ?? '');
 
 describe('forceBar (GH-417, H2)', () => {
+  it('draws the medic first, before the player\'s own places, and keeps it there across a swap (GH-3508)', () => {
+    const attached: AttachedUnit[] = [
+      { type: 'dozer_d9', name: 'D9 Dov', count: 1, onLoan: false },
+      { type: 'inf_medic_squad', name: 'Nemala Medic Team', count: 1, onLoan: true, medic: true },
+    ];
+    const { el } = mount(view(), attached);
+    const order = (): (string | undefined)[] => [...el.querySelectorAll<HTMLElement>('.rl-force__slot')].map((s) => s.dataset.type);
+    const expected = ['inf_medic_squad', 'inf_squad', 'inf_squad', 'at_team', 'apc_eitan', 'dozer_d9'];
+    expect(order()).toEqual(expected);
+    el.querySelector<HTMLButtonElement>('[data-place="inf_squad:0"]')?.click();
+    el.querySelector<HTMLButtonElement>('.rl-force__bench-row[aria-pressed="false"]:not([disabled])')?.click();
+    expect(order()).toEqual(expected);
+  });
+
   it('one card per demanded place, holding the sim draw, then the attached units', () => {
     const { el, deploy } = mount();
     const slots = [...el.querySelectorAll<HTMLElement>('.rl-force__slot')];
