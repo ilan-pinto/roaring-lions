@@ -56,6 +56,14 @@ export const TREE_CAMP_CLEAR_TILES = TREE_CLEAR.camps;
  *  middle, clear of a crown's reach (0.6) and of a carrier's hull. Two, as for a written place, left tel_marum 20 trees
  *  of 33: these tiles are 160, spread over the whole valley, and the shadow's reach is not kept off them. */
 export const TREE_FORMED_CLEAR_TILES = TREE_CLEAR.formed;
+/**
+ * GH-3389: on a map listed here no trunk stands this many tiles or fewer from a body's tile (`FORMED_UP`) on the CAMERA's side
+ * of it, toward +x and +y. The reach above keeps a crown off a body seen from over it; the camera looks from a side, and an
+ * olive of 6 m two tiles in front of a tank covers the tank (The Long Crest, the picture of 1 Jan 2027, its trunks two tiles
+ * off). At three a tree stands below the body on the screen, or beside it. Not for every map: the others' trees were approved
+ * where they stand.
+ */
+export const TREE_FORMED_VIEW_TILES: Readonly<Record<string, number>> = { long_crest: 3 };
 /** The mask's bits: 1 on a tile no tree of a group may stand on, and this one as well on a camp's ground, where a grove
  *  tile draws a shrub for its tree. The renderer reads the second as the literal 2 (`decor-place.ts`). */
 export const TREE_CLEAR_CAMP = 2;
@@ -72,7 +80,7 @@ const CAMP_MARKER = /start/;
 
 /** The tiles the fight is written at in the files that use a map (`MapSummary.authored`), and, where a map has them, the
  *  tiles code stands a body on (`FORMED_UP`). */
-export type AuthoredTiles = NonNullable<MapSummary['authored']> & { readonly formed?: readonly (readonly [number, number])[] };
+export type AuthoredTiles = NonNullable<MapSummary['authored']> & { readonly formed?: readonly (readonly [number, number])[]; readonly formedView?: number };
 
 const NONE: AuthoredTiles = { starts: [], points: [] };
 
@@ -234,7 +242,8 @@ export const FORMED_UP: Readonly<Record<string, readonly (readonly [number, numb
 /** `authored` with the tiles code stands a force on (`FORMED_UP`) beside it; the very object for a map with none. */
 export function withFormedUp(id: string, authored: AuthoredTiles): AuthoredTiles {
   const formed = Object.hasOwn(FORMED_UP, id) ? (FORMED_UP[id] as readonly (readonly [number, number])[]) : [];
-  return formed.length === 0 ? authored : { starts: authored.starts, points: authored.points, formed };
+  const view = Object.hasOwn(TREE_FORMED_VIEW_TILES, id) ? { formedView: TREE_FORMED_VIEW_TILES[id] as number } : {};
+  return formed.length === 0 ? authored : { starts: authored.starts, points: authored.points, formed, ...view };
 }
 
 /** What the manifest holds for map `id`, and where code stands a force on it: nothing for a map that does not draw its
@@ -398,6 +407,14 @@ export function treeClearMask(
   grow(edge, placeClear, width, height, near);
   if (orchard) grow(kept.formed, TREE_FORMED_CLEAR_TILES, width, height, near);
   for (let t = 0; t < out.length; t++) if (near[t] !== 0) out[t] = 1 + TREE_CLEAR_CAMP;
+  // GH-3389: and the tiles in front of a stood body, as the camera sees it. No tree of a group; a grove there keeps its trees.
+  const view = authored.formedView ?? 0;
+  for (let t = 0; view > 0 && t < out.length; t++) {
+    if (kept.formed[t] === 0) continue;
+    const x = t % width;
+    const y = (t - x) / width;
+    for (let ny = y; ny <= Math.min(height - 1, y + view); ny++) for (let nx = x; nx <= Math.min(width - 1, x + view); nx++) if (out[ny * width + nx] === 0) out[ny * width + nx] = 1;
+  }
   // Every such tile is within `TREE_CLEAR_TILES` of its marker already, so the bit never turns a 0 into a kept tile.
   const reach = Math.floor(TREE_MIDDLE_TILES);
   for (const [mx, my] of Object.values(map.markers)) {

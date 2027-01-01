@@ -309,6 +309,12 @@ describe.each(Object.keys(FORMED_UP))('GH-3187 %s with the whole block: no body 
     }
     console.log(`[forces ${id}] ${name}: ${at.length} bodies, the nearest trunk ${nearest.toFixed(2)} tiles${which.length > 0 ? `, under a crown: ${which.join('; ')}` : ''}`);
     expect(which).toEqual([]);
+    // GH-3389: and none that covers a body on the screen, where the map asks for that. 32 px a tile across and 16 down at zoom 1, a
+    // crown and half a hull 70 px across, and a 6 m olive 78 px tall: literals. Falsify: `TREE_FORMED_VIEW_TILES` without the map.
+    if (id === 'long_crest') {
+      const over = at.flatMap(([x, y]) => trees.filter((t) => Math.abs(t.x - x - (t.z - y)) * 32 < 70 && t.x - x + t.z - y > 0 && (t.x - x + t.z - y) * 16 < 78).map((t) => `${x.toFixed(1)},${y.toFixed(1)} behind ${t.x.toFixed(1)},${t.z.toFixed(1)}`));
+      expect(over).toEqual([]);
+    }
     // The mask keeps a trunk one tile from the body's tile, so over a tile from a body at its middle.
     if (at.length > 0) expect(nearest).toBeGreaterThan(1);
   });

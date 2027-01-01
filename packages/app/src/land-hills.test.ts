@@ -50,8 +50,9 @@ const UNCHANGED: readonly (readonly [id: MapId, digest: string])[] = [
  * few objects more or fewer).
  */
 const HILLS: readonly (readonly [id: string, side: number, groundToday: number, groundLand: number, decorToday: number, decorLand: number])[] = [
-  // 4,610 objects before its start tiles were listed (`FORMED_UP` in tree-clear.ts): the trees over the force are gone.
-  ['long_crest', 96, 287078, 311199, 6046, 4604],
+  // 4,610 objects before its start tiles were listed (`FORMED_UP` in tree-clear.ts): the trees over the force are gone;
+  // 4,604 before those in front of it, as the camera sees it, went too (`TREE_FORMED_VIEW_TILES`).
+  ['long_crest', 96, 287078, 311199, 6046, 4595],
   // The four Umm Zeitoun maps keep their orchards' floor bare (`landTilled`): with shrub under every grove tree left out,
   // III drew 2,384 objects and IV 1,962, a third and a quarter more than today.
   ['umm_zeitoun', 48, 61153, 67249, 1784, 1517],
