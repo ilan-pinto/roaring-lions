@@ -106,7 +106,7 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
     expect(rockTop(json)).toBe('#A28C6E');
   });
 
-  it('only beit_sahwan_2 names any of the three today (its dusk soil, GH-3325): every other map draws its ground\'s own numbers', () => {
+  it('only beit_sahwan_2 (its dusk soil, GH-3325) and rujm_sawda (its mudflat, GH-3395) name any of the three: every other map draws its ground\'s own numbers', () => {
     // Falsify: add `"soil": 0.4` to beit_sahwan_3.json: the list is one longer.
     const naming = Object.entries(maps)
       .filter(([, m]) => {
@@ -114,7 +114,7 @@ describe('GH-3390: the coast ground\'s mix is the map\'s own', () => {
         return land !== undefined && (land.soil !== undefined || land.dust !== undefined || land.rock_step !== undefined);
       })
       .map(([id]) => id);
-    expect(naming).toEqual(['beit_sahwan_2']);
+    expect(naming.sort()).toEqual(['beit_sahwan_2', 'rujm_sawda']);
   });
 });
 
