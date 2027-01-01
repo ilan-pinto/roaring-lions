@@ -14,6 +14,8 @@ import type { TileSink } from './tiled-mesh';
 export const BEND_FOLLOW = 0.25;
 /** The carried-in ground runs on this far under the rock, in tiles, and lies this much lower there, in WORLD units. */
 export const BEND_UNDER = 0.15;
+/** The same under a `swept` outline: its line is nearer the blocks' own straight sides, and less ground has to reach under them. */
+export const BEND_UNDER_SWEPT = 0.1;
 export const BEND_UNDER_SINK = 0.03;
 
 /** Each surface's field. A surface is made once and never written, so it stands for the terraces, levels and mounds on it. */
@@ -107,6 +109,7 @@ function bareStates(f: RoundField, mask: Uint8Array, x: number, y: number): Uint
 /** Which points of cut tile `(x, y)` the rock has moved off (`roundBare`), or null where it stands on them all. */
 function bareState(f: RoundField, mask: Uint8Array, x: number, y: number): Uint8Array | null {
   const half = 2 * SURFACE_SUBDIVISIONS;
+  const under = f.swept ? BEND_UNDER_SWEPT : BEND_UNDER;
   // Twice as fine as the pieces: 0 rock, 1 within the margin, 2 bare.
   const state = new Uint8Array((half + 1) * (half + 1));
   // A hair inside the tile, so a point on its line reads this tile and not the next.
@@ -126,7 +129,7 @@ function bareState(f: RoundField, mask: Uint8Array, x: number, y: number): Uint8
       const at = j * (half + 1) + i;
       for (let k = 0; k < 8 && state[at] === 0; k++) {
         const a = (k * Math.PI) / 4;
-        if (roundBare(f, mask, along(x, i) + BEND_UNDER * Math.cos(a), along(y, j) + BEND_UNDER * Math.sin(a))) state[at] = 1;
+        if (roundBare(f, mask, along(x, i) + under * Math.cos(a), along(y, j) + under * Math.sin(a))) state[at] = 1;
       }
     }
   }

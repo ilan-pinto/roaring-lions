@@ -133,6 +133,12 @@ describe('the data gate on a land block', () => {
     for (const land of [{ plants: 'clumps' }, { trees: 'olive' }, { ground: 'calm' }]) expect(landFailures({ ...RIDGE, land }, 'h.json'), JSON.stringify(land)).toEqual([]);
   });
 
+  it('GH-3389: level rock stands only where the cliffs are cut', () => {
+    // Falsify: drop the `land.level_rock` test from validate_land.mjs: the second line reads [].
+    expect(landFailures({ ...RIDGE, land: { cliffs: 'blocks', level_rock: 'stands' } }, 'h.json')).toEqual([]);
+    expect(landFailures({ ...RIDGE, land: { level_rock: 'stands' } }, 'h.json')).toEqual(["h.json: land.level_rock draws the map's level rock as cut cliffs, but land.cliffs is not set, so nothing is cut"]);
+  });
+
   it('GH-3392: a green map\'s ground is the pasture, which it must name, and no other theme may', () => {
     // Falsify: drop `green` from `LAND_GROUND_BY_THEME`: the first line reads the theme's refusal.
     const green = { ...RIDGE, terrain: 'green' };

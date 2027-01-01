@@ -260,4 +260,28 @@ describe('ridgeHumps (GH-3187): a ridge one tile wide, standing on open ground, 
     crown[at(4, 4)] = 1;
     expect(drawnRidges(true, decor, levels, crown, W, H)?.count).toBe(6);
   });
+
+  it('GH-3389: a map that stands its rock draws every rock tile a level up, but a crown and a hump, and no other tile', () => {
+    const { decor, levels } = ridge(5, 3, 1);
+    // A block of rock two tiles deep, level with its ground: no rib, so it stands. And one rock tile at the top of the scale.
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) decor[at(x, y)] = DECOR_RIDGE;
+    levels[at(0, 0)] = 9;
+    const crown = new Uint8Array(W * H);
+    crown[at(1, 1)] = 1;
+    const before = Uint8Array.from(levels);
+    const plain = drawnRidges(true, decor, levels, crown, W, H);
+    const stands = drawnRidges(true, decor, levels, crown, W, H, undefined, true);
+    expect(stands).not.toBe(plain);
+    const raised: number[] = [];
+    stands?.levels.forEach((l, t) => {
+      if (l !== plain?.levels[t]) raised.push(t, l - (plain?.levels[t] as number));
+    });
+    expect(raised).toEqual([at(1, 0), 1, at(0, 1), 1]);
+    expect(stands?.levels[at(0, 0)]).toBe(9);
+    // The ribs are the map's own, found before its rock is raised.
+    expect(stands?.humps?.mask).toEqual(plain?.humps?.mask);
+    expect(Array.from(levels)).toEqual(Array.from(before));
+    expect(drawnRidges(true, decor, levels, crown, W, H, undefined, true)).toBe(stands);
+    expect(drawnRidges(false, decor, levels, crown, W, H, undefined, true)).toBeNull();
+  });
 });

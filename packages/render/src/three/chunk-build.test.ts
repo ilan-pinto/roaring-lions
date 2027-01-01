@@ -124,9 +124,11 @@ describe('a chunk built straight from the emitter equals the chunk cut from the 
 
 // GH-3187: a map whose land block cuts its cliffs into blocks. The cutter keeps what it has worked out for a tile and reads
 // the tiles round it, so a chunk emitted on its own asks for those in another order than a whole-map build does. Long Crest
-// (96 x 96, a rock crest with a town on it) has the block written in here, because no shipped chunked map carries one.
+// (96 x 96, a rock crest with a town on it) has the block written in here: the cut alone, on straight lines, whatever the file asks for.
 describe('a chunk of a map with cut cliffs, built straight from the emitter, equals the chunk cut from the whole-map build (GH-3187)', () => {
   const cut: MapJson = { ...(maps as Record<string, MapJson>).long_crest, land: { cliffs: 'blocks', plants: 'clumps' } };
+  const uncut: MapJson = { ...cut };
+  delete uncut.land;
 
   it('long_crest with cliffs: every chunk of the ground and the scatter, float for float, and the cliffs are really cut', () => {
     const r = rig(cut);
@@ -135,7 +137,7 @@ describe('a chunk of a map with cut cliffs, built straight from the emitter, equ
     expect(fresh.composed.input.cliffs).toBe(true);
     const oracle = wholeBuilds(r.build(null, 'whole').state);
     // The cut changes the ground: the same map without the block builds another mesh.
-    const plain = wholeBuilds(rig('long_crest').build(null, 'whole').state);
+    const plain = wholeBuilds(rig(uncut).build(null, 'whole').state);
     expect(oracle.ground.mesh.positions.length).toBeGreaterThan(plain.ground.mesh.positions.length * 1.05);
     const ground = layerOf();
     const scatter = layerOf();
@@ -758,4 +760,49 @@ describe('a collapse whose own update cuts nothing (GH-3100): the old ground sta
     expect(order.slice(0, firstChunks.length).every((c) => firstChunks.includes(c)), `the first collapse's chunks are cut before the second's: ${order.join(',')}`).toBe(true);
     expect(layerDiff(ground, wholeBuilds(r.build(null, 'whole').state).ground, grid)).toBeNull();
   }, 300_000);
+});
+
+describe('GH-3389: a chunk made again after a fall copies the rock tiles the fall did not touch', () => {
+  it('long_crest: the same bytes as a full build, fall after fall, with the untouched rock copied and the rest cut again', () => {
+    // Falsify, one line each in tiled-mesh.ts: `unchangedPieces` keeping every piece (a chunk differs from the full build);
+    // `keepingTiles` adding no `base` to a copied index (the same); and `unchangedPieces` keeping none (nothing is copied).
+    const r = rig('long_crest');
+    const grid = chunkGridFor(r.width, r.height, 'ground') as ChunkGrid;
+    let now = r.build(null, 'chunks');
+    for (let c = 0; c < chunkCount(grid); c++) now.state.groundSource.cut(grid, c);
+    const rock = now.state.rockTiles?.size ?? 0;
+    expect(rock).toBe(310);
+    let copied = 0;
+    let cutAgain = 0;
+    for (const s of [0, 5, 11, 17, 23].filter((i) => i < r.structureCount)) {
+      r.sim.debugDestroyStructure(s);
+      const was = now.state.rockTiles as Map<number, unknown>;
+      const before = new Map(was);
+      now = r.build(now.state, 'chunks');
+      const kept = now.state.rockTiles as Map<number, unknown>;
+      for (const [t, piece] of kept) {
+        expect(piece).toBe(before.get(t));
+        expect(now.dirtyTiles?.[t]).toBe(0);
+      }
+      copied += kept.size;
+      cutAgain += rock - kept.size;
+      const oracle = wholeBuilds(r.build(null, 'whole').state).ground;
+      for (let c = 0; c < chunkCount(grid); c++) {
+        const got = now.state.groundSource.cut(grid, c);
+        const want = sliceChunk(oracle, grid, c, srgbToLinearByte);
+        for (const k of KEYS) expect(Buffer.from((got?.[k] as Float32Array).buffer).equals(Buffer.from((want?.[k] as Float32Array).buffer)), `fall ${s} chunk ${c} ${k}`).toBe(true);
+      }
+      expect(kept.size).toBe(rock);
+      // The last build's own pieces were not written.
+      expect(was.size).toBe(before.size);
+    }
+    expect(copied).toBeGreaterThan(4 * rock);
+    // Not vacuous: these falls do reach the rock.
+    expect(cutAgain).toBeGreaterThan(0);
+  });
+
+  it('a map that cuts no cliff, and one that holds its whole build, keep none', () => {
+    expect(rig('rujm_sawda').build(null, 'chunks').state.rockTiles).toBeUndefined();
+    expect(rig('tel_marum_2').build(null, 'whole').state.rockTiles).toBeUndefined();
+  });
 });

@@ -388,6 +388,8 @@ export function build() {
     height: N,
     terrain: 'highland',
     grove: GROVE,
+    // GH-3389: the land of the limestone hills. `level_rock`: its rock bands lie along the crest's contours, level with the ground beside them.
+    land: { cliffs: 'blocks', outline: 'swept', plants: 'clumps', ground: 'calm', trees: 'olive', level_rock: 'stands' },
     markers: sortedByKey(markerTable()),
     zones: sortedByKey(zoneTable()),
     rows: t.map((r) => r.join('')),

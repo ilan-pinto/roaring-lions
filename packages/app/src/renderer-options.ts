@@ -61,6 +61,8 @@ export function landTonesFor(map: ParsedMap, quality: Quality = 'high'): Terrain
     ...(cut === 'worn' ? { cliffsWorn: true as const } : {}),
     // GH-3187: the cut rock's outline curves (`TerrainTones.cliffsRound`).
     ...(cliffs && map.land?.outline !== undefined ? { cliffsRound: map.land.outline } : {}),
+    // GH-3389: and rock lying level with the ground beside it stands a level over it (`TerrainTones.levelRockStands`).
+    ...(cliffs && map.land?.level_rock === 'stands' ? { levelRockStands: true as const } : {}),
     // Medium and Low draw less of the block's small growth (`TerrainTones.landDetail`); High has no key.
     ...(quality === 'high' ? {} : { landDetail: quality }),
   };

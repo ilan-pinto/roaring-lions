@@ -1260,9 +1260,30 @@ function emitTile(c: DecorContext, pass: number, x: number, y: number, out: Deco
   if (f === null) return;
   for (let i = from; i < out.length; i++) {
     const p = out[i] as DecorPlacement;
-    const [px, py, pz] = bendPoint(f, c.surface, p.x, p.y, p.z);
+    const [ax, ay, az] = f.swept ? offRock(c, p) : [p.x, p.y, p.z];
+    const [px, py, pz] = bendPoint(f, c.surface, ax, ay, az);
     if (px !== p.x || pz !== p.z) out[i] = { ...p, x: px, y: py, z: pz };
   }
+}
+
+/** GH-3389: how far from a cut tile's line an object on open ground keeps under a `swept` outline, in tiles. */
+export const SWEPT_FOOT = 0.08;
+
+/** Where an object stands before the bend: off the line a block's straight side stands on, so the bend does not carry it into the block. */
+function offRock(c: DecorContext, p: DecorPlacement): [number, number, number] {
+  const mask = c.cliff?.mask;
+  const { width, height } = c.input;
+  const cut = (x: number, y: number): boolean => mask !== undefined && x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] !== 0;
+  const tx = Math.floor(p.x);
+  const ty = Math.floor(p.z);
+  if (cut(tx, ty)) return [p.x, p.y, p.z];
+  let { x, z } = p;
+  if (cut(tx + 1, ty)) x = Math.min(x, tx + 1 - SWEPT_FOOT);
+  if (cut(tx - 1, ty)) x = Math.max(x, tx + SWEPT_FOOT);
+  if (cut(tx, ty + 1)) z = Math.min(z, ty + 1 - SWEPT_FOOT);
+  if (cut(tx, ty - 1)) z = Math.max(z, ty + SWEPT_FOOT);
+  if (x === p.x && z === p.z) return [p.x, p.y, p.z];
+  return [x, p.y + surfaceWorldY(c.surface, x, z) - surfaceWorldY(c.surface, p.x, p.z), z];
 }
 
 function emitTilePass(c: DecorContext, pass: number, x: number, y: number, out: DecorPlacement[]): void {

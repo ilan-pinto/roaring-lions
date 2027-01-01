@@ -222,6 +222,7 @@ export interface MapLandJson {
   plants?: string;
   ground?: string;
   trees?: string;
+  level_rock?: string;
   soil?: number;
   dust?: number;
   rock_step?: number;
@@ -237,8 +238,9 @@ export interface MapLand {
    *  sandstone bank, the same cut with a rounded brow, level beds and no joints (GH-3389, for the coastal plain). */
   cliffs?: 'blocks' | 'worn';
   /** How much the cut cliffs' outline curves, seen from above. Without it the outline follows the tiles. Never by as much as
-   *  half a tile, and the blocked tiles stay what they are. */
-  outline?: 'gentle' | 'strong';
+   *  half a tile, and the blocked tiles stay what they are. `swept` is `strong`, and rock that crosses the tiles at 45 degrees is drawn as one
+   *  winding line, not as a row of one-tile steps (GH-3389). */
+  outline?: 'gentle' | 'strong' | 'swept';
   /** Grass, scrub and trees gathered at cliff feet, benches and field edges, thinned on open ground. */
   plants?: 'clumps';
   /** Quieter open ground: `calm` is the highland's, with earth at the cliffs' feet; `coast` is the sandy coastal plain's, with
@@ -246,6 +248,9 @@ export interface MapLand {
   ground?: 'calm' | 'coast' | 'gravel' | 'salt' | 'pasture';
   /** The tree this map grows where its theme grows its own (the highland: the cedar), on open ground and on grove tiles. */
   trees?: 'olive';
+  /** GH-3389: `stands` draws every `^` tile one level over its own ground, so rock that lies level with the
+   *  ground beside it is a cut cliff too, and not a flat slab. Needs `cliffs`. */
+  level_rock?: 'stands';
   /** GH-3390, the coast ground's own mix, so each town of the plain can have its own. `soil`: how strongly the field soil is
    *  mixed over the sand where a field lies, 0 to 1. `dust`: the same for the dust at a building's wall. `rockStep`: how many
    *  steps down its palette ramp the plain's rock is drawn (the file's `rock_step`). Each is absent unless the file names it,
@@ -257,7 +262,7 @@ export interface MapLand {
 }
 
 /** Each `land` key and the values it takes today. `map.schema.json` holds the same table (`tools/src/land_block.test.ts`). */
-export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'pasture'], trees: ['olive'] } as const;
+export const LAND_VALUES = { cliffs: ['blocks', 'worn'], outline: ['gentle', 'strong', 'swept'], plants: ['clumps'], ground: ['calm', 'coast', 'gravel', 'salt', 'pasture'], trees: ['olive'], level_rock: ['stands'] } as const;
 /** Each `land` key that takes a number (GH-3390), as the file spells it: its least (`over`: more than it) and greatest value, whether it is a whole
  *  number, and its name in `MapLand`. `map.schema.json` holds the same bounds (`tools/src/land_block.test.ts`). */
 export const LAND_NUMBERS = {

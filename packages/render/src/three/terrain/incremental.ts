@@ -39,7 +39,7 @@ import type { TiledDecorPlacements } from './decor-place';
 import { cliffRoundField } from './cliff-bend';
 import { ROUND_STEPS, type RoundField } from './cliff-round';
 import { LIGHT_FIELD_RADIUS, type TerrainSurface } from './surface';
-import type { TiledMeshData } from './tiled-mesh';
+import type { TiledMeshData, TilePiece } from './tiled-mesh';
 import { dilateTileMask } from './tiled-mesh';
 import type { TerrainInput } from './types';
 
@@ -83,6 +83,8 @@ export interface TerrainBuildState {
   readonly swardMarks: boolean;
   /** GH-3325: the mission's land field, where the build bakes it into the ground (`TerrainInput.landBake`). */
   readonly landBake?: LandField;
+  /** GH-3389: on a chunked map that cuts its cliffs, the rock tiles this build's ground source has emitted (`keepingTiles`). */
+  readonly rockTiles?: Map<number, TilePiece>;
 }
 
 export function terrainBuildState(

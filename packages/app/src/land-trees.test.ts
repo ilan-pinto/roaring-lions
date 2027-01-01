@@ -67,7 +67,7 @@ const count = (decor: readonly DecorPlacement[], family: string): number => deco
 describe('GH-3187 land.trees: no shipped map names a tree yet', () => {
   it('the four Tel Marum maps and the hill maps turned on (GH-3389) alone name a tree, the olive; every map without a block is handed the tones it was always handed', () => {
     const named = Object.entries(shipped).map(([id, json]) => [id, parseMap(json as MapJson).land?.trees] as const).filter(([, tree]) => tree !== undefined);
-    expect(named).toEqual([['qarn_hadid', 'olive'], ['qarn_hadid_2', 'olive'], ['qarn_hadid_3', 'olive'], ['tel_marum', 'olive'], ['tel_marum_1', 'olive'], ['tel_marum_2', 'olive'], ['tel_marum_3', 'olive'], ['umm_zeitoun', 'olive'], ['umm_zeitoun_2', 'olive'], ['umm_zeitoun_3', 'olive'], ['umm_zeitoun_4', 'olive']]);
+    expect(named).toEqual([['long_crest', 'olive'], ['qarn_hadid', 'olive'], ['qarn_hadid_2', 'olive'], ['qarn_hadid_3', 'olive'], ['tel_marum', 'olive'], ['tel_marum_1', 'olive'], ['tel_marum_2', 'olive'], ['tel_marum_3', 'olive'], ['umm_zeitoun', 'olive'], ['umm_zeitoun_2', 'olive'], ['umm_zeitoun_3', 'olive'], ['umm_zeitoun_4', 'olive']]);
     for (const [id, json] of Object.entries(maps)) {
       const parsed = parseMap(json as MapJson);
       expect(parsed.land, id).toBeNull();
@@ -309,6 +309,12 @@ describe.each(Object.keys(FORMED_UP))('GH-3187 %s with the whole block: no body 
     }
     console.log(`[forces ${id}] ${name}: ${at.length} bodies, the nearest trunk ${nearest.toFixed(2)} tiles${which.length > 0 ? `, under a crown: ${which.join('; ')}` : ''}`);
     expect(which).toEqual([]);
+    // GH-3389: and none that covers a body on the screen, where the map asks for that. 32 px a tile across and 16 down at zoom 1, a
+    // crown and half a hull 70 px across, and a 6 m olive 78 px tall: literals. Falsify: `TREE_FORMED_VIEW_TILES` without the map.
+    if (id === 'long_crest') {
+      const over = at.flatMap(([x, y]) => trees.filter((t) => Math.abs(t.x - x - (t.z - y)) * 32 < 70 && t.x - x + t.z - y > 0 && (t.x - x + t.z - y) * 16 < 78).map((t) => `${x.toFixed(1)},${y.toFixed(1)} behind ${t.x.toFixed(1)},${t.z.toFixed(1)}`));
+      expect(over).toEqual([]);
+    }
     // The mask keeps a trunk one tile from the body's tile, so over a tile from a body at its middle.
     if (at.length > 0) expect(nearest).toBeGreaterThan(1);
   });

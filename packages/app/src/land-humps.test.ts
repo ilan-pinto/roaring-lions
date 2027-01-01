@@ -195,7 +195,7 @@ describe('GH-3187 a one-tile ridge is a hump: which tiles, and the sim is not as
     expect(b.input.elevation).toBe(a1?.levels);
     expect(b.input.humps).toBe(a1?.humps);
     // And the renderer's own surface (what a mark or a shell's burst stands on) is the build's.
-    const own = terrainSurfaceFrom(a1?.levels ?? null, unterraceCrowns(unterraceCrowns(b.sim.blocked, b.crown), (a1 as NonNullable<typeof a1>).humps.mask), b.input.width, b.input.height, a1?.humps ?? null);
+    const own = terrainSurfaceFrom(a1?.levels ?? null, unterraceCrowns(unterraceCrowns(b.sim.blocked, b.crown), (a1?.humps as NonNullable<NonNullable<typeof a1>['humps']>).mask), b.input.width, b.input.height, a1?.humps ?? null);
     let compared = 0;
     const mask = humpMask(b);
     for (let t = 0; t < mask.length; t++) {

@@ -32,6 +32,8 @@
  * other entry moved.
  * `qarn_hadid_3` and `umm_zeitoun_3` were recorded again for GH-3389 (31 Dec 2026): their thin rock is drawn joined across the
  * corners where it touches, and on the first 13 thin tiles that were cut blocks go on as one ridge. No other entry moved.
+ * `long_crest` was recorded again for GH-3389 (1 Jan 2027): it draws the hills' land, its level rock standing. No other entry
+ * moved.
  *
  * The tones come through `rendererOptionsFor`, the app's one route from a map
  * to its `TerrainTones`, so a per-map grove override that leaked onto a map

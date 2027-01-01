@@ -347,6 +347,8 @@ import {
 import { buildGroundTiled, GROUND_ATTRIBUTES, groundAlbedoSlotsUsed, groundTileEmitter, spliceGround } from './terrain/ground';
 import { ChunkedMeshLayer, refreshOnContextRestore } from './terrain/chunk-layer';
 import { chunkGridFor, chunkSourceOfEmitter, chunkSourceOfTiled } from './terrain/chunks';
+import { DECOR_RIDGE } from './terrain/shared';
+import { keepingTiles, unchangedPieces, type TileEmitter, type TilePiece } from './terrain/tiled-mesh';
 import { decalBaseTone, makeDecalGroundSource, type DecalGroundSource } from './terrain/decal-ground-tone';
 import { buildSkirt, disposeSkirt, setSkirtAlbedo, type SkirtMesh } from './terrain/skirt';
 import { buildBackdrop, disposeBackdrop, disposeBackdropKit, BACKDROP_OFFMAP_SEEN, type Backdrop, type LoadedBackdropKit } from './terrain/backdrop';
@@ -9560,7 +9562,7 @@ export class ThreeRenderer implements Renderer {
   /** GH-3187: this map's one-tile ridges drawn as humps (`terrain/crown.ts` `drawnRidges`), or null: the same answer the
    *  terrain build gets from the same arrays, so a unit stands on the ground that is drawn. */
   private drawnRidges(): DrawnRidges | null {
-    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height, this.opts.terrainTones.cliffsRound);
+    return drawnRidges(this.opts.terrainTones.cliffs === true, this.retained.decor, this.retained.elevationLevels, this.crown, this.sim.width, this.sim.height, this.opts.terrainTones.cliffsRound, this.opts.terrainTones.levelRockStands === true);
   }
 
   /** Recompute the crown mask and `retained.elevationLevels` from the raw
@@ -9600,7 +9602,7 @@ export class ThreeRenderer implements Renderer {
     const blocked = crown ? unterraceCrowns(this.sim.blocked, crown) : this.sim.blocked;
     this.retained.elevation = terrainSurfaceFrom(
       ridges !== null ? ridges.levels : this.retained.elevationLevels,
-      ridges !== null ? unterraceCrowns(blocked, ridges.humps.mask) : blocked,
+      ridges !== null && ridges.humps !== null ? unterraceCrowns(blocked, ridges.humps.mask) : blocked,
       this.sim.width,
       this.sim.height,
       ridges !== null ? ridges.humps : null
@@ -19792,7 +19794,7 @@ function crownDrawMask(sim: Sim, crown: Uint8Array | null, ridges: DrawnRidges |
   const mask = drawBlockedMask(sim);
   const open = crown ? unterraceCrowns(mask, crown) : mask;
   // GH-3187: a one-tile ridge drawn as a hump leaves the draw mask too (`terrain/crown.ts` `drawnRidges`).
-  return ridges !== null ? unterraceCrowns(open, ridges.humps.mask) : open;
+  return ridges !== null && ridges.humps !== null ? unterraceCrowns(open, ridges.humps.mask) : open;
 }
 
 export function composeTerrainFrom(
@@ -19832,7 +19834,7 @@ export function composeTerrainFrom(
   // same arrays the renderer's own surface is, so every caller of this function gets it (`terrain/crown.ts` `drawnRidges`).
   const cut = tones.cliffs === true;
   const summit = summits !== undefined ? summits : crown ?? (cut && decor !== null && elevation !== null ? crownMask(decor, sim.blocked, elevation, sim.width, sim.height) : null);
-  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height, tones.cliffsRound);
+  const ridges = drawnRidges(cut, decor, elevation, summit, sim.width, sim.height, tones.cliffsRound, tones.levelRockStands === true);
   const input: TerrainInput = {
     width: sim.width,
     height: sim.height,
@@ -19844,7 +19846,7 @@ export function composeTerrainFrom(
     // tiles draw as open ground under the mesh -- terrain/draw-mask.ts.
     // A crown summit leaves it too, so it draws as a dome (`terrain/crown.ts`), and so does a hump.
     blocked: crownDrawMask(sim, crown, ridges),
-    ...(ridges !== null ? { humps: ridges.humps } : {}),
+    ...(ridges !== null && ridges.humps !== null ? { humps: ridges.humps } : {}),
     // Read only by `decorPlacements`, to seat the rocks on a crown's slope.
     crown,
     cover: sim.cover,
@@ -19922,10 +19924,13 @@ export function composeTerrainFrom(
     decorTiled = buildDecorPlacements(input, SCATTER_DENSITY, surface);
     rebuiltTiles = input.width * input.height;
   }
+  // GH-3389: a chunk made again after a fall copies the rock tiles the fall did not touch, and cuts only the ones it did.
+  const rockTiles = retain === 'chunks' && input.cliffs === true && input.decor !== null ? (prev?.rockTiles !== undefined && dirtyTiles !== null ? unchangedPieces(prev.rockTiles, dirtyTiles) : new Map<number, TilePiece>()) : undefined;
+  const emitGround = groundTiled !== null ? null : groundTileEmitter(sourceInput, tones, background, surface);
   const groundSource =
     groundTiled !== null
       ? chunkSourceOfTiled(groundTiled, srgbToLinearByte)
-      : chunkSourceOfEmitter(input.width, input.height, GROUND_ATTRIBUTES, groundTileEmitter(sourceInput, tones, background, surface), srgbToLinearByte);
+      : chunkSourceOfEmitter(input.width, input.height, GROUND_ATTRIBUTES, rockTiles === undefined ? (emitGround as TileEmitter) : keepingTiles(emitGround as TileEmitter, input.width, (t) => (input.decor as Uint8Array)[t] === DECOR_RIDGE, rockTiles), srgbToLinearByte);
   const scatterSource =
     scatterTiled !== null
       ? chunkSourceOfTiled(scatterTiled, srgbToLinearByte)
@@ -19964,6 +19969,7 @@ export function composeTerrainFrom(
     state: {
       ...terrainBuildState(input, surface, { tiled: groundTiled, source: groundSource }, { tiled: scatterTiled, source: scatterSource }, decorTiled, swardMarks, frozen),
       ...(landBake !== null ? { landBake } : {}),
+      ...(rockTiles !== undefined ? { rockTiles } : {}),
     },
     rebuiltTiles,
     dirtyTiles,
