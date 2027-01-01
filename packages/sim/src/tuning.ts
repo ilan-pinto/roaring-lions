@@ -248,13 +248,13 @@ export const PROJ_SPEED = new Int32Array([
   0, // apfsds
   655360, // heat 10
   655360, // he 10
-  262144, // atgm 4
-  393216, // rpg 6
+  393216, // atgm 6 (GH-3507: 4 before)
+  524288, // rpg 8 (GH-3507: 6 before)
   0, // small_arms
   0, // hmg
   0, // autocannon
   262144, // mortar 4
-  327680, // rocket 5
+  458752, // rocket 7 (GH-3507: 5 before)
   0, // interceptor
   131072, // demolition 2
   0, // directed_energy: resolves at once, no projectile (E6 GH-274)

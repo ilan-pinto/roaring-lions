@@ -695,8 +695,10 @@ describe('GH-976 v2: FLAG_V1_GAME_PIN (R0.19): a v1 flag game stays byte for byt
     // Re-read for GH-3293 (foot teams have bodies, so squads of a raid stand beside each other and not inside each other): both states at tick 1000 move. wadi_tarfan's
     // result does not (`mutual` at 1240); on rujm_sawda both raids hold their flags at tick 1400 again, as before GH-2962 / GH-2990. Were { hash 3455888044, digest
     // 3515045679 } (wadi_tarfan) and { hash 2036206874, digest 207594071, side 0 by the objective at 1400 } (rujm_sawda); dev reads those (watched).
-    wadi_tarfan: { probe: { hash: 1420127759, digest: 3802703021 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
-    rujm_sawda: { probe: { hash: 673142552, digest: 2779470609 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
+    // Re-read for GH-3507 (guided missiles at 6 tiles a second, shoulder rockets at 8): the states at tick 1000 move, and wadi_tarfan's runtime digest with its state;
+    // neither game's result does. Were { hash 1420127759, digest 3802703021 } (wadi_tarfan) and { hash 673142552 } (rujm_sawda, same digest).
+    wadi_tarfan: { probe: { hash: 1104340702, digest: 1563841521 }, result: { winner: null, by: 'mutual', ticks: 1240 } },
+    rujm_sawda: { probe: { hash: 2573967937, digest: 2779470609 }, result: { winner: null, by: 'mutual', ticks: 1400 } },
   } as const;
   it.each(['wadi_tarfan', 'rujm_sawda'] as const)('%s: the hash and runtime digest at tick 1000, and the full game\'s winner, finish and length', (map) => {
     const g = playMode(map, 'flag', seedOf(35000), { probeAt: 1000 });

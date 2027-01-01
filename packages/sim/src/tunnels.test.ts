@@ -572,8 +572,8 @@ describe('a unit underground is contained', () => {
   });
 });
 
-/** AT team with a slow guided missile: ATGM flight is 4 tiles/s, so a 6-tile
- *  shot spends 30 ticks in the air — a wide window to submerge the target
+/** AT team with a slow guided missile: ATGM flight is 6 tiles/s, so a 6-tile
+ *  shot spends 20 ticks in the air — a wide window to submerge the target
  *  mid-flight. No suppression stat, for the same reason RIFLE_TYPE's rifle
  *  carries none. */
 const ATGM_TYPE: UnitTypeJson = {

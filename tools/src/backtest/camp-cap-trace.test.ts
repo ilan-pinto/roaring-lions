@@ -5,6 +5,7 @@
 // camp-cap-trace.ts, listed in the commit message. GH-2962 / GH-2990 (23 Dec 2026: a vehicle holds off a standing one, drives round it, and on a full count drives through and clears it)
 // re-read them all again: every one of these games has vehicles in it and plays out another way, so each case is shown on the first seed that still has it (named where it is used).
 // GH-3293 (30 Dec 2026: teams on foot have bodies) re-read them all once more, for the same reason; each new seed is named where it is used.
+// GH-3507 (1 Jan 2027: guided missiles and shoulder rockets fly faster) re-read them all too, for the same reason.
 import { describe, expect, it } from 'vitest';
 import { describeTrace, scanCapSeeds, traceCampGame, type CampTrace } from './camp-cap-trace';
 import { playMode } from './versus-modes';
@@ -17,36 +18,39 @@ describe('traceCampGame', () => {
   // (16 in all: 42041, 42042, 42050, 42051, ...).
   // GH-3293: seed 42042 (was 42041, which the attacker now wins by razing the camp). Of 42000..42199 with the west passive 18 games are cap games: 42009, 42018, 42042, 42052, ...
   // 42042 is taken and not the first, because its camp is really hit (411 of 1200 left; 1199 on 42009), so the camp's readings are worth holding.
-  it('reads the cap game of seed 42042: the attacker has no armed unit at tick 6360, the camp stands at 411 of 1200, and the game runs on to 30000', () => {
-    const t = traceCampGame('wadi_tarfan', 42042);
+  // GH-3507: seed 42009 (was 42042, which the attacker now wins by razing the camp). Of 42000..42199 with the west passive 18 games are cap games: 42009, 42017, 42019,
+  // 42040, ...; 42009 is the first, and its camp is really hit (693 of 1200 left).
+  it('reads the cap game of seed 42009: the attacker has no armed unit at tick 3300, the camp stands at 693 of 1200, and the game runs on to 30000', () => {
+    const t = traceCampGame('wadi_tarfan', 42009);
     expect(t.by).toBe('cap');
     expect(t.winner).toBe(0);
     expect(t.ticks).toBe(30000);
-    expect(t.wipeTick).toBe(6360);
+    expect(t.wipeTick).toBe(3300);
     expect(t.wipedSide).toBe(1);
-    expect(t.ticksAfterWipe).toBe(23640);
+    expect(t.ticksAfterWipe).toBe(26700);
     expect(t.firstContactTick).toBe(161);
     expect(t.camp.maxHp).toBe(1200);
-    expect(Math.round(t.camp.minHp)).toBe(411);
-    expect(Math.round(t.camp.endHp)).toBe(411);
-    expect(t.camp.lastHitTick).toBe(6182);
-    expect(t.camp.hitsByType).toEqual({ heli_peten: 1, inf_squad: 220, mortar_team: 2 });
-    expect(t.orderRounds).toBe(16);
+    expect(Math.round(t.camp.minHp)).toBe(693);
+    expect(Math.round(t.camp.endHp)).toBe(693);
+    expect(t.camp.lastHitTick).toBe(3232);
+    expect(t.camp.hitsByType).toEqual({ inf_squad: 19, mortar_team: 2 });
+    expect(t.orderRounds).toBe(9);
     // The whole arrival list, so a casualty on the ground (`wounded_kdf`, which the real list has none of) cannot slip in.
     expect(t.arrivals.map((a) => `${a.type}#${a.id}@${a.tick}`)).toEqual([
-      'recon_drone#26@245', 'apc_eitan#19@379', 'mbt_lavi#16@551', 'dozer_d9#27@931', 'at_team#29@1195',
-      'ifv_namer#18@1594', 'ifv_namer#17@1609', 'mbt_lavi#15@2251', 'mortar_team#24@4099',
+      'recon_drone#26@245', 'jeep_shoded#25@373', 'apc_eitan#19@379', 'ifv_namer#17@485', 'mbt_lavi#16@566', 'ifv_namer#18@803',
+      'dozer_d9#27@985', 'at_team#29@1067', 'at_team#23@1863', 'mbt_lavi#15@2233',
     ]);
-    expect(t.neverArrived.map((a) => a.id)).toEqual([20, 21, 22, 23, 25, 28]);
-    expect(t.deaths[0]).toEqual({ tick: 181, id: 28, side: 1, type: 'heli_peten', by: 3, byType: 'ifv_namer', weapon: 'cannon_30', atX: 23, atY: 21 });
+    expect(t.neverArrived.map((a) => a.id)).toEqual([20, 21, 22, 24, 28]);
+    expect(t.deaths[0]).toEqual({ tick: 175, id: 28, side: 1, type: 'heli_peten', by: 1, byType: 'mbt_lavi', weapon: 'gun_120', atX: 22, atY: 20 });
   }, 120_000);
 
   // GH-2750: the same game, longer (was 1140). GH-2962 / GH-2990: the same seed, shorter (was 2060). GH-3293: the same seed, longer (was 1600).
-  it('reads a game the goal decided: seed 42000 razes the camp at tick 1740 and no side was wiped', () => {
+  // GH-3507: the same seed, shorter (was 1740).
+  it('reads a game the goal decided: seed 42000 razes the camp at tick 1600 and no side was wiped', () => {
     const t = traceCampGame('wadi_tarfan', 42000);
     expect(t.by).toBe('objective');
     expect(t.winner).toBe(1);
-    expect(t.ticks).toBe(1740);
+    expect(t.ticks).toBe(1600);
     expect(t.wipeTick).toBeNull();
     expect(t.wipedSide).toBeNull();
     expect(t.ticksAfterWipe).toBeNull();
@@ -63,15 +67,16 @@ describe('traceCampGame', () => {
   // 42025, 42033, 42046, 42052, 42060, 42087, 42119, 42127, 42164 and 42182; 42012 is the first, and it wipes the attacker.
   // GH-3293: seed 42016 (was 42012, which the attacker now wins by razing the camp). Of 42000..42199 with the passive end 1 the cap games are 42016, 42061, 42070 (no wipe),
   // 42091, 42108, 42124 (no wipe), 42127, 42129, 42146 and 42147; 42016 is the first, and it wipes the attacker.
-  it('reads the wiped side from the attacker whichever end it is: seed 42016 with the passive end 1 wipes side 0 at tick 5500', () => {
+  // GH-3507: the same seed, wiped sooner (was 5500). It is the second of 17 cap games now (42013, 42016, 42021, 42024, ...) and wipes the attacker still.
+  it('reads the wiped side from the attacker whichever end it is: seed 42016 with the passive end 1 wipes side 0 at tick 2360', () => {
     const t = traceCampGame('wadi_tarfan', 42016, { passive: 1 });
     expect(t.by).toBe('cap');
     expect(t.winner).toBe(1);
     expect(t.ticks).toBe(30000);
-    expect(t.wipeTick).toBe(5500);
+    expect(t.wipeTick).toBe(2360);
     expect(t.wipedSide).toBe(0);
-    expect(t.ticksAfterWipe).toBe(24500);
-    expect(t.orderRounds).toBe(16);
+    expect(t.ticksAfterWipe).toBe(27640);
+    expect(t.orderRounds).toBe(6);
     expect(Math.round(t.camp.endHp)).toBe(948);
   }, 120_000);
 
@@ -84,16 +89,18 @@ describe('traceCampGame', () => {
   // now pins the wiped side from the passive end as well as `ticksAfterWipe` 0.
   // GH-3293: Milh Flats seed 42086 with the passive end 0 (was 42318, which now razes the camp at 2680 with both sides armed). Over the same 2,000 games it is the only one decided on
   // its wipe tick, and the side that ran out is the ATTACKER, on the tick its last shots bring the camp down. No game of the 2,000 wipes the passive end any more, so the wiped side is
-  // pinned from the attacker's two ends only (42042 and here side 1, 42016 side 0).
-  it('reads a game the goal decided on the very tick a side ran out of armed units: milh_flats seed 42086 (passive end 0) razes the camp at 7280, wipe tick 7280, the attacker wiped', () => {
-    const t = traceCampGame('milh_flats', 42086, { passive: 0 });
+  // pinned from the attacker's two ends only (the first test and this one side 1, 42016 side 0).
+  // GH-3507: Milh Flats seed 43017 with the passive end 0 (was 42086, a cap game now). None of the 2,000 games is decided on its wipe tick any more, so the search goes on to 42000..43599
+  // (wadi_tarfan to 43399; 9,200 games): two are, Milh Flats 43017 and 43441 (passive end 1), and the side that ran out is the ATTACKER in both. 43017 is the first.
+  it('reads a game the goal decided on the very tick a side ran out of armed units: milh_flats seed 43017 (passive end 0) razes the camp at 4680, wipe tick 4680, the attacker wiped', () => {
+    const t = traceCampGame('milh_flats', 43017, { passive: 0 });
     expect(t.by).toBe('objective');
     expect(t.winner).toBe(1);
-    expect(t.ticks).toBe(7280);
-    expect(t.wipeTick).toBe(7280);
+    expect(t.ticks).toBe(4680);
+    expect(t.wipeTick).toBe(4680);
     expect(t.wipedSide).toBe(1);
     expect(t.ticksAfterWipe).toBe(0);
-    expect(t.orderRounds).toBe(19);
+    expect(t.orderRounds).toBe(12);
     expect(t.camp.endHp).toBe(0);
   }, 120_000);
 
@@ -108,8 +115,9 @@ describe('traceCampGame', () => {
   // GH-2750: 42005..42022 (was 42005..42008, which now holds 42008 alone), so the scan still returns two.
   // GH-2962 / GH-2990: 42040..42042 (42005..42022 now holds none), so the scan still returns two, after one seed that is not a cap game.
   // GH-3293: 42164..42167 (42040..42042 now holds 42042 alone), so the scan still returns two, with a seed that is not a cap game before and between them.
-  it('scans a block for its cap games with the probe\'s own play: 42164..42167 holds 42165 and 42167', () => {
-    expect(scanCapSeeds('wadi_tarfan', 42164, 4)).toEqual([42165, 42167]);
+  // GH-3507: 42055..42058 (42164..42167 now holds none), two again, with a seed that is not a cap game before and between them.
+  it('scans a block for its cap games with the probe\'s own play: 42055..42058 holds 42056 and 42058', () => {
+    expect(scanCapSeeds('wadi_tarfan', 42055, 4)).toEqual([42056, 42058]);
   }, 120_000);
 });
 

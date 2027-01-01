@@ -120,8 +120,8 @@ export const TOP_ATTACK_WEAPON_IDS: ReadonlySet<string> = new Set(['spike_atgm']
 
 /** Copied from `packages/sim/src/tuning.ts`'s `PROJ_SPEED` (Q16.16, /65536). See D1. */
 export const SIM_PROJ_SPEED_TILES_S: Readonly<Record<MissileClass, number>> = {
-  atgm: 4,
-  rpg: 6,
+  atgm: 6,
+  rpg: 8,
   heat: 10,
   he: 10,
 };
@@ -274,16 +274,15 @@ function simFlightTicks(cls: number, distTiles: number): number {
   const mc = missileClassOf(cls);
   if (mc === null) return 1;
   const perTick = SIM_PROJ_SPEED_TILES_S[mc] * SIM_TICK_S;
-  // The epsilon guards a real boundary, though not the one this comment used
-  // to name (6 / 0.2 does not land above 30 on this Node -- verified in
-  // missiles.test.ts). perTick itself is not exactly representable in binary
-  // (0.2 for atgm), so a ground distance that is an EXACT whole number of
-  // ticks can still divide back a hair above that integer: perTick * 3 reads
-  // as 3.0000000000000004 when divided by perTick again, which without this
-  // epsilon would ceil() to 4 ticks instead of the correct 3. The sim's own
-  // Q16.16 division does not carry this particular error, so the epsilon
-  // only corrects a float-precision artefact this presentation-layer copy
-  // introduces, not a difference in what the sim actually resolved.
+  // The epsilon guards a real boundary. perTick itself is not exactly
+  // representable in binary (0.3 for atgm), so a ground distance that is an
+  // EXACT whole number of ticks can still divide back a hair above that
+  // integer: perTick * 7 reads as 7.000000000000001 when divided by perTick
+  // again, which without this epsilon would ceil() to 8 ticks instead of the
+  // correct 7. The sim's own Q16.16 division does not carry this particular
+  // error, so the epsilon only corrects a float-precision artefact this
+  // presentation-layer copy introduces, not a difference in what the sim
+  // actually resolved.
   return Math.max(1, Math.ceil(distTiles / perTick - 1e-9));
 }
 

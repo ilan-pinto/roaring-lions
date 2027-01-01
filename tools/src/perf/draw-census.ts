@@ -59,6 +59,14 @@ export interface CensusBudget {
  */
 export const CENSUS_BUDGET: CensusBudget = {
   target: 300,
+  // GH-3507: (1003 - 131) / 266 = 3.278: 1003 calls, 266 living at tick 135, over an empty scene of 131 (ci run 53163061158, two pages
+  // agreeing to the call). The battle moved, not the drawing: guided missiles and shoulder-fired rockets land sooner. The same scene put
+  // through the real renderer with no browser, at the old speeds and the new, reads CI's own figures both times (273 and 266 living; 83 and
+  // 70 casting meshes that are not foot figures) and gives the 13 shadow calls one by one: 4 a damaged Eitan's parts, 4 a damaged Lavi's (a
+  // damaged hull draws in its own sets; at the new speeds that Eitan is gone before it is drawn and that Lavi is unhurt), 3 a shot-down
+  // drone's (one dies before it is drawn), 2 the wheel sets of a Shoded that turned on the spot and now does not. Every part that cast
+  // before casts still. The seven fewer living are foot teams and casualties (and one Eitan), and the foot figures' own shadow calls are
+  // 123 both times, so the divisor and the calls moved for different reasons. Before it:
   // GH-3293: (1044 - 131) / 273 = 3.344: 1044 calls, 273 living at tick 135, over an empty scene of 131 (ci run 52923496897, two pages
   // agreeing to the call). The world moved, not the drawing: no render file, mesh or texture differs from dev's, and the bench battle played
   // headless reads 273 living here against 268 on dev, 5 more casualties (`wounded_*`) still alive at tick 135, a charge squad and a mortar
@@ -77,11 +85,12 @@ export const CENSUS_BUDGET: CensusBudget = {
   // STILL A PARKED-FORCE figure: the census frame is tick 135, when only 7 of 147 vehicles have moved, so the moving-gear slice moves
   // it by 1.8% here. With every hull moving the saving is far larger (about 1,000 of the calls that remained as clones, Old Mac's
   // Metal read: -24 to -26% of the moving frame before this slice); a census that moved the force would read that, this one does not.
-  perUnit: 913 / 273,
+  perUnit: 872 / 266,
   tolerance: 0.05,
   // 131 measured; the ceiling leaves room for a prop or two on the bench map, not for a new full-screen pass.
   maxEmptyCalls: 145,
   minLiving: 200,
+  // GH-3507: (224 - 31) / 266 = 0.726, 13 calls fewer, the same reading and the same reason as `perUnit` above. Before it:
   // GH-3293: (237 - 31) / 273 = 0.755, the same reading and the same reason as `perUnit` above. Before it:
   // GH-2066 with GH-2099: (238 - 31) / 267 = 0.775: 238 of the 1048 calls are the sun's depth pass, 31 of them in the empty scene
   // (ci run 49153139901). The two survivors named below are now 10.6% (-22) and 14.5% (-30) of it, so the 2% band holds them
@@ -91,7 +100,7 @@ export const CENSUS_BUDGET: CensusBudget = {
   // figure is the one a shadow-only change moves without moving the total much: the two survivors of the first falsification
   // (infantry ramp meshes not casting, -22 calls; vehicle ramp meshes, -30) are 3.7% and 5.1% of it now. The colour and AO passes are
   // the remainder (5.543 a unit) and are held through the total.
-  shadowPerUnit: 206 / 273,
+  shadowPerUnit: 193 / 266,
   shadowTolerance: 0.02,
   // 31 measured, as `maxEmptyCalls` leaves room for a prop or two.
   maxEmptyShadowCalls: 35,
@@ -105,7 +114,8 @@ export const CENSUS_BUDGET: CensusBudget = {
   // play-zoom band (`draw-census.test.ts` pins that): CI read 112 on both pages, to the call; the corpses back in the pass
   // read 122, +12%, and the foot figures back read 238, +155%.
   // GH-3293: (114 - 31) / 273 = 0.304, read with the two figures above.
-  farShadowPerUnit: 83 / 273,
+  // GH-3507: (101 - 31) / 266 = 0.263, the same 13 calls: none of them is a foot figure's, so they leave this reading whole.
+  farShadowPerUnit: 70 / 266,
   farShadowTolerance: 0.02,
 };
 

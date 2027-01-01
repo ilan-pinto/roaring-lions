@@ -80,14 +80,15 @@ describe('the flight time is the sim\'s own (spec D1)', () => {
   // as combat (sim.ts's tick order) and decrements on the tick it was fired.
   // Measured at 9e9b0640: a 4-tile rpg7 fired at tick 17 resolved at 30 (n 14,
   // delta 13); a 7-tile Spike fired at 50 resolved at 84 (n 35, delta 34).
+  // Those were the speeds before GH-3507 (6 and 4 tiles a second; 8 and 6 now). The rule is the same.
   it('quantises to whole 50 ms ticks, n - 1 of them, the way the sim resolves prTicksLeft', () => {
     expect(SIM_TICK_S).toBe(0.05);
-    expect(missileDurationS(WEAPON_CLASS.atgm, 6)).toBeCloseTo(1.45, 9);
-    expect(missileDurationS(WEAPON_CLASS.atgm, 7)).toBeCloseTo(1.7, 9);
-    expect(missileDurationS(WEAPON_CLASS.atgm, 9)).toBeCloseTo(2.2, 9);
-    expect(missileDurationS(WEAPON_CLASS.atgm, 6.01)).toBeCloseTo(1.5, 9);
-    expect(missileDurationS(WEAPON_CLASS.rpg, 4)).toBeCloseTo(0.65, 9);
-    expect(missileDurationS(WEAPON_CLASS.rpg, 5.5)).toBeCloseTo(0.9, 9);
+    expect(missileDurationS(WEAPON_CLASS.atgm, 6)).toBeCloseTo(0.95, 9);
+    expect(missileDurationS(WEAPON_CLASS.atgm, 7)).toBeCloseTo(1.15, 9);
+    expect(missileDurationS(WEAPON_CLASS.atgm, 9)).toBeCloseTo(1.45, 9);
+    expect(missileDurationS(WEAPON_CLASS.atgm, 6.01)).toBeCloseTo(1.0, 9);
+    expect(missileDurationS(WEAPON_CLASS.rpg, 4)).toBeCloseTo(0.45, 9);
+    expect(missileDurationS(WEAPON_CLASS.rpg, 5.5)).toBeCloseTo(0.65, 9);
     expect(missileDurationS(WEAPON_CLASS.heat, 1.2)).toBeCloseTo(0.1, 9);
     // A same-tick resolution still draws for one tick: never zero.
     expect(missileDurationS(WEAPON_CLASS.atgm, 0)).toBeCloseTo(0.05, 9);
@@ -96,22 +97,21 @@ describe('the flight time is the sim\'s own (spec D1)', () => {
 
   // Fix round 1: falsification (b) needs a boundary input this platform
   // actually hits, not just the original 6-tile case (which happens not to
-  // trip it on this Node -- see the report). perTick = 4 * SIM_TICK_S =
-  // 0.2, and 0.2 is not exactly representable in binary float: perTick * 3
-  // is a hair ABOVE the true 0.6 (measured 0.6000000000000001), so dividing
-  // it back by perTick reads a hair above the integer 3
-  // (3.0000000000000004) even though the ground distance IS exactly three
-  // ticks. Without the `- 1e-9` epsilon this rounds up to n = 4 instead of
-  // n = 3, changing the animation's duration by a whole 50 ms tick for a
-  // shot that should resolve in exactly three.
-  it('the epsilon guards a real boundary: 3 exact ticks of atgm flight float-rounds a hair high (spec D1)', () => {
+  // trip it on this Node -- see the report). perTick = 6 * SIM_TICK_S =
+  // 0.3 (GH-3507; 0.2 before, where the case was three ticks), and 0.3 is not
+  // exactly representable in binary float: perTick * 7 divided back by perTick
+  // reads a hair above the integer 7 even though the ground distance IS
+  // exactly seven ticks. Without the `- 1e-9` epsilon this rounds up to n = 8
+  // instead of n = 7, changing the animation's duration by a whole 50 ms tick
+  // for a shot that should resolve in exactly seven.
+  it('the epsilon guards a real boundary: 7 exact ticks of atgm flight float-rounds a hair high (spec D1)', () => {
     const perTick = SIM_PROJ_SPEED_TILES_S.atgm * SIM_TICK_S;
-    const dist = perTick * 3;
+    const dist = perTick * 7;
     // Confirms the boundary condition actually exists on this platform;
     // if this assertion itself ever goes false, the epsilon has nothing
     // left to guard for this case and the comment above should be revisited.
-    expect(dist / perTick).toBeGreaterThan(3);
-    expect(missileDurationS(WEAPON_CLASS.atgm, dist)).toBeCloseTo((3 - 1) * SIM_TICK_S, 12);
+    expect(dist / perTick).toBeGreaterThan(7);
+    expect(missileDurationS(WEAPON_CLASS.atgm, dist)).toBeCloseTo((7 - 1) * SIM_TICK_S, 12);
   });
 });
 
@@ -320,7 +320,7 @@ describe('guidance and misses', () => {
 
 describe('stepping, landing and intercept', () => {
   it('lands on the frame its sim-synced duration elapses, with its profile\'s power (N14)', () => {
-    // 8 tiles at 4 tiles/s: n = 40, so 39 ticks = 1.95 s. dt = 1/64 is exact
+    // 8 tiles at 6 tiles/s: n = 27, so 26 ticks = 1.30 s. dt = 1/64 is exact
     // in binary, so the frame count is not at the mercy of float summation.
     const list = [spawned()];
     let landed: ReturnType<typeof stepMissiles> = [];
@@ -329,7 +329,7 @@ describe('stepping, landing and intercept', () => {
       landed = stepMissiles(list, 1 / 64, track(8, 0));
       frames++;
     }
-    expect(frames).toBe(125);
+    expect(frames).toBe(84);
     expect(landed).toHaveLength(1);
     expect(landed[0].x).toBeCloseTo(8, 9);
     expect(landed[0].power).toBe(MISSILE_PROFILES.guided.impactPower);
@@ -348,7 +348,7 @@ describe('stepping, landing and intercept', () => {
 
   it('an APS intercept detonates the missiles aimed at that target, where they are, at half scale (spec D4)', () => {
     const list = [spawned(), spawned({ target: 2 })];
-    stepMissiles(list, 0.975, { x: [0, 8, 8], y: [0, 0, 0], alive: [1, 1, 1] }); // half of 1.95 s
+    stepMissiles(list, 0.65, { x: [0, 8, 8], y: [0, 0, 0], alive: [1, 1, 1] }); // half of 1.30 s
     const out = interceptMissiles(list, 1, 0);
     expect(out).toHaveLength(1);
     expect(out[0].x).toBeCloseTo(4, 1);
@@ -393,9 +393,9 @@ describe('stepping, landing and intercept', () => {
   // lands before the sim reaches that tick can no longer be intercepted: it
   // draws as a full hull hit (or scorches on a miss) and the aps finds nothing.
   it('keeps the tick the sim will resolve it on: fire tick + n - 1, the same n its duration uses', () => {
-    // 8 tiles at 4 tiles/s: n = 40, resolved 39 ticks after the fire tick.
+    // 8 tiles at 6 tiles/s: n = 27, resolved 26 ticks after the fire tick.
     const m = spawned({ tick: 100 });
-    expect(m.resolveTick).toBe(139);
+    expect(m.resolveTick).toBe(126);
     expect((m.resolveTick - 100) * SIM_TICK_S).toBeCloseTo(m.duration, 9);
     // A round fired and resolved in the same tick (n = 1).
     expect(spawned({ tick: 7, tx: 0.1, simDistTiles: 0.1 }).resolveTick).toBe(7);
@@ -403,19 +403,19 @@ describe('stepping, landing and intercept', () => {
 
   it('holds at progress 1, not landing, while the sim has not finished its resolution tick', () => {
     const list = [spawned({ tick: 100 })];
-    // The flight is over on the frame clock; the sim has run ticks up to 138
-    // (tickCount 139), so tick 139's events -- an aps among them -- are not in.
-    expect(stepMissiles(list, 5, track(8, 0), [], 139)).toHaveLength(0);
+    // The flight is over on the frame clock; the sim has run ticks up to 125
+    // (tickCount 126), so tick 126's events -- an aps among them -- are not in.
+    expect(stepMissiles(list, 5, track(8, 0), [], 126)).toHaveLength(0);
     expect(list).toHaveLength(1);
     expect(list[0].t).toBe(list[0].duration);
     // Paused: frames keep coming, the sim does not, and it keeps holding.
-    for (let f = 0; f < 600; f++) expect(stepMissiles(list, 1 / 60, track(8, 0), [], 139)).toHaveLength(0);
+    for (let f = 0; f < 600; f++) expect(stepMissiles(list, 1 / 60, track(8, 0), [], 126)).toHaveLength(0);
     expect(list).toHaveLength(1);
   });
 
   it('an aps on the resolution tick intercepts the held round where it is -- at the hull, half scale, no scorch', () => {
     const list = [spawned({ tick: 100, willHit: false })];
-    stepMissiles(list, 5, track(8, 0), [], 139);
+    stepMissiles(list, 5, track(8, 0), [], 126);
     const out = interceptMissiles(list, 1, 0);
     expect(out).toHaveLength(1);
     expect(out[0].scale).toBe(INTERCEPT_SCALE);
@@ -425,8 +425,8 @@ describe('stepping, landing and intercept', () => {
 
   it('once the resolution tick has passed with no aps, lands normally on the next frame', () => {
     const list = [spawned({ tick: 100 })];
-    stepMissiles(list, 5, track(8, 0), [], 139);
-    const out = stepMissiles(list, 1 / 60, track(8, 0), [], 140);
+    stepMissiles(list, 5, track(8, 0), [], 126);
+    const out = stepMissiles(list, 1 / 60, track(8, 0), [], 127);
     expect(out).toHaveLength(1);
     expect(out[0].scale).toBe(1);
     expect(list).toHaveLength(0);
