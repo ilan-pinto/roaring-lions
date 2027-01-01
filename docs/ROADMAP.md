@@ -159,7 +159,9 @@ Nothing in the repository creates, links or names a server. The in-game link is 
 hidden until an invite is supplied); this page adds no app string.
 
 Before the invite goes out, the Discord notes in the comparison below still apply: a written code of conduct
-(the repository has none), at least one moderator besides the lead, a rules channel, a report path, and a
+(drafted 22 Dec, held for the lead: [`docs/community/code-of-conduct-draft.md`](community/code-of-conduct-draft.md),
+GH-2932; it also drafts the rules-channel text, the report path and the direct-message policy, and re-checks the
+minimum age), at least one moderator besides the lead, a rules channel, a report path, and a
 policy on direct messages, because Discord admits players from 13 in most places **[verify]** where the game's
 draft terms sign in from 16.
 
@@ -267,7 +269,8 @@ report feature, the draft sign-in age) were read from the repository.
   by Discord; the hours a week depends on server size and is **not stated here because no source supports a
   number**. The lead should decide how many hours someone is willing to be present, since real-time chat
   invites real-time problems.
-- **Code of conduct.** The repository has none today. A written code of conduct would be needed before
+- **Code of conduct.** The repository had none on 19 Nov; a draft has been held for the lead since 22 Dec
+  ([`docs/community/code-of-conduct-draft.md`](community/code-of-conduct-draft.md), GH-2932). A written code of conduct would be needed before
   opening, and Discord's own Community Guidelines would apply on top.
 - **Privacy and age.** Discord's terms set a minimum age of 13 in most places and higher in some countries
   **[verify]**. The draft terms for this game set 16 as the age to sign in, so a Discord server could admit
