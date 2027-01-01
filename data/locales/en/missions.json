@@ -2495,24 +2495,27 @@
   },
   "tel_marum_3_clearance": {
     "name": "Tel Marum III — The Pass",
-    "briefing": "Two ways through the wall, neither free: the wide saddle lies under both missile pockets, the narrow one is ten tiles longer, under the battery's rockets. Halfway up it a rifle team keeps the relay that carries corrections to the battery. Armour goes through the pass or it does not go: the narrow saddle is passable on foot and to nothing on wheels or tracks. Take the pass, put the battery out of the war, and walk the three people in the town block out to the approach. Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land.",
+    "briefing": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets, and no tank is lent for this road. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery. His reserve is in the town and the west, uncounted, with launchers for anything you fly. Keeping the pass is two and a half minutes, and the clock stops while any of his are in it. What you were lent takes the pass and will not keep it. Buy at the start line from the first minute: a carrier, tubes behind the rib out of the plateau's sight, and rifles to screen them. Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land. Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. Every rifle sent for the relay is one not in the pass. Take the pass, put the battery out of the war, and spend logistics before you spend rifles.",
     "sections": {
-      "situation": "Two ways through the wall, neither free: the wide saddle lies under both missile pockets, the narrow one is ten tiles longer, under the battery's rockets. Halfway up it a rifle team keeps the relay that carries corrections to the battery.",
-      "execution": "Armour goes through the pass or it does not go: the narrow saddle is passable on foot and to nothing on wheels or tracks. Take the pass, put the battery out of the war, and walk the three people in the town block out to the approach.",
-      "notes": "Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land."
+      "situation": "Two ways through the wall and neither is free. The wide saddle lies under both Kornet pockets, and no tank is lent for this road. The narrow one is ten tiles longer and no missile reaches it — the Grad's rockets do, at seventeen. Its northern mouth is watched, and a second rifle team comes down to it early. Halfway up, in rocks no wheel reaches, a rifle team keeps the relay that carries corrections to the battery. His reserve is in the town and the west, uncounted, with launchers for anything you fly.",
+      "mission": "Keeping the pass is two and a half minutes, and the clock stops while any of his are in it.",
+      "execution": "What you were lent takes the pass and will not keep it. Buy at the start line from the first minute: a carrier, tubes behind the rib out of the plateau's sight, and rifles to screen them.",
+      "notes": "Mind the town block behind the pass: it stands two tiles from the battery you are ordered to destroy, which is the one place heavy ordnance is guaranteed to land. Three families still live in it — get them out to the approach inside five minutes, before the fighting reaches them. Every rifle sent for the relay is one not in the pass. Take the pass, put the battery out of the war, and spend logistics before you spend rifles."
     },
     "debrief": {
       "victory": "The pass is a road now. The block behind it is still standing, which is the only part of this I will be asked about.",
-      "defeat": "We came off the pass without it. He parked that tube beside the block so that taking it would cost us, and tonight it did."
+      "defeat": "He let us come up the road so he could count what we brought to hold it. He counted better than we did."
     },
     "objectives": {
       "take_pass": "Take the pass and hold it for twenty seconds",
+      "hold_pass": "Keep the pass for two and a half minutes through the counterattack",
       "kill_battery": "Destroy the rocket battery",
       "get_the_block_out": "Get two of the three people in the town block out to the approach inside five minutes",
       "cut_the_relay": "Cut the battery's relay in the narrow saddle"
     },
     "objective_say": {
-      "take_pass": "Pass is held. Nothing on wheels goes north of the wall by any other road.",
+      "take_pass": "The pass is yours and the town is emptying toward it, rifles off the north edge and the west plateau. Nobody has counted what is behind them.",
+      "hold_pass": "The pass is ours. What he sends up the plateau now, he sends into us.",
       "kill_battery": "The tube is down and the north can sleep tonight. Whoever was telling it where to fire has not been on this ground once — the file calls him LANTERN.",
       "get_the_block_out": "People from the block are in the approach and out of the line of it.",
       "cut_the_relay": "The relay in the rocks is off the air. Whoever was spotting for this wall from somewhere else is talking to nobody on it now."
@@ -2523,24 +2526,33 @@
     "triggers": {
       "the_yanshuf_comes_up": "Transport helicopter comes up to the start line"
     },
+    "wave_say": {
+      "4": "More out of the town edge, and a launcher among them for anything in the air.",
+      "6": "Three more out of the town. I would like to tell you that is the last of it."
+    },
     "src": {
       "name": "569547cf",
-      "briefing": "2c421949",
+      "briefing": "13433d2f",
       "objectives.take_pass": "78a35048",
+      "objectives.hold_pass": "b5139f67",
       "objectives.kill_battery": "48762451",
       "objectives.get_the_block_out": "57a58a18",
       "objectives.cut_the_relay": "3b0382e7",
       "triggers.the_yanshuf_comes_up": "fb39bc41",
       "debrief.victory": "6bec857b",
-      "debrief.defeat": "ec9ed87c",
-      "sections.situation": "b7123170",
-      "sections.execution": "b54ff8ae",
-      "sections.notes": "cc90c677",
-      "objective_say.take_pass": "5cda3071",
+      "debrief.defeat": "1ad01974",
+      "sections.situation": "edfe81e5",
+      "sections.mission": "58507318",
+      "sections.execution": "816a70fc",
+      "sections.notes": "a44f0571",
+      "objective_say.take_pass": "5585f654",
+      "objective_say.hold_pass": "fdac660b",
       "objective_say.kill_battery": "afc021c4",
       "objective_say.get_the_block_out": "b4b6ce28",
       "objective_say.cut_the_relay": "990e977b",
-      "objective_say_on_fail.get_the_block_out": "ea538f09"
+      "objective_say_on_fail.get_the_block_out": "ea538f09",
+      "wave_say.4": "1789ce66",
+      "wave_say.6": "6e3f839f"
     }
   },
   "umm_zeitoun_1_recon": {

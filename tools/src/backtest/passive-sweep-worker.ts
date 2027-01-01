@@ -13,7 +13,7 @@ export interface SweepJob {
   control: number;
   id: string;
   label: string;
-  expect: 'defeat' | 'ongoing' | 'withdrawn' | 'victory';
+  expect: 'defeat' | 'ongoing' | 'withdrawn' | 'lost' | 'victory';
   ledger: LedgerData;
   seed: number;
   /** Absent = the no-orders control. */
@@ -36,7 +36,7 @@ if (process.send) {
     const m = { result: 'ongoing', stars: 0, roeScore: 0, credits: 0 } as NonNullable<Parameters<typeof run>[10]>;
     setSweep(job.seed, true);
     setPosture(job.posture ?? 'standard');
-    run(job.id as Parameters<typeof run>[0], controlPlan(job.plan), job.ledger, job.expect === 'withdrawn' ? 'defeat' : job.expect, job.label, 0, undefined, new Set(), undefined, undefined, m);
+    run(job.id as Parameters<typeof run>[0], controlPlan(job.plan), job.ledger, job.expect === 'withdrawn' || job.expect === 'lost' ? 'defeat' : job.expect, job.label, 0, undefined, new Set(), undefined, undefined, m);
     setSweep(undefined, false);
     setPosture('standard');
     // A miss is the parent's to count and report (`drainPassiveSweeps`); this process's own exit

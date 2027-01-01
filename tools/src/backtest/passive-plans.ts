@@ -5,8 +5,11 @@
 // turned the endure clock into a walkover (spec §9, the endure-clock band).
 import type { Plan } from './playtest-run';
 import { lineSite } from './plans/barrier_line';
+import { telMarum3NoSpendPlan } from './plans/tel_marum';
 
-export type ControlPlan = 'none' | 'medic' | 'line';
+/** 'nospend_tel_marum_3' (GH-1387): not a passive player. It is the sensible Tel Marum III plan, the whole loaned force committed, with
+ *  every spend refused (`plans/tel_marum.ts`); it must LOSE, because the purse is what that mission asks for. */
+export type ControlPlan = 'none' | 'medic' | 'line' | 'nospend_tel_marum_3';
 
 /** The open 2x2 pad nearest the centroid of side 0's living units, by the sim's own `placementReason`. */
 function nearestPad(sim: Parameters<Plan>[0], type: number): [number, number] | null {
@@ -61,5 +64,6 @@ const lineOnly: Plan = (sim, rt, ids, at) => {
 };
 
 export function controlPlan(kind: ControlPlan | undefined): Plan {
+  if (kind === 'nospend_tel_marum_3') return telMarum3NoSpendPlan;
   return kind === 'medic' ? medicOnly : kind === 'line' ? lineOnly : () => {};
 }

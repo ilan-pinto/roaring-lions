@@ -162,7 +162,7 @@ function spawnWorkers(n: number): void {
 export function passiveAcrossSeeds(
   id: string,
   label: string,
-  expect: Expect,
+  expect: Expect | 'lost',
   ledger: LedgerData = {},
   seeds: readonly number[] = SWEEP_SEEDS,
   plan: ControlPlan = 'none'

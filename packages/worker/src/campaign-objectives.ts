@@ -42,7 +42,7 @@ export const CAMPAIGN_OBJECTIVES: Readonly<Record<string, readonly string[]>> = 
   qasr_liwan_5_subterranean: ["run_the_pumps","the_deep_routes","keep_the_depot","the_grid_chief","find_the_deep_crew"],
   tel_marum_1_recon: ["find_pocket_east","find_pocket_west","find_spotter","find_battery","screen_out","clear_the_valley_floor"],
   tel_marum_2_foothold: ["hold_approach","kill_spotter","burn_the_ammo_point"],
-  tel_marum_3_clearance: ["take_pass","kill_battery","get_the_block_out","cut_the_relay"],
+  tel_marum_3_clearance: ["take_pass","hold_pass","kill_battery","get_the_block_out","cut_the_relay"],
   umm_zeitoun_1_recon: ["find_the_crest","find_the_west_horn","find_the_east_horn","find_the_stone_knoll","get_the_wells_clear","find_the_missile_team","screen_out"],
   umm_zeitoun_2_buildup: ["hold_the_crest_line","level_the_stone_post","kill_the_knoll_eye","take_the_stone_knoll"],
   umm_zeitoun_3_clearance: ["kill_the_west_horn","kill_the_east_horn","get_the_hamlet_out","find_adhal","kill_the_knoll_eye"],

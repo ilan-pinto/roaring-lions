@@ -230,9 +230,9 @@
     },
     "tel_marum_3_clearance": {
       "carrying": 1,
-      "force": 12,
+      "force": 7,
       "failBelow": 45,
-      "ceiling": 295
+      "ceiling": 245
     },
     "umm_zeitoun_1_recon": {
       "carrying": 1,
