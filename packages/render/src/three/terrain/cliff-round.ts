@@ -557,6 +557,13 @@ interface RoundWork {
 /** The field the next one starts from. */
 let LAST: RoundWork | null = null;
 
+/** Forget the kept fields and the kept outline (`forgetLandWork`, cliff.ts). They are worked out again when asked for. */
+export function forgetRoundWork(): void {
+  MADE.length = 0;
+  OUTLINE = null;
+  LAST = null;
+}
+
 /**
  * From the outline to the nodes round it: the nearest points' shifts, faded out over `ROUND_REACH`. Writes the nodes
  * `j0..j1`, `k0..k1` of `dx` and `dz`, each the number a pass over the whole map gives it.
