@@ -281,7 +281,7 @@ pnpm build              # production build, what the Cloudflare Worker serves
 
 ### Free play (a developer tool)
 
-Since 18 Dec 2026 free play is a developer tool: the main menu shows *free play — any map* only in a development build (`pnpm dev`). Its addresses are unchanged: `/free-play` opens the picker, `/free-play/<map id>` walks a map, the old `?sandbox=<map id>` still redirects there, and every flag in [`sandbox-help.ts`](packages/app/src/sandbox-help.ts) still works (`__lions.help()` lists them). CI, the art tools, the captures and the visual gate all boot through these addresses. It puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 56 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
+Since 18 Dec 2026 free play is a developer tool: the main menu shows *free play — any map* only in a development build (`pnpm dev`). Its addresses are unchanged: `/free-play` opens the picker, `/free-play/<map id>` walks a map, the old `?sandbox=<map id>` still redirects there, and every flag in [`sandbox-help.ts`](packages/app/src/sandbox-help.ts) still works (`__lions.help()` lists them). CI, the art tools, the captures and the visual gate all boot through these addresses. It puts a full KDF task force (or, with the side pick, a Sarim one) on any of the 57 listed maps against an opposing force, with no mission, and writes nothing to your campaign. It is the place to try a unit, learn a map, or test a tactic. Optional extras:
 
 | Option | Adds |
 |---|---|
