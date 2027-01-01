@@ -1,0 +1,68 @@
+// GH-3294 scratch, never committed to the game: the four Jurf Nadi plans down their own ledgers, on Harder, a seed at a time,
+// with what mission IV's camp, routes, yard and force did. usage: tsx zz-jn4.ts <out.jsonl> <seed> [<seed> ...]
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { run, runLog, setPosture, setSweep, tapMissionEvents } from './playtest-run';
+import { JURF_NADI_CHAIN, JURF_NADI_PLANS } from './plans/jurf_nadi';
+
+const [out, ...seeds] = process.argv.slice(2);
+writeFileSync(out, '');
+setPosture('harder');
+const sec = (t: number): number => Math.round(t / 2) / 10; // 20 ticks a second
+const tile = (v: number): number => Math.round((v / 65536) * 100) / 100;
+
+/** The yard's works, as `jn4Plan` lists them. */
+const YARD: [number, number][] = [[25, 23], [26, 23], [27, 23], [28, 23], [29, 21], [26, 20], [25, 15], [28, 17], [30, 14], [33, 15], [32, 19], [36, 18], [33, 23], [34, 23], [35, 23], [36, 23]];
+
+for (const s of seeds) {
+  const seed = Number(s);
+  setSweep(seed, true);
+  let ledger: Record<string, unknown> = {};
+  for (const id of JURF_NADI_CHAIN) {
+    const built: Record<string, unknown>[] = [];
+    const byId = new Map<number, Record<string, unknown>>();
+    const dead: [number, number, string, number, number][] = [];
+    const wasAlive = new Map<number, boolean>();
+    const routes: Record<string, number> = {};
+    const works: [number, number][] = [];
+    const objectives: [number, string, string][] = [];
+    const status = new Map<string, string>();
+    let left = -1;
+    let started = -1;
+    if (id === 'jurf_nadi_4_subterranean') {
+      tapMissionEvents((_evs, rt, sim) => {
+        const t = sim.tickCount;
+        if (started < 0) started = sim.entityCount;
+        for (let i = 0; i < sim.entityCount; i++) {
+          const mine = sim.state.side[i] === 0;
+          const alive = sim.state.alive[i] === 1;
+          const type = sim.unitTypes[sim.state.typeIdx[i]].id;
+          if (mine && i >= started && !wasAlive.has(i)) {
+            const row = { id: i, unit: type, out_s: sec(t), at: [tile(sim.state.posX[i]), tile(sim.state.posY[i])], walked3_s: null as number | null };
+            built.push(row);
+            byId.set(i, row);
+          }
+          const row = byId.get(i) as { at: number[]; walked3_s: number | null } | undefined;
+          if (row !== undefined && row.walked3_s === null && Math.hypot(tile(sim.state.posX[i]) - row.at[0], tile(sim.state.posY[i]) - row.at[1]) >= 3) row.walked3_s = sec(t);
+          if (wasAlive.get(i) === true && !alive && mine) dead.push([sec(t), i, type, tile(sim.state.posX[i]), tile(sim.state.posY[i])]);
+          wasAlive.set(i, alive);
+        }
+        for (let r = 0; r < 5; r++) if (sim.tnAlive[r] === 0 && routes[`abcde`[r]] === undefined) routes['abcde'[r]] = sec(t);
+        let n = 0;
+        for (const [x, y] of YARD) if (sim.structureAt(x, y) >= 0) n++;
+        if (n !== left) {
+          works.push([sec(t), n]);
+          left = n;
+        }
+        for (const o of rt.objectiveList) {
+          if (status.get(o.id) !== undefined && status.get(o.id) !== o.status) objectives.push([sec(t), o.id, o.status]);
+          status.set(o.id, o.status);
+        }
+      });
+    }
+    ledger = { ...ledger, ...run(id, JURF_NADI_PLANS[id], ledger as never, 'victory', id, id === 'jurf_nadi_1_recon' ? 3 : 2) };
+    tapMissionEvents(undefined);
+    const r = runLog[runLog.length - 1];
+    appendFileSync(out, `${JSON.stringify({ seed, id, result: r.result, cause: r.cause, ticks: r.endTick, min: Math.round(r.minutes * 100) / 100, roe: r.roe, stars: r.stars, lost: r.lost, ...(id === 'jurf_nadi_4_subterranean' ? { routes, objectives, built, dead, works } : {}) })}\n`);
+  }
+}
+process.exitCode = 0;

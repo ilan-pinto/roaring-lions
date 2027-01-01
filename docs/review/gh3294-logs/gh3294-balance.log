@@ -1,0 +1,77 @@
+commit e0d07ef3e3d085faee5bcee5f6aafc82471695c3, node v25.9.0, python 3.10.14 numpy 1.26.4
+command: pnpm balance   started 2027-01-01 13:17:04
+$ pnpm --filter @lions/tools balance
+$ tsx src/balance/cli.ts
+
+GDD §5.7 validation targets — base
+──────────────────────────────────────────────────────────────────────────────
+PASS  ATGM Pk vs unprotected armour            measured 0.67  (target ≈0.7 (0.60–0.80))
+                                              400 launches, frontal, 5 tiles, stationary
+PASS  APS intercept vs shaped charge           measured 0.73  (target 0.60–0.90)
+                                              400 first-magazine engagements
+PASS  Standoff (Sarim), 3 cells in cover 2     measured +271 exchange, 74.5% down  (target exchange > 0 and ≥60% destroyed or disabled)
+                                              200 seeds, 8.5 tiles, APS Lavi: destroyed 33.5%, cells lost 4.7%, 8.22 missiles/run
+PASS  Urban assault force ratio                measured 3:1 → 100%  (target 1:1 fails, 2:1 unreliable (≤85% and ≥15pp below 3:1), 3:1 reliable (≥65%))
+                                              win rates by attacker:defender — 1:1=0% 2:1=38% 3:1=100% 4:1=100%
+PASS  Smoke buys one ratio step                measured 2:1+smoke → 98%  (target 2:1+smoke in the 3:1 band (≥90%), 1:1+smoke still fails (≤25%))
+                                              with one screen per group on the defender — 1:1=0% 2:1=98% · 3.00 screens/run · compare the un-smoked row above
+PASS  Attack formation buys no ratio step      measured 3:1 → 100%, 2:1 → 40%  (target the urban band holds in Attack: 1:1 ≤25%, 2:1 ≤85% and ≥15pp below 3:1, 3:1 ≥65%, 4:1 ≥ 3:1 − 10pp)
+                                              formation 1:1=0% 2:1=40% 3:1=100% 4:1=100% · plain 1:1=0% 2:1=38% 3:1=100% 4:1=100% · 15.0 grouped attackers/run · 1/240 seeds read differently
+PASS  Lanchester square law                    measured see detail  (target survivors ≫ linear-law prediction)
+                                              12v6: mean survivors 12.0 (linear 6, square 10.4) · 16v8: mean survivors 16.0 (linear 8, square 13.9)
+PASS  Air is contested by AA                   measured 1 truck → 73%, 3 → 0%  (target a pass beats one gun (≥50%) and a battery punishes it (≤50%))
+                                              gunship survives a firing pass vs N gun trucks — 1aa=73% 2aa=0% 3aa=0%
+PASS  airDefence (a) the MG is poor            measured 4.17 members  (target ≥ 3.5 spent against the MG arm)
+                                              swarm members spent against an Eitan MG alone (60 seeds)
+PASS  airDefence (b) the MG still answers      measured 93%  (target ≥ 75% dead before half is spent)
+                                              MG arm: swarm dead with fewer than six dives (60 seeds)
+PASS  airDefence (c) the beam earns its 350    measured 0.49 x  (target ≤ 0.6 x the MG arm)
+                                              members spent: beam 2.03 vs MG 4.17 (60 seeds)
+PASS  airDefence (d) smoke is the counter      measured 1.49 x  (target ≥ 1.43 x the beam arm)
+                                              members spent: beam + smoke 3.03 vs beam 2.03 (60 seeds)
+PASS  Ambush (Ashwar), RPG in ambush(3)        measured 100% volley-first  (target ≥80% first volley from ≤3.5 tiles before identified)
+                                              200 seeds, MBT-led non-recon column: volley first 100%, held fire ≤3.5 tiles 100%, team fired 100%, column identified 100%
+PASS  Raid (Rif), technicals escape            measured 98% survival  (target ≥60% escape after engaging and disengaging)
+                                              200 seeds × 3 technicals: 98% escape, 100% engaged · caught die in median 10.1s
+PASS  Raid (Rif), caught technical dies fast   measured 6.1s to die  (target caught technical destroyed in ≤10s (median))
+                                              200 seeds × 1 caught technical: 100% destroyed, 100% engaged · median time-to-die 6.1s
+──────────────────────────────────────────────────────────────────────────────
+backtest (base): all targets met
+
+GDD §5.7 validation targets — max tier
+──────────────────────────────────────────────────────────────────────────────
+PASS  ATGM Pk vs unprotected armour            measured 0.77  (target ≈0.7 (0.60–0.80))
+                                              400 launches, frontal, 5 tiles, stationary
+PASS  APS intercept vs shaped charge           measured 0.73  (target 0.60–0.90)
+                                              400 first-magazine engagements
+PASS  Standoff (Sarim), 3 cells in cover 2     measured +137 exchange, 68.5% down  (target exchange > 0 and ≥60% destroyed or disabled)
+                                              200 seeds, 8.5 tiles, APS Lavi: destroyed 21.0%, cells lost 7.5%, 8.16 missiles/run
+PASS  Urban assault force ratio                measured 3:1 → 100%  (target 1:1 fails, 2:1 unreliable (≤85% and ≥15pp below 3:1), 3:1 reliable (≥65%))
+                                              win rates by attacker:defender — 1:1=0% 2:1=45% 3:1=100% 4:1=100%
+PASS  Smoke buys one ratio step                measured 2:1+smoke → 100%  (target 2:1+smoke in the 3:1 band (≥90%), 1:1+smoke still fails (≤25%))
+                                              with one screen per group on the defender — 1:1=0% 2:1=100% · 3.00 screens/run · compare the un-smoked row above
+PASS  Attack formation buys no ratio step      measured 3:1 → 100%, 2:1 → 45%  (target the urban band holds in Attack: 1:1 ≤25%, 2:1 ≤85% and ≥15pp below 3:1, 3:1 ≥65%, 4:1 ≥ 3:1 − 10pp)
+                                              formation 1:1=0% 2:1=45% 3:1=100% 4:1=100% · plain 1:1=0% 2:1=45% 3:1=100% 4:1=100% · 15.0 grouped attackers/run · 0/240 seeds read differently
+PASS  Lanchester square law                    measured see detail  (target survivors ≫ linear-law prediction)
+                                              12v6: mean survivors 12.0 (linear 6, square 10.4) · 16v8: mean survivors 16.0 (linear 8, square 13.9)
+PASS  Air is contested by AA                   measured 1 truck → 100%, 3 → 0%  (target a pass beats one gun (≥50%) and a battery punishes it (≤50%))
+                                              gunship survives a firing pass vs N gun trucks — 1aa=100% 2aa=0% 3aa=0%
+PASS  airDefence (a) the MG is poor            measured 3.83 members  (target ≥ 3.5 spent against the MG arm)
+                                              swarm members spent against an Eitan MG alone (60 seeds)
+PASS  airDefence (b) the MG still answers      measured 98%  (target ≥ 75% dead before half is spent)
+                                              MG arm: swarm dead with fewer than six dives (60 seeds)
+PASS  airDefence (c) the beam earns its 350    measured 0.52 x  (target ≤ 0.6 x the MG arm)
+                                              members spent: beam 1.98 vs MG 3.83 (60 seeds)
+PASS  airDefence (d) smoke is the counter      measured 1.50 x  (target ≥ 1.43 x the beam arm)
+                                              members spent: beam + smoke 2.97 vs beam 1.98 (60 seeds)
+PASS  Ambush (Ashwar), RPG in ambush(3)        measured 100% volley-first  (target ≥80% first volley from ≤3.5 tiles before identified)
+                                              200 seeds, MBT-led non-recon column: volley first 100%, held fire ≤3.5 tiles 100%, team fired 100%, column identified 100%
+PASS  Raid (Rif), technicals escape            measured 99% survival  (target ≥60% escape after engaging and disengaging)
+                                              200 seeds × 3 technicals: 99% escape, 100% engaged · caught die in median 8.2s
+PASS  Raid (Rif), caught technical dies fast   measured 6.1s to die  (target caught technical destroyed in ≤10s (median))
+                                              200 seeds × 1 caught technical: 100% destroyed, 100% engaged · median time-to-die 6.1s
+──────────────────────────────────────────────────────────────────────────────
+backtest (max tier): all targets met
+(252.0s)
+ended 2027-01-01 13:21:17
+exit 0
