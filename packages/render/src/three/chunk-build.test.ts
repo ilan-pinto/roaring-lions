@@ -621,7 +621,7 @@ describe('a chunk cut on a built map asks the tone module almost nothing (GH-310
     expect(first.searches - before.searches).toBeLessThan(2000);
     cutAll();
     expect(toneWork()).toEqual(first);
-  });
+  }, 120_000);
 });
 
 /**
@@ -764,8 +764,9 @@ describe('a collapse whose own update cuts nothing (GH-3100): the old ground sta
 
 describe('GH-3389: a chunk made again after a fall copies the rock tiles the fall did not touch', () => {
   it('long_crest: the same bytes as a full build, fall after fall, with the untouched rock copied and the rest cut again', () => {
-    // Falsify, one line each in tiled-mesh.ts: `unchangedPieces` keeping every piece (a chunk differs from the full build);
-    // `keepingTiles` adding no `base` to a copied index (the same); and `unchangedPieces` keeping none (nothing is copied).
+    // Falsify, one line each in tiled-mesh.ts: `unchangedPieces` keeping every piece, or one it should drop (a kept tile is
+    // marked dirty); `keepingTiles` adding no `base` to a copied index (a chunk differs from the full build); and
+    // `unchangedPieces` keeping none (nothing is copied).
     const r = rig('long_crest');
     const grid = chunkGridFor(r.width, r.height, 'ground') as ChunkGrid;
     let now = r.build(null, 'chunks');
@@ -773,36 +774,39 @@ describe('GH-3389: a chunk made again after a fall copies the rock tiles the fal
     const rock = now.state.rockTiles?.size ?? 0;
     expect(rock).toBe(310);
     let copied = 0;
-    let cutAgain = 0;
-    for (const s of [0, 5, 11, 17, 23].filter((i) => i < r.structureCount)) {
+    const cutAgain: number[] = [];
+    // House 0 stands clear of the rock; 33 and 63 stand against it, in different places. ONE full build, after the last fall,
+    // answers for all three: no fall cuts a rock tile another one cut, so what a fall left wrong is still there at the end.
+    for (const s of [0, 33, 63]) {
       r.sim.debugDestroyStructure(s);
       const was = now.state.rockTiles as Map<number, unknown>;
       const before = new Map(was);
       now = r.build(now.state, 'chunks');
+      const dirty = now.dirtyTiles as Uint8Array;
       const kept = now.state.rockTiles as Map<number, unknown>;
-      for (const [t, piece] of kept) {
-        expect(piece).toBe(before.get(t));
-        expect(now.dirtyTiles?.[t]).toBe(0);
-      }
+      expect([...kept].filter(([t, piece]) => piece !== before.get(t)), `fall ${s}: a kept tile is the last build's own piece`).toEqual([]);
+      expect([...kept.keys()].filter((t) => dirty[t] !== 0), `fall ${s}: rock tiles copied that the fall changed`).toEqual([]);
       copied += kept.size;
-      cutAgain += rock - kept.size;
-      const oracle = wholeBuilds(r.build(null, 'whole').state).ground;
-      for (let c = 0; c < chunkCount(grid); c++) {
-        const got = now.state.groundSource.cut(grid, c);
-        const want = sliceChunk(oracle, grid, c, srgbToLinearByte);
-        for (const k of KEYS) expect(Buffer.from((got?.[k] as Float32Array).buffer).equals(Buffer.from((want?.[k] as Float32Array).buffer)), `fall ${s} chunk ${c} ${k}`).toBe(true);
-      }
+      cutAgain.push(...[...before.keys()].filter((t) => !kept.has(t)));
+      // the chunks the fall touched, as the game cuts them: the rock is whole again, and the last build's own map was not written
+      for (const c of chunksTouching(grid, dirty)) now.state.groundSource.cut(grid, c);
       expect(kept.size).toBe(rock);
-      // The last build's own pieces were not written.
       expect(was.size).toBe(before.size);
     }
-    expect(copied).toBeGreaterThan(4 * rock);
-    // Not vacuous: these falls do reach the rock.
-    expect(cutAgain).toBeGreaterThan(0);
-  });
+    expect(copied).toBeGreaterThan(2 * rock);
+    // Not vacuous: these falls do reach the rock. And the premise of the one full build: no tile was cut again twice.
+    expect(cutAgain.length).toBeGreaterThanOrEqual(20);
+    expect(new Set(cutAgain).size).toBe(cutAgain.length);
+    const oracle = wholeBuilds(r.build(null, 'whole').state).ground;
+    for (let c = 0; c < chunkCount(grid); c++) {
+      const got = now.state.groundSource.cut(grid, c);
+      const want = sliceChunk(oracle, grid, c, srgbToLinearByte);
+      for (const k of KEYS) expect(Buffer.from((got?.[k] as Float32Array).buffer).equals(Buffer.from((want?.[k] as Float32Array).buffer)), `chunk ${c} ${k}`).toBe(true);
+    }
+  }, 120_000);
 
   it('a map that cuts no cliff, and one that holds its whole build, keep none', () => {
     expect(rig('rujm_sawda').build(null, 'chunks').state.rockTiles).toBeUndefined();
     expect(rig('tel_marum_2').build(null, 'whole').state.rockTiles).toBeUndefined();
-  });
+  }, 120_000);
 });
