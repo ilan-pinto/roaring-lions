@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [
+    "A medic team with nothing to rescue now walks to the nearest damaged squad and stands beside it so it heals, or you can right-click a damaged squad to send it."
+  ],
+  "fixes": []
+}
