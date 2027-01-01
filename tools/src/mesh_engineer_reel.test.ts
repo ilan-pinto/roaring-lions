@@ -3,7 +3,9 @@
 // What `mesh_gait.test.ts` cannot say about it: that the reel IS the reel the lead approved and not some other mesh that happens
 // to clear the ground. Measured here, each with a control that builds the input to fail (a copy of the file with one thing moved):
 //   - the spool is gone (no `metal` mesh) and a `webbing` mesh of exactly 284 triangles stands in its place;
-//   - every reel vertex is rigid, weight 1, on `demo_a_spine` (the lead's ruling of 20 Dec: "move it to demo_a", upper back);
+//   - every reel vertex is rigid, weight 1, on `demo_a_reel`, a leaf of `demo_a_spine` no living clip moves (the lead's ruling of 20 Dec:
+//     "move it to demo_a", upper back);
+//   - on the dead man it lies on his back and through nothing of him, in the thickest kit and in none (GH-1572);
 //   - it is coloured by pinned texels of the body's own atlas (four of the team's five), never a texture of its own;
 //   - its size is the CTS 100/200 m reel's: 0.175 m fore-aft (the frame), 0.300 m across (the flange), read in its own frame
 //     (the 7.5 degree top-back tilt undone), centred where the build put it (x -0.074, y 1.260, z 0.200);
@@ -13,6 +15,8 @@ import { NodeIO, type Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { crossings, PosedMesh } from './meshes/motion/posed-mesh';
+import { Rig, tracksOf } from './meshes/motion/rig';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const FILE = `${REPO}art/meshes/demo_squad.glb`;
@@ -83,10 +87,10 @@ function read(doc: Document): Reel {
 
 /** The facts, as pure numbers, so a control can feed a mutated copy through the same readings. */
 function facts(r: Reel) {
-  let offSpine = 0;
+  let offBone = 0;
   let notWeightOne = 0;
   for (let v = 0; v < r.pos.length / 3; v++) {
-    if (r.jointNames[r.joints[v * 4]] !== 'demo_a_spine') offSpine++;
+    if (r.jointNames[r.joints[v * 4]] !== 'demo_a_reel') offBone++;
     if (Math.abs(r.weights[v * 4] - 1) > 1e-3) notWeightOne++;
   }
   // the reel's own frame: x fore-aft, y up, z across, the tilt undone about the drum centre; the straps (local y over 0.17 or x over 0.09) left out
@@ -120,7 +124,7 @@ function facts(r: Reel) {
     const hit = Object.entries(TEXELS).find(([, [x, y]]) => Math.abs(px - x) <= 2 && Math.abs(py - y) <= 2);
     texels.add(hit ? hit[0] : `off(${px},${py})`);
   }
-  return { offSpine, notWeightOne, size: hi.map((h, a) => h - lo[a]), mid: hi.map((h, a) => (h + lo[a]) / 2), lowY: lo[1], nearest, texels: [...texels].sort(), verts: r.pos.length / 3 };
+  return { offBone, notWeightOne, size: hi.map((h, a) => h - lo[a]), mid: hi.map((h, a) => (h + lo[a]) / 2), lowY: lo[1], nearest, texels: [...texels].sort(), verts: r.pos.length / 3 };
 }
 
 async function load(file = FILE): Promise<Reel> {
@@ -135,11 +139,20 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
     expect(r.tris).toBe(REEL_TRIS);
   });
 
-  it('every reel vertex is rigid, weight 1, on demo_a_spine', async () => {
+  it('every reel vertex is rigid, weight 1, on demo_a_reel', async () => {
     const f = facts(await load());
-    expect(f.verts).toBeGreaterThan(100);
-    expect(f.offSpine).toBe(0);
+    expect(f.verts).toBe(320);
+    expect(f.offBone).toBe(0);
     expect(f.notWeightOne).toBe(0);
+  });
+
+  it('its bone is a leaf of his spine that only the death clips move', async () => {
+    const doc = await io.read(FILE);
+    const bone = doc.getRoot().listNodes().find((n) => n.getName() === 'demo_a_reel')!;
+    expect(bone.getParentNode()?.getName()).toBe('demo_a_spine');
+    expect(bone.listChildren()).toEqual([]);
+    const keyed = doc.getRoot().listAnimations().filter((a) => a.listChannels().some((c) => c.getTargetNode() === bone)).map((a) => a.getName());
+    expect(keyed.sort()).toEqual(['fall', 'wreck']);
   });
 
   it("is coloured by the team's own pinned texels: cable, frame, flanges, rims", async () => {
@@ -175,7 +188,7 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
     const r = await load();
     const j = r.joints.slice() as Uint16Array;
     j[0] = j[0] === 0 ? 1 : 0;
-    expect(facts({ ...r, joints: j }).offSpine).toBe(1);
+    expect(facts({ ...r, joints: j }).offBone).toBe(1);
     const w = r.weights.slice();
     w[4] = 0.5;
     expect(facts({ ...r, weights: w }).notWeightOne).toBe(1);
@@ -188,5 +201,57 @@ describe('the Combat Engineers firing-cable reel (GH-2694)', () => {
     expect(facts({ ...r, uv }).texels.some((t) => t.startsWith('off('))).toBe(true);
     const small = { ...r, pos: r.pos.map((x, i) => (i % 3 === 2 ? x * 0.87 : x)) as Float32Array };
     expect(facts(small).size[2]).not.toBeCloseTo(0.3, 2);
+  });
+});
+
+/**
+ * How far (mm, to 1) the reel, its straps apart, could still drop straight down before it touches the dead man: 0 when it already
+ * lies through him. `worn`: with the reel back where he wears it alive. `by` first lets it down that much (m).
+ */
+async function dropLeft(kit: boolean, worn = false, by = 0): Promise<number> {
+  const doc = await io.read(FILE);
+  const rig = new Rig(doc);
+  const mesh = new PosedMesh(rig, ['demo_a', 'demo_b']);
+  const mine = mesh.pieces.filter((p) => p.man === 'demo_a' && !p.weapon);
+  const web = mine.find((p) => p.mesh === 'webbing')!;
+  const bone = rig.node('demo_a_reel');
+  const bind = mesh.positions(new Map(rig.rest));
+  // Without the straps: the two bands from the front of its handle, over his yoke.
+  const strap = (v: number): boolean => bind[v * 3 + 1] > 1.44 && [0.17, 0.23].some((z) => Math.abs(bind[v * 3 + 2] - z) < 0.02);
+  const reel: number[] = [];
+  for (let i = 0; i < web.tris.length; i += 3) {
+    const face = [web.tris[i], web.tris[i + 1], web.tris[i + 2]];
+    if (!face.some(strap)) reel.push(...face);
+  }
+  const tris = Uint32Array.from(reel);
+  const him = Uint32Array.from(mine.filter((p) => p !== web && (kit || !p.mesh.startsWith('kit_'))).flatMap((p) => [...p.tris]));
+  expect(tris.length / 3).toBeGreaterThan(260);
+  expect(him.length / 3).toBeGreaterThan(kit ? 13_000 : 9_000);
+  const dead = rig.sample(tracksOf(doc.getRoot().listAnimations().find((a) => a.getName() === 'wreck')!), 0);
+  const pos = mesh.positions(worn ? new Map(dead).set(bone, rig.rest.get(bone)!) : dead);
+  const at = (d: number): Float32Array => {
+    const out = Float32Array.from(pos);
+    for (const v of web.verts) out[v * 3 + 1] -= d;
+    return out;
+  };
+  let mm = 0;
+  while (mm < 200 && crossings(at(by + mm / 1000), tris, pos, him) === 0) mm++;
+  return mm;
+}
+
+describe('the reel lies on the dead man (GH-1572)', () => {
+  it('on the thickest vest, on his own back without one but for 25 mm, and through neither', async () => {
+    const [vest, bare] = [await dropLeft(true), await dropLeft(false)];
+    expect(vest).toBeGreaterThan(0);
+    expect(vest).toBeLessThanOrEqual(4);
+    expect(bare).toBeGreaterThan(0);
+    expect(bare).toBeLessThanOrEqual(25);
+  });
+
+  it('control: where he wears it alive it hangs over both, and 1 cm lower it lies through the vest', async () => {
+    const [vest, bare] = [await dropLeft(true, true), await dropLeft(false, true)];
+    expect(vest).toBeGreaterThan(4);
+    expect(bare).toBeGreaterThan(25);
+    expect(await dropLeft(true, false, 0.01)).toBe(0);
   });
 });

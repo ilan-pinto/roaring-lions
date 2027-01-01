@@ -161,6 +161,100 @@ describe('a demolition team sent to ground beside a wall (GH-3494)', () => {
     expect(stands(s)).toBe(true);
   });
 
+  // The rule passes a stopped VEHICLE and no one else. The team's place is where it ends without the rule: 0.85 behind a
+  // team in its road, 0.81 beside one it comes at from the side.
+  const pair = (other: UnitTypeJson, side: number, fromX: number, hull: boolean, both: boolean, gy = 12.25) => {
+    const sim = new Sim({ seed: 11, width: W, height: W, capacity: 8 });
+    sim.addStructure(sim.addStructureType(HOUSE), [12, 13, 14, 15].map((x) => 10 * W + x));
+    const first = sim.spawn(sim.addUnitType(other), side, f(14), f(both ? 18 : gy));
+    const team = sim.spawn(sim.addUnitType({ ...TEAM, id: 'er_second' }), 0, f(fromX), f(20));
+    if (hull) sim.spawn(sim.addUnitType(HULL), 0, f(14), f(12.25));
+    for (const id of both ? [first, team] : [team]) sim.queueCommand({ kind: 'move', ids: [id], x: f(14), y: f(gy), exact: true });
+    const s = sim.state;
+    const apart = (): number => Math.hypot(s.posX[first] - s.posX[team], s.posY[first] - s.posY[team]) / 65536;
+    let nearest = 99;
+    for (let n = 0; n < 1200; n++) {
+      sim.tick();
+      nearest = Math.min(nearest, apart());
+    }
+    expect(s.moving[team]).toBe(0);
+    return { end: apart(), nearest };
+  };
+  it.each([
+    ['a rifle squad of its own side', RIFLES, 0],
+    ['an enemy squad', RIFLES, 1],
+  ] as [string, UnitTypeJson, number][])('stops beside %s standing on the spot, as far off as any team does', (_name, other, side) => {
+    expect(pair(other, side, 14, false, false).end).toBeCloseTo(0.85, 2);
+    expect(pair(other, side, 14.3, false, false).end).toBeCloseTo(0.81, 2);
+  });
+
+  it('two teams sent to one spot do not end on top of each other', () => {
+    expect(pair(TEAM, 0, 14, false, true).end).toBeCloseTo(0.85, 2);
+    expect(pair(TEAM, 0, 14.3, false, true).end).toBeCloseTo(0.81, 2);
+  });
+
+  it.each([
+    [14, 12.25],
+    [14.3, 12.25],
+    [14, 11.8],
+    [14.3, 11.8],
+  ])('nor when a vehicle is parked on it: the second does not follow the first into the same place (from x %f to y %f)', (fromX, gy) => {
+    // Two bodies touch at 0.8; a step is 0.05.
+    expect(pair(TEAM, 0, fromX, true, true, gy).nearest).toBeGreaterThan(0.75);
+  });
+
+  it('two teams of different speeds sent to a spot beside a parked vehicle both come to rest, and the wall falls', () => {
+    // Found in a search of random layouts: stopped at the other team, one of the two set out round the vehicle, and the next
+    // step that only the vehicle blocked dropped that detour with its count, without end.
+    const sim = new Sim({ seed: 11, width: W, height: W, capacity: 8 });
+    const wall = sim.addStructure(sim.addStructureType(HOUSE), [12, 13, 14, 15].map((x) => 10 * W + x));
+    const a = sim.spawn(sim.addUnitType(TEAM), 0, f(10.631), f(20.276));
+    const b = sim.spawn(sim.addUnitType({ ...TEAM, id: 'er_slow', mobility: { ...TEAM.mobility, speed_tiles_s: 0.965 } }), 0, f(12.326), f(19.142));
+    sim.spawn(sim.addUnitType(HULL), 0, f(13.717), f(12.701));
+    for (const id of [a, b]) sim.queueCommand({ kind: 'move', ids: [id], x: f(14.694), y: f(12.109), exact: true });
+    for (let n = 0; n < 1200; n++) sim.tick();
+    expect([sim.state.moving[a], sim.state.moving[b]]).toEqual([0, 0]);
+    expect(sim.structures.alive[wall]).toBe(0);
+  });
+
+  it('a walk along the wall past a parked vehicle ends: it does not step in and out of reach beside it', () => {
+    // In reach the team set out round the vehicle, and its first step aside took it out of reach again, where the detour was
+    // dropped: it began anew two ticks later, and the team shuffled on the spot for 135 s.
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
+    sim.addStructure(sim.addStructureType(HOUSE), [12, 13, 14, 15].map((x) => 10 * W + x));
+    const team = sim.spawn(sim.addUnitType({ ...TEAM, mobility: { ...TEAM.mobility, speed_tiles_s: 0.85 }, demolition_time_s: 200 }), 0, f(18.2), f(12));
+    const long = { ...HULL, id: 'er_long', mobility: { ...HULL.mobility, footprint: { half_length_tiles: 1.42, half_width_tiles: 0.69 } } };
+    sim.spawn(sim.addUnitType(long), 0, f(15), f(12), 1000);
+    sim.queueCommand({ kind: 'move', ids: [team], x: f(13.2), y: f(12), exact: true });
+    for (let n = 0; n < 600; n++) sim.tick();
+    expect(sim.state.moving[team]).toBe(0);
+  });
+
+  it('goes on to the building at the spot it was sent to, not to one it stands beside', () => {
+    // House A by the start, house B by the spot, a vehicle between: stopped at the vehicle in reach of A, the team felled A.
+    const sim = new Sim({ seed: 1, width: W, height: W, capacity: 8 });
+    const type = sim.addStructureType(HOUSE);
+    const a = sim.addStructure(type, [10 * W + 16, 10 * W + 17]);
+    const b = sim.addStructure(type, [10 * W + 11, 10 * W + 12]);
+    const team = sim.spawn(sim.addUnitType({ ...TEAM, mobility: { ...TEAM.mobility, speed_tiles_s: 0.85 } }), 0, f(16.1), f(12.07));
+    const long = { ...HULL, id: 'er_long', mobility: { ...HULL.mobility, footprint: { half_length_tiles: 1.42, half_width_tiles: 0.69 } } };
+    sim.spawn(sim.addUnitType(long), 0, f(14.08), f(12.2), 1332);
+    sim.queueCommand({ kind: 'move', ids: [team], x: f(12.78), y: f(11.72), exact: true });
+    for (let n = 0; n < 900; n++) sim.tick();
+    expect([sim.structures.alive[a], sim.structures.alive[b]]).toEqual([1, 0]);
+  });
+
+  it('goes on past a vehicle still rolling to the same spot', () => {
+    // The vehicle is nearer and slower: it is on its last tile when the team reaches it.
+    const sim = new Sim({ seed: 11, width: W, height: W, capacity: 8 });
+    const wall = sim.addStructure(sim.addStructureType(HOUSE), [12, 13, 14, 15].map((x) => 10 * W + x));
+    const team = sim.spawn(sim.addUnitType(TEAM), 0, f(14), f(20));
+    const hull = sim.spawn(sim.addUnitType({ ...HULL, mobility: { ...HULL.mobility, speed_tiles_s: 0.4 } }), 0, f(14), f(16));
+    for (const id of [team, hull]) sim.queueCommand({ kind: 'move', ids: [id], x: f(14), y: f(12.25), exact: true });
+    for (let n = 0; n < 900; n++) sim.tick();
+    expect(sim.structures.alive[wall]).toBe(0);
+  });
+
   it('leaves a dozer behind a parked vehicle: a hull drives through no one', () => {
     const s = scene(DOZER);
     send(s);
