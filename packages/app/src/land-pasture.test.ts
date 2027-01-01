@@ -7,7 +7,7 @@ import { Sim } from '@lions/sim';
 import { applyTerrain, paletteColor, parseMap, structures as structureCatalogue, type MapJson } from '@lions/data';
 import { maps } from '@lions/data/content';
 import { composeTerrainFrom } from '@lions/render/three';
-import { buildGround, buildLandField, buildScatter, crownMask, landFieldSize, liftCrowns, pastureShares, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
+import { buildGround, buildLandField, buildScatter, crownMask, landFieldSize, liftCrowns, pastureShares, tileSurface, type DecorPlacement, type TerrainInput } from '@lions/render/terrain';
 import { rendererOptionsFor } from './renderer-options';
 import { withLandGround } from './land-ground';
 
@@ -51,6 +51,22 @@ describe('GH-3392: the pasture\'s tones', () => {
     expect(choice(JSON2, 'medium').options.terrainTones).toEqual(choice(JSON2).options.terrainTones);
     expect(choice(JSON2, 'medium').options.terrain2).toBe(true);
     expect(choice(JSON2, 'low').ground).toBe('tones');
+  });
+
+  it('on the WebGPU path, which draws no stone, the grass stays whole as on Low, and the other land grounds are as they were', () => {
+    // Falsify: drop `asked === 'pasture' && at.node === true` from `land-ground.ts`, or its `asked === 'pasture'` alone.
+    const on = (json: MapJson, node: boolean): ReturnType<typeof withLandGround> => {
+      const parsed = parseMap(json);
+      return withLandGround(rendererOptionsFor(parsed, { colorVision: 'default', quality: 'high' }, '/'), parsed, { preset: 'high', node });
+    };
+    const node = on(JSON2, true);
+    expect(node.ground).toBe('tones');
+    expect(node.warning).toBeUndefined();
+    expect('pasture' in node.options.terrainTones).toBe(false);
+    expect(node.options.terrainTones).toEqual(choice(JSON2, 'low').options.terrainTones);
+    const [calm, calmNode] = [on(maps.tel_marum as MapJson, false), on(maps.tel_marum as MapJson, true)];
+    expect(calmNode.ground).toBe('land');
+    expect(calmNode.options.terrainTones).toEqual(calm.options.terrainTones);
   });
 
   it('stone is limestone.2 at 0.8 with limestone.5 at 0.4 in its cracks, a hollow grass.3 at 0.5', () => {
@@ -123,6 +139,30 @@ describe('GH-3392: Wadi Halam II as it composes', () => {
     const share = 1 - marks(now.input) / marks(plain);
     expect(share).toBeGreaterThan(0.03);
     expect(share).toBeLessThan(0.2);
+  });
+
+  it('no tussock stands on a stony tile, and without the stone some would', () => {
+    // Falsify: drop the tussock's own `rockAt` test in `scatter.ts` (the blades' share above moves by under 1%).
+    const tones = choice(JSON2).options.terrainTones;
+    const plain = Object.fromEntries(Object.entries(now.input).filter(([k]) => k !== 'pasture')) as unknown as TerrainInput;
+    /** The tiles with a tussock: a mark over 3 px wide on open ground, where a blade is 1 px wide. Four corners a mark. */
+    const tussocks = (input: TerrainInput): number[] => {
+      const p = buildScatter(input, tones, paletteColor('shadow.1')).positions;
+      const tiles: number[] = [];
+      for (let m = 0; m < p.length; m += 12) {
+        const at = [0, 3, 6, 9].map((k) => [p[m + k] as number, p[m + k + 2] as number] as const);
+        const across = at.map(([x, z]) => (x - z) * 32);
+        if (Math.max(...across) - Math.min(...across) < 3) continue;
+        const [x, z] = [Math.floor(at.reduce((s, [v]) => s + v, 0) / 4), Math.floor(at.reduce((s, [, v]) => s + v, 0) / 4)];
+        // The marks on the map's own cut side lie just past its last tile.
+        if (x < 48 && z < 48 && tileSurface(input, x, z).kind === 'open') tiles.push(z * 48 + x);
+      }
+      return tiles;
+    };
+    const stony = (t: number): boolean => stone.rockAt((t % 48) + 0.5, Math.floor(t / 48) + 0.5) > 0.35;
+    expect(tussocks(plain).filter(stony).length).toBeGreaterThan(5);
+    expect(tussocks(now.input).filter(stony)).toEqual([]);
+    expect(tussocks(now.input)).toEqual(tussocks(plain).filter((t) => !stony(t)));
   });
 
   it('the field carries stone in its fourth byte and hollows in its second, and no hollow reaches a cover tile\'s middle', () => {

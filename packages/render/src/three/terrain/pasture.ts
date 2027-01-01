@@ -13,9 +13,9 @@
  * relief has the pavements and no hollow. Presentation only: the sim never reads it, no tile changes, and nothing here stands up from the ground.
  */
 import { NUMBER_OPS } from '../fog-ops';
-import { bakeHeightBlendField } from './height-blend-field';
 import { heightBlendMasks, SLOPE_BYTE_RANGE_DEG } from './height-blend';
 import { fbm2 } from './noise';
+import { bakeReliefField } from './relief-bake';
 import { buildTerrainSurface } from './surface';
 import type { TerrainInput } from './types';
 
@@ -75,7 +75,7 @@ function makeShares(input: TerrainInput): PastureShares {
   const { width, height } = input;
   const n = width * height;
   const surface = buildTerrainSurface({ width, height, elevation: input.elevation, blocked: new Uint8Array(n), cover: new Uint8Array(n) } as unknown as TerrainInput);
-  const f = bakeHeightBlendField(surface, width, height);
+  const f = bakeReliefField(surface, width, height, 'pasture');
   const texels = f.width * f.height;
   const outcrop = new Float32Array(texels);
   const hollow = new Float32Array(texels);

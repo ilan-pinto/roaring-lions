@@ -151,12 +151,12 @@ export interface LandGroundChoice {
 
 /**
  * `options` with the calm ground a map's `land.ground` asks for. `at.preset` is the player's quality preset and
- * `at.timeOfDay` the one the boot resolved; `params` is read for `&terrain2=0` alone.
+ * `at.timeOfDay` the one the boot resolved, `at.node` whether it asked for the WebGPU path; `params` is read for `&terrain2=0` alone.
  */
 export function withLandGround(
   options: RendererOptions,
   map: Pick<ParsedMap, 'land'> & Partial<Pick<ParsedMap, 'grove'>>,
-  at: { preset: string; timeOfDay?: string },
+  at: { preset: string; timeOfDay?: string; node?: boolean },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
@@ -206,7 +206,8 @@ export function withLandGround(
       };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  // GH-3392: today's program draws no limestone, so the pasture keeps today's ground there and only its boulders change.
+  // GH-3392: today's program draws no limestone, and nor does the WebGPU path's (`GROUND_LAND_TERM`), so the pasture keeps today's
+  // ground there, grass and all, and only its boulders change.
   const plain = asked === 'pasture' ? pastureModelTones(options.terrainTones, color) : {
     ...tones,
     openGrain: CALM_GROUND_PLAIN_GRAIN,
@@ -214,7 +215,7 @@ export function withLandGround(
     // GH-3325: today's program does not read the land field, so the coast's soil and dust go into the vertex colours.
     ...(coast ? { landBake: true as const } : {}),
   };
-  if (!program) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
+  if (!program || (asked === 'pasture' && at.node === true)) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
   const t2 = applyTerrain2(options);
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');
   if (t2.options.terrain2 !== true || m === null) {
