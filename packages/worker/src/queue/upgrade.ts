@@ -9,7 +9,7 @@
  *   5. the entry goes to the object in a request built from FRESH headers.
  *
  * A refusal the client must read cannot be an HTTP status (a browser cannot read a failed upgrade's body), so the Worker accepts a
- * `WebSocketPair` itself, sends `{t:'closed', reason}` (and `until` for a cap) and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
+ * `WebSocketPair` itself, sends `{t:'closed', reason}` (and `until` for a cap or a daily limit) and closes it. No object is reached. FAIL CLOSED: a D1 read that throws or
  * outlasts `D1_TIMEOUT_MS` is `closed{unavailable}`; the join is never admitted on an error. At most 6 statements here (the session
  * 1, plus 2 for its sliding refresh when due; the flag 1; the member's identity rows 1 (GH-2877); eligibility 1), against the 7 the design allows.
  *

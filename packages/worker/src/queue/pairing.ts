@@ -72,7 +72,7 @@ function poolAllows(a: Cand, b: Cand, now: number): boolean {
 }
 
 /** One address: today's keys equal, or either entry's key for yesterday equals the other's today (an entry a day apart). */
-const sameNet = (a: Cand, b: Cand): boolean => a.net === b.net || (a.netPrev !== undefined && a.netPrev === b.net) || (b.netPrev !== undefined && b.netPrev === a.net);
+export const sameNet = (a: Pick<Cand, 'net' | 'netPrev'>, b: Pick<Cand, 'net' | 'netPrev'>): boolean => a.net === b.net || (a.netPrev !== undefined && a.netPrev === b.net) || (b.netPrev !== undefined && b.netPrev === a.net);
 
 /** The pair-level feasibility, before maps. */
 export function pairFeasible(a: Cand, b: Cand, now: number): boolean {

@@ -129,7 +129,9 @@ async function openPage(db: Db, down: readonly string[] = []) {
     url: 'https://g.dev/stats',
     runScripts: 'dangerously',
     beforeParse(w) {
+      // The Online panel reads none of this and loads beside it: left unanswered, it cannot paint after a test has closed the window.
       w.fetch = ((path: string) =>
+        path.startsWith('/stats/api/online') ? new Promise(() => {}) :
         down.some((d) => path.startsWith(`/stats/api/${d}`)) ? Promise.resolve(new Response('{}', { status: 503 })) : statsGet(db, path.replace('/stats/api/', ''))) as typeof fetch;
     },
   });

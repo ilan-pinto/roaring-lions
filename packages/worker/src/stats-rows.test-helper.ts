@@ -7,9 +7,9 @@ import type { RowCount, RowD1 } from './test-d1-rows';
 
 export const ROWS_NOW = Date.UTC(2026, 11, 20);
 const PASSWORD = 'p'.repeat(24);
-const MINUTE = 60_000;
+export const MINUTE = 60_000;
 /** `i` from `first`, `n` of them. The cast: D1 binds a JavaScript number as a REAL, and `'p' || 1.0` is `p1.0`. */
-const COUNT = (first: string, n: string) => `WITH RECURSIVE c(i) AS (SELECT CAST(${first} AS INTEGER) UNION ALL SELECT i + 1 FROM c WHERE i < ${first} + ${n} - 1)`;
+export const COUNT = (first: string, n: string) => `WITH RECURSIVE c(i) AS (SELECT CAST(${first} AS INTEGER) UNION ALL SELECT i + 1 FROM c WHERE i < ${first} + ${n} - 1)`;
 
 /** Adds `n` requests of `perBatch` events, one a minute after the ones already stored, each from a sender of its own (`p1`,
  *  `p2`, ...) labelled tester dana, in session `s-<sender>`. `event`: its fields, `@` standing for the sender. */
@@ -49,9 +49,9 @@ export async function storeOtherRows(raw: D1Like, n: number): Promise<void> {
 }
 
 /** One GET of a /stats/api path, signed in. */
-export async function statsGet(db: D1Like, path: string): Promise<Response> {
+export async function statsGet(db: D1Like, path: string, accounts?: D1Like): Promise<Response> {
   const cookie = (await sessionCookieHeader(PASSWORD, ROWS_NOW)).split(';')[0] ?? '';
-  return handleStats(new Request(`https://g.dev/stats/api/${path}`, { headers: { cookie } }), { DB: db, STATS_PASSWORD: PASSWORD, ASSETS: { fetch: async () => new Response('') } } as Env, ROWS_NOW);
+  return handleStats(new Request(`https://g.dev/stats/api/${path}`, { headers: { cookie } }), { DB: db, ...(accounts === undefined ? {} : { ACCOUNTS: accounts }), STATS_PASSWORD: PASSWORD, ASSETS: { fetch: async () => new Response('') } } as Env, ROWS_NOW);
 }
 
 /** Every panel in `paths` read once, as one page open does; throws unless each answers 200. */
@@ -60,7 +60,7 @@ export async function rowsOf(d1: RowD1, paths: readonly string[], query = 'range
   const total: RowCount = { read: 0, written: 0, log: [] };
   for (const p of paths) {
     const got = await d1.measure(async () => {
-      const r = await statsGet(d1.db, `${p}?${query}`);
+      const r = await statsGet(d1.db, `${p}?${query}`, d1.accounts);
       if (r.status !== 200) throw new Error(`${p}: ${r.status} ${await r.text()}`);
     });
     by[p] = got.read;

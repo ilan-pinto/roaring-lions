@@ -575,10 +575,16 @@ function versusMark(): HTMLElement {
 export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   let disposed = false;
   const leaving = new AbortController();
-  const { wrap, headEnd, body, footStart } = frame(deps, t('versus.title'));
+  const { wrap, headEnd, body, footStart } = frame(deps, t('versus.online.title'));
 
   const callsign = callsignField(deps);
   headEnd.appendChild(callsign.el);
+
+  // The page holds both ways to play online, so the room part says which one it is.
+  const friendLead = document.createElement('h3');
+  friendLead.className = 'rl-versus__join-lead rl-versus__friend-lead';
+  friendLead.textContent = t('versus.title');
+  body.appendChild(friendLead);
 
   /** What the host has picked so far. The mirror first, as every room was
    *  before the matchup existed. */
@@ -956,7 +962,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
   joinBar.append(joinLead, row, msg);
   body.appendChild(joinBar);
 
-  // --- GH-2250: Find an opponent, the third choice (casual queue design §5.1) --------------------------------------------------
+  // --- GH-2250: Find an opponent, first on the page and above the room part (the lead, 27 Dec) ----------------------------------
   // Drawn only once the server says its queue is open (`queueOpen`, the account server's `GET open` answer, its `queue` (`AccountClient.queue()`)); with accounts off there is no
   // `queueOpen` at all, and a false or failed read draws nothing. A plain link: nothing opens until the queue screen's own Search.
   const queueOpen = deps.queueOpen;
@@ -971,7 +977,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
           const lead = document.createElement('h3');
           lead.className = 'rl-versus__join-lead';
           lead.id = nextId('public');
-          lead.textContent = t('versus.public.entry.lead');
+          lead.textContent = t('versus.public.title');
           sec.setAttribute('aria-labelledby', lead.id);
           const note = document.createElement('p');
           note.className = 'rl-versus__cpu-note';
@@ -981,7 +987,7 @@ export function showVersus(stage: HTMLElement, deps: VersusDeps): Disposer {
           go.href = routes.versusPublic();
           go.textContent = t('versus.public.entry');
           sec.append(lead, note, go);
-          joinBar.after(sec);
+          body.prepend(sec);
         },
         () => undefined,
       );
@@ -1429,7 +1435,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     });
     box.append(lead, callsign.el, go, msg);
     body.appendChild(box);
-    footStart.appendChild(footBack(t('versus.title'), routes.versus()));
+    footStart.appendChild(footBack(t('versus.online.title'), routes.versus()));
   };
 
   /** GH-2250: a reload of a public face-off. The stored public seat rejoins at once (`openRoom`'s stored-ticket path); a room that
@@ -1445,7 +1451,7 @@ export function showVersusRoom(stage: HTMLElement, code: string, deps: VersusDep
     again.textContent = t('versus.public.lobby.again');
     again.hidden = true;
     body.replaceChildren(msg, again);
-    footStart.replaceChildren(footBack(t('versus.title'), routes.versus()));
+    footStart.replaceChildren(footBack(t('versus.online.title'), routes.versus()));
     deps.open({ kind: 'join', code, callsign: '' }, leaving.signal).then(
       (o) => {
         if (disposed) { o.transport.close(); return; }

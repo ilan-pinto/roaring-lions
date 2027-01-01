@@ -139,7 +139,7 @@ export type ServerMsg =
   | { t: 'frame'; tick: number; cmds: Stamped[] }
   /** `replay` (GH-2958 part 2): the seat is loading the match again after a rejoin, this far (0-100, whole percent).
    *  Absent otherwise, and from an older room. */
-  | { t: 'stall'; reason: StallReason; seat: Seat; replay?: number }
+  | { t: 'stall'; reason: StallReason; seat: Seat; replay?: number; loading?: true }
   | { t: 'resume' }
   | { t: 'hashOk'; tick: number }
   | { t: 'desync'; tick: number; hashes: [number, number] }
@@ -536,7 +536,7 @@ export function parseServerMsg(raw: string): ServerMsg | null {
     case 'frame': return isInt(m.tick) && Array.isArray(m.cmds) && m.cmds.every(isStamped) ? { t: 'frame', tick: m.tick, cmds: m.cmds } : null;
     case 'stall': {
       if (!((m.reason === 'behind' || m.reason === 'gone' || m.reason === 'round') && isSeat(m.seat))) return null;
-      if (m.replay === undefined) return { t: 'stall', reason: m.reason, seat: m.seat };
+      if (m.replay === undefined) return { t: 'stall', reason: m.reason, seat: m.seat, ...(m.loading === true ? { loading: true as const } : {}) };
       return isInt(m.replay) && m.replay >= 0 && m.replay <= 100 ? { t: 'stall', reason: m.reason, seat: m.seat, replay: m.replay } : null;
     }
     case 'resume': return { t: 'resume' };

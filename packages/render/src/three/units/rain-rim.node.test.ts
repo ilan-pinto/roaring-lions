@@ -11,13 +11,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { NUMBER_OPS } from '../fog-ops';
-import { applyRainRim, exposureCurve, rimOps, rimUniforms, setDuskRead, setRainRead, setRainRimPass, treatedAlbedo } from './rain-rim';
+import { applyRainRim, exposureCurve, rimOps, rimUniforms, setDuskRead, setRainEnemyRead, setRainRead, setRainRimPass, treatedAlbedo } from './rain-rim';
+import { adoptMaterials, createTwinCache } from '../node-material-adoption';
+import { figureRimFor, surfaceMaterialFor, WET_SURFACE_PARAMS } from './unit-surface';
 import { compile, laviMaterial, mainOf, runUpdate, taggedGeometry, uniformOf, unitDeps, unitFactory, type UnitDeps } from './unit-twin.test-support';
 
 afterEach(() => {
   setRainRimPass(true);
   setRainRead({ rimGain: 0, rimPower: 3, exposure: 6, contrast: 1.5 });
   setDuskRead({ rimGain: 0, rimPower: 3, exposure: 2, contrast: 1 });
+  setRainEnemyRead({ rimGain: 0, rimPower: 3, exposure: 2.5, contrast: 1 });
 });
 
 async function rimTwin(d: UnitDeps): Promise<{ twin: THREE.Material; mesh: THREE.Mesh }> {
@@ -118,5 +121,29 @@ describe('GH-1403: a dusk figure read material\'s twin reads the DUSK set, never
       runUpdate(n);
       expect(n.value, name).toBe(want);
     }
+  });
+});
+
+describe('GH-3059: in one rain mission our figure and the enemy\'s each read their own numbers', () => {
+  it('cloth cut from ONE loaded material for both sides is adopted as two twins, and each follows its own set', async () => {
+    // Falsification: `rimFlavourOf` knowing no 'rain-enemy', or both sides given one memo key, and this goes red.
+    const d = await unitDeps();
+    const make = unitFactory(d);
+    const base = laviMaterial();
+    const [ours, theirs] = ['kdf', 'enemy'].map(
+      (side) => new THREE.Mesh(taggedGeometry(0), surfaceMaterialFor(base, 'uniform', undefined, WET_SURFACE_PARAMS, figureRimFor(WET_SURFACE_PARAMS, side)))
+    );
+    const root = new THREE.Group();
+    root.add(ours, theirs);
+    adoptMaterials(root, { unit: make } as never, createTwinCache());
+    expect(ours.material).not.toBe(theirs.material);
+    const exposure = (m: THREE.Mesh): number => {
+      const u = uniformOf(m.material as THREE.Material, 'uRainExposure');
+      runUpdate(u);
+      return (u as unknown as { value: number }).value;
+    };
+    expect([exposure(ours), exposure(theirs)]).toEqual([6, 2.5]);
+    setRainEnemyRead({ rimGain: 0, rimPower: 3, exposure: 3, contrast: 1 });
+    expect([exposure(ours), exposure(theirs)]).toEqual([6, 3]);
   });
 });

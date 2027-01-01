@@ -113,10 +113,10 @@
  * also governs a DYING unit with no loaded sheet (`stepDeaths`, Task
  * B3.14): it is silently skipped, not drawn as a placeholder either.
  */
-import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
+import { duskReadCloneCount, rainEnemyCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint } from './units/sun-glint';
-import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
+import { duskReadNow, rainEnemyReadNow, rainReadNow, rainRimNow, setDuskRead, setRainEnemyRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
 import { firePointOnMap, launchPoints, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
@@ -2138,6 +2138,7 @@ export class ThreeRenderer implements Renderer {
       elevation: this.retained.elevationLevels,
       blocked: this.sim.blocked,
       cover: this.sim.cover,
+      ...(this.groundMat.limestone ? { pasture: true as const } : {}),
     });
     // One per fetch actually STARTED -- the guards below return before a
     // skipped or refused slot gets one, so it cannot hold
@@ -3809,7 +3810,7 @@ export class ThreeRenderer implements Renderer {
     this.groundMat = new GroundMaterial(
       opts.terrain2 === true
         ? opts.terrainTones.soilSoft === true
-          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true }
+          ? { ...groundOpts, terrain2: true, soilSoft: true, land: opts.terrainTones.landform === true, limestone: opts.terrainTones.pasture === true }
           : { ...groundOpts, terrain2: true }
         : opts.antiTile === true ? { ...groundOpts, antiTile: true } : groundOpts
     );
@@ -17595,6 +17596,16 @@ export class ThreeRenderer implements Renderer {
     return { ...rainReadNow(), built: this.opts.weather === 'rain' && rainRimCloneCount() > 0 };
   }
 
+  /** GH-3059: the ENEMY figure's rain read, the same door on its own uniform set (`units/rain-rim.ts`). Concrete class only. */
+  debugSetRainEnemyRead(p: RainRead): void {
+    setRainEnemyRead(p);
+  }
+
+  /** The knobs the enemy figure shaders read now under rain (effective, like `debugRainRead`), and whether such a material exists. */
+  debugRainEnemyRead(): RainRead & { built: boolean } {
+    return { ...rainEnemyReadNow(), built: this.opts.weather === 'rain' && rainEnemyCloneCount() > 0 };
+  }
+
   /** GH-1403: the team ring's dusk gain, the capture tool's A/B knob (1 is today's ring). Concrete class only. Throws on
    *  a non-finite or non-positive gain. Takes effect at the next frame (the ring's colour is rewritten every frame). */
   debugSetTeamRingGain(gain: number): void {
@@ -19871,6 +19882,7 @@ export function composeTerrainFrom(
     // GH-3389: and no wild shrub on its floor, on every preset.
     ...(tones.landTilled === true ? { landTilled: true as const } : {}),
     ...(tones.lowGround !== undefined ? { lowGround: tones.lowGround } : {}),
+    ...(tones.pasture === true ? { pasture: true as const } : {}),
     // GH-871 P3: the wetland's own yard and roadside prop mixes, read by `propPlacements`.
     propMix: tones.propMix,
   };

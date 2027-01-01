@@ -708,6 +708,7 @@ function beginMatch(st: RoomState, nowMs: number, config: MatchConfig): Effect[]
   st.status = 'running';
   st.startedMs = nowMs;
   st.replayTo = [0, 0];
+  st.loaded = [false, false];   // a lobby stored before this field was kept wakes with both seats taken as loaded
   for (const seatState of st.seats) if (seatState) seatState.lastSeenMs = nowMs;
   return [{ kind: 'send', to: 'all', msg: { t: 'start', config } }];
 }
@@ -1018,8 +1019,10 @@ export function replayPct(st: RoomState, seat: Seat): number {
 }
 
 /** A stall as the seats are told it: on a seat loading the match again, with how far it has got (text 4). One on its first
- *  load, a dropped socket's return during it included, is told as any other wait: it loads nothing again. */
+ *  load, a dropped socket's return during it included, loads nothing again: it is told as `loading`, with no percent. One whose
+ *  socket is gone is told as gone. */
 function stallMsg(st: RoomState, want: { reason: 'behind' | 'gone'; seat: Seat }): ServerMsg {
+  if (!st.loaded[want.seat] && want.reason === 'behind') return { t: 'stall', reason: want.reason, seat: want.seat, loading: true };
   if (st.replayTo[want.seat] === null || !st.loaded[want.seat]) return { t: 'stall', reason: want.reason, seat: want.seat };
   const pct = replayPct(st, want.seat);
   st.replayTold[want.seat] = pct;

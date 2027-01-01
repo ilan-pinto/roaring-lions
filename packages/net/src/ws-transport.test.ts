@@ -57,6 +57,9 @@ describe('WsTransport', () => {
     sock.recv({ t: 'start', config: CONFIG });
     sock.recv({ t: 'stall', reason: 'behind', seat: 1 });
     expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1 });
+    // A first load reaches it too, and the next word on the same seat replaces it.
+    sock.recv({ t: 'stall', reason: 'behind', seat: 1, loading: true });
+    expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1, loading: true });
     // GH-2958 part 2 (text 4): a replay's percent reaches the status, and each step replaces the last.
     sock.recv({ t: 'stall', reason: 'behind', seat: 1, replay: 40 });
     expect(t.status()).toEqual({ kind: 'stalled', reason: 'behind', seat: 1, replay: 40 });

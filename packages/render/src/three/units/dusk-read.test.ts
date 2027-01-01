@@ -57,14 +57,14 @@ describe('the dusk table and its switch', () => {
     expect(env.gunmetal.metalness).toBe(0.7);
   });
 
-  it('every faction takes the dusk flavour from it; the wet table stays KDF-only rain; the shipped table none', () => {
+  it('every faction takes the dusk flavour from it; the wet table gives each side its rain flavour; the shipped table none', () => {
     for (const f of ['kdf', 'enemy', 'civilian']) {
       expect(figureRimFor(DUSK_SURFACE_PARAMS, f)).toBe('dusk');
       expect(figureRimFor(withMetalCap(DUSK_SURFACE_PARAMS), f)).toBe('dusk');
       expect(figureRimFor(SURFACE_PARAMS, f)).toBe(false);
     }
     expect(figureRimFor(WET_SURFACE_PARAMS, 'kdf')).toBe('rain');
-    expect(figureRimFor(WET_SURFACE_PARAMS, 'enemy')).toBe(false);
+    expect(figureRimFor(WET_SURFACE_PARAMS, 'enemy')).toBe('rain-enemy');
   });
 });
 

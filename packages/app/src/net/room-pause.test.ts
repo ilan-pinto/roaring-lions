@@ -125,7 +125,7 @@ describe('roomExitCopy', () => {
       expect(roomExitCopy(s), s.kind).toEqual({
         tip: 'surrender the match',
         title: 'Surrender the match?',
-        body: 'Leaving now counts as a loss: your friend wins.',
+        body: 'Leaving now counts as a loss: your opponent wins.',
         confirm: 'Surrender',
       });
     }
@@ -137,8 +137,8 @@ describe('roomExitCopy', () => {
   // (`matchLeaveCopy`), should one ever be reached while the match runs.
   it('every dialog that can leave a running match says it counts as a loss', () => {
     for (const s of RUNNING) {
-      expect(roomExitCopy(s).body, s.kind).toBe('Leaving now counts as a loss: your friend wins.');
-      expect(matchLeaveCopy(s).body, s.kind).toBe('Leaving now counts as a loss: your friend wins.');
+      expect(roomExitCopy(s).body, s.kind).toBe('Leaving now counts as a loss: your opponent wins.');
+      expect(matchLeaveCopy(s).body, s.kind).toBe('Leaving now counts as a loss: your opponent wins.');
     }
     for (const s of [...OVER, { kind: 'waiting' } as const]) {
       expect(matchLeaveCopy(s).body, s.kind).not.toMatch(/loss/);

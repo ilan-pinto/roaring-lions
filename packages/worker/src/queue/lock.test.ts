@@ -174,6 +174,21 @@ describe("'open' and the pepper", () => {
   });
 });
 
+describe('the order at the door, with two reasons at once (GH-3253)', () => {
+  it("a locked member is told 'locked', not 'cap', on a day whose places are spent", async () => {
+    const w = world();
+    await setFlag(w.db, 'testers');
+    const id = await seedMember(w.db, 1);
+    await seedIdentity(w.db, id, 'google', 'sub-12345');
+    const cookie = await cookieFor(w.db, id, T0);
+    await w.db.prepare("INSERT INTO rate_day (scope, key, day, n) VALUES ('rooms', 'public', ?1, 99)").bind(Math.floor(T0 / DAY)).run();
+    expect(await refused(await w.ask(cookie))).toBe('cap');      // the day alone
+    await w.lock(GOOGLE, T0 + DAY);
+    expect(await refused(await w.ask(cookie))).toBe('locked');   // both
+    expect(w.seen).toHaveLength(0);
+  });
+});
+
 describe('a new account at the upgrade', () => {
   const go = async (o: { createdAt: number; lastSeenDay: number }, locked = false) => {
     const w = world();

@@ -97,7 +97,7 @@ describe('GH-2958 part 2: the first load spends the allowance a reload does', ()
     for (const slot of [50, 51, 53, 60, 75]) {
       const m = new Match(started('ready'), [NEVER, NEVER], slot);
       expect(m.run(600_000), `slot ${slot}`).not.toBeNull();
-      expect(m.told('stall'), `slot ${slot}`).toEqual([{ t: 'stall', reason: 'behind', seat: 0 }]);   // never told as a lost connection
+      expect(m.told('stall'), `slot ${slot}`).toEqual([{ t: 'stall', reason: 'behind', seat: 0, loading: true }]);   // never told as a lost connection
       expect(m.told('ended'), `slot ${slot}`).toEqual([{ t: 'ended', reason: 'void' }]);
       expect(m.st.replayUsedMs).toEqual([120_000, 120_000]);
     }
@@ -204,6 +204,38 @@ describe('GH-2958 part 2: the first load spends the allowance a reload does', ()
     m.reload(1, 140_000);
     m.run(150_000);
     expect(m.told('stall').some((x) => 'replay' in (x as object))).toBe(true);
+  });
+
+  it('a first load is told as loading until the battlefield is up; a reload or a dropped socket never is', () => {
+    const m = new Match(started('ready'), [3_000, 60_000]);
+    m.run(59_900);
+    expect(m.told('stall')).toEqual([{ t: 'stall', reason: 'behind', seat: 0, loading: true }, { t: 'stall', reason: 'behind', seat: 1, loading: true }]);
+    m.fx.length = 0;
+    // Its first ack ends that wait, whatever tick it is of: no seat is told `loading` a moment longer.
+    m.fx.push(...seatMessage(m.st, 1, { t: 'ack', tick: 0 }, 59_950, () => VERSUS));
+    expect(m.st.status).toBe('running');
+    expect(m.told('stall')).toEqual([]);
+    m.run(120_000);
+    m.fx.length = 0;
+    m.reload(1, 140_000);
+    m.run(150_000);
+    expect(m.told('stall').some((x) => 'loading' in (x as object))).toBe(false);
+    // A socket that goes DURING its first load is gone, not loading.
+    const g = new Match(started('ready'), [3_000, 60_000]);
+    g.run(20_000);
+    g.fx.length = 0;
+    g.fx.push(...seatGone(g.st, 1, 20_000));
+    expect(g.told('stall')).toEqual([{ t: 'stall', reason: 'gone', seat: 1 }]);
+  });
+
+  it('a lobby stored before `loaded` was kept, woken and then started, is on its first load like any other', () => {
+    const st = createRoom('ABCDEF', 'm1', 0);
+    seatJoin(st, 0, 'p0', 'Host', 0);
+    seatJoin(st, 1, 'p1', 'Guest', 0);
+    delete (st as Partial<RoomState>).loaded;
+    revive(st, 0, 1_000);
+    for (const seat of [0, 1] as const) seatMessage(st, seat, { t: 'ready' }, 1_000, () => VERSUS);
+    expect([st.status, st.loaded]).toEqual(['running', [false, false]]);
   });
 
   it('a room with a bot seat, realtime or paced: whichever seat loads slowly, the match plays on', () => {

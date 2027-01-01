@@ -53,6 +53,11 @@ const recording = vi.hoisted(() => (name: string) => async (importOriginal: () =
 });
 vi.mock('./terrain/height-blend-field', recording('height-blend-field'));
 vi.mock('./terrain/height-blend-texture', recording('height-blend-texture'));
+/** GH-3392: the bake itself is shared with the pasture, which the default renderer draws, so it IS loaded. It is never CALLED on a map with no
+ *  pasture: its reads are recorded with the field's (`seen.reads`, empty after a boot below), its load is not. */
+vi.mock('./terrain/relief-bake', async (importOriginal) => {
+  return new Proxy(await importOriginal<object>(), { get: (t, k, rcv) => { seen.reads.push(`relief-bake.${String(k)}`); return Reflect.get(t, k, rcv); } });
+});
 
 /** Whether a module exists on disk now: the positive control runs from the day it does, and stays visible as skipped until then. */
 const exists = (rel: string): boolean => existsSync(fileURLToPath(new URL(`${rel}.ts`, import.meta.url)));
@@ -170,6 +175,12 @@ describe('L3: a legacy boot on qarn_hadid\'s elevation draws and computes no hei
     void m.bakeHeightBlendField;
     expect(seen.loads).toContain('height-blend-field');
     expect(seen.reads).toContain('height-blend-field.bakeHeightBlendField');
+    // And the bake under it: a boot that called either would be seen.
+    seen.reads.length = 0;
+    const { buildTerrainSurface } = await import('./terrain/surface');
+    const level = { width: 2, height: 2, elevation: null, blocked: new Uint8Array(4), cover: new Uint8Array(4) };
+    (m.bakeHeightBlendField as (s: unknown, w: number, h: number) => unknown)(buildTerrainSurface(level as never), 2, 2);
+    expect(seen.reads).toContain('relief-bake.bakeReliefField');
   });
 
   it('positive control: the throwing getter fires on an explicit read, and does not on a spread or a key walk', () => {

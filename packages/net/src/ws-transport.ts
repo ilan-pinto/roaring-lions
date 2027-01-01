@@ -346,7 +346,7 @@ export class WsTransport implements MatchTransport {
         return;
       }
       case 'stall': {
-        const s: Stalled = { kind: 'stalled', reason: msg.reason, seat: msg.seat, ...(msg.replay === undefined ? {} : { replay: msg.replay }) };
+        const s: Stalled = { kind: 'stalled', reason: msg.reason, seat: msg.seat, ...(msg.replay === undefined ? {} : { replay: msg.replay }), ...(msg.loading === true ? { loading: true } : {}) };
         this.setStalled(s);
         if (this.st.kind !== 'paused') this.st = s;
         return;

@@ -28,8 +28,10 @@
  * grove's floor and a knoll, each with the open ground's grain under its own tone (splice 7, the grain route). NONE of that is in this graph, because the terrain2 terms it stands on are not
  * (`GROUND_TERRAIN2_TERM`). The twin of a land owner is the twin of a terrain2 owner, statement for statement: the calm tones
  * (vertex colours and the macro targets, which are data) over the hex-tiled slot images, whole, with no earth. It reads
- * neither `owner.soilSoft` nor `owner.land` nor `uLand`; only the list of unported terms does (`GROUND_LAND_TERM`). The
- * cliffs, the plants and the trees of a land map are geometry and batches, and draw on this path as on legacy.
+ * neither `owner.soilSoft` nor `owner.land` nor `owner.limestone` nor `uLand`; only the list of unported terms does (`GROUND_LAND_TERM`). The
+ * cliffs, the plants and the trees of a land map are geometry and batches, and draw on this path as on legacy. A pasture
+ * (GH-3392) has one more term, its limestone and damp hollows, and the app does not ask for it here (`land-ground.ts`), or the
+ * grass would be thinned for a stone that is not drawn.
  *
  * **The uniforms stay a record.** The twin reads the legacy object's `uniforms` table every render (`onRenderUpdate`): numbers and
  * vectors are re-bound from `rec.value` (a slot's mean is REPLACED when its image lands, not mutated), and the eight textures are
@@ -72,7 +74,7 @@ export const GROUND_WET_TERM = 'rl-ground: wet terms';
 /** SPIKE (`&terrain2`): what the twin of a terrain2 owner does not draw. */
 export const GROUND_TERRAIN2_TERM = 'rl-ground: terrain2 height blend, soil and open-ground mottle (spike)';
 /** GH-3187: what the twin of a land owner (`soilSoft`, `land`) does not draw, beside the terrain2 terms it stands on. */
-export const GROUND_LAND_TERM = "rl-ground: land.ground soft soil tone, earth at the cliffs' feet and in rock joints (land field)";
+export const GROUND_LAND_TERM = "rl-ground: land.ground soft soil tone, earth at the cliffs' feet and in rock joints, a pasture's limestone and hollows (land field)";
 
 /**
  * The ground maths the twin is handed as VALUES (`material-maths.ts`'s `MATERIAL_MATHS.ground`). `mesh.ts`, `control-map.ts` and

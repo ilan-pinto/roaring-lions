@@ -4,7 +4,7 @@
 // reason, and two ways out. It writes nothing -- no ledger, no account, no
 // credits, no save -- which the storage spy below holds.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { showNetEnd } from './net-end';
+import { showNetEnd, showNoResult } from './net-end';
 import { reportOnce } from '../feedback/report-once';
 import { t } from '../i18n/t';
 
@@ -16,6 +16,65 @@ const deps = () => ({ again: vi.fn(), menu: vi.fn() });
 const title = (): string => (document.querySelector('.rl-net-end .rl-panel__title')?.textContent ?? '').trim();
 const reason = (): string => (document.querySelector('.rl-net-end__reason')?.textContent ?? '').trim();
 const button = (act: string): HTMLButtonElement | null => document.querySelector(`.rl-net-end button[data-act="${act}"]`);
+
+describe('showNoResult: a void match on the same panel', () => {
+  const acts = (): (string | undefined)[] => [...document.querySelectorAll<HTMLElement>('.rl-net-end button')].map((x) => x.dataset.act);
+
+  it('a desync says when, that nobody wins or loses, and the room; Report the problem is offered only with somewhere to send it', () => {
+    const problem = vi.fn();
+    showNoResult(document.body, { why: 'desync', tick: 1219 }, 'ABCDEF', { ...deps(), problem });
+    expect(title()).toBe('No result');
+    expect(reason()).toBe("The two games went out of step at 1:01, so this match doesn't count. Nobody wins or loses. Room ABCDEF.");
+    expect(acts()).toEqual(['menu', 'problem', 'again']);
+    button('problem')?.click();
+    expect(problem).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = '';
+    showNoResult(document.body, { why: 'desync', tick: 1219 }, 'ABCDEF', deps());
+    expect(acts()).toEqual(['menu', 'again']);
+  });
+
+  it('a room that stopped the match says so, with no problem to report', () => {
+    showNoResult(document.body, { why: 'void' }, 'ABCDEF', { ...deps(), problem: vi.fn() });
+    expect([title(), reason()]).toEqual(['No result', "The room had to stop this match, so it doesn't count. Nobody wins or loses."]);
+    expect(acts()).toEqual(['menu', 'again']);
+  });
+
+  it('a closed room never promises that nobody lost', () => {
+    showNoResult(document.body, { why: 'closed' }, 'ABCDEF', deps());
+    expect(title()).toBe('Match closed.');
+    expect(reason()).toBe('The room has closed, so this match cannot go on. If you were disconnected for more than a minute, it may have counted as a loss.');
+    expect(reason()).not.toContain('Nobody');
+  });
+
+  it('the ways out work, the main button has the focus, and the disposer takes it down', () => {
+    const d = deps();
+    const dispose = showNoResult(document.body, { why: 'void' }, 'ABCDEF', d);
+    expect(document.activeElement).toBe(button('again'));
+    button('again')?.click();
+    button('menu')?.click();
+    expect([d.again.mock.calls.length, d.menu.mock.calls.length]).toEqual([1, 1]);
+    dispose();
+    expect(document.querySelector('.rl-net-end')).toBeNull();
+  });
+});
+
+describe('the main button', () => {
+  it('is Find another opponent after a public match, Play again between friends, with or without a result', () => {
+    const label = (): string | undefined => button('again')?.textContent ?? undefined;
+    const said = (publicMatch: boolean | undefined): (string | undefined)[] => {
+      const extra = publicMatch === undefined ? {} : { publicMatch };
+      document.body.innerHTML = '';
+      showNetEnd(document.body, { kind: 'won', side: 0, by: 'annihilation' }, 0, { ...deps(), ...extra });
+      const a = label();
+      document.body.innerHTML = '';
+      showNoResult(document.body, { why: 'void' }, 'ABCDEF', { ...deps(), ...extra });
+      return [a, label()];
+    };
+    expect(said(true)).toEqual(['Find another opponent', 'Find another opponent']);
+    expect(said(false)).toEqual(['Play again', 'Play again']);
+    expect(said(undefined)).toEqual(['Play again', 'Play again']);
+  });
+});
 
 describe('showNetEnd', () => {
   // GH-2911: the end panel's Report, drawn only when the caller passes `report` (a PUBLIC match only).

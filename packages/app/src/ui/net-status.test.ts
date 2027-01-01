@@ -30,11 +30,11 @@ describe('netStatusText', () => {
     expect(netStatusText({ kind: 'stalled', reason: 'gone', seat: 0 }, nameOf)).toBe('Waiting for seat-0: connection lost');
     expect(netStatusText({ kind: 'stalled', reason: 'connecting', seat: null }, nameOf)).toBe('Waiting for me: connection lost');
   });
-  it('GH-2958 part 2, text 5 (the lead, 23 Dec, word for word, with 120): a seat loading the match again sees its reload allowance on its own line', () => {
+  it('GH-2958 part 2, text 5 (the lead, 27 Dec, word for word, with 120): a seat loading the match again sees its reload allowance on its own line', () => {
     const own = (s: Parameters<typeof netStatusText>[0]) => netStatusText(s, nameOf, 0, '', null, null, true);
-    expect(own({ kind: 'live', behind: 900 })).toBe('Your reloads in a match share one allowance of 120 seconds');
+    expect(own({ kind: 'live', behind: 900 })).toBe('Loading in a match, reloads included, shares one allowance of 120 seconds');
     // The room's stall on this seat's own replay is told as text 5 too, never "Waiting for <me>".
-    expect(own({ kind: 'stalled', reason: 'behind', seat: 0, replay: 40 })).toBe('Your reloads in a match share one allowance of 120 seconds');
+    expect(own({ kind: 'stalled', reason: 'behind', seat: 0, replay: 40 })).toBe('Loading in a match, reloads included, shares one allowance of 120 seconds');
     // The other seat's own trouble still reads as itself, and nothing changes when this seat is not loading.
     expect(own({ kind: 'stalled', reason: 'gone', seat: 1 })).toBe('Waiting for seat-1: connection lost');
     expect(netStatusText({ kind: 'live', behind: 900 }, nameOf)).toBeNull();
@@ -52,6 +52,10 @@ describe('netStatusText', () => {
     expect(netStatusText({ kind: 'stalled', reason: 'gone', seat: 0, replay: 0 }, nameOf)).toBe('Waiting for seat-0: loading the match again (0%)');
     // The forfeit countdown still outranks it: the other seat's time left is what matters most.
     expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1, replay: 37 }, nameOf, 0, '', { seat: 1, untilMs: 30_000 })).toMatch(/until you win by forfeit/);
+  });
+  it('a seat on its first load is loading the match, not behind (the lead, 27 Dec, word for word)', () => {
+    expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1, loading: true }, nameOf)).toBe('Waiting for seat-1: loading the match');
+    expect(netStatusText({ kind: 'stalled', reason: 'behind', seat: 1, loading: true }, nameOf, 0, '', { seat: 1, untilMs: 30_000 })).toMatch(/until you win by forfeit/);
   });
   it('a paced room\'s round stall names the seat it waits on, not a lost connection (N4a Task 9, carried from Task 5)', () => {
     expect(netStatusText({ kind: 'stalled', reason: 'round', seat: 1 }, nameOf)).toBe('Waiting for seat-1 to finish its turn');

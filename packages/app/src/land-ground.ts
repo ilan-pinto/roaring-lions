@@ -1,6 +1,6 @@
 /**
  * GH-3187: a map's `land.ground`, the third part of its land block: `"calm"` (this text), `"coast"` (GH-3325, further down), or
- * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`).
+ * `"gravel"` and `"salt"` (GH-3394, `land-low-ground.ts`), or `"pasture"` (GH-3392, `land-pasture.ts`).
  *
  * What the player is to see (the picture the lead approved on Tel Marum): a quiet, less saturated open ground with fine
  * stones where the cobble image was, so a unit stands out from it; weak brown earth at the foot of the cliffs and in the pass;
@@ -30,6 +30,7 @@ import type { RendererOptions } from '@lions/render';
 import { palette, paletteColor, type ParsedMap } from '@lions/data';
 import { FLAG_OFF_VALUES } from './sandbox-help';
 import { isLowGround, lowGroundTones } from './land-low-ground';
+import { pastureModelTones, pastureTones } from './land-pasture';
 import { applyTerrain2, TERRAIN2_CANDIDATE_PRESETS } from './terrain2-flag';
 import { ORCHARD_GROVE } from './terrain-themes';
 
@@ -150,17 +151,17 @@ export interface LandGroundChoice {
 
 /**
  * `options` with the calm ground a map's `land.ground` asks for. `at.preset` is the player's quality preset and
- * `at.timeOfDay` the one the boot resolved; `params` is read for `&terrain2=0` alone.
+ * `at.timeOfDay` the one the boot resolved, `at.node` whether it asked for the WebGPU path; `params` is read for `&terrain2=0` alone.
  */
 export function withLandGround(
   options: RendererOptions,
   map: Pick<ParsedMap, 'land'> & Partial<Pick<ParsedMap, 'grove'>>,
-  at: { preset: string; timeOfDay?: string },
+  at: { preset: string; timeOfDay?: string; node?: boolean },
   params: URLSearchParams = new URLSearchParams(),
   color: (key: string) => string = paletteColor
 ): LandGroundChoice {
   const asked = map.land?.ground;
-  if (asked !== 'calm' && asked !== 'coast' && !isLowGround(asked)) return { options, ground: 'none' };
+  if (asked !== 'calm' && asked !== 'coast' && asked !== 'pasture' && !isLowGround(asked)) return { options, ground: 'none' };
   if (options.weather === 'rain') return { options, ground: 'none', warning: 'land.ground: a rain map keeps its wet ground' };
   const dusk = at.timeOfDay === CALM_GROUND_DUSK;
   const tone = (key: string): string => color(dusk ? rampStep(key, CALM_GROUND_DUSK_STEPS) : key);
@@ -170,6 +171,8 @@ export function withLandGround(
   const rockStep = map.land?.rockStep ?? 0;
   const tones = isLowGround(asked)
     ? lowGroundTones(asked, options.terrainTones, map.land ?? {}, tone, rampStep)
+    : asked === 'pasture'
+    ? pastureTones(options.terrainTones, color)
     : coast
     ? {
         ...options.terrainTones,
@@ -203,14 +206,16 @@ export function withLandGround(
       };
   const off = params.get('terrain2');
   const program = TERRAIN2_CANDIDATE_PRESETS.includes(at.preset) && !(off !== null && FLAG_OFF_VALUES.includes(off));
-  const plain = {
+  // GH-3392: today's program draws no limestone, and nor does the WebGPU path's (`GROUND_LAND_TERM`), so the pasture keeps today's
+  // ground there, grass and all, and only its boulders change.
+  const plain = asked === 'pasture' ? pastureModelTones(options.terrainTones, color) : {
     ...tones,
     openGrain: CALM_GROUND_PLAIN_GRAIN,
     rockGrain: CALM_GROUND_PLAIN_ROCK_GRAIN,
     // GH-3325: today's program does not read the land field, so the coast's soil and dust go into the vertex colours.
     ...(coast ? { landBake: true as const } : {}),
   };
-  if (!program) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
+  if (!program || (asked === 'pasture' && at.node === true)) return { options: { ...options, terrainTones: plain }, ground: 'tones' };
   const t2 = applyTerrain2(options);
   const m = /^(.*\/)([a-z0-9_]+)\.jpg$/.exec(options.groundTextureUrl ?? '');
   if (t2.options.terrain2 !== true || m === null) {
@@ -228,7 +233,8 @@ export function withLandGround(
     options: {
       ...land,
       // terrain2's own image, which carries height, so a rock top's earth lies in the rock's joints.
-      groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png`,
+      // GH-3392: a pasture keeps the theme's own grass.
+      ...(asked === 'pasture' ? {} : { groundTextureUrl: `${m[1] as string}t2/${CALM_GROUND_TILE}.png` }),
       // GH-3389: an olive basin's groves stand on tilled earth. Keyed on the map's own `grove` key, and set here alone,
       // where the land program is drawn: today's program has a grove floor image of its own and reads no land field.
       terrainTones: { ...tones, soilSoft: true as const, ...(orchard ? { landOrchard: true as const, earthStrength: ORCHARD_EARTH_STRENGTH } : {}) },

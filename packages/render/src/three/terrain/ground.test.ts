@@ -535,6 +535,11 @@ describe('groundAlbedoSlotsUsed', () => {
     expect(groundAlbedoSlotsUsed(flat(4, 4))).toEqual(new Set(['sand']));
   });
 
+  it('GH-3392: a pasture draws the stone image though it has no ridge tile, and a map without one does not ask for it', () => {
+    // Falsify: drop the `pasture` line. No Wadi Halam map has a ridge, so the image was never fetched and the stone drew flat.
+    expect(groundAlbedoSlotsUsed({ ...flat(4, 4), pasture: true })).toEqual(new Set(['sand', 'rock']));
+  });
+
   it('every value it ever returns is one of GROUND_SLOTS -- the two lists agree', () => {
     // `GROUND_SLOTS` (mesh.ts) is the shader's own enumeration; this type is
     // declared independently so the pure barrel never imports `three`

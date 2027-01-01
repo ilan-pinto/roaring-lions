@@ -1949,6 +1949,12 @@ describe('GH-2250: Find an opponent on /versus, and the public face-off', () => 
     expect((await entry(async () => true))?.getAttribute('href')).toBe('/versus/public');
     expect((await entry(async () => true))?.textContent).toBe('Find an opponent');
   });
+  it('stands first on the page, headed Find an opponent; the room part follows, headed Play with a friend (the lead, 27 Dec)', async () => {
+    const link = await entry(async () => true);
+    const body = link!.closest('.rl-versus__body')!;
+    expect([...body.querySelectorAll('h3')].slice(0, 2).map((x) => x.textContent)).toEqual(['Find an opponent', 'Play with a friend']);
+    expect(body.firstElementChild?.contains(link)).toBe(true);
+  });
   it('is absent when the queue is closed, when the read fails, and with accounts off (no reader at all)', async () => {
     expect(await entry(async () => false)).toBeNull();
     expect(await entry(() => Promise.reject(new Error('offline')))).toBeNull();
@@ -2075,6 +2081,13 @@ describe('GH-2250: a reload in the public face-off draws the public face-off aga
     expect(again?.hidden).toBe(false);
     expect(again?.getAttribute('href')).toBe('/versus/public');
     expect(stage.querySelector('.rl-versus__msg')?.getAttribute('data-tone')).toBe('bad');
+  });
+
+  it('the page the menu opens is Play online, and its room part is headed Play with a friend', () => {
+    const stage = document.createElement('div');
+    mounted.push(showVersus(stage, deps()));
+    expect(stage.querySelector('.rl-versus__title')?.textContent).toBe('Play online');
+    expect(stage.querySelector('.rl-versus__body')?.firstElementChild?.textContent).toBe('Play with a friend');
   });
 
   it('a friend room keeps its title, Play with a friend', async () => {
