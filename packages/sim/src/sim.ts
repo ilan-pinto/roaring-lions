@@ -548,6 +548,9 @@ const FOOT_ROLES = new Set(['infantry', 'at_team', 'artillery', 'engineer', 'sni
  */
 export const DOMAIN_FOOT = 0;
 export const DOMAIN_VEHICLE = 1;
+/** How far, in tiles, `Sim.freeSpotNear` looks for a unit that appears in play, built at a camp (GH-3294). The spec's soft reach; a
+ *  start's is 12. */
+export const SOFT_FREE_SPOT_REACH = 6;
 /**
  * The domain an aircraft PATHS in (fix/air-pathing, lead ruling 21 Oct 2026):
  * an all-open mask over flat ground, so a flow field toward any tile runs
@@ -7526,7 +7529,7 @@ export class Sim {
    * GH-1360 S2, the free spot (design 2026-11-15-unit-spacing-design.md, section 3.4). Where a unit of
    * `typeIdx` and `side` that APPEARS at (x, y) should stand so that its body clears every living
    * body within `reach` tiles. A pure read: it writes no sim state and draws no RNG, so calling it
-   * (or not) moves no hash byte. Nothing in the sim calls it yet.
+   * (or not) moves no hash byte.
    *
    * Candidates are tried in a fixed order, the first that passes wins: the requested point, then
    * rings k = 1, 2, ... on a 0.5-tile lattice around it (Chebyshev ring k holds 8k points), each
@@ -7548,8 +7551,22 @@ export class Sim {
    * `skip` (GH-1360 S3b), per entity: a body with `skip[j] !== 0` is not a participant. The starting
    * layout runs on a force that is already spawned at its authored positions, so the bodies it has
    * not laid out yet (and the asking body itself) must not block the spots it hands out.
+   *
+   * `out` (GH-3294), 0..0xffff: the heading the unit COMES OUT along (away from a camp's door), for a body that appears
+   * in play; -1, the default, is the start's search as described above, to the bit. With it the answer turns with the map: a
+   * world and its half-turn twin give spots that are half-turn twins, which a clockwise walk from north does not. So:
+   *  - each ring is walked as a fan: the lattice point `out` points at (to the nearest eighth of a turn), then one step to
+   *    either side of it in turn;
+   *  - a candidate on the line between tiles needs the tiles on both sides (a coordinate belongs to one of the two only,
+   *    and to the other one in the twin), and none may hold a wheeled barrier, which no one is put down on;
+   *  - reachable is not enough: a place across a wall is reachable when a way round it fits in the window, and a man put
+   *    there has gone through the wall. The walk from the request may be one tile longer than the straight way
+   *    (round a corner), no more, to every tile the candidate touches. A request on ground the unit cannot stand on
+   *    comes straight back: there is no walk from it;
+   *  - a body that reaches further one way than the other (`sepCentre`) is taken to reach that far both ways: two camps
+   *    build everything facing the same way, which is not the twin's facing.
    */
-  freeSpotNear(x: Fx, y: Fx, typeIdx: number, side: number, reach: number, facing: Fx = 0, skip?: Uint8Array): [Fx, Fx] {
+  freeSpotNear(x: Fx, y: Fx, typeIdx: number, side: number, reach: number, facing: Fx = 0, skip?: Uint8Array, out: Fx = -1): [Fx, Fx] {
     const type = this.unitTypes[typeIdx];
     if (type === undefined) throw new Error(`no unit type ${typeIdx}`);
     if (type.isAir) return [x, y];
@@ -7557,9 +7574,16 @@ export class Sim {
     const h = this.height;
     const mask = this.maskFor(type.pathDomain);
     const reachFx = fx.fromInt(reach < 0 ? 0 : reach);
-    // Two capsules (10) and the closest points (4): local, because an own property would need a snapshot-schema row.
-    const cap = new Int32Array(10);
-    const out = new Int32Array(4);
+    // The closest points of two capsules: local, because an own property would need a snapshot-schema row.
+    const near = new Int32Array(4);
+    const emerging = out >= 0;
+    const eighth = emerging ? (((out + 0x1000) >> 13) + 2) & 7 : 0; // eighths of a turn clockwise from north; heading 0 is east
+    const bodyAt = (cap: Int32Array, t: UnitType, bx: Fx, by: Fx, f: Fx, o: number): void => {
+      if (emerging) hullCapsule(bx, by, f, t.sepBound, t.sepHalfWid, 0, cap, o);
+      else hullCapsule(bx, by, f, t.sepHalfLen, t.sepHalfWid, t.sepCentre, cap, o);
+    };
+    const shut = (sx: number, sy: number): boolean =>
+      sx < 0 || sy < 0 || mask[sy * w + sx] !== 0 || this.barrierWheel[sy * w + sx] !== 0 || (this.setupActive && !this.setupOwnTile(side, sx, sy));
     // Participants within reach of the request, in id order.
     const part: number[] = [];
     for (let j = 0; j < this.count; j++) {
@@ -7573,6 +7597,12 @@ export class Sim {
       if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
       part.push(j);
     }
+    // The capsules, 5 words each: the unit's own first (written per candidate), then every participant's.
+    const cap = new Int32Array(5 * (part.length + 1));
+    for (let q = 0; q < part.length; q++) {
+      const j = part[q];
+      bodyAt(cap, this.unitTypes[this.typeIdx[j]], this.posX[j], this.posY[j], this.facing[j], 5 * (q + 1));
+    }
     const win = reach < 0 ? 1 : reach + 1;
     const cx = fx.toInt(x);
     const cy = fx.toInt(y);
@@ -7581,7 +7611,18 @@ export class Sim {
     const y0 = cy - win < 0 ? 0 : cy - win;
     const y1 = cy + win >= h ? h - 1 : cy + win;
     const ww = x1 - x0 + 1;
-    let seen: Uint8Array | null = null; // the fill, made on the first open candidate
+    // The request's tiles: one, or with `out` two or four when it stands on the line between tiles.
+    const lcx = emerging && (x & (ONE - 1)) === 0 && cx > 0 ? cx - 1 : cx;
+    const lcy = emerging && (y & (ONE - 1)) === 0 && cy > 0 ? cy - 1 : cy;
+    if (emerging && (cx < 0 || cy < 0 || cx >= w || cy >= h || mask[cy * w + cx] !== 0)) return [x, y];
+    let seen: Uint16Array | null = null; // the fill, made on the first open candidate: steps from the request, plus 1; 0 = not reached
+    /** The walk from the request to (gx, gy) is more than one tile longer than the straight way. */
+    const roundabout = (steps: Uint16Array, gx: number, gy: number): boolean => {
+      const ax = gx > cx ? gx - cx : gx < lcx ? lcx - gx : 0;
+      const ay = gy > cy ? gy - cy : gy < lcy ? lcy - gy : 0;
+      const walk = steps[(gy - y0) * ww + (gx - x0)];
+      return walk === 0 || walk - 1 > (ax > ay ? ax : ay) + 1;
+    };
     const maxK = reach < 0 ? 0 : 2 * reach; // rings of HALF: 2 per tile
     for (let k = 0; k <= maxK; k++) {
       const n = k === 0 ? 1 : 8 * k;
@@ -7589,7 +7630,9 @@ export class Sim {
         let ox = 0;
         let oy = 0;
         if (k > 0) {
-          const m = (i + k) % n; // m = 0 is the north-west corner; i = 0 is due north
+          // m = 0 is the north-west corner; i = 0 is due north, or with `out` the fan's middle, then one step right, left, ...
+          const step = !emerging ? i : eighth * k + ((i & 1) === 1 ? (i + 1) >> 1 : n - (i >> 1));
+          const m = (step + k) % n;
           const pos = m % (2 * k);
           const sd = (m - pos) / (2 * k);
           if (sd === 0) { ox = -k + pos; oy = -k; }
@@ -7603,11 +7646,17 @@ export class Sim {
         const tx = fx.toInt(px);
         const ty = fx.toInt(py);
         if (tx >= w || ty >= h || mask[ty * w + tx] !== 0) continue;
+        const lx = (px & (ONE - 1)) === 0 ? tx - 1 : tx; // with `out`: the other tile, for a point on the line between two
+        const ly = (py & (ONE - 1)) === 0 ? ty - 1 : ty;
+        if (emerging) {
+          if (shut(tx, ty) || shut(lx, ty) || shut(tx, ly) || shut(lx, ly)) continue;
+        }
         if (this.setupActive && !this.setupOwnTile(side, tx, ty)) continue;
         if (tx < x0 || tx > x1 || ty < y0 || ty > y1) continue;
+        if (emerging && (lx < x0 || ly < y0)) continue;
         if (seen === null) {
           // The component the request lies in: seeded at its own tile if open, else at this first open tile.
-          seen = new Uint8Array(ww * (y1 - y0 + 1));
+          seen = new Uint16Array(ww * (y1 - y0 + 1));
           const reqOpen = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 && mask[cy * w + cx] === 0;
           const sx = reqOpen ? cx : tx;
           const sy = reqOpen ? cy : ty;
@@ -7616,6 +7665,13 @@ export class Sim {
           let qt = 0;
           seen[(sy - y0) * ww + (sx - x0)] = 1;
           queue[qt++] = sy * w + sx;
+          for (let gy = lcy; gy <= cy; gy++) {
+            for (let gx = lcx; gx <= cx; gx++) {
+              if (!emerging || (gx === cx && gy === cy) || mask[gy * w + gx] !== 0) continue;
+              seen[(gy - y0) * ww + (gx - x0)] = 1;
+              queue[qt++] = gy * w + gx;
+            }
+          }
           while (qh < qt) {
             const t = queue[qh++];
             const vx = t % w;
@@ -7629,23 +7685,28 @@ export class Sim {
               if (ddx !== 0 && ddy !== 0 && (mask[vy * w + nx] !== 0 || mask[ny * w + vx] !== 0)) continue;
               const si = (ny - y0) * ww + (nx - x0);
               if (seen[si] !== 0) continue;
-              seen[si] = 1;
+              seen[si] = seen[(vy - y0) * ww + (vx - x0)] + 1;
               queue[qt++] = ny * w + nx;
             }
           }
         }
         if (seen[(ty - y0) * ww + (tx - x0)] === 0) continue;
+        if (emerging && (roundabout(seen, tx, ty) || roundabout(seen, lx, ty) || roundabout(seen, tx, ly) || roundabout(seen, lx, ly))) continue;
         // Clearance by pair distance: |closest points| >= r_a + r_b, against every participant.
-        hullCapsule(px, py, facing, type.sepHalfLen, type.sepHalfWid, type.sepCentre, cap, 0);
+        bodyAt(cap, type, px, py, facing, 0);
         let clear = true;
         for (let q = 0; q < part.length && clear; q++) {
           const j = part[q];
-          const tj = this.unitTypes[this.typeIdx[j]];
-          hullCapsule(this.posX[j], this.posY[j], this.facing[j], tj.sepHalfLen, tj.sepHalfWid, tj.sepCentre, cap, 5);
-          closestSegmentPoints(cap, 0, 5, out);
-          const ex = fx.sub(out[0], out[2]);
-          const ey = fx.sub(out[1], out[3]);
-          const pair = fx.add(cap[4], cap[9]);
+          // Far enough apart that no turn of either body matters (a sixteenth of a tile over, for the rounding).
+          const lim = fx.add(fx.add(type.sepBound, this.unitTypes[this.typeIdx[j]].sepBound), ONE >> 4);
+          const dx = fx.sub(px, this.posX[j]);
+          const dy = fx.sub(py, this.posY[j]);
+          if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
+          const o = 5 * (q + 1);
+          closestSegmentPoints(cap, 0, o, near);
+          const ex = fx.sub(near[0], near[2]);
+          const ey = fx.sub(near[1], near[3]);
+          const pair = fx.add(cap[4], cap[o + 4]);
           if (fx.add(fx.mul(ex, ex), fx.mul(ey, ey)) < fx.mul(pair, pair)) clear = false;
         }
         if (clear) return [px, py];
@@ -7736,20 +7797,7 @@ export class Sim {
     // them (pinned beside the boarding test).
     this.boardGoal[id] = -1;
     this.wpCount[id] = 0;
-    this.moving[id] = 0;
-    this.fieldRef[id] = -1;
-    // GH-3293: a unit with a body drops the place it was bound for as well. `sepAtContact` reads a stopped body's goal:
-    // one bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. A
-    // halted one heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any
-    // distance short. Only a body is ever read that way; for the rest a goal nobody reads is left as it was.
-    // A medic dragging a man keeps his: `medicDrag` reads it to know where to put the man down, and a Column's drill
-    // halts him in mid-drag (`stepFormationContact`). `stepTunnelEntry` reads "stopped at the goal" as arrival, so a
-    // halt that is not an order must drop `tunnelGoal` itself (`identifyDevice`, `trySurrender`).
-    const t = this.unitTypes[this.typeIdx[id]];
-    if (t.sepHalfWid > 0 && !t.isAir && this.medState[id] !== MED_DRAGGING) {
-      this.goalX[id] = this.posX[id];
-      this.goalY[id] = this.posY[id];
-    }
+    this.stopShort(id);
     // A halted unit stays halted (the lead's ruling, 2026-10-11). The
     // attack-move latch has to go with `moving`: left set, stepSweep
     // read an idle attack-mover with a remembered contact and walked it
@@ -7759,6 +7807,31 @@ export class Sim {
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
+  }
+
+  /**
+   * Stop a unit where it stands, on its way to somewhere else: every stop that is not an arrival.
+   *
+   * GH-3293: a unit with a body drops the place it was bound for as well. `sepAtContact` reads a stopped body's goal: one
+   * bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. One stopped
+   * short heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any distance short.
+   * GH-3451: that was so after a halt, and it is so after a fire order, and for a team stopped in reach of its work. Only
+   * a body is ever read that way; for the rest a goal nobody reads is left as it was.
+   *
+   * A medic dragging a man keeps his: `medicDrag` reads it to know where to put the man down, and a Column's drill halts
+   * him in mid-drag (`stepFormationContact`). `stepTunnelEntry` reads "stopped at the goal" as arrival, so a stop that is
+   * not an order must drop `tunnelGoal` itself (`identifyDevice`, `trySurrender`). A unit in reach of the enemy it was
+   * ordered to fire on does NOT come here: a stop refused in mid-pass needs its goal (`SEP_THRU_HOLD`), so the two
+   * readers ask for the fire order instead.
+   */
+  private stopShort(id: number): void {
+    this.moving[id] = 0;
+    this.fieldRef[id] = -1;
+    const t = this.unitTypes[this.typeIdx[id]];
+    if (t.sepHalfWid > 0 && !t.isAir && this.medState[id] !== MED_DRAGGING) {
+      this.goalX[id] = this.posX[id];
+      this.goalY[id] = this.posY[id];
+    }
   }
 
   /** The `move` / `attackMove` order (moved here whole from `applyCommands` for
@@ -8942,10 +9015,7 @@ export class Sim {
           if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
             // GH-3260: a wing cannot stop because its fire order went: it flies its run out (a halt stops it, below).
-            if (this.focusTarget[id] >= 0 && !this.isWing(id)) {
-              this.moving[id] = 0;
-              this.fieldRef[id] = -1;
-            }
+            if (this.focusTarget[id] >= 0 && !this.isWing(id)) this.stopShort(id);
             if (this.focusTarget[id] >= 0) this.sortieUnhold(id); // GH-3261: on its pad the chase is the order it holds
             this.focusTarget[id] = -1;
             this.focusLost[id] = 0;
@@ -11443,10 +11513,7 @@ export class Sim {
         // On his way in, or waiting at the door: he would step in on the next tick. He stops where he is, unless he had
         // already broken on the way (a rout keeps its garrison goal): a fleeing man is left to flee.
         this.garrisonGoal[j] = -1;
-        if (this.routed[j] === 0) {
-          this.moving[j] = 0;
-          this.fieldRef[j] = -1;
-        }
+        if (this.routed[j] === 0) this.stopShort(j);
         continue;
       }
       if (this.garrisonedIn[j] !== s) continue;
@@ -11487,8 +11554,7 @@ export class Sim {
       } else {
         // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
         // its goal is the middle of a standing house, which it would walk at for ever.
-        this.moving[j] = 0;
-        this.fieldRef[j] = -1;
+        this.stopShort(j);
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
       // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
@@ -14497,6 +14563,12 @@ export class Sim {
     return this.exitTile(s);
   }
 
+  /** GH-3294: the heading out of structure `s` through its door (`structureExit`), away from its centre. */
+  structureExitHeading(s: number): Fx {
+    const [ex, ey] = this.structureExit(s);
+    return fx.atan2(fx.sub(ey, this.stCy[s]), fx.sub(ex, this.stCx[s]));
+  }
+
   /**
    * Override the tile `structureExit(s)` answers (GH-976: a versus camp mode authors a point-symmetric
    * exit, because the row-major NW scan of `exitTile` is not). Setup-only, written once before the first
@@ -14726,8 +14798,7 @@ export class Sim {
       // A carrier still landing or landed to load keeps its riders.
       if (this.unitTypes[this.typeIdx[goal]].isAirCarrier && this.airWant[goal] !== AIR_WANT_LOAD) {
         this.boardGoal[i] = -1;
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
         continue;
       }
       if (!this.canSeat(goal, i)) continue; // no seat yet, or not eligible
@@ -16635,8 +16706,7 @@ export class Sim {
         this.stAlive[this.demolishOrder[i]] === 1 &&
         this.structDistSq(this.demolishOrder[i], this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ
       ) {
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
       }
       // Charges go in while the team is stationary — being ordered *at* a
       // building counts, since they stop against its wall.
@@ -16881,10 +16951,7 @@ export class Sim {
       // never fire for it. stepDemolition runs its stop before its displaced
       // gate for exactly this pathology; the grinding-team test in
       // tunnels.test.ts fails if this is ever "tidied" back down.
-      if (this.moving[i] === 1 && this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ) {
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
-      }
+      if (this.moving[i] === 1 && this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ) this.stopShort(i);
       // Same conditions as a demolition charge — stationary, unshaken, not
       // garrisoned — plus one this system adds: not underground. The
       // garrison clause is load-bearing, not hygiene: yahalom_squad can
@@ -17257,8 +17324,7 @@ export class Sim {
         this.sweepOrder[i] = 0;
         this.sortieUnhold(i);
         if (wing) continue; // GH-3260: it cannot stop here: it flies its run out to where the target was, and that ends the leg
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
         continue;
       }
       if (
@@ -19295,7 +19361,8 @@ export class Sim {
       const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
       const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
       // GH-3341: not behind one that is knocked out. It will never take the tile, so there is no queue to stand in.
-      if (dJ < dI && this.mobilityKilled[j] === 0) return false;
+      // GH-3451: nor behind one firing on an order. It stands where its gun reaches, not in a queue.
+      if (dJ < dI && this.mobilityKilled[j] === 0 && this.focusTarget[j] < 0) return false;
     }
     return true;
   }
@@ -19328,8 +19395,9 @@ export class Sim {
       // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it. One knocked out
       // on its way (GH-3322) keeps the goal it had and will never reach it: it heads no queue, and i goes on past it
       // as past any other body in its road (the cover test below still ends i's leg against one that stands ON the
-      // goal).
-      if (sameGoal && dJ < dI && !out) return true;
+      // goal). GH-3451: and so with one that stopped to fire on an ordered target: it chases to the target's tile and stops
+      // where its gun reaches, so its goal is the enemy and never a place it was going to stand.
+      if (sameGoal && dJ < dI && !out && this.focusTarget[j] < 0) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
@@ -20220,6 +20288,7 @@ export class Sim {
       this.mobilityKilled[i] = 0;
       this.mobilityDamaged[i] = 1;
       this.fieldFixTicks[i] = 0;
+      if (this.moving[i] === 0) this.stopShort(i); // GH-3451: it stands, and was never told to go on
       this.pendingEvents.push({ kind: 'fieldFixed', tick: this.tickCount, entity: i });
     }
   }
@@ -20381,10 +20450,7 @@ export class Sim {
       // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
       // its order is over either way, and the clearing stops it when it is clear.
       // GH-3260: and a wing flies its run out, as `stepFocus` lets it.
-      if (!this.sepClearing(j) && !this.isWing(j)) {
-        this.moving[j] = 0;
-        this.fieldRef[j] = -1;
-      }
+      if (!this.sepClearing(j) && !this.isWing(j)) this.stopShort(j);
     }
     this.pendingEvents.push({ kind: 'surrendered', tick: this.tickCount, entity: i, by });
   }
@@ -20516,6 +20582,7 @@ export class Sim {
       const compAt = this.auraCompAt[i];
       if (compAt > 0 && this.lastDamagedTick[i] !== this.tickCount) {
         if (++this.auraRepairTicks[i] >= compAt) {
+          if (this.mobilityKilled[i] === 1 && this.moving[i] === 0) this.stopShort(i); // GH-3451: as a field fix leaves it
           this.mobilityKilled[i] = 0;
           this.firepowerKilled[i] = 0;
           // #706: a workshop puts the running gear right too, slowed included.

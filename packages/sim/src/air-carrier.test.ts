@@ -418,6 +418,24 @@ describe('air carriers land to load and unload (GH-698 Task 3)', () => {
     expect(tileOf(sim, heli)).toEqual([20, 20]);
   });
 
+  // GH-3451: released on the way, a team with a body holds no place but its own (`short-stop.test.ts` says why).
+  // Mutation: the plain stop (it keeps the landing spot as its goal).
+  it('a rider released on its way to the landing spot drops that spot', () => {
+    const { sim, heli } = heliWorld(20.5, 20.5);
+    const type = sim.addUnitType({ ...RIFLES, id: 'ac_inf_body', mobility: { speed_tiles_s: 0.9, footprint: { half_length_tiles: 0.4, half_width_tiles: 0.4 } } });
+    // The spot is picked between the two, so both walk to it.
+    const other = sim.spawn(type, 0, at(36.5), at(20.5));
+    const sq = sim.spawn(type, 0, at(26.5), at(20.5));
+    sim.queueCommand({ kind: 'load', ids: [sq, other], carrier: heli });
+    run(sim, 5);
+    expect(sim.state.moving[sq]).toBe(1);
+    sim.queueCommand({ kind: 'halt', ids: [heli] });
+    run(sim, 5);
+    const g = sim as unknown as { goalX: Int32Array; goalY: Int32Array };
+    expect(sim.state.moving[sq]).toBe(0);
+    expect([g.goalX[sq], g.goalY[sq]]).toEqual([sim.state.posX[sq], sim.state.posY[sq]]);
+  });
+
   it('a cancelled load releases its riders: no stale boardGoal, no uninvited boarding', () => {
     // Load sends the squad to the LZ (30,20); the carrier is moved to (29,21)
     // before it lands, then unloads there (lands on its own tile)

@@ -2,7 +2,7 @@ import { t } from '../i18n/t';
 
 /** A tier's closing line: who says it, and what. Index by stars (1-3; 0 has neither). */
 export interface TierLine {
-  speaker: 'shai' | 'idit';
+  speaker: 'shai' | 'idit' | 'gal';
   text: string;
 }
 
@@ -32,12 +32,29 @@ export function tierName(stars: number): string {
   }
 }
 
-export function tierLine(stars: number): TierLine | null {
+/** Every `speaker` a mission names, at any depth: its radio lines and its debrief. */
+function speakersOf(node: unknown, out = new Set<string>()): Set<string> {
+  if (typeof node !== 'object' || node === null) return out;
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'speaker' && typeof v === 'string') out.add(v);
+    else speakersOf(v, out);
+  }
+  return out;
+}
+
+/**
+ * `mission` is the mission just played. The two-star line is Idit's until the story takes her: from Mina Sahil I on, every line of
+ * hers is Gal's (GH-2176, story item 30). It is read from the mission rather than from a list of ids: Gal is on its net and Idit is
+ * not. In Jurf Nadi both speak, and the line stays Idit's.
+ */
+export function tierLine(stars: number, mission?: unknown): TierLine | null {
   switch (stars) {
     case 1:
       return { speaker: 'shai', text: t('grade.tier.1.line') };
-    case 2:
-      return { speaker: 'idit', text: t('grade.tier.2.line') };
+    case 2: {
+      const speakers = speakersOf(mission);
+      return { speaker: speakers.has('gal') && !speakers.has('idit') ? 'gal' : 'idit', text: t('grade.tier.2.line') };
+    }
     case 3:
       return { speaker: 'shai', text: t('grade.tier.3.line') };
     default:
