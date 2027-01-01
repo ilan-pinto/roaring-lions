@@ -1,10 +1,11 @@
-// The briefing's five-row "at a glance" card (GH-417, Field order, ruling
-// L-3): where, what happened, the objective, what matters, what to avoid.
+// The briefing's six-row "at a glance" card (GH-417, Field order, ruling
+// L-3; GH-1408): where, what happened, the objective, what loses it, what
+// matters, what to avoid.
 //
 // DERIVED, never authored. Every row is read off data a mission already
 // declares -- the map's name and time of day, `target_minutes`, the briefing's
-// own first beat, the objectives and their clocks, the star rules
-// (`@lions/sim`'s `starRoeFloor`) and the ROE block -- so no mission needs a
+// own first beat, the objectives and their clocks, the time limit, the star
+// rules (`@lions/sim`'s `starRoeFloor`) and the ROE block -- so no mission needs a
 // new field and a mission that changes its objectives changes its card with
 // it. Pure: no DOM, so every rule is proved here without one.
 //
@@ -24,7 +25,7 @@ function mmss(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export type GlanceKey = 'where' | 'happened' | 'objective' | 'matters' | 'avoid';
+export type GlanceKey = 'where' | 'happened' | 'objective' | 'lose' | 'matters' | 'avoid';
 
 export interface GlanceRow {
   key: GlanceKey;
@@ -39,6 +40,10 @@ export interface GlanceObjective {
   carries?: boolean;
   text?: string;
   seconds?: number;
+  /** `no_collateral_above`: the most Conduct the mission may lose. */
+  threshold?: number;
+  /** `escort`: how many of the escorted dead fail it (the sim's default is 1). */
+  failAfterLosses?: number;
 }
 
 export interface GlanceInputs {
@@ -50,6 +55,9 @@ export interface GlanceInputs {
   beats?: readonly string[];
   sections?: readonly BriefingSection[] | null;
   objectives: readonly GlanceObjective[];
+  /** The mission's `time_limit_s`. Said in words on the card, never as a number: the countdown shows in the last minute only
+   *  (Ruling (lead, 2026-10-13), D2). */
+  timeLimitS?: number;
   roe?: { flagged_zones?: readonly string[]; fail_below?: number };
   /** `conduct-invoice.ts`'s `placeNamesFor(...).zone`: a zone id to the name
    *  of what stands in it ("civic hall"), or null. */
@@ -65,6 +73,38 @@ export function objectiveClock(o: GlanceObjective): string | null {
   if (o.seconds === undefined) return null;
   const c = mmss(o.seconds);
   return DEADLINE_TYPES.has(o.type) ? t('glance.clock.deadline', { clock: c }) : t('glance.clock.endure', { clock: c });
+}
+
+/** Can the time limit be what loses the mission? Only while a primary can still be open when it runs out
+ *  (`MissionRuntime.checkEnd`): a `survive_until` or a deadline no later than the limit settles first, and a Conduct ceiling
+ *  settles with the others. */
+function canTimeOut(limit: number | undefined, primaries: readonly GlanceObjective[]): boolean {
+  if (limit === undefined) return false;
+  return primaries.some((o) => {
+    if (o.type === 'no_collateral_above') return false;
+    if (o.type !== 'survive_until' && !DEADLINE_TYPES.has(o.type)) return true;
+    return o.seconds === undefined || o.seconds > limit;
+  });
+}
+
+/** Every way this mission's own data can end it in defeat, as `MissionRuntime.checkEnd` decides it. Nothing it cannot lose by
+ *  is listed. A high-value target leaving the map is not: no shipped mission can do it (the test beside this goes red if one
+ *  can). */
+function lossConditions(m: GlanceInputs): string[] {
+  const primaries = m.objectives.filter((o) => o.primary);
+  const out = [t('glance.lose.force')];
+  if (canTimeOut(m.timeLimitS, primaries)) out.push(t('glance.lose.time'));
+  // The ROE floor and a primary ceiling are one number to the player: the higher floor is the one that ends the mission.
+  const floors = primaries.filter((o) => o.type === 'no_collateral_above').map((o) => 100 - (o.threshold ?? 0));
+  if (m.roe?.fail_below !== undefined) floors.push(m.roe.fail_below);
+  if (floors.length > 0) out.push(t('glance.lose.conduct', { n: Math.max(...floors) }));
+  for (const o of primaries) {
+    if (o.type === 'escort') out.push(t('glance.lose.escort', { n: o.failAfterLosses ?? 1 }));
+    if (o.seconds !== undefined && DEADLINE_TYPES.has(o.type) && o.text) {
+      out.push(t('glance.lose.deadline', { clock: mmss(o.seconds), text: o.text }));
+    }
+  }
+  return out;
 }
 
 export function briefingGlance(m: GlanceInputs): GlanceRow[] {
@@ -92,6 +132,8 @@ export function briefingGlance(m: GlanceInputs): GlanceRow[] {
     push('objective', primaries.length > 1 ? t('glance.objective.more', { text: first, n: primaries.length - 1 }) : first);
   }
 
+  push('lose', lossConditions(m).join('. '));
+
   // What matters: the star rules -- the second star's Conduct floor and the
   // third star's carrying secondaries (`grade.ts` `starsFor`).
   const matters: string[] = [t('glance.matters.floor', { floor: starRoeFloor(m.roe?.fail_below) })];
@@ -105,8 +147,7 @@ export function briefingGlance(m: GlanceInputs): GlanceRow[] {
   }
   push('matters', matters.join('. '));
 
-  // Avoid: protected ground by name, the Conduct line that ends the mission,
-  // and every deadline.
+  // Avoid: protected ground by name.
   const avoid: string[] = [];
   const places = new Set<string>();
   for (const z of m.roe?.flagged_zones ?? []) {
@@ -114,12 +155,6 @@ export function briefingGlance(m: GlanceInputs): GlanceRow[] {
     if (name) places.add(name);
   }
   for (const p of places) avoid.push(t('glance.avoid.zone', { place: p }));
-  if (m.roe?.fail_below !== undefined) avoid.push(t('glance.avoid.conduct', { n: m.roe.fail_below }));
-  for (const o of m.objectives) {
-    if (o.primary && o.seconds !== undefined && DEADLINE_TYPES.has(o.type) && o.text) {
-      avoid.push(t('glance.avoid.deadline', { clock: mmss(o.seconds), text: o.text }));
-    }
-  }
   push('avoid', avoid.length > 0 ? avoid.join('. ') : null);
 
   return rows;
