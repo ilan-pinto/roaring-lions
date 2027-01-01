@@ -2169,6 +2169,22 @@ Design: §3.3 of `docs/superpowers/specs/2026-11-15-unit-spacing-design.md`, "As
   given an order and not the tile it lies on, so a plain order to that tile stops against it instead of taking the tile
   beside; and one knocked out on a march stays in its formation, so `groupPace` keeps its speed and every checkpoint
   waits the whole dress (a column of three: 58 s against 19 s when the same hull is destroyed).
+- **A unit stopped short of a place heads no queue there** (GH-3451; the third of a family after the halt, GH-3293, and the
+  knocked-out hull, GH-3341, and like that one it holds for hulls too). A unit with an order to fire chases to the enemy's
+  tile and stops where its gun reaches, up to 14 tiles off, with that tile still its goal. The next unit sent there stopped
+  behind it with its order done. One right-click with a mixed selection does exactly that (those that can hurt him fire, the
+  rest are sent to his tile): 322 of 400 such clicks left one squad or Namer up to 12 tiles behind. Two rules:
+  1. `stopShort` is the one stop that is not an arrival. It drops the goal of a unit with a body, and every order that ends
+     on the way goes through it: a halt, a fire order that is over (the target dead, lost or given up, or another order in
+     its place), a team in reach of the house it demolishes or the tunnel it charges, the teams a breach stops on their way,
+     a rider whose lift left, and a stuck hull put right by its crew or a workshop. **A new stop on the way belongs there.**
+  2. while the fire order stands, the goal must stay (a stop refused in mid-pass, `SEP_THRU_HOLD`, needs it), so
+     `sepAtContact` and `sepGoesRound` ask `focusTarget` as they ask `mobilityKilled`.
+  Left as they are, because the unit stands at the place or nobody else is sent to it: a team at a device (one tile), one
+  waiting at a full house's door, a medic beside his man, a repairer whose job ended on the way, a squad that rallies on
+  its flight. The proofs are `short-stop.test.ts` (each stop, squad and tank) and `tools/src/right_click_group.test.ts` (30
+  right-clicks on shipped units). **No playtest, balance run or versus table can see this**: the plans and the computer never
+  give an order to fire.
 - **Cost** (the sim-guard read, 28 Dec): with foot bodies, 400 squads on the march take `stepMovement` from 0.17 to 3.4 ms
   a tick, and the foot-grid walk in `sepBlockedBy` is quadratic in a heap (400 squads on 3x3 tiles: a 210 ms tick). S6
   (camp exits) is where heaps are made, so it should know.

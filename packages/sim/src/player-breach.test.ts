@@ -462,6 +462,25 @@ describe('a second team that is still walking when the charge fires (design 2.1,
   });
 });
 
+// GH-3451: a stop on the way is not an arrival. A team with a body that still held the middle of the house as its goal was
+// taken for the head of a queue there by the next one sent to that house (`short-stop.test.ts`).
+// Mutation, each case: the plain stop (`moving` and the field only).
+describe('a team with a body that the charge stops on its way holds no place but its own', () => {
+  const body = { speed_tiles_s: 1.2, footprint: { half_length_tiles: 0.4, half_width_tiles: 0.4 } };
+  it.each([['a second team', 0], ['a man of the other side', 1]] as const)('%s', (_n, side) => {
+    const f = field();
+    const type = f.sim.addUnitType(side === 0 ? { ...SAPPERS, id: 't_sappers_body', mobility: body } : { ...CELL, id: 't_cell_body', mobility: body });
+    const walker = f.sim.spawn(type, side, fx.from(side === 0 ? 3.5 : 18.5), fx.from(side === 0 ? 7 : 6.5));
+    if (side === 1) f.sim.queueCommand({ kind: 'garrison', ids: [walker], structure: f.house });
+    f.run(ORDER);
+    f.breach(side === 0 ? [f.team, walker] : [f.team]);
+    f.run(FIRES + 1);
+    expect(f.sim.state.moving[walker]).toBe(0);
+    expect(Math.abs(f.sim.state.posX[walker] - fx.from(11))).toBeGreaterThan(fx.from(4));
+    expect([f.priv.goalX[walker], f.priv.goalY[walker]]).toEqual([f.sim.state.posX[walker], f.sim.state.posY[walker]]);
+  });
+});
+
 describe('the other side\'s men on their way in (design section 4)', () => {
   // A second man of side 1 is walking to the house from 6 tiles east when the charge fires.
   // Mutation: the stop dropped (he walks on to the door he no longer has an order for).

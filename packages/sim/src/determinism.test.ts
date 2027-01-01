@@ -2326,7 +2326,9 @@ describe('the officer runtime digest (300-tick replay, GH-298 S7)', () => {
 // a clock, a reset, the hp rate) or the fold of its four columns changes; say why in the commit that moves it.
 // Moved 2026-12-22 (GH-2951), 534926874 -> 3211165037: a repairer in place now has its goal where it stands (`stepRepairers`), and the
 // world's repairers come into place, so their `goalX`/`goalY` fold differently. Nothing else in the world moved; S2 is unshipped (epoch 10).
-const REPAIR_WORLD_PIN = 3211165037;
+// Moved 2026-12-31 (GH-3451), 3211165037 -> 4033117549: a stuck hull its crew puts right, and which has no order, now has its goal where
+// it stands (`stepFieldFix`). With that one line out the old number comes back; no other pin in this file moves.
+const REPAIR_WORLD_PIN = 4033117549;
 
 describe('determinism of a repair world (3,400-tick replay, GH-10 S2)', () => {
   it('two runs agree, and the run holds a repairer hit, a reset, a hull move, a hand-over and the three steps in order', () => {

@@ -401,6 +401,11 @@ hull's legs are GH-421's, unchanged):
   next stood behind it for good. `mobilityKilled` is asked in the queue test, in the branch that tells a stopped body
   from a mover (an order to a knocked-out hull sets `moving`), and in the drive-round's queue exception. One that lies
   on the goal itself still ends the leg.
+- **A body stopped short of a place heads no queue there** (GH-3451; for hulls too). B+'s queue test read a unit that
+  fires on an order from where its gun reaches, a team in reach of its demolition or its tunnel, and a stuck hull put
+  right, as heads of a queue at a goal they were never going to stand on. Every stop on the way drops the goal
+  (`stopShort`); while a fire order stands the goal has to stay, so the queue test and the drive-round's queue exception
+  ask for the order (`focusTarget`).
 - **A sweep is not a range leg**: every sweeper of a side walks to the same last-seen spot, and as range
   legs six of them ended on one point. A sweeper stopped short of a spot a standing body covers counts it as
   searched (`sepGoalCovered`, in `stepSweep`).

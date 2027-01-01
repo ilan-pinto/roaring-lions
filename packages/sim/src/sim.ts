@@ -7797,20 +7797,7 @@ export class Sim {
     // them (pinned beside the boarding test).
     this.boardGoal[id] = -1;
     this.wpCount[id] = 0;
-    this.moving[id] = 0;
-    this.fieldRef[id] = -1;
-    // GH-3293: a unit with a body drops the place it was bound for as well. `sepAtContact` reads a stopped body's goal:
-    // one bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. A
-    // halted one heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any
-    // distance short. Only a body is ever read that way; for the rest a goal nobody reads is left as it was.
-    // A medic dragging a man keeps his: `medicDrag` reads it to know where to put the man down, and a Column's drill
-    // halts him in mid-drag (`stepFormationContact`). `stepTunnelEntry` reads "stopped at the goal" as arrival, so a
-    // halt that is not an order must drop `tunnelGoal` itself (`identifyDevice`, `trySurrender`).
-    const t = this.unitTypes[this.typeIdx[id]];
-    if (t.sepHalfWid > 0 && !t.isAir && this.medState[id] !== MED_DRAGGING) {
-      this.goalX[id] = this.posX[id];
-      this.goalY[id] = this.posY[id];
-    }
+    this.stopShort(id);
     // A halted unit stays halted (the lead's ruling, 2026-10-11). The
     // attack-move latch has to go with `moving`: left set, stepSweep
     // read an idle attack-mover with a remembered contact and walked it
@@ -7820,6 +7807,31 @@ export class Sim {
     this.sweepOrder[id] = 0;
     this.engaging[id] = 0;
     this.stance[id] = 0;
+  }
+
+  /**
+   * Stop a unit where it stands, on its way to somewhere else: every stop that is not an arrival.
+   *
+   * GH-3293: a unit with a body drops the place it was bound for as well. `sepAtContact` reads a stopped body's goal: one
+   * bound for the same tile and nearer to it heads a queue there, and the next one ends its leg behind it. One stopped
+   * short heads no queue, yet the next unit sent to that tile stopped behind it with its order done, any distance short.
+   * GH-3451: that was so after a halt, and it is so after a fire order, and for a team stopped in reach of its work. Only
+   * a body is ever read that way; for the rest a goal nobody reads is left as it was.
+   *
+   * A medic dragging a man keeps his: `medicDrag` reads it to know where to put the man down, and a Column's drill halts
+   * him in mid-drag (`stepFormationContact`). `stepTunnelEntry` reads "stopped at the goal" as arrival, so a stop that is
+   * not an order must drop `tunnelGoal` itself (`identifyDevice`, `trySurrender`). A unit in reach of the enemy it was
+   * ordered to fire on does NOT come here: a stop refused in mid-pass needs its goal (`SEP_THRU_HOLD`), so the two
+   * readers ask for the fire order instead.
+   */
+  private stopShort(id: number): void {
+    this.moving[id] = 0;
+    this.fieldRef[id] = -1;
+    const t = this.unitTypes[this.typeIdx[id]];
+    if (t.sepHalfWid > 0 && !t.isAir && this.medState[id] !== MED_DRAGGING) {
+      this.goalX[id] = this.posX[id];
+      this.goalY[id] = this.posY[id];
+    }
   }
 
   /** The `move` / `attackMove` order (moved here whole from `applyCommands` for
@@ -9003,10 +9015,7 @@ export class Sim {
           if (this.repairLive) for (const id of cmd.ids) this.repairTarget[id] = -1;
           for (const id of cmd.ids) {
             // GH-3260: a wing cannot stop because its fire order went: it flies its run out (a halt stops it, below).
-            if (this.focusTarget[id] >= 0 && !this.isWing(id)) {
-              this.moving[id] = 0;
-              this.fieldRef[id] = -1;
-            }
+            if (this.focusTarget[id] >= 0 && !this.isWing(id)) this.stopShort(id);
             if (this.focusTarget[id] >= 0) this.sortieUnhold(id); // GH-3261: on its pad the chase is the order it holds
             this.focusTarget[id] = -1;
             this.focusLost[id] = 0;
@@ -11504,10 +11513,7 @@ export class Sim {
         // On his way in, or waiting at the door: he would step in on the next tick. He stops where he is, unless he had
         // already broken on the way (a rout keeps its garrison goal): a fleeing man is left to flee.
         this.garrisonGoal[j] = -1;
-        if (this.routed[j] === 0) {
-          this.moving[j] = 0;
-          this.fieldRef[j] = -1;
-        }
+        if (this.routed[j] === 0) this.stopShort(j);
         continue;
       }
       if (this.garrisonedIn[j] !== s) continue;
@@ -11548,8 +11554,7 @@ export class Sim {
       } else {
         // No walk-in (nobody came out, or a team that takes no garrison order). One still on its way stops where it is:
         // its goal is the middle of a standing house, which it would walk at for ever.
-        this.moving[j] = 0;
-        this.fieldRef[j] = -1;
+        this.stopShort(j);
       }
       // After the walk-in order, which releases a hold: a demolisher at a breached house levels neither it nor its
       // neighbour until an order sends it elsewhere (design section 8, trap 2). Before the queue, whose first leg does.
@@ -14793,8 +14798,7 @@ export class Sim {
       // A carrier still landing or landed to load keeps its riders.
       if (this.unitTypes[this.typeIdx[goal]].isAirCarrier && this.airWant[goal] !== AIR_WANT_LOAD) {
         this.boardGoal[i] = -1;
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
         continue;
       }
       if (!this.canSeat(goal, i)) continue; // no seat yet, or not eligible
@@ -16702,8 +16706,7 @@ export class Sim {
         this.stAlive[this.demolishOrder[i]] === 1 &&
         this.structDistSq(this.demolishOrder[i], this.posX[i], this.posY[i]) <= DEMO_RANGE_SQ
       ) {
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
       }
       // Charges go in while the team is stationary — being ordered *at* a
       // building counts, since they stop against its wall.
@@ -16948,10 +16951,7 @@ export class Sim {
       // never fire for it. stepDemolition runs its stop before its displaced
       // gate for exactly this pathology; the grinding-team test in
       // tunnels.test.ts fails if this is ever "tidied" back down.
-      if (this.moving[i] === 1 && this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ) {
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
-      }
+      if (this.moving[i] === 1 && this.nearestRouteTileDistSq(r, i) <= CHARGE_RANGE_SQ) this.stopShort(i);
       // Same conditions as a demolition charge — stationary, unshaken, not
       // garrisoned — plus one this system adds: not underground. The
       // garrison clause is load-bearing, not hygiene: yahalom_squad can
@@ -17324,8 +17324,7 @@ export class Sim {
         this.sweepOrder[i] = 0;
         this.sortieUnhold(i);
         if (wing) continue; // GH-3260: it cannot stop here: it flies its run out to where the target was, and that ends the leg
-        this.moving[i] = 0;
-        this.fieldRef[i] = -1;
+        this.stopShort(i);
         continue;
       }
       if (
@@ -19362,7 +19361,8 @@ export class Sim {
       const dI = distSqFx(fx.sub(this.goalX[i], this.posX[i]), fx.sub(this.goalY[i], this.posY[i]));
       const dJ = distSqFx(fx.sub(this.goalX[j], this.posX[j]), fx.sub(this.goalY[j], this.posY[j]));
       // GH-3341: not behind one that is knocked out. It will never take the tile, so there is no queue to stand in.
-      if (dJ < dI && this.mobilityKilled[j] === 0) return false;
+      // GH-3451: nor behind one firing on an order. It stands where its gun reaches, not in a queue.
+      if (dJ < dI && this.mobilityKilled[j] === 0 && this.focusTarget[j] < 0) return false;
     }
     return true;
   }
@@ -19395,8 +19395,9 @@ export class Sim {
       // j has stopped: its hull covers i's goal, or it queued up for the same goal tile nearer to it. One knocked out
       // on its way (GH-3322) keeps the goal it had and will never reach it: it heads no queue, and i goes on past it
       // as past any other body in its road (the cover test below still ends i's leg against one that stands ON the
-      // goal).
-      if (sameGoal && dJ < dI && !out) return true;
+      // goal). GH-3451: and so with one that stopped to fire on an ordered target: it chases to the target's tile and stops
+      // where its gun reaches, so its goal is the enemy and never a place it was going to stand.
+      if (sameGoal && dJ < dI && !out && this.focusTarget[j] < 0) return true;
       const ti = this.unitTypes[this.typeIdx[i]];
       const tj = this.unitTypes[this.typeIdx[j]];
       this.sepPlace(this.goalX[i], this.goalY[i], this.facing[i], ti, 0);
@@ -20287,6 +20288,7 @@ export class Sim {
       this.mobilityKilled[i] = 0;
       this.mobilityDamaged[i] = 1;
       this.fieldFixTicks[i] = 0;
+      if (this.moving[i] === 0) this.stopShort(i); // GH-3451: it stands, and was never told to go on
       this.pendingEvents.push({ kind: 'fieldFixed', tick: this.tickCount, entity: i });
     }
   }
@@ -20448,10 +20450,7 @@ export class Sim {
       // GH-18 x GH-2990 (save epoch 11): a hull clearing the hull it stands in finishes first, as `stepFocus` lets it;
       // its order is over either way, and the clearing stops it when it is clear.
       // GH-3260: and a wing flies its run out, as `stepFocus` lets it.
-      if (!this.sepClearing(j) && !this.isWing(j)) {
-        this.moving[j] = 0;
-        this.fieldRef[j] = -1;
-      }
+      if (!this.sepClearing(j) && !this.isWing(j)) this.stopShort(j);
     }
     this.pendingEvents.push({ kind: 'surrendered', tick: this.tickCount, entity: i, by });
   }
@@ -20583,6 +20582,7 @@ export class Sim {
       const compAt = this.auraCompAt[i];
       if (compAt > 0 && this.lastDamagedTick[i] !== this.tickCount) {
         if (++this.auraRepairTicks[i] >= compAt) {
+          if (this.mobilityKilled[i] === 1 && this.moving[i] === 0) this.stopShort(i); // GH-3451: as a field fix leaves it
           this.mobilityKilled[i] = 0;
           this.firepowerKilled[i] = 0;
           // #706: a workshop puts the running gear right too, slowed included.

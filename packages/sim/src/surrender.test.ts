@@ -321,6 +321,24 @@ describe('surrender (GH-18 B1)', () => {
     expect(giveUp(true)).toEqual({ prisoner: true, focus: -1, moving: 1, pass: SEP_THRU_CLEAR + 1 });
   });
 
+  // GH-3451: with that order over, the enemy's tile is not a place this unit is going to. Left as its goal, the next unit
+  // sent there took it for the head of a queue and stopped behind it (`short-stop.test.ts`).
+  it('a unit with a body whose order ends because its target gave up holds no place but its own', () => {
+    const w = world(true);
+    rout(w.sim, w.enemy);
+    const bodied = w.sim.addUnitType({ ...TANK, id: 's_tank_body', mobility: { speed_tiles_s: 1.1, footprint: { half_length_tiles: 1, half_width_tiles: 0.5 } } });
+    const tank = w.sim.spawn(bodied, 0, fx.from(16.5), fx.from(4.5));
+    w.sim.spawn(w.types[CAPTOR.id], 0, fx.from(15.5), Y);
+    w.sim.identifyTo(0, w.enemy);
+    const g = w.sim as unknown as { goalX: Int32Array; goalY: Int32Array; trySurrender(i: number): void };
+    w.sim.state.focusTarget[tank] = w.enemy;
+    g.goalX[tank] = w.sim.state.posX[w.enemy];
+    g.goalY[tank] = w.sim.state.posY[w.enemy];
+    g.trySurrender(w.enemy);
+    expect(w.sim.state.focusTarget[tank]).toBe(-1);
+    expect([g.goalX[tank], g.goalY[tank]]).toEqual([w.sim.state.posX[tank], w.sim.state.posY[tank]]);
+  });
+
   it('an attack order given before he gave up ends at the surrender; one given after it may still name him', () => {
     const w = world(true);
     rout(w.sim, w.enemy);
