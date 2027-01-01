@@ -290,6 +290,7 @@
 // squads (the `at` of one placement each), and one ridge tile comes off `jebel_matar` (25,47), beside Ein Qasab II's start. Data only for a
 // mission; the extra medic of a match against the computer is set up by the app and no mission reads it. No golden pin, `tuning.ts` export or
 // snapshot row moved (1426649470 -> 3476033720), and epoch 13 has not been released, so the epoch stays 13.
+// Epoch 13, fingerprint 3476033720: a unit built at a camp takes the exit if nobody stands there, else the nearest clear place beside it (GH-3294), where every build used to appear on the one exit tile. Missions with a camp play differently. No golden pin, snapshot row, tuning export or content file moved, so the fingerprint is unmoved; epoch 13 has not been released, so the epoch stays.
 export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 3476033720 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;
