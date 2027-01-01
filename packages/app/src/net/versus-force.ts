@@ -25,6 +25,11 @@ export const VERSUS_EXTRA: readonly SandboxPlacement[] = [['at_team', 1, 2]];
 /** The force each versus seat fields: the sandbox force plus `VERSUS_EXTRA`. */
 export const VERSUS_KDF: readonly SandboxPlacement[] = [...SANDBOX_KDF, ...VERSUS_EXTRA];
 
+/** GH-3508: the medic team a KDF seat gets on top of `VERSUS_KDF` where its config says `medic` (an offline match against the
+ *  computer; never a room). The offset reads as the table's do (dx toward the enemy, dy along the line): behind the line, the
+ *  mirror of the mortar team's. The assembly layout then seats it with the rest of its force. */
+export const VERSUS_MEDIC: SandboxPlacement = ['inf_medic_squad', -2, -2];
+
 /** The Sarim force for a quick KDF-vs-Sarim friend match (2026-10-14, the
  *  version before N3's per-seat economy): a placed force, no production,
  *  6,736 of value against the KDF force's 6,664. Sarim fights the way its
@@ -247,9 +252,10 @@ export function factionsBySide(config: Pick<MatchConfig, 'seats'> | null): [Fact
 
 /** Every unit type a versus room can field, for the mesh roster: both factions' forces, and (GH-3349) the specials either
  *  side's `swaps` put in a standard unit's place, so a swapped unit has its mesh at boot like any other placed one. */
-export function versusUnitTypes(factions: readonly [Faction, Faction], swaps?: readonly [readonly ForceSwap[], readonly ForceSwap[]]): Set<string> {
+export function versusUnitTypes(factions: readonly [Faction, Faction], swaps?: readonly [readonly ForceSwap[], readonly ForceSwap[]], medics?: readonly [boolean, boolean]): Set<string> {
   const out = new Set(factions.flatMap((f) => versusForceOf(f).map(([id]) => id)));
   for (const side of swaps ?? []) for (const [special] of side) out.add(special);
+  if (medics?.some(Boolean) === true) out.add(VERSUS_MEDIC[0]);
   return out;
 }
 
@@ -271,7 +277,9 @@ export function versusUnitTypes(factions: readonly [Faction, Faction], swaps?: r
  *  (GH-1389): absent on both, as in every room but an offline match against a computer level. `reserved` (GH-1360 S4) is the ground the layout
  *  keeps clear (`versus-reserved.ts`: a room's camps and win-mode grounds); absent, as in the probes' bare worlds, nothing is. `null` (`roomReserved` for a
  *  `TABLE_LAYOUT_EXEMPT` room) is "no layout at all": the bodies stay on the table's own offsets. `swaps`, by SIDE (GH-3349), is the
- *  specials each side fields in place of a standard unit (`versusForceOf`): absent on both, as in every room and every match before it. */
+ *  specials each side fields in place of a standard unit (`versusForceOf`): absent on both, as in every room and every match before it.
+ *  `medics`, by SIDE (GH-3508), gives a KDF side `VERSUS_MEDIC` on top. It is placed after BOTH forces, so every other body keeps the
+ *  entity id, and so the per-entity RNG stream, it has without it. */
 export function versusSpawns(
   sim: Sim,
   typeOf: Map<string, number> | readonly [Map<string, number>, Map<string, number>],
@@ -281,6 +289,7 @@ export function versusSpawns(
   withhold: readonly [Withhold | undefined, Withhold | undefined] = [undefined, undefined],
   reserved?: ReadonlySet<number> | null,
   swaps: readonly [readonly ForceSwap[] | undefined, readonly ForceSwap[] | undefined] = [undefined, undefined],
+  medics: readonly [boolean, boolean] = [false, false],
 ): VersusForce {
   if (ends[0] === ends[1]) throw new Error(`versusSpawns: the two sides need two ends, got ${ends[0]} twice`);
   const typeOfBySide = typeOf instanceof Map ? [typeOf, typeOf] as const : typeOf;
@@ -295,6 +304,12 @@ export function versusSpawns(
   const bySide: [number[], number[]] = [[], []];
   for (const [id, dx, dy] of versusForceOf(factions[atFriendly], withhold[atFriendly], anchors, swaps[atFriendly])) bySide[atFriendly].push(placeF(id, atFriendly, ax + dx, ay + dy, faceA));
   for (const [id, dx, dy] of versusForceOf(factions[atHostile], withhold[atHostile], anchors, swaps[atHostile])) bySide[atHostile].push(placeH(id, atHostile, bx - dx, by - dy, faceB));
+  const [medic, mdx, mdy] = VERSUS_MEDIC;
+  for (const side of [atFriendly, atHostile]) {
+    if (!medics[side]) continue;
+    if (factions[side] !== 'kdf') throw new Error(`versusSpawns: side ${side} is ${factions[side]}, which has no medic team`);
+    bySide[side].push(side === atFriendly ? placeF(medic, side, ax + mdx, ay + mdy, faceA) : placeH(medic, side, bx - mdx, by - mdy, faceB));
+  }
   // GH-1360 S4: each end's force stands in the assembly layout facing the other end's anchor, as a mission's starting force does. The tables keep
   // their membership and order, so entity ids and every per-entity RNG stream are what they were; only positions and facings move, before tick 0.
   if (reserved !== null) {
