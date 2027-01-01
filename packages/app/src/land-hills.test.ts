@@ -89,7 +89,7 @@ describe('GH-3389: a hill map\'s file carries the block and nothing else in it m
     const file = shipped[id] as MapJson;
     // The files also round the rock's ends (GH-3389, step 2). This file measures the straight cut; `land-round.test.ts` the round one.
     // The Long Crest also stands its level rock: `land-level-rock.test.ts`.
-    expect(file.land).toEqual({ ...BLOCK, outline: 'strong', ...(id === 'long_crest' ? { level_rock: 'stands' } : {}) });
+    expect(file.land).toEqual({ ...BLOCK, outline: 'strong', ...(id === 'long_crest' ? { outline: 'swept', level_rock: 'stands' } : {}) });
     const bare = { ...file };
     delete bare.land;
     // The key order of the file is kept by the spread, less `land`: the same text `JSON.stringify` gave before the block.

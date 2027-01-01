@@ -36,7 +36,7 @@ import { landTonesFor } from './renderer-options';
 
 const BG = paletteColor('shadow.1');
 const raw = maps as unknown as Record<string, MapJson>;
-type Outline = 'gentle' | 'strong';
+type Outline = 'gentle' | 'strong' | 'swept';
 
 interface Built {
   readonly parsed: ParsedMap;
@@ -118,6 +118,7 @@ const FOUND: Readonly<Record<string, { rock: number; seen: number; corners: numb
   tel_marum_1: { rock: 61, seen: 61, corners: 2, bare: 1, edge: 540 },
   tel_marum_2: { rock: 61, seen: 61, corners: 4, bare: 40, edge: 260, mound: 21 },
   tel_marum_3: { rock: 61, seen: 61, corners: 9, bare: 40, edge: 630 },
+  long_crest: { rock: 300, seen: 290, corners: 465, bare: 1450, edge: 490 },
   deir_amun_3: { rock: 61, seen: 61, corners: 0, bare: 1, edge: 450 },
 };
 /** Where two rocks of a map meet at a corner alone. */
@@ -128,7 +129,7 @@ const TOUCHES: Readonly<Record<string, readonly (readonly [number, number])[]>> 
   umm_zeitoun_3: [[11, 5], [17, 5], [10, 6], [16, 6], [11, 8], [17, 8], [16, 9]],
 };
 
-const CASES: readonly (readonly [string, Outline])[] = [...[...TEL_MARUM, 'deir_amun_3'].flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const)), ...HILLS.map((id) => [id, 'strong'] as const)];
+const CASES: readonly (readonly [string, Outline])[] = [...[...TEL_MARUM, 'deir_amun_3'].flatMap((id) => (['gentle', 'strong'] as const).map((s) => [id, s] as const)), ...HILLS.map((id) => [id, 'strong'] as const), ['long_crest', 'swept'] as const];
 
 describe('GH-3187 land.outline: without the key nothing changes', () => {
   it('the tones and the terrain input carry no key, and no field is made', () => {
@@ -145,8 +146,8 @@ describe('GH-3187 land.outline: without the key nothing changes', () => {
 });
 
 describe('GH-3187 land.outline: the maps that carry it', () => {
-  it('the four Tel Marum maps and the eight hill maps ask for strong ends, and no other map asks for any', () => {
-    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...TEL_MARUM, ...HILLS, 'long_crest'].map((id) => `${id} strong`).sort());
+  it('the four Tel Marum maps and the seven hill maps ask for strong ends, The Long Crest for swept ones, and no other map asks for any', () => {
+    expect(Object.entries(raw).filter(([, m]) => m.land?.outline !== undefined).map(([id, m]) => `${id} ${m.land?.outline}`).sort()).toEqual([...[...TEL_MARUM, ...HILLS].map((id) => `${id} strong`), 'long_crest swept'].sort());
   });
 });
 
@@ -213,6 +214,45 @@ describe('GH-3187 land.outline: a long bend drawn in steps', () => {
     const at = (['gentle', 'strong'] as const).map((s) => strays(buildRoundField(rock, W, H, s, new Uint8Array(W * H))));
     expect(at[1]).toBeLessThan(0.38);
     expect(at[0]).toBeLessThan(0.42);
+  });
+});
+
+describe('GH-3389 land.outline "swept": a run of one-tile steps is one line', () => {
+  // The Long Crest's rock crosses the tiles at 45 degrees: an edge steps one tile on and one tile down, up to twelve times.
+  const rows = (raw.long_crest as MapJson).rows as readonly string[];
+  const rock = (x: number, y: number): boolean => rows[y]?.[x] === '^';
+  /** At each step of an edge that goes on both ways: how far its outer and inner corner stand apart across the run as drawn, and where the side between them has moved to. */
+  const steps = (outline: Outline): Record<'down' | 'across', { tooth: number; line: number }[]> => {
+    const { input } = build('long_crest', outline);
+    const f = (cliffContext(input, buildTerrainSurface(input)) as CliffContext).round as RoundField;
+    const out = { down: [] as { tooth: number; line: number }[], across: [] as { tooth: number; line: number }[] };
+    for (let y = 2; y < rows.length - 2; y++) {
+      for (let x = 2; x < rows.length - 2; x++) {
+        // The edge towards the open tile east of (x, y): a band straight down the screen has its steps on (1, 1), one across it on (1, -1).
+        for (const [way, d] of [['down', 1], ['across', -1]] as const) {
+          if (!rock(x, y) || rock(x + 1, y) || rock(x, y - d) || !rock(x + 1, y + d) || !rock(x - 1, y - d)) continue;
+          const across = (px: number, pz: number): number => {
+            const [qx, qz] = roundTo(f, px, pz);
+            return (qx - d * qz) * Math.SQRT1_2;
+          };
+          const [tip, foot] = d === 1 ? [y, y + 1] : [y + 1, y];
+          out[way].push({ tooth: across(x + 1, tip) - across(x + 1, foot), line: across(x + 1, y + 0.5) - (x + 1 - d * (y + 0.5)) * Math.SQRT1_2 });
+        }
+      }
+    }
+    return out;
+  };
+  const median = (v: number[]): number => [...v].sort((a, b) => a - b)[v.length >> 1] as number;
+
+  it.each(['down', 'across'] as const)('%s the screen: under a quarter of each tooth is left, where "strong" leaves three fifths, and the line winds', (way) => {
+    // A bare step's tooth is 0.707 of a tile. Falsify: `ROUND_SWEEP_SHARE` -> 0.5; or no `sweepSteps` call; or `ROUND_SWEEP_BEND` -> 0.
+    const now = steps('swept')[way];
+    expect(now.length).toBeGreaterThan(35);
+    expect(median(steps('strong')[way].map((q) => q.tooth))).toBeGreaterThan(0.4);
+    expect(median(now.map((q) => q.tooth))).toBeLessThan(0.17);
+    expect(Math.max(...now.map((q) => q.tooth))).toBeLessThan(0.3);
+    const line = now.map((q) => q.line);
+    expect(Math.max(...line) - Math.min(...line)).toBeGreaterThan(0.1);
   });
 });
 

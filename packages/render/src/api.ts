@@ -146,7 +146,7 @@ export interface TerrainTones {
    * GH-3187: how much the cut cliffs' outline curves (a map's `land.outline`), handed to the terrain builders as
    * `TerrainInput.cliffsRound`. Absent: it follows the tiles.
    */
-  cliffsRound?: 'gentle' | 'strong';
+  cliffsRound?: 'gentle' | 'strong' | 'swept';
   /**
    * GH-3389: every cliff tile is drawn one level over its own ground (a map's `land.level_rock: "stands"`), so rock lying level
    * with the ground beside it is cut as well (`terrain/crown.ts` `drawnRidges`). Absent: it is a slab flush with the ground.

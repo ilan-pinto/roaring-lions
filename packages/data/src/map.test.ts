@@ -208,7 +208,7 @@ describe('the land block (GH-3187)', () => {
     for (const id of ['tel_marum', 'tel_marum_1', 'tel_marum_2', 'tel_marum_3'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
     for (const id of ['qarn_hadid', 'qarn_hadid_2', 'qarn_hadid_3', 'umm_zeitoun', 'umm_zeitoun_2', 'umm_zeitoun_3', 'umm_zeitoun_4'] as const) expect(parseMap(maps[id] as MapJson).land, id).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive' });
     // GH-3389: and The Long Crest, whose level rock stands as well.
-    expect(parseMap(maps.long_crest as MapJson).land).toEqual({ cliffs: 'blocks', outline: 'strong', plants: 'clumps', ground: 'calm', trees: 'olive', level_rock: 'stands' });
+    expect(parseMap(maps.long_crest as MapJson).land).toEqual({ cliffs: 'blocks', outline: 'swept', plants: 'clumps', ground: 'calm', trees: 'olive', level_rock: 'stands' });
   });
 
   it('GH-3325: is on the four Beit Sahwan maps with the coast\'s ground, the cliffs cut only where the map has them, and no tree named', () => {

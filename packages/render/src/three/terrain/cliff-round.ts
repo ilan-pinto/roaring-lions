@@ -14,6 +14,10 @@
  * side takes a slow bend, inward alone. Across a thin rock the bend is one and the same, so the rock winds and keeps its
  * width.
  *
+ * A RUN OF ONE-TILE STEPS, rock that crosses the tiles at 45 degrees, has sides too short for that. A curve takes half a side, so
+ * it moves a step's corner by 0.18 of a tile, and the corner stands 0.35 off the line through the sides' middles: half of every
+ * tooth is left. `swept` moves the whole side nearly onto that line instead (GH-3389).
+ *
  * A LONG BEND is drawn on tiles as long treads and short risers. Rounding each step alone left a row of scallops, so along a
  * tread the face DRIFTS: from a little out of its tile line at the step's inner corner to well inside it at the outer one,
  * where the next tread takes over. The riser between them all but closes, and a tile wall of steps of 5, 4 and 3 is one sweep.
@@ -29,7 +33,8 @@
 import { tileHash } from '../../tile-hash';
 import { DECOR_RIDGE } from './shared';
 
-export type RoundStrength = 'gentle' | 'strong';
+/** `swept`: `strong`, and a run of one-tile steps is drawn as one line (`ROUND_SWEEP_IN`). */
+export type RoundStrength = 'gentle' | 'strong' | 'swept';
 
 /** Points along the outline, and nodes of the field, to a tile. */
 export const ROUND_STEPS = 8;
@@ -43,20 +48,31 @@ export const ROUND_REACH = 1;
 /** The shift fades out over this many tiles towards a place that may not move. */
 export const ROUND_PIN_REACH = 0.9;
 /** The longest leg of a corner's curve, and the depth of the slow bend, in tiles. */
-export const ROUND_LEG: Readonly<Record<RoundStrength, number>> = { gentle: 0.7, strong: 1.6 };
-export const ROUND_BEND: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.3 };
+export const ROUND_LEG: Readonly<Record<RoundStrength, number>> = { gentle: 0.7, strong: 1.6, swept: 1.6 };
+export const ROUND_BEND: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.3, swept: 0.3 };
 /** Past the rock's own corner the bend sets in over this many tiles, and a side between two such corners shorter than `ROUND_END` has none: bent beside a corner, two sides met in a square corner a little further in. */
 export const ROUND_BEND_IN = 1.5;
 export const ROUND_END = 6;
 /** How far a tread's face stands inside its tile line at the step's outer corner, and outside it at the inner one, in tiles. */
-export const ROUND_DRIFT_IN: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.32 };
-export const ROUND_DRIFT_OUT: Readonly<Record<RoundStrength, number>> = { gentle: 0.08, strong: 0.16 };
+export const ROUND_DRIFT_IN: Readonly<Record<RoundStrength, number>> = { gentle: 0.16, strong: 0.32, swept: 0.32 };
+export const ROUND_DRIFT_OUT: Readonly<Record<RoundStrength, number>> = { gentle: 0.08, strong: 0.16, swept: 0.16 };
 /** What is left of a riser is averaged with this many points either side. More squeezes the rock inside the step's corner until it folds. */
 export const ROUND_BLEND = 3;
 /** A step's riser is at most this long, in tiles, and its tread at least twice the riser. */
 export const ROUND_RISER = 2;
 /** The bend's swells are about twice this long, in tiles. */
 export const ROUND_BEND_PERIOD = 3.7;
+/** `swept`: this share of a one-tile step's tooth is drawn level. At the whole of it the rock inside the step's corner all but folds. */
+export const ROUND_SWEEP_SHARE = 0.9;
+/**
+ * The line a run of steps is drawn on lies this far inside the line through the sides' middles, in tiles. A step's inner corner
+ * stands 0.354 outside that line, and 0.9 of that is 0.319: it may move out by `ROUND_OUT`, and this is the rest.
+ */
+export const ROUND_SWEEP_IN = 0.039;
+/** The same line's slow bend, inward, in tiles. Deeper, a step's outer corner is drawn past `ROUND_IN` (`land-round.test.ts` holds it). */
+export const ROUND_SWEEP_BEND = 0.16;
+/** Where that bend is read, in tiles into the rock: near the middle of a band two or three tiles wide. */
+export const ROUND_SWEEP_MID = 0.9;
 /** Rock thinner than this winds; thicker rock swells and shrinks. In tiles. */
 export const ROUND_THIN = 1.6;
 
@@ -68,6 +84,8 @@ export interface RoundField {
   readonly dz: Float32Array;
   /** 1 on every tile where some node round it moves. */
   readonly live: Uint8Array;
+  /** Whether the field was made `swept`. */
+  readonly swept: boolean;
   /** What is worked out once a tile and kept with the field. */
   readonly bare: RoundBareTiles;
 }
@@ -383,6 +401,7 @@ function makeOutline(rock: Uint8Array, width: number, height: number, strength: 
         shift[2 * i + 1] = vz;
       }
     }
+    if (strength === 'swept') sweepSteps(loop, corners, gap, juts, shift);
     // What is left of a riser is run out over the outline either side of it.
     const near = new Float64Array(n).fill(Infinity);
     corners.forEach((i, c) => {
@@ -417,6 +436,39 @@ function makeOutline(rock: Uint8Array, width: number, height: number, strength: 
     }
   });
   return { px, pz, vx: ox, vz: oz, pins };
+}
+
+/**
+ * A run of one-tile steps, each turning back what the last one turned: its points are moved onto one line along the run, straight
+ * across it, in place of the corners' own curves. On the run's last side at either end the corner's curve takes over again.
+ */
+function sweepSteps(loop: readonly OutlinePoint[], corners: readonly number[], gap: (c: number) => number, juts: readonly boolean[], shift: Float64Array): void {
+  const n = loop.length;
+  const m = corners.length;
+  const step = corners.map((_, c) => gap(c) === ROUND_STEPS && juts[c] !== juts[(c + 1) % m]);
+  for (let c = 0; c < m; c++) {
+    const before = step[(c + m - 1) % m] as boolean;
+    const after = step[(c + 1) % m] as boolean;
+    if (step[c] !== true || !(before || after)) continue;
+    const own = loop[corners[c] as number] as OutlinePoint;
+    const other = loop[corners[(c + (after ? 1 : m - 1)) % m] as number] as OutlinePoint;
+    // Into the rock, straight across the run.
+    const nx = (own.nx + other.nx) * Math.SQRT1_2;
+    const nz = (own.nz + other.nz) * Math.SQRT1_2;
+    for (let k = 0; k < ROUND_STEPS; k++) {
+      const i = ((corners[c] as number) + k) % n;
+      const p = loop[i] as OutlinePoint;
+      const u = k / ROUND_STEPS;
+      const off = (0.5 - (juts[c] === true ? u : 1 - u)) * Math.SQRT1_2;
+      const [lx, lz] = [p.x + nx * off, p.z + nz * off];
+      // One bend for both sides of a band, read near its middle: in on one side where the other stands on its line, so it winds.
+      const deep = Math.max(0, (nx > 0 ? 1 : -1) * wave(lx + nx * ROUND_SWEEP_MID, lz + nz * ROUND_SWEEP_MID));
+      const by = off * ROUND_SWEEP_SHARE + ROUND_SWEEP_IN + ROUND_SWEEP_BEND * deep;
+      const share = before && after ? 1 : ease(after ? u : 1 - u);
+      shift[2 * i] = (shift[2 * i] as number) * (1 - share) + nx * by * share;
+      shift[2 * i + 1] = (shift[2 * i + 1] as number) * (1 - share) + nz * by * share;
+    }
+  }
 }
 
 /** The offsets, in nodes, within `ROUND_REACH` of an outline point, row by row, and each one's weight and squared distance. */
@@ -492,7 +544,7 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
   }
   const dx = had === null ? new Float32Array(cols * rows) : had.dx.slice();
   const dz = had === null ? new Float32Array(cols * rows) : had.dz.slice();
-  if (j0 <= j1) spreadShifts(outline, sx, sz, still, width, cols, rows, dx, dz, j0, j1, k0, k1);
+  if (j0 <= j1) spreadShifts(outline, sx, sz, still, width, cols, rows, dx, dz, j0, j1, k0, k1, strength === 'swept');
   // A tile is live when a node of its square moves, its border's nodes included. Only a tile that touches the redone box can change.
   const live = had === null ? new Uint8Array(width * height) : had.live.slice();
   for (let y = Math.max(0, Math.ceil(j0 / ROUND_STEPS) - 1); y <= Math.min(height - 1, Math.floor(j1 / ROUND_STEPS)); y++) {
@@ -531,7 +583,7 @@ function makeRoundField(rock: Uint8Array, width: number, height: number, strengt
     }
   }
   LAST = { outline, still: still.slice(), sx, sz, dx, dz, live, bare };
-  return live.includes(1) ? { width, height, dx, dz, live, bare } : null;
+  return live.includes(1) ? { width, height, dx, dz, live, swept: strength === 'swept', bare } : null;
 }
 
 /** Which points of each cut tile the rock has moved off (`cliff-bend.ts` `bareStates`), and the cut they were read for. */
@@ -568,7 +620,7 @@ export function forgetRoundWork(): void {
  * From the outline to the nodes round it: the nearest points' shifts, faded out over `ROUND_REACH`. Writes the nodes
  * `j0..j1`, `k0..k1` of `dx` and `dz`, each the number a pass over the whole map gives it.
  */
-function spreadShifts(outline: RoundOutline, sx: Float64Array, sz: Float64Array, still: Uint8Array, width: number, cols: number, rows: number, dx: Float32Array, dz: Float32Array, j0: number, j1: number, k0: number, k1: number): void {
+function spreadShifts(outline: RoundOutline, sx: Float64Array, sz: Float64Array, still: Uint8Array, width: number, cols: number, rows: number, dx: Float32Array, dz: Float32Array, j0: number, j1: number, k0: number, k1: number, swept: boolean): void {
   const { px, pz, pins } = outline;
   // The softening reads one node round it, twice: work on a box two nodes wider.
   const ja = Math.max(0, j0 - 2);
@@ -606,8 +658,9 @@ function spreadShifts(outline: RoundOutline, sx: Float64Array, sz: Float64Array,
   for (let node = 0; node < size; node++) {
     const w = weight[node] as number;
     if (w === 0) continue;
-    // Straight, not eased: an eased fade is half as steep again in its middle, and squeezed the ledges there.
-    const fade = (1 - Math.sqrt(best[node] as number) / ROUND_REACH) / w;
+    // Straight, not eased (`swept` corners move more, and a fade that starts at once folded their tips, so there it starts slowly): an eased fade is half as steep again in its middle, and squeezed the ledges there.
+    const far = Math.sqrt(best[node] as number) / ROUND_REACH;
+    const fade = (1 - (swept ? far * far : far)) / w;
     ax[node] = (ax[node] as number) * fade;
     az[node] = (az[node] as number) * fade;
   }
