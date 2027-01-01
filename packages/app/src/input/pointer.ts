@@ -75,6 +75,12 @@ export function simIntentWorld(sim: Sim, inFlaggedZone: (x: number, y: number) =
     outOfRounds: (i, target) => sim.emptyFor(i, target),
     // GH-3436: the sim's own answer to "is this aircraft on its pad having its stores filled".
     rearming: (i) => sim.isRearming(i),
+    // GH-3451: read off the unit's own data: no weapon, and either a ground vehicle (the sim's `wheeled`) or a carrier with
+    // seats (the medevac helicopter). The recon drone and dog are neither: going to look is their job.
+    unarmedVehicle: (i) => {
+      const type = sim.unitTypes[sim.state.typeIdx[i]];
+      return type.weapons.length === 0 && ((type.wheeled && !type.isAir) || type.transportSlots > 0);
+    },
     // In a versus room only your own side's wounded are a target (the lead, 30 Oct 2026): the receiver drops the
     // rest on both machines (`validateCommand`), so the click must not offer it.
     // GH-1946: the sim's own tend gate (a medic that can, a squad that is damaged and its own).

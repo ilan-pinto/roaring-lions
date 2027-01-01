@@ -1854,6 +1854,7 @@
   "intent.cantPenetrate": "Can't penetrate: nothing selected can hurt that armour",
   "intent.attack.gunOut": "Gun out: it can't fire, so it holds where it stands. A move order still drives it.",
   "intent.attack.noRounds": "No rounds left: an empty team stays where it is. A move order still moves it.",
+  "intent.attack.unarmed": "No weapon: an unarmed vehicle stays where it is. A move order still drives it.",
   "intent.protectedSite": "protected site — hold Alt to order fire on it",
   "intent.move.armed": "move — click open ground (Esc cancels)",
   "intent.move.noSelection": "select units to move first",

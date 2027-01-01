@@ -434,6 +434,8 @@ export function cursorFor(res: Resolution, hints: CursorHints): CursorName {
   // GH-3282: the enemy the click picked gets no fire and nobody walks at it: everyone selected who could have aimed at it is
   // out of rounds. The same dim X. (`intents` holds their stay-put halt, so this must sit above the empty-intents rung.)
   if (res.outOfRounds === 'all') return 'blocked';
+  // GH-3451: only vehicles with no weapon were picked out to go at this enemy, and they stay. The same dim X.
+  if (res.unarmedHeld) return 'blocked';
   // GH-681: an own route end nobody selected can go down (all wheeled or
   // airborne): the click is refused, and the cursor says so before it.
   if (res.tunnelRefused) return 'blocked';
