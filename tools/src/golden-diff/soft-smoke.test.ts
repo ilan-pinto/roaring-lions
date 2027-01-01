@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { unknownParams } from '../../../packages/app/src/sandbox-help';
-import { QARN_CLEAR, AFTERMATH_SCENARIO, SCENARIOS, SOFT_SMOKE_SCENARIO, threeUrl } from './capture-protocol';
+import { QARN_CLEAR, AFTERMATH_SCENARIO, SCENARIOS, SOFT_SMOKE_HOT_FRAMES, SOFT_SMOKE_HOT_TILE, SOFT_SMOKE_SCENARIO, threeUrl } from './capture-protocol';
 import { BASELINES, isGated } from './baseline';
 import { munitionRow, withClassColumn } from '../../../packages/render/src/three/munitions';
 import type { FlipbookLayerSpec } from '../../../packages/render/src/vfx/emitters';
@@ -33,10 +33,10 @@ describe('the soft-smoke scenario', () => {
     const o = SOFT_SMOKE_SCENARIO.orders;
     // GH-3054: the fog is lifted first, then the scene steps to the capture tick, then the grenades land.
     expect(o?.atTick).toBe(QARN_CLEAR.atTick);
-    expect(o?.commands.slice(0, 2)).toEqual(QARN_CLEAR.commands);
-    expect(o?.commands[2]).toBe(`window.__lions.step(${SOFT_SMOKE_SCENARIO.targetTick} - window.__lions.sim.tickCount);`);
-    expect(o?.commands).toHaveLength(4);
-    const js = o?.commands[3] ?? '';
+    expect(o?.commands.slice(0, QARN_CLEAR.commands.length)).toEqual(QARN_CLEAR.commands);
+    expect(o?.commands[3]).toBe(`window.__lions.step(${SOFT_SMOKE_SCENARIO.targetTick} - window.__lions.sim.tickCount);`);
+    expect(o?.commands).toHaveLength(5);
+    const js = o?.commands[4] ?? '';
     expect(js).toContain("spawnShellLandingAt('grenade'");
     // GH-1873: six, not twelve (twelve cost CI's SwiftShader about 150 s a capture).
     expect(js).toContain('i < 6');
@@ -53,6 +53,57 @@ describe('the soft-smoke scenario', () => {
     }
   });
 
+  /** The landing command run against a page that records what it is asked. */
+  function run(): { log: string[]; draws: number[]; restored: boolean } {
+    const log: string[] = [];
+    const draws: number[] = [];
+    const real = Math.random;
+    const renderer = {
+      flipbook: { liveCount: 1, reseed: (n: number) => log.push(`seed ${n}`) },
+      softDepth: {},
+      spawnShellLandingAt: (kind: string, x: number, y: number) => log.push(`land ${kind} ${x} ${y}`),
+      frame: (a: number, ms: number) => {
+        log.push(`frame ${a} ${ms}`);
+        if (Math.random !== real) draws.push(Math.random());
+      },
+    };
+    try {
+      new Function('window', SOFT_SMOKE_SCENARIO.orders?.commands[4] ?? '')({ __lions: { renderer } });
+      return { log, draws, restored: Math.random === real };
+    } finally {
+      Math.random = real;
+    }
+  }
+
+  it('GH-3507: seeds its own smoke first, then lands the six, and a seventh two frames before the picture, 45 frames in all', () => {
+    const { log, draws, restored } = run();
+    const frames = (n: number): string[] => Array.from({ length: n }, () => 'frame 1 16');
+    expect(log).toEqual([
+      'seed 3507',
+      'land grenade 32 30.75', 'land grenade 34.5 30.75', 'land grenade 37 30.75', 'land grenade 32 33.25', 'land grenade 34.5 33.25', 'land grenade 37 33.25',
+      ...frames(43), 'land grenade 34 38', ...frames(2),
+    ]);
+    // The dust of the seventh is the same on every load, and the page's own Math.random comes back.
+    expect(draws).toEqual(run().draws);
+    expect(draws).toHaveLength(2);
+    expect(restored).toBe(true);
+  });
+
+  it('GH-3507: the seventh is still hot in the picture, and its light reaches none of the six', () => {
+    // The flash is the first 16% of a fire instance's life (`flipbook-fx.ts`, `heat`); `step(0)` adds one 1000/60 ms frame.
+    const emitter = JSON.parse(readFileSync(new URL('../../../data/vfx/shell_impact.json', import.meta.url), 'utf8')) as {
+      flipbook: { type: string; duration_ms: [number, number] }[];
+    };
+    const shortest = Math.min(...emitter.flipbook.filter((l) => l.type === 'fire').map((l) => l.duration_ms[0]));
+    expect(SOFT_SMOKE_HOT_FRAMES * 16 + 1000 / 60).toBeLessThan(0.16 * shortest * 0.6);
+    const grenade = munitionRow('grenade') as unknown as { reference_splash_tiles: number; light: { radius_per_splash: number } };
+    const reach = grenade.reference_splash_tiles * grenade.light.radius_per_splash;
+    expect(reach).toBeGreaterThan(0);
+    for (const x of [32, 34.5, 37]) for (const y of [30.75, 33.25]) {
+      expect(Math.hypot(x - SOFT_SMOKE_HOT_TILE[0], y - SOFT_SMOKE_HOT_TILE[1]), `${x},${y}`).toBeGreaterThan(reach + 1);
+    }
+  });
+
   it('is gated, under aftermath\'s ceilings, and votes the soft-depth layer on the world view (no HUD, no minimap)', () => {
     expect(SCENARIOS).toContain(SOFT_SMOKE_SCENARIO);
     const spec = BASELINES['soft-smoke'];
@@ -60,7 +111,7 @@ describe('the soft-smoke scenario', () => {
     expect(isGated(spec!)).toBe(true);
     expect(spec!.maxDiffPixels).toBe(40);
     expect(spec!.maxMeanAbsChannelDelta).toBe(0.004);
-    expect((spec!.layerChecks ?? []).map((c) => c.layer)).toEqual(['soft-depth']);
+    expect((spec!.layerChecks ?? []).map((c) => c.layer)).toEqual(['soft-depth', 'bloom']);
     const region = spec!.layerChecks?.[0]?.region;
     expect(region).toEqual({ x: 0, y: 48, w: 1170, h: 852 });
   });

@@ -4,9 +4,9 @@
   "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
   "platform": "linux",
   "arch": "x64",
-  "commit": "67a3a01002b198c1c4b0e941db818ef1962622ec",
-  "blessedAt": "2027-01-01T10:20:36.255Z",
-  "reason": "GH-3389: Qarn Hadid is drawn as limestone hills; the lead approved the look on 31 Dec 2026",
+  "commit": "f515ed160926aa2be95eb378d88a84e755ad0de9",
+  "blessedAt": "2027-01-01T18:31:18.103Z",
+  "reason": "GH-3507: a fight that was over no longer lights the Qarn Hadid pictures; soft-smoke places a bright landing for the bloom check and seeds its own smoke; ragdoll moves in its minimap only",
   "scenarios": {
     "quiet": {
       "tick": 200,
@@ -123,7 +123,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "4ec17fd3f549df561859cfcebf72c2c72a502762a04608d445814bb00a9cd672"
+      "sha256": "db8a144902cc519cdec621cbf954f3642d7429c6389fa490bc40c477e3347170"
     },
     "rubble": {
       "tick": 300,
@@ -137,7 +137,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "175ba1b04edc4eec8265a79effdc78f14158aee65ff1baedcbd86665f7ac1e49"
+      "sha256": "54a8d3109d46bcc23cf5928095663a61831be51015d4c7e2798d9c9bbf664c08"
     },
     "ragdoll": {
       "tick": 300,
@@ -151,7 +151,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "ce460f6e47b0901b72890ac1e7f361aa221ebcefa6d3c9ffa56dbafc84dd548e"
+      "sha256": "c2cc68b6ea44f2d23af1b74db478343a41d31223186c3e0460492fb4e249e0c8"
     },
     "soft-smoke": {
       "tick": 300,
@@ -165,7 +165,7 @@
         "h": 900
       },
       "region": null,
-      "sha256": "55aacce4ddb536327792205b5d44193142abe0f773adc7cb662b62a4a7b9d336"
+      "sha256": "bf88b2d7b514f3675ce79fb73e0d6088eab131b37fcb2fbe9fe855e232fbb74c"
     },
     "fog-floor": {
       "tick": 30,

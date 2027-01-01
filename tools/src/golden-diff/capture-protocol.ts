@@ -644,12 +644,19 @@ export const RELIEF_SCENARIO: Scenario = {
  *
  * That view also draws the enemy, and one truck (id 22) stands at (34, 23), inside three of the frames, where the fog hid it. So it
  * drives off, to (30, 14): parked by tick 243, and no other unit's place, health, facing or target differs for it.
+ *
+ * GH-3507: and nobody fires. One militia cell (id 17) comes into the sandbox force's sight at tick 137, and the force used to shoot it
+ * dead by tick 200. These scenes run from tick 20 to tick 300 and then draw ONE frame, so every muzzle flash of a fight that was over
+ * was still at age 0 in the picture (the GH-2141 defect): pooled lights just past the left edge, whose bloom washed `aftermath` and
+ * `rubble` orange, and a picture that moved whenever a weapon's speed did. The cell walks off north instead, to (18, 20), and nobody
+ * fires by tick 300, at the missile speeds of GH-3507 or at the ones before it (`qarn-scenes-lit.test.ts`).
  */
 export const QARN_CLEAR = {
   atTick: 20,
   commands: [
     "window.__lions.renderer.setViewer('all');",
     "window.__lions.sim.queueCommand({ kind: 'move', ids: [22], x: Math.round(30.5 * 65536), y: Math.round(14.5 * 65536) });",
+    "window.__lions.sim.queueCommand({ kind: 'move', ids: [17], x: Math.round(18.5 * 65536), y: Math.round(20.5 * 65536) });",
   ],
 };
 
@@ -717,7 +724,7 @@ export const AFTERMATH_SCENARIO: Scenario = {
   description:
     'qarn_hadid @ the decal showcase centroid, zoom 2.2, tick 300 -- the fixed crater/scorch/oil/' +
     'rubble/tread/tyre showcase on its road, relief and flat sites, anchored clear of the sandbox ' +
-    'force so no unit or live effect is in frame. The only shipped map with a relief showcase site.',
+    'force: a few of its parked units show at the left edge, and no live effect is in frame. The only shipped map with a relief showcase site.',
   sandboxMap: 'qarn_hadid',
   sandboxFlags: ['decals'],
   cameraTile: [34.5, 32],
@@ -734,7 +741,7 @@ export const AFTERMATH_SCENARIO: Scenario = {
  *
  *  THE CAMERA is the two sites' centroid, rounded to the half tile (`rubble.test.ts` recomputes it from the
  *  renderer's own site picker, so a picker change re-fails this scenario's own test). Zoom 2.2 and no orders for
- *  `aftermath`'s reasons: no unit or live effect in frame. `targetTick: 300` is 15 sim-seconds, far inside the 90 s
+ *  `aftermath`'s reasons: no live effect in frame, and only parked units at its left edge. `targetTick: 300` is 15 sim-seconds, far inside the 90 s
  *  the rubble stands before it fades into its decal, so the frame is the settled state, identically every run.
  *
  *  No baseline exists for it in any environment: the first comes from CI and the post-merge bless, after the lead
@@ -785,12 +792,21 @@ export const RAGDOLL_SCENARIO: Scenario = {
  *  scenario, ci.yml run 44300457135) read 0 px on six, 0-2 px perceptual on the vehicle family, and 251 / 167 px on
  *  `aftermath` / `relief`, every one of those pixels in the MINIMAP, not the world.
  *
- *  `aftermath`'s own map, camera, zoom and tick (no unit or live effect in frame, 0 px over 22 fresh-process captures), and
+ *  `aftermath`'s own map, camera, zoom and tick (no live effect in frame, 0 px over 22 fresh-process captures), and
  *  NOT `&decals`, so `aftermath` does not move. At the capture tick, six `grenade` landings go down on a 3 x 2 lattice
  *  round the camera through `spawnShellLandingAt` (the body every landing runs), then 45 frames at a FIXED 16 ms age them
  *  720 ms of FX time, past the fireball, the blast light, the shake and the hit-stop, with the smoke billows still standing
  *  on the ground. The flipbook draws from a SEEDED stream, and no frame-clock time from the real loop is spent on it
  *  (the frame loop is frozen before boot): the one exception is `step(0)`'s own repaint at the latched frame time.
+ *
+ *  GH-3507: a SEVENTH grenade lands `SOFT_SMOKE_HOT_FRAMES` frames before the picture (about 49 ms with `step(0)`'s frame): the one
+ *  bright thing this gate places itself, and what the positive `bloom` check asks about. It has to be that young: a landing's fire is
+ *  hot for 16% of its 700 ms, 112 ms, and at 12 frames it read 0 px. It stands at `SOFT_SMOKE_HOT_TILE`, further from the six than its
+ *  light reaches (3 tiles), and `soft-depth` read 1004 px without it and 994 with it. Its dust draws from `Math.random`, so that is a
+ *  fixed sequence for those frames and put back after (`BLAST_LIGHT_SCENARIO`'s rule): capture only.
+ *
+ *  The smoke's shapes come from one seeded stream (`FlipbookFx`), and the sandbox's fight used to draw from it first, so a change to
+ *  the fight changed the six smoke fields too. `SOFT_SMOKE_SEED` restarts it before the landings: the scene owns its smoke now.
  *
  *  REFUSES (throws, a gated capture failure) when no billow is live or no soft-particle snapshot exists: a witness of the
  *  fade with nothing to fade, or with soft particles off, must not read as a pass.
@@ -798,11 +814,15 @@ export const RAGDOLL_SCENARIO: Scenario = {
  *  No baseline exists in any environment: the first comes from CI and the post-merge bless, after the lead has looked at it.
  *  CI's `visual` job is red until then (the `fogged`, `aftermath`, `rubble` and `ragdoll` precedent). Do not bless from the
  *  branch. */
+export const SOFT_SMOKE_HOT_TILE: readonly [number, number] = [34, 38];
+export const SOFT_SMOKE_HOT_FRAMES = 2;
+export const SOFT_SMOKE_SEED = 3507;
 export const SOFT_SMOKE_SCENARIO: Scenario = {
   id: 'soft-smoke',
   description:
     "aftermath's own map, camera, zoom and tick (qarn_hadid @ (34.5,32), zoom 2.2, tick 300), plus six grenade landings " +
-    'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400).',
+    'aged 720 ms at a fixed 16 ms frame: smoke billows standing on the ground, the soft-particle fade\'s witness (GH-1400); ' +
+    'and a seventh, clear of them and just landed, whose fireball is the bloom\'s witness (GH-3507).',
   sandboxMap: 'qarn_hadid',
   cameraTile: [34.5, 32],
   ticks: 20, // unused when targetTick is set
@@ -821,8 +841,12 @@ export const SOFT_SMOKE_SCENARIO: Scenario = {
         // on the ground to fade (soft-depth 2,065 px / 0.0615 on Metal against 7,849 / 0.1955 with that class's jets removed).
         // A grenade's class throws no jets, so its landing still stands the shell recipe's smoke fields on the ground (7,951 /
         // 0.1915): the same witness, at the same cost. `soft-smoke.test.ts` refuses a class with jets here.
+        `r.flipbook?.reseed(${SOFT_SMOKE_SEED}); ` +
         "for (let i = 0; i < 6; i++) r.spawnShellLandingAt('grenade', 32 + (i % 3) * 2.5, 30.75 + Math.floor(i / 3) * 2.5); " +
-        'for (let i = 0; i < 45; i++) r.frame(1, 16); ' +
+        `for (let i = 0; i < ${45 - SOFT_SMOKE_HOT_FRAMES}; i++) r.frame(1, 16); ` +
+        'const rnd = Math.random; let k = ' + String(SOFT_SMOKE_SEED) + '; Math.random = () => (k = (k * 16807) % 2147483647) / 2147483647; ' +
+        `try { r.spawnShellLandingAt('grenade', ${SOFT_SMOKE_HOT_TILE[0]}, ${SOFT_SMOKE_HOT_TILE[1]}); ` +
+        `for (let i = 0; i < ${SOFT_SMOKE_HOT_FRAMES}; i++) r.frame(1, 16); } finally { Math.random = rnd; } ` +
         // GH-1873: wait for the GPU HERE, with a 1x1 readback. `frame()` only queues the work; until PR 1746's HUD settle happened to
         // read pixels back, nothing waited for it, and `page.screenshot` was the first call to need a finished frame: it hit its 30 s
         // limit behind the queue (three CI runs, 18-22 Nov). The node arm has no `glRenderer`; its settle awaits `whenGpuIdle`.
