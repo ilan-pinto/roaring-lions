@@ -160,7 +160,9 @@ describe('the levels: Easy remembers nothing, Medium and Hard the same length', 
  */
 function playChecked(req: OfflineRequest, ticks: number): { checked: number; remembered: number; byMemory: number; problems: string[] } {
   const { transport, config, computer } = offlineMatch(req);
-  const w = buildMatchWorld(config);
+  // GH-3508: the medics are taken out. The seeds below were picked for what these games make the memory do, a medic has no part in
+  // that, and a unit more on the field changes which seeds show it.
+  const w = buildMatchWorld({ ...config, seats: config.seats.map((s) => ({ ...s, medic: undefined })) as typeof config.seats });
   transport.attach(w);
   const side = config.seats[COMPUTER_SEAT].side;
   const humanSide = config.seats[HUMAN_SEAT].side;
@@ -232,8 +234,7 @@ describe('real rooms: the memory never holds a contact the seat\'s own sight did
 
   // Hard seeds: on them a swept order does go out with nobody in sight (on 1234 none does, and that check would have nothing to read).
   // 1238 and 1239 since GH-3156 (were 1235 and 1241): with shared march legs fewer contacts leave the seat's sight alive.
-  // 1242 since GH-3508 (was 1239): with a medic team in each force, 1239 sends no swept order out with nobody in sight.
-  it.each([['medium', 1234], ['medium', 1236], ['hard', 1238], ['hard', 1242]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
+  it.each([['medium', 1234], ['medium', 1236], ['hard', 1238], ['hard', 1239]] as const)('%s, seed %i: every remembered contact was shown, on that tile, at that decision', (level, seed) => {
     const r = playChecked({ ...REQ, level, seed }, 6000);
     expect(r.problems).toEqual([]);
     // Not vacuous: the seat did remember something, at more than a few decisions.

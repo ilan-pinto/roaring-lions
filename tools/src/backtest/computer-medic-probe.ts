@@ -6,21 +6,25 @@
 //
 // REPORT ONLY: it tunes nothing and gates nothing. Computer against computer on every open KDF-v-Sarim computer cell (both
 // ways round: the computer plays Sarim against a KDF stand-in, or KDF against a Sarim stand-in; annihilation and, where the
-// cell is open, camp). ONE MATCH is the shipped offline match: `offlineMatch` writes the config and arms the computer, and
-// the stand-in on the human seat is the shipped commander with the same level's behaviour. Three arms a seed:
+// cell is open, camp). ONE MATCH is the shipped offline match: `offlineMatch` writes the config and arms the computer, which
+// keeps its own medic back as shipped; the stand-in on the human seat is the shipped commander with the same level's
+// behaviour. Arms a seed:
 //
 //   without   `medic` taken off the config's seats, which is today's match
-//   marched   the match as this build plays it: the commander orders the medic with the rest of its force
-//   held      the same world, and the medic is left out of every order, so it stays back and rescues by itself: the most a
-//             player who keeps it out of the fight gets, short of walking it forward by hand
+//   held      the match as shipped: no medic is ever given an order, the computer's or the stand-in's, so it stays behind the
+//             force and goes to the wounded by itself
+//   marched   only where the human seat is KDF: the stand-in orders the player's medic forward with its force, as a player
+//             who sends everything would
 //
-// It prints no table whose games are not all there, and no game whose world did not field what its arm says (exit 1).
+// A real player will do better than either: they can walk the medic up to a wounded man and back again.
+//
+// It prints no table whose games are not all there, no game whose world did not field what its arm says, and no game whose
+// medic was ordered when the arm says it stays back or never ordered when the arm says it marches (exit 1).
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { matchCapTicksOf, type MatchConfig, type Matchup, type WinMode } from '@lions/net';
 import type { ComputerLevelId } from '@lions/data';
-import type { Command } from '@lions/sim';
 import { buildMatchWorld, matchTick } from '../../../packages/app/src/net/match-world';
 import { offlineMatch, HUMAN_SEAT } from '../../../packages/app/src/net/offline-match';
 import { OPEN_COMPUTER_CELLS } from '../../../packages/app/src/net/computer/open-cells';
@@ -33,11 +37,14 @@ import { isMain } from '../../is-main.mjs';
 import { PairTransport, type SeatLike } from './commander-probe';
 
 export const SEED_BASE = 350800;
-export const ARMS = ['without', 'marched', 'held'] as const;
+export const ARMS = ['without', 'held', 'marched'] as const;
 export type Arm = (typeof ARMS)[number];
 const MEDIC = 'inf_medic_squad';
 
 export interface Cell { map: string; matchup: Exclude<Matchup, 'mirror'>; winMode: WinMode | null }
+
+/** The arms a cell is played in: `marched` is a second reading of the PLAYER's medic, so only where the human seat is KDF. */
+export const armsOf = (cell: Pick<Cell, 'matchup'>): readonly Arm[] => (cell.matchup === 'kdf' ? ARMS : ['without', 'held']);
 
 /** Every open computer cell that sets KDF against Sarim. */
 export function kdfSarimCells(maps: readonly string[] | null = null): Cell[] {
@@ -59,16 +66,11 @@ export interface Run extends Cell {
   /** Medic teams the built world fielded at tick 0, and how many were alive at the end. */
   fielded: number;
   alive: number;
+  /** Orders either seat gave that named a medic team. */
+  ordered: number;
   /** Wounded KDF men the medic treated (`woundStabilised`), and those who went back into their squads (`woundRejoined`). */
   treated: number;
   rejoined: number;
-}
-
-/** `cmd` with unit `id` left out of it, or `null` when it named nobody else. A command that names no unit is itself. */
-export function withoutUnit(cmd: Command, id: number): Command | null {
-  if (!('ids' in cmd) || !Array.isArray(cmd.ids) || !cmd.ids.includes(id)) return cmd;
-  const ids = cmd.ids.filter((x) => x !== id);
-  return ids.length === 0 ? null : ({ ...cmd, ids } as Command);
 }
 
 /** The config `offlineMatch` writes, with the medic taken off both seats for the `without` arm. */
@@ -91,19 +93,19 @@ export function play(cell: Cell, level: ComputerLevelId, arm: Arm, seed: number)
     return n;
   };
   const fielded = medics(false);
-  // The stand-in: the shipped commander on the human seat, with the behaviour of the computer's own level.
-  const inner = new ComputerSeat({ seat: HUMAN_SEAT, side: config.seats[HUMAN_SEAT].side, commander: createCommander(commanderOptionsOf(level)) });
-  // In the `held` arm the medic is taken out of every order either seat gives, so neither brain sends it anywhere.
-  let medicId = -1;
-  for (let i = 0; i < sim.entityCount; i++) if (sim.unitTypes[sim.state.typeIdx[i]].id === MEDIC) medicId = i;
+  // The stand-in: the shipped commander on the human seat, with the behaviour of the computer's own level. In the `marched` arm it
+  // is told not to keep its medic back. The computer's seat is `offlineMatch`'s own, untouched.
+  const inner = new ComputerSeat({ seat: HUMAN_SEAT, side: config.seats[HUMAN_SEAT].side, commander: createCommander({ ...commanderOptionsOf(level), ...(arm === 'marched' ? { holdRescue: false } : {}) }) });
+  let ordered = 0;
+  const isMedic = (i: number): boolean => sim.unitTypes[sim.state.typeIdx[i]].id === MEDIC;
   const seatOf = (s: Pick<ComputerSeat, 'attach' | 'decidesAt' | 'commandsFor'>): SeatLike => ({
     attach: (w) => { s.attach(w); },
     decidesAt: (t) => s.decidesAt(t),
-    commandsFor: (tick) => s.commandsFor(tick).flatMap((stamped) => {
-      if (arm !== 'held') return [stamped];
-      const cmd = withoutUnit(stamped.cmd, medicId);
-      return cmd === null ? [] : [{ ...stamped, cmd }];
-    }),
+    commandsFor: (tick) => {
+      const out = s.commandsFor(tick);
+      for (const { cmd } of out) if ('ids' in cmd && Array.isArray(cmd.ids) && cmd.ids.some(isMedic)) ordered++;
+      return out;
+    },
   });
   const transport = new PairTransport([seatOf(inner), seatOf(armed.computer)], () => {});
   transport.attach(world);
@@ -131,7 +133,7 @@ export function play(cell: Cell, level: ComputerLevelId, arm: Arm, seed: number)
   const d = decided as LocalDecision | null;
   let winner: Run['winner'] = 'draw';
   if (d !== null && d.result.kind !== 'draw' && 'side' in d.result) winner = d.result.side === kdfSide ? 'kdf' : 'sarim';
-  return { map: cell.map, matchup: cell.matchup, winMode: cell.winMode, level, arm, seed, winner, by: d === null ? 'none' : String(d.result.by), ticks: sim.tickCount, fielded, alive: medics(true), treated, rejoined };
+  return { map: cell.map, matchup: cell.matchup, winMode: cell.winMode, level, arm, seed, winner, by: d === null ? 'none' : String(d.result.by), ticks: sim.tickCount, fielded, alive: medics(true), ordered, treated, rejoined };
 }
 
 export const runKey = (r: Pick<Run, 'map' | 'matchup' | 'winMode' | 'level' | 'arm' | 'seed'>): string => `${r.map}|${r.matchup}|${r.winMode ?? 'annihilation'}|${r.level}|${r.arm}|${r.seed}`;
@@ -141,7 +143,7 @@ export function shortfalls(cells: readonly Cell[], levels: readonly ComputerLeve
   const seen = new Map<string, number>();
   for (const r of runs) seen.set(runKey(r), (seen.get(runKey(r)) ?? 0) + 1);
   const asked: string[] = [];
-  for (const c of cells) for (const level of levels) for (const arm of ARMS) for (let n = 0; n < seeds; n++) asked.push(runKey({ ...c, level, arm, seed: base + n }));
+  for (const c of cells) for (const level of levels) for (const arm of armsOf(c)) for (let n = 0; n < seeds; n++) asked.push(runKey({ ...c, level, arm, seed: base + n }));
   const out: string[] = [];
   const missing = asked.filter((k) => !seen.has(k));
   if (missing.length > 0) out.push(`${missing.length} of ${asked.length} game(s) not played, first ${missing[0]}`);
@@ -149,6 +151,8 @@ export function shortfalls(cells: readonly Cell[], levels: readonly ComputerLeve
   if (twice.length > 0) out.push(`${twice.length} game(s) played more than once, first ${twice[0][0]}`);
   const wrong = runs.filter((r) => r.fielded !== (r.arm === 'without' ? 0 : 1));
   if (wrong.length > 0) out.push(`${wrong.length} game(s) did not field their arm, first ${runKey(wrong[0])}: ${wrong[0].fielded} medic team(s)`);
+  const moved = runs.filter((r) => (r.arm === 'marched' ? r.ordered === 0 : r.ordered !== 0));
+  if (moved.length > 0) out.push(`${moved.length} game(s) did not handle the medic as their arm says, first ${runKey(moved[0])}: ${moved[0].ordered} order(s) naming it`);
   return out;
 }
 
@@ -194,18 +198,27 @@ function row(label: string, runs: readonly Run[], arm: MedicArm): string {
   return `| ${label} | ${l.games} | ${a.toFixed(1)}% | ${b.toFixed(1)}% | ${b - a >= 0 ? '+' : ''}${(b - a).toFixed(1)} | +${l.gained} / -${l.lost} | ${l.without.draws} / ${l.medic.draws} | ${mean((r) => r.treated)} | ${mean((r) => r.rejoined)} | ${mean((r) => r.alive)} |`;
 }
 
+const HEADINGS: Record<MedicArm, string> = {
+  held: '## As shipped: no medic is ordered (the computer keeps its own back; the stand-in does the same with the player\'s)',
+  marched: '## The stand-in sends the player\'s medic forward with its force (games where the player is KDF; the computer is Sarim there and has none)',
+};
+
 export function tables(runs: readonly Run[]): string {
-  const maps = [...new Set(runs.map((r) => r.map))].sort();
   const head = ['| | games an arm | KDF share without | with the medic | change, points | seeds turned to / from KDF | draws | treated per game | men back per game | medic alive at end |', '|---|---|---|---|---|---|---|---|---|---|'];
   const who = (r: Run): string => (r.matchup === 'kdf' ? "player's KDF" : "computer's KDF");
   const detail = (r: Run): string => `${r.map}, ${who(r)}, ${r.winMode ?? 'annihilation'}`;
-  const out: string[] = [];
-  for (const arm of ['marched', 'held'] as const) {
-    out.push(`## Medic ${arm === 'marched' ? 'ordered with the force (as built)' : 'held back (never ordered)'}: by map, both ways round, every open goal`, '', ...head);
-    for (const map of maps) out.push(row(map, runs.filter((r) => r.map === map), arm));
-    out.push(row('ALL', runs, arm), '');
+  const out: string[] = ['A real player will do better than either reading below: they can walk the medic up to a wounded man and back again.', ''];
+  for (const arm of ['held', 'marched'] as const) {
+    const mine = new Set(runs.filter((r) => r.arm === arm).map((r) => runKey({ ...r, arm: 'without' })));
+    // The games of this arm and the same seeds without the medic.
+    const set = runs.filter((r) => r.arm === arm || (r.arm === 'without' && mine.has(runKey(r))));
+    if (mine.size === 0) continue;
+    out.push(HEADINGS[arm], '', 'By map, every open goal:', '', ...head);
+    for (const map of [...new Set(set.map((r) => r.map))].sort()) out.push(row(map, set.filter((r) => r.map === map), arm));
+    for (const side of [...new Set(set.map(who))].sort()) out.push(row(`ALL, ${side}`, set.filter((r) => who(r) === side), arm));
+    out.push(row('ALL', set, arm), '');
     out.push('By map, who plays KDF, and goal:', '', ...head);
-    for (const key of [...new Set(runs.map(detail))].sort()) out.push(row(key, runs.filter((r) => detail(r) === key), arm));
+    for (const key of [...new Set(set.map(detail))].sort()) out.push(row(key, set.filter((r) => detail(r) === key), arm));
     out.push('');
   }
   return out.join('\n');
@@ -245,7 +258,7 @@ async function main(): Promise<void> {
   if (process.argv.includes('--worker')) {
     const mode = arg('mode');
     const cell: Cell = { map: arg('map') as string, matchup: arg('matchup') as Cell['matchup'], winMode: mode === 'annihilation' ? null : (mode as WinMode) };
-    for (const level of levels) for (const a of ARMS) for (let n = 0; n < seeds; n++) process.stdout.write(`${JSON.stringify(play(cell, level, a, base + n))}\n`);
+    for (const level of levels) for (const a of armsOf(cell)) for (let n = 0; n < seeds; n++) process.stdout.write(`${JSON.stringify(play(cell, level, a, base + n))}\n`);
     return;
   }
   const cells = kdfSarimCells(maps);

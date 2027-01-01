@@ -166,6 +166,10 @@ export interface CommanderOptions { defend?: boolean; zones?: boolean; produce?:
   group?: boolean;
   /** With `group`: the legs run at `groupSlack` times the slowest unit's pace (default 1: in step; above 1 the fast units may lead a little). */
   groupSlack?: number;
+  /** GH-3508: a rescue unit (a medic) gets no order from the commander and counts in none of its strengths: it stays where it stands, behind
+   *  the force, and the sim's own rescue takes it to the wounded. ON unless switched off (the medic probe switches it off for a stand-in that
+   *  marches its medic). A room with no rescue unit plays exactly as before. */
+  holdRescue?: boolean;
   /** GH-3296: the flag task (F1 to F5). ON unless switched off; it runs only in a room whose view carries the flag board. */
   flag?: boolean;
   /** GH-3296: the guard (F1). `armoured` (the default) is the cheapest ground unit whose hull only an anti-armour weapon can pierce, `cheapest` the cheapest ground unit whatever its hull, `none` posts nobody. */
@@ -195,6 +199,9 @@ const tileCentre = (t: number): number => fx.from(t + 0.5);
 const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const ABLE_NOT = ['disarmed', 'immobile', 'routed'] as const;
 const able = (flags: readonly string[]): boolean => !flags.some((f) => (ABLE_NOT as readonly string[]).includes(f));
+
+/** A unit id that rescues the wounded (a medic team, an ambulance), read off the unit data. */
+const rescues = (id: string): boolean => (units as Record<string, { rescue?: unknown } | undefined>)[id]?.rescue !== undefined;
 
 /** A unit id that carries a weapon and is not a rescue unit (the outcome rule's own "armed"). */
 const armed = (id: string): boolean => {
@@ -310,6 +317,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   const counterOn = o.counter === true;
   const retreatOn = o.retreat === true;
   const massOn = o.mass === true;
+  const holdRescue = o.holdRescue !== false;
   const targetMode: MarchTarget = o.target ?? 'contacts';
   const slack = o.groupSlack ?? 1;
   const retreatRatio = o.retreatRatio ?? 1;
@@ -353,7 +361,11 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
   /** The ids of the force the seat started with: a unit not in it was built (the guard). */
   let startIds: Set<number> | null = null;
 
-  return (view, ctx) => {
+  return (seen, ctx) => {
+    // GH-3508: the medics are taken out of the view before any task reads it, so no task orders one and none counts it. They are kept from the
+    // seat's sweep below. With none in the force the view is the very one given.
+    const held = holdRescue ? seen.units.filter((u) => rescues(u.type)) : [];
+    const view: SideView = held.length === 0 ? seen : { ...seen, units: seen.units.filter((u) => !rescues(u.type)) };
     if (started === null && view.units.length > 0) {
       started = new Map();
       for (const u of view.units) started.set(u.type, (started.get(u.type) ?? 0) + 1);
@@ -363,7 +375,7 @@ export function createCommander(o: CommanderOptions = {}): CommanderPolicy {
     const first = startIds ?? new Set<number>();
     const commands: Command[] = [];
     const taken = new Set<number>();
-    const keep = new Set<number>();
+    const keep = new Set<number>(held.map((u) => u.id));
     const home = (u: SideView['units'][number]): boolean => dist(u.tile, view.camp) <= RUSH_HOME_TILES;
     const idleHome = (): number[] => view.units.filter((u) => u.flags.includes('idle') && able(u.flags) && home(u) && !taken.has(u.id) && !keep.has(u.id)).map((u) => u.id);
 
