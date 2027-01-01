@@ -102,9 +102,10 @@ function town(ratio: number, seed: number): { won: boolean; rifleLost: number } 
   return { won: defs.every((d) => sim.state.alive[d] !== 1) && alive >= Math.ceil(attackers * 0.25), rifleLost: attackers - alive };
 }
 
-// `--reach` runs probe 3 alone (a second, no dice); with no flag all three run.
+// `--reach` runs probe 3 alone (a second, no dice); `--rout-exit` runs probe 4 alone; with no flag the first three run.
 const reachOnly = process.argv.includes('--reach');
-if (!reachOnly) {
+const routOnly = process.argv.includes('--rout-exit');
+if (!reachOnly && !routOnly) {
   const r = Array.from({ length: 20 }, (_, i) => raid(101 + i));
   console.log(
     `#280 raid (2 inf_squad in a 2x2 house vs 8 militia, 20 seeds x 120 s): held ${r.filter((x) => x.held).length}/20, ` +
@@ -116,6 +117,48 @@ if (!reachOnly) {
       `garrisoned town ${ratio}:1 (20 seeds): won ${t.filter((x) => x.won).length}/20, ` +
         `rifle squads lost ${(t.reduce((a, x) => a + x.rifleLost, 0) / 20).toFixed(1)}/${6 * ratio}`
     );
+  }
+}
+
+// 4. GH-3058: how long does it take to clear a held house by fire, with a man who breaks leaving it (a MEASUREMENT switch,
+//    `Sim.probeRoutExit`: 0 off = today, 1 = he leaves by `exitTile`, 2 = he leaves by the side away from the shooter).
+import { clearHouse, type RoutMode } from './clear-house';
+
+const median = (xs: number[]): number => (xs.length === 0 ? NaN : [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]);
+const secs = (t: number): string => (Number.isNaN(t) ? '  - ' : (t / TICKS_PER_SECOND).toFixed(1).padStart(5));
+
+if (routOnly) {
+  const SEEDS = Number((process.argv.find((a) => a.startsWith('--seeds=')) ?? '--seeds=20').slice(8));
+  const ARMS: [string, { id: keyof typeof units; n: number }[], number?][] = [
+    ['1 inf_squad', [{ id: 'inf_squad', n: 1 }]],
+    ['2 inf_squad', [{ id: 'inf_squad', n: 2 }]],
+    ['4 inf_squad', [{ id: 'inf_squad', n: 4 }]],
+    ['1 breach_team', [{ id: 'breach_team', n: 1 }]],
+    ['16 inf_squad', [{ id: 'inf_squad', n: 16 }]],
+    ['8 inf_squad', [{ id: 'inf_squad', n: 8 }]],
+    ['1 at_team', [{ id: 'at_team', n: 1 }]],
+    ['1 mortar_team', [{ id: 'mortar_team', n: 1 }], 20],
+    ['1 spg_cluster', [{ id: 'spg_cluster', n: 1 }], 20],
+    ['1 mbt_lavi', [{ id: 'mbt_lavi', n: 1 }]],
+    ['1 ifv_namer', [{ id: 'ifv_namer', n: 1 }]],
+  ];
+  for (const forced of [false, true]) {
+  console.log(forced
+    ? `\n#3058 UPPER BOUND, defenders held at the suppression cap (as if fire could pin a man in a house), ${SEEDS} seeds x 120 s:`
+    : `#3058 clearing a held 2x2 house by fire, ${SEEDS} seeds x 120 s. Defenders: 2 sarim_rifles. 'cleared' = every living defender out or dead; 'wiped' = all dead.`);
+  console.log('attacker       from   mode             cleared  median s   wiped  median s   killed  pinned broke  peak supp');
+  for (const [name, att, dist] of ARMS) {
+    for (const from of ['west', 'east'] as const) {
+      for (const mode of [0, 1, 2] as RoutMode[]) {
+        const r = Array.from({ length: SEEDS }, (_, i) => clearHouse(att, 'sarim_rifles', 2, from, mode, 3000 + i, 120, dist ?? 8, forced));
+        const o = r.filter((x) => x.out !== null);
+        const w = r.filter((x) => x.wiped !== null);
+        console.log(
+          `${name.padEnd(14)} ${from.padEnd(5)}  ${['off (today)', 'out by exitTile', 'out far side'][mode].padEnd(16)} ${String(o.length).padStart(3)}/${SEEDS}  ${secs(median(o.map((x) => x.out as number)))}   ${String(w.length).padStart(3)}/${SEEDS}  ${secs(median(w.map((x) => x.wiped as number)))}   ${(r.reduce((a, x) => a + x.killed, 0) / SEEDS).toFixed(2)}/2  ${(r.reduce((a, x) => a + x.pinned, 0) / SEEDS).toFixed(1).padStart(5)} ${(r.reduce((a, x) => a + x.broke, 0) / SEEDS).toFixed(1).padStart(5)}  ${(Math.max(...r.map((x) => x.peakSupp))).toFixed(2)}`
+        );
+      }
+    }
+  }
   }
 }
 
@@ -143,9 +186,9 @@ function reach(struct: StructJson): number {
   }
   return best;
 }
-console.log('');
-console.log('#34 reach from inside, one inf_squad (8 tiles in the open) in a 2x2 of each garrisonable type: tiles beyond 8 from the east window');
-for (const [id, st] of Object.entries(structures as Record<string, StructJson>)) {
+if (!routOnly) console.log('');
+if (!routOnly) console.log('#34 reach from inside, one inf_squad (8 tiles in the open) in a 2x2 of each garrisonable type: tiles beyond 8 from the east window');
+for (const [id, st] of routOnly ? [] : Object.entries(structures as Record<string, StructJson>)) {
   if (st.garrison_slots <= 0) continue;
   const authored = st.garrison_range_bonus;
   console.log(

@@ -33,6 +33,7 @@ export const READ_PATHS = [
   ':/tools/src/backtest/versus-*.ts',
   ':/tools/src/backtest/per-seed.ts',
   ':/tools/src/backtest/build-stamp.ts',
+  ':/tools/src/backtest/rout-exit-env.ts',
   ':(top,exclude)*.test.ts',
   ':(top,exclude)data/release-notes',
   ':(top,exclude)data/release',
