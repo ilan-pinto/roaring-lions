@@ -1,6 +1,0 @@
-{
-  "$comment": "Approved by the lead on 24 Dec 2026 (GH-3095).",
-  "units": [],
-  "rules": [],
-  "fixes": ["Zaron and ATGM missiles now leave the launch tube itself, and a smaller flash keeps anti-tank teams in view when they fire."]
-}

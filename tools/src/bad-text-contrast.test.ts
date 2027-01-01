@@ -27,6 +27,7 @@ function contrast(a: string, b: string): number {
 describe('the red that renders as text', () => {
   const palette = JSON.parse(readFileSync(new URL('../../data/palette.json', import.meta.url), 'utf8'));
   const panel: string = palette.ramps.shadow.colors[1]; // --rl-shadow-1, the panel ground
+  const tile: string = palette.ramps.shadow.colors[0]; // --rl-shadow-0, the ground of a tile or a card on that panel (--tile-bg, --card-bg)
 
   it('team.hostile_text reads at AA over the panel ground, where team.hostile does not', () => {
     expect(contrast(palette.reserved.team.colors.hostile, panel)).toBeLessThan(4.5); // the review's 4.01 -- the reason the token exists
@@ -44,13 +45,21 @@ describe('the red that renders as text', () => {
     });
   }
 
+  // GH-3326: a price a player cannot pay is the same text on a TILE, the lighter of the two grounds, so the harder one to read on.
+  it.each([
+    ['default', palette.reserved.team.colors],
+    ...Object.entries(palette.reserved.team.variants),
+  ] as [string, { hostile_text: string }][])('%s: hostile_text reads at AA over the tile ground too', (_, set) => {
+    expect(contrast(set.hostile_text, tile)).toBeGreaterThanOrEqual(4.5);
+  });
+
   // Fix round 1 (review finding #3): `--warn` (`team.neutral`) is read as
   // TEXT too -- `.rl-warn` and `.rl-clock[data-tone='warn']` in theme.css --
   // the same job `--bad-text` exists for on the hostile side, but `neutral`
   // has no separate "_text" token of its own because it has never needed
   // one: unlike `team.hostile` (4.01:1, under AA), the plain `neutral` fill
   // already clears 4.5:1 on the panel ground in every variant, default
-  // included (measured: default 10.75:1, deuteranopia/protanopia 13.88:1,
+  // included (measured: default 10.75:1, deuteranopia 14.85:1, protanopia 13.88:1,
   // tritanopia 5.997:1 -- tritanopia's `neutral` swap to `#CC79A7` is the
   // closest to the floor and still clears it by a third). Gated here so a
   // future variant pick cannot regress it silently the way `team.hostile`

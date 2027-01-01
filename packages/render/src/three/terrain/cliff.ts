@@ -38,7 +38,7 @@
 import { tileHash } from '../../tile-hash';
 import { fbm2 } from './noise';
 import { DECOR_RIDGE, DECOR_ROAD, WORLD_PER_LEVEL } from './shared';
-import { sameBytes } from './cliff-round';
+import { forgetRoundWork, sameBytes } from './cliff-round';
 import { humpAt, isTerrace, smoothLevel, SURFACE_SUBDIVISIONS, type TerrainSurface } from './surface';
 import { cliffRoundField } from './cliff-bend';
 import { roundFrom, roundShift, roundTo, type RoundField } from './cliff-round';
@@ -378,6 +378,17 @@ function cliffCut(width: number, height: number, worn: boolean, round: boolean, 
 export function forgetCliffCut(): void {
   CUT = null;
   SPARE = null;
+}
+
+/**
+ * Forget everything this module and the rounding keep of the last maps drawn (GH-3389). It is kept in the modules and not in
+ * the renderer, because the ground, the plants and the marks share it; so it outlived the mission, about 5 MiB a map, until
+ * `ThreeRenderer.dispose()` called this. Safe at any time: all of it is worked out again, to the byte, when next asked for.
+ * A new module-level store of a map's work must be emptied here; `land-held.test.ts` is red while one is not.
+ */
+export function forgetLandWork(): void {
+  forgetCliffCut();
+  forgetRoundWork();
 }
 
 /**

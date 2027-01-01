@@ -352,7 +352,6 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
       if (late.length > 0) sim.queueCommand({ kind: 'attackMove', ids: late, ...M(gx, gy) });
     });
   // Every five seconds each engineer still alive (the camp's arrive one at a time) is walked to the vent of the next route and, once there, told to charge it.
-  const ordered = new Set<string>();
   const vents: [number, number, number][] = [[1, 21.5, 14.5], [0, 21.5, 8.5]];
   for (let s = 20; s < 340; s += 5)
     at(s, () => {
@@ -363,17 +362,17 @@ export const jn4Plan: Plan = (sim, rt, ids, at) => {
       const t0 = r === 1 ? bAt : aAt;
       const stockDown = r === 1 ? down('b') : down('a1', 'a2');
       if ((r === 1 && !lee.every((i) => sim.state.alive[i] !== 1)) || !(stockDown || s >= t0 + 50)) {
-        // Not yet: the engineers wait behind the rifles, out of the house cell's reach, not on the vent they have just brought down.
-        for (const e of engineers()) if (Math.hypot(posOf(sim, e).x - 25.5, posOf(sim, e).y - 32.5) > 3) sim.queueCommand({ kind: 'move', ids: [e], ...M(25.5, 32.5) });
+        // Not yet: the engineers wait behind the rifles, out of the house cell's reach. GH-3494: for the last route that is beside the vent they
+        // have just brought down, on the hamlet's side. Sent back south they crossed the north wave (Harder, seed 8: all three squads lost).
+        const [hx, hy] = r === 1 ? [25.5, 32.5] : [20.5, 15.5];
+        for (const e of engineers()) if (Math.hypot(posOf(sim, e).x - hx, posOf(sim, e).y - hy) > 3) sim.queueCommand({ kind: 'move', ids: [e], ...M(hx, hy) });
         return;
       }
       for (const e of engineers()) {
         const p = posOf(sim, e);
         if (Math.hypot(p.x - vx, p.y - vy) > 3) sim.queueCommand({ kind: 'move', ids: [e], ...M(vx, vy) });
-        else if (!ordered.has(`${e}:${r}`)) {
-          ordered.add(`${e}:${r}`);
-          charge(e, r);
-        }
+        // GH-3494: until the charge is being set. A squad driven off the vent loses the order, and told once it stood there until the clock ran out.
+        else if (sim.tunnelChargeProgress(e) === 0) charge(e, r);
       }
     });
   // The yard: the blade and the demolition squad take the structures one order each, hesco first (the row nearest the road), once the hull has been working the garrison for a minute.

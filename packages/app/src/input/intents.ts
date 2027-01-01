@@ -315,6 +315,16 @@ export interface IntentWorld {
    * unit is not sent at the enemy by the click (`resolvePointer`'s hostile rung). Optional so a fake world need not answer it.
    */
   outOfRounds?(id: number, target: number): boolean;
+  /**
+   * GH-3436: is `id` on its pad, or gliding in to it, to have its stores filled? The sim's own `isRearming`. A click on
+   * an enemy gives such an aircraft the `attack` order if it can take one and otherwise nothing: the stay-put halt, or the
+   * attack-move of the rest, would call off or replace the order it is holding (GH-3261). Optional so a fake world need
+   * not answer it.
+   */
+  rearming?(id: number): boolean;
+  /** GH-3451: is `id` a vehicle with no weapon at all that has no business at an enemy (the D9, the armoured ambulance, the medevac
+   *  helicopter)? A right-click on one gives it no order (`holdUnarmed`). Optional so a fake world need not answer it. */
+  unarmedVehicle?(id: number): boolean;
   /** GH-707: may `id` be sent to rescue the wounded `target`? The sim keeps its own `canRescue`
    *  private, so the adapter asks the one thing it can read -- the unit is a medic -- and the
    *  sim's command gate refuses the rest (a refused `rescue` changes nothing). */
@@ -454,11 +464,42 @@ export interface Resolution {
    */
   outOfRounds?: 'all' | 'some';
   /**
+   * GH-3451: the click named an enemy and came to nothing, the only units it would have moved being vehicles with no weapon:
+   * the deny cue (`orderDenied`, no intents) and the `blocked` cursor.
+   */
+  unarmedHeld?: boolean;
+  /**
    * Where the order's marker goes, when that is not the click's ground point:
    * the target's own tile, set only when the hostile rung resolved a focus
    * (R-18). `issueOrder` reads it.
    */
   at?: { x: number; y: number };
+}
+
+/**
+ * The lead's ruling of 31 Dec 2026 (GH-3451): a click that named an enemy sends no vehicle with no weapon anywhere. It keeps the
+ * order it had. Before, it was attack-moved onto the enemy's own spot and, with no gun, never stopped short of it. Only the
+ * attack-move is withheld: a demolish, a charge or a garrison the same click makes is an order the unit can carry out. A click
+ * that is a rescue is a rescue, whoever the casualty belongs to, and is left alone.
+ */
+function holdUnarmed(world: IntentWorld, res: Resolution): Resolution {
+  if (world.unarmedVehicle === undefined || res.intents.some((i) => i.kind === 'rescue')) return res;
+  let held = false;
+  const intents = res.intents.flatMap((intent): PlayerIntent[] => {
+    if (intent.kind !== 'order' || intent.verb !== 'attackMove') return [intent];
+    const ids = intent.ids.filter((i) => !world.unarmedVehicle?.(i));
+    if (ids.length === intent.ids.length) return [intent];
+    held = true;
+    return ids.length > 0 ? [{ ...intent, ids }] : [];
+  });
+  if (!held) return res;
+  return intents.length > 0 ? { ...res, intents } : { ...res, intents, marker: false, unarmedHeld: true };
+}
+
+/** `resolveClick`, less the attack-moves of the unarmed where the click named an enemy. */
+function resolveHeld(world: IntentWorld, ctx: PointerContext): Resolution {
+  const res = resolveClick(world, ctx);
+  return (ctx.hostile ?? -1) >= 0 ? holdUnarmed(world, res) : res;
 }
 
 /**
@@ -478,6 +519,13 @@ export interface Resolution {
  * call rather than falling into either of those shapes.
  */
 export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolution {
+  const res = resolveHeld(world, ctx);
+  // GH-3451: a click that came to nothing says why, unless something else already has.
+  return res.unarmedHeld && !res.note ? { ...res, note: { text: t('intent.attack.unarmed'), tone: 'mute' } } : res;
+}
+
+/** `resolvePointer`'s rungs, before `holdUnarmed`. */
+function resolveClick(world: IntentWorld, ctx: PointerContext): Resolution {
   const { ids, x, y, append, armed } = ctx;
   const roe = roeTierAt(world, x, y);
   if (armed) return { intents: [], roe, marker: false, armed };
@@ -556,10 +604,12 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
     if (dry.length > 0) {
       const drySet = new Set(dry);
       const others = ids.filter((i) => !drySet.has(i));
-      const stay = haltTargets(dry, (i) => world.garrisoned(i));
+      // GH-3436: nor a halt for an aircraft being rearmed. It stays on its pad and keeps the order it is holding.
+      const stay = haltTargets(dry, (i) => world.garrisoned(i)).filter((i) => world.rearming?.(i) !== true);
       const halt: PlayerIntent[] = stay.length > 0 ? [{ kind: 'halt', ids: stay }] : [];
+      // `resolveHeld`, not `resolvePointer`: the empty team's words come before the unarmed vehicle's (GH-3451).
       const res: Resolution =
-        others.length > 0 ? resolvePointer(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
+        others.length > 0 ? resolveHeld(world, { ...ctx, ids: others }) : { intents: [], roe: roeTierAt(world, (ctx.hostileAt ?? { x, y }).x, (ctx.hostileAt ?? { x, y }).y), marker: false };
       const all = res.intents.length === 0;
       // GH-3284: say why the team did not go. One note a click: what the others' order has to say wins, and the card says the rest.
       return {
@@ -692,8 +742,10 @@ export function resolvePointer(world: IntentWorld, ctx: PointerContext): Resolut
   // (a suspected contact, or one nobody selected can aim at), a garrisoned
   // unit keeps its post (R-20): ONE note says so, and if nobody is left the
   // click comes to nothing and `orderDenied` plays the deny cue.
-  const movers = target >= 0 ? haltTargets(ids, (i) => world.garrisoned(i)) : ids;
-  const held = movers.length < ids.length;
+  const outside = target >= 0 ? haltTargets(ids, (i) => world.garrisoned(i)) : ids;
+  const held = outside.length < ids.length;
+  // GH-3436: a click on an enemy leaves a rearming aircraft its held order. A Shift-click only adds a leg behind it.
+  const movers = target >= 0 && !append ? outside.filter((i) => world.rearming?.(i) !== true) : outside;
   return {
     intents: movers.length > 0 ? [{ kind: 'order', verb: 'attackMove', ids: movers, x, y, append }] : [],
     roe,
@@ -754,9 +806,10 @@ function resolveFocus(
   }
   const firingSet = new Set(firing);
   // The rest advance to the target's tile -- except those inside a building,
-  // which keep their post silently (R-20: the order would empty it).
+  // which keep their post silently (R-20: the order would empty it), and, GH-3436, an aircraft being rearmed,
+  // which keeps the order it is holding.
   const rest = haltTargets(
-    ids.filter((i) => !firingSet.has(i)),
+    ids.filter((i) => !firingSet.has(i) && world.rearming?.(i) !== true),
     (i) => world.garrisoned(i)
   );
   const intents: PlayerIntent[] = [{ kind: 'attack', ids: firing, target }];

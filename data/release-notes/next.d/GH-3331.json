@@ -1,8 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "A squad sent to a building and then to a carrier now boards the carrier instead of going into the building on the way.",
-    "A squad riding in a carrier can no longer be sent into a building until it gets out."
-  ]
-}

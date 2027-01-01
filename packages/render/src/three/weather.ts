@@ -112,6 +112,21 @@ export const RAIN_KDF_RIM_KEY = RAIN_SKY_KEY;
 export const RAIN_KDF_EXPOSURE = 6;
 export const RAIN_KDF_CONTRAST = 1.5;
 
+/**
+ * The ENEMY figure's rain exposure and contrast (GH-3059; approved by the lead, 28 Dec 2026): the same treatment in its own
+ * numbers. The rulings of 31 Oct and 1 Nov name KDF figures; the enemy's readability was left as an open item (rain spec, section
+ * 14.6, item 5a), and read on 27 Dec 2026 it is the weak spot. Civilians take none of it.
+ *
+ * 2.5 and 1 (no gamma), because enemy cloth is lighter than the KDF camouflage (mean linear luminance about 0.15 against 0.09): the
+ * KDF's 6 and 1.5 clip about half of its texels and draw the men in white. 2.5 brings a Sarim rifleman on the wet road to the mean
+ * L* he has on a dry road (36.7 and 36.7), and a plain gain keeps the cloth's own ratios until it clips.
+ * Share of the figure's pixels at dE2000 >= 15.6 from the ground, `ein_qasab`, High, zoom 1, today -> 2.5 (KDF's 6 / 1.5):
+ *  - Sarim riflemen: wet road 25 -> 58% (75), marsh 12 -> 56% (73), wet grass 50 -> 53% (58); dry road 63, dry grass 71;
+ *  - militia: wet road 21 -> 66% (76), marsh 17 -> 61% (76), wet grass 59 -> 73% (74); dry road 54, dry grass 68.
+ */
+export const RAIN_ENEMY_EXPOSURE = 2.5;
+export const RAIN_ENEMY_CONTRAST = 1;
+
 /** What `rainLight` reads of a resolved light (`lighting.ts`'s `ResolvedLights`
  *  satisfies it; its `direction` is a `Vector3`, which has x, y and z). */
 export interface RainLightsIn {

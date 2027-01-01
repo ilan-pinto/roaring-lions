@@ -97,10 +97,35 @@ yours; each one records what the next phase inherits.
   lead on 2026-09-15; `lighting.ts`'s header and the spec's Deviations entry 3
   carry both retired alternatives with their measurements.
   The frame goes through `post-chain.ts`: `RenderPass → FogOfWarPass →
-  WorldGTAOPass (half resolution) → bloom (quarter resolution) → OutputPass →
+  WorldGTAOPass (a quarter of the frame on `high`) → bloom (quarter resolution) → OutputPass →
   SMAAPass`; AO, bloom and SMAA are present or not by preset. The corner vignette is
   not a pass: it is the last statement of `OutputPass`'s shader (`vignette-pass.ts`, GH-829),
   pixel-identical to the pass it replaced only because it rounds through half float first.
+  **The AO is scaled back up by depth (GH-3437).** A plain bilinear read of the quarter-size AO gave a thin light
+  edge the shade of the ground under it: dark dots, one a low-size texel. `AO_COMPOSITE_FRAGMENT` weighs the four
+  low-size taps by their depth against the pixel's (`ao-upsample.ts`, full within two AO texels of the world, nothing
+  from four; `ao-upsample.test.ts` runs the GLSL), and a pixel no tap matches is unshaded. Where all four match, the
+  hardware value stands. Depth alone is not enough: a face seen nearly edge-on runs through more depth between two
+  taps than that, and was painted with a 4 px grid of unshaded pixels. So a tap the depth refuses still counts where
+  the pixel lies within two AO texels (full within one) of the tap's own surface, by the G-buffer's view normal.
+  And the tolerance never goes under 0.09 of a tile (`AO_UPSAMPLE_FULL_WORLD`, the two texels of zoom 1): the frame sways
+  foliage and moves running gear in its vertex shaders, the G-buffer draws them still, and zoomed in every crown failed
+  the test and lost its shade. The frame's depth sits on the buffer the composite draws into once the fog pass has swapped,
+  so `WorldGTAOPass` copies it into the OTHER composer target's depth texture first (no new memory; sampling it in
+  place is a feedback loop that drops the draw). `createPostChain` reads which buffer the scene went to off the render
+  pass each frame.
+  The G-buffer also draws a two-sided mesh from both sides (the override material is front-faced): the textured
+  Meshy hulls are two-sided with winding that is not all outward, so the AO's own depth had holes in them and their
+  panels took the shade of what lay under (a jagged stain on a tank's rear deck). That change shows far from edges.
+  **The ground is left out** (`GroundMaterial.rlAoOneSided`, copied onto the node twin): it is two-sided for the
+  frame too, and drawn so into the G-buffer it smeared soft black down Tel Marum's shaded rock walls (CI's `relief`
+  view; 800 pixels to near black against dev, 57 with the ground back on the override). A new two-sided world surface
+  wants the same question asked, and `relief` looked at.
+  **The node composite (`post-chain.node.ts`) does the same**, over the same maths (`aoUpsampleOps`, handed in through
+  `AoMaths`). It had the same two faults: its denoise runs at the frame's size over a low depth read by screen position
+  alone, and three 0.186.1 copies a source's side onto an override material for shadows only. Its full-size denoise is
+  still the plain read; a second denoise at the AO's size (`low`) gives the four taps. Its two-sided stand-in is one
+  material per source, because `allowOverride` false also skips the override's copy of `positionNode`.
   **The scene alpha is the FX transmittance (GH-1705 A1).** The translucent FX (particles, tracers, flipbooks,
   smoke plume and screen, collapse shroud, fireball meshes, rain, beam, normal blast rings) blend their alpha as
   `(ZERO, ONE_MINUS_SRC_ALPHA)` and the additive ones (additive blast rings, the support-aircraft glow) as
@@ -471,7 +496,8 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   (`rl-unit-rain-rim`) and the memo key gains `/rim`; a dry renderer never builds one (programs, materials and the three shipped digests are
   today's). The wounded copy (`wounded-read.ts`) CHAINS the source's `onBeforeCompile` (`Material.clone` does not copy it), so a wounded KDF
   copy under rain keeps the rim and the floor and carries both program keys. The silhouette outline is a separate `MeshBasicMaterial` and
-  does not interact. Vehicles, enemy and civilian figures are not rimmed (`ugv_recon_dog` is catalogued `kdf` and is). The model
+  does not interact. Vehicles and civilian figures are not rimmed (`ugv_recon_dog` is catalogued `kdf` and is); an enemy figure takes the
+  `'rain-enemy'` flavour (next item but one). The model
   is `tools/src/wet-unit-rim.test.ts`; the flat lift's calibration test was removed with it.
 - **The KDF exposure and contrast (cheap-wet follow-up, readability; presentation only).** `RAIN_KDF_EXPOSURE` 6 and
   `RAIN_KDF_CONTRAST` 1.5 with the rim OFF (`RAIN_KDF_RIM_GAIN` 0; the lead's ruling of 1 Nov 2026, the subtler of 6 and 8) are two more
@@ -489,6 +515,12 @@ never calls into `three/weather.ts`, so a shipped map's light, haze, shadow map 
   so the mask follows each treatment's own frame and drops figure pixels within 10 levels of the ground: a ~5% smaller denominator for the
   treatments that leave the figure darkest), and **a squad that has moved cycles through six poses under repeated `frame(1, 0)`** (cause not
   found), so every treatment is six samples. Do not score a treatment with a detector shaped for it.
+- **The enemy's rain read (GH-3059; approved by the lead, 28 Dec 2026).** An `'enemy'` figure under rain takes the same material in a third
+  flavour, `'rain-enemy'`: its own shared uniform set, `RAIN_ENEMY_EXPOSURE` 2.5 and `RAIN_ENEMY_CONTRAST` 1, rim off
+  (`ThreeRenderer.debugSetRainEnemyRead` / `debugRainEnemyRead()` are its door; the `unit-surface` layer turns it off and on with the rest).
+  Not the KDF's 6 and 1.5: enemy cloth is lighter, so those clip about half of it and draw white men. The numbers, today against 2.5
+  against 6, are in `weather.ts`. **It does little for two types**: on the wet road the ATGM cell reads 35 -> 34% and the RPG motorcycle
+  24 -> 34%, and the ATGM cell on grass drops from 65 to 50% (one figure each, zoom 2.5).
 - **The wet ground program tiers (cheap-wet follow-up).** `RenderQuality.rain.ground` (`full` high, `lite` medium, `minimal` low) picks
   a `WetProgram` (`terrain/mesh.ts`'s `WET_PROGRAM_TIERS`): the rim as the mask's derivative (`gradient`, P4) or a constant (`mask`) or
   off, the ripple code in or out, the roughness table (`full`) or the water's alone (`water`). Compile-time terms with their own

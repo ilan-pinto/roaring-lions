@@ -1,0 +1,7 @@
+{
+  "units": [],
+  "rules": [],
+  "fixes": [
+    "On High graphics, a rare error while drawing the shading can no longer leave units and effects invisible."
+  ]
+}

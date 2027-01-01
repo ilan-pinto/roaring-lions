@@ -113,11 +113,11 @@
  * also governs a DYING unit with no loaded sheet (`stepDeaths`, Task
  * B3.14): it is silently skipped, not drawn as a placeholder either.
  */
-import { duskReadCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
+import { duskReadCloneCount, rainEnemyCloneCount, rainRimCloneCount, setUnitSurfacePass, sunGlintCloneCount, surfaceTableFor, type SurfaceTable } from './units/unit-surface';
 import { teamRingGain } from './units/hdr-gains';
 import { setSunGlintPass, stepSunGlint, stripSunGlint, sunGlintPassOn } from './units/sun-glint';
-import { duskReadNow, rainReadNow, rainRimNow, setDuskRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
-import { firePointOnMap, levelShare } from './units/fire-points';
+import { duskReadNow, rainEnemyReadNow, rainReadNow, rainRimNow, setDuskRead, setRainEnemyRead, setRainRead, setRainRimGain, type RainRead } from './units/rain-rim';
+import { firePointOnMap, launchPoints, levelShare } from './units/fire-points';
 import * as THREE from 'three';
 import { FIRE_SUPPORT, FS_AIR_STRIKE, fx, MED_CARRYING, MED_DELIVERING, MED_DRAGGING, ONE, WEAPON_CLASS, type Fx, type MissionEvent, type Sim, type SimEvent, type WeaponStats } from '@lions/sim';
 import type { AimFootprint, AuraRingView, BeamReadback, ObjectiveZoneView, PlacementPreview, RallyMarkView, Renderer, RendererOptions, SupplyRouteView, TerrainTones } from '../api'; // both, after Step 2
@@ -382,7 +382,7 @@ import { heightBlendPlaceholder, installHeightBlend, setHeightBlendVisible, type
 import type { HeightBlendFieldData } from './terrain/height-blend-field';
 import { isDebugLayer, FX_FLAG_LAYERS, unknownDebugLayerMessage, type FxFlagLayer } from './debug-layers';
 import { buildTerrainSurface, isTerrace, terrainSurfaceFrom, type TerrainSurface } from './terrain/surface';
-import { cliffContext, type CliffContext } from './terrain/cliff';
+import { cliffContext, forgetLandWork, type CliffContext } from './terrain/cliff';
 import {
   buildControlMap,
   buildMacroField,
@@ -488,7 +488,7 @@ import {
 } from './units/missile-fx';
 import type { MissileLanding, TargetTrack } from './units/missiles';
 import { exhaustOf, launchLayer, launchLight, launchStrength } from './units/soft-launch';
-import { missileClassOf, missileDurationS, missileResolveTick, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
+import { missileClassOf, missileDurationS, missileResolveTick, MISSILE_GROUND_LIFT_PX, SIM_PROJ_SPEED_TILES_S } from './units/missiles';
 import { SwarmBatch, extractSwarmParts, newSwarmEntityScratch, type SwarmBatchEvent, type SwarmFrameEnvScratch } from './units/swarm-batch';
 import type { DiveRequest } from './units/swarm-layout';
 import { BEAM_CAPACITY, BeamBatch, vehicleMuzzleOf } from './units/beam-batch';
@@ -3432,6 +3432,8 @@ export class ThreeRenderer implements Renderer {
   /** `flash`: the silhouette meshes currently wearing the flash material,
    *  by entity, with the material each one wore before. */
   private readonly fireLinkFlashed = new Map<number, { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[]>();
+  /** GH-3251: the prisoners' figures already wearing the neutral outline (`stepPrisonerOutlines`). */
+  private readonly prisonerOutlined = new WeakSet<THREE.Object3D>();
   /** One flash material per SIDE, built on first use (polish VR-12): the
    *  flash wears the TARGET's team colour, like the pulse it accompanies. */
   private readonly fireLinkFlashMaterials = new Map<number, THREE.MeshBasicMaterial>();
@@ -4986,6 +4988,8 @@ export class ThreeRenderer implements Renderer {
     this.disposeRetired();
     // GH-3100: the ground photograph's kept pass and targets.
     this.disposeGroundPhotoRig();
+    // GH-3389: the map's cut rock and curved outline, kept in their modules for the fast redraw after a fall.
+    forgetLandWork();
     this.groundLayer?.dispose();
     this.scatterLayer?.dispose();
     this.residualMesh?.geometry.dispose();
@@ -5510,6 +5514,7 @@ export class ThreeRenderer implements Renderer {
     this.fireLinkClockS += this.frameDtSeconds(dtMs);
     this.stepFireLinkFlashes();
     this.stepSmokeOutlines();
+    this.stepPrisonerOutlines();
     // Ages every active muzzle-flash and rewrites the shared uFlash* arrays
     // every registered toon-ramp/terrain material already points at -- see
     // `FlashLightManager.step`'s own doc comment. Presentation-only timing
@@ -8173,7 +8178,9 @@ export class ThreeRenderer implements Renderer {
     const shotS = presentationSimMs(this.sim.tickCount, 0) / 1000;
     this.lastShotSimS[e.shooter] = shotS;
     const squadRig = this.meshUnitEntities.get(e.shooter)?.squad;
-    const firePts = this.meshUnitTemplates.get(type.id)?.[0]?.fire;
+    const firePts = launchPoints(this.meshUnitTemplates.get(type.id)?.[0]?.fire, shellKind === 'missile' && st.garrisonedIn[e.shooter] >= 0);
+    // GH-3097: a missile team in a building fires from where it is DRAWN there, not from the building's centre on the ground.
+    const stand = this.missileStand(e.shooter, shellKind === 'missile');
     // GH-3083: the man this shot belongs to (the one who recoils); his rifle's tip is the shot's origin below.
     let shooterFig: FigureRig | null = null;
     if (squadRig) {
@@ -8184,7 +8191,7 @@ export class ThreeRenderer implements Renderer {
       const launchers = armed.filter((f) => f.recoil === 'launcher');
       const fromTube = launchers.length > 0 && shellKind === 'missile';
       // A team whose GLB measures the tube's rear throws it from there instead (GH-3095, below, with the crew weapons).
-      if (fromTube && muzzleShown && !firePts?.backblast) this.spawnBackblast(e.shooter, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
+      if (fromTube && muzzleShown && !firePts?.backblast) this.spawnBackblast(e.shooter, stand, Math.atan2(ty - this.curY[e.shooter], tx - this.curX[e.shooter]));
       // A lobbed grenade (GH-709 P2) also comes from a launcher, but a 40 mm
       // launcher throws no backblast.
       const fromGrenadeLauncher = launchers.length > 0 && shellKind === 'grenade';
@@ -8279,14 +8286,14 @@ export class ThreeRenderer implements Renderer {
       // Unit polish (14 Oct): a crew-served weapon's real muzzle, measured on
       // its own mesh (`units/fire-points.ts`) -- the Kornet's tube mouth, the
       // raised mortar's muzzle 1.25 m up -- instead of the guess below.
-      const m = firePointOnMap(firePts.muzzle, this.curX[e.shooter], this.curY[e.shooter], facingRad);
+      const m = firePointOnMap(firePts.muzzle, stand.x, stand.y, facingRad);
       mzX = m.x;
       mzY = m.y;
       tubeRaised = shellKind === 'missile';
       // The mesh stands on the ground under the team's CENTRE, so on a slope that is what a tube's height is measured from.
-      const standX = tubeRaised ? this.curX[e.shooter] : mzX;
-      const standY = tubeRaised ? this.curY[e.shooter] : mzY;
-      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, standX, standY) + m.up;
+      const standX = tubeRaised ? stand.x : mzX;
+      const standY = tubeRaised ? stand.y : mzY;
+      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, standX, standY) + stand.floor + m.up;
     } else if (
       shooterFig !== null &&
       shooterFig.weapon !== null &&
@@ -8301,9 +8308,9 @@ export class ThreeRenderer implements Renderer {
       mzZ = this.scratchMuzzleWorld.y;
       muzzleRaised = true;
     } else {
-      mzX = this.curX[e.shooter] + Math.cos(facingRad) * barrelLen;
-      mzY = this.curY[e.shooter] + Math.sin(facingRad) * barrelLen;
-      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY);
+      mzX = stand.x + Math.cos(facingRad) * barrelLen;
+      mzY = stand.y + Math.sin(facingRad) * barrelLen;
+      mzZ = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, mzX, mzY) + stand.floor;
     }
     // GH-1820: how far above its kind's base lift the round leaves the muzzle, in lift pixels. `mzZ` is the muzzle's real world
     // height; the round's own height is relative to the ground under it (the draw side samples ground at both ends every frame),
@@ -8326,13 +8333,13 @@ export class ThreeRenderer implements Renderer {
     // tube's axis that lies along the ground: a tube standing nearly upright blows down, not in a flat jet behind the team.
     let tubeRear: { x: number; y: number; up: number; level: number } | null = null;
     if (firePts?.backblast && shellKind === 'missile') {
-      const b = firePointOnMap(firePts.backblast, this.curX[e.shooter], this.curY[e.shooter], facingRad);
-      const standsOn = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, this.curX[e.shooter], this.curY[e.shooter]);
+      const b = firePointOnMap(firePts.backblast, stand.x, stand.y, facingRad);
+      const standsOn = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, stand.x, stand.y) + stand.floor;
       const under = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, b.x, b.y);
       tubeRear = { x: b.x, y: b.y, up: Math.max(0, standsOn + b.up - under), level: firePts.muzzle ? levelShare(firePts.backblast, firePts.muzzle) : 1 };
     }
     if (firePts && muzzleShown) {
-      if (tubeRear) this.spawnBackblast(e.shooter, facingRad, { ...tubeRear, magnitude: CREW_BACKBLAST_MAGNITUDE });
+      if (tubeRear) this.spawnBackblast(e.shooter, stand, facingRad, { ...tubeRear, magnitude: CREW_BACKBLAST_MAGNITUDE });
       if (!squadRig && firePts.base && cls === WEAPON_CLASS.mortar) {
         const b = firePointOnMap(firePts.base, this.curX[e.shooter], this.curY[e.shooter], facingRad);
         this.spawnNamedBurst('mortar_base_dust', b.x, b.y, facingRad);
@@ -8374,7 +8381,11 @@ export class ThreeRenderer implements Renderer {
         target: atStruct ? -1 : e.target, willHit: e.willHit,
         shooterAir: type.isAir, targetAir, tick: e.tick, shooter: e.shooter,
         indirect: wp?.isIndirect === true,
-        ...(tubeRaised ? { launchLiftPx: muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL } : {}),
+        ...(tubeRaised
+          ? { launchLiftPx: muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL }
+          : stand.floor > 0
+            ? { launchLiftPx: MISSILE_GROUND_LIFT_PX + muzzleAt.aboveGroundWu / WORLD_Y_PER_LIFT_PIXEL }
+            : {}),
       });
       // GH-1197: a missile with a reach (Hellfire, RPG) draws its ring where it lands.
       const missileMunition = weaponMunition(wp);
@@ -8489,7 +8500,7 @@ export class ThreeRenderer implements Renderer {
       this.flashLights.spawn(
         mzX,
         mzY,
-        muzzleAt.lightBaseY,
+        muzzleAt.lightBaseY + stand.floor,
         light,
         this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK)
       );
@@ -8561,7 +8572,7 @@ export class ThreeRenderer implements Renderer {
         // Its core stands at the mouth. A layer thrown all round (`cone_deg` 360, the default) is the dust the launch kicks up,
         // and dust is on the ground whatever the tube's height.
         const atMouth = tubeRaised && (layer.cone_deg ?? 360) < 360;
-        const lift = atMouth ? muzzleAt.aboveGroundWu : muzzleAt.particleLiftWu;
+        const lift = atMouth ? muzzleAt.aboveGroundWu : Math.max(stand.floor, muzzleAt.particleLiftWu);
         this.particleSystem.spawn(launchLayer(layer, strength), mzX, mzY, dirTurns + offset, power, prio, fxLayer, 0, 0, undefined, 1, lift, atMouth);
       }
     } else if (muzzleShown && !airLaunch) {
@@ -12066,23 +12077,35 @@ export class ThreeRenderer implements Renderer {
     return missileDurationS(WEAPON_CLASS.heat, req.simDistTiles);
   }
 
-  private spawnBackblast(shooter: number, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number; level: number }): void {
+  /**
+   * GH-3097: where a missile's shooter stands on the screen: its tile position, and how high the floor under it is (world units above
+   * the ground there). For a team in a building the viewer sees into, that is its own place on the top occupied floor, as
+   * `updateMeshUnits` drew it; for every other shooter, and every weapon that is no missile, the sim's position on the ground.
+   */
+  private missileStand(shooter: number, missile: boolean): { x: number; y: number; floor: number } {
+    // Stations are placed once a frame and shots arrive once a tick: a team that has just walked out may still have one.
+    const station = missile && this.sim.state.garrisonedIn[shooter] >= 0 ? this.garrisonStationAt.get(shooter) : undefined;
+    if (station === undefined) return { x: this.curX[shooter], y: this.curY[shooter], floor: 0 };
+    return { x: station[0], y: station[1], floor: this.garrisonStationLift.get(shooter) ?? 0 };
+  }
+
+  private spawnBackblast(shooter: number, stand: { x: number; y: number; floor: number }, facingRad: number, at?: { x: number; y: number; magnitude: number; up: number; level: number }): void {
     const em = this.emitterLibrary.byName('rpg_backblast');
     if (!em || !this.particleSystem) return;
-    const x = at ? at.x : this.curX[shooter] - Math.cos(facingRad) * 0.25;
-    const y = at ? at.y : this.curY[shooter] - Math.sin(facingRad) * 0.25;
+    const x = at ? at.x : stand.x - Math.cos(facingRad) * 0.25;
+    const y = at ? at.y : stand.y - Math.sin(facingRad) * 0.25;
     const magnitude = at ? at.magnitude : BACKBLAST_MAGNITUDE;
     const dirTurns = facingRad / (Math.PI * 2);
     const prio = em.budget_priority ?? 5;
     for (const layer of em.particles) {
       const offset = (layer.direction_offset_deg ?? 0) / 360;
       const out = exhaustOf(layer, at?.level ?? 1);
-      this.particleSystem.spawn(out.layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, out.speed, at?.up ?? 0, at !== undefined);
+      this.particleSystem.spawn(out.layer, x, y, dirTurns + offset, magnitude, prio, fxLayerIndex(em.layer, layer.additive ?? false), 0, 0, undefined, out.speed, at?.up ?? stand.floor, at !== undefined);
     }
     if (em.light) {
       const gy = groundWorldY(this.retained.elevation, this.sim.width, this.sim.height, x, y);
       const light = launchLight(em.light, launchStrength(this.sim.unitTypes[this.sim.state.typeIdx[shooter]].id));
-      this.flashLights.spawn(x, y, gy, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
+      this.flashLights.spawn(x, y, gy + stand.floor, light, this.overlayColor(light.color ?? 'vfx.fire', FLASH_LIGHT_FALLBACK));
     }
   }
 
@@ -17231,7 +17254,7 @@ export class ThreeRenderer implements Renderer {
       if (this.fireLinkFlashed.has(id)) continue;
       const root = this.meshUnitEntities.get(id)?.root ?? this.vehicleMeshEntities.get(id)?.root;
       if (!root) continue;
-      const mat = this.fireLinkFlashMat(st.side[id]);
+      const mat = this.fireLinkFlashMat(this.ringSideOf(id));
       const list: { mesh: THREE.Mesh; was: THREE.Material | THREE.Material[] }[] = [];
       // A unit already on a smoke outline is handed to the flash: `was` is
       // the plain team silhouette (never the smoke material), and the smoke
@@ -17248,6 +17271,26 @@ export class ThreeRenderer implements Renderer {
       // GH-943 P3 (T5): the flash outline is a LEGACY material; on node its twin draws from this frame (a no-op on legacy).
       this.queueNodeAdoption(root);
       this.fireLinkFlashed.set(id, list);
+    }
+  }
+
+  /**
+   * GH-3251: a prisoner's occlusion outline is the neutral's, the colour of his ring. His figure was outlined for his own
+   * side when it was stood up (`attachMeshSilhouette`), so it is swapped once, on the first frame that finds him a
+   * prisoner: in a loaded mission that is the frame that stands him up. +0 draw calls, and never swapped back: he fades out in
+   * it. A live hit flash owns the meshes; he is swapped when it ends.
+   */
+  private stepPrisonerOutlines(): void {
+    const st = this.sim.state;
+    for (const [id, e] of this.meshUnitEntities) {
+      if (st.prisoner[id] !== 1 || this.prisonerOutlined.has(e.root) || this.fireLinkFlashed.has(id)) continue;
+      const neutral = this.silhouetteMaterialFor(this.ringSideOf(id));
+      e.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && isSilhouette(mesh)) mesh.material = neutral;
+      });
+      this.queueNodeAdoption(e.root); // the shared outline is a LEGACY material; on node its twin draws from this frame
+      this.prisonerOutlined.add(e.root);
     }
   }
 
@@ -17578,6 +17621,16 @@ export class ThreeRenderer implements Renderer {
     return { ...rainReadNow(), built: this.opts.weather === 'rain' && rainRimCloneCount() > 0 };
   }
 
+  /** GH-3059: the ENEMY figure's rain read, the same door on its own uniform set (`units/rain-rim.ts`). Concrete class only. */
+  debugSetRainEnemyRead(p: RainRead): void {
+    setRainEnemyRead(p);
+  }
+
+  /** The knobs the enemy figure shaders read now under rain (effective, like `debugRainRead`), and whether such a material exists. */
+  debugRainEnemyRead(): RainRead & { built: boolean } {
+    return { ...rainEnemyReadNow(), built: this.opts.weather === 'rain' && rainEnemyCloneCount() > 0 };
+  }
+
   /** GH-1403: the team ring's dusk gain, the capture tool's A/B knob (1 is today's ring). Concrete class only. Throws on
    *  a non-finite or non-positive gain. Takes effect at the next frame (the ring's colour is rewritten every frame). */
   debugSetTeamRingGain(gain: number): void {
@@ -17705,6 +17758,7 @@ export class ThreeRenderer implements Renderer {
   private drawsEnvelope(i: number): boolean {
     const st = this.sim.state;
     if (i >= this.snapshottedCount || st.alive[i] === 0) return false;
+    if (st.prisoner[i] === 1) return false; // GH-3251: he no longer fights, so he has no range to show
     // In a versus room a selected hostile shows no range envelope (§5.1).
     if (this.versus && !isOwnSide(st.side[i], this.fogViewer)) return false;
     const type = this.sim.unitTypes[st.typeIdx[i]];
@@ -17713,7 +17767,7 @@ export class ThreeRenderer implements Renderer {
   }
 
   /**
-   * GH-3245: the side entity `i`'s ground rings are coloured for, and whose contact mark he wears. His own, but a prisoner
+   * GH-3245: the side entity `i`'s ground rings (and, GH-3251, his outlines) are coloured for, and whose contact mark he wears. His own, but a prisoner
    * (GH-18) is out of the fight and reads as neutral, the colour the minimap's dot already has. Read from the sim's column
    * every frame, so a mission loaded from a save is right from its first one.
    */

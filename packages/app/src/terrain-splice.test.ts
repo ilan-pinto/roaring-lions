@@ -198,6 +198,16 @@ describe('a collapse splices the terrain to the bytes a full rebuild makes', () 
   }, 60_000);
 });
 
+// GH-3389: two hill maps with their own land block, whose thin rock is drawn joined across its corners. Each map's houses
+// nearest such a corner, one after another.
+describe('a collapse near joined thin rock splices to the bytes a full rebuild makes (GH-3389)', () => {
+  it.each([['qarn_hadid_3', [29, 0, 37]], ['umm_zeitoun_3', [0, 3, 17]]] as const)('%s, three collapses in a row', (id, houses) => {
+    // The shipped file, not the one from before the land block this suite otherwise reads.
+    expect(rig(shipped[id]).build(null).composed.input.humps?.joins).toBeDefined();
+    walkCollapses(shipped[id], houses);
+  }, 60_000);
+});
+
 // GH-3187: the same walk with a map's plants in clumps (`land.plants`), written into the JSON here because no shipped map
 // carries the block yet. Clumps reach further than a clump member (a tree of a group stands up to two tiles from its
 // seed), and an edge distance is read across the whole map, so the splice is held on them too.
@@ -230,7 +240,8 @@ describe('a collapse splices a clumped map to the bytes a full rebuild makes (GH
     const at = (radius: number) =>
       spliceDecorPlacements(before.state.decorPlacements, spliceMask(changed, input.width, input.height, radius), input, surface).placements;
     expect(decorSpliceRadiusFor(input)).toBe(4);
-    expect(decorSpliceRadiusFor(rig('umm_zeitoun').build(null).composed.input)).toBe(DECOR_SPLICE_RADIUS_TILES);
+    // umm_zeitoun_2 carries no land block (umm_zeitoun's own file has one since GH-3389).
+    expect(decorSpliceRadiusFor(rig('umm_zeitoun_2').build(null).composed.input)).toBe(DECOR_SPLICE_RADIUS_TILES);
     expect(at(decorSpliceRadiusFor(input))).toEqual(full.composed.decorPlacements);
     expect(at(2)).not.toEqual(full.composed.decorPlacements);
   }, 60_000);

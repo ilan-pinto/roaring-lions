@@ -1,5 +1,5 @@
 /**
- * GH-943 WebGPU P3 (T4): the KDF figure's rain rim, exposure and contrast (`rain-rim.ts`) as a term of the node unit twin
+ * GH-943 WebGPU P3 (T4): a figure's rain rim (ours, and since GH-3059 the enemy's, each with its own numbers), exposure and contrast (`rain-rim.ts`) as a term of the node unit twin
  * (`unit-material.node.ts`), segment `rl-unit-rain-rim`. It writes the COLOUR slot (the exposure, then the contrast, on the colour
  * the earlier terms left, before lighting) and the EMISSIVE slot (the rim), as the legacy chunks do after `emissivemap_fragment`.
  *
@@ -8,7 +8,8 @@
  *  - the view vector `v` of the rim, a GRAPH choice on the camera type: `(0, 0, 1)` under an orthographic camera (the game's, the
  *    legacy `isOrthographic` branch), the position's view direction under a perspective one;
  *  - the five shared uniforms, `rimUniforms(flavour)`'s own objects re-read every render (`uRimColor`, `uRimGain`, `uRimPower`,
- *    `uRainExposure`, `uRainContrast`), so the `unit-surface` debug layer and `debugSetRainRead` move every figure with one write.
+ *    `uRainExposure`, `uRainContrast`), so the `unit-surface` debug layer, `debugSetRainRead` and `debugSetRainEnemyRead` move every figure of
+ *    their flavour with one write.
  *
  * Imports TYPES of the legacy file only: the maths arrives as values (`RimMaths`).
  *
@@ -21,7 +22,7 @@ import type { UN, UnitTerm, UnitTermContext } from './unit-material.node';
 export interface RimMaths {
   readonly rimOps: typeof rimOps;
   readonly rimUniforms: typeof rimUniforms;
-  /** GH-1403: which shared set a legacy rim material reads (the dusk figure read has its own). */
+  /** GH-1403: which shared set a legacy rim material reads (the enemy's rain read and the dusk figure read have their own). */
   readonly rimFlavourOf: typeof rimFlavourOf;
 }
 
@@ -33,8 +34,9 @@ export function rimTerms(maths: RimMaths): readonly UnitTerm[] {
       segment: RAIN_RIM_SEGMENT,
       apply(ctx: UnitTermContext): void {
         const { T, o } = ctx;
-        // GH-1403: the legacy material's own flavour (rain, or the dusk figure read), read at BUILD time. A renderer is rain or
-        // dusk, never both, so the twin adoption shares (one per base and segments) never mixes the two sets.
+        // GH-1403, GH-3059: the legacy material's own flavour (our figures' rain read, the enemy's, or the dusk figure read), read at
+        // BUILD time. A rain mission has two of them, and the segments are the same, so the twin adoption shares must differ in its
+        // BASE: `surfaceMaterialFor` cuts one clone per flavour, and each clone is a base of its own (`legacyBaseOf`).
         const u = maths.rimUniforms(maths.rimFlavourOf(ctx.legacy));
         const colour = ctx.renderUniform(() => u.colour.value, 'uRimColor');
         const gain = ctx.renderUniform(() => u.gain.value, 'uRimGain');

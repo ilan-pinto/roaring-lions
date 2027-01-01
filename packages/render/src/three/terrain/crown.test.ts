@@ -186,6 +186,55 @@ describe('ridgeHumps (GH-3187): a ridge one tile wide, standing on open ground, 
     expect(ridgeHumps(null, decor, null, W, H)).toBeNull();
   });
 
+  it('GH-3389: a thin line goes on as humps where it turns or lies level with one side, and stays rock at the rim and where it is two wide', () => {
+    // The run of row 4 turns south at column 7, and its tile at column 3 lies level with the ground north of it.
+    const { decor, levels } = ridge(5, 3, 1);
+    levels[at(3, 3)] = 5;
+    decor[at(7, 5)] = DECOR_RIDGE;
+    levels[at(7, 5)] = 5;
+    // Column 0 is the rim, and its tile no rib: the ground north of it is level with it. Falsify: `x === 0` dropped from `thinRidge`.
+    decor[at(0, 4)] = DECOR_RIDGE;
+    levels[at(0, 4)] = 5;
+    levels[at(0, 3)] = 5;
+    const found = ridgeHumps(null, decor, levels, W, H)?.humps;
+    expect(found?.mask[at(3, 4)]).toBe(1);
+    // 5.3 over the level side, 5. Falsify: `higher` read as 0.
+    expect(found?.top[at(3, 4)]).toBeCloseTo(10.3, 5);
+    expect(found?.mask[at(7, 4)]).toBe(1);
+    expect(found?.mask[at(0, 4)]).toBe(0);
+    expect(found?.joins).toBeUndefined();
+    // Two wide at its east end: the block of four is cut rock, the thin run beside it is not.
+    decor[at(6, 5)] = DECOR_RIDGE;
+    levels[at(6, 5)] = 5;
+    const wide = ridgeHumps(null, decor, levels, W, H)?.humps.mask;
+    expect([4, 5, 6, 7].map((x) => wide?.[at(x, 4)])).toEqual([1, 1, 0, 0]);
+  });
+
+  it('GH-3389: humps that touch rock at a corner alone are joined there, and to cut rock no higher than it', () => {
+    const decor = new Uint8Array(W * H);
+    const levels = new Uint8Array(W * H).fill(1);
+    const put = (x: number, y: number, level: number): void => {
+      decor[at(x, y)] = DECOR_RIDGE;
+      levels[at(x, y)] = level;
+    };
+    // Two humps, north-east and south-west of corner (3, 3); and one hump north-east of the rim's tile at (0, 6).
+    put(3, 2, 4);
+    put(2, 3, 4);
+    put(1, 5, 4);
+    put(0, 6, 3);
+    // Ground as high as the rim's tile south of it: that tile is cut rock.
+    levels[at(0, 7)] = 3;
+    const joins = ridgeHumps(null, decor, levels, W, H)?.humps.joins;
+    const corners: number[][] = [];
+    joins?.corner.forEach((v, c) => {
+      if (v !== 0) corners.push([c % (W + 1), Math.floor(c / (W + 1)), v, joins.under[c] as number]);
+    });
+    expect(corners).toEqual([[3, 3, 2, 0], [1, 6, 2, 3]]);
+    // Rock in a third tile closes the corner by itself: nothing to join.
+    put(2, 2, 4);
+    expect(ridgeHumps(null, decor, levels, W, H)?.humps.joins?.corner[3 * (W + 1) + 3] ?? 0).toBe(0);
+  });
+
   it('lowerHumps puts the lower ground\'s level under each hump and writes neither input', () => {
     const { decor, levels } = ridge(5, 3, 1);
     const before = Uint8Array.from(levels);

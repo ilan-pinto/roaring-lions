@@ -394,6 +394,8 @@ export function buildNodeGround(deps: NodeGroundDeps, owner: GroundMaterial): No
   const mat = new W.MeshStandardNodeMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide });
   mat.vertexColors = false;
   mat.name = NODE_GROUND_MATERIAL_NAME;
+  // GH-3437: the AO pre-pass reads this off the material that draws (`GroundMaterial.rlAoOneSided`).
+  Object.assign(mat, { rlAoOneSided: owner.rlAoOneSided });
   mat.colorNode = colour as never;
   mat.normalNode = lightNormal as never;
   // SPIKE (`&terrain2`): the twin draws a terrain2 owner hex-tiled (the slots' new images ride the same uniforms), but not the

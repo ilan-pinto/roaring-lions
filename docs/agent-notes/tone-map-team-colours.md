@@ -1,31 +1,33 @@
 # The tone mapper and the team colours (GH-3317, part of GH-943)
 
-A report, read at dev `1676c8bc8`. No palette, grade, exposure, tone mapping or renderer change.
+A report, first read at dev `1676c8bc8` and re-read with the GH-3326 palette. The report itself changes no palette, grade,
+exposure, tone mapping or renderer.
 
 ## Verdict
 
-**Mostly no. The exception is the neutral colour at full brightness.**
+**The mapper pales the warning yellow toward the other colours. One reading it pushed under the floor is fixed and gated (GH-3326).**
 
 - **Friend against enemy is safe.** In every set, level and grade, as that set's player sees it, the pair stays at 52 or more,
   twice the floor of 25.
-- **At the gate's three levels the mapper more often pushes pairs apart than together:** by day 28 of 36 readings gain
-  difference and 5 lose more than a tenth. The weakest reading before the mapper, deuteranopia, hostile against neutral at 0.5
-  (18.7, under the floor), comes out at 28.9.
-- **The 5 that lose are all at full brightness and all involve neutral** (yellow in the default, deuteranopia and protanopia
-  sets). The mapper pales it toward the others. The largest loss is protanopia, hostile against neutral: 49.8 before, 33.7
-  after ACES, 31.7 with the dusk grade (-36%).
-- **One reading falls under the floor:** deuteranopia, hostile against neutral, full brightness, dawn grade: 33.6 before, 28.9
-  after ACES, **23.6** with the grade. The grade gate (`grade_team_colours.test.ts`) reads 32.7 there and passes, because it never
-  applies the mapper. A dawn team ring is this colour, unlit, blended at 55% over the ground before the mapper; the blend is not
-  modelled, so the ring's own on-screen figure was not read.
-- **Above 1 (the dusk ring's 1.8 gain)** 10 of 12 readings lose more than a tenth at dusk, but the lowest is still 33.2.
+- **At the gate's three levels the mapper more often pushes pairs apart than together:** by day 29 of 36 readings gain
+  difference and 4 lose more than a tenth. The weakest reading before the mapper, deuteranopia, hostile against neutral at 0.5
+  (20.3, under the floor), comes out at 28.2.
+- **The 4 that lose are all at full brightness and all involve neutral** (yellow in the default, deuteranopia and protanopia
+  sets). The largest loss is protanopia, hostile against neutral: 49.8 before, 33.7 after ACES, 31.7 with the dusk grade (-36%).
+- **What GH-3326 changed.** Deuteranopia, hostile against neutral, full brightness, dawn grade read **23.6** with the Okabe–Ito
+  yellow `#F0E442` (33.6 before the mapper), under the floor. The grade gate (`grade_team_colours.test.ts`) read 32.7 there and
+  passed, because it never applies the mapper. The deuteranopia set's neutral is now `#F5EB6E` (30.5 there), protanopia keeps
+  `#F0E442`, and `tone_map_team_colours.test.ts` holds the floor on screen: own, enemy, civilian and warning colours, every
+  pair, by day and under each grade at strengths 1 and 1.5.
+- **Above 1 (the dusk ring's 1.8 gain)** 10 of 12 readings lose more than a tenth at dusk, but the lowest is still 34.8.
 
 Day is ACES with no grade; dusk is ACES with `data/grades/dusk.json`; dawn is listed too. These are figures computed from the
 swatches, not read off a captured frame: the light's colour, the ring's blend over the ground, haze, vignette and bloom are not
 in them. A change that would move them (a swatch, a grade or the mapper) is the lead's call.
 
 Re-read with `tools/node_modules/.bin/tsx tools/src/tone_map_team_colours.ts --write`, which rewrites everything under the
-marker and keeps this head. Nothing gates the figures, so this page goes stale when a swatch or a grade changes.
+marker and keeps this head. The floor is gated; the figures on this page are not, so it goes stale when a swatch or a grade
+changes.
 
 <!-- numbers: generated below -->
 
@@ -36,9 +38,9 @@ gate's (the sRGB swatch times the level); `1.8 linear` is the dusk team ring's g
 
 | levels | stage | readings | pushed under the floor | under it before and after | lost over a tenth | gained |
 |---|---|---|---|---|---|---|
-| 0.5, 0.75, 1 | ACES (day) | 36 | 0 | 0 | 5 | 28 |
-| 0.5, 0.75, 1 | ACES + dawn | 36 | 1 | 0 | 4 | 29 |
-| 0.5, 0.75, 1 | ACES + dusk | 36 | 0 | 0 | 5 | 27 |
+| 0.5, 0.75, 1 | ACES (day) | 36 | 0 | 0 | 4 | 29 |
+| 0.5, 0.75, 1 | ACES + dawn | 36 | 0 | 0 | 4 | 29 |
+| 0.5, 0.75, 1 | ACES + dusk | 36 | 0 | 0 | 4 | 28 |
 | 1.8 linear | ACES (day) | 12 | 0 | 0 | 7 | 2 |
 | 1.8 linear | ACES + dawn | 12 | 0 | 0 | 9 | 1 |
 | 1.8 linear | ACES + dusk | 12 | 0 | 0 | 10 | 1 |
@@ -51,15 +53,15 @@ gate's (the sRGB swatch times the level); `1.8 linear` is the dusk team ring's g
 | default | 1.8 linear | kedem/hostile | plain | 123.0 | 105.7 (-14%) | 105.4 (-14%) | 101.4 (-18%) |
 | default | 1.8 linear | kedem/neutral | plain | 148.3 | 89.0 (-40%) | 92.9 (-37%) | 87.8 (-41%) |
 | default | 1.8 linear | hostile/neutral | plain | 97.3 | 68.4 (-30%) | 65.2 (-33%) | 61.1 (-37%) |
-| deuteranopia | 1 | kedem/neutral | plain | 125.0 | 101.3 (-19%) | 108.6 (-13%) | 101.1 (-19%) |
-| deuteranopia | 1 | hostile/neutral | plain | 67.6 | 61.6 | 60.9 | 55.6 (-18%) |
-| deuteranopia | 1 | kedem/neutral | deuteranopia | 126.4 | 104.4 (-17%) | 112.0 (-11%) | 105.2 (-17%) |
-| deuteranopia | 1 | hostile/neutral | deuteranopia | 33.6 | 28.9 (-14%) | 23.6 ! (-30%) | 26.4 (-21%) |
+| deuteranopia | 1 | kedem/neutral | plain | 112.3 | 86.5 (-23%) | 95.2 (-15%) | 88.4 (-21%) |
+| deuteranopia | 1 | hostile/neutral | plain | 66.9 | 64.7 | 62.6 | 58.8 (-12%) |
+| deuteranopia | 1 | kedem/neutral | deuteranopia | 114.9 | 90.6 (-21%) | 99.4 (-14%) | 93.1 (-19%) |
+| deuteranopia | 1 | hostile/neutral | deuteranopia | 34.5 | 39.7 | 30.5 (-12%) | 35.4 |
 | deuteranopia | 1.8 linear | kedem/hostile | plain | 132.9 | 113.6 (-15%) | 114.4 (-14%) | 112.7 (-15%) |
-| deuteranopia | 1.8 linear | kedem/neutral | plain | 132.7 | 77.9 (-41%) | 85.0 (-36%) | 80.0 (-40%) |
-| deuteranopia | 1.8 linear | hostile/neutral | plain | 71.3 | 54.0 (-24%) | 48.8 (-32%) | 48.6 (-32%) |
+| deuteranopia | 1.8 linear | kedem/neutral | plain | 110.3 | 66.0 (-40%) | 74.0 (-33%) | 69.5 (-37%) |
+| deuteranopia | 1.8 linear | hostile/neutral | plain | 70.9 | 61.8 (-13%) | 54.9 (-23%) | 55.8 (-21%) |
 | deuteranopia | 1.8 linear | kedem/hostile | deuteranopia | 128.0 | 109.4 (-15%) | 104.5 (-18%) | 105.5 (-18%) |
-| deuteranopia | 1.8 linear | kedem/neutral | deuteranopia | 132.9 | 81.9 (-38%) | 87.2 (-34%) | 83.1 (-37%) |
+| deuteranopia | 1.8 linear | kedem/neutral | deuteranopia | 112.7 | 69.9 (-38%) | 76.1 (-32%) | 72.1 (-36%) |
 | protanopia | 1 | kedem/neutral | plain | 125.0 | 101.3 (-19%) | 108.6 (-13%) | 101.1 (-19%) |
 | protanopia | 1 | hostile/neutral | plain | 67.6 | 61.6 | 60.9 | 55.6 (-18%) |
 | protanopia | 1 | kedem/neutral | protanopia | 127.3 | 99.6 (-22%) | 107.4 (-16%) | 98.5 (-23%) |
@@ -94,29 +96,29 @@ gate's (the sRGB swatch times the level); `1.8 linear` is the dusk team ring's g
 | default | 1.8 linear | kedem/neutral | plain | 148.3 | 89.0 (-40%) | 92.9 (-37%) | 87.8 (-41%) |
 | default | 1.8 linear | hostile/neutral | plain | 97.3 | 68.4 (-30%) | 65.2 (-33%) | 61.1 (-37%) |
 | deuteranopia | 0.5 | kedem/hostile | plain | 67.8 | 67.8 | 67.0 | 64.2 |
-| deuteranopia | 0.5 | kedem/neutral | plain | 71.8 | 86.5 | 89.4 | 85.9 |
-| deuteranopia | 0.5 | hostile/neutral | plain | 38.3 | 51.3 | 52.1 | 49.4 |
+| deuteranopia | 0.5 | kedem/neutral | plain | 64.5 | 80.0 | 84.8 | 79.5 |
+| deuteranopia | 0.5 | hostile/neutral | plain | 38.3 | 50.1 | 51.1 | 47.7 |
 | deuteranopia | 0.5 | kedem/hostile | deuteranopia | 64.8 | 66.1 | 66.4 | 64.5 |
-| deuteranopia | 0.5 | kedem/neutral | deuteranopia | 73.0 | 86.4 | 89.7 | 86.5 |
-| deuteranopia | 0.5 | hostile/neutral | deuteranopia | 18.7 ! | 28.9 | 30.6 | 30.2 |
+| deuteranopia | 0.5 | kedem/neutral | deuteranopia | 66.4 | 80.7 | 85.6 | 80.8 |
+| deuteranopia | 0.5 | hostile/neutral | deuteranopia | 20.3 ! | 28.1 | 29.8 | 29.1 |
 | deuteranopia | 0.75 | kedem/hostile | plain | 92.0 | 100.9 | 104.3 | 99.3 |
-| deuteranopia | 0.75 | kedem/neutral | plain | 98.6 | 108.2 | 113.1 | 107.6 |
-| deuteranopia | 0.75 | hostile/neutral | plain | 53.1 | 63.5 | 62.2 | 58.2 |
+| deuteranopia | 0.75 | kedem/neutral | plain | 88.2 | 95.5 | 103.2 | 96.3 |
+| deuteranopia | 0.75 | hostile/neutral | plain | 52.5 | 63.3 | 60.9 | 57.3 |
 | deuteranopia | 0.75 | kedem/hostile | deuteranopia | 86.9 | 96.5 | 97.1 | 96.6 |
-| deuteranopia | 0.75 | kedem/neutral | deuteranopia | 99.9 | 109.3 | 115.1 | 110.1 |
-| deuteranopia | 0.75 | hostile/neutral | deuteranopia | 26.2 | 29.2 | 29.5 | 29.1 |
+| deuteranopia | 0.75 | kedem/neutral | deuteranopia | 90.7 | 97.6 | 106.3 | 99.8 |
+| deuteranopia | 0.75 | hostile/neutral | deuteranopia | 27.5 | 31.5 | 28.9 | 30.6 |
 | deuteranopia | 1 | kedem/hostile | plain | 114.6 | 115.3 | 121.3 | 115.4 |
-| deuteranopia | 1 | kedem/neutral | plain | 125.0 | 101.3 (-19%) | 108.6 (-13%) | 101.1 (-19%) |
-| deuteranopia | 1 | hostile/neutral | plain | 67.6 | 61.6 | 60.9 | 55.6 (-18%) |
+| deuteranopia | 1 | kedem/neutral | plain | 112.3 | 86.5 (-23%) | 95.2 (-15%) | 88.4 (-21%) |
+| deuteranopia | 1 | hostile/neutral | plain | 66.9 | 64.7 | 62.6 | 58.8 (-12%) |
 | deuteranopia | 1 | kedem/hostile | deuteranopia | 108.4 | 111.6 | 110.6 | 109.6 |
-| deuteranopia | 1 | kedem/neutral | deuteranopia | 126.4 | 104.4 (-17%) | 112.0 (-11%) | 105.2 (-17%) |
-| deuteranopia | 1 | hostile/neutral | deuteranopia | 33.6 | 28.9 (-14%) | 23.6 ! (-30%) | 26.4 (-21%) |
+| deuteranopia | 1 | kedem/neutral | deuteranopia | 114.9 | 90.6 (-21%) | 99.4 (-14%) | 93.1 (-19%) |
+| deuteranopia | 1 | hostile/neutral | deuteranopia | 34.5 | 39.7 | 30.5 (-12%) | 35.4 |
 | deuteranopia | 1.8 linear | kedem/hostile | plain | 132.9 | 113.6 (-15%) | 114.4 (-14%) | 112.7 (-15%) |
-| deuteranopia | 1.8 linear | kedem/neutral | plain | 132.7 | 77.9 (-41%) | 85.0 (-36%) | 80.0 (-40%) |
-| deuteranopia | 1.8 linear | hostile/neutral | plain | 71.3 | 54.0 (-24%) | 48.8 (-32%) | 48.6 (-32%) |
+| deuteranopia | 1.8 linear | kedem/neutral | plain | 110.3 | 66.0 (-40%) | 74.0 (-33%) | 69.5 (-37%) |
+| deuteranopia | 1.8 linear | hostile/neutral | plain | 70.9 | 61.8 (-13%) | 54.9 (-23%) | 55.8 (-21%) |
 | deuteranopia | 1.8 linear | kedem/hostile | deuteranopia | 128.0 | 109.4 (-15%) | 104.5 (-18%) | 105.5 (-18%) |
-| deuteranopia | 1.8 linear | kedem/neutral | deuteranopia | 132.9 | 81.9 (-38%) | 87.2 (-34%) | 83.1 (-37%) |
-| deuteranopia | 1.8 linear | hostile/neutral | deuteranopia | 27.8 | 37.8 | 29.3 | 33.2 |
+| deuteranopia | 1.8 linear | kedem/neutral | deuteranopia | 112.7 | 69.9 (-38%) | 76.1 (-32%) | 72.1 (-36%) |
+| deuteranopia | 1.8 linear | hostile/neutral | deuteranopia | 36.1 | 50.4 | 40.1 | 44.6 |
 | protanopia | 0.5 | kedem/hostile | plain | 67.8 | 67.8 | 67.0 | 64.2 |
 | protanopia | 0.5 | kedem/neutral | plain | 71.8 | 86.5 | 89.4 | 85.9 |
 | protanopia | 0.5 | hostile/neutral | plain | 38.3 | 51.3 | 52.1 | 49.4 |
