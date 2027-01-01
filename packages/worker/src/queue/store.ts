@@ -3,7 +3,9 @@
  * and an ENTRY is never here: it lives in its socket's attachment. What is held:
  *   - `member`: the started count (a member leaves the newcomer pool at 5; the row stays at 5, see below), the cooldown and its rung
  *     on the ladder (GH-2723), when the member last dodged an offer at `found` (`dodged_at`, GH-2763), and the UTC day of a missed
- *     Accept that cost no wait (`missed_day`, GH-2250), cleared by the first sweep after that day;
+ *     Accept that cost no wait (`missed_day`, GH-2250), cleared by the first sweep after that day. `at`, when the row was last
+ *     written, a cooldown and a dodge are cleared by the first sweep an hour after them; the count ages by `started_day`, the UTC
+ *     day of the last STARTED match, so nothing else a member does is kept with it;
  *   - `offer`: a minted room, by `offerId`, with the two member hashes by seat and `busy_until`. It IS `busy`: a member in an
  *     offer whose `busy_until` has not passed cannot queue. One row a pairing, written in the step that tells both seats `matched` (GH-2234 N1: never before, so a restart mid-mint leaves none);
  *   - `nonce`: a spent requeue nonce, 10 minutes.
@@ -11,20 +13,23 @@
  *
  * DEVIATION from the design's wording, forced by its own check ("the newcomer pool ends after 5 started matches even when every one
  * was voided"): the design deletes the started row when it reaches 5, but a deleted row reads as 0 and the member would be a
- * newcomer again. The row is kept at 5 and swept after `STARTED_KEEP_MS` without a new match (it holds a hash and a count).
+ * newcomer again. The row is kept at 5 and swept `STARTED_KEEP_DAYS` after the last match that started.
  */
 import type { DurableStorageLike } from '../do-types';
-import { dayOf } from '../rate-day';
+import { DAY_MS, dayOf } from '../rate-day';
 import { QUEUE_LIMITS } from './protocol';
 
-export const STARTED_KEEP_MS = 180 * 86_400_000;
+export const STARTED_KEEP_DAYS = 180;
+/** The day a count from before `started_day` ages from, the queue's first (16 Dec 2026): such a row's `at` may be a cooldown's time, and
+ *  its last match was no earlier. A count an older build wrote after a rollback reads the same. */
+export const FIRST_QUEUE_DAY = Date.UTC(2026, 11, 16) / DAY_MS;
 /** A cooldown row, and its rung on the ladder, is forgiven an hour after the last penalty. */
 export const COOLDOWN_KEEP_MS = 3_600_000;
 /** GH-2763 (the lead, 19 Dec): a dodge at `found` within this long of the member's previous one takes the decline cooldown. */
 export const DODGE_KEEP_MS = 3_600_000;
 
 const SCHEMA = [
-  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0, missed_day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+  'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0, missed_day INTEGER NOT NULL DEFAULT 0, started_day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS offer (id TEXT PRIMARY KEY, code TEXT NOT NULL, s0 TEXT NOT NULL, s1 TEXT NOT NULL, busy_until INTEGER NOT NULL, keep_until INTEGER NOT NULL, poll_at INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, outcome INTEGER NOT NULL DEFAULT 0, absent INTEGER NOT NULL DEFAULT 0, day INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
   'CREATE TABLE IF NOT EXISTS nonce (n TEXT PRIMARY KEY, until INTEGER NOT NULL) WITHOUT ROWID',
 ];
@@ -41,6 +46,23 @@ export interface OfferRow { id: string; code: string; s0: string; s1: string; bu
    *  one public match today for each of its two members UNTIL the check finds it ended without starting (`outcome` 2, the refund): the
    *  daily limit is counted from these rows, so it costs no row of its own. No address key is stored with it (the lead's ruling, 21 Dec). */
   day: number }
+
+/** What the sweep puts back to 0 or to a day on a `member` row that stays: one UPDATE, so one write a row. The three numbers are the
+ *  sweep's own whole numbers, written into the statement. */
+function dropRunOut(today: number, old: number, aged: number): string {
+  const ladder = QUEUE_LIMITS.cooldownLadderMs;
+  const miss = `(missed_day > 0 AND missed_day < ${today})`;
+  const dodge = `(dodged_at > 0 AND dodged_at <= ${old})`;
+  // From the PENALTY, as `nextRung` counts the hour: `cd_until` less its rung's length (no rung, or one past the top, as the top).
+  const length = `CASE rung ${ladder.map((ms, i) => `WHEN ${i + 1} THEN ${ms}`).join(' ')} ELSE ${Math.max(...ladder)} END`;
+  const cooldown = `(cd_until > 0 AND cd_until - ${length} <= ${old})`;
+  // The last started match's day as the row keeps it: 0 for no count and for one that has aged out.
+  const day = `(CASE WHEN started = 0 OR (started_day > 0 AND started_day <= ${aged}) THEN 0 WHEN started_day = 0 THEN ${FIRST_QUEUE_DAY} ELSE started_day END)`;
+  const clear = (col: string, when: string): string => `${col} = CASE WHEN ${when} THEN 0 ELSE ${col} END`;
+  return `UPDATE member SET ${clear('missed_day', miss)}, ${clear('dodged_at', dodge)}, ${clear('cd_until', cooldown)}, ${clear('rung', cooldown)},
+      at = CASE WHEN at <= ${old} THEN ${day} * ${DAY_MS} ELSE at END, ${clear('started', `${day} = 0`)}, started_day = ${day}
+    WHERE ${miss} OR ${dodge} OR ${cooldown} OR (at <= ${old} AND at <> ${day} * ${DAY_MS}) OR started_day <> ${day}`;
+}
 
 export class QueueStore {
   private ready = false;
@@ -65,6 +87,10 @@ export class QueueStore {
       try { this.storage.sql.exec('SELECT missed_day FROM member LIMIT 0'); } catch {
         this.storage.sql.exec('ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0');
       }
+      // GH-2250: likewise `started_day`; the first sweep gives a count from before it `FIRST_QUEUE_DAY`.
+      try { this.storage.sql.exec('SELECT started_day FROM member LIMIT 0'); } catch {
+        this.storage.sql.exec('ALTER TABLE member ADD COLUMN started_day INTEGER NOT NULL DEFAULT 0');
+      }
       // GH-2892: likewise the day's public count. A row from before it has day 0 (never counted, swept as before).
       try { this.storage.sql.exec('SELECT day FROM offer LIMIT 0'); } catch {
         this.storage.sql.exec('ALTER TABLE offer ADD COLUMN day INTEGER NOT NULL DEFAULT 0');
@@ -88,19 +114,20 @@ export class QueueStore {
   /** The newcomer facts in ONE read: the started count and the cooldown. */
   standing(h: string): { started: number; cooldownUntil: number; at: number } {
     const r = this.sql('SELECT started, cd_until, at FROM member WHERE h = ?', h)[0];
-    // `at`: when the row was last written (a cooldown, a started match or a dodge at found set it to now), 0 for no row.
+    // `at`: when the row was last written (a cooldown, a started match, a dodge at found or a miss set it to now), 0 for no row. An hour
+    // later the sweep puts it back to the start of the last match's day: a waiting token lives `tokenMs`, far less than that hour.
     return { started: typeof r?.started === 'number' ? r.started : 0, cooldownUntil: typeof r?.cd_until === 'number' ? r.cd_until : 0, at: typeof r?.at === 'number' ? r.at : 0 };
   }
   /** A match started: the count rises by one, saturating at `cap`. */
   addStarted(h: string, now: number, cap: number): void {
-    this.sql('INSERT INTO member (h, started, at) VALUES (?, 1, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?', h, now, cap, now);
+    this.sql('INSERT INTO member (h, started, at, started_day) VALUES (?, 1, ?, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?, started_day = ?', h, now, dayOf(now), cap, now, dayOf(now));
   }
   /** GH-2668: a member who went away holding an open offer (a close, a second socket's join, a `leave`). `at` moves to now, so a
    *  waiting token issued before it restores no wait (section 3.1 (b)), and `dodged_at` to now. GH-2763 (the lead, 19 Dec): the
    *  FIRST dodge is free; one within `DODGE_KEEP_MS` of the previous one takes the decline cooldown, the ladder's next rung, in
    *  the same write. Returns the end of that cooldown, or 0 for a free dodge. A corrupt `dodged_at` (not a non-negative integer)
-   *  fails CLOSED: it reads as a dodge just now. One read and one write, both in the object's SQLite. The row is swept as a
-   *  decline's is: an hour after `at` (which a dodge also sets), so a swept row's last dodge was over an hour ago. */
+   *  fails CLOSED: it reads as a dodge just now. One read and one write, both in the object's SQLite. The sweep
+   *  clears it an hour after, as a decline, so a swept dodge was over an hour ago. */
   dodge(h: string, now: number): number {
     const r = this.sql('SELECT cd_until, rung, dodged_at FROM member WHERE h = ?', h)[0];
     const prev = r === undefined ? 0 : typeof r.dodged_at === 'number' && Number.isInteger(r.dodged_at) && r.dodged_at >= 0 ? r.dodged_at : now;
@@ -220,10 +247,14 @@ export class QueueStore {
   sweep(now: number): boolean {
     this.sql('DELETE FROM nonce WHERE until <= ?', now);
     // A room is kept past its rematch hold for the rest of its UTC day: it is the day's public count (`publicToday`).
-    this.sql('DELETE FROM offer WHERE keep_until <= ? AND day < ?', now, Math.floor(now / 86_400_000));
-    // A free miss is remembered for its day and no longer: until then it keeps the row, after it the day goes from a row that stays.
-    this.sql('DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ? AND missed_day < ?) OR at <= ?', now, now - COOLDOWN_KEEP_MS, dayOf(now), now - STARTED_KEEP_MS);
-    this.sql('UPDATE member SET missed_day = 0 WHERE missed_day > 0 AND missed_day < ?', dayOf(now));
+    this.sql('DELETE FROM offer WHERE keep_until <= ? AND day < ?', now, dayOf(now));
+    // A member's row goes once nothing in it is still needed. What stays with a row that does not go is dropped from it as it runs out, in one
+    // write: a free miss with its day; a cooldown with its rung, and a dodge, an hour after them (`nextRung` and `dodge` read a 0 as they
+    // read one that old); and `at`, an hour after it was set, back to the start of the last match's day, so it tells no other time. The
+    // count goes `STARTED_KEEP_DAYS` after that day, whatever else the row holds.
+    const today = dayOf(now), old = now - COOLDOWN_KEEP_MS, aged = today - STARTED_KEEP_DAYS;
+    this.sql('DELETE FROM member WHERE (started = 0 OR (started_day > 0 AND started_day <= ?)) AND cd_until <= ? AND at <= ? AND missed_day < ?', aged, now, old, today);
+    this.sql(dropRunOut(today, old, aged));
     const left = this.sql('SELECT (SELECT COUNT(*) FROM nonce) + (SELECT COUNT(*) FROM offer WHERE keep_until > ?) + (SELECT COUNT(*) FROM member) AS n', now)[0];
     this.dirty = typeof left?.n === 'number' && left.n > 0;
     return this.dirty;

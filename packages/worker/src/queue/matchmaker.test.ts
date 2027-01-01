@@ -2189,6 +2189,7 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
       'ALTER TABLE member ADD COLUMN rung INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0',
       'ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0',
+      'ALTER TABLE member ADD COLUMN started_day INTEGER NOT NULL DEFAULT 0',
     ]);
     // The table deployed with GH-2723 has `rung` and lacks `dodged_at`: one ALTER, and its rows read as never having dodged.
     const ladderTable = new SqliteStorage();
@@ -2196,7 +2197,7 @@ describe('GH-2723 (R5 reads): the relative `ms`, a corrupt rung, the sweep, the 
     ladderTable.sql.exec('INSERT INTO member (h, at) VALUES (?, ?)', 'm', T0 - MIN);
     const ladder = wrap(ladderTable, false);
     expect(new QueueStore(ladder.s).dodge('m', T0), 'an old row has never dodged: its first dodge is free').toBe(0);
-    expect(ladder.seen.filter((x) => /^ALTER/i.test(x))).toEqual(['ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0']);
+    expect(ladder.seen.filter((x) => /^ALTER/i.test(x))).toEqual(['ALTER TABLE member ADD COLUMN dodged_at INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE member ADD COLUMN missed_day INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE member ADD COLUMN started_day INTEGER NOT NULL DEFAULT 0']);
     const bad = wrap(oldTable(), true);
     expect(() => new QueueStore(bad.s).setCooldown('m', T0)).toThrow(/disk I\/O/);
   });
@@ -2481,5 +2482,151 @@ describe('GH-2250: the first missed Accept of a day carries no wait (the lead, 2
     const before = q.state.storage.rowsWritten - q.state.storage.alarmsSet;
     await q.mm.webSocketClose(A.ws as unknown as WebSocket);
     expect(q.state.storage.rowsWritten - q.state.storage.alarmsSet - before).toBe(1);
+  });
+});
+
+describe('GH-2250: the hourly clean-up drops miss and cooldown times once they have run out', () => {
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  const day0 = Math.floor(T0 / DAY);
+  const midnight = (day0 + 1) * DAY;
+  type Row = { h: string; started: number; cd_until: number; at: number; rung: number; dodged_at: number; missed_day: number; started_day: number };
+  const open = () => {
+    const storage = new SqliteStorage();
+    const store = new QueueStore(storage);
+    return { storage, store, row: (h = 'm'): Row | undefined => ((storage.dump().member ?? []) as unknown as Row[]).find((r) => r.h === h) };
+  };
+  /** A row that holds a count of `n` from a match on day `d`, and nothing else. */
+  const only = (n: number, d: number) => ({ h: 'm', started: n, cd_until: 0, at: d * DAY, rung: 0, dodged_at: 0, missed_day: 0, started_day: d });
+
+  it('a miss, the end of its day, a sweep: the whole row of a member who has played tells no time of the miss', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    store.miss('m', T0);
+    store.sweep(midnight + HOUR);
+    expect(Object.values(row() ?? {}), 'the time of the miss, or its day').not.toEqual(expect.arrayContaining([T0]));
+    expect(Object.values(row() ?? {})).not.toContain(day0);
+    expect(row()).toEqual(only(1, day0 - 3));
+  });
+
+  it('the time of the miss goes after an hour and the day stays until it is over, with or without a match played', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    store.miss('m', T0);
+    store.miss('new', T0);
+    store.sweep(T0 + HOUR - 1);
+    expect([row()?.at, row('new')?.at], 'inside the hour').toEqual([T0, T0]);
+    store.sweep(T0 + HOUR);
+    expect(row()).toEqual({ ...only(1, day0 - 3), missed_day: day0 });
+    expect(row('new')).toEqual({ ...only(0, 0), h: 'new', missed_day: day0 });
+    expect(store.miss('new', T0 + 2 * HOUR), 'the second that day still waits').toBe(T0 + 2 * HOUR + MIN);
+  });
+
+  it.each(['cooldown', 'dodge'] as const)('a %s is whole for its hour, and then gone', (what) => {
+    const { store, row } = open();
+    store.addStarted('m', T0 - 3 * DAY, 5);
+    const penalty = (now: number): number => (what === 'cooldown' ? store.setCooldown('m', now) : store.dodge('m', now));
+    penalty(T0 - MIN);
+    penalty(T0);
+    const held = row();
+    store.sweep(T0 + HOUR - 1);
+    expect(row(), 'a millisecond before its hour is up').toEqual(held);
+    expect(held?.at).toBe(T0);
+    store.sweep(T0 + HOUR);
+    expect(row()).toEqual(only(1, day0 - 3));
+  });
+
+  it('the ladder climbs for the full hour from the last penalty, whatever was swept in between', () => {
+    const { store } = open();
+    store.addStarted('m', T0, 5);
+    store.setCooldown('m', T0);
+    store.setCooldown('m', T0 + 10 * MIN);
+    store.sweep(T0 + HOUR);   // an hour from the first penalty, 50 minutes from the last
+    store.sweep(T0 + 70 * MIN - 1);
+    const last = T0 + 70 * MIN - 1;
+    expect(store.setCooldown('m', last) - last, 'the third rung').toBe(4 * MIN);
+    store.sweep(last + HOUR);
+    expect(store.setCooldown('m', last + HOUR) - last - HOUR, 'forgiven').toBe(MIN);
+  });
+
+  it('a later match keeps no older cooldown, nor a later miss', () => {
+    for (const later of ['started', 'miss'] as const) {
+      const { store, row } = open();
+      store.addStarted('m', T0 - DAY, 5);
+      store.setCooldown('m', T0);
+      store.dodge('m', T0 + 1);
+      const t = T0 + 50 * MIN;
+      if (later === 'started') store.addStarted('m', t, 5); else store.miss('m', t);
+      store.sweep(T0 + HOUR + 1);
+      expect(row(), later).toMatchObject({ cd_until: 0, rung: 0, dodged_at: 0, at: t });
+    }
+  });
+
+  it('the count ages by the day of its last match, 180 days, and by nothing after it', () => {
+    const { store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.addStarted('m', T0 + DAY, 5);
+    for (const d of [40, 100, 170, 180]) store.miss('m', T0 + d * DAY);
+    store.sweep(T0 + 180 * DAY + 2 * HOUR);
+    expect(row(), 'the 180th day after the first match, 179 after the last').toMatchObject({ started: 2, started_day: day0 + 1 });
+    const end = (day0 + 181) * DAY;
+    store.miss('m', end);
+    store.sweep(end + 1);
+    expect(row(), 'the count goes; the miss of that day is still held').toEqual({ ...only(0, 0), at: end, missed_day: day0 + 181 });
+    store.sweep(end + DAY + 1);
+    expect(row()).toBeUndefined();
+  });
+
+  it('a count with nothing beside it goes on its day, in one write', () => {
+    const { storage, store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.sweep(T0 + HOUR);
+    const before = storage.rowsWritten;
+    store.sweep((day0 + 180) * DAY - 1);
+    expect([row(), storage.rowsWritten - before], 'the day before: kept, and not written again').toEqual([only(1, day0), 0]);
+    store.sweep((day0 + 180) * DAY);
+    expect([row(), storage.rowsWritten - before]).toEqual([undefined, 1]);
+  });
+
+  it('a waiting token does not outlive the time that voids it', () => {
+    expect(QUEUE_LIMITS.tokenMs).toBeLessThan(COOLDOWN_KEEP_MS);
+  });
+
+  // The table as the release before this one made it, and the statements that release writes and sweeps with, as they stand there.
+  const LAST = {
+    table: 'CREATE TABLE IF NOT EXISTS member (h TEXT PRIMARY KEY, started INTEGER NOT NULL DEFAULT 0, cd_until INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, rung INTEGER NOT NULL DEFAULT 0, dodged_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID',
+    started: 'INSERT INTO member (h, started, at) VALUES (?, 1, ?) ON CONFLICT (h) DO UPDATE SET started = MIN(started + 1, ?), at = ?',
+    cooldown: 'INSERT INTO member (h, cd_until, at, rung) VALUES (?, ?, ?, ?) ON CONFLICT (h) DO UPDATE SET cd_until = ?, at = ?, rung = ?',
+    sweep: 'DELETE FROM member WHERE (started = 0 AND cd_until <= ? AND at <= ?) OR at <= ?',
+  };
+  const firstDay = Date.UTC(2026, 11, 16) / DAY;
+
+  it('rows of the release before are cleaned too: the count stays, and no time of a cooldown does', () => {
+    const storage = new SqliteStorage();
+    storage.sql.exec(LAST.table);
+    storage.sql.exec(LAST.started, 'm', T0 - DAY, 5, T0 - DAY);
+    storage.sql.exec(LAST.cooldown, 'm', T0 + MIN, T0, 1, T0 + MIN, T0, 1);
+    storage.sql.exec(LAST.cooldown, 'new', T0 + MIN, T0, 1, T0 + MIN, T0, 1);
+    const store = new QueueStore(storage);
+    expect(store.standing('m')).toEqual({ started: 1, cooldownUntil: T0 + MIN, at: T0 });
+    store.sweep(T0 + HOUR);
+    expect(storage.dump().member).toEqual([only(1, firstDay)]);
+  });
+
+  it('a rollback still works, and what it wrote is cleaned when this build is back', () => {
+    const { storage, store, row } = open();
+    store.addStarted('m', T0, 5);
+    store.miss('m', T0 + MIN);
+    store.sweep(T0 + HOUR + MIN);
+    const back = (now: number) => storage.sql.exec(LAST.sweep, now, now - HOUR, now - 180 * DAY);
+    back(T0 + 2 * HOUR);
+    expect(row()?.started, 'the count is there for the older build').toBe(1);
+    storage.sql.exec(LAST.started, 'm', T0 + 2 * HOUR, 5, T0 + 2 * HOUR);
+    storage.sql.exec(LAST.started, 'other', T0 + 2 * HOUR, 5, T0 + 2 * HOUR);
+    storage.sql.exec(LAST.cooldown, 'other', T0 + 3 * HOUR + MIN, T0 + 3 * HOUR, 1, T0 + 3 * HOUR + MIN, T0 + 3 * HOUR, 1);
+    new QueueStore(storage).sweep(midnight + 4 * HOUR);
+    expect(row()).toEqual(only(2, day0));
+    expect(row('other')).toEqual({ ...only(1, firstDay), h: 'other' });
   });
 });
