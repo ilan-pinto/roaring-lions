@@ -15,7 +15,7 @@ import { SURFACE_PARAMS, WET_SURFACE_PARAMS, setUnitSurfacePass, surfaceTableFor
 import { patchSunGlint } from './sun-glint';
 import { liftWoundedTemplate } from './wounded-read';
 import { RAIN_KDF_CONTRAST, RAIN_KDF_EXPOSURE, RAIN_KDF_RIM_GAIN, RAIN_KDF_RIM_POWER } from '../weather';
-import { exposureCurve, patchRainRim, rainReadNow, rimFactor, rimUniforms, setRainRead, setRainRimGain, treatedAlbedo } from './rain-rim';
+import { exposureCurve, patchRainRim, rainReadNow, rimFactor, rimUniforms, setRainEnemyRead, setRainRead, setRainRimGain, treatedAlbedo } from './rain-rim';
 
 /** The rim line, as a literal (not read from the module). */
 const RIM_ONLY_LINE =
@@ -30,6 +30,7 @@ const RIM_DECL = 'uniform vec3 uRimColor;\nuniform float uRimGain;\nuniform floa
 afterEach(() => {
   setUnitSurfacePass(true);
   setRainRead({ rimGain: 0, rimPower: 3, exposure: 6, contrast: 1.5 });
+  setRainEnemyRead({ rimGain: 0, rimPower: 3, exposure: 2.5, contrast: 1 });
 });
 
 /** A `GLTFLoader`-shaped result, one mesh per part (the `textured-infantry.test.ts` shape). */
@@ -101,15 +102,47 @@ describe('which template builds carry the rain rim', () => {
     for (const m of loadedMaterials) expect(hasRim(m)).toBe(false);
   });
 
-  it('an enemy and a civilian figure on the wet table are NOT rimmed (the ruling is KDF infantry)', () => {
-    for (const faction of ['enemy', 'civilian'] as const) {
-      const t = buildMeshUnitTemplate(sceneOf(PARTS), faction, 'x.glb', false, undefined, undefined, WET_SURFACE_PARAMS);
-      for (const m of t.materials) {
-        expect(hasRim(m)).toBe(false);
-        expect(marksOf(m)).toEqual({});
-      }
-      // ...but they DO take the wet roughness: the table reached them.
-      expect((t.materials[0] as THREE.MeshStandardMaterial).roughness).toBe(0.8);
+  it('a civilian figure on the wet table is NOT treated, and still takes the wet roughness', () => {
+    const t = buildMeshUnitTemplate(sceneOf(PARTS), 'civilian', 'x.glb', false, undefined, undefined, WET_SURFACE_PARAMS);
+    for (const m of t.materials) {
+      expect(hasRim(m)).toBe(false);
+      expect(marksOf(m)).toEqual({});
+    }
+    expect((t.materials[0] as THREE.MeshStandardMaterial).roughness).toBe(0.8);
+  });
+
+  it('GH-3059: an enemy figure takes the treatment in its OWN flavour and numbers, and a KDF write moves none of them', () => {
+    const t = buildMeshUnitTemplate(sceneOf(PARTS), 'enemy', 'x.glb', false, undefined, undefined, WET_SURFACE_PARAMS);
+    expect(t.materials.length).toBeGreaterThan(0);
+    for (const m of t.materials) {
+      expect(hasRim(m)).toBe(true);
+      expect(marksOf(m)).toEqual({ rlRainRim: true, rlRimFlavour: 'rain-enemy' });
+      const { uniforms } = compile(m);
+      expect([uniforms.uRainExposure.value, uniforms.uRainContrast.value, uniforms.uRimGain.value, uniforms.uRimPower.value]).toEqual([2.5, 1, 0, 3]);
+      setRainRead({ rimGain: 0.4, rimPower: 2, exposure: 9, contrast: 2 });
+      expect(uniforms.uRainExposure.value).toBe(2.5);
+      setRainEnemyRead({ rimGain: 0, rimPower: 3, exposure: 4, contrast: 1.2 });
+      expect([uniforms.uRainExposure.value, uniforms.uRainContrast.value]).toEqual([4, 1.2]);
+      expect(rainReadNow().exposure).toBe(9);
+      setUnitSurfacePass(false);
+      expect([uniforms.uRainExposure.value, uniforms.uRainContrast.value]).toEqual([1, 1]);
+      setUnitSurfacePass(true);
+      expect(uniforms.uRainExposure.value).toBe(4);
+      setRainEnemyRead({ rimGain: 0, rimPower: 3, exposure: 2.5, contrast: 1 });
+    }
+  });
+
+  it('GH-3059: a freshly loaded module ships the enemy at 2.5 and 1, rim off, and the KDF at its ruled 6 and 1.5', async () => {
+    vi.resetModules(); // the resets above write the knobs, so only a fresh module shows what ships
+    const fresh = await import('./rain-rim');
+    expect(fresh.rainEnemyReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 2.5, contrast: 1 });
+    expect(fresh.rainReadNow()).toEqual({ rimGain: 0, rimPower: 3, exposure: 6, contrast: 1.5 });
+  });
+
+  it('GH-3059: a dry enemy figure is built exactly as today (no hook, no mark)', () => {
+    for (const table of [undefined, SURFACE_PARAMS, surfaceTableFor('clear'), surfaceTableFor(undefined, true)]) {
+      const t = buildMeshUnitTemplate(sceneOf(PARTS), 'enemy', 'x.glb', false, undefined, undefined, table);
+      for (const m of t.materials) expect(hasRim(m)).toBe(false);
     }
   });
 
@@ -362,8 +395,8 @@ describe('the exposure and contrast (the readability treatment)', () => {
     expect(() => setRainRead({ rimGain: 0.2, rimPower: 3, exposure: 4, contrast: Number.NaN })).toThrow(/contrast/);
   });
 
-  it('a figure that is not a rim figure (an enemy, a vehicle, a dry KDF) has no exposure uniform', () => {
-    for (const [faction, table] of [['enemy', WET_SURFACE_PARAMS], ['kdf', SURFACE_PARAMS]] as const) {
+  it('a figure that is not a rim figure (a civilian, a dry KDF, a dry enemy) has no exposure uniform', () => {
+    for (const [faction, table] of [['civilian', WET_SURFACE_PARAMS], ['kdf', SURFACE_PARAMS], ['enemy', SURFACE_PARAMS]] as const) {
       const t = buildMeshUnitTemplate(sceneOf(PARTS), faction, 'x.glb', false, undefined, undefined, table);
       for (const m of t.materials) {
         const { fragmentShader, uniforms } = compile(m);
