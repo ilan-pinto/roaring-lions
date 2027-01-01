@@ -4451,7 +4451,7 @@ export class MissionRuntime {
    *
    * So the engine checks every body, and says which one.
    *
-   * Garrison stances are the one exemption, and the caller applies it: a unit
+   * Garrison stances are the one exemption (while the building stands, GH-3405), and the caller applies it: a unit
    * ordered into a building is entering it, not trapped in it, and posting a
    * squad at the doorway so it walks in is normal authoring — the spread of a
    * `count: 2` at the door legitimately puts the second body on the building's
@@ -4493,6 +4493,13 @@ export class MissionRuntime {
       shift?.set(k, near);
       free[near] = 0;
     }
+  }
+
+  /** GH-3405: has the building the author put on this tile come down? A garrison stance names that one, whatever was
+   *  raised on its rubble since. */
+  private stanceBuildingFell(b: readonly number[] | undefined): boolean {
+    const first = b === undefined ? -1 : this.sim.firstStructureOn(b[0] | 0, b[1] | 0);
+    return first >= 0 && this.sim.structures.alive[first] === 0;
   }
 
   private blockedSpawn(unitId: string, k: number, count: number, tx: number, ty: number): Error {
@@ -4942,7 +4949,10 @@ export class MissionRuntime {
     // ground it can move off.
     // A runtime spawn moves a body off ground play has closed (GH-3309, GH-3310); a placement at start never does.
     const shifted = soft ? new Map<number, number>() : undefined;
-    if (p.stance?.kind !== 'garrison' && tunnelIdx < 0 && !seated) {
+    // GH-3405: a garrison placement whose building has fallen will be refused, so its bodies stay where they spawn and
+    // need clear ground like everyone else's.
+    const walksIn = p.stance?.kind === 'garrison' && !this.stanceBuildingFell(p.stance.building);
+    if (!walksIn && tunnelIdx < 0 && !seated) {
       this.assertGroundClear(p.unit, bx, by, drawn.length, shifted);
     }
 
@@ -5019,7 +5029,10 @@ export class MissionRuntime {
         if (b === undefined) {
           throw new Error(`mission ${this.mission.id}: garrison stance for ${p.unit} needs "building"`);
         }
-        const s = this.sim.structureAt(b[0] | 0, b[1] | 0);
+        // GH-3405: the tile names the building the author put there. If that one fell before a run-time arrival, the order
+        // is still given and the sim refuses it with a reason, whatever was raised on the rubble since. A tile that never
+        // had a building is still an authoring error.
+        const s = this.stanceBuildingFell(b) ? this.sim.firstStructureOn(b[0] | 0, b[1] | 0) : this.sim.structureAt(b[0] | 0, b[1] | 0);
         if (s < 0) {
           throw new Error(
             `mission ${this.mission.id}: no building at (${b[0]},${b[1]}) for ${p.unit} to garrison`
