@@ -1,8 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "A change waiting to reach your account is sent as soon as your connection returns, not up to a minute later.",
-    "In the Garage and on Saves, keyboard focus stays put when your connection drops or returns."
-  ]
-}

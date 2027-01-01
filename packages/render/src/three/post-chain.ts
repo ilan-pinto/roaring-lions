@@ -90,6 +90,7 @@ import { QUALITY_PRESETS, type RenderQuality } from '../quality';
 import { OutputVignette } from './vignette-pass';
 import { OutputGrade } from './output-grade';
 import { AO_RADIUS_TILES, AO_RESOLUTION_SCALE, AO_SCALE, isAoOccluder, seededAoNoiseTexture } from './ao-occluder';
+import { AO_UPSAMPLE_GLSL, aoDepthPerUv, aoDepthTolerance } from './ao-upsample';
 import type { PostChainLike } from './post-chain-shared';
 
 // GH-943 P1 (T2): these moved to `./ao-occluder` (addon-free, shared with the node twin) and are re-exported so no importer moves.
@@ -130,6 +131,11 @@ export const PIXEL_RATIO_CAP = 2;
  * its alpha, the share of the opaque surface still visible through the FX drawn over it. Where no FX is, `a` is exactly 1 and the
  * factor is the stock shader's `mix(vec3(1.), ao, intensity)` to the bit, so a frame with no FX is byte-identical to before.
  *
+ * GH-3437, the upsample: the AO is a quarter of the frame, and a plain bilinear read gave a thin light edge the shade of the ground
+ * under it (dark dots, one a low-size texel). Where the four low-size taps around a pixel are not all at its depth, they are weighed
+ * by depth (`ao-upsample.ts`); where they are, the hardware value stands, so only depth edges change. `tSceneDepth` is the frame's
+ * depth, `tAoDepth` the AO's own G-buffer depth, and `depthTolerance` 0 (no depth handed over) is the plain read.
+ *
  * Why the multiply stays in the blend unit, and why `texelFetch`: measured on SwiftShader (the CI backend), 1280x720, FX hidden, a
  * composite that sampled the scene with `texture2D(tScene, vUv)` and multiplied in the shader moved 48 px by one level against the
  * stock blend (the interpolated `vUv` lands a hair off texel centres, and the filter mixes neighbours in); `texelFetch` cut that to 4 px,
@@ -137,12 +143,45 @@ export const PIXEL_RATIO_CAP = 2;
  */
 export const AO_COMPOSITE_FRAGMENT = /* glsl */ `
 uniform float intensity;
+uniform float depthTolerance;
 uniform sampler2D tDiffuse;
 uniform sampler2D tScene;
+uniform highp sampler2D tSceneDepth;
+uniform highp sampler2D tAoDepth;
+uniform highp sampler2D tAoNormal;
+uniform vec2 depthPerUv;
 varying vec2 vUv;
+${AO_UPSAMPLE_GLSL}
+// One low-size tap against this pixel (GH-3437): its depth, or failing that its surface (the AO G-buffer's view normal).
+float rlTapWeight(ivec2 tap, ivec2 size, float d) {
+  vec3 n = texelFetch(tAoNormal, tap, 0).xyz * 2.0 - 1.0;
+  vec2 off = (vUv - (vec2(tap) + 0.5) / vec2(size)) * depthPerUv;
+  return rlAoTapWeight(d, texelFetch(tAoDepth, tap, 0).x, depthTolerance, off.x, off.y, n.x, n.y, n.z);
+}
 void main() {
   float a = texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).a;
   vec3 ao = texture2D(tDiffuse, vUv).rgb;
+  if (depthTolerance > 0.0) {
+    ivec2 last = textureSize(tAoDepth, 0) - 1;
+    vec2 at = vUv * vec2(last + 1) - 0.5;
+    ivec2 lo = clamp(ivec2(floor(at)), ivec2(0), last);
+    ivec2 hi = clamp(ivec2(floor(at)) + 1, ivec2(0), last);
+    float d = texelFetch(tSceneDepth, ivec2(gl_FragCoord.xy), 0).x;
+    float w00 = rlAoDepthWeight(d, texelFetch(tAoDepth, lo, 0).x, depthTolerance);
+    float w10 = rlAoDepthWeight(d, texelFetch(tAoDepth, ivec2(hi.x, lo.y), 0).x, depthTolerance);
+    float w01 = rlAoDepthWeight(d, texelFetch(tAoDepth, ivec2(lo.x, hi.y), 0).x, depthTolerance);
+    float w11 = rlAoDepthWeight(d, texelFetch(tAoDepth, hi, 0).x, depthTolerance);
+    if (min(min(w00, w10), min(w01, w11)) < 1.0) {
+      w00 = rlTapWeight(lo, last + 1, d);
+      w10 = rlTapWeight(ivec2(hi.x, lo.y), last + 1, d);
+      w01 = rlTapWeight(ivec2(lo.x, hi.y), last + 1, d);
+      w11 = rlTapWeight(hi, last + 1, d);
+      ao = vec3(rlAoUpsample(ao.r, fract(at.x), fract(at.y),
+        texelFetch(tDiffuse, lo, 0).r, texelFetch(tDiffuse, ivec2(hi.x, lo.y), 0).r,
+        texelFetch(tDiffuse, ivec2(lo.x, hi.y), 0).r, texelFetch(tDiffuse, hi, 0).r,
+        w00, w10, w01, w11));
+    }
+  }
   gl_FragColor = vec4(mix(vec3(1.0), ao, intensity * a), 1.0);
 }
 `;
@@ -158,6 +197,11 @@ export function createAoCompositeMaterial(): THREE.ShaderMaterial {
     uniforms: {
       tDiffuse: { value: null },
       tScene: { value: null },
+      tSceneDepth: { value: null },
+      tAoDepth: { value: null },
+      tAoNormal: { value: null },
+      depthPerUv: { value: new THREE.Vector2() },
+      depthTolerance: { value: 0 },
       intensity: { value: 1.0 },
     },
     vertexShader: GTAOBlendShader.vertexShader,
@@ -177,6 +221,11 @@ export function createAoCompositeMaterial(): THREE.ShaderMaterial {
 
 class WorldGTAOPass extends GTAOPass {
   private readonly resolutionScale: number;
+  /** The depth of the frame this pass composites onto, set by the chain that slots it (GH-3437). Null: the plain upsample. */
+  sceneDepth: (() => THREE.DepthTexture | null) | null = null;
+  /** The G-buffer's material for a mesh the frame draws two-sided (GH-3437): the override is front-faced, and a textured Meshy hull,
+   *  whose winding is not all outward, was drawn with holes, so its panels took the shade of what lay under them. */
+  private readonly twoSidedNormal = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, blending: THREE.NoBlending });
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, resolutionScale: number) {
     super(scene, camera, Math.max(1, Math.round(width * resolutionScale)), Math.max(1, Math.round(height * resolutionScale)));
@@ -192,6 +241,12 @@ class WorldGTAOPass extends GTAOPass {
     // is replaced by a shader that reads the scene itself. Same two full-screen draws as before (the base still runs its copy).
     this.blendMaterial.dispose();
     this.blendMaterial = createAoCompositeMaterial();
+    this.twoSidedNormal.allowOverride = false;
+  }
+
+  override dispose(): void {
+    this.twoSidedNormal.dispose();
+    super.dispose();
   }
 
   override setSize(width: number, height: number): void {
@@ -199,6 +254,31 @@ class WorldGTAOPass extends GTAOPass {
       Math.max(1, Math.round(width * this.resolutionScale)),
       Math.max(1, Math.round(height * this.resolutionScale))
     );
+  }
+
+  /**
+   * GH-3437: hands the composite the frame's depth. After the fog pass has swapped, that depth is attached to the very buffer the
+   * composite draws into, and sampling it there is a WebGL2 feedback loop (the draw is dropped). So it is copied into the OTHER
+   * composer target's depth texture, which nothing reads at this point of the frame: a depth blit, no new memory. With no fog pass
+   * the depth is already on the read buffer and is sampled where it is.
+   */
+  private bindUpsampleDepth(
+    renderer: THREE.WebGLRenderer,
+    writeBuffer: THREE.WebGLRenderTarget,
+    readBuffer: THREE.WebGLRenderTarget
+  ): void {
+    const uniforms = this.blendMaterial.uniforms;
+    let depth = this.sceneDepth?.() ?? null;
+    if (depth !== null && depth === writeBuffer.depthTexture) {
+      const spare = readBuffer.depthTexture;
+      if (spare !== null) renderer.copyTextureToTexture(depth, spare);
+      depth = spare;
+    }
+    uniforms.tSceneDepth.value = depth;
+    uniforms.tAoDepth.value = this.depthTexture;
+    uniforms.tAoNormal.value = this.normalTexture;
+    aoDepthPerUv(this.camera, uniforms.depthPerUv.value as THREE.Vector2);
+    uniforms.depthTolerance.value = depth === null ? 0 : aoDepthTolerance(this.camera, this.height);
   }
 
   /**
@@ -252,18 +332,25 @@ class WorldGTAOPass extends GTAOPass {
       }
       // GH-1225 slice 2: a cut building's mesh occludes through the cut's mask material (`allowOverride` false), so the
       // override cannot draw its walls back over the units inside. Put back in `finally`, like the hidden set.
+      const mesh = object as THREE.Mesh;
+      if (!object.visible || !mesh.isMesh) return;
       const cutAo = (object.userData as { rlCutAo?: THREE.Material }).rlCutAo;
-      if (cutAo !== undefined && object.visible && (object as THREE.Mesh).isMesh) {
-        const mesh = object as THREE.Mesh;
-        swapped.push([mesh, mesh.material]);
-        mesh.material = cutAo;
+      const own = mesh.material;
+      // The ground is left to the override though the frame draws it two-sided (`rlAoOneSided`, `terrain/mesh.ts`).
+      const bothSides = (m: THREE.Material): boolean => m.side === THREE.DoubleSide && (m as { rlAoOneSided?: boolean }).rlAoOneSided !== true;
+      const twoSided = Array.isArray(own) ? own.some(bothSides) : bothSides(own);
+      const stand = cutAo ?? (twoSided ? this.twoSidedNormal : undefined);
+      if (stand !== undefined) {
+        swapped.push([mesh, own]);
+        mesh.material = stand;
       }
     });
-    renderer.shadowMap.autoUpdate = false;
-    // The composite reads the scene colour from the READ buffer: the base draws into the write buffer, which it has just filled with a
-    // copy of it, and a target cannot be sampled while it is drawn to.
-    this.blendMaterial.uniforms.tScene.value = readBuffer.texture;
     try {
+      this.bindUpsampleDepth(renderer, writeBuffer, readBuffer);
+      renderer.shadowMap.autoUpdate = false;
+      // The composite reads the scene colour from the READ buffer: the base draws into the write buffer, which it has just filled with a
+      // copy of it, and a target cannot be sampled while it is drawn to.
+      this.blendMaterial.uniforms.tScene.value = readBuffer.texture;
       super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
     } finally {
       renderer.shadowMap.autoUpdate = shadowAutoUpdate;
@@ -468,6 +555,15 @@ export function createPostChain(
   let aoPass: Pass | null = null;
   let bloomPass: Pass | null = null;
 
+  // GH-3437: which of the two targets holds the frame's depth changes with what the chain swapped, so it is read off the render
+  // pass each frame and handed to the AO pass.
+  let sceneDepth: THREE.DepthTexture | null = null;
+  const drawScene = renderPass.render.bind(renderPass);
+  renderPass.render = (r, writeBuffer, readBuffer, deltaTime, maskActive): void => {
+    sceneDepth = readBuffer.depthTexture;
+    drawScene(r, writeBuffer, readBuffer, deltaTime, maskActive);
+  };
+
   const rebuild = (): void => {
     composer.passes.length = 0;
     composer.addPass(renderPass);
@@ -507,6 +603,7 @@ export function createPostChain(
     },
     setAoPass(pass) {
       aoPass = pass;
+      if (pass instanceof WorldGTAOPass) pass.sceneDepth = () => sceneDepth;
       rebuild();
     },
     setBloomPass(pass) {

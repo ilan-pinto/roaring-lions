@@ -1,11 +1,12 @@
 /**
- * GH-3245: a prisoner wears a NEUTRAL ring and no enemy marker; a pinned enemy who still fights keeps both of his.
+ * GH-3245 and GH-3251: a prisoner wears a NEUTRAL ring and no enemy marker; a pinned enemy who still fights keeps both of his.
  *
  * Through the REAL `updateOverlays`, on `ThreeRenderer.selection-ring.test.ts`'s fixture. The prisoner is made by the sim's
  * own rule (`enableSurrender`: a broken man our squad stands beside), never by writing the column. The two men are the same
  * type on the same side, two tiles apart, so nothing but the surrender can part them. The colours are literals.
  */
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import { Sim, encodeSim, fx, restoreSim, type UnitTypeJson } from '@lions/sim';
 import type { RendererOptions, TerrainTones } from '../api';
 import { ThreeRenderer } from './ThreeRenderer';
@@ -21,6 +22,7 @@ vi.mock('three', async (importOriginal) => {
     getContext(): { isContextLost(): boolean } {
       return { isContextLost: () => false };
     }
+    render(): void {}
     forceContextLoss(): void {}
     dispose(): void {}
   }
@@ -68,6 +70,15 @@ const RIFLES: UnitTypeJson = {
 /** The same men, who go down wounded where they stand instead of dying. */
 const WOUNDABLE: UnitTypeJson = { ...RIFLES, hull: { ...RIFLES.hull, wounds: { wound_chance: 1, bleed_s: 60, type: 'marks_rifles', in_place: true } } };
 
+/** The same men armed, for the range area a selected man shows. A feeble gun, so that our unarmed squad outlives the wait. */
+const ARMED: UnitTypeJson = {
+  ...RIFLES,
+  id: 'marks_armed',
+  weapons: [
+    { id: 'rifles', type: 'small_arms', range_tiles: 9, effective_range_tiles: 7, accuracy: 0.1, penetration: 1, damage: 1, suppression: 0, rof_per_min: 6 },
+  ],
+};
+
 interface Priv {
   overlayBatch: OverlayBatch;
   selectionRing: SelectionRingBatch;
@@ -75,6 +86,11 @@ interface Priv {
   woundRing: SelectionRingBatch;
   fireLinkPulses: { target: number; bornS: number }[];
   fireLinkClockS: number;
+  meshUnitEntities: Map<number, { root: THREE.Object3D }>;
+  fireLinkFlashes: { target: number; startS: number }[];
+  stepFireLinkFlashes(): void;
+  stepPrisonerOutlines(): void;
+  silhouetteMaterialFor(side: number): THREE.MeshBasicMaterial;
   isVisible(x: number, y: number): boolean;
   updateOverlays(alpha: number): void;
 }
@@ -82,7 +98,8 @@ interface Priv {
 function makeSim(unit: UnitTypeJson = RIFLES): { sim: Sim; guard: number; prisoner: number; pinned: number } {
   const sim = new Sim({ seed: 1, width: 24, height: 24, capacity: 8 });
   const rifles = sim.addUnitType(unit);
-  const guard = sim.spawn(rifles, 0, fx.from(6.5), fx.from(6.5));
+  // Our squad is never armed: a shot landing on the broken man would keep him from giving up.
+  const guard = sim.spawn(unit === ARMED ? sim.addUnitType(RIFLES) : rifles, 0, fx.from(6.5), fx.from(6.5));
   const prisoner = sim.spawn(rifles, 1, fx.from(8), fx.from(6.5));
   const pinned = sim.spawn(rifles, 1, fx.from(10.5), fx.from(6.5));
   sim.enableSurrender();
@@ -91,7 +108,10 @@ function makeSim(unit: UnitTypeJson = RIFLES): { sim: Sim; guard: number; prison
 
 /** Our squad stands 1.5 tiles off: the first man breaks and gives himself up, the second is only pinned. */
 function surrendered(unit: UnitTypeJson = RIFLES): ReturnType<typeof makeSim> {
-  const w = makeSim(unit);
+  return giveUp(makeSim(unit));
+}
+
+function giveUp(w: ReturnType<typeof makeSim>): ReturnType<typeof makeSim> {
   const { sim, prisoner, pinned } = w;
   for (let t = 0; t < 400 && !sim.isPrisoner(prisoner); t++) {
     sim.identifyTo(0, prisoner);
@@ -191,5 +211,82 @@ describe('a prisoner is drawn as neutral (GH-3245)', () => {
     expect(marker(loaded.prisoner)).toEqual([]);
     expect(rings.get(loaded.pinned)).toEqual(cachedHexToLinear(DEFAULT[1]));
     expect(marker(loaded.pinned)).toContain(DEFAULT[1]);
+  });
+});
+
+describe('nothing else on a prisoner reads as an enemy (GH-3251)', () => {
+  /** A stand-in body for each man, wearing the outline his side is given when his figure is first stood up. */
+  function bodies(w: ReturnType<typeof makeSim>, colors: Triple = DEFAULT) {
+    const renderer = new ThreeRenderer(w.sim, { ...makeOpts(), resolveColor: (key: string) => ({ 'team.kedem': colors[0], 'team.hostile': colors[1] })[key] ?? colors[2] });
+    const priv = renderer as unknown as Priv;
+    if (colors !== DEFAULT) renderer.setTeamColors(colors, (key) => ({ 'team.kedem': colors[0], 'team.hostile': colors[1] })[key] ?? colors[2]);
+    const mesh = new Map<number, THREE.Mesh>();
+    for (const id of [w.prisoner, w.pinned]) {
+      const root = new THREE.Group();
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), priv.silhouetteMaterialFor(w.sim.state.side[id]));
+      m.userData.rl_silhouette = true;
+      const skin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#123456' }));
+      root.add(m, skin);
+      priv.meshUnitEntities.set(id, { root });
+      mesh.set(id, m);
+    }
+    const hex = (id: number): string => '#' + ((mesh.get(id) as THREE.Mesh).material as THREE.MeshBasicMaterial).color.getHexString().toUpperCase();
+    const skin = (id: number): string => (((priv.meshUnitEntities.get(id) as { root: THREE.Object3D }).root.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.getHexString();
+    const frame = (): void => { priv.stepFireLinkFlashes(); priv.stepPrisonerOutlines(); };
+    const done = (): void => { priv.meshUnitEntities.clear(); renderer.dispose(); };
+    return { priv, hex, skin, frame, done };
+  }
+
+  it.each([['the default set', DEFAULT], ['another colour-vision set', OTHER_SET]] as const)('his outline behind a wall is neutral, the pinned man keeps the hostile one: %s', (_, set) => {
+    const w = surrendered();
+    const b = bodies(w, [...set] as Triple);
+    b.frame();
+    expect(b.hex(w.prisoner)).toBe(set[2]);
+    expect(b.hex(w.pinned)).toBe(set[1]);
+    expect(b.skin(w.prisoner)).toBe('123456'); // the outline alone: his body is not touched
+    b.done();
+  });
+
+  it('his outline turns when he gives up, not before: drawn as an enemy first, neutral after', () => {
+    const w = makeSim();
+    const b = bodies(w);
+    w.sim.debugSuppress(w.prisoner, fx.from(2));
+    w.sim.tick();
+    b.frame();
+    expect([w.sim.state.pinned[w.prisoner], b.hex(w.prisoner)]).toEqual([1, DEFAULT[1]]);
+    giveUp(w);
+    b.frame();
+    expect([b.hex(w.prisoner), b.hex(w.pinned)]).toEqual([DEFAULT[2], DEFAULT[1]]);
+    b.done();
+  });
+
+  it('the flash of a hit on him is neutral, and so is what he wears after it', () => {
+    const w = surrendered();
+    const b = bodies(w);
+    b.priv.fireLinkFlashes = [w.prisoner, w.pinned].map((target) => ({ target, startS: 0 }));
+    b.priv.fireLinkClockS = 0.01;
+    b.frame();
+    expect([b.hex(w.prisoner), b.hex(w.pinned)]).toEqual([DEFAULT[2], DEFAULT[1]]);
+    b.priv.fireLinkClockS = 99;
+    b.frame();
+    expect([b.hex(w.prisoner), b.hex(w.pinned)]).toEqual([DEFAULT[2], DEFAULT[1]]);
+    b.done();
+  });
+
+  it('every frame asks, after the hit flashes are stepped', () => {
+    const renderer = new ThreeRenderer(makeSim().sim, makeOpts());
+    const calls: string[] = [];
+    vi.spyOn(renderer as unknown as Priv, 'stepFireLinkFlashes').mockImplementation(() => void calls.push('flashes'));
+    vi.spyOn(renderer as unknown as Priv, 'stepPrisonerOutlines').mockImplementation(() => void calls.push('prisoners'));
+    renderer.snapshot();
+    renderer.frame(1, 0);
+    expect(calls).toEqual(['flashes', 'prisoners']);
+    renderer.dispose();
+  });
+
+  it('selected, he shows no range area; the pinned man still shows his', () => {
+    const w = surrendered(ARMED);
+    expect(draw(w, DEFAULT, [w.pinned]).renderer.overlayCensus.envelopes).toBe(1);
+    expect(draw(w, DEFAULT, [w.prisoner]).renderer.overlayCensus.envelopes).toBe(0);
   });
 });
