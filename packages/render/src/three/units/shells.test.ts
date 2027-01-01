@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { WEAPON_CLASS } from '@lions/sim';
 import {
@@ -122,8 +123,17 @@ describe('the bolt profile', () => {
     expect(streakTiles).toBeLessThan(6.7 / 2);
   });
 
+  it('a mortar bomb and a battery rocket fly at the sim\'s own speeds, read from tuning.ts as text (GH-3507)', () => {
+    const block = /export const PROJ_SPEED = new Int32Array\(\[([\s\S]*?)\]\)/.exec(readFileSync(new URL('../../../../sim/src/tuning.ts', import.meta.url), 'utf8'));
+    const byName = new Map<string, number>();
+    for (const m of (block?.[1] ?? '').matchAll(/(\d+),\s*\/\/\s*([a-z_]+)/g)) byName.set(m[2], Number(m[1]) / 65536);
+    expect(SHELL_PROFILES.mortar.speedTilesS).toBe(byName.get('mortar'));
+    expect(SHELL_PROFILES.rocket.speedTilesS).toBe(byName.get('rocket'));
+  });
+
   it('outruns every missile the sim flies, so a Hellfire and a sabot round do not read alike', () => {
-    expect(SHELL_PROFILES.bolt.speedTilesS).toBeGreaterThan(SIM_PROJ_SPEED_TILES_S.rpg * 4);
+    // GH-3507: three times the fastest missile, not four: missiles are faster now (6 and 8 tiles a second, 4 and 6 before) and the tank round is as it was.
+    expect(SHELL_PROFILES.bolt.speedTilesS).toBeGreaterThan(Math.max(SIM_PROJ_SPEED_TILES_S.atgm, SIM_PROJ_SPEED_TILES_S.rpg) * 3);
     expect(Object.keys(SHELL_PROFILES).sort()).toEqual(['bolt', 'grenade', 'mg', 'mortar', 'rifle', 'rocket']);
   });
 });

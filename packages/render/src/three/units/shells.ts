@@ -108,7 +108,7 @@
  *
  * `SHELL_PROFILES[kind].speedTilesS` deliberately carries the same numbers
  * `tuning.ts`'s own `PROJ_SPEED` holds for those two classes (mortar 4
- * tiles/s, rocket 5) -- redeclared here rather than imported, since
+ * tiles/s, rocket 7) -- redeclared here rather than imported, since
  * `PROJ_SPEED` is not part of `@lions/sim`'s exported surface and widening
  * that surface for a visual would be exactly the tuck-in this feature must
  * not make. The consequence of that copy is a happy one and not a
@@ -316,7 +316,7 @@ export const SHELL_PROFILES: Record<ShellKind, ShellProfile> = {
     indirect: true, impactPower: 0.3,
   },
   rocket: {
-    speedTilesS: 5, apexPxPerTile: 5, apexMinPx: 14, apexMaxPx: 55,
+    speedTilesS: 7, apexPxPerTile: 5, apexMinPx: 14, apexMaxPx: 55,
     baseLiftPx: 0, trailS: 0.45, widthPx: 5, minDurationS: 0.35,
     indirect: true, impactPower: 0.45,
   },

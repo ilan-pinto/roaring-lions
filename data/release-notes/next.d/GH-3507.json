@@ -1,0 +1,8 @@
+{
+  "$comment": "Ruling of 1 Jan 2027 on GH-3507.",
+  "units": [],
+  "rules": [
+    "Missiles and rockets fly faster, on both sides: guided missiles by half, shoulder-fired rockets by a third. Damage, range and reload are the same."
+  ],
+  "fixes": []
+}

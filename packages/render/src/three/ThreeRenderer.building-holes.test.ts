@@ -704,10 +704,12 @@ describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own
   // shooter (`fireAtStructure`), so the hit comes a flight to that tile after the fire. Shooter 11 tiles east of the
   // house's near tiles; the house is owned by the other side, which is what the sim fires on.
   for (const [label, type, hw] of [['the Hellfire (atgm)', HELLFIRE, 0.2], ['an RPG', RPG, 0.07]] as const) {
-    it(`${label}: every structure hit cuts one hole, never before the missile lands, and on its landing frame`, () => {
+    it(`${label}: every structure hit cuts a hole or enlarges the one beside it, never before the missile lands, and on its landing frame`, () => {
       const { sim, r, p, s } = world(type, [32.5, 20.5], template, 0);
       const flying = (): number => (p as unknown as { missileFx: { missiles: unknown[] } }).missileFx.missiles.length;
-      const holes = (): number => p.buildingHoles.get(s)?.holes.length ?? 0;
+      // A cut writes a new array, whether it adds a hole or enlarges one (`addHole`: a hit beside a hole enlarges it; GH-3507's flight time puts the second Hellfire there).
+      const holes = (): readonly unknown[] | undefined => p.buildingHoles.get(s)?.holes;
+      let cuts = 0;
       let hits = 0;
       let landed = 0;
       let hitTick = -1;
@@ -722,7 +724,8 @@ describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own
         const holesBefore = holes();
         r.frame(1, 50);
         // Falsify (GH-1930's latch dropped, the hole cut on the hit): the hole comes with no missile landing.
-        if (holes() > holesBefore) {
+        if (holes() !== holesBefore) {
+          cuts++;
           expect(flying(), `a hole at tick ${sim.tickCount} with no missile landing`).toBeLessThan(before);
           // The drawn round lands with the sim's hit: within two ticks of it.
           // Falsify (the flight timed to the centroid): the missile holds for a later tick, and the hole comes late.
@@ -734,8 +737,8 @@ describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own
       expect(hits).toBeGreaterThanOrEqual(2);
       expect(landed).toBeGreaterThanOrEqual(hits);
       // Falsify (the shot timed to the centroid, as before GH-1957): the hit comes before the match window, and no hole.
-      expect(holes(), `${hits} structure hits`).toBe(hits);
-      expect(p.buildingHoles.get(s)!.holes[0].hw).toBe(hw);
+      expect(cuts, `${hits} structure hits`).toBe(hits);
+      expect(p.buildingHoles.get(s)!.holes[0].classHw).toBe(hw);
       r.dispose();
     });
   }
@@ -744,7 +747,7 @@ describe('GH-1957: a missile at a building cuts its class hole on the sim\'s own
     // The house is neutral here, so the sim fires nothing of its own; its clock is ticked only so the missile can land.
     const { sim, r, p, shooter, s } = world(HELLFIRE, [32.5, 20.5]);
     r.onEvents([fireAt(shooter, s, 'hellfire', 5)]);
-    // The renderer flies this round 11 tiles (55 ticks); the hit comes one tick after the fire.
+    // The renderer flies this round 11 tiles (36 ticks); the hit comes one tick after the fire.
     // Falsify (the match window from the flight estimate, as before GH-1957): no hole.
     r.onEvents([hit(shooter, s, 6)]);
     expect(p.buildingHoles.size).toBe(0);

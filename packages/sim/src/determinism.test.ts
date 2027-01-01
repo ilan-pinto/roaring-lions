@@ -1306,7 +1306,8 @@ describe('determinism of a wounded world (600-tick replay, GH-707)', () => {
 // rule; say why in the commit that moves it. MOVED 2026-12-22 (GH-2946, the lead's ruling of 22 Dec: men a round wounds survive that same round) to
 // 1730017319: the rocket's hit, the drone's strike and the cluster's burst no longer kill the men they drop on the tick they fall, so the
 // replay forks from the first such round (the rocket's, tick 241). The three counts below went from 1, 4 and 2 same-round kills to none.
-const SPLASH_WOUNDED_PIN = 1730017319;
+// MOVED 2027-01-01 (GH-3507, the lead's ruling of 1 Jan: faster missiles) to 2251518611: a shoulder-fired rocket flies at 8 tiles a second, 6 before, so each lands nine ticks sooner.
+const SPLASH_WOUNDED_PIN = 2251518611;
 
 describe('determinism of a splash on men who can be wounded (1,200-tick replay, GH-2973)', () => {
   it('two runs from the seed agree, and every kind of round drops men whom its own splash then reaches', () => {
@@ -1317,7 +1318,7 @@ describe('determinism of a splash on men who can be wounded (1,200-tick replay, 
     expect(a.downBy).toEqual({ '3': 2, '4': 2, '5': 4 });
     // The last man each drops, by tick: the cluster's burst lands at 813, so the run leaves 387 ticks of margin past it for a
     // change that only delays a round. Past that margin, re-scan the seed (the helper says how) rather than loosen a count.
-    expect(a.lastDown).toEqual({ '3': 743, '4': 813, '5': 185 });
+    expect(a.lastDown).toEqual({ '3': 734, '4': 813, '5': 185 });
     // Killed by a splash on the tick they fell, by whose. Before GH-2946: the rocket's own hit 1, the drone's strike 4, and 2 by a later
     // bomblet of the burst that dropped them. Now none: a round's splash, a kamikaze's and a whole salvo of bomblets are bounded to the men
     // who stood there before the round (each mutation of those bounds turns this red). This is the path.
@@ -1872,7 +1873,8 @@ function apsStockWorld(seed: number): { hash: number; engagements: number; reser
 
 // APS_STOCK_WORLD_PIN: born 2026-11-05 (GH-884), read from the first run. It moves when an APS stock rule
 // (draw, rearm, quiet, aura refill) or the fold of its two columns changes; say why in the commit that moves it.
-const APS_STOCK_WORLD_PIN = 2293006654;
+// Was 2293006654. A guided missile flies at 6 tiles a second, 4 before (GH-3507).
+const APS_STOCK_WORLD_PIN = 3685127194;
 
 describe('determinism of an APS stock world (1600-tick replay, GH-884)', () => {
   it('two runs from the seed agree, and the run draws the reserve down and gets a round back on quiet', () => {
@@ -2114,7 +2116,8 @@ describe('determinism of 200 units with an order each, and of their patrol (700-
 
 // IDLE_WALL_WORLD_PIN: born 2026-12-03 (GH-2008), read from the first run. It moves when the breach rule, or anything it reads, changes;
 // say why in the commit that moves it.
-const IDLE_WALL_WORLD_PIN = 216357335;
+// Was 216357335. A shoulder-fired rocket flies at 8 tiles a second, 6 before (GH-3507).
+const IDLE_WALL_WORLD_PIN = 508959653;
 
 describe('determinism of an idle unit beside a wall (1,800-tick replay, GH-2008)', () => {
   it('two runs agree; the idle and the arrived unit never fire on the fence, and the control does cut it', () => {

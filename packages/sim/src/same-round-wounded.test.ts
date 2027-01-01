@@ -128,23 +128,24 @@ function rocketWorld(opts: { earlierBody?: boolean } = {}): Run & { squad: numbe
 }
 
 describe('a direct hit: the men it wounds survive its own splash (GH-2946)', () => {
-  it('the first rocket drops a man at tick 241 and he is alive and down after it', () => {
+  // GH-3507: the rocket flies 8 tiles a second, not 6, so ten tiles take 24 ticks and not 33: every landing here is nine ticks earlier than it was.
+  it('the first rocket drops a man at tick 232 and he is alive and down after it', () => {
     const r = rocketWorld();
-    expect(untilDown(r)).toBe(241);
-    const down = of(r.events, 'woundedDown').filter((e) => e.tick === 241);
+    expect(untilDown(r)).toBe(232);
+    const down = of(r.events, 'woundedDown').filter((e) => e.tick === 232);
     // 180 damage off 400 hp crosses one share of the squad's four: one man lies down, the first body, id 2.
     expect(ids(down)).toEqual([2]);
-    // Mutation: `splashAt(..)` loses its `before` (the count read after the direct damage): he is destroyed by 'splash' on tick 241.
-    expect(of(r.events, 'destroyed').filter((e) => e.tick === 241)).toEqual([]);
+    // Mutation: `splashAt(..)` loses its `before` (the count read after the direct damage): he is destroyed by 'splash' on tick 232.
+    expect(of(r.events, 'destroyed').filter((e) => e.tick === 232)).toEqual([]);
     expect([r.sim.state.alive[2], r.sim.state.woundState[2]]).toEqual([1, WOUND_DOWN]);
   });
 
-  it('a later round still kills him: the second rocket at tick 541 destroys the body and drops two more, who live', () => {
+  it('a later round still kills him: the second rocket at tick 532 destroys the body and drops two more, who live', () => {
     const r = rocketWorld();
     step(r, 542); // events carry the tick they were raised on, counted from 0
-    expect(of(r.events, 'woundedDown').map((e) => [e.tick, e.entity])).toEqual([[241, 2], [541, 3], [541, 4]]);
+    expect(of(r.events, 'woundedDown').map((e) => [e.tick, e.entity])).toEqual([[232, 2], [532, 3], [532, 4]]);
     // The rule spares a man from the round that dropped him, not from the next: body 2 dies to the second rocket's splash.
-    expect(of(r.events, 'destroyed').map((e) => [e.tick, e.entity, e.cause, e.weaponId])).toEqual([[541, 2, 'splash', 'sr_rocket']]);
+    expect(of(r.events, 'destroyed').map((e) => [e.tick, e.entity, e.cause, e.weaponId])).toEqual([[532, 2, 'splash', 'sr_rocket']]);
     expect([3, 4].map((id) => [r.sim.state.alive[id], r.sim.state.woundState[id]])).toEqual([[1, WOUND_DOWN], [1, WOUND_DOWN]]);
   });
 
@@ -152,9 +153,9 @@ describe('a direct hit: the men it wounds survive its own splash (GH-2946)', () 
     const r = rocketWorld({ earlierBody: true });
     // The earlier body is id 1, above the squad's 0 and below the rocket team's 2: a bound cut at the target (`target + 1`) would miss him.
     step(r, 242);
-    expect(of(r.events, 'woundedDown').map((e) => [e.tick, e.entity])).toEqual([[241, 3]]);
+    expect(of(r.events, 'woundedDown').map((e) => [e.tick, e.entity])).toEqual([[232, 3]]);
     // Mutation: bound the splash at `target + 1`: he is spared and this goes red. Bound at nothing: id 3 dies here too (the test above).
-    expect(of(r.events, 'destroyed').map((e) => [e.tick, e.entity, e.cause])).toEqual([[241, 1, 'splash']]);
+    expect(of(r.events, 'destroyed').map((e) => [e.tick, e.entity, e.cause])).toEqual([[232, 1, 'splash']]);
     expect([r.sim.state.alive[3], r.sim.state.woundState[3]]).toEqual([1, WOUND_DOWN]);
   });
 });

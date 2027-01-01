@@ -85,13 +85,14 @@ describe('the room table', () => {
   it("N2: under the room's table ([true, true]) neither side breaches on milh_flats, in either arm, on six seeds, one of which breaches on the single-player table", { timeout: FULL_GAMES_TIMEOUT_MS }, () => {
     // GH-2962 / GH-2990: seeds 0 to 5 (were 0 and 2), and the claim for side 1 that the single-player test above used to make. All 12 games read [0, 0], and so do the same 12 on dev's
     // movement. The control is the last line: on seed 2 the single-player table reads 10 side-1 unit-ticks (see above), so the room's 0 on that seed is the table's doing and not a wall
-    // nobody came near. Seen red with `humanHeld` not handed on to the world in `playCamps` (the room games then are the single-player ones: [0, 10] on seed 2).
+    // nobody came near. GH-3507 (faster missiles): that control now reads both arms, as the room's games do. In the normal arm none of the six breaches any more; in the swapped one
+    // seed 3 does (65 side-1 unit-ticks), where the room reads 0. Seen red with `humanHeld` not handed on to the world in `playCamps` (the room games then are the single-player ones: [0, 10] on seed 2).
     const seeds = [0, 1, 2, 3, 4, 5];
     for (const n of seeds) for (const arm of ['normal', 'swapped'] as const) {
       const g = playCamps('milh_flats', ['kdf', 'kdf'], seedOf(n), arm, { humanHeld: [true, true] });
       expect(g.activity.ticks).toEqual([0, 0]);
     }
-    const single = seeds.map((n) => playCamps('milh_flats', ['kdf', 'kdf'], seedOf(n), 'normal').activity.ticks[1]);
+    const single = seeds.flatMap((n) => (['normal', 'swapped'] as const).map((arm) => playCamps('milh_flats', ['kdf', 'kdf'], seedOf(n), arm).activity.ticks[1]));
     expect(single.some((t) => t > 0)).toBe(true);
   });
 });

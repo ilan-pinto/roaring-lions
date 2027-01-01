@@ -47,10 +47,13 @@ describe('Bir Tarsha II is bound by the purse (SPEND_BOUND)', () => {
     expect(results('bir_tarsha_2_foothold', false).map((r) => r.result)).toEqual(SEEDS.map(() => 'victory'));
   });
 
-  it('with every spend refused the plan wins on NO seed: it runs out the clock (withdrawn), and the refusal did bite (spends refused on every seed)', { timeout: 180_000 }, () => {
+  // GH-3507: "on NO seed" was true of these five and not of the mission. With nothing bought it was won on 3 of 100 seeds (28, 45 and 72) at the old
+  // missile speeds and is won on 1 of 100 (seed 1, one of the five) at the new, after nine minutes each time. So one of the five may be won.
+  it('with every spend refused the plan loses on four seeds of five at least: it runs out the clock (withdrawn), and the refusal did bite (spends refused on every seed)', { timeout: 180_000 }, () => {
     const rs = results('bir_tarsha_2_foothold', true);
-    expect(rs.map((r) => r.result)).toEqual(SEEDS.map(() => 'defeat'));
-    expect(rs.map((r) => r.cause)).toEqual(SEEDS.map(() => 'withdrawn'));
+    const lost = rs.filter((r) => r.result === 'defeat');
+    expect(lost.length).toBeGreaterThanOrEqual(SEEDS.length - 1);
+    expect(lost.map((r) => r.cause)).toEqual(lost.map(() => 'withdrawn'));
     for (const r of rs) expect(r.refused).toBeGreaterThan(0);
   });
 });

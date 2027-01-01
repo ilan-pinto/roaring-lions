@@ -247,7 +247,9 @@ describe('the controls, on the local relay (the arena\'s pace 60 and cap 12,000)
       // 0-11, rush won from both seats on 0, 1, 7, 9 and 10 (history: under the HP model of
       // GH-560 only 7 does, and 0 at pace 60). (Was 3 until seat 0
       // moved to (24,46) on 2026-10-22.)
-      const game = await play(players, { seed: 191056, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
+      // Now: seed 111866 (seedOf(14)) since GH-3507 (faster missiles), after which passive holds a seat on 191056: at pace 60 cap 12000 it is the first of
+      // seedOf(0..35) that rush wins from both seats (21, 25, 28 and 29 too), by annihilation at ticks 9020 and 4500.
+      const game = await play(players, { seed: 111866, capTicks: CAP, roundTicks: PACE, timeoutMs: 150_000 });
       expect(game.result.kind).toBe('won');
       if (game.result.kind !== 'won') return;
       expect(game.result.side).toBe(rushSeat);

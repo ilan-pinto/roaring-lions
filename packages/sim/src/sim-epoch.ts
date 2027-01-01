@@ -296,6 +296,7 @@
 // Epoch 13, fingerprint 3913832263: a side that has lost on the aircraft-only rule stays lost (GH-3316). Only an online match switches that rule on and no match crosses
 // builds, so no mission save or recording plays differently and the epoch stays 13. The fingerprint moves (466367768 -> 3913832263) for a new golden pin alone,
 // LONE_ORDER_WORLD_PIN 1426103233 (GH-3484's waiting lists, tests only). No old pin, snapshot row, tuning export or content file moved.
-export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 3913832263 } as const;
+// Epoch 13, fingerprint 3515029774: guided missiles fly at 6 tiles a second (4 before), shoulder-fired rockets at 8 (6) and battery rockets at 7 (5), on both sides (GH-3507). A round in flight is saved with the ticks it has left and every mission with missiles plays differently. Bir Tarsha II may run 930 s (900 before). Three golden pins move for the speeds alone; epoch 13 has not been released, so the epoch stays.
+export const SIM_EPOCH_RECORD = { epoch: 13, fingerprint: 3515029774 } as const;
 
 export const SIM_EPOCH: number = SIM_EPOCH_RECORD.epoch;

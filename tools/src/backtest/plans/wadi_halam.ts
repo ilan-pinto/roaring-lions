@@ -596,6 +596,18 @@ export const wadiHalam5Plan: Plan = (sim, _rt, ids, at) => {
       sim.queueCommand({ kind: 'attackMove', ids: cur, ...M(33, 12) });
     });
   }
+  // GH-3507: with no carrier's gun left nothing of ours can clear the yard, and the hold never runs (Harder, seed 18: both guns out at 218 s with 729 logistics unspent). The
+  // camp then buys an Eitan, or a missile team while it cannot pay for one, and all that stand are sent into the yard until it is won. A run with a gun left gets no order here.
+  const gunless = (): boolean => armour.every((i) => sim.state.alive[i] !== 1 || sim.state.firepowerKilled[i] === 1);
+  for (let when = 100; when <= 800; when += 5)
+    at(when, () => {
+      if (!gunless() || _rt.objectiveStatus('hold_depot') === 'complete') return;
+      if (!_rt.requestBuild('apc_eitan')) _rt.requestBuild('at_team');
+      if (when % 20 !== 0) return;
+      const cur: number[] = [];
+      for (let i = 0; i < sim.entityCount; i++) if (sim.state.side[i] === 0 && sim.state.alive[i] === 1) cur.push(i);
+      sim.queueCommand({ kind: 'attackMove', ids: cur, ...M(33, 12) });
+    });
 };
 
 /** The five plans by mission id, in the chain's order. */

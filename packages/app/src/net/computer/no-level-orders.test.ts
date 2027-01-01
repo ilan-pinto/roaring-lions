@@ -9,6 +9,9 @@
  * Read again for GH-3293 (30 Dec 2026): teams on foot have bodies, so the same seat sees other fights and orders other units. The seat's own code is not
  * touched there, and on dev it still read the numbers of the tree before the memory, so today's stand for the same seat.
  *
+ * Read again for GH-3507 (1 January 2027): guided missiles and shoulder rockets fly faster, so the fights go another way. The seat's code is not touched there
+ * either. (Mirror seeds 1234, 1235 and 1237 and camp seed 1241 give the same orders as before.)
+ *
  * Falsified in the commit that added the memory: with it turned on for a commander that names none, the camp room's lines move. The
  * mirror room's do not, and cannot: a seat with no level sends no scout, so the tile it last saw a contact on is still in its own sight
  * at the next decision and the entry is dropped there (the same held with the human walking home again at tick 500). That room pins the
@@ -64,15 +67,15 @@ const read = (req: OfflineRequest): string[] => SEEDS.map((seed) => { const r = 
 describe('a computer seat with no level gives the orders it gave before the contact memory', () => {
   it('tel_marum, mirror room', () => {
     expect(read(MIRROR)).toEqual([
-      '1234 32 3029384852', '1235 27 2639906476', '1236 34 279892224', '1237 5 528967187',
-      '1238 23 975288205', '1239 8 3201967373', '1240 2 3306550230', '1241 33 3772208963',
+      '1234 32 3029384852', '1235 27 2639906476', '1236 3 4030843389', '1237 5 528967187',
+      '1238 27 2582544829', '1239 28 530477684', '1240 21 1931579482', '1241 2 30282127',
     ]);
   }, 300_000);
 
   it('wadi_tarfan, camp room (production and the guard are live)', () => {
     expect(read(CAMP_ROOM)).toEqual([
-      '1234 4 2913215259', '1235 37 3780307858', '1236 3 4119376488', '1237 5 1280718748',
-      '1238 35 292998412', '1239 23 2351974111', '1240 3 2440958174', '1241 1 2282600360',
+      '1234 5 1731498756', '1235 37 86911752', '1236 3 2961960840', '1237 21 4080604382',
+      '1238 36 2785748277', '1239 25 2231898195', '1240 3 847002430', '1241 1 2282600360',
     ]);
   }, 300_000);
 });
