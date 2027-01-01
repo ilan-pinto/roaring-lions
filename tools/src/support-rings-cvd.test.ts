@@ -62,7 +62,8 @@ const PINNED = {
   // S-F Task 2, measured the same way. Tritanopia's team variant leaves
   // hostile_text at its default hex, so its two barrage rows agree.
   barrageMarkAccentVsMain: { deuteranopia: 19.41, protanopia: 22.82, tritanopia: 14.73 },
-  barrageMarkAccentVsMainVariant: { deuteranopia: 19.19, protanopia: 22, tritanopia: 14.73 },
+  // GH-3326: deuteranopia read 19.19 until its text colour went from #F2A15C to #E57A2C; the mark's two parts are now told by shape there.
+  barrageMarkAccentVsMainVariant: { deuteranopia: 5.58, protanopia: 22, tritanopia: 14.73 },
   smokeScreenMarkAccentVsMain: { deuteranopia: 33.59, protanopia: 32.1, tritanopia: 32.88 },
 };
 

@@ -191,13 +191,13 @@
         "hostile_text": "#F26A55",
         "neutral": "#E8C33A"
       },
-      "variants_note": "Colour-vision-deficiency alternates of the four colours above, selected by accessibility.colorVision and applied by theme.css's :root[data-cvd=...] blocks and @lions/data's paletteTeamColors(). Gated by tools/src/cvd.test.ts: every pair stays apart by CIE76 ΔE ≥ 25 under Machado et al. 2009 severity-1.0 simulation of its OWN kind, and hostile_text clears 4.5:1 on --bg (tools/src/bad-text-contrast.test.ts). deuteranopia and protanopia share the Okabe–Ito blue/vermillion/yellow triad (indistinguishable dichromacy classes for this palette's own hues); tritanopia keeps kedem and hostile untouched -- they are already ΔE 117 apart under tritanopia -- and only swaps neutral, since S-cone loss is what confuses the default's yellow against sand/limestone terrain, not the blue-vs-red pair. Every entry here is a duplicate hex of one already counted in `colors` above or a fresh pick; validate_data.mjs's total_colors count walks this map alongside `colors` (see its `reserved.<band>.variants` handling) so the count stays honest.",
+      "variants_note": "Colour-vision-deficiency alternates of the four colours above, selected by accessibility.colorVision and applied by theme.css's :root[data-cvd=...] blocks and @lions/data's paletteTeamColors(). Gated by tools/src/cvd.test.ts: every pair of kedem, hostile and neutral, and hostile_text against neutral, stays apart by CIE76 ΔE ≥ 25 under Machado et al. 2009 severity-1.0 simulation of its OWN kind, and hostile_text clears 4.5:1 on the panel and tile grounds (tools/src/bad-text-contrast.test.ts). deuteranopia and protanopia share the Okabe–Ito blue and vermillion (indistinguishable dichromacy classes for this palette's own hues); deuteranopia's warning yellow is a lighter #F5EB6E than protanopia's Okabe–Ito #F0E442 (GH-3326): on screen at dawn #F0E442 fell to ΔE 21.9 from the enemy colour (tools/src/tone_map_team_colours.test.ts holds the floor of 25 after the tone mapper), and its hostile_text is a deeper #E57A2C where protanopia keeps #F2A15C, which stood only ΔE 19.4 from the lighter yellow; tritanopia keeps kedem and hostile untouched -- they are already ΔE 117 apart under tritanopia -- and only swaps neutral, since S-cone loss is what confuses the default's yellow against sand/limestone terrain, not the blue-vs-red pair. Every entry here is a duplicate hex of one already counted in `colors` above or a fresh pick; validate_data.mjs's total_colors count walks this map alongside `colors` (see its `reserved.<band>.variants` handling) so the count stays honest.",
       "variants": {
         "deuteranopia": {
           "kedem": "#0072B2",
           "hostile": "#D55E00",
-          "hostile_text": "#F2A15C",
-          "neutral": "#F0E442"
+          "hostile_text": "#E57A2C",
+          "neutral": "#F5EB6E"
         },
         "protanopia": {
           "kedem": "#0072B2",

@@ -1,8 +1,0 @@
-{
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "Save and quit now asks before it replaces a save from further on in the same mission.",
-    "A resumed mission now shows its name and objectives at once."
-  ]
-}

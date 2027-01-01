@@ -1,8 +1,0 @@
-{
-  "$comment": "GH-3290. The lead approved this line word for word on 30 Dec 2026 (ruling on GH-3290).",
-  "units": [],
-  "rules": [],
-  "fixes": [
-    "Combat Engineers and the D9 Dov no longer bring down a nearby building while they repair a vehicle."
-  ]
-}
